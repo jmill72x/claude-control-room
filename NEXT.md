@@ -6421,10 +6421,9 @@ release has `--if-down`, "Read the last line" could add: "OK: Jarvis is already 
 hears Discord, nothing done: an alert's line with --if-down found him back; if he still
 doesn't answer, paste the one line above."
 
-## 60. Two timing tests made load-proof, and the start gap in the log (board 5ae1e2c6, P3; Ultron's L3 and L4 on `jos/card-lows`; staged 2026-11-28 on `jos/flake`, off main ed7981c)
+## 60. Two timing tests made load-proof, and the start gap in the log (board 5ae1e2c6, P3; Ultron's L3 and L4 on `jos/card-lows`; merged as main c0a1346, 2026-11-28; the L4 log line live at the next restart)
 
-Worktree `~/Projects/.worktrees/ccr-flake`, not committed. Server only. Tests only, except
-for one log line.
+Branch `jos/flake`. Server only. Tests only, except for one log line.
 
 **L3, the kill test.** "a run that hangs is killed at its time limit, git and all" gave its
 Python script 400 ms. `/usr/bin/python3` goes through the xcrun shim, and with
@@ -6479,3 +6478,48 @@ whose hello start ps doesn't confirm).
 
 **Go-live (after C&P):** only L4 runs in the service, so it needs one Control Room restart
 with no agent runs going. It can wait for the next planned restart. Nothing needs a web build.
+
+## 61. Kill forms the Control Room fence refuses (board 44bdfd6c, P3; staged 2026-11-28 on `jos/kill-forms`, off main c0a1346)
+
+Worktree `~/Projects/.worktrees/ccr-kill-forms`, not committed. Docs only.
+
+**Why.** Vision's live Control Room fence rules (`vision/fence-crtree2`, finding 5 of his
+transcript replay) refuse a subagent's `kill`, `pkill` and `killall` whenever the fence
+can't tell they miss the service: `kill "$(cat x.pid)"` or any pid from a file or a value
+set at run time, `pkill -f "node server.mjs"` (the service is `node server.mjs` too),
+`lsof -ti :PORT` without `tcp:` and `-sTCP:LISTEN`, a second option after the signal
+(`kill -9 -s …`), `pgrep -l` as a pid source, `kill $pids` built in a loop, and a `pkill`
+pattern built at run time (inside a function, say). The replay found 22 such lines, all in
+past agent runs' own commands.
+
+**What was there.** Nothing in the repo used them: no package script, no shell script, no
+test helper (the suites listen on port 0 or Unix sockets and close in process), and no
+README or NEXT how-to. The old August plans' `node server.mjs & … kill %1` steps are a
+record of done work and are left as they were (`%1` passes the fence anyway). The old
+forms lived in the agent's own notes, which are rewritten outside the repo.
+
+**What changed.** README "Try a change on a scratch server, and stop it by its own pid or
+port", after "Run it directly": serve a change from a short script on another port (never a
+second `server.mjs`, which wants 8322 and 8323 and starts the collectors), and stop it with
+`PID=$!` kept on the starting line, `kill $(lsof -ti tcp:PORT -sTCP:LISTEN)`, `pkill -f
+"<the script's full path>"` or a pid written as a number; never by a pattern the service
+matches, a bare `lsof -ti :PORT` or a pid read from a file.
+
+**Checked (2026-11-28).**
+- The staged fence (`vision/fence-crtree2` at 1f57518, `agent-fence.py` run by path on a
+  subagent hook payload, scratch state folder): 29 of 29 lines read as meant. Refused: the 10
+  old forms above, a kill aimed at :8322, and `ln -s` of the main checkout's
+  `server/node_modules`. Passed: each README form, `lsof -ti tcp:$p -sTCP:LISTEN | xargs
+  kill` in a loop over literal ports, `kill $(jobs -p)`, `pkill -x yes`, `kill -0 N`, `ln -s`
+  of the main checkout's `web/node_modules`, a scratch server handed the live `web/dist` to
+  read, and `npm test` in a worktree.
+- The README forms for real, on a scratch server on 8399 (handler on an empty cache, a temp
+  board, the live `web/dist` read-only): `& PID=$!; …; kill $PID`, then by port, then by
+  full path; each answered 200 for the page and `/api/health` and left nothing listening.
+- `cd server && npm test` 2,112 of 2,112, `cd web && npm test` 418 of 418. Node listeners
+  after: the service's 8322 and 8323 (same pid as before) and one other project's 8321,
+  nothing on a test port. A scratch server of mine from 2026-11-26 (8391) was still up; it is
+  stopped.
+
+**Not verified:** the forms against the fence once installed (the check ran the staged copy,
+not `~/.claude/hooks`).

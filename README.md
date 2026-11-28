@@ -3740,6 +3740,38 @@ cd server && node server.mjs
 # then open http://127.0.0.1:8322/
 ```
 
+### Try a change on a scratch server, and stop it by its own pid or port
+
+On a machine where the service already runs, never start a second `server.mjs` to try a
+change: it starts the collectors and the notifier, and wants the same ports (8322, and
+8323 for OpenTelemetry). Serve the change from a short script of your own instead, on
+another port, with the repo's `createHandler` (routes.mjs) on an empty `createCache()`, a
+`createTodoStore` on a temp file, and `createStaticHandler` over a build made with
+`npx vite build --outDir <scratch>/dist`. The test suites start their own servers in
+process, on port 0 or on Unix sockets in temp folders, and close them when they end;
+nothing they start outlives a run.
+
+Stop a scratch server in a way that can only reach it, because the service is also a
+`node server.mjs` that launchd brings back (and restarts on whatever is on disk):
+
+```bash
+# start and stop in one line or one script: keep the pid on the line that started it
+node <scratch>/serve.mjs … 8399 & PID=$!; …checks…; kill $PID
+
+# from a later command: by the port it listens on (tcp and LISTEN, or lsof also lists
+# every process connected to the port), or by the script's full path
+kill $(lsof -ti tcp:8399 -sTCP:LISTEN)
+pkill -f "<scratch>/serve.mjs"
+
+# a pid you read yourself: write the number
+kill 12345
+```
+
+Never stop one by a pattern the service also matches (`pkill -f "node server.mjs"`,
+`killall node`), by `lsof -ti :PORT` without `tcp` and `-sTCP:LISTEN`, or by a pid read
+from a file at run time (`kill "$(cat x.pid)"`): each can reach the service. Check that
+nothing is left with `lsof -nP -i tcp -sTCP:LISTEN`.
+
 ### Run it as a background service (launchd)
 
 The repo is public, so what's checked in is `deploy/control-room.plist.example` — a
