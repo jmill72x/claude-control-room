@@ -804,6 +804,153 @@ test('the shared caps still hold over the key\'s own: two alerts at their own li
   assert.ok(d.logs.at(-1).endsWith(SHARED_LINE));
 });
 
+// ---- only a push that reached a device counts (board 663c2264, Ultron's 11-28 M1 and L3) ----
+
+// A push service whose network is down until `net.up` (tried 2, reached 0, as
+// lib/chat-push.mjs answers a failed send), or that throws while `net.throws`.
+const network = () => {
+  const net = { up: false, throws: false, tries: 0 };
+  net.push = async () => {
+    net.tries++;
+    if (net.throws) throw Object.assign(new Error('MARKER'), { code: 'ENETDOWN' });
+    return { tried: 2, reached: net.up ? 2 : 0 };
+  };
+  return net;
+};
+// A push service the test answers by hand: each call waits until `calls[i].resolve(r)`.
+const heldPush = () => {
+  const calls = [];
+  return { calls, push: () => new Promise(resolve => calls.push({ resolve })) };
+};
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('a push that reached no device counts against no cap: the watch\'s retries through an outage, then the one that gets through, pushes', async () => {
+  // The Jarvis watch retries an alert that reached nobody every 15 minutes. Four tries
+  // in the hour reach nobody (one of them throws); the fifth, once the network is back,
+  // is pushed. Before the fix the third was already held by the key's 2 an hour.
+  const net = network();
+  const e = store({ push: net.push });
+  for (let i = 0; i < 4; i++) {
+    net.throws = i === 2;
+    const r = (await e.s.post(value())).body;
+    assert.deepEqual([r.push, r.devices.reached], i === 2 ? ['failed', 0] : ['on', 0], `try ${i + 1}`);
+    e.c.t += 15 * MIN;
+  }
+  net.throws = false;
+  net.up = true;
+  const through = (await e.s.post(value())).body;
+  assert.deepEqual([through.push, through.devices], ['on', { tried: 2, reached: 2 }]);
+  assert.equal(net.tries, 5, 'every try went to the push service');
+  // The same over a day: four hourly tries that reach nobody, then the fifth reaches a
+  // device. Before the fix the key's 4 a day held the fifth.
+  const day = network();
+  const d = store({ push: day.push });
+  for (let h = 0; h < 4; h++) {
+    d.c.t = T0 + h * HOUR_MS;
+    assert.equal((await d.s.post(lapsed())).body.devices.reached, 0);
+  }
+  day.up = true;
+  d.c.t = T0 + 4 * HOUR_MS;
+  assert.equal((await d.s.post(lapsed())).body.devices.reached, 2, 'the fifth push of the day reaches Jeff');
+  // A push that reached a device still counts: one more in that hour, then held.
+  d.c.t += MIN;
+  assert.equal((await d.s.post(lapsed({ body: 'MARKER again' }))).body.push, 'on');
+  d.c.t += MIN;
+  assert.equal((await d.s.post(lapsed({ body: 'MARKER a third' }))).body.push, 'capped');
+  assert.ok(takenLine(d).endsWith(KEY_LINE));
+});
+
+test('a push still going counts until it answers: two pending hold the key\'s hour, and one that ends reaching nobody gives its slot back', async () => {
+  const h = heldPush();
+  const e = store({ push: h.push, pushWaitMs: 30 });
+  assert.equal((await e.s.post(lapsed())).body.push, 'pending');
+  assert.equal((await e.s.post(lapsed())).body.push, 'pending');
+  assert.equal((await e.s.post(lapsed())).body.push, 'capped', 'two still going are two of the key\'s hour');
+  assert.ok(takenLine(e).endsWith(KEY_LINE));
+  assert.equal(h.calls.length, 2);
+  // The first ends late, reaching nobody: its slot no longer counts.
+  h.calls[0].resolve({ tried: 2, reached: 0 });
+  await settle();
+  const next = e.s.post(lapsed());
+  await settle();
+  assert.equal(h.calls.length, 3, 'tried again');
+  h.calls[2].resolve({ tried: 2, reached: 1 });
+  assert.equal((await next).body.push, 'on');
+  // The second is still going and the third reached a device: the hour is full again.
+  assert.equal((await e.s.post(lapsed({ body: 'MARKER more' }))).body.push, 'capped');
+  // A late answer that says push is off gives its slot back too.
+  h.calls[1].resolve({ tried: 0, reached: 0, off: true });
+  await settle();
+  const after = e.s.post(lapsed({ body: 'MARKER last' }));
+  await settle();
+  assert.equal(h.calls.length, 4);
+  h.calls[3].resolve({ tried: 2, reached: 2 });
+  assert.equal((await after).body.push, 'on');
+});
+
+test('the shared caps count only pushes that reached a device too: the hour\'s 3, the other kinds\' 2 and the day\'s 12', async () => {
+  // The hour: three down alerts that reach nobody, then a fourth that gets through.
+  const net = network();
+  const e = store({ push: net.push });
+  for (const title of ['d1', 'd2', 'd3']) assert.equal((await e.s.post(value({ title }))).body.devices.reached, 0);
+  net.up = true;
+  assert.deepEqual((await e.s.post(value({ title: 'd4' }))).body.devices, { tried: 2, reached: 2 }, 'the hour\'s 3 had room');
+  // Reached pushes still count: two more in the hour, then held by the shared cap.
+  assert.equal((await e.s.post(value({ title: 'd5' }))).body.push, 'on');
+  assert.equal((await e.s.post(value({ title: 'd6' }))).body.push, 'on');
+  assert.equal((await e.s.post(value({ title: 'd7' }))).body.push, 'capped');
+  assert.ok(e.logs.at(-1).endsWith(SHARED_LINE));
+  // Other kinds' share (2 an hour) the same way.
+  const onet = network();
+  const o = store({ push: onet.push });
+  for (const title of ['o1', 'o2']) await o.s.post(other({ title }));
+  onet.up = true;
+  assert.equal((await o.s.post(other({ title: 'o3' }))).body.devices.reached, 2);
+  // The day: thirteen alerts, one every half hour, all reaching nobody; the fourteenth
+  // gets through. Before the fix the thirteenth was held by the day's 12.
+  const dnet = network();
+  const d = store({ push: dnet.push });
+  for (let i = 0; i < 13; i++) {
+    d.c.t = T0 + i * 30 * MIN;
+    assert.equal((await d.s.post(value({ title: `day ${i}` }))).body.push, 'on');
+  }
+  dnet.up = true;
+  d.c.t = T0 + 13 * 30 * MIN;
+  assert.equal((await d.s.post(value({ title: 'day 13' }))).body.devices.reached, 2);
+  assert.equal(dnet.tries, 14);
+});
+
+test('two posts of one alert while its push is going can\'t both pass its cap: the slot is taken before the push goes (L3)', async () => {
+  const h = heldPush();
+  const e = store({ push: h.push });
+  const posts = [0, 1, 2].map(i => e.s.post(lapsed({ body: `MARKER ${i}` })));
+  await settle();
+  assert.equal(h.calls.length, 2, 'the third met the key\'s hour while the first two were still going');
+  for (const c of h.calls) c.resolve({ tried: 2, reached: 2 });
+  assert.deepEqual((await Promise.all(posts)).map(r => r.body.push), ['on', 'on', 'capped']);
+  // The shared hour the same way: three down alerts in flight, then a fourth is held.
+  const s = heldPush();
+  const f = store({ push: s.push });
+  const four = ['d1', 'd2', 'd3', 'd4'].map(title => f.s.post(value({ title })));
+  await settle();
+  assert.equal(s.calls.length, PUSH_PER_HOUR);
+  for (const c of s.calls) c.resolve({ tried: 2, reached: 2 });
+  assert.deepEqual((await Promise.all(four)).map(r => r.body.push), ['on', 'on', 'on', 'capped']);
+  // A slot whose push turns out off is given back: two in flight answer off, then the
+  // key pushes again.
+  const g = heldPush();
+  const k = store({ push: g.push });
+  const offs = [0, 1].map(i => k.s.post(lapsed({ body: `MARKER ${i}` })));
+  await settle();
+  for (const c of g.calls) c.resolve({ tried: 0, reached: 0, off: true });
+  assert.deepEqual((await Promise.all(offs)).map(r => r.body.push), ['off', 'off']);
+  const back = k.s.post(lapsed());
+  await settle();
+  assert.equal(g.calls.length, 3);
+  g.calls[2].resolve({ tried: 2, reached: 2 });
+  assert.equal((await back).body.push, 'on');
+});
+
 test('a clear ends the duplicate window too: the same post right after it is taken and pushed, not answered as a duplicate', async () => {
   const e = store({ push: 'record' });
   await e.s.post(value());

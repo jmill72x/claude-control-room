@@ -1044,6 +1044,13 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
     hour, 4 a day)`). A held push counts against nothing. A script that repeats one
     alert every 10 minutes all night therefore pushes at most twice an hour and 4 times
     a day, and not at all once it is acknowledged.
+  - *Only a push that got somewhere counts* (board 663c2264): both push caps count the
+    pushes that reached at least one device, and those still going. One that reached
+    nobody (a network failure, no device paired, a throw) counts against nothing, so a
+    watch that retries an unreached alert every 15 minutes through an hour's outage still
+    pushes as soon as the network is back. The intake's 10 an hour bounds how often a
+    broken push path is tried. A push's slot is taken before it goes, so two posts of
+    one alert while its push is going can't both get past the caps.
   - Duplicates and refusals are logged at most once a minute.
 - **A kill file.** `touch ~/.local/state/jarvis-os/local-alerts-off` stops every local
   alert's push at once, with no restart; the alerts are still taken and shown. Removing

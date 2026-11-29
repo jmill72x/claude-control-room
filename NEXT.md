@@ -6728,3 +6728,40 @@ shared log words, the caps raised to 3 or 12).
 
 **Go-live (after C&P):** the same one Control Room restart §62 and §63 need; no caller
 changes.
+
+## 65. Only a push that reached a device counts against the push caps (board 663c2264, P2, Ultron's 11-28 M1 and L3 on §64; staged 2026-11-28 on `jos/push-reached`, off main 42fc77b)
+
+Worktree `~/Projects/.worktrees/ccr-push-reached`, not committed. Server only, in
+`lib/local-alerts.mjs`; README "Limits, in memory" says the same.
+
+**The gap (M1).** Every push tried was counted, including one that reached no device:
+on a network failure `lib/chat-push.mjs` answers `{ tried: N, reached: 0 }` without
+throwing. The Jarvis watch retries an unreached alert every 15 minutes, so an hour-long
+outage spent the key's 2 an hour and then its 4 a day (and the shared 3 and 12) before
+Jeff got a single push.
+
+**The fix.** Each entry in `pushed` carries `reached`: null while the push is going, then
+the devices it reached (0 for a failure, a throw, push off or no device), set whenever
+the push answers, a late one included. `keyCapped` and both shared caps count only the
+entries that reached a device or are still going (`live`). No new limit: the intake's 10
+an hour still bounds how often a broken push path is tried.
+
+**L3 taken.** The caps were checked before the push's await and recorded after it, so two
+posts of one key while its push was going both passed. The slot is now taken right after
+the checks, with no await between, and settled by the push's answer.
+
+**Checked (2026-11-28).** `cd server && npm test` 2,133 of 2,133 (4 new tests), the
+local-alerts file under `TZ=Asia/Tokyo` too; `cd web && npm test` 418 of 418; oxlint
+printed nothing on the two files. The tests: four watch retries that reach nobody (one
+throws), then the fifth pushes, and the same over a day (four hourly, then the fifth);
+two pending pushes hold the key's hour, one ending late with nobody reached gives its
+slot back, a late "off" too; the shared hour (3), the other kinds' 2 and the day's 12
+count only reached pushes; three posts of one key in flight push twice, four down alerts
+in flight push three. Main's code fails all four; four mutants (the slot recorded after
+the await, the shared hour or the key's cap counting every try, the late answer ignored)
+are each caught.
+
+**Not verified:** a real outage against the push service.
+
+**Go-live (after C&P):** the same one Control Room restart §62 to §64 need; no caller
+changes.

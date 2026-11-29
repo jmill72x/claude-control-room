@@ -47,7 +47,9 @@
 //     (PUSH_RESERVE_HOUR, PUSH_RESERVE_DAY); an alert past them is shown and not pushed.
 //     Inside those, one alert (one key) pushes at most PUSH_PER_KEY_HOUR an hour and
 //     PUSH_PER_KEY_DAY a day, across its clears (board 95e175f6), so one that flaps
-//     can't use up the slots the other alerts share.
+//     can't use up the slots the other alerts share. All of these push caps count only
+//     pushes that reached a device or are still going (board 663c2264), so an outage
+//     its caller keeps retrying doesn't use them up before Jeff gets one.
 //   - "Jarvis is back" ends the down alerts (board 80bd2708; the 11-26 Overview kept
 //     "Jarvis is not answering" and its card 40 minutes after he answered). A
 //     "jarvis-down" alert goes from the strip, Needs you and the "Jarvis is down" card
@@ -236,7 +238,7 @@ const NO_DEVICES = Object.freeze({ tried: 0, reached: 0 });
 export function createLocalAlerts({ now = () => Date.now(), push = () => null, killed = () => false, isAcked = () => false, log = console.log, pushWaitMs = PUSH_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   const kept = new Map(); // key -> { key, id, kind, title, body, severity, since, at, sig, takenAt, last }
   const taken = [];       // { at, kind } for each alert taken in the last hour
-  const pushed = [];      // { at, kind, key } for each push tried in the last day
+  const pushed = [];      // { at, kind, key, reached } for each push tried in the last day
   let quietUntil = -Infinity;
   const prune = t => {
     for (const [key, a] of kept) if (t - a.at >= (a.severity === 'info' ? INFO_KEEP_MS : KEEP_MS)) kept.delete(key);
@@ -263,28 +265,46 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
     if (kind === 'jarvis-down') return true;
     return inWindow.filter(e => e.kind !== 'jarvis-down').length < cap - reserve;
   };
+  // A push's slot in `pushed` is taken before the push goes, with `reached` null, so a
+  // second post of the key while the first is still going meets the caps (Ultron's L3).
+  // When the push answers, however late, the slot gets the devices it reached (0 for
+  // push off or a throw). Only a slot that reached a device, or is still going, counts
+  // against the caps (board 663c2264): a push that reached nobody (a network failure, no
+  // device paired, push off, a throw) counts for nothing, so an outage that its caller
+  // retries every 15 minutes doesn't spend the key's day before one push gets through.
+  // The intake (PER_HOUR) still bounds how often a broken push path is tried.
+  const live = e => e.reached === null || e.reached > 0;
   // Whether this one alert (its key) has had its own pushes: PUSH_PER_KEY_HOUR in the
   // last hour or PUSH_PER_KEY_DAY in the last day. `pushed` outlives the entry (a clear,
   // a jarvis-back, the keep limit), so a key that flaps keeps its count.
   const keyCapped = (key, t) => {
-    const mine = pushed.filter(e => e.key === key);
+    const mine = pushed.filter(e => e.key === key && live(e));
     return mine.length >= PUSH_PER_KEY_DAY || mine.filter(e => t - e.at < HOUR_MS).length >= PUSH_PER_KEY_HOUR;
   };
+  const devicesOf = r => {
+    const tried = Number.isInteger(r?.tried) && r.tried > 0 ? r.tried : 0;
+    const reached = Number.isInteger(r?.reached) && r.reached > 0 ? Math.min(r.reached, tried) : 0;
+    return { tried, reached };
+  };
 
-  async function pushOut(alert) {
+  // Sends one alert and settles its `slot` (above) whenever the push answers.
+  async function pushOut(alert, slot) {
     const send = push();
-    if (typeof send !== 'function') return { push: 'off', devices: NO_DEVICES };
+    if (typeof send !== 'function') {
+      slot.reached = 0;
+      return { push: 'off', devices: NO_DEVICES };
+    }
     let timer = null;
     const late = new Promise(resolve => {
       timer = setTimer(() => resolve('late'), pushWaitMs);
       timer?.unref?.();
     });
+    const sending = Promise.resolve().then(() => send(alert));
+    sending.then(r => { slot.reached = r?.off ? 0 : devicesOf(r).reached; }, () => { slot.reached = 0; });
     try {
-      const r = await Promise.race([Promise.resolve().then(() => send(alert)), late]);
+      const r = await Promise.race([sending, late]);
       if (r === 'late') return { push: 'pending', devices: NO_DEVICES };
-      const tried = Number.isInteger(r?.tried) && r.tried > 0 ? r.tried : 0;
-      const reached = Number.isInteger(r?.reached) && r.reached > 0 ? Math.min(r.reached, tried) : 0;
-      return { push: r?.off ? 'off' : 'on', devices: { tried, reached } };
+      return { push: r?.off ? 'off' : 'on', devices: devicesOf(r) };
     } catch (err) {
       log(`local-alert: the push failed (${err?.code ?? err?.name ?? 'error'})`);
       return { push: 'failed', devices: NO_DEVICES };
@@ -346,13 +366,16 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
     else if (keyCapped(key, t)) {
       out = { push: 'capped', devices: NO_DEVICES };
       capWords = `not pushed: over this alert's own push limit (${PUSH_PER_KEY_HOUR} an hour, ${PUSH_PER_KEY_DAY} a day)`;
-    } else if (!room(pushed.filter(e => t - e.at < HOUR_MS), PUSH_PER_HOUR, PUSH_RESERVE_HOUR, value.kind) || !room(pushed, PUSH_PER_DAY, PUSH_RESERVE_DAY, value.kind)) {
+    } else if (!room(pushed.filter(e => live(e) && t - e.at < HOUR_MS), PUSH_PER_HOUR, PUSH_RESERVE_HOUR, value.kind) || !room(pushed.filter(live), PUSH_PER_DAY, PUSH_RESERVE_DAY, value.kind)) {
       out = { push: 'capped', devices: NO_DEVICES };
     } else {
+      // The slot is taken here, with no await since the checks above, and settled by
+      // pushOut (see `live`).
+      const slot = { at: t, kind: value.kind, key, reached: null };
+      pushed.push(slot);
       // A "jarvis-down" alert's push ends with the line that brings him back (fixed words,
       // never cut: lib/chat-push.mjs, alertPayload's tail; board 98a30b15).
-      out = await pushOut({ title: entry.title, body: entry.body, severity: entry.severity, ...(entry.kind === 'jarvis-down' ? { tail: RECOVER_LINE } : {}) });
-      if (out.push !== 'off') pushed.push({ at: t, kind: value.kind, key });
+      out = await pushOut({ title: entry.title, body: entry.body, severity: entry.severity, ...(entry.kind === 'jarvis-down' ? { tail: RECOVER_LINE } : {}) }, slot);
     }
     // The entry may have been replaced by a newer post while the push went out.
     if (kept.get(key) === entry) entry.last = out;
