@@ -18,7 +18,7 @@ const MIN = 60e3, HOUR = 60 * MIN;
 const T0 = 1794380000000;
 const v = over => checkLocalAlert({ title: 'Inventlead is not answering', body: 'x', severity: 'critical', kind: 'jarvis-down', ...over }).value;
 const clock = (t = T0) => { const c = { t, now: () => c.t }; return c; };
-const store = (c = clock()) => { const logs = []; const pushed = []; return { c, logs, pushed, s: createLocalAlerts({ now: c.now, log: l => logs.push(l), push: () => a => { pushed.push(a); return { tried: 1, reached: 1 }; } }) }; };
+const store = (c = clock()) => { const logs = []; const pushed = []; return { c, logs, pushed, s: createLocalAlerts({ now: c.now, mono: c.now, log: l => logs.push(l), push: () => a => { pushed.push(a); return { tried: 1, reached: 1 }; } }) }; };
 
 test('the kinds: jarvis-back is taken; an info alert is shown an hour', () => {
   assert.deepEqual(LOCAL_KINDS, ['jarvis-down', 'jarvis-back', 'other']);

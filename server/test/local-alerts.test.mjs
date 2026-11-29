@@ -137,11 +137,13 @@ test('proxyHeaderOf names the first proxy header a request carries, empty ones i
 const value = (over = {}) => checkLocalAlert({ title: 'Jarvis failed to start', body: 'MARKER the bot token is missing', severity: 'critical', kind: 'jarvis-down', ...over }).value;
 const other = (over = {}) => value({ kind: 'other', severity: 'warning', ...over });
 // `push`: null (off), 'record' (every device reached), 'none' (tried, reached nobody), or a function.
+// One fake clock is both the wall and the monotonic clock, unless it has its own `mono`
+// (the clock-jump tests).
 const store = ({ c = clockAt(), push = null, killed = () => false, isAcked = () => false, pushWaitMs, setTimer, clearTimer } = {}) => {
   const logs = [];
   const pushed = [];
   const s = createLocalAlerts({
-    now: c.now, log: l => logs.push(l), killed, isAcked,
+    now: c.now, mono: c.mono ?? c.now, log: l => logs.push(l), killed, isAcked,
     push: () => push === null ? null
       : push === 'record' ? (a => { pushed.push(a); return { tried: 2, reached: 2 }; })
       : push === 'none' ? (a => { pushed.push(a); return { tried: 2, reached: 0 }; })
@@ -271,7 +273,7 @@ test('pushes are capped below the intake, 3 an hour and 12 a day, with jarvis-do
   // With push off nothing is counted against the caps: once it is on, the pushes go.
   let send = null;
   const c = clockAt();
-  const offLater = createLocalAlerts({ now: c.now, log: () => {}, push: () => send });
+  const offLater = createLocalAlerts({ now: c.now, mono: c.now, log: () => {}, push: () => send });
   for (let i = 0; i < 5; i++) assert.equal((await offLater.post(other({ title: `x${i}` }))).body.push, 'off');
   send = () => ({ tried: 1, reached: 1 });
   assert.equal((await offLater.post(other({ title: 'y1' }))).body.push, 'on');
@@ -604,7 +606,7 @@ test('the "cleared" line is logged at most once a minute, and the clears held in
     clearTimer: t => { if (t) cleared.push(t); }
   });
   const line = `local-alert: jarvis-down alert ${ID} cleared (its caller says the condition ended)`;
-  const count = n => `local-alert: ${n} more clear${n === 1 ? '' : 's'} in the last minute, not logged one by one`;
+  const count = n => `local-alert: ${n} more clear${n === 1 ? '' : 's'} in the last minute, not logged one by one: jarvis-down ${ID} (${n})`;
   const loop = async n => { for (let i = 0; i < n; i++) { await e.s.post(value()); assert.equal(e.s.clear({ key: KEY }).body.cleared, true); } };
   const clearLines = () => e.logs.filter(l => l.includes(' clear'));
   // One clear alone: its line, and no timer.
@@ -638,6 +640,144 @@ test('the "cleared" line is logged at most once a minute, and the clears held in
   assert.deepEqual(clearLines(), [line, count(500), line, count(1), line]);
   // The posts still push each time the caps allow: the throttle is the log's only.
   assert.ok(e.pushed.length >= 2);
+});
+
+// ---- Ultron's 11-28 L2 on §63/§64: the count names its alerts, close flushes it, the windows are monotonic ----
+
+const fakeTimers = () => {
+  const timers = [];
+  return {
+    timers,
+    clearOnes: () => timers.filter(t => t.ms !== PUSH_WAIT_MS),
+    setTimer: (fn, ms) => { const t = { fn, ms, unref() {} }; timers.push(t); return t; },
+    clearTimer: t => { if (t) t.cleared = true; }
+  };
+};
+
+test('the clears\' count line names the kind, id and count of the first five alerts held, in order, and how many were of others (L2)', async () => {
+  const ft = fakeTimers();
+  const e = store({ push: 'record', setTimer: ft.setTimer, clearTimer: ft.clearTimer });
+  const alerts = [
+    value({ title: 'Jarvis failed to start' }), other({ title: 'Routine A failed' }), other({ title: 'Routine B failed' }),
+    value({ title: 'Jarvis start died' }), other({ title: 'Routine C failed' }), other({ title: 'Routine D failed' }), other({ title: 'Routine E failed' })
+  ];
+  const idOf = v => alertKey(v.kind, v.title).split(':')[2];
+  const postClear = async v => { await e.s.post(v); assert.equal(e.s.clear({ key: alertKey(v.kind, v.title) }).body.cleared, true); };
+  await postClear(alerts[0]); // the minute's logged line
+  // Held: the first again twice, then each of the others once, the sixth and seventh twice.
+  for (const v of [alerts[0], alerts[0], alerts[1], alerts[2], alerts[3], alerts[4], alerts[5], alerts[6], alerts[5], alerts[6]]) await postClear(v);
+  const clearLines = () => e.logs.filter(l => / clear/.test(l));
+  assert.equal(clearLines().length, 1);
+  ft.clearOnes()[0].fn();
+  assert.equal(clearLines()[1], `local-alert: 10 more clears in the last minute, not logged one by one: jarvis-down ${idOf(alerts[0])} (2), other ${idOf(alerts[1])} (1), other ${idOf(alerts[2])} (1), jarvis-down ${idOf(alerts[3])} (1), other ${idOf(alerts[4])} (1); 4 of them for other alerts`);
+  for (const l of e.logs) assert.ok(!l.includes('Routine') && !l.includes('MARKER'), 'never the title or body');
+  // The next minute's count names only its own.
+  e.c.t += MIN;
+  await postClear(alerts[6]);
+  await postClear(alerts[6]);
+  ft.clearOnes().at(-1).fn();
+  assert.equal(clearLines().at(-1), `local-alert: 1 more clear in the last minute, not logged one by one: other ${idOf(alerts[6])} (1)`);
+});
+
+test('close() logs a held clear count at once and drops its timer; with nothing held it logs nothing (L2)', async () => {
+  const ft = fakeTimers();
+  const e = store({ push: 'record', setTimer: ft.setTimer, clearTimer: ft.clearTimer });
+  e.s.close();
+  assert.deepEqual(e.logs, [], 'nothing held, nothing logged');
+  for (let i = 0; i < 3; i++) { await e.s.post(value()); e.s.clear({ key: KEY }); }
+  const before = e.logs.length;
+  e.s.close();
+  assert.deepEqual(e.logs.slice(before), [`local-alert: 2 more clears in the last minute, not logged one by one: jarvis-down ${ID} (2)`]);
+  assert.equal(ft.clearOnes()[0].cleared, true, 'the minute\'s timer is dropped');
+  e.s.close();
+  ft.clearOnes()[0].fn();
+  assert.equal(e.logs.length, before + 1, 'logged once, not again by a second close or the timer');
+});
+
+// A wall clock (`t`) and a monotonic one (`m`) that the test moves apart.
+const twoClocks = () => {
+  const c = { t: T0, m: 1e6, now: () => c.t, mono: () => c.m };
+  return c;
+};
+
+test('the push caps run on the monotonic clock: a wall clock set forward doesn\'t open them, one set back doesn\'t hold them shut (L2)', async () => {
+  const c = twoClocks();
+  const e = store({ c, push: 'record' });
+  const flap = async () => { const r = await e.s.post(lapsed()); e.s.clear({ key: alertKey('jarvis-down', LAPSED) }); return r.body.push; };
+  assert.equal(await flap(), 'on');
+  c.m += MIN; c.t += MIN;
+  assert.equal(await flap(), 'on');
+  c.m += MIN; c.t += MIN;
+  assert.equal(await flap(), 'capped', 'the key\'s 2 an hour');
+  // The wall clock jumps two hours ahead; a minute passes.
+  c.t += 2 * HOUR_MS; c.m += MIN;
+  assert.equal(await flap(), 'capped', 'still the same hour');
+  // Then three hours back; an hour has passed since the first push.
+  c.t -= 3 * HOUR_MS; c.m = 1e6 + HOUR_MS;
+  assert.equal(await flap(), 'on', 'the first push\'s hour is over');
+  // By default the windows run on performance.now, not Date.now: Date.now moved two hours on opens nothing.
+  const realNow = Date.now;
+  let wallT = T0;
+  Date.now = () => wallT;
+  try {
+    const d = createLocalAlerts({ log: () => {}, push: () => () => ({ tried: 1, reached: 1 }) });
+    const dflap = async () => { const r = await d.post(lapsed()); d.clear({ key: alertKey('jarvis-down', LAPSED) }); return r.body.push; };
+    assert.deepEqual([await dflap(), await dflap(), await dflap()], ['on', 'on', 'capped']);
+    wallT += 2 * HOUR_MS;
+    assert.equal(await dflap(), 'capped', 'a wall clock moved on opens nothing');
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('a duplicate counts as the alert seen again, so a repeated one is kept a day from its last repeat (L2)', async () => {
+  const e = store({ push: 'record' });
+  await e.s.post(value());
+  e.c.t += 9 * MIN;
+  assert.equal((await e.s.post(value())).body.duplicate, true);
+  assert.deepEqual(e.s.view(T0 + KEEP_MS + MIN).map(a => a.key), [KEY], 'a day after the first post, kept');
+  assert.deepEqual(e.s.view(T0 + 9 * MIN + KEEP_MS).map(a => a.key), [], 'a day after the duplicate, gone');
+});
+
+test('the intake\'s Retry-After, the duplicate window and the keep time run on the monotonic clock too (L2)', async () => {
+  const c = twoClocks();
+  const e = store({ c, push: 'record' });
+  // Duplicate window: the wall says 11 minutes, a minute has passed: still a duplicate.
+  await e.s.post(value());
+  c.t += 11 * MIN; c.m += MIN;
+  assert.equal((await e.s.post(value())).body.duplicate, true);
+  // The wall goes back an hour, 11 minutes have passed: taken again, not a duplicate.
+  c.t -= HOUR_MS; c.m += 10 * MIN;
+  const again = await e.s.post(value());
+  assert.equal(again.body.duplicate, undefined);
+  // Keep time: the wall jumps a day and more; the entry, and the instance an ack is keyed on, stay.
+  c.t += KEEP_MS + HOUR_MS; c.m += MIN;
+  assert.deepEqual(e.s.view().map(a => [a.key, a.since]), [[KEY, T0]], 'kept, its since the first raise');
+  assert.deepEqual(e.s.view(c.t).map(a => a.key), [KEY], 'a view as of now is the same');
+  assert.deepEqual(e.s.view(c.t + KEEP_MS).map(a => a.key), [], 'a view a day on prunes it');
+  // Intake: the other kinds' 8 taken, the wall then set back an hour: Retry-After is the hour left, not two.
+  const f = twoClocks();
+  const g = store({ c: f, push: null });
+  for (let i = 0; i < PER_HOUR - JARVIS_DOWN_RESERVE; i++) assert.equal((await g.s.post(other({ title: `r${i}` }))).status, 200);
+  f.t -= HOUR_MS;
+  const over = await g.s.post(other({ title: 'one more' }));
+  assert.equal(over.status, 429);
+  assert.equal(over.headers['Retry-After'], '3600');
+});
+
+test('the clear\'s once-a-minute lines run on the monotonic clock: a wall clock set forward doesn\'t let a loop log every clear (L2)', async () => {
+  const ft = fakeTimers();
+  const c = twoClocks();
+  const e = store({ c, push: 'record', setTimer: ft.setTimer, clearTimer: ft.clearTimer });
+  for (let i = 0; i < 3; i++) {
+    await e.s.post(value());
+    e.s.clear({ key: KEY });
+    e.s.clear({ key: KEY }); // a no-op
+    c.t += 2 * MIN; c.m += 1e3;
+  }
+  assert.equal(e.logs.filter(l => / cleared \(/.test(l)).length, 1, 'one "cleared" line in the minute');
+  assert.equal(e.logs.filter(l => /not raised/.test(l)).length, 1, 'one no-op line in the minute');
+  assert.equal(ft.clearOnes()[0].ms, 59e3, 'the count\'s timer runs to the end of the monotonic minute (a second in)');
 });
 
 test('a clear leaves the push caps and pushes nothing, so a condition that flaps still pushes at most its hour\'s share', async () => {
@@ -1502,4 +1642,7 @@ test('server.mjs: the ingest socket\'s handler gets onLocalAlert, the TCP handle
   assert.match(src, /const onLocalAlertClear = value => localAlerts\.clear\(value\);/);
   const clears = src.split('\n').filter(l => /\bonLocalAlertClear\b/.test(l) && !/^\s*\/\//.test(l));
   assert.equal(clears.length, 2, 'the clear\'s definition and the socket\'s handler');
+  // A held clear count is logged as the process exits (Ultron's 11-28 L2), on 'exit' only:
+  // nothing in the server catches a signal (test/heal-restart.test.mjs, L8).
+  assert.match(src, /\nprocess\.on\('exit', \(\) => localAlerts\.close\(\)\);/);
 });

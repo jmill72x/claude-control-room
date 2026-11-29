@@ -70,6 +70,12 @@
 //     PUSH_PER_KEY_DAY a day, and the other alerts keep the rest of the shared caps.
 //   - A kill file: `local-alerts-off` in the state folder (`killed()`, checked on every
 //     post). While it is there an alert is shown and never pushed.
+//   - Its windows (the duplicate window, the intake and push caps, how long an entry is
+//     kept, the log's once a minute) run on a monotonic clock (`mono`, Ultron's 11-28 L2),
+//     so a wall clock set back doesn't hold the caps shut for the hour it went back, and
+//     one set forward doesn't open them early or forget an acked alert's instance. What
+//     a person or an ack reads (`since`, `at`) and resolveDown's "raised before the
+//     lead's message" stay on the wall clock: those are times, not durations.
 //   - Kept in memory only, at most KEEP_MAX. The body is never logged or written to a
 //     file: the log line names the alert's id, kind and severity and the push's counts.
 //     The notifier's file (data/notified.json) never sees these alerts, and neither do
@@ -230,25 +236,31 @@ export const alertKey = (kind, title) => `local:${kind}:${createHash('sha256').u
 
 const NO_DEVICES = Object.freeze({ tried: 0, reached: 0 });
 
+// How many alerts the clears' count line names (clear, below); the rest are a number.
+export const CLEAR_COUNT_NAMES = 5;
+
 // The store and the route's work. `push()` returns the push service's `localAlert`
 // (lib/chat-push.mjs) or null while the chat or push is off; it is asked on each post,
 // because the chat starts after the routes are made. `killed()` says whether the kill
 // file is there; `isAcked(alert)` (may be async) whether an active ack covers the alert
 // as the page sees it ({ key, kind, since }). A failure of either reads as "no".
-export function createLocalAlerts({ now = () => Date.now(), push = () => null, killed = () => false, isAcked = () => false, log = console.log, pushWaitMs = PUSH_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
-  const kept = new Map(); // key -> { key, id, kind, title, body, severity, since, at, sig, takenAt, last }
-  const taken = [];       // { at, kind } for each alert taken in the last hour
-  const pushed = [];      // { at, kind, key, reached } for each push tried in the last day
+// `now()` is the wall clock (the times shown and acked); `mono()` a monotonic one in ms,
+// for every window (above). A test that moves one fake clock passes it as both.
+export function createLocalAlerts({ now = () => Date.now(), mono = () => performance.now(), push = () => null, killed = () => false, isAcked = () => false, log = console.log, pushWaitMs = PUSH_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  // Every `m`, `seen` and `takenAt` below is on `mono`; `since` and `at` on `now`.
+  const kept = new Map(); // key -> { key, id, kind, title, body, severity, since, at, seen, sig, takenAt, last }
+  const taken = [];       // { m, kind } for each alert taken in the last hour
+  const pushed = [];      // { m, kind, key, reached } for each push tried in the last day
   let quietUntil = -Infinity;
-  const prune = t => {
-    for (const [key, a] of kept) if (t - a.at >= (a.severity === 'info' ? INFO_KEEP_MS : KEEP_MS)) kept.delete(key);
-    while (taken.length && t - taken[0].at >= HOUR_MS) taken.shift();
-    while (pushed.length && t - pushed[0].at >= DAY_MS) pushed.shift();
+  const prune = m => {
+    for (const [key, a] of kept) if (m - a.seen >= (a.severity === 'info' ? INFO_KEEP_MS : KEEP_MS)) kept.delete(key);
+    while (taken.length && m - taken[0].m >= HOUR_MS) taken.shift();
+    while (pushed.length && m - pushed[0].m >= DAY_MS) pushed.shift();
   };
   // A refusal or duplicate is logged at most once a minute, so a loop doesn't fill the log.
-  const logQuietly = (t, line) => {
-    if (t < quietUntil) return;
-    quietUntil = t + 60e3;
+  const logQuietly = (m, line) => {
+    if (m < quietUntil) return;
+    quietUntil = m + 60e3;
     log(line);
   };
   const ask = async (fn, arg) => {
@@ -277,9 +289,9 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
   // Whether this one alert (its key) has had its own pushes: PUSH_PER_KEY_HOUR in the
   // last hour or PUSH_PER_KEY_DAY in the last day. `pushed` outlives the entry (a clear,
   // a jarvis-back, the keep limit), so a key that flaps keeps its count.
-  const keyCapped = (key, t) => {
+  const keyCapped = (key, m) => {
     const mine = pushed.filter(e => e.key === key && live(e));
-    return mine.length >= PUSH_PER_KEY_DAY || mine.filter(e => t - e.at < HOUR_MS).length >= PUSH_PER_KEY_HOUR;
+    return mine.length >= PUSH_PER_KEY_DAY || mine.filter(e => m - e.m < HOUR_MS).length >= PUSH_PER_KEY_HOUR;
   };
   const devicesOf = r => {
     const tried = Number.isInteger(r?.tried) && r.tried > 0 ? r.tried : 0;
@@ -315,11 +327,11 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
 
   // The entry for this alert, made or brought up to date: `since` stays the first time
   // it was raised, everything else is this post's. The oldest entry goes past KEEP_MAX.
-  function remember(value, key, sig, t) {
+  function remember(value, key, sig, t, m) {
     const before = kept.get(key);
     const entry = {
       key, id: key.slice(key.lastIndexOf(':') + 1), kind: value.kind, title: value.title, body: value.body, severity: value.severity,
-      since: before ? before.since : t, at: t, sig, takenAt: before?.takenAt ?? null, last: before?.last ?? null
+      since: before ? before.since : t, at: t, seen: m, sig, takenAt: before?.takenAt ?? null, last: before?.last ?? null
     };
     kept.delete(key);
     kept.set(key, entry);
@@ -332,46 +344,48 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
   // Takes a checked alert (checkLocalAlert's value). Answers `{ status, body, headers? }`.
   async function post(value) {
     const t = now();
-    prune(t);
+    const m = mono();
+    prune(m);
     const key = alertKey(value.kind, value.title);
     const sig = JSON.stringify([value.severity, value.body]);
     const before = kept.get(key);
     // A duplicate only of one whose push reached a device: one that reached nobody is
     // taken again, so it gets another try.
     // (An entry never taken, made only by a refusal below, has no push that reached anyone.)
-    if (before && before.sig === sig && t - before.takenAt < DEDUPE_MS && (before.last?.devices.reached ?? 0) > 0) {
+    if (before && before.sig === sig && m - before.takenAt < DEDUPE_MS && (before.last?.devices.reached ?? 0) > 0) {
       before.at = t;
-      logQuietly(t, `local-alert: a duplicate of ${before.id} within ${DEDUPE_MS / 60e3} minutes, not pushed again`);
+      before.seen = m;
+      logQuietly(m, `local-alert: a duplicate of ${before.id} within ${DEDUPE_MS / 60e3} minutes, not pushed again`);
       return { status: 200, body: { ok: true, id: before.id, key, duplicate: true, push: before.last.push, devices: { ...before.last.devices } } };
     }
-    const entry = remember(value, key, sig, t);
+    const entry = remember(value, key, sig, t, m);
     if (value.kind === 'jarvis-back') resolveDown(t, 'a jarvis-back alert came');
     const withheld = value.withheld?.length ? { withheld: value.withheld } : {};
     if (!room(taken, PER_HOUR, JARVIS_DOWN_RESERVE, value.kind)) {
       const oldest = taken.find(e => value.kind === 'jarvis-down' || e.kind !== 'jarvis-down') ?? taken[0];
-      const wait = Math.max(1, Math.ceil((oldest.at + HOUR_MS - t) / 1000));
-      logQuietly(t, `local-alert: over the hour's limit (${PER_HOUR}, ${JARVIS_DOWN_RESERVE} kept for jarvis-down); alerts are shown, not pushed`);
+      const wait = Math.max(1, Math.ceil((oldest.m + HOUR_MS - m) / 1000));
+      logQuietly(m, `local-alert: over the hour's limit (${PER_HOUR}, ${JARVIS_DOWN_RESERVE} kept for jarvis-down); alerts are shown, not pushed`);
       return {
         status: 429,
         body: { error: `at most ${PER_HOUR} local alerts an hour (${PER_HOUR - JARVIS_DOWN_RESERVE} for kinds other than jarvis-down); it is shown on the page but not pushed; try again in ${wait} s`, id: entry.id, key, shown: true, ...withheld },
         headers: { 'Retry-After': String(wait) }
       };
     }
-    taken.push({ at: t, kind: value.kind });
-    entry.takenAt = t;
+    taken.push({ m, kind: value.kind });
+    entry.takenAt = m;
     let out;
     let capWords = `not pushed: over the push limit (${PUSH_PER_HOUR} an hour, ${PUSH_PER_DAY} a day)`;
     if (await ask(isAcked, view1(entry))) out = { push: 'acked', devices: NO_DEVICES };
     else if (await ask(killed)) out = { push: 'killed', devices: NO_DEVICES };
-    else if (keyCapped(key, t)) {
+    else if (keyCapped(key, m)) {
       out = { push: 'capped', devices: NO_DEVICES };
       capWords = `not pushed: over this alert's own push limit (${PUSH_PER_KEY_HOUR} an hour, ${PUSH_PER_KEY_DAY} a day)`;
-    } else if (!room(pushed.filter(e => live(e) && t - e.at < HOUR_MS), PUSH_PER_HOUR, PUSH_RESERVE_HOUR, value.kind) || !room(pushed.filter(live), PUSH_PER_DAY, PUSH_RESERVE_DAY, value.kind)) {
+    } else if (!room(pushed.filter(e => live(e) && m - e.m < HOUR_MS), PUSH_PER_HOUR, PUSH_RESERVE_HOUR, value.kind) || !room(pushed.filter(live), PUSH_PER_DAY, PUSH_RESERVE_DAY, value.kind)) {
       out = { push: 'capped', devices: NO_DEVICES };
     } else {
       // The slot is taken here, with no await since the checks above, and settled by
       // pushOut (see `live`).
-      const slot = { at: t, kind: value.kind, key, reached: null };
+      const slot = { m, kind: value.kind, key, reached: null };
       pushed.push(slot);
       // A "jarvis-down" alert's push ends with the line that brings him back (fixed words,
       // never cut: lib/chat-push.mjs, alertPayload's tail; board 98a30b15).
@@ -394,9 +408,11 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
 
   // The alerts as the strip and Needs you take them (lib/alerts.mjs's shape), the one
   // seen last first. `since` is the instance an ack is keyed on (lib/acks.mjs); `at` is
-  // when it was last raised.
-  function view(t = now()) {
-    prune(t);
+  // when it was last raised. `t` (a wall time, as the routes pass it) is taken as that
+  // far from now on the monotonic clock, so a view "as of an hour on" still prunes an
+  // hour on.
+  function view(t) {
+    prune(t === undefined ? mono() : mono() + (t - now()));
     return [...kept.values()].reverse().map(view1);
   }
 
@@ -423,45 +439,65 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
   // Both lines are logged at most once a minute, so a buggy loop can't fill the log: the
   // no-op line drops its repeats, and the "cleared" line counts its repeats and logs the
   // count as one line when its minute ends (a timer, made only when there is a repeat).
+  // The count names which alerts were cleared (Ultron's 11-28 L2): the kind, id and
+  // count of the first CLEAR_COUNT_NAMES alerts held, in the order they came, and how
+  // many clears were of others, so a loop that clears several alerts is still traceable.
+  // close() logs a count still held, for the server's exit.
   let clearQuietUntil = -Infinity;
   let clearedUntil = -Infinity;
   let clearedHeld = 0;
+  const heldNames = new Map(); // key -> { kind, id, n }, at most CLEAR_COUNT_NAMES
+  let heldOthers = 0;
   let clearedTimer = null;
   const flushCleared = () => {
     if (clearedTimer !== null) clearTimer(clearedTimer);
     clearedTimer = null;
-    if (clearedHeld > 0) log(`local-alert: ${clearedHeld} more clear${clearedHeld === 1 ? '' : 's'} in the last minute, not logged one by one`);
+    if (clearedHeld > 0) {
+      const names = [...heldNames.values()].map(h => `${h.kind} ${h.id} (${h.n})`).join(', ');
+      const others = heldOthers > 0 ? `; ${heldOthers} of them for other alerts` : '';
+      log(`local-alert: ${clearedHeld} more clear${clearedHeld === 1 ? '' : 's'} in the last minute, not logged one by one: ${names}${others}`);
+    }
     clearedHeld = 0;
+    heldNames.clear();
+    heldOthers = 0;
   };
-  const logCleared = (t, line) => {
-    if (t >= clearedUntil) {
+  const logCleared = (m, a, line) => {
+    if (m >= clearedUntil) {
       flushCleared(); // a count the timer has not logged yet comes first
-      clearedUntil = t + 60e3;
+      clearedUntil = m + 60e3;
       log(line);
       return;
     }
     clearedHeld++;
+    const named = heldNames.get(a.key);
+    if (named) named.n++;
+    else if (heldNames.size < CLEAR_COUNT_NAMES) heldNames.set(a.key, { kind: a.kind, id: a.id, n: 1 });
+    else heldOthers++;
     if (clearedTimer === null) {
-      clearedTimer = setTimer(flushCleared, Math.max(0, clearedUntil - t));
+      clearedTimer = setTimer(flushCleared, Math.max(0, clearedUntil - m));
       clearedTimer?.unref?.();
     }
   };
   function clear({ key } = {}) {
-    const t = now();
-    prune(t);
+    const m = mono();
+    prune(m);
     const id = typeof key === 'string' ? key.slice(key.lastIndexOf(':') + 1) : '';
     const a = typeof key === 'string' ? kept.get(key) : undefined;
     if (!a) {
-      if (t >= clearQuietUntil) {
-        clearQuietUntil = t + 60e3;
+      if (m >= clearQuietUntil) {
+        clearQuietUntil = m + 60e3;
         log(`local-alert: a clear for ${id}, which is not raised; nothing to do`);
       }
       return { status: 200, body: { ok: true, id, key, cleared: false } };
     }
     kept.delete(key);
-    logCleared(t, `local-alert: ${a.kind} alert ${a.id} cleared (its caller says the condition ended)`);
+    logCleared(m, a, `local-alert: ${a.kind} alert ${a.id} cleared (its caller says the condition ended)`);
     return { status: 200, body: { ok: true, id, key, cleared: true } };
   }
 
-  return { post, view, resolveDown, clear };
+  // The server is going: a count still held is logged now, not lost with the process
+  // (Ultron's 11-28 L2). Synchronous, so it can run in an 'exit' handler (server.mjs).
+  const close = () => flushCleared();
+
+  return { post, view, resolveDown, clear, close };
 }

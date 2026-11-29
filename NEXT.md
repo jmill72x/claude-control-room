@@ -6765,3 +6765,60 @@ are each caught.
 
 **Go-live (after C&P):** the same one Control Room restart §62 to §64 need; no caller
 changes.
+
+## 66. Ultron's 11-28 lows on the clear and the per-key cap: a count line that names its alerts, a flush at exit, monotonic windows (board 1dc970a4, P3, L2 and L3 on 715f633 and 42fc77b; staged 2026-11-28 on `jos/alert-lows-2`, off main 313455c)
+
+Worktree `~/Projects/.worktrees/ccr-alert-lows-2`, not committed. Server only:
+`lib/local-alerts.mjs`, one line in `server.mjs`; README "Its condition ended: the
+clear" and "Limits, in memory" say the same.
+
+- **The count line names its alerts.** §63's `N more clears in the last minute, not
+  logged one by one` said nothing of which alerts. It now ends with the kind, id and
+  count of the first 5 alerts held, in the order they came, then how many clears were
+  of others: `…: jarvis-down <id> (11), other <id> (1); 4 of them for other alerts`.
+  Bounded (5 names, then a number), still two lines a minute at most; never the title.
+  I took Ultron's first option over "about 5 full lines a minute", which would have
+  kept the count line nameless past the fifth.
+- **A held count is logged at exit.** The store has `close()`, and `server.mjs` runs it
+  on `process.on('exit')`: the watchdog's `process.exit(1)`, the listener closing and
+  an uncaught exception all log the count (checked in a real process). **Not on
+  SIGTERM**, which is how launchd stops and restarts the service: nothing in the server
+  catches a signal, and `test/heal-restart.test.mjs` (the self-heal restart's L8) pins that so a
+  restart ends the process at once. A count held at that moment (at most a minute of a
+  clear loop's repeats, after its first line was logged) is lost. Catching SIGTERM to
+  flush and re-raise is the other way; it changes that guard, so it is a question for
+  Ultron and Jeff, not done here.
+- **Monotonic windows.** Every window (the duplicate window, the intake and push caps,
+  the keep time, the once-a-minute log lines and the count's timer delay) runs on
+  `mono` (default `performance.now()`). Before, a wall clock set back an hour held the
+  caps shut for an extra hour and kept duplicates answering; one set forward opened the
+  caps and forgot an acked alert's instance (so its repeat pushed again). What a person
+  or an ack reads (`since`, `at`) and resolveDown's "raised before the lead's message"
+  stay on the wall clock. `view(t)` still takes a wall time (the routes pass one) and
+  reads it as that far from now. Tests that move one fake clock pass it as both `now`
+  and `mono`.
+- **L3, the race: already closed by §65 (313455c), not redone.** The slot is taken with
+  no await between the cap checks and `pushed.push`, and a push that is off, throws or
+  reaches nobody settles to `reached: 0`, which counts for nothing (the give-back).
+  Checked: §65's "two posts of one alert while its push is going can't both pass its
+  cap" and "a push still going counts until it answers" fail on 42fc77b's lib and pass
+  here.
+
+**Checked (2026-11-28).** `cd server && npm test` 2,139 of 2,139 (6 new tests, §63's
+count test updated, the wiring test pins the exit handler), and `TZ=Asia/Tokyo` 2,139
+of 2,139. Server only, so no web run. oxlint on the changed files: one warning, at
+`server.mjs` 163, which is main's. Main's lib (313455c) fails all 5 new L2 tests that
+test old behaviour, plus the wiring and updated count tests (the sixth new test, a
+duplicate keeps its entry a day from its last repeat, guards the new `seen` field and
+passes on main too). Mutants over a scratch copy: 14 caught, 0 missed, a baseline
+passing (the names dropped, not capped, or kept past the flush, the others count kept,
+the count left out, close doing nothing, no exit handler, the default `mono` being
+Date.now, the post or the clear on the wall clock, the keep time on the wall, `view`
+ignoring its time or taking it as monotonic, a duplicate not refreshing `seen`). A real
+process: `process.exit` and a throw log the count; SIGTERM (exit 143) does not.
+
+**Not verified:** the live log (needs a restart and a real clear loop), and a real
+wall-clock step on the mini.
+
+**Go-live (after C&P):** one Control Room restart (server only), with no agent runs
+going; no caller changes.

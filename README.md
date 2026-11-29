@@ -1006,9 +1006,13 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
   same post right after a clear is taken, not answered as a duplicate. The log names the
   id and kind (`local-alert: jarvis-down alert <id> cleared (its caller says the
   condition ended)`), never the title, at most once a minute: the clears after it in
-  that minute are logged as one line when the minute ends (`local-alert: 12 more clears
-  in the last minute, not logged one by one`), so a post-then-clear loop can't fill the
-  log. A clear that found nothing is logged at most once a minute. A notification already on a phone
+  that minute are logged as one line when the minute ends, naming the kind, id and count
+  of the first 5 alerts held and how many clears were of others (`local-alert: 12 more
+  clears in the last minute, not logged one by one: jarvis-down <id> (11), other <id>
+  (1)`), so a post-then-clear loop can't fill the log and is still traceable. A count
+  still held when the process exits (the watchdog's exit, the listener closing, a crash)
+  is logged then; one held at launchd's SIGTERM (a restart) is lost, because nothing in
+  the server catches a signal. A clear that found nothing is logged at most once a minute. A notification already on a phone
   stays there: Web Push has no recall.
 
 **What keeps it narrow:**
@@ -1024,7 +1028,11 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
   `Tailscale-User-*`, `Tailscale-Funnel-Request`, `Tailscale-Headers-Info`), even empty,
   before reading it, so a forwarder put in front of the socket can't pass a tailnet
   request through. The log line names the header, never its value.
-- **Limits, in memory** (a restart starts them again):
+- **Limits, in memory** (a restart starts them again). Every window below, and how long
+  an alert is kept, runs on a monotonic clock, so a wall clock set back or forward
+  (a bad NTP step) neither holds a cap shut for the hour it went back nor opens it, or
+  forgets an acknowledged alert, early. The times shown and acknowledged (`since`, `at`)
+  are wall-clock times:
   - *Duplicates:* the same kind, title, severity and body within 10 minutes of the post
     that was taken is a duplicate, answered with that post's push outcome, only when that
     push reached a device. One that reached nobody (push off, failed, capped, killed) is

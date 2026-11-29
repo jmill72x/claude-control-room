@@ -526,6 +526,11 @@ const localAlerts = createLocalAlerts({
   killed: () => existsSync(join(stateDir, LOCAL_ALERTS_KILL_FILE)),
   isAcked: async alert => matchingAck(alert, await ackStore.read(Date.now()), Date.now()) !== null
 });
+// A clears' count the store still holds (its minute not over) is logged as the process
+// exits (Ultron's 11-28 L2): process.exit (the watchdog, the listener closing) and a
+// crash. Not launchd's SIGTERM: nothing in the server catches a signal, so a restart
+// ends it at once (test/heal-restart.test.mjs pins that), and a count held then is lost.
+process.on('exit', () => localAlerts.close());
 const onLocalAlert = value => localAlerts.post(value);
 // A caller's clear (board a29e2dbc): one exact alert goes, so its next post pushes
 // again. On the ingest socket's handler only, like the post.
