@@ -62,11 +62,18 @@ const pass = value => ({ ok: true, value });
 export const isAckKey = v => typeof v === 'string' && v.length > 0 && v.length <= MAX_KEY && !UNSAFE_CHARS.test(v);
 
 // The two `since` values of one condition: both unknown, or within the tolerance.
-export function sameSince(a, b) {
+export function sameSince(a, b, tolerance = SINCE_TOLERANCE_MS) {
   const aKnown = Number.isFinite(a), bKnown = Number.isFinite(b);
   if (!aKnown || !bKnown) return !aKnown && !bKnown;
-  return Math.abs(a - b) <= SINCE_TOLERANCE_MS;
+  return Math.abs(a - b) <= tolerance;
 }
+
+// How far apart two `since` values of one instance may be, by the alert's kind. A local
+// alert's `since` is the server's own clock at the post that first raised it
+// (lib/local-alerts.mjs), never a reading that wanders, so its instances match exactly:
+// with the tolerance, an alert cleared or resolved and raised again within 5 minutes of
+// its first raise was still covered by the old ack and never pushed (board a29e2dbc).
+export const sinceToleranceFor = kind => (kind === 'local' ? 0 : SINCE_TOLERANCE_MS);
 
 // What the file holds, read defensively: only well-formed, unexpired entries count.
 export function activeAcks(list, now) {
@@ -87,7 +94,7 @@ export const renewalsOf = a => (Number.isSafeInteger(a?.renewals) && a.renewals 
 export function matchingAck(alert, acks, now) {
   if (!alert || !ACKABLE_KINDS.has(alert.kind)) return null;
   for (const a of activeAcks(acks, now)) {
-    if (a.key === alert.key && sameSince(a.since, alert.since)) return a;
+    if (a.key === alert.key && sameSince(a.since, alert.since, sinceToleranceFor(alert.kind))) return a;
   }
   return null;
 }
@@ -168,8 +175,9 @@ export function makeAck(alert, request, now) {
 // ack reads as a renewal, not a first ack (Ultron's 11-12 low).
 export function addAck(list, ack, now, { removed = null } = {}) {
   const active = activeAcks(list, now);
-  const earlier = removed && activeAcks([removed], now).length === 1 && removed.key === ack.key && sameSince(removed.since, ack.since) ? removed : null;
-  const prev = active.find(a => a.key === ack.key && sameSince(a.since, ack.since)) ?? earlier;
+  const tolerance = sinceToleranceFor(ack.kind);
+  const earlier = removed && activeAcks([removed], now).length === 1 && removed.key === ack.key && sameSince(removed.since, ack.since, tolerance) ? removed : null;
+  const prev = active.find(a => a.key === ack.key && sameSince(a.since, ack.since, tolerance)) ?? earlier;
   const kept = active.filter(a => a.key !== ack.key);
   kept.push({ ...ack, renewals: prev ? renewalsOf(prev) + 1 : 0 });
   kept.sort((a, b) => a.at - b.at);

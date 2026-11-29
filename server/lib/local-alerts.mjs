@@ -3,7 +3,8 @@
 // routines alert to Discord first; when Discord is the thing that is down (or the lead,
 // who reads the fallback inbox, is), nothing reached a phone. Here a local program
 // posts `{ title, body?, severity?, kind? }` to the ingest socket
-// (`POST /api/ingest/local-alert`, routes.mjs), and the server:
+// (`POST /api/ingest/local-alert`, routes.mjs; its clear is
+// `POST /api/ingest/local-alert/clear`), and the server:
 //
 //   - sends it as a Web Push to every paired device (lib/chat-push.mjs, localAlert):
 //     the alert's own title and body, urgent unless `severity` is "info", a tap opening
@@ -52,6 +53,15 @@
 //     watches' all-clear). The entry is dropped, so a later repeat is a new instance:
 //     shown and pushed again. An info alert (an all-clear such as "Jarvis is answering
 //     again") is a notice: it leaves the strip INFO_KEEP_MS after it was last raised.
+//   - A caller can say its condition ended (board a29e2dbc, Ultron's 11-19 M1): a
+//     clear (`POST /api/ingest/local-alert/clear`, checkLocalAlertClear) names one
+//     alert exactly, by its kind and title or by its key, and drops that entry and no
+//     other. Without it an acked alert's `since` lived on for KEEP_MS, so a relapse
+//     within the day (a login that lapsed again) matched the old ack and never pushed.
+//     After a clear the next post is a new instance: shown and pushed again. Never a
+//     wildcard, a pattern or a kind alone, so a caller can only end an alert whose exact
+//     words it names; a clear pushes nothing and leaves the push caps as they were, so
+//     a flapping condition still pushes at most PUSH_PER_HOUR an hour.
 //   - A kill file: `local-alerts-off` in the state folder (`killed()`, checked on every
 //     post). While it is there an alert is shown and never pushed.
 //   - Kept in memory only, at most KEEP_MAX. The body is never logged or written to a
@@ -65,6 +75,8 @@ import { PROXY_HEADERS } from './local-caller.mjs';
 import { RECOVER_LINE } from './recover-command.mjs';
 
 export const LOCAL_ALERT_ROUTE = '/api/ingest/local-alert';
+// A caller's "this alert's condition has ended" (clear, below).
+export const LOCAL_ALERT_CLEAR_ROUTE = '/api/ingest/local-alert/clear';
 export const TITLE_MAX = 120;
 export const BODY_MAX = 1000;
 // The request: two short texts as JSON (a character is at most six bytes escaped).
@@ -161,6 +173,37 @@ export function checkLocalAlert(body) {
       withheld
     }
   };
+}
+
+// A clear's body: `{ kind, title }` or `{ key }`, nothing else. Answers `{ ok, value: { key } }`
+// or `{ ok: false, error }` in fixed words that never repeat the text.
+// - The title is cleaned and cut exactly as a post's is, so the words a caller posted
+//   name the same key. `kind` is required with it: left out, a clear would silently
+//   miss (or hit an "other" alert with the same words).
+// - A title shaped like a credential is refused: its post was stored under the one
+//   withheld title, which every such alert of that kind shares, so naming it by those
+//   words could end another caller's alert. That entry is cleared by its key.
+// - A key must be exactly `local:<kind>:<12 hex digits>`, as the post's answer gave it.
+// Nothing else is taken: no pattern, no list, no kind alone, so a clear never reaches
+// further than the one alert it names.
+const CLEAR_FIELDS = new Set(['key', 'title', 'kind']);
+const LOCAL_KEY = new RegExp(`^local:(${LOCAL_KINDS.join('|')}):[0-9a-f]{12}$`);
+export function checkLocalAlertClear(body) {
+  if (!isObject(body)) return fail('the body must be an object');
+  if (Object.keys(body).some(k => !CLEAR_FIELDS.has(k))) return fail('a clear takes only kind and title, or key');
+  if (body.key !== undefined) {
+    if (body.title !== undefined || body.kind !== undefined) return fail('a clear takes a key alone, or kind and title, not both');
+    if (typeof body.key !== 'string' || !LOCAL_KEY.test(body.key)) return fail('key must be a local alert\'s key, as its post answered: local:<kind>:<12 hex digits>');
+    return { ok: true, value: { key: body.key } };
+  }
+  if (typeof body.title !== 'string') return fail('title must be text (or give the alert\'s key)');
+  if (body.kind === undefined || body.kind === null) return fail('kind is required: a clear names one alert exactly, by its kind and title');
+  if (!LOCAL_KINDS.includes(body.kind)) return fail(`kind must be one of ${LOCAL_KINDS.join(', ')}`);
+  const title = cleanTitle(body.title);
+  if (title === '') return fail('title must hold some visible text');
+  const shapes = secretShapes(title);
+  if (shapes.length) return fail(`the title looks like ${shapes.join(', ')}, so its alert was stored under the withheld title; clear that one by its key`);
+  return { ok: true, value: { key: alertKey(body.kind, cut(title, TITLE_MAX)) } };
 }
 
 // The first proxy header a request carries, or null.
@@ -320,5 +363,31 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
     return gone;
   }
 
-  return { post, view, resolveDown };
+  // A caller's "this condition has ended" (checkLocalAlertClear's value, one exact key):
+  // that entry goes from the strip, Needs you and its card, and the next post of it is a
+  // new instance with a new `since`, which no earlier ack covers, so it pushes again.
+  // A key not raised (never, already cleared, forgotten) is a no-op, answered the same
+  // way with `cleared: false`, so a caller may clear on every all-clear. The push caps,
+  // the intake and the duplicate window are left as they were: a clear pushes nothing,
+  // and a condition that flaps still pushes at most PUSH_PER_HOUR an hour. Answers
+  // `{ status, body }`; the log names the id and kind, never the title.
+  let clearQuietUntil = -Infinity;
+  function clear({ key } = {}) {
+    const t = now();
+    prune(t);
+    const id = typeof key === 'string' ? key.slice(key.lastIndexOf(':') + 1) : '';
+    const a = typeof key === 'string' ? kept.get(key) : undefined;
+    if (!a) {
+      if (t >= clearQuietUntil) {
+        clearQuietUntil = t + 60e3;
+        log(`local-alert: a clear for ${id}, which is not raised; nothing to do`);
+      }
+      return { status: 200, body: { ok: true, id, key, cleared: false } };
+    }
+    kept.delete(key);
+    log(`local-alert: ${a.kind} alert ${a.id} cleared (its caller says the condition ended)`);
+    return { status: 200, body: { ok: true, id, key, cleared: true } };
+  }
+
+  return { post, view, resolveDown, clear };
 }

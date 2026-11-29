@@ -11,8 +11,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createECDH, randomBytes } from 'node:crypto';
 import {
-  checkLocalAlert, createLocalAlerts, cleanTitle, cleanBody, cut, proxyHeaderOf, alertKey,
-  LOCAL_ALERT_ROUTE, LOCAL_ALERT_BODY_MAX, TITLE_MAX, BODY_MAX, DEDUPE_MS, PER_HOUR, HOUR_MS, KEEP_MS, KEEP_MAX, WITHHELD_TITLE,
+  checkLocalAlert, checkLocalAlertClear, createLocalAlerts, cleanTitle, cleanBody, cut, proxyHeaderOf, alertKey,
+  LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, LOCAL_ALERT_BODY_MAX, TITLE_MAX, BODY_MAX, DEDUPE_MS, PER_HOUR, HOUR_MS, KEEP_MS, KEEP_MAX, WITHHELD_TITLE,
   JARVIS_DOWN_RESERVE, PUSH_PER_HOUR, PUSH_PER_DAY, PUSH_RESERVE_HOUR, PUSH_RESERVE_DAY, DAY_MS, KILL_FILE
 } from '../lib/local-alerts.mjs';
 import { createIngestHandler, createHandler, INGEST_ROUTES } from '../routes.mjs';
@@ -23,7 +23,7 @@ import { createCache } from '../cache.mjs';
 import { createNeedsYouStore } from '../lib/needs-you.mjs';
 import { createPushService, payloadFor, ALERT_TTL_S, ALERT_PAYLOAD_MAX, ALERT_FALLBACK_TITLE, ALERT_FALLBACK_BODY, ALERT_TITLE_PREFIX } from '../lib/chat-push.mjs';
 import { vapidKeys, newVapidKeys, decrypt, b64u } from '../lib/webpush.mjs';
-import { activeAcks, addAck, removeAck, matchingAck } from '../lib/acks.mjs';
+import { activeAcks, addAck, removeAck, matchingAck, makeAck, sinceToleranceFor, SINCE_TOLERANCE_MS } from '../lib/acks.mjs';
 
 const MIN = 60e3;
 const T0 = 1794380000000;
@@ -440,6 +440,187 @@ test('with a withheld text the answer names the pattern and the log says so, wit
   assert.match(e.logs[0], /\(its text was withheld\)/);
 });
 
+// ---- the clear (board a29e2dbc) ----
+
+test('checkLocalAlertClear: kind and title name the key a post of the same words got, or a key alone; nothing wider is taken', () => {
+  assert.deepEqual(checkLocalAlertClear({ kind: 'jarvis-down', title: 'Jarvis failed to start' }), { ok: true, value: { key: KEY } });
+  assert.deepEqual(checkLocalAlertClear({ key: KEY }), { ok: true, value: { key: KEY } });
+  for (const kind of ['jarvis-down', 'jarvis-back', 'other']) {
+    assert.equal(checkLocalAlertClear({ kind, title: 'x' }).value.key, alertKey(kind, 'x'));
+  }
+  // Cleaned and cut exactly as a post is: the messy words a script posted clear the alert they made.
+  for (const title of [`  Jarvis\tfailed${ZWSP} to${LSEP}start${RLO}  `, ASTRAL.repeat(TITLE_MAX + 5), `a${'  '}b\nc`]) {
+    const posted = checkLocalAlert({ title, kind: 'other' }).value;
+    assert.equal(checkLocalAlertClear({ title, kind: 'other' }).value.key, alertKey('other', posted.title), JSON.stringify(title));
+  }
+  const refusals = [
+    [['MARKER'], /must be an object/],
+    [null, /must be an object/],
+    ['MARKER', /must be an object/],
+    [{}, /title must be text/],
+    [{ kind: 'other' }, /title must be text/],
+    [{ title: 'MARKER' }, /kind is required/],
+    [{ title: 'MARKER', kind: null }, /kind is required/],
+    [{ title: 'MARKER', kind: 'MARKER' }, /kind must be one of jarvis-down, jarvis-back, other/],
+    [{ title: 'MARKER', kind: 'other', body: 'MARKER' }, /only kind and title, or key/],
+    [{ title: 'MARKER', kind: 'other', severity: 'info' }, /only kind and title, or key/],
+    [{ title: 7, kind: 'other' }, /title must be text/],
+    [{ title: `  ${ZWSP}${RLO}\n `, kind: 'other' }, /title must hold some visible text/],
+    [{ title: `failed with ${TOKEN}`, kind: 'other' }, /looks like a GitHub token.*by its key/],
+    [{ key: KEY, title: 'MARKER' }, /a key alone, or kind and title, not both/],
+    [{ key: KEY, kind: 'jarvis-down' }, /a key alone, or kind and title, not both/],
+    [{ key: 7 }, /key must be a local alert's key/],
+    [{ key: null }, /key must be a local alert's key/],
+    // No wildcard, prefix, pattern, other source's key or near miss is a key.
+    ...['local:other:*', 'local:*', 'local:other:', 'local:jarvis-down', '*', '', `${KEY} `, ` ${KEY}`, `${KEY}\n`, KEY.toUpperCase(), KEY.slice(0, -1),
+      `${KEY}0`, `local:mine:${ID}`, `cron:jarvis-down:${ID}`, `local:jarvis-down:${ID.slice(0, 11)}g`, `local:jarvis-down:.*`, 'MARKER']
+      .map(key => [{ key }, /key must be a local alert's key/])
+  ];
+  for (const [body, words] of refusals) {
+    const r = checkLocalAlertClear(body);
+    assert.equal(r.ok, false, JSON.stringify(body));
+    assert.ok(words.test(r.error), `${JSON.stringify(body)}: ${r.error}`);
+    assert.ok(!r.error.includes('MARKER') && !r.error.includes(TOKEN), 'the error repeats none of the text');
+  }
+});
+
+// The page's ack as server.mjs checks it, on the store's clock.
+const ackedStore = () => {
+  const c = clockAt();
+  const acks = ackMemory();
+  const e = store({ c, push: 'record', isAcked: async alert => matchingAck(alert, await acks.read(c.t), c.t) !== null });
+  const ack = async key => {
+    const alert = e.s.view(c.t).find(a => a.key === key);
+    const made = makeAck(alert, { by: 'jeff', note: null }, c.t);
+    assert.ok(made.ok, made.error);
+    await acks.add(made.value, c.t);
+  };
+  return { ...e, acks, ack };
+};
+
+test('after a clear the same alert pushes again, even though the page acked it: within 5 minutes of its first raise too', async () => {
+  for (const gap of [MIN, 20 * MIN, 23 * 3600e3]) {
+    const e = ackedStore();
+    assert.equal((await e.s.post(value())).body.push, 'on');
+    await e.ack(KEY);
+    e.c.t += Math.min(gap / 4, MIN);
+    assert.equal((await e.s.post(value({ body: 'MARKER still lapsed' }))).body.push, 'acked', 'the ack covers its repeats');
+    e.c.t += Math.min(gap / 4, MIN);
+    const r = e.s.clear(checkLocalAlertClear({ kind: 'jarvis-down', title: 'Jarvis failed to start' }).value);
+    assert.deepEqual(r, { status: 200, body: { ok: true, id: ID, key: KEY, cleared: true } });
+    assert.deepEqual(e.s.view(e.c.t), [], 'gone from the strip, Needs you and its card');
+    e.c.t = T0 + gap;
+    const again = await e.s.post(value());
+    assert.equal(again.body.push, 'on', `a relapse ${gap / MIN} minutes after the first raise pushes`);
+    assert.equal(again.body.key, KEY, 'the same key: one condition');
+    assert.equal(e.pushed.length, 2);
+    assert.equal(e.s.view(e.c.t)[0].since, T0 + gap, 'a new instance: its own since');
+    assert.ok(e.logs.includes(`local-alert: jarvis-down alert ${ID} cleared (its caller says the condition ended)`));
+    assert.ok(!e.logs.join('\n').includes('failed to start'), 'no log line holds the title');
+  }
+});
+
+test('without a clear, a relapse within the day is still covered by the ack: the gap the clear closes', async () => {
+  const e = ackedStore();
+  await e.s.post(value());
+  await e.ack(KEY);
+  e.c.t += 3 * 3600e3;
+  assert.equal((await e.s.post(value())).body.push, 'acked');
+  assert.equal(e.pushed.length, 1);
+});
+
+test('a clear by key works the same, and a clear of a key not raised is a no-op, logged at most once a minute', async () => {
+  const e = store({ push: 'record' });
+  await e.s.post(value());
+  await e.s.post(other({ title: 'Routine failed' }));
+  const otherKey = alertKey('other', 'Routine failed');
+  assert.deepEqual(e.s.clear({ key: otherKey }), { status: 200, body: { ok: true, id: otherKey.slice(-12), key: otherKey, cleared: true } });
+  assert.deepEqual(e.s.view(e.c.t).map(a => a.key), [KEY], 'only the one named');
+  const before = e.logs.length;
+  const again = e.s.clear({ key: otherKey });
+  assert.deepEqual(again, { status: 200, body: { ok: true, id: otherKey.slice(-12), key: otherKey, cleared: false } });
+  const never = alertKey('other', 'Never raised');
+  assert.equal(e.s.clear({ key: never }).body.cleared, false);
+  assert.deepEqual(e.s.view(e.c.t).map(a => a.key), [KEY], 'a no-op changes nothing');
+  assert.deepEqual(e.logs.slice(before), [`local-alert: a clear for ${otherKey.slice(-12)}, which is not raised; nothing to do`], 'once a minute');
+  e.c.t += MIN;
+  e.s.clear({ key: never });
+  assert.equal(e.logs.at(-1), `local-alert: a clear for ${never.slice(-12)}, which is not raised; nothing to do`);
+  // A forgotten alert (quiet for 24 hours) is not raised either.
+  e.c.t += KEEP_MS;
+  assert.equal(e.s.clear({ key: KEY }).body.cleared, false);
+});
+
+test('a clear ends only the alert it names exactly: not the same words of another kind, nor one word off, nor another title', async () => {
+  const e = store({ push: 'record' });
+  await e.s.post(value());                                        // jarvis-down "Jarvis failed to start"
+  await e.s.post(other({ title: 'Jarvis failed to start' }));      // other, same words
+  await e.s.post(value({ title: 'Jarvis started degraded' }));    // jarvis-down, other words
+  const keys = () => e.s.view(e.c.t).map(a => a.key).sort();
+  const all = keys();
+  for (const [kind, title] of [['jarvis-down', 'Jarvis failed to start!'], ['jarvis-down', 'Jarvis failed'], ['jarvis-back', 'Jarvis failed to start'], ['jarvis-down', 'jarvis failed to start']]) {
+    assert.equal(e.s.clear(checkLocalAlertClear({ kind, title }).value).body.cleared, false, `${kind} ${title}`);
+  }
+  assert.deepEqual(keys(), all, 'none of those near misses cleared anything');
+  assert.equal(e.s.clear(checkLocalAlertClear({ kind: 'other', title: 'Jarvis failed to start' }).value).body.cleared, true);
+  assert.deepEqual(keys(), [KEY, alertKey('jarvis-down', 'Jarvis started degraded')].sort(), 'the jarvis-down alert with the same words stays');
+  // Never the whole kind: the other jarvis-down alert stays.
+  assert.equal(e.s.clear(checkLocalAlertClear({ kind: 'jarvis-down', title: 'Jarvis failed to start' }).value).body.cleared, true);
+  assert.deepEqual(keys(), [alertKey('jarvis-down', 'Jarvis started degraded')]);
+  await e.s.post(value());
+  // A store asked with no key, or a key of another shape, clears nothing.
+  assert.equal(e.s.clear({}).body.cleared, false);
+  assert.equal(e.s.clear().body.cleared, false);
+  assert.equal(e.s.view(e.c.t).length, 2);
+});
+
+test('a clear leaves the push caps and pushes nothing, so a condition that flaps still pushes at most its hour\'s share', async () => {
+  const e = store({ push: 'record' });
+  const outcomes = [];
+  for (let i = 0; i < 4; i++) {
+    outcomes.push((await e.s.post(other({ title: 'Routine failed' }))).body.push);
+    e.s.clear({ key: alertKey('other', 'Routine failed') });
+    e.c.t += MIN;
+  }
+  assert.deepEqual(outcomes, ['on', 'on', 'capped', 'capped'], `${PUSH_PER_HOUR - PUSH_RESERVE_HOUR} an hour for a kind other than jarvis-down`);
+  assert.equal(e.pushed.length, PUSH_PER_HOUR - PUSH_RESERVE_HOUR);
+});
+
+test('a clear ends the duplicate window too: the same post right after it is taken and pushed, not answered as a duplicate', async () => {
+  const e = store({ push: 'record' });
+  await e.s.post(value());
+  e.c.t += MIN;
+  assert.equal((await e.s.post(value())).body.duplicate, true);
+  e.s.clear({ key: KEY });
+  const r = await e.s.post(value());
+  assert.equal(r.body.duplicate, undefined);
+  assert.equal(r.body.push, 'on');
+  assert.equal(e.pushed.length, 2);
+});
+
+test('a local alert\'s ack matches its instance exactly, so one resolved by jarvis-back and raised again minutes later pushes; other kinds keep the tolerance', async () => {
+  assert.equal(sinceToleranceFor('local'), 0);
+  assert.equal(sinceToleranceFor('service'), SINCE_TOLERANCE_MS);
+  assert.equal(sinceToleranceFor('cron'), SINCE_TOLERANCE_MS);
+  const ack = { key: KEY, kind: 'local', since: T0, by: 'jeff', note: null, at: T0, until: T0 + DAY_MS };
+  assert.ok(matchingAck({ key: KEY, kind: 'local', since: T0 }, [ack], T0 + MIN));
+  assert.equal(matchingAck({ key: KEY, kind: 'local', since: T0 + 1 }, [ack], T0 + MIN), null);
+  const svc = { ...ack, key: 'svc:x', kind: 'service' };
+  assert.ok(matchingAck({ key: 'svc:x', kind: 'service', since: T0 + 4 * MIN }, [svc], T0 + MIN), 'a wandering reading still matches');
+  // A renewal of a local ack counts on only for the same instance.
+  const renewed = addAck([ack], { ...ack, since: T0 + 2 * MIN, at: T0 + 3 * MIN }, T0 + 3 * MIN);
+  assert.equal(renewed[0].renewals, 0, 'a new instance starts at 0');
+  assert.equal(addAck([ack], { ...ack, at: T0 + 3 * MIN }, T0 + 3 * MIN)[0].renewals, 1);
+  // jarvis-back's resolve, then a relapse 3 minutes after the first raise.
+  const e = ackedStore();
+  await e.s.post(value());
+  await e.ack(KEY);
+  e.c.t += MIN;
+  await e.s.post(checkLocalAlert({ title: 'Jarvis is answering again', severity: 'info', kind: 'jarvis-back' }).value);
+  e.c.t += 2 * MIN;
+  assert.equal((await e.s.post(value())).body.push, 'on');
+});
+
 // ---- over the ingest socket ----
 
 const scratch = async () => mkdtemp(join(tmpdir().length <= 60 ? tmpdir() : '/tmp', 'la-'));
@@ -463,7 +644,7 @@ async function socketEnv({ withAlerts = true, push = 'record' } = {}) {
   await chmod(sockDir, 0o700);
   const path = join(sockDir, 'ingest.sock');
   const e = store({ push });
-  const handler = createIngestHandler({ cache: createCache(), needsYou: createNeedsYouStore({ whoFor: () => null }), log: l => e.logs.push(l), ...(withAlerts ? { onLocalAlert: v => e.s.post(v) } : {}) });
+  const handler = createIngestHandler({ cache: createCache(), needsYou: createNeedsYouStore({ whoFor: () => null }), log: l => e.logs.push(l), ...(withAlerts ? { onLocalAlert: v => e.s.post(v), onLocalAlertClear: v => e.s.clear(v) } : {}) });
   const { server, problems } = await listenIngestSocket({ path, handler });
   assert.deepEqual(problems, []);
   opened.push(server);
@@ -542,6 +723,81 @@ test('over the ingest socket: the limits answer as the store does, and without a
   } finally { await off.close(); }
 });
 
+test('over the ingest socket: a clear ends one alert, so its next post pushes again; a bad clear is refused in fixed words', async () => {
+  const e = await socketEnv();
+  const clear = (payload, opts = {}) => send(e.path, payload, { path: LOCAL_ALERT_CLEAR_ROUTE, ...opts });
+  try {
+    assert.equal((await send(e.path, { title: 'Jarvis failed to start', body: 'MARKER no login', severity: 'critical', kind: 'jarvis-down' })).status, 200);
+    assert.equal((await send(e.path, { title: 'Routine failed' })).status, 200);
+    const r = await clear({ kind: 'jarvis-down', title: 'Jarvis failed to start' });
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(JSON.parse(r.text), { ok: true, id: ID, key: KEY, cleared: true });
+    assert.deepEqual(e.s.view(e.c.t).map(a => a.text), ['Routine failed'], 'the other alert stays');
+    // The same post right away: not a duplicate, pushed again.
+    const again = JSON.parse((await send(e.path, { title: 'Jarvis failed to start', body: 'MARKER no login', severity: 'critical', kind: 'jarvis-down' })).text);
+    assert.equal(again.duplicate, undefined);
+    assert.equal(again.push, 'on');
+    assert.equal(e.pushed.length, 3);
+    // By key, and a key not raised: both 200.
+    assert.deepEqual(JSON.parse((await clear({ key: KEY })).text), { ok: true, id: ID, key: KEY, cleared: true });
+    assert.deepEqual(JSON.parse((await clear({ key: KEY })).text), { ok: true, id: ID, key: KEY, cleared: false });
+    const refusals = [
+      [{ title: 'MARKER' }, 400, /kind is required/],
+      [{ kind: 'other' }, 400, /title must be text/],
+      [{ key: 'local:other:*' }, 400, /key must be a local alert's key/],
+      [{ key: KEY, title: 'MARKER' }, 400, /not both/],
+      [{ title: 'MARKER', kind: 'other', body: 'MARKER' }, 400, /only kind and title, or key/],
+      ['{"title":"MARKER"', 400, /./],
+      [['MARKER'], 400, /must be an object/]
+    ];
+    for (const [body, status, words] of refusals) {
+      const res = await clear(body);
+      assert.equal(res.status, status, res.text);
+      assert.ok(words.test(JSON.parse(res.text).error), res.text);
+      assert.ok(!res.text.includes('MARKER'), 'the answer repeats none of the text');
+    }
+    assert.equal((await clear({ key: KEY }, { headers: { 'content-type': 'text/plain' } })).status, 415);
+    assert.equal((await clear({ key: KEY }, { headers: { origin: 'https://evil.example' } })).status, 403);
+    assert.equal((await clear(undefined, { method: 'GET' })).status, 404);
+    assert.equal((await send(e.path, { key: KEY }, { path: `${LOCAL_ALERT_CLEAR_ROUTE}/` })).status, 404);
+    const big = await clear({ kind: 'other', title: 'M'.repeat(LOCAL_ALERT_BODY_MAX) });
+    assert.ok(big.status === 413 || big.status === 'hung up', String(big.status));
+    assert.deepEqual(e.s.view(e.c.t).map(a => a.text), ['Routine failed'], 'no refused clear touched an alert');
+    for (const h of PROXY_HEADERS) {
+      const p = await clear({ kind: 'other', title: 'Routine failed' }, { headers: { [h]: 'MARKER-value' } });
+      assert.equal(p.status, 403, h);
+      assert.deepEqual(JSON.parse(p.text), { error: 'a local alert\'s clear never comes through a proxy' });
+      assert.equal(p.headers.connection, 'close');
+    }
+    assert.deepEqual(e.s.view(e.c.t).map(a => a.text), ['Routine failed'], 'a proxied clear cleared nothing');
+    assert.ok(e.logs.includes('local-alert: refused a clear that came through a proxy (via)'));
+    assert.ok(!e.logs.join('\n').includes('MARKER'), 'no log line holds the text');
+  } finally { await e.close(); }
+  const off = await socketEnv({ withAlerts: false });
+  try {
+    const r = await send(off.path, { key: KEY }, { path: LOCAL_ALERT_CLEAR_ROUTE });
+    assert.equal(r.status, 503);
+    assert.deepEqual(JSON.parse(r.text), { error: 'local alerts are not set up on this server' });
+  } finally { await off.close(); }
+});
+
+test('a proxied clear is answered and hung up before its body is read', async () => {
+  const logs = [];
+  const handler = createIngestHandler({ cache: createCache(), log: l => logs.push(l), onLocalAlertClear: () => { throw new Error('a proxied clear reached the store'); } });
+  let read = false;
+  const req = {
+    method: 'POST', url: LOCAL_ALERT_CLEAR_ROUTE, headers: { host: 'localhost', 'content-type': 'application/json', 'x-forwarded-for': '100.64.0.7' },
+    on(evt, fn) { if (evt === 'data') { read = true; fn(Buffer.from('{"key":"x"}')); } if (evt === 'end') fn(); return req; },
+    destroy() {}, unpipe() {}, pause() {}
+  };
+  const res = { statusCode: 200, body: '', headers: {}, headersSent: false, writeHead(code, h) { if (res.finished) throw new Error('writeHead twice'); res.statusCode = code; Object.assign(res.headers, h ?? {}); }, end(body) { res.body = body ?? ''; res.finished = true; } };
+  await handler(req, res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.headers.Connection, 'close');
+  assert.equal(read, false, 'the body is never read');
+  assert.deepEqual(logs, ['local-alert: refused a clear that came through a proxy (x-forwarded-for)']);
+});
+
 test('a proxied post is answered and hung up before its body is read', async () => {
   const logs = [];
   const handler = createIngestHandler({ cache: createCache(), log: l => logs.push(l), onLocalAlert: () => { throw new Error('a proxied post reached the store'); } });
@@ -561,8 +817,13 @@ test('a proxied post is answered and hung up before its body is read', async () 
 
 // ---- never on the TCP port ----
 
-test('the TCP port refuses the route unread, from loopback with no proxy header too, whatever ingest.tcp says', async () => {
+test('the TCP port refuses the route and its clear unread, from loopback with no proxy header too, whatever ingest.tcp says', async () => {
   assert.ok(INGEST_ROUTES.has(LOCAL_ALERT_ROUTE));
+  assert.ok(INGEST_ROUTES.has(LOCAL_ALERT_CLEAR_ROUTE));
+  for (const url of [LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE]) await tcpRefuses(url);
+});
+
+async function tcpRefuses(url) {
   const cases = [
     ['loopback', { host: '127.0.0.1:8322' }, { remoteAddress: '127.0.0.1' }],
     ['localhost', { host: 'localhost:8322' }, { remoteAddress: '::1' }],
@@ -576,24 +837,25 @@ test('the TCP port refuses the route unread, from loopback with no proxy header 
         cache: createCache(), needsYou: createNeedsYouStore({ whoFor: () => null }), log: l => logged.push(l),
         todos: { readState: async () => ({ todos: [], revision: null }), save: async l => ({ todos: l, revision: null }) },
         config: { warnThreshold: 85, showAlertBanner: true, present: true, ...(ingest ? { ingest } : {}) },
-        localAlerts: { view: () => [], post: () => { throw new Error('the TCP port reached the store'); } },
-        onLocalAlert: () => { throw new Error('the TCP port reached the way in'); }
+        localAlerts: { view: () => [], post: () => { throw new Error('the TCP port reached the store'); }, clear: () => { throw new Error('the TCP port reached the clear'); } },
+        onLocalAlert: () => { throw new Error('the TCP port reached the way in'); },
+        onLocalAlertClear: () => { throw new Error('the TCP port reached the clear\'s way in'); }
       });
       let read = false;
       const req = {
-        method: 'POST', url: LOCAL_ALERT_ROUTE, headers: { ...headers, 'content-type': 'application/json' }, socket,
+        method: 'POST', url, headers: { ...headers, 'content-type': 'application/json' }, socket,
         on(evt, fn) { if (evt === 'data') { read = true; fn(Buffer.from('{"title":"x"}')); } if (evt === 'end') fn(); return req; },
         destroy() {}, unpipe() {}, pause() {}
       };
       const res = { statusCode: 200, body: '', headers: {}, setHeader() {}, writeHead(code, h) { if (res.finished) throw new Error('writeHead twice'); res.statusCode = code; Object.assign(res.headers, h ?? {}); }, end(body) { res.body = body ?? ''; res.finished = true; } };
       await handler(req, res);
-      assert.equal(res.statusCode, 403, `${name} ${JSON.stringify(ingest)}`);
+      assert.equal(res.statusCode, 403, `${url} ${name} ${JSON.stringify(ingest)}`);
       assert.match(JSON.parse(res.body).error, /Unix socket only/);
       assert.equal(res.headers.Connection, 'close');
       assert.equal(read, false, 'the body is never read');
     }
   }
-});
+}
 
 // ---- the push ----
 
@@ -806,6 +1068,27 @@ test('with server.mjs\'s ack check, one ack from the page covers the repeats: th
   assert.deepEqual(after.acked.map(a => [a.key, a.body]), [[KEY, 'MARKER repeat two']]);
 });
 
+test('a cleared alert leaves the dashboard\'s `alerts` and `acked`, and its next post is back in `alerts`', async () => {
+  const acks = ackMemory();
+  const s = createLocalAlerts({
+    log: () => {},
+    push: () => () => ({ tried: 1, reached: 1 }),
+    isAcked: async alert => matchingAck(alert, await acks.read(Date.now()), Date.now()) !== null
+  });
+  await s.post(value());
+  const handler = dashboardHandler(s, { acks });
+  assert.equal((await call(handler, 'POST', '/api/acks', { key: KEY }, { origin: 'http://127.0.0.1:8322' })).statusCode, 200);
+  assert.deepEqual(JSON.parse((await call(handler, 'GET', '/api/dashboard')).body).acked.map(a => a.key), [KEY]);
+  assert.equal(s.clear({ key: KEY }).body.cleared, true);
+  const cleared = JSON.parse((await call(handler, 'GET', '/api/dashboard')).body);
+  assert.deepEqual(cleared.alerts.map(a => a.kind), ['service']);
+  assert.deepEqual(cleared.acked, [], 'the stale card goes too');
+  // The relapse, a moment later on the real clock: a new instance the old ack doesn't cover.
+  await new Promise(r => setTimeout(r, 2));
+  assert.equal((await s.post(value())).body.push, 'on');
+  assert.deepEqual(JSON.parse((await call(handler, 'GET', '/api/dashboard')).body).alerts.map(a => a.kind), ['local', 'service']);
+});
+
 // ---- the docs ----
 
 const readme = async () => readFile(new URL('../../README.md', import.meta.url), 'utf8');
@@ -849,4 +1132,9 @@ test('server.mjs: the ingest socket\'s handler gets onLocalAlert, the TCP handle
   // Only the socket's handler takes posts: the TCP handler is never given the way in.
   const uses = src.split('\n').filter(l => /\bonLocalAlert\b/.test(l) && !/^\s*\/\//.test(l));
   assert.equal(uses.length, 2, 'the definition and the socket\'s handler');
+  // The clear (board a29e2dbc): on the socket's handler alone too.
+  assert.match(src, /handler: createIngestHandler\(\{[^}]*\bonLocalAlertClear\b[^}]*\}\)/);
+  assert.match(src, /const onLocalAlertClear = value => localAlerts\.clear\(value\);/);
+  const clears = src.split('\n').filter(l => /\bonLocalAlertClear\b/.test(l) && !/^\s*\/\//.test(l));
+  assert.equal(clears.length, 2, 'the clear\'s definition and the socket\'s handler');
 });

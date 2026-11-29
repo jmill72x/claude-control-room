@@ -11,7 +11,7 @@ import {
 } from './lib/acks.mjs';
 import { checkNeedsYou, needsYouLogLine, BLOCK_EVENTS } from './lib/needs-you.mjs';
 import { checkExactReport } from './lib/exact-commands.mjs';
-import { checkLocalAlert, proxyHeaderOf, LOCAL_ALERT_ROUTE, LOCAL_ALERT_BODY_MAX } from './lib/local-alerts.mjs';
+import { checkLocalAlert, checkLocalAlertClear, proxyHeaderOf, LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, LOCAL_ALERT_BODY_MAX } from './lib/local-alerts.mjs';
 import { createRefusalCounts } from './lib/refusal-counts.mjs';
 
 // 256 KB is far more than any real feed and small enough that a hostile or
@@ -201,7 +201,7 @@ const NO_LOCAL_ALERTS = { view: () => [] };
 // needs-you route while `ingest.tcp` is "legacy" (the default until the owner's hooks
 // have moved): that one keeps the loopback guard, and each post is reported to
 // `onIngestTcp` (logged and alerted, lib/ingest-socket.mjs).
-export const INGEST_ROUTES = new Set(['/api/ingest/needs-you', '/api/ingest/exact-command', '/api/ingest/routine-chat', LOCAL_ALERT_ROUTE, '/api/ingest/crons', '/api/ingest/projects', '/api/ingest/credits']);
+export const INGEST_ROUTES = new Set(['/api/ingest/needs-you', '/api/ingest/exact-command', '/api/ingest/routine-chat', LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, '/api/ingest/crons', '/api/ingest/projects', '/api/ingest/credits']);
 export const LEGACY_TCP_ROUTES = new Set(['/api/ingest/needs-you']);
 export const INGEST_TCP_MODES = Object.freeze(['legacy', 'off']);
 
@@ -242,7 +242,19 @@ const answerError = (res, path, err) => {
 // resolves to what became of it; without one (the chat is off) the route answers 503.
 // `onLocalAlert` takes a checked local alert (lib/local-alerts.mjs, post) and resolves to
 // `{ status, body, headers? }`; without one the route answers 503.
-function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log, onBlock = null, onExact = null, onMoved = null, onRoutine = null, onLocalAlert = null }) {
+// `onLocalAlertClear` takes a checked clear (lib/local-alerts.mjs, clear: one exact key)
+// and returns `{ status, body }`; without one its route answers 503.
+function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log, onBlock = null, onExact = null, onMoved = null, onRoutine = null, onLocalAlert = null, onLocalAlertClear = null }) {
+  // A local alert, or its clear, never comes from behind a proxy, even on the socket:
+  // refused unread, and the line names the header, never its value.
+  const refuseProxied = (req, what) => {
+    const proxied = proxyHeaderOf(req);
+    if (!proxied) return;
+    log(`local-alert: refused a ${what} that came through a proxy (${proxied})`);
+    const refused = new HttpError(403, `a local alert${what === 'clear' ? '\'s clear' : ''} never comes through a proxy`);
+    refused.close = true;
+    throw refused;
+  };
   return async function ingest(req, res, path) {
     if (req.method !== 'POST' || !INGEST_ROUTES.has(path)) return false;
     // A Claude Code hook posting that a session waits for a person, or moved on
@@ -308,19 +320,27 @@ function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log,
     // refused unread, and the line names the header, never its value. The text is
     // never logged, and an answer never repeats it.
     if (path === LOCAL_ALERT_ROUTE) {
-      const proxied = proxyHeaderOf(req);
-      if (proxied) {
-        log(`local-alert: refused a post that came through a proxy (${proxied})`);
-        const refused = new HttpError(403, 'a local alert never comes through a proxy');
-        refused.close = true;
-        throw refused;
-      }
+      refuseProxied(req, 'post');
       guardWrite(req);
       if (!onLocalAlert) throw new HttpError(503, 'local alerts are not set up on this server');
       const checked = checkLocalAlert(await readBody(req, LOCAL_ALERT_BODY_MAX));
       if (!checked.ok) throw new HttpError(400, checked.error);
       const r = await onLocalAlert(checked.value);
       json(res, r.status, r.body, r.headers ?? {});
+      return true;
+    }
+
+    // A caller's "this alert's condition has ended" (board a29e2dbc): one alert, named
+    // exactly by its kind and title or its key, goes, so its next post pushes again.
+    // The same socket and guards as the post; a key not raised is a no-op.
+    if (path === LOCAL_ALERT_CLEAR_ROUTE) {
+      refuseProxied(req, 'clear');
+      guardWrite(req);
+      if (!onLocalAlertClear) throw new HttpError(503, 'local alerts are not set up on this server');
+      const checked = checkLocalAlertClear(await readBody(req, LOCAL_ALERT_BODY_MAX));
+      if (!checked.ok) throw new HttpError(400, checked.error);
+      const r = await onLocalAlertClear(checked.value);
+      json(res, r.status, r.body);
       return true;
     }
 

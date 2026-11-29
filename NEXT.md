@@ -6523,3 +6523,122 @@ matches, a bare `lsof -ti :PORT` or a pid read from a file.
 
 **Not verified:** the forms against the fence once installed (the check ran the staged copy,
 not `~/.claude/hooks`).
+
+## 62. A local alert's caller can clear it, so a relapse pushes again (board a29e2dbc, P2, Ultron's 11-19 M1 on §20; staged 2026-11-28 on `jos/alert-clear`, off main c8eb803)
+
+Worktree `~/Projects/.worktrees/ccr-alert-clear`, not committed. Server only.
+
+**Why.** A local alert's key is its kind and title, and its `since` (what an ack is keyed
+on) lives until the alert has been quiet for 24 hours. So once Jeff acknowledged the
+login-lapse push, a relapse later that day matched the old ack: Discord posted, no phone
+rang. A stale card stayed too: an old "Jarvis start failed" kept its card after a good
+start until the 24 hours ran out, the lead wrote in the chat or the answer watch's
+`jarvis-back` came.
+
+**What changed.**
+- `POST /api/ingest/local-alert/clear` on the ingest socket (`lib/local-alerts.mjs`:
+  `checkLocalAlertClear`, the store's `clear`; `routes.mjs`; `server.mjs` wires
+  `onLocalAlertClear` on the socket's handler only). Body `{ kind, title }` or `{ key }`,
+  nothing else; the entry goes, so the next post is a new instance and pushes. README "A
+  local script's alert", "Its condition ended: the clear", has the contract and curl.
+- **Local acks match `since` exactly** (`lib/acks.mjs`, `sinceToleranceFor`). The 5-minute
+  tolerance is there for cron and service readings that wander; a local alert's `since` is
+  the server's own clock. With the tolerance, an alert cleared and raised again within 5
+  minutes of its first raise was still acked and silent. That was already true of the
+  §20 `jarvis-back` resolve (a down, ack, back, down within 5 minutes never pushed); this
+  fixes it there too. Renewal counting (`addAck`) uses the same rule.
+
+**Choices to defend.**
+- **Exact only.** One key per call, from an exact kind and title or the key itself; no
+  wildcard, prefix, list or kind alone. `kind` is required with a title: left out, a clear
+  would quietly miss (or hit an `other` alert with the same words). A key must be exactly
+  `local:<kind>:<12 hex>`.
+- **Who can reach it.** The socket is 0600 in the owner's 0700 folder, so every caller is
+  a process running as the owner, which can already post, ack over loopback or stop the
+  server. There is no caller identity to check beyond that, so "a clear can't hide another
+  source's alert" rests on the key: each caller keeps fixed titles of its own, and a clear
+  names one exact title. Two places a title is shared are handled: a credential-shaped
+  title is refused (its post was stored under the one withheld title that every such
+  alert of the kind shares; clear that by key), and callers are told to skip the clear
+  for a fallback title such as the routine module's "Jarvis alert".
+- **A no-op answers 200 `cleared: false`**, logged at most once a minute, so a caller can
+  clear on every all-clear without first knowing whether anything was raised.
+- **The limits stay.** A clear pushes nothing and leaves the push caps, the intake and its
+  counters alone, so a flapping condition still pushes at most 3 an hour (2 for kinds
+  other than `jarvis-down`). It does end the 10-minute duplicate window, by design.
+- **Not on the page.** No Clear button: the owner already has Acknowledge, and "the
+  condition ended" is the caller's knowledge, not his.
+
+**The callers, for the Jarvis repo (not changed here; a follow-up for Jarvis to brief).**
+Deploy order: this merge and a Control Room restart first. Until then the route answers 404,
+which a caller logs and ignores. Every clear runs beside the Discord post, never instead of
+it; never fails the run; never runs in a dry run or a replay; uses `--max-time 5` or a 5 s
+timeout (the clear never waits on a push); and logs only the HTTP status and `cleared`.
+
+- **`jarvis/routine.py`: one helper.** `clear_local(title, kind)` beside `push_local`, using
+  the same `_UnixHTTPConnection`. `_post_local_alert` takes the route as a parameter
+  (`LOCAL_ALERT_CLEAR = "/api/ingest/local-alert/clear"`), and the body is `{"kind": kind,
+  "title": title}`. It must apply `push_local`'s own title rule first: when the title fails
+  `PUSH_TITLE`, `push_local` posted "Jarvis alert", which every caller's odd title shares,
+  so `clear_local` skips the call and returns "skipped: not a fixed title" rather than clear
+  that shared key. Returns `(cleared, why)`: `True` for 200 `cleared: true`; `False, "not
+  raised"` for `cleared: false`; `False, "HTTP 404 (the Control Room is older than the
+  clear)"`; `False, "no ingest socket"` and so on, as `push_local` words them.
+- **`jarvis/login_watch.py`, on "back".** In `_run`, after `step()` returns a `("back", …)`
+  entry: `clear_local(TITLES["alert"], "jarvis-down")` and `clear_local(TITLES["reminder"],
+  "jarvis-down")`, both `jarvis-down` as `PUSHES` sends them. Clear after the back post, so
+  the order on the phone stays alert, back. The all-clear itself (`kind "other"`, info) is
+  left to age out after its hour.
+- **`jarvis/login_watch.py`, on a quiet end, or a lapse healed before any alert.** The same
+  two clears on a `("quiet", None)` or `("healed", None)` entry. Quiet means nothing was
+  seen for `QUIET_AFTER`; without the clear, the next lapse that day is a repeat of an
+  acked alert. A healed lapse posted nothing, so its clears answer `cleared: false`, which
+  is fine.
+- **`jarvis/login_watch.py`, optional, the expiry.** Once a run reads an expiry outside
+  every warning (the login was renewed), clear `TITLES["expiry"]`, `TITLES["unknown"]` and
+  `TITLES["changed"]`, all `kind "other"`, so the next renewal's warnings push.
+- **`bin/jarvis-start`, once Jarvis is up.** A `clear_down TITLE` beside `push_down`: the
+  same `${1//[\"\\]/}` cleanup (so the words match what `push_down` posted), `printf
+  '{"kind":"jarvis-down","title":"%s"}'`, `curl -q -sS --max-time 5 --unix-socket
+  "$INGEST_SOCKET" -H 'Content-Type: application/json' --data-binary @- -o /dev/null -w
+  '%{http_code}' http://localhost/api/ingest/local-alert/clear`, never in `--dry-run`
+  (`QUIET=1`), nothing when the socket is missing, one log line (`clear: <title's
+  short name> <status>`). Call it for each of its five titles, `"$ALERT_TITLE"`
+  ("Jarvis start failed"), `"$DIED_TITLE"` ("Jarvis start died"), "Jarvis started
+  degraded", "Jarvis up but not ready" and "Jarvis running but unreachable", wherever a
+  launch is counted as started (each `say "started"` or `say "started $MODE_WORDS"`), and
+  before `degraded_alert`, so a degraded start raises its alert afresh. Not on
+  `keep_not_ready`: Jarvis is still not reachable there. Not the answer watch's "Jarvis is
+  not answering": its own `jarvis-back` ends that.
+- **`jarvis/answer_watch.py`:** nothing. Its `jarvis-back` already ends every `jarvis-down`
+  alert, and the exact `since` match above makes a relapse after it push.
+
+**Checked (2026-11-28).**
+- `cd server && npm test` 2,123 of 2,123 (11 new), and `TZ=Asia/Tokyo` 2,123 of 2,123;
+  `cd web && npm test` 418 of 418.
+- New tests in `test/local-alerts.test.mjs`: the check (cleaned and cut like a post; key
+  shapes, wildcards and near misses refused; errors never echo the text); clear, then the
+  same alert pushes again despite the page's ack, 1, 20 and 1,380 minutes after the first
+  raise; without a clear it stays silent; a key not raised is a no-op, logged once a
+  minute; only the exact alert goes (not the same words of another kind, not its kind's
+  other alerts); the caps survive a flapping alert; the duplicate window ends; the exact
+  ack match and its renewal count; over the socket (proxy headers refused unread, 415,
+  403, 404, 413, 503); refused on the TCP port unread; the dashboard drops it from `alerts`
+  and `acked`; server.mjs's wiring. `test/ingest-socket.test.mjs` takes the new route.
+- Mutants over a scratch copy: 21 caught, 0 missed, a baseline passing (the entry kept,
+  local acks with the tolerance in each of its three places, the title not cut or not
+  cleaned, kind defaulted, the key pattern unanchored or any kind, key with title, extra
+  fields, a credential title, the no-op log every time or saying cleared, the caps reset,
+  the whole kind cleared, the route's proxy, content-type and body checks dropped, the
+  route out of the ingest set, server.mjs not wiring it).
+- The README's curl lines on a scratch socket under `~/.local/state/jarvis/scratch-alertclear`
+  (the worktree's routes and store, a recording push): post pushed, repeat a duplicate,
+  clear `cleared: true`, again `cleared: false`, a kind alone 400, the post pushed again,
+  the `jq` form cleared it. Stopped by its own pid; socket and folder removed.
+
+**Not verified:** a real push to Jeff's devices after a clear (the store and the route are
+the same code the tests drive, but only a restart and a real relapse show it), and the
+callers, which are not written.
+
+**Go-live (after C&P):** one Control Room restart (server only, no web build), with no agent
+runs going. Then the Jarvis-side callers, through their own brief and review.

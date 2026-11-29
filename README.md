@@ -945,8 +945,11 @@ pattern in `withheld`, never the match.
 SHA-256 of the cleaned title>`. A repeat with the same kind and title updates the one
 entry (its body, severity and time) and moves it to the front; its `since`, what an ack is
 keyed on, stays the first time it was raised. So **one Acknowledge covers every repeat**
-until the ack runs out (24 hours) or the alert has been quiet for 24 hours and is
-forgotten: a repeat of an acknowledged alert is shown (under `acked`) and never pushed.
+until the ack runs out (24 hours), the alert has been quiet for 24 hours and is
+forgotten, or its caller clears it (below): a repeat of an acknowledged alert is shown
+(under `acked`) and never pushed. A local alert's ack matches its `since` exactly (other
+kinds allow 5 minutes, for readings that wander), so an alert cleared or resolved and
+raised again a minute later is a new instance, which the old ack does not cover.
 
 **The answers:** 200 `{ ok: true, id, key, push, devices: { tried, reached } }`, where
 `push` is `on`, `off` (the chat or its push is off), `pending` (the pushes were still
@@ -960,6 +963,47 @@ never repeat the text; 403 for a request carrying any proxy header, or an `Origi
 own; 413 over the cap; 415 without the JSON content type; 503 when the server has no store
 (not the case in `server.mjs`). On the TCP port, from loopback too: 403, `the ingest takes
 posts on its Unix socket only`, unread.
+
+**Its condition ended: the clear** (board a29e2dbc, Ultron's 11-19 M1; on the server
+once its merge is restarted). Without it, an alert the owner acknowledged kept its `since`
+for 24 hours, so a relapse within the day (a login that lapsed again an hour after it
+came back) matched the old ack: Discord posted and no phone rang. A caller whose
+condition has ended says so, and that one alert goes from the strip, Needs you and its
+card (under `acked` too); its next post is a new instance, shown and pushed again.
+
+```bash
+jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-down", title: $title}' |
+  curl -sS --max-time 5 --unix-socket ~/.local/state/jarvis-os/ingest.sock \
+    -H 'Content-Type: application/json' --data-binary @- http://localhost/api/ingest/local-alert/clear
+# {"ok":true,"id":"…","key":"local:jarvis-down:…","cleared":true}
+```
+
+- **The call:** `POST /api/ingest/local-alert/clear` on the ingest socket, the same
+  socket, guards and refusals as the post (proxy headers refused unread, the JSON
+  content type, no foreign `Origin`, 16 KB; on the TCP port 403 unread). The body is
+  `{ "kind", "title" }` or `{ "key" }` and nothing else. `kind` is required with a title;
+  the title is cleaned and cut exactly as the post's, so the words the caller posted name
+  the same key. `key` is the post's answer's `key`, exactly `local:<kind>:<12 hex
+  digits>`.
+- **The answers:** 200 `{ ok: true, id, key, cleared: true }`, or `cleared: false` when
+  no such alert is raised (never raised, already cleared, forgotten after 24 hours): a
+  no-op, so a caller may clear on every all-clear. 400 `{ error }` in fixed words for a
+  body that fails a check: a missing or unknown kind, an empty title, any other field, a
+  key and a title together, a key of any other shape, or a title shaped like a
+  credential (its alert was stored under the one withheld title that every such alert
+  of its kind shares; clear that one by its key). 503 without a store. A server older
+  than the route answers 404: nothing cleared, never a reason to fail the caller.
+- **Narrow by design.** One exact alert per call: no wildcard, pattern, list or kind on
+  its own, so a clear reaches only an alert whose exact kind and words its caller names,
+  never one another caller raised under other words (each caller keeps fixed titles,
+  below). Who can call it is who can post: any process running as the owner, which could
+  as well post, ack or stop the server, so a token would add nothing (the 11-12 choice).
+  A clear pushes nothing and leaves the limits as they were: the push caps and the
+  intake keep counting, so a condition that flaps (raised, cleared, raised) still pushes
+  at most 3 an hour. The log names the id and kind (`local-alert: jarvis-down alert
+  <id> cleared (its caller says the condition ended)`), never the title; a clear
+  that found nothing is logged at most once a minute. A notification already on a phone
+  stays there: Web Push has no recall.
 
 **What keeps it narrow:**
 
@@ -1037,6 +1081,12 @@ job):
   degraded", "Routine morning-brief failed"), so repeats share one key and one ack.
 - Send `kind: "jarvis-down"` from the start script's `fail()` and its "Jarvis started
   degraded" alert, and `"other"` from a routine's failure.
+- **Clear what you raised once its condition ends** (the clear, above): with the same
+  kind and the very title you posted (after any cleaning of your own, such as dropped
+  quotes or a fallback title), `--max-time 5`, after the all-clear's own post. Clear
+  only titles that are yours alone: a shared fallback title ("Jarvis alert") names
+  every caller's alert of that kind, so skip the clear for it. Which caller clears
+  what, and when, is NEXT.md §62.
 - **`reached` under 1 means not delivered:** a 200 with `devices.reached` of 0 (push off,
   failed, pending, acked, killed or capped), any 4xx or 5xx, a 429, or no answer at all
   (the server or the socket down) is "not delivered" for the next fallback, and never a

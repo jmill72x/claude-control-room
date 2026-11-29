@@ -527,6 +527,9 @@ const localAlerts = createLocalAlerts({
   isAcked: async alert => matchingAck(alert, await ackStore.read(Date.now()), Date.now()) !== null
 });
 const onLocalAlert = value => localAlerts.post(value);
+// A caller's clear (board a29e2dbc): one exact alert goes, so its next post pushes
+// again. On the ingest socket's handler only, like the post.
+const onLocalAlertClear = value => localAlerts.clear(value);
 // The ingest is served on its own socket (below); the TCP port keeps only the
 // needs-you route while config's `ingest.tcp` is "legacy" (routes.mjs), each post
 // there logged and, once a day, alerted (lib/ingest-socket.mjs).
@@ -608,7 +611,7 @@ await chmod(stateDir, 0o700);
 // with its own alert words (INGEST_LOST_ALERT), once per run.
 const ingestSocket = startIngestSocket({
   path: ingestSocketPath,
-  handler: createIngestHandler({ cache, needsYou, onBlock, onExact, onMoved, onRoutine, onLocalAlert }),
+  handler: createIngestHandler({ cache, needsYou, onBlock, onExact, onMoved, onRoutine, onLocalAlert, onLocalAlertClear }),
   onOff: async (_, words) => sendAlert({ topic: await getTopic(), title: 'Control Room', message: words, ntfyTitle: NTFY.ingestOff })
 });
 ingestSocket.done.then(s => {
