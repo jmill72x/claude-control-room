@@ -1002,7 +1002,7 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
   as well post, ack or stop the server, so a token would add nothing (the 11-12 choice).
   A clear pushes nothing and leaves the limits as they were: the push caps and the
   intake keep counting, so a condition that flaps (raised, cleared, raised) still pushes
-  at most 3 an hour. It does end the 10-minute duplicate window with the entry, so the
+  at most twice an hour and 4 times a day (one alert's own caps, below). It does end the 10-minute duplicate window with the entry, so the
   same post right after a clear is taken, not answered as a duplicate. The log names the
   id and kind (`local-alert: jarvis-down alert <id> cleared (its caller says the
   condition ended)`), never the title, at most once a minute: the clears after it in
@@ -1034,8 +1034,16 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
     alert is still shown, with no push. Duplicates and refusals are not counted.
   - *Pushes,* below the intake: at most **3** an hour and **12** a day, of which **1** an
     hour and **3** a day only `jarvis-down` may use. Past them the alert is shown and the
-    answer says `capped`. A script that repeats an alert every 10 minutes all night
-    therefore pushes at most 3 times an hour, and not at all once it is acknowledged.
+    answer says `capped`.
+  - *Pushes of one alert* (one key, board 95e175f6), inside those: at most **2** an hour
+    and **4** a day, counted across its clears, a Jarvis-back and its being forgotten, so
+    an alert that flaps (a login that lapses and comes back every hour) can't use up the
+    slots the other alerts share: a "Jarvis failed to start" later that day still has
+    room. Past them the alert is shown and the answer says `capped`, as for the shared
+    caps; the log line says which (`not pushed: over this alert's own push limit (2 an
+    hour, 4 a day)`). A held push counts against nothing. A script that repeats one
+    alert every 10 minutes all night therefore pushes at most twice an hour and 4 times
+    a day, and not at all once it is acknowledged.
   - Duplicates and refusals are logged at most once a minute.
 - **A kill file.** `touch ~/.local/state/jarvis-os/local-alerts-off` stops every local
   alert's push at once, with no restart; the alerts are still taken and shown. Removing

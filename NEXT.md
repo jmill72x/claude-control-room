@@ -6564,8 +6564,8 @@ start until the 24 hours ran out, the lead wrote in the chat or the answer watch
 - **A no-op answers 200 `cleared: false`**, logged at most once a minute, so a caller can
   clear on every all-clear without first knowing whether anything was raised.
 - **The limits stay.** A clear pushes nothing and leaves the push caps, the intake and its
-  counters alone, so a flapping condition still pushes at most 3 an hour (2 for kinds
-  other than `jarvis-down`). It does end the 10-minute duplicate window, by design.
+  counters alone, so a flapping condition still pushes at most 2 an hour and 4 a day (one
+  alert's own caps since §64). It does end the 10-minute duplicate window, by design.
 - **Not on the page.** No Clear button: the owner already has Acknowledge, and "the
   condition ended" is the caller's knowledge, not his.
 
@@ -6675,3 +6675,56 @@ allowed, compared before cleaning, or matched too widely).
 **Not verified:** the count line in the live log (it needs a restart and a real loop).
 
 **Go-live (after C&P):** the same one restart §62 needs; nothing else.
+
+## 64. One alert's own push cap, so a flapping alert can't use up the others' pushes (board 95e175f6, P3, Ultron's 11-28 L2 on §62; staged 2026-11-28 on `jos/push-perkey`, off main 715f633)
+
+Worktree `~/Projects/.worktrees/ccr-push-perkey`, not committed. Server only, all in
+`lib/local-alerts.mjs`; README "Limits, in memory" and the clear's "Narrow by design" say
+the same.
+
+**The gap.** Since the clear (§62) a relapse is a new instance, so an alert that flaps (a
+login that lapses and comes back every hour, cleared each time) pushed on every relapse.
+Those pushes came out of the 3-an-hour and 12-a-day caps that every `jarvis-down` caller
+shares (login_watch, watch.py, answer_watch, jarvis-start), so a "Jarvis failed to start"
+later that day could be capped and never pushed.
+
+**The fix.** One alert (one key: kind + title hash) pushes at most `PUSH_PER_KEY_HOUR` = 2
+an hour and `PUSH_PER_KEY_DAY` = 4 a day, checked before the shared caps. The count lives
+in the shared push list (`pushed` entries now carry the key), not on the entry, so a clear,
+a Jarvis-back and the entry being forgotten (24 h, or pushed out past 20) all leave it. A
+held push is `push: "capped"` as before (callers unchanged: `reached` 0 is "not
+delivered") and is counted against nothing; the log line names which limit
+(`not pushed: over this alert's own push limit (2 an hour, 4 a day)` or the shared one's
+words). The shared caps and their `jarvis-down` reserves are as they were, and still bind
+over the key's own: two alerts at 2 each still meet the hour's 3.
+
+**Choice to defend: the day cap (4) is mine, not in Ultron's L2.** He suggested 2 an hour.
+The board's own example, a login that lapses every hour, pushes once an hour and never
+meets a 2-an-hour cap, so by itself it would still spend the day's 12 by evening. 4 a day
+leaves at least 8 of the day's 12 to the others and still rings Jeff four times about the
+one condition (the strip keeps showing it, and the caller's Discord post goes every time).
+The 2026-11-12 Shortcuts design caps presence per key the same way (6 a day). If Jeff or
+Ultron would rather keep only the hour cap, drop the day check in `keyCapped` and the
+"4 a day" tests. Applies to every kind, not only `jarvis-down`: for the others it rarely
+binds sooner (their hour share is 2), and it keeps one routine's failures from using the
+day's 9 either.
+
+**Checked (2026-11-28).** `cd server && npm test` 2,129 of 2,129 (4 new tests; the old
+flapping test now asserts the key's cap), and `TZ=Asia/Tokyo` 2,129 of 2,129; `cd web &&
+npm test` 418 of 418; oxlint clean on both changed files. The tests: one key flapping every
+10 minutes pushes twice in the hour, then is held (shown, logged as its own limit), gets
+room back an hour after each push, and stops at 4 in the day until a day after the first;
+while it is held a different `jarvis-down` alert still pushes; the hourly flap all day
+pushes 4 and a late "Jarvis failed to start" still pushes (it was the 13th before); the
+count survives a clear, a Jarvis-back and being forgotten; held pushes take no shared slot;
+the shared hour (3) and day (12) caps and the other kinds' reserve still hold. Mutants over
+a scratch copy (local-alerts and ingest-socket tests): 17 caught, 0 missed, a baseline
+passing (no key cap, either cap off by one or gone, an inclusive hour, the key not
+recorded, counted by kind, reset by a clear or a Jarvis-back, kept on the entry, held
+pushes counted, the shared cap checked first, the key cap replacing the shared ones, the
+shared log words, the caps raised to 3 or 12).
+
+**Not verified:** a live flapping alert (it needs a restart and a real relapse loop).
+
+**Go-live (after C&P):** the same one Control Room restart §62 and §63 need; no caller
+changes.

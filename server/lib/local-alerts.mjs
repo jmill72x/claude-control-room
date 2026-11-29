@@ -45,6 +45,9 @@
 //     Retry-After. Pushes have caps of their own, below the intake: PUSH_PER_HOUR an
 //     hour and PUSH_PER_DAY a day, with a reserve for "jarvis-down" too
 //     (PUSH_RESERVE_HOUR, PUSH_RESERVE_DAY); an alert past them is shown and not pushed.
+//     Inside those, one alert (one key) pushes at most PUSH_PER_KEY_HOUR an hour and
+//     PUSH_PER_KEY_DAY a day, across its clears (board 95e175f6), so one that flaps
+//     can't use up the slots the other alerts share.
 //   - "Jarvis is back" ends the down alerts (board 80bd2708; the 11-26 Overview kept
 //     "Jarvis is not answering" and its card 40 minutes after he answered). A
 //     "jarvis-down" alert goes from the strip, Needs you and the "Jarvis is down" card
@@ -61,7 +64,8 @@
 //     After a clear the next post is a new instance: shown and pushed again. Never a
 //     wildcard, a pattern or a kind alone, so a caller can only end an alert whose exact
 //     words it names; a clear pushes nothing and leaves the push caps as they were, so
-//     a flapping condition still pushes at most PUSH_PER_HOUR an hour.
+//     a flapping condition still pushes at most PUSH_PER_KEY_HOUR an hour and
+//     PUSH_PER_KEY_DAY a day, and the other alerts keep the rest of the shared caps.
 //   - A kill file: `local-alerts-off` in the state folder (`killed()`, checked on every
 //     post). While it is there an alert is shown and never pushed.
 //   - Kept in memory only, at most KEEP_MAX. The body is never logged or written to a
@@ -92,6 +96,13 @@ export const PUSH_PER_HOUR = 3;
 export const PUSH_PER_DAY = 12;
 export const PUSH_RESERVE_HOUR = 1;
 export const PUSH_RESERVE_DAY = 3;
+// Pushes per alert (one key), inside the caps above (board 95e175f6, Ultron's 11-28 L2):
+// since a clear makes a relapse a new instance, one flapping alert (a login that lapses
+// and comes back every hour) could push on every relapse and use up the hour's and the
+// day's shared pushes, so a later "Jarvis failed to start" that day went unpushed. At
+// most this many an hour and a day for one key, counted across its clears and instances.
+export const PUSH_PER_KEY_HOUR = 2;
+export const PUSH_PER_KEY_DAY = 4;
 export const DAY_MS = 24 * 3600e3;
 // The kill file's name, beside the sockets (server.mjs checks it on every post).
 export const KILL_FILE = 'local-alerts-off';
@@ -225,7 +236,7 @@ const NO_DEVICES = Object.freeze({ tried: 0, reached: 0 });
 export function createLocalAlerts({ now = () => Date.now(), push = () => null, killed = () => false, isAcked = () => false, log = console.log, pushWaitMs = PUSH_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
   const kept = new Map(); // key -> { key, id, kind, title, body, severity, since, at, sig, takenAt, last }
   const taken = [];       // { at, kind } for each alert taken in the last hour
-  const pushed = [];      // { at, kind } for each push tried in the last day
+  const pushed = [];      // { at, kind, key } for each push tried in the last day
   let quietUntil = -Infinity;
   const prune = t => {
     for (const [key, a] of kept) if (t - a.at >= (a.severity === 'info' ? INFO_KEEP_MS : KEEP_MS)) kept.delete(key);
@@ -251,6 +262,13 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
     if (inWindow.length >= cap) return false;
     if (kind === 'jarvis-down') return true;
     return inWindow.filter(e => e.kind !== 'jarvis-down').length < cap - reserve;
+  };
+  // Whether this one alert (its key) has had its own pushes: PUSH_PER_KEY_HOUR in the
+  // last hour or PUSH_PER_KEY_DAY in the last day. `pushed` outlives the entry (a clear,
+  // a jarvis-back, the keep limit), so a key that flaps keeps its count.
+  const keyCapped = (key, t) => {
+    const mine = pushed.filter(e => e.key === key);
+    return mine.length >= PUSH_PER_KEY_DAY || mine.filter(e => t - e.at < HOUR_MS).length >= PUSH_PER_KEY_HOUR;
   };
 
   async function pushOut(alert) {
@@ -322,15 +340,19 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
     taken.push({ at: t, kind: value.kind });
     entry.takenAt = t;
     let out;
+    let capWords = `not pushed: over the push limit (${PUSH_PER_HOUR} an hour, ${PUSH_PER_DAY} a day)`;
     if (await ask(isAcked, view1(entry))) out = { push: 'acked', devices: NO_DEVICES };
     else if (await ask(killed)) out = { push: 'killed', devices: NO_DEVICES };
-    else if (!room(pushed.filter(e => t - e.at < HOUR_MS), PUSH_PER_HOUR, PUSH_RESERVE_HOUR, value.kind) || !room(pushed, PUSH_PER_DAY, PUSH_RESERVE_DAY, value.kind)) {
+    else if (keyCapped(key, t)) {
+      out = { push: 'capped', devices: NO_DEVICES };
+      capWords = `not pushed: over this alert's own push limit (${PUSH_PER_KEY_HOUR} an hour, ${PUSH_PER_KEY_DAY} a day)`;
+    } else if (!room(pushed.filter(e => t - e.at < HOUR_MS), PUSH_PER_HOUR, PUSH_RESERVE_HOUR, value.kind) || !room(pushed, PUSH_PER_DAY, PUSH_RESERVE_DAY, value.kind)) {
       out = { push: 'capped', devices: NO_DEVICES };
     } else {
       // A "jarvis-down" alert's push ends with the line that brings him back (fixed words,
       // never cut: lib/chat-push.mjs, alertPayload's tail; board 98a30b15).
       out = await pushOut({ title: entry.title, body: entry.body, severity: entry.severity, ...(entry.kind === 'jarvis-down' ? { tail: RECOVER_LINE } : {}) });
-      if (out.push !== 'off') pushed.push({ at: t, kind: value.kind });
+      if (out.push !== 'off') pushed.push({ at: t, kind: value.kind, key });
     }
     // The entry may have been replaced by a newer post while the push went out.
     if (kept.get(key) === entry) entry.last = out;
@@ -341,7 +363,7 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
       off: 'push is off',
       acked: 'not pushed: it is acknowledged',
       killed: `not pushed: the kill file (${KILL_FILE}) is there`,
-      capped: `not pushed: over the push limit (${PUSH_PER_HOUR} an hour, ${PUSH_PER_DAY} a day)`
+      capped: capWords
     }[out.push];
     log(`local-alert: ${entry.kind} ${entry.severity} alert ${entry.id} taken${value.withheld?.length ? ' (its text was withheld)' : ''}; ${counts}`);
     return { status: 200, body: { ok: true, id: entry.id, key, push: out.push, devices: out.devices, ...withheld } };
@@ -371,7 +393,8 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
   // A key not raised (never, already cleared, forgotten) is a no-op, answered the same
   // way with `cleared: false`, so a caller may clear on every all-clear. The push caps
   // and the intake are left as they were: a clear pushes nothing, and a condition that
-  // flaps still pushes at most PUSH_PER_HOUR an hour. The duplicate window ends with the
+  // flaps still pushes at most PUSH_PER_KEY_HOUR an hour (keyCapped counts its pushes
+  // across clears). The duplicate window ends with the
   // entry, so the same post right after a clear is taken and pushed, not a duplicate.
   // Answers `{ status, body }`; the log names the id and kind, never the title.
   // Both lines are logged at most once a minute, so a buggy loop can't fill the log: the
