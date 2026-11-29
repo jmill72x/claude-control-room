@@ -13,7 +13,7 @@ import { createECDH, randomBytes } from 'node:crypto';
 import {
   checkLocalAlert, checkLocalAlertClear, createLocalAlerts, cleanTitle, cleanBody, cut, proxyHeaderOf, alertKey,
   LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, LOCAL_ALERT_BODY_MAX, TITLE_MAX, BODY_MAX, DEDUPE_MS, PER_HOUR, HOUR_MS, KEEP_MS, KEEP_MAX, WITHHELD_TITLE,
-  JARVIS_DOWN_RESERVE, PUSH_PER_HOUR, PUSH_PER_DAY, PUSH_RESERVE_HOUR, PUSH_RESERVE_DAY, DAY_MS, KILL_FILE
+  JARVIS_DOWN_RESERVE, PUSH_PER_HOUR, PUSH_PER_DAY, PUSH_RESERVE_HOUR, PUSH_RESERVE_DAY, DAY_MS, KILL_FILE, PUSH_WAIT_MS
 } from '../lib/local-alerts.mjs';
 import { createIngestHandler, createHandler, INGEST_ROUTES } from '../routes.mjs';
 import { listenIngestSocket } from '../lib/ingest-socket.mjs';
@@ -467,6 +467,10 @@ test('checkLocalAlertClear: kind and title name the key a post of the same words
     [{ title: 7, kind: 'other' }, /title must be text/],
     [{ title: `  ${ZWSP}${RLO}\n `, kind: 'other' }, /title must hold some visible text/],
     [{ title: `failed with ${TOKEN}`, kind: 'other' }, /looks like a GitHub token.*by its key/],
+    // The withheld title itself, as it is or as it cleans to (L4): every withheld alert of the kind shares it.
+    [{ title: WITHHELD_TITLE, kind: 'other' }, /the withheld title.*by its key/],
+    [{ title: WITHHELD_TITLE, kind: 'jarvis-down' }, /the withheld title.*by its key/],
+    [{ title: `  ${WITHHELD_TITLE.replace(' ', `\t${ZWSP}`)}\n`, kind: 'other' }, /the withheld title.*by its key/],
     [{ key: KEY, title: 'MARKER' }, /a key alone, or kind and title, not both/],
     [{ key: KEY, kind: 'jarvis-down' }, /a key alone, or kind and title, not both/],
     [{ key: 7 }, /key must be a local alert's key/],
@@ -572,6 +576,68 @@ test('a clear ends only the alert it names exactly: not the same words of anothe
   assert.equal(e.s.clear({}).body.cleared, false);
   assert.equal(e.s.clear().body.cleared, false);
   assert.equal(e.s.view(e.c.t).length, 2);
+});
+
+test('the shared withheld entry is never cleared by its words, only by its key; a title one word off it is an ordinary title', async () => {
+  const e = store({ push: 'record' });
+  const posted = await e.s.post(checkLocalAlert({ title: `failed with ${TOKEN}`, kind: 'other' }).value);
+  const withheldKey = alertKey('other', WITHHELD_TITLE);
+  assert.equal(posted.body.key, withheldKey);
+  assert.equal(checkLocalAlertClear({ kind: 'other', title: WITHHELD_TITLE }).ok, false);
+  // Near misses are not refused, and name other keys, so they clear nothing.
+  for (const title of [`${WITHHELD_TITLE}!`, WITHHELD_TITLE.toLowerCase(), 'Local alert']) {
+    const r = checkLocalAlertClear({ kind: 'other', title });
+    assert.equal(r.ok, true, title);
+    assert.notEqual(r.value.key, withheldKey);
+    assert.equal(e.s.clear(r.value).body.cleared, false, title);
+  }
+  assert.deepEqual(e.s.view(e.c.t).map(a => a.key), [withheldKey], 'the withheld entry stays');
+  assert.equal(e.s.clear(checkLocalAlertClear({ key: withheldKey }).value).body.cleared, true, 'by its key it goes');
+});
+
+test('the "cleared" line is logged at most once a minute, and the clears held in that minute are logged as one count when it ends (L1)', async () => {
+  const timers = [];
+  const cleared = [];
+  const e = store({
+    push: 'record',
+    setTimer: (fn, ms) => { const t = { fn, ms, unrefd: false, unref() { this.unrefd = true; } }; timers.push(t); return t; },
+    clearTimer: t => { if (t) cleared.push(t); }
+  });
+  const line = `local-alert: jarvis-down alert ${ID} cleared (its caller says the condition ended)`;
+  const count = n => `local-alert: ${n} more clear${n === 1 ? '' : 's'} in the last minute, not logged one by one`;
+  const loop = async n => { for (let i = 0; i < n; i++) { await e.s.post(value()); assert.equal(e.s.clear({ key: KEY }).body.cleared, true); } };
+  const clearLines = () => e.logs.filter(l => l.includes(' clear'));
+  // One clear alone: its line, and no timer.
+  await loop(1);
+  assert.deepEqual(clearLines(), [line]);
+  assert.equal(timers.filter(t => t.ms !== PUSH_WAIT_MS).length, 0, 'no timer without a repeat (the push wait\'s own timer aside)');
+  // 500 more in the same minute (a buggy post-then-clear loop): no more lines, one timer, unref'd, for the rest of the minute.
+  e.c.t += 10e3;
+  await loop(500);
+  assert.deepEqual(clearLines(), [line], 'the log does not grow with the loop');
+  const clearTimers = timers.filter(t => t.ms !== PUSH_WAIT_MS);
+  assert.equal(clearTimers.length, 1, 'one timer for the minute, however many clears');
+  assert.equal(clearTimers[0].ms, 50e3, 'it ends with the minute that the logged line began');
+  assert.equal(clearTimers[0].unrefd, true, 'it never keeps the server up');
+  e.c.t += 50e3;
+  clearTimers[0].fn();
+  assert.deepEqual(clearLines(), [line, count(500)]);
+  // The next minute starts afresh: its first clear is logged, a single repeat is counted as 1.
+  await loop(1);
+  e.c.t += 1e3;
+  await loop(1);
+  assert.deepEqual(clearLines(), [line, count(500), line]);
+  assert.equal(timers.filter(t => t.ms !== PUSH_WAIT_MS).length, 2, 'the new minute\'s repeat made its own timer');
+  // If the clock passes the minute before the timer runs, the count comes first and the timer is dropped.
+  e.c.t += MIN;
+  await loop(1);
+  assert.deepEqual(clearLines(), [line, count(500), line, count(1), line]);
+  assert.ok(cleared.includes(timers.filter(t => t.ms !== PUSH_WAIT_MS).at(-1)), 'the late timer was cleared');
+  // A timer that then runs anyway logs nothing more.
+  timers.filter(t => t.ms !== PUSH_WAIT_MS).at(-1).fn();
+  assert.deepEqual(clearLines(), [line, count(500), line, count(1), line]);
+  // The posts still push each time the caps allow: the throttle is the log's only.
+  assert.ok(e.pushed.length >= 2);
 });
 
 test('a clear leaves the push caps and pushes nothing, so a condition that flaps still pushes at most its hour\'s share', async () => {

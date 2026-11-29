@@ -6524,9 +6524,9 @@ matches, a bare `lsof -ti :PORT` or a pid read from a file.
 **Not verified:** the forms against the fence once installed (the check ran the staged copy,
 not `~/.claude/hooks`).
 
-## 62. A local alert's caller can clear it, so a relapse pushes again (board a29e2dbc, P2, Ultron's 11-19 M1 on §20; staged 2026-11-28 on `jos/alert-clear`, off main c8eb803)
+## 62. A local alert's caller can clear it, so a relapse pushes again (board a29e2dbc, P2, Ultron's 11-19 M1 on §20; merged as main 1f9be7c, 2026-11-28; live at the next Control Room restart; Ultron's L1, L3 and L4 are §63)
 
-Worktree `~/Projects/.worktrees/ccr-alert-clear`, not committed. Server only.
+Branch `jos/alert-clear`. Server only.
 
 **Why.** A local alert's key is its kind and title, and its `since` (what an ack is keyed
 on) lives until the alert has been quiet for 24 hours. So once Jeff acknowledged the
@@ -6642,3 +6642,36 @@ callers, which are not written.
 
 **Go-live (after C&P):** one Control Room restart (server only, no web build), with no agent
 runs going. Then the Jarvis-side callers, through their own brief and review.
+
+## 63. Ultron's lows on the clear: a throttled "cleared" line, the withheld title refused, a true comment (board ea9f36b7, P3; staged 2026-11-28 on `jos/alert-lows`, off main 1f9be7c)
+
+Worktree `~/Projects/.worktrees/ccr-alert-lows`, not committed. Server only, all in
+`lib/local-alerts.mjs`; README "Its condition ended: the clear" says the same.
+
+- **L1, the "cleared" line has a limit.** A buggy post-then-clear loop logged one line a
+  clear. Now the line is logged at most once a minute (its own window, not the post's
+  `logQuietly` one), and the clears held in that minute are logged as one line when it
+  ends: `local-alert: N more clears in the last minute, not logged one by one`. The
+  count's timer is made only on the first repeat, runs to the end of the logged line's
+  minute, is unref'd, and is dropped if the next minute's first clear comes first (that
+  clear logs the count before its own line). The no-op line keeps its plain once a
+  minute. So the log grows at most two lines a minute however fast the loop runs.
+- **L3, the comment.** It said the clear leaves the duplicate window as it was; the clear
+  ends it with the entry (§62 and its test). The comment says so now.
+- **L4, the withheld title is refused.** `{ kind, title: "Local alert (its title was
+  withheld)" }` named the entry every credential-titled alert of that kind shares. A title
+  that cleans to exactly that is now a 400 with the same "clear that one by its key"
+  wording as a credential-shaped title. Near misses (another case, a `!` added) are
+  ordinary titles: they name other keys, so they clear nothing.
+
+**Checked (2026-11-28).** `cd server && npm test` 2,125 of 2,125 (2 new tests, 3 new
+refusal rows), and `TZ=Asia/Tokyo` 2,125 of 2,125; `cd web && npm test` 418 of 418. Mutants
+over a scratch copy (local-alerts and ingest-socket tests): 13 caught, 0 missed, a baseline
+passing (the line not throttled, the count never or always logged, the timer not unref'd,
+a full minute from the repeat, one per repeat, its handle kept, no flush when the clock
+passes first, the held count not reset, the post's window shared, the withheld title
+allowed, compared before cleaning, or matched too widely).
+
+**Not verified:** the count line in the live log (it needs a restart and a real loop).
+
+**Go-live (after C&P):** the same one restart §62 needs; nothing else.

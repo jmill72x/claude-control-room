@@ -991,7 +991,9 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
   body that fails a check: a missing or unknown kind, an empty title, any other field, a
   key and a title together, a key of any other shape, or a title shaped like a
   credential (its alert was stored under the one withheld title that every such alert
-  of its kind shares; clear that one by its key). 503 without a store. A server older
+  of its kind shares; clear that one by its key), or that withheld title itself ("Local
+  alert (its title was withheld)", after cleaning), for the same reason. 503 without a
+  store. A server older
   than the route answers 404: nothing cleared, never a reason to fail the caller.
 - **Narrow by design.** One exact alert per call: no wildcard, pattern, list or kind on
   its own, so a clear reaches only an alert whose exact kind and words its caller names,
@@ -1000,9 +1002,13 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
   as well post, ack or stop the server, so a token would add nothing (the 11-12 choice).
   A clear pushes nothing and leaves the limits as they were: the push caps and the
   intake keep counting, so a condition that flaps (raised, cleared, raised) still pushes
-  at most 3 an hour. The log names the id and kind (`local-alert: jarvis-down alert
-  <id> cleared (its caller says the condition ended)`), never the title; a clear
-  that found nothing is logged at most once a minute. A notification already on a phone
+  at most 3 an hour. It does end the 10-minute duplicate window with the entry, so the
+  same post right after a clear is taken, not answered as a duplicate. The log names the
+  id and kind (`local-alert: jarvis-down alert <id> cleared (its caller says the
+  condition ended)`), never the title, at most once a minute: the clears after it in
+  that minute are logged as one line when the minute ends (`local-alert: 12 more clears
+  in the last minute, not logged one by one`), so a post-then-clear loop can't fill the
+  log. A clear that found nothing is logged at most once a minute. A notification already on a phone
   stays there: Web Push has no recall.
 
 **What keeps it narrow:**

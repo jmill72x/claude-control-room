@@ -182,7 +182,8 @@ export function checkLocalAlert(body) {
 //   miss (or hit an "other" alert with the same words).
 // - A title shaped like a credential is refused: its post was stored under the one
 //   withheld title, which every such alert of that kind shares, so naming it by those
-//   words could end another caller's alert. That entry is cleared by its key.
+//   words could end another caller's alert. The withheld title itself is refused for the
+//   same reason (Ultron's L4, 11-28). That entry is cleared by its key.
 // - A key must be exactly `local:<kind>:<12 hex digits>`, as the post's answer gave it.
 // Nothing else is taken: no pattern, no list, no kind alone, so a clear never reaches
 // further than the one alert it names.
@@ -203,6 +204,7 @@ export function checkLocalAlertClear(body) {
   if (title === '') return fail('title must hold some visible text');
   const shapes = secretShapes(title);
   if (shapes.length) return fail(`the title looks like ${shapes.join(', ')}, so its alert was stored under the withheld title; clear that one by its key`);
+  if (title === WITHHELD_TITLE) return fail('that is the withheld title, which every alert of the kind whose title was withheld shares; clear that one by its key');
   return { ok: true, value: { key: alertKey(body.kind, cut(title, TITLE_MAX)) } };
 }
 
@@ -367,11 +369,37 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
   // that entry goes from the strip, Needs you and its card, and the next post of it is a
   // new instance with a new `since`, which no earlier ack covers, so it pushes again.
   // A key not raised (never, already cleared, forgotten) is a no-op, answered the same
-  // way with `cleared: false`, so a caller may clear on every all-clear. The push caps,
-  // the intake and the duplicate window are left as they were: a clear pushes nothing,
-  // and a condition that flaps still pushes at most PUSH_PER_HOUR an hour. Answers
-  // `{ status, body }`; the log names the id and kind, never the title.
+  // way with `cleared: false`, so a caller may clear on every all-clear. The push caps
+  // and the intake are left as they were: a clear pushes nothing, and a condition that
+  // flaps still pushes at most PUSH_PER_HOUR an hour. The duplicate window ends with the
+  // entry, so the same post right after a clear is taken and pushed, not a duplicate.
+  // Answers `{ status, body }`; the log names the id and kind, never the title.
+  // Both lines are logged at most once a minute, so a buggy loop can't fill the log: the
+  // no-op line drops its repeats, and the "cleared" line counts its repeats and logs the
+  // count as one line when its minute ends (a timer, made only when there is a repeat).
   let clearQuietUntil = -Infinity;
+  let clearedUntil = -Infinity;
+  let clearedHeld = 0;
+  let clearedTimer = null;
+  const flushCleared = () => {
+    if (clearedTimer !== null) clearTimer(clearedTimer);
+    clearedTimer = null;
+    if (clearedHeld > 0) log(`local-alert: ${clearedHeld} more clear${clearedHeld === 1 ? '' : 's'} in the last minute, not logged one by one`);
+    clearedHeld = 0;
+  };
+  const logCleared = (t, line) => {
+    if (t >= clearedUntil) {
+      flushCleared(); // a count the timer has not logged yet comes first
+      clearedUntil = t + 60e3;
+      log(line);
+      return;
+    }
+    clearedHeld++;
+    if (clearedTimer === null) {
+      clearedTimer = setTimer(flushCleared, Math.max(0, clearedUntil - t));
+      clearedTimer?.unref?.();
+    }
+  };
   function clear({ key } = {}) {
     const t = now();
     prune(t);
@@ -385,7 +413,7 @@ export function createLocalAlerts({ now = () => Date.now(), push = () => null, k
       return { status: 200, body: { ok: true, id, key, cleared: false } };
     }
     kept.delete(key);
-    log(`local-alert: ${a.kind} alert ${a.id} cleared (its caller says the condition ended)`);
+    logCleared(t, `local-alert: ${a.kind} alert ${a.id} cleared (its caller says the condition ended)`);
     return { status: 200, body: { ok: true, id, key, cleared: true } };
   }
 
