@@ -269,14 +269,24 @@ export function approvalWaits(view, leadName, { threadOf } = {}) {
 // `typeOf(sessionId, agentKey)` and `rosterName(word)` name the subagent as describeWait
 // does.
 //
+// `sessionAt` is the chat store's permissionSessionAt: when the current channel session
+// began (null before any hello). A card relayed before it is no wait (board fab14fd3,
+// Ultron's L1 on 3af59c93): its channel process, and the Claude Code process that held the
+// prompt, are gone (a new process's hello, or the old one's bye). The store already ends
+// every open card then, but a card the page had timed out stays closable, and its threads
+// still look held in the old transcript (nothing writes there again), so it was a wait
+// until the store forgot it at 7 days. A restart of this server with the same channel
+// process keeps that session's start (chat-store.mjs, channelHello), so its cards stay.
+//
 // What it can't tell, like every transcript read (lib/answered-elsewhere.mjs, "What this
 // can't do"): a prompt answered in Discord or the terminal whose call then runs a long time
 // looks like a prompt still waiting until the call ends.
-export function cardWaits(cards, { threadsOf, leadName, pastOf = () => false, typeOf = () => null, rosterName = () => null } = {}) {
+export function cardWaits(cards, { threadsOf, leadName, pastOf = () => false, typeOf = () => null, rosterName = () => null, sessionAt = null } = {}) {
   if (typeof leadName !== 'string' || leadName === '' || typeof threadsOf !== 'function') return [];
   const out = [];
   for (const p of Array.isArray(cards) ? cards : []) {
     if (!isObject(p) || typeof p.requestId !== 'string' || p.requestId === '' || !Number.isFinite(p.relayedAt)) continue;
+    if (Number.isFinite(sessionAt) && p.relayedAt < sessionAt) continue;
     let threads = null;
     try { threads = threadsOf(p.requestId); } catch { threads = null; }
     if (!Array.isArray(threads)) continue;
@@ -317,27 +327,41 @@ export function cardWaits(cards, { threadsOf, leadName, pastOf = () => false, ty
 //   - else with a card near it that may be his own: one prompt, the hooks' wait stays.
 // A card left unpaired is a wait of its own (a card that may be the lead's is `own`), and
 // each wait or card pairs at most once.
+// A hooks wait that names no thread (`thread` null) has its tool only from the chat's
+// newest open card when it opened (server.mjs, cardToolHint; lib/needs-you.mjs, hint), which
+// may be another prompt's card. So it pairs by time alone (board 068c7504, Ultron's L2 on
+// 3af59c93): with the tool required, a hint taken from the wrong card left the prompt's own
+// card unpaired, and one prompt counted twice.
+// The wait kept for a pair says which wait it stood in for (`twin`, waitId of the other),
+// so the reminders keep one schedule for the prompt whichever of the two is kept, now or
+// later (createApprovalReminders; Ultron's L2: a mixed card that turned into a subagent's,
+// or a hooks wait that ended beside its card, put a new key in the reminders at, say, 165
+// minutes, and firstSchedule then sent a 7th push).
+export const waitId = w => `${w.key}:${w.since}`;
 export function mergeCardWaits(hookWaits, cardList) {
   const hooks = (Array.isArray(hookWaits) ? hookWaits : []).filter(w => isObject(w) && Number.isFinite(w.since));
   const cards = (Array.isArray(cardList) ? cardList : []).filter(w => isObject(w) && Number.isFinite(w.since));
   const near = (a, b) => Math.abs(a.since - b.since) <= CARD_NEAR_MS && (a.tool === null || b.tool === null || a.tool === b.tool);
+  const nearInTime = (a, b) => Math.abs(a.since - b.since) <= CARD_NEAR_MS;
   const used = new Set();
   const free = test => cards.find(c => !used.has(c) && test(c));
   const mayBe = (c, run) => c.run === run || (Array.isArray(c.runs) && c.runs.includes(run));
   const named = h => h.thread === 'sub' || h.thread === 'own' || (h.thread === undefined && typeof h.run === 'string');
   const out = new Map(); // hooks wait -> the wait kept for it
+  const pair = (h, c, keep) => { used.add(c); out.set(h, { ...keep, twin: waitId(keep === h ? c : h) }); };
   for (const h of hooks.filter(named)) {
     const sub = h.thread === 'sub' || (h.thread === undefined && typeof h.run === 'string');
     const twin = sub ? free(c => near(c, h) && typeof h.run === 'string' && mayBe(c, h.run)) : free(c => near(c, h) && c.own === true);
-    if (twin) used.add(twin);
-    out.set(h, h);
+    if (twin) pair(h, twin, h);
+    else out.set(h, h);
   }
   for (const h of hooks.filter(w => !named(w))) {
-    const subCard = free(c => near(c, h) && c.own !== true);
-    const ownCard = free(c => near(c, h) && c.own === true);
-    if (subCard && !ownCard) { used.add(subCard); out.set(h, subCard); continue; }
-    if (ownCard) used.add(ownCard);
-    out.set(h, h);
+    const close = h.thread === null ? nearInTime : near;
+    const subCard = free(c => close(c, h) && c.own !== true);
+    const ownCard = free(c => close(c, h) && c.own === true);
+    if (subCard && !ownCard) pair(h, subCard, subCard);
+    else if (ownCard) pair(h, ownCard, h);
+    else out.set(h, h);
   }
   const strip = ({ runs, ...w }) => { void runs; return w; };
   const kept = hooks.map(h => out.get(h)).concat(cards.filter(c => !used.has(c)));
@@ -400,18 +424,27 @@ export function firstSchedule(since, now) {
 // take the answer for the wait the push names (server.mjs, with cardTakesWait); one
 // that throws counts as none, and so does none given: the words never send the owner to a card
 // that isn't there.
+// A wait mergeCardWaits kept for a pair carries its twin's id too (`twin`): both ids lead to
+// one schedule, so the prompt's count goes on whichever of the two is kept (board 068c7504).
+// When both had a schedule of their own, the one with more pushes sent is kept.
 export function createApprovalReminders({ push, log = console.log, quiet = () => false, hasCard = () => false } = {}) {
-  const cards = new Map(); // `${key}:${since}` -> { count, nextAt }
+  const cards = new Map(); // waitId -> { count, nextAt } (a pair's two ids share one)
   let lastPushAt = null;
   let quietSaid = false;
   let sending = false;
-  const idOf = w => `${w.key}:${w.since}`;
+  const idOf = waitId;
+  const idsOf = w => (typeof w.twin === 'string' ? [idOf(w), w.twin] : [idOf(w)]);
 
   async function step(waits, now) {
     const list = (Array.isArray(waits) ? waits : []).filter(w => isObject(w) && typeof w.key === 'string' && Number.isFinite(w.since));
-    const live = new Set(list.map(idOf));
+    const live = new Set(list.flatMap(idsOf));
     for (const id of cards.keys()) if (!live.has(id)) cards.delete(id);
-    for (const w of list) if (!cards.has(idOf(w))) cards.set(idOf(w), firstSchedule(w.since, now));
+    for (const w of list) {
+      const ids = idsOf(w);
+      const had = ids.map(id => cards.get(id)).filter(Boolean).sort((a, b) => b.count - a.count || b.nextAt - a.nextAt);
+      const s = had[0] ?? firstSchedule(w.since, now);
+      for (const id of ids) cards.set(id, s);
+    }
     const due = list.filter(w => { const c = cards.get(idOf(w)); return c.count < REMIND_MAX && now >= c.nextAt; });
     if (due.length === 0) { quietSaid = false; return { status: 'none' }; }
     if (quiet(now)) {
@@ -443,8 +476,7 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
       log(`approval-wait: a reminder for ${waitWords(due[0], now)} reached none of ${tried} device${tried === 1 ? '' : 's'}; tried again in ${REMIND_RETRY_MS / MIN} min`);
       return { status: 'missed' };
     }
-    for (const w of due) {
-      const c = cards.get(idOf(w));
+    for (const c of new Set(due.map(w => cards.get(idOf(w))))) {
       c.count++;
       c.nextAt = now + REMIND_EVERY_MS;
     }
@@ -453,7 +485,7 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
     return { status: 'sent', reached, tried };
   }
 
-  return { step, size: () => cards.size };
+  return { step, size: () => new Set(cards.values()).size };
 }
 
 // ---- the answer watch's file ----

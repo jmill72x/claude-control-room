@@ -6823,7 +6823,7 @@ wall-clock step on the mini.
 **Go-live (after C&P):** one Control Room restart (server only), with no agent runs
 going; no caller changes.
 
-## 67. A subagent stuck on a prompt is visible: its open card is a wait (board 3af59c93, P2; staged 2026-12-01 on `jos/stuck-run`, off main 1337eca)
+## 67. A subagent stuck on a prompt is visible: its open card is a wait (board 3af59c93, P2; merged as main dda495d, 2026-12-01, live at the next restart; Ultron's L1 and L2 staged 2026-12-01 on `jos/stuck-run-lows`, off main dda495d, below)
 
 **What happened (read from the service log, `jarvis-prompt-wait.log`, the #jarvis feed log
 and the lead's transcripts, 2026-12-01).** Ultron's background re-read in the lead's
@@ -6887,7 +6887,7 @@ the subagent's. The idle hold, the answer watch's cause (answer_watch.py reads o
 "§28 own hooks wait plus a nearby subagent card" and "a mixed card", and the mixed
 expectation updated. His L1 (a timed-out card from a dead run stays a wait until the store
 prunes it, up to 7 days) and L2 (a tool hint taken from another card can count one prompt
-twice) are left for the board.
+twice) are fixed on `jos/stuck-run-lows` (the last part of this section).
 
 **Choices to defend.** (1) The card, not the live agents list: a run silent on a prompt
 and a run that died look alike in its transcript (§55's lesson), while an open card a
@@ -6898,7 +6898,7 @@ and is his in the answer watch's file. A card of only his own thread is a wait t
 his own prompt is no longer lost when the 11-12 hooks drop it. (3) No change to quiet
 hours: the push waits for 07:00, as for any card. (4) Cards come from
 `closablePermissions`, so a card the page timed out (12 h 3 min) still counts while Claude
-Code may wait; the words then leave the chat out (L1 is the cost).
+Code may wait; the words then leave the chat out (L1 was the cost, fixed below).
 
 **Checked (2026-12-01, after M1).** `cd server && npm test` 2,150 of 2,150 (11 new in
 `test/stuck-run-card.test.mjs`, among them the night replayed over the real chat store,
@@ -6917,3 +6917,51 @@ open Bash call of 04:06:32.425, not past, and the wait reads `{ run: 'Ultron', t
 **Go-live (after C&P):** one Control Room restart (server only), with no agent runs going.
 Separately, Jeff's run of `deploy/add-needs-you-matching.py` (dry run, then `--apply`)
 makes the hooks name the thread, so the hooks' own wait lasts too (§28).
+
+### 67b. Ultron's L1 and L2 (boards fab14fd3, 068c7504, P3; staged 2026-12-01 on `jos/stuck-run-lows`, off main dda495d)
+
+**L1: a dead run's timed-out card stayed a wait up to 7 days.** `closablePermissions`
+keeps a card the page timed out; `newPermissionSession` ends only open ones; the old
+transcript never moves, so the card's thread still reads held. And the sessions pass
+reads transcripts back 7 days, the same as the store's prune, so "every thread is null"
+(one of Ultron's options) would never come first. **Fix:** `cardWaits` takes `sessionAt`
+(the store's `permissionSessionAt`, server.mjs passes it) and skips a card relayed before
+it. A run can only die with its prompt open through TaskStop (the pass's `stopped`, which
+already closes the card) or the lead's process ending, and that brings a new channel
+hello or the old one's bye, which moves `permissionSessionAt`. A Control Room restart
+with the same channel process restores the session's start (`channelHello`), so its cards
+still count (tested). Not an age cap: a real prompt may wait longer than any cap.
+Left: a channel that went silent with no bye or new hello keeps its timed-out cards as
+waits until the next hello; the lead is down then, and the reminders stop at six anyway.
+
+**L2: a hint from another card counted one prompt twice, and a late swap could send a 7th
+push.** Two parts. (1) `mergeCardWaits`: a hooks wait with `thread` null (its tool can
+only be the hint, `cardToolHint`'s newest open card) pairs with cards by time alone. A
+wait whose tool is the hooks' own (`thread` 'own'/'sub', or an older caller's undefined)
+still needs the tool to match. (2) The wait kept for a pair carries `twin` (`waitId` of
+the other half), and `createApprovalReminders` keeps one schedule under both ids (when
+both already had one, the one with more pushes sent). So a mixed card that becomes a
+subagent's after the lead's own call ends, which also ends the 11-12 hooks' wait and
+puts the card's key in the list for the first time, goes on with the hooks' count instead
+of `firstSchedule` sending one more at, say, 165 minutes. Not "carry which card the hint
+came from": the hint card is the one that may be wrong, so pairing to it would keep the
+miss. The cost: an unnamed hooks wait may pair with a different prompt's card within 2
+minutes when its own card isn't judged yet; that undercounts for about a pass, never
+doubles.
+
+**Checked (2026-12-01).** `cd server && npm test` 2,157 of 2,157 (7 new in
+`test/stuck-run-lows.test.mjs`; 13 assertions in `test/stuck-run-card.test.mjs` now
+carry `twin`, and its tool-mismatch case is split into the hint-only one, which now pairs,
+and the hooks-named ones, which don't). The three approval-wait files also under
+`TZ=UTC`, `Asia/Tokyo` and `America/Los_Angeles`. Mutants over a scratch copy: 11 of 11
+caught (and a no-op baseline passing), among them each old behaviour put back (no
+`sessionAt` skip; `<=` at the hello; the server.mjs argument dropped; the tool required
+for a hint-only wait; time-only for every unnamed wait; no `twin`; a twin naming itself;
+the reminders ignoring `twin`; the fewest pushes winning; `size()` counting ids, not
+schedules; a fresh schedule every time). New tests over the real chat store, answered-elsewhere and
+needs-you store (with server.mjs's `detailFor` and `cardToolHint`): the timed-out card
+gone at the next hello and for the rest of its 7 days, a card of the new session still a
+wait; a Control Room restart keeping it; the hint from a card denied on the page no
+longer doubling the prompt or holding the wake-up as the lead's.
+
+**Not verified:** the live server (needs the same restart as dda495d).

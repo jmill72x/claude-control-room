@@ -780,7 +780,9 @@ if (chatSettings.on && socketsReady) {
   // 3af59c93): the reminders, the answer watch's file and the idle wake-up's words.
   // A thread the latest pass shows past the card no longer counts (the card's threads
   // are found once, at its first pass).
-  chatCardWaits = () => cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName });
+  // A card relayed before the current channel session began is no wait: its process is
+  // gone (board fab14fd3).
+  chatCardWaits = () => cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName, sessionAt: chatStore.permissionSessionAt });
   const approvalReminders = createApprovalReminders({ push: body => push.approvalReminder(body), quiet: at => isQuiet(at), hasCard });
   const approvalWaitsFile = createSentStore(join(HERE, 'data', 'approval-waits.json'));
   const staleWaitTemps = await approvalWaitsFile.sweep();
