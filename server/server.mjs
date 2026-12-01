@@ -51,7 +51,7 @@ import { createSocketRouter } from './lib/chat-socket.mjs';
 import { createChatRoutes, createAdminRouter, readChatConfig } from './lib/chat-routes.mjs';
 import { prepareSocketPath } from './lib/chat-listen.mjs';
 import { createEvents, readEventsConfig, isQuiet } from './lib/events.mjs';
-import { threadTimes, describeWait, approvalWaits, createApprovalReminders, fileView, toolLabel, hasCardFor } from './lib/approval-wait.mjs';
+import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, createApprovalReminders, fileView, toolLabel, hasCardFor } from './lib/approval-wait.mjs';
 import { createEventSocketRouter } from './lib/event-socket.mjs';
 import { createChannelVerifier, readChannelServer } from './lib/chat-verify.mjs';
 import { createPushService, loadVapid } from './lib/chat-push.mjs';
@@ -335,8 +335,15 @@ const needsYou = createNeedsYouStore({
   onChange: () => { void saveWaits(); }
 });
 // The lead's approval cards now (lib/approval-wait.mjs): for the reminders, the answer
-// watch's file and the idle wake-up.
-const approvalWaitsNow = now => approvalWaits(needsYou.view(now), LEAD_NAME);
+// watch's file and the idle wake-up. The hooks' waits, and the subagents' cards the chat
+// keeps open (cardWaits; board 3af59c93: the 11-12 hooks lose a subagent's wait at the
+// session's next tool use). `chatCardWaits` is set once the chat is on.
+let chatCardWaits = () => [];
+const approvalWaitsNow = now => {
+  let cards = [];
+  try { cards = chatCardWaits() ?? []; } catch { cards = []; }
+  return mergeCardWaits(approvalWaits(needsYou.view(now), LEAD_NAME, { threadOf: key => needsYou.permissionThread(key, now) }), cards);
+};
 // Each roster agent's tokens by the hour from the transcripts, for the OpenTelemetry
 // cross-check (lib/otel.mjs). Kept here, not in the sessions panel, so the page never gets it.
 let transcriptHours = null;
@@ -769,6 +776,11 @@ if (chatSettings.on && socketsReady) {
   // tool and thread. The page's card ends before the wait does (its window, a restart it
   // didn't come back from).
   const hasCard = hasCardFor({ waitThread: key => needsYou.permissionThread(key, Date.now()), openCards: () => chatStore.openPermissions(), canAllow: p => approvals.view(p).canAllow, threadsOf: id => answeredElsewhere?.threadsOf(id) ?? null });
+  // A subagent's card the chat keeps open is a wait whatever the hooks said (board
+  // 3af59c93): the reminders, the answer watch's file and the idle wake-up's words.
+  // A thread the latest pass shows past the card no longer counts (the card's threads
+  // are found once, at its first pass).
+  chatCardWaits = () => cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName });
   const approvalReminders = createApprovalReminders({ push: body => push.approvalReminder(body), quiet: at => isQuiet(at), hasCard });
   const approvalWaitsFile = createSentStore(join(HERE, 'data', 'approval-waits.json'));
   const staleWaitTemps = await approvalWaitsFile.sweep();

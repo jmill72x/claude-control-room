@@ -6822,3 +6822,98 @@ wall-clock step on the mini.
 
 **Go-live (after C&P):** one Control Room restart (server only), with no agent runs
 going; no caller changes.
+
+## 67. A subagent stuck on a prompt is visible: its open card is a wait (board 3af59c93, P2; staged 2026-12-01 on `jos/stuck-run`, off main 1337eca)
+
+**What happened (read from the service log, `jarvis-prompt-wait.log`, the #jarvis feed log
+and the lead's transcripts, 2026-12-01).** Ultron's background re-read in the lead's
+session asked for a Bash call at 04:06:32Z (23:06 ET); the push gate hook said
+`ask`. It got its result at 13:18:10Z. The board item's three premises, checked:
+
+- **"No card to approve": not so.** The card (`ozbmn`) was relayed at 04:06:32 ("opened
+  with no page open on the chat"), its approval push reached the iPhone and the iPad at
+  04:06:33, and answered-elsewhere kept it open through the lead's turns all night (14
+  "kept open ... a subagent's, and its thread has not moved past it: ozbmn" lines). Jeff
+  allowed it from his iPhone at 13:17:59Z, then Ultron's next card (`qvnoc`) at 13:24:47Z.
+  His "There's no card here to approve" at 13:26:56Z came after both, and the lead then
+  stopped (13:27:01Z) a run that was working again. The only weak spot: one push at 23:06,
+  a minute after Jeff's last tap on the iPad, and no reminder push after it (next point).
+- **"No reminder reached #jarvis": not so for the jarvis repo's prompt watch.**
+  `jarvis-prompt-wait.log` has the ping at 23:11:38 ET and a reminder each hour to 08:12,
+  ten in all, and the wait's end at 08:18:07. Each is in `~/.local/state/jarvis/feed/
+  jarvis.jsonl` (kept only after the webhook took it), naming "Tool: Bash, asked by ultron
+  ("Verify negated brackets in real shells and probe more glob forms")". Whether Jeff's
+  Discord rang for them is not known here. Their words, "his turn waits until it is
+  answered", are wrong for a subagent's prompt (the lead's turns went on): the jarvis
+  repo's `prompt_wait.ping_text`, reported, not changed.
+  **What did miss is this server's reminder push** (`approval-wait`), which would have
+  gone at 07:00 ET: it reads the needs-you waits, and the hooks' wait opened at 04:06:38
+  and closed at 04:06:50 on another thread's PostToolUse ("needs-you: PostToolUse, 0
+  open"). The live hooks are still the 11-12 entries with no `agent_id` or `tool_name`
+  (§28's `deploy/add-needs-you-matching.py --apply` never ran; checked in
+  `~/.claude/settings.json` 2026-12-01), so any tool call in the session ends the wait.
+- **The wake-ups said "no agent run is live": the real miss.** The run wrote nothing
+  after 04:06:32, so it left the live agents list after 15 minutes (`live-agents.mjs`,
+  `LIVE_WINDOW_MS`), and `idleCheck`'s `approvals` (the same empty needs-you waits) gave no
+  card. The wake-ups at 05:55, 06:55, 08:55, 11:10 and 12:10Z all said "Idle: no agent run
+  is live". The words for a subagent's card ("Waiting on an approval card: ...") were
+  there since §54; they never got a wait to say.
+
+**What changed.** `lib/approval-wait.mjs`: `cardWaits` makes a wait of each card a
+sessions pass put on threads of the lead's (answered-elsewhere's new `refsOf`, which is
+`threadsOf` with each call's tool and time), from the chat store's `closablePermissions()`,
+since the card's relay time. A thread the latest pass shows past the card (`pastOf`, i.e.
+`threadPast` over `threadsNow`) is dropped, since the refs are found once and never
+updated. Only subagent threads left: the subagent's wait, named from the roster. Any lead's
+own thread left: his wait (`own: true`, no run). `approvalWaits` takes `threadOf`
+(needs-you's `permissionThread`) and says whether the hooks named the thread (`thread`
+'own', 'sub' or null). `mergeCardWaits` joins the lists, each prompt once: the named hooks
+waits pair first and keep their place (a 'sub' one with a card that may be that run, an
+'own' one with a card that may be his); then one that names no thread gives way to a
+subagent's card within `CARD_NEAR_MS` unless a card that may be his is that near, which
+it then pairs with; a card left unpaired is a wait of its own. `hasCardFor` treats a card
+wait as its own card (open and Allow offered). `server.mjs`: `approvalWaitsNow` merges in
+`chatCardWaits`, set once the chat is on. So the reminder push, `data/approval-waits.json`
+and the idle wake-up's words see a stuck subagent however the hooks behave.
+README "Approval cards left waiting".
+
+**Ultron's review (2026-12-01): GO with M1, folded in the same day.** M1: the first draft
+let a wait on the lead's own prompt be relabeled as a subagent's. `mergeCardWaits` read
+any `run: null` hooks wait as "names no thread", but the §28 hooks give `run: null` to his
+own named prompt too; and `cardWaits` called a mixed card (his thread and a subagent's)
+the subagent's. The idle hold, the answer watch's cause (answer_watch.py reads only
+`own: true`) and the push's name would then have been wrong. Fixed as he proposed (the
+`thread` word, named pairs first, mixed cards his, past threads dropped), with tests for
+"§28 own hooks wait plus a nearby subagent card" and "a mixed card", and the mixed
+expectation updated. His L1 (a timed-out card from a dead run stays a wait until the store
+prunes it, up to 7 days) and L2 (a tool hint taken from another card can count one prompt
+twice) are left for the board.
+
+**Choices to defend.** (1) The card, not the live agents list: a run silent on a prompt
+and a run that died look alike in its transcript (§55's lesson), while an open card a
+pass matched to a thread that has not moved past it is the prompt itself. The run still
+leaves the live list, so the wake-up goes and says the card, rather than being held as
+"running". (2) Ambiguity fails toward the lead: a card that may be his holds the wake-up
+and is his in the answer watch's file. A card of only his own thread is a wait too, so
+his own prompt is no longer lost when the 11-12 hooks drop it. (3) No change to quiet
+hours: the push waits for 07:00, as for any card. (4) Cards come from
+`closablePermissions`, so a card the page timed out (12 h 3 min) still counts while Claude
+Code may wait; the words then leave the chat out (L1 is the cost).
+
+**Checked (2026-12-01, after M1).** `cd server && npm test` 2,150 of 2,150 (11 new in
+`test/stuck-run-card.test.mjs`, among them the night replayed over the real chat store,
+answered-elsewhere and needs-you store with the 11-12 hook shape, and a mixed card over the
+same real modules: held as the lead's while his call is open, Ultron's once it has its
+result), and the new file under `TZ=UTC`, `Asia/Tokyo` and `America/Los_Angeles`. Mutants
+over a scratch copy: 22 caught, 0 missed (one missed at first: `refsOf` without `toolAt`;
+a test now pins its shape). A read-only replay of the real transcripts, cut in memory at
+04:07:30, 05:55:57 and 12:10:57Z, through the branch's `threadTimes`, `cardThreads`,
+`threadPast` and `cardWaits` (with `pastOf`): each time the card's one thread is Ultron's
+open Bash call of 04:06:32.425, not past, and the wait reads `{ run: 'Ultron', tool:
+'Bash', own: false }`.
+
+**Not verified:** the live server (needs a restart), and the 07:00 reminder push on a device.
+
+**Go-live (after C&P):** one Control Room restart (server only), with no agent runs going.
+Separately, Jeff's run of `deploy/add-needs-you-matching.py` (dry run, then `--apply`)
+makes the hooks name the thread, so the hooks' own wait lasts too (§28).

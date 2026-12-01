@@ -20,6 +20,9 @@
 //   minutes, never a tool's name (lib/chat-push.mjs says no push names a tool).
 // - The words other parts say of a card (waitWords), and the file the jarvis repo's
 //   answer watch reads (fileView): labels, names and times only.
+// - A subagent's card the chat keeps open is a wait too, whatever the hooks said
+//   (cardWaits, mergeCardWaits; board 3af59c93): the 11-12 hooks name no thread, so
+//   another thread's tool use ended the hooks' wait seconds after it opened.
 import { agentKey } from './needs-you.mjs';
 
 const MIN = 60e3;
@@ -187,7 +190,10 @@ export function cardTakesWait(wait, card, threads) {
 // permissionThread), `openCards()` (the chat's open cards), `canAllow(card)` (approvals'
 // view) and `threadsOf(requestId)` (answered-elsewhere's). A part that throws makes the
 // reminder count no card (createApprovalReminders).
+// A wait from the chat's own card (cardWaits, board 3af59c93) is that card: the page can
+// take the answer while it is still open there and offers Allow.
 export const hasCardFor = ({ waitThread, openCards, canAllow, threadsOf }) => w => {
+  if (typeof w?.requestId === 'string') return (openCards() ?? []).some(p => isObject(p) && p.requestId === w.requestId && canAllow(p) === true);
   const wait = waitThread(w?.key);
   if (!isObject(wait)) return false;
   return (openCards() ?? []).some(p => isObject(p) && cardTakesWait(wait, { tool: p.tool, canAllow: canAllow(p) === true }, threadsOf(p.requestId) ?? null));
@@ -211,12 +217,131 @@ export function describeWait(w, asks, { typeOf = () => null, rosterName = () => 
 // thread, and for a wait whose thread is not known (no ask: the hooks before board
 // 9fb32c4d's entries, which clear such a wait on any tool use, so one that lasts is the
 // lead's own prompt or one nothing else in his session is past).
-export function approvalWaits(view, leadName) {
+// With `threadOf(key)` (needs-you's permissionThread), each wait also says whether the
+// hooks named its thread (board 3af59c93, Ultron's M1): `thread` 'own' (the oldest open
+// ask is the session's own thread's), 'sub' (a subagent's), or null (no ask: the 11-12
+// hooks, which name none). `run: null` alone can't tell the lead's own named prompt from
+// an unnamed one, and only an unnamed one may give way to a subagent's card
+// (mergeCardWaits). A threadOf that throws or answers nothing is null.
+export function approvalWaits(view, leadName, { threadOf } = {}) {
   if (typeof leadName !== 'string' || leadName === '') return [];
+  const threadWord = key => {
+    let t = null;
+    try { t = threadOf(key); } catch { t = null; }
+    const first = (isObject(t) && Array.isArray(t.asks) ? t.asks : []).find(a => isObject(a));
+    if (!first) return null;
+    return typeof first.agent === 'string' && first.agent !== '' ? 'sub' : 'own';
+  };
   return (Array.isArray(view) ? view : [])
     .filter(w => isObject(w) && w.kind === 'permission' && w.who === leadName && Number.isFinite(w.since))
-    .map(w => ({ key: w.key, who: w.who, run: typeof w.run === 'string' ? w.run : null, tool: TOOL_LABELS.includes(w.tool) ? w.tool : null, since: w.since, own: typeof w.run !== 'string' }))
+    .map(w => ({ key: w.key, who: w.who, run: typeof w.run === 'string' ? w.run : null, tool: TOOL_LABELS.includes(w.tool) ? w.tool : null, since: w.since, own: typeof w.run !== 'string', ...(typeof threadOf === 'function' ? { thread: threadWord(w.key) } : {}) }))
     .sort((a, b) => a.since - b.since);
+}
+
+// The subagents' approval cards from the chat itself (board 3af59c93, 2026-12-01). On
+// 11-30 at 23:06 ET Ultron's background run in the lead's session stopped at a Bash
+// prompt. Its card was relayed, pushed once and kept open all night, and Jeff allowed it
+// at 08:17. But the needs-you wait that approvalWaits reads opened at 23:06:38 and closed
+// twelve seconds later: the live hooks are still the 11-12 entries, which name no thread
+// (NEXT.md §28's add-needs-you-matching.py was never applied), so another thread's
+// PostToolUse in the same session ended it. So approvalWaits had nothing, and no reminder
+// went to the devices. The run wrote nothing more, so after 15 minutes it left the live
+// agents list (lib/live-agents.mjs), and every idle wake-up from 05:55 on said "no agent
+// run is live".
+//
+// The chat's own record needs no hook. A card a sessions pass matched to threads of the
+// lead's (lib/answered-elsewhere.mjs, refsOf: cardThreads' answer) stays open until every
+// one of them is past it, and that is the same test that kept ozbmn open all night. Each
+// such card is a wait here: [{ key, requestId, who, run, tool, since, own }], plus
+// `runs` (the subagents' names it may be) for mergeCardWaits' pairing.
+// `cards` is the chat store's closablePermissions() (open, or timed out on the page while
+// Claude Code may still wait: the wait is real either way; hasCardFor says whether the
+// page can still take the answer). `threadsOf(requestId)` answers null before a pass judged
+// the card and [] when it found no thread; neither is a wait. `pastOf(ref)` (threadPast
+// over the latest pass) drops a thread already past the card: the refs are found once, at
+// the card's first pass, and never updated (Ultron's M1), so a lead's own call that was
+// running beside the prompt and has since ended no longer makes the card ambiguous. A
+// card none of whose threads is left is no wait (the next pass closes it).
+// Whose: only subagent threads left, the subagent's (`own: false`, `run` its roster name,
+// "a subagent" when two names or none); any thread of the lead's own left, `own: true`
+// and no run (Ultron's M1: fail toward the idle wake-up's hold and the answer watch's
+// cause, never name a subagent for what may be his own prompt).
+// `typeOf(sessionId, agentKey)` and `rosterName(word)` name the subagent as describeWait
+// does.
+//
+// What it can't tell, like every transcript read (lib/answered-elsewhere.mjs, "What this
+// can't do"): a prompt answered in Discord or the terminal whose call then runs a long time
+// looks like a prompt still waiting until the call ends.
+export function cardWaits(cards, { threadsOf, leadName, pastOf = () => false, typeOf = () => null, rosterName = () => null } = {}) {
+  if (typeof leadName !== 'string' || leadName === '' || typeof threadsOf !== 'function') return [];
+  const out = [];
+  for (const p of Array.isArray(cards) ? cards : []) {
+    if (!isObject(p) || typeof p.requestId !== 'string' || p.requestId === '' || !Number.isFinite(p.relayedAt)) continue;
+    let threads = null;
+    try { threads = threadsOf(p.requestId); } catch { threads = null; }
+    if (!Array.isArray(threads)) continue;
+    const known = threads.filter(t => {
+      if (!isObject(t) || typeof t.sessionId !== 'string') return false;
+      let past = false;
+      try { past = pastOf(t) === true; } catch { past = false; }
+      return !past;
+    });
+    if (known.length === 0) continue;
+    const subs = known.filter(t => typeof t.agent === 'string' && t.agent !== '');
+    const runs = [...new Set(subs.map(t => {
+      let type = null, name = null;
+      try { type = typeOf(t.sessionId, t.agent); } catch { type = null; }
+      try { name = safeName(rosterName(type)); } catch { name = null; }
+      return name ?? 'a subagent';
+    }))];
+    const base = { key: `card:${p.requestId}`, requestId: p.requestId, who: leadName, tool: toolLabel(p.tool), since: p.relayedAt, runs };
+    if (subs.length < known.length) out.push({ ...base, run: null, own: true });
+    else out.push({ ...base, run: runs.length === 1 ? runs[0] : 'a subagent', own: false });
+  }
+  return out.sort((a, b) => a.since - b.since);
+}
+
+// approvalWaits' list (from the hooks) and cardWaits' (from the chat) as one list, each
+// prompt once, oldest first, without the cards' `runs`. The hooks' wait comes a few
+// seconds after the card is relayed (Notification is sent 6 s after the prompt shows), so
+// a pair is matched when they began within CARD_NEAR_MS of each other, by the tool when
+// both name one. The hooks waits that name their thread pair first (Ultron's M1):
+//   - named a subagent's (`thread` 'sub', or a `run` from older callers): pairs with a
+//     card that may be that run (its `run`, or one of its `runs`); the hooks' wait stays
+//     (its key carries its reminder count, and the hooks know the thread);
+//   - named the lead's own (`thread` 'own'): pairs with a card that may be his (`own`);
+//     the hooks' wait stays, never relabeled as a subagent's;
+// then the ones that name no thread (`thread` null: the 11-12 hooks, `own` by default):
+//   - with a subagent card near it and no card near it that may be the lead's own: one
+//     prompt, and the card's wait stays, since it says whose it is;
+//   - else with a card near it that may be his own: one prompt, the hooks' wait stays.
+// A card left unpaired is a wait of its own (a card that may be the lead's is `own`), and
+// each wait or card pairs at most once.
+export function mergeCardWaits(hookWaits, cardList) {
+  const hooks = (Array.isArray(hookWaits) ? hookWaits : []).filter(w => isObject(w) && Number.isFinite(w.since));
+  const cards = (Array.isArray(cardList) ? cardList : []).filter(w => isObject(w) && Number.isFinite(w.since));
+  const near = (a, b) => Math.abs(a.since - b.since) <= CARD_NEAR_MS && (a.tool === null || b.tool === null || a.tool === b.tool);
+  const used = new Set();
+  const free = test => cards.find(c => !used.has(c) && test(c));
+  const mayBe = (c, run) => c.run === run || (Array.isArray(c.runs) && c.runs.includes(run));
+  const named = h => h.thread === 'sub' || h.thread === 'own' || (h.thread === undefined && typeof h.run === 'string');
+  const out = new Map(); // hooks wait -> the wait kept for it
+  for (const h of hooks.filter(named)) {
+    const sub = h.thread === 'sub' || (h.thread === undefined && typeof h.run === 'string');
+    const twin = sub ? free(c => near(c, h) && typeof h.run === 'string' && mayBe(c, h.run)) : free(c => near(c, h) && c.own === true);
+    if (twin) used.add(twin);
+    out.set(h, h);
+  }
+  for (const h of hooks.filter(w => !named(w))) {
+    const subCard = free(c => near(c, h) && c.own !== true);
+    const ownCard = free(c => near(c, h) && c.own === true);
+    if (subCard && !ownCard) { used.add(subCard); out.set(h, subCard); continue; }
+    if (ownCard) used.add(ownCard);
+    out.set(h, h);
+  }
+  const strip = ({ runs, ...w }) => { void runs; return w; };
+  const kept = hooks.map(h => out.get(h)).concat(cards.filter(c => !used.has(c)));
+  return kept.map(strip).sort((a, b) => a.since - b.since);
 }
 
 export const minutesOf = (ms) => Math.max(0, Math.floor(ms / MIN));

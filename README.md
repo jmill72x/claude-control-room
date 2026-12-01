@@ -2134,10 +2134,36 @@ his subagents'.
   card (Bash)"; "Vision is waiting on an approval card (Edit, in Jarvis's session)") and
   says where to answer; the Agents card's Now tab, with no run live, reads "No agent is
   working: Jarvis is waiting on an approval card (Bash), for 42 min. Needs you has it."
+- **A subagent's card the chat keeps open is a wait too** (board 3af59c93, 2026-12-01;
+  staged on `jos/stuck-run`). The waits above come from the needs-you hooks, and the live
+  ones are still the 11-12 entries, which name no thread: on 11-30 Ultron's Bash prompt at
+  23:06 ET opened a wait that another thread's PostToolUse closed 12 seconds later. The
+  card itself stayed open all night (answered-elsewhere keeps a subagent's card open until
+  its own thread is past it), but no reminder went and every wake-up said "no agent run is
+  live". Now each card a sessions pass put on threads of the lead's (`approval-wait.mjs`,
+  `cardWaits`, from the chat store's `closablePermissions()`: open, or timed out on the
+  page while Claude Code may still wait) is a wait from its relay time. Its threads are
+  answered-elsewhere's `refsOf`, less any the latest pass shows past it (`threadPast`): the
+  refs are found once, so a lead's call that ran beside the prompt and has since ended drops
+  out. Only subagent threads left: the subagent's, named by the roster ("Ultron"). Any
+  thread of the lead's own left: his (`own`, no run), so the wake-up is held and the answer
+  watch reads his card rather than a subagent being named for his prompt (Ultron's M1).
+  `mergeCardWaits` joins these with the hooks' waits so each prompt counts once. With
+  `threadOf` (needs-you's `permissionThread`), `approvalWaits` says whether the hooks named
+  the thread (`thread` 'own', 'sub' or null). Named hooks waits pair first and keep their
+  place (a 'sub' one with a card that may be that run, an 'own' one with a card that may be
+  his). A hooks wait that names no thread gives way to a subagent's card within 2 minutes
+  of it unless a card that may be the lead's is that near too, which then pairs with it.
+  A card left unpaired is a wait of its own. So the reminder, the answer watch's file and
+  the wake-up's "Waiting on an approval card" all see a stuck subagent whatever the hooks
+  did, and the lead's own prompt is never relabeled. The reminder names the chat while that
+  card is still open there and offers Allow (`hasCardFor`).
 - **Not covered:** a card opened while this service was down, or one whose wait's file was
   more than 3 minutes old at the start (above); the hooks before board 9fb32c4d's entries
   name no tool or thread, so with them a wait's tool comes only from the chat's card and
-  any tool call in the lead's session ends his wait, his subagents' included.
+  any tool call in the lead's session ends his wait (a subagent's card still counts, from
+  the card itself, since 3af59c93). A prompt answered in Discord or the terminal whose call
+  then runs a long time reads as still waiting until the call ends.
 
 ### Approvals as buttons (Jarvis OS; live since 2026-11-11, parity since 2026-11-12, off by default)
 
