@@ -349,7 +349,7 @@ const approvalWaitsNow = now => {
 let transcriptHours = null;
 registry.register('sessions', async () => {
   const readAt = Date.now();
-  const { transcripts, coworkSessions, unavailableRoots, unreadablePaths, sessionNames } = await collectSessions({ cache: transcriptCache });
+  const { transcripts, coworkSessions, unavailableRoots, unreadablePaths, sessionNames, closedSessions } = await collectSessions({ cache: transcriptCache });
   const now = Date.now();
   sessionAgents.clear();
   for (const t of transcripts) {
@@ -392,7 +392,7 @@ registry.register('sessions', async () => {
     // those runs go unnamed for that minute.
     agentWork: buildAgentWork({ transcripts, sessionNames, roster, crons: cache.get('crons', now).data, now }),
     // The live agents panel on the Overview (lib/live-agents.mjs): runs going now.
-    liveAgents: buildLiveAgents({ transcripts, sessionNames, roster, now }),
+    liveAgents: buildLiveAgents({ transcripts, sessionNames, closedSessions, roster, now }),
     unavailableRoots,
     unreadablePaths,
     projects: buildProjects({

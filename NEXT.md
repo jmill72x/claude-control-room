@@ -6995,3 +6995,76 @@ pair, the lead's own card not preferred over a subagent's, a push counted once p
 instead of once per schedule, each id given its own copy of the schedule); the other 3
 (twin ids not kept alive, the fewest pushes winning, the lookup ignoring `twin`) make no
 difference in this sequence and are caught by the L2 tests.
+
+## 68. A run waiting on its own background command counts as live (board 6282899a, P2; staged 2026-12-01 on `jos/live-bg-child`, off main 9113001; live at the next Control Room restart)
+
+**The bug.** On 2026-12-01 at 10:54 ET Vision's fence run started its test suite in the
+foreground; after the 180 s a subagent's call may take, Claude Code moved it to the
+background, and at 10:57 the run ended its turn ("Waiting for the suite runs.") and wrote
+nothing until the suite's notice woke it at 11:09. An `end_turn` reads as a final answer
+(`endsRun`), so the live agents list dropped the run at once, not even after the 15-minute
+window, and the idle wake-up at 11:06 said no agent run was live. A replay of the real
+transcripts at each of the day's 25 made wake-ups (cut in memory at each moment, main's
+code against the branch's) finds 5 that a waiting Vision run should have held: 19:25 ET
+on 11-30, then 09:10, 11:06, 12:21 and 15:06 ET on 12-01 (each run quiet 4 to 13 minutes,
+one or two children going); the other 20 read idle on both.
+
+**The signal: the transcript itself.** Over the week to 12-01 (every transcript, read-only)
+a background child shows as: a start, a user line whose `toolUseResult` has
+`backgroundTaskId` (273 Bash results: run with `run_in_background`, or moved there) or
+`taskId` with `timeoutMs` (37 Monitor results); an end, a `<task-notification>` with the
+task's id and a `<status>` (completed 9,228, failed 340, killed 72; nothing else seen), in
+a user line's text when it woke an idle run (154) or in an `attachment` line's `prompt`
+(`queued_command`) when it came mid-turn (457); or a TaskStop's result (23), whose
+`toolUseResult.task_id` names it and after which no notice comes. Every started child
+ended one of those ways except 9, all in runs that handed back afterwards (and 6 of them
+monitors with their own timeouts). Bash durations: median 4.7 min, p99 25, longest 32;
+monitors up to 17.5. The parser keeps the open ones (`background`: kind, start, a
+monitor's own end) and `buildLiveAgents` counts a run live while one is open
+(`backgroundLive`), with `background: <n>` on its row.
+
+**Why not the tasks folder or ps.** The tasks folder (`<tmp>/claude-<uid>/<project>/<session>/tasks/`)
+is per session, not per run (a run's Bash outputs sit beside the lead's, with no owner),
+its files outlive the session (the 11-30 lead's 42 were still there on 12-01), and an
+output file's time says nothing for a quiet command (the 12-01 suite piped to `tail` and
+wrote only at the end). Its `[exited with code N]` / `[killed]` last line would say a child
+ended, but the notice already does. A process table can't tie a pid to a task id.
+
+**What drops a child with no notice.** A handback or an interruption mark (the run is
+over, its children with it); a monitor's own timeout (`persistent` false); the run's
+session exiting: Claude Code writes `cost-state` as an exiting session's very last line
+(2,732 of 2,749 transcripts that have one; in the other 17 the session was resumed and wrote
+on), so the parser's `closed` is "the last line is the exit line" and the collector's
+`closedSessions` names those sessions for their subagents (a `--agent` run reads its own);
+and, for a session killed with no exit line, `BACKGROUND_MAX_MS`, 2 hours after the
+child started. Choices to defend: 2 h, not the 15-minute window (the 12-01 suite ran 12
+minutes, the week's longest 32) and not unbounded (a crash would hold the idle wake-up for
+good); a notice's text isn't checked for who wrote it (a typed one can only end a child
+early, which is today's behaviour), and its `origin` isn't required (if Claude Code
+dropped that field, every run would hold the wake-up for 2 hours a child); a status of
+`running` or `pending` ends nothing (none seen; kept for a watch's events).
+
+**Left as is.** Between a child's notice and the run's next line (2 s on 12-01) a run that
+had ended its turn reads not live; a pass that lands there sees idle for that pass. The
+needs-you threads' `stoppedAt` is unchanged (a run waiting at an `end_turn` holds no
+prompt). The page shows a waiting run as "quiet N min", like a long tool call; it could
+say "waiting on a command" from the row's `background` (a page change, so a build:
+proposed as a follow-up). Restart Jarvis's run warning and the Stop buttons now also see a
+waiting run, which is right: a restart would kill its child.
+
+**Checked (2026-12-01).** `cd server && npm test` 2,180 of 2,180 under umask 077 (20 new
+in `test/live-background.test.mjs`: the 12-01 run's lines, with their real shapes and
+times and invented text, read as the sessions pass saw them at 15:57:11, 16:00, 16:06:09
+(the wake-up that went out: now `running`, and `idle` without the child), 16:09 and 40
+minutes on; not live once the notice is in and the run has handed back, or once a
+notice ends the last child of a run that ended its turn; plus mid-turn notices, several
+in one line, TaskStop vs another tool naming a `task_id`, monitors, the ceiling, exited
+sessions, `unplaced`, the exit line, the collector and server.mjs's wiring). The touched
+files and the proactive tests also under `TZ=Asia/Tokyo`. Mutants over a scratch copy: 34
+of 34 caught, with a no-op baseline passing (each start, end, bound and drop rule taken
+out or loosened, the server.mjs argument dropped). oxlint clean. The replay above over the
+real transcripts (read-only, cut in memory; types and counts only).
+
+**Not verified:** the live server (no restart in this brief). After the restart, the next
+run that waits on a background command should stay on the Now tab with "quiet" growing,
+and no `idle wake-up ... (made)` line should go out while it waits.

@@ -482,7 +482,18 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   `claude` is started): a subagent with a meta file, or a `--agent` run on the roster,
   is live until its latest assistant line ends it (a final answer, or a `SubagentHandback`
   call; `endsRun` in `lib/parse-transcript.mjs`) and while it wrote a line within 15
-  minutes. It sends no path, session id or prompt text; `id` is a hash of the transcript's
+  minutes. It is also live while it waits on a background child of its own (board
+  6282899a): a Bash command it ran in the background, or one Claude Code moved there
+  after the 180 s a subagent's call may take, or a Monitor, started (`toolUseResult`'s
+  `backgroundTaskId`, or `taskId` with `timeoutMs`) with no `<task-notification>` for it
+  yet (in a user line, or an `attachment` line's `prompt` when it came mid-turn) and no
+  TaskStop of it. A run that ends its turn to wait (an `end_turn` with a child still going)
+  stays listed, with `background` (how many) on its row, however long it is quiet. A
+  child stops counting at its notice, a stop, the run's handback or interruption mark, a
+  monitor's own timeout, 2 hours after it started (`BACKGROUND_MAX_MS`: a session killed
+  without its exit line leaves no other trace), or once the run's session has exited
+  (`closed`: Claude Code writes a `cost-state` line as an exiting session's last line).
+  It sends no path, session id or prompt text; `id` is a hash of the transcript's
   path. Top-level sessions (the lead's own, `/usage` polls, other terminals) are not
   listed; `unplaced` counts the live subagent runs in no named session, over all live
   runs, plus any live subagent run with no meta file (not listed, in whatever session),
@@ -3400,7 +3411,8 @@ event for the lead** (`source: proactive`, `type: idle`) when all of this holds,
 in that pass:
 
 1. **Nothing is running**: the sessions panel is current and its live agents list is
-   empty (`lib/live-agents.mjs`). The lead's own session is not read (board 638d21d2,
+   empty (`lib/live-agents.mjs`; a run waiting on its own background command counts as
+   running, board 6282899a). The lead's own session is not read (board 638d21d2,
    2026-11-20): a lead talking with the owner still gets the cue, since the runs it
    starts are what burn the board down. But an approval card on his own thread holds the
    wake-up (`approval-wait`; board e7427be1, "Approval cards left waiting"), and a card of

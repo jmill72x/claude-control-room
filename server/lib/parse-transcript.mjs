@@ -55,10 +55,59 @@ export function requestKey(entry) {
 // run with (its result line follows, and nothing after it). A line that stopped
 // to call any other tool, or has no stop reason yet, leaves the run going.
 const FINAL_STOPS = new Set(['end_turn', 'stop_sequence', 'refusal']);
+const handsBack = message => Array.isArray(message?.content) && message.content.some(c => c?.type === 'tool_use' && c.name === 'SubagentHandback');
 export function endsRun(message) {
-  const content = Array.isArray(message?.content) ? message.content : [];
-  if (content.some(c => c?.type === 'tool_use' && c.name === 'SubagentHandback')) return true;
+  if (handsBack(message)) return true;
   return FINAL_STOPS.has(message?.stop_reason);
+}
+
+// A run's background children (board 6282899a): the commands and watches it left running
+// while it ended its turn to wait for them. On 2026-12-01 at 10:54 ET Vision's run started
+// its test suite, which Claude Code moved to the background after the 180 s a subagent's
+// call may take; at 10:57 the run ended its turn ("Waiting for the suite runs.") and wrote
+// nothing more until the suite's notice woke it at 11:09. An `end_turn` reads as a final
+// answer (endsRun), so the live agents list dropped the run while it waited, and the idle
+// wake-up at 11:06 said no agent run was live. What the transcript holds (checked over a
+// week of transcripts, 2026-12-01: 273 Bash, 37 Monitor and 23 TaskStop results):
+// - a start: a user line whose `toolUseResult` has `backgroundTaskId` (Bash, with
+//   run_in_background or moved there after its time ran out), or `taskId` with
+//   `timeoutMs` (Monitor; `persistent` false means it ends by itself at the timeout);
+// - an end: a `<task-notification>` naming the task's id with a `<status>` (completed,
+//   failed or killed), in a user line's text when it woke an idle run, or in an
+//   `attachment` line's `prompt` (`queued_command`) when it came mid-turn; or the result of
+//   a TaskStop call, whose `toolUseResult.task_id` names it (no notice follows a stop).
+// The notice's text isn't checked for who wrote it: a notice typed into a prompt can only
+// end a child early, which is what the list did before. A status of `running` or
+// `pending` ends nothing (none seen; kept for a watch's events, should they carry one).
+const NOTICE_OPEN = '<task-notification>';
+const NOTICE_CLOSE = '</task-notification>';
+const NOTICE_SCAN = 4096;
+const NOTICE_ID = /<task-id>([^<]{1,64})<\/task-id>/;
+const NOTICE_STATUS = /<status>([^<]{1,40})<\/status>/;
+const NOT_ENDED = new Set(['running', 'pending']);
+const STOP_TOOLS = new Set(['TaskStop', 'KillShell']);
+export function noticeEnds(text) {
+  const ids = [];
+  if (typeof text !== 'string') return ids;
+  let at = text.indexOf(NOTICE_OPEN);
+  while (at !== -1) {
+    const next = text.indexOf(NOTICE_OPEN, at + NOTICE_OPEN.length);
+    const close = text.indexOf(NOTICE_CLOSE, at);
+    let stop = at + NOTICE_SCAN;
+    if (next !== -1) stop = Math.min(stop, next);
+    if (close !== -1) stop = Math.min(stop, close);
+    const block = text.slice(at, stop);
+    const id = NOTICE_ID.exec(block)?.[1];
+    const status = NOTICE_STATUS.exec(block)?.[1];
+    if (id !== undefined && status !== undefined && !NOT_ENDED.has(status.trim())) ids.push(id);
+    at = next;
+  }
+  return ids;
+}
+// The texts a user line carries: its string content, or its text blocks.
+function userTexts(content) {
+  if (typeof content === 'string') return [content];
+  return Array.isArray(content) ? content.filter(c => c?.type === 'text' && typeof c.text === 'string').map(c => c.text) : [];
 }
 
 // Whether a user line is Claude Code's interruption mark ("[Request interrupted by user]",
@@ -108,6 +157,15 @@ export function createTranscriptParser(surface) {
   // so lib/card-watch.mjs can carry on from where this read ended (`endOffset` below).
   const openUses = new Map();
   let openResponse = null, openCut = false;
+  // The run's background children still running as far as the transcript says (see
+  // noticeEnds above), for the live agents list: by task id, { kind: 'bash' | 'monitor',
+  // at (when it went to the background), until (a monitor's own end, else null) }. A
+  // handback or an interruption mark ends the run, and its children with it.
+  const background = new Map();
+  // Whether the session closed: Claude Code writes a `cost-state` line as a session's very
+  // last line when it exits (2,732 of 2,749 such transcripts on 2026-12-01; in the other 17
+  // the session was resumed and wrote on after it), so it counts only while nothing follows.
+  let closed = false;
 
   return {
     line(line) {
@@ -117,16 +175,24 @@ export function createTranscriptParser(surface) {
       // A line that holds JSON's null, or any other non-object, carries nothing
       // to read. Reading a field off null used to throw and fail the whole pass.
       if (d === null || typeof d !== 'object') return;
+      closed = d.type === 'cost-state';
 
       const lineTs = Date.parse(d.timestamp ?? '');
       if (Number.isFinite(lineTs) && (lastLineTs === null || lineTs > lastLineTs)) lastLineTs = lineTs;
       if (d.type === 'assistant' && d.message && typeof d.message === 'object') {
         ended = endsRun(d.message);
         stoppedAt = ended && Number.isFinite(lineTs) ? lineTs : null;
+        if (handsBack(d.message)) background.clear();
         noteToolUses(d.message, lineTs);
       } else if (d.type === 'user' && d.message && typeof d.message === 'object') {
-        if (Number.isFinite(lineTs) && isInterruption(d.message)) { stoppedAt = lineTs; openUses.clear(); openCut = false; }
-        else noteToolResults(d.message);
+        if (Number.isFinite(lineTs) && isInterruption(d.message)) { stoppedAt = lineTs; openUses.clear(); openCut = false; background.clear(); }
+        else {
+          noteBackground(d.toolUseResult, d.message, lineTs);
+          noteToolResults(d.message);
+          for (const text of userTexts(d.message.content)) for (const id of noticeEnds(text)) background.delete(id);
+        }
+      } else if (d.type === 'attachment' && d.attachment && typeof d.attachment === 'object') {
+        for (const id of noticeEnds(d.attachment.prompt)) background.delete(id);
       }
 
       if (d.sessionId && !sessionId) sessionId = d.sessionId;
@@ -175,9 +241,31 @@ export function createTranscriptParser(surface) {
         records.push({ ts, model, tokens, cacheReadTokens: cacheRead, requestKey: key });
       }
       const openTools = [...openUses].map(([id, u]) => ({ id, ...u }));
-      return { sessionId, title, surface, cwd, gitBranch, agentSetting, agentName, records, lastLineTs, ended, stoppedAt, openTools, openResponse, openCut };
+      const backgroundOpen = [...background.values()].map(b => ({ ...b }));
+      return { sessionId, title, surface, cwd, gitBranch, agentSetting, agentName, records, lastLineTs, ended, stoppedAt, openTools, openResponse, openCut, background: backgroundOpen, closed };
     }
   };
+
+  // A background child's start, or a TaskStop's end of one (the stop's own tool use is
+  // still in openUses here: noteToolResults runs after this).
+  function noteBackground(result, message, lineTs) {
+    if (!result || typeof result !== 'object') return;
+    if (Number.isFinite(lineTs)) {
+      if (typeof result.backgroundTaskId === 'string') addBackground(result.backgroundTaskId, 'bash', lineTs, null);
+      else if (typeof result.taskId === 'string' && Number.isFinite(result.timeoutMs)) {
+        addBackground(result.taskId, 'monitor', lineTs, result.persistent === true ? null : lineTs + Math.max(0, result.timeoutMs));
+      }
+    }
+    if (typeof result.task_id === 'string' && Array.isArray(message.content)
+      && message.content.some(c => c?.type === 'tool_result' && STOP_TOOLS.has(openUses.get(c.tool_use_id)?.name))) {
+      background.delete(result.task_id);
+    }
+  }
+  function addBackground(id, kind, at, until) {
+    if (id === '' || id.length > 64) return;
+    background.set(id, { kind, at, until });
+    while (background.size > BACKGROUND_OPEN_MAX) background.delete(background.keys().next().value);
+  }
 
   function noteToolUses(message, lineTs) {
     const id = typeof message.id === 'string' && message.id !== '' ? message.id : null;
@@ -198,6 +286,8 @@ export function createTranscriptParser(surface) {
 // At most this many open tool uses a thread (one response's parallel calls), each name cut here.
 export const OPEN_TOOLS_MAX = 20;
 export const OPEN_TOOL_NAME_MAX = 200;
+// At most this many background children a run (the oldest go first).
+export const BACKGROUND_OPEN_MAX = 20;
 
 export function parseTranscript(text, surface) {
   const parser = createTranscriptParser(surface);

@@ -7,7 +7,8 @@
 // A run is a subagent (<session>/subagents/agent-*.jsonl, named by its .meta.json)
 // or a run started as `claude -p --agent <slug>` for an agent on the roster. It is
 // live while its latest assistant line has not ended it (lib/parse-transcript.mjs,
-// endsRun) and some line was written within LIVE_WINDOW_MS. A run stopped from
+// endsRun) and some line was written within LIVE_WINDOW_MS, or while it waits on a
+// background child of its own (backgroundLive, below; board 6282899a). A run stopped from
 // outside (its session closed, a task stopped) writes no final answer, so the window
 // is what drops it; until then the page marks it quiet. A stopped task may write an
 // interruption mark (seen 2026-11-14 and 11-18), but whether every mark ends a subagent
@@ -37,6 +38,31 @@ import { agentKey, NEEDS_YOU_TTL_MS } from './needs-you.mjs';
 // A tool call can run 10 minutes (Bash's longest timeout) without a line written,
 // so the window is longer than that.
 export const LIVE_WINDOW_MS = 15 * 60 * 1000;
+// How long a background child keeps its run live with no notice that it ended (board
+// 6282899a): the end of a session that exited without its exit line (a crash, a kill -9)
+// writes nothing at all, so this is what drops such a run. Over the week to 2026-12-01 the
+// longest background command ran 32 minutes (p99 25), a monitor 17.5.
+export const BACKGROUND_MAX_MS = 2 * 60 * 60 * 1000;
+
+// How many of a run's background children count as running at `now`: started, with no
+// notice or stop seen (lib/parse-transcript.mjs, `background`), under BACKGROUND_MAX_MS
+// old and before a monitor's own timeout; none when the run's session has exited (its own
+// transcript's exit line for a `--agent` run, `closedSessions` for a subagent's lead).
+// A run waiting on one is live though it ended its turn and wrote nothing for longer than
+// LIVE_WINDOW_MS (2026-12-01: Vision's fence run waited 12 minutes on its suite, and the
+// idle wake-up at 11:06 ET said no run was live).
+export function backgroundLive(t, now, closedSessions) {
+  const list = Array.isArray(t?.background) ? t.background : [];
+  if (list.length === 0 || t.closed === true) return 0;
+  if (t.subagent && closedSessions?.has?.(t.sessionId)) return 0;
+  let n = 0;
+  for (const b of list) {
+    if (!Number.isFinite(b?.at)) continue;
+    const end = Number.isFinite(b.until) ? Math.min(b.until, b.at + BACKGROUND_MAX_MS) : b.at + BACKGROUND_MAX_MS;
+    if (now < end) n += 1;
+  }
+  return n;
+}
 // Only bounds a runaway; Jarvis runs a handful at a time.
 export const MAX_LIVE = 20;
 const LABEL_MAX = 40;
@@ -60,7 +86,7 @@ function lastOf(records, t) {
 
 const idOf = file => (typeof file === 'string' ? createHash('sha256').update(file).digest('hex').slice(0, 16) : null);
 
-export function buildLiveAgents({ transcripts, sessionNames, roster, now = Date.now() }) {
+export function buildLiveAgents({ transcripts, sessionNames, closedSessions = null, roster, now = Date.now() }) {
   const agents = Array.isArray(roster?.agents) ? roster.agents : [];
   const byWord = new Map();
   for (const a of agents) {
@@ -82,14 +108,17 @@ export function buildLiveAgents({ transcripts, sessionNames, roster, now = Date.
   // counted in `unplaced` below, since nothing says whose they are (Ultron's L1 on §28).
   let bare = 0;
   for (const t of Array.isArray(transcripts) ? transcripts : []) {
-    if (!t || t.ended) continue;
+    if (!t) continue;
     const records = Array.isArray(t.records) ? t.records.filter(r => Number.isFinite(r?.ts) && Number.isFinite(r?.tokens)) : [];
     if (records.length === 0) continue;
+    // Live: not ended and a line within the window, or waiting on a background child.
+    const background = backgroundLive(t, now, closedSessions);
+    if (background === 0 && (t.ended || now - lastOf(records, t) > LIVE_WINDOW_MS)) continue;
 
     let row;
     if (t.subagent) {
       if (!t.meta) {
-        if (now - lastOf(records, t) <= LIVE_WINDOW_MS) bare += 1;
+        bare += 1;
         continue;
       }
       const agent = rosterAgent(t.meta.agentType);
@@ -108,8 +137,9 @@ export function buildLiveAgents({ transcripts, sessionNames, roster, now = Date.
       if (latest === null || r.ts > latest.ts) latest = r;
     }
     const last = lastOf(records, t);
-    if (now - last > LIVE_WINDOW_MS) continue;
-    live.push({ id: idOf(t.filePath), ...row, start, last, tokens, model: familyOf(latest.model) });
+    // `background`: how many children it waits on, only when it does (the page reads the
+    // row as before; a run that waits is "quiet" there, the same as a long tool call).
+    live.push({ id: idOf(t.filePath), ...row, start, last, tokens, model: familyOf(latest.model), ...(background > 0 ? { background } : {}) });
   }
 
   live.sort((a, b) => b.start - a.start);

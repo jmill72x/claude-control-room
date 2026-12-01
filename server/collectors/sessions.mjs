@@ -98,6 +98,10 @@ export async function readSubagentMeta(file) {
 // (a session started as `claude -n <name>`), from every transcript read,
 // including those with no usage. A subagent's lines carry its parent's
 // sessionId, so this is how a subagent finds the session that started it.
+// `closedSessions` holds the ids of the top-level sessions whose transcript ends with the
+// exit line Claude Code writes (`closed`, lib/parse-transcript.mjs), from the same files:
+// a subagent of a session that exited can't still be waiting on a background child
+// (lib/live-agents.mjs, backgroundLive).
 export async function collectSessions({
   roots = TRANSCRIPT_ROOTS,
   maxAgeMs = 7 * 24 * 3600 * 1000,
@@ -111,6 +115,7 @@ export async function collectSessions({
   const unavailableRoots = [];
   const unreadablePaths = [];
   const sessionNames = new Map();
+  const closedSessions = new Set();
   const seen = new Set();
 
   for (const { root, surface } of roots) {
@@ -165,6 +170,9 @@ export async function collectSessions({
       }
       if (!entry.transcript.subagent && entry.transcript.sessionId && entry.transcript.agentName) {
         sessionNames.set(entry.transcript.sessionId, entry.transcript.agentName);
+      }
+      if (!entry.transcript.subagent && entry.transcript.sessionId && entry.transcript.closed === true) {
+        closedSessions.add(entry.transcript.sessionId);
       }
       // A line too long to decode is a part of this file that went unread.
       if (entry.oversizedLines > 0) failures.push(file);
@@ -222,5 +230,5 @@ export async function collectSessions({
     .map(t => ({ ...t, lastTs: t.records.reduce((max, r) => Math.max(max, r.ts), -Infinity) }));
   // A partially-read set understates every total, so say so rather than
   // presenting the remainder as complete.
-  return { transcripts: counted, coworkSessions, unavailableRoots, unreadablePaths, sessionNames };
+  return { transcripts: counted, coworkSessions, unavailableRoots, unreadablePaths, sessionNames, closedSessions };
 }
