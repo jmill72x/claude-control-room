@@ -2135,7 +2135,7 @@ his subagents'.
   says where to answer; the Agents card's Now tab, with no run live, reads "No agent is
   working: Jarvis is waiting on an approval card (Bash), for 42 min. Needs you has it."
 - **A subagent's card the chat keeps open is a wait too** (board 3af59c93, 2026-12-01;
-  main dda495d, live at the next restart; Ultron's L1 and L2 on `jos/stuck-run-lows`). The waits above come from the needs-you hooks, and the live
+  main dda495d, with Ultron's L1 and L2 in 6a9c544; live since the 10:26 ET restart, 2026-12-01; NEXT §67 and §67b). The waits above come from the needs-you hooks, and the live
   ones are still the 11-12 entries, which name no thread: on 11-30 Ultron's Bash prompt at
   23:06 ET opened a wait that another thread's PostToolUse closed 12 seconds later. The
   card itself stayed open all night (answered-elsewhere keeps a subagent's card open until

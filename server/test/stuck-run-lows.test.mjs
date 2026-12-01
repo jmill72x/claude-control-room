@@ -245,3 +245,72 @@ test('L2: when both halves of a pair already had a schedule, the one with more p
   assert.equal((await self.step([{ ...hooks, twin: waitId(hooks) }], T0 + 11 * MIN)).status, 'sent');
   assert.equal(self.size(), 1);
 });
+
+// ---- a pair that breaks (board 560fbf92, Ultron's L-A on 068c7504) ----
+
+// The subagent's card C at T0; the lead's own card A 35 s later, after the pass that judged
+// C, so A is not a wait yet (threadsOf null); the 11-12 hooks' wait H for A's prompt at
+// T0+41 s, no thread named. Each minute's list is the server's: H pairs with C by time (no
+// card of the lead's is in the list). From `splitAt` the next pass has judged A his own,
+// so H pairs with A and C stands alone. The pair's schedule is shared by all three ids from
+// then on (the higher count wins, and C's id keeps the one it had). `endAt` drops one
+// prompt: 'lead' his (H and A), 'sub' the subagent's (C).
+async function remindSplit(splitAt, { end = null, endAt = Infinity } = {}) {
+  const C = { key: 'card:subcc', requestId: 'subcc', who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, own: false, runs: ['Inventrun'] };
+  const A = { key: 'card:ownaa', requestId: 'ownaa', who: LEAD, run: null, tool: 'Edit', since: T0 + 35e3, own: true, runs: [] };
+  const H = { key: 'needs-you:hhhh', who: LEAD, run: null, tool: 'Bash', since: T0 + 41e3, own: true, thread: null };
+  const pushes = [];
+  const lists = [];
+  const r = createApprovalReminders({ push: async body => { pushes.push(body); return { tried: 1, reached: 1 }; }, log: () => {} });
+  for (let t = T0 + MIN; t <= T0 + 5 * HOUR; t += MIN) {
+    const leadGone = end === 'lead' && t >= endAt, subGone = end === 'sub' && t >= endAt;
+    const cards = [subGone ? null : C, t >= splitAt && !leadGone ? A : null].filter(Boolean);
+    const list = mergeCardWaits(leadGone ? [] : [H], cards);
+    const before = pushes.length;
+    await r.step(list, t);
+    if (pushes.length > before) lists.push({ min: (t - T0) / MIN, keys: list.map(w => w.key), body: pushes.at(-1) });
+  }
+  return { pushes, lists, size: r.size() };
+}
+
+test('L-A mergeCardWaits: the hooks wait pairs with the subagent\'s card, then with the lead\'s own once that card is judged', () => {
+  const C = { key: 'card:subcc', requestId: 'subcc', who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, own: false, runs: ['Inventrun'] };
+  const A = { key: 'card:ownaa', requestId: 'ownaa', who: LEAD, run: null, tool: 'Edit', since: T0 + 35e3, own: true, runs: [] };
+  const H = { key: 'needs-you:hhhh', who: LEAD, run: null, tool: 'Bash', since: T0 + 41e3, own: true, thread: null };
+  assert.deepEqual(mergeCardWaits([H], [C]).map(w => [w.key, w.twin ?? null]), [['card:subcc', waitId(H)]], 'pass 1: one prompt, the subagent\'s');
+  assert.deepEqual(mergeCardWaits([H], [C, A]).map(w => [w.key, w.twin ?? null]), [['card:subcc', null], ['needs-you:hhhh', waitId(A)]], 'pass 2: two prompts, H stands for A');
+  // A never judged (threadsOf [] for it, so cardWaits leaves it out): H stays paired with C,
+  // and the lead's prompt shows as the subagent's (NEXT §67b).
+  assert.equal(cardWaits([{ requestId: 'ownaa', tool: 'Edit', relayedAt: T0 + 35e3 }], { threadsOf: () => [], leadName: LEAD }).length, 0);
+});
+
+test('L-A: when the pair breaks, the subagent\'s card still gets exactly six reminders, none doubled or lost', async () => {
+  const MINUTES = [10, 40, 70, 100, 130, 160];
+  // The break before the first reminder, between two, just after one, and after the sixth.
+  for (const split of [3, 25, 41, 45, 100.5, 165]) {
+    const { pushes, lists, size } = await remindSplit(T0 + split * MIN);
+    assert.equal(pushes.length, REMIND_MAX, `split at ${split}: ${pushes.length} pushes`);
+    assert.deepEqual(lists.map(x => x.min), MINUTES, `split at ${split}: one push at each of C's times`);
+    // Every push carries C: alone (or as the pair) before the break, with H beside it after.
+    for (const x of lists) {
+      assert.ok(x.keys.includes('card:subcc'), `split at ${split}, ${x.min} min: C in the list`);
+      if (x.min >= split) {
+        assert.deepEqual(x.keys, ['card:subcc', 'needs-you:hhhh']);
+        assert.match(x.body, /^Inventrun has waited \d+ min on an approval card\. 1 more card is waiting too\./, `split at ${split}, ${x.min} min: both prompts in one push`);
+      } else assert.match(x.body, /^Inventrun has waited \d+ min on an approval card\. Answer/);
+    }
+    assert.equal(size, 1, `split at ${split}: one schedule left over the three ids`);
+  }
+});
+
+test('L-A: after the break, either prompt answered leaves the other\'s count where it was', async () => {
+  // The lead's prompt answered at 55 min: C goes on, 70 to 160, alone.
+  const lead = await remindSplit(T0 + 25 * MIN, { end: 'lead', endAt: T0 + 55 * MIN });
+  assert.deepEqual(lead.lists.map(x => x.min), [10, 40, 70, 100, 130, 160]);
+  assert.deepEqual(lead.lists.slice(2).map(x => x.keys), Array(4).fill(['card:subcc']));
+  // The subagent's answered at 55 min: H (for A) goes on with the same count, no fresh six.
+  const sub = await remindSplit(T0 + 25 * MIN, { end: 'sub', endAt: T0 + 55 * MIN });
+  assert.deepEqual(sub.lists.map(x => x.min), [10, 40, 70, 100, 130, 160]);
+  assert.deepEqual(sub.lists.slice(2).map(x => x.keys), Array(4).fill(['needs-you:hhhh']));
+  assert.match(sub.lists[2].body, /^Inventlead has waited 69 min /);
+});

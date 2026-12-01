@@ -6823,7 +6823,7 @@ wall-clock step on the mini.
 **Go-live (after C&P):** one Control Room restart (server only), with no agent runs
 going; no caller changes.
 
-## 67. A subagent stuck on a prompt is visible: its open card is a wait (board 3af59c93, P2; merged as main dda495d, 2026-12-01, live at the next restart; Ultron's L1 and L2 staged 2026-12-01 on `jos/stuck-run-lows`, off main dda495d, below)
+## 67. A subagent stuck on a prompt is visible: its open card is a wait (board 3af59c93, P2; merged as main dda495d, 2026-12-01; Ultron's L1 and L2 merged as main 6a9c544, below; both live since the Control Room restart at 10:26 ET, 2026-12-01)
 
 **What happened (read from the service log, `jarvis-prompt-wait.log`, the #jarvis feed log
 and the lead's transcripts, 2026-12-01).** Ultron's background re-read in the lead's
@@ -6918,7 +6918,7 @@ open Bash call of 04:06:32.425, not past, and the wait reads `{ run: 'Ultron', t
 Separately, Jeff's run of `deploy/add-needs-you-matching.py` (dry run, then `--apply`)
 makes the hooks name the thread, so the hooks' own wait lasts too (§28).
 
-### 67b. Ultron's L1 and L2 (boards fab14fd3, 068c7504, P3; staged 2026-12-01 on `jos/stuck-run-lows`, off main dda495d)
+### 67b. Ultron's L1 and L2 (boards fab14fd3, 068c7504, P3; merged as main 6a9c544, live since 10:26 ET, 2026-12-01; his two lows on it, L-A and L-B (board 560fbf92), staged 2026-12-01 on `jos/stuck-run-lows-2`, off main 6a9c544, below)
 
 **L1: a dead run's timed-out card stayed a wait up to 7 days.** `closablePermissions`
 keeps a card the page timed out; `newPermissionSession` ends only open ones; the old
@@ -6933,6 +6933,11 @@ with the same channel process restores the session's start (`channelHello`), so 
 still count (tested). Not an age cap: a real prompt may wait longer than any cap.
 Left: a channel that went silent with no bye or new hello keeps its timed-out cards as
 waits until the next hello; the lead is down then, and the reminders stop at six anyway.
+Left (Ultron's L-B, board 560fbf92): an MCP reconnect or a restart of the channel plugin
+inside a live Claude Code session also brings a new hello, so a card the page had already
+timed out stops being a wait though its prompt may still wait in the terminal; the hooks'
+wait for it goes on under the same schedule, so the pushes are unaffected, but the wait
+reads as the lead's own (no subagent name, the wake-up holds) until the prompt is answered.
 
 **L2: a hint from another card counted one prompt twice, and a late swap could send a 7th
 push.** Two parts. (1) `mergeCardWaits`: a hooks wait with `thread` null (its tool can
@@ -6949,6 +6954,20 @@ miss. The cost: an unnamed hooks wait may pair with a different prompt's card wi
 minutes when its own card isn't judged yet; that undercounts for about a pass, never
 doubles.
 
+**A pair that breaks (Ultron's L-A, board 560fbf92; test only, no code change).** A
+schedule shared by a pair stays shared after the pair breaks, and when ids meet with
+different schedules the higher count wins. The case: the 11-12 hooks' wait H (for the
+lead's own prompt) pairs by time with a subagent's card C while the lead's card A is not
+judged yet, then at the next pass H pairs with A and C stands alone. C's, H's and A's ids
+then share the one schedule, so both prompts are due together and each push names both;
+C gets exactly six, at the same times as before, and either prompt answered leaves the
+other's count where it was (`test/stuck-run-lows.test.mjs`, the three L-A tests, with the
+break at 3, 25, 41, 45, 100.5 and 165 minutes). If A's card is never judged (`threadsOf`
+answers [] for it, so `cardWaits` leaves it out), H stays paired with C and the lead's
+prompt shows as the subagent's card: one wait named for the subagent, the push and the
+wake-up say the subagent's, and the count is still one schedule of six, never doubled; once
+C is answered, H stands alone as the lead's with the count it had.
+
 **Checked (2026-12-01).** `cd server && npm test` 2,157 of 2,157 (7 new in
 `test/stuck-run-lows.test.mjs`; 13 assertions in `test/stuck-run-card.test.mjs` now
 carry `twin`, and its tool-mismatch case is split into the hint-only one, which now pairs,
@@ -6964,4 +6983,15 @@ gone at the next hello and for the rest of its 7 days, a card of the new session
 wait; a Control Room restart keeping it; the hint from a card denied on the page no
 longer doubling the prompt or holding the wake-up as the lead's.
 
-**Not verified:** the live server (needs the same restart as dda495d).
+**Not verified:** a real stuck prompt on the live server (live since the 10:26 ET restart,
+2026-12-01).
+
+**Checked for L-A and L-B (2026-12-01).** `cd server && npm test` 2,160 of 2,160 (3 new,
+the L-A tests above); `test/stuck-run-lows.test.mjs` also under `TZ=UTC`, `Asia/Tokyo`
+and `America/Los_Angeles`. No bug found, so no code change and no restart. Mutants over a
+scratch copy, against the three approval-wait files: 8 of 8 caught (and a no-op baseline
+passing); the L-A tests alone catch 5 (the reminders ignoring `twin`, no `twin` on a
+pair, the lead's own card not preferred over a subagent's, a push counted once per wait
+instead of once per schedule, each id given its own copy of the schedule); the other 3
+(twin ids not kept alive, the fewest pushes winning, the lookup ignoring `twin`) make no
+difference in this sequence and are caught by the L2 tests.
