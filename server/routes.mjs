@@ -13,6 +13,7 @@ import { checkNeedsYou, needsYouLogLine, BLOCK_EVENTS } from './lib/needs-you.mj
 import { checkExactReport } from './lib/exact-commands.mjs';
 import { checkLocalAlert, checkLocalAlertClear, proxyHeaderOf, LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, LOCAL_ALERT_BODY_MAX } from './lib/local-alerts.mjs';
 import { createRefusalCounts } from './lib/refusal-counts.mjs';
+import { boardCaller, boardRefusalFirstLine, BOARD_REFUSAL_WORDS } from './lib/board-token.mjs';
 
 // 256 KB is far more than any real feed and small enough that a hostile or
 // buggy client cannot buffer the process to death. Before this, a 20 MB body
@@ -384,7 +385,10 @@ export function createIngestHandler(deps) {
 // (the strip, Needs you and acks); posts reach it on the ingest socket only.
 // `approvalWaits(now)` is server.mjs's pageApprovalWaits (lib/approval-wait.mjs,
 // pageWaits): `approvalWaits` in /api/dashboard, for the Now tab.
-export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, log = console.log, onBlock = null, onExact = null, onMoved = null, onIngestTcp = null, onAckNotice = null, loops = null, clock = () => Date.now(), setTimer = undefined }) {
+// `boardAuth` is lib/board-token.mjs's check for the board's write routes (the PUT and
+// the archive's bring-back): its `check(req)` says whether a write is taken. Without
+// one (tests, a scratch server) every write is taken as before.
+export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, log = console.log, onBlock = null, onExact = null, onMoved = null, onIngestTcp = null, onAckNotice = null, loops = null, clock = () => Date.now(), setTimer = undefined }) {
   const emptyLoops = (status, why) => ({ status, why, open: [], quiet: [], held: [], recent: [], weeks: [], generatedAt: Date.now() });
   // A view that throws must not take /api/dashboard down with it (Ultron's L5, 11-13): the
   // panel says the view failed, and the log says so once until it works again.
@@ -453,6 +457,24 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
     refuse(path, `that did not come from this machine (${why})`, `ingest: refused a post to ${path} that did not come from this machine (${why})`, 'the ingest takes posts from this machine only');
   };
   const SOCKET_ONLY = 'the ingest takes posts on its Unix socket only (README, "What the ingest endpoints require")';
+
+  // The board's write token (lib/board-token.mjs; board aa307679): first on every board
+  // write route, before the origin and content-type rules, so a write the token refuses
+  // is always the one counted (the login's order on the chat's routes). With no token
+  // file the check passes everything and the routes go on exactly as before. A refusal
+  // is answered in the check's fixed words and logged the way an ingest refusal is: the
+  // first of a route and reason at once, later ones counted. No line or answer holds a
+  // header's value. The body is left to Node to drain, not cut off (no `close`): a
+  // writer that is still sending a large board must read the answer, never a broken pipe.
+  const countBoardRefusal = createRefusalCounts({ log, clock, ...(setTimer ? { setTimer } : {}), words: BOARD_REFUSAL_WORDS });
+  const guardBoardWrite = async (req, path) => {
+    if (!boardAuth) return;
+    const verdict = await boardAuth.check(req);
+    if (verdict.ok) return;
+    const reason = `${verdict.reason} (${boardCaller(req)})`;
+    countBoardRefusal(path, reason, boardRefusalFirstLine(path, reason));
+    throw new HttpError(verdict.status, verdict.error);
+  };
 
   // A plain limit on acks (POST /api/acks), Ultron's 11-12 medium: at most
   // ACK_WRITES_PER_MINUTE in any minute, then a 429 with Retry-After and words the page
@@ -609,6 +631,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
           return json(res, 200, list, boardHeaders(revision));
         }
         if (req.method === 'PUT') {
+          await guardBoardWrite(req, path);
           guardWrite(req);
           const ifMatch = parseIfMatch(req.headers?.['if-match']);
           // A browser always sends Origin on a PUT; curl, Node's and Bun's
@@ -645,8 +668,9 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
       }
 
       // The done-lane archive (board 17924110; todos.mjs). Reading it is open like the
-      // board; bringing an item back is a write with the board's guards, and answers
-      // like a PUT: the board as written, with its new ETag.
+      // board; bringing an item back is a write with the board's guards (the write
+      // token's check included), and answers like a PUT: the board as written, with
+      // its new ETag.
       if (path === '/api/todos/archive' && req.method === 'GET') {
         if (!todos.archived) throw new HttpError(503, 'the archive is not set up on this server');
         // A page at a time (Ultron L5): ?offset=0&limit=50, newest finished first.
@@ -666,6 +690,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
         }
       }
       if (path === '/api/todos/archive/restore' && req.method === 'POST') {
+        await guardBoardWrite(req, path);
         guardWrite(req);
         if (!todos.unarchive) throw new HttpError(503, 'the archive is not set up on this server');
         const body = await readBody(req);

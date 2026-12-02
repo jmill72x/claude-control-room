@@ -7132,7 +7132,7 @@ parts, with no agent runs going. Safe in either order: the page reads a missing
 `background` for a run in its turn with a child, so such a run quiet for 2 minutes reads
 "waiting on a command" until the restart, and the sheet keeps "quiet".
 
-## 70. The Now tab sees a run stuck on an approval card: its row says "waiting on your OK", and once it has left, the tab names the card (board c096fc21, P2, §69's check 1; staged 2026-12-01 on `jos/card-wait-page`, off main c0c2bcf)
+## 70. The Now tab sees a run stuck on an approval card: its row says "waiting on your OK", and once it has left, the tab names the card (board c096fc21, P2, §69's check 1; merged as main 7509daa, 2026-12-02; live state not checked)
 
 **The gap.** On 11-30 Ultron's run in the lead's session stopped at a Bash prompt at 23:06
 ET and waited until 08:17. §67 made its open card a wait for the reminder push, the answer
@@ -7215,3 +7215,79 @@ the command and quiet chips and the line each inside the card, no sideways scrol
 with no agent runs going. Safe in either order: a page built first reads `needsYou` until
 the restart (same waits as today, new words), and a server restarted first sends
 `approvalWaits` the old page ignores.
+
+## 71. A write token for the board, dormant until its file exists (board aa307679; staged 2026-12-02 on `pepper/board-write-token`, off main 7509daa)
+
+**The gap.** Only Jarvis writes the board (rule 7), but nothing in the server held anyone
+to that. The port is on loopback, and with the sandbox on, a sandboxed command still
+reaches loopback, so any agent's `curl -X PUT 127.0.0.1:8322/api/todos` would land. The
+agent fence refuses such a line by reading its text, which is the kind of guard Jeff asked
+to stop leaning on (12-01, "structural, not spelling").
+
+**What changed.** `server/lib/board-token.mjs` (new), `server/routes.mjs`,
+`server/server.mjs`; README "The board's write token" has the full account. While the
+file `~/.local/state/jarvis-os/board-token` exists, `PUT /api/todos` and
+`POST /api/todos/archive/restore` take a write only with the file's token in
+`X-Board-Token`, or from the page on a paired device (the chat's read rule,
+`deviceReadGuard`: the cookie, and the owner's login when `chat.login` is set). Anything
+else is a 403 in fixed words, logged without any header's value (first of a route and
+reason at once, then counted hourly, as the ingest refusals are). Reads stay open. With
+no file every write is taken exactly as before: the dormant test compares ten answers
+with a server that has no check at all. The file is looked for on every board write, so
+making, changing or removing it needs no restart once this code runs. The token is
+compared as SHA-256 digests with `timingSafeEqual` and never reaches a line, an answer or
+an error.
+
+**Choices to defend.**
+
+- **The page on a paired device still writes** (the brief said token only). Jeff's taps
+  on the Board tab (New item, moves, Bring back) are board writes from a browser that can
+  never read a file on the mini; token-only would have ended them the moment the file
+  appeared. The device cookie is as strong as the chat it already guards (approvals
+  included): only its SHA-256 is on disk, in `server/data/chat`, which the sandbox already
+  read-denies. If Jeff wants token-only after all, it is one line in server.mjs (leave
+  `boardPageWriter` unset). A request that names a token is judged on the token alone.
+- **A file that is there but unusable fails closed** (a link, another owner, group or
+  world bits, empty, under 32 characters): a named token gets 503, never "no file, so
+  open". Only ENOENT is dormant.
+- **The token's check comes first**, before the origin, content-type and revision rules,
+  so every refused write is counted under the token (the login's order on the chat
+  routes, §40). With the token, 415, 428 and 409 answer as before.
+- **A refused write's body is drained, not cut off** (no `Connection: close`): a writer
+  still sending a 600 KB board must read its 403, never a broken pipe, which Jarvis's
+  board-write would report as "may have landed".
+- **No config key.** The file is the switch, so switching on needs no restart and no
+  config edit, and removing the file is the way back.
+- **`JARVIS_OS_BOARD_TOKEN`** names another path, like the sockets' variables, so a
+  scratch `server.mjs` never reads the real file.
+
+**What it does not cover** (README lists these too): direct writes of `server/todos.json`
+and `restore-todos.mjs` (the sandbox write-denies `server/`); the Claude Code mod, which
+sends no token and has no cookie, so its board edits answer 403 while the token is on (it
+still reads); acknowledgements (`POST`/`DELETE /api/acks` take a write from any program on
+loopback, announced in #pepper); the OpenTelemetry receiver on its own port.
+
+**Not in this repo, needed before switch-on** (the report of 12-02 spells each out):
+Jarvis's `bin/board-write` sends the header (jarvis repo); the sandbox's `denyRead` and
+the agent fence's secret files name the token file (Vision, Jarvis); the file is made
+(Jeff's go).
+
+**Verified.** `cd server && npm test` 2,224 of 2,224 (35 new in
+`test/board-token.test.mjs`; main is 2,189), also under `TZ=Asia/Tokyo` and `umask 077`.
+`cd web && npm test` 426 of 426 (nothing there changed). Mutants over a scratch copy: 93
+of 93 caught, with two no-op baselines passing. On a scratch server (port 8397, temp board, temp token file): Python's
+urllib GET and http.client PUT, as board-write sends them, with the proposed header: 200
+with no file, 403 with none or a wrong token once the file is made (a 911 KB body
+included, the 403 read whole), 200 with the right one, 503 when the file's mode is 0644,
+open again when it is removed. The live page's build (a copy) in headless Chrome against
+a scratch server on 8396 with the chat's own device store: a paired browser's New item
+lands with the cookie and no token header, a revoked one gets "Not saved: the board takes
+writes only with its write token or from a paired device", an unpaired one still reads.
+
+**Not verified:** Safari (no WebKit on the mini), a write through Tailscale Serve with
+`chat.login` set (the unit test covers the header rule), the live server, and
+`bin/board-write` itself (the fence keeps agents from running it).
+
+**Go-live (after C&P).** One Control Room restart, with no agent runs going; no web
+build. The log then says `board: no write token file (~/.local/state/jarvis-os/board-token),
+so board writes are open, as before`, and nothing else changes until the file is made.

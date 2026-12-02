@@ -4057,6 +4057,89 @@ curl -s -X PUT -H 'Content-Type: application/json' -H "If-Match: $tag" \
 The revision is a hash of the file, so it survives a restart, and a restore or a hand
 edit of `todos.json` changes it like any other write.
 
+### The board's write token (board aa307679; built 2026-12-02, dormant until its file exists)
+
+The revision check stops a writer from undoing another's write. It does not say who may
+write at all: the port is on loopback, so any program on the machine can PUT the board,
+and a sandboxed command still reaches loopback. The write token closes that. It is
+**dormant by default**: with no token file, every write is taken exactly as before, and
+nothing below applies.
+
+The file is `~/.local/state/jarvis-os/board-token`, beside the server's sockets (the
+environment variable `JARVIS_OS_BOARD_TOKEN` names another path, for a scratch server).
+While it exists, the two board write routes, `PUT /api/todos` and
+`POST /api/todos/archive/restore`, take a write only
+
+- **with the token** in the `X-Board-Token` header, which is how a script on this
+  machine writes: it reads the file and sends the line it holds; or
+- **from the page on a paired device**, with no header at all: the chat's own rule (a
+  paired device's cookie, and the owner's tailnet login when `chat.login` is set), which
+  a tap on the Board tab already carries. With the chat off no device is paired, and
+  only the token writes.
+
+Anything else gets **403** and writes nothing: `the board takes writes only with its
+write token or from a paired device` for a write with neither, `the write token is wrong`
+for a header that doesn't match. A request that names a token is judged on the token
+alone, so a cookie never rescues a wrong one. Reads stay open: `GET /api/todos`,
+`GET /api/todos/archive` and `/api/dashboard` need no token. The check comes before the
+origin, content-type and revision rules, and with the token those rules hold as before
+(415, 428, 409).
+
+The file must be a regular file of the server's own user, mode `0600` (no group or world
+bits), holding one line of 32 to 512 printable ASCII characters with no spaces; a line
+break at its end is not part of the token. A file that is there but breaks one of those
+rules (a link, another owner, readable by others, empty, too short) is **never read as
+"no file"**: the token was meant to be on, so a write that names a token gets **503**
+(`the board's write token file can't be used`) until the file is fixed or removed, while a
+paired device's write still goes through. The server looks at the file on every board
+write, so making it switches the token on, replacing it changes the token, and removing
+it switches the token off, each with no restart.
+
+The token itself never reaches a log line, an answer or an error. The server keeps only
+its SHA-256 for the length of one check and compares digests in constant time. What the
+log gets (`server/lib/board-token.mjs`):
+
+- one `board:` line for the mode at the start and at each change: `no write token file
+  (…), so board writes are open, as before`, `writes need the write token (…) or a
+  paired device`, `the write token file (…) can't be used: <why>`, `the write token file
+  (…) is gone, so board writes are open again`;
+- one line for the first refused write of each route and reason, such as `board: refused
+  a write to /api/todos with no write token (from this machine, with no page or proxy
+  headers)`, and after that a count, one line an hour at most. The words in brackets say
+  which kind of header the request carried (a page's `Origin`, a proxy's headers, or
+  neither), never a header's value; any caller can send any header, so they are a hint.
+
+Switching it on changes who can write from that moment, so do it in this order:
+
+1. Every script that writes the board sends the header first (the lead's write tool).
+   While there is no file the server ignores the header, so this is safe to ship early.
+2. Make the file, and never print it. It is written under its own name, with no copy
+   or temp file beside it, so nothing but the one path ever holds the token:
+
+   ```bash
+   ( umask 077 && /usr/bin/python3 -c 'import secrets; print(secrets.token_urlsafe(32))' \
+       > ~/.local/state/jarvis-os/board-token )
+   ```
+
+3. The log's next `board:` line says `writes need the write token`. A plain
+   `curl -X PUT` now answers 403.
+
+To switch it off, remove the file. What the token does not do:
+
+- It guards the HTTP routes, not the files. `server/todos.json` and
+  `node server/restore-todos.mjs` write the board directly, so whatever keeps agents off
+  the token file must keep them off those too.
+- The token is only as private as its file. Keep its folder unreadable to anything that
+  must not write the board, and never copy the file beside itself as a backup.
+- The Claude Code mod sends no token and has no cookie, so while the token is on its
+  board edits answer `Not saved: HTTP 403`; it still reads the board.
+- Acknowledgements (`/api/acks`) are not board writes and are not covered.
+
+Tests: `server/test/board-token.test.mjs` (the file's rules, the comparison, both routes
+over a real server with a temp board and a temp token file, the page's rule with the
+chat's own device store, the log lines, a refused 800 KB board that still reads its 403,
+and the wiring in `server.mjs` and `routes.mjs`).
+
 ### The board's items
 
 `GET /api/todos` returns, and `PUT /api/todos` takes, a bare JSON list of items:
@@ -4731,7 +4814,9 @@ in the ntfy app (iOS/Android) or at `https://ntfy.sh/<your-topic>` to receive pu
 The server binds `127.0.0.1`, and the tailnet reaches it only through Tailscale Serve.
 The ingest is not on that port: it has a Unix socket of its own, 0600 in the owner's 0700
 folder (see "What the ingest endpoints require"). Writes take JSON only, from the same origin, at most 256 KB (the board 1 MiB, an
-acknowledgement 4 KB; its DELETE has no body and keeps the origin rule). What
+acknowledgement 4 KB; its DELETE has no body and keeps the origin rule). A board write
+can also be held to a token or a paired device (off until its file exists; see "The
+board's write token"). What
 reaches the page is an allowlist: `pageConfig()` for `config.json`, and the panels built
 field by field (the health strip's and To push's above).
 

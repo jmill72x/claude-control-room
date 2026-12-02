@@ -57,7 +57,8 @@ import { createChannelVerifier, readChannelServer } from './lib/chat-verify.mjs'
 import { createPushService, loadVapid } from './lib/chat-push.mjs';
 import { parityStartLine, createApprovals, readApprovalsConfig } from './lib/approvals.mjs';
 import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
-import { createFeedRoutes } from './lib/feed-routes.mjs';
+import { createFeedRoutes, deviceReadGuard } from './lib/feed-routes.mjs';
+import { createBoardAuth, defaultBoardTokenPath } from './lib/board-token.mjs';
 import { createProactive, createSoonPass, readProactiveConfig, proactiveStart, targetNamer, nextQuietEnd, CHECK_EVERY_MS as PROACTIVE_EVERY_MS } from './lib/proactive.mjs';
 import { IDLE } from './lib/proactive-text.mjs';
 import { createProactiveRoutes } from './lib/proactive-routes.mjs';
@@ -577,8 +578,27 @@ const ackNotices = createAckNotices({
   sendNtfy: push => sendAckNtfy(push),
   onError: err => console.error('ack: the notice failed', err?.code ?? err?.name ?? 'error')
 });
+// The board's write token (lib/board-token.mjs; board aa307679): dormant until its file
+// exists, beside the sockets (or where JARVIS_OS_BOARD_TOKEN says, for a scratch
+// server). With the file there, a board write needs its token in X-Board-Token, or to
+// be the page's on a paired device: the chat's read rule (deviceReadGuard: the cookie,
+// and the owner's login when one is set), known only once the chat has loaded its
+// devices, so it is set below, beside the Feed's. With the chat off no device is paired
+// and only the token writes. The first line it logs says which mode the server started
+// in. Guarded by a source test (test/board-token.test.mjs): a merge must keep `boardAuth`
+// on the handler and the page's rule set.
+let boardPageWriter = null;
+const boardAuth = createBoardAuth({
+  path: process.env.JARVIS_OS_BOARD_TOKEN || defaultBoardTokenPath(),
+  pairedDevice: req => {
+    if (!boardPageWriter) return false;
+    boardPageWriter(req); // throws for anyone but a paired device (and the owner's login)
+    return true;
+  }
+});
+await boardAuth.status();
 const api = createHandler({
-  cache, todos, config, acks: ackStore, needsYou, localAlerts, onBlock, onExact, onMoved, onIngestTcp: ingestTcpNotice,
+  cache, todos, config, acks: ackStore, needsYou, localAlerts, boardAuth, onBlock, onExact, onMoved, onIngestTcp: ingestTcpNotice,
   // `approvalWaits` in /api/dashboard: the Now tab's approval waits (pageApprovalWaits).
   approvalWaits: now => pageApprovalWaits(now),
   // Each ack and renewal (lib/acks.mjs, ackNotice; notify.mjs, sendAckPepper and
@@ -932,6 +952,8 @@ const feedRoutes = createFeedRoutes({
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
+// The page's board writes while the write token is on (boardAuth, above): the same rule.
+boardPageWriter = deviceReadGuard({ devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The proactive check (lib/proactive.mjs; docs/design/2026-11-18-proactive-check.md):
 // every 5 minutes, no model and no network, over the board file, the crons and usage
 // panels, the heal ledger and the Shortcut keys. A new hit wakes the lead with one event
