@@ -4,7 +4,7 @@
 import { compactTokens } from './page.js';
 import { agentOf } from './board.js';
 import { DIRECT_RUN, NO_BRIEF } from './agents.js';
-import { approvalTitle } from './waiting.js';
+import { plain } from './waiting.js';
 
 // A run that has written nothing for this long is marked quiet: a long tool call, a
 // prompt waiting on Jeff, or a run stopped from outside that the server drops when its
@@ -35,13 +35,43 @@ export function quietWords(background, quietFor) {
 
 const MODELS = { opus: 'Opus', fable: 'Fable', sonnet: 'Sonnet', haiku: 'Haiku' };
 
-export function liveRows({ live, roster, now }) {
+// The approval waits the Now tab reads (board c096fc21): the server's `approvalWaits`
+// (server lib/approval-wait.mjs, pageWaits), the hooks' waits and the chat's open cards as
+// one list, each prompt once, with the live row it is (`row`, a row's `id`, or null) and
+// whether the Chat tab can take the answer (`chat`). A server from before it sends none:
+// then the permission waits in `needsYou`, as the tab read them before, with no row and
+// `chat` not known (null). Oldest first; names and tools only when plain words.
+export function okWaits(payload) {
+  const fresh = Array.isArray(payload?.approvalWaits);
+  const list = fresh ? payload.approvalWaits : (Array.isArray(payload?.needsYou) ? payload.needsYou : []).filter(w => w?.kind === 'permission');
+  return list.filter(w => w && Number.isFinite(w.since)).map(w => ({
+    who: plain(w.who),
+    run: plain(w.run),
+    tool: plain(w.tool),
+    since: w.since,
+    row: fresh && typeof w.row === 'string' && w.row !== '' ? w.row : null,
+    chat: fresh ? w.chat === true : null
+  })).sort((a, b) => a.since - b.since);
+}
+
+// "Ultron is waiting on your OK (Bash) 2 h 05 min": whose prompt (the subagent's, else the
+// session's), its tool's label, and how long since its card.
+export function okWords(w, now) {
+  return `${w.run ?? w.who ?? 'A session'} is waiting on your OK${w.tool ? ` (${w.tool})` : ''} ${duration(now - w.since)}`;
+}
+
+// The live rows. With `waits` (okWaits), a row a wait names (`row` is its `id`) is marked
+// "waiting on your OK 12 min", counted from the card, in place of "quiet" or "waiting on a
+// command", and at once: the run is stopped on a prompt, not silent for a while.
+export function liveRows({ live, roster, now, waits = [] }) {
   const runs = Array.isArray(live?.runs) ? live.runs.filter(r => Number.isFinite(r?.start)) : [];
+  const okFor = id => (typeof id === 'string' && Array.isArray(waits) ? waits.find(w => w?.row === id && Number.isFinite(w.since)) ?? null : null);
   return runs.map((r, i) => {
     // A subagent of a type not on the roster goes by its type (general-purpose, Explore).
     const agent = r.agent ? agentOf(r.agent, roster) : { key: null, name: r.type ?? 'subagent', index: -1 };
     const last = Number.isFinite(r.last) ? r.last : r.start;
     const quietFor = now - last;
+    const ok = okFor(r.id);
     return {
       key: r.id ?? `${r.type}-${r.start}-${i}`,
       // A Stop button may show (war room slice 2): the lead's background agent, by the server's mark.
@@ -54,7 +84,8 @@ export function liveRows({ live, roster, now }) {
       model: MODELS[r.model] ?? null,
       tokens: Number.isFinite(r.tokens) ? `${compactTokens(r.tokens)} tokens` : null,
       session: r.direct ? DIRECT_RUN.toLowerCase() : `in ${r.session ?? UNNAMED_SESSION}`,
-      quiet: quietWords(r.background, quietFor)
+      quiet: ok ? `waiting on your OK ${duration(now - ok.since)}` : quietWords(r.background, quietFor),
+      ok: ok !== null
     };
   });
 }
@@ -67,12 +98,18 @@ export function liveSummary(live) {
   return `${total} running${total > shown ? `, ${shown} shown` : ''}`;
 }
 
-// The Now tab's line when no run is live but an approval card waits (board e7427be1):
-// the oldest permission wait in the server's `needsYou`, named, with how long. Null
-// when none waits, so the tab says "No agents running." as before.
-export function approvalNote(needsYou, now) {
-  const waits = (Array.isArray(needsYou) ? needsYou : []).filter(w => w?.kind === 'permission' && Number.isFinite(w.since)).sort((a, b) => a.since - b.since);
-  if (waits.length === 0) return null;
-  const more = waits.length - 1;
-  return `No agent is working: ${approvalTitle(waits[0])}, for ${duration(now - waits[0].since)}.${more > 0 ? ` ${more} more card${more === 1 ? ' waits' : 's wait'} too.` : ''} Needs you has it.`;
+// The Now tab's line for the approval cards no row shows (board e7427be1; board c096fc21):
+// the oldest of the waits (okWaits) whose run is not a marked row in `rows` (liveRows), named,
+// with how long and where to answer. It stands in for "No agents running." when no run is
+// live (on 11-30 a run stuck on a card for nine hours left the list after 15 minutes, and
+// the tab said nothing of it), and sits under the list when some are: the lead's own card,
+// or a run that left. Null when none is left over.
+export function approvalNote(waits, now, rows = []) {
+  const marked = new Set((Array.isArray(rows) ? rows : []).filter(r => r?.ok === true && typeof r.id === 'string').map(r => r.id));
+  const left = (Array.isArray(waits) ? waits : []).filter(w => w && Number.isFinite(w.since) && !(typeof w.row === 'string' && marked.has(w.row))).sort((a, b) => a.since - b.since);
+  if (left.length === 0) return null;
+  const first = left[0];
+  const more = left.length - 1;
+  const where = first.chat === true ? 'Answer it on the Chat tab.' : first.chat === false ? 'Answer it in Discord or the terminal.' : 'Needs you has it.';
+  return `${okWords(first, now)}. ${where}${more > 0 ? ` ${more} more card${more === 1 ? ' waits' : 's wait'} too.` : ''}`;
 }

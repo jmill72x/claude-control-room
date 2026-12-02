@@ -382,7 +382,9 @@ export function createIngestHandler(deps) {
 // and `loops` in /api/dashboard. Without it, both say the loops are not set up.
 // `localAlerts` is lib/local-alerts.mjs's store: its `view(now)` joins the raised alerts
 // (the strip, Needs you and acks); posts reach it on the ingest socket only.
-export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, localAlerts = NO_LOCAL_ALERTS, log = console.log, onBlock = null, onExact = null, onMoved = null, onIngestTcp = null, onAckNotice = null, loops = null, clock = () => Date.now(), setTimer = undefined }) {
+// `approvalWaits(now)` is server.mjs's pageApprovalWaits (lib/approval-wait.mjs,
+// pageWaits): `approvalWaits` in /api/dashboard, for the Now tab.
+export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, log = console.log, onBlock = null, onExact = null, onMoved = null, onIngestTcp = null, onAckNotice = null, loops = null, clock = () => Date.now(), setTimer = undefined }) {
   const emptyLoops = (status, why) => ({ status, why, open: [], quiet: [], held: [], recent: [], weeks: [], generatedAt: Date.now() });
   // A view that throws must not take /api/dashboard down with it (Ultron's L5, 11-13): the
   // panel says the view failed, and the log says so once until it works again.
@@ -397,6 +399,23 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
       if (!loopsFailed) log(`loops: the view failed (${err?.code ?? err?.name ?? 'error'}); the dashboard goes on without it`);
       loopsFailed = true;
       return emptyLoops('off', "the heal runner's view failed; the server log has the error");
+    }
+  };
+  // The Now tab's approval waits (lib/approval-wait.mjs, pageWaits; board c096fc21), only
+  // in /api/dashboard: the alerts still read `needsYou`. Null leaves the key out, and the
+  // page then reads `needsYou` as it did: with no `approvalWaits` set (tests, an older
+  // caller) or a view that throws (logged once until it works again).
+  let waitsFailed = false;
+  const approvalWaitsView = now => {
+    if (typeof approvalWaits !== 'function') return null;
+    try {
+      const list = approvalWaits(now);
+      waitsFailed = false;
+      return Array.isArray(list) ? list : null;
+    } catch (err) {
+      if (!waitsFailed) log(`approval-wait: the page's view failed (${err?.code ?? err?.name ?? 'error'}); the Now tab reads the hooks' waits until it works`);
+      waitsFailed = true;
+      return null;
     }
   };
   const ingest = createIngestRoutes({ cache, needsYou, log, onBlock, onExact, onMoved });
@@ -526,6 +545,8 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
         payload.acked = config.showAlertBanner ? acked : [];
         payload.acks = active;
         payload.loops = loopsView();
+        const waits = approvalWaitsView(now);
+        if (waits !== null) payload.approvalWaits = waits;
         payload.serverTime = now;
         return json(res, 200, payload);
       }

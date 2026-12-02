@@ -7,7 +7,7 @@
 // lib/agent-stop.mjs). The logic is in src/lib/orbit/live.js and stop.js.
 import { Fragment, useEffect, useState } from 'react';
 import { envelopeOf } from '../lib/format.js';
-import { liveRows, approvalNote } from '../lib/orbit/live.js';
+import { liveRows, approvalNote, okWaits } from '../lib/orbit/live.js';
 import { stopQuestion, faceIdError } from '../lib/orbit/stop.js';
 import { unavailable, PARTIAL } from '../lib/orbit/page.js';
 import { stepUpStatus, setUpFaceId, stopRun } from './stopApi.js';
@@ -18,7 +18,11 @@ export function LiveList({ payload, now, roster }) {
   const env = envelopeOf(payload?.sessions);
   const live = env.data?.liveAgents ?? null;
   const partial = (env.data?.unreadablePaths?.length ?? 0) > 0;
-  const rows = live ? liveRows({ live, roster, now }) : [];
+  // The approval cards waiting (board c096fc21): a run's row is marked; the rest are named
+  // in a line, in place of "No agents running." or under the list.
+  const waits = okWaits(payload);
+  const rows = live ? liveRows({ live, roster, now, waits }) : [];
+  const cards = live ? approvalNote(waits, now, rows) : null;
   const anyStoppable = rows.some(r => r.stoppable);
   // Whether this device may stop (an approver) and has Face ID set up: asked once,
   // and only when a row could show a Stop.
@@ -35,7 +39,7 @@ export function LiveList({ payload, now, roster }) {
   if (env.status === 'unavailable' && !live) note = unavailable(env);
   else if (env.data && !live) note = 'The server running now does not send live agents. They arrive with its next restart.';
   else if (!env.data) note = 'Nothing to show yet.';
-  else if (rows.length === 0) note = approvalNote(payload?.needsYou, now) ?? 'No agents running.';
+  else if (rows.length === 0) note = cards ?? 'No agents running.';
   return (
     <div className="o-live">
       {note ? <Note>{note}</Note> : (
@@ -54,7 +58,7 @@ export function LiveList({ payload, now, roster }) {
                   {[r.tokens, r.session].filter(Boolean).map((piece, i) => (
                     <Fragment key={i}>{i > 0 && ' · '}<span className="o-live-piece">{piece}</span></Fragment>
                   ))}
-                  {r.quiet && <span className="o-live-quiet">{r.quiet}</span>}
+                  {r.quiet && <span className={r.ok ? 'o-live-quiet o-live-ok' : 'o-live-quiet'}>{r.quiet}</span>}
                 </p>
               </div>
               {r.stoppable && step?.ok && (
@@ -64,6 +68,7 @@ export function LiveList({ payload, now, roster }) {
           ))}
         </ul>
       )}
+      {!note && cards && <Note>{cards}</Note>}
       {live && partial && <Note>{PARTIAL}</Note>}
       {sheet && <StopSheet row={sheet} step={step} onStep={setStep} onClose={() => setSheet(null)} />}
     </div>

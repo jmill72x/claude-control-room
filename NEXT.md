@@ -7068,7 +7068,7 @@ real transcripts (read-only, cut in memory; types and counts only).
 run that waits on a background command should stay on the Now tab with "quiet" growing,
 and no `idle wake-up ... (made)` line should go out while it waits.
 
-## 69. The Now tab says "waiting on a command", not "quiet", for a run waiting on its own background command (board 0929e4a8, P3; staged 2026-12-01 on `jos/live-wait-words`, off main befd4a8)
+## 69. The Now tab says "waiting on a command", not "quiet", for a run waiting on its own background command (board 0929e4a8, P3; merged as main c0c2bcf, 2026-12-01; the page built in the main checkout per Jarvis, the server parts live at the next Control Room restart)
 
 **What changed.** The page (`web/src/lib/orbit/live.js`, `quietWords`): a live row silent for
 2 minutes or more reads "waiting on a command 12 min" (or "waiting on 2 commands 1 h 05
@@ -7096,10 +7096,9 @@ line (`approvalNote`) reads the page's `needsYou`, which is the hooks' waits onl
 merged with `cardWaits`) feed the reminder push, the answer watch's file and the idle
 wake-up, never the page, and the live 11-12 hooks close a subagent's wait at the
 session's next tool call. So 15 minutes into the 11-30 night, the Now tab would have said
-"No agents running." while Ultron's card waited. Proposed as a follow-up: send the merged
-waits to the page (a `cardWaits` entry knows its thread's session and agent id, so it can
-mark the matching live row "waiting on your OK N min", and `approvalNote` can name it
-after the run leaves the list). A server change with a build and a restart.
+"No agents running." while Ultron's card waited. Fixed in §70 (board c096fc21): the merged
+waits reach the page, the run's row reads "waiting on your OK N min", and the tab names
+the card once the run has left the list.
 
 **Check 2: nothing else says "quiet" for a live background wait.** Every use of the live
 rows was read: the Now tab (fixed), the Agents card's tab label and subtitle (counts
@@ -7132,3 +7131,87 @@ parts, with no agent runs going. Safe in either order: the page reads a missing
 `background` as quiet. Between the build and the restart, the live server still sends
 `background` for a run in its turn with a child, so such a run quiet for 2 minutes reads
 "waiting on a command" until the restart, and the sheet keeps "quiet".
+
+## 70. The Now tab sees a run stuck on an approval card: its row says "waiting on your OK", and once it has left, the tab names the card (board c096fc21, P2, §69's check 1; staged 2026-12-01 on `jos/card-wait-page`, off main c0c2bcf)
+
+**The gap.** On 11-30 Ultron's run in the lead's session stopped at a Bash prompt at 23:06
+ET and waited until 08:17. §67 made its open card a wait for the reminder push, the answer
+watch's file and the idle wake-up (`approvalWaitsNow` in server.mjs: the hooks' waits merged
+with the chat's cards), but the page read only the hooks' waits (`needsYou`), which the live
+11-12 hooks closed twelve seconds in. So the row read "quiet N min", the run left the live
+list after 15 minutes (§67 chose that: a run silent on a prompt and a dead one look alike in
+a transcript), and the Now tab said "No agents running." all night.
+
+**What changed.** Server: `/api/dashboard` also sends `approvalWaits` (routes.mjs, from
+server.mjs's `pageApprovalWaits`; a view that throws leaves the key out and is logged once
+until it works). `lib/approval-wait.mjs`, `pageWaits`: the merged waits, plus the needs-you
+view's permission waits in sessions not the lead's (so the tab loses none it showed
+before), each as `{ who, run, tool, since, row, chat }` and nothing else, oldest first.
+`who`/`run` pass SAFE_NAME (roster names or "a subagent"), `tool` is one of TOOL_LABELS,
+`chat` is the reminders' `hasCardFor` (the Chat tab can take the answer now). `row` is the
+live row id (the hash of the transcript path the page already gets) of the one subagent run
+the prompt is: for a card wait that is a subagent's (`own: false`), its threads
+(`refsOf`) less those past it (`threadPast` over the latest pass), when exactly one
+subagent thread is left; for a hooks wait the §28 hooks named a subagent's (`thread`
+'sub'), its oldest ask's thread. `lib/live-agents.mjs`, `runIds`: each subagent
+transcript's row id by session and agent key (the newest file when a thread has two), kept
+from each sessions pass as `runIdsNow` and never sent. Page (`web/src/lib/orbit/live.js`):
+`okWaits` reads `approvalWaits`, or, from a server without it, `needsYou`'s permission waits
+with no row and `chat` unknown; `liveRows` marks the row a wait names "waiting on your OK
+N min", counted from the card, at once, in place of "quiet" and "waiting on a command";
+`approvalNote` names the oldest card no marked row shows ("Ultron is waiting on your OK
+(Bash) 2 h 05 min. Answer it on the Chat tab.", or "in Discord or the terminal." once the
+page's card has timed out, or "Needs you has it." from an old server; "N more cards wait
+too."). `Live.jsx` puts that line in place of "No agents running." when no run is live, and
+under the list when some are. The marked chip has the alert card's chip colours
+(`.o-live-ok`: white on `--accent` in light, 5.18:1; navy on `#FF7A45` in dark, 6.2:1).
+
+**Choices to defend.** (1) The row is matched on the server by thread and sent as the row
+id the page already has: no session id, agent id, request id or key goes out, and nothing
+model-written (names and tools are the fixed labels and roster names, checked on both
+sides). (2) A card that may be two runs, or may be the lead's own (a mixed card), marks no
+row: marking both would say a run waits that doesn't, and the line under the list names it
+instead; a mixed card becomes the subagent's once the lead's call ends (§67's M1), and the
+row is marked then. (3) The mark shows from the card's first pass, not after 2 minutes: the
+run is stopped on Jeff, not merely silent. (4) The run still leaves the list after 15
+minutes (§67's choice stands); the tab's line is what keeps it visible. (5) The other
+sessions' permission waits are added so the switch from `needsYou` drops nothing the tab
+used to name. (6) The Alerts tile (Needs you) is left on `needsYou`: the brief was the Now
+tab, and changing the tile's cards is its own change (proposed below).
+
+**Interactions checked.** §69's "waiting on a command": `background` is sent only after a
+run ended its turn, and a run on a prompt is mid-turn, so the two don't meet; if both came,
+the OK mark wins (tested). The lead's own waits: never a row (the lead is not a row); with
+no run live they are named as before (new words), and with runs live they are now named
+under the list, where the tab used to say nothing of them. The idle wake-up, reminders and
+answer watch are unchanged (they read `approvalWaitsNow` directly).
+
+**Found, not fixed.** Restart Jarvis's run warning (`runsAtRisk`) reads the live list, so a
+run stuck on a card for more than 15 minutes is not among the runs it says a restart would
+stop, though a restart would end it. Proposed as a follow-up.
+
+**Checked (2026-12-01).** `cd server && npm test` 2,189 of 2,189 under umask 077 (7 new in
+`test/card-wait-page.test.mjs`: `pageWaits` rows, hooks rows, other sessions, labels and
+throwing parts; `runIds` against `buildLiveAgents`'s ids; the 11-30 night replayed over the
+real chat store, answered-elsewhere and needs-you store with the 11-12 hook shape, with
+transcripts through `threadTimes`, `runIds` and `buildLiveAgents`: at 23:07 and 23:20 the
+wait names the live row, at 23:22 and 05:55 the run is off the list and the wait still
+there, after 12 h 3 min `chat` false, and no session id, agent id, card id, key, path or
+command in it; the route; server.mjs's wiring). `cd web && npm test` 426 of 426 (5 new in
+`test/orbit-card-wait.test.js`, the night as the Now tab shows it among them; the
+`approvalNote` test in `orbit-approval-wait.test.js` rewritten for the new words). The touched
+server files under `TZ=UTC`, `Asia/Tokyo` and `America/Los_Angeles`, the web suite under
+`Asia/Tokyo`. Mutants over a scratch copy: 40 of 40 caught, with a no-op baseline passing.
+oxlint: the touched web files clean; on the server files only two warnings that were there
+before (routes.mjs:165, server.mjs:163). A build to a scratch folder (the main checkout's
+`web/dist` untouched, mtime checked) served by a scratch server with invented rows and
+waits, in headless Chrome at 320 and 390 (light and dark), 820 and 1440: the marked chip,
+the command and quiet chips and the line each inside the card, no sideways scroll.
+
+**Not verified:** Safari/WebKit (no WebKit on the mini) and the live server.
+
+**Go-live (after C&P).** A web build in the main checkout (`cd ~/Projects/claude-control-room/web
+&& npm run build`), live at once, and the Control Room restart already pending for §69,
+with no agent runs going. Safe in either order: a page built first reads `needsYou` until
+the restart (same waits as today, new words), and a server restarted first sends
+`approvalWaits` the old page ignores.

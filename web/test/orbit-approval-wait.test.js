@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { approvalTitle, waitCard } from '../src/lib/orbit/waiting.js';
-import { approvalNote } from '../src/lib/orbit/live.js';
+import { approvalNote, okWaits } from '../src/lib/orbit/live.js';
 
 const NOW = new Date(2026, 10, 26, 15, 0).getTime();
 const MIN = 60e3;
@@ -29,13 +29,18 @@ test('Needs you: a permission wait is the named card with where to answer; an id
   assert.equal(waitCard(wait({ kind: 'idle' }), NOW).title, 'Inventlead is waiting on an idle prompt');
 });
 
-test('the Now tab: with no run live, the oldest card and how long it has waited; none, and the old line stands', () => {
-  assert.equal(approvalNote([wait({ since: NOW - 5 * MIN }), wait({ since: NOW - 91 * MIN, run: 'Inventrun' })], NOW),
-    'No agent is working: Inventrun is waiting on an approval card (Bash, in Inventlead\'s session), for 1 h 31 min. 1 more card waits too. Needs you has it.');
-  assert.equal(approvalNote([wait()], NOW), 'No agent is working: Inventlead is waiting on an approval card (Bash), for 42 min. Needs you has it.');
-  assert.equal(approvalNote([wait({ kind: 'idle' })], NOW), null);
-  assert.equal(approvalNote([wait({ since: 'soon' })], NOW), null);
+test('the Now tab, from a server that sends no approvalWaits: the oldest card in needsYou and how long it has waited; none, and the old line stands', () => {
+  const from = needsYou => approvalNote(okWaits({ needsYou }), NOW);
+  assert.equal(from([wait({ since: NOW - 5 * MIN }), wait({ since: NOW - 91 * MIN, run: 'Inventrun' })]),
+    'Inventrun is waiting on your OK (Bash) 1 h 31 min. Needs you has it. 1 more card waits too.');
+  assert.equal(from([wait()]), 'Inventlead is waiting on your OK (Bash) 42 min. Needs you has it.');
+  assert.equal(from([wait({ tool: null, who: null })]), 'A session is waiting on your OK 42 min. Needs you has it.');
+  assert.equal(from([wait({ kind: 'idle' })]), null);
+  assert.equal(from([wait({ since: 'soon' })]), null);
+  assert.equal(from(null), null);
   assert.equal(approvalNote(null, NOW), null);
+  // needsYou names no row and doesn't know the chat.
+  assert.deepEqual(okWaits({ needsYou: [wait({ row: 'abcdef0123456789', chat: true })] }).map(w => [w.row, w.chat]), [[null, null]]);
 });
 
 test('sw.js: a reminder shares the approval\'s tag, and either sounds when it replaces one; a chat push does not renotify', async () => {

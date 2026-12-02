@@ -23,7 +23,7 @@ test('a roster agent shows its name, brief line, time running, model, tokens and
   const [row] = liveRows({ live: { runs: [run()] }, roster, now: NOW });
   assert.deepEqual({ ...row, agent: row.agent.key }, {
     key: 'abc', id: 'abc', stoppable: false, agent: 'forge', name: 'Forge', task: 'Build the widget', running: '12 min',
-    model: 'Opus', tokens: '58K tokens', session: 'in Atlas', quiet: null
+    model: 'Opus', tokens: '58K tokens', session: 'in Atlas', quiet: null, ok: false
   });
 });
 
@@ -69,7 +69,7 @@ test('quietWords: the boundary is QUIET_MS, and nothing that is not a count read
 
 test('the Now tab draws the row\'s mark in its chip, so the waiting words show where "quiet" did', () => {
   const jsx = readFileSync(fileURLToPath(new URL('../src/orbit/Live.jsx', import.meta.url)), 'utf8');
-  assert.ok(jsx.includes('{r.quiet && <span className="o-live-quiet">{r.quiet}</span>}'));
+  assert.ok(jsx.includes('{r.quiet && <span className={r.ok ? \'o-live-quiet o-live-ok\' : \'o-live-quiet\'}>{r.quiet}</span>}'));
   // The meta line's pieces each move as one, so the longer chip doesn't strand "in".
   assert.ok(jsx.includes('<span className="o-live-piece">{piece}</span>'));
   const css = readFileSync(fileURLToPath(new URL('../src/orbit/orbit.css', import.meta.url)), 'utf8');

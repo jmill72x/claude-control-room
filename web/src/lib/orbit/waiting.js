@@ -177,7 +177,7 @@ function alertCard(alert, acked = false) {
 // lib/approval-wait.mjs) and `run` (the roster name of the subagent that asked), each
 // shown only when it is a plain short word.
 const PLAIN = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39}$/;
-const plain = v => (typeof v === 'string' && PLAIN.test(v) ? v : null);
+export const plain = v => (typeof v === 'string' && PLAIN.test(v) ? v : null);
 export function approvalTitle(w) {
   const who = plain(w?.who) ?? 'A session';
   const run = plain(w?.run);

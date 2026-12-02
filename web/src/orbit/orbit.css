@@ -674,6 +674,8 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
    one is wider than the row). */
 .o-live-piece { display: inline-block; max-width: 100%; }
 .o-live-quiet { display: inline-block; max-width: calc(100% - 8px); margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); }
+/* A run stopped on an approval card (board c096fc21): the alert card's chip, filled, since it waits on Jeff. */
+.o-live-ok { background: var(--accent); color: #FFFFFF; }
 /* Stop (war room slice 2): a plain outlined button, 44 px tall to tap; the sheet reuses the chat's. */
 .o-live-stop { flex: 0 0 auto; align-self: center; min-height: 44px; min-width: 64px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--rule); background: transparent; color: var(--accent-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .o-live-stop:hover { border-color: var(--accent); }
@@ -858,6 +860,7 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
   /* White words on the accent: navy on the bright accent, as on the header's tabs. */
   .o-btn-accent, .o-pri-P0, .o-due-overdue, .o-ack-form-card .o-ack-save { color: var(--navy); }
   .o-wcard-alert { --w-chip-fg: var(--navy); }
+  .o-live-ok { color: var(--navy); }
   .o-btn-accent:disabled { background: rgba(255, 122, 69, 0.4); border-color: transparent; color: var(--ink); }
   /* The day greens. */
   .o-routine.o-tone-ok .o-routine-mark, .o-loop-row.o-tone-ok .o-loop-mark, .o-wempty-ok { color: var(--c-ok); }

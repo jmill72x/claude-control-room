@@ -51,7 +51,7 @@ import { createSocketRouter } from './lib/chat-socket.mjs';
 import { createChatRoutes, createAdminRouter, readChatConfig } from './lib/chat-routes.mjs';
 import { prepareSocketPath } from './lib/chat-listen.mjs';
 import { createEvents, readEventsConfig, isQuiet } from './lib/events.mjs';
-import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, createApprovalReminders, fileView, toolLabel, hasCardFor } from './lib/approval-wait.mjs';
+import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, pageWaits, createApprovalReminders, fileView, toolLabel, hasCardFor } from './lib/approval-wait.mjs';
 import { createEventSocketRouter } from './lib/event-socket.mjs';
 import { createChannelVerifier, readChannelServer } from './lib/chat-verify.mjs';
 import { createPushService, loadVapid } from './lib/chat-push.mjs';
@@ -73,7 +73,7 @@ import { aggregate } from './lib/aggregate.mjs';
 import { buildHourly } from './lib/hourly.mjs';
 import { buildAgentWork, agentHours } from './lib/agent-work.mjs';
 import { readOtelConfig, createOtelStore, createOtelReceiver, buildOtelPanel, createCheckLog } from './lib/otel.mjs';
-import { buildLiveAgents, endedThreads } from './lib/live-agents.mjs';
+import { buildLiveAgents, endedThreads, runIds } from './lib/live-agents.mjs';
 import { createStepUp, deviceEvent } from './lib/stepup.mjs';
 import { createAgentStop } from './lib/agent-stop.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
@@ -344,6 +344,24 @@ const approvalWaitsNow = now => {
   try { cards = chatCardWaits() ?? []; } catch { cards = []; }
   return mergeCardWaits(approvalWaits(needsYou.view(now), LEAD_NAME, { threadOf: key => needsYou.permissionThread(key, now) }), cards);
 };
+// Each subagent transcript's live-row id by its thread, from the last sessions pass
+// (lib/live-agents.mjs, runIds): which Now-tab row a card is. Never sent.
+let runIdsNow = new Map();
+// Whether the Chat tab can take a wait's answer now (the reminders' hasCard; set once
+// the chat is on).
+let pageHasCard = () => false;
+// The same waits for the page (lib/approval-wait.mjs, pageWaits; board c096fc21): the
+// Now tab marks the waiting run's row "waiting on your OK", or names the card once the
+// run has left the live list. Plus the other sessions' permission waits, as before.
+const pageApprovalWaits = now => pageWaits(approvalWaitsNow(now), {
+  view: needsYou.view(now),
+  leadName: LEAD_NAME,
+  rowOf: r => runIdsNow.get(r.sessionId)?.get(r.agent) ?? null,
+  refsOf: id => answeredElsewhere?.refsOf(id) ?? null,
+  pastOf: r => threadPast(threadsNow, r) === true,
+  threadOf: key => needsYou.permissionThread(key, now),
+  chatFor: w => pageHasCard(w)
+});
 // Each roster agent's tokens by the hour from the transcripts, for the OpenTelemetry
 // cross-check (lib/otel.mjs). Kept here, not in the sessions panel, so the page never gets it.
 let transcriptHours = null;
@@ -366,6 +384,7 @@ registry.register('sessions', async () => {
   // A permission wait lives while its thread's transcript shows it held, past the
   // 30-minute lapse, and ends once the thread wrote a request after it (board e7427be1).
   threadsNow = threadTimes(transcripts);
+  runIdsNow = runIds(transcripts);
   // The first pass puts back the last process's permission waits (board cf9b6496); the
   // confirm below judges them by these same transcripts.
   if (priorWaits !== null) {
@@ -560,6 +579,8 @@ const ackNotices = createAckNotices({
 });
 const api = createHandler({
   cache, todos, config, acks: ackStore, needsYou, localAlerts, onBlock, onExact, onMoved, onIngestTcp: ingestTcpNotice,
+  // `approvalWaits` in /api/dashboard: the Now tab's approval waits (pageApprovalWaits).
+  approvalWaits: now => pageApprovalWaits(now),
   // Each ack and renewal (lib/acks.mjs, ackNotice; notify.mjs, sendAckPepper and
   // sendAckNtfy): #pepper gets the details, limited per alert key (the first at once,
   // later ones for the key in 10 minutes counted and sent with the next or at the
@@ -783,6 +804,7 @@ if (chatSettings.on && socketsReady) {
   // A card relayed before the current channel session began is no wait: its process is
   // gone (board fab14fd3).
   chatCardWaits = () => cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName, sessionAt: chatStore.permissionSessionAt });
+  pageHasCard = hasCard;
   const approvalReminders = createApprovalReminders({ push: body => push.approvalReminder(body), quiet: at => isQuiet(at), hasCard });
   const approvalWaitsFile = createSentStore(join(HERE, 'data', 'approval-waits.json'));
   const staleWaitTemps = await approvalWaitsFile.sweep();

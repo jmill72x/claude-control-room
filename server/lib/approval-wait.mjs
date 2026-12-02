@@ -23,6 +23,8 @@
 // - A subagent's card the chat keeps open is a wait too, whatever the hooks said
 //   (cardWaits, mergeCardWaits; board 3af59c93): the 11-12 hooks name no thread, so
 //   another thread's tool use ended the hooks' wait seconds after it opened.
+// - The same merged waits as the page gets them (pageWaits; board c096fc21): the Now tab
+//   marks the waiting run's row, or names the card once the run has left the list.
 import { agentKey } from './needs-you.mjs';
 
 const MIN = 60e3;
@@ -366,6 +368,68 @@ export function mergeCardWaits(hookWaits, cardList) {
   const strip = ({ runs, ...w }) => { void runs; return w; };
   const kept = hooks.map(h => out.get(h)).concat(cards.filter(c => !used.has(c)));
   return kept.map(strip).sort((a, b) => a.since - b.since);
+}
+
+// ---- the page's approval waits ----
+
+// The approval waits as the page's Now tab reads them (board c096fc21, NEXT.md §70). On
+// 11-30 a run stuck on a card for nine hours wrote nothing after its prompt, so after 15
+// minutes it left the live list (lib/live-agents.mjs), and the tab's empty line read the
+// page's `needsYou`, the hooks' waits only, which the 11-12 hooks had closed twelve
+// seconds in. So the tab said "No agents running." all night. The merged waits
+// (approvalWaitsNow: the hooks' and the chat's cards, mergeCardWaits) were there; they fed
+// the reminders, the answer watch's file and the idle wake-up, never the page.
+//
+// `waits` is that merged list (the lead's). `view` is needs-you's view: its permission
+// waits in sessions not the lead's (`leadName`) are added as they are, so the tab loses
+// none it showed before. Each wait goes out as { who, run, tool, since, row, chat }, oldest
+// first, and nothing else: `who` and `run` roster names (or "a subagent") that pass
+// SAFE_NAME, `tool` one of TOOL_LABELS, `row` the live row id of the one subagent run the
+// prompt is (or null), and `chat` whether the Chat tab can take the answer now
+// (`chatFor(wait)`, the reminders' hasCard). Never a key, a request id, a session id or an
+// agent id: the row id is the hash the live list already sends.
+// The row: `rowOf({ sessionId, agent })` (lib/live-agents.mjs, runIds) for
+//   - a card wait (`requestId`) that is a subagent's (`own: false`): its threads
+//     (`refsOf(requestId)`, answered-elsewhere's refsOf) less the ones past it (`pastOf`),
+//     and only when one subagent thread is left. Two runs it may be: no row, since marking
+//     both would say one waits that doesn't; the line under the list names it.
+//   - a hooks wait the §28 hooks named a subagent's (`thread` 'sub'): its oldest ask's
+//     thread (`threadOf(key)`, needs-you's permissionThread).
+// The lead's own waits, and a card that may be his, have no row: the lead is not a row.
+// Any part that throws gives no row (or no chat), never a dropped wait.
+const ROW_ID = /^[0-9a-f]{16}$/;
+export function pageWaits(waits, { view = [], leadName = null, rowOf = () => null, refsOf = () => null, pastOf = () => false, threadOf = () => null, chatFor = () => false } = {}) {
+  const tryOr = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
+  const rowFor = ref => {
+    const id = tryOr(() => rowOf(ref), null);
+    return typeof id === 'string' && ROW_ID.test(id) ? id : null;
+  };
+  const refOf = w => {
+    if (typeof w.requestId === 'string') {
+      if (w.own !== false) return null;
+      const refs = tryOr(() => refsOf(w.requestId), null);
+      const left = (Array.isArray(refs) ? refs : []).filter(t => isObject(t) && typeof t.sessionId === 'string' && typeof t.agent === 'string' && t.agent !== '' && tryOr(() => pastOf(t), false) !== true);
+      const one = new Set(left.map(t => `${t.sessionId}\n${t.agent}`));
+      return one.size === 1 ? { sessionId: left[0].sessionId, agent: left[0].agent } : null;
+    }
+    if (w.thread !== 'sub') return null;
+    const t = tryOr(() => threadOf(w.key), null);
+    const first = (isObject(t) && Array.isArray(t.asks) ? t.asks : []).find(a => isObject(a));
+    return isObject(t) && typeof t.sessionId === 'string' && typeof first?.agent === 'string' && first.agent !== '' ? { sessionId: t.sessionId, agent: first.agent } : null;
+  };
+  const lead = (Array.isArray(waits) ? waits : []).filter(w => isObject(w) && Number.isFinite(w.since));
+  const others = (Array.isArray(view) ? view : []).filter(w => isObject(w) && w.kind === 'permission' && Number.isFinite(w.since) && !(typeof leadName === 'string' && leadName !== '' && w.who === leadName));
+  return [...lead, ...others].map(w => {
+    const ref = refOf(w);
+    return {
+      who: safeName(w.who),
+      run: safeName(w.run),
+      tool: TOOL_LABELS.includes(w.tool) ? w.tool : null,
+      since: w.since,
+      row: ref ? rowFor(ref) : null,
+      chat: tryOr(() => chatFor(w), false) === true
+    };
+  }).sort((a, b) => a.since - b.since);
 }
 
 export const minutesOf = (ms) => Math.max(0, Math.floor(ms / MIN));

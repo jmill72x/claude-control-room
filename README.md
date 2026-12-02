@@ -480,7 +480,13 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   is marked "quiet N min" (a long tool call, a prompt waiting on Jeff, or a run stopped
   from outside), or "waiting on a command N min" ("waiting on 2 commands") when its row's
   `background` says it ended its turn to wait on background commands of its own (board
-  0929e4a8); both count from its last line. The server builds it as `liveAgents` in the sessions panel
+  0929e4a8); both count from its last line. A run stopped on an approval card reads
+  "waiting on your OK N min" instead, counted from the card, from the first pass that
+  matched the card to it (board c096fc21, NEXT §70; "Approval cards left waiting", below).
+  When no run is live, the tab names the oldest card in place of "No agents running."
+  ("Ultron is waiting on your OK (Bash) 2 h 05 min. Answer it on the Chat tab."); with
+  runs live, the cards no row shows (the lead's own, a run that has left the list) are
+  named in the same words under the list. The server builds it as `liveAgents` in the sessions panel
   (`server/lib/live-agents.mjs`, each minute, from the transcripts it already reads; no
   `claude` is started): a subagent with a meta file, or a `--agent` run on the roster,
   is live until its latest assistant line ends it (a final answer, or a `SubagentHandback`
@@ -1242,9 +1248,9 @@ tool` or `a tool`; null when unknown) and `run` (the roster name of the subagent
 asked, `a subagent` for one not on the roster, null for the session's own thread): from
 the oldest ask, or, for a lead's wait whose hooks name no tool, from the chat's newest
 open card relayed in the two minutes before it opened. Needs you shows such a wait as an
-approval card ("Jarvis is waiting on an approval card (Bash)"), and the Agents card's Now
-tab, with no run live, says so in place of "No agents running." (see "Approval cards left
-waiting", below).
+approval card ("Jarvis is waiting on an approval card (Bash)"). The Agents card's Now tab
+reads the merged approval waits instead, the chat's cards included (`approvalWaits`; see
+"Approval cards left waiting", below).
 A wait older than 5 minutes is an alert of kind `needs-you` ("Jarvis is waiting on a
 permission"), pushed as a count ("1 session is waiting on you"), never with a name. The
 service log gets one line per event (`needs-you: Notification (permission), 1 open`;
@@ -2149,8 +2155,8 @@ his subagents'.
   waiting". That half is the lead's repo's, staged on its own branch.
 - **Home screen.** Needs you's card names it and its tool ("Jarvis is waiting on an approval
   card (Bash)"; "Vision is waiting on an approval card (Edit, in Jarvis's session)") and
-  says where to answer; the Agents card's Now tab, with no run live, reads "No agent is
-  working: Jarvis is waiting on an approval card (Bash), for 42 min. Needs you has it."
+  says where to answer. The Agents card's Now tab reads the merged waits ("The Now tab
+  sees the same waits", below).
 - **A subagent's card the chat keeps open is a wait too** (board 3af59c93, 2026-12-01;
   main dda495d, with Ultron's L1 and L2 in 6a9c544; live since the 10:26 ET restart, 2026-12-01; NEXT §67 and §67b). The waits above come from the needs-you hooks, and the live
   ones are still the 11-12 entries, which name no thread: on 11-30 Ultron's Bash prompt at
@@ -2185,6 +2191,26 @@ his subagents'.
   the wake-up's "Waiting on an approval card" all see a stuck subagent whatever the hooks
   did, and the lead's own prompt is never relabeled. The reminder names the chat while that
   card is still open there and offers Allow (`hasCardFor`).
+- **The Now tab sees the same waits** (board c096fc21, 2026-12-01, NEXT §70). Until then
+  the page read only the hooks' waits (`needsYou`), so on 11-30 Ultron's row read "quiet",
+  left the list after 15 minutes, and the tab said "No agents running." all night.
+  `/api/dashboard` now also sends `approvalWaits` (`approval-wait.mjs`, `pageWaits`, over
+  server.mjs's `approvalWaitsNow`, plus the other sessions' permission waits from the
+  needs-you view so none the tab showed before is lost): `[{ who, run, tool, since, row,
+  chat }]`, oldest first. `who` and `run` are roster names (or "a subagent") and `tool` a
+  fixed label, each null unless it passes the same checks as above; `chat` is the
+  reminders' `hasCardFor` (the Chat tab can take the answer now). `row` is the live list's
+  row id (the transcript path's hash the page already has) of the one subagent run the
+  prompt is: a card's threads less those past it, when exactly one subagent thread is
+  left, or a 'sub' hooks wait's oldest ask; never for the lead's own or a card that may be
+  his. The server finds it by thread (`live-agents.mjs`, `runIds`, kept from each sessions
+  pass and never sent). No key, request id, session id or agent id goes out. The page
+  (`web/src/lib/orbit/live.js`: `okWaits`, `liveRows`, `approvalNote`) marks that row
+  "waiting on your OK N min" in the alert card's colours (`.o-live-ok`), and names every
+  other card in a line: in place of "No agents running." when no run is live, else under
+  the list. A server without `approvalWaits` (before the restart) leaves the page reading
+  `needsYou`'s permission waits, with no row and "Needs you has it." as where to answer.
+  The Alerts tile (Needs you) still reads `needsYou` only.
 - **Not covered:** a card opened while this service was down, or one whose wait's file was
   more than 3 minutes old at the start (above); the hooks before board 9fb32c4d's entries
   name no tool or thread, so with them a wait's tool comes only from the chat's card and

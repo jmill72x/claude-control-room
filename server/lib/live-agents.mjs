@@ -175,3 +175,28 @@ export function endedThreads(transcripts, now = Date.now()) {
   }
   return out;
 }
+
+// Each subagent transcript's row id (the `id` buildLiveAgents gives its row) by its thread:
+// Map<session id, Map<agentKey of the agent id, row id>>, for the page's approval waits
+// (lib/approval-wait.mjs, pageWaits; board c096fc21): a card a pass put on one subagent's
+// thread names that run's row, so the Now tab can mark it "waiting on your OK". Kept in
+// the server, never sent: the page gets only the row id it already has. When one thread
+// has two files (a resumed run), the one that wrote last.
+export function runIds(transcripts) {
+  const out = new Map();
+  const newest = new Map();
+  for (const t of Array.isArray(transcripts) ? transcripts : []) {
+    if (!t?.subagent || typeof t.sessionId !== 'string' || t.sessionId === '') continue;
+    const file = typeof t.filePath === 'string' ? AGENT_FILE.exec(t.filePath)?.[1] : null;
+    if (!file) continue;
+    let last = -Infinity;
+    for (const r of Array.isArray(t.records) ? t.records : []) if (Number.isFinite(r?.ts) && r.ts > last) last = r.ts;
+    const key = agentKey(file);
+    const seen = `${t.sessionId}\n${key}`;
+    if (newest.has(seen) && newest.get(seen) > last) continue;
+    newest.set(seen, last);
+    if (!out.has(t.sessionId)) out.set(t.sessionId, new Map());
+    out.get(t.sessionId).set(key, idOf(t.filePath));
+  }
+  return out;
+}
