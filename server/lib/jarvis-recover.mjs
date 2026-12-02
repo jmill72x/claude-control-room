@@ -199,7 +199,7 @@ export function leadHealth(panel, leadName) {
 // ({ status, data }); `known` is false unless it is current, and its runs, if any, are
 // still listed (they may be going). A list over the panel's bound (`more`) is not known
 // either. Each run: its id (the panel's hash), the agent's roster name (or the
-// subagent's type), and when it last wrote.
+// subagent's type), when it last wrote, and `background` when the panel has it.
 //
 // Nor is a read that missed something (Ultron's M1 on d8f27c49, board 54b191ec): a
 // transcript or .meta.json that could not be read (`unreadablePaths`), or a root that
@@ -223,7 +223,10 @@ export function runsAtRisk(panel, roster) {
     if (!isObject(r) || r.direct === true || r.session !== lead.name || typeof r.id !== 'string' || !RUN_HASH.test(r.id)) continue;
     const agent = typeof r.agent === 'string' ? agents.find(a => a.key === r.agent) : null;
     const name = agent?.name ?? (typeof r.type === 'string' && r.type !== '' ? r.type : 'subagent');
-    runs.push({ id: r.id, name, last: Number.isFinite(r.last) ? r.last : Number.isFinite(r.start) ? r.start : null });
+    // `background`: the live list's count of commands the run ended its turn to wait on,
+    // so the sheet says "waiting on a command", not "quiet" (board 0929e4a8).
+    const background = Number.isInteger(r.background) && r.background > 0 ? { background: r.background } : {};
+    runs.push({ id: r.id, name, last: Number.isFinite(r.last) ? r.last : Number.isFinite(r.start) ? r.start : null, ...background });
   }
   return { known, runs };
 }

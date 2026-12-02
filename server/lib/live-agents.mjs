@@ -137,9 +137,11 @@ export function buildLiveAgents({ transcripts, sessionNames, closedSessions = nu
       if (latest === null || r.ts > latest.ts) latest = r;
     }
     const last = lastOf(records, t);
-    // `background`: how many children it waits on, only when it does (the page reads the
-    // row as before; a run that waits is "quiet" there, the same as a long tool call).
-    live.push({ id: idOf(t.filePath), ...row, start, last, tokens, model: familyOf(latest.model), ...(background > 0 ? { background } : {}) });
+    // `background`: how many children it waits on, only when it ended its turn to wait for
+    // them (board 0929e4a8): the page then says "waiting on a command", not "quiet". A run
+    // still in its turn is left unmarked, though a child of its own runs: its silence may be
+    // a long call of its own or a prompt waiting on Jeff, so "quiet" stays the true word.
+    live.push({ id: idOf(t.filePath), ...row, start, last, tokens, model: familyOf(latest.model), ...(background > 0 && t.ended === true ? { background } : {}) });
   }
 
   live.sort((a, b) => b.start - a.start);

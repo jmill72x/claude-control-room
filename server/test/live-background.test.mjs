@@ -143,6 +143,26 @@ test('a TaskStop ends its child; another tool that names a task_id does not', ()
   assert.equal(asOf(peeked, T('15:30')).background.length, 1);
 });
 
+test('the row says `background` only once the run ended its turn to wait (board 0929e4a8): mid-turn, its silence may be a prompt', () => {
+  n = 0;
+  const started = [
+    assistant('15:00:00.000', [bash('toolu_a', true)]),
+    result('15:00:01.000', 'toolu_a', 'Command running in background with ID: ba.', { backgroundTaskId: 'ba' }),
+    // A call of its own goes out and has no result yet: a long command, or a prompt on Jeff.
+    assistant('15:00:05.000', [bash('toolu_b', false)])
+  ];
+  const mid = asOf(started, T('15:06'));
+  assert.deepEqual([mid.ended, mid.background.length], [false, 1]);
+  const row = live(mid, T('15:06')).runs[0];
+  assert.equal(row.background, undefined, 'live, but not marked as waiting on a command');
+  // Past the 15-minute window the child still keeps it live, still unmarked.
+  assert.equal(live(mid, T('15:30')).runs.length, 1);
+  assert.equal(live(mid, T('15:30')).runs[0].background, undefined);
+  // The call returns and the run ends its turn: now it waits on its command and says so.
+  const waiting = [...started, result('15:08:00.000', 'toolu_b', 'ok'), assistant('15:08:01.000', [{ type: 'text', text: 'Waiting.' }], 'end_turn')];
+  assert.equal(live(asOf(waiting, T('15:30')), T('15:30')).runs[0].background, 1);
+});
+
 test('a monitor counts until its own timeout; a persistent one until the ceiling', () => {
   n = 0;
   const lines = (persistent) => [

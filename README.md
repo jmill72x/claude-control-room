@@ -477,7 +477,10 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   brief's one-line description (never the prompt), how long it has run, its model family,
   its new tokens so far, and the session that started it (its `claude -n` name, "unnamed
   session", or "direct run" for `claude -p --agent`). A run silent for 2 minutes or more
-  is marked "quiet N min" (a long tool call, or a run stopped from outside). The server builds it as `liveAgents` in the sessions panel
+  is marked "quiet N min" (a long tool call, a prompt waiting on Jeff, or a run stopped
+  from outside), or "waiting on a command N min" ("waiting on 2 commands") when its row's
+  `background` says it ended its turn to wait on background commands of its own (board
+  0929e4a8); both count from its last line. The server builds it as `liveAgents` in the sessions panel
   (`server/lib/live-agents.mjs`, each minute, from the transcripts it already reads; no
   `claude` is started): a subagent with a meta file, or a `--agent` run on the roster,
   is live until its latest assistant line ends it (a final answer, or a `SubagentHandback`
@@ -488,7 +491,9 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   `backgroundTaskId`, or `taskId` with `timeoutMs`) with no `<task-notification>` for it
   yet (in a user line, or an `attachment` line's `prompt` when it came mid-turn) and no
   TaskStop of it. A run that ends its turn to wait (an `end_turn` with a child still going)
-  stays listed, with `background` (how many) on its row, however long it is quiet. A
+  stays listed, with `background` (how many) on its row, however long it is quiet. A run
+  still in its turn with a child going is live too, but its row has no `background`: its
+  silence may be a call of its own or a prompt, so it stays "quiet". A
   child stops counting at its notice, a stop, the run's handback or interruption mark, a
   monitor's own timeout, 2 hours after it started (`BACKGROUND_MAX_MS`: a session killed
   without its exit line leaves no other trace), or once the run's session has exited
@@ -1388,7 +1393,8 @@ cd ~/Projects && ~/Projects/.worktrees/jarvis-release/bin/jarvis-recover
   there, so they would drop out of his list, and the server can't tell them from another
   terminal's; a run with no meta file can't be listed at all. With any run
   listed, or `known` false, the sheet says so first ("2 agent runs are going (Vision,
-  Ultron). Restarting stops them.", a quiet run marked as on the pane), Cancel becomes the
+  Ultron). Restarting stops them.", a quiet run or one waiting on a command marked as on
+  the pane: the status's runs carry the panel's `background`), Cancel becomes the
   filled, focused button, and the restart is an outline "Restart anyway". Opening the sheet
   reads the status afresh, and its restart waits for that read. The server holds the line
   too: both POSTs need `stopRuns` naming each listed run's id, plus `unseen` when `known` is

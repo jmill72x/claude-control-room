@@ -6,7 +6,7 @@
 // by web/test/orbit-recover.test.js.
 import { clock } from './page.js';
 import { isLeadDownAlert } from './runbook.js';
-import { QUIET_MS, duration } from './live.js';
+import { quietWords } from './live.js';
 
 // The one line, word for word as the server's (server/lib/recover-command.mjs; a server
 // test keeps the two equal), for pasting in a terminal when the button can't be used.
@@ -102,7 +102,7 @@ export function sheetPhase(local, status, mine = null) {
 // Agent runs a restart would stop (board d8f27c49, after 2026-11-20 16:14, when a tap
 // ended two runs mid-work). A restart ends the lead's session and every subagent run in
 // it; the status's `agents` lists them (server/lib/jarvis-recover.mjs, runsAtRisk:
-// `{ known, runs: [{ id, name, last }] }`). The sheet says so before Face ID, with Cancel
+// `{ known, runs: [{ id, name, last, background? }] }`). The sheet says so before Face ID, with Cancel
 // as its default, and the restart sends `stopRuns`: the ids it named, and UNSEEN when it
 // said the runs can't be seen. The server refuses (409) a restart that doesn't name each
 // run live then, so a page whose status is old can't skip this.
@@ -111,12 +111,13 @@ export const RUN_NAMES_SHOWN = 6;
 export const RUNS_CHANGED = 'The agent runs going changed since this opened. Read the list again before you restart.';
 const plural = (n, one, many) => (n === 1 ? one : many);
 
-// The runs by name, a quiet one marked as the live agents pane marks it (live.js), at
-// most RUN_NAMES_SHOWN of them.
+// The runs by name, a quiet one marked as the live agents pane marks it (live.js,
+// quietWords: "quiet", or "waiting on a command"), at most RUN_NAMES_SHOWN of them.
 export function runNames(runs, now = Date.now()) {
   const words = runs.map(r => {
     const name = typeof r.name === 'string' && r.name.trim() !== '' ? r.name.trim() : 'subagent';
-    return Number.isFinite(r.last) && now - r.last >= QUIET_MS ? `${name} (quiet ${duration(now - r.last)})` : name;
+    const mark = Number.isFinite(r.last) ? quietWords(r.background, now - r.last) : null;
+    return mark ? `${name} (${mark})` : name;
   });
   const shown = words.slice(0, RUN_NAMES_SHOWN).join(', ');
   return words.length > RUN_NAMES_SHOWN ? `${shown} and ${words.length - RUN_NAMES_SHOWN} more` : shown;

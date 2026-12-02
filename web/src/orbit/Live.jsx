@@ -5,7 +5,7 @@
 // button on the lead's background agents, for an approver device only: a confirm
 // sheet, then Face ID, then the server asks Jarvis to stop the run (server
 // lib/agent-stop.mjs). The logic is in src/lib/orbit/live.js and stop.js.
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { envelopeOf } from '../lib/format.js';
 import { liveRows, approvalNote } from '../lib/orbit/live.js';
 import { stopQuestion, faceIdError } from '../lib/orbit/stop.js';
@@ -51,7 +51,9 @@ export function LiveList({ payload, now, roster }) {
                 </p>
                 <p className="o-live-task">{r.task}</p>
                 <p className="o-live-meta">
-                  {[r.tokens, r.session].filter(Boolean).join(' · ')}
+                  {[r.tokens, r.session].filter(Boolean).map((piece, i) => (
+                    <Fragment key={i}>{i > 0 && ' · '}<span className="o-live-piece">{piece}</span></Fragment>
+                  ))}
                   {r.quiet && <span className="o-live-quiet">{r.quiet}</span>}
                 </p>
               </div>

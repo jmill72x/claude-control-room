@@ -6996,7 +6996,7 @@ instead of once per schedule, each id given its own copy of the schedule); the o
 (twin ids not kept alive, the fewest pushes winning, the lookup ignoring `twin`) make no
 difference in this sequence and are caught by the L2 tests.
 
-## 68. A run waiting on its own background command counts as live (board 6282899a, P2; staged 2026-12-01 on `jos/live-bg-child`, off main 9113001; live at the next Control Room restart)
+## 68. A run waiting on its own background command counts as live (board 6282899a, P2; merged as main befd4a8, 2026-12-01, live per Jarvis)
 
 **The bug.** On 2026-12-01 at 10:54 ET Vision's fence run started its test suite in the
 foreground; after the 180 s a subagent's call may take, Claude Code moved it to the
@@ -7047,9 +7047,8 @@ dropped that field, every run would hold the wake-up for 2 hours a child); a sta
 **Left as is.** Between a child's notice and the run's next line (2 s on 12-01) a run that
 had ended its turn reads not live; a pass that lands there sees idle for that pass. The
 needs-you threads' `stoppedAt` is unchanged (a run waiting at an `end_turn` holds no
-prompt). The page shows a waiting run as "quiet N min", like a long tool call; it could
-say "waiting on a command" from the row's `background` (a page change, so a build:
-proposed as a follow-up). Restart Jarvis's run warning and the Stop buttons now also see a
+prompt). The page showed a waiting run as "quiet N min", like a long tool call; §69 makes
+it "waiting on a command N min". Restart Jarvis's run warning and the Stop buttons now also see a
 waiting run, which is right: a restart would kill its child.
 
 **Checked (2026-12-01).** `cd server && npm test` 2,180 of 2,180 under umask 077 (20 new
@@ -7068,3 +7067,68 @@ real transcripts (read-only, cut in memory; types and counts only).
 **Not verified:** the live server (no restart in this brief). After the restart, the next
 run that waits on a background command should stay on the Now tab with "quiet" growing,
 and no `idle wake-up ... (made)` line should go out while it waits.
+
+## 69. The Now tab says "waiting on a command", not "quiet", for a run waiting on its own background command (board 0929e4a8, P3; staged 2026-12-01 on `jos/live-wait-words`, off main befd4a8)
+
+**What changed.** The page (`web/src/lib/orbit/live.js`, `quietWords`): a live row silent for
+2 minutes or more reads "waiting on a command 12 min" (or "waiting on 2 commands 1 h 05
+min") when the server's `background` is a positive whole number, else "quiet 6 min" as
+before; both count from the run's last line, and nothing shows while it writes. The
+Restart Jarvis sheet's run names (`recover.js`, `runNames`) use the same words, so they
+no longer say "Vision (quiet 12 min)" for a run that waits on its suite. The Now tab's
+meta line now keeps each piece whole ("58K tokens", "in Atlas") and lets the chip wrap
+inside itself only when wider than the row: the longer chip had left "in" on one line and
+the session name on the next, and at 320 px ran past the row.
+
+The server, two small parts. `lib/live-agents.mjs` sends `background` only when the run
+ended its turn to wait (`t.ended`); a run still in its turn with a child going stays live
+as §68 made it, but unmarked, since its silence may be a call of its own or a prompt
+waiting on Jeff, and "waiting on a command" would tell him there is nothing to do.
+`lib/jarvis-recover.mjs` (`runsAtRisk`) passes the row's `background` on to the sheet.
+
+**Check 1: a run waiting on a subagent approval card (§67), next to this.** Its row reads
+"quiet N min", which is true and no longer looks like the waiting rows, but it doesn't say
+the card. Two gaps, both from before this change and not fixed here: (1) the run writes
+nothing while its prompt waits, so it leaves the Now tab after the 15-minute window
+(§67 chose this: the wake-up then goes and names the card); (2) the Now tab's empty
+line (`approvalNote`) reads the page's `needsYou`, which is the hooks' waits only
+(`routes.mjs`, `needsYou.view`). The §67 card waits (`approvalWaitsNow` in server.mjs,
+merged with `cardWaits`) feed the reminder push, the answer watch's file and the idle
+wake-up, never the page, and the live 11-12 hooks close a subagent's wait at the
+session's next tool call. So 15 minutes into the 11-30 night, the Now tab would have said
+"No agents running." while Ultron's card waited. Proposed as a follow-up: send the merged
+waits to the page (a `cardWaits` entry knows its thread's session and agent id, so it can
+mark the matching live row "waiting on your OK N min", and `approvalNote` can name it
+after the run leaves the list). A server change with a build and a restart.
+
+**Check 2: nothing else says "quiet" for a live background wait.** Every use of the live
+rows was read: the Now tab (fixed), the Agents card's tab label and subtitle (counts
+only), Restart Jarvis's sheet (fixed, above), the Stop sheet (`stop.js`, names and task,
+no quiet word), the idle wake-up (`proactive.mjs`, `idleCheck`: `running`, no words per
+run), and the mod (no live list). Every other "quiet" in `web/src` and `server/lib` is a
+job's heal state, quiet hours, an events status or a button class.
+
+**Checked (2026-12-01).** `cd web && npm test` 421 of 421 (3 new in
+`test/orbit-live.test.js`: the words for one and two commands, the boundary at 2 minutes,
+non-counts read as quiet, the chip and pieces in Live.jsx and orbit.css; new assertions in
+`test/orbit-recover.test.js`). `cd server && npm test` 2,182 of 2,182 under umask 077 (2
+new: a run mid-turn with a child is live but unmarked, inside and past the window, then
+marked once it ends its turn; `runsAtRisk` passes a count and drops anything else). The
+touched files also under `TZ=Asia/Tokyo`. Mutants over a scratch copy: 15 of 15 caught,
+with a no-op baseline passing (the server marking mid-turn, only mid-turn or never;
+`runsAtRisk` dropping or loosening the count; the words always quiet, "1 commands", the
+boundary moved, non-integers or any type taken, waiting shown before 2 minutes, the row
+or the sheet ignoring `background`; the chip not drawn). oxlint clean on the touched
+files. A build to a scratch folder (the main checkout's `web/dist` untouched, mtime
+checked) served by a scratch server with invented rows, in headless Chrome at 320, 360,
+390 (light and dark), 820 and 1440: every chip and piece inside its row, no sideways
+scroll; at 320 the longest chip wraps inside itself.
+
+**Not verified:** Safari/WebKit (no WebKit on the mini) and the live server.
+
+**Go-live (after C&P).** A web build in the main checkout (`cd ~/Projects/claude-control-room/web
+&& npm run build`), which is live at once, and one Control Room restart for the two server
+parts, with no agent runs going. Safe in either order: the page reads a missing
+`background` as quiet. Between the build and the restart, the live server still sends
+`background` for a run in its turn with a child, so such a run quiet for 2 minutes reads
+"waiting on a command" until the restart, and the sheet keeps "quiet".

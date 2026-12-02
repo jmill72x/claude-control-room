@@ -184,6 +184,9 @@ test('runs warning: not seen says so and sends UNSEEN with the ids; an older ser
 
 test('run names: a quiet run is marked as the live pane marks it; a long list is cut', () => {
   assert.equal(runNames([{ name: 'Vision', last: T0 - 6 * MIN }, { name: 'Ultron', last: T0 - 119e3 }, { name: ' ', last: null }], T0), 'Vision (quiet 6 min), Ultron, subagent');
+  // A run waiting on its own background commands says so, as the Now tab does (board 0929e4a8).
+  assert.equal(runNames([{ name: 'Vision', last: T0 - 12 * MIN, background: 1 }, { name: 'Forge', last: T0 - 6 * MIN, background: 3 }, { name: 'Ultron', last: T0 - 30e3, background: 1 }], T0),
+    'Vision (waiting on a command 12 min), Forge (waiting on 3 commands 6 min), Ultron');
   const many = Array.from({ length: RUN_NAMES_SHOWN + 2 }, (_, i) => ({ name: `A${i}` }));
   assert.equal(runNames(many, T0), 'A0, A1, A2, A3, A4, A5 and 2 more');
   assert.equal(RUN_NAMES_SHOWN, 6);

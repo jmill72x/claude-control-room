@@ -886,6 +886,12 @@ test('runsAtRisk: the lead\'s subagent runs from the live agents panel, by roste
   assert.deepEqual(runsAtRisk(panel([liveRow(A)]), { agents: [] }), { known: false, runs: [] });
 });
 
+test('runsAtRisk (board 0929e4a8): a run waiting on its own background commands carries their count, so the sheet can say so; anything else carries none', () => {
+  const rows = [liveRow(A, { background: 2 }), liveRow(B, { agent: 'ultron', type: 'ultron' }), liveRow(C, { background: 0 })];
+  assert.deepEqual(runsAtRisk(panel(rows), ROSTER).runs, [{ id: A, name: 'Vision', last: 2000, background: 2 }, { id: B, name: 'Ultron', last: 2000 }, { id: C, name: 'Vision', last: 2000 }]);
+  for (const junk of [1.5, -1, '2', null, Infinity]) assert.equal('background' in runsAtRisk(panel([liveRow(A, { background: junk })]), ROSTER).runs[0], false, String(junk));
+});
+
 test('runsAtRisk (board 54b191ec): a read that missed a transcript, a .meta.json or a root is not known, and neither is a panel that can\'t say', () => {
   // A missed lead transcript: its subagents lose their session name, so the list is
   // empty and would pass. The unread path is what says the list may be short.

@@ -6,8 +6,9 @@ import { agentOf } from './board.js';
 import { DIRECT_RUN, NO_BRIEF } from './agents.js';
 import { approvalTitle } from './waiting.js';
 
-// A run that has written nothing for this long is marked quiet: a long tool call,
-// or a run stopped from outside that the server drops when its window passes.
+// A run that has written nothing for this long is marked quiet: a long tool call, a
+// prompt waiting on Jeff, or a run stopped from outside that the server drops when its
+// window passes.
 export const QUIET_MS = 2 * 60 * 1000;
 export const UNNAMED_SESSION = 'unnamed session';
 
@@ -18,6 +19,18 @@ export function duration(ms) {
   const m = Math.floor(s / 60);
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+
+// The mark on a run silent for QUIET_MS or more, counted from its last line: "quiet 6 min",
+// or "waiting on a command 6 min" ("waiting on 2 commands") when the server's `background`
+// says it ended its turn to wait on background commands of its own (board 0929e4a8;
+// server lib/live-agents.mjs). Null while it is writing. The Now tab and the Restart
+// Jarvis sheet (recover.js) both say it this way.
+export function quietWords(background, quietFor) {
+  if (!(quietFor >= QUIET_MS)) return null;
+  const n = Number.isInteger(background) && background > 0 ? background : 0;
+  const what = n === 0 ? 'quiet' : n === 1 ? 'waiting on a command' : `waiting on ${n} commands`;
+  return `${what} ${duration(quietFor)}`;
 }
 
 const MODELS = { opus: 'Opus', fable: 'Fable', sonnet: 'Sonnet', haiku: 'Haiku' };
@@ -41,7 +54,7 @@ export function liveRows({ live, roster, now }) {
       model: MODELS[r.model] ?? null,
       tokens: Number.isFinite(r.tokens) ? `${compactTokens(r.tokens)} tokens` : null,
       session: r.direct ? DIRECT_RUN.toLowerCase() : `in ${r.session ?? UNNAMED_SESSION}`,
-      quiet: quietFor >= QUIET_MS ? `quiet ${duration(quietFor)}` : null
+      quiet: quietWords(r.background, quietFor)
     };
   });
 }
