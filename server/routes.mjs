@@ -13,7 +13,7 @@ import { checkNeedsYou, needsYouLogLine, BLOCK_EVENTS } from './lib/needs-you.mj
 import { checkExactReport } from './lib/exact-commands.mjs';
 import { checkLocalAlert, checkLocalAlertClear, proxyHeaderOf, LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, LOCAL_ALERT_BODY_MAX } from './lib/local-alerts.mjs';
 import { createRefusalCounts } from './lib/refusal-counts.mjs';
-import { boardCaller, boardRefusalFirstLine, BOARD_REFUSAL_WORDS } from './lib/board-token.mjs';
+import { boardCaller, boardRefusalFirstLine, BOARD_REFUSAL_WORDS, ACK_NO_TOKEN_ERROR } from './lib/board-token.mjs';
 
 // 256 KB is far more than any real feed and small enough that a hostile or
 // buggy client cannot buffer the process to death. Before this, a 20 MB body
@@ -386,9 +386,14 @@ export function createIngestHandler(deps) {
 // `approvalWaits(now)` is server.mjs's pageApprovalWaits (lib/approval-wait.mjs,
 // pageWaits): `approvalWaits` in /api/dashboard, for the Now tab.
 // `boardAuth` is lib/board-token.mjs's check for the board's write routes (the PUT and
-// the archive's bring-back): its `check(req)` says whether a write is taken. Without
-// one (tests, a scratch server) every write is taken as before.
-export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, log = console.log, onBlock = null, onExact = null, onMoved = null, onIngestTcp = null, onAckNotice = null, loops = null, clock = () => Date.now(), setTimer = undefined }) {
+// the archive's bring-back) and the acks' (POST and DELETE): its `check(req)` says
+// whether a write is taken. Without one (tests, a scratch server) every write is taken
+// as before.
+// `onBoardRefusal(kind)` hears each write that check refused, with the refusal's kind
+// ('none', 'wrong' or 'broken') and nothing of the request (server.mjs makes a
+// rate-limited Control Room event of them); it is not awaited, and a failure is logged
+// once until it works again.
+export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, log = console.log, onBlock = null, onExact = null, onMoved = null, onIngestTcp = null, onAckNotice = null, loops = null, clock = () => Date.now(), setTimer = undefined }) {
   const emptyLoops = (status, why) => ({ status, why, open: [], quiet: [], held: [], recent: [], weeks: [], generatedAt: Date.now() });
   // A view that throws must not take /api/dashboard down with it (Ultron's L5, 11-13): the
   // panel says the view failed, and the log says so once until it works again.
@@ -466,15 +471,32 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
   // first of a route and reason at once, later ones counted. No line or answer holds a
   // header's value. The body is left to Node to drain, not cut off (no `close`): a
   // writer that is still sending a large board must read the answer, never a broken pipe.
+  //
+  // The acks' two write routes stand behind the same check (board 3ad5dadb, Ultron's M2):
+  // an ack quiets a live alert's push, so with the token on it takes the token or a paired
+  // device too, and with no file it is taken as before. `path` is the route as the log
+  // names it, fixed words (an un-ack's is `/api/acks/<key>`, never the key); `error`
+  // replaces the board's words for a write with neither token nor device.
+  // Each refusal is also handed to `onBoardRefusal` (board e5e837ed, L2), kind only.
   const countBoardRefusal = createRefusalCounts({ log, clock, ...(setTimer ? { setTimer } : {}), words: BOARD_REFUSAL_WORDS });
-  const guardBoardWrite = async (req, path) => {
+  let refusalNoticeFailed = false;
+  const noteBoardRefusal = kind => {
+    if (!onBoardRefusal) return;
+    Promise.resolve().then(() => onBoardRefusal(kind)).then(() => { refusalNoticeFailed = false; }, err => {
+      if (!refusalNoticeFailed) log(`board: a refused write's event failed (${err?.code ?? err?.name ?? 'error'}); the refusals are still logged`);
+      refusalNoticeFailed = true;
+    });
+  };
+  const guardBoardWrite = async (req, path, { error = null } = {}) => {
     if (!boardAuth) return;
     const verdict = await boardAuth.check(req);
     if (verdict.ok) return;
     const reason = `${verdict.reason} (${boardCaller(req)})`;
     countBoardRefusal(path, reason, boardRefusalFirstLine(path, reason));
-    throw new HttpError(verdict.status, verdict.error);
+    noteBoardRefusal(verdict.kind);
+    throw new HttpError(verdict.status, verdict.kind === 'none' && error ? error : verdict.error);
   };
+  const UNACK_ROUTE = '/api/acks/<key>';
 
   // A plain limit on acks (POST /api/acks), Ultron's 11-12 medium: at most
   // ACK_WRITES_PER_MINUTE in any minute, then a 429 with Retry-After and words the page
@@ -583,11 +605,17 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
       }
 
       // Acknowledging a known miss (docs/design/2026-11-10-jarvis-os-home.md, §6).
-      // Anyone who reaches the page may ack: the tailnet, which is the owner's own
-      // devices, and a script on this machine. The board's guards, a 4 KB body, and
-      // the key must name an alert raised NOW, so nothing can be acked in advance.
+      // With no write token file, anyone who reaches the page may ack: the tailnet,
+      // which is the owner's own devices, and a script on this machine. With the token
+      // on (lib/board-token.mjs; board 3ad5dadb), an ack and an un-ack need the token or
+      // a paired device, checked first, before the limit counts the request (so refused
+      // ones can't use up the minute's acks) and before the body is read. Reading the
+      // list stays open. Then the board's guards, a 4 KB body, and the key must name an
+      // alert raised NOW, so nothing can be acked in advance.
       if (path === '/api/acks') {
         if (req.method === 'GET') return json(res, 200, await acks.read(Date.now()));
+        if (req.method === 'POST') await guardBoardWrite(req, path, { error: ACK_NO_TOKEN_ERROR });
+        // Past the token: a refusal from here on is the ack's own, with its own line.
         if (req.method === 'POST') return await withAckRefusalLog(async () => {
           guardWrite(req);
           if (!acks.add) throw new HttpError(503, 'acknowledgements are not set up on this server');
@@ -615,6 +643,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
       }
       const unack = path.match(/^\/api\/acks\/(.+)$/);
       if (unack && req.method === 'DELETE') {
+        await guardBoardWrite(req, UNACK_ROUTE, { error: ACK_NO_TOKEN_ERROR });
         guardDelete(req);
         if (!acks.remove) throw new HttpError(503, 'acknowledgements are not set up on this server');
         let key;

@@ -79,15 +79,54 @@ function serviceChip(s, fresh) {
   return s.ack && chip.tone === 'bad' ? { value: `${chip.value} · acked`, tone: 'idle' } : chip;
 }
 
-// Jobs first, then each service in config's order. No chips at all from a
-// server older than the strip (no `health` panel).
+// ---- the board's write token (server/lib/board-token.mjs) ----
+
+// The chip's key. No service's key can be this: theirs are `<kind>:<name>`.
+export const BOARD_TOKEN_KEY = 'board-token';
+// The mode in the chip's words. Off is grey, not red: with no token file the board is
+// open by choice, as it was before the token. A file that can't be used is red: the
+// token was meant to be on.
+const BOARD_TOKEN_CHIP = {
+  off: { value: 'off', tone: 'idle' },
+  on: { value: 'on', tone: 'ok' },
+  broken: { value: 'broken', tone: 'bad' },
+  unknown: { value: 'unknown', tone: 'idle' }
+};
+const BOARD_TOKEN_SAYS = {
+  off: 'no token file: any program on the server can write the board and acknowledge an alert',
+  on: 'a board write or an acknowledgement needs the token, or the page on a paired device',
+  unknown: "the server couldn't read the mode"
+};
+// Null from a server that sends no mode (one older than the chip), or a mode this
+// page doesn't know.
+const boardTokenChip = token => (typeof token?.state === 'string' && Object.hasOwn(BOARD_TOKEN_CHIP, token.state) ? BOARD_TOKEN_CHIP[token.state] : null);
+
+function boardTokenDetail(token) {
+  const chip = boardTokenChip(token);
+  if (!chip) return null;
+  const broken = token.state === 'broken';
+  const why = typeof token.why === 'string' && token.why !== '' ? token.why : 'the server log says why';
+  return {
+    title: 'Board write token',
+    note: broken
+      ? 'until the file is fixed or removed, a write that names a token is refused; the page on a paired device still writes'
+      : 'who may write the board and acknowledge alerts',
+    rows: [{ name: 'Token file', when: broken ? `can't be used: ${why}` : BOARD_TOKEN_SAYS[token.state], state: chip.value, tone: chip.tone }]
+  };
+}
+
+// Jobs first, then each service in config's order, then the board's write token when
+// the server says its mode. No chips at all from a server older than the strip (no
+// `health` panel).
 export function healthChips(env, fresh) {
   const data = env?.data;
   if (!data) return [];
   const services = Array.isArray(data.services) ? data.services : [];
+  const token = boardTokenChip(data.boardToken);
   return [
     { key: 'jobs', label: 'Jobs', ...jobsChip(data.jobs) },
-    ...services.map(s => ({ key: s.key, label: s.name, ...serviceChip(s, fresh) }))
+    ...services.map(s => ({ key: s.key, label: s.name, ...serviceChip(s, fresh) })),
+    ...(token ? [{ key: BOARD_TOKEN_KEY, label: 'Board token', ...token }] : [])
   ];
 }
 
@@ -193,6 +232,10 @@ export function healthDetail(env, key, fresh, now) {
   if (key === 'jobs') {
     const d = jobsDetail(data.jobs, now);
     return { ...d, note: `${late}${d.note}` };
+  }
+  if (key === BOARD_TOKEN_KEY) {
+    const d = boardTokenDetail(data.boardToken);
+    return d && { ...d, note: `${late}${d.note}` };
   }
   const s = (Array.isArray(data.services) ? data.services : []).find(x => x.key === key);
   if (!s) return null;

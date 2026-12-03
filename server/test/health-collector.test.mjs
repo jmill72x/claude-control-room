@@ -8,7 +8,7 @@ import { symlink } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHealth, readStateToken, runJobStatus, runPs, JOB_STATUS_TIMEOUT_MS, untilCached, FIRST_CRONS_WAIT_MS } from '../collectors/health.mjs';
+import { createHealth, readStateToken, runJobStatus, runPs, JOB_STATUS_TIMEOUT_MS, untilCached, FIRST_CRONS_WAIT_MS, readBoardTokenView, BOARD_TOKEN_STATES } from '../collectors/health.mjs';
 import { createCache } from '../cache.mjs';
 import { createRegistry } from '../collectors/registry.mjs';
 import { createHandler } from '../routes.mjs';
@@ -448,4 +448,54 @@ test('server.mjs: the health strip waits for the crons panel\'s first pass', asy
   const { readFile } = await import('node:fs/promises');
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
   assert.ok(/createHealth\(\{[^}]*firstCrons:\s*\(\)\s*=>\s*untilCached\(cache, 'crons'\)/.test(src));
+});
+
+// ---- the board's write token mode (board e5e837ed, L4) ----
+
+test('the panel carries the board token\'s mode when the server gives a view, asked once a pass; without one there is no key', async () => {
+  const bare = await harness().health.collect();
+  assert.deepEqual(Object.keys(bare), ['jobs', 'services']);
+  let asked = 0;
+  let view = { state: 'off' };
+  const { health } = harness({ boardToken: async () => { asked += 1; return view; } });
+  const off = await health.collect();
+  assert.deepEqual(Object.keys(off), ['jobs', 'services', 'boardToken']);
+  assert.deepEqual(off.boardToken, { state: 'off' });
+  assert.deepEqual(off.jobs, bare.jobs);
+  assert.deepEqual(off.services, bare.services);
+  view = { state: 'on', digest: Buffer.alloc(32, 7), path: '/secret/place/board-token' };
+  assert.deepEqual((await health.collect()).boardToken, { state: 'on' }, 'only the mode leaves the collector');
+  view = { state: 'broken', why: 'others can read or write it (its mode must be 0600)', digest: 'x' };
+  assert.deepEqual((await health.collect()).boardToken, { state: 'broken', why: 'others can read or write it (its mode must be 0600)' });
+  assert.equal(asked, 3);
+});
+
+test('readBoardTokenView: three states, a one-line reason for broken, and anything else or a throw is unknown', async () => {
+  assert.deepEqual([...BOARD_TOKEN_STATES], ['off', 'on', 'broken']);
+  assert.deepEqual(await readBoardTokenView(async () => ({ state: 'off', why: 'x' })), { state: 'off' });
+  assert.deepEqual(await readBoardTokenView(() => ({ state: 'on' })), { state: 'on' });
+  assert.deepEqual(await readBoardTokenView(async () => ({ state: 'broken', why: `first line\nsecond ${'x'.repeat(300)}` })), { state: 'broken', why: 'first line' });
+  assert.deepEqual(await readBoardTokenView(async () => ({ state: 'broken', why: 'y'.repeat(300) })), { state: 'broken', why: 'y'.repeat(200) });
+  for (const why of [undefined, null, '', 7, { toString: () => 'x' }]) assert.deepEqual(await readBoardTokenView(async () => ({ state: 'broken', why })), { state: 'broken' });
+  for (const odd of [undefined, null, 'on', {}, { state: 'ON' }, { state: 'unknown' }, { state: 'constructor' }, { state: ['on'] }]) {
+    assert.deepEqual(await readBoardTokenView(async () => odd), { state: 'unknown' }, JSON.stringify(odd));
+  }
+  assert.deepEqual(await readBoardTokenView(async () => { throw new Error('boom'); }), { state: 'unknown' });
+  assert.deepEqual(await readBoardTokenView(() => { throw new Error('boom'); }), { state: 'unknown' });
+  // A view that fails never costs the health panel.
+  const { health } = harness({ boardToken: async () => { throw new Error('boom'); } });
+  const out = await health.collect();
+  assert.deepEqual(out.boardToken, { state: 'unknown' });
+  assert.equal(out.jobs.status, 'ok');
+});
+
+test('the mode reaches /api/dashboard inside the health panel, through the acks\' decoration', async () => {
+  const cache = createCache();
+  const { health } = harness({ boardToken: async () => ({ state: 'broken', why: 'it is a link' }) });
+  cache.set('health', await health.collect());
+  const h = createHandler({ cache, todos: { readState: async () => ({ todos: [], revision: null }) }, config: { present: true }, acks: { read: async () => [] } });
+  let body = '';
+  const res = { writeHead() { this.headersSent = true; }, headersSent: false, setHeader() {}, end(b) { body = b ?? ''; } };
+  await h({ method: 'GET', url: '/api/dashboard', headers: {} }, res);
+  assert.deepEqual(JSON.parse(body).health.data.boardToken, { state: 'broken', why: 'it is a link' });
 });

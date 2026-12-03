@@ -235,7 +235,9 @@ if (heal.catalogProblem()) console.error(`heal: the catalog was refused (${heal.
 }
 // Its first pass waits for the crons panel's first (untilCached, capped), so the first
 // payload after a start already marks an acked job (board 20620d37).
-const health = createHealth({ settings: healthSettings, jobNames: roster.jobs, cache, startedAt: STARTED_AT, quietOf: (label, since) => heal.quietOf(label, since), firstCrons: () => untilCached(cache, 'crons') });
+// `boardToken`: the write token's mode for the strip (boardAuth is made below; the
+// collectors start after it, at startAll).
+const health = createHealth({ settings: healthSettings, jobNames: roster.jobs, cache, startedAt: STARTED_AT, quietOf: (label, since) => heal.quietOf(label, since), firstCrons: () => untilCached(cache, 'crons'), boardToken: () => boardAuth.view() });
 // The first crons pass waits for job-status's first answer (whenAsked), or its
 // overlay misses the times an ack is matched by; the timeout is job-status's own.
 // Then the heal runner sees the overlaid panel (an acked instance opens no loop).
@@ -587,6 +589,12 @@ const ackNotices = createAckNotices({
 // and only the token writes. The first line it logs says which mode the server started
 // in. Guarded by a source test (test/board-token.test.mjs): a merge must keep `boardAuth`
 // on the handler and the page's rule set.
+// The acks' write routes stand behind the same check (board 3ad5dadb). A replaced token,
+// a removed file and a refused write each become a Control Room event for the lead
+// (lib/events.mjs, `board`; board e5e837ed, L1 and L2): fixed words, at most one an hour
+// per kind. With the chat off there are no events, and the log lines are all there is.
+// The health collector asks the mode every minute (L4), which is what notices a change
+// when no write comes.
 let boardPageWriter = null;
 const boardAuth = createBoardAuth({
   path: process.env.JARVIS_OS_BOARD_TOKEN || defaultBoardTokenPath(),
@@ -594,11 +602,14 @@ const boardAuth = createBoardAuth({
     if (!boardPageWriter) return false;
     boardPageWriter(req); // throws for anyone but a paired device (and the owner's login)
     return true;
-  }
+  },
+  onChange: what => events?.board(what)
 });
 await boardAuth.status();
 const api = createHandler({
   cache, todos, config, acks: ackStore, needsYou, localAlerts, boardAuth, onBlock, onExact, onMoved, onIngestTcp: ingestTcpNotice,
+  // Each write the token's check refused, by kind: counted into one event an hour.
+  onBoardRefusal: kind => events?.board('write-refused', { reason: kind }),
   // `approvalWaits` in /api/dashboard: the Now tab's approval waits (pageApprovalWaits).
   approvalWaits: now => pageApprovalWaits(now),
   // Each ack and renewal (lib/acks.mjs, ackNotice; notify.mjs, sendAckPepper and

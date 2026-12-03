@@ -398,7 +398,9 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   reads "running" or "not running", which proves the process, not the connection. The
   NAS reads its watch's word ("up", or "down", "degraded", "Kuma down", "no SSH" and
   "backup late", all shown as not OK) while the watch itself is current, and "unknown"
-  otherwise.
+  otherwise. Last comes **Board token** (2026-12-02, board e5e837ed): "off" in grey, "on"
+  in green or "broken" in red, the mode of the board's write token ("The board's write
+  token"), with one row that says what the mode means.
 - **The Now chip (Jarvis OS 1b),** one line under the health chips: the lead's name, the
   model family its latest request used (from the transcript, as Burn classifies them,
   so a model switch shows without a setting), how long its session has been up, who is
@@ -2993,6 +2995,10 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   type `heads-up`, one event for a pass's new hits (see "The proactive check"). Its idle
   wake-up (2026-11-19, off by default) is type `idle`, at most one an hour, counted toward
   neither the heads-ups' 8 a day nor the others' 30.
+- **The board's write token is a fourth kind** (2026-12-02; boards 3ad5dadb, e5e837ed):
+  source `board`, types `board-token-changed`, `board-token-off` and
+  `board-write-refused`, each at most once an hour and 6 a day, counted toward nobody
+  else's caps and told at any hour (see "The board's write token").
 - **Presence is a second kind** (2026-11-12): a paired Shortcut's `arrived-home` report
   (see "Shortcut keys") is an event of source `presence`, made at once at any hour, with
   the same caps, staleness rule and kill switch.
@@ -3091,8 +3097,8 @@ admin socket, with one route: `POST /v1/event` with the body `{ "source": "<name
 and `-`, at most 64; a repeated `ref` within 24 hours answers `{"status":"duplicate"}`).
 The source must be on config's `events.sources` allowlist, `{ "<name>": { "title": "NAS
 drop", "failure": false } }`, which is **empty by default, so slice 1 refuses every post**
-(403). `launchd`, `service`, `limit`, `proactive`, any name starting `proactive-` and
-`presence` are the server's own and can't be listed. Free text, an unknown field or source, a bad count (1 to 10000) and a body over 1 KB
+(403). `launchd`, `service`, `limit`, `proactive`, any name starting `proactive-`, `board`,
+any name starting `board-` and `presence` are the server's own and can't be listed. Free text, an unknown field or source, a bad count (1 to 10000) and a body over 1 KB
 are refused with fixed words; the words are built on the server (`<title>: N new at
 HH:MM`), and the caps, quiet hours and kill switch apply. Answers: 201 `{"status":"made"}`,
 or 202 with `held`, `coalescing`, `quiet` or `off`. Any process running as the owner may
@@ -3829,8 +3835,13 @@ again, and a loop on this machine must never stop the page from un-acking.
 The writes take the board's write guards (JSON only, same origin or no `Origin`),
 a 4 KB body, and the file `server/data/acks.json` holds at most 50 entries, expired ones
 pruned on each read and write. Each write goes to a temp file beside it (mode 0600) and
-takes the file's place by rename, so a crash leaves the old list, never half a new one. Anyone who can reach the page can ack: the server binds
-loopback and the tailnet is the owner's own devices. This is not a board write.
+takes the file's place by rename, so a crash leaves the old list, never half a new one. With no board write token file, anyone who can reach the page can ack: the server binds
+loopback and the tailnet is the owner's own devices. This is not a board write, but
+**while the board's write token is on, an ack and an un-ack need the token or a paired
+device too** ("The board's write token" below; board 3ad5dadb): the check comes first,
+ahead of everything in this section, and a request it refuses is not counted toward the
+10 a minute. A script then adds `-H "X-Board-Token: …"` to the lines below, read from
+the token file and never printed.
 
 ```bash
 curl -X POST http://127.0.0.1:8322/api/acks -H 'Content-Type: application/json' \
@@ -4057,7 +4068,7 @@ curl -s -X PUT -H 'Content-Type: application/json' -H "If-Match: $tag" \
 The revision is a hash of the file, so it survives a restart, and a restore or a hand
 edit of `todos.json` changes it like any other write.
 
-### The board's write token (board aa307679; built 2026-12-02, dormant until its file exists)
+### The board's write token (board aa307679; built 2026-12-02, dormant until its file exists; acks, events and the strip's chip added the same day, boards 3ad5dadb and e5e837ed)
 
 The revision check stops a writer from undoing another's write. It does not say who may
 write at all: the port is on loopback, so any program on the machine can PUT the board,
@@ -4085,33 +4096,86 @@ alone, so a cookie never rescues a wrong one. Reads stay open: `GET /api/todos`,
 origin, content-type and revision rules, and with the token those rules hold as before
 (415, 428, 409).
 
+**Acknowledgements stand behind the same check** (board 3ad5dadb, Ultron's M2 on the
+token). An ack quiets a live alert's push, so it is no more any local program's to make
+than a board write. While the file exists, `POST /api/acks` and `DELETE /api/acks/<key>`
+take the token in `X-Board-Token` or the page on a paired device, and anything else gets
+the same 403 (`an acknowledgement is taken only with the board's write token or from a
+paired device`; a wrong token and an unusable file answer in the board's words).
+`GET /api/acks` stays open. The check is the first thing either route does: before the
+origin rule, before the limit of 10 acks a minute counts the request (so refused ones can
+never use up the minute and lock the page out), and before the body is read. With no
+file, both routes answer exactly as they did before: the dormant test compares twelve
+answers with a server that has no check at all.
+
 The file must be a regular file of the server's own user, mode `0600` (no group or world
-bits), holding one line of 32 to 512 printable ASCII characters with no spaces; a line
-break at its end is not part of the token. A file that is there but breaks one of those
-rules (a link, another owner, readable by others, empty, too short) is **never read as
+bits), with one name (no hard link), holding one line of 32 to 512 printable ASCII
+characters with no spaces; a line break at its end is not part of the token. A file that
+is there but breaks one of those rules (a link, a second name, another owner, readable by
+others, empty, too short) is **never read as
 "no file"**: the token was meant to be on, so a write that names a token gets **503**
 (`the board's write token file can't be used`) until the file is fixed or removed, while a
-paired device's write still goes through. The server looks at the file on every board
-write, so making it switches the token on, replacing it changes the token, and removing
-it switches the token off, each with no restart.
+paired device's write still goes through. A second name counts because a hard link is the
+same token readable at a path nothing guards: the one path is all the sandbox and the
+agent fence keep hands off. The server looks at the file on every board write and every
+ack, and once a minute for the health strip, so making it switches the token on,
+replacing it changes the token, and removing it switches the token off, each with no
+restart, and each is noticed within a minute even when no write comes.
 
-The token itself never reaches a log line, an answer or an error. The server keeps only
-its SHA-256 for the length of one check and compares digests in constant time. What the
-log gets (`server/lib/board-token.mjs`):
+The token itself never reaches a log line, an answer, an error or an event. The server
+keeps only its SHA-256, in memory (the last one stays while the server runs, so a
+replaced token can be told from the same one read again), and compares digests in
+constant time. What the log gets (`server/lib/board-token.mjs`):
 
 - one `board:` line for the mode at the start and at each change: `no write token file
   (…), so board writes are open, as before`, `writes need the write token (…) or a
   paired device`, `the write token file (…) can't be used: <why>`, `the write token file
   (…) is gone, so board writes are open again`;
+- `board: the write token changed (…): a write with the token it held before is refused
+  from now on`, when the file holds a token other than the last one this server read
+  (through a spell with no file, or an unusable one, too);
 - one line for the first refused write of each route and reason, such as `board: refused
   a write to /api/todos with no write token (from this machine, with no page or proxy
   headers)`, and after that a count, one line an hour at most. The words in brackets say
   which kind of header the request carried (a page's `Origin`, a proxy's headers, or
   neither), never a header's value; any caller can send any header, so they are a hint.
+  The acks' routes are named `/api/acks` and `/api/acks/<key>` (those words, never the
+  key), under the same `board:` prefix: it is the board token's refusal.
+
+**The lead is told** (boards e5e837ed L1 and L2; `board` in `server/lib/events.mjs`), by a
+Control Room event, of three things: `Board write token: the token in its file changed
+at HH:MM. A write that sends an earlier token is refused.` (type `board-token-changed`),
+`Board write token: its file was removed at HH:MM. While there is no file, any program on
+this machine can write the board and acknowledge an alert.` (`board-token-off`: a token
+that was on, and whose file is now gone), and `Board write token: 1 write to the board or
+the acks refused at HH:MM (1 with no token). The Control Room log names each route.`
+(`board-write-refused`). Fixed words, whole numbers and a time: never the token, a
+header, a route or a path. Each of the three is told at once the first time, then at most
+once an hour and 6 times a day, with later ones counted into the next event (sent at the
+notifier's first pass after the hour: `3 more writes … refused since HH:MM (2 with no
+token, 1 with a wrong token)`, `changed 2 times since HH:MM`), so a loop of refused
+writes is one event an hour and costs no file write in between. They count toward nobody else's caps
+(not the day's 30), are told at any hour (an event goes to the lead, never to a phone),
+and while the events' kill switch is on they are only counted into its "suppressed" line.
+No socket source may be named `board` or `board-` anything. Limits to know: events exist
+only while the chat is on; a count that was waiting is lost at a restart (the log has
+each refusal either way); and the first read of a run tells nothing, so a file changed or
+removed **while the server was down** shows only as the start's mode line and the strip's
+chip. Until the channel knows the three names, the lead's tag reads `event="unknown"`
+with the words intact.
+
+**The health strip shows the mode** (L4): a `Board token` chip, last on the strip, reads
+`off` (grey: open by choice, as before the token), `on` (green) or `broken` (red), and
+opens one row that says what the mode means and, for a file that can't be used, why (the
+module's fixed words). The `health` panel carries it as `boardToken: { state, why? }`,
+nothing else: no path, no hash. A page built before the chip ignores the key, and a
+server from before it sends none, so the chip appears once both the restart and the web
+build are done, in either order.
 
 Switching it on changes who can write from that moment, so do it in this order:
 
-1. Every script that writes the board sends the header first (the lead's write tool).
+1. Every script that writes the board or acknowledges an alert sends the header first
+   (the lead's write tool; no script acks today, 2026-12-02, only the page does).
    While there is no file the server ignores the header, so this is safe to ship early.
 2. Make the file, and never print it. It is written under its own name, with no copy
    or temp file beside it, so nothing but the one path ever holds the token:
@@ -4133,12 +4197,22 @@ To switch it off, remove the file. What the token does not do:
   must not write the board, and never copy the file beside itself as a backup.
 - The Claude Code mod sends no token and has no cookie, so while the token is on its
   board edits answer `Not saved: HTTP 403`; it still reads the board.
-- Acknowledgements (`/api/acks`) are not board writes and are not covered.
+- A browser that is not a paired device (the mini's own, a tailnet device never paired)
+  can no longer acknowledge or un-ack while the token is on: the form says `Couldn't
+  save: an acknowledgement is taken only with the board's write token or from a paired
+  device`. The owner's paired iPhone and iPad ack as before.
+- The local alerts' ingest (its Unix socket), the pairing start and the OpenTelemetry
+  receiver are not covered: none of them writes the board or quiets an alert.
 
-Tests: `server/test/board-token.test.mjs` (the file's rules, the comparison, both routes
-over a real server with a temp board and a temp token file, the page's rule with the
-chat's own device store, the log lines, a refused 800 KB board that still reads its 403,
-and the wiring in `server.mjs` and `routes.mjs`).
+Tests: `server/test/board-token.test.mjs` (the file's rules, a hard link included, the
+comparison, both board routes and both ack routes over a real server with a temp board,
+a temp ack store and a temp token file, the page's rule with the chat's own device
+store, the log lines, a replaced and a removed token, a refused 800 KB board that still
+reads its 403, and the wiring in `server.mjs` and `routes.mjs`),
+`server/test/board-events.test.mjs` (the three events: words, the hour and the day's
+six, the kill switch, a store that refuses, nobody else's caps),
+`server/test/health-collector.test.mjs` (the mode in the panel) and
+`web/test/orbit-health.test.js` (the chip and its row).
 
 ### The board's items
 

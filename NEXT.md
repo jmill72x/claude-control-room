@@ -7216,7 +7216,7 @@ with no agent runs going. Safe in either order: a page built first reads `needsY
 the restart (same waits as today, new words), and a server restarted first sends
 `approvalWaits` the old page ignores.
 
-## 71. A write token for the board, dormant until its file exists (board aa307679; staged 2026-12-02 on `pepper/board-write-token`, off main 7509daa)
+## 71. A write token for the board, dormant until its file exists (board aa307679; merged as main 2eb4d3e, 2026-12-02; live but dormant since the Control Room restart at 21:48Z that day, per Jarvis; Ultron GO, his M2 and L1-L4 are §72)
 
 **The gap.** Only Jarvis writes the board (rule 7), but nothing in the server held anyone
 to that. The port is on loopback, and with the sandbox on, a sandboxed command still
@@ -7264,8 +7264,9 @@ an error.
 **What it does not cover** (README lists these too): direct writes of `server/todos.json`
 and `restore-todos.mjs` (the sandbox write-denies `server/`); the Claude Code mod, which
 sends no token and has no cookie, so its board edits answer 403 while the token is on (it
-still reads); acknowledgements (`POST`/`DELETE /api/acks` take a write from any program on
-loopback, announced in #pepper); the OpenTelemetry receiver on its own port.
+still reads); the OpenTelemetry receiver on its own port. Acknowledgements were open when
+this merged (`POST`/`DELETE /api/acks` took a write from any program on loopback); §72
+puts them behind the same check.
 
 **Not in this repo, needed before switch-on** (the report of 12-02 spells each out):
 Jarvis's `bin/board-write` sends the header (jarvis repo); the sandbox's `denyRead` and
@@ -7291,3 +7292,115 @@ writes only with its write token or from a paired device", an unpaired one still
 **Go-live (after C&P).** One Control Room restart, with no agent runs going; no web
 build. The log then says `board: no write token file (~/.local/state/jarvis-os/board-token),
 so board writes are open, as before`, and nothing else changes until the file is made.
+(Done: the live log has that line at 2026-12-02T21:48:01Z.)
+
+## 72. The write token's follow-ups: acks behind it, a replaced token and refused writes told, a hard link refused, the mode on the strip (boards 3ad5dadb P2 and e5e837ed P3, Ultron's M2 and L1-L4 on §71; staged 2026-12-02 on `pepper/token-followups`, off main 2eb4d3e)
+
+**What Ultron found.** His read of §71 was GO, with one medium and four lows. M2: `POST`
+and `DELETE /api/acks` kept only the origin rule, so with the token on a sandboxed agent
+could still acknowledge a live alert and quiet its push. L1: a replaced token was silent.
+L2: a refused write was only a log line. L3: a hard link to the token file read as a good
+file. L4: nothing on the page said which mode the token was in.
+
+**What changed.** `server/lib/board-token.mjs`, `server/routes.mjs`, `server/server.mjs`,
+`server/lib/events.mjs`, `server/collectors/health.mjs`, `web/src/lib/orbit/health.js`;
+README "The board's write token" has the full account.
+
+- **M2, acks.** Both ack write routes call the token's check first: before the origin
+  rule, before the 10-a-minute limit counts the request, before the body is read. With
+  the file there, an ack or un-ack needs `X-Board-Token` or the page on a paired device;
+  anything else is a 403 (`an acknowledgement is taken only with the board's write token
+  or from a paired device`). `GET /api/acks` stays open. With no file both routes answer
+  as before: the dormant test compares twelve answers, and the log lines beside them,
+  with a server that has no check at all. A refusal is logged by the board's counter
+  under a fixed route name (`/api/acks`, `/api/acks/<key>`, never the key).
+- **L1, a replaced token.** The check keeps the last usable token's SHA-256 in memory.
+  A different one logs `board: the write token changed (…)` and tells `token-changed`; a
+  token that was on and whose file is gone tells `token-off`. Reads are now one at a
+  time, in order, so two that overlap can't tell one change twice or backwards.
+- **L2, refused writes.** Each refusal's kind (`none`, `wrong`, `broken`) goes to
+  `onBoardRefusal`. server.mjs hands both to `events.board(...)`: source `board`, types
+  `board-token-changed`, `board-token-off`, `board-write-refused`, fixed words with whole
+  numbers and a time. The first of a kind is told at once; later ones are counted in
+  memory and told as one event at the notifier's first pass after the hour (`3 more
+  writes … refused since HH:MM`), 6 of a kind a day at most. They are counted under
+  their own names in the ledger, so they never use a job failure's place in the day's
+  30, and a counted refusal writes no file. With the kill switch on they are only
+  counted into its "suppressed" line.
+- **L3, a hard link.** `nlink > 1` on the open file is `broken` (`it has more than one
+  name (a hard link)`), checked before the file is read: 503 for a named token, like
+  every other unusable file.
+- **L4, the strip.** The health collector asks `boardAuth.view()` on each pass and the
+  `health` panel carries `boardToken: { state, why? }`. The page draws a last chip,
+  `Board token` `off` (grey), `on` (green) or `broken` (red), with one row of details.
+  That minute's look is also what notices a replaced or removed file when no write comes.
+
+**Choices to defend.**
+
+- **Events, not local alerts.** A local alert pushes the owner's phone; these go to the
+  lead, who can read the log and decide. They are told at any hour (no push follows).
+- **Their own hour and their own six a day**, outside the shared caps: a loop of refused
+  writes must not be able to use up the 30 a day that job failures and outages share,
+  and must not make more than one event an hour.
+- **The count that waits is memory only.** A restart loses it; each refusal's log line is
+  still there. Persisting it would mean a file write per refused request.
+- **`token-off` only for a token this run saw on,** and nothing on a run's first read:
+  the digest is not written to disk (a hash of a weak token on disk invites guessing), so
+  a file changed or removed while the server is down shows only as the start's mode line
+  and the strip's chip. If that gap matters, a small marker file ("the token was on", no
+  hash) would close the off case; not built.
+- **`broken` tells no event.** It fails closed, the log says why, the chip turns red, and
+  the lead's own write gets a 503 that says so.
+- **An un-ack is guarded too** (the brief said both routes), though it only makes an
+  alert loud again: one rule for both is simpler to hold than "quieting needs the token,
+  un-quieting doesn't".
+- **Reads serialized.** A read that hung would now hold every later check; the open is
+  `O_NONBLOCK` and a non-regular file is refused before any read, so nothing can hold it.
+- **The `board:` prefix on an ack's refusal line.** It is the board token's refusal, and
+  one grep (`board: refused`) finds every write the token turned away.
+
+**What it changes for people.** While the token is on, a browser that is not a paired
+device (the mini's own Chrome, a tailnet device never paired) can't acknowledge or un-ack:
+the form says why. The paired iPhone and iPad ack as before. Every ack in the live log to
+date was `by jeff`, from the page; no script acks.
+
+**Not in this repo.**
+
+- The channel's `EVENT_NAMES` (jarvis repo) doesn't know the three new names, so until a
+  channel release adds them the lead's tag reads `event="unknown"` with the words intact
+  (0.4.10's rule, checked then). The staged 0.4.12 drift guard (`test/e2e/event-names`)
+  will want them too, and `BOARD_EVENTS` in events.mjs is where they are listed.
+- The lead's style has no line for a `board-*` event. An event is data: a line there
+  could say to read `control-room.log` for `board:` lines and tell the owner.
+- Unchanged from §71: board-write sends the header, the sandbox's `denyRead` and the
+  fence's secret files name the token file, then the file is made (Jeff's go). If a
+  script ever acks, it sends the same header.
+
+**Verified.** `cd server && npm test` 2,262 of 2,262 (38 new: 20 in
+`test/board-token.test.mjs`, 15 in the new `test/board-events.test.mjs`, 3 in
+`test/health-collector.test.mjs`; main is 2,224), also under `TZ=Asia/Tokyo` and
+`umask 077`. `cd web && npm test` 429 of 429 (3 new), also under `TZ=Asia/Tokyo`; lint
+clean. Mutants over a scratch copy: 175 of 175 caught, with four no-op baselines passing
+(the first run left three alive or hanging: a dead `typeof` guard, now removed; a queue
+test that did not count its reads; and a listener test that compared a whole request).
+On a scratch server (port 8395: temp board, ack store, chat store, device store and token
+file, wired as server.mjs wires them) with the branch's page built to a scratch folder,
+in headless Chrome, 25 checks: the chip reads off, on and broken with the right tone and
+row, last on the strip, and the page doesn't scroll sideways at 390 px; the real
+Acknowledge form saves with the token off, shows `Couldn't save: an acknowledgement is
+taken only with the board's write token or from a paired device` when the token is on and
+the browser unpaired, and saves again once paired (also while the file is broken); a
+replaced token, noticed by the health pass alone, makes one `board-token-changed`; a hard
+link turns the chip red and its removal makes no second "changed"; removing the file
+makes one `board-token-off`; the first refused ack is an event at once and the next one
+is told an hour later as `1 more write …`. The live `web/dist` was not touched (its
+mtime is unchanged).
+
+**Not verified:** the live server and `server.mjs` itself beyond `node --check` and the
+source tests on its wiring; Safari (no WebKit on the mini); a real channel reading the new
+event names; the events with the real chat store under load.
+
+**Go-live (after C&P).** One Control Room restart, with no agent runs going, and one web
+build for the chip (`cd ~/Projects/claude-control-room/web && npm run build`), in either
+order: an old page ignores `boardToken`, and an old server sends none. Until the token
+file exists, the only visible change is a grey `Board token off` chip.

@@ -95,6 +95,23 @@ function whyFailed(err) {
   return 'could not be run';
 }
 
+// The board's write token mode as the panel carries it: one of three states, and for
+// `broken` the reason in the module's fixed words (one line, 200 characters at most).
+// A view that throws or answers anything else is `unknown`: the strip says so, and the
+// health panel goes out all the same.
+export const BOARD_TOKEN_STATES = Object.freeze(['off', 'on', 'broken']);
+export async function readBoardTokenView(view) {
+  try {
+    const v = await view();
+    if (!BOARD_TOKEN_STATES.includes(v?.state)) return { state: 'unknown' };
+    if (v.state !== 'broken') return { state: v.state };
+    const why = typeof v.why === 'string' ? v.why.split('\n')[0].slice(0, 200) : '';
+    return why ? { state: 'broken', why } : { state: 'broken' };
+  } catch {
+    return { state: 'unknown' };
+  }
+}
+
 // The health collector. `overlay` gives the crons panel job-status's verdicts
 // (lib/health.mjs, overlayCrons); `collect` builds the `health` panel.
 export function createHealth({
@@ -117,7 +134,12 @@ export function createHealth({
   // crons panel's first pass. The page marks an acked job by the crons panel's alert, so
   // a strip that went out first showed the acked job as failed, red, until the next
   // request. Null (the tests' default) waits for nothing.
-  firstCrons = null
+  firstCrons = null,
+  // The board's write token mode for the strip (lib/board-token.mjs, `view`; board
+  // e5e837ed, L4): resolves to { state: 'off' | 'on' | 'broken', why? }. Asked on every
+  // pass, which is also what notices a replaced or removed token file within a minute
+  // of the change, with no board write to prompt the look. Null: no `boardToken` key.
+  boardToken = null
 }) {
   let firstDone = false;
   let answer = null;
@@ -225,7 +247,8 @@ export function createHealth({
       }
       const stamped = stampDown(views, downSince, at);
       downSince = stamped.downSince;
-      return { jobs, services: stamped.views };
+      const token = boardToken ? await readBoardTokenView(boardToken) : null;
+      return { jobs, services: stamped.views, ...(token ? { boardToken: token } : {}) };
     }
   };
 }

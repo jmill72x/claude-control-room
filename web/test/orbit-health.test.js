@@ -3,7 +3,7 @@
 // Every job, service and name is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { healthChips, healthDetail, when, byName } from '../src/lib/orbit/health.js';
+import { healthChips, healthDetail, when, byName, BOARD_TOKEN_KEY } from '../src/lib/orbit/health.js';
 
 const at = (d, h, min = 0) => new Date(2026, 9, d, h, min).getTime(); // October 2026, local
 const NOW = at(21, 15, 0); // Wed 10-21, 3:00 PM
@@ -188,6 +188,54 @@ test('a down service with an ack: the chip goes grey with "· acked", and its de
   assert.equal(d.rows[0].tone, 'bad', 'the verdict row is still red: the ack hides nothing here');
   const up = healthChips(env({ jobs: jobs([]), services: [{ ...down, state: 'running', ack: down.ack }] }), OK)[1];
   assert.deepEqual([up.value, up.tone], ['running', 'ok'], 'an ack on a service that is back means nothing');
+});
+
+// ---- the board's write token (server/lib/board-token.mjs; board e5e837ed, L4) ----
+
+const withToken = boardToken => env({ jobs: jobs([J('Brief', 'ok')]), services, ...(boardToken === undefined ? {} : { boardToken }) });
+
+test('the board token\'s chip is last on the strip: off is grey, on green, broken red', () => {
+  assert.equal(BOARD_TOKEN_KEY, 'board-token');
+  const chip = t => healthChips(withToken(t), OK).at(-1);
+  assert.deepEqual(chip({ state: 'off' }), { key: 'board-token', label: 'Board token', value: 'off', tone: 'idle' });
+  assert.deepEqual(chip({ state: 'on' }), { key: 'board-token', label: 'Board token', value: 'on', tone: 'ok' });
+  assert.deepEqual(chip({ state: 'broken', why: 'it is a link' }), { key: 'board-token', label: 'Board token', value: 'broken', tone: 'bad' });
+  assert.deepEqual(chip({ state: 'unknown' }), { key: 'board-token', label: 'Board token', value: 'unknown', tone: 'idle' });
+  assert.equal(healthChips(withToken({ state: 'on' }), OK).length, services.length + 2);
+  assert.deepEqual(healthChips(withToken({ state: 'on' }), OK).slice(0, -1), healthChips(withToken(undefined), OK), 'the other chips are as they were');
+});
+
+test('no board token chip from a server that sends no mode, or one this page does not know', () => {
+  for (const t of [undefined, null, {}, 'on', { state: 'other' }, { state: 'constructor' }, { state: 'toString' }, { state: null }, { state: ['on'] }]) {
+    assert.deepEqual(healthChips(withToken(t), OK).map(c => c.key), ['jobs', ...services.map(s => s.key)], JSON.stringify(t));
+    assert.equal(healthDetail(withToken(t), 'board-token', OK, NOW), null);
+  }
+});
+
+test('the board token chip opens what its mode means, and for a broken file why', () => {
+  assert.deepEqual(healthDetail(withToken({ state: 'off' }), 'board-token', OK, NOW), {
+    title: 'Board write token',
+    note: 'who may write the board and acknowledge alerts',
+    rows: [{ name: 'Token file', when: 'no token file: any program on the server can write the board and acknowledge an alert', state: 'off', tone: 'idle' }]
+  });
+  assert.deepEqual(healthDetail(withToken({ state: 'on' }), 'board-token', OK, NOW).rows,
+    [{ name: 'Token file', when: 'a board write or an acknowledgement needs the token, or the page on a paired device', state: 'on', tone: 'ok' }]);
+  assert.deepEqual(healthDetail(withToken({ state: 'broken', why: 'it has more than one name (a hard link)' }), 'board-token', OK, NOW), {
+    title: 'Board write token',
+    note: 'until the file is fixed or removed, a write that names a token is refused; the page on a paired device still writes',
+    rows: [{ name: 'Token file', when: "can't be used: it has more than one name (a hard link)", state: 'broken', tone: 'bad' }]
+  });
+  for (const why of [undefined, '', 7, null]) {
+    assert.equal(healthDetail(withToken({ state: 'broken', why }), 'board-token', OK, NOW).rows[0].when, "can't be used: the server log says why");
+  }
+  assert.deepEqual(healthDetail(withToken({ state: 'unknown' }), 'board-token', OK, NOW).rows,
+    [{ name: 'Token file', when: "the server couldn't read the mode", state: 'unknown', tone: 'idle' }]);
+  // A reading that is not current says how old it is, like every other chip's.
+  const stale = { ...withToken({ state: 'on' }), status: 'stale', fetchedAt: NOW - 5 * 60e3 };
+  assert.equal(healthDetail(stale, 'board-token', OK, NOW).note, 'Reading from 5 min ago · who may write the board and acknowledge alerts');
+  // No row offers an Un-ack, and the chip's key is no service's.
+  assert.ok(healthDetail(withToken({ state: 'on' }), 'board-token', OK, NOW).rows.every(r => !r.ack));
+  assert.ok(services.every(s => s.key !== BOARD_TOKEN_KEY && s.key.includes(':')));
 });
 
 test('when() reads a moment ahead as well as behind: an expiry this week is "Fri 8:00 AM"', () => {

@@ -14,6 +14,11 @@
 // - The notifier, once every limit it told full has reset (`limitReset`): one fixed
 //   line saying so, and that messages may have come in while he was out. Source
 //   `limit`, type `limit-reset`; no count, no time, no message's words.
+// - The board's write token (lib/board-token.mjs, routes.mjs; `board`): its token was
+//   replaced, its file removed, or a write was refused for it. Fixed words with whole
+//   numbers and a time; never the token, a header, a route or a path. Each of the three
+//   is told at most once an hour and 6 times a day, later ones counted into the next,
+//   and none counts toward anyone else's caps (boards 3ad5dadb, e5e837ed).
 // The words come from fixed templates with typed fields only. A job is named only by
 // config's own `jobs` entry for its label (Ultron's M1, 11-11: a launchd label is a plist
 // file name any same-user program can choose); otherwise "a launchd job". A cron's `last`
@@ -87,7 +92,27 @@ export const ALERT_SOURCES = Object.freeze({ launchd: 'job failure', service: 's
 // and neither is any name starting `proactive-` (the ledger counts idle wake-ups under
 // IDLE_LEDGER, so a socket source of that name would share their hour; Ultron's L3, 11-19).
 export const PROACTIVE_SOURCE = 'proactive';
-const reservedSource = name => Object.hasOwn(ALERT_SOURCES, name) || name === PRESENCE_SOURCE || name.startsWith(`${PROACTIVE_SOURCE}-`);
+// The board's write token (lib/board-token.mjs; boards 3ad5dadb and e5e837ed): an
+// in-process source too. What may be told, each with the name its event carries and is
+// counted under in the ledger, so no socket source may be named `board` or `board-`
+// anything either.
+export const BOARD_SOURCE = 'board';
+export const BOARD_EVENTS = Object.freeze({
+  'token-changed': 'board-token-changed',
+  'token-off': 'board-token-off',
+  'write-refused': 'board-write-refused'
+});
+// Why a write was refused (lib/board-token.mjs, BOARD_REFUSALS' kinds), as the event says it.
+export const BOARD_REASONS = Object.freeze({ none: 'with no token', wrong: 'with a wrong token', broken: "while the token file can't be used" });
+// Each of the three at most once in BOARD_GAP_MS and BOARD_DAILY times in any 24 hours.
+// The first is told at once; later ones are counted and told as one event once the hour
+// is over (at the notifier's next pass), so a loop of refused writes is one event an
+// hour, never a flood, and never uses up a job failure's place in the day's 30.
+export const BOARD_GAP_MS = HOUR;
+export const BOARD_DAILY = 6;
+const BOARD_LEDGERS = new Set(Object.values(BOARD_EVENTS));
+const reservedSource = name => Object.hasOwn(ALERT_SOURCES, name) || name === PRESENCE_SOURCE || name.startsWith(`${PROACTIVE_SOURCE}-`)
+  || name === BOARD_SOURCE || name.startsWith(`${BOARD_SOURCE}-`);
 // What a limit warning's event says when its words are not in the fixed shape.
 export const LIMIT_WORDS = 'a limit warning';
 // The "limit reset" event's words: fixed, and a fact, not an instruction (an event is
@@ -171,6 +196,22 @@ export const heldText = (source, n, since, word = ALERT_SOURCES[source] ?? `${so
   `${n} more ${word}${n === 1 ? '' : 's'} held back since ${clockTime(since)} (limits: ${PER_SOURCE_HOURLY} an hour per source, ${source === PROACTIVE_SOURCE ? `${PROACTIVE_DAILY} heads-up events` : DAILY_TOTAL} a day)`;
 export const suppressedText = (n, since) => `${n} event${n === 1 ? '' : 's'} suppressed since ${clockTime(since)}: events were off`;
 
+// The words of a board event: when (`since`, the first of the `n` it counts), how often,
+// and for refused writes how many for each reason. `more` marks a count that waited out
+// the hour after an earlier event of its kind, so it never reads as that event again.
+// Facts in fixed words, not an instruction (an event is data to the lead). Null for
+// anything that is not one of the three, or with no count or time.
+export function boardText(what, { n = 1, since = null, reasons = {}, more = false } = {}) {
+  if (!Object.hasOwn(BOARD_EVENTS, what) || !Number.isInteger(n) || n < 1 || !Number.isFinite(since)) return null;
+  const when = n === 1 ? `at ${clockTime(since)}` : `since ${clockTime(since)}`;
+  if (what === 'token-changed') return `Board write token: the token in its file changed ${n === 1 ? when : `${n} times ${when}`}. A write that sends an earlier token is refused.`;
+  if (what === 'token-off') return `Board write token: its file was removed ${n === 1 ? when : `${n} times ${when}`}. While there is no file, any program on this machine can write the board and acknowledge an alert.`;
+  const parts = Object.keys(BOARD_REASONS)
+    .filter(r => Number.isInteger(reasons?.[r]) && reasons[r] > 0)
+    .map(r => `${reasons[r]} ${BOARD_REASONS[r]}`);
+  return `Board write token: ${n}${more === true ? ' more' : ''} write${n === 1 ? '' : 's'} to the board or the acks refused ${when}${parts.length ? ` (${parts.join(', ')})` : ''}. The Control Room log names each route.`;
+}
+
 // ---- the notifier's candidates ----
 
 // The alerts (after acks) that may become events, each with typed fields only.
@@ -211,7 +252,7 @@ export function readEventsConfig(config) {
   if (!isObject(raw)) { problems.push('events is not an object'); return out; }
   if (raw.sources !== undefined && !isObject(raw.sources)) problems.push('events.sources is not an object');
   for (const [name, s] of Object.entries(isObject(raw.sources) ? raw.sources : {})) {
-    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything or presence)`); continue; }
+    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything or presence)`); continue; }
     const title = safeName(s?.title);
     if (!title) { problems.push(`events.sources.${name}: title must be a plain name of at most 60 characters`); continue; }
     out.sources.set(name, { title, failure: s.failure === true });
@@ -308,7 +349,8 @@ export function createEvents({
     const hour = ledger.made.filter(e => e.source === source && at - e.at < HOUR).length;
     if (hour >= PER_SOURCE_HOURLY) return true;
     const own = source === PROACTIVE_SOURCE;
-    const day = ledger.made.filter(e => e.source !== IDLE_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
+    // The idle wake-ups and the board's three are counted under names of their own.
+    const day = ledger.made.filter(e => e.source !== IDLE_LEDGER && !BOARD_LEDGERS.has(e.source) && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -472,8 +514,77 @@ export function createEvents({
         else await make(source, items);
       }
     }
+    // The board's counted ones (below), once their hour is over. A store that refuses
+    // one never costs this pass: the count stays for the next.
+    for (const what of [...boardHeld.keys()]) {
+      if (killed()) {
+        const h = boardHeld.get(what);
+        boardHeld.delete(what);
+        ledger.suppressed.n += h.n;
+        ledger.suppressed.since ??= h.since;
+        continue;
+      }
+      try { await boardFlush(what, at); } catch (err) { log(`events: a board event failed (${err?.code ?? err?.name ?? 'error'})`); }
+    }
     await flushSuppressed();
     return summaries;
+  }
+
+  // ---- the board's write token (lib/board-token.mjs, routes.mjs) ----
+
+  // What waits to be told, in memory only: what -> { n, since, reasons, more }. A restart
+  // loses a count that was waiting; the log has each refusal's line either way.
+  const boardHeld = new Map();
+  const boardHold = (what, reason, at) => {
+    const h = boardHeld.get(what) ?? { n: 0, since: at, reasons: {}, more: false };
+    h.n += 1;
+    if (reason !== null) h.reasons[reason] = (h.reasons[reason] ?? 0) + 1;
+    boardHeld.set(what, h);
+  };
+  // One event for what waits, when none of its kind was made in the last hour and
+  // fewer than BOARD_DAILY in the last day. Counted under its own name in the ledger.
+  async function boardFlush(what, at) {
+    const h = boardHeld.get(what);
+    if (!h) return false;
+    const name = BOARD_EVENTS[what];
+    trimMade(at);
+    const made = ledger.made.filter(e => e.source === name);
+    if (made.length >= BOARD_DAILY || made.some(e => at - e.at < BOARD_GAP_MS)) return false;
+    boardHeld.delete(what);
+    try {
+      await append({ source: BOARD_SOURCE, type: name, text: boardText(what, h), items: [{ source: BOARD_SOURCE, failure: false, since: h.since }], countAs: name });
+    } catch (err) {
+      // Not told: the count goes back, for the next pass.
+      boardHeld.set(what, h);
+      throw err;
+    }
+    return true;
+  }
+
+  // One thing the board's write token has to tell (BOARD_EVENTS): `token-changed`,
+  // `token-off`, or `write-refused` with its `reason` (a key of BOARD_REASONS). No alert
+  // key, so only the 2-hour life is checked at delivery. Told at any hour: the lead is
+  // told, not the owner's phone. `made` when its event went out now; `held` when one of
+  // its kind went out within the hour (or 6 in the day), and this one is counted into
+  // the next; `off` while the kill switch is on, counted likewise and written as
+  // suppressed at the next pass. Nothing is saved for one that is only counted, so a
+  // loop of refused writes costs no file write.
+  function board(what, { reason = null } = {}) {
+    return serial(async () => {
+      if (!Object.hasOwn(BOARD_EVENTS, what)) return { status: 'refused' };
+      const refusal = what === 'write-refused';
+      if (refusal ? !Object.hasOwn(BOARD_REASONS, reason) : reason !== null) return { status: 'refused' };
+      const at = clock();
+      boardHold(what, reason, at);
+      if (killed()) return { status: 'off' };
+      if (!(await boardFlush(what, at))) {
+        // It waits behind an earlier event of its kind, so its own will say "more".
+        boardHeld.get(what).more = true;
+        return { status: 'held' };
+      }
+      await save();
+      return { status: 'made' };
+    });
   }
 
   const isPending = key => [...pending.values()].some(p => p.items.some(c => c.key === key));
@@ -660,7 +771,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, limitReset, deliverable, takeTriage, killed,
+    load, fromAlerts, post, presence, proactive, idle, limitReset, board, deliverable, takeTriage, killed,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

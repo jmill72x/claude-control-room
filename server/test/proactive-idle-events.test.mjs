@@ -164,7 +164,7 @@ test('no socket source may be named proactive or proactive-anything (Ultron\'s L
   const r = readEventsConfig({ events: { sources } });
   assert.deepEqual([...r.sources.keys()], ['proactivex', 'nas-proactive-1']);
   assert.deepEqual(r.problems, ['proactive', 'proactive-idle', 'proactive-x'].map(n =>
-    `events.sources: "${n}" is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything or presence)`));
+    `events.sources: "${n}" is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything or presence)`));
   assert.equal(IDLE_LEDGER.startsWith('proactive-'), true, 'the idle ledger name is among them');
 });
 
