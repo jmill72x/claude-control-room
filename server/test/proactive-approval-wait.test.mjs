@@ -47,7 +47,7 @@ test('the words: the card, not "no agent run is live"', () => {
   const f = { workable: 3, p0: 0, p1: 1, doing: 0, session: 12, week: 40, unanswered: 1 };
   assert.match(idleText(f), /^Idle: no agent run is live\. /);
   const said = idleText({ ...f, waitWho: 'Inventlead', waitRun: 'Inventrun', waitTool: 'Edit', waitMin: 40 });
-  assert.equal(said, 'Waiting on an approval card: Inventrun\'s card (Edit) in Inventlead\'s session has waited 40 minutes unanswered, and no other agent run is live. 3 open board items have no ask (1 P1). Session at 12%; weekly limits at most 40%. 1 idle event since the last run.');
+  assert.equal(said, 'Waiting on an approval card: Inventrun\'s card (Edit) in Inventlead\'s session has waited 40 minutes unanswered, and no other agent run is live. 3 open board items have no ask (1 P1). Session at 12%; weekly (all models) at 40%. 1 idle event since the last run.');
   assert.equal(idleText({ ...f, waitWho: 'Inventlead', waitMin: 1 }).split('. ')[0], 'Waiting on an approval card: Inventlead\'s card has waited 1 minute unanswered, and no other agent run is live');
   assert.ok(!said.includes('no agent run is live.'));
 });

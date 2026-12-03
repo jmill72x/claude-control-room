@@ -5,7 +5,8 @@
 //
 // This runs an image decoder on bytes from outside, so it is kept narrow:
 // - `sips` by its absolute path, with arguments as a list (no shell), an empty
-//   environment, and a time limit after which it is killed;
+//   environment (but for xcrun_nocache=1, which lib/child-process.mjs gives every
+//   child), and a time limit after which it is killed;
 // - at most RUNS_AT_ONCE conversions run at a time, whoever asks: the rest wait their
 //   turn;
 // - the photo's size is read first (`sips -g`, which parses the file's container but
@@ -17,7 +18,7 @@
 //   too large.
 // The caller has already checked that the bytes begin like a HEIC file, and counts how
 // many conversions each key asks for.
-import { execFile } from 'node:child_process';
+import { execFile } from './child-process.mjs';
 import { mkdtemp, writeFile, readFile, lstat, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

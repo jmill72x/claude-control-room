@@ -49,7 +49,7 @@ test('one call is one event: source proactive, type idle, the fixed words, no al
   const [m] = s.eventsOf();
   assert.equal(s.eventsOf().length, 1);
   assert.equal(m.from, 'system');
-  assert.equal(m.text, 'Idle: no agent run is live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). Session at 12%; weekly limits at most 40%.');
+  assert.equal(m.text, 'Idle: no agent run is live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). Session at 12%; weekly (all models) at 40%.');
   assert.deepEqual(m.meta.event, { v: 1, source: 'proactive', type: 'idle', count: 1, keys: [], live: false });
   assert.ok(s.events.deliverable(m), 'it may go to the channel');
   const line = toInbound(m, { eventOk: () => true });

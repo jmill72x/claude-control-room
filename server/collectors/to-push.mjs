@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from '../lib/child-process.mjs';
 import { access } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { parseStatus, repoView, headOf } from '../lib/to-push.mjs';

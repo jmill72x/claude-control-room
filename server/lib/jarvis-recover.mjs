@@ -69,7 +69,7 @@
 // data/chat/recover/ (0600, the last KEEP_OUTS); the script's own log is
 // ~/Library/Logs/jarvis-recover.log. The last line shown is one line, hidden characters
 // marked, at most LINE_MAX code points, and withheld if it looks like a credential.
-import { spawn as nodeSpawn } from 'node:child_process';
+import { spawn as nodeSpawn } from './child-process.mjs';
 import { open, readFile, writeFile, rename, unlink, readdir, mkdir, access, constants } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';

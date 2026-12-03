@@ -10,7 +10,7 @@
 // left a stray item (service zz-test, account zz-test), deleted on 2026-11-11 with
 // the owner's OK. So the path is spelled out and checked, and tests must only ever
 // call `security` through the injected fake `run`, never the real one.
-import { spawn } from 'node:child_process';
+import { spawn } from './child-process.mjs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { newVapidKeys, vapidKeys } from './webpush.mjs';

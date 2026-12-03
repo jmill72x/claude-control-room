@@ -4162,7 +4162,8 @@ ends a permission wait", the hook entry and the apply script) are the reference.
 gate held the wake-up at 72% weekly that day, and he had seen runs not going three days
 running. So the only weekly gate is now: every weekly limit's percent now under 90%
 (`IDLE.weekPct`). The session gate (under 75%) is unchanged. README "The idle wake-up"
-is the reference.
+is the reference. **Since 2026-12-03 (§74) only the all-models weekly limit is the gate;
+a model's own is said in the wake-up and holds nothing, and the words below changed.**
 
 - **Gone:** `weekPace`, `weekBar`, `weekAhead`, `daysToReset` (`lib/proactive.mjs`),
   `IDLE.aheadMs` and `IDLE.reservePerDay` (`lib/proactive-text.mjs`), the wake-up's
@@ -7294,7 +7295,7 @@ build. The log then says `board: no write token file (~/.local/state/jarvis-os/b
 so board writes are open, as before`, and nothing else changes until the file is made.
 (Done: the live log has that line at 2026-12-02T21:48:01Z.)
 
-## 72. The write token's follow-ups: acks behind it, a replaced token and refused writes told, a hard link refused, the mode on the strip (boards 3ad5dadb P2 and e5e837ed P3, Ultron's M2 and L1-L4 on §71; staged 2026-12-02 on `pepper/token-followups`, off main 2eb4d3e)
+## 72. The write token's follow-ups: acks behind it, a replaced token and refused writes told, a hard link refused, the mode on the strip (boards 3ad5dadb P2 and e5e837ed P3, Ultron's M2 and L1-L4 on §71; merged as main 1f0c936, seen 2026-12-03; live state not checked)
 
 **What Ultron found.** His read of §71 was GO, with one medium and four lows. M2: `POST`
 and `DELETE /api/acks` kept only the origin rule, so with the token on a sandboxed agent
@@ -7404,3 +7405,149 @@ event names; the events with the real chat store under load.
 build for the chip (`cd ~/Projects/claude-control-room/web && npm run build`), in either
 order: an old page ignores `boardToken`, and an old server sends none. Until the token
 file exists, the only visible change is a grey `Board token off` chip.
+
+## 73. Every program the server starts gets `xcrun_nocache=1` (part of board 434c0ddd, Ultron's H2, 2026-12-03; staged 2026-12-03 on `pepper/xcrun-nocache`, off main 1f0c936)
+
+**What Ultron found.** `/usr/bin/python3` and `/usr/bin/git` are xcrun's shims, and the
+per-user lookup cache that tells a shim which binary to start is a file anything running
+as the owner can write, an agent included. `xcrun_nocache=1` makes the shim ignore it.
+The server's timed Python programs had the variable (`programEnv`), but the #pepper
+poster (`notify.mjs`, discord-post, whose first line is `#!/usr/bin/python3 -I`) ran with
+the server's own environment, and so did `claude` (the `/usage` poll and the plan check),
+which starts `/usr/bin/git`.
+
+**Checked first.** `xcrun --verbose --find python3` says `lookup resolved in
+'<temp>/xcrun_db'` without the variable, and no such line with `xcrun_nocache=1`. The
+mini has no `/opt/homebrew/bin/git`, so the git that `claude` finds on the service's
+`PATH` is the shim.
+
+**What changed.**
+
+- **`server/lib/child-process.mjs` (new): the one way to start a program.** Its `spawn`
+  and `execFile` (callback and promisified) take node's arguments and add the variable to
+  the child's environment: over an `env` the caller passes, or over this process's own
+  when none is passed. It is the only file under `server/`, `bin/`, `mod/`, `deploy/` and
+  `web/src/` that names `node:child_process`; the twelve files that start programs
+  changed their import line and nothing else (`notify.mjs`, the collectors `crons`,
+  `health`, `plan`, `to-push`, `usage`, and `lib/` `chat-speech`, `chat-verify`,
+  `heal-programs`, `heic-convert`, `jarvis-recover`, `vapid-store`). So `security`, `ps`,
+  `launchctl`, `plutil`, `say` and `sips` get it too; none is a shim, and one rule with
+  no exceptions is the one a test can hold.
+- **The poster gets the short environment** (`runPoster`: `env = programEnv()`), like
+  the other Python programs, no longer the whole of the service's.
+- **The two `claude` launches** pass `noCacheEnv(claudeEnv(env))`: the server's
+  environment, updates off, and the variable.
+- **`deploy/control-room.plist.example`** sets the variable in `EnvironmentVariables`.
+  A second layer only: the wrapper adds it whatever the plist says.
+
+**Choices worth a second look.**
+
+- **A wrapper, not `env:` at each call.** The brief allowed either. A per-site rule holds
+  only for the sites that exist; "no other file names `node:child_process`" also holds
+  for the next one, and fails a new file loudly.
+- **`claude` keeps the whole environment.** It is not a shim and needs what it is given;
+  only the variable is added. The poster is a Python script through the shim, so it is
+  cut to the short list.
+- **`say` and `sips` no longer get a strictly empty environment:** `{ xcrun_nocache: '1' }`.
+- **The other variables that move the shim** (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`,
+  `xcrun_db`) are not stripped by the wrapper. Only the plist could set them in the
+  service's environment, and the short environment already drops them for the Python
+  programs. Stripping them for `claude` too would be one line in `noCacheEnv`; not done,
+  since Ultron's finding is the cache file.
+
+**Cost.** A shim that may not use its cache looks the tool up each time. Measured on the
+mini, 15 runs each, nothing else running: `/usr/bin/git --version` a median of 7 ms with
+the cache and 25 ms without (worst 132 ms); `/usr/bin/python3 -I -c pass` 27 ms and 44 ms
+(worst 151 ms). Under three test suites §60 saw python3 take 0.5 to 1.1 s. The poster
+runs on an alert and has six minutes; the `/usage` poll has 120 s and the plan check
+30 s, so about 20 ms more for each git that `claude` starts is far from any limit (how
+many it starts in one poll was not counted).
+
+**Verified** (2026-12-03, in the worktree and a scratch copy; nothing live touched).
+- The full server suite passes, in the local zone and with `TZ=Asia/Tokyo` (counts in
+  the 12-03 report). `server/test/child-process.test.mjs` reads `xcrun_nocache=1` back
+  from real children (`/usr/bin/env`) started every way `spawn` and `execFile` can be
+  called, callback and promisified, with no `env`, an empty one and one that says `0`.
+- A mutation run over a scratch copy: 27 rows (two of them the same callback mutant
+  respelled) over the wrapper, the poster, the two
+  `claude` launches, the guard (a file importing `node:child_process` again, a bin
+  script requiring it, the mod naming `node:cluster`) and the plist template, all caught.
+- The real discord-post started through `runPoster` with `--dry-run`: it got `HOME
+  LOGNAME PATH TMPDIR USER xcrun_nocache` and exited 0; with an unknown agent it exited
+  2, its own usage error, so it ran its checks under the short environment.
+- `xcrun --verbose --find python3` prints `lookup resolved in` twice without the
+  variable and not at all with it.
+
+**Not verified:** the live service; the live plist's `EnvironmentVariables` (the session's
+permission check refused a read of `~/Library/LaunchAgents`, so whether it sets any
+variable the poster relied on is not known: the dry run above says the poster starts
+with the short list); a real `claude -p /usage` with the variable (an agent never starts
+`claude`); discord-post's Keychain read and its send under the short environment (the
+dry run does neither; the lead's routines run the same script from launchd jobs).
+
+**Go-live (after C&P).** One Control Room restart, with no agent runs going; no web
+build. The log's first `usage` pass and the next alert's #pepper copy are the check: a
+poster that could not start logs `discord-post failed (...)` or `push: the #pepper copy
+of an alert was not sent`. The plist change is optional (README "Run it as a background
+service"): it is Vision's file.
+
+## 74. The idle wake-up's weekly gate reads only the all-models limit; a model's own weekly limit is said, never a hold (Jeff, 2026-12-03, through Jarvis; staged 2026-12-03 on `pepper/xcrun-nocache` with §73)
+
+**Why.** Jeff, 12-03: Opus runs should not stop because the Fable-only weekly limit is
+high. The live panel that afternoon read `Weekly · all models` 76% and `Weekly · Fable`
+95%, and §29's gate ("every weekly limit under 90%") held the wake-up as `week-high`.
+
+**The rule now** (`idleCheck` in `lib/proactive.mjs`):
+
+- The gate is the weekly limit that covers every model (`ruleFor(label).full ===
+  'weekly'`, the same mark the full line uses): under 90% now, or `week-high`.
+- A model's own weekly limit never holds the wake-up, at 100% or over either. One at 90%
+  or over goes in the wake-up's fields as `models` (`[{ name: 'week (Fable)', pct: 95 }]`,
+  the highest first, three at most), and the words say `Fable weekly at 95%: runs on
+  other models only.` after the percents. `checkIdle` keeps an entry only with a name in
+  ruleFor's shape (never `week (all models)`) and a whole percent from 90 to 1000.
+- With no all-models limit read, the answer is `usage-not-current`, whatever the models'
+  own limits say (before, one weekly limit of any kind was enough). In the 9,112 readings
+  of November and December (to 12-03) the panel always had both lines.
+- `week` in the fields and the words is the all-models percent, so the sentence reads
+  `Session at 12%; weekly (all models) at 61%.` (it was `weekly limits at most 61%.`).
+- The wake-up's log line adds `; week (Fable) at 95% said, not a hold` after the count,
+  and the held line for `usage-not-current` ends `no session or all-models weekly percent`.
+
+**Choices worth a second look.**
+
+- **"Runs on other models only", not "Opus runs only".** The server doesn't know which
+  model the lead would pick, and the limited model need not be Fable.
+- **Fail closed without an all-models reading.** A label that drifted would otherwise
+  open the gate at any percent; the held line names the reason.
+- **Unchanged:** the limit warnings (a model's weekly limit still warns at 90% and its
+  push still goes), the full line (only the all-models limit at 100% says the lead is
+  stopped), the proactive check's `week` rule, and the session gate.
+
+**Not in this repo.** The lead's own usage gate (`jarvis/usage_gate.py` in the jarvis
+repo) asks at any limit whose label starts with `Weekly` at 90% or over, so with Fable at
+95% it still asks before an agent run whatever this wake-up says. That is Jarvis's file.
+The lead's style line for the idle event could say what the new sentence means (start
+runs on another model); an event is data either way.
+
+**Verified** (2026-12-03, tests and the usage history only; nothing live touched).
+- `server/test/proactive-idle.test.mjs`: a model at 95% with all models at 70% makes
+  the wake-up (through `idleCheck` and through the whole check with its log line); all
+  models at 90% holds it as `week-high`, with the model at 95% or 10%; the 12-03 panel
+  (session 9%, all models 76%, Fable 95%) reads `idle`; only a model's own limit, at 0,
+  85 or 95%, is `usage-not-current`. The three other proactive test files follow the
+  new sentence.
+- A mutation run: 33 mutants of `idleCheck`, `checkIdle`, the words and the log line
+  (every weekly limit the gate again, `week` the highest again, models unsorted or
+  uncapped, a name not anchored, a percent under the step kept, and so on), all caught;
+  one more row no longer matched the code and was replaced by "a null entry throws",
+  caught.
+- The usage history (`server/data/usage-history-2026-11.jsonl` and `-12`, 9,112 readings
+  to 2026-12-03): every reading has `Weekly · all models` and `Weekly · Fable`, and 374
+  of them (the first 2026-11-13, the last 2026-12-03 19:50Z) had the session under 75%,
+  all models under 90% and Fable at 90% or over: about 31 hours of five-minute polls in
+  which the old gate held on Fable alone and the new one opens.
+
+**Go-live (after C&P).** The same Control Room restart as §73; no web build. With the
+panel as it read on 12-03, the first wake-up comes 5 minutes after the restart's first
+pass that finds the board idle (quiet hours and the back-off as before).

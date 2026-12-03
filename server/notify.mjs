@@ -1,8 +1,9 @@
-import { execFile } from 'node:child_process';
+import { execFile } from './lib/child-process.mjs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { stampLines } from './lib/log-stamp.mjs';
+import { programEnv } from './lib/program-check.mjs';
 import { ntfyNote, NTFY_HEADER_TITLE } from './lib/ntfy-note.mjs';
 
 const exec = promisify(execFile);
@@ -96,9 +97,13 @@ export async function publishDiscord({ title, message, feed = 'pepper', run = ru
 // apart. So a long body is never cut off mid-post and then posted again whole
 // on the retry. The poster prints neither the webhook URL nor the message, so
 // its output goes on to this service's log.
-export function runPoster(file, args, { input }) {
+// The poster is a Python script whose first line names /usr/bin/python3, xcrun's shim,
+// so it gets the short environment the server's other Python programs get
+// (lib/program-check.mjs: HOME, PATH, TMPDIR, USER, LOGNAME, LANG and LC_*, plus
+// xcrun_nocache=1) and nothing else of this service's (board 434c0ddd, 12-03).
+export function runPoster(file, args, { input, env = programEnv() }) {
   return new Promise((resolve, reject) => {
-    const child = execFile(file, args, { timeout: 6 * 60 * 1000 }, (err, stdout, stderr) => {
+    const child = execFile(file, args, { timeout: 6 * 60 * 1000, env }, (err, stdout, stderr) => {
       // Written as is, apart from the time at the start of each line: the
       // poster's lines keep their own newlines, which console.log would double.
       process.stdout.write(stampLines(stdout));

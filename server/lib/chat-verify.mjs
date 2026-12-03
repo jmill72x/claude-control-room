@@ -17,7 +17,7 @@
 // declared, and the dying channel's own pid, stopped with SIGSTOP, passes (a)-(c).
 // Any failure, a ps error or a missing setting fails closed: the socket refuses the hello
 // (409) and alerts it as a takeover (lib/chat-socket.mjs). Reasons are fixed words.
-import { execFile } from 'node:child_process';
+import { execFile } from './child-process.mjs';
 import { open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { isAbsolute, basename } from 'node:path';

@@ -20,7 +20,7 @@
 //   is fit to restart onto (`checkout`, Ultron's M1), and what changed in the server's
 //   code (SERVER_PATHS) between two commits, through the lead's read-only git-read (config's
 //   `toPush.gitRead`, checked at start), never git itself.
-import { execFile, spawn as nodeSpawn } from 'node:child_process';
+import { execFile, spawn as nodeSpawn } from './child-process.mjs';
 import { programArgs } from './heal.mjs';
 import { PYTHON, pythonArgs, programEnv } from './program-check.mjs';
 import { runGitRead, STATUS_ARGS } from '../collectors/to-push.mjs';

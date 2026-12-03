@@ -719,6 +719,49 @@ starts can't count on that, and a `--setting-sources project` session (the conso
 same `env`. `server/test/no-autoupdate.test.mjs` pins each one, and fails when a new
 file starts `claude` without the module.
 
+### Every program the server starts gets `xcrun_nocache=1` (board 434c0ddd, 2026-12-03)
+
+`/usr/bin/python3` and `/usr/bin/git` are not the tools themselves but xcrun's shims.
+A shim finds the real binary through a per-user lookup cache, a file under the user's
+temp folder (`xcrun --verbose --find python3` prints it as `xcrun_db` and says `lookup
+resolved in` it), and trusts the file as it stands. Anything running as this user can
+write that file, an agent included, so a forged entry would choose which binary the shim
+starts. With `xcrun_nocache=1` in its environment the shim ignores the cache and looks
+the tool up afresh (checked on 2026-12-03: with the variable set, the `lookup resolved
+in` line is gone). The variable is inherited, so it also covers what a child starts
+itself: the `git` that `claude` or git-read runs, the python3 behind a script's
+`#!/usr/bin/python3` line.
+
+Until 2026-12-03 only the timed Python programs had it (`programEnv` in
+`lib/program-check.mjs`) and Restart Jarvis's script. The #pepper poster, the two `claude`
+launches, `security`, `ps`, `launchctl`, `plutil`, `say` and `sips` ran without it. Now:
+
+- **One way to start a program.** `server/lib/child-process.mjs` is the only file under
+  `server/`, `bin/`, `mod/`, `deploy/` and `web/src/` that names `node:child_process`.
+  Its `spawn` and `execFile` take node's own arguments and add the variable to the
+  child's environment, whatever else that holds: an `env` the caller passes is kept and
+  the variable set to `1` over any other value; with no `env`, the child gets this
+  server's own plus the variable. An empty environment (`say`, `sips`) stays empty but
+  for it. **To start a program from new code, import `spawn` or `execFile` from that
+  file**, never from `node:child_process`.
+- **The #pepper poster** (`runPoster` in `notify.mjs`) now gets the short environment
+  the other Python programs get (`HOME`, `PATH`, `TMPDIR`, `USER`, `LOGNAME`, `LANG`,
+  `LC_*` and the variable), no longer the whole of this service's: discord-post's first
+  line is `#!/usr/bin/python3 -I`.
+- **The two `claude` launches** (the `/usage` poll and `claude auth status`) keep the
+  server's environment, which `claude` needs, and say the variable themselves
+  (`noCacheEnv(claudeEnv(env))`).
+- **The launchd template** (`deploy/control-room.plist.example`) sets it for the server
+  itself. That is a second layer, not what the rule rests on: a plist installed before
+  2026-12-03 needs no change for the above to hold.
+
+`server/test/child-process.test.mjs` holds all four: it scans the source for any other
+file naming `node:child_process` (or `node:cluster`), reads the variable back from real
+children started every way the two functions can be called, and checks the poster's and
+`claude`'s environments and the template. Not covered: a variable that moves the shim
+set in the service's own environment (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`), which
+only the plist could set; the short environment drops those for the Python programs.
+
 ### What the ingest endpoints require
 
 Since 2026-11-12 they are served on a Unix socket of their own,
@@ -1904,7 +1947,7 @@ drops a verdict for a request that is no longer open.
     (U+226E, U+226F), which the composed form would have made out of `<` and U+0338. A message with no letter, digit or emoji is a 422; one over 12,000
     characters of speech (about eleven minutes) a 413.
   - **One process, narrowly.** `say` by its absolute path through `execFile` (no shell), an
-    empty environment, a 45 s limit ending in SIGKILL. The words go in through a 0600 file
+    environment empty but for `xcrun_nocache=1`, a 45 s limit ending in SIGKILL. The words go in through a 0600 file
     (`-f`), never the argument list. The arguments are fixed: `--voice=<name>`, `-o <file>`,
     `--file-format=m4af`, `--data-format=aac`, `-f <file>`.
   - **The voice comes from config and from the Mac's own list.** `say` does not fail on a
@@ -2835,7 +2878,7 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
     takes out its place and time; `docs/jarvis-os-shortcuts-setup.md`). With
     `chat.shortcutHeic: "convert"` the server converts it instead
     (`server/lib/heic-convert.mjs`): macOS's own `/usr/bin/sips`, run with a list of arguments
-    (no shell), an empty environment and a 20 s limit ended by SIGKILL, in a new 0700
+    (no shell), an environment empty but for `xcrun_nocache=1` and a 20 s limit ended by SIGKILL, in a new 0700
     folder under the temp folder that is removed whatever happened. The photo's size is
     read first (`sips -g`, which parses the file's container but decodes no pixels), and
     one over 120 megapixels is refused before its pixels are decoded;
@@ -3441,7 +3484,7 @@ on the page `web/src/lib/orbit/headsup.js` and `web/src/orbit/HeadsUp.jsx`. Test
   `idle` the lead's tag reads `event="unknown"`; the words still arrive
   (`source="proactive"`).
 
-#### The idle wake-up (board 5ffd0041; live since 2026-11-19, off by default; weekly gate flat at 90% since 2026-11-21)
+#### The idle wake-up (board 5ffd0041; live since 2026-11-19, off by default; weekly gate flat at 90% since 2026-11-21, all models only since 2026-12-03)
 
 The lead wakes only on events, so when the last agent run ends nothing starts the next
 one, though the board holds work and the limits have room. The check's pass makes **one
@@ -3455,10 +3498,16 @@ in that pass:
    starts are what burn the board down. But an approval card on his own thread holds the
    wake-up (`approval-wait`; board e7427be1, "Approval cards left waiting"), and a card of
    one of his subagents is said in it.
-2. **There is room**: the usage panel is current, the session limit is under 75%, at
-   least one weekly limit has a percent, and every weekly limit's percent **now** is
-   under 90% (`IDLE.weekPct`, the limit warnings' weekly step). Nothing else: no
-   projection, no reserve for the days left, no pace.
+2. **There is room**: the usage panel is current, the session limit is under 75%, and
+   the weekly limit that covers every model (`Weekly · all models`) has a percent that
+   is under 90% **now** (`IDLE.weekPct`, the limit warnings' weekly step). Nothing
+   else: no projection, no reserve for the days left, no pace. **A model's own weekly
+   limit holds nothing** (Jeff, 2026-12-03: runs on one model should not stop because
+   another model's weekly limit is high; that day the panel read all models 76% and one
+   model 95%, and the wake-up was held as `week-high`). One at 90% or over, at 100% too,
+   is only said in the wake-up, so the lead starts runs on another model. With no
+   all-models limit read, usage can't tell (`usage-not-current`), whatever the models'
+   own limits say.
 3. **There is work**: the board file holds an open item (`idea` or `doing`) with no `ask`.
 4. **It has lasted 5 minutes** from the first pass that found it, so the moment between
    one run's end and the lead starting the next is not idle.
@@ -3476,9 +3525,13 @@ decides what to run.
 
 - **The words** are fixed and built from whole numbers only (`checkIdle`, `idleText` in
   `lib/proactive-text.mjs`, checked again in `events.idle`): `Idle: no agent run is live.
-  14 open board items have no ask (1 P0, 5 P1; 3 in doing). Session at 12%; weekly limits
-  at most 61%. 2 idle events since the last run.`
-  No id, no title.
+  14 open board items have no ask (1 P0, 5 P1; 3 in doing). Session at 12%; weekly (all
+  models) at 61%. 2 idle events since the last run.`
+  No id, no title. When a model's own weekly limit is at 90% or over, one sentence
+  follows the percents: `Fable weekly at 95%: runs on other models only.` (the fields'
+  `models`: up to three, the highest first, each a name in the limit warnings' fixed
+  shape and a whole percent; a name the panel gave that is not plain reads `One model`).
+  It is information for the lead's choice of model, never a hold.
 - **The spacing**, kept in the check's state (`proactive.json`'s `idle`, so a restart
   repeats nothing): after a wake-up a run followed, the next may go 15 minutes after it
   (once idle 5 minutes); after one no run followed, an hour, then 2, then 4 (the cap). A
@@ -3529,10 +3582,11 @@ decides what to run.
 - **The log** (board 5c27ade0, 2026-11-21) says why a wake-up is not going, once a spell,
   not once a pass. A wake-up logs `proactive: an idle wake-up to the lead's event (made): N
   open items with no ask; the next no sooner than 15 min on if a run follows, else 1 h`
-  (the back-off it starts). When something else holds it, one line names the reason and
+  (the back-off it starts; with a model's own limit high, `; week (Fable) at 95% said, not
+  a hold` follows the count). When something else holds it, one line names the reason and
   this pass's numbers: `proactive: the idle wake-up is held (week-high): week (all models)
   at 91%, its bar 90%`. The reasons are `killed`, `sessions-not-current`,
-  `usage-not-current`, `session-high`, `week-high` (the highest weekly limit), `board-unreadable`, `no-work`,
+  `usage-not-current`, `session-high`, `week-high` (the all-models weekly limit, never a model's own), `board-unreadable`, `no-work`,
   `quiet-hours`, `waiting` and `no-events` (`HELD_STATES` and `heldWords` in
   `lib/proactive.mjs`). A new reason is a new line once it holds two passes in a row
   (Ultron's 11-21 low): a reason that flips pass to pass, such as `usage-not-current` and
@@ -3962,6 +4016,13 @@ sed -e "s#__HOME__#$HOME#g" -e "s#__REPO__#$(pwd)#g" \
 cp "deploy/$LABEL.plist" ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/"$LABEL".plist
 ```
+
+The template's `EnvironmentVariables` are `HOME`, `PATH` and, since 2026-12-03,
+`xcrun_nocache=1` (see "Every program the server starts gets `xcrun_nocache=1`"). The
+server adds that variable to every program it starts whether the plist has it or not,
+so a plist installed earlier still works; to add it there as well, put
+`<key>xcrun_nocache</key><string>1</string>` in its `EnvironmentVariables` and load the
+job again.
 
 Give it a minute or two — the `usage` collector shells out to `claude` and that call
 alone can take up to 90 seconds — then check:
@@ -4660,7 +4721,9 @@ unaffected — the notifier reports `configured: false` rather than erroring.
 Each alert is also posted to the `#pepper` Discord feed through the Jarvis toolkit's
 poster (`~/Projects/jarvis/bin/discord-post`), topic or no topic. The poster reads the
 feed's webhook URL from Keychain itself, so that URL never passes through this repo.
-Where there is no poster, or no webhook stored for it, the post fails and nothing else
+It runs with the short environment of the server's other Python programs (`HOME`,
+`PATH`, `TMPDIR`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `xcrun_nocache=1`; see "Every
+program the server starts gets `xcrun_nocache=1`"). Where there is no poster, or no webhook stored for it, the post fails and nothing else
 changes. An alert that lands on either channel counts as notified: a channel that is down
 can't make the next run post it again on the one that worked.
 

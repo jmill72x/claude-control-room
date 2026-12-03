@@ -176,8 +176,10 @@ export function proactiveText(hits, { now = Date.now() } = {}) {
 
 const MIN_MS = 60e3;
 // Its numbers: constants, like RULES. A wake-up goes when no agent run is live, the
-// session limit is under `sessionPct`, every weekly limit is under `weekPct` now, the
-// board holds an open item with no ask, and all of that has held for `settleMs`.
+// session limit is under `sessionPct`, the all-models weekly limit is under `weekPct`
+// now, the board holds an open item with no ask, and all of that has held for
+// `settleMs`. A model's own weekly limit holds nothing (Jeff, 2026-12-03): at `weekPct`
+// or over it is said in the wake-up, so the lead starts runs on another model.
 // Whatever the lead's own session is doing (board 638d21d2, 11-20): a lead busy talking
 // still gets the cue to start the next run.
 //
@@ -198,12 +200,17 @@ export const IDLE = Object.freeze({
   everyMs: 60 * MIN_MS,
   backoffMax: 4
 });
+// How many models' own weekly limits a wake-up names, and how one is named: ruleFor's
+// name for a weekly limit (lib/limit-warnings.mjs), never the all-models one.
+export const IDLE_MODELS_MAX = 3;
+const MODEL_WEEK = /^week \(((?!all models\))[A-Za-z0-9][A-Za-z0-9 .-]{0,23})\)$/;
+const MODEL_PCT_MAX = 1000;
 
 // A wake-up's fields, each a whole number in its range, or null when one is not:
 // `workable` open items with no ask, `p0` and `p1` of them, `doing` of them in that
-// lane, the `session` percent, the highest weekly percent `week` (a wake-up always has
-// one: with no weekly limit read there is none; Ultron's L1, 11-19; said rounded, so up
-// to the step itself),
+// lane, the `session` percent, the all-models weekly percent `week` (a wake-up always
+// has one: with no all-models weekly limit read there is none; Ultron's L1, 11-19; said
+// rounded, so up to the step itself),
 // and `unanswered`, the wake-ups made since a run was last seen. No id, no word from
 // the board. Two more when the back-off started again since the last wake-up (board
 // e10a01ed), each kept only when it passes and left out otherwise (the wake-up still
@@ -213,6 +220,10 @@ export const IDLE = Object.freeze({
 // the session's roster name, `waitRun` the subagent's, `waitTool` a fixed tool label and
 // `waitMin` the whole minutes it has waited; the card is kept with the first and the
 // last, and a run or a tool that fails its check is left out, and then the wake-up says the card, not "no agent run is live".
+// And `models` (Jeff, 12-03), the models whose own weekly limit is at
+// IDLE.weekPct or over: `[{ name, pct }]`, the name ruleFor's (`week (Fable)`), the
+// percent whole. Each is kept only when it passes, the first IDLE_MODELS_MAX of them,
+// and the field is left out when none does (the wake-up still goes).
 export function checkIdle(f) {
   if (!isObject(f) || !whole(f.workable, 1, 100000)) return null;
   for (const k of ['p0', 'p1', 'doing']) if (!whole(f[k], 0, f.workable)) return null;
@@ -227,6 +238,12 @@ export function checkIdle(f) {
     out.waitMin = f.waitMin;
     if (isName(f.waitRun)) out.waitRun = f.waitRun;
     if (TOOL_LABELS.includes(f.waitTool)) out.waitTool = f.waitTool;
+  }
+  if (Array.isArray(f.models)) {
+    const models = f.models
+      .filter(m => typeof m?.name === 'string' && MODEL_WEEK.test(m.name) && whole(m.pct, IDLE.weekPct, MODEL_PCT_MAX))
+      .slice(0, IDLE_MODELS_MAX).map(m => ({ name: m.name, pct: m.pct }));
+    if (models.length > 0) out.models = models;
   }
   return out;
 }
@@ -248,9 +265,19 @@ export function idleText(fields) {
   const urgent = [f.p0 > 0 ? `${f.p0} P0` : null, f.p1 > 0 ? `${f.p1} P1` : null].filter(Boolean).join(', ');
   const detail = [urgent, f.doing > 0 ? `${f.doing} in doing` : ''].filter(Boolean).join('; ');
   return `${waitLead(f)} ${plural(f.workable, 'open board item')} ${f.workable === 1 ? 'has' : 'have'} no ask${detail ? ` (${detail})` : ''}. `
-    + `Session at ${f.session}%; weekly limits at most ${f.week}%.`
+    + `Session at ${f.session}%; weekly (all models) at ${f.week}%.`
+    + modelWords(f)
     + (f.unanswered > 0 ? ` ${plural(f.unanswered, 'idle event')} since the last run.` : '')
     + changedWords(f);
+}
+
+// The models whose own weekly limit is high, as the wake-up says them: " Fable weekly
+// at 95%: runs on other models only." Information for the lead's choice of model, never
+// a hold. A name the panel gave that is not plain reads "One model". Empty when none.
+function modelWords(f) {
+  if (f.models === undefined) return '';
+  const who = m => { const w = MODEL_WEEK.exec(m.name)[1]; return w === 'one model' ? 'One model' : w; };
+  return ` ${f.models.map(m => `${who(m)} weekly at ${m.pct}%`).join(', ')}: runs on other models only.`;
 }
 
 // The wake-up's first sentence: idle, or the card a subagent of the lead's waits on.

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../lib/child-process.mjs';
 import { promisify } from 'node:util';
 import { open, stat, access } from 'node:fs/promises';
 import { constants } from 'node:fs';

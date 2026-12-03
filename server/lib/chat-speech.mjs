@@ -13,7 +13,8 @@
 //   made plain here (speakable): no control or invisible characters, and no square or
 //   angle brackets in any spelling, because `say` obeys commands written in its input,
 //   both [[slnc 5000]] and <break time="5s"/> (measured 2026-11-17);
-// - `say` by its absolute path, arguments as a list (no shell), an empty environment,
+// - `say` by its absolute path, arguments as a list (no shell), an empty environment
+//   (but for xcrun_nocache=1, which lib/child-process.mjs gives every child),
 //   a time limit after which it is killed. The words go in through a file (`-f`),
 //   never the argument list. The voice is one that `say -v ?` itself listed, named by
 //   config (never the request) and given as one `--voice=` argument;
@@ -39,7 +40,7 @@
 // server.mjs loads this module only when config has `chat.speech`, with `await
 // import()` in a try/catch, so a broken page file can turn read aloud off but never
 // stop the server; what the server needs at every start is in chat-speech-config.mjs.
-import { execFile } from 'node:child_process';
+import { execFile } from './child-process.mjs';
 import { createHash } from 'node:crypto';
 import { mkdir, chmod, mkdtemp, writeFile, readFile, lstat, rename, rm, readdir, utimes } from 'node:fs/promises';
 import { join } from 'node:path';

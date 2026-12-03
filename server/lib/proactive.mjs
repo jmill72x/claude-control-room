@@ -21,7 +21,7 @@ import { isQuiet, keyHash, jobName, QUIET_START_HOUR, QUIET_END_HOUR } from './e
 import { ruleFor, windowOf, SESSION_STEPS, NO_RESET_KEEP_MS } from './limit-warnings.mjs';
 import { distinctHeals } from './heal.mjs';
 import { isDueDate } from '../todos.mjs';
-import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE } from './proactive-text.mjs';
+import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE, IDLE_MODELS_MAX } from './proactive-text.mjs';
 import { REPO_NAME } from './to-push.mjs';
 import { waitWords } from './approval-wait.mjs';
 
@@ -301,14 +301,22 @@ export function expiryHits({ keys, now }) {
 //                         can't reach him until it is answered, and would say something
 //                         stale when it did; `wait` is the oldest such card, for the log
 //   usage-not-current     the usage panel was not read this pass, or has no session
-//                         limit, or no weekly limit with a percent (Ultron's L1, 11-19)
+//                         limit, or no all-models weekly limit with a percent (Ultron's
+//                         L1, 11-19)
 //   session-high          the session limit is at IDLE.sessionPct or over (with its `pct`)
-//   week-high             a weekly limit is at IDLE.weekPct or over now (Jeff, 11-21: no
-//                         projection, no reserve, no pace); `limit` is the highest: its
-//                         name (lib/limit-warnings.mjs, ruleFor) and pct, for the log
-//                         line (heldWords)
+//   week-high             the weekly limit that covers every model is at IDLE.weekPct or
+//                         over now (Jeff, 11-21: no projection, no reserve, no pace);
+//                         `limit` is its name (lib/limit-warnings.mjs, ruleFor) and pct,
+//                         for the log line (heldWords)
 //   board-unreadable      the board file could not be read
 //   no-work               no open item (idea or doing) without an ask
+// Only the all-models weekly limit holds the wake-up (Jeff, 12-03: runs on one model
+// should not stop because another model's own weekly limit is high; that day all models
+// stood at 76% and one model's at 95%, and the wake-up was held). A model's own weekly
+// limit never holds it, at 100% either: one at IDLE.weekPct or over goes in the fields
+// as `models` (its ruleFor name and whole percent, highest first, IDLE_MODELS_MAX at
+// most), and the wake-up says it so the lead starts runs on another model. With no
+// all-models limit read the usage can't tell, whatever the models' own limits say.
 // A source that can't be read never reads as idle. The lead's own session is not read
 // (board 638d21d2, 11-20): a lead talking with the owner still gets the cue, since the
 // runs it starts are what burn the board down. A card a subagent of his waits on goes
@@ -327,18 +335,21 @@ export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   const session = limits?.find(l => ruleFor(l?.label)?.name === 'session');
   if (!finite(session?.pct)) return { state: 'usage-not-current' };
   if (session.pct >= IDLE.sessionPct) return { state: 'session-high', pct: session.pct };
-  let week = null, high = null;
+  // `full` marks the weekly limit whose 100% stops the lead: the one for all models.
+  let all = null;
+  const models = [];
   for (const l of limits) {
     const rule = ruleFor(l?.label);
     if (!rule || rule.name === 'session' || !finite(l.pct)) continue;
-    if (l.pct >= IDLE.weekPct && (high === null || l.pct > high.pct)) high = { name: rule.name, pct: l.pct };
-    week = Math.max(week ?? 0, l.pct);
+    if (rule.full === 'weekly') { if (all === null || l.pct > all.pct) all = { name: rule.name, pct: l.pct }; }
+    else if (l.pct >= IDLE.weekPct) models.push({ name: rule.name, pct: Math.round(l.pct) });
   }
-  if (week === null) return { state: 'usage-not-current' };
-  if (high) return { state: 'week-high', limit: high };
+  if (all === null) return { state: 'usage-not-current' };
+  if (all.pct >= IDLE.weekPct) return { state: 'week-high', limit: all };
 
   if (!Array.isArray(todos)) return { state: 'board-unreadable' };
-  const fields = { workable: 0, p0: 0, p1: 0, doing: 0, session: Math.round(session.pct), week: Math.round(week) };
+  const fields = { workable: 0, p0: 0, p1: 0, doing: 0, session: Math.round(session.pct), week: Math.round(all.pct) };
+  if (models.length > 0) fields.models = models.sort((a, b) => b.pct - a.pct).slice(0, IDLE_MODELS_MAX);
   if (sub) Object.assign(fields, { waitWho: sub.who, waitMin: Math.max(0, Math.floor((now - sub.since) / MIN)), ...(sub.run ? { waitRun: sub.run } : {}), ...(sub.tool ? { waitTool: sub.tool } : {}) });
   for (const t of todos) {
     if (!isObject(t) || !OPEN_LANES.has(t.lane) || (t.ask !== undefined && t.ask !== null)) continue;
@@ -366,7 +377,7 @@ export function heldWords(found) {
     case 'killed': return 'the kill file idle-off is there';
     case 'sessions-not-current': return 'the live agents list was not read this pass';
     case 'approval-wait': return `${found.wait ? waitWords(found.wait, found.now) : 'an approval card of the lead\'s'} waits on the owner, and a wake-up can't reach the lead until it is answered`;
-    case 'usage-not-current': return 'the usage panel was not read this pass, or has no session or weekly percent';
+    case 'usage-not-current': return 'the usage panel was not read this pass, or has no session or all-models weekly percent';
     case 'session-high': return `the session limit at ${tenth(found.pct)}%, its bar ${IDLE.sessionPct}%`;
     case 'week-high': return `${found.limit?.name ?? 'a weekly limit'} at ${tenth(found.limit?.pct)}%, its bar ${IDLE.weekPct}%`;
     case 'board-unreadable': return 'the board file could not be read';
@@ -742,7 +753,9 @@ export function createProactive({
       state.wake.reset = null;
       idleUnsentSaid = null;
       const backoff = IDLE.everyMs * Math.min(IDLE.backoffMax, 2 ** (idle.unanswered - 1));
-      log(`proactive: an idle wake-up to the lead's event (${status}): ${found.fields.workable} open item${found.fields.workable === 1 ? '' : 's'} with no ask; the next no sooner than ${spanWords(IDLE.gapMs)} on if a run follows, else ${spanWords(backoff)}`);
+      // A model's own weekly limit that was high and held nothing, by ruleFor's name.
+      const models = (found.fields.models ?? []).map(m => `${m.name} at ${m.pct}%`).join(', ');
+      log(`proactive: an idle wake-up to the lead's event (${status}): ${found.fields.workable} open item${found.fields.workable === 1 ? '' : 's'} with no ask${models ? `; ${models} said, not a hold` : ''}; the next no sooner than ${spanWords(IDLE.gapMs)} on if a run follows, else ${spanWords(backoff)}`);
       held = { reason: 'waiting', since: now, said: false };
       return { state: 'sent', ...base, sentAt: now };
     }

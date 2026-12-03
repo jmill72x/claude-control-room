@@ -405,7 +405,7 @@ test('createSoonPass: the earliest only, never a past time or one more than 20 m
 
 test('the words: what changed, fixed and counted; a field that fails is left out and the wake-up still goes', () => {
   const F = { workable: 2, p0: 0, p1: 0, doing: 0, session: 12, week: 40, unanswered: 0 };
-  const base = 'Idle: no agent run is live. 2 open board items have no ask. Session at 12%; weekly limits at most 40%.';
+  const base = 'Idle: no agent run is live. 2 open board items have no ask. Session at 12%; weekly (all models) at 40%.';
   assert.equal(idleText(F), base);
   const t1 = at(24, 21, 4);
   assert.equal(idleText({ ...F, ownerAt: t1 }), `${base} Since the last wake-up: the owner wrote in the chat (last at ${clockWords(t1)}).`);

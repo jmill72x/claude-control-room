@@ -63,7 +63,7 @@ test('a live run, or a sessions panel not read this pass, is never idle; the lea
   assert.equal(check(sessions({ runs: [{ id: 'aaaa' }], lead: null })), 'running');
 });
 
-test('the limits: the session under 75%, every weekly limit under 90% now', () => {
+test('the limits: the session under 75%, the all-models weekly limit under 90% now', () => {
   const check = (list, status) => idleCheck({ sessions: sessions(), usage: usage(list, status), todos: BOARD, now: T0 });
   assert.equal(check(limits({ session: 74 })).state, 'idle');
   assert.equal(check(limits({ session: 75 })).state, 'session-high');
@@ -72,26 +72,31 @@ test('the limits: the session under 75%, every weekly limit under 90% now', () =
   assert.deepEqual(check(limits({ week: 89.9 })).fields, { ...FIELDS, week: 90 }, 'said rounded');
   assert.deepEqual(check(limits({ week: 90 })), { state: 'week-high', limit: { name: 'week (all models)', pct: 90 } });
   assert.deepEqual(check(limits({ week: 97 })), { state: 'week-high', limit: { name: 'week (all models)', pct: 97 } });
-  // A model's own weekly limit counts too; the highest is the one said.
-  assert.deepEqual(check(limits({ week: 40, model: { pct: 92 } })).limit.pct, 92);
-  assert.deepEqual(check(limits({ week: 95, model: { pct: 92 } })).limit, { name: 'week (all models)', pct: 95 });
-  assert.deepEqual(check(limits({ week: 92, model: { pct: 95 } })).limit.pct, 95, 'whichever comes first');
-  assert.deepEqual(check(limits({ model: { pct: 50 } })).fields, { ...FIELDS, week: 50 });
+  // The held limit is always the all-models one, whatever a model's own says.
+  assert.deepEqual(check(limits({ week: 95, model: { pct: 92 } })), { state: 'week-high', limit: { name: 'week (all models)', pct: 95 } });
+  assert.deepEqual(check(limits({ week: 92, model: { pct: 95 } })), { state: 'week-high', limit: { name: 'week (all models)', pct: 92 } });
+  assert.deepEqual(check([{ label: MODEL, pct: 99 }, ...limits({ week: 92 })]).limit, { name: 'week (all models)', pct: 92 }, 'whichever comes first');
+  // `week` is the all-models percent, not the highest of the weekly limits.
+  assert.deepEqual(check(limits({ model: { pct: 50 } })).fields, FIELDS);
+  assert.deepEqual(check(limits({ week: 3, model: { pct: 89.9 } })).fields, { ...FIELDS, week: 3 });
   assert.deepEqual(check(limits({ week: 3 })).fields, { ...FIELDS, week: 3 });
+  // Two all-models readings (never seen): the higher is the one read.
+  assert.equal(check([...limits({ week: 40 }), { label: WEEK, pct: 91 }]).state, 'week-high');
+  assert.equal(check([limits()[0], { label: WEEK, pct: 91 }, { label: WEEK, pct: 40 }]).limit.pct, 91);
   // Jeff, 11-21: the percent now and nothing else. A pace that would pass 100% by the
   // reset, a reset days away, no reset printed: none of it holds the wake-up under 90%.
   assert.equal(check(limits({ week: 72, projected: 140 })).state, 'idle', '11-21: 72% weekly was held');
   assert.equal(check([limits()[0], { label: WEEK, pct: 89, resetsAt: new Date(T0 + 6.5 * DAY).toISOString(), pace: { projectedPct: 300, short: { pct: 10, spanMs: 6 * HOUR } } }]).state, 'idle');
-  assert.equal(check([limits()[0], { label: MODEL, pct: 85, resetsAt: null }]).state, 'idle');
   // And a projection below its percent opens nothing at 90% or over.
   assert.equal(check(limits({ week: 90, projected: 10 })).state, 'week-high');
-  assert.equal(check(limits({ model: { pct: 100, pace: { projectedPct: null } } })).state, 'week-high');
   // A percent that is not a number is no limit; a label with no rule is none either.
   assert.deepEqual(check([...limits(), { label: MODEL, pct: 'x' }, { label: 'Monthly spend', pct: 500 }]).fields, FIELDS);
-  // No weekly limit with a percent: usage can't tell (Ultron's L1, 11-19).
+  // No all-models weekly limit with a percent: usage can't tell (Ultron's L1, 11-19),
+  // whatever a model's own limit says.
   assert.equal(check([{ label: SESSION, pct: 3 }]).state, 'usage-not-current');
   assert.equal(check([{ label: SESSION, pct: 3 }, { label: WEEK, pct: null }, { label: 'Monthly spend', pct: 5 }]).state, 'usage-not-current');
-  assert.deepEqual(check([{ label: SESSION, pct: 3 }, { label: MODEL, pct: 0 }]).fields, { ...FIELDS, session: 3, week: 0 }, 'one weekly limit is enough, at 0% too');
+  for (const pct of [0, 85, 95]) assert.equal(check([{ label: SESSION, pct: 3 }, { label: MODEL, pct }, { label: WEEK, pct: null }]).state, 'usage-not-current', `only a model's own limit, at ${pct}%`);
+  assert.deepEqual(check([{ label: SESSION, pct: 3 }, { label: WEEK, pct: 0 }]).fields, { ...FIELDS, session: 3, week: 0 }, 'the all-models limit alone is enough, at 0% too');
   // Numbers are rounded to whole ones.
   assert.deepEqual(check(limits({ session: 12.4, week: 39.6 })).fields, FIELDS);
   // A panel not read this pass, or one with no session limit, can't tell.
@@ -102,6 +107,74 @@ test('the limits: the session under 75%, every weekly limit under 90% now', () =
   assert.equal(idleCheck({ sessions: sessions(), usage: undefined, todos: BOARD, now: T0 }).state, 'usage-not-current');
   // The session limit is not a weekly one: its own 75% rule applies, not this.
   assert.equal(check(limits({ session: 74, week: 10 })).state, 'idle');
+});
+
+// Jeff, 12-03: runs on one model should not stop because another model's own weekly
+// limit is high. That day the panel read all models 76% and one model 95%, and the
+// wake-up was held as week-high.
+test("a model's own weekly limit never holds the wake-up: it is said, highest first, and only all models is the gate", () => {
+  const check = list => idleCheck({ sessions: sessions(), usage: usage(list), todos: BOARD, now: T0 });
+  const FABLE = 'Weekly · Fable';
+  // The model at 95% and all models at 70%: the wake-up goes, and names the model.
+  const r = check([limits()[0], { label: WEEK, pct: 70, resetsAt: RESET_1D }, { label: FABLE, pct: 95, resetsAt: RESET_1D }]);
+  assert.deepEqual(r, { state: 'idle', fields: { ...FIELDS, week: 70, models: [{ name: 'week (Fable)', pct: 95 }] } });
+  assert.equal(idleText({ ...r.fields, unanswered: 0 }),
+    'Idle: no agent run is live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). Session at 12%; weekly (all models) at 70%. Fable weekly at 95%: runs on other models only.');
+  // The real reading of 12-03, in the panel's own order, and the model's limit full.
+  assert.equal(check([{ label: SESSION, pct: 9 }, { label: WEEK, pct: 76 }, { label: FABLE, pct: 95 }]).state, 'idle');
+  assert.deepEqual(check([{ label: FABLE, pct: 100 }, ...limits({ week: 89 })]).fields.models, [{ name: 'week (Fable)', pct: 100 }], 'at 100% too, and listed first');
+  assert.deepEqual(check(limits({ week: 10, model: { pct: 140.4, pace: { projectedPct: 300 } } })).fields.models, [{ name: 'week (Invented)', pct: 140 }], 'over 100%, whatever its pace');
+  // All models at 90%: held, with or without a model's own limit high, and it is the one named.
+  assert.deepEqual(check([limits()[0], { label: WEEK, pct: 90 }, { label: FABLE, pct: 95 }]), { state: 'week-high', limit: { name: 'week (all models)', pct: 90 } });
+  assert.deepEqual(check([limits()[0], { label: WEEK, pct: 90 }, { label: FABLE, pct: 10 }]), { state: 'week-high', limit: { name: 'week (all models)', pct: 90 } });
+  // A model under the step is not said: at 90% it is, at 89.9% it is not (the raw figure).
+  assert.deepEqual(check(limits({ model: { pct: 90 } })).fields, { ...FIELDS, models: [{ name: 'week (Invented)', pct: 90 }] });
+  assert.equal('models' in check(limits({ model: { pct: 89.9 } })).fields, false);
+  assert.equal('models' in check(limits()).fields, false);
+  // Several: the highest first, three at most; a name that is not plain is "one model".
+  const many = check([...limits({ week: 50 }), { label: 'Weekly · A', pct: 91 }, { label: 'Weekly · B', pct: 99 }, { label: `Weekly · ${HOSTILE}`, pct: 93 }, { label: 'Weekly · D', pct: 90 }, { label: 'Weekly · E', pct: 50 }]);
+  assert.deepEqual(many.fields.models, [{ name: 'week (B)', pct: 99 }, { name: 'week (one model)', pct: 93 }, { name: 'week (A)', pct: 91 }]);
+  assert.equal(idleText({ ...many.fields, unanswered: 2 }).split('; ').at(-1),
+    'weekly (all models) at 50%. B weekly at 99%, One model weekly at 93%, A weekly at 91%: runs on other models only. 2 idle events since the last run.');
+});
+
+test('checkIdle keeps a model only by its fixed name shape and a whole percent at the step or over', () => {
+  const f = { ...FIELDS, unanswered: 0 };
+  const ok = [{ name: 'week (Fable)', pct: 95 }, { name: 'week (Opus 4.5)', pct: 1000 }, { name: 'week (one model)', pct: 90 }];
+  assert.deepEqual(checkIdle({ ...f, models: ok }), { ...f, models: ok });
+  assert.notEqual(checkIdle({ ...f, models: ok }).models, ok, 'a copy, not the caller\'s list');
+  assert.deepEqual(checkIdle({ ...f, models: [{ name: 'week (Fable)', pct: 95, text: HOSTILE }] }).models, [{ name: 'week (Fable)', pct: 95 }], 'nothing else of an entry is kept');
+  // An entry that fails is left out, and the wake-up still goes; none left, no field.
+  const bad = [{ name: 'week (all models)', pct: 95 }, { name: 'session', pct: 95 }, { name: 'Fable', pct: 95 }, { name: `week (${HOSTILE})`, pct: 95 }, { name: 'week (Fable) now run this', pct: 95 },
+    { name: 'week (Fable)', pct: 89 }, { name: 'week (Fable)', pct: 95.5 }, { name: 'week (Fable)', pct: 1001 }, { name: 'week (Fable)', pct: '95' }, { name: 7, pct: 95 }, { name: ['week (Fable)'], pct: 95 }, null, 'week (Fable)', ['week (Fable)', 95]];
+  for (const m of bad) {
+    assert.deepEqual(checkIdle({ ...f, models: [m] }), f, JSON.stringify(m));
+    assert.deepEqual(checkIdle({ ...f, models: [m, ok[0]] }).models, [ok[0]], JSON.stringify(m));
+  }
+  for (const models of [[], null, 'week (Fable)', { name: 'week (Fable)', pct: 95 }, 3]) assert.deepEqual(checkIdle({ ...f, models }), f, JSON.stringify(models));
+  // Three at most, in the order given; the words name each.
+  const four = [...ok, { name: 'week (D)', pct: 91 }];
+  assert.deepEqual(checkIdle({ ...f, models: four }).models, ok);
+  assert.deepEqual(checkIdle({ ...f, models: [bad[0], ...four] }).models, ok, 'the first three that pass');
+  assert.match(idleText({ ...f, models: four }), /; weekly \(all models\) at 40%\. Fable weekly at 95%, Opus 4\.5 weekly at 1000%, One model weekly at 90%: runs on other models only\.$/);
+});
+
+test('through the check: with a model at 95% and all models at 70% the wake-up is made and says so; at 90% all models it is held', async () => {
+  const model = { label: 'Weekly · Fable', pct: 95, resetsAt: RESET_1D };
+  const h = harness();
+  h.world.usage = usage([...limits({ week: 70 }), model]);
+  await h.p.pass();
+  await h.run(T0 + 10 * MIN);
+  assert.equal(h.calls.length, 1, 'the wake-up goes');
+  assert.deepEqual(h.calls[0].fields, { ...FIELDS, week: 70, unanswered: 0, models: [{ name: 'week (Fable)', pct: 95 }] });
+  assert.match(idleText(h.calls[0].fields), /weekly \(all models\) at 70%\. Fable weekly at 95%: runs on other models only\./);
+  assert.deepEqual(h.logs.filter(l => l.includes('an idle wake-up to')), ["proactive: an idle wake-up to the lead's event (made): 5 open items with no ask; week (Fable) at 95% said, not a hold; the next no sooner than 15 min on if a run follows, else 1 h"]);
+  const held = harness();
+  held.world.usage = usage([...limits({ week: 90 }), model]);
+  await held.p.pass();
+  await held.run(T0 + 2 * HOUR);
+  assert.equal(held.calls.length, 0);
+  assert.equal(held.state(), 'week-high');
 });
 
 test('the board: only open items with no ask are work; an unreadable board can\'t tell', () => {
@@ -143,23 +216,23 @@ test('checkIdle keeps whole numbers in their ranges and nothing else', () => {
 });
 
 test('the words: fixed, numbers only, no id and no title', () => {
-  const tail = w => `Session at 12%; weekly limits at most ${w}%.`;
+  const tail = w => `Session at 12%; weekly (all models) at ${w}%.`;
   assert.equal(idleText({ ...FIELDS, unanswered: 0 }),
     `Idle: no agent run is live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). ${tail(40)}`);
   assert.equal(idleText({ ...FIELDS, unanswered: 2 }),
     `Idle: no agent run is live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). ${tail(40)} 2 idle events since the last run.`);
   assert.equal(idleText({ workable: 1, p0: 0, p1: 0, doing: 0, session: 0, week: 7, unanswered: 1 }),
-    'Idle: no agent run is live. 1 open board item has no ask. Session at 0%; weekly limits at most 7%. 1 idle event since the last run.');
+    'Idle: no agent run is live. 1 open board item has no ask. Session at 0%; weekly (all models) at 7%. 1 idle event since the last run.');
   assert.equal(idleText({ workable: 1, p0: 0, p1: 0, doing: 0, session: 0, week: null, unanswered: 1 }), null, 'a wake-up always says a week');
   assert.equal(idleText({ workable: 3, p0: 0, p1: 2, doing: 0, session: 5, week: 0, unanswered: 0 }),
-    'Idle: no agent run is live. 3 open board items have no ask (2 P1). Session at 5%; weekly limits at most 0%.');
+    'Idle: no agent run is live. 3 open board items have no ask (2 P1). Session at 5%; weekly (all models) at 0%.');
   assert.equal(idleText({ workable: 3, p0: 1, p1: 0, doing: 0, session: 5, week: 9, unanswered: 0 }),
-    'Idle: no agent run is live. 3 open board items have no ask (1 P0). Session at 5%; weekly limits at most 9%.');
+    'Idle: no agent run is live. 3 open board items have no ask (1 P0). Session at 5%; weekly (all models) at 9%.');
   assert.equal(idleText({ workable: 3, p0: 0, p1: 0, doing: 3, session: 5, week: 9, unanswered: 0 }),
-    'Idle: no agent run is live. 3 open board items have no ask (3 in doing). Session at 5%; weekly limits at most 9%.');
+    'Idle: no agent run is live. 3 open board items have no ask (3 in doing). Session at 5%; weekly (all models) at 9%.');
   assert.equal(idleText({ ...FIELDS, unanswered: 0, session: 80 }), null);
   assert.equal(idleText(null), null);
-  const shape = /^Idle: no agent run is live\. \d+ open board items? ha(?:s|ve) no ask(?: \([0-9P ,;a-z]+\))?\. Session at \d+%; weekly limits at most \d+%\.(?: \d+ idle events? since the last run\.)?$/;
+  const shape = /^Idle: no agent run is live\. \d+ open board items? ha(?:s|ve) no ask(?: \([0-9P ,;a-z]+\))?\. Session at \d+%; weekly \(all models\) at \d+%\.(?: \d+ idle events? since the last run\.)?$/;
   for (const f of [{ ...FIELDS, unanswered: 0 }, { ...FIELDS, unanswered: 7, week: 0 }]) assert.match(idleText(f), shape);
 });
 
@@ -447,8 +520,8 @@ test('every state that is not idle sends nothing and is what the view says', asy
     ['usage-not-current', w => { w.usage = usage([{ label: SESSION, pct: 3 }]); }],
     ['session-high', w => { w.usage = usage(limits({ session: 75 })); }],
     ['week-high', w => { w.usage = usage(limits({ week: 90 })); }],
-    ['week-high', w => { w.usage = usage([limits()[0], { label: MODEL, pct: 92, resetsAt: null }]); }],
-    ['week-high', w => { w.usage = usage(limits({ week: 97, projected: 97 })); }],
+    ['usage-not-current', w => { w.usage = usage([limits()[0], { label: MODEL, pct: 92, resetsAt: null }]); }],
+    ['week-high', w => { w.usage = usage(limits({ week: 97, projected: 97, model: { pct: 10 } })); }],
     ['board-unreadable', w => { w.board = null; }],
     ['no-work', w => { w.board = '[]'; }],
     ['no-events', w => { w.eventsOn = false; }]
@@ -701,7 +774,7 @@ test('each reason\'s words, once an hour of passes: numbers and fixed words only
   const cases = [
     ['killed', w => { w.idleKilled = true; }, 'the kill file idle-off is there'],
     ['sessions-not-current', w => { w.sessions = sessions({ status: 'stale' }); }, 'the live agents list was not read this pass'],
-    ['usage-not-current', w => { w.usage = usage(limits(), 'stale'); }, 'the usage panel was not read this pass, or has no session or weekly percent'],
+    ['usage-not-current', w => { w.usage = usage(limits(), 'stale'); }, 'the usage panel was not read this pass, or has no session or all-models weekly percent'],
     ['session-high', w => { w.usage = usage(limits({ session: 80.04 })); }, 'the session limit at 80%, its bar 75%'],
     ['board-unreadable', w => { w.board = null; }, 'the board file could not be read'],
     ['no-work', w => { w.board = '[]'; }, 'no open item without an ask'],
@@ -809,7 +882,7 @@ test('a reason is said once it holds two passes in a row: a flip or a one-pass b
   // Two passes in a row of the other reason is a new spell, said with that pass's words.
   stale();
   await h.run(h.clock.t + 10 * MIN);
-  assert.deepEqual(idleLines(h).slice(2), [`${HELD} (usage-not-current): the usage panel was not read this pass, or has no session or weekly percent`]);
+  assert.deepEqual(idleLines(h).slice(2), [`${HELD} (usage-not-current): the usage panel was not read this pass, or has no session or all-models weekly percent`]);
   // A pass the spell does not count (a run, the settle) neither confirms nor forgets a
   // new reason: high, a run, high again is two in a row.
   high();
@@ -844,11 +917,14 @@ test('a reason is said once it holds two passes in a row: a flip or a one-pass b
   assert.equal(idleLines(b).length, 3);
 });
 
-test('the held words: a weekly limit with no reset, a name from outside, the highest of two, tenths, a wait a run answered; spans', () => {
+test('the held words: the all-models limit with no reset, never a model\'s own, tenths, a wait a run answered; spans', () => {
   const held = list => heldWords(idleCheck({ sessions: sessions(), usage: usage([limits()[0], ...list]), todos: BOARD, now: T0 }));
-  assert.equal(held([{ label: MODEL, pct: 90, resetsAt: null }]), 'week (Invented) at 90%, its bar 90%');
-  assert.equal(held([{ label: `Weekly · ${HOSTILE}`, pct: 95, resetsAt: RESET_1D }]), 'week (one model) at 95%, its bar 90%');
-  assert.equal(held([{ label: WEEK, pct: 92 }, { label: MODEL, pct: 99 }]), 'week (Invented) at 99%, its bar 90%');
+  const NO_ALL = 'the usage panel was not read this pass, or has no session or all-models weekly percent';
+  assert.equal(held([{ label: WEEK, pct: 90, resetsAt: null }]), 'week (all models) at 90%, its bar 90%');
+  // A model's own limit is never what holds it (Jeff, 12-03), a name from outside included.
+  assert.equal(held([{ label: MODEL, pct: 90, resetsAt: null }]), NO_ALL);
+  assert.equal(held([{ label: `Weekly · ${HOSTILE}`, pct: 95, resetsAt: RESET_1D }]), NO_ALL);
+  assert.equal(held([{ label: WEEK, pct: 92 }, { label: MODEL, pct: 99 }]), 'week (all models) at 92%, its bar 90%');
   assert.equal(held([{ label: WEEK, pct: 99 }, { label: MODEL, pct: 92 }]), 'week (all models) at 99%, its bar 90%');
   assert.equal(held([{ label: WEEK, pct: 92.46, resetsAt: new Date(T0 - 6 * HOUR).toISOString() }]), 'week (all models) at 92.5%, its bar 90%', 'a reset just past changes nothing');
   assert.equal(heldWords({ state: 'waiting', unanswered: 0, nextAt: T0 + 10 * MIN, now: T0 }), 'a run followed the last one; the next in 10 min');
