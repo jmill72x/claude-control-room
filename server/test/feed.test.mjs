@@ -384,7 +384,7 @@ test('through Serve, the feed needs a paired device, and the owner\'s login when
   const ok = await env.call({ path: '/api/feed', headers: { ...SERVE, 'tailscale-user-login': 'owner@example.com', cookie } });
   assert.equal(ok.status, 200);
   assert.equal(ok.json.posts.length, 1);
-  // A loopback Host through Serve is still Serve (lib/local-caller.mjs).
+  // A loopback Host through Serve is still Serve (Serve passes on whatever Host the client sent).
   assert.equal((await env.call({ path: '/api/feed', headers: { ...SERVE, host: '127.0.0.1' } })).status, 403);
 });
 

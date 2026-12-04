@@ -1,5 +1,6 @@
-// The ingest's own Unix socket (Ultron's M1 on the 2026-11-11 loopback guard). The
-// loopback guard on the TCP port (lib/local-caller.mjs) tells a local program from the
+// The ingest's own Unix socket (Ultron's M1 on the 2026-11-11 loopback guard). That
+// guard on the TCP port (lib/local-caller.mjs, removed with the old route, board
+// 4f457fe5) told a local program from the
 // tailnet by the headers Tailscale Serve adds, which holds only while Serve proxies at
 // the HTTP layer: a TCP forward, or any other forwarder on this machine, would make a
 // tailnet request look local. A socket file needs no such inference. It sits in the
@@ -175,73 +176,12 @@ export function startIngestSocket({
   return state;
 }
 
-// The TCP route's transition (routes.mjs, `ingest.tcp: "legacy"`): each post to the
-// needs-you route there is reported here, whether the route took it or the loopback
-// guard refused it. The log gets a line on the first post to a route and then at most
-// one an hour, with the counts since the last line: how many the route took, how many
-// carried a proxy header (and were refused, Serve or another proxy) and how many were
-// refused otherwise. Posts held inside the hour are written when the hour ends, so a
-// trailing post is never left unreported (Ultron's 4-M2). The alert, for a post the
-// route took, goes out at most once a day. Fixed words: the route's path is one of
-// routes.mjs's own, never the caller's.
-export const LEGACY_LOG_EVERY_MS = 60 * 60e3;
-export const LEGACY_ALERT_EVERY_MS = 24 * 60 * 60e3;
-export const LEGACY_ALERT = 'Something on this machine, or a forwarder, posted to the old TCP ingest (needs-you). If it is a Claude Code hook, move it to the ingest socket; if nothing here should post there, set ingest.tcp to "off" in config (README, "What the ingest endpoints require")';
-
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-export const legacyLogLine = (path, seen, first) =>
-  `ingest: ${plural(seen.count, 'post', 'posts')} to ${path} over TCP, the old route, ${first ? 'the first since the start' : 'since the last such line'}` +
-  ` (${seen.taken} taken, ${seen.proxied} with a proxy header, refused, ${seen.count - seen.taken - seen.proxied} refused otherwise)` +
-  `; move the hooks to the ingest socket (README, "What the ingest endpoints require")`;
-
-// `setTimer(fn, ms)` schedules the end of an hour's line (unref'd, so it never keeps
-// the process up).
-export function createLegacyNotice({
-  log = console.log,
-  alert = null,
-  clock = () => Date.now(),
-  logEveryMs = LEGACY_LOG_EVERY_MS,
-  alertEveryMs = LEGACY_ALERT_EVERY_MS,
-  setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; },
-  onError = () => {}
-} = {}) {
-  const routes = new Map(); // path -> { loggedAt, count, taken, proxied, timer }
-  let alertedAt = null;
-  const write = (path, seen, now) => {
-    log(legacyLogLine(path, seen, seen.loggedAt === null));
-    seen.loggedAt = now;
-    seen.count = 0;
-    seen.taken = 0;
-    seen.proxied = 0;
-    seen.timer = false;
-  };
-  // The hour's end: the posts held since the line written at `since`, if any. A timer
-  // that outlived its hour (a post after the hour already wrote the line) finds a
-  // newer line and does nothing, so it can't write the next hour's line early.
-  const flush = (path, since) => {
-    const seen = routes.get(path);
-    if (!seen || seen.loggedAt !== since) return;
-    seen.timer = false;
-    if (seen.count > 0) write(path, seen, clock());
-  };
-  // `taken`: the route took it (it passed the loopback guard); `proxied`: it carried
-  // a header a proxy adds (lib/local-caller.mjs, PROXY_HEADERS).
-  return function notice(path, { taken = true, proxied = false } = {}) {
-    const now = clock();
-    const seen = routes.get(path) ?? { loggedAt: null, count: 0, taken: 0, proxied: 0, timer: false };
-    seen.count += 1;
-    if (taken) seen.taken += 1;
-    else if (proxied) seen.proxied += 1;
-    routes.set(path, seen);
-    if (seen.loggedAt === null || now - seen.loggedAt >= logEveryMs) write(path, seen, now);
-    else if (!seen.timer) {
-      seen.timer = true;
-      const since = seen.loggedAt;
-      setTimer(() => flush(path, since), since + logEveryMs - now);
-    }
-    if (taken && alert && (alertedAt === null || now - alertedAt >= alertEveryMs)) {
-      alertedAt = now;
-      Promise.resolve().then(() => alert(LEGACY_ALERT)).catch(onError);
-    }
-  };
-}
+// config's old `ingest` block (`{"tcp": "legacy" | "off"}`) chose whether the TCP port
+// still took the needs-you route while the hooks moved to this socket. That route was
+// closed in config on 2026-11-26 and removed after a week with no post (board
+// 4f457fe5), so the key does nothing now. One left in config is ignored, never fatal:
+// the start says so in one `config:` line (server.mjs), and the key can go whenever
+// the owner next edits config. Fixed words: nothing of the key's value is repeated.
+export const INGEST_KEY_IGNORED = 'ingest is no longer read: the TCP port takes no ingest posts, whatever it says; the key can go';
+export const ingestConfigLeftover = config =>
+  (config !== null && typeof config === 'object' && Object.hasOwn(config, 'ingest') ? INGEST_KEY_IGNORED : null);

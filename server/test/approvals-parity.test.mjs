@@ -509,13 +509,12 @@ test('every test file a comment in server.mjs names is there', async () => {
   assert.deepEqual(missing, []);
 });
 
-test('server.mjs: both ingest handlers get onMoved, the close counts only the lead\'s session by name, and the gate gets config\'s rules and hidden values', async () => {
+test('server.mjs: the ingest socket\'s handler gets onMoved, the close counts only the lead\'s session by name, and the gate gets config\'s rules and hidden values', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
   assert.match(src, /\nlet answeredElsewhere = null;\nconst onMoved = value => answeredElsewhere\?\.note\(value\) \?\? 0;\n/);
   // Declared before the sessions pass, which calls its pass (no temporal dead zone).
   assert.ok(src.indexOf('let answeredElsewhere = null;') < src.indexOf("registry.register('sessions'"));
-  const handler = src.slice(src.indexOf('const api = createHandler({'));
-  assert.match(handler.slice(0, handler.indexOf('\n});')), /\bonMoved\b/, 'the TCP handler (the legacy needs-you route)');
+  // The ingest socket's handler is the only one since the TCP route went (board 4f457fe5).
   assert.match(src, /createIngestHandler\(\{[^}]*\bonMoved\b[^}]*\}\)/, 'the ingest socket\'s handler');
   assert.match(src, /answeredElsewhere = createAnsweredElsewhere\(\{ store: chatStore, isLeadSession: id => leadName !== null && \(sessionAgents\.get\(id\) \?\? null\) === leadName, assess: q => approvals\.assess\(q\) \}\);/);
   const gate = src.slice(src.indexOf('approvals = createApprovals({'));

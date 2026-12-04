@@ -1,7 +1,6 @@
 import { buildAlerts } from './lib/alerts.mjs';
 import { validateIngest } from './lib/validate-ingest.mjs';
 import { checkRoutinePost, ROUTINE_BODY_MAX } from './lib/routine-chat.mjs';
-import { localCaller, PROXY_HEADERS } from './lib/local-caller.mjs';
 import { nextRenewalDate } from './lib/renewal.mjs';
 import { StaleRevisionError, InvalidBoardError, ArchiveError, BOARD_MAX_BODY } from './todos.mjs';
 import { RESTORE_MAX_IDS } from './lib/board-archive.mjs';
@@ -198,24 +197,12 @@ const NO_LOCAL_ALERTS = { view: () => [] };
 // a Unix socket of its own (lib/ingest-socket.mjs, createIngestHandler below), 0600 in
 // the owner's 0700 folder: the file's mode keeps every other user out, whatever
 // Tailscale Serve or any local forwarder does with the TCP port (Ultron's M1 on the
-// loopback guard, 2026-11-11). The TCP port refuses every ingest post, except the
-// needs-you route while `ingest.tcp` is "legacy" (the default until the owner's hooks
-// have moved): that one keeps the loopback guard, and each post is reported to
-// `onIngestTcp` (logged and alerted, lib/ingest-socket.mjs).
+// loopback guard, 2026-11-11). The TCP port refuses every ingest post unread, from
+// this machine too. The needs-you route's "legacy" transition on the TCP port (config's
+// `ingest.tcp`) ran until the hooks had moved, was closed in config on 2026-11-26 and
+// removed after a week with no post (board 4f457fe5); a leftover `ingest` key is
+// ignored (lib/ingest-socket.mjs, ingestConfigLeftover).
 export const INGEST_ROUTES = new Set(['/api/ingest/needs-you', '/api/ingest/exact-command', '/api/ingest/routine-chat', LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, '/api/ingest/crons', '/api/ingest/projects', '/api/ingest/credits']);
-export const LEGACY_TCP_ROUTES = new Set(['/api/ingest/needs-you']);
-export const INGEST_TCP_MODES = Object.freeze(['legacy', 'off']);
-
-// config's `ingest` block: { tcp: "legacy" | "off" }. Absent means "legacy"; anything
-// it can't read closes the TCP route and says why in a `config:` line.
-export function readIngestConfig(config) {
-  const raw = config?.ingest;
-  if (raw === undefined || raw === null) return { tcp: 'legacy', problems: [] };
-  if (!isObject(raw)) return { tcp: 'off', problems: ['ingest must be an object like {"tcp": "off"}; the TCP ingest stays closed'] };
-  const tcp = raw.tcp === undefined ? 'legacy' : raw.tcp;
-  if (!INGEST_TCP_MODES.includes(tcp)) return { tcp: 'off', problems: ['ingest.tcp must be "legacy" or "off"; the TCP ingest stays closed'] };
-  return { tcp, problems: [] };
-}
 
 // Any error a handler meets, as an answer. It must never propagate out of the
 // handler, where an unhandled rejection would take the process (and the whole
@@ -372,9 +359,6 @@ export function createIngestHandler(deps) {
   };
 }
 
-// `onIngestTcp(path, { taken, proxied })` hears each post to the needs-you route on
-// the TCP port in the "legacy" transition: whether the loopback guard let it in, and
-// whether it carried a header a proxy adds.
 // `onAckNotice(notice, key)` hears the notice for each ack and renewal (lib/acks.mjs,
 // ackNotice) with the alert's key, and pushes it through the notice limits
 // (lib/ack-notice-limit.mjs, server.mjs); it is not awaited, so a slow push never holds
@@ -393,7 +377,7 @@ export function createIngestHandler(deps) {
 // ('none', 'wrong' or 'broken') and nothing of the request (server.mjs makes a
 // rate-limited Control Room event of them); it is not awaited, and a failure is logged
 // once until it works again.
-export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, log = console.log, onBlock = null, onExact = null, onMoved = null, onIngestTcp = null, onAckNotice = null, loops = null, clock = () => Date.now(), setTimer = undefined }) {
+export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, log = console.log, onAckNotice = null, loops = null, clock = () => Date.now(), setTimer = undefined }) {
   const emptyLoops = (status, why) => ({ status, why, open: [], quiet: [], held: [], recent: [], weeks: [], generatedAt: Date.now() });
   // A view that throws must not take /api/dashboard down with it (Ultron's L5, 11-13): the
   // panel says the view failed, and the log says so once until it works again.
@@ -427,8 +411,6 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
       return null;
     }
   };
-  const ingest = createIngestRoutes({ cache, needsYou, log, onBlock, onExact, onMoved });
-  const ingestTcp = readIngestConfig(config).tcp;
   const panels = now => {
     const payload = {};
     for (const key of PANELS) payload[key] = cache.get(key, now);
@@ -452,14 +434,6 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
     const refused = new HttpError(403, words);
     refused.close = true;
     throw refused;
-  };
-  // The transition route takes posts from this machine only (lib/local-caller.mjs):
-  // Serve puts this port on the tailnet. This guard holds only while Serve proxies at
-  // the HTTP layer, which is why the socket replaces it.
-  const guardLocal = (req, path) => {
-    const why = localCaller(req);
-    if (!why) return;
-    refuse(path, `that did not come from this machine (${why})`, `ingest: refused a post to ${path} that did not come from this machine (${why})`, 'the ingest takes posts from this machine only');
   };
   const SOCKET_ONLY = 'the ingest takes posts on its Unix socket only (README, "What the ingest endpoints require")';
 
@@ -737,19 +711,9 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
         }
       }
 
-      // The ingest lives on its socket (createIngestHandler). Here, only the needs-you
-      // route in the "legacy" transition, from this machine; every other ingest post is
-      // refused unread, and a GET falls through to the 404.
+      // The ingest lives on its socket (createIngestHandler). Here every ingest post is
+      // refused unread, from this machine too, and a GET falls through to the 404.
       if (req.method === 'POST' && INGEST_ROUTES.has(path)) {
-        if (ingestTcp === 'legacy' && LEGACY_TCP_ROUTES.has(path)) {
-          // Every post here is reported, taken or refused, with whether it carried a
-          // proxy header (lib/ingest-socket.mjs, createLegacyNotice; Ultron's 4-M2).
-          const refusedWhy = localCaller(req);
-          const proxied = PROXY_HEADERS.some(name => req.headers?.[name] !== undefined);
-          try { onIngestTcp?.(path, { taken: refusedWhy === null, proxied }); } catch { /* a notice never fails the post */ }
-          guardLocal(req, path);
-          if (await ingest(req, res, path)) return;
-        }
         refuse(path, 'on the TCP port', `ingest: refused a post to ${path} on the TCP port (the ingest takes posts on its Unix socket only)`, SOCKET_ONLY);
       }
 

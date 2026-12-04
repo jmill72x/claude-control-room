@@ -18,7 +18,7 @@ import {
 import { createIngestHandler, createHandler, INGEST_ROUTES } from '../routes.mjs';
 import { listenIngestSocket } from '../lib/ingest-socket.mjs';
 import { RECOVER_LINE } from '../lib/recover-command.mjs';
-import { PROXY_HEADERS } from '../lib/local-caller.mjs';
+import { PROXY_HEADERS } from '../lib/proxy-headers.mjs';
 import { createCache } from '../cache.mjs';
 import { createNeedsYouStore } from '../lib/needs-you.mjs';
 import { createPushService, payloadFor, ALERT_TTL_S, ALERT_PAYLOAD_MAX, ALERT_FALLBACK_TITLE, ALERT_FALLBACK_BODY, ALERT_TITLE_PREFIX } from '../lib/chat-push.mjs';

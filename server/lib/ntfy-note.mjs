@@ -27,7 +27,6 @@ export const NTFY = Object.freeze({
   restartCard: 'Server restart waiting',
   restartPage: 'Server restart needs a look',
   ingestOff: 'Ingest socket off',
-  ingestLegacy: 'Old ingest route used',
   chat: 'Chat security event',
   ack: 'Alert acknowledged',
   renew: 'Acknowledgement renewed',

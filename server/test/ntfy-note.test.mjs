@@ -103,6 +103,7 @@ test('the sendAlert sweep reads a call split over lines', () => {
 // server.mjs names one (the heal loops' pass theirs through `ntfyTitle`), one line or many.
 test('every sendAlert in server.mjs passes an ntfy title', async () => {
   const calls = sendAlertCalls(code(await readFile(new URL('../server.mjs', import.meta.url), 'utf8')));
-  assert.ok(calls.length >= 5, `found ${calls.length}`);
+  // Four since the old TCP ingest's alert went (board 4f457fe5): the parser found them.
+  assert.ok(calls.length >= 4, `found ${calls.length}`);
   for (const args of calls) assert.match(args, /^\s*\{[\s\S]*\bntfyTitle(\s*:\s*(NTFY\.\w+|CHAT_NTFY_TITLE))?\s*[,}]/, args.trim());
 });

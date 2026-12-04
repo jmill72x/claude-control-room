@@ -5,11 +5,11 @@
 // ones are counted: at most one line per key an hour, written at the hour's end when
 // any were held, with the count since the last line and since the start.
 //
-// The lines carry only the route and the reason, which are fixed words (routes.mjs,
-// lib/local-caller.mjs: a reason names a header, never its value). No body, header
-// value, address or token ever reaches a line. Keys are few (seven routes, a dozen
-// reasons), but a cap keeps the map bounded anyway: past `maxKeys`, refusals are
-// counted together under one "other" line.
+// The lines carry only the route and the reason, which are fixed words (routes.mjs: a
+// reason never repeats a header value). No body, header value, address or token ever
+// reaches a line. Keys are few (one reason per ingest route on the TCP port since the
+// old route went, board 4f457fe5), but a cap keeps the map bounded anyway: past
+// `maxKeys`, refusals are counted together under one "other" line.
 //
 // The chat's login 403s are counted the same way (board 261d8525, Ultron's 11-23 L1 on
 // eae9efd): `words` gives their lines (lib/chat-routes.mjs), the default is the ingest's.

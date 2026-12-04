@@ -39,8 +39,8 @@ import { createAckNotices } from './lib/ack-notice-limit.mjs';
 import { createTodoStore } from './todos.mjs';
 import { createAckStore } from './acks.mjs';
 import { loadConfig } from './lib/config.mjs';
-import { createHandler, createIngestHandler, readIngestConfig, BOARD_MAX_BODY } from './routes.mjs';
-import { startIngestSocket, createLegacyNotice } from './lib/ingest-socket.mjs';
+import { createHandler, createIngestHandler, BOARD_MAX_BODY } from './routes.mjs';
+import { startIngestSocket, ingestConfigLeftover } from './lib/ingest-socket.mjs';
 import { createWatchdog } from './lib/watchdog.mjs';
 import { readAllowedHosts, allowedHostSet, withHostGuard } from './lib/host-guard.mjs';
 import { createNeedsYouStore } from './lib/needs-you.mjs';
@@ -303,7 +303,7 @@ let cardToolHint = null;
 // prompts before that moment close, his own thread's at once and a subagent's once its
 // own thread is past it (each sessions pass, below). Made once the chat is on; a no-op
 // until then. Declared before the sessions pass, which uses it. Guarded by a source test
-// (test/approvals-parity.test.mjs): a merge must keep `onMoved` on both ingest handlers.
+// (test/approvals-parity.test.mjs): a merge must keep `onMoved` on the ingest socket's handler.
 let answeredElsewhere = null;
 const onMoved = value => answeredElsewhere?.note(value) ?? 0;
 // The lead's sessions and their own transcripts as the last sessions pass found them, for
@@ -564,17 +564,11 @@ const onLocalAlert = value => localAlerts.post(value);
 // A caller's clear (board a29e2dbc): one exact alert goes, so its next post pushes
 // again. On the ingest socket's handler only, like the post.
 const onLocalAlertClear = value => localAlerts.clear(value);
-// The ingest is served on its own socket (below); the TCP port keeps only the
-// needs-you route while config's `ingest.tcp` is "legacy" (routes.mjs), each post
-// there logged and, once a day, alerted (lib/ingest-socket.mjs).
-const ingestSettings = readIngestConfig(config);
-for (const problem of ingestSettings.problems) console.error(`config: ${problem}`);
-const ingestTcpNotice = createLegacyNotice({
-  // ntfy gets only its title (lib/ntfy-note.mjs): the alert's words say how to move a
-  // hook or change config, and an ntfy push never says to do anything (board 704e981b).
-  alert: async message => sendAlert({ topic: await getTopic(), title: 'Control Room', message, ntfyTitle: NTFY.ingestLegacy }),
-  onError: err => console.error('ingest: alert failed', err?.message ?? err)
-});
+// The ingest is served on its own socket (below); the TCP port refuses every ingest
+// post (routes.mjs). Config's old `ingest` key chose the TCP route's transition, gone
+// since board 4f457fe5: one left in config is ignored, with one line.
+const ingestLeftover = ingestConfigLeftover(config);
+if (ingestLeftover) console.log(`config: ${ingestLeftover}`);
 const ackNotices = createAckNotices({
   sendPepper: notice => sendAckPepper(notice),
   sendNtfy: push => sendAckNtfy(push),
@@ -607,7 +601,7 @@ const boardAuth = createBoardAuth({
 });
 await boardAuth.status();
 const api = createHandler({
-  cache, todos, config, acks: ackStore, needsYou, localAlerts, boardAuth, onBlock, onExact, onMoved, onIngestTcp: ingestTcpNotice,
+  cache, todos, config, acks: ackStore, needsYou, localAlerts, boardAuth,
   // Each write the token's check refused, by kind: counted into one event an hour.
   onBoardRefusal: kind => events?.board('write-refused', { reason: kind }),
   // `approvalWaits` in /api/dashboard: the Now tab's approval waits (pageApprovalWaits).
@@ -669,8 +663,8 @@ await mkdir(stateDir, { recursive: true, mode: 0o700 });
 await chmod(stateDir, 0o700);
 // Tried at once and then every 10 s, four tries in all (startIngestSocket); not
 // awaited, so a slow socket never holds the dashboard's start. Off after the last
-// try: one alert to #pepper (fixed words; ntfy its fixed title), and while it stays off with
-// the TCP route closed, the page's approvals are Deny-only (`ingestOk`, below). Once
+// try: one alert to #pepper (fixed words; ntfy its fixed title), and while it stays off,
+// the page's approvals are Deny-only (`ingestOk`, below). Once
 // on, a close, an error or a removed or replaced socket file turns it off the same way,
 // with its own alert words (INGEST_LOST_ALERT), once per run.
 const ingestSocket = startIngestSocket({
@@ -679,13 +673,13 @@ const ingestSocket = startIngestSocket({
   onOff: async (_, words) => sendAlert({ topic: await getTopic(), title: 'Control Room', message: words, ntfyTitle: NTFY.ingestOff })
 });
 ingestSocket.done.then(s => {
-  if (s.on) console.log(`ingest: socket at ${ingestSocketPath}; the TCP port ${ingestSettings.tcp === 'legacy' ? 'still takes needs-you posts from this machine (ingest.tcp "legacy")' : 'takes no ingest posts'}`);
+  if (s.on) console.log(`ingest: socket at ${ingestSocketPath}; the TCP port takes no ingest posts`);
 });
 // Whether the hooks' posts reach the server: Ultron's 4-M1, guarded by a source test
 // (test/ingest-socket.test.mjs). `check()` lstats the socket file on each approval
-// (its device and inode against the ones bound), first, so a lost socket is noticed
-// and alerted even while the TCP route is "legacy".
-const ingestOk = () => ingestSocket.check() || ingestSettings.tcp === 'legacy';
+// (its device and inode against the ones bound), so a lost socket is noticed, alerted
+// and makes the page's approvals Deny-only. The socket is the only way in.
+const ingestOk = () => ingestSocket.check();
 let socketsReady = false;
 if (chatSettings.on) {
   // The channel refuses a socket looser than 0600 in a folder looser than 0700; the

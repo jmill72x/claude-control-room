@@ -714,7 +714,7 @@ test('POST /api/ingest/exact-command: on the ingest socket only, the report goes
   assert.match(d.logged.at(-1), /dropped \(approvals for Bash are not in "exact" mode\)/);
   const broken = createIngestHandler({ ...d, onExact: () => { throw new Error('boom'); } });
   assert.equal((await call(broken, 'POST', '/api/ingest/exact-command', hookBody())).statusCode, 200);
-  // Refusals: the TCP port (even from this machine, in either ingest.tcp mode), not
+  // Refusals: the TCP port (even from this machine, whatever a leftover ingest key says), not
   // JSON from a page, not a Bash PermissionRequest, too big.
   for (const ingest of [undefined, { tcp: 'legacy' }, { tcp: 'off' }]) {
     const tcp = createHandler({ ...d, config: { ...d.config, ingest }, onExact: v => { got.push(v); return 'kept'; } });

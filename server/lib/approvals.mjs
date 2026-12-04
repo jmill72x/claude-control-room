@@ -786,7 +786,7 @@ export function verdictOriginProblem(headers, allowedHosts) {
 // test the block window uses (the lead's session, or one nobody can name);
 // `isLeadSession(id)` is the strict one for exact-command reports: the lead's session
 // by name, and nothing else. `ingestOk()` says whether the hooks' posts can reach the
-// server (server.mjs: the ingest socket is on, or the TCP route is still "legacy");
+// server (server.mjs: the ingest socket is on, its only way in);
 // while it says no, every request is Deny-only. `cards` is the chat store (server.mjs):
 // `openPermissions()` lists the open requests and `redrawPermission(p)` sends a card to
 // every page again. A kept exact-command report rechecks each open Bash card that shows

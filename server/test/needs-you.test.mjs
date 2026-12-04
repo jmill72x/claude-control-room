@@ -14,7 +14,7 @@ import { buildAlerts } from '../lib/alerts.mjs';
 import { pushableFrom, observableSources } from '../lib/push-alerts.mjs';
 import { runNotifier } from '../collectors/notifier.mjs';
 import { createCache } from '../cache.mjs';
-import { createHandler } from '../routes.mjs';
+import { createHandler, createIngestHandler } from '../routes.mjs';
 
 const MIN = 60e3;
 const NOW = 1794380000000;
@@ -463,11 +463,14 @@ const deps = () => {
   return { cache, todos, config: { warnThreshold: 85, showAlertBanner: true, present: true }, needsYou: store, log: line => logged.push(line), logged, store };
 };
 
+// The hooks post on the ingest socket (`i`, createIngestHandler); the page reads the
+// dashboard on the TCP port (`h`). Both share the one store, as in server.mjs.
 test('POST /api/ingest/needs-you records a wait the dashboard then lists, with no id or path anywhere in the answer', async () => {
   const d = deps();
   const h = createHandler(d);
+  const i = createIngestHandler(d);
   assert.deepEqual(JSON.parse((await call(h, 'GET', '/api/dashboard')).body).needsYou, [], 'the field is there before any hook posts');
-  const res = await call(h, 'POST', '/api/ingest/needs-you', hook());
+  const res = await call(i, 'POST', '/api/ingest/needs-you', hook());
   assert.equal(res.statusCode, 200, res.body);
   assert.deepEqual(JSON.parse(res.body), { ok: true, open: 1 });
   assert.deepEqual(d.logged, ['needs-you: Notification (permission), 1 open']);
@@ -480,14 +483,14 @@ test('POST /api/ingest/needs-you records a wait the dashboard then lists, with n
   assert.match(p.needsYou[0].key, /^needs-you:[0-9a-f]{12}$/);
   assert.ok(!body.includes(SID) && !body.includes('/private/somewhere') && !body.includes('needs your permission'));
   assert.deepEqual(p.alerts, [], 'not yet five minutes');
-  const cleared = await call(h, 'POST', '/api/ingest/needs-you', hook({ hook_event_name: 'PostToolUse' }));
+  const cleared = await call(i, 'POST', '/api/ingest/needs-you', hook({ hook_event_name: 'PostToolUse' }));
   assert.deepEqual(JSON.parse(cleared.body), { ok: true, open: 0 });
   assert.deepEqual(JSON.parse((await call(h, 'GET', '/api/dashboard')).body).needsYou, []);
   // A "waiting" post that lands after the clear that followed it is answered, logged
   // and ignored.
-  const late = await call(h, 'POST', '/api/ingest/needs-you', hook({ hook_event_name: 'Stop', at: Date.now() }));
+  const late = await call(i, 'POST', '/api/ingest/needs-you', hook({ hook_event_name: 'Stop', at: Date.now() }));
   assert.deepEqual(JSON.parse(late.body), { ok: true, open: 0 });
-  const stale = await call(h, 'POST', '/api/ingest/needs-you', hook({ at: Date.now() - 3000 }));
+  const stale = await call(i, 'POST', '/api/ingest/needs-you', hook({ at: Date.now() - 3000 }));
   assert.equal(stale.statusCode, 200);
   assert.deepEqual(JSON.parse(stale.body), { ok: true, open: 0, stale: true });
   assert.equal(d.logged.at(-1), 'needs-you: Notification (permission), older than the last event seen, ignored, 0 open');
@@ -521,21 +524,22 @@ test('a wait older than five minutes is an alert on the dashboard and a counted 
 
 test('the ingest keeps the board\'s guards and says what is wrong; without a store it is not set up', async () => {
   const d = deps();
-  const h = createHandler(d);
-  assert.equal((await call(h, 'POST', '/api/ingest/needs-you', hook(), { origin: 'https://evil.example' })).statusCode, 403);
-  assert.equal((await call(h, 'POST', '/api/ingest/needs-you', hook(), { 'content-type': 'text/plain' })).statusCode, 415);
-  const bad = await call(h, 'POST', '/api/ingest/needs-you', hook({ hook_event_name: 'PreToolUse' }));
+  const i = createIngestHandler(d);
+  assert.equal((await call(i, 'POST', '/api/ingest/needs-you', hook(), { origin: 'https://evil.example' })).statusCode, 403);
+  assert.equal((await call(i, 'POST', '/api/ingest/needs-you', hook(), { 'content-type': 'text/plain' })).statusCode, 415);
+  const bad = await call(i, 'POST', '/api/ingest/needs-you', hook({ hook_event_name: 'PreToolUse' }));
   assert.equal(bad.statusCode, 400);
   assert.match(JSON.parse(bad.body).error, /hook_event_name/);
-  assert.equal((await call(h, 'POST', '/api/ingest/needs-you', '{"session_id":"' + 'x'.repeat(300 * 1024) + '"}')).statusCode, 413);
-  assert.equal((await call(h, 'GET', '/api/ingest/needs-you')).statusCode, 404);
+  assert.equal((await call(i, 'POST', '/api/ingest/needs-you', '{"session_id":"' + 'x'.repeat(300 * 1024) + '"}')).statusCode, 413);
+  assert.equal((await call(i, 'GET', '/api/ingest/needs-you')).statusCode, 404);
+  assert.equal((await call(createHandler(d), 'GET', '/api/ingest/needs-you')).statusCode, 404);
   assert.equal(d.store.size(Date.now()), 0);
   assert.deepEqual(d.logged, []);
-  const own = await call(h, 'POST', '/api/ingest/needs-you', hook(), { origin: 'http://127.0.0.1:8322' });
+  const own = await call(i, 'POST', '/api/ingest/needs-you', hook(), { origin: 'http://127.0.0.1:8322' });
   assert.equal(own.statusCode, 200);
-  const bare = createHandler({ cache: d.cache, todos: d.todos, config: d.config });
+  const bare = createIngestHandler({ cache: d.cache });
   assert.equal((await call(bare, 'POST', '/api/ingest/needs-you', hook())).statusCode, 503);
-  assert.deepEqual(JSON.parse((await call(bare, 'GET', '/api/dashboard')).body).needsYou, []);
+  assert.deepEqual(JSON.parse((await call(createHandler({ cache: d.cache, todos: d.todos, config: d.config }), 'GET', '/api/dashboard')).body).needsYou, []);
 });
 
 // ---- the README's hook entry ----
@@ -600,19 +604,22 @@ test('a PermissionDenied post is read down to the session, the tool name and the
   assert.equal(checkNeedsYou(denied({ reason: 7 })).value.reason, null);
   const d = deps();
   const blocks = [];
-  const h = createHandler({ ...d, onBlock: v => { blocks.push(v); return true; } });
+  const h = createIngestHandler({ ...d, onBlock: v => { blocks.push(v); return true; } });
+  const page = createHandler(d);
   await call(h, 'POST', '/api/ingest/needs-you', hook());
   const res = await call(h, 'POST', '/api/ingest/needs-you', denied());
   assert.equal(res.statusCode, 200, res.body);
   assert.deepEqual(JSON.parse(res.body), { ok: true, block: true });
   assert.equal(blocks.length, 1);
   assert.ok(!JSON.stringify(blocks).includes('rm -rf'), 'the tool input never reaches the gate');
-  assert.equal(JSON.parse((await call(h, 'GET', '/api/dashboard')).body).needsYou.length, 1, 'the open wait is untouched');
+  assert.equal(JSON.parse((await call(page, 'GET', '/api/dashboard')).body).needsYou.length, 1, 'the open wait is untouched');
   assert.equal(d.logged.at(-1), 'needs-you: PermissionDenied (Bash), page approvals are Deny only for 15 minutes');
-  const none = createHandler(d);
+  const none = createIngestHandler(d);
   assert.deepEqual(JSON.parse((await call(none, 'POST', '/api/ingest/needs-you', denied())).body), { ok: true, block: false });
-  const remote = await call(h, 'POST', '/api/ingest/needs-you', denied(), { 'x-forwarded-for': '100.64.0.9' });
-  assert.equal(remote.statusCode, 403, 'the TCP transition route is loopback only');
+  // The TCP port takes no block, from this machine either (board 4f457fe5).
+  const tcp = await call(page, 'POST', '/api/ingest/needs-you', denied());
+  assert.equal(tcp.statusCode, 403);
+  assert.equal(blocks.length, 1, 'the TCP post never reached the gate');
 });
 
 test('the README\'s PermissionDenied hook entry: async, filtered by jq to five fields, ends in `|| true`, and its body passes the check', async () => {
@@ -634,13 +641,16 @@ test('the README\'s PermissionDenied hook entry: async, filtered by jq to five f
   assert.equal(checkNeedsYou(out).ok, true);
 });
 
-test('the TCP handler\'s needs-you route hands each event to onMoved as the ingest socket does (lib/answered-elsewhere.mjs closes the cards)', async () => {
+test('the needs-you route hands each event to onMoved on the ingest socket (lib/answered-elsewhere.mjs closes the cards); the TCP port, which refuses it, hands on nothing', async () => {
   const d = deps();
   const moved = [];
-  const h = createHandler({ ...d, onMoved: v => { moved.push(v); return 0; } });
-  const res = await call(h, 'POST', '/api/ingest/needs-you', { hook_event_name: 'Stop', session_id: SID, at: 1794380000000 });
+  const onMoved = v => { moved.push(v); return 0; };
+  const res = await call(createIngestHandler({ ...d, onMoved }), 'POST', '/api/ingest/needs-you', { hook_event_name: 'Stop', session_id: SID, at: 1794380000000 });
   assert.equal(res.statusCode, 200, res.body);
   assert.deepEqual(moved, [{ event: 'Stop', sessionId: SID, kind: null, at: 1794380000000 }]);
+  const tcp = await call(createHandler({ ...d, onMoved }), 'POST', '/api/ingest/needs-you', { hook_event_name: 'Stop', session_id: SID, at: 1794380000001 });
+  assert.equal(tcp.statusCode, 403);
+  assert.equal(moved.length, 1);
 });
 
 // Board 2c49fcfa (Ultron's L1 on §28): TaskStop aborts a subagent and no SubagentStop

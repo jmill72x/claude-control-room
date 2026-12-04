@@ -810,8 +810,7 @@ A start that fails is tried again: four tries, 10 s apart, without holding the d
 start. Each failed try logs why (`ingest: the ingest socket … is mode 666, not 0600; trying
 again in 10 s (try 1 of 4)`); after the last, `…; the ingest socket stays off after 4
 tries`, and one alert goes out (#pepper the details, ntfy only `Ingest socket off: details are in the Control Room.`). **While
-the socket is off (never started, or lost at run time) and `ingest.tcp` is not `"legacy"`,
-every request on the page's
+the socket is off (never started, or lost at run time), every request on the page's
 approvals is Deny-only** ("the ingest socket is off, so a block by auto mode would go
 unseen"): the PermissionDenied hook is what opens the classifier-block window, and with no
 way in, Allow would be offered blind. It is the same fail-closed path as a missing exact
@@ -824,48 +823,33 @@ rotate after a leak, and the hook would still send it to the TCP port. The socke
 nothing to leak and takes the ingest off the port Serve shares.
 
 **The TCP port** refuses every ingest post with a 403 (`the ingest takes posts on its
-Unix socket only`), before reading the body and with `Connection: close`. A route and
-reason's first refusal is logged at once; later ones are counted, at most one line an hour
-per route and reason, written at the hour's end when any were held (`ingest: refused 3 more
-posts to /api/ingest/crons on the TCP port since the last such line (4 since the start)`;
-`lib/refusal-counts.mjs`). The lines name the route and a fixed reason, never a body,
-header value or address; past 20 routes and reasons, the rest share one "other" line.
-`/api/health` is unchanged. All this holds except for one route in a transition. While config's `ingest.tcp` is `"legacy"` (the
-default, so a restart doesn't cut off hooks still posting to the port), `POST
-/api/ingest/needs-you` is still taken on the port from this machine, behind the loopback
-guard. Each post to that route is reported, taken or refused: an `ingest:` line on the
-first one and at most one an hour after, with the counts (`ingest: 37 posts to
-/api/ingest/needs-you over TCP, the old route, since the last such line (35 taken, 2 with a
-proxy header, refused, 0 refused otherwise); move the hooks to the ingest socket …`). Posts
-held inside the hour are written when the hour ends, so the last one is never left
-unreported. A post the route took also raises an alert, at most once a day ("Something on
-this machine, or a forwarder, posted to the old TCP ingest (needs-you). If it is a Claude
-Code hook, move it to the ingest socket; if nothing here should post there, set ingest.tcp
-to "off" in config …"). **To move the six hooks**, `deploy/swap-needs-you-hooks.py` (run
-with `/usr/bin/python3 -I`, `--dry-run` first) rewrites them in `~/.claude/settings.json`
-in place: it needs exactly six old commands (curl from `PATH` or `/usr/bin` only; another
-curl's path, like Homebrew's, reads as a form it doesn't know) and a 0600 socket of this user's, keeps each
-hook's `-m`, event, matcher and `async`, keeps the file's layout, writes a 0600
-timestamped backup first and goes through a temp file and a rename; anything else and it
-stops with nothing changed (tested on fixture copies by
-`server/test/swap-needs-you-hooks.test.mjs`). Once the hooks post to the
-socket, `"ingest": { "tcp": "off" }` closes the route; a value the server can't read
-closes it too, with a `config:` line. The other four routes had no caller on the port
-(the exact-command hook was not installed yet), so they moved at once.
+Unix socket only`), before reading the body and with `Connection: close`, from this
+machine too (`server/test/ingest-tcp.test.mjs`). A route's first refusal is logged at
+once; later ones are counted, at most one line an hour per route and reason, written at
+the hour's end when any were held (`ingest: refused 3 more posts to /api/ingest/crons on
+the TCP port since the last such line (4 since the start)`; `lib/refusal-counts.mjs`). The
+lines name the route and a fixed reason, never a body, header value or address; past 20
+routes and reasons, the rest share one "other" line. `/api/health` is unchanged.
 
-The loopback guard (`server/lib/local-caller.mjs`, `server/test/ingest-local.test.mjs`)
-now covers only that transition route. A post to it is refused with a 403 ("the ingest
-takes posts from this machine only"), before its body is read, unless:
+Until 2026-12 the port kept one route for a transition: `POST /api/ingest/needs-you` from
+this machine, behind a loopback guard, while config's `ingest.tcp` was `"legacy"`, so the
+six Claude Code hooks could move to the socket without a gap. They moved on 2026-11-12,
+the route was closed in config on 2026-11-26, and after a week with no post to it the
+route, its guard (`lib/local-caller.mjs`), its hourly log line and daily alert, and the
+one-off script that moved the hooks were removed. An `ingest` key left in config is
+ignored, with one line at the start (`config: ingest is no longer read: the TCP port
+takes no ingest posts, whatever it says; the key can go`); delete it whenever you next
+edit config.
 
-- it arrived on a loopback socket (`127.0.0.1` or `::1`);
-- it carries none of the headers a proxy adds, not even empty: `Forwarded`, `Via`,
-  `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`,
-  `Tailscale-User-Login`, `-Name` and `-Profile-Pic`, `Tailscale-Funnel-Request` and
-  `Tailscale-Headers-Info`. Serve sets `X-Forwarded-For` and `X-Forwarded-Host` on every
-  request it passes on (and drops any `Tailscale-User-*` a client sent before adding its
-  own), but it passes on whatever `Host` the client sent; and
-- its `Host` is loopback (`127.0.0.1`, `localhost` or `[::1]`, any port), against DNS
-  rebinding.
+The list of headers a proxy adds (`server/lib/proxy-headers.mjs`) outlived that guard: the
+local-alert routes refuse a request carrying any of them, even on the socket, and a board
+write the write token refused is logged as carrying them or not (a hint, not a check). A header counts even empty: `Forwarded`, `Via`,
+`X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`,
+`Tailscale-User-Login`, `-Name` and `-Profile-Pic`, `Tailscale-Funnel-Request` and
+`Tailscale-Headers-Info`. Serve sets `X-Forwarded-For` and `X-Forwarded-Host` on every
+request it passes on (and drops any `Tailscale-User-*` a client sent before adding its
+own), but it passes on whatever `Host` the client sent, so a loopback `Host` proves
+nothing through Serve.
 
 Every poster found on 2026-11-11 posted on loopback: the README's own `curl` example and
 the `needs-you` and `PermissionDenied` hooks below. No script, launchd job or other repo
@@ -939,8 +923,8 @@ characters)` or why one was refused.
 **What keeps it narrow:**
 
 - **Local only.** The route is on the ingest socket alone (0600 in the owner's 0700
-  folder, above); the TCP port refuses it unread, like every other ingest post, whatever
-  `ingest.tcp` says. Only a process running as the owner can post.
+  folder, above); the TCP port refuses it unread, like every other ingest post. Only a
+  process running as the owner can post.
 - **Display and push only.** The message is stored as the lead's own (`from: "jarvis"`,
   kind `chat`, `meta: { routine: "<kind>" }`), and the channel's inbound stream carries
   only the owner's messages, verdicts, events and stops, so it never reaches the lead's
@@ -1103,8 +1087,7 @@ jq -n --arg title "Claude Code's login on the mini has lapsed" '{kind: "jarvis-d
 
 - **Local only, and the socket is the secret.** The route is on the ingest socket alone
   (0600 in the owner's 0700 folder, "What the ingest endpoints require" above); the TCP
-  port that Tailscale Serve shares refuses it unread, from loopback too, whatever
-  `ingest.tcp` says. A shared-secret file was the other option, as it was for the ingest
+  port that Tailscale Serve shares refuses it unread, from loopback too. A shared-secret file was the other option, as it was for the ingest
   (2026-11-12): any process that could read a 0600 token file runs as the owner and can
   open the 0600 socket as well, so a token would add a secret to keep and rotate and no
   protection. On top of that the route refuses a request that carries any header a proxy
@@ -4586,7 +4569,7 @@ and that must not reach every device on the tailnet.
 | `proactive` | object, optional | The proactive check (see "The proactive check"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. `"idle": { "enabled": true, "quietHours": true }` turns the idle wake-up on (off without it); `quietHours: false` lets it go from 22:00 to 07:00 too. The rules' numbers are constants, not config. |
 | `recover` | object, optional | Restart Jarvis from the page (see "Restart Jarvis from the page"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. Only with the chat on. What runs is fixed in code, never config. The file `~/.local/state/jarvis-os/recover-off` turns it off without a restart. |
 | `otel` | object, optional | Usage by agent from OpenTelemetry (see "Usage by agent from OpenTelemetry"): `{ "enabled": true }` opens the receiver on `127.0.0.1`; `port` (default `8323`, 1024 to 65535, not the dashboard's own) moves it. Absent is `unset`; `false` is off. A bad port, or `enabled` that isn't true or false, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `otel: listening on 127.0.0.1:<port> …` or `otel: off …`. |
-| `ingest` | object, optional | `ingest.tcp`: `"legacy"` (the default) keeps `POST /api/ingest/needs-you` on the TCP port from this machine, logged and alerted, for hooks that still post there; `"off"` leaves the ingest on its Unix socket only (see "What the ingest endpoints require"). Any other value is a `config:` line and closes the TCP route. |
+| `ingest` | no longer read | It chose whether the TCP port still took `POST /api/ingest/needs-you` during the move to the ingest socket; that route is gone (see "What the ingest endpoints require"). A copy left in config is ignored with one `config:` line at the start, whatever it holds; delete it at leisure. |
 | `hostCheck` | `"log"` \| `"enforce"`, default `"log"` | What happens to a request whose `Host` is not on that list: `log` writes one `host:` line per distinct value (the first 20) and serves it; `enforce` refuses it with 421. Run a day on `log`, read the lines, then switch. Any other value is logged as a `config:` problem and **enforces**, so a typo never leaves the check off. |
 | `plan.price` | string, optional | Plan price, shown as free text (e.g. `"$200 / month"`). Hand-entered — no API exposes it. Omit the field and the price line simply doesn't render; it is never invented. |
 | `plan.renews` | ISO date string, optional | An **anchor** renewal date, not necessarily the next one — the server rolls it forward to the next occurrence on or after today (see note below) and that resolved date drives both the RENEWS cell and the "Billing cycle · N days left" note. Hand-entered. |

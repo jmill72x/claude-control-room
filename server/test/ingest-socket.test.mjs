@@ -12,7 +12,7 @@ import { mkdtemp, mkdir, chmod, rm, stat, lstat, readFile, writeFile, unlink } f
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createIngestHandler, createHandler, INGEST_ROUTES } from '../routes.mjs';
-import { listenIngestSocket, checkSocketFile, createLegacyNotice, LEGACY_ALERT, startIngestSocket, INGEST_TRIES, INGEST_RETRY_MS, INGEST_OFF_ALERT, INGEST_LOST_ALERT } from '../lib/ingest-socket.mjs';
+import { listenIngestSocket, checkSocketFile, ingestConfigLeftover, INGEST_KEY_IGNORED, startIngestSocket, INGEST_TRIES, INGEST_RETRY_MS, INGEST_OFF_ALERT, INGEST_LOST_ALERT } from '../lib/ingest-socket.mjs';
 import { createCache } from '../cache.mjs';
 import { createNeedsYouStore } from '../lib/needs-you.mjs';
 
@@ -226,115 +226,34 @@ test('a server already answering on the path is left alone; a stale socket file 
   }
 });
 
-// ---- the TCP transition's notice ----
+// ---- the TCP route is gone (board 4f457fe5) ----
 
-test('the transition notice: a log line on the first post and at most hourly after, with the counts; an alert at most daily, for a taken post only', async () => {
-  let now = 1_800_000_000_000;
-  const logged = [];
-  const alerts = [];
-  const timers = [];
-  const notice = createLegacyNotice({ log: l => logged.push(l), alert: async m => { alerts.push(m); }, clock: () => now, setTimer: (fn, ms) => timers.push({ fn, at: now + ms }) });
-  notice('/api/ingest/needs-you');
-  await Promise.resolve(); await Promise.resolve();
-  assert.equal(logged.length, 1);
-  assert.equal(logged[0], 'ingest: 1 post to /api/ingest/needs-you over TCP, the old route, the first since the start (1 taken, 0 with a proxy header, refused, 0 refused otherwise); move the hooks to the ingest socket (README, "What the ingest endpoints require")');
-  assert.deepEqual(alerts, [LEGACY_ALERT]);
-  for (let k = 0; k < 9; k++) { now += 60e3; notice('/api/ingest/needs-you', { taken: k !== 3 && k !== 5, proxied: k === 3 }); }
-  assert.equal(logged.length, 1, 'quiet inside the hour');
-  now += 60 * 60e3;
-  notice('/api/ingest/needs-you');
-  assert.equal(logged.length, 2);
-  assert.match(logged[1], /^ingest: 10 posts to \/api\/ingest\/needs-you over TCP, the old route, since the last such line \(8 taken, 1 with a proxy header, refused, 1 refused otherwise\);/);
-  await Promise.resolve(); await Promise.resolve();
-  assert.equal(alerts.length, 1, 'one alert a day');
-  now += 24 * 60 * 60e3;
-  notice('/api/ingest/needs-you', { taken: false, proxied: true });
-  await Promise.resolve(); await Promise.resolve();
-  assert.equal(alerts.length, 1, 'a refused post never alerts: it reached nothing');
-  notice('/api/ingest/needs-you');
-  await Promise.resolve(); await Promise.resolve();
-  assert.equal(alerts.length, 2);
-  // A failing alert is heard, never thrown into the request.
-  const errors = [];
-  const failing = createLegacyNotice({ log: () => {}, alert: async () => { throw new Error('ntfy down'); }, onError: e => errors.push(e.message), setTimer: () => {} });
-  assert.doesNotThrow(() => failing('/api/ingest/needs-you'));
-  await new Promise(r => setImmediate(r));
-  assert.deepEqual(errors, ['ntfy down']);
+test('the TCP port takes no needs-you post, from this machine with no proxy header too, whatever a leftover ingest key says (the socket takes it: the first test)', async () => {
+  const body = POSTS['/api/ingest/needs-you'];
+  for (const ingest of [undefined, { tcp: 'legacy' }, { tcp: 'off' }]) {
+    const d = deps();
+    const h = createHandler({ cache: d.cache, todos: { readState: async () => ({ todos: [], revision: null }) }, config: { present: true, ...(ingest ? { ingest } : {}) }, needsYou: d.needsYou, log: d.log });
+    let read = false;
+    const req = { method: 'POST', url: '/api/ingest/needs-you', headers: { host: '127.0.0.1:8322', 'content-type': 'application/json' }, socket: { remoteAddress: '127.0.0.1' },
+      on(evt, fn) { if (evt === 'data') { read = true; fn(Buffer.from(JSON.stringify(body))); } if (evt === 'end') fn(); return req; }, destroy() {}, unpipe() {}, pause() {} };
+    const res = { statusCode: 200, headers: {}, body: '', writeHead(c, hd) { this.statusCode = c; Object.assign(this.headers, hd ?? {}); }, setHeader() {}, end(b) { this.body = b ?? ''; } };
+    await h(req, res);
+    assert.equal(res.statusCode, 403, JSON.stringify(ingest));
+    assert.match(JSON.parse(res.body).error, /Unix socket only/);
+    assert.equal(read, false, 'the body is never read');
+    assert.equal(d.needsYou.view(Date.now()).length, 0, 'nothing stored');
+    assert.equal(res.headers.Connection, 'close', 'the unread body is never drained');
+  }
 });
 
-test('the alert says something here or a forwarder posted, and points to ingest.tcp "off" (Ultron\'s 4-L2)', () => {
-  assert.match(LEGACY_ALERT, /^Something on this machine, or a forwarder, posted to the old TCP ingest/);
-  assert.match(LEGACY_ALERT, /set ingest\.tcp to "off"/);
-});
-
-test('posts held inside the hour are written when the hour ends, so a trailing post is never left unreported (Ultron\'s 4-M2)', async () => {
-  const T = 1_800_000_000_000;
-  let now = T;
-  const logged = [];
-  let timers = [];
-  const notice = createLegacyNotice({ log: l => logged.push(l), clock: () => now, setTimer: (fn, ms) => timers.push({ fn, at: now + ms }) });
-  const tick = async to => { now = to; const due = timers.filter(t => t.at <= to); timers = timers.filter(t => t.at > to); for (const t of due) await t.fn(); };
-  notice('/api/ingest/needs-you');
-  assert.equal(timers.length, 0, 'nothing held, nothing scheduled');
-  now = T + 5 * 60e3;
-  notice('/api/ingest/needs-you', { taken: false, proxied: true });
-  now = T + 7 * 60e3;
-  notice('/api/ingest/needs-you');
-  assert.equal(timers.length, 1, 'one timer for the hour, not one per post');
-  assert.equal(timers[0].at, T + 60 * 60e3, 'set for an hour after the last line');
-  await tick(T + 60 * 60e3 - 1);
-  assert.equal(logged.length, 1);
-  await tick(T + 60 * 60e3);
-  assert.equal(logged.length, 2, 'the trailing posts, written when the hour ends');
-  assert.match(logged[1], /^ingest: 2 posts to \/api\/ingest\/needs-you over TCP, the old route, since the last such line \(1 taken, 1 with a proxy header, refused, 0 refused otherwise\)/);
-  // The written line starts the next hour: a post inside it waits for its end.
-  now = T + 61 * 60e3;
-  notice('/api/ingest/needs-you');
-  assert.equal(logged.length, 2);
-  // A post that lands after the hour writes the line itself; the late timer then
-  // finds a newer line and writes nothing early.
-  now = T + 121 * 60e3;
-  notice('/api/ingest/needs-you');
-  assert.equal(logged.length, 3);
-  now = T + 122 * 60e3;
-  notice('/api/ingest/needs-you');
-  await tick(T + 122 * 60e3 + 1);
-  assert.equal(logged.length, 3, 'the stale timer wrote nothing');
-  await tick(T + 181 * 60e3);
-  assert.equal(logged.length, 4);
-  // An hour with nothing held writes nothing.
-  await tick(T + 400 * 60e3);
-  assert.equal(logged.length, 4);
-});
-
-test('the TCP handler reports every transition post, taken or refused, with whether it carried a proxy header; a notice that throws never fails the post', async () => {
-  const d = deps();
-  const seen = [];
-  const base = { cache: d.cache, todos: { readState: async () => ({ todos: [], revision: null }) }, config: { present: true }, needsYou: d.needsYou, log: d.log };
-  const mock = (headers = {}) => {
-    const raw = JSON.stringify(POSTS['/api/ingest/needs-you']);
-    const req = { method: 'POST', url: '/api/ingest/needs-you', headers: { host: '127.0.0.1:8322', 'content-type': 'application/json', ...headers }, socket: { remoteAddress: '127.0.0.1' },
-      on(evt, fn) { if (evt === 'data') fn(Buffer.from(raw)); if (evt === 'end') fn(); return req; }, destroy() {}, unpipe() {}, pause() {} };
-    const res = { statusCode: 200, headers: {}, body: '', writeHead(c, h) { this.statusCode = c; Object.assign(this.headers, h ?? {}); }, setHeader() {}, end(b) { this.body = b ?? ''; } };
-    return { req, res };
-  };
-  const h = createHandler({ ...base, onIngestTcp: (p, f) => seen.push([p, f]) });
-  let { req, res } = mock();
-  await h(req, res);
-  assert.equal(res.statusCode, 200);
-  assert.deepEqual(seen, [['/api/ingest/needs-you', { taken: true, proxied: false }]]);
-  ({ req, res } = mock({ 'x-forwarded-for': '100.64.0.9' }));
-  await h(req, res);
-  assert.equal(res.statusCode, 403);
-  assert.deepEqual(seen[1], ['/api/ingest/needs-you', { taken: false, proxied: true }], 'a refused post is counted, as refused');
-  ({ req, res } = mock({ host: 'mini.example.ts.net' }));
-  await h(req, res);
-  assert.equal(res.statusCode, 403);
-  assert.deepEqual(seen[2], ['/api/ingest/needs-you', { taken: false, proxied: false }]);
-  const throwing = createHandler({ ...base, onIngestTcp: () => { throw new Error('boom'); } });
-  ({ req, res } = mock());
-  await throwing(req, res);
-  assert.equal(res.statusCode, 200);
+test('ingestConfigLeftover: no ingest key, no line; any ingest key, whatever it holds, one fixed line that repeats none of it', () => {
+  for (const config of [{}, null, undefined, { present: true }, 'x']) assert.equal(ingestConfigLeftover(config), null, JSON.stringify(config));
+  for (const ingest of [{ tcp: 'off' }, { tcp: 'legacy' }, {}, null, 'zz-marker', ['zz-marker'], 7]) {
+    const line = ingestConfigLeftover({ ingest });
+    assert.equal(line, INGEST_KEY_IGNORED, JSON.stringify(ingest));
+    assert.ok(!line.includes('zz-marker') && !line.includes('legacy'), line);
+  }
+  assert.match(INGEST_KEY_IGNORED, /^ingest is no longer read: the TCP port takes no ingest posts/);
 });
 
 // ---- the socket at the start: tries, the alert, the umask (Ultron's 4-M1, 4-L1) ----
@@ -549,10 +468,13 @@ test('a socket that never started is never checked against a file, and alerts on
 
 // The wiring lives in server.mjs, which starts `claude -p` and can't run in a test:
 // a merge must keep it (Ultron, 11-12).
-test('server.mjs: the socket is started with retries and the off alert, and approvals are Deny-only while it is off and the TCP route closed', async () => {
+test('server.mjs: the socket is started with retries and the off alert, approvals are Deny-only while it is off, and a leftover ingest key gets its one config line', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(src, /const ingestSocket = startIngestSocket\(\{[\s\S]*?onOff: async \(_, words\) => sendAlert\(\{[^\n]*message: words,/);
-  assert.match(src, /\nconst ingestOk = \(\) => ingestSocket\.check\(\) \|\| ingestSettings\.tcp === 'legacy';\n/, 'the file is checked on each approval, first');
+  assert.match(src, /\nconst ingestOk = \(\) => ingestSocket\.check\(\);\n/, 'the file is checked on each approval, and nothing else lets the hooks in');
+  assert.match(src, /\nconst ingestLeftover = ingestConfigLeftover\(config\);\nif \(ingestLeftover\) console\.log\(`config: \$\{ingestLeftover\}`\);\n/);
+  assert.match(src, /console\.log\(`ingest: socket at \$\{ingestSocketPath\}; the TCP port takes no ingest posts`\)/, 'the start line keeps the words the log has said since 2026-11-26');
+  assert.ok(!/onIngestTcp|readIngestConfig|createLegacyNotice|ingestLegacy/.test(src), 'none of the old route\'s wiring is left');
   const approvals = src.slice(src.indexOf('approvals = createApprovals({'));
   assert.match(approvals.slice(0, approvals.indexOf('\n  });') + 1), /\n    ingestOk,?\n/, 'createApprovals gets ingestOk');
   assert.ok(!/listenIngestSocket\(/.test(src), 'no single-try start left behind');

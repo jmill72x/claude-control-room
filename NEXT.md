@@ -1885,29 +1885,15 @@ README hook entries run for real over a scratch socket under a scratch `$HOME`. 
 branch's `onBlock`, `onExact`, `onIngestTcp` and that branch's `onAckNotice`, then run the server
 suite (each branch's source test guards its own wiring).
 
-**Retiring the TCP route (board 4f457fe5): gate checked 2026-11-25, not passed.** The plan:
-once `ingest.tcp` has been `"off"` for 7 days, delete the legacy route and `lib/local-caller.mjs`.
-What the check found (read only): steps 4 and 5 above happened only halfway. The hooks are
-swapped (all six needs-you entries and the exact-command one in `~/.claude/settings.json` post
-to the socket; the swap script's backup is `settings.json.bak-20261112-110534`), and the service
-log's last TCP post is the hourly line of 2026-11-12 16:35Z (179 taken); every start since,
-through 2026-11-24 23:51Z, logs no TCP post. Nothing else calls the route: no TCP poster in the
-jarvis repo (`bin/jarvis-start`, `chat_post.py` and `routine.py` use the socket; the channel's e2e
-harness serves its own scratch ingest), in `~/Library/LaunchAgents` or in this repo outside the
-swap script and tests. But config has no `ingest` block, so `ingest.tcp` is still the default
-`"legacy"` (each start logs `ingest.tcp "legacy"`), and the 7 days have not started. **To pass:**
-Jarvis adds `"ingest": { "tcp": "off" }` to config.json and the service restarts; the start line
-then says `the TCP port takes no ingest posts`, and the gate passes 7 days after that restart.
-**What the removal must keep or move:** `PROXY_HEADERS` lives in `lib/local-caller.mjs` but the
-socket side uses it (`lib/local-alerts.mjs`'s `proxyHeaderOf`, and `local-alerts.test.mjs`), so
-it moves to its own module rather than going; `ingestOk` in server.mjs loses its `"legacy"`
-branch (it becomes the socket's `check()` alone, which is what `"off"` runs for the week);
-`createLegacyNotice`, `LEGACY_ALERT`, the ntfy title `ingestLegacy`, `LEGACY_TCP_ROUTES`,
-`readIngestConfig` and the `onIngestTcp` wiring go, and the TCP port refuses every ingest post;
-an `ingest` key left in config should then be ignored with one `config:` line, not closed or
-fatal, so Jeff's copy can drop it at leisure. Choice for that run: whether
-`deploy/swap-needs-you-hooks.py` and its test go too (a one-shot migration, done; my pick is
-yes, with the README's swap steps).
+**Retiring the TCP route (board 4f457fe5): removed, staged 2026-12-04 on `pepper/tcp-remove`;
+§76 has the details.** The steps above are history now: the legacy route, its loopback guard
+(`lib/local-caller.mjs`), the transition notice and alert, `readIngestConfig` and
+`deploy/swap-needs-you-hooks.py` are gone. The gate: the hooks moved on 2026-11-12 (the swap
+script's backup is `settings.json.bak-20261112-110534`), the last TCP post is the hourly line of
+2026-11-12 16:35Z (179 taken), the 11-25 check failed only because config had no `ingest` block
+(so `"legacy"` by default), Jarvis set `"ingest": { "tcp": "off" }` and the 2026-11-26 02:16Z
+start was the first to log `the TCP port takes no ingest posts`, and the week passed with no TCP
+post or refusal (§76).
 
 **Chat Markdown and loopback-only ingest, staged on `jos/md-ingest` (from main a82420a,
 2026-11-11), not committed, not live.** Two board items (883b96d0, 1881027f). (1) **Markdown in
@@ -7552,7 +7538,7 @@ runs on another model); an event is data either way.
 panel as it read on 12-03, the first wake-up comes 5 minutes after the restart's first
 pass that finds the board idle (quiet hours and the back-off as before).
 
-## 75. Every program by its absolute path, `claude` alone excepted; the wrapper reads node's call shapes as node does; a wider scan; an alert when the all-models weekly limit is missing (board 6deb4fa8, Ultron's M1 and three lows on §73/§74, 2026-12-03; staged 2026-12-03 on `pepper/abs-paths`, off main 596b668)
+## 75. Every program by its absolute path, `claude` alone excepted; the wrapper reads node's call shapes as node does; a wider scan; an alert when the all-models weekly limit is missing (board 6deb4fa8, Ultron's M1 and three lows on §73/§74, 2026-12-03; merged as main 20a923e, seen 2026-12-04; live state not checked)
 
 **What Ultron found (M1).** Three programs were started by bare name, through a `PATH`
 whose first two folders this user can write (`~/.local/bin`, `/opt/homebrew/bin`):
@@ -7651,3 +7637,70 @@ keychain's path) if wanted. `collectors/crons.mjs` imports `readFile` and never 
 after it: the crons panel reads as before (launchctl and plutil), and the next alert's
 ntfy push still goes (the Keychain read of the topic); a refused name would log the
 collector's error with `ERR_PROGRAM_NOT_ABSOLUTE`.
+
+## 76. The old TCP ingest route is gone: the TCP port refuses every ingest post, `PROXY_HEADERS` has its own module, a leftover `ingest` key is ignored with one line (board 4f457fe5, P3; staged 2026-12-04 on `pepper/tcp-remove`, off main 20a923e)
+
+**The gate, read from `~/Library/Logs/control-room.log` on 2026-12-04 (read only).** The
+first start to log `ingest: socket at …; the TCP port takes no ingest posts` was
+2026-11-26 02:16:52Z; all 18 starts since then, through 2026-12-04 13:32Z, log the same,
+and none logs `ingest.tcp "legacy"`. In that time the log has no `over TCP, the old route`
+line and no `ingest: refused` line at all: **0 refusals on the TCP port in the week**
+(each start logs a route's first refusal at once, so even one post would show). The last
+TCP posts are 2026-11-12 (the hourly line at 16:35Z, 179 taken, before the hooks moved;
+one refused crons post at 15:36Z; one proxied crons post on 11-11). No file under
+`~/Projects/jarvis` or `~/Library/LaunchAgents` names `8322/api/ingest`.
+
+**What changed.**
+
+- `server/lib/proxy-headers.mjs` (new) holds `PROXY_HEADERS`, now frozen, with the note on
+  what Serve adds. `lib/local-alerts.mjs` (`proxyHeaderOf`) and `lib/board-token.mjs`
+  (`boardCaller`, a log hint) import it from there; both had imported it from
+  `lib/local-caller.mjs`. The board-token user was new since the 11-25 plan.
+- `server/lib/local-caller.mjs` deleted. `routes.mjs`: `LEGACY_TCP_ROUTES`,
+  `INGEST_TCP_MODES`, `readIngestConfig`, `guardLocal` and the legacy branch go; the TCP
+  handler refuses every `INGEST_ROUTES` post unread (403, `Connection: close`, the
+  counted `on the TCP port` line). `createHandler` no longer takes `onBlock`, `onExact`,
+  `onMoved` or `onIngestTcp` (only the legacy branch used them; the socket's
+  `createIngestHandler` still takes the first three).
+- `lib/ingest-socket.mjs`: `createLegacyNotice`, `legacyLogLine`, `LEGACY_*` go; new
+  `ingestConfigLeftover(config)` and `INGEST_KEY_IGNORED`: any `ingest` key, whatever it
+  holds, gives one fixed line, and server.mjs logs it at the start as `config: ingest is
+  no longer read: the TCP port takes no ingest posts, whatever it says; the key can go`.
+  Not fatal, nothing closed: Jeff's config still has `"ingest": { "tcp": "off" }` and
+  **that key is now dead**; it can go at the next config edit.
+- `server.mjs`: `ingestOk = () => ingestSocket.check()` (what `"off"` ran all week); the
+  start line keeps its words; the ntfy title `ingestLegacy` and its `sendAlert` go.
+- `deploy/swap-needs-you-hooks.py` and `server/test/swap-needs-you-hooks.test.mjs`
+  deleted (the one-shot migration, done 11-12; my pick on 11-25, taken). The frozen
+  hook helper stays for `add-needs-you-matching.py`'s test.
+- Tests: `ingest-local.test.mjs` became `ingest-tcp.test.mjs` (every ingest route refused
+  on TCP under any leftover key, through Serve and from the tailnet too, one log line per
+  route, a real-socket run, `PROXY_HEADERS`' contents and freeze, and a scan that the old
+  names and `local-caller.mjs` are gone from server.mjs, routes.mjs and lib/). The
+  needs-you route tests in `needs-you.test.mjs` now post on `createIngestHandler` and read
+  the page on `createHandler`, as server.mjs does; the refusal-count, parity and ntfy
+  source tests follow the change. README: "What the ingest endpoints require" and the
+  config table.
+
+**Choices worth a second look.** (1) The leftover key logs on `console.log`, not
+`console.error` like the config problems: it is not wrong, only dead. (2) I kept the
+start line's exact words, so a grep for `takes no ingest posts` keeps working across the
+change. (3) `PROXY_HEADERS` frozen: no caller mutates it; a test pins it.
+
+**Verified** (2026-12-04, worktree `~/Projects/.worktrees/ccr-tcp-remove`; nothing live
+touched). Full server suite: 2275 tests, all pass, local zone and `TZ=Asia/Tokyo` (main
+had 2283: the legacy notice, swap-script and loopback-guard tests went, new TCP and
+leftover-key tests came). Main's baseline failed one test on its first run and passed on
+two reruns (the known `approvals.test.mjs` flake, §75). Mutations over a scratch copy: 11
+of 11 caught (needs-you let through on TCP, the leftover line never written, written with
+the value, written only for an object, `ingestOk` that lets a dead socket pass, the
+server's leftover line or start words changed, `PROXY_HEADERS` unfrozen or short of
+`via`, an old wiring name back in server.mjs, `onMoved` off the socket's handler). Web
+untouched.
+
+**Go-live (after C&P).** One Control Room restart (server only, no web build). After it,
+the start says `config: ingest is no longer read: …` once and `ingest: socket at …; the
+TCP port takes no ingest posts`; from the mini, `curl -s -o /dev/null -w '%{http_code}' -X
+POST http://127.0.0.1:8322/api/ingest/needs-you -H 'Content-Type: application/json' -d
+'{}'` answers 403 (it answered 403 under `"off"` too), and Needs you still opens and
+clears from the hooks over the socket.

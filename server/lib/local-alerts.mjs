@@ -22,7 +22,7 @@
 //     socket's file mode is the shared secret: a process that can open it runs as the
 //     owner and could read any token file as well (the 2026-11-12 choice of the socket
 //     over a token, lib/ingest-socket.mjs). On top of that the route refuses a request
-//     carrying any header a proxy adds (lib/local-caller.mjs, PROXY_HEADERS), so a
+//     carrying any header a proxy adds (lib/proxy-headers.mjs, PROXY_HEADERS), so a
 //     forwarder in front of the socket can't pass a tailnet request through it.
 //   - Plain text, bounded: the title is one line of at most TITLE_MAX characters, the
 //     body at most BODY_MAX, both with the hidden characters taken out
@@ -83,7 +83,7 @@
 import { createHash } from 'node:crypto';
 import { stripHiddenChars } from './hidden-chars.mjs';
 import { secretShapes } from './secret-shape.mjs';
-import { PROXY_HEADERS } from './local-caller.mjs';
+import { PROXY_HEADERS } from './proxy-headers.mjs';
 import { RECOVER_LINE } from './recover-command.mjs';
 
 export const LOCAL_ALERT_ROUTE = '/api/ingest/local-alert';

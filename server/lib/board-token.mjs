@@ -33,7 +33,7 @@ import { open, constants } from 'node:fs/promises';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { PROXY_HEADERS } from './local-caller.mjs';
+import { PROXY_HEADERS } from './proxy-headers.mjs';
 
 // Node lower-cases header names; a caller may write it `X-Board-Token`.
 export const BOARD_TOKEN_HEADER = 'x-board-token';
