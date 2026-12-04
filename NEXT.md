@@ -7406,7 +7406,7 @@ build for the chip (`cd ~/Projects/claude-control-room/web && npm run build`), i
 order: an old page ignores `boardToken`, and an old server sends none. Until the token
 file exists, the only visible change is a grey `Board token off` chip.
 
-## 73. Every program the server starts gets `xcrun_nocache=1` (part of board 434c0ddd, Ultron's H2, 2026-12-03; staged 2026-12-03 on `pepper/xcrun-nocache`, off main 1f0c936)
+## 73. Every program the server starts gets `xcrun_nocache=1` (part of board 434c0ddd, Ultron's H2, 2026-12-03; merged as main 596b668, seen 2026-12-03; live state not checked; Ultron's M1 and lows on it are §75)
 
 **What Ultron found.** `/usr/bin/python3` and `/usr/bin/git` are xcrun's shims, and the
 per-user lookup cache that tells a shim which binary to start is a file anything running
@@ -7491,7 +7491,7 @@ poster that could not start logs `discord-post failed (...)` or `push: the #pepp
 of an alert was not sent`. The plist change is optional (README "Run it as a background
 service"): it is Vision's file.
 
-## 74. The idle wake-up's weekly gate reads only the all-models limit; a model's own weekly limit is said, never a hold (Jeff, 2026-12-03, through Jarvis; staged 2026-12-03 on `pepper/xcrun-nocache` with §73)
+## 74. The idle wake-up's weekly gate reads only the all-models limit; a model's own weekly limit is said, never a hold (Jeff, 2026-12-03, through Jarvis; merged as main 596b668 with §73; its silent case now raises an alert, §75)
 
 **Why.** Jeff, 12-03: Opus runs should not stop because the Fable-only weekly limit is
 high. The live panel that afternoon read `Weekly · all models` 76% and `Weekly · Fable`
@@ -7551,3 +7551,103 @@ runs on another model); an event is data either way.
 **Go-live (after C&P).** The same Control Room restart as §73; no web build. With the
 panel as it read on 12-03, the first wake-up comes 5 minutes after the restart's first
 pass that finds the board idle (quiet hours and the back-off as before).
+
+## 75. Every program by its absolute path, `claude` alone excepted; the wrapper reads node's call shapes as node does; a wider scan; an alert when the all-models weekly limit is missing (board 6deb4fa8, Ultron's M1 and three lows on §73/§74, 2026-12-03; staged 2026-12-03 on `pepper/abs-paths`, off main 596b668)
+
+**What Ultron found (M1).** Three programs were started by bare name, through a `PATH`
+whose first two folders this user can write (`~/.local/bin`, `/opt/homebrew/bin`):
+`security` in `notify.mjs` (the ntfy topic's Keychain read, so a planted `security`
+could forge the topic), and `launchctl list` and `plutil` in `collectors/crons.mjs`.
+
+**What changed.**
+
+- **The three sites** name `/usr/bin/security`, `/bin/launchctl` and `/usr/bin/plutil`
+  (a constant at the top of each file).
+- **`lib/child-process.mjs` refuses any other program name** before a child starts:
+  `checkProgram(file)` passes an absolute path or exactly `claude` (`BY_NAME`), and
+  throws a `TypeError` with code `ERR_PROGRAM_NOT_ABSOLUTE` otherwise (`spawn` and the
+  callback `execFile` throw, the promisified one rejects, as node does for its own bad
+  arguments). Every file that starts programs already named absolute paths but for the
+  three above, so nothing live changes behaviour.
+- **Call shapes as node reads them** (Ultron's low). The old `shape()` took any
+  non-list, non-function value as the options: `execFile(f, 'a b')` ran `f` with no
+  arguments and the string's characters copied in as options. Arguments are now read by
+  position like node's (an object where the list goes is the options, a function there
+  the callback for `execFile`), a string or number where the list goes throws node's
+  `ERR_INVALID_ARG_TYPE` naming `"args"`, and options that are not a plain object (a
+  class instance, a `Map`, an array, a string) throw it naming `"options"`. A callback
+  that is not a function reaches node's own check unchanged.
+- **The scan in `test/child-process.test.mjs`** (Ultron's low): reads `.mts` and `.cts`;
+  skips `server/test`, `server/data`, `server/todos-history`, `mod/tests` (and
+  `node_modules`, `.git`) only at those paths, so a `test`, `data` or `dist` folder made
+  anywhere else is read; and fails on `process.binding`, `process._linkedBinding`,
+  `process.execve`, `process.dlopen` (dot or quoted-bracket form) and a
+  `getBuiltinModule(...)` whose argument is anything but one quoted name. A new test
+  scans every file that imports the wrapper for a program named at a call site, a quoted
+  name or a `const NAME = '...'` constant (looked up across the sources) as a call's
+  first argument, and fails on any that is neither absolute nor `claude`; it also checks
+  it sees the known sites (the three above, both `claude` launches, `ps`, `python3`).
+- **No all-models weekly limit, told** (Ultron's low on §74). A usage panel with
+  `Weekly · ` labels but none of them `Weekly · all models` raises one alert in
+  `buildAlerts` (`lib/alerts.mjs`): kind `usage`, key `usage:no-all-models-week`, fixed
+  words (`NO_ALL_MODELS_TEXT`), nothing from the panel. The notifier tells a key once
+  while it lasts; `usage` is observable when the usage panel is `ok`, so it is forgotten
+  once a current reading has the limit again, and kept while the panel can't be read. It
+  is a quoted kind (`DISCLOSED_KINDS`, its words are fixed), ntfy's title "Needs
+  attention". The page shows it as a plain alert card (chip "Alert"), no web change.
+
+**Choices worth a second look.**
+
+- **A refusal in the wrapper, not only a test.** Ultron asked for a test; a scan of
+  call sites can't follow a name through a parameter (`run(say, ...)`, `spawn(file,
+  ...)` in `runPoster`, a catalog's `program.file`), the wrapper sees every one. Both are
+  there: the scan fails the tests on a bare name written in the source, even on a path no
+  test runs; the refusal holds whatever the scan misses. The cost: a future site with a
+  bare name fails at run time (the feature errors) rather than starting the wrong
+  program.
+- **`claude` stays on `PATH`**, as the brief says: it lives where its installer puts it
+  (and updates move it). Pinning it would be a config value, not done here.
+- **Options must be plain, stricter than node** (node takes any non-array object). That
+  is the low's ask; every current caller passes a literal.
+- **`process.dlopen` and `_linkedBinding`** are flagged beside Ultron's three: both reach
+  native code without `child_process`. The scan is a review aid for code written here,
+  not a wall against hostile code (a destructured `const { binding } = process` passes).
+- **The alert only for "weekly limits, none for all models"**, as the low says. A panel
+  with no weekly line at all also holds the wake-up as `usage-not-current` and raises
+  nothing; the parser already fails the whole panel on a limit line whose format drifted
+  (`LOOKS_LIKE_LIMIT_RE`), so that case shows as a usage panel error.
+
+**Found, not changed.** `notify.mjs`'s `security find-generic-password` names no keychain
+file, so it searches the user's keychain search list; `vapid-store.mjs` names the login
+keychain's file on every call for that reason. A keychain added to the search list ahead
+of the login one could answer first. Low; a one-line follow-up (pass the login
+keychain's path) if wanted. `collectors/crons.mjs` imports `readFile` and never uses it
+(oxlint warns; older than this branch).
+
+**Verified** (2026-12-03, in the worktree and a scratch copy; nothing live touched).
+- The full server suite: 2283 tests, all pass in the local zone; with `TZ=Asia/Tokyo`
+  2282 passed and one failed in `approvals.test.mjs` ("each request logs which paired
+  devices had the chat open"), a flake older than this branch: on an export of main
+  596b668 that file failed 1 or 2 of 63 in 3 of 12 runs, in both zones (it and "a card
+  answered somewhere else closes on the open page"). Web untouched.
+- Mutation runs over a scratch copy: 39 rows over the three sites back to bare or
+  relative names (quoted and through their constants), `ps` and `PYTHON` bare, every
+  part of `checkProgram` and `shape()`, the alert's condition and words, and its
+  disclosure, observability and ntfy title: all caught but one, a callback check of my
+  own that node's execFile already makes (removed). Then 14 planted files: a `.mts` and a
+  `.cts` naming `child_process`, `test`/`data`/`tests`/`dist` folders outside the known
+  paths, `process.binding`, `process.execve`, a built `getBuiltinModule` name and a bare
+  `osascript` through the wrapper, all caught; a plain `getBuiltinModule('node:fs')`
+  passes, as it should.
+
+- The three paths exist on the mini (`/usr/bin/security`, `/bin/launchctl`,
+  `/usr/bin/plutil`), and none of the three names is in `~/.local/bin` or
+  `/opt/homebrew/bin` today, so the service most likely ran these same binaries before
+(the live plist's `PATH` was not read).
+
+**Not verified:** the live service. Nothing new runs on a schedule.
+
+**Go-live (after C&P).** One Control Room restart (server only, no web build). Checks
+after it: the crons panel reads as before (launchctl and plutil), and the next alert's
+ntfy push still goes (the Keychain read of the topic); a refused name would log the
+collector's error with `ERR_PROGRAM_NOT_ABSOLUTE`.

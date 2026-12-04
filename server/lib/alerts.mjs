@@ -1,5 +1,10 @@
 import { needsYouAlerts } from './needs-you.mjs';
 import { basisWords } from './pace.mjs';
+import { WEEKLY_PREFIX, WEEKLY_ALL } from './limit-warnings.mjs';
+
+// The usage panel has weekly limits but not the all-models one (buildAlerts).
+export const NO_ALL_MODELS_KEY = 'usage:no-all-models-week';
+export const NO_ALL_MODELS_TEXT = 'The usage panel shows weekly limits but none for all models, so the idle wake-up holds until one is read';
 
 const DAY = 24 * 3600 * 1000;
 // Three quarters of the board's save cap.
@@ -75,6 +80,17 @@ export function buildAlerts(snapshot, config, now = Date.now()) {
         key: `projection:${limit.label}`
       });
     }
+  }
+
+  // Weekly limits on the panel, but none of them the one for all models (board
+  // 6deb4fa8, Ultron's low on 12-03's gate): only that one holds or frees the idle
+  // wake-up (lib/proactive.mjs, idleCheck), so without it the wake-up holds every pass
+  // and says only "usage not current" in the log. Most likely /usage renamed it. One
+  // key while it lasts, so it is told once; fixed words, no label from the panel.
+  const limits = Array.isArray(snapshot.usage?.data?.limits) ? snapshot.usage.data.limits : [];
+  const weekly = limits.filter(l => typeof l?.label === 'string' && l.label.startsWith(WEEKLY_PREFIX));
+  if (weekly.length > 0 && !weekly.some(l => l.label === WEEKLY_ALL)) {
+    alerts.push({ text: NO_ALL_MODELS_TEXT, kind: 'usage', key: NO_ALL_MODELS_KEY });
   }
 
   // The board's size against its save cap (routes.mjs, BOARD_MAX_BODY). A PUT

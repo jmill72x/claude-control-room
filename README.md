@@ -744,6 +744,17 @@ launches, `security`, `ps`, `launchctl`, `plutil`, `say` and `sips` ran without 
   server's own plus the variable. An empty environment (`say`, `sips`) stays empty but
   for it. **To start a program from new code, import `spawn` or `execFile` from that
   file**, never from `node:child_process`.
+- **Every program by its absolute path, `claude` alone excepted** (board 6deb4fa8,
+  Ultron's M1, 2026-12-03). The service's `PATH` starts with folders this user can write
+  (`~/.local/bin`, `/opt/homebrew/bin`), so a bare `security` would run whatever was
+  planted there first, and a forged one could choose the ntfy topic. The wrapper refuses
+  any other name before a child starts (`ERR_PROGRAM_NOT_ABSOLUTE`: thrown by `spawn`
+  and the callback `execFile`, a rejection from the promisified one). `claude` is found
+  through `PATH` on purpose: it lives where its own installer puts it. The same wrapper
+  refuses node's call shapes it can't read as node does (a string where the argument
+  list goes, options that are not a plain object, a callback that is not a function)
+  with node's `ERR_INVALID_ARG_TYPE`, where before it read a string as options and ran
+  the program with no arguments.
 - **The #pepper poster** (`runPoster` in `notify.mjs`) now gets the short environment
   the other Python programs get (`HOME`, `PATH`, `TMPDIR`, `USER`, `LOGNAME`, `LANG`,
   `LC_*` and the variable), no longer the whole of this service's: discord-post's first
@@ -758,7 +769,13 @@ launches, `security`, `ps`, `launchctl`, `plutil`, `say` and `sips` ran without 
 `server/test/child-process.test.mjs` holds all four: it scans the source for any other
 file naming `node:child_process` (or `node:cluster`), reads the variable back from real
 children started every way the two functions can be called, and checks the poster's and
-`claude`'s environments and the template. Not covered: a variable that moves the shim
+`claude`'s environments and the template. Since board 6deb4fa8 it also holds the
+absolute-path rule (the wrapper's refusal in every call shape, and a scan of every file
+that starts programs for a quoted name, or a `const NAME = '...'` string, as a call's
+first argument), reads `.mts` and `.cts` too, skips test and data folders only at their
+known paths (`server/test`, `server/data`, `server/todos-history`, `mod/tests`), and
+fails on `process.binding`, `process.execve`, `process.dlopen` or a `getBuiltinModule`
+name built at run time. Not covered: a variable that moves the shim
 set in the service's own environment (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`), which
 only the plist could set; the short environment drops those for the Python programs.
 
@@ -3507,7 +3524,11 @@ in that pass:
    model 95%, and the wake-up was held as `week-high`). One at 90% or over, at 100% too,
    is only said in the wake-up, so the lead starts runs on another model. With no
    all-models limit read, usage can't tell (`usage-not-current`), whatever the models'
-   own limits say.
+   own limits say. Since board 6deb4fa8, a panel with weekly limits but none of them
+   `Weekly · all models` (most likely /usage renamed it) also raises one alert, kind
+   `usage`, key `usage:no-all-models-week`, in fixed words: told once while it lasts
+   (the page, #pepper, ntfy as "Needs attention"), forgotten when a current reading has
+   the limit again (`lib/alerts.mjs`), so the hold is not only a log line.
 3. **There is work**: the board file holds an open item (`idea` or `doing`) with no `ask`.
 4. **It has lasted 5 minutes** from the first pass that found it, so the moment between
    one run's end and the lead starting the next is not idle.
@@ -4753,7 +4774,7 @@ run sheet's line in a terminal, and a limit's or a credit grant's label came fro
 
 **What `#pepper` gets.**
 
-Only five kinds of alert are quoted in full — everything else is counted, never
+Only six kinds of alert are quoted in full — everything else is counted, never
 quoted:
 
 | kind | pushed as |
@@ -4763,6 +4784,7 @@ quoted:
 | `projection` | full text — e.g. `Weekly · all models projected to reach 140% by reset at the last 24 h rate` |
 | `credits` | full text — e.g. `Promotional credit expires in 12 days` |
 | `board` | full text — e.g. `The board is at 78% of its save limit`; it is built from two numbers, never from an item |
+| `usage` | full text, fixed words with nothing from the panel — `The usage panel shows weekly limits but none for all models, so the idle wake-up holds until one is read` (board 6deb4fa8; "The idle wake-up" below). ntfy's title is "Needs attention" |
 | `cron` | **counted, never quoted** — `1 job failed — open the dashboard for detail`. A launchd job's verdict is job-status's when it answers (`crons[]` above) |
 | `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. Never for the NAS, whose watch pages on every change itself, and never for this server |
 | heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart waits for your tap: Needs you on the Control Room.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
@@ -4771,7 +4793,7 @@ quoted:
 Each counted kind goes out as its own message, so a new failure of one kind doesn't
 repeat another.
 
-This is an **allowlist**, deliberately: only the five kinds above are named as safe to
+This is an **allowlist**, deliberately: only the six kinds above are named as safe to
 quote. A kind that is missing, misspelled, or added later by someone who has not read
 this rule is counted rather than disclosed, so the failure mode of a future mistake is
 over-redaction, not a private name leaving the machine. Cron alerts never include a job

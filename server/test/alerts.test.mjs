@@ -109,7 +109,7 @@ test('no projection alert when the window length is unknown', () => {
 });
 
 test('a limit with no pace object at all is handled', () => {
-  const limits = [{ label: 'Weekly · Opus', pct: 10 }];
+  const limits = [{ label: 'Weekly · all models', pct: 10 }, { label: 'Weekly · Opus', pct: 10 }];
   assert.deepEqual(buildAlerts(snapshotWith(limits), { warnThreshold: 85 }, Date.now()), []);
 });
 
@@ -303,4 +303,29 @@ test('a cron alert carries since (lastRunAt) and nextRunAt from its source, null
 test('a service alert carries since (downSince)', () => {
   const alerts = buildAlerts(healthEnv([svc('launchd', 'Tunnel', 'down', NOW - DAY)]), {}, NOW);
   assert.equal(alerts[0].since, NOW - DAY);
+});
+
+// Board 6deb4fa8 (Ultron's low, 12-03): only the all-models weekly limit holds or frees
+// the idle wake-up, so a panel with weekly limits but not that one holds it silently.
+test('weekly limits without the all-models one raise one usage alert in fixed words', async () => {
+  const { NO_ALL_MODELS_KEY, NO_ALL_MODELS_TEXT } = await import('../lib/alerts.mjs');
+  const usage = limits => buildAlerts(snapshotWith(limits), { warnThreshold: 85 }, NOW).filter(a => a.kind === 'usage');
+  const session = { label: 'Current session', pct: 10 };
+  const renamed = [session, { label: 'Weekly · every model', pct: 40 }, { label: 'Weekly · Fable <b>', pct: 20 }];
+  assert.deepEqual(usage(renamed), [{ text: NO_ALL_MODELS_TEXT, kind: 'usage', key: NO_ALL_MODELS_KEY }], 'one alert, however many weekly limits');
+  assert.equal(NO_ALL_MODELS_KEY, 'usage:no-all-models-week');
+  assert.ok(!/every model|Fable|%/.test(NO_ALL_MODELS_TEXT), 'nothing from the panel in the words');
+  assert.deepEqual(usage([{ label: 'Weekly · Fable', pct: 95 }]), [{ text: NO_ALL_MODELS_TEXT, kind: 'usage', key: NO_ALL_MODELS_KEY }], 'a model\'s own limit alone');
+  // Not raised: the all-models limit is there (at any percent, any place in the list),
+  // or no weekly limit at all (not what this alert says), or no usage reading.
+  assert.deepEqual(usage([session, { label: 'Weekly · Fable', pct: 95 }, { label: 'Weekly · all models', pct: 0 }]), []);
+  assert.deepEqual(usage([{ label: 'Weekly · all models', pct: 50 }]), []);
+  assert.deepEqual(usage([session]), []);
+  assert.deepEqual(usage([]), []);
+  assert.deepEqual(usage([{ label: 'Weekly all models', pct: 5 }, { label: null, pct: 1 }]), [], 'only a label that starts "Weekly · " is a weekly limit');
+  assert.deepEqual(buildAlerts({ crons: { data: [] } }, {}, NOW), []);
+  assert.deepEqual(buildAlerts({ usage: { status: 'ok', data: { limits: 'no list' } } }, {}, NOW), []);
+  // A near-miss name is not the all-models one.
+  assert.equal(usage([{ label: 'Weekly · All models', pct: 5 }]).length, 1);
+  assert.equal(usage([{ label: 'Weekly · all models ', pct: 5 }]).length, 1);
 });

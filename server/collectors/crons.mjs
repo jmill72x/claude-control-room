@@ -9,10 +9,15 @@ const exec = promisify(execFile);
 const AGENTS_DIR = join(homedir(), 'Library', 'LaunchAgents');
 const SKIP = /^com\.(apple|google|openai)\./;
 
-const runLaunchctl = async () => (await exec('launchctl', ['list'], { timeout: 30000 })).stdout;
+// Both by their full paths (board 6deb4fa8): the PATH starts with folders this user
+// can write, so a bare name could start a planted program.
+const LAUNCHCTL = '/bin/launchctl';
+const PLUTIL = '/usr/bin/plutil';
+
+const runLaunchctl = async () => (await exec(LAUNCHCTL, ['list'], { timeout: 30000 })).stdout;
 
 async function readPlist(path) {
-  const { stdout } = await exec('plutil', ['-convert', 'json', '-o', '-', path], { timeout: 15000 });
+  const { stdout } = await exec(PLUTIL, ['-convert', 'json', '-o', '-', path], { timeout: 15000 });
   return JSON.parse(stdout);
 }
 

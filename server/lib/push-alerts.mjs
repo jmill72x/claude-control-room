@@ -5,7 +5,7 @@ import { NTFY } from './ntfy-note.mjs';
 // Each entry's ntfy title (lib/ntfy-note.mjs): ntfy gets that title in fixed words and
 // nothing of the message, whatever the kind (board 704e981b). The rules below decide
 // what #pepper gets.
-const DISCLOSED_NTFY = { limit: NTFY.limit, projection: NTFY.limit, credits: NTFY.credits, board: NTFY.board };
+const DISCLOSED_NTFY = { limit: NTFY.limit, projection: NTFY.limit, credits: NTFY.credits, board: NTFY.board, usage: NTFY.other };
 const COUNTED_NTFY = { cron: NTFY.jobs, service: NTFY.services, 'needs-you': NTFY.waiting, other: NTFY.other };
 
 // What may leave this machine, and what may not.
@@ -19,8 +19,9 @@ const COUNTED_NTFY = { cron: NTFY.jobs, service: NTFY.services, 'needs-you': NTF
 // is missing, misspelled, or added later by someone who has not read this — so
 // the failure mode of a future mistake would be disclosure to a third party.
 // Anything not named here is counted, never quoted. The board's alert is built
-// from two numbers alone (lib/alerts.mjs), so its percent can go out as written.
-const DISCLOSED_KINDS = new Set(['limit', 'projection', 'credits', 'board']);
+// from two numbers alone (lib/alerts.mjs), so its percent can go out as written, and
+// the usage alert (no all-models weekly limit on the panel) is fixed words only.
+const DISCLOSED_KINDS = new Set(['limit', 'projection', 'credits', 'board', 'usage']);
 
 // How a count of each counted kind is said: "1 job failed", "2 services are
 // down". Any other kind is an item that needs attention. Each kind goes out as
@@ -95,7 +96,7 @@ export function observableSources(snapshot) {
   const status = k => snapshot?.[k]?.status;
   const ok = k => status(k) === 'ok';
   return new Set([
-    ...(ok('usage') ? ['limit', 'projection', LIMIT_STEP] : []),
+    ...(ok('usage') ? ['limit', 'projection', LIMIT_STEP, 'usage'] : []),
     ...(ok('crons') ? ['cron:launchd'] : []),
     ...(ok('ingestCrons') ? ['cron:ingest'] : []),
     ...(ok('board') ? ['board'] : []),

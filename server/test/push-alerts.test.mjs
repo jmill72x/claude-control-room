@@ -89,7 +89,7 @@ test('an alert with no key is dropped rather than pushed unkeyed', () => {
 });
 
 test('observableSources reports usage-backed keys only when the usage panel is ok', () => {
-  assert.deepEqual([...observableSources({ usage: { status: 'ok' } })].sort(), ['credits', 'limit', 'limit-step', 'needs-you', 'projection']);
+  assert.deepEqual([...observableSources({ usage: { status: 'ok' } })].sort(), ['credits', 'limit', 'limit-step', 'needs-you', 'projection', 'usage']);
   assert.deepEqual([...observableSources({ usage: { status: 'stale' } })].sort(), ['credits', 'needs-you']);
 });
 
@@ -236,4 +236,18 @@ test('a told limit warning with no reset in its key is kept for five hours from 
   assert.deepEqual(prune({ [KEY]: told }, [{ key: KEY }], usage, told + FIVE_HOURS), { [KEY]: told }, 'still raised: kept as any alert is');
   assert.deepEqual(prune({ [KEY]: told }, [], usage), {}, 'without a time, the plain rule');
   for (const odd of ['yesterday', null, { at: told }, String(told), true]) assert.deepEqual(prune({ [KEY]: odd }, [], usage, told + 1), {}, 'a value that is no time keeps nothing');
+});
+
+test('the usage alert (no all-models weekly limit) goes out once, in its fixed words, and is forgotten once the panel has the limit again', async () => {
+  const { buildAlerts, NO_ALL_MODELS_KEY, NO_ALL_MODELS_TEXT } = await import('../lib/alerts.mjs');
+  const { NTFY } = await import('../lib/ntfy-note.mjs');
+  const snap = limits => ({ usage: { status: 'ok', data: { limits } } });
+  const raised = buildAlerts(snap([{ label: 'Weekly · Fable', pct: 40 }]), {}, Date.now());
+  assert.deepEqual(pushableFrom(raised), [{ keys: [NO_ALL_MODELS_KEY], title: 'Control Room', message: NO_ALL_MODELS_TEXT, ntfyTitle: NTFY.other }]);
+  assert.deepEqual(newKeys(raised, {}), [NO_ALL_MODELS_KEY]);
+  assert.deepEqual(newKeys(raised, { [NO_ALL_MODELS_KEY]: 1 }), [], 'told once while it lasts');
+  // Kept while the panel can't be read, forgotten when it reads with the limit back.
+  assert.deepEqual(prune({ [NO_ALL_MODELS_KEY]: 1 }, [], observableSources({ usage: { status: 'stale' } })), { [NO_ALL_MODELS_KEY]: 1 });
+  const back = buildAlerts(snap([{ label: 'Weekly · all models', pct: 40 }]), {}, Date.now());
+  assert.deepEqual(prune({ [NO_ALL_MODELS_KEY]: 1 }, back, observableSources({ usage: { status: 'ok' } })), {});
 });

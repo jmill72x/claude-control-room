@@ -10,10 +10,13 @@ const exec = promisify(execFile);
 
 // The topic is the only access control on free ntfy.sh, so it lives in Keychain
 // rather than in this public repo. Its own entry, not the one another project
-// uses: a leaked topic should cost one service, not both.
+// uses: a leaked topic should cost one service, not both. `security` by its full path
+// (board 6deb4fa8): the PATH starts with folders this user can write, and a planted
+// `security` there could hand back a topic of its choosing.
+const SECURITY = '/usr/bin/security';
 export async function getTopic({ run } = {}) {
   const call = run ?? (async () => {
-    const { stdout } = await exec('security', [
+    const { stdout } = await exec(SECURITY, [
       'find-generic-password', '-a', 'claude-control-room', '-s', 'ntfy-topic', '-w'
     ]);
     return stdout;

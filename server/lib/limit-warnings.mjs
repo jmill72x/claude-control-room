@@ -38,9 +38,9 @@ export const WINDOW_GRID_MIN = 10;
 export const KIND = 'limit-step';
 
 const SESSION_LABEL = 'Current session';
-const WEEKLY_PREFIX = 'Weekly · ';
+export const WEEKLY_PREFIX = 'Weekly · ';
 // The weekly limit that covers every model: at 100% the lead stops, whatever he runs on.
-const WEEKLY_ALL = 'Weekly · all models';
+export const WEEKLY_ALL = 'Weekly · all models';
 // What a weekly limit covers, as it may appear in a warning: "all models" or a model's
 // name, plain ASCII and short. Anything else from the panel is said as "one model".
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9 .-]{0,23}$/;
