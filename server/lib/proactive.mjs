@@ -24,6 +24,7 @@ import { isDueDate } from '../todos.mjs';
 import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE, IDLE_MODELS_MAX } from './proactive-text.mjs';
 import { REPO_NAME } from './to-push.mjs';
 import { waitWords } from './approval-wait.mjs';
+import { readGate } from './usage-gate.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const CHECK_EVERY_MS = 5 * MIN;
@@ -331,20 +332,15 @@ export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   if (own) return { state: 'approval-wait', wait: own, now };
   const sub = waits[0] ?? null;
 
-  const limits = usage?.status === 'ok' && Array.isArray(usage.data?.limits) ? usage.data.limits : null;
-  const session = limits?.find(l => ruleFor(l?.label)?.name === 'session');
-  if (!finite(session?.pct)) return { state: 'usage-not-current' };
+  // The panel as the gate reads it (lib/usage-gate.mjs, readGate), the same reading the
+  // usage-gate alert says when it holds here (lib/alerts.mjs).
+  const gate = readGate(usage);
+  if (gate.state === 'not-read' || gate.state === 'no-session') return { state: 'usage-not-current' };
+  const { session } = gate;
   if (session.pct >= IDLE.sessionPct) return { state: 'session-high', pct: session.pct };
-  // `full` marks the weekly limit whose 100% stops the lead: the one for all models.
-  let all = null;
-  const models = [];
-  for (const l of limits) {
-    const rule = ruleFor(l?.label);
-    if (!rule || rule.name === 'session' || !finite(l.pct)) continue;
-    if (rule.full === 'weekly') { if (all === null || l.pct > all.pct) all = { name: rule.name, pct: l.pct }; }
-    else if (l.pct >= IDLE.weekPct) models.push({ name: rule.name, pct: Math.round(l.pct) });
-  }
-  if (all === null) return { state: 'usage-not-current' };
+  if (gate.state !== 'ok') return { state: 'usage-not-current' };
+  const { all } = gate;
+  const models = gate.models.filter(m => m.pct >= IDLE.weekPct).map(m => ({ name: m.name, pct: Math.round(m.pct) }));
   if (all.pct >= IDLE.weekPct) return { state: 'week-high', limit: all };
 
   if (!Array.isArray(todos)) return { state: 'board-unreadable' };

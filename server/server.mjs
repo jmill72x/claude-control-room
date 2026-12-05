@@ -39,7 +39,8 @@ import { createAckNotices } from './lib/ack-notice-limit.mjs';
 import { createTodoStore } from './todos.mjs';
 import { createAckStore } from './acks.mjs';
 import { loadConfig } from './lib/config.mjs';
-import { createHandler, createIngestHandler, BOARD_MAX_BODY } from './routes.mjs';
+import { createHandler, createIngestHandler, BOARD_MAX_BODY, INGEST_ROUTES } from './routes.mjs';
+import { createIngestRefusalAlert } from './lib/ingest-refusal-alert.mjs';
 import { startIngestSocket, ingestConfigLeftover } from './lib/ingest-socket.mjs';
 import { createWatchdog } from './lib/watchdog.mjs';
 import { readAllowedHosts, allowedHostSet, withHostGuard } from './lib/host-guard.mjs';
@@ -604,6 +605,12 @@ const api = createHandler({
   cache, todos, config, acks: ackStore, needsYou, localAlerts, boardAuth,
   // Each write the token's check refused, by kind: counted into one event an hour.
   onBoardRefusal: kind => events?.board('write-refused', { reason: kind }),
+  // Each ingest post the TCP port refused (board 01c73164, Ultron's 12-04 L1): one alert
+  // a day at most, #pepper the words and ntfy its fixed title (lib/ingest-refusal-alert.mjs).
+  onIngestRefusal: createIngestRefusalAlert({
+    routes: INGEST_ROUTES,
+    send: async words => sendAlert({ topic: await getTopic(), title: 'Control Room', message: words, ntfyTitle: NTFY.ingestRefused })
+  }),
   // `approvalWaits` in /api/dashboard: the Now tab's approval waits (pageApprovalWaits).
   approvalWaits: now => pageApprovalWaits(now),
   // Each ack and renewal (lib/acks.mjs, ackNotice; notify.mjs, sendAckPepper and

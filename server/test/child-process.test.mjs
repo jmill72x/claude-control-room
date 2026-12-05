@@ -247,6 +247,40 @@ test('options that are not a plain object are refused, not copied into something
   for (const cb of ['x', 7, {}]) assert.throws(() => execFile(ENV, [], {}, cb), { code: 'ERR_INVALID_ARG_TYPE', message: /"callback"/ });
 });
 
+// Board 01c73164 (Ultron's low, 12-03): a shell would read the command line itself and
+// find names through PATH, so the absolute path would no longer say what runs.
+test('a shell option is refused in every form, before any child starts; false or unset runs with no shell', async () => {
+  const run = promisify(execFile);
+  const ECHO = '/bin/echo';
+  // A shell would expand this; with none, echo prints it as it is.
+  const word = '$HOME';
+  for (const shell of [true, '/bin/sh', '/bin/zsh', 1, 'true', {}]) {
+    const options = { shell };
+    assert.throws(() => spawn(ECHO, [word], options), { code: 'ERR_SHELL_REFUSED' }, JSON.stringify(shell));
+    assert.throws(() => spawn(ECHO, options), { code: 'ERR_SHELL_REFUSED' }, 'options where the list goes');
+    assert.throws(() => execFile(ECHO, [word], options, () => assert.fail('no child')), { code: 'ERR_SHELL_REFUSED' });
+    await assert.rejects(run(ECHO, [word], options), { code: 'ERR_SHELL_REFUSED' });
+  }
+  // The message names the value's type, never a long string.
+  assert.throws(() => spawn(ECHO, [], { shell: true }), { message: /without a shell.*type boolean/ });
+  // A shell node would not act on (false, or a falsy value node takes: node's own test),
+  // or none at all, starts the program itself. (A falsy number node refuses itself.)
+  for (const options of [{ shell: false }, { shell: undefined }, { shell: '' }, { shell: null }, {}, undefined, null]) {
+    assert.equal((await run(ECHO, [word], options)).stdout, `${word}\n`, JSON.stringify(options));
+  }
+  // A shell on the prototype is refused when options are given. With none, node 26
+  // itself ignores it (it copies options onto a null prototype): checked here so a node
+  // that reads it again shows up.
+  Object.prototype.shell = true;
+  try {
+    assert.throws(() => spawn(ECHO, [word], {}), { code: 'ERR_SHELL_REFUSED' });
+    assert.equal((await run(ECHO, [word])).stdout, `${word}\n`);
+    assert.equal((await spawned(ECHO, [word])).out, `${word}\n`);
+  } finally {
+    delete Object.prototype.shell;
+  }
+});
+
 // The guard for call sites still to come. A file that never names node:child_process
 // (or node:cluster, which starts processes through it) can start a program only
 // through lib/child-process.mjs, which always adds the variable. Folders are skipped
@@ -262,6 +296,13 @@ const STARTS_PROGRAMS = /child_process|node:cluster|['"`]cluster['"`]/;
 // forms; this is a review aid for code written here, not a wall against hostile code.
 const RAW_PROCESS = /\bprocess\s*(?:\.\s*|\[\s*['"`])(?:binding|_linkedBinding|execve|dlopen)\b/;
 const BUILT_NAME = /\bgetBuiltinModule\s*\((?!\s*(['"])[\w:/.-]*\1\s*\))/;
+// The same through the module loaders (board 01c73164, Ultron's low of 12-03): an
+// import() given anything but one plain quoted name (`import('child_' + 'process')`,
+// `import(name)`, a template), and createRequire in any form, since the require it makes
+// takes a name built at run time. An empty `import()` (as prose in a comment says it)
+// and `import.meta` are not calls with a name.
+const BUILT_IMPORT = /\bimport\s*\((?!\s*\))(?!\s*(['"])[\w:/.@-]*\1\s*\))/;
+const CREATE_REQUIRE = /\bcreateRequire\b/;
 
 function sources(dir, out = []) {
   for (const name of readdirSync(dir)) {
@@ -284,6 +325,10 @@ test('the scan reads .mts and .cts, skips test and data folders only at their kn
   for (const src of ['process.env.binding', 'process.execPath', 'processes.binding(x)', 'process.exitCode']) assert.ok(!RAW_PROCESS.test(src), src);
   for (const src of ["process.getBuiltinModule('child_' + 'process')", 'process.getBuiltinModule(name)', 'getBuiltinModule(`node:${m}`)', 'getBuiltinModule(`node:fs`)', 'getBuiltinModule( x )']) assert.ok(BUILT_NAME.test(src), src);
   for (const src of ["process.getBuiltinModule('node:fs')", 'getBuiltinModule("path")', "getBuiltinModule( 'node:fs/promises' )"]) assert.ok(!BUILT_NAME.test(src), src);
+  for (const src of ["await import('child_' + 'process')", 'import(name)', 'import(`node:${m}`)', 'import(`./lib/x.mjs`)', 'import( x )', "import('node:fs', { with: {} })", "import ('a' + b)", 'import(\n  name\n)']) assert.ok(BUILT_IMPORT.test(src), src);
+  for (const src of ["await import('./lib/chat-speech.mjs')", "import('node:readline/promises')", 'import( "@scope/pkg" )', 'a dynamic `import()` in a try/catch', 'import.meta.url', "import { x } from 'y'", 'reimport(x)']) assert.ok(!BUILT_IMPORT.test(src), src);
+  for (const src of ["createRequire(import.meta.url)('child_' + 'process')", "import { createRequire } from 'node:module'", 'module.createRequire(p)']) assert.ok(CREATE_REQUIRE.test(src), src);
+  for (const src of ['require("x")', 'createRequired', 'notcreateRequire']) assert.ok(!CREATE_REQUIRE.test(src), src);
 });
 
 test('only lib/child-process.mjs names node:child_process; everything else starts programs through it', () => {
@@ -296,11 +341,11 @@ test('only lib/child-process.mjs names node:child_process; everything else start
     const rel = relative(REPO, path);
     seen.add(rel);
     if (STARTS_PROGRAMS.test(text)) naming.push(rel);
-    if (RAW_PROCESS.test(text) || BUILT_NAME.test(text)) raw.push(rel);
+    if (RAW_PROCESS.test(text) || BUILT_NAME.test(text) || BUILT_IMPORT.test(text) || CREATE_REQUIRE.test(text)) raw.push(rel);
     if (WRAPPER_IMPORT.test(text)) through.push(rel);
   }
   assert.deepEqual(naming, ['server/lib/child-process.mjs'], 'start programs with spawn or execFile from server/lib/child-process.mjs, never node:child_process itself');
-  assert.deepEqual(raw, [], 'no process.binding, execve, dlopen or run-time getBuiltinModule name outside the tests');
+  assert.deepEqual(raw, [], 'no process.binding, execve, dlopen, createRequire, or getBuiltinModule or import() of a run-time name outside the tests');
   // The scan really reads the tree: every root, and the files known to start programs.
   assert.ok(seen.size > 100, `only ${seen.size} source files read`);
   // (deploy/ holds Python and a plist today: scanned, nothing to read.)

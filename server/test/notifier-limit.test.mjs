@@ -8,13 +8,16 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runNotifier, entrySender, readLimitState, LIMIT_STATE } from '../collectors/notifier.mjs';
 import { REPEAT_MS, dailyMax, DEVICE_RETRIES, NO_RESET_KEEP_MS } from '../lib/limit-warnings.mjs';
+import { realPanel } from './helpers/real-panel.mjs';
 
 const DAILY_MAX = dailyMax('Current session');
 
 // The told keys in a store, without the limit warnings' own entry.
 const toldKeys = store => Object.keys(store).filter(k => k !== LIMIT_STATE);
 
-const okUsage = limits => ({ status: 'ok', data: { limits } });
+// A real panel's session and all-models lines, each unless the test gives its own
+// (test/helpers/real-panel.mjs), so the usage-gate alert stays out of these.
+const okUsage = limits => ({ status: 'ok', data: { limits: realPanel(limits) } });
 const base = limits => ({
   crons: { status: 'ok', data: [] }, ingestCrons: { status: 'ok', data: [] },
   usage: okUsage(limits)
@@ -358,7 +361,9 @@ test('the kept state is read strictly: anything not in shape is dropped, and wit
   // weekly window outlasts the list of tellings.
   const weekKey = `limit-step:Weekly · all models:90:${at(2026, 10, 23, 19, 0)}`;
   const owing = harness({ [weekKey]: now - 25 * 3600e3, [LIMIT_STATE]: { told: [{ at: now - 25 * 3600e3, label: 'Weekly · all models', step: 90 }], owed: { [weekKey]: { passes: 1, missed: ['aa'] } } } });
-  await runNotifier({ snapshot: sessionAt(10), config: cfg85, now, ...owing });
+  // The week read at 50%: still in its window (a reading under RESET_BELOW_PCT would be a
+  // reset, which forgets the key; the real panel's filler line is 1%).
+  await runNotifier({ snapshot: base([{ label: 'Current session', pct: 10, resetsAt: iso(W1) }, { label: 'Weekly · all models', pct: 50 }]), config: cfg85, now, ...owing });
   assert.deepEqual(owing.store[LIMIT_STATE], { told: [], owed: { [weekKey]: { passes: 1, missed: ['aa'], at: 0 } }, out: {}, back: null });
 });
 

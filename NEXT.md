@@ -7538,7 +7538,7 @@ runs on another model); an event is data either way.
 panel as it read on 12-03, the first wake-up comes 5 minutes after the restart's first
 pass that finds the board idle (quiet hours and the back-off as before).
 
-## 75. Every program by its absolute path, `claude` alone excepted; the wrapper reads node's call shapes as node does; a wider scan; an alert when the all-models weekly limit is missing (board 6deb4fa8, Ultron's M1 and three lows on §73/§74, 2026-12-03; merged as main 20a923e, seen 2026-12-04; live state not checked)
+## 75. Every program by its absolute path, `claude` alone excepted; the wrapper reads node's call shapes as node does; a wider scan; an alert when the all-models weekly limit is missing (board 6deb4fa8, Ultron's M1 and three lows on §73/§74, 2026-12-03; merged as main 20a923e, seen 2026-12-04; live since the 2026-12-04 restarts; Ultron's six lows on it, and the flake below, are §77)
 
 **What Ultron found (M1).** Three programs were started by bare name, through a `PATH`
 whose first two folders this user can write (`~/.local/bin`, `/opt/homebrew/bin`):
@@ -7638,7 +7638,7 @@ after it: the crons panel reads as before (launchctl and plutil), and the next a
 ntfy push still goes (the Keychain read of the topic); a refused name would log the
 collector's error with `ERR_PROGRAM_NOT_ABSOLUTE`.
 
-## 76. The old TCP ingest route is gone: the TCP port refuses every ingest post, `PROXY_HEADERS` has its own module, a leftover `ingest` key is ignored with one line (board 4f457fe5, P3; staged 2026-12-04 on `pepper/tcp-remove`, off main 20a923e)
+## 76. The old TCP ingest route is gone: the TCP port refuses every ingest post, `PROXY_HEADERS` has its own module, a leftover `ingest` key is ignored with one line (board 4f457fe5, P3; merged as main c1cd973, live since the Control Room restart at 2026-12-04 14:41:59Z, read in the log; Ultron GO, his four lows are §77)
 
 **The gate, read from `~/Library/Logs/control-room.log` on 2026-12-04 (read only).** The
 first start to log `ingest: socket at …; the TCP port takes no ingest posts` was
@@ -7666,8 +7666,9 @@ one refused crons post at 15:36Z; one proxied crons post on 11-11). No file unde
   `ingestConfigLeftover(config)` and `INGEST_KEY_IGNORED`: any `ingest` key, whatever it
   holds, gives one fixed line, and server.mjs logs it at the start as `config: ingest is
   no longer read: the TCP port takes no ingest posts, whatever it says; the key can go`.
-  Not fatal, nothing closed: Jeff's config still has `"ingest": { "tcp": "off" }` and
-  **that key is now dead**; it can go at the next config edit.
+  Not fatal, nothing closed: Jeff's config still has `"ingest": { "tcp": "off" }`. Dead
+  to this code, but **keep it until at least 2026-12-18** as the rollback guard (§77,
+  Ultron's L2): code from before this reads no key as `"legacy"`.
 - `server.mjs`: `ingestOk = () => ingestSocket.check()` (what `"off"` ran all week); the
   start line keeps its words; the ntfy title `ingestLegacy` and its `sendAlert` go.
 - `deploy/swap-needs-you-hooks.py` and `server/test/swap-needs-you-hooks.test.mjs`
@@ -7704,3 +7705,102 @@ TCP port takes no ingest posts`; from the mini, `curl -s -o /dev/null -w '%{http
 POST http://127.0.0.1:8322/api/ingest/needs-you -H 'Content-Type: application/json' -d
 '{}'` answers 403 (it answered 403 under `"off"` too), and Needs you still opens and
 clears from the hooks over the socket.
+
+**Went live** at the 2026-12-04 14:41:59Z restart (both start lines in the log). One
+refused post followed at 14:42:10Z (`/api/ingest/needs-you`, from this machine), most
+likely that curl check; none since, as of 2026-12-05.
+
+## 77. The 12-03/12-04 lows bundle: the usage alert on the gate's own reading with a kind of its own, no shell, a wider loader scan, the topic from the login Keychain, `.claude/` ignored, the approvals flake, and the TCP refusal told (board 01c73164, P3; Ultron's lows on §75 and §76; staged 2026-12-05 on `jos/lows-1205`, off main c1cd973)
+
+**What changed.**
+
+- **The usage alert is the gate's own condition** (§75's L1). New `server/lib/usage-gate.mjs`:
+  `readGate(usage)` is how the idle gate reads the panel (`not-read`, `no-session`,
+  `no-all-models`, `ok` with session, all-models and the models' own), and
+  `lib/proactive.mjs` `idleCheck` now calls it instead of reading the limits itself
+  (same states, same order). `gateAlert(usage)` raises the alert from that same reading,
+  so it is raised exactly when the gate holds on a panel read this pass, a test holds
+  that across ten panels. New: a panel with a session line and no weekly line at all is
+  told (`usage:no-all-models-week`, the key told before, so a live one is not told
+  again), and so is one with no session line (`usage:no-session`; a renamed "Current
+  session" line is dropped as silently as a renamed week). Not raised while the panel is
+  not current (its own error says so).
+- **Its own kind** (§75's L3): `usage-gate`. `lib/push-alerts.mjs` no longer discloses
+  kind `usage`; an alert of kind `usage-gate` goes out as `GATE_WORDS[key]` (frozen, fixed
+  words), never its own text, and only for its two keys; anything else of that kind, or
+  of the old `usage` kind, is counted ("1 item needs attention").
+- `lib/alerts.mjs`: a null entry or a non-array list in the usage limits no longer
+  throws (it would have taken every alert down; my 12-03 note).
+- **No shell** (§75's L2): `lib/child-process.mjs` refuses a truthy `shell` (own or
+  inherited) with `ERR_SHELL_REFUSED` in all three call forms, before any child starts.
+  Node 26 itself refuses a number for `shell` and ignores an inherited one (it copies
+  options onto a null prototype), so the first draft's `shell: false` in every copy was
+  an equivalent mutant and went.
+- **Loader scan** (§75's L4): `test/child-process.test.mjs` fails on `import(` given
+  anything but one plain quoted name, and on `createRequire` in any form. An empty
+  `import()` (prose in a comment) and `import.meta` pass. No file in the tree uses
+  either today. The scan's `QUOTED_FIRST` still needs a literal `[` after a quoted
+  program name (Ultron noted it; not in the brief; the run-time refusal is the guard).
+- **The ntfy topic from the login Keychain** (§75's L5): `notify.mjs` `getTopic` names
+  `~/Library/Keychains/login.keychain-db` (vapid-store's `LOGIN_KEYCHAIN`) as the last
+  argument; `run(file, args)` is now the seam, so a test sees the arguments. Live effect:
+  none today, since no `ntfy-topic` item exists in any keychain on the mini (looked up by
+  attributes, no secret read), so ntfy stays off as before. README's one-time setup line
+  now names the login Keychain.
+- **`.gitignore` has `.claude/`** (§75's L6, §76's L4), with a `git check-ignore` test.
+  The two 11-11 worktrees under the main checkout's `.claude/worktrees/` are already gone
+  (the folder is empty since 2026-12-04 09:42); their branches `jos/polish` and
+  `jos/events` remain, both merged into main. Removing the empty folder and the branches
+  is a delete: listed for Jeff, not done.
+- **The approvals.test flake** (§75): `each request logs which paired devices had the
+  chat open` (and its neighbour `a card answered somewhere else closes on the open page`)
+  slept a fixed 60 ms for the page streams to join before opening a request. Under load
+  the stream joined later, and the request opened "with no page open". `pageStream` now
+  has `.opened`, settled by the stream's first bytes (the server joins the stream in the
+  same tick it writes them), and both tests await it. Shown on a `git archive` of main
+  with a 100 ms delay put in the stream route: the old tests fail with the 12-03 message,
+  the new ones pass.
+- **A refused TCP ingest post is told** (§76's L1): new `server/lib/ingest-refusal-alert.mjs`,
+  one alert a day at most (from the first, per process), fixed words naming the route
+  (checked against `INGEST_ROUTES`) and whether a proxy brought it; #pepper the words,
+  ntfy the new title "Ingest post refused". `routes.mjs` hands each refusal to
+  `onIngestRefusal({ route, proxied })`, not awaited, a failure logged once until one
+  works; `server.mjs` wires it (a source test holds the line).
+- **A proxied refusal has its own reason** (§76's L3): `on the TCP port through a proxy
+  (it carried <header name>; …)`, counted apart from `on the TCP port`. A tailnet
+  address with no proxy header reads as this machine (Serve always adds one).
+- **The `ingest` key is the rollback guard** (§76's L2): README ("What the ingest
+  endpoints require" and the config table) and §76 now say keep `"ingest": { "tcp":
+  "off" }` until at least 2026-12-18; code from before §76 reads no key as `"legacy"`.
+  Nothing deleted.
+- Tests: `test/helpers/real-panel.mjs` adds a real panel's session and all-models lines
+  (at 1%, only when a test gave none) to the usage fixtures of alerts, notifier,
+  notifier-limit, notifier-limit-full, limit-early-reset, limit-hardening, collectors and
+  acks, so the new alert stays out of tests about other things. One notifier-limit case
+  ("a debt whose key is still told is kept") now reads the week at 50%: the filler's 1%
+  would read as a reset and forget the key.
+
+**Found, not changed.** `~/.claude/settings.json.bak-20261112-110534` (Ultron's named
+backup) no longer exists. Two older ones still post the hooks to the TCP port, five hooks
+each: `~/.claude/settings.json.bak-20261111-165651` and `…-20261111-203047` (counted with
+`grep -c`, nothing else read). Restoring either now raises the new alert; deleting them is
+Vision's, with Jeff's OK.
+
+**Verified** (2026-12-05, worktree `~/Projects/.worktrees/ccr-lows-1205`; nothing live
+touched, no server started). Server suite 2288 tests, all pass, local zone and
+`TZ=Asia/Tokyo` (main 2275); web suite 429, all pass. Mutations over a scratch copy: 49
+rows, 44 caught on the first pass; of the five missed, the `shell: false` copy was
+equivalent (removed), the truthy rule replaced the first draft's and its four variants
+are caught, the failure-flag reset got a test and is caught, the scan line removed on a
+clean tree is equivalent (four planted files, in server/lib, bin, mod and web/src, are
+caught), and a plain quoted `import('./x.mjs')` passes as meant. approvals.test: 12 runs
+beside a full-suite run each, alternating UTC and New York: 63 of 63 every time, and all
+12 full suites beside them passed 2288 of 2288 (main failed it in 3 of 12 on 12-03).
+
+**Go-live (after C&P).** One Control Room restart (server only, no web build). After it:
+the start lines as before (and still the one `config: ingest is no longer read` line,
+expected until the key goes after 2026-12-18); the usage panel's alert strip unchanged
+(a real panel has both lines); a `curl` POST to the TCP needs-you route still answers
+403, and now also posts one #pepper alert ("The Control Room's TCP port refused a post
+to /api/ingest/needs-you from this machine. …"), so make that check once and expect the
+post.

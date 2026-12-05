@@ -1752,18 +1752,33 @@ test('with the ingest socket off and no TCP route for needs-you, every request i
 // ---- parity with the relay, and cards answered elsewhere, through the routes ----
 
 // One page stream, read for `ms`: its events as [name, data].
-const pageStream = (env, cookie, ms = 150) => new Promise((resolve, reject) => {
-  const q = request({ host: '127.0.0.1', port: env.port, method: 'GET', path: '/api/chat/stream', headers: { cookie } }, res => {
-    let text = '';
-    res.on('data', c => { text += c; });
-    setTimeout(() => {
-      q.destroy();
-      resolve(text.split('\n\n').map(b => { const name = /^event: (.+)$/m.exec(b)?.[1]; const data = /^data: (.+)$/m.exec(b)?.[1]; return name && data ? [name, JSON.parse(data)] : null; }).filter(Boolean));
-    }, ms);
+// A page's stream, read for `ms` after it answers; settles with its events. `.opened`
+// settles once the first bytes arrive: the server joins a stream to its list in the same
+// tick it writes them (lib/chat-routes.mjs), so from then on the stream is counted and
+// sent every event. A test that acts "while a page is open" awaits it; a fixed sleep
+// before acting flaked under a loaded machine (board 01c73164: the stream had not joined
+// yet, so a request opened "with no page open").
+const pageStream = (env, cookie, ms = 150) => {
+  let opened;
+  const openedP = new Promise(r => { opened = r; });
+  const done = new Promise((resolve, reject) => {
+    const q = request({ host: '127.0.0.1', port: env.port, method: 'GET', path: '/api/chat/stream', headers: { cookie } }, res => {
+      let text = '';
+      res.on('data', c => { text += c; opened(); });
+      setTimeout(() => {
+        q.destroy();
+        resolve(text.split('\n\n').map(b => { const name = /^event: (.+)$/m.exec(b)?.[1]; const data = /^data: (.+)$/m.exec(b)?.[1]; return name && data ? [name, JSON.parse(data)] : null; }).filter(Boolean));
+      }, ms);
+    });
+    q.on('error', err => (err.code === 'ECONNRESET' ? undefined : reject(err)));
+    q.end();
   });
-  q.on('error', err => (err.code === 'ECONNRESET' ? undefined : reject(err)));
-  q.end();
-});
+  // A stream that never sends still settles `.opened` when it ends, so the test fails on
+  // its own assertion, not the runner's timeout.
+  done.then(() => opened(), () => opened());
+  done.opened = openedP;
+  return done;
+};
 const status = async (env, cookie) => (await call({ port: env.port, path: '/api/chat/status', headers: { host: PAGE_HOST, cookie } })).json;
 
 test('parity (chat.approvalsRules "parity"): a Bash command of any shape and a write anywhere get Allow from an approver; a classifier block opens no window; hidden characters, a device with no mark, the hash and the kill file still hold', async () => {
@@ -1835,7 +1850,7 @@ test('a card answered somewhere else closes on the open page, a later tap on it 
   try {
     await env.mark('phone', true);
     const live = pageStream(env, env.phone, 300);
-    await new Promise(r => setTimeout(r, 60));
+    await live.opened;
     await env.open('abcde');
     env.clock.t += 5000;
     const seqBefore = env.store.seq;
@@ -1872,7 +1887,7 @@ test('each request logs which paired devices had the chat open when it opened, o
     assert.equal(env.routeLogs.at(-1), 'chat: request abcde opened with no page open on the chat (a push goes to each device that takes one)');
     const live = pageStream(env, env.ipad, 250);
     const second = pageStream(env, env.ipad, 250);
-    await new Promise(r => setTimeout(r, 60));
+    await Promise.all([live.opened, second.opened]);
     await env.open('fghij');
     assert.equal(env.routeLogs.at(-1), 'chat: request fghij opened with the chat open on ipad', 'a device with two streams is named once');
     await Promise.all([live, second]);

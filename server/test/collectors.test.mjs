@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { collectUsage, runUsageCli } from '../collectors/usage.mjs';
 import { collectPlan } from '../collectors/plan.mjs';
 import { buildAlerts } from '../lib/alerts.mjs';
+import { realPanel } from './helpers/real-panel.mjs';
 
 const USAGE_TEXT = `Current session: 24% used · resets Aug 5 at 12:09pm (America/New_York)
 Current week (all models): 5% used · resets Aug 10 at 8pm (America/New_York)
@@ -85,7 +86,7 @@ test('collectPlan rejects JSON with no subscriptionType rather than returning a 
 test('alerts fire for a failing cron', () => {
   const snapshot = {
     crons: { status: 'ok', data: [{ name: 'nightly-sync', ok: false, last: 'Failed · 429' }] },
-    usage: { status: 'ok', data: { limits: [] } }
+    usage: { status: 'ok', data: { limits: realPanel([]) } }
   };
   const alerts = buildAlerts(snapshot, { warnThreshold: 85 }, Date.now());
   assert.equal(alerts.length, 1);
@@ -147,7 +148,9 @@ test('collectUsage works without a history store injected', async () => {
 test('no alerts when everything is healthy', () => {
   const snapshot = {
     crons: { status: 'ok', data: [{ name: 'ok-job', ok: true }] },
-    usage: { status: 'ok', data: { limits: [{ label: 'Current session', pct: 10 }] } }
+    // A real panel (test/helpers/real-panel.mjs): without its all-models line the
+    // usage-gate alert would join (lib/usage-gate.mjs).
+    usage: { status: 'ok', data: { limits: realPanel([{ label: 'Current session', pct: 10 }]) } }
   };
   assert.deepEqual(buildAlerts(snapshot, { warnThreshold: 85 }, Date.now()), []);
 });

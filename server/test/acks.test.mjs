@@ -17,6 +17,8 @@ import { createHandler, ACK_WRITES_PER_MINUTE } from '../routes.mjs';
 import { createAckNoticeLimiter, createAckNotices } from '../lib/ack-notice-limit.mjs';
 import { ntfyNote } from '../lib/ntfy-note.mjs';
 import { runNotifier } from '../collectors/notifier.mjs';
+// A real panel's session and all-models lines, so the usage-gate alert stays out.
+import { realPanel } from './helpers/real-panel.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
 const NOW = 1794380000000;
@@ -361,7 +363,7 @@ const deps = (store = memoryStore()) => {
     jobs: { status: 'ok', error: null, list: [{ name: 'friday', schedule: 'Fridays, 16:45', state: 'failed', reason: 'log 270 h old' }] },
     services: [{ key: 'launchd:Tunnel', kind: 'launchd', name: 'Tunnel', state: 'down', downSince: Date.now() - HOUR }]
   });
-  cache.set('usage', { limits: [{ label: 'Weekly', pct: 90 }] });
+  cache.set('usage', { limits: realPanel([{ label: 'Weekly', pct: 90 }]) });
   const todos = { readState: async () => ({ todos: [], revision: null }), save: async l => ({ todos: l, revision: null }) };
   const logged = [];
   return { cache, todos, config: { warnThreshold: 85, showAlertBanner: true, present: true }, acks: store, log: line => logged.push(line), logged, store };
@@ -545,7 +547,7 @@ test('an acked alert is not pushed, and when its ack lapses with the condition l
     writeSent: async next => { for (const k of Object.keys(store)) delete store[k]; Object.assign(store, next); },
     send: async msg => { sent.push(msg); return { sent: true }; }
   };
-  const snapshot = { crons: { status: 'ok', data: [failedCron] }, ingestCrons: { status: 'ok', data: [] }, usage: { status: 'ok', data: { limits: [] } } };
+  const snapshot = { crons: { status: 'ok', data: [failedCron] }, ingestCrons: { status: 'ok', data: [] }, usage: { status: 'ok', data: { limits: realPanel([]) } } };
   const cfg = { warnThreshold: 85 };
   const a = ack({ at: NOW, until: NOW + DAY });
 
@@ -573,7 +575,7 @@ test('a fresh ack on a brand-new failure still never covers a later run of the s
     writeSent: async next => { for (const k of Object.keys(store)) delete store[k]; Object.assign(store, next); },
     send: async msg => { sent.push(msg); return { sent: true }; }
   };
-  const snap = lastRunAt => ({ crons: { status: 'ok', data: [{ ...failedCron, lastRunAt }] }, ingestCrons: { status: 'ok', data: [] }, usage: { status: 'ok', data: { limits: [] } } });
+  const snap = lastRunAt => ({ crons: { status: 'ok', data: [{ ...failedCron, lastRunAt }] }, ingestCrons: { status: 'ok', data: [] }, usage: { status: 'ok', data: { limits: realPanel([]) } } });
   const a = ack({ at: NOW, until: NOW + 7 * DAY });
   await runNotifier({ snapshot: snap(SINCE), config: {}, now: NOW, acks: [a], ...h });
   assert.equal(sent.length, 0);

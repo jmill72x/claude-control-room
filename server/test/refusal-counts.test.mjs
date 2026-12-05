@@ -130,18 +130,19 @@ test('over the TCP handler: repeated refusals are counted and logged hourly, and
   });
   const body = { name: SECRET, hook_event_name: 'Notification', session_id: 'a1b2c3d4-0000-4000-8000-000000000009', notification_type: 'permission_prompt' };
   for (let k = 0; k < 4; k++) assert.equal((await post(h, '/api/ingest/crons', [body])).statusCode, 403);
-  // Since the old route went (board 4f457fe5), needs-you has one reason on this port,
-  // from this machine, through Serve or from the tailnet alike.
+  // Since board 01c73164 (Ultron's L3 of 12-04), a post through a proxy (Serve) has a
+  // reason of its own; one from a tailnet address with no proxy header is this machine's.
   for (let k = 0; k < 3; k++) assert.equal((await post(h, '/api/ingest/needs-you', body, VIA_SERVE)).statusCode, 403);
   for (let k = 0; k < 2; k++) assert.equal((await post(h, '/api/ingest/needs-you', body, {}, '100.64.0.9')).statusCode, 403);
   assert.equal((await post(h, '/api/ingest/needs-you', body)).statusCode, 403);
   let lines = logged.filter(l => l.startsWith('ingest:'));
-  assert.equal(lines.length, 2, lines.join('\n'));
+  assert.equal(lines.length, 3, lines.join('\n'));
   t.advance(HOUR); t.run();
   lines = logged.filter(l => l.startsWith('ingest:'));
-  assert.deepEqual(lines.slice(2).sort(), [
+  assert.deepEqual(lines.slice(3).sort(), [
     'ingest: refused 3 more posts to /api/ingest/crons on the TCP port since the last such line (4 since the start)',
-    'ingest: refused 5 more posts to /api/ingest/needs-you on the TCP port since the last such line (6 since the start)'
+    'ingest: refused 2 more posts to /api/ingest/needs-you on the TCP port through a proxy since the last such line (3 since the start)',
+    'ingest: refused 2 more posts to /api/ingest/needs-you on the TCP port since the last such line (3 since the start)'
   ].sort());
   for (const l of logged) {
     for (const value of [SECRET, 'owner@example.com', '100.64.0.9', SERVE_HOST, 'a1b2c3d4', 'Bearer', 'permission_prompt']) {

@@ -754,7 +754,10 @@ launches, `security`, `ps`, `launchctl`, `plutil`, `say` and `sips` ran without 
   refuses node's call shapes it can't read as node does (a string where the argument
   list goes, options that are not a plain object, a callback that is not a function)
   with node's `ERR_INVALID_ARG_TYPE`, where before it read a string as options and ran
-  the program with no arguments.
+  the program with no arguments. **No shell** (board 01c73164, Ultron's low of
+  2026-12-03): a `shell` option node would act on (any truthy value), own or inherited,
+  is refused before a child starts (`ERR_SHELL_REFUSED`). With a shell, `/bin/sh` would read the joined command line and find
+  names through `PATH`, so the absolute path would no longer say what runs.
 - **The #pepper poster** (`runPoster` in `notify.mjs`) now gets the short environment
   the other Python programs get (`HOME`, `PATH`, `TMPDIR`, `USER`, `LOGNAME`, `LANG`,
   `LC_*` and the variable), no longer the whole of this service's: discord-post's first
@@ -774,8 +777,9 @@ absolute-path rule (the wrapper's refusal in every call shape, and a scan of eve
 that starts programs for a quoted name, or a `const NAME = '...'` string, as a call's
 first argument), reads `.mts` and `.cts` too, skips test and data folders only at their
 known paths (`server/test`, `server/data`, `server/todos-history`, `mod/tests`), and
-fails on `process.binding`, `process.execve`, `process.dlopen` or a `getBuiltinModule`
-name built at run time. Not covered: a variable that moves the shim
+fails on `process.binding`, `process.execve`, `process.dlopen`, a `getBuiltinModule`
+or `import()` given anything but one plain quoted name, and `createRequire` in any form
+(the require it makes takes a name built at run time; board 01c73164). Not covered: a variable that moves the shim
 set in the service's own environment (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`), which
 only the plist could set; the short environment drops those for the Python programs.
 
@@ -838,8 +842,26 @@ the route was closed in config on 2026-11-26, and after a week with no post to i
 route, its guard (`lib/local-caller.mjs`), its hourly log line and daily alert, and the
 one-off script that moved the hooks were removed. An `ingest` key left in config is
 ignored, with one line at the start (`config: ingest is no longer read: the TCP port
-takes no ingest posts, whatever it says; the key can go`); delete it whenever you next
-edit config.
+takes no ingest posts, whatever it says; the key can go`).
+
+**Keep that key through the rollback window (Ultron's L2 of 2026-12-04, board 01c73164).**
+The removal went live at the 2026-12-04 14:41Z restart. Code from before it (main
+20a923e and older) reads a config with no `ingest` key as `"legacy"`, which reopens
+`POST /api/ingest/needs-you` on the TCP port to callers on this machine. So while a
+rollback to that code is still a real option, `"ingest": { "tcp": "off" }` is what keeps
+one safe: leave it in config until at least 2026-12-18 (two weeks), and delete it at the
+first config edit after that. The one `config:` line a start logs until then is expected.
+
+A post to an ingest route on the TCP port now also raises one alert a day at most
+(`server/lib/ingest-refusal-alert.mjs`, board 01c73164, Ultron's L1): #pepper gets fixed
+words naming the route and whether it came through a proxy, ntfy the title "Ingest post
+refused". Every ingest post belongs on the socket, so such a post means a hook or script
+points at the old place, and what it carries (a Needs-you wait, a PermissionDenied block)
+is lost until it is moved. One way that happens: restoring a `~/.claude/settings.json`
+backup from before 2026-11-12, whose hooks still post to the port. A post through a proxy
+(a header from the list below) is logged with its own reason, `on the TCP port through a
+proxy (it carried <header name>; …)`, so a tailnet caller is told apart from one on this
+machine.
 
 The list of headers a proxy adds (`server/lib/proxy-headers.mjs`) outlived that guard: the
 local-alert routes refuse a request carrying any of them, even on the socket, and a board
@@ -3507,11 +3529,15 @@ in that pass:
    model 95%, and the wake-up was held as `week-high`). One at 90% or over, at 100% too,
    is only said in the wake-up, so the lead starts runs on another model. With no
    all-models limit read, usage can't tell (`usage-not-current`), whatever the models'
-   own limits say. Since board 6deb4fa8, a panel with weekly limits but none of them
-   `Weekly · all models` (most likely /usage renamed it) also raises one alert, kind
-   `usage`, key `usage:no-all-models-week`, in fixed words: told once while it lasts
-   (the page, #pepper, ntfy as "Needs attention"), forgotten when a current reading has
-   the limit again (`lib/alerts.mjs`), so the hold is not only a log line.
+   own limits say. A panel read this pass that the gate can't use raises one alert
+   (boards 6deb4fa8 and 01c73164), so the hold is not only a log line: key
+   `usage:no-all-models-week` when it has a session limit but no `Weekly · all models`
+   (a model's own, or no weekly line at all: most likely /usage renamed it), key
+   `usage:no-session` when it has no session limit. The gate and the alert read the panel
+   through one function (`lib/usage-gate.mjs`, `readGate`), so the alert is raised
+   exactly when the gate holds on it. Kind `usage-gate`, fixed words; told once while it
+   lasts (the page, #pepper, ntfy as "Needs attention"), forgotten when a current reading
+   has the limit again.
 3. **There is work**: the board file holds an open item (`idea` or `doing`) with no `ask`.
 4. **It has lasted 5 minutes** from the first pass that found it, so the moment between
    one run's end and the lead starting the next is not idle.
@@ -4569,7 +4595,7 @@ and that must not reach every device on the tailnet.
 | `proactive` | object, optional | The proactive check (see "The proactive check"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. `"idle": { "enabled": true, "quietHours": true }` turns the idle wake-up on (off without it); `quietHours: false` lets it go from 22:00 to 07:00 too. The rules' numbers are constants, not config. |
 | `recover` | object, optional | Restart Jarvis from the page (see "Restart Jarvis from the page"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. Only with the chat on. What runs is fixed in code, never config. The file `~/.local/state/jarvis-os/recover-off` turns it off without a restart. |
 | `otel` | object, optional | Usage by agent from OpenTelemetry (see "Usage by agent from OpenTelemetry"): `{ "enabled": true }` opens the receiver on `127.0.0.1`; `port` (default `8323`, 1024 to 65535, not the dashboard's own) moves it. Absent is `unset`; `false` is off. A bad port, or `enabled` that isn't true or false, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `otel: listening on 127.0.0.1:<port> …` or `otel: off …`. |
-| `ingest` | no longer read | It chose whether the TCP port still took `POST /api/ingest/needs-you` during the move to the ingest socket; that route is gone (see "What the ingest endpoints require"). A copy left in config is ignored with one `config:` line at the start, whatever it holds; delete it at leisure. |
+| `ingest` | no longer read | It chose whether the TCP port still took `POST /api/ingest/needs-you` during the move to the ingest socket; that route is gone (see "What the ingest endpoints require"). A copy left in config is ignored with one `config:` line at the start, whatever it holds. Keep `{ "tcp": "off" }` until at least 2026-12-18 as a rollback guard (code from before the removal reads no key as `"legacy"`), then delete it (see "What the ingest endpoints require"). |
 | `hostCheck` | `"log"` \| `"enforce"`, default `"log"` | What happens to a request whose `Host` is not on that list: `log` writes one `host:` line per distinct value (the first 20) and serves it; `enforce` refuses it with 421. Run a day on `log`, read the lines, then switch. Any other value is logged as a `config:` problem and **enforces**, so a typo never leaves the check off. |
 | `plan.price` | string, optional | Plan price, shown as free text (e.g. `"$200 / month"`). Hand-entered — no API exposes it. Omit the field and the price line simply doesn't render; it is never invented. |
 | `plan.renews` | ISO date string, optional | An **anchor** renewal date, not necessarily the next one — the server rolls it forward to the next occurrence on or after today (see note below) and that resolved date drives both the RENEWS cell and the "Billing cycle · N days left" note. Hand-entered. |
@@ -4741,8 +4767,8 @@ header and a priority, and no other header (no Click, Actions or Attach). The ti
 plain names of what happened, never an order: `Claude usage limit`, `Jarvis at a usage
 limit`, `Claude credits`, `Board nearly full`, `Jarvis down`, `Job failure`, `Service down`,
 `Waiting on you`, `Needs attention`, `Missed runs`, `Missed-run heal needs a look`, `Server
-restart waiting`, `Server restart needs a look`, `Ingest socket off`, `Old ingest route
-used`, `Chat security event`, `Alert acknowledged`, `Acknowledgement renewed`, `Ack notices
+restart waiting`, `Server restart needs a look`, `Ingest socket off`, `Ingest post
+refused`, `Chat security event`, `Alert acknowledged`, `Acknowledgement renewed`, `Ack notices
 paused until tomorrow`. A title not on the list goes as `Control Room alert`. No number or
 label goes either: a limit's percent, a credit grant's label, a count. `publish` in
 `server/notify.mjs` is the only code that posts to ntfy and takes no text at all
@@ -4767,7 +4793,7 @@ quoted:
 | `projection` | full text — e.g. `Weekly · all models projected to reach 140% by reset at the last 24 h rate` |
 | `credits` | full text — e.g. `Promotional credit expires in 12 days` |
 | `board` | full text — e.g. `The board is at 78% of its save limit`; it is built from two numbers, never from an item |
-| `usage` | full text, fixed words with nothing from the panel — `The usage panel shows weekly limits but none for all models, so the idle wake-up holds until one is read` (board 6deb4fa8; "The idle wake-up" below). ntfy's title is "Needs attention" |
+| `usage-gate` | said by its key alone, never the alert's own text: `The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read` (`usage:no-all-models-week`) or `The usage panel has no session limit, so the idle wake-up holds until one is read` (`usage:no-session`); an alert of this kind with any other key is only counted (boards 6deb4fa8, 01c73164; `lib/usage-gate.mjs`, `GATE_WORDS`; "The idle wake-up" below). ntfy's title is "Needs attention" |
 | `cron` | **counted, never quoted** — `1 job failed — open the dashboard for detail`. A launchd job's verdict is job-status's when it answers (`crons[]` above) |
 | `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. Never for the NAS, whose watch pages on every change itself, and never for this server |
 | heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart waits for your tap: Needs you on the Control Room.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
@@ -4943,8 +4969,12 @@ heard. Two more lines close that gap (board 1e2d7926, Ultron's 11-19 M5; the cod
 **One-time setup** — the topic lives in Keychain, never in this public repo:
 
 ```bash
-security add-generic-password -a claude-control-room -s ntfy-topic -w 'your-topic-here'
+security add-generic-password -a claude-control-room -s ntfy-topic -w 'your-topic-here' ~/Library/Keychains/login.keychain-db
 ```
+
+The server reads the topic from the login Keychain's file by name (`getTopic` in
+`notify.mjs`, board 01c73164), not from the first keychain in the search list, so an item
+in any other keychain is not read.
 
 Pick something long and random — it is the only thing standing between the topic and
 anyone who guesses or brute-forces it — and don't reuse a topic from another service:

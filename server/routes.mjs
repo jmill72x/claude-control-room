@@ -377,7 +377,11 @@ export function createIngestHandler(deps) {
 // ('none', 'wrong' or 'broken') and nothing of the request (server.mjs makes a
 // rate-limited Control Room event of them); it is not awaited, and a failure is logged
 // once until it works again.
-export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, log = console.log, onAckNotice = null, loops = null, clock = () => Date.now(), setTimer = undefined }) {
+// `onIngestRefusal({ route, proxied })` hears each ingest post this port refused (the
+// route, and whether a proxy header came with it; nothing of the request else): server.mjs
+// turns it into one alert a day (lib/ingest-refusal-alert.mjs). Same contract as
+// `onBoardRefusal`: not awaited, a failure logged once until it works again.
+export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, clock = () => Date.now(), setTimer = undefined }) {
   const emptyLoops = (status, why) => ({ status, why, open: [], quiet: [], held: [], recent: [], weeks: [], generatedAt: Date.now() });
   // A view that throws must not take /api/dashboard down with it (Ultron's L5, 11-13): the
   // panel says the view failed, and the log says so once until it works again.
@@ -436,6 +440,17 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
     throw refused;
   };
   const SOCKET_ONLY = 'the ingest takes posts on its Unix socket only (README, "What the ingest endpoints require")';
+  // Each refused ingest post, as its route and whether it came through a proxy, for the
+  // day-limited alert (lib/ingest-refusal-alert.mjs; server.mjs). Not awaited, so the
+  // refusal's answer never waits on a send; a failure is logged once until one works.
+  let ingestNoticeFailed = false;
+  const noteIngestRefusal = (route, proxied) => {
+    if (!onIngestRefusal) return;
+    Promise.resolve().then(() => onIngestRefusal({ route, proxied })).then(() => { ingestNoticeFailed = false; }, err => {
+      if (!ingestNoticeFailed) log(`ingest: a refused post's alert failed (${err?.code ?? err?.name ?? 'error'}); the refusals are still logged`);
+      ingestNoticeFailed = true;
+    });
+  };
 
   // The board's write token (lib/board-token.mjs; board aa307679): first on every board
   // write route, before the origin and content-type rules, so a write the token refuses
@@ -712,8 +727,14 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
       }
 
       // The ingest lives on its socket (createIngestHandler). Here every ingest post is
-      // refused unread, from this machine too, and a GET falls through to the 404.
+      // refused unread, from this machine too, and a GET falls through to the 404. One
+      // that came through a proxy (Serve, from the tailnet) has a reason of its own, so
+      // the log tells the two apart (board 01c73164, Ultron's L3 of 12-04); the line names
+      // the header, never its value. Each refusal is also handed to `onIngestRefusal`.
       if (req.method === 'POST' && INGEST_ROUTES.has(path)) {
+        const proxy = proxyHeaderOf(req);
+        noteIngestRefusal(path, proxy !== null);
+        if (proxy !== null) refuse(path, 'on the TCP port through a proxy', `ingest: refused a post to ${path} on the TCP port through a proxy (it carried ${proxy}; the ingest takes posts on its Unix socket only)`, SOCKET_ONLY);
         refuse(path, 'on the TCP port', `ingest: refused a post to ${path} on the TCP port (the ingest takes posts on its Unix socket only)`, SOCKET_ONLY);
       }
 

@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { runNotifier, readLimitState, LIMIT_STATE } from '../collectors/notifier.mjs';
 import { BACK_TEXT, DEVICE_RETRIES, DEVICE_RETRY_GAP_MS, OUT_MAX_MS, REPEAT_MS } from '../lib/limit-warnings.mjs';
 import { entryAlert } from '../notify.mjs';
+import { realPanel } from './helpers/real-panel.mjs';
 
 const at = (...parts) => new Date(...parts).getTime();
 const iso = t => new Date(t).toISOString();
@@ -20,7 +21,8 @@ const KEY = (label, step, win) => `limit-step:${label}:${step}:${win}`;
 const FULL_S = 'Jarvis is at the session limit until 5:30 pm';
 const FULL_W = 'Jarvis is at the weekly limit until Mon Nov 23, 7:00 pm';
 
-const snap = (limits, status = 'ok') => ({ crons: { status: 'ok', data: [] }, ingestCrons: { status: 'ok', data: [] }, usage: { status, data: { limits } } });
+// With a real panel's session and all-models lines (test/helpers/real-panel.mjs).
+const snap = (limits, status = 'ok') => ({ crons: { status: 'ok', data: [] }, ingestCrons: { status: 'ok', data: [] }, usage: { status, data: { limits: realPanel(limits) } } });
 const sess = (pct, reset = W1) => ({ label: S, pct, resetsAt: reset === null ? null : iso(reset) });
 const all = (pct, reset = WEEK) => ({ label: A, pct, resetsAt: iso(reset) });
 

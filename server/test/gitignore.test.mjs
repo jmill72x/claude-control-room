@@ -38,3 +38,15 @@ test('git ignores the board archive, its temp files and the pre-archive copy', {
     assert.equal((await git(['check-ignore', '-q', '--no-index', name])).code, 0, name);
   }
 });
+
+// Claude Code's folder in a checkout (board 01c73164, Ultron's 12-03 and 12-04 lows):
+// agent worktrees under it are whole nested repos, which a broad `git add` would stage
+// as gitlinks in this public repo.
+test('git ignores Claude Code\'s .claude/ folder at the top, its worktrees included', { skip: existsSync(GIT) && existsSync(join(REPO, '.git')) ? false : 'not a git checkout' }, async () => {
+  const lines = (await readFile(join(REPO, '.gitignore'), 'utf8')).split('\n');
+  assert.ok(lines.includes('.claude/'));
+  for (const name of ['.claude/worktrees/agent-1/README.md', '.claude/settings.local.json', '.claude/x']) {
+    assert.equal((await git(['check-ignore', '-q', '--no-index', name])).code, 0, name);
+  }
+  assert.equal((await git(['ls-files', '.claude'])).out, '', 'nothing under it is tracked');
+});

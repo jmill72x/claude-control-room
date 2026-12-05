@@ -43,6 +43,20 @@ export const noCacheEnv = (env = process.env) => ({ ...env, ...XCRUN_NOCACHE });
 
 const withNoCache = options => ({ ...options, env: noCacheEnv(options?.env ?? process.env) });
 
+// No shell (board 01c73164, Ultron's low of 12-03): with one, node hands the joined
+// command line to /bin/sh, which finds names through PATH and reads its own syntax, so
+// an absolute program name would no longer say what runs. A `shell` that node would
+// act on (any truthy value: node's own test) is refused before a child starts
+// (ERR_SHELL_REFUSED). An inherited one is refused too, though node 26 copies options
+// onto a null prototype and would not read it.
+function checkShell(options) {
+  const shell = options?.shell;
+  if (!shell) return;
+  const err = new TypeError(`A program is started without a shell. Received a "shell" option of ${said(shell)}`);
+  err.code = 'ERR_SHELL_REFUSED';
+  throw err;
+}
+
 const said = value => (typeof value === 'string' ? `type string (${JSON.stringify(value.slice(0, 40))})` : value === null ? 'null' : `type ${typeof value}`);
 function typeError(name, want, value) {
   const err = new TypeError(`The "${name}" argument must be ${want}. Received ${said(value)}`);
@@ -86,6 +100,7 @@ function shape(rest, withCallback) {
     options = undefined;
   }
   if (options !== null && options !== undefined && !isPlain(options)) throw typeError('options', 'a plain object', options);
+  checkShell(options);
   // A callback that is not a function goes on to node's execFile, which refuses it.
   return { args: args ?? [], options: options ?? undefined, callback: callback ?? undefined };
 }

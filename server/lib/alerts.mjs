@@ -1,10 +1,11 @@
 import { needsYouAlerts } from './needs-you.mjs';
 import { basisWords } from './pace.mjs';
-import { WEEKLY_PREFIX, WEEKLY_ALL } from './limit-warnings.mjs';
+import { gateAlert, GATE_WORDS, NO_ALL_MODELS_KEY, NO_SESSION_KEY } from './usage-gate.mjs';
 
-// The usage panel has weekly limits but not the all-models one (buildAlerts).
-export const NO_ALL_MODELS_KEY = 'usage:no-all-models-week';
-export const NO_ALL_MODELS_TEXT = 'The usage panel shows weekly limits but none for all models, so the idle wake-up holds until one is read';
+// The usage panel read but holding the idle wake-up (buildAlerts; lib/usage-gate.mjs).
+export { NO_ALL_MODELS_KEY, NO_SESSION_KEY };
+export const NO_ALL_MODELS_TEXT = GATE_WORDS[NO_ALL_MODELS_KEY];
+export const NO_SESSION_TEXT = GATE_WORDS[NO_SESSION_KEY];
 
 const DAY = 24 * 3600 * 1000;
 // Three quarters of the board's save cap.
@@ -56,8 +57,11 @@ export function buildAlerts(snapshot, config, now = Date.now()) {
     }
   }
 
-  for (const limit of snapshot.usage?.data?.limits ?? []) {
-    if (limit.pct >= threshold) {
+  // A list that is not an array, or a null entry in it, is skipped: a throw here would
+  // take every alert down with it.
+  const usageLimits = Array.isArray(snapshot.usage?.data?.limits) ? snapshot.usage.data.limits : [];
+  for (const limit of usageLimits) {
+    if (limit?.pct >= threshold) {
       alerts.push({
         text: `${limit.label} at ${limit.pct}%`,
         kind: 'limit',
@@ -68,7 +72,7 @@ export function buildAlerts(snapshot, config, now = Date.now()) {
 
   // Pace complements the threshold rule rather than replacing it: 85% tells you
   // that you are nearly out, a projection tells you while you can still act.
-  for (const limit of snapshot.usage?.data?.limits ?? []) {
+  for (const limit of usageLimits) {
     const projected = limit?.pace?.projectedPct;
     if (Number.isFinite(projected) && projected > 100) {
       const basis = basisWords(limit.pace, String(limit.label).startsWith('Weekly'));
@@ -82,16 +86,14 @@ export function buildAlerts(snapshot, config, now = Date.now()) {
     }
   }
 
-  // Weekly limits on the panel, but none of them the one for all models (board
-  // 6deb4fa8, Ultron's low on 12-03's gate): only that one holds or frees the idle
-  // wake-up (lib/proactive.mjs, idleCheck), so without it the wake-up holds every pass
-  // and says only "usage not current" in the log. Most likely /usage renamed it. One
-  // key while it lasts, so it is told once; fixed words, no label from the panel.
-  const limits = Array.isArray(snapshot.usage?.data?.limits) ? snapshot.usage.data.limits : [];
-  const weekly = limits.filter(l => typeof l?.label === 'string' && l.label.startsWith(WEEKLY_PREFIX));
-  if (weekly.length > 0 && !weekly.some(l => l.label === WEEKLY_ALL)) {
-    alerts.push({ text: NO_ALL_MODELS_TEXT, kind: 'usage', key: NO_ALL_MODELS_KEY });
-  }
+  // The usage panel read, but the idle wake-up's gate can't use it: no session limit, or
+  // no all-models weekly limit (boards 6deb4fa8, 01c73164). The wake-up then holds every
+  // pass and says only "usage not current" in the log; most likely /usage renamed a
+  // line. The condition is the gate's own reading (lib/usage-gate.mjs, readGate), not a
+  // second one, so a panel with no weekly line at all is told too. One key per state
+  // while it lasts, so each is told once; fixed words, no label from the panel.
+  const gate = gateAlert(snapshot.usage);
+  if (gate) alerts.push(gate);
 
   // The board's size against its save cap (routes.mjs, BOARD_MAX_BODY). A PUT
   // past the cap is refused whole, so this warns while there is room to act,

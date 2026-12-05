@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runNotifier, readLimitState, LIMIT_STATE } from '../collectors/notifier.mjs';
 import { prune } from '../lib/push-alerts.mjs';
+import { realPanel } from './helpers/real-panel.mjs';
 import { resetLabels, RESET_BELOW_PCT, NO_RESET_KEEP_MS, DEVICE_RETRIES, DEVICE_RETRY_GAP_MS, REPEAT_MS, SESSION_STEPS, WEEKLY_STEPS } from '../lib/limit-warnings.mjs';
 
 const at = (...parts) => new Date(...parts).getTime();
@@ -18,7 +19,8 @@ const NO_RESET_80 = `limit-step:${SESSION}:80:-`;
 const KEY80 = `limit-step:${SESSION}:80:${W1}`, KEY95 = `limit-step:${SESSION}:95:${W1}`;
 const USAGE = new Set(['limit-step']);
 const toldKeys = store => Object.keys(store).filter(k => k !== LIMIT_STATE);
-const snapshot = (limits, status = 'ok') => ({ crons: { status: 'ok', data: [] }, ingestCrons: { status: 'ok', data: [] }, usage: { status, data: { limits } } });
+// With a real panel's session and all-models lines (test/helpers/real-panel.mjs).
+const snapshot = (limits, status = 'ok') => ({ crons: { status: 'ok', data: [] }, ingestCrons: { status: 'ok', data: [] }, usage: { status, data: { limits: realPanel(limits) } } });
 const harness = (initial = {}) => {
   const store = { ...initial };
   return { store, readSent: async () => store, writeSent: async next => { for (const k of Object.keys(store)) delete store[k]; Object.assign(store, next); } };

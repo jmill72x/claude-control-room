@@ -21,6 +21,23 @@ test('getTopic returns null when the injected run throws', async () => {
   assert.equal(topic, null);
 });
 
+// Board 01c73164 (Ultron's low, 12-03): given no keychain, `security` searches the whole
+// list in order, so one added ahead of the login Keychain could answer first.
+test('getTopic reads its one item from the login Keychain\'s file, by security\'s absolute path', async () => {
+  const calls = [];
+  const run = async (file, args) => { calls.push([file, args]); return 'topic-x\n'; };
+  assert.equal(await getTopic({ run }), 'topic-x');
+  const login = join(homedir(), 'Library', 'Keychains', 'login.keychain-db');
+  assert.deepEqual(calls, [['/usr/bin/security', ['find-generic-password', '-a', 'claude-control-room', '-s', 'ntfy-topic', '-w', login]]]);
+  // The keychain is the last argument, where `security` reads one; another can be named.
+  calls.length = 0;
+  await getTopic({ run, keychain: '/tmp/other.keychain-db' });
+  assert.equal(calls[0][1].at(-1), '/tmp/other.keychain-db');
+  assert.equal(calls[0][1].length, 7);
+  // A run that hands back no string reads as no topic, not the word "undefined".
+  assert.equal(await getTopic({ run: async () => undefined }), null);
+});
+
 test('getTopic returns null for empty output', async () => {
   assert.equal(await getTopic({ run: async () => '' }), null);
   assert.equal(await getTopic({ run: async () => '   \n' }), null);

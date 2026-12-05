@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAlerts } from '../lib/alerts.mjs';
+import { realPanel } from './helpers/real-panel.mjs';
 
 const env = data => ({ data, fetchedAt: Date.now(), status: 'ok', error: null });
 const NOW = Date.parse('2026-08-05T12:00:00Z');
@@ -51,7 +52,7 @@ test('a non-array ingest feed cannot throw the alert builder', () => {
 
 test('a limit at or over the threshold raises', () => {
   const alerts = buildAlerts(
-    { usage: env({ limits: [{ label: 'Current week', pct: 91 }] }) },
+    { usage: env({ limits: realPanel([{ label: 'Current week', pct: 91 }]) }) },
     { warnThreshold: 85 },
     NOW
   );
@@ -80,10 +81,12 @@ test('config credits still drive the warning when nothing has been ingested', ()
   assert.match(alerts[0].text, /14 days old/);
 });
 
+// A real panel's two lines are added (test/helpers/real-panel.mjs); the gate's own test
+// below builds its panels whole.
 const snapshotWith = limits => ({
   crons: { data: [] },
   ingestCrons: { data: [] },
-  usage: { status: 'ok', data: { limits } }
+  usage: { status: 'ok', data: { limits: realPanel(limits) } }
 });
 
 test('a limit projected to exceed 100% raises an alert', () => {
@@ -117,9 +120,10 @@ test('every alert carries a kind and a key', () => {
   const snapshot = {
     crons: { status: 'ok', data: [{ name: 'nightly', label: 'net.example.nightly', ok: false, last: 'Failed · 1' }] },
     ingestCrons: { data: [] },
-    usage: { status: 'ok', data: { limits: [{ label: 'Weekly · all models', pct: 90, pace: { projectedPct: 140 } }] } }
+    usage: { status: 'ok', data: { limits: realPanel([{ label: 'Weekly · all models', pct: 90, pace: { projectedPct: 140 } }]) } }
   };
   const alerts = buildAlerts(snapshot, { warnThreshold: 85 }, Date.now());
+  assert.deepEqual(alerts.map(a => a.kind).sort(), ['cron', 'limit', 'projection']);
   for (const a of alerts) {
     assert.ok(typeof a.text === 'string' && a.text.length > 0);
     assert.ok(['cron', 'limit', 'projection', 'credits'].includes(a.kind));
@@ -305,27 +309,67 @@ test('a service alert carries since (downSince)', () => {
   assert.equal(alerts[0].since, NOW - DAY);
 });
 
-// Board 6deb4fa8 (Ultron's low, 12-03): only the all-models weekly limit holds or frees
-// the idle wake-up, so a panel with weekly limits but not that one holds it silently.
-test('weekly limits without the all-models one raise one usage alert in fixed words', async () => {
-  const { NO_ALL_MODELS_KEY, NO_ALL_MODELS_TEXT } = await import('../lib/alerts.mjs');
-  const usage = limits => buildAlerts(snapshotWith(limits), { warnThreshold: 85 }, NOW).filter(a => a.kind === 'usage');
+// Boards 6deb4fa8 and 01c73164 (Ultron's lows, 12-03): the idle wake-up's gate needs the
+// session limit and the all-models weekly one, so a panel read without either holds it
+// every pass. The alert is raised on the gate's own reading (lib/usage-gate.mjs), so a
+// panel with no weekly line at all is told too, not only one with a model's own.
+test('a panel the idle gate cannot use raises one usage-gate alert in fixed words, on the gate\'s own reading', async () => {
+  const { NO_ALL_MODELS_KEY, NO_ALL_MODELS_TEXT, NO_SESSION_KEY, NO_SESSION_TEXT } = await import('../lib/alerts.mjs');
+  const panel = (limits, status = 'ok') => ({ crons: { data: [] }, usage: { status, data: { limits } } });
+  const gate = (limits, status) => buildAlerts(panel(limits, status), { warnThreshold: 85 }, NOW).filter(a => a.kind === 'usage-gate');
+  const noAll = [{ text: NO_ALL_MODELS_TEXT, kind: 'usage-gate', key: NO_ALL_MODELS_KEY }];
+  const noSession = [{ text: NO_SESSION_TEXT, kind: 'usage-gate', key: NO_SESSION_KEY }];
   const session = { label: 'Current session', pct: 10 };
   const renamed = [session, { label: 'Weekly · every model', pct: 40 }, { label: 'Weekly · Fable <b>', pct: 20 }];
-  assert.deepEqual(usage(renamed), [{ text: NO_ALL_MODELS_TEXT, kind: 'usage', key: NO_ALL_MODELS_KEY }], 'one alert, however many weekly limits');
-  assert.equal(NO_ALL_MODELS_KEY, 'usage:no-all-models-week');
-  assert.ok(!/every model|Fable|%/.test(NO_ALL_MODELS_TEXT), 'nothing from the panel in the words');
-  assert.deepEqual(usage([{ label: 'Weekly · Fable', pct: 95 }]), [{ text: NO_ALL_MODELS_TEXT, kind: 'usage', key: NO_ALL_MODELS_KEY }], 'a model\'s own limit alone');
-  // Not raised: the all-models limit is there (at any percent, any place in the list),
-  // or no weekly limit at all (not what this alert says), or no usage reading.
-  assert.deepEqual(usage([session, { label: 'Weekly · Fable', pct: 95 }, { label: 'Weekly · all models', pct: 0 }]), []);
-  assert.deepEqual(usage([{ label: 'Weekly · all models', pct: 50 }]), []);
-  assert.deepEqual(usage([session]), []);
-  assert.deepEqual(usage([]), []);
-  assert.deepEqual(usage([{ label: 'Weekly all models', pct: 5 }, { label: null, pct: 1 }]), [], 'only a label that starts "Weekly · " is a weekly limit');
+  assert.deepEqual(gate(renamed), noAll, 'one alert, however many weekly limits');
+  assert.equal(NO_ALL_MODELS_KEY, 'usage:no-all-models-week', 'the key told before 12-05 is the same, so it is not told again');
+  assert.equal(NO_SESSION_KEY, 'usage:no-session');
+  for (const words of [NO_ALL_MODELS_TEXT, NO_SESSION_TEXT]) assert.ok(!/every model|Fable|%|\d/.test(words), 'nothing from the panel in the words');
+  // Ultron's L1 of 12-03: a /usage that renamed "Current week (…)" drops every weekly
+  // line, the session still parses, and the gate holds. Told now.
+  assert.deepEqual(gate([session]), noAll, 'no weekly line at all');
+  assert.deepEqual(gate([session, { label: 'Weekly · Fable', pct: 95 }]), noAll, 'a model\'s own limit never stands in');
+  assert.deepEqual(gate([session, { label: 'Weekly · all models', pct: null }]), noAll, 'an all-models line with no percent');
+  // No session limit: the gate holds before it reads a week.
+  assert.deepEqual(gate([{ label: 'Weekly · all models', pct: 50 }]), noSession);
+  assert.deepEqual(gate([{ label: 'Weekly · Fable', pct: 95 }]), noSession);
+  assert.deepEqual(gate([]), noSession);
+  assert.deepEqual(gate([{ label: 'Current session', pct: 'x' }, { label: 'Weekly · all models', pct: 5 }]), noSession, 'a session line with no percent');
+  // Not raised: both are there (at any percent, any place in the list, beside entries
+  // that are not limits), or the panel was not read this pass (its own error says so).
+  assert.deepEqual(gate([{ label: 'Weekly · Fable', pct: 95 }, { label: 'Weekly · all models', pct: 0 }, session]), []);
+  assert.deepEqual(gate([null, 7, session, { label: 'Weekly · all models', pct: 100 }]), []);
+  for (const status of ['stale', 'error', 'unavailable']) assert.deepEqual(gate([], status), [], status);
+  assert.deepEqual(buildAlerts({ usage: { data: { limits: [] } } }, {}, NOW), [], 'no status');
   assert.deepEqual(buildAlerts({ crons: { data: [] } }, {}, NOW), []);
   assert.deepEqual(buildAlerts({ usage: { status: 'ok', data: { limits: 'no list' } } }, {}, NOW), []);
-  // A near-miss name is not the all-models one.
-  assert.equal(usage([{ label: 'Weekly · All models', pct: 5 }]).length, 1);
-  assert.equal(usage([{ label: 'Weekly · all models ', pct: 5 }]).length, 1);
+  assert.deepEqual(buildAlerts({ usage: { status: 'ok', data: { limits: 5 } } }, {}, NOW), [], 'a list that is not an array throws nothing');
+  // A near-miss name is not the all-models one, nor the session.
+  assert.deepEqual(gate([session, { label: 'Weekly · All models', pct: 5 }]), noAll);
+  assert.deepEqual(gate([session, { label: 'Weekly · all models ', pct: 5 }]), noAll);
+  assert.deepEqual(gate([session, { label: 'Weekly all models', pct: 5 }]), noAll);
+  assert.deepEqual(gate([{ label: 'Current session ', pct: 5 }, { label: 'Weekly · all models', pct: 5 }]), noSession);
+});
+
+// The gate and the alert read the panel once, the same way (lib/usage-gate.mjs): for
+// every panel here, the alert is raised exactly when idleCheck holds on the usage.
+test('the usage-gate alert is raised exactly when the idle gate cannot read the usage', async () => {
+  const { idleCheck } = await import('../lib/proactive.mjs');
+  const sessions = { status: 'ok', data: { liveAgents: { runs: [] } } };
+  const todos = [{ id: 'a', lane: 'idea', text: 'x' }];
+  const session = { label: 'Current session', pct: 10 };
+  const all = { label: 'Weekly · all models', pct: 10 };
+  const panels = [[], [session], [all], [session, all], [all, session], [session, { label: 'Weekly · Fable', pct: 10 }],
+    [session, { ...all, pct: null }], [{ ...session, pct: undefined }, all], [null, session, all], [session, { label: 'Weekly · All models', pct: 1 }]];
+  for (const limits of panels) {
+    const usage = { status: 'ok', data: { limits } };
+    const held = idleCheck({ sessions, usage, todos, now: NOW }).state === 'usage-not-current';
+    const told = buildAlerts({ usage }, {}, NOW).some(a => a.kind === 'usage-gate');
+    assert.equal(told, held, JSON.stringify(limits));
+  }
+});
+
+test('buildAlerts skips a null entry in the usage limits instead of throwing', () => {
+  const alerts = buildAlerts(snapshotWith([null, { label: 'Weekly · Opus', pct: 90 }]), { warnThreshold: 85 }, NOW);
+  assert.deepEqual(alerts.map(a => a.key), ['limit:Weekly · Opus']);
 });

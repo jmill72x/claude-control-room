@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { stampLines } from './lib/log-stamp.mjs';
 import { programEnv } from './lib/program-check.mjs';
 import { ntfyNote, NTFY_HEADER_TITLE } from './lib/ntfy-note.mjs';
+import { LOGIN_KEYCHAIN } from './lib/vapid-store.mjs';
 
 const exec = promisify(execFile);
 
@@ -12,17 +13,17 @@ const exec = promisify(execFile);
 // rather than in this public repo. Its own entry, not the one another project
 // uses: a leaked topic should cost one service, not both. `security` by its full path
 // (board 6deb4fa8): the PATH starts with folders this user can write, and a planted
-// `security` there could hand back a topic of its choosing.
+// `security` there could hand back a topic of its choosing. The read names the login
+// Keychain's file (board 01c73164, Ultron's low of 12-03), as lib/vapid-store.mjs does:
+// given none, `security` searches the user's whole list in order, so a keychain added
+// ahead of the login one could answer first with a topic of its own.
 const SECURITY = '/usr/bin/security';
-export async function getTopic({ run } = {}) {
-  const call = run ?? (async () => {
-    const { stdout } = await exec(SECURITY, [
-      'find-generic-password', '-a', 'claude-control-room', '-s', 'ntfy-topic', '-w'
-    ]);
-    return stdout;
-  });
+export const TOPIC_ARGS = Object.freeze(['find-generic-password', '-a', 'claude-control-room', '-s', 'ntfy-topic', '-w']);
+const readTopic = async (file, args) => (await exec(file, args)).stdout;
+// `run(file, args)` is `security`'s stdout (tests pass a fake: never the real one).
+export async function getTopic({ run = readTopic, keychain = LOGIN_KEYCHAIN } = {}) {
   try {
-    const topic = (await call()).trim();
+    const topic = (await run(SECURITY, [...TOPIC_ARGS, keychain])).trim();
     return topic || null;
   } catch {
     return null; // not configured is a normal state, not an error

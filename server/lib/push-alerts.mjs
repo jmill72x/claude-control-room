@@ -1,11 +1,12 @@
 import { RECOVER_LINE } from './recover-command.mjs';
 import { KIND as LIMIT_STEP, ruleFor, keyParts, resetLabels, NO_RESET_KEEP_MS } from './limit-warnings.mjs';
 import { NTFY } from './ntfy-note.mjs';
+import { GATE_KIND, GATE_WORDS } from './usage-gate.mjs';
 
 // Each entry's ntfy title (lib/ntfy-note.mjs): ntfy gets that title in fixed words and
 // nothing of the message, whatever the kind (board 704e981b). The rules below decide
 // what #pepper gets.
-const DISCLOSED_NTFY = { limit: NTFY.limit, projection: NTFY.limit, credits: NTFY.credits, board: NTFY.board, usage: NTFY.other };
+const DISCLOSED_NTFY = { limit: NTFY.limit, projection: NTFY.limit, credits: NTFY.credits, board: NTFY.board };
 const COUNTED_NTFY = { cron: NTFY.jobs, service: NTFY.services, 'needs-you': NTFY.waiting, other: NTFY.other };
 
 // What may leave this machine, and what may not.
@@ -19,9 +20,13 @@ const COUNTED_NTFY = { cron: NTFY.jobs, service: NTFY.services, 'needs-you': NTF
 // is missing, misspelled, or added later by someone who has not read this — so
 // the failure mode of a future mistake would be disclosure to a third party.
 // Anything not named here is counted, never quoted. The board's alert is built
-// from two numbers alone (lib/alerts.mjs), so its percent can go out as written, and
-// the usage alert (no all-models weekly limit on the panel) is fixed words only.
-const DISCLOSED_KINDS = new Set(['limit', 'projection', 'credits', 'board', 'usage']);
+// from two numbers alone (lib/alerts.mjs), so its percent can go out as written.
+const DISCLOSED_KINDS = new Set(['limit', 'projection', 'credits', 'board']);
+// The usage panel read but holding the idle wake-up (lib/usage-gate.mjs): a kind of its
+// own, said by its key alone (board 01c73164, Ultron's low of 12-03). The message is
+// GATE_WORDS' for the key, never the alert's text, and an alert of this kind with any
+// other key is counted like any other, so no later alert can quote panel text through it.
+const isGateAlert = a => a.kind === GATE_KIND && Object.hasOwn(GATE_WORDS, a.key);
 
 // How a count of each counted kind is said: "1 job failed", "2 services are
 // down". Any other kind is an item that needs attention. Each kind goes out as
@@ -47,6 +52,10 @@ export function pushableFrom(alerts) {
     out.push({ keys: [a.key], title: 'Control Room', message: a.text, ntfyTitle: DISCLOSED_NTFY[a.kind] });
   }
 
+  for (const a of keyed.filter(isGateAlert)) {
+    out.push({ keys: [a.key], title: 'Control Room', message: GATE_WORDS[a.key], ntfyTitle: NTFY.other });
+  }
+
   // A limit warning: its words are the usage panel's own numbers, so they go out as
   // written, and to the paired devices too (`devices`; collectors/notifier.mjs). It
   // carries the keys of the steps it has passed, so each is told once. The full line
@@ -68,7 +77,7 @@ export function pushableFrom(alerts) {
   }
 
   const groups = new Map();
-  for (const a of keyed.filter(a => !DISCLOSED_KINDS.has(a.kind) && a.kind !== LIMIT_STEP && !isLeadDown(a))) {
+  for (const a of keyed.filter(a => !DISCLOSED_KINDS.has(a.kind) && a.kind !== LIMIT_STEP && !isLeadDown(a) && !isGateAlert(a))) {
     const group = Object.hasOwn(COUNT_WORDS, a.kind) ? a.kind : 'other';
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(a.key);

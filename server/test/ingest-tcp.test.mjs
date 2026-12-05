@@ -116,20 +116,70 @@ test('through Serve, or from a tailnet address, the answer is the same refusal',
   }
 });
 
-test('a refusal is logged once per route, naming no header value or address', async () => {
+// Two reasons per route (board 01c73164, Ultron's L3 of 12-04): a post through a proxy
+// (Serve, from the tailnet) is told apart from one made on this machine. The line names
+// the first proxy header, never its value.
+test('a refusal is logged once per route and reason, through a proxy or not, naming no header value or address', async () => {
   const d = deps();
   const h = tcpHandler(d);
   for (let k = 0; k < 5; k++) await call(h, '/api/ingest/needs-you', POSTS[4][1], VIA_SERVE);
   for (let k = 0; k < 5; k++) await call(h, '/api/ingest/crons', [{ name: 'x' }], {}, '100.64.0.9');
   await call(h, '/api/ingest/needs-you', POSTS[4][1]);
+  await call(h, '/api/ingest/needs-you', POSTS[4][1]);
+  await call(h, '/api/ingest/needs-you', POSTS[4][1], { via: '1.1 proxy.example' });
   const lines = d.logged.filter(l => l.startsWith('ingest:'));
   assert.deepEqual(lines, [
-    'ingest: refused a post to /api/ingest/needs-you on the TCP port (the ingest takes posts on its Unix socket only)',
-    'ingest: refused a post to /api/ingest/crons on the TCP port (the ingest takes posts on its Unix socket only)'
-  ], 'one reason per route now: the loopback guard and its reasons are gone');
+    'ingest: refused a post to /api/ingest/needs-you on the TCP port through a proxy (it carried x-forwarded-for; the ingest takes posts on its Unix socket only)',
+    'ingest: refused a post to /api/ingest/crons on the TCP port (the ingest takes posts on its Unix socket only)',
+    'ingest: refused a post to /api/ingest/needs-you on the TCP port (the ingest takes posts on its Unix socket only)'
+  ], 'a tailnet address with no proxy header is this machine\'s reason: Serve always adds one');
   for (const l of d.logged) {
-    assert.ok(!l.includes('owner@example.com') && !l.includes('100.64.0.9') && !l.includes(SERVE_HOST), l);
+    assert.ok(!l.includes('owner@example.com') && !l.includes('100.64.0.9') && !l.includes(SERVE_HOST) && !l.includes('proxy.example'), l);
   }
+  // Every proxy header reads as through a proxy, empty ones too; the answer is the same.
+  for (const header of PROXY_HEADERS) {
+    const e = deps();
+    const { res } = await call(tcpHandler(e), '/api/ingest/exact-command', POSTS[3][1], { [header]: '' });
+    assert.equal(res.statusCode, 403);
+    assert.match(JSON.parse(res.body).error, /Unix socket only/);
+    assert.deepEqual(e.logged, [`ingest: refused a post to /api/ingest/exact-command on the TCP port through a proxy (it carried ${header}; the ingest takes posts on its Unix socket only)`]);
+  }
+});
+
+// Board 01c73164, Ultron's L1 of 12-04: a refused post is handed on, for the alert.
+test('each refused post is handed to onIngestRefusal with its route and whether a proxy brought it, not awaited, and a failing one is logged once', async () => {
+  const d = deps();
+  const heard = [];
+  let fail = false;
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const h = createHandler({ ...d, onIngestRefusal: async seen => { heard.push(seen); if (fail) throw Object.assign(new Error('x'), { code: 'EPIPE' }); await gate; } });
+  const { res } = await call(h, '/api/ingest/needs-you', POSTS[4][1], VIA_SERVE);
+  assert.equal(res.statusCode, 403, 'answered while the hook is still waiting');
+  await call(h, '/api/ingest/exact-command', POSTS[3][1]);
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(heard, [{ route: '/api/ingest/needs-you', proxied: true }, { route: '/api/ingest/exact-command', proxied: false }]);
+  release();
+  fail = true;
+  for (let k = 0; k < 3; k++) await call(h, '/api/ingest/crons', [], {});
+  await new Promise(r => setImmediate(r));
+  assert.equal(d.logged.filter(l => l.includes('alert failed')).length, 1);
+  assert.ok(d.logged.includes("ingest: a refused post's alert failed (EPIPE); the refusals are still logged"));
+  // Once one works again, the next failure is logged again.
+  fail = false;
+  await call(h, '/api/ingest/crons', [], {});
+  await new Promise(r => setImmediate(r));
+  fail = true;
+  await call(h, '/api/ingest/crons', [], {});
+  await new Promise(r => setImmediate(r));
+  assert.equal(d.logged.filter(l => l.includes('alert failed')).length, 2);
+  // A GET, or a POST to a route that is not the ingest's, hands nothing on.
+  heard.length = 0;
+  const get = { method: 'GET', url: '/api/ingest/needs-you', headers: { host: '127.0.0.1:8322' }, socket: { remoteAddress: '127.0.0.1' }, on() { return get; }, destroy() {} };
+  await h(get, mockRes());
+  await call(h, '/api/ingest/nothing-here', {});
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(heard, []);
 });
 
 test('a GET to an ingest route is a plain 404, as before', async () => {

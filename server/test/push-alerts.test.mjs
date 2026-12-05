@@ -238,16 +238,44 @@ test('a told limit warning with no reset in its key is kept for five hours from 
   for (const odd of ['yesterday', null, { at: told }, String(told), true]) assert.deepEqual(prune({ [KEY]: odd }, [], usage, told + 1), {}, 'a value that is no time keeps nothing');
 });
 
-test('the usage alert (no all-models weekly limit) goes out once, in its fixed words, and is forgotten once the panel has the limit again', async () => {
-  const { buildAlerts, NO_ALL_MODELS_KEY, NO_ALL_MODELS_TEXT } = await import('../lib/alerts.mjs');
+test('the usage-gate alert goes out once, in its fixed words, and is forgotten once the panel has the limit again', async () => {
+  const { buildAlerts, NO_ALL_MODELS_KEY, NO_ALL_MODELS_TEXT, NO_SESSION_KEY, NO_SESSION_TEXT } = await import('../lib/alerts.mjs');
   const { NTFY } = await import('../lib/ntfy-note.mjs');
   const snap = limits => ({ usage: { status: 'ok', data: { limits } } });
-  const raised = buildAlerts(snap([{ label: 'Weekly · Fable', pct: 40 }]), {}, Date.now());
+  const session = { label: 'Current session', pct: 5 };
+  const raised = buildAlerts(snap([session, { label: 'Weekly · Fable', pct: 40 }]), {}, Date.now());
   assert.deepEqual(pushableFrom(raised), [{ keys: [NO_ALL_MODELS_KEY], title: 'Control Room', message: NO_ALL_MODELS_TEXT, ntfyTitle: NTFY.other }]);
   assert.deepEqual(newKeys(raised, {}), [NO_ALL_MODELS_KEY]);
   assert.deepEqual(newKeys(raised, { [NO_ALL_MODELS_KEY]: 1 }), [], 'told once while it lasts');
+  const noSession = buildAlerts(snap([{ label: 'Weekly · all models', pct: 40 }]), {}, Date.now());
+  assert.deepEqual(pushableFrom(noSession), [{ keys: [NO_SESSION_KEY], title: 'Control Room', message: NO_SESSION_TEXT, ntfyTitle: NTFY.other }]);
   // Kept while the panel can't be read, forgotten when it reads with the limit back.
-  assert.deepEqual(prune({ [NO_ALL_MODELS_KEY]: 1 }, [], observableSources({ usage: { status: 'stale' } })), { [NO_ALL_MODELS_KEY]: 1 });
-  const back = buildAlerts(snap([{ label: 'Weekly · all models', pct: 40 }]), {}, Date.now());
-  assert.deepEqual(prune({ [NO_ALL_MODELS_KEY]: 1 }, back, observableSources({ usage: { status: 'ok' } })), {});
+  assert.deepEqual(prune({ [NO_ALL_MODELS_KEY]: 1, [NO_SESSION_KEY]: 1 }, [], observableSources({ usage: { status: 'stale' } })), { [NO_ALL_MODELS_KEY]: 1, [NO_SESSION_KEY]: 1 });
+  const back = buildAlerts(snap([session, { label: 'Weekly · all models', pct: 40 }]), {}, Date.now());
+  assert.deepEqual(back, []);
+  assert.deepEqual(prune({ [NO_ALL_MODELS_KEY]: 1, [NO_SESSION_KEY]: 1 }, back, observableSources({ usage: { status: 'ok' } })), {});
+});
+
+// Ultron's low of 12-03 (board 01c73164): the usage kind was disclosed whole, so a later
+// `usage` alert built from panel text would have been quoted to #pepper. The gate's alert
+// has a kind of its own, said by its key in GATE_WORDS, never by its own text.
+test('the usage-gate kind is said by its key alone; any other alert of that kind, or of the old usage kind, is only counted', async () => {
+  const { GATE_KIND, GATE_WORDS, NO_ALL_MODELS_KEY } = await import('../lib/usage-gate.mjs');
+  const { NTFY } = await import('../lib/ntfy-note.mjs');
+  const PANEL_TEXT = 'Weekly · Fable <panel words> at 97%';
+  // Its own key with other text: the fixed words go out, not the text.
+  assert.deepEqual(pushableFrom([{ text: PANEL_TEXT, kind: GATE_KIND, key: NO_ALL_MODELS_KEY }]),
+    [{ keys: [NO_ALL_MODELS_KEY], title: 'Control Room', message: GATE_WORDS[NO_ALL_MODELS_KEY], ntfyTitle: NTFY.other }]);
+  // The kind on a key it doesn't know, a key on another kind, the old kind, the key
+  // as an inherited name: counted.
+  for (const alert of [
+    { text: PANEL_TEXT, kind: GATE_KIND, key: 'usage:something-new' },
+    { text: PANEL_TEXT, kind: GATE_KIND, key: 'toString' },
+    { text: PANEL_TEXT, kind: 'usage', key: NO_ALL_MODELS_KEY },
+    { text: PANEL_TEXT, kind: 'usage', key: 'usage:other' }
+  ]) {
+    const out = pushableFrom([alert]);
+    assert.deepEqual(out, [{ keys: [alert.key], title: 'Control Room', message: '1 item needs attention — open the dashboard for detail', ntfyTitle: NTFY.other }], JSON.stringify(alert));
+  }
+  assert.ok(Object.isFrozen(GATE_WORDS));
 });

@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runNotifier, LIMIT_STATE } from '../collectors/notifier.mjs';
+import { realPanel } from './helpers/real-panel.mjs';
 
 // The told keys in a store, without the limit warnings' own entry.
 const toldKeys = store => Object.keys(store).filter(k => k !== LIMIT_STATE);
 
-// A real panel always has the all-models weekly limit; without it the usage alert
-// (lib/alerts.mjs, NO_ALL_MODELS_KEY) joins every pass. Under every step here.
-const ALL = { label: 'Weekly · all models', pct: 10 };
-const okUsage = limits => ({ status: 'ok', data: { limits: [...limits, ALL] } });
+// A real panel always has the session limit and the all-models weekly one; without
+// either, the usage-gate alert (lib/usage-gate.mjs) joins every pass. Each is added
+// unless the test gives its own, under every step here (test/helpers/real-panel.mjs).
+const okUsage = limits => ({ status: 'ok', data: { limits: realPanel(limits) } });
 const base = limits => ({
   crons: { status: 'ok', data: [] }, ingestCrons: { status: 'ok', data: [] },
   usage: okUsage(limits)

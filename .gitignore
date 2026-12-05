@@ -22,6 +22,11 @@ server/todos.json.lock*
 # Usage history: personal, non-recoverable, and this repo is public
 server/data/
 
+# Claude Code's own folder in a checkout: agent worktrees (whole nested repos) and local
+# settings. A broad `git add` would stage a worktree as a gitlink in this public repo
+# (board 01c73164, Ultron's 12-03 and 12-04 lows). Nothing under it is tracked.
+.claude/
+
 # The real plist carries absolute paths; only the example is tracked
 deploy/*.plist
 !deploy/*.plist.example
