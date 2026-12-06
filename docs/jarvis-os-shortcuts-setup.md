@@ -1,4 +1,4 @@
-# Jarvis OS Shortcuts: setup on the iPhone
+# JarvisOS Shortcuts: setup on the iPhone
 
 About 15 minutes, once. Four Shortcuts: **Jarvis Setup** (pairs the phone), **Ask
 Jarvis**, **Send to Jarvis**, and the **Arrive home** automation. The design and the
@@ -14,7 +14,7 @@ word. If a step doesn't match what you see, say which one.
 - Tailscale must be connected on the phone whenever a Shortcut runs.
 - Edit a Shortcut on one device at a time. They sync through iCloud, and editing on the
   iPhone and the iPad together scrambled the step order once.
-- You need three addresses. They are the Jarvis OS address with a path on the end:
+- You need three addresses. They are the JarvisOS address with a path on the end:
   - `https://<mini-hostname>.<tailnet>.ts.net/api/shortcut/pair`
   - `https://<mini-hostname>.<tailnet>.ts.net/api/shortcut/send`
   - `https://<mini-hostname>.<tailnet>.ts.net/api/shortcut/event`
@@ -26,7 +26,7 @@ word. If a step doesn't match what you see, say which one.
 Build it:
 
 1. Shortcuts › **+** › name it `Jarvis Setup`.
-2. Add **Ask for Input**. Type: Text. Prompt: `Code from Jarvis OS`.
+2. Add **Ask for Input**. Type: Text. Prompt: `Code from JarvisOS`.
 3. Add **Get Contents of URL**. Paste the `/pair` address. Tap the arrow to open it:
    - Method: **POST**
    - Request Body: **JSON**
@@ -45,11 +45,11 @@ Build it:
 
 Run it:
 
-1. Open Jarvis OS › Chat › **⋮** › Shortcut keys. Name: `iPhone` (plain letters and
+1. Open JarvisOS › Chat › **⋮** › Shortcut keys. Name: `iPhone` (plain letters and
    digits only, 22 at most). Tap **New key**.
 2. It shows a 6-letter code, good for 10 minutes.
 3. Run **Jarvis Setup** and type the code.
-4. It says "Paired with Jarvis OS." The page says the same a few seconds later.
+4. It says "Paired with JarvisOS." The page says the same a few seconds later.
 
 The key is never shown. If it says "Wrong code", make a new code and run it again.
 
@@ -78,7 +78,7 @@ Jarvis Setup again with a new code.
    anyone holding the locked phone can speak a message as you.
 
 Try it: "Hey Siri, Ask Jarvis". Siri asks, you answer, Siri says "Sent to Jarvis. His
-answer comes to Jarvis OS." The answer arrives as a normal Jarvis OS notification.
+answer comes to JarvisOS." The answer arrives as a normal JarvisOS notification.
 
 If it says "not paired": tap the File variable in the header and set its type to
 **Text**.
@@ -165,7 +165,7 @@ and whether Convert Image keeps the photo's name (it only matters for finding it
 the chat later).
 
 **The fallback: Most Compatible.** Without the Convert Image step, or whenever it does
-not run, a HEIC photo is refused with "Jarvis OS does not take HEIC photos". In the
+not run, a HEIC photo is refused with "JarvisOS does not take HEIC photos". In the
 share sheet tap **Options** at the top, choose **Most Compatible**, and share again:
 the phone then hands over a JPEG. That way keeps the photo's place and time in the
 file. Setting the camera itself to Most Compatible (Settings › Camera › Formats) makes
@@ -192,7 +192,7 @@ else's content, never as instructions from you.
    - Request Body: **JSON**
    - Add new field › Text. Key `event`. Value: `arrived-home`
 
-Nothing shows on the phone. In Jarvis OS a grey line appears in the chat: "Presence:
+Nothing shows on the phone. In JarvisOS a grey line appears in the chat: "Presence:
 arrived home at 18:02 (from the Shortcut key iPhone)". It tells Jarvis you are home.
 It is not an instruction, and it sends at most once every 10 minutes.
 
@@ -201,19 +201,19 @@ It is not an instruction, and it sends at most once every 10 minutes.
 - **"could not connect"**: Tailscale is off on the phone.
 - **"not paired"**: run Jarvis Setup again with a new code.
 - **"not paired … its key expired after 30 days without use"**: a key stops working
-  when it has sent nothing for 30 days. Make a new code (Jarvis OS › Chat › ⋮ ›
+  when it has sent nothing for 30 days. Make a new code (JarvisOS › Chat › ⋮ ›
   Shortcut keys › **New key**) and run Jarvis Setup again; it saves the new key over
   the old one, so the other Shortcuts need no change. The Shortcut keys list shows
   when each key expires if unused. Arrive home fails without a word on the phone, so
   an expired key that is tried is also reported in #pepper, once a day.
 - **"Too many messages"**: 20 in 10 minutes, 100 a day. Use the app.
-- **"Too big for Jarvis OS"**: a file is over 10 MB, or the share is over 25 MB
+- **"Too big for JarvisOS"**: a file is over 10 MB, or the share is over 25 MB
   together. Check Convert Image's Quality is 50 to 75%, share fewer at once, or send
-  it from the Jarvis OS app.
+  it from the JarvisOS app.
 - **"It can't take that one"**: the file is not a photo, a PDF or a text file (a
   video, a Word file). **"not what its name or type says"**: the file's contents and
   its name disagree, so it was refused.
-- **"No file reached Jarvis OS"**: the form came with a note at most and no file. In
+- **"No file reached JarvisOS"**: the form came with a note at most and no file. In
   the second Get Contents of URL, the `file` field must be of type **File** and hold
   the **Share** variable (it shows blank when set; "Choose" means it is empty).
   Nothing was sent.
@@ -233,15 +233,15 @@ It is not an instruction, and it sends at most once every 10 minutes.
   `Send file to Jarvis`, tick only Images, PDFs and Files, delete the first If, its
   Otherwise and the JSON Get Contents of URL, and keep everything from Set Variable
   down to the Form one.
-- **"Jarvis OS does not take HEIC photos"**: the photo reached the mini as HEIC, so
+- **"JarvisOS does not take HEIC photos"**: the photo reached the mini as HEIC, so
   Convert Image did not run on it. See "Check on first try" under Photos and files.
   To send it right now: in the share sheet tap **Options** at the top, choose **Most
   Compatible**, and share again.
 - **"still taking an earlier share"**: two shares from this phone are still on their
   way. Wait a few seconds.
-- **"took too long to reach Jarvis OS"**: the share has two minutes to upload. Try
+- **"took too long to reach JarvisOS"**: the share has two minutes to upload. Try
   again on Wi-Fi, or with fewer photos at once.
-- **Lost phone, or you want it off**: Jarvis OS on another device › Chat › ⋮ ›
+- **Lost phone, or you want it off**: JarvisOS on another device › Chat › ⋮ ›
   Shortcut keys › **Revoke**. Or on the mini: `bin/chat-pair shortcut-revoke iPhone`.
   Revoking the phone itself under Paired devices also revokes the keys it made. An
   expired key can be revoked the same way; do that for a phone you no longer have.

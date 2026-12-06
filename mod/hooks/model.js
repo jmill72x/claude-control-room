@@ -481,10 +481,10 @@ export const alertLabel = a => (typeof a?.text === 'string' && a.text !== ''
 // first line reads on after the "control-room:" prefix Claude Code adds. Claude
 // reads it too, so it stays short.
 export function summaryText({ payload, todos, now, url, error = null, fetchedAt = null }) {
-  if (error && !payload) return `**Control Room unreachable** at ${url}: ${error}`
+  if (error && !payload) return `**JarvisOS unreachable** at ${url}: ${error}`
   const alerts = Array.isArray(payload?.alerts) ? payload.alerts.map(alertLabel).filter(Boolean) : []
   const head = error
-    ? `**Control Room unreachable** at ${url}: ${error}. Last reading, from ${Number.isFinite(fetchedAt) ? formatAgo(now - fetchedAt) : 'an unknown time'}:`
+    ? `**JarvisOS unreachable** at ${url}: ${error}. Last reading, from ${Number.isFinite(fetchedAt) ? formatAgo(now - fetchedAt) : 'an unknown time'}:`
     : `as of ${clockTime(now)} · ${alerts.length ? `**${plural(alerts.length, 'alert')}**` : 'no alerts'}`
   const limits = limitsBlock(payload, now)
   const blocks = [head]

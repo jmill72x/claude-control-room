@@ -211,9 +211,9 @@ test('a running state that could not be read is said, not counted as idle', () =
 
 test('an unreachable server says so, and shows the last reading only as the last reading', () => {
   const none = summaryText({ payload: null, todos: null, now: NOW, url: 'http://127.0.0.1:8322', error: 'timed out after 5s' })
-  expect(none).toBe('**Control Room unreachable** at http://127.0.0.1:8322: timed out after 5s')
+  expect(none).toBe('**JarvisOS unreachable** at http://127.0.0.1:8322: timed out after 5s')
   const last = summaryText({ payload: PAYLOAD, todos: TODOS, now: NOW, url: 'http://127.0.0.1:8322', error: 'timed out after 5s', fetchedAt: NOW - 5 * MIN })
-  expect(last).toMatch(/^\*\*Control Room unreachable\*\* at http:\/\/127\.0\.0\.1:8322: timed out after 5s\. Last reading, from 5m ago:\n/)
+  expect(last).toMatch(/^\*\*JarvisOS unreachable\*\* at http:\/\/127\.0\.0\.1:8322: timed out after 5s\. Last reading, from 5m ago:\n/)
 })
 
 test('to-do text is escaped, so it cannot turn into markdown it never was', () => {

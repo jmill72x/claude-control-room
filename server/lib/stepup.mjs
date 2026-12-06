@@ -103,7 +103,7 @@ export function attestedProblem(authData, credentialId, spkiDer) {
   return null;
 }
 
-export function createStepUp({ path, now = () => Date.now(), onEvent = () => {}, rpName = 'Jarvis OS' }) {
+export function createStepUp({ path, now = () => Date.now(), onEvent = () => {}, rpName = 'JarvisOS' }) {
   let creds = [];            // { deviceId, credId, spki, rpId, signCount, createdAt, confirmedBy }
   let pending = null;        // { deviceId, deviceName, challenge, rpId, origin, at, cred, code, attempts }
   const challenges = new Map(); // challenge -> { deviceId, purpose, rpId, origin, at }

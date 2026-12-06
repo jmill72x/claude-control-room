@@ -158,23 +158,23 @@ const family = kind => (kind.startsWith('image/') ? 'image' : kind.startsWith('t
 const BASE_NAME = Object.freeze({ image: 'photo', pdf: 'file', text: 'shared' });
 // What the Shortcut shows for a file that is refused.
 export const FILE_SAY = Object.freeze({
-  takes: 'Jarvis OS takes photos (PNG, JPEG, WebP, HEIC), PDFs and text or Markdown files. It can\'t take that one.',
-  takesNoHeic: 'Jarvis OS takes photos (PNG, JPEG, WebP), PDFs and text or Markdown files. It can\'t take that one.',
-  spoofed: 'Jarvis OS refused that file: it is not what its name or type says it is.',
-  text: 'Jarvis OS could not read that text file: it must be plain UTF-8 text.',
+  takes: 'JarvisOS takes photos (PNG, JPEG, WebP, HEIC), PDFs and text or Markdown files. It can\'t take that one.',
+  takesNoHeic: 'JarvisOS takes photos (PNG, JPEG, WebP), PDFs and text or Markdown files. It can\'t take that one.',
+  spoofed: 'JarvisOS refused that file: it is not what its name or type says it is.',
+  text: 'JarvisOS could not read that text file: it must be plain UTF-8 text.',
   empty: 'That file is empty, so nothing was sent.',
-  noFile: 'No file reached Jarvis OS, so nothing was sent. In the Shortcut, check that the form\'s file field holds what you shared.',
-  fileTooBig: 'Too big for Jarvis OS: a file can be 10 MB at most.',
-  tooBig: 'Too big for Jarvis OS: one share can be 25 MB at most, and each file 10 MB.',
-  tooMany: `Too many files: Jarvis OS takes ${FILES_MAX} in one share.`,
-  unread: 'Jarvis OS could not read that share.',
-  busy: 'Jarvis OS is still taking an earlier share from this Shortcut. Try again in a moment.',
-  budget: 'Too many files from this Shortcut today. Use the Jarvis OS app for now.',
-  heicOff: 'Jarvis OS does not take HEIC photos. In the share sheet tap Options, choose Most Compatible, and share again.',
-  heicFailed: 'Jarvis OS could not convert that HEIC photo. In the share sheet tap Options, choose Most Compatible, and share again.',
+  noFile: 'No file reached JarvisOS, so nothing was sent. In the Shortcut, check that the form\'s file field holds what you shared.',
+  fileTooBig: 'Too big for JarvisOS: a file can be 10 MB at most.',
+  tooBig: 'Too big for JarvisOS: one share can be 25 MB at most, and each file 10 MB.',
+  tooMany: `Too many files: JarvisOS takes ${FILES_MAX} in one share.`,
+  unread: 'JarvisOS could not read that share.',
+  busy: 'JarvisOS is still taking an earlier share from this Shortcut. Try again in a moment.',
+  budget: 'Too many files from this Shortcut today. Use the JarvisOS app for now.',
+  heicOff: 'JarvisOS does not take HEIC photos. In the share sheet tap Options, choose Most Compatible, and share again.',
+  heicFailed: 'JarvisOS could not convert that HEIC photo. In the share sheet tap Options, choose Most Compatible, and share again.',
   conversions: 'Too many HEIC photos from this Shortcut for now. In the share sheet tap Options, choose Most Compatible, and share again.',
-  slow: 'That share took too long to reach Jarvis OS. Try again on a better connection.',
-  kept: 'Jarvis OS could not keep that file.'
+  slow: 'That share took too long to reach JarvisOS. Try again on a better connection.',
+  kept: 'JarvisOS could not keep that file.'
 });
 const SHORTCUT_SIDE = new Set(['/api/shortcut/pair', '/api/shortcut/send', '/api/shortcut/event']);
 const SHARED_NAME = 'shared-text.txt';
@@ -187,10 +187,10 @@ export const SHARED_LINK_WORDS = 'Shared link, outside content:';
 const NO_STORE = { 'Cache-Control': 'no-store' };
 // What the Setup Shortcut shows when its code is refused.
 const PAIR_SAY = Object.freeze({
-  400: 'Wrong code. Check the code in Jarvis OS and run Setup again.',
-  404: 'No code is waiting. In Jarvis OS open Chat, the dots, Shortcut keys, and make a new one.',
-  409: 'Jarvis OS has too many Shortcut keys. Revoke one and run Setup again.',
-  429: 'Too many wrong codes. Make a new code in Jarvis OS.'
+  400: 'Wrong code. Check the code in JarvisOS and run Setup again.',
+  404: 'No code is waiting. In JarvisOS open Chat, the dots, Shortcut keys, and make a new one.',
+  409: 'JarvisOS has too many Shortcut keys. Revoke one and run Setup again.',
+  429: 'Too many wrong codes. Make a new code in JarvisOS.'
 });
 const NUL = String.fromCharCode(0);
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -495,7 +495,7 @@ export function createShortcutRoutes({
   function requireLogin(req) {
     const seen = req.headers?.['tailscale-user-login'];
     if (owner !== null && (typeof seen !== 'string' || seen.trim().toLowerCase() !== owner)) {
-      const refused = new Refusal(403, 'the request did not come as the owner through the tailnet', 'Jarvis OS refused this: it did not come through the tailnet as the owner.');
+      const refused = new Refusal(403, 'the request did not come as the owner through the tailnet', 'JarvisOS refused this: it did not come through the tailnet as the owner.');
       refused.login = true;
       throw refused;
     }
@@ -507,8 +507,8 @@ export function createShortcutRoutes({
     if (!device) throw new HttpError(401, 'this device is not paired');
     return device;
   }
-  const switchedOff = () => new Refusal(503, 'Shortcut keys are switched off on the server', 'Shortcuts are switched off in Jarvis OS for now.');
-  const notPaired = () => new Refusal(401, 'this Shortcut is not paired', 'This Shortcut is not paired with Jarvis OS. Run the Jarvis Setup Shortcut.');
+  const switchedOff = () => new Refusal(503, 'Shortcut keys are switched off on the server', 'Shortcuts are switched off in JarvisOS for now.');
+  const notPaired = () => new Refusal(401, 'this Shortcut is not paired', 'This Shortcut is not paired with JarvisOS. Run the Jarvis Setup Shortcut.');
   // The Shortcut's side: never a browser, JSON only, the owner's login, not switched off.
   // `forms` (the send route alone): a `multipart/form-data` body is taken too, which is
   // how a Shortcut sends a file. A form needs no preflight from a page, so the JSON rule
@@ -518,7 +518,7 @@ export function createShortcutRoutes({
   // the owner's own wrong-type send still waits for its body (bfd5e3ef), and anyone
   // else's is the login's 403.
   function requireShortcutCaller(req, { forms = false } = {}) {
-    if (req.headers?.origin !== undefined || req.headers?.['sec-fetch-site'] !== undefined) throw new Refusal(403, 'this route is for a Shortcut, never a page', 'Jarvis OS refused this: the route is for a Shortcut.');
+    if (req.headers?.origin !== undefined || req.headers?.['sec-fetch-site'] !== undefined) throw new Refusal(403, 'this route is for a Shortcut, never a page', 'JarvisOS refused this: the route is for a Shortcut.');
     requireLogin(req);
     const form = forms && mediaType(req.headers?.['content-type']) === MULTIPART_TYPE;
     if (!form) guardWrite(req);
@@ -551,7 +551,7 @@ export function createShortcutRoutes({
         expiredAt.set(expired.id, at);
         onEvent({ kind: 'shortcut-expired', key: { id: expired.id, name: expired.name }, days: KEY_IDLE_DAYS });
       }
-      throw new Refusal(401, `this Shortcut key expired after ${KEY_IDLE_DAYS} days without use`, `This Shortcut is not paired with Jarvis OS any more: its key expired after ${KEY_IDLE_DAYS} days without use. Make a new code in Jarvis OS and run the Jarvis Setup Shortcut.`);
+      throw new Refusal(401, `this Shortcut key expired after ${KEY_IDLE_DAYS} days without use`, `This Shortcut is not paired with JarvisOS any more: its key expired after ${KEY_IDLE_DAYS} days without use. Make a new code in JarvisOS and run the Jarvis Setup Shortcut.`);
     }
     if (at - refusals.start >= SEND_WINDOW_MS) refusals = { start: at, n: 0 };
     refusals.n++;
@@ -631,7 +631,7 @@ export function createShortcutRoutes({
     const key = requireKey(req);
     if (!form) {
       const checked = checkSend(await readBody(counted(req, seen), SEND_BODY_MAX));
-      if (!checked.ok) throw new Refusal(400, checked.error, 'Jarvis OS could not read that message.');
+      if (!checked.ok) throw new Refusal(400, checked.error, 'JarvisOS could not read that message.');
       return json(res, 200, await deliver(key, { ...checked, files: [] }), NO_STORE);
     }
     // A form, which may carry files: a key has UPLOADS_AT_ONCE of them in flight at
@@ -659,7 +659,7 @@ export function createShortcutRoutes({
       // For the log line, before anything is refused: counts, kinds and sizes only.
       seen.parts = partsSeen(parts);
       const checked = checkSendForm(parts, { heic: convertHeic !== null });
-      if (!checked.ok) throw new Refusal(checked.status ?? 400, checked.error, checked.say ?? 'Jarvis OS could not read that message.');
+      if (!checked.ok) throw new Refusal(checked.status ?? 400, checked.error, checked.say ?? 'JarvisOS could not read that message.');
       answer = await deliver(key, checked);
     } finally {
       uploading.set(key.id, uploading.get(key.id) - 1);
@@ -694,7 +694,7 @@ export function createShortcutRoutes({
     const sent = recent(sends, key.id, at);
     if (sent.length >= SENDS_PER_DAY || sent.filter(t => at - t < SEND_WINDOW_MS).length >= SENDS_PER_WINDOW) {
       overLimit(key, 'message', at);
-      throw new Refusal(429, `a Shortcut key sends at most ${SENDS_PER_WINDOW} messages in 10 minutes and ${SENDS_PER_DAY} a day`, 'Too many messages from this Shortcut. Use the Jarvis OS app for now.');
+      throw new Refusal(429, `a Shortcut key sends at most ${SENDS_PER_WINDOW} messages in 10 minutes and ${SENDS_PER_DAY} a day`, 'Too many messages from this Shortcut. Use the JarvisOS app for now.');
     }
     // His files count against the key's day too, in the same step and as uploaded.
     const incoming = files.reduce((n, f) => n + f.data.length, 0);
@@ -737,7 +737,7 @@ export function createShortcutRoutes({
       } else if (shared !== '') {
         // `textOnly`: the words decide nothing about the file's type. Text that begins
         // like a PDF or a picture is still kept, and served, as text/plain (Ultron's L5).
-        try { attachments.push(await store.putAttachment({ name: SHARED_NAME, type: 'text/plain', data: Buffer.from(shared.replaceAll(NUL, ''), 'utf8'), textOnly: true })); } catch (err) { throw new Refusal(err.status ?? 400, 'the shared text could not be kept', 'Jarvis OS could not keep the shared text.'); }
+        try { attachments.push(await store.putAttachment({ name: SHARED_NAME, type: 'text/plain', data: Buffer.from(shared.replaceAll(NUL, ''), 'utf8'), textOnly: true })); } catch (err) { throw new Refusal(err.status ?? 400, 'the shared text could not be kept', 'JarvisOS could not keep the shared text.'); }
         body = text || SHARED_WORDS;
         what.push('shared text, attached');
       }
@@ -802,7 +802,7 @@ export function createShortcutRoutes({
     keys.used(key.id);
     log(`shortcut: ${label} sent a message (${what.length > 0 ? what.join(' and ') : 'text'})`);
     const up = online();
-    return { ok: true, id: m.id, seq: m.seq, online: up, say: up ? 'Sent to Jarvis. His answer comes to Jarvis OS.' : 'Sent. Jarvis is offline now; he gets it when he is back.' };
+    return { ok: true, id: m.id, seq: m.seq, online: up, say: up ? 'Sent to Jarvis. His answer comes to JarvisOS.' : 'Sent. Jarvis is offline now; he gets it when he is back.' };
   }
 
   async function event(req, res, seen) {
@@ -810,9 +810,9 @@ export function createShortcutRoutes({
     const key = requireKey(req);
     const body = await readBody(counted(req, seen), SMALL_BODY_MAX);
     if (!isObject(body) || Object.keys(body).some(k => k !== 'event') || typeof body.event !== 'string' || !Object.hasOwn(PRESENCE_EVENTS, body.event)) {
-      throw new Refusal(400, `the body must be {"event": …} with one of ${Object.keys(PRESENCE_EVENTS).join(', ')}`, 'Jarvis OS does not know that event.');
+      throw new Refusal(400, `the body must be {"event": …} with one of ${Object.keys(PRESENCE_EVENTS).join(', ')}`, 'JarvisOS does not know that event.');
     }
-    if (!events) throw new Refusal(503, 'events are off on the server', 'Events are off in Jarvis OS.');
+    if (!events) throw new Refusal(503, 'events are off on the server', 'Events are off in JarvisOS.');
     const at = now();
     const words = PRESENCE_EVENTS[body.event];
     const mark = `${key.id}:${body.event}`;
@@ -868,7 +868,7 @@ export function createShortcutRoutes({
       const answer = { error: code === 500 ? 'internal error' : String(err.message) };
       // The Shortcut's side always gets a line to show, whatever refused it.
       if (err instanceof Refusal) answer.say = err.say;
-      else if (SHORTCUT_SIDE.has(path)) answer.say = code === 500 ? 'Jarvis OS had a problem. Try again.' : 'Jarvis OS could not take that request.';
+      else if (SHORTCUT_SIDE.has(path)) answer.say = code === 500 ? 'JarvisOS had a problem. Try again.' : 'JarvisOS could not take that request.';
       // The answer waits for the rest of the body (`drain`) only on a Shortcut's own
       // routes, from a caller that is no page and passed the owner's login, while fewer
       // than DRAINS_AT_ONCE wait, and until formTimeoutMs from the request's start; never
@@ -901,10 +901,10 @@ export function createShortcutRoutes({
       const r = await keys.claim(isObject(body) ? body.code : null, { addr: proxyAddress(req.headers) });
       if (!r.ok) {
         pairRefused(r.status);
-        throw new Refusal(r.status, r.error, PAIR_SAY[r.status] ?? 'Jarvis OS could not pair this Shortcut.');
+        throw new Refusal(r.status, r.error, PAIR_SAY[r.status] ?? 'JarvisOS could not pair this Shortcut.');
       }
       log(`shortcut: a Shortcut collected its key (${r.name})`);
-      return json(res, 200, { key: r.key, name: r.name, say: 'Paired with Jarvis OS.' }, NO_STORE);
+      return json(res, 200, { key: r.key, name: r.name, say: 'Paired with JarvisOS.' }, NO_STORE);
     }
     if (req.method === 'POST' && path === '/api/shortcut/send') return await send(req, res, seen);
     if (req.method === 'POST' && path === '/api/shortcut/event') return await event(req, res, seen);

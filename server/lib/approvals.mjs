@@ -362,7 +362,7 @@ export function protectedWhy(p, H, repoRoot = OWN_REPO) {
   if (p.endsWith('/server/config.json')) return 'the JarvisOS config';
   if (p.endsWith('/bin/chat-pair')) return 'chat-pair';
   if (root && ['server', 'web', 'bin', 'mod'].some(d => under(p, `${root}/${d}`))) return 'JarvisOS\'s own code';
-  if (b.startsWith('approvals-') || b === 'channel-enabled' || b.endsWith('-off')) return 'a Jarvis OS flag name';
+  if (b.startsWith('approvals-') || b === 'channel-enabled' || b.endsWith('-off')) return 'a JarvisOS flag name';
   if (SHELL_RC.includes(b)) return 'a shell startup file';
   if (under(p, h + '/.ssh') || hasSeg(p, '.ssh')) return '~/.ssh';
   if (under(p, h + '/projects/jarvis') || p.endsWith('/projects/jarvis')) return 'the jarvis repo';
@@ -380,7 +380,7 @@ export function sensitiveWhy(p, H, repoRoot = OWN_REPO) {
   if (under(p, h + '/library')) return 'the Library folder';
   if (root && (p === `${root}/server/config.json` || under(p, `${root}/server/data`))) return 'JarvisOS\'s config or data';
   if (under(p, h + '/.ssh') || hasSeg(p, '.ssh')) return '~/.ssh';
-  if (under(p, h + '/.local/state/jarvis-os') || p.includes('/.local/state/jarvis-os')) return 'the Jarvis OS state folder';
+  if (under(p, h + '/.local/state/jarvis-os') || p.includes('/.local/state/jarvis-os')) return 'the JarvisOS state folder';
   const b = base(p);
   if (b === '.env' || b.startsWith('.env.')) return 'an .env file';
   if (b.startsWith('.dev.vars')) return 'a .dev.vars file';

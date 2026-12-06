@@ -8161,10 +8161,10 @@ Tailscale Funnel …`, `collector: … failed, and the page got its error withou
 board alert's percent is about six points lower than before (the panel now measures
 the body: 98% today where the old measure said 104%).
 
-## 80. What Jeff sees says JarvisOS, not Control Room (board f9b7235a; Jeff 12-02 and 12-06; staged 2026-12-06 on `jos/rename-jarvisos`, off main db0e069)
+## 80. What Jeff sees says JarvisOS, not Control Room (board f9b7235a; Jeff 12-02 and 12-06; merged as main b4ab5df, Ultron GO; web built and server restarted 2026-12-06, live)
 
-Worktree `~/Projects/.worktrees/ccr-rename-jarvisos`, `--no-track`, not committed, not
-reviewed. README "The name on the page" has the rule; this is what moved and what didn't.
+README "The name on the page" has the rule; this is what moved and what didn't. The
+leftovers in (b) and (c) below are §81.
 
 **Renamed** (shown text only): the tab title (`Board · JarvisOS` and so on) and the
 header's h1 (`OrbitApp.jsx`), the crash page's h1, `index.html`'s `<title>` and
@@ -8194,13 +8194,9 @@ stays `/`.
 **Not this branch's, for the board:** (a) the health strip's row for the server reads
 `Control Room` from the live `server/config.json` (`health.services`, kind `self`); its
 key `self:Control Room` is also its alert and ack key (`service:self:Control Room`), so
-renaming it there drops any ack on that alert and needs a restart. (b) "Jarvis OS" (two
-words) still shows in `lib/shortcut-routes.mjs` (every Shortcut answer), the approval
-reasons `a Jarvis OS flag name` and `the Jarvis OS state folder`, `REMINDER_TAIL`
-(`lib/approval-wait.mjs`, which `REMINDER_SHAPE` matches) and the passkey's `rpName`
-(`lib/stepup.mjs`; a new name shows only on new passkeys). (c) The mod's pane title,
-`**Control Room unreachable**` and `plugin.json`'s `displayName`; `bin/chat-pair` and
-`bin/vapid-keygen` terminal words. (d) In the jarvis repo, Jarvis's own words that say
+renaming it there drops any ack on that alert and needs a restart. (b) and (c), the
+two-word "Jarvis OS" in the server's shown strings and the mod's and `bin/`'s "Control
+Room", are done in §81 (staged). (d) In the jarvis repo, Jarvis's own words that say
 Control Room (`jarvis/watch.py` posts "The Control Room is down", `bin/jarvis-recover`
 verdicts, `jarvis/usage_gate.py`).
 
@@ -8221,3 +8217,60 @@ Jeff removes the icon and adds it again from Safari's Share menu (Add to Home Sc
 Unverified, and worth knowing first: iOS keeps a home-screen app's data apart from
 Safari's, so a new icon most likely starts unpaired, and that device then needs pairing
 and its notifications turned on again. Leaving the old label is harmless.
+**If Jeff re-adds the icon (Ultron's A-L2, 12-06), revoke the old device entry in the same
+sitting:** the removed icon's paired device (its cookie, its push subscription and any
+Face ID approver right) stays on the server's device list until revoked, so revoke it
+right after pairing the new one, from the new icon's Chat settings (Chat › ⋮) › Paired
+devices (the new one is marked "this device"), while it is clear which entry is the old
+one.
+
+## 81. The rename's leftovers: the mod, bin/ and the two-word "Jarvis OS" (board a2c3dba9, parts 1 and 2; staged 2026-12-06 on `jos/rename-leftovers`, off main b4ab5df)
+
+Worktree `~/Projects/.worktrees/ccr-rename-leftovers`, `--no-track`, not committed, not
+reviewed. Same rule as §80: shown text only, and anything another program matches stays.
+
+**Renamed:** "Jarvis OS" to "JarvisOS" in every Shortcut answer (`lib/shortcut-routes.mjs`:
+`FILE_SAY`, `PAIR_SAY`, the refusals and "Paired with" / "Sent to Jarvis" lines), the
+approval-card reasons `a JarvisOS flag name` and `the JarvisOS state folder`
+(`lib/approvals.mjs`), the reminder's `REMINDER_TAIL` and the `REMINDER_SHAPE` pattern
+that guards every reminder push (`lib/approval-wait.mjs`), and the passkey's shown name
+`rpName` (`lib/stepup.mjs`). The mod: the pane title (`TITLE`), the command's
+description, `**JarvisOS unreachable**` (both lines in `model.js`) and the pane's
+`JarvisOS unreachable at …` (`view.js`), `plugin.json`'s `displayName` and two
+descriptions. `bin/chat-pair` ("could not reach the JarvisOS server's admin socket") and
+`bin/vapid-keygen` ("the Mac that serves JarvisOS", "restart the JarvisOS server"). The
+docs that quote these: README (the reminder, the Shortcut answers, "The name on the
+page"), `docs/jarvis-os-shortcuts-setup.md` (all fifteen, so its quotes match what the
+phone shows), and `mod/README.md`.
+
+**Checked before renaming, nothing matches the old words:** the jarvis repo at build/v1
+391c69a (`answer_watch.py`, `prompt_wait.py`, the whole tree) has no matcher on the
+reminder's text, a Shortcut answer, the reasons or "Control Room unreachable"; its own
+"Jarvis OS chat" words are its own. The page's `sw.js` tells a reminder by ` on an approval
+card.`, which did not change. The Shortcuts only show or speak `say` (the setup doc: no
+"If" on it). The approval tests match `/flag name/`. A passkey is bound to `rpId` (the
+host), not to `rp.name`, so old passkeys keep working and show their old name.
+
+**Kept:** the plugin's `name` `control-room`, the pane id and the `/control-room` command
+(install, settings and habits), and the mod's work prompt "Let's work on this to-do from
+my Control Room board": Claude reads it, and the agent files name the board "the Control
+Room board". Comments that say "Jarvis OS" (pillar and phase names) are history.
+
+**Guard:** `server/test/name-jarvisos.test.mjs` now scans the mod's hooks, `plugin.json`
+and the two tools too, fails on any "Jarvis OS" outside a comment as well, pins the mod's
+kept names, and draws the mod's summary and pane status with plain constructors. Mutation
+check in a scratch copy: 20 mutants (each renamed string put back, the pane id and plugin
+name changed) all caught; a no-op baseline, the kept prompt and a comment survived.
+
+**Checked:** the server suite 2380 of 2380 in local time and in `TZ=Asia/Tokyo`; the
+guard's 7 tests in both; the web suite 432 of 432 in both; a web build to a scratch
+`--outDir` (the live `web/dist` untouched); `oxlint` on the changed files (one old
+warning in `mod/hooks/model.js:332`, not this change). **Not run:** the mod's own harness
+tests (`mod/tests/*.test.ts`, five strings updated): the agent fence refuses `claude
+plugin test` to a subagent, so Jarvis runs it in `mod/` before C&P. Not seen on a device.
+
+**Go-live (after C&P):** a server restart, with no agent runs going, for the Shortcut
+answers, reasons, reminder and passkey name; no web build is needed (no page file
+changed). The mod's hooks reload in any open session as soon as the merge lands in the
+main checkout; its `displayName` and the command's description most likely show at the
+next Claude Code start (unverified). No reinstall: the plugin's name is unchanged.

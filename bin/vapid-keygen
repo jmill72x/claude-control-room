@@ -20,7 +20,7 @@ if (args.some(a => a !== '--replace')) {
   process.exit(2);
 }
 if (process.platform !== 'darwin') {
-  console.error('vapid-keygen: this stores the key in the macOS Keychain; run it on the Mac that serves the Control Room');
+  console.error('vapid-keygen: this stores the key in the macOS Keychain; run it on the Mac that serves JarvisOS');
   process.exit(2);
 }
 const r = await storeNewKey({ replace: args.includes('--replace') });
@@ -30,4 +30,4 @@ if (!r.ok) {
 }
 console.log('Stored the VAPID private key in the login Keychain (service claude-control-room, account vapid-private-key).');
 console.log(`Public key (not secret): ${r.publicKey}`);
-console.log('Next: restart the Control Room so it reads the key, then turn notifications on from the Chat tab on each device.');
+console.log('Next: restart the JarvisOS server so it reads the key, then turn notifications on from the Chat tab on each device.');

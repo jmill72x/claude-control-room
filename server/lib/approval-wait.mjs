@@ -454,11 +454,11 @@ export function waitWords(w, now) {
 
 // ---- the reminder ----
 
-export const REMINDER_TAIL = 'Answer it in Jarvis OS chat, Discord or the terminal.';
+export const REMINDER_TAIL = 'Answer it in JarvisOS chat, Discord or the terminal.';
 // When no card in the chat can take the answer (its window ended, or a restart of this
 // server didn't bring it back; board ee0bd552), the words leave the chat out.
 export const REMINDER_TAIL_NO_CARD = 'Answer it in Discord or the terminal.';
-const REMINDER_SHAPE = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39} has waited \d{1,4} min on an approval card\.(?: \d{1,2} more cards? (?:is|are) waiting too\.)? Answer it in (?:Jarvis OS chat, )?Discord or the terminal\.$/;
+const REMINDER_SHAPE = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39} has waited \d{1,4} min on an approval card\.(?: \d{1,2} more cards? (?:is|are) waiting too\.)? Answer it in (?:JarvisOS chat, )?Discord or the terminal\.$/;
 // The push's words: the oldest due card's name (the subagent's, else the session's) and
 // whole minutes, how many more cards wait, and where to answer: the chat only with
 // `card` true (a card there is open for it).

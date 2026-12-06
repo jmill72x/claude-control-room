@@ -441,11 +441,20 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   server", so it never reads like **Restart Jarvis**. "Control Room" stays where something
   else depends on it: the repo, the launchd label, file paths, API routes, config keys
   (and the health strip's own row, whose name comes from `server/config.json`), log
-  prefixes such as `control room on`, the `/control-room` command and the mod, and the
-  approval card's cut marker `⋯ N code points cut by the Control Room ⋯`, which the page,
-  `lib/approvals.mjs` and the jarvis channel's e2e test match as written.
-  `server/test/name-jarvisos.test.mjs` fails on any other "Control Room" outside a
-  comment. The manifest's `id` is still `/`, so an installed copy stays the same app; its
+  prefixes such as `control room on`, the `/control-room` command, the mod's plugin name
+  and pane id, and the approval card's cut marker `⋯ N code points cut by the Control Room
+  ⋯`, which the page, `lib/approvals.mjs` and the jarvis channel's e2e test match as
+  written. Board a2c3dba9 (2026-12-06) carried the name further: the mod's pane title,
+  its "JarvisOS unreachable" lines, its `displayName` and descriptions; the words of
+  `bin/chat-pair` and `bin/vapid-keygen`; and the two-word "Jarvis OS" became "JarvisOS"
+  in the Shortcut answers, the approval-card reasons, the approval reminder's tail (and
+  `REMINDER_SHAPE`, which matches it) and the passkey's shown name (`rpName`, which only a
+  passkey made after the change shows; the `rpId` that passkeys are bound to is the host
+  and did not change). The mod's "work on this to-do" prompt keeps "my Control Room
+  board", because Claude reads it and the agent files name the board so.
+  `server/test/name-jarvisos.test.mjs` fails on any other "Control Room", or any "Jarvis
+  OS", outside a comment in the server, the page, the mod's hooks and `plugin.json`, and
+  the two tools. The manifest's `id` is still `/`, so an installed copy stays the same app; its
   home-screen label changes only when the icon is removed and added again.
   In standalone mode Safari shows no Back button; the tabs and "Open on the board" work
   without one, and the hash route survives a relaunch. A board item waits on you when it carries an `ask` (what you do, why it
@@ -2244,7 +2253,7 @@ his subagents'.
 
 - **The reminder.** Once a card has waited 10 minutes, a Web Push to every paired device
   (`lib/chat-push.mjs`, `approvalReminder`), urgent, looking or not: "Jarvis has waited 10
-  min on an approval card. Answer it in Jarvis OS chat, Discord or the terminal." (the
+  min on an approval card. Answer it in JarvisOS chat, Discord or the terminal." (the
   subagent's roster name in place of Jarvis for one of his, and "N more cards are waiting
   too" when more do). The chat is named only while a card there can take the answer for
   the named wait (`approval-wait.mjs`, `cardTakesWait`; board 88c1d4ec, Ultron's L4): an
@@ -3053,9 +3062,9 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
   bytes back, and its place is free before its answer is written. "The same message
   again" covers the files, each by the hash of its bytes.
 - **Every answer has a `say` line** the Shortcut shows or speaks as it is ("Sent to
-  Jarvis. His answer comes to Jarvis OS.", "This Shortcut is not paired…", and for an
-  expired key "This Shortcut is not paired with Jarvis OS any more: its key expired after
-  30 days without use. Make a new code in Jarvis OS and run the Jarvis Setup Shortcut.").
+  Jarvis. His answer comes to JarvisOS.", "This Shortcut is not paired…", and for an
+  expired key "This Shortcut is not paired with JarvisOS any more: its key expired after
+  30 days without use. Make a new code in JarvisOS and run the Jarvis Setup Shortcut.").
   It says whether the lead is online, and nothing from the chat. No log line or error body carries a
   message's text, a code or a key.
 - **Every request is one line in the service log, and a refusal waits for the body**

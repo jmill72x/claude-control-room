@@ -63,7 +63,7 @@ export function paneTree(el, st, act, ctx) {
   if (st.payloadError && payload) {
     status = text(`unreachable: ${st.payloadError} · showing the reading from ${formatAgo(now - st.fetchedAt)}`, { color: 'error' })
   } else if (st.payloadError) {
-    status = text(`Control Room unreachable at ${ctx.url}: ${st.payloadError}`, { color: 'error' })
+    status = text(`JarvisOS unreachable at ${ctx.url}: ${st.payloadError}`, { color: 'error' })
   } else if (!payload) {
     status = dim('loading…')
   } else {

@@ -43,7 +43,7 @@ test('/control-room typed at the terminal opens the pane with the keyboard and p
   const r = setup(on)
   await start($, false)
   const out = await run($)
-  expect(r.opened).toEqual([expect.objectContaining({ id: 'control-room', title: 'Control Room', focus: true })])
+  expect(r.opened).toEqual([expect.objectContaining({ id: 'control-room', title: 'JarvisOS', focus: true })])
   expect(out.text).toBeUndefined()
 })
 
@@ -90,14 +90,14 @@ test('a server that never answers times out after 5 seconds and is reported as u
   const pending = run($, 'summary')
   await clock.advance(5_000)
   const out = await pending
-  expect(out.text).toBe('**Control Room unreachable** at http://127.0.0.1:8322: timed out after 5s')
+  expect(out.text).toBe('**JarvisOS unreachable** at http://127.0.0.1:8322: timed out after 5s')
 })
 
 test('a refused connection is reported with the configured URL', { options: { dashboard_url: 'http://127.0.0.1:9999' } }, async ($, on) => {
   setup(on, { server: { dashboardDeny: 'connection refused' } })
   await start($, false)
   const out = await run($, 'summary')
-  expect(out.text).toMatch(/^\*\*Control Room unreachable\*\* at http:\/\/127\.0\.0\.1:9999: .*connection refused/)
+  expect(out.text).toMatch(/^\*\*JarvisOS unreachable\*\* at http:\/\/127\.0\.0\.1:9999: .*connection refused/)
 })
 
 // --- Opening and polling ---

@@ -8,8 +8,11 @@
 import { summaryText, cyclePriority, advanceStage, makeTodo, updateItem, removeItem, workPrompt, readDue, withDue, ADD_DUE_WORDS, boardLocked, LOCKED_SAVE } from './model.js'
 import { paneTree, NO_TAG } from './view.js'
 
+// The pane's id, the plugin's name and the /control-room command keep the old
+// name (settings and habits name them); the words on screen say JarvisOS
+// (board a2c3dba9; server/test/name-jarvisos.test.mjs holds them).
 const PANE = 'control-room'
-const TITLE = 'Control Room'
+const TITLE = 'JarvisOS'
 const DEFAULT_URL = 'http://127.0.0.1:8322'
 // $.http.fetch has no timeout of its own. On 2026-10-02 the server went deaf
 // for four days and every request to it hung; without this the pane would
@@ -227,7 +230,7 @@ export function register(on, opts) {
     }
     await $.command.register({
       name: 'control-room',
-      description: 'Open the Control Room pane, or print the board as text with summary',
+      description: 'Open the JarvisOS pane, or print the board as text with summary',
       argumentHint: '[summary|close]',
       immediate: true
     })

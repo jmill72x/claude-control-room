@@ -156,7 +156,7 @@ export const PANE = {
   requestId: 'control-room',
   viewport: { columns: 160, rows: 50 },
   props: {
-    title: 'Control Room',
+    title: 'JarvisOS',
     isFocused: true,
     bodyColumns: 56,
     placement: 'dock',

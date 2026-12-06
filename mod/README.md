@@ -4,6 +4,11 @@ The Control Room dashboard as a side pane inside Claude Code, plus a
 `/control-room summary` command that prints the board as text anywhere a pane
 can't draw.
 
+On screen it is **JarvisOS** (board a2c3dba9, 2026-12-06): the pane's title, the
+"JarvisOS unreachable" lines and the plugin's `displayName`. The plugin's name
+`control-room`, the pane id and the `/control-room` command keep the old name, so
+settings, the install and habits still find them.
+
 The mod is a thin client. The Control Room server stays the single source of
 truth: the mod reads `/api/dashboard` and `/api/todos` and writes `/api/todos`,
 exactly as the web page does, so the two can never disagree about what is true.

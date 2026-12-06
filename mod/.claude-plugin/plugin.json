@@ -1,15 +1,15 @@
 {
   "name": "control-room",
-  "displayName": "Control Room",
+  "displayName": "JarvisOS",
   "version": "0.1.0",
-  "description": "The Control Room dashboard as a side pane in Claude Code, plus /control-room summary for anywhere a pane can't draw",
+  "description": "The JarvisOS dashboard as a side pane in Claude Code, plus /control-room summary for anywhere a pane can't draw",
   "author": { "name": "jmill72x" },
   "repository": "https://github.com/jmill72x/claude-control-room",
   "userConfig": {
     "dashboard_url": {
       "type": "string",
       "title": "Dashboard URL",
-      "description": "Where the Control Room server answers. It binds to loopback, so the default is right unless you moved it.",
+      "description": "Where the JarvisOS server answers. It binds to loopback, so the default is right unless you moved it.",
       "default": "http://127.0.0.1:8322"
     },
     "auto_open": {

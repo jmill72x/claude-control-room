@@ -532,7 +532,7 @@ test('the Shortcut\'s routes refuse a browser, anything but JSON, a caller that 
     assert.equal((await env.post(path, body, { ...auth, origin: 'https://elsewhere.example' })).status, 403, path);
     assert.equal((await env.post(path, body, { ...auth, 'sec-fetch-site': 'none' })).status, 403, path);
     const plain = await call({ port: env.port, method: 'POST', path, raw: JSON.stringify(body), headers: { ...AS_OWNER, ...auth, 'Content-Type': 'text/plain' } });
-    assert.deepEqual([plain.status, plain.json.say], [415, 'Jarvis OS could not take that request.'], path);
+    assert.deepEqual([plain.status, plain.json.say], [415, 'JarvisOS could not take that request.'], path);
     assert.equal((await env.post(path, body, { ...auth, 'tailscale-user-login': 'someone@example.com' })).status, 403, path);
     const noLogin = await call({ port: env.port, method: 'POST', path, body, headers: auth });
     assert.equal(noLogin.status, 403, `${path}: the key alone, off the tailnet proxy, is nothing`);
@@ -580,7 +580,7 @@ test('pairing over the routes: a paired device makes the code on the page, the S
   assert.equal(got.status, 200, got.text);
   assert.deepEqual(Object.keys(got.json).sort(), ['key', 'name', 'say']);
   assert.match(got.json.key, /^jsk_/);
-  assert.deepEqual([got.json.name, got.json.say], ['My phone', 'Paired with Jarvis OS.']);
+  assert.deepEqual([got.json.name, got.json.say], ['My phone', 'Paired with JarvisOS.']);
   assert.equal(got.headers['cache-control'], 'no-store');
   assert.ok(!got.headers['set-cookie'], 'no cookie: a Shortcut keeps none');
   assert.deepEqual(env.seen.at(-1), { kind: 'shortcut-paired', key: { id: env.keys.list()[0].id, name: 'My phone' }, by: 'the pad' });
@@ -629,7 +629,7 @@ test('send: the owner\'s message, by the page\'s own path, marked with the key\'
   assert.equal(r.status, 200, r.text);
   assert.deepEqual(Object.keys(r.json).sort(), ['id', 'ok', 'online', 'say', 'seq']);
   assert.equal(r.json.online, true);
-  assert.equal(r.json.say, 'Sent to Jarvis. His answer comes to Jarvis OS.');
+  assert.equal(r.json.say, 'Sent to Jarvis. His answer comes to JarvisOS.');
   const fromPage = await call({ port: env.port, method: 'POST', path: '/api/chat/messages', body: { clientId: 'c1', text: 'From the page' }, headers: { ...AS_OWNER, cookie: pad } });
   assert.equal(fromPage.status, 200, fromPage.text);
   const [mine, pages] = env.chatMessages();
@@ -659,7 +659,7 @@ test('send: the owner\'s message, by the page\'s own path, marked with the key\'
   assert.ok(!bad.text.includes('secret words'));
   assert.ok(bad.json.say);
   const half = await call({ port: env.port, method: 'POST', path: '/api/shortcut/send', raw: '{"text": "half', headers: { ...AS_OWNER, ...env.withKey(key), 'Content-Type': 'application/json' } });
-  assert.deepEqual([half.status, half.json], [400, { error: 'invalid JSON', say: 'Jarvis OS could not take that request.' }]);
+  assert.deepEqual([half.status, half.json], [400, { error: 'invalid JSON', say: 'JarvisOS could not take that request.' }]);
   // The page's side gets no such line: its errors are the page's to word.
   assert.ok(!('say' in (await call({ port: env.port, path: '/api/shortcut/keys', headers: AS_OWNER })).json));
 });
@@ -1169,7 +1169,7 @@ test('a send that fails gives its count, its retry mark and its file back; so do
   env.store.append = async () => { throw new Error('the disk is full'); };
   for (let i = 0; i < SENDS_PER_WINDOW + 5; i++) {
     const r = await send({ text: `fails ${i}`, shared: 'words that would be attached' });
-    assert.deepEqual([r.status, r.json], [500, { error: 'internal error', say: 'Jarvis OS had a problem. Try again.' }]);
+    assert.deepEqual([r.status, r.json], [500, { error: 'internal error', say: 'JarvisOS had a problem. Try again.' }]);
   }
   // Two of them in flight together: the one waiting on the other's words is not told "already sent".
   const pair = await Promise.all([env.direct('/api/shortcut/send', { text: 'twice' }, env.withKey(key)), env.direct('/api/shortcut/send', { text: 'twice' }, env.withKey(key))]);
@@ -1521,7 +1521,7 @@ test('a key not used for 30 days stops working: a 401 on send and on event that 
   assert.equal(env.keys.authenticate(`Bearer ${key}`), null);
   assert.deepEqual(env.keys.check(`Bearer ${key}`), { key: null, expired: { id, name: 'Phone' } });
   assert.deepEqual([row().expiresAt, row().expired], [made + KEY_IDLE_MS, true]);
-  const SAY = 'This Shortcut is not paired with Jarvis OS any more: its key expired after 30 days without use. Make a new code in Jarvis OS and run the Jarvis Setup Shortcut.';
+  const SAY = 'This Shortcut is not paired with JarvisOS any more: its key expired after 30 days without use. Make a new code in JarvisOS and run the Jarvis Setup Shortcut.';
   const sent = await env.post('/api/shortcut/send', { text: 'too late' }, env.withKey(key));
   assert.deepEqual([sent.status, sent.json], [401, { error: 'this Shortcut key expired after 30 days without use', say: SAY }]);
   const noted = await env.post('/api/shortcut/event', { event: 'arrived-home' }, env.withKey(key));
@@ -1947,7 +1947,7 @@ test('send: a shared photo and a shared PDF arrive as attachments on the owner\'
   const served = id => call({ port: env.port, path: `/api/chat/attachments/${id}`, headers: { ...AS_OWNER, cookie: pad } });
   // A photo alone, as the share sheet sends it: no note.
   const r = await env.postForm([field('via', 'share'), field('text', ''), file('IMG_4821.PNG', 'image/png', PNG)], auth);
-  assert.deepEqual([r.status, r.json.ok, r.json.say, r.json.online, r.json.duplicate], [200, true, 'Sent to Jarvis. His answer comes to Jarvis OS.', true, undefined], r.text);
+  assert.deepEqual([r.status, r.json.ok, r.json.say, r.json.online, r.json.duplicate], [200, true, 'Sent to Jarvis. His answer comes to JarvisOS.', true, undefined], r.text);
   assert.equal(r.headers['cache-control'], 'no-store');
   const [photo] = env.chatMessages();
   assert.equal(attachedWords(1), 'Shared from the share sheet: a file is attached.');
@@ -2061,7 +2061,7 @@ test('a form is taken by the send route alone, from a Shortcut with its key, and
   // The other two routes take JSON and nothing else.
   for (const path of ['/api/shortcut/pair', '/api/shortcut/event']) {
     const r = await env.postForm([field('code', 'ABCDEF'), field('event', 'arrived-home')], auth, path);
-    assert.deepEqual([r.status, r.json.say], [415, 'Jarvis OS could not take that request.'], path);
+    assert.deepEqual([r.status, r.json.say], [415, 'JarvisOS could not take that request.'], path);
     assert.equal((await raw('application/x-www-form-urlencoded', 'code=ABCDEF&event=arrived-home', auth, path)).status, 415, path);
   }
   // A page is never a Shortcut, form or not; and a form needs everything a JSON send needs.
@@ -2099,7 +2099,7 @@ test('a form is taken by the send route alone, from a Shortcut with its key, and
   await unread(f.type, Buffer.from('{"text":"hi"}'), 'JSON under a form\'s type');
   await unread(f.type, Buffer.alloc(0), 'nothing');
   // Fields the route does not take, or takes once.
-  const NOT_READ = 'Jarvis OS could not read that message.';
+  const NOT_READ = 'JarvisOS could not read that message.';
   for (const parts of [[field('text', 'hi'), field('replyTo', 'm_abc123')], [field('text', 'a'), field('text', 'b')], [field('text', 'hi'), field('via', 'page'), file('a.png', 'image/png', PNG)], [field('text', 'hi'), file('a.png', 'image/png', PNG, 'photo')], [file('x.txt', 'text/plain', Buffer.from('hi'), 'text')]]) {
     const r = await env.postForm(parts, auth);
     assert.deepEqual([r.status, r.json.say], [400, NOT_READ], JSON.stringify(parts.map(p => p.name)));
@@ -2118,7 +2118,7 @@ test('a form is taken by the send route alone, from a Shortcut with its key, and
   const enc = body => raw('application/x-www-form-urlencoded; charset=utf-8', body);
   for (const body of ['text=Remember+the+milk%21&via=share', `shared=${encodeURIComponent('https://example.com/a?b=c')}`, '']) {
     const r = await enc(body);
-    assert.deepEqual([r.status, r.json.say, r.json.error], [415, 'Jarvis OS could not take that request.', 'Content-Type must be application/json'], body);
+    assert.deepEqual([r.status, r.json.say, r.json.error], [415, 'JarvisOS could not take that request.', 'Content-Type must be application/json'], body);
   }
   // A large one is refused as fast: it is never read as a form (Node's reader for it
   // takes seconds for a megabyte of `a&`, with the whole server waiting).
@@ -2349,7 +2349,7 @@ test('a share that fails gives back its files, its count, its bytes and its retr
   env.store.append = async () => { throw new Error('the disk is full'); };
   for (let i = 0; i < SENDS_PER_WINDOW + 3; i++) {
     const r = await one(2000, i);
-    assert.deepEqual([r.status, r.json], [500, { error: 'internal error', say: 'Jarvis OS had a problem. Try again.' }]);
+    assert.deepEqual([r.status, r.json], [500, { error: 'internal error', say: 'JarvisOS had a problem. Try again.' }]);
   }
   assert.deepEqual(await env.files(), [], 'no file is left from a share that made no message');
   // The same share again at once, now that the store works: sent, not "already sent".
@@ -2655,7 +2655,7 @@ test('a share whose key was revoked or ran out, or that met the off switch, whil
     body.write(whole.subarray(0, 10));
     return { answer, end: () => body.end(whole.subarray(10)) };
   };
-  const NOT_PAIRED = 'This Shortcut is not paired with Jarvis OS. Run the Jarvis Setup Shortcut.';
+  const NOT_PAIRED = 'This Shortcut is not paired with JarvisOS. Run the Jarvis Setup Shortcut.';
   // The off switch thrown while the body is on its way: both kinds of body, and more
   // of them than a window or the day's bytes would allow were they counted.
   for (let i = 0; i < SENDS_PER_WINDOW + 2; i++) {
@@ -2663,7 +2663,7 @@ test('a share whose key was revoked or ran out, or that met the off switch, whil
     env.state.killed = true;
     h.end();
     const r = await h.answer;
-    assert.deepEqual([r.status, r.json.say], [503, 'Shortcuts are switched off in Jarvis OS for now.'], `share ${i}`);
+    assert.deepEqual([r.status, r.json.say], [503, 'Shortcuts are switched off in JarvisOS for now.'], `share ${i}`);
     env.state.killed = false;
   }
   assert.deepEqual([env.chatMessages().length, await env.files(), env.keys.list().map(k => k.uses)], [0, [], [0, 0]]);
@@ -2781,7 +2781,7 @@ test('with HEIC refused (chat.shortcutHeic "refuse", or no sips): a HEIC photo i
   const env = await setup(t);
   const key = await env.pairKey('Phone');
   const auth = env.withKey(key);
-  assert.equal(FILE_SAY.heicOff, 'Jarvis OS does not take HEIC photos. In the share sheet tap Options, choose Most Compatible, and share again.');
+  assert.equal(FILE_SAY.heicOff, 'JarvisOS does not take HEIC photos. In the share sheet tap Options, choose Most Compatible, and share again.');
   const brand = b => Buffer.concat([Buffer.from([0, 0, 0, 0x24]), Buffer.from(`ftyp${b}`), Buffer.alloc(60, 5)]);
   const refused = async (parts, why) => {
     env.clock.t += 1000;
@@ -2825,7 +2825,7 @@ test('the switch and the key are looked at as soon as a form\'s body is in, befo
   const key = await env.pairKey('Phone');
   const pad = await env.pairKey('Pad');
   const auth = env.withKey(key);
-  const OFF = 'Shortcuts are switched off in Jarvis OS for now.', NOT_PAIRED = 'This Shortcut is not paired with Jarvis OS. Run the Jarvis Setup Shortcut.';
+  const OFF = 'Shortcuts are switched off in JarvisOS for now.', NOT_PAIRED = 'This Shortcut is not paired with JarvisOS. Run the Jarvis Setup Shortcut.';
   const heic = n => file(`IMG_${n}.HEIC`, 'image/heic', Buffer.concat([HEIC, Buffer.from([n])]));
   // As soon as the body is in: a form that can't even be read is answered for the
   // switch, or for the key, not for what is in it.
@@ -3039,7 +3039,7 @@ test('over a real connection: a form sent in chunks with no length, and one sent
   }
   chunked.req.end();
   const a = await chunked.answer;
-  assert.deepEqual([a.status, a.json?.say], [200, 'Sent to Jarvis. His answer comes to Jarvis OS.'], JSON.stringify(a));
+  assert.deepEqual([a.status, a.json?.say], [200, 'Sent to Jarvis. His answer comes to JarvisOS.'], JSON.stringify(a));
   assert.equal(env.requests.at(-1), `shortcut: request POST send 200 (ok) type=multipart/form-data length=none chunked=yes expect=no form=yes read=${one.body.length} parts=1 file, 2 text files=jpg:${big.length}`);
   // Expect: 100-continue, the body held back until the server says to go on (Node's
   // server says so by itself: server.mjs sets no `checkContinue` listener, like this one).
@@ -3142,7 +3142,7 @@ test('a refusal does not wait for a body that is too long, too slow or gone: it 
   slow.req.write(f.body.subarray(0, 100));
   const b = await Promise.race([slow.answer, pause(3000).then(() => ({ status: 'nothing' }))]);
   slow.req.destroy();
-  assert.deepEqual([b.status, b.headers?.connection, b.json?.say], [401, 'close', 'This Shortcut is not paired with Jarvis OS. Run the Jarvis Setup Shortcut.']);
+  assert.deepEqual([b.status, b.headers?.connection, b.json?.say], [401, 'close', 'This Shortcut is not paired with JarvisOS. Run the Jarvis Setup Shortcut.']);
   assert.ok(Date.now() - started >= 390, `waited ${Date.now() - started} ms`);
   assert.match(env.requests[1], / 401 \(this Shortcut is not paired\) .* read=100 parts=unread$/);
   // Gone: the phone hung up. Logged all the same, with what had come.
@@ -3208,7 +3208,7 @@ test('a form whose file field is blank, or that has no file part, is refused in 
   assert.deepEqual(got(await send([field('text', 'see this'), file('IMG_0003.jpeg', 'image/jpeg', Buffer.alloc(0))])), [400, FILE_SAY.empty, 'keep-alive']);
   // Nothing was made or kept, none of it was a use, and the same connection then takes a real share.
   assert.deepEqual([env.chatMessages().length, await env.files(), env.keys.list()[0].uses], [0, [], 0]);
-  assert.deepEqual(got(await send([field('text', 'see this photo'), field('via', 'share'), emptyNamed, file('IMG_0003.jpeg', 'image/jpeg', JPEG)])), [200, 'Sent to Jarvis. His answer comes to Jarvis OS.', 'keep-alive']);
+  assert.deepEqual(got(await send([field('text', 'see this photo'), field('via', 'share'), emptyNamed, file('IMG_0003.jpeg', 'image/jpeg', JPEG)])), [200, 'Sent to Jarvis. His answer comes to JarvisOS.', 'keep-alive']);
   assert.equal(connections, 1);
   assert.equal(env.requests.length, 6);
   assert.deepEqual(env.chatMessages().map(m => [m.text, m.attachments.length]), [['see this photo', 1]]);
@@ -3283,7 +3283,7 @@ test('at most four refusals wait for their bodies at once: a fifth is answered a
   const fifth = start();
   const a = await Promise.race([fifth.answer, pause(1500).then(() => ({ status: 'nothing' }))]);
   fifth.req.destroy();
-  assert.deepEqual([a.status, a.headers?.connection, a.json?.say], [401, 'close', 'This Shortcut is not paired with Jarvis OS. Run the Jarvis Setup Shortcut.']);
+  assert.deepEqual([a.status, a.headers?.connection, a.json?.say], [401, 'close', 'This Shortcut is not paired with JarvisOS. Run the Jarvis Setup Shortcut.']);
   assert.ok(Date.now() - began < 800, `answered after ${Date.now() - began} ms`);
   await waitFor('the fifth was logged', () => env.requests.length === 1);
   assert.match(env.requests[0], /^shortcut: request POST send 401 \(this Shortcut is not paired\) .* read=\d+ parts=unread drain=full$/);
@@ -3377,7 +3377,7 @@ test('the login\'s 403 on a Shortcut route is answered at once with Connection: 
     held.push(sent);
     sent.req.write(body.subarray(0, 1000));
     const a = await Promise.race([sent.answer, pause(1500).then(() => ({ status: 'nothing' }))]);
-    assert.deepEqual([a.status, a.headers?.connection, a.json?.say], [403, 'close', 'Jarvis OS refused this: it did not come through the tailnet as the owner.'], what);
+    assert.deepEqual([a.status, a.headers?.connection, a.json?.say], [403, 'close', 'JarvisOS refused this: it did not come through the tailnet as the owner.'], what);
     assert.ok(Date.now() - began < 800, `${what}: answered after ${Date.now() - began} ms`);
     await waitFor(`${what}: logged`, () => env.requests.length === 1);
     assert.match(env.requests[0], / 403 \(the request did not come as the owner through the tailnet\) /, what);
@@ -3403,7 +3403,7 @@ test('the login\'s 403 on a Shortcut route is answered at once with Connection: 
   for (const o of own) o.req.end(f.body.subarray(1000));
   for (const o of own) {
     const b = await o.answer;
-    assert.deepEqual([b.status, b.headers?.connection, b.json?.say], [401, 'keep-alive', 'This Shortcut is not paired with Jarvis OS. Run the Jarvis Setup Shortcut.']);
+    assert.deepEqual([b.status, b.headers?.connection, b.json?.say], [401, 'keep-alive', 'This Shortcut is not paired with JarvisOS. Run the Jarvis Setup Shortcut.']);
   }
   await waitFor('the owner\'s four were logged', () => env.requests.length === DRAINS_AT_ONCE);
   for (const line of env.requests) {
