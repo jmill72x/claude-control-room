@@ -122,7 +122,7 @@ export function OrbitApp() {
   const headsUp = useHeadsUp({ active: isOverview });
 
   useEffect(() => {
-    document.title = isBoard ? 'Board · Control Room' : isChat ? 'Chat · Control Room' : isFeed ? 'Feed · Control Room' : 'Control Room';
+    document.title = isBoard ? 'Board · JarvisOS' : isChat ? 'Chat · JarvisOS' : isFeed ? 'Feed · JarvisOS' : 'JarvisOS';
   }, [isBoard, isChat, isFeed]);
 
   const openItem = (id, why) => {
@@ -138,7 +138,7 @@ export function OrbitApp() {
         <div className="o-wrap o-band-inner">
           <div className="o-titlebar">
             <div className="o-title">
-              <h1>Control Room</h1>
+              <h1>JarvisOS</h1>
               <span className="o-mono o-date">{lead ? `${lead.name} · ` : ''}{headerDate(now)}</span>
             </div>
             <div className="o-tabs-slot" ref={navSlot} style={navIsStuck ? { minWidth: `min(${stuckNav.width}px, 100%)` } : undefined}>

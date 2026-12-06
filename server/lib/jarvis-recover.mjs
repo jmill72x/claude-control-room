@@ -107,7 +107,7 @@ export const NO_ANSWER_LINE = 'No answer from jarvis-recover after 45 minutes; s
 // A run the ledger still has as `starting` when this server starts: the server stopped
 // between writing it down and recording the script's pid, so the script may have run
 // and is not watched. Closed like a run with no answer (Ultron's L2, 11-20).
-export const CRASHED_START_LINE = 'The Control Room restarted while starting jarvis-recover; it may have run; see ~/Library/Logs/jarvis-recover.log';
+export const CRASHED_START_LINE = 'The JarvisOS server restarted while starting jarvis-recover; it may have run; see ~/Library/Logs/jarvis-recover.log';
 // The stop flag jarvis-start leaves after a deliberate stop (c1e78ff5), under the home.
 export const STOP_FLAG_PARTS = Object.freeze(['.local', 'state', 'jarvis', 'jarvis-stopped']);
 // The word a confirm sends in `stopRuns` when the page said the runs can't be seen.
@@ -537,7 +537,7 @@ export function createRecover({
     const runsRefusal = atRisk => {
       const n = atRisk.runs.length;
       log(`recover: a restart from ${device.name} waits for a confirm: ${atRisk.known ? `${n} agent run${n === 1 ? '' : 's'} would stop` : 'the live agent runs could not be seen'}`);
-      return json(res, 409, { error: atRisk.known ? `${n} agent run${n === 1 ? ' is' : 's are'} going; restarting stops ${n === 1 ? 'it' : 'them'}. Confirm to restart anyway.` : 'The Control Room can\'t see whether agent runs are going; restarting stops any that are. Confirm to restart anyway.', agents: atRisk }, NO_STORE);
+      return json(res, 409, { error: atRisk.known ? `${n} agent run${n === 1 ? ' is' : 's are'} going; restarting stops ${n === 1 ? 'it' : 'them'}. Confirm to restart anyway.` : 'JarvisOS can\'t see whether agent runs are going; restarting stops any that are. Confirm to restart anyway.', agents: atRisk }, NO_STORE);
     };
     const before = unconfirmed();
     if (before) return runsRefusal(before);

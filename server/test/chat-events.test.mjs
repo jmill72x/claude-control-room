@@ -127,7 +127,7 @@ test('a failed push is logged and never thrown; the log line is written first', 
 });
 
 test('ntfy gets a fixed title only (it shows on a lock screen, L10; board 704e981b)', () => {
-  assert.equal(ntfyNote(CHAT_NTFY_TITLE), 'Chat security event: details are in the Control Room.');
+  assert.equal(ntfyNote(CHAT_NTFY_TITLE), 'Chat security event: details are in JarvisOS.');
   assert.doesNotMatch(ntfyNote(CHAT_NTFY_TITLE), /phone|device|allow|deny/i);
 });
 

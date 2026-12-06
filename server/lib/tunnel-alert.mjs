@@ -22,9 +22,9 @@ export function tunnelAlertWords(kind, header, enforce) {
   const did = enforce ? 'refused' : 'let through (hostCheck is "log")';
   const tail = 'The service log has the host: lines; this is said at most once a day.';
   if (kind === 'funnel') {
-    return `The Control Room ${enforce ? 'refused' : 'saw'} a request that came through Tailscale Funnel (the header ${FUNNEL_HEADER})${enforce ? '' : `, ${did}`}. Funnel opens a Serve name to the whole internet, and this server is for the tailnet only: either Funnel is on for a name that reaches its port, or a client set the header itself. ${tail}`;
+    return `JarvisOS ${enforce ? 'refused' : 'saw'} a request that came through Tailscale Funnel (the header ${FUNNEL_HEADER})${enforce ? '' : `, ${did}`}. Funnel opens a Serve name to the whole internet, and this server is for the tailnet only: either Funnel is on for a name that reaches its port, or a client set the header itself. ${tail}`;
   }
-  return `The Control Room ${enforce ? 'refused' : 'saw'} a request for its loopback Host that carried a proxy's header (${header})${enforce ? '' : `, ${did}`}. That is what a tunnel aimed at its port looks like, or a proxy that rewrites Host, or a client that set the header itself; no program on this machine sends one. ${tail}`;
+  return `JarvisOS ${enforce ? 'refused' : 'saw'} a request for its loopback Host that carried a proxy's header (${header})${enforce ? '' : `, ${did}`}. That is what a tunnel aimed at its port looks like, or a proxy that rewrites Host, or a client that set the header itself; no program on this machine sends one. ${tail}`;
 }
 
 // `send(words)` sends the alert (server.mjs: #pepper, and ntfy its fixed title). Resolves

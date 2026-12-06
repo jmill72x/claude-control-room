@@ -45,7 +45,7 @@ const harness = ({ initial = {}, reply = () => ({ sent: true, devices: { tried: 
     })
   };
 };
-const backEntry = (only = null) => ({ keys: [], title: 'Control Room', message: BACK_TEXT, devices: true, devicesOnly: true, only });
+const backEntry = (only = null) => ({ keys: [], title: 'JarvisOS', message: BACK_TEXT, devices: true, devicesOnly: true, only });
 
 test('at 100% the session is told once in its window: the full line, to the devices and #jarvis, its lower steps with it', async () => {
   const h = harness();
@@ -53,7 +53,7 @@ test('at 100% the session is told once in its window: the full line, to the devi
   const run = (pct, reset = W1) => { now += 5 * 60e3; return h.run([sess(pct, reset)], now); };
   await run(90);
   await run(100);
-  assert.deepEqual(h.sent[1], { keys: [KEY(S, 100, W1), KEY(S, 80, W1), KEY(S, 95, W1)], title: 'Control Room', message: FULL_S, ntfyTitle: 'Jarvis at a usage limit', devices: true, feed: 'jarvis' });
+  assert.deepEqual(h.sent[1], { keys: [KEY(S, 100, W1), KEY(S, 80, W1), KEY(S, 95, W1)], title: 'JarvisOS', message: FULL_S, ntfyTitle: 'Jarvis at a usage limit', devices: true, feed: 'jarvis' });
   assert.deepEqual(h.store[LIMIT_STATE].out, { [S]: { win: W1, at: now } });
   await run(100);
   await run(100, W1 - 60e3);
@@ -289,7 +289,7 @@ test('server.mjs passes each entry\'s feed to the alert and the events\' limitRe
   assert.match(src, /alert: entryAlert\(\{ topic \}\)/);
   // entryAlert keeps the entry's feed (and its ntfy title: test/notify.test.mjs).
   const seen = [];
-  await entryAlert({ topic: 't', send: async a => { seen.push(a); return { sent: true }; } })({ title: 'Control Room', message: 'm', feed: 'jarvis' });
-  assert.deepEqual(seen, [{ topic: 't', title: 'Control Room', message: 'm', ntfyTitle: null, feed: 'jarvis' }]);
+  await entryAlert({ topic: 't', send: async a => { seen.push(a); return { sent: true }; } })({ title: 'JarvisOS', message: 'm', feed: 'jarvis' });
+  assert.deepEqual(seen, [{ topic: 't', title: 'JarvisOS', message: 'm', ntfyTitle: null, feed: 'jarvis' }]);
   assert.match(src, /\n {4}limitReset: events && \(\(\) => events\.limitReset\(\)\)\n/);
 });

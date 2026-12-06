@@ -154,7 +154,7 @@ test('pushableFrom: the full line is an entry for the devices and for #jarvis; e
   const [full] = pushableFrom(limitWarnings([session(100)], NOW));
   assert.deepEqual(full, {
     keys: [`limit-step:Current session:100:${SESSION_RESET}`, `limit-step:Current session:80:${SESSION_RESET}`, `limit-step:Current session:95:${SESSION_RESET}`],
-    title: 'Control Room', message: 'Jarvis is at the session limit until 5:30 pm', ntfyTitle: 'Jarvis at a usage limit', devices: true, feed: 'jarvis'
+    title: 'JarvisOS', message: 'Jarvis is at the session limit until 5:30 pm', ntfyTitle: 'Jarvis at a usage limit', devices: true, feed: 'jarvis'
   });
   assert.equal(Object.hasOwn(pushableFrom(limitWarnings([session(96)], NOW))[0], 'feed'), false);
   assert.equal(Object.hasOwn(pushableFrom([{ kind: KIND, key: 'limit-step:x:80:-', text: 'Claude session at 80%', feed: 'ultron' }])[0], 'feed'), false, 'no other feed is carried');
@@ -166,13 +166,13 @@ test('publishDiscord posts to #jarvis when asked and to #pepper for anything els
   assert.deepEqual([...FEEDS], ['pepper', 'jarvis']);
   const calls = [];
   const run = async (file, args) => { calls.push(args); return 0; };
-  for (const feed of ['jarvis', 'pepper', undefined, 'ultron', 'Jarvis', '../jarvis', null]) await publishDiscord({ title: 'Control Room', message: 'm', feed, run });
+  for (const feed of ['jarvis', 'pepper', undefined, 'ultron', 'Jarvis', '../jarvis', null]) await publishDiscord({ title: 'JarvisOS', message: 'm', feed, run });
   assert.deepEqual(calls.map(a => a[1]), ['jarvis', 'pepper', 'pepper', 'pepper', 'pepper', 'pepper', 'pepper']);
-  assert.deepEqual(calls[0], ['--agent', 'jarvis', '--title', 'Control Room']);
+  assert.deepEqual(calls[0], ['--agent', 'jarvis', '--title', 'JarvisOS']);
   const seen = [], lines = [];
   const ntfy = async () => ({ sent: false, reason: 'no topic configured' });
-  await sendAlert({ topic: null, title: 'Control Room', message: 'Jarvis is at the session limit until 5:30 pm', feed: 'jarvis', ntfy, discord: async m => { seen.push(m); return { sent: false, reason: 'discord-post exited 3' }; }, logError: l => lines.push(l) });
-  await sendAlert({ topic: null, title: 'Control Room', message: 'm', feed: 'nope', ntfy, discord: async m => { seen.push(m); return { sent: true }; } });
+  await sendAlert({ topic: null, title: 'JarvisOS', message: 'Jarvis is at the session limit until 5:30 pm', feed: 'jarvis', ntfy, discord: async m => { seen.push(m); return { sent: false, reason: 'discord-post exited 3' }; }, logError: l => lines.push(l) });
+  await sendAlert({ topic: null, title: 'JarvisOS', message: 'm', feed: 'nope', ntfy, discord: async m => { seen.push(m); return { sent: true }; } });
   assert.deepEqual(seen.map(m => m.feed), ['jarvis', 'pepper']);
   assert.deepEqual(lines, ['push: the #jarvis copy of an alert was not sent (discord-post exited 3: Discord or the network failed)']);
 });
@@ -180,9 +180,9 @@ test('publishDiscord posts to #jarvis when asked and to #pepper for anything els
 // ---- lib/chat-push.mjs: the route lets the two new lines through ----
 
 const ORIGIN = 'https://mini.example.ts.net';
-test('the push carries the full line and the back line as written, titled Control Room, a tap to the Overview', async () => {
+test('the push carries the full line and the back line as written, titled JarvisOS, a tap to the Overview', async () => {
   for (const line of ['Jarvis is at the session limit until 5:30 pm', 'Jarvis is at the weekly limit until Mon Nov 23, 7:00 pm', BACK_TEXT]) {
-    assert.deepEqual(payloadFor('limit', ORIGIN, line), { web_push: 8030, notification: { title: 'Control Room', body: line, navigate: `${ORIGIN}/#overview` } });
+    assert.deepEqual(payloadFor('limit', ORIGIN, line), { web_push: 8030, notification: { title: 'JarvisOS', body: line, navigate: `${ORIGIN}/#overview` } });
   }
   assert.equal(payloadFor('limit', ORIGIN, `${BACK_TEXT}!`).notification.body, LIMIT_FALLBACK);
   // Through the service: to the device, urgent, under the limit's Topic.
@@ -206,7 +206,7 @@ test('the push carries the full line and the back line as written, titled Contro
     assert.deepEqual(await svc.limitWarning('Jarvis is back under the limit, and more'), { tried: 0, reached: 0, missed: [] });
     const opened = sent.map(x => ({ ...JSON.parse(decrypt({ body: x.init.body, uaPrivate: e.getPrivateKey(), authSecret: auth })), headers: x.init.headers }));
     assert.deepEqual(opened.map(p => p.notification.body), ['Jarvis is at the session limit until 5:30 pm', BACK_TEXT]);
-    assert.ok(opened.every(p => p.headers.Urgency === 'high' && p.headers.Topic === 'jos-limit' && p.notification.title === 'Control Room'));
+    assert.ok(opened.every(p => p.headers.Urgency === 'high' && p.headers.Topic === 'jos-limit' && p.notification.title === 'JarvisOS'));
     assert.ok(logs.includes('push: a limit warning that is not in the fixed shape was not sent'));
   } finally { svc.stop(); }
 });

@@ -164,7 +164,7 @@ export function readApprovalsConfig(config, { home = homedir(), repoRoot = OWN_R
     } else {
       for (const f of rawFolders) {
         if (okWriteFolder(f, home, { repoRoot, realpath })) writeFolders.push(f);
-        else problems.push('chat.approvalsWriteFolders: an entry is not an absolute plain folder below the home folder, or it is the Projects folder, or it holds or sits inside the lead\'s repo, machine-setup or the Control Room\'s code; it is ignored');
+        else problems.push('chat.approvalsWriteFolders: an entry is not an absolute plain folder below the home folder, or it is the Projects folder, or it holds or sits inside the lead\'s repo, machine-setup or JarvisOS\'s code; it is ignored');
       }
     }
   }
@@ -359,9 +359,9 @@ export function protectedWhy(p, H, repoRoot = OWN_REPO) {
   if (CODE_NAMES.has(b) || CODE_NAME_PATTERNS.some(re => re.test(b))) return `a file that tools load or run by its name (${b.slice(0, 40)})`;
   if (p.includes('/machine-setup/git-hooks')) return 'the git hooks';
   if (hasSeg(p, 'machine-setup')) return 'the machine-setup repo';
-  if (p.endsWith('/server/config.json')) return 'the Control Room config';
+  if (p.endsWith('/server/config.json')) return 'the JarvisOS config';
   if (p.endsWith('/bin/chat-pair')) return 'chat-pair';
-  if (root && ['server', 'web', 'bin', 'mod'].some(d => under(p, `${root}/${d}`))) return 'the Control Room\'s own code';
+  if (root && ['server', 'web', 'bin', 'mod'].some(d => under(p, `${root}/${d}`))) return 'JarvisOS\'s own code';
   if (b.startsWith('approvals-') || b === 'channel-enabled' || b.endsWith('-off')) return 'a Jarvis OS flag name';
   if (SHELL_RC.includes(b)) return 'a shell startup file';
   if (under(p, h + '/.ssh') || hasSeg(p, '.ssh')) return '~/.ssh';
@@ -378,7 +378,7 @@ export function sensitiveWhy(p, H, repoRoot = OWN_REPO) {
   if (under(p, h + '/.claude/channels') || p.includes('/.claude/channels')) return 'the channels folder';
   if (under(p, h + '/.claude/projects')) return 'Claude Code\'s transcripts';
   if (under(p, h + '/library')) return 'the Library folder';
-  if (root && (p === `${root}/server/config.json` || under(p, `${root}/server/data`))) return 'the Control Room\'s config or data';
+  if (root && (p === `${root}/server/config.json` || under(p, `${root}/server/data`))) return 'JarvisOS\'s config or data';
   if (under(p, h + '/.ssh') || hasSeg(p, '.ssh')) return '~/.ssh';
   if (under(p, h + '/.local/state/jarvis-os') || p.includes('/.local/state/jarvis-os')) return 'the Jarvis OS state folder';
   const b = base(p);
@@ -555,7 +555,7 @@ export const INGEST_OFF = 'the ingest socket is off, so a block by auto mode wou
 export const NO_EXACT = 'no exact copy of this command came from the hook (answer at the terminal or in Discord)';
 // The same for a card put back after a restart of this server (board 88c1d4ec, Ultron's L6):
 // the hook's copy came, but it was kept in memory only, so the restart lost it.
-export const EXACT_LOST = 'the exact copy of this command from the hook was lost when the Control Room restarted (answer at the terminal or in Discord)';
+export const EXACT_LOST = 'the exact copy of this command from the hook was lost when the JarvisOS server restarted (answer at the terminal or in Discord)';
 export function denyOnlyReasons(req, {
   home = homedir(), realpath = safeRealpath, patterns = [], writeFolders = [], writeProtected = [], bash = 'deny', exact = null, exactProblem = null,
   bashCommands = [], repoRoot = OWN_REPO, isExecutable = fileCanRun, isLink = pathIsLink,

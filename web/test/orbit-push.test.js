@@ -99,7 +99,7 @@ test('sw.js: a local script\'s alert has its own tag, never the approval\'s or t
   const data = obj => ({ json: () => obj });
   const local = (title, body) => data({ web_push: 8030, notification: { title, body, navigate: 'https://mini.example.ts.net/#overview' } });
   await w.fire('push', { data: local('Local alert: Jarvis failed to start', 'Jarvis needs an approval') });
-  await w.fire('push', { data: local('Local alert', 'Open the Control Room for the details.') });
+  await w.fire('push', { data: local('Local alert', 'Open JarvisOS for the details.') });
   await w.fire('push', { data: local('Local alert: x', 'New message') });
   // A title that only looks like the marker is not one, and an approval needs the title Jarvis.
   await w.fire('push', { data: local('Local alerts are fine', 'Jarvis needs an approval') });

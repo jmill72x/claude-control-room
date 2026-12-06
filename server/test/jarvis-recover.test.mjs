@@ -556,7 +556,7 @@ test('after a restart of this server: a run still going is watched to its end; a
     assert.equal(third2.view().running, null);
     assert.equal(third2.view().blocked, null, 'a new run may start, as after a run with no answer');
     assert.deepEqual(env.events.filter(e => e.kind === 'recover-done').at(-1), { kind: 'recover-done', device: 'iPad', verdict: 'unknown', line: CRASHED_START_LINE });
-    assert.match(chatEventLine(env.events.filter(e => e.kind === 'recover-done').at(-1)), /ended: no verdict\. Its last line: The Control Room restarted while starting jarvis-recover; it may have run/);
+    assert.match(chatEventLine(env.events.filter(e => e.kind === 'recover-done').at(-1)), /ended: no verdict\. Its last line: The JarvisOS server restarted while starting jarvis-recover; it may have run/);
     assert.ok(env.logs.some(l => l.startsWith('recover: run aaaaaaaaaaaaaaaa was still starting when this server stopped; it may have run')));
     const kept = JSON.parse(await readFile(ledgerPath, 'utf8')).find(r => r.id === 'aaaaaaaaaaaaaaaa');
     assert.deepEqual([kept.verdict, kept.line, kept.finishedAt], ['unknown', CRASHED_START_LINE, env.clock.t]);
@@ -758,9 +758,9 @@ test('Q1: by default the stop flag is read at ~/.local/state/jarvis/jarvis-stopp
 });
 
 test('Q1: the ask\'s event line says what health said, and a stop on purpose', () => {
-  assert.equal(chatEventLine({ kind: 'recover-asked', device: 'iPhone', health: 'up', stopped: false }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was up); the Control Room runs jarvis-recover');
-  assert.equal(chatEventLine({ kind: 'recover-asked', device: 'iPhone', health: 'down', stopped: true }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was down, and he had been stopped on purpose); the Control Room runs jarvis-recover');
-  assert.equal(chatEventLine({ kind: 'recover-asked', device: 'iPhone' }), 'a Jarvis restart was asked from iPhone (Face ID passed; health could not say whether Jarvis was up); the Control Room runs jarvis-recover');
+  assert.equal(chatEventLine({ kind: 'recover-asked', device: 'iPhone', health: 'up', stopped: false }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was up); JarvisOS runs jarvis-recover');
+  assert.equal(chatEventLine({ kind: 'recover-asked', device: 'iPhone', health: 'down', stopped: true }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was down, and he had been stopped on purpose); JarvisOS runs jarvis-recover');
+  assert.equal(chatEventLine({ kind: 'recover-asked', device: 'iPhone' }), 'a Jarvis restart was asked from iPhone (Face ID passed; health could not say whether Jarvis was up); JarvisOS runs jarvis-recover');
 });
 
 // ---- the line in every Jarvis-down alert ----
@@ -772,14 +772,14 @@ test('alerts: the lead\'s session down has its own message with the line; other 
     { kind: 'service', key: 'service:launchd:Review', text: 'Review is not running' }
   ]);
   const lead = out.find(e => e.keys.includes('service:session:Jarvis'));
-  assert.deepEqual(lead, { keys: ['service:session:Jarvis'], title: 'Control Room', message: `${LEAD_DOWN_WORDS} ${RECOVER_LINE}`, ntfyTitle: 'Jarvis down' });
+  assert.deepEqual(lead, { keys: ['service:session:Jarvis'], title: 'JarvisOS', message: `${LEAD_DOWN_WORDS} ${RECOVER_LINE}`, ntfyTitle: 'Jarvis down' });
   // The command is the message's last thing (Ultron's M1 on jos/card-lows): no --if-down
   // until the jarvis release carries it, and nothing after the command.
   assert.ok(lead.message.endsWith(` ${RECOVER_COMMAND}`));
   assert.ok(!lead.message.includes('--if-down'));
   // ntfy: its title alone, in fixed words: no command and no way back to follow (Ultron's
   // L1, then board 704e981b: anyone who knows the topic can publish).
-  assert.equal(ntfyNote(lead.ntfyTitle), 'Jarvis down: details are in the Control Room.');
+  assert.equal(ntfyNote(lead.ntfyTitle), 'Jarvis down: details are in JarvisOS.');
   const rest = out.find(e => e !== lead);
   assert.deepEqual(rest.keys, ['service:launchd:Tunnel', 'service:launchd:Review']);
   assert.equal(rest.message, '2 services are down — open the dashboard for detail');
@@ -795,12 +795,12 @@ test('L1: the notifier\'s alert sends an entry\'s ntfy title in fixed words to n
   const send = entryAlert({ topic: 't', send: fake });
   const [lead] = pushableFrom([{ kind: 'service', key: 'service:session:Jarvis', text: 'Jarvis is not running' }]);
   await send(lead);
-  assert.deepEqual(sent, [['ntfy', 'Jarvis down: details are in the Control Room.', 'https://ntfy.sh/t'], ['discord', `${LEAD_DOWN_WORDS} ${RECOVER_LINE}`, 'pepper']]);
+  assert.deepEqual(sent, [['ntfy', 'Jarvis down: details are in JarvisOS.', 'https://ntfy.sh/t'], ['discord', `${LEAD_DOWN_WORDS} ${RECOVER_LINE}`, 'pepper']]);
   assert.ok(sent[1][1].includes(RECOVER_COMMAND));
   // An entry with no ntfy title sends the fallback title to ntfy, never its message; its feed is kept.
   sent.length = 0;
-  await send({ keys: ['k'], title: 'Control Room', message: 'Claude session at 100%', feed: 'jarvis' });
-  assert.deepEqual(sent, [['ntfy', 'Control Room alert: details are in the Control Room.', 'https://ntfy.sh/t'], ['discord', 'Claude session at 100%', 'jarvis']]);
+  await send({ keys: ['k'], title: 'JarvisOS', message: 'Claude session at 100%', feed: 'jarvis' });
+  assert.deepEqual(sent, [['ntfy', 'JarvisOS alert: details are in JarvisOS.', 'https://ntfy.sh/t'], ['discord', 'Claude session at 100%', 'jarvis']]);
 });
 
 test('a local alert\'s push: a "jarvis-down" one ends with the line, kept whole however long the body; another kind has none', async () => {
@@ -1050,7 +1050,7 @@ test('runs not seen (the panel stale, missing, or its read throwing): the confir
     assert.deepEqual(s.json.agents, { known: false, runs: [] });
     let c = await env.post(ROUTES.challenge, dev.cookie, { stopRuns: [] });
     assert.equal(c.status, 409);
-    assert.equal(c.json.error, 'The Control Room can\'t see whether agent runs are going; restarting stops any that are. Confirm to restart anyway.');
+    assert.equal(c.json.error, 'JarvisOS can\'t see whether agent runs are going; restarting stops any that are. Confirm to restart anyway.');
     assert.ok(env.logs.some(l => /waits for a confirm: the live agent runs could not be seen$/.test(l)));
     // Stale with a run in it: both the run and UNSEEN.
     env.live = panel([liveRow(A)], { status: 'stale' });
@@ -1146,10 +1146,10 @@ test('the restart sheet: a run stuck on a card is listed and must be named, with
 
 test('the ask\'s event line names the agent runs the restart stopped, or says they could not be seen', () => {
   const base = { kind: 'recover-asked', device: 'iPhone', health: 'down', stopped: false };
-  assert.equal(chatEventLine({ ...base, agentRuns: ['Vision', 'Ultron'], agentsKnown: true }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was down; it stopped 2 agent runs he had going (Vision, Ultron), confirmed on the page); the Control Room runs jarvis-recover');
-  assert.equal(chatEventLine({ ...base, agentRuns: ['Vision'], agentsKnown: true }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was down; it stopped 1 agent run he had going (Vision), confirmed on the page); the Control Room runs jarvis-recover');
-  assert.equal(chatEventLine({ ...base, agentRuns: [], agentsKnown: true }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was down); the Control Room runs jarvis-recover');
-  assert.equal(chatEventLine({ ...base, agentRuns: [], agentsKnown: false }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was down; the live agent runs could not be seen, and the restart was confirmed anyway); the Control Room runs jarvis-recover');
+  assert.equal(chatEventLine({ ...base, agentRuns: ['Vision', 'Ultron'], agentsKnown: true }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was down; it stopped 2 agent runs he had going (Vision, Ultron), confirmed on the page); JarvisOS runs jarvis-recover');
+  assert.equal(chatEventLine({ ...base, agentRuns: ['Vision'], agentsKnown: true }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was down; it stopped 1 agent run he had going (Vision), confirmed on the page); JarvisOS runs jarvis-recover');
+  assert.equal(chatEventLine({ ...base, agentRuns: [], agentsKnown: true }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was down); JarvisOS runs jarvis-recover');
+  assert.equal(chatEventLine({ ...base, agentRuns: [], agentsKnown: false }), 'a Jarvis restart was asked from iPhone (Face ID passed; health said Jarvis was down; the live agent runs could not be seen, and the restart was confirmed anyway); JarvisOS runs jarvis-recover');
   const many = chatEventLine({ ...base, agentRuns: Array.from({ length: 12 }, (_, i) => `Agent${i}`), agentsKnown: true });
   assert.match(many, /it stopped 12 agent runs he had going \(Agent0, .*, Agent9, and 2 more\)/);
   assert.ok(!chatEventLine({ ...base, agentRuns: ['a\nb'], agentsKnown: true }).includes('\n'));

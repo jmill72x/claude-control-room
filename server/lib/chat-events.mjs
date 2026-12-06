@@ -126,7 +126,7 @@ export function chatEventLine(event) {
       : `a tap on a heal card from ${event.device ?? 'a device'} was refused: that device is not marked approver`,
     // What health said of him at the ask, and whether the stop flag was there (Ultron's Q1);
     // and the agent runs the restart stops, confirmed on the page (board d8f27c49).
-    'recover-asked': `a Jarvis restart was asked from ${event.device ?? 'a device'} (Face ID passed; ${event.health === 'up' ? 'health said Jarvis was up' : event.health === 'down' ? 'health said Jarvis was down' : 'health could not say whether Jarvis was up'}${event.stopped === true ? ', and he had been stopped on purpose' : ''}${recoverRunsWords(event)}); the Control Room runs jarvis-recover`,
+    'recover-asked': `a Jarvis restart was asked from ${event.device ?? 'a device'} (Face ID passed; ${event.health === 'up' ? 'health said Jarvis was up' : event.health === 'down' ? 'health said Jarvis was down' : 'health could not say whether Jarvis was up'}${event.stopped === true ? ', and he had been stopped on purpose' : ''}${recoverRunsWords(event)}); JarvisOS runs jarvis-recover`,
     // Capped (lib/chat-alert-limit.mjs): a burst of these is how a stolen device cookie would show (L4).
     'recover-refused': event.why === 'key'
       ? 'a Jarvis restart carried a Shortcut key and was refused'

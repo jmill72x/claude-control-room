@@ -206,7 +206,7 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
   // to the lead. A panel that is not current has no readings here (okOnly), so it says
   // nothing either way.
   let back = 0;
-  const backEntry = { keys: [], title: 'Control Room', message: BACK_TEXT, devices: true };
+  const backEntry = { keys: [], title: 'JarvisOS', message: BACK_TEXT, devices: true };
   if (limitState.back && now - limitState.back.at >= DEVICE_RETRY_GAP_MS) {
     limitState.back = await retryDevices(send, backEntry, limitState.back, now, log);
     retried++;

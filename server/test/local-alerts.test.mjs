@@ -1469,7 +1469,7 @@ test('a body too long for one record is cut to fit, and an empty title or body g
 
 test('every local alert\'s push title carries the fixed marker, so a script can\'t pass for the server\'s own lines', () => {
   assert.equal(ALERT_TITLE_PREFIX, 'Local alert: ');
-  for (const title of ['Jarvis', 'Jarvis needs an approval', 'Control Room']) {
+  for (const title of ['Jarvis', 'Jarvis needs an approval', 'JarvisOS', 'Control Room']) {
     const n = payloadFor('alert', 'https://mini.example.ts.net', { title, body: 'Jarvis needs an approval' }).notification;
     assert.equal(n.title, `Local alert: ${title}`);
     assert.notEqual(n.title, 'Jarvis');

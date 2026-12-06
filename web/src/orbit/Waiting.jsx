@@ -115,7 +115,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
           <div className="o-wcard-foot">
             <span className="o-wcard-who">
               <Avatar agent={card.owner} fallback={card.fallback} size={22} tone={tone} />
-              <b>{card.owner?.name ?? (card.group === 'alerts' || card.group === 'heals' ? 'Control Room' : 'No owner')}</b>
+              <b>{card.owner?.name ?? (card.group === 'alerts' || card.group === 'heals' ? 'JarvisOS' : 'No owner')}</b>
               <span>{card.meta}</span>
             </span>
             {card.alert && isLeadDownAlert(card.alert, services, leadName) && <RunbookLink className="o-btn o-btn-accent o-runbook-btn" />}

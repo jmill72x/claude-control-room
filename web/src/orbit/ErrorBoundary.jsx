@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component {
     return (
       <div className="o-wrap o-main" role="alert">
         <section className="o-panel o-crash">
-          <h1 className="o-crash-title">Control Room</h1>
+          <h1 className="o-crash-title">JarvisOS</h1>
           <h2 className="o-h2 o-h2-accent">Page failed to render</h2>
           <p className="o-note">
             The page could not draw itself, so none of the figures it would have shown are

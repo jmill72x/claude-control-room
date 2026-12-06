@@ -55,16 +55,16 @@ test('the words are fixed: what happened, when, how often, and for refusals how 
   assert.equal(boardText('token-changed', { n: 3, since: T0 }), 'Board write token: the token in its file changed 3 times since 14:05. A write that sends an earlier token is refused.');
   assert.equal(boardText('token-off', { since: T0 }), 'Board write token: its file was removed at 14:05. While there is no file, any program on this machine can write the board and acknowledge an alert.');
   assert.equal(boardText('token-off', { n: 2, since: T0 }), 'Board write token: its file was removed 2 times since 14:05. While there is no file, any program on this machine can write the board and acknowledge an alert.');
-  assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { none: 1 } }), 'Board write token: 1 write to the board or the acks refused at 14:05 (1 with no token). The Control Room log names each route.');
+  assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { none: 1 } }), 'Board write token: 1 write to the board or the acks refused at 14:05 (1 with no token). The JarvisOS log names each route.');
   assert.equal(boardText('write-refused', { n: 6, since: T0, reasons: { broken: 1, wrong: 2, none: 3 } }),
-    "Board write token: 6 writes to the board or the acks refused since 14:05 (3 with no token, 2 with a wrong token, 1 while the token file can't be used). The Control Room log names each route.");
+    "Board write token: 6 writes to the board or the acks refused since 14:05 (3 with no token, 2 with a wrong token, 1 while the token file can't be used). The JarvisOS log names each route.");
   // A count that waited behind an earlier event says "more", so it never reads as that event again.
-  assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { wrong: 1 }, more: true }), 'Board write token: 1 more write to the board or the acks refused at 14:05 (1 with a wrong token). The Control Room log names each route.');
-  assert.equal(boardText('write-refused', { n: 4, since: T0, reasons: { none: 4 }, more: true }), 'Board write token: 4 more writes to the board or the acks refused since 14:05 (4 with no token). The Control Room log names each route.');
+  assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { wrong: 1 }, more: true }), 'Board write token: 1 more write to the board or the acks refused at 14:05 (1 with a wrong token). The JarvisOS log names each route.');
+  assert.equal(boardText('write-refused', { n: 4, since: T0, reasons: { none: 4 }, more: true }), 'Board write token: 4 more writes to the board or the acks refused since 14:05 (4 with no token). The JarvisOS log names each route.');
   for (const more of [false, undefined, null, 1, 'true']) assert.ok(!boardText('write-refused', { n: 2, since: T0, more }).includes('more'), String(more));
   assert.equal(boardText('token-off', { since: T0, more: true }), boardText('token-off', { since: T0 }), 'a token event has its time, and needs no "more"');
   // A reason it doesn't know, or a count that is not one, is left out; the total stands.
-  assert.equal(boardText('write-refused', { n: 2, since: T0, reasons: { none: 0, wrong: '2', other: 5, constructor: 1 } }), 'Board write token: 2 writes to the board or the acks refused since 14:05. The Control Room log names each route.');
+  assert.equal(boardText('write-refused', { n: 2, since: T0, reasons: { none: 0, wrong: '2', other: 5, constructor: 1 } }), 'Board write token: 2 writes to the board or the acks refused since 14:05. The JarvisOS log names each route.');
   for (const [what, opts] of [
     ['other', { since: T0 }], ['constructor', { since: T0 }], [undefined, { since: T0 }], ['token-off', { n: 0, since: T0 }], ['token-off', { n: 1.5, since: T0 }], ['write-refused', { n: '3', since: T0 }],
     ['token-off', {}], ['token-changed', undefined], ['write-refused', { n: 2 }], ['token-off', { since: NaN }], ['token-off', { since: '14:05' }], ['token-off', { since: null }]
@@ -75,15 +75,15 @@ test('the words are fixed: what happened, when, how often, and for refusals how 
 
 // Boards be178c63 (Ultron's B-L1, B-L4) and 01c44f6a.
 test('the words for a file that can\'t be used, and for one removed or written while the server was down: seen at, never happened at', () => {
-  const tail = "A write that names a token is refused until the file is fixed or removed; a paired device's still goes through. The Control Room log says why.";
+  const tail = "A write that names a token is refused until the file is fixed or removed; a paired device's still goes through. The JarvisOS log says why.";
   assert.equal(boardText('token-broken', { since: T0 }), `Board write token: its file can't be used, seen at 14:05. ${tail}`);
   assert.equal(boardText('token-broken', { n: 3, since: T0 }), `Board write token: its file can't be used, seen 3 times since 14:05. ${tail}`);
-  assert.equal(boardText('token-off-down', { since: T0 }), 'Board write token: its file was removed while the Control Room was down, seen at 14:05. While there is no file, any program on this machine can write the board and acknowledge an alert.');
-  assert.equal(boardText('token-off-down', { n: 2, since: T0 }), 'Board write token: its file was removed while the Control Room was down, seen 2 times since 14:05. While there is no file, any program on this machine can write the board and acknowledge an alert.');
-  assert.equal(boardText('token-written-down', { since: T0 }), 'Board write token: its file was written while the Control Room was down, seen at 14:05. If the token in it changed, a write that sends the earlier one is refused.');
-  assert.equal(boardText('token-written-down', { n: 2, since: T0 }), 'Board write token: its file was written while the Control Room was down, seen 2 times since 14:05. If the token in it changed, a write that sends the earlier one is refused.');
+  assert.equal(boardText('token-off-down', { since: T0 }), 'Board write token: its file was removed while JarvisOS was down, seen at 14:05. While there is no file, any program on this machine can write the board and acknowledge an alert.');
+  assert.equal(boardText('token-off-down', { n: 2, since: T0 }), 'Board write token: its file was removed while JarvisOS was down, seen 2 times since 14:05. While there is no file, any program on this machine can write the board and acknowledge an alert.');
+  assert.equal(boardText('token-written-down', { since: T0 }), 'Board write token: its file was written while JarvisOS was down, seen at 14:05. If the token in it changed, a write that sends the earlier one is refused.');
+  assert.equal(boardText('token-written-down', { n: 2, since: T0 }), 'Board write token: its file was written while JarvisOS was down, seen 2 times since 14:05. If the token in it changed, a write that sends the earlier one is refused.');
   // The marker that could not be kept (board d057ed73, Ultron's 12-05 L8).
-  assert.equal(boardText('marker-failed', { since: T0 }), "Board write token: the marker beside its file could not be kept, seen at 14:05. The token still guards every write; but if its file is removed or written while the Control Room is down, the next start will not say so. The Control Room log has the error's code.");
+  assert.equal(boardText('marker-failed', { since: T0 }), "Board write token: the marker beside its file could not be kept, seen at 14:05. The token still guards every write; but if its file is removed or written while JarvisOS is down, the next start will not say so. The JarvisOS log has the error's code.");
   assert.match(boardText('marker-failed', { n: 4, since: T0 }), /could not be kept, seen 4 times since 14:05\. /);
   // The words a write-refused event uses are never these, and none of them takes a reason.
   for (const what of ['token-broken', 'token-off-down', 'token-written-down', 'marker-failed']) {
@@ -204,7 +204,7 @@ test('refused writes: the first is told at once, the rest of the hour counted wi
   s.clock.t = T0 + BOARD_GAP_MS;
   await s.events.release();
   assert.equal(s.eventsOf().length, 2);
-  assert.equal(s.eventsOf()[1].text, "Board write token: 4 more writes to the board or the acks refused since 14:07 (2 with no token, 1 with a wrong token, 1 while the token file can't be used). The Control Room log names each route.");
+  assert.equal(s.eventsOf()[1].text, "Board write token: 4 more writes to the board or the acks refused since 14:07 (2 with no token, 1 with a wrong token, 1 while the token file can't be used). The JarvisOS log names each route.");
   assert.equal(s.eventsOf()[1].meta.event.type, 'board-write-refused');
   assert.deepEqual(s.events.ledger.made.map(e => e.source), ['board-write-refused', 'board-write-refused']);
   assert.deepEqual(JSON.parse(await readFile(s.ledgerPath, 'utf8')).made.length, 2, 'the pass saved it');
@@ -274,7 +274,7 @@ test('the hour holds across a restart; a count that was waiting does not', async
   s.clock.t = T0 + BOARD_GAP_MS;
   await again.release();
   assert.equal(s.eventsOf().at(-1).text, boardText('write-refused', { n: 1, since: T0 + 10 * MIN, reasons: { none: 1 }, more: true }));
-  assert.equal(s.eventsOf().at(-1).text, 'Board write token: 1 more write to the board or the acks refused at 14:15 (1 with no token). The Control Room log names each route.');
+  assert.equal(s.eventsOf().at(-1).text, 'Board write token: 1 more write to the board or the acks refused at 14:15 (1 with no token). The JarvisOS log names each route.');
 });
 
 // ---- nobody else's caps ----

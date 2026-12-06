@@ -223,14 +223,14 @@ export function boardText(what, { n = 1, since = null, reasons = {}, more = fals
   const seen = n === 1 ? `seen ${when}` : `seen ${n} times ${when}`;
   if (what === 'token-changed') return `Board write token: the token in its file changed ${n === 1 ? when : `${n} times ${when}`}. A write that sends an earlier token is refused.`;
   if (what === 'token-off') return `Board write token: its file was removed ${n === 1 ? when : `${n} times ${when}`}. While there is no file, any program on this machine can write the board and acknowledge an alert.`;
-  if (what === 'token-broken') return `Board write token: its file can't be used, ${seen}. A write that names a token is refused until the file is fixed or removed; a paired device's still goes through. The Control Room log says why.`;
-  if (what === 'token-off-down') return `Board write token: its file was removed while the Control Room was down, ${seen}. While there is no file, any program on this machine can write the board and acknowledge an alert.`;
-  if (what === 'token-written-down') return `Board write token: its file was written while the Control Room was down, ${seen}. If the token in it changed, a write that sends the earlier one is refused.`;
-  if (what === 'marker-failed') return `Board write token: the marker beside its file could not be kept, ${seen}. The token still guards every write; but if its file is removed or written while the Control Room is down, the next start will not say so. The Control Room log has the error's code.`;
+  if (what === 'token-broken') return `Board write token: its file can't be used, ${seen}. A write that names a token is refused until the file is fixed or removed; a paired device's still goes through. The JarvisOS log says why.`;
+  if (what === 'token-off-down') return `Board write token: its file was removed while JarvisOS was down, ${seen}. While there is no file, any program on this machine can write the board and acknowledge an alert.`;
+  if (what === 'token-written-down') return `Board write token: its file was written while JarvisOS was down, ${seen}. If the token in it changed, a write that sends the earlier one is refused.`;
+  if (what === 'marker-failed') return `Board write token: the marker beside its file could not be kept, ${seen}. The token still guards every write; but if its file is removed or written while JarvisOS is down, the next start will not say so. The JarvisOS log has the error's code.`;
   const parts = Object.keys(BOARD_REASONS)
     .filter(r => Number.isInteger(reasons?.[r]) && reasons[r] > 0)
     .map(r => `${reasons[r]} ${BOARD_REASONS[r]}`);
-  return `Board write token: ${n}${more === true ? ' more' : ''} write${n === 1 ? '' : 's'} to the board or the acks refused ${when}${parts.length ? ` (${parts.join(', ')})` : ''}. The Control Room log names each route.`;
+  return `Board write token: ${n}${more === true ? ' more' : ''} write${n === 1 ? '' : 's'} to the board or the acks refused ${when}${parts.length ? ` (${parts.join(', ')})` : ''}. The JarvisOS log names each route.`;
 }
 
 // ---- the notifier's candidates ----

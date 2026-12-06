@@ -8006,9 +8006,9 @@ loopback Host …` line only if something sends one. One check changes: a reques
 Serve with `-H 'Host: 127.0.0.1:8322'` added now answers 421, not 403. The mod is live at
 the merge itself (a session reloads its hooks when a file changes).
 
-## 79. Ultron's nine 12-05 lows on §78, the board's size against its cap, and two characters in a test (board d057ed73, P3; staged 2026-12-06 on `jos/lows3-1206`, off main 627d888)
+## 79. Ultron's nine 12-05 lows on §78, the board's size against its cap, and two characters in a test (board d057ed73, P3; merged as main db0e069, seen 2026-12-06, Ultron GO; built on `jos/lows3-1206`; live at the next restart, not checked)
 
-Worktree `~/Projects/.worktrees/ccr-lows3-1206`, not committed, not reviewed. Server
+Worktree `~/Projects/.worktrees/ccr-lows3-1206` (can go once Jarvis confirms). Server
 only: no page file and no mod file changed. Ultron's GO on `jos/lows2-1205` (§78, main
 627d888) left nine lows, 0 high and 0 medium. All nine are built here, with the two
 other things board d057ed73 names that needed no design first.
@@ -8160,3 +8160,64 @@ Tailscale Funnel …`, `collector: … failed, and the page got its error withou
 ("refused a request for its loopback Host …"), so say so before running it; and the
 board alert's percent is about six points lower than before (the panel now measures
 the body: 98% today where the old measure said 104%).
+
+## 80. What Jeff sees says JarvisOS, not Control Room (board f9b7235a; Jeff 12-02 and 12-06; staged 2026-12-06 on `jos/rename-jarvisos`, off main db0e069)
+
+Worktree `~/Projects/.worktrees/ccr-rename-jarvisos`, `--no-track`, not committed, not
+reviewed. README "The name on the page" has the rule; this is what moved and what didn't.
+
+**Renamed** (shown text only): the tab title (`Board · JarvisOS` and so on) and the
+header's h1 (`OrbitApp.jsx`), the crash page's h1, `index.html`'s `<title>` and
+`apple-mobile-web-app-title`, the manifest's `name` and `short_name`, the owner on alert
+and heal cards (`Waiting.jsx`), the restart card (**Restart the JarvisOS server (N
+merges)**), the restart sheet's "can't see the runs" words (`recover.js` and the 409 in
+`lib/jarvis-recover.mjs`), the restored-card line, and on the server every alert's title
+(`server.mjs` x6, `lib/push-alerts.mjs` x5, `notify.mjs`, the notifier's back line):
+Discord's `**JarvisOS**` header, the Web Push title of a limit warning, ntfy's `Title`,
+its fallback `JarvisOS alert` and its words `details are in JarvisOS.`; the fixed words of
+the tunnel, TCP-refusal, card-watch, board-token, heal and missed-run alerts, the
+recover line ("Restart Jarvis in JarvisOS (Face ID)"), the recover event line, the
+local-alert fallback body, the approval reasons ("JarvisOS's own code", "the JarvisOS
+config", "JarvisOS's config or data", the lost exact copy), and heal's name for its own
+target. A restart is "the JarvisOS server" throughout, so it never reads like
+**Restart Jarvis**.
+
+**Kept, and why:** the repo, the launchd label, paths, routes, config keys, the
+`restart-control-room` action id, log prefixes (`control room on`, `control room render
+failure`), the mod and `/control-room` (out of this brief), and the cut marker `⋯ N code
+points cut by the Control Room ⋯`: `lib/approvals.mjs` and the page's `MARKER` read it, and
+the jarvis channel's e2e test asserts the server did not add it (renaming would make that
+check pass on nothing). `sw.js` had no shown "Control Room" and no cache name (it caches
+nothing), so it is unchanged and the installed app updates as usual. The manifest's `id`
+stays `/`.
+
+**Not this branch's, for the board:** (a) the health strip's row for the server reads
+`Control Room` from the live `server/config.json` (`health.services`, kind `self`); its
+key `self:Control Room` is also its alert and ack key (`service:self:Control Room`), so
+renaming it there drops any ack on that alert and needs a restart. (b) "Jarvis OS" (two
+words) still shows in `lib/shortcut-routes.mjs` (every Shortcut answer), the approval
+reasons `a Jarvis OS flag name` and `the Jarvis OS state folder`, `REMINDER_TAIL`
+(`lib/approval-wait.mjs`, which `REMINDER_SHAPE` matches) and the passkey's `rpName`
+(`lib/stepup.mjs`; a new name shows only on new passkeys). (c) The mod's pane title,
+`**Control Room unreachable**` and `plugin.json`'s `displayName`; `bin/chat-pair` and
+`bin/vapid-keygen` terminal words. (d) In the jarvis repo, Jarvis's own words that say
+Control Room (`jarvis/watch.py` posts "The Control Room is down", `bin/jarvis-recover`
+verdicts, `jarvis/usage_gate.py`).
+
+**Checked:** the server suite 2376 of 2376 in local time and in `TZ=Asia/Tokyo` (three
+new tests in `test/name-jarvisos.test.mjs`); the web suite 432 of 432; a build to a
+scratch `--outDir` (the bundle's only "Control Room" is the kept marker pattern; title,
+apple title and manifest read JarvisOS); `oxlint` on the changed page files and the new
+test, clean. The guard test against ten mutants in a scratch copy: eight put "Control
+Room" back (two server titles, ntfy's header, the h1, the card owner, the manifest, the
+`<title>`, the notifier) and one changed the cut marker, all caught; a no-op baseline and
+"Control Room" added in a comment survived, as they should. **Not checked:** the page on a
+device, or a real push, Discord post or ntfy note.
+
+**Go-live (after C&P):** one web build in the main checkout and one server restart, with
+no agent runs going. After it, the next push, ntfy note or #pepper post is titled
+JarvisOS. On the iPad and iPhone the home-screen label still reads Control Room until
+Jeff removes the icon and adds it again from Safari's Share menu (Add to Home Screen).
+Unverified, and worth knowing first: iOS keeps a home-screen app's data apart from
+Safari's, so a new icon most likely starts unpaired, and that device then needs pairing
+and its notifications turned on again. Leaving the old label is harmless.

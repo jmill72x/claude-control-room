@@ -337,7 +337,7 @@ test('L6 assess: a Bash card put back says its exact copy was lost in the restar
   const back = g.assess({ ...card, restored: true });
   assert.ok(back.denyOnly.includes(EXACT_LOST), back.denyOnly.join('; '));
   assert.ok(!back.denyOnly.includes(NO_EXACT));
-  assert.match(EXACT_LOST, /lost when the Control Room restarted/);
+  assert.match(EXACT_LOST, /lost when the JarvisOS server restarted/);
   // Not Bash: no word of an exact copy.
   assert.ok(!g.assess({ ...card, tool: 'Read', inputPreview: '{"file_path":"/home/owner/x"}', restored: true }).denyOnly.includes(EXACT_LOST));
 });

@@ -439,7 +439,7 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
 export const HOLD_ALERT_EVERY_MS = 24 * 60 * 60 * 1000;
 export function holdAlertWords(since, at) {
   const mins = Number.isFinite(since) && Number.isFinite(at) ? Math.min(99999, Math.max(0, Math.floor((at - since) / 60e3))) : 0;
-  return `The Control Room's fast close of approval cards is off, first seen ${mins} min ago: a link or a special file sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away ends this. Said at most once a day.`;
+  return `JarvisOS's fast close of approval cards is off, first seen ${mins} min ago: a link or a special file sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away ends this. Said at most once a day.`;
 }
 export function createHoldAlert({ send, clock = () => Date.now(), everyMs = HOLD_ALERT_EVERY_MS, log = console.error }) {
   let lastAt = null, failedSaid = false;

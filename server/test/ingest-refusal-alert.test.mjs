@@ -21,7 +21,7 @@ test('the first refused post is told at once, in fixed words naming its route an
   const { sent, alert } = harness();
   assert.deepEqual(await alert({ route: '/api/ingest/needs-you', proxied: false }), { sent: true });
   assert.deepEqual(sent, [ingestRefusalWords('/api/ingest/needs-you', false)]);
-  assert.match(sent[0], /^The Control Room's TCP port refused a post to \/api\/ingest\/needs-you from this machine\. /);
+  assert.match(sent[0], /^JarvisOS's TCP port refused a post to \/api\/ingest\/needs-you from this machine\. /);
   assert.match(ingestRefusalWords('/api/ingest/exact-command', true), /exact-command through a proxy \(from the tailnet, not this machine\)/);
   // Only `true` is a proxy.
   const other = harness();
@@ -81,5 +81,5 @@ test('the words hold nothing from a request, and ntfy gets its own fixed title',
 
 test('server.mjs hands every TCP refusal to the day-limited alert, sent to #pepper with that ntfy title', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(src, /onIngestRefusal: createIngestRefusalAlert\(\{\s*routes: INGEST_ROUTES,\s*send: async words => sendAlert\(\{ topic: await getTopic\(\), title: 'Control Room', message: words, ntfyTitle: NTFY\.ingestRefused \}\)/);
+  assert.match(src, /onIngestRefusal: createIngestRefusalAlert\(\{\s*routes: INGEST_ROUTES,\s*send: async words => sendAlert\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.ingestRefused \}\)/);
 });

@@ -134,7 +134,7 @@ test('a stale automatic-credits read makes credits unobservable, so a grant key 
 
 test("the board's size alert goes out as it is written: it carries only a percent", () => {
   const out = pushableFrom([{ text: 'The board is at 78% of its save limit', kind: 'board', key: 'board:size' }]);
-  assert.deepEqual(out, [{ keys: ['board:size'], title: 'Control Room', message: 'The board is at 78% of its save limit', ntfyTitle: 'Board nearly full' }]);
+  assert.deepEqual(out, [{ keys: ['board:size'], title: 'JarvisOS', message: 'The board is at 78% of its save limit', ntfyTitle: 'Board nearly full' }]);
 });
 
 test('the board alert is forgotten only while the board can be read', () => {
@@ -189,7 +189,7 @@ const warning = (step, covers = [], label = 'Current session') => ({ kind: 'limi
 
 test('a limit warning goes out as written, marked for the devices, with the keys of the steps it has passed', () => {
   assert.deepEqual(pushableFrom([warning(95, [stepKey(80)])]), [
-    { keys: [stepKey(95), stepKey(80)], title: 'Control Room', message: 'Claude session at 96%, resets 5:30 pm', ntfyTitle: 'Claude usage limit', devices: true }
+    { keys: [stepKey(95), stepKey(80)], title: 'JarvisOS', message: 'Claude session at 96%, resets 5:30 pm', ntfyTitle: 'Claude usage limit', devices: true }
   ]);
   assert.deepEqual(pushableFrom([warning(80)])[0].keys, [stepKey(80)]);
   assert.deepEqual(pushableFrom([{ ...warning(80), covers: undefined }])[0].keys, [stepKey(80)], 'no covers is none');
@@ -244,11 +244,11 @@ test('the usage-gate alert goes out once, in its fixed words, and is forgotten o
   const snap = limits => ({ usage: { status: 'ok', data: { limits } } });
   const session = { label: 'Current session', pct: 5 };
   const raised = buildAlerts(snap([session, { label: 'Weekly · Fable', pct: 40 }]), {}, Date.now());
-  assert.deepEqual(pushableFrom(raised), [{ keys: [NO_ALL_MODELS_KEY], title: 'Control Room', message: NO_ALL_MODELS_TEXT, ntfyTitle: NTFY.other }]);
+  assert.deepEqual(pushableFrom(raised), [{ keys: [NO_ALL_MODELS_KEY], title: 'JarvisOS', message: NO_ALL_MODELS_TEXT, ntfyTitle: NTFY.other }]);
   assert.deepEqual(newKeys(raised, {}), [NO_ALL_MODELS_KEY]);
   assert.deepEqual(newKeys(raised, { [NO_ALL_MODELS_KEY]: 1 }), [], 'told once while it lasts');
   const noSession = buildAlerts(snap([{ label: 'Weekly · all models', pct: 40 }]), {}, Date.now());
-  assert.deepEqual(pushableFrom(noSession), [{ keys: [NO_SESSION_KEY], title: 'Control Room', message: NO_SESSION_TEXT, ntfyTitle: NTFY.other }]);
+  assert.deepEqual(pushableFrom(noSession), [{ keys: [NO_SESSION_KEY], title: 'JarvisOS', message: NO_SESSION_TEXT, ntfyTitle: NTFY.other }]);
   // Kept while the panel can't be read, forgotten when it reads with the limit back.
   assert.deepEqual(prune({ [NO_ALL_MODELS_KEY]: 1, [NO_SESSION_KEY]: 1 }, [], observableSources({ usage: { status: 'stale' } })), { [NO_ALL_MODELS_KEY]: 1, [NO_SESSION_KEY]: 1 });
   const back = buildAlerts(snap([session, { label: 'Weekly · all models', pct: 40 }]), {}, Date.now());
@@ -265,7 +265,7 @@ test('the usage-gate kind is said by its key alone; any other alert of that kind
   const PANEL_TEXT = 'Weekly · Fable <panel words> at 97%';
   // Its own key with other text: the fixed words go out, not the text.
   assert.deepEqual(pushableFrom([{ text: PANEL_TEXT, kind: GATE_KIND, key: NO_ALL_MODELS_KEY }]),
-    [{ keys: [NO_ALL_MODELS_KEY], title: 'Control Room', message: GATE_WORDS[NO_ALL_MODELS_KEY], ntfyTitle: NTFY.other }]);
+    [{ keys: [NO_ALL_MODELS_KEY], title: 'JarvisOS', message: GATE_WORDS[NO_ALL_MODELS_KEY], ntfyTitle: NTFY.other }]);
   // The kind on a key it doesn't know, a key on another kind, the old kind, the key
   // as an inherited name: counted.
   for (const alert of [
@@ -275,7 +275,7 @@ test('the usage-gate kind is said by its key alone; any other alert of that kind
     { text: PANEL_TEXT, kind: 'usage', key: 'usage:other' }
   ]) {
     const out = pushableFrom([alert]);
-    assert.deepEqual(out, [{ keys: [alert.key], title: 'Control Room', message: '1 item needs attention — open the dashboard for detail', ntfyTitle: NTFY.other }], JSON.stringify(alert));
+    assert.deepEqual(out, [{ keys: [alert.key], title: 'JarvisOS', message: '1 item needs attention — open the dashboard for detail', ntfyTitle: NTFY.other }], JSON.stringify(alert));
   }
   assert.ok(Object.isFrozen(GATE_WORDS));
 });

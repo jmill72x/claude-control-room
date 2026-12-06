@@ -679,7 +679,7 @@ test('the VAPID key: read from the Keychain item, derived, and each missing piec
 const WARNING = 'Claude session at 80%, resets 5:30 pm';
 
 test('a limit warning\'s payload: its own title, the line as written, a tap to the Overview, no badge', () => {
-  assert.deepEqual(payloadFor('limit', ORIGIN, WARNING), { web_push: 8030, notification: { title: 'Control Room', body: WARNING, navigate: `${ORIGIN}/#overview` } });
+  assert.deepEqual(payloadFor('limit', ORIGIN, WARNING), { web_push: 8030, notification: { title: 'JarvisOS', body: WARNING, navigate: `${ORIGIN}/#overview` } });
   assert.equal(payloadFor('limit', 'https://x.example/evil', WARNING).notification.navigate, '/#overview', 'only a bare origin is used');
   for (const bad of [null, undefined, 7, '', 'New message', `${WARNING}\nrm -rf the secret folder`, 'Claude session at 80%, resets soon', { toString: () => WARNING }]) {
     assert.equal(payloadFor('limit', ORIGIN, bad).notification.body, LIMIT_FALLBACK, String(bad));
@@ -700,7 +700,7 @@ test('a limit warning pushes its line, urgent, to every device at once, even one
     for (const d of [phone, pad]) {
       const got = t.opened(d);
       assert.equal(got.length, 1);
-      assert.deepEqual(got[0].notification, { title: 'Control Room', body: WARNING, navigate: '/#overview' });
+      assert.deepEqual(got[0].notification, { title: 'JarvisOS', body: WARNING, navigate: '/#overview' });
       assert.equal(got[0].headers.Urgency, 'high');
       assert.equal(got[0].headers.Topic, 'jos-limit');
     }

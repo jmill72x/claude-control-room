@@ -174,9 +174,9 @@ test('runs warning: none when the server says no run is going; the runs by name,
 });
 
 test('runs warning: not seen says so and sends UNSEEN with the ids; an older server\'s status (no agents) warns as not seen', () => {
-  assert.deepEqual(runsWarning(status(agents([], false)), T0), { text: 'The Control Room can\'t see whether agent runs are going. Restarting stops any that are.', ids: [UNSEEN], count: 0, known: false });
+  assert.deepEqual(runsWarning(status(agents([], false)), T0), { text: 'JarvisOS can\'t see whether agent runs are going. Restarting stops any that are.', ids: [UNSEEN], count: 0, known: false });
   assert.deepEqual(runsWarning(status(agents([{ id: A, name: 'Vision', last: T0 }], false)), T0), {
-    text: '1 agent run was going at the last check (Vision), and the Control Room can\'t see the runs now. Restarting stops any still going.', ids: [A, UNSEEN], count: 1, known: false
+    text: '1 agent run was going at the last check (Vision), and JarvisOS can\'t see the runs now. Restarting stops any still going.', ids: [A, UNSEEN], count: 1, known: false
   });
   assert.equal(runsWarning(status(), T0).ids[0], UNSEEN);
   assert.equal(UNSEEN, 'unseen');

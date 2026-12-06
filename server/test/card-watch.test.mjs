@@ -1158,7 +1158,7 @@ test('server.mjs: the watch is made with the chat store, reads on from the pass\
   assert.match(passSrc, /answeredElsewhere\?\.pass\(\{ threads: threadsNow, sessions: leadSessions, stopped: ended, readAt, written: new Map\(leadFilesNow\.map\(s => \[s\.sessionId, s\.writtenAt\]\)\) \}\)/);
   assert.ok(passSrc.indexOf('leadFilesNow = leadFiles(') < passSrc.indexOf('answeredElsewhere?.pass('), 'found before the pass is told');
   // And a hold that stands goes to the day-limited alert, #pepper the words and ntfy its fixed title (board d057ed73, L6).
-  assert.match(src, /createCardWatch\(\{\n {4}store: chatStore,\n {4}leads: \(\) => leadFilesNow,\n {4}seedFor: path => seedOf\(transcriptCache\.get\(path\)\),\n {4}known: path => transcriptCache\.has\(path\),\n {4}closeAnswered: ids => answeredElsewhere\.closeAnswered\(ids\),\n {4}onHeld: createHoldAlert\(\{ send: async words => sendAlert\(\{ topic: await getTopic\(\), title: 'Control Room', message: words, ntfyTitle: NTFY\.cardWatch, priority: 'low' \}\) \}\)\n {2}\}\)\.start\(\);/);
+  assert.match(src, /createCardWatch\(\{\n {4}store: chatStore,\n {4}leads: \(\) => leadFilesNow,\n {4}seedFor: path => seedOf\(transcriptCache\.get\(path\)\),\n {4}known: path => transcriptCache\.has\(path\),\n {4}closeAnswered: ids => answeredElsewhere\.closeAnswered\(ids\),\n {4}onHeld: createHoldAlert\(\{ send: async words => sendAlert\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.cardWatch, priority: 'low' \}\) \}\)\n {2}\}\)\.start\(\);/);
   assert.ok(src.indexOf('createCardWatch({') > src.indexOf('answeredElsewhere = createAnsweredElsewhere('), 'after answered-elsewhere is made');
 });
 
@@ -1510,7 +1510,7 @@ test('L6: the alert is fixed words with whole minutes, one a day; a send that fa
   let fail = false;
   const alert = createHoldAlert({ clock: () => clock.t, log: l => logged.push(l), send: async words => { if (fail) throw Object.assign(new Error('poster down /home/someone/x'), { code: 'EPIPE' }); sent.push(words); } });
   assert.deepEqual(await alert({ since: T - 5 * MIN - 30e3, at: T }), { sent: true });
-  assert.equal(sent[0], "The Control Room's fast close of approval cards is off, first seen 5 min ago: a link or a special file sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away ends this. Said at most once a day.");
+  assert.equal(sent[0], "JarvisOS's fast close of approval cards is off, first seen 5 min ago: a link or a special file sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away ends this. Said at most once a day.");
   assert.equal(sent[0], holdAlertWords(T - 5 * MIN - 30e3, T));
   clock.t = T + HOLD_ALERT_EVERY_MS - 1;
   assert.deepEqual(await alert({ since: T, at: clock.t }), { sent: false, reason: 'held' });

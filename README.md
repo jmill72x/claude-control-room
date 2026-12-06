@@ -430,9 +430,23 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   when the time has passed but the job isn't failed, or scheduled when no run time is
   known), then "next" with the first run after today. Interval jobs never appear.
 - **The home-screen icon (Jarvis OS 1b):** `web/public/manifest.webmanifest` (name
-  "Control Room", standalone, navy) and `apple-touch-icon.png`, linked from `index.html`;
+  "JarvisOS" since 2026-12-06, standalone, navy; "The name on the page" below) and `apple-touch-icon.png`, linked from `index.html`;
   the manifest also lists `icon-192.png` and `icon-512.png`, drawn to the same look by
   `node web/scripts/make-icons.mjs` (no dependencies).
+- **The name on the page (board f9b7235a, 2026-12-06):** what Jeff sees is "JarvisOS":
+  the tab title and header, the crash page, the manifest's `name` and `short_name`, the
+  owner on alert and heal cards, and every title and fixed word the server sends (Web Push
+  titles, the Discord `**JarvisOS**` header, ntfy's `Title: JarvisOS` and its "details are
+  in JarvisOS." words, the restart and heal cards). A server restart is "the JarvisOS
+  server", so it never reads like **Restart Jarvis**. "Control Room" stays where something
+  else depends on it: the repo, the launchd label, file paths, API routes, config keys
+  (and the health strip's own row, whose name comes from `server/config.json`), log
+  prefixes such as `control room on`, the `/control-room` command and the mod, and the
+  approval card's cut marker `⋯ N code points cut by the Control Room ⋯`, which the page,
+  `lib/approvals.mjs` and the jarvis channel's e2e test match as written.
+  `server/test/name-jarvisos.test.mjs` fails on any other "Control Room" outside a
+  comment. The manifest's `id` is still `/`, so an installed copy stays the same app; its
+  home-screen label changes only when the icon is removed and added again.
   In standalone mode Safari shows no Back button; the tabs and "Open on the board" work
   without one, and the hash route survives a relaunch. A board item waits on you when it carries an `ask` (what you do, why it
   matters, and whether it's a decision or a task). It is due soon when its `due` date is
@@ -853,7 +867,7 @@ socket file needs no such inference. The server starts it whether or not the cha
 A start that fails is tried again: four tries, 10 s apart, without holding the dashboard's
 start. Each failed try logs why (`ingest: the ingest socket … is mode 666, not 0600; trying
 again in 10 s (try 1 of 4)`); after the last, `…; the ingest socket stays off after 4
-tries`, and one alert goes out (#pepper the details, ntfy only `Ingest socket off: details are in the Control Room.`). **While
+tries`, and one alert goes out (#pepper the details, ntfy only `Ingest socket off: details are in JarvisOS.`). **While
 the socket is off (never started, or lost at run time), every request on the page's
 approvals is Deny-only** ("the ingest socket is off, so a block by auto mode would go
 unseen"): the PermissionDenied hook is what opens the classifier-block window, and with no
@@ -1583,7 +1597,7 @@ cd ~/Projects && ~/Projects/.worktrees/jarvis-release/bin/jarvis-recover
 - **Never a command in ntfy** (Ultron's L1, 2026-11-20; board 704e981b, 2026-11-21). Anyone
   who knows the ntfy topic can publish to it, so a forged "Jarvis is down, paste this" would
   look exactly like the real one. The lead-down alert's ntfy push is only `Jarvis down:
-  details are in the Control Room.`, with no command and no way back to follow, like every
+  details are in JarvisOS.`, with no command and no way back to follow, like every
   ntfy push ("Push notifications" below). Web Push (signed with this server's own key),
   `#pepper` and the page carry the command.
 
@@ -2144,7 +2158,7 @@ drops a verdict for a request that is no longer open.
   device it missed is tried again alone up to three times, four minutes apart at least. Its
   body is the usage panel's own figures in one fixed shape (`WARNING_BODY` in
   `server/lib/limit-warnings.mjs`); a body in any other shape is not sent, so no message
-  text or tool name can travel this way. It is titled "Control Room", a tap opens the
+  text or tool name can travel this way. It is titled "JarvisOS", a tap opens the
   Overview (`/#overview`), and it sets no badge, which counts unseen chat messages. The
   service worker, which shows a push on iOS before 18.4, files it with the chat's
   notifications and opens the Chat tab on a tap; `sw.js` was left as it is. `notice`s,
@@ -2193,7 +2207,7 @@ same order as before. Writes keep the board's write guards (JSON only, same orig
 pushed with the cleaned device name, never the raw text), a revoke, a refused second
 channel, a takeover after a stale heartbeat and every verdict are written to the service
 log and pushed like an alert: the details to #pepper, and to ntfy (which shows on a lock
-screen) only "Chat security event: details are in the Control Room." A refused channel and a takeover push at
+screen) only "Chat security event: details are in JarvisOS." A refused channel and a takeover push at
 most once per kind per 10 minutes (`server/lib/chat-alert-limit.mjs`), since a channel
 stuck in a restart loop would otherwise push on every try: the rest are held back and
 counted, the count riding on the kind's next push ("… (and 3 more held back in the last 10
@@ -3439,7 +3453,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   the commit this process runs. Every 5 minutes it reads the checkout again (`status
   --porcelain=v2 --branch --untracked-files=no`: HEAD, the branch, tracked changes), and
   when `diff --name-only <start> <HEAD> -- <the server's files>` lists files, a restart is
-  due: one card in Needs you, **Restart the Control Room (N merges)** (N = `rev-list
+  due: one card in Needs you, **Restart the JarvisOS server (N merges)** (N = `rev-list
   --first-parent --count <start>..<HEAD> -- <the server's files>`), with **Restart it**
   and **Not now**. The server's files (`SERVER_PATHS` in `server/lib/heal-programs.mjs`)
   are `server` and the two page files read aloud runs inside the server,
@@ -3961,7 +3975,7 @@ for a request with an Origin header, `from a script, not the page` for one witho
 when, e.g. `jarvis renewed the acknowledgement of a down service (down
 since Mon, Nov 9, 8:00 AM EST, 2 days ago), renewed 1 time for this failure: it is off the
 alerts until …`. ntfy, which shows on a lock screen, gets only "Alert acknowledged:
-details are in the Control Room." (for a renewal, "Acknowledgement renewed: …"), at ntfy's
+details are in JarvisOS." (for a renewal, "Acknowledgement renewed: …"), at ntfy's
 `low` priority. Neither gets the key, the job's or service's name or the note: those alerts are
 counted, never quoted (see "Push notifications"), and the note is free text. The notice
 and the log line go through a one-line guard: a line break or separator, another control
@@ -4911,8 +4925,8 @@ can't make the next run post it again on the one that worked.
 2026-11-21). Anyone who knows the topic can publish to it, so the rule for the phone is:
 an ntfy alert that tells you to run something, or has a link or a button, is forged. For
 that to hold, every ntfy push from this server is one of the titles in
-`server/lib/ntfy-note.mjs` followed by `: details are in the Control Room.`, for example
-`Job failure: details are in the Control Room.`, with the fixed `Title: Control Room`
+`server/lib/ntfy-note.mjs` followed by `: details are in JarvisOS.`, for example
+`Job failure: details are in JarvisOS.`, with the fixed `Title: JarvisOS`
 header and a priority, and no other header (no Click, Actions or Attach). The titles are
 plain names of what happened, never an order: `Claude usage limit`, `Jarvis at a usage
 limit`, `Claude credits`, `Board nearly full`, `Jarvis down`, `Job failure`, `Service down`,
@@ -4920,7 +4934,7 @@ limit`, `Claude credits`, `Board nearly full`, `Jarvis down`, `Job failure`, `Se
 restart waiting`, `Server restart needs a look`, `Ingest socket off`, `Ingest post
 refused`, `Proxied request on the local port`, `Approval cards closing slowly`, `Chat
 security event`, `Alert acknowledged`, `Acknowledgement renewed`, `Ack notices
-paused until tomorrow`. A title not on the list goes as `Control Room alert`. No number or
+paused until tomorrow`. A title not on the list goes as `JarvisOS alert`. No number or
 label goes either: a limit's percent, a credit grant's label, a count. `publish` in
 `server/notify.mjs` is the only code that posts to ntfy and takes no text at all
 (`test/ntfy-note.test.mjs` sweeps the titles and checks that no other file names ntfy's
@@ -4947,7 +4961,7 @@ quoted:
 | `usage-gate` | said by its key alone, never the alert's own text: `The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read` (`usage:no-all-models-week`) or `The usage panel has no session limit, so the idle wake-up holds until one is read` (`usage:no-session`); an alert of this kind with any other key is only counted (boards 6deb4fa8, 01c73164; `lib/usage-gate.mjs`, `GATE_WORDS`; "The idle wake-up" below). ntfy's title is "Needs attention" |
 | `cron` | **counted, never quoted** — `1 job failed — open the dashboard for detail`. A launchd job's verdict is job-status's when it answers (`crons[]` above) |
 | `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. Never for the NAS, whose watch pages on every change itself, and never for this server |
-| heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart waits for your tap: Needs you on the Control Room.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
+| heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart waits for your tap: Needs you in JarvisOS.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
 | anything else | **counted, never quoted** — e.g. `1 item needs attention — open the dashboard for detail` |
 
 Each counted kind goes out as its own message, so a new failure of one kind doesn't
@@ -5081,7 +5095,7 @@ heard. Two more lines close that gap (board 1e2d7926, Ultron's 11-19 M5; the cod
   model, and the lead runs on the default model, so at 100% it keeps its 90% line and no
   full line (change `ruleFor` if the lead moves to a model with a limit of its own).
 - **Where it goes.** The same Web Push to every paired device as a warning (urgent, any
-  hour, titled "Control Room", a tap to the Overview, the same Topic, so a phone that was
+  hour, titled "JarvisOS", a tap to the Overview, the same Topic, so a phone that was
   away gets the newest line), ntfy where a topic is set, and **`#jarvis`** in place of
   `#pepper`: the poster (`discord-post --agent jarvis`) posts to the feed the lead's own
   routines post to, through that feed's webhook in the Keychain (`FEEDS` in

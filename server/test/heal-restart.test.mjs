@@ -170,8 +170,8 @@ test("config: a target listing restart-control-room is the server's own job, alo
     ['friday', 'job', ['rerun-job']]
   ]);
   assert.deepEqual(s.problems, [
-    'heal.targets.control-room: "rerun-job" is not a catalog action for the Control Room itself',
-    'heal.targets.again: only one target may be the Control Room itself',
+    'heal.targets.control-room: "rerun-job" is not a catalog action for JarvisOS itself',
+    'heal.targets.again: only one target may be JarvisOS itself',
     'heal.targets.friday: "nope" is not a catalog action for a job'
   ]);
 });
@@ -380,10 +380,10 @@ test('a merge that touches only web/ or docs/ opens no card; one that touches se
   env.changes[H3] = { files: 3, merges: 2 };
   await env.loop.pass();
   const c = env.card();
-  assert.deepEqual([c.name, c.class, c.tier, c.merges, c.from, c.to, c.actions, c.state, c.canAct, c.expiresAt], ['Control Room', CLASS, 'T2', 2, START.slice(0, 7), H3.slice(0, 7), [RESTART], 'waiting', true, null]);
+  assert.deepEqual([c.name, c.class, c.tier, c.merges, c.from, c.to, c.actions, c.state, c.canAct, c.expiresAt], ['JarvisOS', CLASS, 'T2', 2, START.slice(0, 7), H3.slice(0, 7), [RESTART], 'waiting', true, null]);
   assert.deepEqual(env.pushes, [[restartPush(2), 'default']]);
   assert.deepEqual(env.ntfyTitles, ['Server restart waiting'], 'ntfy gets only its title (lib/ntfy-note.mjs)');
-  assert.equal(restartPush(1), 'A Control Room restart waits for your tap (1 merge since it started): Needs you on the Control Room.');
+  assert.equal(restartPush(1), 'A JarvisOS server restart waits for your tap (1 merge since it started): Needs you in JarvisOS.');
   // Another merge: the same card, its count and commit brought up to date, no second push.
   env.head = H4;
   env.changes[H4] = { files: 4, merges: 3 };
@@ -523,7 +523,7 @@ test('a tap: the verifying line with the expected commit first, then the answer,
   await env.loop.pass();
   const id = env.card().id;
   const r = await env.loop.approve(id, RESTART, 'iPhone');
-  assert.deepEqual(r, { status: 202, ok: true, name: 'Control Room', action: RESTART, card: CLASS, from: START.slice(0, 7), to: H2.slice(0, 7), checkBy: NOW + VERIFY_MS });
+  assert.deepEqual(r, { status: 202, ok: true, name: 'JarvisOS', action: RESTART, card: CLASS, from: START.slice(0, 7), to: H2.slice(0, 7), checkBy: NOW + VERIFY_MS });
   const [line] = env.lines();
   assert.deepEqual([line.outcome, line.tier, line.expected, line.from, line.by, line.merges, line.target], ['verifying', 'T2', H2, START, 'iPhone', 2, 'control-room']);
   assert.match(line.ref, /^[0-9a-f]{16}$/);
@@ -693,7 +693,7 @@ test('Not now parks the card until HEAD moves', async t => {
   const id = env.card().id;
   assert.equal((await env.loop.decline('f'.repeat(32), 'iPhone')).status, 404, 'another id');
   assert.ok(env.card());
-  assert.deepEqual(await env.loop.decline(id, 'iPhone'), { status: 200, ok: true, name: 'Control Room', action: 'not-now', card: CLASS });
+  assert.deepEqual(await env.loop.decline(id, 'iPhone'), { status: 200, ok: true, name: 'JarvisOS', action: 'not-now', card: CLASS });
   assert.equal((await env.loop.decline(id, 'iPhone')).status, 404);
   assert.deepEqual(env.outcomes(), [['declined', 'not-now']]);
   assert.equal(env.lines()[0].by, 'iPhone');
@@ -764,7 +764,7 @@ test('the new process closes the loop as healed: back on the expected commit, fi
   assert.deepEqual([both.open.map(o => o.name), both.proposals.map(p => p.id)], [['a', 'b'], ['1', '2']]);
   assert.deepEqual(view.weeks, [], 'a restart is not counted as a failure that keeps happening');
   const rec = view.recent.find(r => r.class === CLASS);
-  assert.deepEqual([rec.name, rec.words, rec.from, rec.to, rec.classLabel], ['Control Room', 'restarted on the new commit', START.slice(0, 7), H2.slice(0, 7), 'restart due']);
+  assert.deepEqual([rec.name, rec.words, rec.from, rec.to, rec.classLabel], ['JarvisOS', 'restarted on the new commit', START.slice(0, 7), H2.slice(0, 7), 'restart due']);
   assert.ok(!JSON.stringify(view).includes(LABEL) && !JSON.stringify(view).includes(H2), 'no label or full hash on the page');
   // Restarting again finds the line closed: nothing to check, nothing paged.
   const three = await setup({ dir: one.dir, at: two.clock.t + MIN, head: H2 });
@@ -1164,7 +1164,7 @@ test('option b: a blocked card can be declined, and stays parked until HEAD move
   await env.loop.pass();
   const c = env.card();
   assert.deepEqual([c.canAct, c.canDecline], [false, true]);
-  assert.deepEqual(await env.loop.decline(c.id, 'iPhone'), { status: 200, ok: true, name: 'Control Room', action: 'not-now', card: CLASS });
+  assert.deepEqual(await env.loop.decline(c.id, 'iPhone'), { status: 200, ok: true, name: 'JarvisOS', action: 'not-now', card: CLASS });
   assert.deepEqual(env.outcomes(), [['declined', 'not-now']]);
   env.why = null;
   await env.loop.pass();

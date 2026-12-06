@@ -164,7 +164,7 @@ export const entryAlert = ({ topic, send = sendAlert }) => entry =>
 // post that fails is logged with its reason, which never holds the message or the topic.
 // ntfy with no topic is a normal state (getTopic), so that one is not logged.
 export async function sendAckPepper(notice, { discord = publishDiscord, logError = console.error } = {}) {
-  const result = await discord({ title: 'Control Room', message: notice.message });
+  const result = await discord({ title: 'JarvisOS', message: notice.message });
   if (!result.sent) logError(`ack: the #pepper notice was not sent (${result.reason ?? 'unknown'})`);
   return result;
 }

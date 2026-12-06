@@ -176,21 +176,21 @@ test('Needs you: the Heals tile shows only while a card waits, its cards go firs
 import { RESTART_ACTION, RESTART_RELOAD_MS } from '../src/lib/orbit/loops.js';
 
 const restartProposal = (extra = {}) => ({
-  id: 'b'.repeat(32), name: 'Control Room', class: 'restart-due', classLabel: 'restart due', tier: 'T2', merges: 2, files: 3,
+  id: 'b'.repeat(32), name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', merges: 2, files: 3,
   from: 'a1a1a1a', to: 'b2b2b2b', actions: ['restart-control-room'], state: 'waiting', proposedAt: NOW - MIN, announcedAt: at(11, 23, 0),
   expiresAt: null, canAct: true, blocked: null, ...extra
 });
 
 test('the Restart card: its merges, the commits, one Restart button, and its state', () => {
   const [c] = healCards({ proposals: [restartProposal()] }, NOW);
-  assert.deepEqual([c.key, c.group, c.chip, c.title], [`heal:${'b'.repeat(32)}`, 'heals', 'Restart due', 'Restart the Control Room (2 merges)']);
+  assert.deepEqual([c.key, c.group, c.chip, c.title], [`heal:${'b'.repeat(32)}`, 'heals', 'Restart due', 'Restart the JarvisOS server (2 merges)']);
   assert.match(c.what, /again on b2b2b2b\. The page drops/);
   assert.match(c.why, /^2 merges since this server started \(on a1a1a1a\) change files the server runs, and it only runs new code after a restart\.$/);
   assert.deepEqual(c.heal.actions, [RESTART_ACTION]);
   assert.deepEqual(RESTART_ACTION, { action: 'restart-control-room', label: 'Restart it' });
   assert.equal(c.meta, 'T2 · pushed 11:00 PM');
-  assert.equal(healCards({ proposals: [restartProposal({ merges: 1 })] }, NOW)[0].title, 'Restart the Control Room (1 merge)');
-  assert.equal(healCards({ proposals: [restartProposal({ merges: 0 })] }, NOW)[0].title, 'Restart the Control Room');
+  assert.equal(healCards({ proposals: [restartProposal({ merges: 1 })] }, NOW)[0].title, 'Restart the JarvisOS server (1 merge)');
+  assert.equal(healCards({ proposals: [restartProposal({ merges: 0 })] }, NOW)[0].title, 'Restart the JarvisOS server');
   assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'night' })] }, NOW)[0].meta, 'T2 · no push at night: it waits for the morning');
   assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'cap' })] }, NOW)[0].meta, 'T2 · not pushed: restart pushes are capped at 1 an hour and 3 a day');
   assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'blocked' })] }, NOW)[0].meta, "T2 · not pushed: it can't be restarted as the checkout stands");
@@ -218,15 +218,15 @@ test('the Restart card: its merges, the commits, one Restart button, and its sta
 test("loop 3 on the Loops panel: restarting, the new server's check, and the closed loop with both commits", () => {
   const v = loopsView(view({
     open: [
-      { name: 'Control Room', class: 'restart-due', classLabel: 'restart due', tier: 'T2', step: 'acting', restarting: true, detectedAt: NOW - MIN },
-      { name: 'Control Room', class: 'restart-due', classLabel: 'restart due', tier: 'T2', step: 'verifying', restarted: true, detectedAt: NOW - MIN, checkBy: NOW + 10 * MIN }
+      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', step: 'acting', restarting: true, detectedAt: NOW - MIN },
+      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', step: 'verifying', restarted: true, detectedAt: NOW - MIN, checkBy: NOW + 10 * MIN }
     ],
     recent: [
-      { name: 'Control Room', class: 'restart-due', classLabel: 'restart due', tier: 'T2', outcome: 'healed', words: 'restarted on the new commit', why: 'x', from: 'a1a1a1a', to: 'b2b2b2b', at: NOW - MIN },
-      { name: 'Control Room', class: 'restart-due', classLabel: 'restart due', tier: 'T3', outcome: 'escalated', words: 'restart: it needs a look', why: 'it came back on another commit than the one the tap expected', from: 'a1a1a1a', to: 'c3c3c3c', at: NOW - 2 * MIN },
-      { name: 'Control Room', class: 'restart-due', classLabel: 'restart due', tier: 'T2', outcome: 'cleared', words: 'not restarted', why: null, from: 'a1a1a1a', to: 'zzz', at: NOW - 3 * MIN },
-      { name: 'Control Room', class: 'restart-due', classLabel: 'restart due', tier: 'T3', outcome: 'escalated', words: 'restart: it needs a look', why: 'w', from: 'a1a1a1a', to: 'b2b2b2b', failed: ['usage', 'bad name', 7, 'crons'], at: NOW - 4 * MIN },
-      { name: 'Control Room', class: 'restart-due', classLabel: 'restart due', tier: 'T2', outcome: 'healed', words: 'restarted on the new commit', from: 'a1a1a1a', to: 'b2b2b2b', failed: 'usage', at: NOW - 5 * MIN }
+      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', outcome: 'healed', words: 'restarted on the new commit', why: 'x', from: 'a1a1a1a', to: 'b2b2b2b', at: NOW - MIN },
+      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T3', outcome: 'escalated', words: 'restart: it needs a look', why: 'it came back on another commit than the one the tap expected', from: 'a1a1a1a', to: 'c3c3c3c', at: NOW - 2 * MIN },
+      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', outcome: 'cleared', words: 'not restarted', why: null, from: 'a1a1a1a', to: 'zzz', at: NOW - 3 * MIN },
+      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T3', outcome: 'escalated', words: 'restart: it needs a look', why: 'w', from: 'a1a1a1a', to: 'b2b2b2b', failed: ['usage', 'bad name', 7, 'crons'], at: NOW - 4 * MIN },
+      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', outcome: 'healed', words: 'restarted on the new commit', from: 'a1a1a1a', to: 'b2b2b2b', failed: 'usage', at: NOW - 5 * MIN }
     ]
   }), NOW);
   assert.deepEqual(v.open.map(o => o.when), ['restarting now', 'restarted, checked by 11:40 PM']);

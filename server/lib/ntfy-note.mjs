@@ -35,12 +35,12 @@ export const NTFY = Object.freeze({
   renew: 'Acknowledgement renewed',
   ackPaused: 'Ack notices paused until tomorrow'
 });
-export const NTFY_FALLBACK = 'Control Room alert';
+export const NTFY_FALLBACK = 'JarvisOS alert';
 const KNOWN = new Set(Object.values(NTFY));
-export const NTFY_WORDS_AFTER = 'details are in the Control Room.';
+export const NTFY_WORDS_AFTER = 'details are in JarvisOS.';
 
 // The one title ntfy shows for every push (its Title header). Fixed, like the body.
-export const NTFY_HEADER_TITLE = 'Control Room';
+export const NTFY_HEADER_TITLE = 'JarvisOS';
 
 // A Set's own match: only the very string, so an object that prints as a title is not one.
 export const isNtfyTitle = title => KNOWN.has(title);

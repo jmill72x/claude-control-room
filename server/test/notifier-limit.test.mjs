@@ -48,7 +48,7 @@ test('the session limit warns at 80% and again at 95%, once each per window; the
   await run(79);
   assert.equal(h.sent.length, 0, 'under the first step');
   await run(80);
-  assert.deepEqual(h.sent, [{ keys: [`limit-step:Current session:80:${W1}`], title: 'Control Room', message: 'Claude session at 80%, resets 5:30 pm', ntfyTitle: 'Claude usage limit', devices: true }]);
+  assert.deepEqual(h.sent, [{ keys: [`limit-step:Current session:80:${W1}`], title: 'JarvisOS', message: 'Claude session at 80%, resets 5:30 pm', ntfyTitle: 'Claude usage limit', devices: true }]);
   await run(87);
   assert.equal(h.sent.length, 1, 'past the alert bar\'s 85%: its line is not pushed, and the step is already told');
   await run(94);
@@ -146,17 +146,17 @@ test('entrySender: a limit warning goes to the devices and as an alert; anything
   const alert = async e => { calls.push(['alert', e.message]); return { sent: true, ntfy: { sent: false }, discord: { sent: true } }; };
   const devices = async (body, opts) => { calls.push(['devices', body, opts]); return { tried: 2, reached: 2, missed: [] }; };
   const send = entrySender({ alert, devices });
-  const warning = { keys: ['k'], title: 'Control Room', message: 'Claude session at 80%, resets 5:30 pm', devices: true };
+  const warning = { keys: ['k'], title: 'JarvisOS', message: 'Claude session at 80%, resets 5:30 pm', devices: true };
   assert.deepEqual(await send(warning), { sent: true, ntfy: { sent: false }, discord: { sent: true }, devices: { tried: 2, reached: 2, missed: [] } });
   assert.deepEqual(calls, [['devices', warning.message, { only: null }], ['alert', warning.message]], 'the devices first, all of them');
   calls.length = 0;
-  const plain = { keys: ['c'], title: 'Control Room', message: '1 job failed — open the dashboard for detail' };
+  const plain = { keys: ['c'], title: 'JarvisOS', message: '1 job failed — open the dashboard for detail' };
   assert.deepEqual(await send(plain), { sent: true, ntfy: { sent: false }, discord: { sent: true } });
   assert.deepEqual(calls, [['alert', plain.message]]);
 });
 
 test('entrySender: landing on the devices or as an alert counts as sent, and neither half\'s failure skips the other', async () => {
-  const warning = { keys: ['k'], title: 'Control Room', message: 'Claude session at 80%, resets 5:30 pm', devices: true };
+  const warning = { keys: ['k'], title: 'JarvisOS', message: 'Claude session at 80%, resets 5:30 pm', devices: true };
   const down = async () => ({ sent: false, reason: 'down' });
   const up = async () => ({ sent: true });
   const logs = [];
@@ -201,7 +201,7 @@ test('entrySender: a later try for the devices is the devices alone, those named
   const calls = [];
   const alert = async e => { calls.push(['alert', e.message]); return { sent: true }; };
   const devices = async (body, opts) => { calls.push(['devices', body, opts]); return { tried: 1, reached: 1, missed: [] }; };
-  const warning = { keys: ['k'], title: 'Control Room', message: 'Claude session at 82%, resets 5:30 pm', devices: true };
+  const warning = { keys: ['k'], title: 'JarvisOS', message: 'Claude session at 82%, resets 5:30 pm', devices: true };
   assert.deepEqual(await entrySender({ alert, devices })({ ...warning, devicesOnly: true, only: ['aa'] }), { sent: true, devices: { tried: 1, reached: 1, missed: [] } });
   assert.deepEqual(calls, [['devices', warning.message, { only: ['aa'] }]]);
   calls.length = 0;

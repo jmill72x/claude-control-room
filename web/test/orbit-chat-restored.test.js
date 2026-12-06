@@ -9,7 +9,7 @@ const T0 = 1794380000000;
 const card = { requestId: 'abcde', tool: 'Read', description: 'read a file', inputPreview: '{"file_path":"/home/owner/a"}', relayedAt: T0, expiresAt: T0 + 3600e3, state: 'open', canAllow: true, denyOnly: [] };
 
 test('restoredLine: the mark on an open card put back, and only there', () => {
-  assert.equal(RESTORED_LINE, 'Came back after a Control Room restart: check the terminal.');
+  assert.equal(RESTORED_LINE, 'Came back after a JarvisOS server restart: check the terminal.');
   const open = permissionView({ ...card, restored: true }, T0 + 1000, { approver: true, approvals: { mode: 'on', denyOnlyUntil: null } });
   assert.equal(restoredLine(open), RESTORED_LINE);
   assert.equal(open.canAllow, true, 'a mark, not a gate: Allow is offered as for any card');

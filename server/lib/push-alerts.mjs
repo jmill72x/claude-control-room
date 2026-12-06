@@ -49,11 +49,11 @@ export function pushableFrom(alerts) {
     // A limit with warning steps of its own (lib/limit-warnings.mjs) is told by
     // those, not by the alert bar's threshold: one limit, one line of messages.
     if (a.kind === 'limit' && a.key.startsWith('limit:') && ruleFor(a.key.slice('limit:'.length))) continue;
-    out.push({ keys: [a.key], title: 'Control Room', message: a.text, ntfyTitle: DISCLOSED_NTFY[a.kind] });
+    out.push({ keys: [a.key], title: 'JarvisOS', message: a.text, ntfyTitle: DISCLOSED_NTFY[a.kind] });
   }
 
   for (const a of keyed.filter(isGateAlert)) {
-    out.push({ keys: [a.key], title: 'Control Room', message: GATE_WORDS[a.key], ntfyTitle: NTFY.other });
+    out.push({ keys: [a.key], title: 'JarvisOS', message: GATE_WORDS[a.key], ntfyTitle: NTFY.other });
   }
 
   // A limit warning: its words are the usage panel's own numbers, so they go out as
@@ -62,7 +62,7 @@ export function pushableFrom(alerts) {
   // (`feed: 'jarvis'`) is posted to #jarvis in place of #pepper (notify.mjs).
   for (const a of keyed.filter(a => a.kind === LIMIT_STEP)) {
     const covers = (Array.isArray(a.covers) ? a.covers : []).filter(k => typeof k === 'string' && k);
-    out.push({ keys: [a.key, ...covers], title: 'Control Room', message: a.text, ntfyTitle: a.feed === 'jarvis' ? NTFY.limitFull : NTFY.limit, devices: true, ...(a.feed === 'jarvis' ? { feed: 'jarvis' } : {}) });
+    out.push({ keys: [a.key, ...covers], title: 'JarvisOS', message: a.text, ntfyTitle: a.feed === 'jarvis' ? NTFY.limitFull : NTFY.limit, devices: true, ...(a.feed === 'jarvis' ? { feed: 'jarvis' } : {}) });
   }
 
   // The lead's session down for five minutes (lib/alerts.mjs: kind `service`, key
@@ -73,7 +73,7 @@ export function pushableFrom(alerts) {
   // follow: anyone who knows the topic can publish to it, Ultron's L1 of 11-20 and board
   // 704e981b). #pepper, the page and the paired devices get the command, last in the message.
   for (const a of keyed.filter(isLeadDown)) {
-    out.push({ keys: [a.key], title: 'Control Room', message: `${LEAD_DOWN_WORDS} ${RECOVER_LINE}`, ntfyTitle: NTFY.leadDown });
+    out.push({ keys: [a.key], title: 'JarvisOS', message: `${LEAD_DOWN_WORDS} ${RECOVER_LINE}`, ntfyTitle: NTFY.leadDown });
   }
 
   const groups = new Map();
@@ -84,7 +84,7 @@ export function pushableFrom(alerts) {
   }
   for (const [group, keys] of groups) {
     const words = group === 'other' ? anyOther(keys.length) : COUNT_WORDS[group](keys.length);
-    out.push({ keys, title: 'Control Room', message: `${words} — open the dashboard for detail`, ntfyTitle: COUNTED_NTFY[group] });
+    out.push({ keys, title: 'JarvisOS', message: `${words} — open the dashboard for detail`, ntfyTitle: COUNTED_NTFY[group] });
   }
   return out;
 }

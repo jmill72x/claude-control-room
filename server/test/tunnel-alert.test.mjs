@@ -21,9 +21,9 @@ test('the first proxied loopback request is told at once, in fixed words that na
   const { sent, alert } = harness();
   assert.deepEqual(await alert({ kind: 'loopback', header: 'x-forwarded-for', enforce: true }), { sent: true });
   assert.deepEqual(sent, [tunnelAlertWords('loopback', 'x-forwarded-for', true)]);
-  assert.equal(sent[0], "The Control Room refused a request for its loopback Host that carried a proxy's header (x-forwarded-for). That is what a tunnel aimed at its port looks like, or a proxy that rewrites Host, or a client that set the header itself; no program on this machine sends one. The service log has the host: lines; this is said at most once a day.");
+  assert.equal(sent[0], "JarvisOS refused a request for its loopback Host that carried a proxy's header (x-forwarded-for). That is what a tunnel aimed at its port looks like, or a proxy that rewrites Host, or a client that set the header itself; no program on this machine sends one. The service log has the host: lines; this is said at most once a day.");
   // Log mode says it was served, and only `true` is enforce.
-  assert.match(tunnelAlertWords('loopback', 'via', false), /^The Control Room saw a request for its loopback Host that carried a proxy's header \(via\), let through \(hostCheck is "log"\)\. /);
+  assert.match(tunnelAlertWords('loopback', 'via', false), /^JarvisOS saw a request for its loopback Host that carried a proxy's header \(via\), let through \(hostCheck is "log"\)\. /);
   const other = harness();
   await other.alert({ kind: 'loopback', header: 'via', enforce: 'yes' });
   assert.deepEqual(other.sent, [tunnelAlertWords('loopback', 'via', false)]);
@@ -33,8 +33,8 @@ test('a Funnel request has words of its own, and a day of its own', async () => 
   const { clock, sent, alert } = harness();
   assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: true });
   assert.deepEqual(await alert({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true }), { sent: true }, 'the tunnel\'s alert does not use up Funnel\'s day');
-  assert.equal(sent[1], 'The Control Room refused a request that came through Tailscale Funnel (the header tailscale-funnel-request). Funnel opens a Serve name to the whole internet, and this server is for the tailnet only: either Funnel is on for a name that reaches its port, or a client set the header itself. The service log has the host: lines; this is said at most once a day.');
-  assert.match(tunnelAlertWords('funnel', FUNNEL_HEADER, false), /^The Control Room saw a request that came through Tailscale Funnel \(the header tailscale-funnel-request\), let through \(hostCheck is "log"\)\. /);
+  assert.equal(sent[1], 'JarvisOS refused a request that came through Tailscale Funnel (the header tailscale-funnel-request). Funnel opens a Serve name to the whole internet, and this server is for the tailnet only: either Funnel is on for a name that reaches its port, or a client set the header itself. The service log has the host: lines; this is said at most once a day.');
+  assert.match(tunnelAlertWords('funnel', FUNNEL_HEADER, false), /^JarvisOS saw a request that came through Tailscale Funnel \(the header tailscale-funnel-request\), let through \(hostCheck is "log"\)\. /);
   clock.t += 1000;
   assert.deepEqual(await alert({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true }), { sent: false, reason: 'held' });
   assert.deepEqual(await alert({ kind: 'loopback', header: 'via', enforce: true }), { sent: false, reason: 'held' }, 'another header is the same kind');

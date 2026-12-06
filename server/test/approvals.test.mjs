@@ -266,8 +266,8 @@ test('writes (Write, Edit, MultiEdit, NotebookEdit) pass only inside config\'s w
   const wide = { ...strictOpts, writeFolders: ['~/Projects', `${REPO}/docs`, '~/.config', '/opt/homebrew/etc'] };
   const never = {
     '/home/owner/Projects/jarvis/bin/x': /jarvis repo/, '/home/owner/Projects/machine-setup/a': /machine-setup/, '/home/owner/Projects/.worktrees/a/b': /worktrees/,
-    [`${REPO}/server/lib/a.mjs`]: /Control Room's own code/, [`${REPO}/web/src/a.js`]: /Control Room's own code/, [`${REPO}/bin/chat-pair`]: /Control Room's own code|chat-pair/,
-    [`${REPO}/mod/a.ts`]: /Control Room's own code/, [`${REPO}/server/config.json`]: /config/, '/home/owner/.config/git/config': /git settings/, '/home/owner/.config/gh/hosts.yml': /GitHub CLI/,
+    [`${REPO}/server/lib/a.mjs`]: /JarvisOS's own code/, [`${REPO}/web/src/a.js`]: /JarvisOS's own code/, [`${REPO}/bin/chat-pair`]: /JarvisOS's own code|chat-pair/,
+    [`${REPO}/mod/a.ts`]: /JarvisOS's own code/, [`${REPO}/server/config.json`]: /config/, '/home/owner/.config/git/config': /git settings/, '/home/owner/.config/gh/hosts.yml': /GitHub CLI/,
     '/opt/homebrew/etc/x': /Homebrew/
   };
   for (const [p, re] of Object.entries(never)) assert.ok(has(write(p, wide), re), `${p}: ${write(p, wide).join('; ')}`);
@@ -1288,8 +1288,8 @@ test('the lows: more private places for reads, wide search roots, a space in a w
     '/home/owner/.zsh_history': /history file/, '/home/owner/.bash_history': /history file/, '/home/owner/.python_history': /history file/, [`${P}/content/.node_repl_history`]: /history file/,
     [`${P}/league/data/browser-profile/x`]: /browser profile/, [`${P}/site/.wrangler/state/x`]: /Wrangler/, '/home/owner/.gnupg/pubring.kbx': /GnuPG/,
     '/home/owner/.config/gcloud/credentials.db': /Google Cloud/, '/home/owner/Library/Preferences/com.example.plist': /Library folder/, '/home/owner/Library/Logs/job.log': /Library folder/,
-    '/home/owner/Library': /Library folder/, '/home/owner/.claude/projects/-home-owner/abc.jsonl': /transcripts/, [`${REPO}/server/config.json`]: /Control Room's config or data/,
-    [`${REPO}/server/data/chat/devices.json`]: /Control Room's config or data/, [`${REPO}/server/data`]: /Control Room's config or data/
+    '/home/owner/Library': /Library folder/, '/home/owner/.claude/projects/-home-owner/abc.jsonl': /transcripts/, [`${REPO}/server/config.json`]: /JarvisOS's config or data/,
+    [`${REPO}/server/data/chat/devices.json`]: /JarvisOS's config or data/, [`${REPO}/server/data`]: /JarvisOS's config or data/
   };
   for (const [p, re] of Object.entries(priv)) {
     assert.ok(has(rd(p), re), `Read ${p}: ${rd(p).join('; ')}`);

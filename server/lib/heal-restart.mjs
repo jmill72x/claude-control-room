@@ -58,7 +58,7 @@ const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const CLASS = 'restart-due';
 export const RESTART = 'restart-control-room';
 export const ACTIONS = Object.freeze([RESTART]);
-export const NAME = 'Control Room';
+export const NAME = 'JarvisOS';
 export const CHECK_EVERY_MS = 5 * MIN;
 // The tap's answer, its log line and its alert go out before launchd kills this process.
 export const KICK_DELAY_MS = 3e3;
@@ -72,8 +72,8 @@ export const PUSHES_PER_DAY = 3;
 const COLLECTOR_NAME = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 const names = list => list.filter(n => typeof n === 'string' && COLLECTOR_NAME.test(n)).slice(0, 10);
 
-export const restartPush = n => `A Control Room restart waits for your tap (${n} merge${n === 1 ? '' : 's'} since it started): Needs you on the Control Room.`;
-export const RESTART_PAGE = "A Control Room restart needs a look: it didn't come back as expected. The Loops panel on the Control Room says why.";
+export const restartPush = n => `A JarvisOS server restart waits for your tap (${n} merge${n === 1 ? '' : 's'} since it started): Needs you in JarvisOS.`;
+export const RESTART_PAGE = "A JarvisOS server restart needs a look: it didn't come back as expected. The Loops panel in JarvisOS says why.";
 
 // `status()` is the heal runner's (lib/heal-runner.mjs): one switch for every loop.
 // `git` is lib/heal-programs.mjs's checkout reader ({ head(), checkout(from),

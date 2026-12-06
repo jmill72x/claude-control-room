@@ -619,7 +619,7 @@ test('a new ack makes one notice: who, the kind, how long it has failed and unti
   assert.deepEqual(Object.keys(n).sort(), ['message', 'ntfyTitle', 'priority']);
   assert.equal(n.priority, 'low');
   assert.equal(n.ntfyTitle, ACK_NTFY_TITLE);
-  assert.equal(ntfyNote(n.ntfyTitle), 'Alert acknowledged: details are in the Control Room.');
+  assert.equal(ntfyNote(n.ntfyTitle), 'Alert acknowledged: details are in JarvisOS.');
   assert.equal(n.message,
     `jeff acknowledged a failed job (failing since ${noticeTime(SINCE)}, 11 days ago): it is off the alerts until ${noticeTime(NEXT + ACK_AFTER_NEXT_MS)}. Which job, and any note, are on the dashboard.`);
   assert.doesNotMatch(n.message, /renew/);
@@ -690,7 +690,7 @@ test('a renewal makes one notice that says renewed and how many times, in #peppe
   const once = ackNotice({ ...ack(), by: 'local', renewals: 1 }, NOW);
   assert.match(once.message, /^local renewed the acknowledgement of a failed job \(failing since .*, 11 days ago\), renewed 1 time for this failure: it is off the alerts until /);
   assert.equal(once.ntfyTitle, RENEW_NTFY_TITLE);
-  assert.equal(ntfyNote(once.ntfyTitle), 'Acknowledgement renewed: details are in the Control Room.');
+  assert.equal(ntfyNote(once.ntfyTitle), 'Acknowledgement renewed: details are in JarvisOS.');
   assert.equal(once.priority, 'low');
   assert.match(ackNotice({ ...ack(), renewals: 4 }, NOW).message, /, renewed 4 times for this failure:/);
   assert.match(ackLogLine({ ...ack(), renewals: 4 }), /^ack: cron by jeff until \S+ \(renewal 4\) \(cron:launchd:com\.example\.friday\)$/);

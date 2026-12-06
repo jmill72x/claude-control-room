@@ -26,17 +26,17 @@ test('every title is a few plain words: letters, spaces and hyphens, nothing a l
 test('every body is its title and the fixed words, and holds no link, path, command or button text', () => {
   for (const title of TITLES) {
     const body = ntfyNote(title);
-    assert.equal(body, `${title}: details are in the Control Room.`);
+    assert.equal(body, `${title}: details are in JarvisOS.`);
     assert.doesNotMatch(body, /https?:|www\.|[/~`$&|<>\\@#[\]{}()]|\.\w/, body);
     assert.doesNotMatch(body, IMPERATIVE, body);
     assert.doesNotMatch(body, NEVER, body);
     assert.ok(Buffer.byteLength(body) < 200, 'far under ntfy\'s 4 KB, past which a body becomes an attachment');
   }
-  assert.equal(NTFY_HEADER_TITLE, 'Control Room');
+  assert.equal(NTFY_HEADER_TITLE, 'JarvisOS');
 });
 
 test('a title that is not on the list, or is not text, is sent as the fallback: never as given', () => {
-  const fallback = `${NTFY_FALLBACK}: details are in the Control Room.`;
+  const fallback = `${NTFY_FALLBACK}: details are in JarvisOS.`;
   for (const t of ['paste cd ~/Projects && x', 'https://example.com', `${NTFY.limit} `, NTFY.limit.toLowerCase(), '', null, undefined, 42, { toString: () => NTFY.limit }, [NTFY.limit]]) {
     assert.equal(isNtfyTitle(t), false, String(t));
     assert.equal(ntfyNote(t), fallback, String(t));

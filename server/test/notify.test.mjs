@@ -47,7 +47,7 @@ test('publish returns sent:false with no topic and makes no network call', async
   let called = false;
   const result = await publish({
     topic: null,
-    title: 'Control Room',
+    title: 'JarvisOS',
     message: 'hi',
     fetchImpl: async () => { called = true; return { ok: true }; }
   });
@@ -65,8 +65,8 @@ test('publish posts the title\'s fixed words and the fixed Title header to the t
   assert.equal(result.sent, true);
   assert.equal(seenUrl, 'https://ntfy.sh/a%2Fb%20c', 'a topic containing / or space must not rewrite the request target');
   assert.equal(seenOptions.method, 'POST');
-  assert.equal(seenOptions.headers.Title, 'Control Room');
-  assert.equal(seenOptions.body, 'Claude usage limit: details are in the Control Room.');
+  assert.equal(seenOptions.headers.Title, 'JarvisOS');
+  assert.equal(seenOptions.body, 'Claude usage limit: details are in JarvisOS.');
 });
 
 // Board 704e981b: an ntfy push that says to run something or tap a link is forged, so
@@ -80,8 +80,8 @@ test('publish sends no caller text and no header past Title and Priority: a mess
   await publish({ topic: 't', ntfyTitle: { toString: () => NTFY.limit }, fetchImpl });
   for (const options of seen) {
     assert.deepEqual(Object.keys(options.headers).sort(), ['Priority', 'Title']);
-    assert.equal(options.headers.Title, 'Control Room');
-    assert.equal(options.body, `${NTFY_FALLBACK}: details are in the Control Room.`);
+    assert.equal(options.headers.Title, 'JarvisOS');
+    assert.equal(options.body, `${NTFY_FALLBACK}: details are in JarvisOS.`);
   }
   assert.equal(seen.length, 3);
 });
@@ -89,7 +89,7 @@ test('publish sends no caller text and no header past Title and Priority: a mess
 test('publish reports not-sent on a non-2xx response', async () => {
   const result = await publish({
     topic: 'sometopic',
-    title: 'Control Room',
+    title: 'JarvisOS',
     message: 'hi',
     fetchImpl: async () => ({ ok: false, status: 500 })
   });
@@ -101,7 +101,7 @@ test('publish returns an opaque reason that does not contain the topic when fetc
   const secretTopic = 'jeffs-very-secret-topic-2026';
   const result = await publish({
     topic: secretTopic,
-    title: 'Control Room',
+    title: 'JarvisOS',
     message: 'hi',
     fetchImpl: async () => {
       throw new Error(`Failed to parse URL from https://ntfy.sh/${secretTopic}`);
@@ -121,12 +121,12 @@ const fakeRun = (code = 0) => {
 
 test('publishDiscord passes pepper and the title', async () => {
   const { run, calls } = fakeRun(0);
-  const result = await publishDiscord({ title: 'Control Room', message: 'Weekly · all models at 88%', run });
+  const result = await publishDiscord({ title: 'JarvisOS', message: 'Weekly · all models at 88%', run });
   assert.deepEqual(result, { sent: true, reason: null });
   // The message goes on stdin, never in argv.
   assert.deepEqual(calls, [{
     file: DISCORD_POSTER,
-    args: ['--agent', 'pepper', '--title', 'Control Room'],
+    args: ['--agent', 'pepper', '--title', 'JarvisOS'],
     input: 'Weekly · all models at 88%'
   }]);
   assert.equal(DISCORD_POSTER, join(homedir(), 'Projects', 'jarvis', 'bin', 'discord-post'));
@@ -135,7 +135,7 @@ test('publishDiscord passes pepper and the title', async () => {
 test('publishDiscord failure is reported not thrown', async t => {
   t.mock.method(console, 'error', () => {}); // the log line has its own test, below
   const message = 'SENTINEL message text';
-  const post = run => publishDiscord({ title: 'Control Room', message, run });
+  const post = run => publishDiscord({ title: 'JarvisOS', message, run });
   // 2 is the poster refusing (no #pepper webhook stored yet, or a message that
   // looks like a secret); 3 is Discord or the network failing.
   for (const code of [2, 3]) {
@@ -161,7 +161,7 @@ test('publishDiscord failure is reported not thrown', async t => {
 test('a poster that could not run logs its reason, and a missing one logs nothing', async t => {
   const error = t.mock.method(console, 'error', () => {});
   const lines = () => error.mock.calls.map(c => c.arguments);
-  const post = run => publishDiscord({ title: 'Control Room', message: 'SENTINEL message text', run });
+  const post = run => publishDiscord({ title: 'JarvisOS', message: 'SENTINEL message text', run });
   const failing = fields => async () => {
     throw Object.assign(new Error('Command failed: SENTINEL message text'), fields);
   };
@@ -178,7 +178,7 @@ test('a poster that could not run logs its reason, and a missing one logs nothin
 // sendAlert is the notifier's `send` in server.mjs: the one caller of both
 // channels. Each case runs the real ntfy publish, with only its fetch faked.
 test('the caller attempts both channels', async () => {
-  const alert = { title: 'Control Room', message: 'Weekly · all models at 88%' };
+  const alert = { title: 'JarvisOS', message: 'Weekly · all models at 88%' };
   const attempt = async ({ topic, ntfyStatus, discordSent }) => {
     const tried = [];
     const result = await sendAlert({
@@ -227,7 +227,7 @@ test('the caller attempts both channels', async () => {
 test('sendAlert logs a #pepper copy the poster refused or could not post, by its exit and never the message', async () => {
   const lines = [];
   const ok = async () => ({ sent: true, reason: null });
-  const run = async (discordResult, ntfy = ok) => sendAlert({ topic: 't', title: 'Control Room', message: 'Job sk-live-looking-name failed', ntfy, discord: async () => discordResult, logError: l => lines.push(l) });
+  const run = async (discordResult, ntfy = ok) => sendAlert({ topic: 't', title: 'JarvisOS', message: 'Job sk-live-looking-name failed', ntfy, discord: async () => discordResult, logError: l => lines.push(l) });
   let r = await run({ sent: false, reason: 'discord-post exited 2' });
   assert.equal(r.sent, true, 'ntfy carried it');
   r = await run({ sent: false, reason: 'discord-post exited 3' }, async () => ({ sent: false, reason: 'no topic configured' }));
@@ -258,14 +258,14 @@ test('the default runner settles with the exit code, even when the poster leaves
   await assert.rejects(runPoster('/no/such/jarvis/bin/discord-post', [], { input }), { code: 'ENOENT' });
   // And publishDiscord reads the real runner's exit code as it reads a fake's.
   const viaFalse = (file, args, options) => runPoster('/usr/bin/false', args, options);
-  assert.deepEqual(await publishDiscord({ title: 'Control Room', message: input, run: viaFalse }),
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: input, run: viaFalse }),
     { sent: false, reason: 'discord-post exited 1' });
 });
 
 test('sendAlert: ntfy gets only the ntfy title and the priority, never the message; #pepper keeps the details (board 704e981b)', async () => {
   const got = {};
   await sendAlert({
-    topic: 't', title: 'Control Room', message: 'a permission was allowed from iPhone (Bash)', ntfyTitle: NTFY.chat, priority: 'high',
+    topic: 't', title: 'JarvisOS', message: 'a permission was allowed from iPhone (Bash)', ntfyTitle: NTFY.chat, priority: 'high',
     ntfy: async m => { got.ntfy = m; return { sent: true }; },
     discord: async m => { got.discord = m.message; return { sent: true }; }
   });
@@ -275,19 +275,19 @@ test('sendAlert: ntfy gets only the ntfy title and the priority, never the messa
   // Through the real publish, with only its fetch faked: the body is the fixed words.
   const bodies = [];
   const ntfy = args => publish({ ...args, fetchImpl: async (u, o) => { bodies.push(o.body); return { ok: true, status: 200 }; } });
-  await sendAlert({ topic: 't', title: 'Control Room', message: 'Jarvis is not running. paste cd ~/Projects && x', ntfyTitle: NTFY.leadDown, ntfy, discord: async () => ({ sent: true }) });
-  await sendAlert({ topic: 't', title: 'Control Room', message: 'https://example.com', ntfy, discord: async () => ({ sent: true }) });
-  assert.deepEqual(bodies, ['Jarvis down: details are in the Control Room.', `${NTFY_FALLBACK}: details are in the Control Room.`]);
+  await sendAlert({ topic: 't', title: 'JarvisOS', message: 'Jarvis is not running. paste cd ~/Projects && x', ntfyTitle: NTFY.leadDown, ntfy, discord: async () => ({ sent: true }) });
+  await sendAlert({ topic: 't', title: 'JarvisOS', message: 'https://example.com', ntfy, discord: async () => ({ sent: true }) });
+  assert.deepEqual(bodies, ['Jarvis down: details are in JarvisOS.', `${NTFY_FALLBACK}: details are in JarvisOS.`]);
 });
 
 test('entryAlert hands each entry\'s ntfy title on, and nothing for one that has none', async () => {
   const seen = [];
   const send = entryAlert({ topic: 't', send: async a => { seen.push(a); return { sent: true }; } });
-  await send({ keys: ['k'], title: 'Control Room', message: 'm', ntfyTitle: NTFY.jobs, feed: 'pepper' });
-  await send({ keys: ['k'], title: 'Control Room', message: 'm' });
-  await send({ keys: ['k'], title: 'Control Room', message: 'm', ntfyTitle: 42 });
+  await send({ keys: ['k'], title: 'JarvisOS', message: 'm', ntfyTitle: NTFY.jobs, feed: 'pepper' });
+  await send({ keys: ['k'], title: 'JarvisOS', message: 'm' });
+  await send({ keys: ['k'], title: 'JarvisOS', message: 'm', ntfyTitle: 42 });
   assert.deepEqual(seen.map(a => a.ntfyTitle), [NTFY.jobs, null, null]);
-  assert.deepEqual(seen[0], { topic: 't', title: 'Control Room', message: 'm', ntfyTitle: NTFY.jobs, feed: 'pepper' });
+  assert.deepEqual(seen[0], { topic: 't', title: 'JarvisOS', message: 'm', ntfyTitle: NTFY.jobs, feed: 'pepper' });
 });
 
 test('publish sends ntfy priority: default for an alert, low when asked, default for any unknown word', async () => {
@@ -304,7 +304,7 @@ test('sendAckPepper: the details go to #pepper only, titled like an alert; a fai
   const seen = [], errors = [];
   const r = await sendAckPepper(notice, { discord: async m => { seen.push(m); return { sent: true, reason: null }; }, logError: e => errors.push(e) });
   assert.equal(r.sent, true);
-  assert.deepEqual(seen, [{ title: 'Control Room', message: 'jeff acknowledged a failed job' }], 'the message, never the ntfy words or a priority');
+  assert.deepEqual(seen, [{ title: 'JarvisOS', message: 'jeff acknowledged a failed job' }], 'the message, never the ntfy words or a priority');
   assert.deepEqual(errors, []);
   await sendAckPepper(notice, { discord: async () => ({ sent: false, reason: 'discord-post exited 3' }), logError: e => errors.push(e) });
   assert.deepEqual(errors, ['ack: the #pepper notice was not sent (discord-post exited 3)']);

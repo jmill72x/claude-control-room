@@ -140,7 +140,7 @@ export function runsWarning(status, now = Date.now()) {
   if (!known) ids.push(UNSEEN);
   let text;
   if (known) text = `${n} agent ${plural(n, 'run is', 'runs are')} going (${runNames(runs, now)}). Restarting stops ${plural(n, 'it', 'them')}.`;
-  else if (n > 0) text = `${n} agent ${plural(n, 'run was', 'runs were')} going at the last check (${runNames(runs, now)}), and the Control Room can't see the runs now. Restarting stops any still going.`;
-  else text = 'The Control Room can\'t see whether agent runs are going. Restarting stops any that are.';
+  else if (n > 0) text = `${n} agent ${plural(n, 'run was', 'runs were')} going at the last check (${runNames(runs, now)}), and JarvisOS can't see the runs now. Restarting stops any still going.`;
+  else text = 'JarvisOS can\'t see whether agent runs are going. Restarting stops any that are.';
   return { text, ids, count: n, known };
 }

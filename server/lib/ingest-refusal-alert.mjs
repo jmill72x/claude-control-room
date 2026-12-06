@@ -18,7 +18,7 @@ export const INGEST_REFUSAL_EVERY_MS = 24 * 60 * 60 * 1000;
 
 export function ingestRefusalWords(route, proxied) {
   const where = proxied ? 'through a proxy (from the tailnet, not this machine)' : 'from this machine';
-  return `The Control Room's TCP port refused a post to ${route} ${where}. The ingest takes posts on its Unix socket only, so a hook or script still posting to the port is lost until it is pointed at the socket. The service log counts the refusals; this is said at most once a day.`;
+  return `JarvisOS's TCP port refused a post to ${route} ${where}. The ingest takes posts on its Unix socket only, so a hook or script still posting to the port is lost until it is pointed at the socket. The service log counts the refusals; this is said at most once a day.`;
 }
 
 // `routes` is the set a route must be in (INGEST_ROUTES); `send(words)` sends the alert

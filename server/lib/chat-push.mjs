@@ -69,7 +69,7 @@ export const ALERT_PAYLOAD_MAX = 3072;
 // approval"); sw.js keys its tag on it too.
 export const ALERT_TITLE_PREFIX = 'Local alert: ';
 export const ALERT_FALLBACK_TITLE = 'Local alert';
-export const ALERT_FALLBACK_BODY = 'Open the Control Room for the details.';
+export const ALERT_FALLBACK_BODY = 'Open JarvisOS for the details.';
 const ELLIPSIS = String.fromCodePoint(0x2026);
 const TOPICS = { chat: 'jos-chat', approval: 'jos-approval', reminder: 'jos-approval', offline: 'jos-chat', limit: 'jos-limit' };
 // What a limit warning says when its body is not in the fixed shape (payloadFor is
@@ -143,7 +143,7 @@ export function payloadFor(kind, origin, body = null) {
   // A limit warning: its own title, the Overview on a tap, and no badge (the badge
   // counts unseen chat messages).
   if (kind === 'limit') {
-    return { web_push: 8030, notification: { title: 'Control Room', body: isLimitPush(body) ? body : LIMIT_FALLBACK, navigate: `${site}/#overview` } };
+    return { web_push: 8030, notification: { title: 'JarvisOS', body: isLimitPush(body) ? body : LIMIT_FALLBACK, navigate: `${site}/#overview` } };
   }
   const navigate = `${site}/#chat`;
   // An approval reminder: its body only in the fixed shape, else the approval's line.

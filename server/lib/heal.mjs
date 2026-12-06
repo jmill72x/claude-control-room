@@ -323,11 +323,11 @@ export function readHealConfig(config, catalog = loadCatalog(CATALOG)) {
     if (!Array.isArray(t.actions)) { problems.push(`${where}: actions must be a list of catalog actions`); continue; }
     // One kind per target: a target that lists a `self` action is the server's own job.
     const kind = t.actions.some(a => typeof a === 'string' && catalog.has(a) && catalog.get(a).targetKind === 'self') ? 'self' : 'job';
-    if (kind === 'self' && selfTaken) { problems.push(`${where}: only one target may be the Control Room itself`); continue; }
+    if (kind === 'self' && selfTaken) { problems.push(`${where}: only one target may be JarvisOS itself`); continue; }
     const actions = new Set();
     for (const a of t.actions) {
       if (typeof a === 'string' && catalog.has(a) && catalog.get(a).targetKind === kind) actions.add(a);
-      else problems.push(`${where}: ${JSON.stringify(a)} is not a catalog action for ${kind === 'self' ? 'the Control Room itself' : 'a job'}`);
+      else problems.push(`${where}: ${JSON.stringify(a)} is not a catalog action for ${kind === 'self' ? 'JarvisOS itself' : 'a job'}`);
     }
     if (kind === 'self') selfTaken = true;
     out.targets.set(t.label, Object.freeze({ id, label: t.label, kind, actions }));
@@ -414,7 +414,7 @@ export const WHY_WORDS = Object.freeze({
   'no-tap': 'no tap within 2 hours of the card',
   'start-failed': "launchd wouldn't start it",
   'still-running': 'it was still running 10 minutes on',
-  unverified: 'the Control Room restarted before the run was checked',
+  unverified: 'the JarvisOS server restarted before the run was checked',
   'ack-failed': "the acknowledgement couldn't be saved",
   tapped: 'Run it now was tapped',
   acked: 'Ack until its next run was tapped',
@@ -516,9 +516,9 @@ export const STATUS_WHY = Object.freeze({
 
 // A target's name on the page: config's job name for its label, else the label's last
 // part, as the health strip names jobs. A target no longer in config goes by its id.
-// The server's own job (loop 3) is the Control Room.
+// The server's own job (loop 3) is JarvisOS.
 export function targetName(id, settings, jobNames = {}) {
-  for (const t of settings?.targets?.values?.() ?? []) if (t.id === id) return t.kind === 'self' ? 'Control Room' : jobDisplayName(t.label, jobNames);
+  for (const t of settings?.targets?.values?.() ?? []) if (t.id === id) return t.kind === 'self' ? 'JarvisOS' : jobDisplayName(t.label, jobNames);
   return id;
 }
 

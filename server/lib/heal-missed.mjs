@@ -53,8 +53,8 @@ export const ACK_NOTE = 'missed during a restart: Ack until its next run, from t
 
 // The pushes. Counted, never named (README, "Push notifications"); the page names the job.
 // These words go to #pepper; ntfy gets only each push's title (`ntfyTitle`, lib/ntfy-note.mjs).
-export const proposalPush = n => `${n} scheduled run${n === 1 ? '' : 's'} missed during a restart ${n === 1 ? 'waits' : 'wait'} for your tap: Needs you on the Control Room.`;
-export const PAGE_PUSH = "A missed-run heal needs a look: a job didn't run clean after Run it now. The Loops panel on the Control Room says which.";
+export const proposalPush = n => `${n} scheduled run${n === 1 ? '' : 's'} missed during a restart ${n === 1 ? 'waits' : 'wait'} for your tap: Needs you in JarvisOS.`;
+export const PAGE_PUSH = "A missed-run heal needs a look: a job didn't run clean after Run it now. The Loops panel in JarvisOS says which.";
 
 // "2026-11-06T16:45" as missed-runs writes it (local time, no zone), in ms, or null.
 const LOCAL_ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
