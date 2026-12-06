@@ -93,7 +93,10 @@ type On = (event: string, hook: (...args: any[]) => unknown) => unknown
 // The board has a revision as the real route does (server/routes.mjs): a GET
 // and a taken PUT send it as an ETag, and a PUT whose If-Match names another
 // revision gets 409 and changes nothing. `*` or no If-Match writes regardless.
-export function stubServer(on: On, opts: { dashboard?: unknown, todos?: unknown[], dashboardDeny?: string, putStatus?: number, noEtag?: boolean } = {}) {
+// `putError` is the words a refused PUT answers with (with `putStatus`); the board's write
+// token's are the server's own (server/lib/board-token.mjs, BOARD_REFUSALS.none).
+export const TOKEN_REFUSAL = 'the board takes writes only with its write token or from a paired device (README, "The board\'s write token")'
+export function stubServer(on: On, opts: { dashboard?: unknown, todos?: unknown[], dashboardDeny?: string, putStatus?: number, putError?: string, noEtag?: boolean } = {}) {
   // `down` takes the server away mid-test: every request is then refused.
   let list = clone(opts.todos ?? TODOS)
   let revision = 1
@@ -136,7 +139,7 @@ export function stubServer(on: On, opts: { dashboard?: unknown, todos?: unknown[
       }
       seen.puts.push(body)
       seen.headers.push(e.init.headers)
-      if (opts.putStatus && opts.putStatus !== 200) return { value: reply({ error: 'unknown priority: P9' }, opts.putStatus) }
+      if (opts.putStatus && opts.putStatus !== 200) return { value: reply({ error: opts.putError ?? 'unknown priority: P9' }, opts.putStatus) }
       list = body
       revision++
       return { value: reply(body, 200, etag()) }

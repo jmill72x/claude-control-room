@@ -256,7 +256,28 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
       }
       if (!current) continue;
       const paths = [...mains];
-      for (const dir of new Set(mains.map(p => join(dirname(p), s.sessionId, 'subagents')))) {
+      for (const base of new Set(mains.map(p => join(dirname(p), s.sessionId)))) {
+        const dir = join(base, 'subagents');
+        // The session's folder and its subagents folder are looked at before they are
+        // listed (board 237a2e15, Ultron's 11-27 L3): readdir follows a link, so a folder
+        // that is a link would be listed from wherever it points, and the transcripts
+        // really under the lead's session never read. One that is no plain folder holds
+        // every card; one that is not there has no subagents.
+        let plain = true, there = true;
+        for (const d of [base, dir]) {
+          let st = null, code = null;
+          try { st = await fs.lstat(d); } catch (err) { code = err?.code ?? 'error'; }
+          if (st === null && code === 'ENOENT') { there = false; break; }
+          if (st === null || !st.isDirectory()) {
+            plain = false;
+            run.hold = true;
+            say(`link:${d}`, st === null
+              ? `card-watch: a session folder of the lead's could not be looked at (${code}); open cards wait for the sessions pass`
+              : 'card-watch: a session folder of the lead\'s is not a plain folder (a link or a file); open cards wait for the sessions pass');
+            break;
+          }
+        }
+        if (!plain || !there) continue;
         let names = [];
         try { names = await fs.readdir(dir); } catch (err) {
           if (err?.code !== 'ENOENT') { run.hold = true; say(`dir:${dir}`, `card-watch: a subagents folder of the lead's could not be listed (${err?.code ?? 'error'}); open cards wait for the sessions pass`); }
@@ -284,6 +305,11 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
         let st = null;
         try { st = await fs.lstat(p); } catch { st = null; }
         if (st?.isFile() && st.mtimeMs >= helloAt) { run.hold = true; say('new', 'card-watch: a session the sessions pass has not read yet wrote since the channel\'s hello; open cards wait for that pass'); }
+        // One the pass doesn't know that is no plain file (a link, most likely) is never
+        // opened here, and its own time says nothing of what it points to: it holds every
+        // card while it is there, whatever its age (board 237a2e15, Ultron's L3; it was
+        // passed over without a word).
+        else if (st && !st.isFile()) { run.hold = true; say('oddnew', 'card-watch: a transcript in the lead\'s project folder that the sessions pass has not read is not a plain file (a link or a special file); open cards wait for that pass'); }
       }
     }
 

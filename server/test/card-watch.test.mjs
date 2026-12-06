@@ -1221,3 +1221,127 @@ test('answered calls before every open card\'s window are let go', async () => {
     assert.equal(s.watch.calls(), 1, 'u1 is outside the open card\'s window now: gone');
   } finally { await s.clean(); }
 });
+
+// ---- board 237a2e15, Ultron's 11-27 L3: a linked folder is never listed, an unknown linked transcript holds ----
+
+const LINK_LINE = 'card-watch: a session folder of the lead\'s is not a plain folder (a link or a file); open cards wait for the sessions pass';
+// The lead's own call, answered after its card: with nothing else in the way the card closes.
+async function answeredCard(s, id) {
+  await s.write(s.main(), asst(LEAD, s.clock.t, `m-${id}`, [[`u-${id}`, 'Bash']]));
+  s.clock.t += 1e3;
+  const relayedAt = s.clock.t;
+  await s.card(id);
+  await s.write(s.main(), result(LEAD, relayedAt + 500, `u-${id}`));
+  s.judgeable(relayedAt);
+}
+
+test('L3: a subagents folder that is a link is not listed and holds every card; the real one, back, is read', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    // The real folder is moved aside, and a link to a folder of someone's choosing sits in its
+    // place: its one transcript shows nothing open, while the real one holds an open Bash.
+    const real = join(s.proj, LEAD, 'subagents');
+    await s.write(s.sub(AG1), asst(LEAD, s.clock.t, 'a1', [['q1', 'Bash']]));
+    await rename(real, join(s.dir, 'real-subagents'));
+    await mkdir(join(s.dir, 'decoy'));
+    await writeFile(join(s.dir, 'decoy', `agent-${AG2}.jsonl`), `${asst(LEAD, s.clock.t, 'd1', [])}\n`);
+    await symlink(join(s.dir, 'decoy'), real);
+    await answeredCard(s, 'lnk1c');
+    const lists = s.counts.readdir;
+    assert.equal(await s.tick(), 0, 'held: what is under the lead\'s session is not known');
+    assert.equal(s.logs.filter(l => l === LINK_LINE).length, 1);
+    assert.equal(s.counts.readdir - lists, 1, 'only the project folder was listed: the link never');
+    assert.equal(await s.tick(), 0);
+    assert.equal(s.logs.filter(l => l === LINK_LINE).length, 1, 'said once');
+    // Put right: the real folder is listed, and its open Bash still holds the card.
+    await rm(real);
+    await rename(join(s.dir, 'real-subagents'), real);
+    assert.equal(await s.tick(), 0, 'the subagent\'s own open call');
+    await s.write(s.sub(AG1), result(LEAD, s.clock.t, 'q1'));
+    assert.equal(await s.tick(), 1);
+    assert.equal(s.state('lnk1c'), 'elsewhere');
+  } finally { await s.clean(); }
+});
+
+test('L3: a session folder that is a link, or a plain file, holds every card; one that is not there holds nothing', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const base = join(s.proj, LEAD);
+    await rename(base, join(s.dir, 'real-session'));
+    await symlink(join(s.dir, 'real-session'), base);
+    await answeredCard(s, 'lnk2c');
+    assert.equal(await s.tick(), 0);
+    assert.equal(s.logs.filter(l => l === LINK_LINE).length, 1);
+    // A plain file where the folder should be.
+    await rm(base);
+    await writeFile(base, 'not a folder');
+    assert.equal(await s.tick(), 0);
+    // Gone altogether: a lead session with no subagents, and the card closes.
+    await rm(base);
+    assert.equal(await s.tick(), 1);
+    assert.equal(s.state('lnk2c'), 'elsewhere');
+  } finally { await s.clean(); }
+});
+
+test('L3: a session folder that can\'t be looked at holds every card and says the error\'s code; a subagents folder that is a plain file holds too', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    await answeredCard(s, 'lnk3c');
+    const base = join(s.proj, LEAD);
+    let fail = true;
+    const make = () => createCardWatch({ store: s.store, leads: () => s.leads, seedFor: p => seedOf(s.cache.get(p)), known: p => s.cache.has(p), closeAnswered: ids => s.ae.closeAnswered(ids), now: () => s.clock.t, log: l => s.logs.push(l),
+      fs: { open, readdir, lstat: async p => { if (fail && p === base) throw Object.assign(new Error('x'), { code: 'EACCES' }); return lstat(p); } } });
+    s.watch = make();
+    assert.equal(await s.tick(), 0);
+    assert.ok(s.logs.includes('card-watch: a session folder of the lead\'s could not be looked at (EACCES); open cards wait for the sessions pass'), s.logs.join('\n'));
+    fail = false;
+    await rm(join(base, 'subagents'), { recursive: true });
+    await writeFile(join(base, 'subagents'), 'a file');
+    assert.equal(await s.tick(), 0);
+    assert.equal(s.logs.filter(l => l === LINK_LINE).length, 1);
+    await rm(join(base, 'subagents'));
+    assert.equal(await s.tick(), 1, 'the session folder with no subagents folder holds nothing');
+  } finally { await s.clean(); }
+});
+
+test('L3: a transcript in the project folder that the pass has not read and that is a link holds every card, whatever its age', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    // The link and what it points to are both older than the channel's hello: a plain file
+    // of that age would hold nothing.
+    const target = join(s.dir, 'elsewhere.jsonl');
+    await writeFile(target, `${asst(OTHER, BASE - 60 * MIN, 'z1', [['z1', 'Bash']])}\n`);
+    const old = new Date(BASE - 60 * MIN);
+    await utimes(target, old, old);
+    const link = join(s.proj, `${OTHER}.jsonl`);
+    await symlink(target, link);
+    await answeredCard(s, 'lnk4c');
+    assert.equal(await s.tick(), 0, 'held');
+    const line = 'card-watch: a transcript in the lead\'s project folder that the sessions pass has not read is not a plain file (a link or a special file); open cards wait for that pass';
+    assert.equal(s.logs.filter(l => l === line).length, 1);
+    assert.equal(await s.tick(), 0);
+    assert.equal(s.logs.filter(l => l === line).length, 1, 'said once');
+    // A plain old file the pass has not read, in its place: nothing held (as before).
+    await rm(link);
+    await writeFile(link, `${asst(OTHER, BASE - 60 * MIN, 'z1', [['z1', 'Bash']])}\n`);
+    await utimes(link, old, old);
+    assert.equal(await s.tick(), 1);
+    assert.equal(s.state('lnk4c'), 'elsewhere');
+  } finally { await s.clean(); }
+});
+
+test('L3: a folder named like a transcript in the project folder, not read by the pass, holds every card too', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    await mkdir(join(s.proj, 'odd.jsonl'));
+    await answeredCard(s, 'lnk5c');
+    assert.equal(await s.tick(), 0);
+    await rm(join(s.proj, 'odd.jsonl'), { recursive: true });
+    assert.equal(await s.tick(), 1);
+  } finally { await s.clean(); }
+});

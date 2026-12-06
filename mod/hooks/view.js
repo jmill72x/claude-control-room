@@ -8,7 +8,7 @@
 import {
   heat, paceNote, formatTokens, formatUntil, formatAgo, formatDate, daysUntil, money, bar, sparkline,
   envelopeOf, staleNote, cronState, cronList, cronSummary, projectList, creditsView,
-  groupTodos, tagChoices, nextLaneTitle, clip, PRIORITIES, alertLabel, dueChip, localToday
+  groupTodos, tagChoices, nextLaneTitle, clip, PRIORITIES, alertLabel, dueChip, localToday, isAcked, LOCKED_NOTE
 } from './model.js'
 
 export const NO_TAG = '__none__'
@@ -201,7 +201,8 @@ export function paneTree(el, st, act, ctx) {
     out.push(...envNote(cronsEnv))
     list.forEach((c, i) => {
       const state = cronState(c)
-      const word = state === 'failed' ? (c.last ?? 'Failed') : CRON_WORD[state]
+      // An acknowledged failure says so (the page's ack, `crons[].ack`): still red, seen.
+      const word = state === 'failed' ? `${c.last ?? 'Failed'}${isAcked(c) ? ' · acked' : ''}` : CRON_WORD[state]
       const next = Number.isFinite(c.nextRunAt) ? `next in ${formatUntil(c.nextRunAt - now)}` : 'no next run'
       const color = state === 'failed' ? 'error' : state === 'unknown' ? 'warning' : undefined
       out.push(keyed(`cron-${i}`, [
@@ -227,6 +228,10 @@ export function paneTree(el, st, act, ctx) {
         ? [Button({ key: 'toggle-done', label: st.showDone ? 'Hide done' : `Show done (${doneCount})`, plain: true, dimColor: true, onPress: () => act.toggleDone() })]
         : [])
     ], { columnGap: 2, flexWrap: 'wrap' }))
+    // With the board's write token on, this pane's writes are refused (model.js,
+    // boardLocked): the list is shown, and nothing that would write is offered.
+    const locked = st.todosLocked === true
+    if (locked) out.push(keyed('todos-locked', [text(LOCKED_NOTE, { color: 'warning', wrap: 'wrap' })]))
     if (st.todosError) out.push(keyed('todos-error', [text(st.todosError, { color: 'error' })]))
     if (st.saving) out.push(dim('saving…'))
     if (!Array.isArray(todos)) {
@@ -254,11 +259,11 @@ export function paneTree(el, st, act, ctx) {
           ...(due ? [Box({ key: `due-chip-${t.id}`, children: [text(due.label, DUE_LOOK[due.state])] })] : []),
           ...(tagText ? [dim(tagText)] : [])
         ])]
-        if (st.selected === t.id) children.push(actions(t))
-        if (canType && st.editing === t.id) {
+        if (st.selected === t.id && !locked) children.push(actions(t))
+        if (canType && !locked && st.editing === t.id) {
           children.push(el.Input({ key: `edit-input-${t.id}`, label: 'Edit', value: t.text, submitLabel: 'save', autoFocus: true, onSubmit: v => act.saveEdit(t.id, v) }))
         }
-        if (canType && st.editingDue === t.id) {
+        if (canType && !locked && st.editingDue === t.id) {
           // A refused date stays in the field to be fixed, not replaced by the old one.
           children.push(el.Input({
             key: `due-input-${t.id}`, label: 'Due', placeholder: 'YYYY-MM-DD, empty clears',
@@ -270,7 +275,9 @@ export function paneTree(el, st, act, ctx) {
     })
 
     out.push(gap())
-    if (canType) {
+    if (locked) {
+      out.push(keyed('add-hint', [dim('Add to-dos on the web dashboard while the board\'s write token is on.')]))
+    } else if (canType) {
       const tags = tagChoices(todos)
       const value = st.newTag === NO_TAG || tags.includes(st.newTag) ? st.newTag : NO_TAG
       out.push(heading('Add an idea'))

@@ -47,7 +47,11 @@ export function cutWhole(s, max) {
   }
   return out;
 }
-export const cleanName = v => (typeof v === 'string' ? cutWhole(v.replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, ' ').replace(/\s+/g, ' ').trim(), NAME_MAX).trimEnd() : '');
+// The controls (C0 and C1: Unicode's Cc) and the direction marks (U+202A-202E,
+// U+2066-2069). The marks' ranges are built from code points: typed into a pattern they
+// are characters nobody can see in the source, and this line held four of them.
+const NAME_UNSAFE = new RegExp(`[\\p{Cc}${String.fromCodePoint(0x202a)}-${String.fromCodePoint(0x202e)}${String.fromCodePoint(0x2066)}-${String.fromCodePoint(0x2069)}]`, 'gu');
+export const cleanName = v => (typeof v === 'string' ? cutWhole(v.replace(NAME_UNSAFE, ' ').replace(/\s+/g, ' ').trim(), NAME_MAX).trimEnd() : '');
 
 // The cookie header's value, and how to read ours back out of a Cookie header.
 export const cookieHeader = (name, value, maxAge) => `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;

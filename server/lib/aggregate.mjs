@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { pathId } from './path-id.mjs';
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
@@ -102,7 +103,10 @@ export function aggregate(sessions, now = Date.now(), opts = {}) {
         // unique by construction and stable across polls, so prefer it; fall
         // back to sessionId, and only to null, for callers (tests, or any
         // future producer) that do not supply a filePath.
-        id: s.filePath ?? s.sessionId ?? null,
+        // Sent as its hash (lib/path-id.mjs; board 5057beb8, Ultron's L5): a row
+        // key needs to be stable and unique, never readable, and the path names
+        // the owner's home, project and session to every device on the tailnet.
+        id: pathId(s.filePath ?? s.sessionId ?? null),
         when: whenLabel(newest.ts, now),
         title: s.title ?? (s.cwd ? basename(s.cwd) : 'Untitled'),
         surface: s.surface,

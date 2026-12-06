@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAgentWork, taskLine, ROUTINE_WINDOW_MS, agentHours, HOURS_KEPT } from '../lib/agent-work.mjs';
+import { isHiddenCodePoint, hasHiddenChars } from '../lib/hidden-chars.mjs';
 
 // The agent views (Orbit plan, Phase 3). An invented roster, invented jobs and
 // invented runs: never a real agent, job or brief.
@@ -141,7 +142,35 @@ test('a task line is one plain line: control and direction characters go, spaces
 
 test('a task line reaches the run cleaned', () => {
   const out = build([lead, sub('s-lead', { agentType: 'forge', description: 'Fix\u202ethe\n\nbuild' }, [rec(HOUR, 1)])]);
-  assert.equal(out.runs[0].task, 'Fix the build');
+  // The direction mark between the two words goes with no gap (none was written there);
+  // the two line breaks are one space.
+  assert.equal(out.runs[0].task, 'Fixthe build');
+});
+
+// Board 5057beb8 (Ultron's 11-13 L1): the set is lib/hidden-chars.mjs's, not a list kept
+// here. Built from code points, never typed characters.
+test('a task line drops every hidden character of the one-line set: a line break becomes a space, the rest leave no gap', () => {
+  const cp = c => String.fromCodePoint(c);
+  // What the old list missed: zero-width space and joiner, the byte-order mark, a soft
+  // hyphen, a tag character, a variation selector, the Arabic letter mark, the word
+  // joiner, the Mongolian vowel separator.
+  for (const c of [0x200b, 0x200d, 0xfeff, 0xad, 0xe0041, 0xfe0f, 0x61c, 0x2060, 0x180e]) {
+    assert.equal(isHiddenCodePoint(c), true, `U+${c.toString(16)} is in the set`);
+    assert.equal(taskLine(`co${cp(c)}operate`), 'cooperate', `U+${c.toString(16)} goes, no gap`);
+  }
+  // What breaks a line is a gap: C0, C1 (U+0085 is a line break to some readers), and
+  // the line and paragraph separators.
+  for (const c of [0x0a, 0x0d, 0x09, 0x1b, 0x85, 0x2028, 0x2029]) {
+    assert.equal(taskLine(`line one${cp(c)}line two`), 'line one line two', `U+${c.toString(16)} is a space`);
+  }
+  // A lone surrogate (what a JSON escape of half a pair makes) goes too.
+  assert.equal(taskLine(`a${String.fromCharCode(0xd800)}b`), 'ab');
+  // Nothing of the set is left in any line, whatever went in.
+  const all = [0x0a, 0x85, 0x2028, 0x200b, 0x202e, 0x2066, 0xe0041, 0xfe0f, 0xad].map(cp).join('x');
+  assert.equal(hasHiddenChars(taskLine(`start ${all} end`)), false);
+  assert.equal(taskLine(cp(0x200b) + cp(0xfeff)), null, 'only hidden characters: nothing is left');
+  // An emoji built with a joiner loses the joiner, not its parts.
+  assert.equal(taskLine(`${cp(0x1f469)}${cp(0x200d)}${cp(0x1f4bb)} ok`), `${cp(0x1f469)}${cp(0x1f4bb)} ok`);
 });
 
 // ---- agentHours: the transcripts' side of the OpenTelemetry cross-check (lib/otel.mjs) ----

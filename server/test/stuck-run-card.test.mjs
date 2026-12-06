@@ -225,7 +225,7 @@ test('board 3af59c93 replayed: the hooks lose the wait in seconds, the card keep
     assert.match(words, /^Waiting on an approval card: Inventrun's card \(Bash\) in Inventlead's session has waited 109 minutes unanswered, and no other agent run is live\. /);
     assert.ok(!words.includes('IGNORE'), 'nothing from the board');
     // The answer watch's file says it too (not own: its alert stays the lead's own).
-    assert.deepEqual(fileView(s.waitsNow(s.clock.t), s.clock.t).waits, [{ who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, own: false }]);
+    assert.deepEqual(fileView(s.waitsNow(s.clock.t), s.clock.t).waits, [{ who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, own: false, card: false }]);
   } finally { await s.clean(); }
 });
 

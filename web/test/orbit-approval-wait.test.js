@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { approvalTitle, waitCard } from '../src/lib/orbit/waiting.js';
+import { approvalTitle, waitCard, okCard, alertCards, waitingCards } from '../src/lib/orbit/waiting.js';
 import { approvalNote, okWaits } from '../src/lib/orbit/live.js';
 
 const NOW = new Date(2026, 10, 26, 15, 0).getTime();
@@ -41,6 +41,68 @@ test('the Now tab, from a server that sends no approvalWaits: the oldest card in
   assert.equal(approvalNote(null, NOW), null);
   // needsYou names no row and doesn't know the chat.
   assert.deepEqual(okWaits({ needsYou: [wait({ row: 'abcdef0123456789', chat: true })] }).map(w => [w.row, w.chat]), [[null, null]]);
+});
+
+// ---- the Alerts tile reads the merged waits (board 3e5ab5f8) ----
+
+// A wait as the server's `approvalWaits` sends it: no key, no kind, no id.
+const ok = (extra = {}) => ({ who: 'Inventlead', run: 'Inventrun', tool: 'Bash', since: NOW - 3 * 60 * MIN, row: 'abcdef0123456789', chat: true, ...extra });
+
+test('Needs you: a run stuck on a card has an Alerts card from the server\'s approvalWaits, though the hooks\' wait closed long ago', () => {
+  // The hooks say nothing (their wait closed seconds in); the merged list has the card.
+  const { cards } = alertCards({ alerts: [], acked: [], needsYou: [], approvalWaits: [ok()], now: NOW });
+  assert.equal(cards.length, 1);
+  const [c] = cards;
+  assert.equal(c.title, 'Inventrun is waiting on an approval card (Bash, in Inventlead\'s session)');
+  assert.equal(c.what, 'Answer it on the Chat tab, in Discord or Inventlead\'s terminal. Waiting 3 h ago.');
+  assert.equal(c.why, 'Until you answer, that run sits idle.');
+  assert.deepEqual([c.group, c.look, c.chip, c.itemId, c.alert, c.fallback], ['alerts', 'hot', 'Waiting', null, null, 'I']);
+  // The same shape a hooks wait's card has, so the panel draws it the same way.
+  assert.deepEqual(Object.keys(c).sort(), Object.keys(waitCard(wait(), NOW)).sort());
+  // With its card closed on the Chat tab, the words send nobody there.
+  assert.equal(okCard(ok({ chat: false }), NOW).what, 'Its card on the Chat tab is closed, so answer it in Discord or Inventlead\'s terminal. Waiting 3 h ago.');
+  assert.equal(okCard(ok({ chat: undefined }), NOW).what, okCard(ok({ chat: false }), NOW).what, 'not known is not open');
+  // The lead's own prompt: his name, and "session".
+  const own = okCard(ok({ run: null, row: null }), NOW);
+  assert.deepEqual([own.title, own.why], ['Inventlead is waiting on an approval card (Bash)', 'Until you answer, that session sits idle.']);
+  // Only plain words are shown, and the key holds no id: none is sent.
+  const odd = okCard(ok({ who: '<img src=x>', run: 'a\nb', tool: 'x'.repeat(50) }), NOW);
+  assert.equal(odd.title, 'A session is waiting on an approval card');
+  assert.equal(odd.what, 'Answer it on the Chat tab, in Discord or its terminal. Waiting 3 h ago.');
+  assert.equal(c.key, `wait:ok:${NOW - 3 * 60 * MIN}:Inventlead:Inventrun:Bash`);
+  assert.ok(!c.key.includes('abcdef0123456789'));
+});
+
+test('Needs you: with approvalWaits, each prompt is one card (the hooks\' permission waits are in that list already); other kinds of wait still come from needsYou', () => {
+  const hooks = [wait({ since: NOW - 10 * MIN }), wait({ kind: 'idle', key: 'needs-you:bbbbbbbbbbbb', since: NOW - 5 * MIN }), wait({ kind: 'question', key: 'needs-you:cccccccccccc', who: 'Other', since: NOW - 4 * MIN })];
+  const merged = [ok({ run: null, row: null, since: NOW - 10 * MIN }), ok({ since: NOW - 60 * MIN })];
+  const { cards } = alertCards({ alerts: [{ text: 'Tunnel is not running', kind: 'service', key: 'service:launchd:Tunnel' }], acked: [], needsYou: hooks, approvalWaits: merged, now: NOW });
+  assert.deepEqual(cards.map(c => c.title), [
+    'Inventrun is waiting on an approval card (Bash, in Inventlead\'s session)',
+    'Inventlead is waiting on an approval card (Bash)',
+    'Inventlead is waiting on an idle prompt',
+    'Other is waiting on a question',
+    'Tunnel is not running'
+  ], 'the approval cards oldest first, then the other waits, then the alerts');
+  assert.equal(new Set(cards.map(c => c.key)).size, cards.length);
+  // An empty list from the server is a list: the hooks' permission wait is not shown on its own word.
+  assert.deepEqual(alertCards({ alerts: [], acked: [], needsYou: hooks, approvalWaits: [], now: NOW }).cards.map(c => c.title), ['Inventlead is waiting on an idle prompt', 'Other is waiting on a question']);
+  // A server from before it (no list): every wait from needsYou, as before.
+  for (const none of [null, undefined, 'nope', {}]) {
+    assert.deepEqual(alertCards({ alerts: [], acked: [], needsYou: hooks, approvalWaits: none, now: NOW }).cards.map(c => c.key), ['wait:needs-you:aaaaaaaaaaaa', 'wait:needs-you:bbbbbbbbbbbb', 'wait:needs-you:cccccccccccc'], String(none));
+  }
+  // Waits with no time, or that are nothing, are dropped; two with the same time and words get keys of their own.
+  const twins = alertCards({ alerts: [], acked: [], needsYou: [], approvalWaits: [ok(), null, ok({ since: 'x' }), ok(), 'x'], now: NOW }).cards;
+  assert.deepEqual(twins.map(c => c.key), [`wait:ok:${NOW - 3 * 60 * MIN}:Inventlead:Inventrun:Bash`, `wait:ok:${NOW - 3 * 60 * MIN}:Inventlead:Inventrun:Bash#1`]);
+  // waitingCards hands the list on, and the tile counts the card.
+  const all = waitingCards({ items: [], today: '2026-11-26', roster: { agents: [] }, toPushEnv: null, needsYou: [], approvalWaits: [ok()], now: NOW });
+  assert.equal(all.alerts.length, 1);
+  assert.equal(waitingCards({ items: [], today: '2026-11-26', roster: { agents: [] }, toPushEnv: null, needsYou: [wait()], now: NOW }).alerts[0].key, 'wait:needs-you:aaaaaaaaaaaa', 'left out, the hooks\' waits');
+});
+
+test('the Needs you panel hands the page\'s approvalWaits to its cards', () => {
+  const src = readFileSync(new URL('../src/orbit/Waiting.jsx', import.meta.url), 'utf8');
+  assert.match(src, /needsYou: payload\?\.needsYou, approvalWaits: payload\?\.approvalWaits \?\? null, loops: payload\?\.loops, now/);
 });
 
 test('sw.js: a reminder shares the approval\'s tag, and either sounds when it replaces one; a chat push does not renotify', async () => {

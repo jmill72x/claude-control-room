@@ -3254,6 +3254,10 @@ on (per Jarvis's notes; I did not check the log). What follows is how it was sta
   instructions need a line that an `idle` event is the cue to pick the next board item
   under Jeff's standing ask of 11-19; and the channel's event names need `idle` (and
   `heads-up`), or the tag reads `event="unknown"` (the words arrive either way).
+  **Done in channel 0.4.10 (board 42bfa1e0), live since 2026-11-20:** it names `idle` and
+  `limit-reset` (the lead's repo; "Channel 0.4.10 and 0.4.11" under §10 has the release
+  lines). So the idle wake-up's tag has read `event="idle"` since then (board 6c783368:
+  this section said nothing of the release until 2026-12-05).
 - **To go live, in this order:** (1) Ultron reads the surfaces below; (2) C&P; (3) `cd web
   && npm run build` in the main checkout (safe before the restart: with the old server the
   new page shows "heading for N%" with no basis words, checked on a scratch server);
@@ -5225,7 +5229,7 @@ proposes removing.
 
 **Go-live.** C&P. Docs only, so nothing to restart or build.
 
-## 50. The Alerts tile and alert cards get their red (board 86d94e74, P3; staged 2026-11-25 on `jos/alert-red`, off main 7b97ba0)
+## 50. The Alerts tile and alert cards get their red (board 86d94e74, P3; merged as main d18089a, 2026-11-25; built on `jos/alert-red`)
 
 **What was wrong.** `.o-wtile-alerts` and `.o-wcard-alert` (1f7aa8d, 11-10) sat in the
 alert strip's section of orbit.css, above `.o-wtile` and `.o-wcard`. All four are one
@@ -5290,7 +5294,7 @@ stylesheet.
 **Go-live.** C&P, then a web build. The page is the only change, so no restart is
 needed. A build is a live deploy, so build only after the C&P.
 
-## 51. Usage by agent from OpenTelemetry (board 1e46584d, Orbit Phase 6; staged 2026-11-25 on `jos/otel-agents`, off main b344337, off by default)
+## 51. Usage by agent from OpenTelemetry (board 1e46584d, Orbit Phase 6; merged as main 3e283bc, 2026-11-25; built on `jos/otel-agents`, off by default)
 
 The approved item (Jeff's yes, 10-20) in its board order: (1) the per-request counting
 fix, done 10-20 as f16b659 (§2); (2) Ultron vets the settings; (3) Vision sets the env;
@@ -5443,7 +5447,7 @@ run's last export reaches the receiver before it exits. Safari and real devices 
 WebKit here). The old-server note only by unit test (the scratch server is the new
 code, so it shows "Unavailable: no reading yet" before its first pass, as every panel does).
 
-## 52. Created dates and a done-lane archive (board 17924110; staged 2026-11-25 on `jos/board-archive`, off main 3e283bc, the archive off by default)
+## 52. Created dates and a done-lane archive (board 17924110; merged as main d80f7ed, 2026-11-26; built on `jos/board-archive`; the archive is on at 30 days, as the log's start lines of 2026-12-03 and 12-04 say)
 
 **Why now.** On 2026-11-25 `GET /api/todos` was 632,037 bytes, 60% of `BOARD_MAX_BODY`
 (1 MiB), with the size alert at 75%. Done was 481 of 814 items and 64% of the bytes; the
@@ -5637,7 +5641,7 @@ does (GET with ETag, PUT with If-Match and no Origin, read-back count). Jarvis c
 against a scratch server from this branch. Safari and real devices (no WebKit here). The
 first real move on the live board.
 
-## 53. Six small lows in one branch (boards c73778aa, f8e1ea1b, bd038b0c, 1a17b845, 903c5147, 3d38337f, all P3; staged 2026-11-26 on `jos/lows-1126`, off main d80f7ed)
+## 53. Six small lows in one branch (boards c73778aa, f8e1ea1b, bd038b0c, 1a17b845, 903c5147, 3d38337f, all P3, later bundled as board 8ba7011b; merged as main acdcef6, 2026-11-26; built on `jos/lows-1126`; in every server started since, the last on 2026-12-04 14:41Z)
 
 Worktree `~/Projects/.worktrees/ccr-lows-1126`, no upstream, not committed. All server-side:
 it goes live with one Control Room restart (no web build, no config change).
@@ -6466,7 +6470,7 @@ whose hello start ps doesn't confirm).
 **Go-live (after C&P):** only L4 runs in the service, so it needs one Control Room restart
 with no agent runs going. It can wait for the next planned restart. Nothing needs a web build.
 
-## 61. Kill forms the Control Room fence refuses (board 44bdfd6c, P3; staged 2026-11-28 on `jos/kill-forms`, off main c0a1346)
+## 61. Kill forms the Control Room fence refuses (board 44bdfd6c, P3; merged as main c8eb803, 2026-11-28; built on `jos/kill-forms`; docs only)
 
 Worktree `~/Projects/.worktrees/ccr-kill-forms`, not committed. Docs only.
 
@@ -6556,7 +6560,15 @@ start until the 24 hours ran out, the lead wrote in the chat or the answer watch
 - **Not on the page.** No Clear button: the owner already has Acknowledge, and "the
   condition ended" is the caller's knowledge, not his.
 
-**The callers, for the Jarvis repo (not changed here; a follow-up for Jarvis to brief).**
+**The callers are written (board c879594c; this paragraph said "not written" until
+2026-12-05).** They were built in the lead's repo as board b2ab0b0b (`jos/clear-callers`,
+2026-11-28) and are on its `build/v1`, in the release pin since 2026-11-30: read there on
+2026-12-05, `jarvis/routine.py` has `clear_local(title, kind, …)` and `bin/jarvis-start`
+has `clear_down TITLE NAME`, called for its titles where a launch is counted as started.
+What follows is the plan they were built from, kept as the record of the contract; where
+it and that repo differ, that repo is what runs.
+
+**The callers, for the Jarvis repo (not changed here).**
 Deploy order: this merge and a Control Room restart first. Until then the route answers 404,
 which a caller logs and ignores. Every clear runs beside the Discord post, never instead of
 it; never fails the run; never runs in a dry run or a replay; uses `--max-time 5` or a 5 s
@@ -6625,12 +6637,14 @@ timeout (the clear never waits on a push); and logs only the HTTP status and `cl
 
 **Not verified:** a real push to Jeff's devices after a clear (the store and the route are
 the same code the tests drive, but only a restart and a real relapse show it), and the
-callers, which are not written.
+callers (written since, in the lead's repo: the paragraph above; this repo's tests never
+ran them).
 
 **Go-live (after C&P):** one Control Room restart (server only, no web build), with no agent
-runs going. Then the Jarvis-side callers, through their own brief and review.
+runs going. Then the Jarvis-side callers, through their own brief and review (done:
+board b2ab0b0b, in the release pin since 2026-11-30).
 
-## 63. Ultron's lows on the clear: a throttled "cleared" line, the withheld title refused, a true comment (board ea9f36b7, P3; staged 2026-11-28 on `jos/alert-lows`, off main 1f9be7c)
+## 63. Ultron's lows on the clear: a throttled "cleared" line, the withheld title refused, a true comment (board ea9f36b7, P3; merged as main 715f633, 2026-11-28; built on `jos/alert-lows`)
 
 Worktree `~/Projects/.worktrees/ccr-alert-lows`, not committed. Server only, all in
 `lib/local-alerts.mjs`; README "Its condition ended: the clear" says the same.
@@ -6663,7 +6677,7 @@ allowed, compared before cleaning, or matched too widely).
 
 **Go-live (after C&P):** the same one restart §62 needs; nothing else.
 
-## 64. One alert's own push cap, so a flapping alert can't use up the others' pushes (board 95e175f6, P3, Ultron's 11-28 L2 on §62; staged 2026-11-28 on `jos/push-perkey`, off main 715f633)
+## 64. One alert's own push cap, so a flapping alert can't use up the others' pushes (board 95e175f6, P3, Ultron's 11-28 L2 on §62; merged as main 42fc77b, 2026-11-28; built on `jos/push-perkey`)
 
 Worktree `~/Projects/.worktrees/ccr-push-perkey`, not committed. Server only, all in
 `lib/local-alerts.mjs`; README "Limits, in memory" and the clear's "Narrow by design" say
@@ -6716,7 +6730,7 @@ shared log words, the caps raised to 3 or 12).
 **Go-live (after C&P):** the same one Control Room restart §62 and §63 need; no caller
 changes.
 
-## 65. Only a push that reached a device counts against the push caps (board 663c2264, P2, Ultron's 11-28 M1 and L3 on §64; staged 2026-11-28 on `jos/push-reached`, off main 42fc77b)
+## 65. Only a push that reached a device counts against the push caps (board 663c2264, P2, Ultron's 11-28 M1 and L3 on §64; merged as main 313455c, 2026-11-28; built on `jos/push-reached`)
 
 Worktree `~/Projects/.worktrees/ccr-push-reached`, not committed. Server only, in
 `lib/local-alerts.mjs`; README "Limits, in memory" says the same.
@@ -6753,7 +6767,7 @@ are each caught.
 **Go-live (after C&P):** the same one Control Room restart §62 to §64 need; no caller
 changes.
 
-## 66. Ultron's 11-28 lows on the clear and the per-key cap: a count line that names its alerts, a flush at exit, monotonic windows (board 1dc970a4, P3, L2 and L3 on 715f633 and 42fc77b; staged 2026-11-28 on `jos/alert-lows-2`, off main 313455c)
+## 66. Ultron's 11-28 lows on the clear and the per-key cap: a count line that names its alerts, a flush at exit, monotonic windows (board 1dc970a4, P3, L2 and L3 on 715f633 and 42fc77b; merged as main 1337eca, 2026-11-29; built on `jos/alert-lows-2`; its L1 is §78's)
 
 Worktree `~/Projects/.worktrees/ccr-alert-lows-2`, not committed. Server only:
 `lib/local-alerts.mjs`, one line in `server.mjs`; README "Its condition ended: the
@@ -7710,7 +7724,7 @@ clears from the hooks over the socket.
 refused post followed at 14:42:10Z (`/api/ingest/needs-you`, from this machine), most
 likely that curl check; none since, as of 2026-12-05.
 
-## 77. The 12-03/12-04 lows bundle: the usage alert on the gate's own reading with a kind of its own, no shell, a wider loader scan, the topic from the login Keychain, `.claude/` ignored, the approvals flake, and the TCP refusal told (board 01c73164, P3; Ultron's lows on §75 and §76; staged 2026-12-05 on `jos/lows-1205`, off main c1cd973)
+## 77. The 12-03/12-04 lows bundle: the usage alert on the gate's own reading with a kind of its own, no shell, a wider loader scan, the topic from the login Keychain, `.claude/` ignored, the approvals flake, and the TCP refusal told (board 01c73164, P3; Ultron's lows on §75 and §76; merged as main 14d5983, 2026-12-05; built on `jos/lows-1205`; live at the next Control Room restart)
 
 **What changed.**
 
@@ -7804,3 +7818,189 @@ expected until the key goes after 2026-12-18); the usage panel's alert strip unc
 403, and now also posts one #pepper alert ("The Control Room's TCP port refused a post
 to /api/ingest/needs-you from this machine. …"), so make that check once and expect the
 post.
+
+## 78. The Control Room lows bundle (board c2bbb2a1, P3, 21 items folded in on 12-02; and board 8ba7011b, which had landed; staged 2026-12-05 on `jos/lows2-1205`, off main 14d5983)
+
+Worktree `~/Projects/.worktrees/ccr-lows2-1205`, not committed, not reviewed. Server, page
+and mod. Fifteen of the bundle's twenty-one are built or closed here, one was already
+done, and five are left with the reason each (the table at the end). Board 8ba7011b
+("Control Room lows staged on jos/lows-1126") needed nothing: that branch is main acdcef6
+since 2026-11-26 (0 commits ahead of main, 25 behind) and has been in every server
+started since; §53's header says so now.
+
+**What changed, item by item.**
+
+- **c7831a40, a local alert never taken is no duplicate** (Ultron's 11-28 L1 on §66).
+  `lib/local-alerts.mjs`'s duplicate check now asks `before.takenAt !== null` itself.
+  `m - null` is `m`, under ten minutes for the first ten minutes of a monotonic clock that
+  starts at 0, and only the reached count stood between that and a "duplicate" answer.
+  One test with a clock that starts at 0. (Dropping the guard alone changes nothing a
+  test can see, since an entry never taken has no push that reached anyone: said, not
+  hidden.)
+- **5057beb8, the live agents panel** (Ultron's 11-13 L1-L5).
+  L1: `taskLine` (`lib/agent-work.mjs`; the briefs' lines and the health panel's job
+  reasons) cleans with the one-line set of `lib/hidden-chars.mjs`, not a list of its own:
+  a control or a line or paragraph separator becomes a space, every other hidden
+  character (zero-width, tag block, variation selectors, soft hyphen, lone surrogate)
+  goes with no gap. One visible change: a direction mark between two words used to
+  become a space and now joins them, since none was written there.
+  L2: a line dated more than 5 minutes ahead (`FUTURE_MAX_MS`) is no time: not a
+  request (its tokens and model go with it), not a last line, not a background child's
+  start. One request dated next year used to keep a run live until next year.
+  L3: the comment that the panel "says no more than Latest runs" now says what is true:
+  of each run, no more; which runs, more (every session's live subagents), kept as built.
+  L4: past the 20-row cap, the runs in the lead's session and the roster's agents' come
+  before another session's helpers, and the list stays newest first.
+  L5: no absolute path in the `sessions` panel. New `lib/path-id.mjs`: a recent
+  session's `id`, and each entry of `unreadablePaths` and `unavailableRoots`, is the hash
+  the live rows already use (the first 16 hex digits of the path's SHA-256; the lead
+  recomputes it to find a run, so it must never change). The page and the mod read those
+  lists only by length, so a page built before this is unaffected. The paths go to the
+  service log instead, once each time the set changes (`sessions: N transcript roots or
+  paths could not be read …`, each shown through the one-line guard). `unavailableRoots`
+  was not on Ultron's list; it carried the same home path, so it is hashed too.
+- **aa99cb32, a loopback Host through a proxy** (Vision and Ultron, 11-29).
+  `lib/host-guard.mjs`: a request whose `Host` is `127.0.0.1:<port>` or `localhost:<port>`
+  and that carries any header a proxy adds (`lib/proxy-headers.mjs`) is treated as an
+  unlisted `Host`: one log line for each header name, and 421 under `hostCheck: "enforce"`
+  (the live setting, since the chat needs it). The Serve name with its headers passes as
+  before. README, "The Host check". This is defence in depth: a relay that adds no
+  header still passes.
+- **be178c63 and 01c44f6a, the board token** (Ultron's 12-02 B-L1, B-L3, B-L4).
+  B-L1: a file that can't be used is an event, `board-token-broken`, each time it turns
+  unusable or unusable for another reason, the first read of a run included. The README
+  now says a hard link means rotate the token.
+  B-L4 / 01c44f6a: a marker, `<token file>.was-on` (0600), holds which file was on (inode
+  number and two times; no hash, no length), so a start can tell the file removed
+  (`token-off-down`, sent as `board-token-off`) or written (`token-written-down`, sent as
+  `board-token-changed`, in words that don't claim the token changed) while the server
+  was down. The start's read comes before the events exist, so what it tells waits in a
+  short list (`lib/board-told.mjs`) and goes once they do. Dormant servers write nothing.
+  B-L3: the test that failed now and then was a real race, not only a test's. A writer
+  that asks for `Connection: close` had the socket closed right behind an early 403
+  while its 800 KB body was still going; one slow to read got EPIPE and no answer (2 of
+  300 with a writer 30 ms slow on main; 0 of 300 here, same script). A refusal of a
+  write whose length is declared and within the cap now reads the body to its end,
+  keeping none, then answers (`dropBody` in `routes.mjs`; 5 s at most).
+- **d5aaa1cf and 237a2e15 L3, the card watch** (Ultron's 11-27 lows on §56).
+  d5aaa1cf: the minute pass asks "no thread found" again at every pass instead of keeping
+  the first answer, so a session that becomes current after a card's first pass can still
+  give the card its thread (`lib/answered-elsewhere.mjs`). Its second half, "hold every
+  card while more than one lead session is current", is **not built**: see below.
+  237a2e15 L3: the watch looks at a session's folder and its `subagents` folder before it
+  lists them and holds on one that is a link or a file; and a transcript in the lead's
+  project folder that the pass has not read and that is no plain file holds every card,
+  whatever its age.
+- **3e5ab5f8, the Alerts tile reads the merged waits** (page). With `approvalWaits` in the
+  payload, Needs you's approval cards come from it (`okCard`, `alertCards` in
+  `web/src/lib/orbit/waiting.js`), one a prompt, and say where to answer from the wait's
+  `chat`. A server from before `approvalWaits` leaves the tile on `needsYou`.
+- **2b012916, a run stuck on a card is at risk** (server and page). `runsAtRisk` takes
+  the page's approval waits: one with a row is a run, added by name when it has left the
+  live list, and the sheet says "Ultron (waiting on your OK 9 h 00 min)". Its id must be
+  confirmed like any run's.
+- **e4ff133c, this repo's half.** `data/approval-waits.json` says for each wait whether
+  the Chat tab can take the answer now (`card`, the reminder push's own test). The file's
+  version stays 1; the answer watch reads the fields it knows (checked in the lead's
+  repo, read only) and does not read `card` yet: that half is the lead's repo's.
+- **3d59b66b, the mod's "acked".** A failing job with an ack on its row says "Failed · 1 ·
+  acked", the Crons heading "1 failing (1 acked)", the text summary "nightly (acked)".
+- **2228df3c, the mod and the write token.** The pane never reads the token file (the
+  file is kept from every program but the lead's write tool, and a pane is in every
+  session), so with the token on its To-dos tab is read-only: the list, a line saying
+  why, no actions, no fields, no add form. It knows from the health panel's `boardToken`
+  (`on` or `broken`), or from a write refused in the token's words. mod/README.md, "To-do
+  writes".
+- **6c783368 and c879594c, two stale lines here.** §18 names channel 0.4.10 for the idle
+  event's name; §62 says the clear's callers are written (read in the lead's repo on
+  12-05). The headers of §50-§53, §61, §63-§66 and §77 said "staged" for branches that
+  are on main; each now names its merge.
+- **Found on the way, fixed.** `lib/chat-devices.mjs` (`cleanName`'s pattern) held four
+  direction characters typed as themselves, and `lib/chat-catchup.mjs` the line and
+  paragraph separators: invisible in the source. Both are built from code points now;
+  what they match is unchanged (chat and catch-up tests as before). `test/chat.test.mjs`
+  lines 305-306 still hold two as test data (left).
+
+**Choices to defend.**
+(1) L5 sends hashes, not a bare count: the page, the mod and the restart warning all
+read `.length`, so a list of hashes changes nothing for a page built earlier, and a
+number would have dropped the page's "some transcripts could not be read" note until its
+next build. (2) The proxy rule follows `hostCheck`, with no setting of its own: under
+"log" it only logs, as the allowlist did for its first day. Live is "enforce", so the
+rule refuses from the restart, with no log-only day of its own. What says that is safe:
+the page's writes already prove which `Host` Serve hands on. A write from the page
+passes the same-origin rule only when its `Origin`'s host equals the request's `Host`
+(`isCrossOrigin` in `routes.mjs`), and the log has acks made on the page through Serve
+(`ack: … by jeff`, 2026-11-20 and 11-28), so the page arrives as the Serve name, never
+as a loopback one. And no local caller sends a proxy's headers (the watchdog, the mod,
+the lead's write tool, curl; the lead's channel tests build their own guard without the
+loopback set, so they are untouched). If it ever misfires, `hostCheck: "log"` is the
+switch that turns both rules to logging, at the cost of the chat, which needs "enforce".
+(3) `token-broken` is told at the first read too, and for a file that was never on: a
+token file that exists and can't be used was meant to be on. (4) The marker holds the
+file's identity, so a rewrite while down is told as "written", never as "changed"; the
+written time is in it beside the change time although the second covers the first (kept
+as what `ls -l` shows). (5) The drain waits on the writer for at most 5 s and reads at
+most the route's own cap, both of which the route would have spent on an allowed write.
+(6) The mod is read-only rather than given the token: the token's whole point is that
+one tool holds it. (7) A waiting run's name on the Restart sheet is the wait's roster
+name, checked again as plain words; "a subagent" is "subagent" there.
+
+**Not built, and why** (each stays on the board).
+
+| Item | Why not here |
+|---|---|
+| 11f65441 and 237a2e15 L2 (the lead's sessions by live pid) | `~/.claude/sessions/<pid>.json` is there on 2.1.332 (read 12-05: `pid`, `sessionId`, `name`, `procStart`, `status`, `updatedAt`; never the `.key` beside it). Whether `sessionId` follows a `/clear` is still unseen, and a rule that drops a session from "current" on a wrong answer closes cards early. One `/clear` on a session that can afford it settles it (Jeff). |
+| d5aaa1cf's watch half | "More than one lead session current" by today's meaning (written since the hello) does not cover the proven case: there the card's own session has written nothing since the hello. It needs the pid file. A way that does not wait on the `/clear` answer: use the pid file only to **add** holds (hold every card while a live lead process's session is not among the current ones, or more than one lead process is live). A hold is always the safe side, whatever `/clear` does. For Ultron to read before it is built. |
+| 2804029b and f4946829 (an open call holds only if it can be the card's) | The relayed preview is a lossy rendering (§58), so "can't produce the preview" can only be decided safely for a Bash card that has its exact command (`p.exact`): an open Bash call whose `input.command` is another text is not the card's. That needs the parser's `openTools` to carry a digest of the command (the watch's own reads can, a seed can't), the minute pass to use it too, and a replay over real transcripts. A design read first; the card watch is where a wrong rule froze the lead on 11-26. |
+| 9ad847ce (a restored card drawn from the transcript's input) | The same parser change, and it reads tool input into a card. After the item above. |
+| 0d6ff782 (limit steps in config) | "If Jeff wants other numbers." Nobody has asked for other numbers. |
+| 9ac75537 (the pace line in the mod and Safari) | The mod's words are held by `mod/tests/model.test.ts` ("… at the last 24 h rate"); the mod harness is not mine to run (below). Safari is Jeff's device. |
+| dcd87ee0, and e4ff133c's reading half | The lead's repo (`watch.py`, `login_watch.py`, `answer_watch.py`). |
+
+**Not verified.**
+- `mod/tests/control-room.test.ts` gained five tests and `fixtures.ts` a `putError` option,
+  and **I could not run them**: the agent fence refuses `claude plugin test` to a subagent.
+  The same rules are checked outside the harness by `server/test/mod-lows.test.mjs` (the
+  pane drawn with plain element constructors; `register.js`'s two steps read from its
+  source). Run `claude plugin test` in the worktree's `mod/` before C&P: a merge is the
+  mod's go-live.
+- No server was started and nothing live was touched; the proxy rule, the marker and the
+  drain are proven on handlers and temp folders, not on the running service.
+- The page changes are in `src/lib/orbit` logic with tests; no headless look at the tile
+  or the sheet was made.
+
+**Verified** (2026-12-05, in the worktree; nothing live touched, no server started).
+- `cd server && npm test`: 2,339 of 2,339 (main 2,288; 51 new), the same under
+  `TZ=Asia/Tokyo` and under `umask 077`. `cd web && npm test`: 432 of 432 (main 429), the
+  same under `TZ=Asia/Tokyo`. Run again after the last change.
+- Mutations over a scratch copy, one exact replacement each, every test file's no-op
+  baseline passing: 116, of which 115 caught. The one missed is the `takenAt` guard
+  dropped alone, equivalent while the reached count stands (the first bullet above);
+  dropping both is caught. Not run: `dropBody` without its `close` listener (its mutant
+  hangs the test until the runner's limit) and the marker's written-time comparison (the
+  change time covers it). The first pass read two local-alerts mutants as caught because
+  the copy had no `NEXT.md` and that file's baseline failed; they were run again on a
+  copy that has it.
+- The refused-write race, by a script (refused 800 KB PUTs with a wrong token from a
+  `Connection: close` writer that spins 30 ms after sending): main lost the answer in 2
+  of 300 and 125 of 1,000 (EPIPE or ECONNRESET, no status; the rate swings with what else
+  the machine does), this branch in 0 of 300 and 0 of 1,000.
+- `test/board-token.test.mjs` 12 times beside a full-suite run each, alternating UTC and
+  New York: 68 of 68 every time, and the 12 suites beside them 2,339 of 2,339. (Main's
+  file also passed 12 of 12 that way: the flake did not show in 12 runs, which is why the
+  script above was written.)
+- `oxlint` on the changed files: clean. The page builds (`vite build` to a scratch
+  folder; the live `web/dist/index.html`'s time did not move).
+- A scan of `server`, `web/src`, `web/test` and `mod/hooks` for hidden characters: none
+  left in `server/lib`; tests hold emoji joiners and the two data lines named above.
+
+**Go-live (after C&P).** `claude plugin test` in `mod/` first (above). Then one Control
+Room restart, with no agent runs going, and one web build (`cd web && npm run build`), in
+either order: a page built before this reads the new server as it read the old (the
+hashed lists by length, `waiting` ignored), and the new page reads an old server's
+payload as before. After the restart, in the log: the start lines as before; no
+`board:` marker line (no token file, so no marker); a `host: refused a request for a
+loopback Host …` line only if something sends one. One check changes: a request through
+Serve with `-H 'Host: 127.0.0.1:8322'` added now answers 421, not 403. The mod is live at
+the merge itself (a session reloads its hooks when a file changes).

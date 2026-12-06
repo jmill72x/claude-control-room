@@ -211,11 +211,56 @@ export function waitCard(w, now) {
   };
 }
 
+// An approval card from the server's `approvalWaits` (server lib/approval-wait.mjs,
+// pageWaits: { who, run, tool, since, row, chat }; board 3e5ab5f8): the hooks' waits and
+// the chat's open cards as one list, each prompt once. The Alerts tile read only the
+// hooks' waits (`needsYou`), and the live hooks close a subagent's wait seconds after it
+// opens, so a run stuck on a card for nine hours (2026-11-30) had no card here. Where to
+// answer is said from `chat`: whether the Chat tab can take the answer now. The key holds
+// no id (the server sends none): the card's time and its plain words, which stay the
+// same from poll to poll.
+export function okCard(w, now) {
+  const who = plain(w?.who) ?? 'A session';
+  const whose = who === 'A session' ? 'its' : `${who}'s`;
+  const where = w?.chat === true
+    ? `Answer it on the Chat tab, in Discord or ${whose} terminal.`
+    : `Its card on the Chat tab is closed, so answer it in Discord or ${whose} terminal.`;
+  return {
+    key: `wait:ok:${w.since}:${plain(w?.who) ?? ''}:${plain(w?.run) ?? ''}:${plain(w?.tool) ?? ''}`,
+    group: 'alerts',
+    look: 'hot',
+    chip: 'Waiting',
+    title: approvalTitle(w),
+    what: `${where} Waiting ${ago(now - w.since)}.`,
+    why: plain(w?.run) ? 'Until you answer, that run sits idle.' : 'Until you answer, that session sits idle.',
+    owner: null,
+    fallback: (plain(w?.run) ?? who)[0] ?? '?',
+    meta: `since ${clock(w.since)}`,
+    itemId: null,
+    alert: null,
+    answerUrl: 'https://discord.com/channels/@me'
+  };
+}
+
 // The Alerts tile's cards: the sessions waiting first (they block work), then the
 // raised alerts in the server's order. Acked alerts are counted for the label,
-// never shown as cards.
-export function alertCards({ alerts, acked, needsYou, now }) {
-  const waits = (Array.isArray(needsYou) ? needsYou : []).filter(w => Number.isFinite(w?.since)).map(w => waitCard(w, now));
+// never shown as cards. With the server's `approvalWaits` (a list; okCard), the approval
+// cards come from it, oldest first, and `needsYou` gives only the other kinds of wait (a
+// question, an idle prompt): its permission waits are in that list already, the other
+// sessions' too. A server from before it sends none, and every wait is read from
+// `needsYou`, as before.
+export function alertCards({ alerts, acked, needsYou, approvalWaits = null, now }) {
+  const hooks = (Array.isArray(needsYou) ? needsYou : []).filter(w => Number.isFinite(w?.since));
+  const fresh = Array.isArray(approvalWaits);
+  const seen = new Map();
+  const oks = (fresh ? approvalWaits : []).filter(w => w && Number.isFinite(w.since)).sort((a, b) => a.since - b.since).map(w => {
+    const card = okCard(w, now);
+    // Two prompts with one time and the same words: a second key, so the list stays a list.
+    const n = seen.get(card.key) ?? 0;
+    seen.set(card.key, n + 1);
+    return n === 0 ? card : { ...card, key: `${card.key}#${n}` };
+  });
+  const waits = [...oks, ...(fresh ? hooks.filter(w => w.kind !== 'permission') : hooks).map(w => waitCard(w, now))];
   const raised = (Array.isArray(alerts) ? alerts : []).filter(a => typeof a?.key === 'string' && a.kind !== 'needs-you').map(a => alertCard(a));
   return { cards: [...waits, ...raised], acked: Array.isArray(acked) ? acked.length : 0 };
 }
@@ -246,7 +291,7 @@ function itemCard(t, order, roster, soon) {
 // ones in Doing first. To push: by repo name. Alerts: the sessions waiting, then
 // the alerts raised now. Heals: loop 2's cards (the server's `loops.proposals`),
 // the oldest miss first.
-export function waitingCards({ items, today, roster, toPushEnv, alerts = [], acked = [], needsYou = [], loops = null, now = Date.now() }) {
+export function waitingCards({ items, today, roster, toPushEnv, alerts = [], acked = [], needsYou = [], approvalWaits = null, loops = null, now = Date.now() }) {
   const due = [];
   const decide = [];
   (Array.isArray(items) ? items : []).forEach((t, order) => {
@@ -257,7 +302,7 @@ export function waitingCards({ items, today, roster, toPushEnv, alerts = [], ack
   due.sort((a, b) => a.sort.diff - b.sort.diff || a.sort.time.localeCompare(b.sort.time) || a.sort.rank - b.sort.rank || a.sort.order - b.sort.order);
   decide.sort((a, b) => a.sort.rank - b.sort.rank || a.sort.lane - b.sort.lane || a.sort.order - b.sort.order);
   const push = pushView(toPushEnv, roster);
-  const a = alertCards({ alerts, acked, needsYou, now });
+  const a = alertCards({ alerts, acked, needsYou, approvalWaits, now });
   return { due, decide, push: push.cards, pushKnown: push.known, pushNotes: push.notes, alerts: a.cards, ackedCount: a.acked, heals: healCards(loops, now) };
 }
 

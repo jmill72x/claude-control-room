@@ -507,7 +507,19 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   without its exit line leaves no other trace), or once the run's session has exited
   (`closed`: Claude Code writes a `cost-state` line as an exiting session's last line).
   It sends no path, session id or prompt text; `id` is a hash of the transcript's
-  path. Top-level sessions (the lead's own, `/usage` polls, other terminals) are not
+  path (`server/lib/path-id.mjs`). The rest of the `sessions` panel sends none either
+  since 2026-12-05 (board 5057beb8, Ultron's 11-13 L5): a recent session's `id`, and each
+  entry of `unreadablePaths` and `unavailableRoots`, is that same hash, so the page and
+  the mod still have a stable key and a count (they read only the lists' lengths), and
+  the paths themselves go to the service log, one `sessions: N transcript roots or paths
+  could not be read …` line each time the set changes. Four more of his lows on the
+  panel landed with it: a brief's line is cleaned with the one-line set of
+  `lib/hidden-chars.mjs` (a line break becomes a space, every other hidden character
+  goes); a line dated more than 5 minutes ahead (`FUTURE_MAX_MS`) is no time at all, so
+  a forged date can't keep a run "live"; past the 20-row cap the lead's session's runs
+  and the roster's come before another session's helpers; and the panel lists every
+  session's live subagents, wider than Latest runs, on purpose.
+  Top-level sessions (the lead's own, `/usage` polls, other terminals) are not
   listed; `unplaced` counts the live subagent runs in no named session, over all live
   runs, plus any live subagent run with no meta file (not listed, in whatever session),
   and Restart Jarvis's run warning reads it. A stopped run may write an interruption mark
@@ -1468,7 +1480,16 @@ cd ~/Projects && ~/Projects/.worktrees/jarvis-release/bin/jarvis-recover
   listed, or `known` false, the sheet says so first ("2 agent runs are going (Vision,
   Ultron). Restarting stops them.", a quiet run or one waiting on a command marked as on
   the pane: the status's runs carry the panel's `background`), Cancel becomes the
-  filled, focused button, and the restart is an outline "Restart anyway". Opening the sheet
+  filled, focused button, and the restart is an outline "Restart anyway". **A run stuck
+  on an approval card is listed too** (board 2b012916): it writes nothing while it waits,
+  so after 15 minutes it leaves the live list, and the sheet used to say nothing of a run
+  a restart would end. The page's approval waits (`pageWaits`) name the one run a card
+  holds by its row id; each such wait is a run here, added by its roster name when it is
+  no longer on the live list (`{ id, name, last, waiting }`, `waiting` its card's time)
+  and marked `waiting` on its live row when it still is, and the sheet says "Ultron
+  (waiting on your OK 9 h 00 min)". Its id must be in `stopRuns` like any run's. A wait
+  with no row (the lead's own prompt, a card two runs may be) names no run and adds
+  none; a read of the waits that fails makes `known` false. Opening the sheet
   reads the status afresh, and its restart waits for that read. The server holds the line
   too: both POSTs need `stopRuns` naming each listed run's id, plus `unseen` when `known` is
   false, else 409 with the runs, checked before Face ID is asked and again after it, just
@@ -2215,7 +2236,10 @@ his subagents'.
   live."
 - **The answer watch** (the lead's repo, `jarvis/answer_watch.py`) reads
   `server/data/approval-waits.json` (0600, written each minute: `{ version: 1, at, waits:
-  [{ who, run, tool, since, own }] }`, labels, roster names and times only) and, while it
+  [{ who, run, tool, since, own, card }] }`, labels, roster names and times only; `card`,
+  since 2026-12-05, is whether the Chat tab can take the answer for that wait now, the
+  reminder push's own test, so the watch can name the chat only while that is true: board
+  e4ff133c, its reading side is the lead's repo's and not yet written) and, while it
   was written in the last 3 minutes and names a card on the lead's own thread, gives that
   as the cause of a silence ("waiting on an approval card (Bash), open since 13:31 EST (30
   minutes)") with where to answer it, in place of "a Jarvis OS approval card may be
@@ -2223,7 +2247,15 @@ his subagents'.
 - **Home screen.** Needs you's card names it and its tool ("Jarvis is waiting on an approval
   card (Bash)"; "Vision is waiting on an approval card (Edit, in Jarvis's session)") and
   says where to answer. The Agents card's Now tab reads the merged waits ("The Now tab
-  sees the same waits", below).
+  sees the same waits", below), and since 2026-12-05 so does Needs you's Alerts tile
+  (board 3e5ab5f8): with the server's `approvalWaits` in the payload its approval cards
+  come from that list, one card a prompt, oldest first, so a run stuck on a card has a
+  card there though the hooks' wait closed seconds in; `needsYou` then gives only the
+  other kinds of wait (a question, an idle prompt). The card says where to answer from
+  the wait's `chat`: "Answer it on the Chat tab, in Discord or Jarvis's terminal." while
+  the chat can take it, "Its card on the Chat tab is closed, so answer it in Discord or
+  Jarvis's terminal." when it can't. A server from before `approvalWaits` sends none, and
+  the tile reads `needsYou` as before.
 - **A subagent's card the chat keeps open is a wait too** (board 3af59c93, 2026-12-01;
   main dda495d, with Ultron's L1 and L2 in 6a9c544; live since the 10:26 ET restart, 2026-12-01; NEXT §67 and §67b). The waits above come from the needs-you hooks, and the live
   ones are still the 11-12 entries, which name no thread: on 11-30 Ultron's Bash prompt at
@@ -2499,7 +2531,12 @@ mark (Esc at the prompt, or the run stopped).
   subagent files, a folder that can't be listed, a parse that cut its open calls, more new
   bytes than the 32 MiB one read takes over all files), since such a file could hold an
   open call of any age; and one read before and gone, replaced or cut short since holds
-  every card for as long as cards are open. With no answered call of the card's tool seen
+  every card for as long as cards are open. A session's folder or its `subagents` folder
+  that is a link or a file (looked at, never followed, before it is listed) holds every
+  card as well, and so does a transcript in his project folder that the pass has not read
+  and that is no plain file, whatever its age (board 237a2e15, Ultron's 11-27 L3: a
+  linked folder was listed from wherever it pointed, and such a transcript was passed
+  over without a word). With no answered call of the card's tool seen
   in its window, it says nothing; that is the case for a card relayed long after its call
   (unless another call of its tool in its window was answered after it), which the minute
   pass then closes. With no card open it reads nothing and forgets every file. On five
@@ -2513,7 +2550,11 @@ mark (Esc at the prompt, or the run stopped).
   prompts that opened 169 to 342 s after their call all stayed open until answered.
 - **Each minute (the sessions pass).** A card whose threads are all past it closes
   (`(its own thread moved past it)` in the line above); a thread the pass did not read
-  keeps it.
+  keeps it. A card a pass found no thread for is asked again at every pass while it stays
+  so (board d5aaa1cf, Ultron's 11-27 L1; the first answer used to be kept): a session
+  that had written nothing since the channel's hello, its lead waiting at the very prompt
+  the card is for, is not current at the card's first pass, and becomes current once it
+  writes again, when its open call can be the card's. Threads once found are kept.
 - **At the lead's turn (the hooks).** A `SessionEnd` from the lead's session closes every
   request the channel relayed before that hook ran. A `UserPromptSubmit` or `Stop` is his
   own thread moving on, so it closes the cards whose threads are all his own (board
@@ -4249,11 +4290,54 @@ writes is one event an hour and costs no file write in between. They count towar
 (not the day's 30), are told at any hour (an event goes to the lead, never to a phone),
 and while the events' kill switch is on they are only counted into its "suppressed" line.
 No socket source may be named `board` or `board-` anything. Limits to know: events exist
-only while the chat is on; a count that was waiting is lost at a restart (the log has
-each refusal either way); and the first read of a run tells nothing, so a file changed or
-removed **while the server was down** shows only as the start's mode line and the strip's
-chip. Until the channel knows the three names, the lead's tag reads `event="unknown"`
-with the words intact.
+only while the chat is on, and a count that was waiting is lost at a restart (the log has
+each refusal either way). Until the channel knows the names, the lead's tag reads
+`event="unknown"` with the words intact.
+
+**A file that can't be used is told too** (board be178c63): `Board write token: its file
+can't be used, seen at HH:MM. A write that names a token is refused until the file is
+fixed or removed; a paired device's still goes through. The Control Room log says why.`
+(type `board-token-broken`), each time the file turns unusable or unusable for another
+reason, the first read of a run included; the reason stays in the log line and on the
+strip's chip. **When the reason is a second name (a hard link), rotate the token:**
+removing the second name is not enough, because whatever made it could read the token
+through it, at a path nothing guards. Write a new token to the file (the lead's write tool
+picks it up at its next write, and the old one is refused from then on).
+
+**A change while the server was down is told at the next start** (boards 01c44f6a and
+be178c63). The digest lives in memory only, so a start has no earlier token to compare
+with. A **marker** closes that without a hash: while a usable token is on, a small file
+beside it, `~/.local/state/jarvis-os/board-token.was-on` (0600, written through a
+temporary file and a rename), holds which file was on, as its inode number and its two
+times: what `ls -li` prints, never the token, a hash of it or its length. At a start:
+
+| The marker | The token file | What is told |
+|---|---|---|
+| there | gone | `Board write token: its file was removed while the Control Room was down, seen at HH:MM. …` (type `board-token-off`); the marker goes |
+| there | usable, but not the file the marker names (another file, or written since) | `Board write token: its file was written while the Control Room was down, seen at HH:MM. If the token in it changed, a write that sends the earlier one is refused.` (type `board-token-changed`); whether the token changed can't be known, and the words say so |
+| there | can't be used | the `board-token-broken` event above; the marker stays, and if the file then goes while this server runs, that is told as `board-token-off`, though this run never read the token as on |
+| none | anything | nothing: no token was on when the last run last looked |
+
+While the server runs, the marker follows the file with no word of its own (written when
+a token is first on or its file is another; removed with the file, which is told as
+`board-token-off`, as before). The start's read comes before the events exist, so what it
+has to tell waits and goes once they do (`server/lib/board-told.mjs`). The marker is
+advice for that one comparison, never a rule: a write is checked against the token file
+alone, and a marker that is a link, another user's, writable by others or not in its own
+shape is no marker (or one with no facts), never followed. Whoever can write the folder
+can remove the marker with the token, and then nothing is told; the folder is the
+owner's (0700), the same trust the token file rests on. A marker that can't be kept is
+one log line, `board: the write token's marker could not be kept (<code>); …`, until it
+can. With no token file there has never been a marker: a dormant server writes nothing.
+
+**A refused write is answered once its body has arrived** (board be178c63, Ultron's
+B-L3). A writer that asks for `Connection: close` (Python's `urllib`, which the lead's
+board tool uses) had the socket closed right behind an early 403, and one still sending
+an 800 KB board could get a broken pipe instead of the answer (2 of 300 with a writer 30
+ms slow; 0 of 300 since). So when the token refuses a write whose `Content-Length` is
+declared and within the board's 1 MiB, the server first reads the body to its end,
+keeping none of it, then answers; a body with no declared length, a longer one or none
+is answered at once as before, and a writer that stalls is answered after 5 seconds.
 
 **The health strip shows the mode** (L4): a `Board token` chip, last on the strip, reads
 `off` (grey: open by choice, as before the token), `on` (green) or `broken` (red), and
@@ -5005,6 +5089,23 @@ before `"enforce"` turns a miss into a 421; a value that is neither is a `config
 problem and enforces. The service log, not an assumption, says which `Host` the Serve
 proxy passes. A refused request never reaches a route. A body that isn't JSON gets a
 fixed `invalid JSON`, never the parser's message, which quotes the body around the fault.
+
+**A loopback `Host` that came through a proxy is treated as a `Host` that is not listed**
+(board aa99cb32, 2026-12-05). The allowlist can't stop a tunnel: a raw TCP relay lets its
+visitor write `Host: 127.0.0.1:<port>` himself, and a tunnel told to rewrite `Host` writes
+it for him. What such a request still shows is the proxy: `X-Forwarded-For` and the rest
+(`server/lib/proxy-headers.mjs`), which a program on this machine has no reason to send,
+and which Tailscale Serve sends beside the client's own `Host`, the Serve name. So a
+request for `127.0.0.1:<port>` or `localhost:<port>` that carries any of those headers is
+logged once for each header name (`host: refused a request for a loopback Host that
+carried a proxy's header (x-forwarded-for): …`, never the header's value) and, with
+`hostCheck: "enforce"`, answered **421** (`this server does not answer a proxy on its
+loopback Host`) before any route; with `"log"` it is logged and served. The Serve name
+with its proxy headers passes as before, and so does every local program, which sends
+none of them. Defence in depth, no more: a relay that adds no header still passes, and the
+sandbox and the agent fence are what keep a tunnel from being started on this machine.
+One check changes with it: a request through Serve with `-H 'Host: 127.0.0.1:<port>'`
+added, which the ingest routes used to answer 403, is now a 421 from this guard.
 
 Everything the static handler sends (the page, its scripts, styles and fonts, the
 single-page fallback and its refusals) carries `Content-Security-Policy: default-src

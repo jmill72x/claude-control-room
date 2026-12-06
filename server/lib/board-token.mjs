@@ -29,8 +29,8 @@
 // only its SHA-256, in memory (the last one stays, so a replaced token can be told from
 // the same one read again; board e5e837ed, L1), compares digests in constant time, and
 // every line and answer is fixed words.
-import { open, constants } from 'node:fs/promises';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { open, constants, writeFile, rename, unlink } from 'node:fs/promises';
+import { createHash, timingSafeEqual, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { PROXY_HEADERS } from './proxy-headers.mjs';
@@ -51,8 +51,10 @@ const sha256 = v => createHash('sha256').update(v).digest();
 const broken = why => ({ state: 'broken', why });
 
 // The token file as it is now: { state: 'off' } when there is none, { state: 'on',
-// digest } when it holds a usable token, { state: 'broken', why } otherwise. `why` is
-// fixed words (an error's code at most), never anything the file held.
+// digest, file } when it holds a usable token, { state: 'broken', why } otherwise. `why`
+// is fixed words (an error's code at most), never anything the file held. `file` is which
+// file it was and when it was last written ({ ino, mtimeMs, ctimeMs }, from the same open
+// the token was read through), for the marker below: nothing of its contents or size.
 export async function readBoardToken(path, { uid = process.getuid?.(), openFile = open } = {}) {
   let handle;
   try {
@@ -79,12 +81,89 @@ export async function readBoardToken(path, { uid = process.getuid?.(), openFile 
     const token = buffer.subarray(0, bytesRead).toString('latin1').trim();
     if (token === '') return broken('it is empty');
     if (!TOKEN_SHAPE.test(token)) return broken(`it must hold one line of ${BOARD_TOKEN_MIN} to ${BOARD_TOKEN_MAX} printable characters with no spaces`);
-    return { state: 'on', digest: sha256(token) };
+    return { state: 'on', digest: sha256(token), file: { ino: st.ino, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs } };
   } catch (err) {
     return broken(`it could not be read (${err?.code ?? 'error'})`);
   } finally {
     await handle.close().catch(() => {});
   }
+}
+
+// ---- the marker: what a start can know of the last run (boards 01c44f6a, be178c63 B-L4) ----
+//
+// The token's digest lives in memory only, by design, so a server that starts has
+// nothing to compare the file with: a token removed or replaced while it was down showed
+// only as the start's mode line. The marker closes that without a hash. While a usable
+// token is on, a small file beside it (`<token file>.was-on`, 0600) says so, and says
+// which file it was and when it was last written (its inode number and its two times):
+// facts `ls -li` prints, nothing of the token, not its length. At a start:
+//
+//   marker there, no token file           the file was removed while the server was down
+//                                         (`token-off-down`); the marker goes
+//   marker there, a usable token whose    the file was written, or another put in its
+//   file is not the one marked            place, while the server was down
+//                                         (`token-written-down`). Whether the token in
+//                                         it changed can't be known, and the words say so
+//   marker there, the file can't be used  told as any file that can't be used
+//                                         (`token-broken`); the marker stays
+//   no marker                             nothing to tell: the token was not on when the
+//                                         last run last looked (or this is the first run
+//                                         with a marker at all)
+//
+// While running, the marker follows the file: written when a usable token is first seen
+// or its file is another, removed when the file is gone (told then as `token-off`, as
+// before). It is advice for a start's one comparison, never a rule: a write is checked
+// against the token file alone. Whoever can write the folder can remove the marker with
+// the token, and then nothing is told; the folder is the owner's (0700), the same trust
+// the token file rests on.
+export const defaultBoardMarkerPath = tokenPath => `${tokenPath}.was-on`;
+export const MARKER_VERSION = 1;
+const MARKER_MAX = 512;
+const fileFacts = v => (v !== null && typeof v === 'object' && Number.isFinite(v.ino) && Number.isFinite(v.mtimeMs) && Number.isFinite(v.ctimeMs)
+  ? { ino: v.ino, mtimeMs: v.mtimeMs, ctimeMs: v.ctimeMs } : null);
+// Two readings of "which file": the same when both are known and agree, or neither is
+// known (a reading with no facts can't show a change).
+const sameFile = (a, b) => (a === null && b === null) || (a !== null && b !== null && a.ino === b.ino && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs);
+
+// The marker as it is: { there: false } with none (or with something at its path that is
+// not this user's own plain file: never followed, never trusted), { there: true, file }
+// with one, `file` null when it doesn't hold the facts in the shape written here.
+export async function readBoardMarker(path, { uid = process.getuid?.(), openFile = open } = {}) {
+  let handle;
+  try {
+    handle = await openFile(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch {
+    return { there: false };
+  }
+  try {
+    const st = await handle.stat();
+    if (!st.isFile() || (uid !== undefined && st.uid !== uid) || (st.mode & 0o022)) return { there: false };
+    const { bytesRead, buffer } = await handle.read(Buffer.alloc(MARKER_MAX + 1), 0, MARKER_MAX + 1, 0);
+    if (bytesRead > MARKER_MAX) return { there: true, file: null };
+    let held = null;
+    try { held = JSON.parse(buffer.subarray(0, bytesRead).toString('utf8')); } catch { held = null; }
+    return { there: true, file: held?.v === MARKER_VERSION ? fileFacts(held) : null };
+  } catch {
+    return { there: false };
+  } finally {
+    await handle.close().catch(() => {});
+  }
+}
+
+// Written through a new file of its own name and a rename, so a link left at the
+// marker's path is replaced, never written through.
+export async function writeBoardMarker(path, file) {
+  const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
+  try {
+    await writeFile(tmp, `${JSON.stringify({ v: MARKER_VERSION, ...fileFacts(file) })}\n`, { mode: 0o600, flag: 'wx' });
+    await rename(tmp, path);
+  } catch (err) {
+    await unlink(tmp).catch(() => {});
+    throw err;
+  }
+}
+export async function removeBoardMarker(path) {
+  try { await unlink(path); } catch (err) { if (err?.code !== 'ENOENT') throw err; }
 }
 
 // Whether a header's value is the token: both sides hashed, then compared in constant
@@ -137,9 +216,17 @@ export function boardTokenLine(read, shown, { first = false } = {}) {
 // A token other than the last one this server read (board e5e837ed, L1): whoever put it
 // there can write the board, and a writer still sending the old one is refused.
 export const boardTokenChangedLine = shown => `board: the write token changed (${shown}): a write with the token it held before is refused from now on`;
-// What `onChange` hears, each a fixed word: a replaced token, and a token that was on
-// and whose file is now gone (board writes are open again).
-export const BOARD_TOKEN_CHANGES = Object.freeze(['token-changed', 'token-off']);
+// What `onChange` hears, each a fixed word: a replaced token; a token that was on and
+// whose file is now gone (board writes are open again); a file that can't be used (board
+// be178c63, Ultron's B-L1: each time it turns unusable, or unusable for another reason,
+// the first read of a run included, since "the token was meant to be on and isn't" is
+// true whenever it is seen); and the marker's two findings at a start (above).
+export const BOARD_TOKEN_CHANGES = Object.freeze(['token-changed', 'token-off', 'token-broken', 'token-off-down', 'token-written-down']);
+// The marker's findings at a start, as log lines.
+export const boardTokenDownLine = (what, shown) => (what === 'token-off-down'
+  ? `board: the write token file (${shown}) was removed while this server was down: a token was on when the last run last looked`
+  : `board: the write token file (${shown}) was written, or another put in its place, while this server was down; whether the token in it changed is not known`);
+export const boardMarkerFailedLine = code => `board: the write token's marker could not be kept (${code}); a token removed or written while this server is down will not be told at the next start`;
 
 // Two SHA-256 digests, compared in constant time; anything else is not the same.
 const isDigest = v => Buffer.isBuffer(v) && v.length === 32;
@@ -152,9 +239,12 @@ const sameDigest = (a, b) => isDigest(a) && isDigest(b) && timingSafeEqual(a, b)
 // log line, the first read's included (`status()` at the start makes that read).
 // `onChange(what)` hears one of BOARD_TOKEN_CHANGES and nothing else (server.mjs makes a
 // Control Room event of it); it is not waited for, and what it throws is dropped. The
-// first read of a run tells nothing: this server has no earlier token to compare with,
-// so a file changed or removed while it was down shows only as the start's mode line.
-export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice = () => false, log = console.log, read = readBoardToken, home = homedir(), onChange = null } = {}) {
+// first read of a run has no earlier token to compare with: what happened to the file
+// while this server was down is told from the marker (above), when `marker` names its
+// path (server.mjs passes defaultBoardMarkerPath; with none, as in most tests, nothing
+// is kept and a start tells only a file that can't be used). `markerIo` is the marker's
+// three file calls, for a test.
+export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice = () => false, log = console.log, read = readBoardToken, home = homedir(), onChange = null, marker = null, markerIo = { read: readBoardMarker, write: writeBoardMarker, remove: removeBoardMarker } } = {}) {
   const shown = path.startsWith(`${home}/`) ? `~/${path.slice(home.length + 1)}` : path;
   let last = null;
   // The last usable token's SHA-256, kept while this server runs (through a spell with
@@ -162,10 +252,49 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
   let lastDigest = null;
   // Whether a token has been on since the last time the file was gone.
   let wasOn = false;
+  // The marker as this run knows it: undefined before its one read, null for none,
+  // else { file } (the token file's facts it holds, or null).
+  let marked;
+  let markerFailed = false;
   // No listener, or one that throws or rejects: nothing, and the check goes on.
   const tell = what => {
     try { Promise.resolve(onChange(what)).catch(() => {}); } catch { /* a listener never fails a check */ }
   };
+  // The marker's part of a look. It can't fail a check: a marker that can't be read is
+  // none, and one that can't be written or removed is said once until it can.
+  async function mark(now) {
+    const seen = now.state === 'on' ? fileFacts(now.file) : null;
+    if (marked === undefined) {
+      let was = { there: false };
+      try { was = await markerIo.read(marker); } catch { was = { there: false }; }
+      marked = was?.there === true ? { file: fileFacts(was.file) } : null;
+      // A token was on when the last run last looked, and its file is still there (usable
+      // or not): if it goes while this run watches, that is a token gone, told as
+      // `token-off`, though this run never read it as on (a file found unusable at the
+      // start and then removed would otherwise go without a word).
+      if (marked !== null && now.state !== 'off') wasOn = true;
+      if (marked !== null && now.state === 'off') {
+        log(boardTokenDownLine('token-off-down', shown));
+        tell('token-off-down');
+      } else if (marked !== null && now.state === 'on' && marked.file !== null && seen !== null && !sameFile(marked.file, seen)) {
+        log(boardTokenDownLine('token-written-down', shown));
+        tell('token-written-down');
+      }
+    }
+    try {
+      if (now.state === 'on' && (marked === null || !sameFile(marked.file, seen))) {
+        await markerIo.write(marker, seen);
+        marked = { file: seen };
+      } else if (now.state === 'off' && marked !== null) {
+        await markerIo.remove(marker);
+        marked = null;
+      }
+      markerFailed = false;
+    } catch (err) {
+      if (!markerFailed) log(boardMarkerFailedLine(err?.code ?? 'error'));
+      markerFailed = true;
+    }
+  }
   async function look() {
     let now;
     try { now = await read(path); } catch { now = broken('it could not be read (error)'); }
@@ -173,6 +302,7 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
     if (key !== last) {
       log(boardTokenLine(now, shown, { first: last === null }));
       last = key;
+      if (now.state === 'broken') tell('token-broken');
     }
     if (now.state === 'on') {
       if (lastDigest !== null && !sameDigest(lastDigest, now.digest)) {
@@ -185,6 +315,7 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
       wasOn = false;
       tell('token-off');
     }
+    if (typeof marker === 'string') await mark(now);
     return now;
   }
   // One read at a time, in the order asked: two reads that overlapped could come back

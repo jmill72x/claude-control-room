@@ -45,6 +45,41 @@ export class HttpError extends Error {
   }
 }
 
+// A refused write's body, taken off the wire and dropped before the refusal is answered
+// (board be178c63, Ultron's 12-02 B-L3). Left to Node, the body of a request answered
+// early is dumped only after the answer, and for a writer that asked for `Connection:
+// close` (Python's urllib, which the lead's board tool uses; Node with no agent) the
+// socket is closed right behind the answer, while the writer may still be sending. A
+// writer that had not yet looked at its socket then got a broken pipe and no answer:
+// 2 of 300 refused 800 KB PUTs with a writer 30 ms slow, and the cause of the test that
+// failed now and then. So a refusal of a write whose length is declared and within
+// `limit` first reads the body to its end, keeping none of it; the writer has then sent
+// everything and always reads the 403 or 503. Never more than `limit` bytes (the route's
+// own cap: a body it would have read anyway), never longer than REFUSED_DRAIN_MS (a
+// writer that stalls is answered then, as before), and nothing at all when the length is
+// not declared, is over the cap, or is zero: those are answered at once, as before.
+// Resolves true when the body ended; false when nothing was read or the wait ran out.
+export const REFUSED_DRAIN_MS = 5e3;
+export const dropBody = (req, limit, { waitMs = REFUSED_DRAIN_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) => new Promise(resolve => {
+  const declared = Number(req?.headers?.['content-length']);
+  if (!(declared > 0 && declared <= limit) || typeof req.on !== 'function' || typeof req.resume !== 'function') return resolve(false);
+  let settled = false;
+  let timer = null;
+  const done = ended => {
+    if (settled) return;
+    settled = true;
+    if (timer !== null) clearTimer(timer);
+    resolve(ended);
+  };
+  req.on('end', () => done(true));
+  req.on('error', () => done(false));
+  req.on('close', () => done(false));
+  timer = setTimer(() => done(false), waitMs);
+  timer?.unref?.();
+  // No 'data' listener: `resume` lets the bytes flow and be dropped, held nowhere.
+  req.resume();
+});
+
 export const readBody = (req, limit = MAX_BODY) => new Promise((resolve, reject) => {
   const chunks = [];
   let size = 0;
@@ -483,6 +518,8 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
     const reason = `${verdict.reason} (${boardCaller(req)})`;
     countBoardRefusal(path, reason, boardRefusalFirstLine(path, reason));
     noteBoardRefusal(verdict.kind);
+    // The answer waits until the body it refuses has arrived (dropBody, below).
+    await dropBody(req, BOARD_MAX_BODY);
     throw new HttpError(verdict.status, verdict.kind === 'none' && error ? error : verdict.error);
   };
   const UNACK_ROUTE = '/api/acks/<key>';

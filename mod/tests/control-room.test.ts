@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { NOW, PANE, PAYLOAD, TODOS, stubServer } from './fixtures.ts'
+import { NOW, PANE, PAYLOAD, TODOS, TOKEN_REFUSAL, stubServer } from './fixtures.ts'
 
 const SURFACES = ['terminal', 'desktop', 'mobile', 'vscode'] as const
 
@@ -609,4 +609,65 @@ test('a due chip takes its room from the label, so the row still fits', async ($
   const chip = String((await ui.find({ key: 'due-chip-long' }))?.text ?? '')
   expect(chip).toMatch(/^Overdue /)
   expect(2 + 1 + label.length + 1 + chip.length + 1 + 'FANTASY FOOTBALL'.length).toBeLessThan(57)
+})
+
+// ---- an acknowledged failure, and the board's write token (boards 3d59b66b, 2228df3c) ----
+// The same rules are checked outside the harness in server/test/mod-lows.test.mjs.
+
+const envelope = (data: unknown) => ({ data, fetchedAt: NOW - 60000, status: 'ok', error: null })
+const withHealth = (state: string) => ({ ...PAYLOAD, health: envelope({ jobs: null, services: [], boardToken: { state } }) })
+
+test('a failing job the owner acknowledged says acked in its row and in the summary', async ($, on) => {
+  const acked = (PAYLOAD.crons.data as any[]).map((c: any) => (c.name === 'nightly'
+    ? { ...c, ack: { key: 'cron:launchd:net.example.nightly', kind: 'cron', by: 'owner', at: NOW - 3600000, until: NOW + 86400000, note: 'seen', since: NOW - 7200000, renewals: 0 } }
+    : c))
+  setup(on, { server: { dashboard: { ...PAYLOAD, crons: { ...PAYLOAD.crons, data: acked } } } })
+  await start($, false)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'tab-projects' })
+  expect((await ui.find({ key: 'crons-summary' }))?.text).toMatch(/1 failing \(1 acked\) · 4 scheduled · 1 unknown/)
+  expect((await ui.find({ key: 'cron-0' }))?.text).toMatch(/nightly.*Failed · 1 · acked/)
+})
+
+test('with the board\'s write token on, the to-dos are shown read-only: no actions, no add form', async ($, on) => {
+  const r = setup(on, { server: { dashboard: withHealth('on') } })
+  const ui = await openTodos($)
+  expect((await ui.find({ key: 'todos-locked' }))?.text).toMatch(/^Read-only here: the board's write token is on\./)
+  await ui.press({ key: 'todo-t1' })
+  expect(await ui.find({ key: 'actions-t1' })).toBeUndefined()
+  expect(await ui.find({ key: 'prio-t1' })).toBeUndefined()
+  expect(await ui.find({ key: 'new-todo' })).toBeUndefined()
+  expect((await ui.find({ key: 'add-hint' }))?.text).toMatch(/Add to-dos on the web dashboard/)
+  expect((await ui.find({ key: 'item-t1' }))?.text).toBeDefined()
+  expect(r.seen.puts.length).toBe(0)
+})
+
+test('with the token off the to-dos write as before', async ($, on) => {
+  const r = setup(on, { server: { dashboard: withHealth('off') } })
+  const ui = await openTodos($)
+  expect(await ui.find({ key: 'todos-locked' })).toBeUndefined()
+  await ui.press({ key: 'todo-t1' })
+  await ui.press({ key: 'prio-t1' })
+  expect(r.seen.puts.length).toBe(1)
+})
+
+test('a write the token refuses says so in plain words and makes the tab read-only', async ($, on) => {
+  setup(on, { server: { putStatus: 403, putError: TOKEN_REFUSAL } })
+  const ui = await openTodos($)
+  await ui.press({ key: 'todo-t1' })
+  await ui.press({ key: 'prio-t1' })
+  expect((await ui.find({ key: 'todos-error' }))?.text).toMatch(/^Not saved: the board's write token is on, and this pane has none\./)
+  expect((await ui.find({ key: 'todos-locked' }))?.text).toMatch(/^Read-only here/)
+  expect(await ui.find({ key: 'actions-t1' })).toBeUndefined()
+})
+
+test('a 403 that is not the token\'s keeps the tab writable and shows the server\'s words', async ($, on) => {
+  setup(on, { server: { putStatus: 403, putError: 'cross-origin requests are not allowed' } })
+  const ui = await openTodos($)
+  await ui.press({ key: 'todo-t1' })
+  await ui.press({ key: 'prio-t1' })
+  expect((await ui.find({ key: 'todos-error' }))?.text).toMatch(/^Not saved: HTTP 403 · cross-origin/)
+  expect(await ui.find({ key: 'todos-locked' })).toBeUndefined()
+  expect(await ui.find({ key: 'actions-t1' })).toBeDefined()
 })

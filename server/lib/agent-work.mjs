@@ -26,6 +26,7 @@
 // them), and `leadModel` is the same for the lead's own session: the Now chip
 // says which model the lead runs on from the transcript, not from a setting.
 import { familyOf } from './hourly.mjs';
+import { stripHiddenChars } from './hidden-chars.mjs';
 
 const DAY = 24 * 3600 * 1000;
 const WEEK = 7 * DAY;
@@ -36,14 +37,20 @@ export const ROUTINE_WINDOW_MS = 15 * 60 * 1000;
 const MAX_RUNS = 500;
 const TASK_MAX = 120;
 
-// C0 and C1 controls, and the characters that reorder text (U+202A-202E,
-// U+2066-2069): a brief's line is shown as text, so none of them may arrive.
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+// A brief's line is shown as text, so no character a person can't see may arrive: the
+// one set every one-line guard uses (lib/hidden-chars.mjs; board 5057beb8, Ultron's 11-13
+// L1). The list kept here before named the C0 and C1 controls and the direction marks by
+// hand, and missed the zero-width characters, the tag block, the variation selectors and
+// the line and paragraph separators. What breaks a line (a control, U+2028, U+2029)
+// becomes a space, so two lines never run into one word; every other hidden character
+// goes without a gap, since none was written there. Built from property escapes, never
+// typed characters.
+const BREAKS = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
 
 // One plain line of at most 120 characters, or null when nothing is left.
 export function taskLine(value) {
   if (typeof value !== 'string') return null;
-  const line = value.replace(UNSAFE, ' ').replace(/\s+/g, ' ').trim();
+  const line = stripHiddenChars(value.replace(BREAKS, ' ')).text.replace(/\s+/g, ' ').trim();
   if (!line) return null;
   const chars = [...line];
   return chars.length <= TASK_MAX ? line : `${chars.slice(0, TASK_MAX - 1).join('').trimEnd()}…`;

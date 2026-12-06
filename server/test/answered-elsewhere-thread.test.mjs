@@ -441,6 +441,49 @@ test('board 7d284b3a: a card relayed 5 minutes after its call (the call before i
   } finally { await s.clean(); }
 });
 
+// Board d5aaa1cf (Ultron's 11-27 L1): "no thread found" is not kept from a card's first pass.
+test('a card no thread was found for is asked again at the next pass: a session that becomes current gives it its thread, and the lead\'s turn then keeps it', async () => {
+  const s = await setup();
+  try {
+    s.clock.t = T0 - 10 * MIN;
+    s.store.newPermissionSession();
+    const helloAt = s.clock.t;
+    // A subagent's Bash call from before the channel's hello (the channel restarted while
+    // the call waited); its card comes at T0. The session has written nothing since the hello.
+    const callAt = helloAt - 3 * MIN;
+    s.clock.t = T0;
+    await s.open('againc');
+    s.clock.t += 30e3;
+    const waiting = view({ main: helloAt - 5 * MIN, mainOpen: [], agent: callAt - 1e3, agentOpen: [{ name: 'Bash', at: callAt }] });
+    assert.equal(pass(s, waiting, { written: new Map([[LEAD, helloAt - 1]]) }), 0);
+    assert.deepEqual(s.ae.threadsOf('againc'), [], 'the first pass: no thread (the session is not current, the call out of the window)');
+    // The session writes (another thread of it goes on): current now. The next pass finds the thread.
+    s.clock.t += MIN;
+    assert.equal(pass(s, waiting, { written: new Map([[LEAD, s.clock.t - 1e3]]) }), 0);
+    assert.deepEqual(s.ae.threadsOf('againc'), [{ sessionId: LEAD, agent: KEY }]);
+    assert.deepEqual(s.ae.refsOf('againc'), [{ sessionId: LEAD, agent: KEY, name: 'Bash', toolAt: callAt }]);
+    // So the lead's turn no longer closes it: a subagent's, still at its call.
+    assert.equal(s.ae.note({ event: 'Stop', sessionId: LEAD, at: s.clock.t }), 0);
+    assert.equal(s.state('againc'), 'open');
+    assert.deepEqual(s.ae.size(), { refs: 1, deferred: 0 });
+    // Threads once found are kept as found, though a later pass would find none: the card
+    // closes when that thread is past it, not by being forgotten.
+    s.clock.t += MIN;
+    assert.equal(pass(s, view({ main: helloAt - 5 * MIN, mainOpen: [], agent: callAt - 1e3, agentOpen: [] }), { written: new Map([[LEAD, s.clock.t - 1e3]]) }), 1);
+    assert.equal(s.state('againc'), 'elsewhere');
+    // A card that stays with no thread, pass after pass, still closes at the lead's turn, as before.
+    await s.open('stillc', 'Write');
+    s.clock.t += 30e3;
+    for (let i = 0; i < 3; i++) {
+      assert.equal(pass(s, view({ agentOpen: [{ name: 'Bash', at: s.clock.t - 1e3 }] }), { written: new Map([[LEAD, s.clock.t - 1e3]]) }), 0);
+      assert.deepEqual(s.ae.threadsOf('stillc'), []);
+      s.clock.t += MIN;
+    }
+    assert.equal(s.ae.note({ event: 'Stop', sessionId: LEAD, at: s.clock.t }), 1);
+    assert.equal(s.state('stillc'), 'elsewhere');
+  } finally { await s.clean(); }
+});
+
 test('closeAnswered: the card watch\'s close, logged as its thread\'s transcript showing the call answered', async () => {
   const s = await setup();
   try {

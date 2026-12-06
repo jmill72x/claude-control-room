@@ -5,7 +5,7 @@
 // reads /api/dashboard and /api/todos and writes /api/todos, exactly as the
 // web page does, so the two can never disagree about what is true.
 
-import { summaryText, cyclePriority, advanceStage, makeTodo, updateItem, removeItem, workPrompt, readDue, withDue, ADD_DUE_WORDS } from './model.js'
+import { summaryText, cyclePriority, advanceStage, makeTodo, updateItem, removeItem, workPrompt, readDue, withDue, ADD_DUE_WORDS, boardLocked, LOCKED_SAVE } from './model.js'
 import { paneTree, NO_TAG } from './view.js'
 
 const PANE = 'control-room'
@@ -47,6 +47,8 @@ const st = {
   payloadError: null,
   todos: null,
   todosError: null,
+  // True while the board's write token keeps this pane from writing (model.js, boardLocked).
+  todosLocked: false,
   saving: false
 }
 
@@ -108,6 +110,10 @@ async function refresh($) {
       st.payload = dashboard.value
       st.fetchedAt = await $.clock.now()
       st.payloadError = null
+      // The board's write token, as the health panel says it: on locks the To-dos tab,
+      // off opens it again; no word leaves it as it was (a refused write locks it too).
+      const lock = boardLocked(st.payload)
+      if (lock !== null) st.todosLocked = lock
     } else {
       st.payloadError = messageOf(dashboard.reason)
     }
@@ -167,6 +173,14 @@ async function saveTodos($, change) {
       try { detail = JSON.parse(res.text)?.error ?? '' } catch { detail = '' }
       // Show what the server holds, not the change it refused.
       st.todos = current
+      // The board's write token refused it (the server's own words name the token): the
+      // pane has none, so it says so in plain words and stops offering writes until a
+      // reading of the health panel says the token is off (model.js, boardLocked).
+      if ((res.status === 403 || res.status === 503) && /write token/.test(detail)) {
+        st.todosLocked = true
+        st.todosError = LOCKED_SAVE
+        return
+      }
       st.todosError = `Not saved: HTTP ${res.status}${detail ? ` · ${detail}` : ''}`
       return
     }

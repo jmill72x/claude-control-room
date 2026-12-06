@@ -73,9 +73,55 @@ test('the words are fixed: what happened, when, how often, and for refusals how 
   }
 });
 
-test('the names: one source, three events, and the reasons are the refusals\' own kinds', () => {
+// Boards be178c63 (Ultron's B-L1, B-L4) and 01c44f6a.
+test('the words for a file that can\'t be used, and for one removed or written while the server was down: seen at, never happened at', () => {
+  const tail = "A write that names a token is refused until the file is fixed or removed; a paired device's still goes through. The Control Room log says why.";
+  assert.equal(boardText('token-broken', { since: T0 }), `Board write token: its file can't be used, seen at 14:05. ${tail}`);
+  assert.equal(boardText('token-broken', { n: 3, since: T0 }), `Board write token: its file can't be used, seen 3 times since 14:05. ${tail}`);
+  assert.equal(boardText('token-off-down', { since: T0 }), 'Board write token: its file was removed while the Control Room was down, seen at 14:05. While there is no file, any program on this machine can write the board and acknowledge an alert.');
+  assert.equal(boardText('token-off-down', { n: 2, since: T0 }), 'Board write token: its file was removed while the Control Room was down, seen 2 times since 14:05. While there is no file, any program on this machine can write the board and acknowledge an alert.');
+  assert.equal(boardText('token-written-down', { since: T0 }), 'Board write token: its file was written while the Control Room was down, seen at 14:05. If the token in it changed, a write that sends the earlier one is refused.');
+  assert.equal(boardText('token-written-down', { n: 2, since: T0 }), 'Board write token: its file was written while the Control Room was down, seen 2 times since 14:05. If the token in it changed, a write that sends the earlier one is refused.');
+  // The words a write-refused event uses are never these, and none of them takes a reason.
+  for (const what of ['token-broken', 'token-off-down', 'token-written-down']) {
+    assert.equal(boardText(what, { since: T0, reasons: { wrong: 4 }, more: true }), boardText(what, { since: T0 }), what);
+    assert.equal(boardText(what, {}), null, what);
+  }
+});
+
+test('a file that can\'t be used is an event under its own name; the marker\'s two are events under the names of what they are, and share those names\' hour', async t => {
+  const s = await setup(t);
+  assert.deepEqual(await s.events.board('token-broken'), { status: 'made' });
+  const [m] = s.eventsOf();
+  assert.equal(m.text, boardText('token-broken', { n: 1, since: T0 }));
+  assert.deepEqual(m.meta.event, { v: 1, source: 'board', type: 'board-token-broken', count: 1, keys: [], live: false });
+  assert.deepEqual(s.events.ledger.made, [{ source: 'board-token-broken', at: T0 }]);
+  // A second within the hour is counted, not told.
+  assert.deepEqual(await s.events.board('token-broken'), { status: 'held' });
+  // Removed while down: told as board-token-off, in its own words.
+  assert.deepEqual(await s.events.board('token-off-down'), { status: 'made' });
+  assert.deepEqual(s.eventsOf().map(e => [e.meta.event.type, e.text]).at(-1), ['board-token-off', boardText('token-off-down', { n: 1, since: T0 })]);
+  // A removal while running, minutes later, is the same event name: it waits out that name's hour.
+  s.clock.t += 5 * MIN;
+  assert.deepEqual(await s.events.board('token-off'), { status: 'held' });
+  // Written while down: board-token-changed, and a change while running then waits behind it.
+  assert.deepEqual(await s.events.board('token-written-down'), { status: 'made' });
+  assert.deepEqual(s.eventsOf().map(e => [e.meta.event.type, e.text]).at(-1), ['board-token-changed', boardText('token-written-down', { n: 1, since: T0 + 5 * MIN })]);
+  assert.deepEqual(await s.events.board('token-changed'), { status: 'held' });
+  // None of the three takes a reason.
+  for (const what of ['token-broken', 'token-off-down', 'token-written-down']) assert.deepEqual(await s.events.board(what, { reason: 'wrong' }), { status: 'refused' }, what);
+  assert.equal(s.eventsOf().length, 3);
+});
+
+test('the names: one source, four event names, and the reasons are the refusals\' own kinds', () => {
   assert.equal(BOARD_SOURCE, 'board');
-  assert.deepEqual({ ...BOARD_EVENTS }, { 'token-changed': 'board-token-changed', 'token-off': 'board-token-off', 'write-refused': 'board-write-refused' });
+  assert.deepEqual({ ...BOARD_EVENTS }, {
+    'token-changed': 'board-token-changed', 'token-off': 'board-token-off', 'write-refused': 'board-write-refused',
+    // Boards be178c63 and 01c44f6a: one new event name, and the marker's two findings under the names of what they are.
+    'token-broken': 'board-token-broken', 'token-off-down': 'board-token-off', 'token-written-down': 'board-token-changed'
+  });
+  assert.deepEqual([...new Set(Object.values(BOARD_EVENTS))], ['board-token-changed', 'board-token-off', 'board-write-refused', 'board-token-broken'], 'four event names in all');
+  assert.deepEqual(Object.keys(BOARD_EVENTS).filter(w => w !== 'write-refused').sort(), [...BOARD_TOKEN_CHANGES].sort(), 'every word the token tells, and no other');
   assert.deepEqual(Object.keys(BOARD_REASONS).sort(), Object.values(BOARD_REFUSALS).map(r => r.kind).sort());
   assert.deepEqual(Object.keys(BOARD_REFUSALS).sort(), Object.values(BOARD_REFUSALS).map(r => r.kind).sort(), 'each refusal is named by its key');
   // What the token's own check tells is something this source takes.
@@ -224,12 +270,12 @@ test('board events count toward neither the day\'s 30 nor a source\'s hour, and 
   // A ledger a day of trouble left: 29 job failures and every board event a day allows.
   const made = [
     ...Array.from({ length: DAILY_TOTAL - 1 }, (_, i) => ({ source: i % 2 ? 'launchd' : 'service', at: T0 - 2 * HOUR - i * MIN })),
-    ...Object.values(BOARD_EVENTS).flatMap(source => Array.from({ length: BOARD_DAILY }, (_, i) => ({ source, at: T0 - 2 * HOUR - i * HOUR })))
+    ...[...new Set(Object.values(BOARD_EVENTS))].flatMap(source => Array.from({ length: BOARD_DAILY }, (_, i) => ({ source, at: T0 - 2 * HOUR - i * HOUR })))
   ];
   await writeFile(s.ledgerPath, JSON.stringify({ v: 1, made }));
   const events = s.make();
   await events.load();
-  assert.equal(events.ledger.made.length, DAILY_TOTAL - 1 + 3 * BOARD_DAILY);
+  assert.equal(events.ledger.made.length, DAILY_TOTAL - 1 + 4 * BOARD_DAILY);
   const out = await events.fromAlerts([cronAlert(1)], { observable: ALL });
   assert.equal(out.made, 1, 'the 30th job failure of the day is still told');
   assert.equal(out.held, 0);

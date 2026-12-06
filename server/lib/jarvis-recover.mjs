@@ -210,13 +210,27 @@ export function leadHealth(panel, leadName) {
 // there, so they would drop out of his list; a panel that doesn't count them can't say.
 const missedSome = data => !Array.isArray(data?.unreadablePaths) || !Array.isArray(data?.unavailableRoots)
   || data.unreadablePaths.length > 0 || data.unavailableRoots.length > 0;
-export function runsAtRisk(panel, roster) {
+//
+// A run stuck on an approval card is at risk too (board 2b012916, found in NEXT.md §70). It
+// writes nothing while it waits, so after LIVE_WINDOW_MS it leaves the live list, and the
+// sheet then said nothing of a run a restart would end: on 2026-11-30 one waited nine hours.
+// `waits` is the page's approval waits (lib/approval-wait.mjs, pageWaits: each { run,
+// since, row }), where `row` is the live row id of the one subagent run of the lead's a
+// card or a named hooks wait holds (only the lead's waits ever carry one). Each wait with
+// a row is a run: the live row of that id is marked `waiting` (since when), and a run no
+// longer on the live list is added, by the wait's roster name ("a subagent" is "subagent"
+// here), `last` its card's time. A wait with no row names no run (the lead's own prompt,
+// or a card two runs may be): nothing is added for it, as nothing can be confirmed for
+// it. `waits` left out (null) is a caller from before this; one that is no list makes the
+// answer not known, since the stuck runs could then not be seen.
+const SAFE_RUN_NAME = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39}$/;
+export function runsAtRisk(panel, roster, waits = null) {
   const live = panel?.data?.liveAgents;
   const agents = Array.isArray(roster?.agents) ? roster.agents : [];
   const lead = agents[0] ?? null;
   const rows = isObject(live) && Array.isArray(live.runs) ? live.runs : null;
   const known = panel?.status === 'ok' && rows !== null && lead !== null && !(Number.isFinite(live.more) && live.more > 0)
-    && !missedSome(panel.data) && live.unplaced === 0;
+    && !missedSome(panel.data) && live.unplaced === 0 && (waits === null || Array.isArray(waits));
   const runs = [];
   if (rows === null || lead === null) return { known: false, runs };
   for (const r of rows) {
@@ -227,6 +241,14 @@ export function runsAtRisk(panel, roster) {
     // so the sheet says "waiting on a command", not "quiet" (board 0929e4a8).
     const background = Number.isInteger(r.background) && r.background > 0 ? { background: r.background } : {};
     runs.push({ id: r.id, name, last: Number.isFinite(r.last) ? r.last : Number.isFinite(r.start) ? r.start : null, ...background });
+  }
+  for (const w of Array.isArray(waits) ? waits : []) {
+    if (!isObject(w) || typeof w.row !== 'string' || !RUN_HASH.test(w.row) || !Number.isFinite(w.since)) continue;
+    const on = runs.find(r => r.id === w.row);
+    // Two waits on one run: the older card's time.
+    if (on) { on.waiting = Number.isFinite(on.waiting) ? Math.min(on.waiting, w.since) : w.since; continue; }
+    const name = typeof w.run === 'string' && SAFE_RUN_NAME.test(w.run) && w.run !== 'a subagent' ? w.run : 'subagent';
+    runs.push({ id: w.row, name, last: w.since, waiting: w.since });
   }
   return { known, runs };
 }
@@ -264,7 +286,7 @@ export function createRecover({
   now = () => Date.now(), spawn = nodeSpawn, isAlive = defaultIsAlive, exists = path => access(path, constants.R_OK).then(() => true, () => false),
   onEvent = () => {}, log: logLine = console.log, watchMs = WATCH_MS, setTimer = setTimeout, clearTimer = clearTimeout,
   setRepeat = setInterval, clearRepeat = clearInterval, env = process.env,
-  health = () => 'unknown', stopped = null, liveAgents = () => null, roster = null
+  health = () => 'unknown', stopped = null, liveAgents = () => null, roster = null, approvalWaits = null
 }) {
   const ledgerPath = join(dir, 'recover.json');
   const outDir = join(dir, 'recover');
@@ -281,8 +303,11 @@ export function createRecover({
   }
   // The agent runs a restart would stop, now. It can't fail a request: a broken read is
   // "not known", which asks for the confirm.
+  // `approvalWaits()` is the page's approval waits now (server.mjs, pageApprovalWaits), so
+  // a run stuck on a card is listed though it left the live list; with none given, the
+  // live list alone, as before. One that throws is a read that failed: not known.
   function agentsNow() {
-    try { return runsAtRisk(liveAgents(), roster); } catch { return { known: false, runs: [] }; }
+    try { return runsAtRisk(liveAgents(), roster, typeof approvalWaits === 'function' ? approvalWaits() : null); } catch { return { known: false, runs: [] }; }
   }
   let runs = [];          // oldest first
   let current = null;     // the run going now (starting or running), or null

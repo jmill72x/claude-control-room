@@ -351,8 +351,12 @@ export function createLocalAlerts({ now = () => Date.now(), mono = () => perform
     const before = kept.get(key);
     // A duplicate only of one whose push reached a device: one that reached nobody is
     // taken again, so it gets another try.
-    // (An entry never taken, made only by a refusal below, has no push that reached anyone.)
-    if (before && before.sig === sig && m - before.takenAt < DEDUPE_MS && (before.last?.devices.reached ?? 0) > 0) {
+    // An entry never taken (made only by a refusal below: `takenAt` null) is no duplicate of
+    // anything, and says so itself (board c7831a40, Ultron's 11-28 L1): `m - null` is `m`,
+    // under DEDUPE_MS for the first ten minutes of a monotonic clock that starts at 0, and
+    // only the reached count (no push ever went for it) stood between that and a
+    // "duplicate" answer for an alert nobody was told.
+    if (before && before.sig === sig && before.takenAt !== null && m - before.takenAt < DEDUPE_MS && (before.last?.devices.reached ?? 0) > 0) {
       before.at = t;
       before.seen = m;
       logQuietly(m, `local-alert: a duplicate of ${before.id} within ${DEDUPE_MS / 60e3} minutes, not pushed again`);

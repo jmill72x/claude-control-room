@@ -15,10 +15,12 @@
 //   line saying so, and that messages may have come in while he was out. Source
 //   `limit`, type `limit-reset`; no count, no time, no message's words.
 // - The board's write token (lib/board-token.mjs, routes.mjs; `board`): its token was
-//   replaced, its file removed, or a write was refused for it. Fixed words with whole
-//   numbers and a time; never the token, a header, a route or a path. Each of the three
-//   is told at most once an hour and 6 times a day, later ones counted into the next,
-//   and none counts toward anyone else's caps (boards 3ad5dadb, e5e837ed).
+//   replaced, its file removed, its file can't be used, or a write was refused for it;
+//   and at a start, that the file was removed or written while this server was down.
+//   Fixed words with whole numbers and a time; never the token, a header, a route or a
+//   path. Each event name is told at most once an hour and 6 times a day, later ones
+//   counted into the next, and none counts toward anyone else's caps (boards 3ad5dadb,
+//   e5e837ed, be178c63, 01c44f6a).
 // The words come from fixed templates with typed fields only. A job is named only by
 // config's own `jobs` entry for its label (Ultron's M1, 11-11: a launchd label is a plist
 // file name any same-user program can choose); otherwise "a launchd job". A cron's `last`
@@ -97,14 +99,22 @@ export const PROACTIVE_SOURCE = 'proactive';
 // counted under in the ledger, so no socket source may be named `board` or `board-`
 // anything either.
 export const BOARD_SOURCE = 'board';
+// Three more since board be178c63 (Ultron's 12-02 B-L1 and B-L4, and board 01c44f6a): a
+// file that can't be used has an event of its own, and the two things the token's marker
+// finds at a start (the file removed, or written, while this server was down) are told
+// under the names of the two they are, in words that say when they were seen, since when
+// they happened is not known.
 export const BOARD_EVENTS = Object.freeze({
   'token-changed': 'board-token-changed',
   'token-off': 'board-token-off',
-  'write-refused': 'board-write-refused'
+  'write-refused': 'board-write-refused',
+  'token-broken': 'board-token-broken',
+  'token-off-down': 'board-token-off',
+  'token-written-down': 'board-token-changed'
 });
 // Why a write was refused (lib/board-token.mjs, BOARD_REFUSALS' kinds), as the event says it.
 export const BOARD_REASONS = Object.freeze({ none: 'with no token', wrong: 'with a wrong token', broken: "while the token file can't be used" });
-// Each of the three at most once in BOARD_GAP_MS and BOARD_DAILY times in any 24 hours.
+// Each event name at most once in BOARD_GAP_MS and BOARD_DAILY times in any 24 hours.
 // The first is told at once; later ones are counted and told as one event once the hour
 // is over (at the notifier's next pass), so a loop of refused writes is one event an
 // hour, never a flood, and never uses up a job failure's place in the day's 30.
@@ -200,12 +210,19 @@ export const suppressedText = (n, since) => `${n} event${n === 1 ? '' : 's'} sup
 // and for refused writes how many for each reason. `more` marks a count that waited out
 // the hour after an earlier event of its kind, so it never reads as that event again.
 // Facts in fixed words, not an instruction (an event is data to the lead). Null for
-// anything that is not one of the three, or with no count or time.
+// anything that is not one of BOARD_EVENTS, or with no count or time.
+// The three that say "seen": what the event names was found, not watched happening (a
+// file that can't be used; a file removed or written while this server was down), so the
+// time is when this server saw it.
 export function boardText(what, { n = 1, since = null, reasons = {}, more = false } = {}) {
   if (!Object.hasOwn(BOARD_EVENTS, what) || !Number.isInteger(n) || n < 1 || !Number.isFinite(since)) return null;
   const when = n === 1 ? `at ${clockTime(since)}` : `since ${clockTime(since)}`;
+  const seen = n === 1 ? `seen ${when}` : `seen ${n} times ${when}`;
   if (what === 'token-changed') return `Board write token: the token in its file changed ${n === 1 ? when : `${n} times ${when}`}. A write that sends an earlier token is refused.`;
   if (what === 'token-off') return `Board write token: its file was removed ${n === 1 ? when : `${n} times ${when}`}. While there is no file, any program on this machine can write the board and acknowledge an alert.`;
+  if (what === 'token-broken') return `Board write token: its file can't be used, ${seen}. A write that names a token is refused until the file is fixed or removed; a paired device's still goes through. The Control Room log says why.`;
+  if (what === 'token-off-down') return `Board write token: its file was removed while the Control Room was down, ${seen}. While there is no file, any program on this machine can write the board and acknowledge an alert.`;
+  if (what === 'token-written-down') return `Board write token: its file was written while the Control Room was down, ${seen}. If the token in it changed, a write that sends the earlier one is refused.`;
   const parts = Object.keys(BOARD_REASONS)
     .filter(r => Number.isInteger(reasons?.[r]) && reasons[r] > 0)
     .map(r => `${reasons[r]} ${BOARD_REASONS[r]}`);
@@ -561,8 +578,9 @@ export function createEvents({
     return true;
   }
 
-  // One thing the board's write token has to tell (BOARD_EVENTS): `token-changed`,
-  // `token-off`, or `write-refused` with its `reason` (a key of BOARD_REASONS). No alert
+  // One thing the board's write token has to tell (BOARD_EVENTS): a token change's word
+  // (lib/board-token.mjs, BOARD_TOKEN_CHANGES), or `write-refused` with its `reason` (a
+  // key of BOARD_REASONS). No alert
   // key, so only the 2-hour life is checked at delivery. Told at any hour: the lead is
   // told, not the owner's phone. `made` when its event went out now; `held` when one of
   // its kind went out within the hour (or 6 in the day), and this one is counted into

@@ -117,6 +117,25 @@ elsewhere. Reloaded the current board; make the change again." (or, when that
 re-read fails too, "Press r to reload"). It never retries by itself. A server
 that sends no `ETag` gets `If-Match: *`, which writes as before.
 
+**While the board's write token is on** (the Control Room's README, "The board's write
+token"), a write needs the token or the page on a paired device, and the pane has
+neither: it never reads the token file, by design, since the file is kept from every
+program but the lead's write tool. So the To-dos tab turns read-only: the list stays, a
+line says "Read-only here: the board's write token is on…", and nothing that would write
+is drawn (no actions under an item, no edit or due field, no Add an idea). The pane knows
+from the health panel's `boardToken` (`on`, or `broken` for a file that can't be used,
+which refuses a write with no token too); `off` opens the tab again at the next reading.
+A server that says nothing of the token leaves the tab as it was, and a write it then
+refuses in the token's words ("Not saved: the board's write token is on, and this pane has
+none…") locks it the same way. Change the board on the web page, or ask the lead.
+`server/test/mod-lows.test.mjs` draws the pane with plain element constructors and
+checks both this and the "acked" words below, outside the mod harness.
+
+A failing job the owner has acknowledged on the page keeps its red row and says so:
+"Failed · 1 · acked" on its row, "1 failing (1 acked)" in the Crons heading, and
+"nightly (acked)" in the text summary. The server puts the ack on the job's row
+(`crons[].ack`); the pane only reads that it is there.
+
 A due date is typed as `YYYY-MM-DD` and checked the way the server checks it: the
 shape and a real calendar day, so `2026-02-30` or `11/25` is refused in the pane,
 with the typed text left in the field to fix, and nothing is sent. Spaces around

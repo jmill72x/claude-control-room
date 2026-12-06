@@ -167,11 +167,30 @@ export function cronList(payload) {
     .map(x => x.c)
 }
 
+// A job whose failure the owner has acknowledged on the page: the server puts the
+// active ack on its row (`crons[].ack`, server/lib/acks.mjs decoratePayload). The job
+// still failed, so it stays red and counted; "acked" says someone has seen it.
+export const isAcked = c => isObject(c?.ack)
+
 export function cronSummary(list) {
   const failing = list.filter(c => c.ok === false).length
+  const acked = list.filter(c => c.ok === false && isAcked(c)).length
   const unknown = list.filter(c => cronState(c) === 'unknown').length
-  return `${failing} failing · ${list.length} scheduled` + (unknown > 0 ? ` · ${unknown} unknown` : '')
+  return `${failing} failing${acked > 0 ? ` (${acked} acked)` : ''} · ${list.length} scheduled` + (unknown > 0 ? ` · ${unknown} unknown` : '')
 }
+
+// Whether this pane can write the board (server/lib/board-token.mjs): with the board's
+// write token on, a write needs the token or the page on a paired device, and the pane has
+// neither (its PUT is answered 403). The health panel says the token's mode: `on` or
+// `broken` (a file that can't be used refuses a write with no token too) is locked,
+// `off` is open, and anything else (an older server, no reading yet) is not known: null.
+export function boardLocked(payload) {
+  const state = envelopeOf(payload, 'health').data?.boardToken?.state
+  if (state === 'on' || state === 'broken') return true
+  return state === 'off' ? false : null
+}
+export const LOCKED_NOTE = 'Read-only here: the board\'s write token is on. Change the board on the web page (a paired device), or ask the lead.'
+export const LOCKED_SAVE = 'Not saved: the board\'s write token is on, and this pane has none. Change it on the web page (a paired device), or ask the lead.'
 
 // A missing `running` is not tracked: the server stopped polling running agents
 // on 2026-10-30, so its projects carry none, and only the count is said.
@@ -425,7 +444,7 @@ function cronsBullet(payload, now) {
   const ingest = envelopeOf(payload, 'ingestCrons')
   if (env.status === 'unavailable' && ingest.status === 'unavailable') return `- **Crons** ${unavailable(env)}`
   const list = cronList(payload)
-  const failing = list.filter(c => cronState(c) === 'failed').map(c => md(c.name))
+  const failing = list.filter(c => cronState(c) === 'failed').map(c => `${md(c.name)}${isAcked(c) ? ' (acked)' : ''}`)
   const unknown = list.filter(c => cronState(c) === 'unknown').length
   return `- **Crons** ${failing.length} of ${list.length} failing` +
     (failing.length ? `: ${failing.join(', ')}` : '') +

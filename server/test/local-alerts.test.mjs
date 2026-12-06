@@ -765,6 +765,28 @@ test('the intake\'s Retry-After, the duplicate window and the keep time run on t
   assert.equal(over.headers['Retry-After'], '3600');
 });
 
+// Board c7831a40 (Ultron's 11-28 L1): the monotonic clock of a process starts near 0, so
+// for its first ten minutes `m - takenAt` with a null `takenAt` is under DEDUPE_MS.
+test('an alert never taken is no duplicate, on a monotonic clock that starts at 0', async () => {
+  const c = { t: T0, m: 0, now: () => c.t, mono: () => c.m };
+  const e = store({ c, push: 'record' });
+  for (let i = 0; i < PER_HOUR - JARVIS_DOWN_RESERVE; i++) assert.equal((await e.s.post(other({ title: `r${i}` }))).status, 200);
+  // Shown, never taken: the hour's intake is full.
+  const held = await e.s.post(other({ title: 'held back' }));
+  assert.deepEqual([held.status, held.body.shown], [429, true]);
+  // The same post a minute on (m is 60,000, far under the ten minutes): refused again as
+  // the hour's limit, never answered as a duplicate of a push that was never made.
+  c.m += MIN; c.t += MIN;
+  const again = await e.s.post(other({ title: 'held back' }));
+  assert.deepEqual([again.status, again.body.shown, again.body.duplicate], [429, true, undefined]);
+  // Once the hour has room it is taken and pushed, and only then is a repeat a duplicate.
+  c.m = HOUR_MS; c.t = T0 + HOUR_MS;
+  const taken = await e.s.post(other({ title: 'held back' }));
+  assert.deepEqual([taken.status, taken.body.push, taken.body.duplicate], [200, 'on', undefined]);
+  c.m += MIN; c.t += MIN;
+  assert.equal((await e.s.post(other({ title: 'held back' }))).body.duplicate, true);
+});
+
 test('the clear\'s once-a-minute lines run on the monotonic clock: a wall clock set forward doesn\'t let a loop log every clear (L2)', async () => {
   const ft = fakeTimers();
   const c = twoClocks();

@@ -16,10 +16,15 @@
 // doesn't count it as an end; the needs-you asks do (endedThreads, below), since an
 // ask made before the mark is over either way.
 //
-// What the page gets is read-only and says no more than the Latest runs panel does:
-// the agent's type, the brief's one-line description (never the prompt), when the
-// run started and last wrote, its model family, its new tokens, and the name of
-// the session that started it. No path, session id or prompt text. `id` is a hash
+// What the page gets is read-only, and of each run it says no more than the Latest runs
+// panel does: the agent's type, the brief's one-line description (never the prompt), when
+// the run started and last wrote, its model family, its new tokens, and the name of
+// the session that started it. No path, session id or prompt text. Which runs is wider
+// than Latest runs (board 5057beb8, Ultron's 11-13 L3; kept as built): that panel lists
+// the roster's runs and the lead's helpers, this one every session's live subagents, a
+// terminal's own included, since a run going now is what the panel is for and the restart
+// warning must be able to say "not known" of one in no named session. When more are
+// live than the list holds, the lead's session's and the roster's come first (L4, below). `id` is a hash
 // of the transcript's path, a stable key for the page's list and the one handle a
 // stop names (war room slice 2, lib/agent-stop.mjs): the lead hashes its own
 // subagent paths the same way to find the run (C2).
@@ -30,7 +35,7 @@
 // named as the lead's. The name is only what the page offers: anyone can name a
 // session so (Ultron's L4). What a stop can reach is decided by the lead itself,
 // which matches the id against its own session's files and stops only its own tasks.
-import { createHash } from 'node:crypto';
+import { pathId } from './path-id.mjs';
 import { familyOf } from './hourly.mjs';
 import { taskLine } from './agent-work.mjs';
 import { agentKey, NEEDS_YOU_TTL_MS } from './needs-you.mjs';
@@ -43,6 +48,12 @@ export const LIVE_WINDOW_MS = 15 * 60 * 1000;
 // writes nothing at all, so this is what drops such a run. Over the week to 2026-12-01 the
 // longest background command ran 32 minutes (p99 25), a monitor 17.5.
 export const BACKGROUND_MAX_MS = 2 * 60 * 60 * 1000;
+// A line's time is the writer's clock, and a transcript is a file anything can write. A
+// line dated further ahead than this is not read as a time at all (board 5057beb8,
+// Ultron's 11-13 L2): one line dated next year kept its run "live" (and at risk in the
+// restart warning) until next year, since `now - last` never passed the window. Five
+// minutes is far more than two clocks on one machine ever differ.
+export const FUTURE_MAX_MS = 5 * 60 * 1000;
 
 // How many of a run's background children count as running at `now`: started, with no
 // notice or stop seen (lib/parse-transcript.mjs, `background`), under BACKGROUND_MAX_MS
@@ -57,7 +68,9 @@ export function backgroundLive(t, now, closedSessions) {
   if (t.subagent && closedSessions?.has?.(t.sessionId)) return 0;
   let n = 0;
   for (const b of list) {
-    if (!Number.isFinite(b?.at)) continue;
+    // One dated past FUTURE_MAX_MS ahead is not counted (below): it would run to its
+    // ceiling from a start that has not come.
+    if (!Number.isFinite(b?.at) || b.at > now + FUTURE_MAX_MS) continue;
     const end = Number.isFinite(b.until) ? Math.min(b.until, b.at + BACKGROUND_MAX_MS) : b.at + BACKGROUND_MAX_MS;
     if (now < end) n += 1;
   }
@@ -77,14 +90,17 @@ function label(value) {
   return chars.length <= LABEL_MAX ? line : `${chars.slice(0, LABEL_MAX - 1).join('').trimEnd()}…`;
 }
 
-// A run's latest time: its newest request, or a later line (a tool's result).
-function lastOf(records, t) {
+// A run's latest time: its newest request, or a later line (a tool's result) not dated
+// past `until` (now + FUTURE_MAX_MS; the records were cut there already).
+function lastOf(records, t, until) {
   let last = -Infinity;
   for (const r of records) last = Math.max(last, r.ts);
-  return Number.isFinite(t?.lastLineTs) ? Math.max(last, t.lastLineTs) : last;
+  return Number.isFinite(t?.lastLineTs) && t.lastLineTs <= until ? Math.max(last, t.lastLineTs) : last;
 }
 
-const idOf = file => (typeof file === 'string' ? createHash('sha256').update(file).digest('hex').slice(0, 16) : null);
+// The row's id: lib/path-id.mjs's hash of the transcript's path (the first 16 hex digits of
+// its SHA-256), which the lead recomputes to find a run: never change it.
+const idOf = pathId;
 
 export function buildLiveAgents({ transcripts, sessionNames, closedSessions = null, roster, now = Date.now() }) {
   const agents = Array.isArray(roster?.agents) ? roster.agents : [];
@@ -104,30 +120,38 @@ export function buildLiveAgents({ transcripts, sessionNames, closedSessions = nu
   };
 
   const live = [];
+  // The rows that come first when the list is cut (L4, below): by the row object.
+  const first = new Set();
   // Live subagent runs with no .meta.json: not shown (no type or brief to show), but
   // counted in `unplaced` below, since nothing says whose they are (Ultron's L1 on §28).
   let bare = 0;
+  const until = now + FUTURE_MAX_MS;
   for (const t of Array.isArray(transcripts) ? transcripts : []) {
     if (!t) continue;
-    const records = Array.isArray(t.records) ? t.records.filter(r => Number.isFinite(r?.ts) && Number.isFinite(r?.tokens)) : [];
+    // A request dated past `until` is no request here (FUTURE_MAX_MS): not its time, and
+    // not its tokens or model either, since nothing else about the line can be trusted.
+    const records = Array.isArray(t.records) ? t.records.filter(r => Number.isFinite(r?.ts) && Number.isFinite(r?.tokens) && r.ts <= until) : [];
     if (records.length === 0) continue;
     // Live: not ended and a line within the window, or waiting on a background child.
     const background = backgroundLive(t, now, closedSessions);
-    if (background === 0 && (t.ended || now - lastOf(records, t) > LIVE_WINDOW_MS)) continue;
+    if (background === 0 && (t.ended || now - lastOf(records, t, until) > LIVE_WINDOW_MS)) continue;
 
-    let row;
+    let row, ours;
     if (t.subagent) {
       if (!t.meta) {
         bare += 1;
         continue;
       }
       const agent = rosterAgent(t.meta.agentType);
-      const stoppable = agent !== null && agent !== lead && t.meta.requestShape === 'background' && isLeadName(sessionNames?.get?.(t.sessionId));
+      const inLead = isLeadName(sessionNames?.get?.(t.sessionId));
+      const stoppable = agent !== null && agent !== lead && t.meta.requestShape === 'background' && inLead;
       row = { agent: agent?.key ?? null, type: label(t.meta.agentType), direct: false, task: taskLine(t.meta.description), session: sessionOf(t.sessionId), stoppable };
+      ours = inLead || agent !== null;
     } else {
       const agent = typeof t.agentSetting === 'string' ? agents.find(a => a.key === t.agentSetting) : null;
       if (!agent) continue;
       row = { agent: agent.key, type: agent.key, direct: true, task: null, session: null, stoppable: false };
+      ours = true;
     }
 
     let start = Infinity, tokens = 0, latest = null;
@@ -136,15 +160,18 @@ export function buildLiveAgents({ transcripts, sessionNames, closedSessions = nu
       tokens += r.tokens;
       if (latest === null || r.ts > latest.ts) latest = r;
     }
-    const last = lastOf(records, t);
+    const last = lastOf(records, t, until);
     // `background`: how many children it waits on, only when it ended its turn to wait for
     // them (board 0929e4a8): the page then says "waiting on a command", not "quiet". A run
     // still in its turn is left unmarked, though a child of its own runs: its silence may be
     // a long call of its own or a prompt waiting on Jeff, so "quiet" stays the true word.
-    live.push({ id: idOf(t.filePath), ...row, start, last, tokens, model: familyOf(latest.model), ...(background > 0 && t.ended === true ? { background } : {}) });
+    const out = { id: idOf(t.filePath), ...row, start, last, tokens, model: familyOf(latest.model), ...(background > 0 && t.ended === true ? { background } : {}) };
+    live.push(out);
+    if (ours) first.add(out);
   }
 
-  live.sort((a, b) => b.start - a.start);
+  const newestFirst = (a, b) => b.start - a.start;
+  live.sort(newestFirst);
   // `unplaced`: live subagent runs in no named session. A subagent is placed in its
   // session by that session's `claude -n` name alone, so the lead's current session before
   // its first name line (or with that line unread) puts his runs here, not under his name.
@@ -153,7 +180,13 @@ export function buildLiveAgents({ transcripts, sessionNames, closedSessions = nu
   // runs, not only the MAX_LIVE sent, and with the live runs that have no meta file (in
   // any session: unshown, so no confirm can name them).
   const unplaced = live.filter(r => !r.direct && r.session === null).length + bare;
-  return { windowMs: LIVE_WINDOW_MS, more: Math.max(0, live.length - MAX_LIVE), runs: live.slice(0, MAX_LIVE), unplaced };
+  // Past MAX_LIVE, which runs are sent (board 5057beb8, Ultron's 11-13 L4): the ones in the
+  // session named as the lead's and the roster's agents' come before any other session's
+  // helpers, each group newest first, so twenty helpers of another terminal can't push
+  // the lead's runs off the list. The list itself stays newest first. (The restart warning
+  // reads a cut list as "not known" either way: lib/jarvis-recover.mjs, `more`.)
+  const kept = live.length <= MAX_LIVE ? live : [...live.filter(r => first.has(r)), ...live.filter(r => !first.has(r))].slice(0, MAX_LIVE).sort(newestFirst);
+  return { windowMs: LIVE_WINDOW_MS, more: Math.max(0, live.length - MAX_LIVE), runs: kept, unplaced };
 }
 
 // The subagent threads that have stopped, for the needs-you asks (lib/needs-you.mjs,

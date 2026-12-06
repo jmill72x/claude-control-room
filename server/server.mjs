@@ -43,7 +43,7 @@ import { createHandler, createIngestHandler, BOARD_MAX_BODY, INGEST_ROUTES } fro
 import { createIngestRefusalAlert } from './lib/ingest-refusal-alert.mjs';
 import { startIngestSocket, ingestConfigLeftover } from './lib/ingest-socket.mjs';
 import { createWatchdog } from './lib/watchdog.mjs';
-import { readAllowedHosts, allowedHostSet, withHostGuard } from './lib/host-guard.mjs';
+import { readAllowedHosts, allowedHostSet, loopbackHostSet, withHostGuard } from './lib/host-guard.mjs';
 import { createNeedsYouStore } from './lib/needs-you.mjs';
 import { createChatStore, isOwnerChat, ATTACHMENT_MAX_BYTES } from './lib/chat-store.mjs';
 import { createRoutineChat, isRoutineMessage } from './lib/routine-chat.mjs';
@@ -59,7 +59,8 @@ import { createPushService, loadVapid } from './lib/chat-push.mjs';
 import { parityStartLine, createApprovals, readApprovalsConfig } from './lib/approvals.mjs';
 import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
 import { createFeedRoutes, deviceReadGuard } from './lib/feed-routes.mjs';
-import { createBoardAuth, defaultBoardTokenPath } from './lib/board-token.mjs';
+import { createBoardAuth, defaultBoardTokenPath, defaultBoardMarkerPath } from './lib/board-token.mjs';
+import { holdBoardTold, flushBoardTold } from './lib/board-told.mjs';
 import { createProactive, createSoonPass, readProactiveConfig, proactiveStart, targetNamer, nextQuietEnd, CHECK_EVERY_MS as PROACTIVE_EVERY_MS } from './lib/proactive.mjs';
 import { IDLE } from './lib/proactive-text.mjs';
 import { createProactiveRoutes } from './lib/proactive-routes.mjs';
@@ -76,6 +77,7 @@ import { buildHourly } from './lib/hourly.mjs';
 import { buildAgentWork, agentHours } from './lib/agent-work.mjs';
 import { readOtelConfig, createOtelStore, createOtelReceiver, buildOtelPanel, createCheckLog } from './lib/otel.mjs';
 import { buildLiveAgents, endedThreads, runIds } from './lib/live-agents.mjs';
+import { pathIds, unreadLine } from './lib/path-id.mjs';
 import { createStepUp, deviceEvent } from './lib/stepup.mjs';
 import { createAgentStop } from './lib/agent-stop.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
@@ -369,10 +371,17 @@ const pageApprovalWaits = now => pageWaits(approvalWaitsNow(now), {
 // Each roster agent's tokens by the hour from the transcripts, for the OpenTelemetry
 // cross-check (lib/otel.mjs). Kept here, not in the sessions panel, so the page never gets it.
 let transcriptHours = null;
+// What the last sessions pass could not read (lib/path-id.mjs, unreadLine's key).
+let unreadKey = null;
 registry.register('sessions', async () => {
   const readAt = Date.now();
   const { transcripts, coworkSessions, unavailableRoots, unreadablePaths, sessionNames, closedSessions } = await collectSessions({ cache: transcriptCache });
   const now = Date.now();
+  // The paths a pass could not read go to the log, once each time the set changes; the
+  // page gets their hashes (below).
+  const unread = unreadLine(unreadKey, unavailableRoots, unreadablePaths);
+  unreadKey = unread.key;
+  if (unread.line !== null) console.log(unread.line);
   sessionAgents.clear();
   for (const t of transcripts) {
     if (t.subagent || !t.sessionId) continue;
@@ -416,8 +425,10 @@ registry.register('sessions', async () => {
     agentWork: buildAgentWork({ transcripts, sessionNames, roster, crons: cache.get('crons', now).data, now }),
     // The live agents panel on the Overview (lib/live-agents.mjs): runs going now.
     liveAgents: buildLiveAgents({ transcripts, sessionNames, closedSessions, roster, now }),
-    unavailableRoots,
-    unreadablePaths,
+    // What the pass could not read, as hashes: the page and the restart warning read only
+    // how many (lib/path-id.mjs; board 5057beb8, Ultron's L5). The paths are in the log.
+    unavailableRoots: pathIds(unavailableRoots),
+    unreadablePaths: pathIds(unreadablePaths),
     projects: buildProjects({
       coworkSessions,
       transcripts
@@ -590,15 +601,23 @@ const ackNotices = createAckNotices({
 // per kind. With the chat off there are no events, and the log lines are all there is.
 // The health collector asks the mode every minute (L4), which is what notices a change
 // when no write comes.
+// A file that can't be used is an event too, and so is what the token's marker finds at
+// the start: the file removed or written while this server was down (boards be178c63,
+// 01c44f6a). The start's read comes before the events exist (the chat makes them, below),
+// so what it tells waits in `boardTold` and goes once they do; with the chat off it is
+// dropped there, as every board event is.
 let boardPageWriter = null;
+const boardTokenPath = process.env.JARVIS_OS_BOARD_TOKEN || defaultBoardTokenPath();
+const boardTold = [];
 const boardAuth = createBoardAuth({
-  path: process.env.JARVIS_OS_BOARD_TOKEN || defaultBoardTokenPath(),
+  path: boardTokenPath,
+  marker: defaultBoardMarkerPath(boardTokenPath),
   pairedDevice: req => {
     if (!boardPageWriter) return false;
     boardPageWriter(req); // throws for anyone but a paired device (and the owner's login)
     return true;
   },
-  onChange: what => events?.board(what)
+  onChange: what => (events ? events.board(what) : holdBoardTold(boardTold, what))
 });
 await boardAuth.status();
 const api = createHandler({
@@ -756,6 +775,8 @@ if (chatSettings.on && socketsReady) {
   chatDevicesForFeed = chatDevices;
   events = createEvents({ store: chatStore, ledgerPath: join(HERE, 'data', 'events.json'), killSwitchPath: eventsOffPath, sources: eventsSettings.sources, triagePerDay: eventsSettings.triagePerDay });
   await events.load();
+  // What the board token's first read had to tell, from before there were events.
+  flushBoardTold(boardTold, what => events.board(what));
   console.log(`events: on${events.killed() ? ' (the kill switch is on: events are stored, never delivered)' : ''}, ${eventsSettings.sources.size} socket source${eventsSettings.sources.size === 1 ? '' : 's'} allowed`);
   // Blocks count from the lead's session, or from one the sessions panel can't name;
   // another agent's own run (`--agent`) is not the lead's prompt.
@@ -846,7 +867,7 @@ if (chatSettings.on && socketsReady) {
     const now = Date.now();
     const waits = approvalWaitsNow(now);
     try { await approvalReminders.step(waits, now); } catch (err) { console.error(`approval-wait: the reminder step failed (${err?.code ?? err?.name ?? 'error'})`); }
-    try { await approvalWaitsFile.write(fileView(waits, now)); waitFileSaid = false; } catch (err) {
+    try { await approvalWaitsFile.write(fileView(waits, now, { hasCard })); waitFileSaid = false; } catch (err) {
       if (!waitFileSaid) console.error(`approval-wait: the answer watch's file could not be written (${err?.code ?? err?.name ?? 'error'})`);
       waitFileSaid = true;
     }
@@ -889,7 +910,7 @@ if (chatSettings.on && socketsReady) {
   // `liveAgents`: the sessions panel the live agents pane, the Stop buttons and the idle
   // wake-up read; a restart stops the lead's runs in it, so the page and the POSTs say so
   // first (board d8f27c49).
-  const recover = createRecover({ home: homedir(), dir: chatDir, stepUp, enabled: recoverSettings.on, killed: () => existsSync(recoverOffPath), onEvent: chatEvents, health: () => leadHealth(cache.get('health'), leadName), liveAgents: () => cache.get('sessions', Date.now()), roster });
+  const recover = createRecover({ home: homedir(), dir: chatDir, stepUp, enabled: recoverSettings.on, killed: () => existsSync(recoverOffPath), onEvent: chatEvents, health: () => leadHealth(cache.get('health'), leadName), liveAgents: () => cache.get('sessions', Date.now()), roster, approvalWaits: () => pageApprovalWaits(Date.now()) });
   const recoverRuns = await recover.load();
   console.log(`recover: Restart Jarvis from the page is ${recoverSettings.on ? 'on' : recoverSettings.state === 'unset' ? 'off (no recover block in config)' : 'off'}${existsSync(recoverOffPath) ? ` (the kill file ${RECOVER_KILL_FILE} is there: every restart is refused)` : ''}; ${recoverRuns} run${recoverRuns === 1 ? '' : 's'} in its ledger`);
   chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, agentStop, shortcutKeys: shortcutSettings.on, speech, healTaps, recover });
@@ -1044,7 +1065,7 @@ const routes = withHostGuard(async (req, res) => {
   if (req.url.startsWith('/api/')) return api(req, res);
   if (req.url.startsWith('/avatars/')) return serveAvatar(req, res);
   return serveStatic(req, res);
-}, allowedHostSet(PORT, hosts.names), { mode: hosts.mode });
+}, allowedHostSet(PORT, hosts.names), { mode: hosts.mode, loopback: loopbackHostSet(PORT) });
 
 const server = createServer(async (req, res) => {
   // A policy that runs nothing on every answer; the pages send their own (lib/static.mjs).

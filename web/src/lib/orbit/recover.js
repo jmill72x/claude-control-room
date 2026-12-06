@@ -6,7 +6,7 @@
 // by web/test/orbit-recover.test.js.
 import { clock } from './page.js';
 import { isLeadDownAlert } from './runbook.js';
-import { quietWords } from './live.js';
+import { quietWords, duration } from './live.js';
 
 // The one line, word for word as the server's (server/lib/recover-command.mjs; a server
 // test keeps the two equal), for pasting in a terminal when the button can't be used.
@@ -112,11 +112,15 @@ export const RUNS_CHANGED = 'The agent runs going changed since this opened. Rea
 const plural = (n, one, many) => (n === 1 ? one : many);
 
 // The runs by name, a quiet one marked as the live agents pane marks it (live.js,
-// quietWords: "quiet", or "waiting on a command"), at most RUN_NAMES_SHOWN of them.
+// quietWords: "quiet", or "waiting on a command"), at most RUN_NAMES_SHOWN of them. A run
+// stuck on an approval card (`waiting`: its card's time; board 2b012916) says "waiting on
+// your OK", from the card, as its row on the Now tab does, whatever else it is: it left the
+// live list long ago, and it is the run a restart would lose most.
 export function runNames(runs, now = Date.now()) {
   const words = runs.map(r => {
     const name = typeof r.name === 'string' && r.name.trim() !== '' ? r.name.trim() : 'subagent';
-    const mark = Number.isFinite(r.last) ? quietWords(r.background, now - r.last) : null;
+    const mark = Number.isFinite(r.waiting) ? `waiting on your OK ${duration(now - r.waiting)}`
+      : Number.isFinite(r.last) ? quietWords(r.background, now - r.last) : null;
     return mark ? `${name} (${mark})` : name;
   });
   const shown = words.slice(0, RUN_NAMES_SHOWN).join(', ');

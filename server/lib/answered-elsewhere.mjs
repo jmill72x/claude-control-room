@@ -29,7 +29,9 @@
 //   not known yet           (no sessions pass since it was relayed) the close waits for the
 //                           next pass, which says which thread it is;
 //   no thread found         (a pass read the transcripts and no thread is at it) closed at
-//                           his UserPromptSubmit or Stop, as before.
+//                           his UserPromptSubmit or Stop, as before. Asked again at each
+//                           pass while it stays so (board d5aaa1cf): a session that
+//                           becomes current later can still give the card its thread.
 //
 // Every card whose threads are all past it closes at the next pass, whoever's it was, and
 // within seconds through lib/card-watch.mjs (`closeAnswered`), which reads only the new
@@ -163,7 +165,15 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
     const past = new Set(), byEvent = new Map(), kept = [];
     for (const p of cards) {
       let ref = refs.get(p.requestId);
-      if (ref === undefined) {
+      // "No thread found" is asked again at every pass, never kept (board d5aaa1cf, Ultron's
+      // 11-27 L1): which sessions are current can change after a card's first pass. A
+      // session that had written nothing since the channel's hello then (its lead waiting
+      // at the very prompt the card is for, after the channel restarted mid-call) is not
+      // current, so its open call, older than the window, was no thread of the card's; once
+      // it writes again it is, and a NONE kept from the first pass closed the card at the
+      // lead's next turn while that call still waited. Threads once found are kept as
+      // found (cardWaits and the page read them, and threadPast judges each).
+      if (ref === undefined || ref === NONE) {
         if (!(p.relayedAt < before)) continue;
         current ??= currentSessions(written);
         let found = [];

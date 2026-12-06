@@ -14,6 +14,7 @@
 // real traffic first (what Host the Serve proxy passes is read from the log, not
 // assumed); `"enforce"` refuses it with 421. Any other value is a config problem
 // and enforces: a typo in the setting must never leave the check off.
+import { PROXY_HEADERS } from './proxy-headers.mjs';
 
 const HOST_NAME = /^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)*$/i;
 const HOST_PORT = /^(.*?)(?::(\d{1,5}))?$/;
@@ -53,11 +54,15 @@ export function readAllowedHosts(config) {
   return { names, mode, problems };
 }
 
+// The loopback spellings of this server's own port: what a program on this machine
+// names it by.
+export const loopbackHostSet = port => new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+
 // The exact Host values this server answers to: loopback on its own port, plus
 // each configured name as given, and the browser's bare form of a name given
 // without a port (its port 80 and 443 spellings too).
 export function allowedHostSet(port, names = []) {
-  const out = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const out = loopbackHostSet(port);
   for (const n of names) {
     out.add(n);
     if (!/:\d+$/.test(n)) {
@@ -81,12 +86,44 @@ const forLog = header => JSON.stringify(String(header ?? '').replace(/[^\x20-\x7
 // enforce mode gets 421 and goes no further. Each unlisted Host is logged once,
 // the first 20 distinct ones, so a missing config entry (the Serve name) is found
 // in the log, and a flood isn't.
-export function withHostGuard(handler, allowed, { mode = 'log', log = console.error } = {}) {
+//
+// A loopback Host that came through a proxy (board aa99cb32, Vision and Ultron 11-29).
+// The allowlist can't stop a tunnel: a raw TCP relay lets its visitor write `Host:
+// 127.0.0.1:<port>` himself, and a tunnel told to rewrite Host (ngrok's host-header
+// option) writes it for him, so the request names this server by a Host it answers to.
+// What such a request still shows is the proxy: X-Forwarded-For and the rest
+// (lib/proxy-headers.mjs), which a program on this machine has no reason to send, and
+// which the one proxy this server expects, Tailscale Serve, sends beside the client's own
+// Host, the Serve name, never a loopback one. So with `loopback` given (loopbackHostSet;
+// server.mjs passes it), a request for a loopback Host that carries any of those headers
+// is treated as an unlisted Host is: logged once for each header name, and in enforce
+// mode refused with 421 before any route. Defence in depth, no more: a relay that adds
+// no header (plain TCP) still passes, and the agent fence and the sandbox are what keep a
+// tunnel from being started here at all.
+export const TUNNEL_ERROR = 'this server does not answer a proxy on its loopback Host';
+export function withHostGuard(handler, allowed, { mode = 'log', log = console.error, loopback = null } = {}) {
   const seen = new Set();
   const enforce = mode === 'enforce';
+  const refuse = (res, error) => {
+    res.writeHead(421, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff', Connection: 'close' });
+    res.end(JSON.stringify({ error }));
+    return undefined;
+  };
   return function guarded(req, res) {
     const host = req.headers?.host;
-    if (hostAllowed(host, allowed)) return handler(req, res);
+    if (hostAllowed(host, allowed)) {
+      // The header's name is one of a fixed list, so the line holds nothing of the client's.
+      const proxied = loopback?.has(host.trim().toLowerCase()) === true ? PROXY_HEADERS.find(name => req.headers[name] !== undefined) : undefined;
+      if (proxied === undefined) return handler(req, res);
+      const key = `proxy ${proxied}`;
+      if (!seen.has(key) && seen.size < MAX_LOGGED) {
+        seen.add(key);
+        log(enforce
+          ? `host: refused a request for a loopback Host that carried a proxy's header (${proxied}): a tunnel or a proxy that rewrites Host, or a client that set it. A proxy is answered only by a name in allowedHosts`
+          : `host: a request for a loopback Host carried a proxy's header (${proxied}): a tunnel or a proxy that rewrites Host, or a client that set it (let through: hostCheck is "log")`);
+      }
+      return enforce ? refuse(res, TUNNEL_ERROR) : handler(req, res);
+    }
     const key = String(host ?? '').slice(0, 80);
     if (!seen.has(key) && seen.size < MAX_LOGGED) {
       seen.add(key);
@@ -96,8 +133,6 @@ export function withHostGuard(handler, allowed, { mode = 'log', log = console.er
         : `host: a request for ${what} is not in allowedHosts (let through: hostCheck is "log")`);
     }
     if (!enforce) return handler(req, res);
-    res.writeHead(421, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff', Connection: 'close' });
-    res.end(JSON.stringify({ error: 'this server does not answer to that Host' }));
-    return undefined;
+    return refuse(res, 'this server does not answer to that Host');
   };
 }

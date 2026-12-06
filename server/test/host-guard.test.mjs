@@ -3,7 +3,9 @@
 // Every host name here is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readAllowedHosts, allowedHostSet, hostAllowed, withHostGuard } from '../lib/host-guard.mjs';
+import { readFile } from 'node:fs/promises';
+import { readAllowedHosts, allowedHostSet, loopbackHostSet, hostAllowed, withHostGuard, TUNNEL_ERROR } from '../lib/host-guard.mjs';
+import { PROXY_HEADERS } from '../lib/proxy-headers.mjs';
 
 const mockRes = () => {
   const res = { statusCode: null, headers: {}, body: '', finished: false };
@@ -105,4 +107,98 @@ test('the log stops at 20 distinct hosts, so a flood of made-up names fills no d
   for (let i = 0; i < 60; i++) await guarded(req(`h${i}.example`), mockRes());
   assert.equal(logged.length, 20);
   assert.equal(reached, 0);
+});
+
+// ---- board aa99cb32: a loopback Host that came through a proxy (a tunnel that rewrites Host) ----
+
+const proxied = (host, headers) => ({ method: 'GET', url: '/api/health', headers: { host, ...headers } });
+const guard = (mode, names = ['mini.example.ts.net']) => {
+  const logged = [];
+  const state = { reached: 0, logged };
+  const handler = (rq, rs) => { state.reached++; rs.writeHead(200, {}); rs.end('ok'); };
+  state.guarded = withHostGuard(handler, allowedHostSet(8322, names), { ...(mode ? { mode } : {}), log: l => logged.push(l), loopback: loopbackHostSet(8322) });
+  return state;
+};
+
+test('the loopback set is this port\'s two spellings, and the allowed set holds it', () => {
+  assert.deepEqual([...loopbackHostSet(8322)], ['127.0.0.1:8322', 'localhost:8322']);
+  for (const h of loopbackHostSet(8399)) assert.ok(allowedHostSet(8399, ['mini.example.ts.net']).has(h));
+  assert.equal(allowedHostSet(8399).has('127.0.0.1:8322'), false, 'another port\'s is not ours');
+});
+
+test('in enforce mode a loopback Host with any proxy header is refused with 421 before a route; without one it passes', async () => {
+  const g = guard('enforce');
+  // Every header a proxy adds, each alone, on both loopback spellings; a present header counts even empty.
+  for (const name of PROXY_HEADERS) {
+    for (const [host, value] of [['127.0.0.1:8322', '203.0.113.9'], ['localhost:8322', ''], ['LOCALHOST:8322', 'x'], [' 127.0.0.1:8322 ', 'x']]) {
+      const res = mockRes();
+      await g.guarded(proxied(host, { [name]: value }), res);
+      assert.equal(res.statusCode, 421, `${name} on ${host}`);
+      assert.deepEqual(JSON.parse(res.body), { error: TUNNEL_ERROR });
+      assert.equal(res.headers['X-Content-Type-Options'], 'nosniff');
+      assert.equal(res.headers.Connection, 'close');
+    }
+  }
+  assert.equal(g.reached, 0, 'none reached a route');
+  // One line for each header name, however many requests, and nothing of the client's in it.
+  assert.equal(g.logged.length, PROXY_HEADERS.length);
+  assert.equal(g.logged[0], "host: refused a request for a loopback Host that carried a proxy's header (forwarded): a tunnel or a proxy that rewrites Host, or a client that set it. A proxy is answered only by a name in allowedHosts");
+  assert.ok(g.logged.every(l => !l.includes('203.0.113.9')), 'the header\'s value is never logged');
+  // A program on this machine sends none of them: it passes, as before.
+  for (const host of ['127.0.0.1:8322', 'localhost:8322']) {
+    const res = mockRes();
+    await g.guarded(proxied(host, { 'user-agent': 'curl/8', 'x-board-token': 'x', origin: 'http://127.0.0.1:8322' }), res);
+    assert.equal(res.statusCode, 200, host);
+  }
+  assert.equal(g.reached, 2);
+});
+
+test('the Serve name with its proxy headers passes: only a loopback Host is held to the rule', async () => {
+  const g = guard('enforce');
+  const serve = { 'x-forwarded-for': '100.64.0.7', 'x-forwarded-host': 'mini.example.ts.net', 'x-forwarded-proto': 'https', 'tailscale-user-login': 'owner@example.com' };
+  for (const host of ['mini.example.ts.net', 'mini.example.ts.net:443']) {
+    const res = mockRes();
+    await g.guarded(proxied(host, serve), res);
+    assert.equal(res.statusCode, 200, host);
+  }
+  assert.equal(g.reached, 2);
+  assert.deepEqual(g.logged, []);
+  // A name in allowedHosts that only looks like loopback is a name: the rule reads the set, not the words.
+  const named = guard('enforce', ['localhost.example.ts.net', 'box.lan:8322']);
+  for (const host of ['localhost.example.ts.net', 'box.lan:8322']) {
+    const res = mockRes();
+    await named.guarded(proxied(host, serve), res);
+    assert.equal(res.statusCode, 200, host);
+  }
+});
+
+test('in log mode the same request is logged once and goes through', async () => {
+  const g = guard(null);
+  for (let i = 0; i < 3; i++) {
+    const res = mockRes();
+    await g.guarded(proxied('127.0.0.1:8322', { 'x-forwarded-for': '203.0.113.9', via: '1.1 relay' }), res);
+    assert.equal(res.statusCode, 200);
+  }
+  assert.equal(g.reached, 3);
+  assert.deepEqual(g.logged, ["host: a request for a loopback Host carried a proxy's header (x-forwarded-for): a tunnel or a proxy that rewrites Host, or a client that set it (let through: hostCheck is \"log\")"]);
+});
+
+test('without the loopback set the guard is the allowlist alone, as before; the proxy lines share the 20-line cap', async () => {
+  const logged = [];
+  let reached = 0;
+  const plain = withHostGuard((rq, rs) => { reached++; rs.writeHead(200, {}); rs.end('ok'); }, allowedHostSet(8322), { mode: 'enforce', log: l => logged.push(l) });
+  const res = mockRes();
+  await plain(proxied('127.0.0.1:8322', { 'x-forwarded-for': '203.0.113.9' }), res);
+  assert.deepEqual([res.statusCode, reached, logged.length], [200, 1, 0]);
+  // Twenty unlisted hosts fill the log's cap; a proxied loopback request after them is still refused, with no line.
+  const g = guard('enforce');
+  for (let i = 0; i < 20; i++) await g.guarded(req(`h${i}.example`), mockRes());
+  const late = mockRes();
+  await g.guarded(proxied('127.0.0.1:8322', { 'x-forwarded-for': '203.0.113.9' }), late);
+  assert.deepEqual([late.statusCode, g.reached, g.logged.length], [421, 0, 20]);
+});
+
+test('server.mjs gives the guard this port\'s loopback set', async () => {
+  const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(src, /\}, allowedHostSet\(PORT, hosts\.names\), \{ mode: hosts\.mode, loopback: loopbackHostSet\(PORT\) \}\);/);
 });

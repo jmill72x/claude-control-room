@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLiveAgents, LIVE_WINDOW_MS, MAX_LIVE } from '../lib/live-agents.mjs';
+import { buildLiveAgents, backgroundLive, LIVE_WINDOW_MS, MAX_LIVE, FUTURE_MAX_MS } from '../lib/live-agents.mjs';
 import { parseTranscript, endsRun } from '../lib/parse-transcript.mjs';
 
 // The live agents panel (war room slice 1). An invented roster, invented runs and
@@ -138,4 +138,72 @@ test('unplaced counts a live subagent run with no meta file, in any session, but
   assert.deepEqual(out.runs, [], 'nothing to show without a meta file');
   assert.equal(out.unplaced, 3, 'the two live ones and the one whose later line keeps it live');
   assert.equal(build([quiet, done]).unplaced, 0);
+});
+
+// ---- board 5057beb8: Ultron's 11-13 lows on the panel ----
+
+test('a line dated more than five minutes ahead is no time at all: it keeps no run live and counts nowhere (L2)', () => {
+  assert.equal(FUTURE_MAX_MS, 5 * MIN);
+  const ahead = ms => ({ ts: NOW + ms, tokens: 900, model: 'claude-haiku-5' });
+  // A quiet run, long past the window, with one request dated next year: not live.
+  const forged = sub({ agentType: 'forge', description: 'Forged' }, [rec(LIVE_WINDOW_MS + MIN, 10), ahead(365 * 24 * 60 * MIN)], { lastLineTs: NOW - LIVE_WINDOW_MS - MIN });
+  assert.deepEqual(build([forged]).runs, []);
+  // The same with only its latest line's time (a tool result) dated ahead.
+  const forgedLine = sub({ agentType: 'forge', description: 'Forged line' }, [rec(LIVE_WINDOW_MS + MIN, 10)], { lastLineTs: NOW + 6 * MIN });
+  assert.deepEqual(build([forgedLine]).runs, []);
+  // Every request dated ahead: no run at all, and not counted as unplaced either.
+  const allAhead = sub(null, [ahead(HOUR_AHEAD)], { lastLineTs: NOW + HOUR_AHEAD });
+  assert.deepEqual([build([allAhead]).runs.length, build([allAhead]).unplaced], [0, 0]);
+  // A run really going: the forged request gives it no start, last, tokens or model.
+  const going = sub({ agentType: 'forge', description: 'Going' }, [rec(2 * MIN, 10), ahead(HOUR_AHEAD)], { lastLineTs: NOW + HOUR_AHEAD });
+  const [run] = build([going]).runs;
+  assert.deepEqual([run.start, run.last, run.tokens, run.model], [NOW - 2 * MIN, NOW - 2 * MIN, 10, 'opus']);
+  // The edge: exactly five minutes ahead is a clock a little fast, and counts; a millisecond more does not.
+  const edge = sub({ agentType: 'forge', description: 'Edge' }, [rec(LIVE_WINDOW_MS + MIN, 10)], { lastLineTs: NOW + FUTURE_MAX_MS });
+  assert.equal(build([edge]).runs[0].last, NOW + FUTURE_MAX_MS);
+  const past = sub({ agentType: 'forge', description: 'Edge' }, [rec(LIVE_WINDOW_MS + MIN, 10)], { lastLineTs: NOW + FUTURE_MAX_MS + 1 });
+  assert.deepEqual(build([past]).runs, []);
+  const edgeRec = sub({ agentType: 'forge', description: 'Edge' }, [rec(LIVE_WINDOW_MS + MIN, 10), ahead(FUTURE_MAX_MS)], { lastLineTs: null });
+  assert.equal(build([edgeRec]).runs[0].tokens, 910);
+  const pastRec = sub({ agentType: 'forge', description: 'Edge' }, [rec(LIVE_WINDOW_MS + MIN, 10), ahead(FUTURE_MAX_MS + 1)], { lastLineTs: null });
+  assert.deepEqual(build([pastRec]).runs, []);
+});
+const HOUR_AHEAD = 60 * MIN;
+
+test('a background child dated more than five minutes ahead keeps no run live (L2)', () => {
+  const t = { background: [{ at: NOW + 6 * MIN }], closed: false, subagent: true, sessionId: 's-lead' };
+  assert.equal(backgroundLive(t, NOW, null), 0);
+  assert.equal(backgroundLive({ ...t, background: [{ at: NOW + FUTURE_MAX_MS }] }, NOW, null), 1, 'the edge counts');
+  assert.equal(backgroundLive({ ...t, background: [{ at: NOW - MIN }, { at: NOW + HOUR_AHEAD }] }, NOW, null), 1, 'only the real one');
+  // Through the panel: ended its turn, wrote nothing for an hour, and its one child is dated tomorrow.
+  const waiting = sub({ agentType: 'forge', description: 'Waiting' }, [rec(60 * MIN, 10)], { ended: true, background: [{ at: NOW + 24 * 60 * MIN }] });
+  assert.deepEqual(build([waiting]).runs, []);
+});
+
+test('past the cap, the lead\'s session\'s runs and the roster\'s come before another session\'s helpers, and the list stays newest first (L4)', () => {
+  // Twenty-two helpers of another terminal, all newer than ours.
+  const theirs = Array.from({ length: MAX_LIVE + 2 }, (_, i) => sub({ agentType: 'general-purpose', description: `theirs ${i}` }, [rec(MIN + i * 1e3, 1)], { sessionId: 's-other', filePath: `/home/someone/p/s-other/subagents/agent-t${i}.jsonl` }));
+  // Ours, all older: a roster agent's run in the lead's session, a helper in the lead's
+  // session, a roster agent's run in another session, and a direct roster run.
+  const inLead = sub({ agentType: 'forge', description: 'ours: roster in lead' }, [rec(10 * MIN, 1)], { filePath: '/home/someone/p/s-lead/subagents/agent-o1.jsonl' });
+  const helper = sub({ agentType: 'general-purpose', description: 'ours: helper in lead' }, [rec(11 * MIN, 1)], { filePath: '/home/someone/p/s-lead/subagents/agent-o2.jsonl' });
+  const rosterElsewhere = sub({ agentType: 'quill', description: 'ours: roster elsewhere' }, [rec(12 * MIN, 1)], { sessionId: 's-other', filePath: '/home/someone/p/s-other/subagents/agent-o3.jsonl' });
+  const direct = { sessionId: 's-d', subagent: false, meta: null, agentSetting: 'quill', agentName: null, records: [rec(13 * MIN, 70)], lastLineTs: NOW - MIN, ended: false, filePath: '/home/someone/p/s-d.jsonl' };
+  const out = build([...theirs, inLead, helper, rosterElsewhere, direct]);
+  assert.equal(out.runs.length, MAX_LIVE);
+  assert.equal(out.more, 6);
+  const tasks = out.runs.map(r => r.task ?? 'direct');
+  for (const ours of ['ours: roster in lead', 'ours: helper in lead', 'ours: roster elsewhere', 'direct']) assert.ok(tasks.includes(ours), ours);
+  // The other sixteen are the newest of theirs, and the whole list is newest first.
+  assert.deepEqual(tasks.slice(0, MAX_LIVE - 4), Array.from({ length: MAX_LIVE - 4 }, (_, i) => `theirs ${i}`));
+  assert.deepEqual(out.runs.map(r => r.start), out.runs.map(r => r.start).sort((a, b) => b - a));
+  // No private mark of the choice reaches the page.
+  assert.deepEqual(Object.keys(out.runs.at(-1)).sort(), ['agent', 'direct', 'id', 'last', 'model', 'session', 'start', 'stoppable', 'task', 'tokens', 'type']);
+  // More of ours than fit: the newest of ours, none of theirs.
+  const manyOurs = Array.from({ length: MAX_LIVE + 1 }, (_, i) => sub({ agentType: 'forge', description: `ours ${i}` }, [rec(5 * MIN + i * 1e3, 1)], { filePath: `/home/someone/p/s-lead/subagents/agent-m${i}.jsonl` }));
+  const full = build([...theirs, ...manyOurs]);
+  assert.deepEqual(full.runs.map(r => r.task), Array.from({ length: MAX_LIVE }, (_, i) => `ours ${i}`));
+  // At the cap or under it nothing is reordered: plain newest first.
+  const few = build([...theirs.slice(0, 3), inLead]);
+  assert.deepEqual(few.runs.map(r => r.task), ['theirs 0', 'theirs 1', 'theirs 2', 'ours: roster in lead']);
 });

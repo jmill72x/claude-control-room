@@ -142,7 +142,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
 export function Waiting({ board, payload, roster, now, state, setState, onOpenItem, onChanged }) {
   const cards = waitingCards({
     items: board.todos, today: localToday(new Date(now)), roster, toPushEnv: payload?.toPush,
-    alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, loops: payload?.loops, now
+    alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, approvalWaits: payload?.approvalWaits ?? null, loops: payload?.loops, now
   });
   const view = waitingView(cards, { filter: state.filter, all: state.all });
   const loading = !board.loaded;

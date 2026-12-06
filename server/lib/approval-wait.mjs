@@ -556,10 +556,21 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
 
 // data/approval-waits.json (0600, written each minute): what the jarvis repo's answer
 // watch reads to name a card in its alert. Labels, roster names and times only.
-export function fileView(waits, now) {
+// `card` (board e4ff133c): whether the Chat tab can take the answer for that wait now
+// (`hasCard(w)`, the reminders' own test: an open card there that offers Allow), so the
+// answer watch can name the chat only while that is true, as the reminder push does; its
+// words always named it. True or false, never left out; a test that throws, or none
+// given, is false: the words then send nobody to a card that isn't there. The version
+// stays 1: the reader takes the fields it knows, and one from before this reads the file
+// as it did.
+export function fileView(waits, now, { hasCard = null } = {}) {
+  const card = w => {
+    if (typeof hasCard !== 'function') return false;
+    try { return hasCard(w) === true; } catch { return false; }
+  };
   return {
     version: FILE_VERSION,
     at: now,
-    waits: (Array.isArray(waits) ? waits : []).map(w => ({ who: w.who, run: w.run, tool: w.tool, since: w.since, own: w.own }))
+    waits: (Array.isArray(waits) ? waits : []).map(w => ({ who: w.who, run: w.run, tool: w.tool, since: w.since, own: w.own, card: card(w) }))
   };
 }

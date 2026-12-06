@@ -834,7 +834,7 @@ test('the events: an ask and a result are alerted, in one line each', () => {
 
 test('server.mjs: the restart is made with the stop\'s passkeys, the chat folder, the kill file and the chat\'s events, and served by the chat router; it spawns nothing itself', async () => {
   const src = (await readFile(join(HERE, '..', 'server.mjs'), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
-  assert.match(src, /const recover = createRecover\(\{ home: homedir\(\), dir: chatDir, stepUp, enabled: recoverSettings\.on, killed: \(\) => existsSync\(recoverOffPath\), onEvent: chatEvents, health: \(\) => leadHealth\(cache\.get\('health'\), leadName\), liveAgents: \(\) => cache\.get\('sessions', Date\.now\(\)\), roster \}\);/);
+  assert.match(src, /const recover = createRecover\(\{ home: homedir\(\), dir: chatDir, stepUp, enabled: recoverSettings\.on, killed: \(\) => existsSync\(recoverOffPath\), onEvent: chatEvents, health: \(\) => leadHealth\(cache\.get\('health'\), leadName\), liveAgents: \(\) => cache\.get\('sessions', Date\.now\(\)\), roster, approvalWaits: \(\) => pageApprovalWaits\(Date\.now\(\)\) \}\);/);
   // The lead's name is the roster's first agent's, as on the page, and is set before the restart is made.
   assert.ok(src.indexOf('const leadName = roster.agents[0]?.name ?? null;') > -1 && src.indexOf('const leadName = roster.agents[0]?.name ?? null;') < src.indexOf('const recover = createRecover('));
   assert.match(src, /const recoverOffPath = join\(stateDir, RECOVER_KILL_FILE\);/);
@@ -1067,6 +1067,59 @@ test('runs not seen (the panel stale, missing, or its read throwing): the confir
     const bare = createRecover({ home: HOME, dir: env.chatDir, stepUp: env.stepUp, enabled: true, log: () => {} });
     assert.deepEqual(bare.view().agents, { known: false, runs: [] });
     bare.stop();
+  } finally { await env.close(); }
+});
+
+// ---- a run stuck on an approval card is at risk too (board 2b012916) ----
+
+test('runsAtRisk: a card wait with a row is a run, though it left the live list; a live row it names is marked waiting; a wait with no row adds none', () => {
+  const D = 'd4d4d4d4d4d4d4d4';
+  // The page's approval waits (lib/approval-wait.mjs, pageWaits): who, run, tool, since, row, chat.
+  const wait = (row, over = {}) => ({ who: 'Jarvis', run: 'Ultron', tool: 'Bash', since: 500, row, chat: true, ...over });
+  // Stuck for hours: not on the live list, named by its wait.
+  assert.deepEqual(runsAtRisk(panel([]), ROSTER, [wait(A)]), { known: true, runs: [{ id: A, name: 'Ultron', last: 500, waiting: 500 }] });
+  // Still on the live list (its first 15 minutes): the same run once, marked.
+  assert.deepEqual(runsAtRisk(panel([liveRow(A)]), ROSTER, [wait(A, { since: 1800 })]), { known: true, runs: [{ id: A, name: 'Vision', last: 2000, waiting: 1800 }] });
+  // Beside other live runs, after them.
+  assert.deepEqual(runsAtRisk(panel([liveRow(A), liveRow(B, { agent: 'ultron', type: 'ultron' })]), ROSTER, [wait(D, { run: 'a subagent' })]).runs,
+    [{ id: A, name: 'Vision', last: 2000 }, { id: B, name: 'Ultron', last: 2000 }, { id: D, name: 'subagent', last: 500, waiting: 500 }]);
+  // Two waits on one run: one run, the older card's time, whichever comes first.
+  assert.deepEqual(runsAtRisk(panel([]), ROSTER, [wait(A, { since: 900 }), wait(A, { since: 400 })]).runs, [{ id: A, name: 'Ultron', last: 900, waiting: 400 }]);
+  assert.deepEqual(runsAtRisk(panel([liveRow(A)]), ROSTER, [wait(A, { since: 400 }), wait(A, { since: 900 })]).runs, [{ id: A, name: 'Vision', last: 2000, waiting: 400 }]);
+  // No row (the lead's own prompt, a card two runs may be, another session's wait): no run.
+  for (const row of [null, undefined, '', 'not-a-hash', 7, `${A}0`]) assert.deepEqual(runsAtRisk(panel([]), ROSTER, [wait(row)]).runs, [], String(row));
+  // A wait with no time, or that is no wait, adds none.
+  for (const bad of [wait(A, { since: null }), wait(A, { since: 'x' }), null, 'x', []]) assert.deepEqual(runsAtRisk(panel([]), ROSTER, [bad]).runs, []);
+  // The name is the wait's roster name only when it is plain words; anything else is "subagent".
+  for (const run of [null, undefined, 7, '', 'a subagent', `Ul${String.fromCodePoint(0x202e)}tron`, 'x'.repeat(41), '<b>']) {
+    assert.equal(runsAtRisk(panel([]), ROSTER, [wait(A, { run })]).runs[0].name, 'subagent', String(run));
+  }
+  // The confirm must name it like any run.
+  assert.deepEqual(missingConfirm(runsAtRisk(panel([]), ROSTER, [wait(A)]), []), [A]);
+  assert.deepEqual(missingConfirm(runsAtRisk(panel([]), ROSTER, [wait(A)]), [A]), []);
+  // No waits given (a caller from before this) is the live list alone; an empty list too.
+  assert.deepEqual(runsAtRisk(panel([liveRow(A)]), ROSTER, null), runsAtRisk(panel([liveRow(A)]), ROSTER));
+  assert.deepEqual(runsAtRisk(panel([liveRow(A)]), ROSTER, []), { known: true, runs: [{ id: A, name: 'Vision', last: 2000 }] });
+  // Waits that are no list: the stuck runs can't be seen, so not known.
+  for (const odd of ['none', {}, 0, false]) assert.equal(runsAtRisk(panel([]), ROSTER, odd).known, false, String(odd));
+  // And a panel not known stays not known, the stuck run still listed.
+  assert.deepEqual(runsAtRisk(panel([], { status: 'stale' }), ROSTER, [wait(A)]), { known: false, runs: [{ id: A, name: 'Ultron', last: 500, waiting: 500 }] });
+});
+
+test('the restart sheet: a run stuck on a card is listed and must be named, with nothing on the live list; a waits read that throws asks for UNSEEN', async () => {
+  const env = await setup();
+  try {
+    let waits = [{ who: 'Jarvis', run: 'Ultron', tool: 'Bash', since: 500, row: A, chat: false }];
+    const r = env.makeRecover({ approvalWaits: () => waits });
+    assert.deepEqual(r.view().agents, { known: true, runs: [{ id: A, name: 'Ultron', last: 500, waiting: 500 }] });
+    waits = [];
+    assert.deepEqual(r.view().agents, { known: true, runs: [] });
+    r.stop();
+    const throwing = env.makeRecover({ approvalWaits: () => { throw new Error('boom'); } });
+    assert.deepEqual(throwing.view().agents, { known: false, runs: [] });
+    throwing.stop();
+    // Made with no waits (as before this): the live list alone, known.
+    assert.deepEqual(env.makeRecover().view().agents, { known: true, runs: [] });
   } finally { await env.close(); }
 });
 

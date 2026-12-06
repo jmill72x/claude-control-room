@@ -187,6 +187,13 @@ test('run names: a quiet run is marked as the live pane marks it; a long list is
   // A run waiting on its own background commands says so, as the Now tab does (board 0929e4a8).
   assert.equal(runNames([{ name: 'Vision', last: T0 - 12 * MIN, background: 1 }, { name: 'Forge', last: T0 - 6 * MIN, background: 3 }, { name: 'Ultron', last: T0 - 30e3, background: 1 }], T0),
     'Vision (waiting on a command 12 min), Forge (waiting on 3 commands 6 min), Ultron');
+  // A run stuck on an approval card says so, from its card's time, whatever else it is (board 2b012916):
+  // long gone from the live list, in its first minute, or with a background command of its own.
+  assert.equal(runNames([{ name: 'Ultron', last: T0 - 9 * 60 * MIN, waiting: T0 - 9 * 60 * MIN }, { name: 'Vision', last: T0 - 30e3, waiting: T0 - 40e3 }, { name: 'Forge', last: T0 - 6 * MIN, background: 1, waiting: T0 - 5 * MIN }], T0),
+    'Ultron (waiting on your OK 9 h 00 min), Vision (waiting on your OK 40 s), Forge (waiting on your OK 5 min)');
+  for (const waiting of [null, undefined, 'x', NaN]) assert.equal(runNames([{ name: 'Vision', last: T0 - 6 * MIN, waiting }], T0), 'Vision (quiet 6 min)', String(waiting));
+  assert.equal(runsWarning(status({ agents: { known: true, runs: [{ id: 'a1a1a1a1a1a1a1a1', name: 'Ultron', last: T0 - 9 * 60 * MIN, waiting: T0 - 9 * 60 * MIN }] } }), T0).text,
+    '1 agent run is going (Ultron (waiting on your OK 9 h 00 min)). Restarting stops it.');
   const many = Array.from({ length: RUN_NAMES_SHOWN + 2 }, (_, i) => ({ name: `A${i}` }));
   assert.equal(runNames(many, T0), 'A0, A1, A2, A3, A4, A5 and 2 more');
   assert.equal(RUN_NAMES_SHOWN, 6);

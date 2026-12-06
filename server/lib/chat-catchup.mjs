@@ -39,7 +39,9 @@ export const CHANNEL_CONTENT_MAX = 8000;    // the channel's cap on the whole ca
 export const CATCHUP_CHARS = 7600;          // the room used here: under the channel's cap, with slack
 export const HEADER_RESERVE = 200;          // the channel's header line (about 117 code points today)
 
-const BREAKS = new Set(['\n', '\r', ' ', ' ']);
+// The line and paragraph separators are built from their code points: typed, they are
+// characters nobody can see in the source.
+const BREAKS = new Set(['\n', '\r', String.fromCodePoint(0x2028), String.fromCodePoint(0x2029)]);
 const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
 
 // An upper bound on the code points `s` takes in the channel's catch-up text.
