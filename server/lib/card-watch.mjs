@@ -55,6 +55,17 @@
 //   known now: it holds every card for as long as cards are open.
 // - A line still being written (no '\n' yet) is kept and read whole next time.
 //
+// A hold that stands is told (board d057ed73, Ultron's 12-05 L6). Most holds end by
+// themselves at the next sessions pass. One kind does not: a link or a special file where
+// a session folder, a subagents folder or a transcript of the lead's should be holds every
+// card for as long as it is there, and the fast close is then off with one log line a
+// spell of open cards to show for it. So when such a hold is seen at two looks
+// HOLD_TELL_MS or more apart with no look between them that found it gone, `onHeld({ since,
+// at })` is called, once until a look finds it gone (server.mjs makes one alert a day of
+// it: createHoldAlert, below). A look happens only while a card is open, so `since` is
+// the first look that saw it, not when the link was made. Cards still close at the minute
+// pass all the while; what is lost is the seconds.
+//
 // Cost: nothing while no card is open (it forgets every file then). With a card open, one
 // readdir per current lead session and an lstat per file each time; only files with new
 // bytes are opened, only those bytes read (at most TICK_READ_MAX over all files in one
@@ -80,6 +91,8 @@ export const SUBAGENT_FILES_MAX = 500;
 export const TRACK_OPEN_MAX = 200;
 // Answered calls kept a thread, newest first (only the ones in an open card's window are kept).
 export const DONE_MAX = 200;
+// A standing hold (a link or a special file) is told once it has been seen this long.
+export const HOLD_TELL_MS = 5 * 60e3;
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const AGENT_FILE = /^agent-[^/]+\.jsonl$/;
@@ -206,10 +219,20 @@ export const mayMatter = line => line.includes('"assistant"') || line.includes('
 // or null; `known(path)` whether that pass read a file at all. `closeAnswered(ids)` closes
 // the cards (answered-elsewhere's). `readMax` and `lineMax` are TICK_READ_MAX and LINE_MAX
 // (smaller in tests). Answers { tick, start, stop, size, calls }.
-export function createCardWatch({ store, leads = () => [], seedFor = () => null, known = () => false, closeAnswered = () => 0, now = () => Date.now(), log = console.log, fs = realFs, everyMs = WATCH_EVERY_MS, readMax = TICK_READ_MAX, lineMax = LINE_MAX } = {}) {
+export function createCardWatch({ store, leads = () => [], seedFor = () => null, known = () => false, closeAnswered = () => 0, now = () => Date.now(), log = console.log, fs = realFs, everyMs = WATCH_EVERY_MS, readMax = TICK_READ_MAX, lineMax = LINE_MAX, onHeld = null, holdTellMs = HOLD_TELL_MS } = {}) {
   const files = new Map();   // path -> { tail, uses }
   const broken = new Map();  // path -> { ino, at }: a line over lineMax read up to `at`
   let lost = false;          // a file read before and lost since: held until no card is open
+  // The standing hold (a link or a special file): the first look that saw it, and whether
+  // it was told. Kept across spells with no card (nothing is looked at then).
+  let heldSince = null, heldTold = false;
+  const standing = at => {
+    if (heldSince === null) heldSince = at;
+    if (heldTold || at - heldSince < holdTellMs) return;
+    heldTold = true;
+    if (typeof onHeld !== 'function') return;
+    try { Promise.resolve(onHeld({ since: heldSince, at })).catch(() => {}); } catch { /* a listener never fails a look */ }
+  };
   const forget = () => { files.clear(); broken.clear(); lost = false; };
   const said = new Set();
   let running = false, timer = null;
@@ -237,7 +260,8 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
     // `hold`: something could not be read as it should, so what it holds is not known (it
     // could be an open call of any age): no card is judged this time. `budget`: the bytes
     // this tick may still read.
-    const run = { hold: false, budget: readMax };
+    // `standing`: one of the holds is a link or a special file, which no pass ends.
+    const run = { hold: false, budget: readMax, standing: false };
     const seen = new Set();
 
     let sessions = [];
@@ -271,6 +295,7 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
           if (st === null || !st.isDirectory()) {
             plain = false;
             run.hold = true;
+            if (st !== null) run.standing = true;
             say(`link:${d}`, st === null
               ? `card-watch: a session folder of the lead's could not be looked at (${code}); open cards wait for the sessions pass`
               : 'card-watch: a session folder of the lead\'s is not a plain folder (a link or a file); open cards wait for the sessions pass');
@@ -309,9 +334,12 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
         // opened here, and its own time says nothing of what it points to: it holds every
         // card while it is there, whatever its age (board 237a2e15, Ultron's L3; it was
         // passed over without a word).
-        else if (st && !st.isFile()) { run.hold = true; say('oddnew', 'card-watch: a transcript in the lead\'s project folder that the sessions pass has not read is not a plain file (a link or a special file); open cards wait for that pass'); }
+        else if (st && !st.isFile()) { run.hold = true; run.standing = true; say('oddnew', 'card-watch: a transcript in the lead\'s project folder that the sessions pass has not read is not a plain file (a link or a special file); open cards wait for that pass'); }
       }
     }
+
+    if (run.standing) standing(readAt);
+    else { heldSince = null; heldTold = false; }
 
     const answered = new Set();
     if (!run.hold) {
@@ -346,7 +374,7 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
       // what it holds is not known either (board 8d73e1dd, Ultron's L2): it holds every
       // card while it is there. One never read and gone is no file: nothing to hold.
       if (f) { files.delete(path); lost = true; }
-      if (st) { run.hold = true; say(`odd:${path}`, 'card-watch: a transcript of the lead\'s is not a regular file (a symlink or a special file); open cards wait for the sessions pass'); }
+      if (st) { run.hold = true; run.standing = true; say(`odd:${path}`, 'card-watch: a transcript of the lead\'s is not a regular file (a symlink or a special file); open cards wait for the sessions pass'); }
       return;
     }
     if (!f) {
@@ -397,8 +425,38 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
     timer.unref?.();
   }
   function stop() { if (timer !== null) { clearInterval(timer); timer = null; } }
-  // How many files it follows, and how many calls it keeps (open and answered).
-  return { tick, start, stop, size: () => files.size, calls: () => [...files.values()].reduce((n, f) => n + f.uses.size, 0) };
+  // How many files it follows, and how many calls it keeps (open and answered); `held()`
+  // is the standing hold as the last look left it ({ since, told }), or null.
+  return { tick, start, stop, size: () => files.size, calls: () => [...files.values()].reduce((n, f) => n + f.uses.size, 0), held: () => (heldSince === null ? null : { since: heldSince, told: heldTold }) };
+}
+
+// ---- the standing hold's alert (server.mjs) ----
+
+// One alert a day at most (`everyMs`), in fixed words: whole minutes and nothing else of
+// the hold's (no path: the log's card-watch: line says which kind of thing it is, and
+// names no path either). `send(words)` sends it; one that throws still uses the day, is
+// said in the log once until one works, and is answered as `failed`.
+export const HOLD_ALERT_EVERY_MS = 24 * 60 * 60 * 1000;
+export function holdAlertWords(since, at) {
+  const mins = Number.isFinite(since) && Number.isFinite(at) ? Math.min(99999, Math.max(0, Math.floor((at - since) / 60e3))) : 0;
+  return `The Control Room's fast close of approval cards is off, first seen ${mins} min ago: a link or a special file sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away ends this. Said at most once a day.`;
+}
+export function createHoldAlert({ send, clock = () => Date.now(), everyMs = HOLD_ALERT_EVERY_MS, log = console.error }) {
+  let lastAt = null, failedSaid = false;
+  return async function onHeld({ since, at } = {}) {
+    const now = clock();
+    if (lastAt !== null && now - lastAt < everyMs) return { sent: false, reason: 'held' };
+    lastAt = now;
+    try {
+      await send(holdAlertWords(since, at));
+    } catch (err) {
+      if (!failedSaid) log(`card-watch: the alert for a standing hold failed (${err?.code ?? err?.name ?? 'error'}); the card-watch: lines are still logged`);
+      failedSaid = true;
+      return { sent: false, reason: 'failed' };
+    }
+    failedSaid = false;
+    return { sent: true };
+  };
 }
 
 // ---- from the sessions pass (server.mjs) ----

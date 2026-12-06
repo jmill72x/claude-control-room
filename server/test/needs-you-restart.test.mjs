@@ -242,7 +242,7 @@ test('server.mjs: the last snapshot is read before the sessions pass, put back a
   assert.match(src, /onChange: \(\) => \{ void saveWaits\(\); \}/);
   const pass = src.slice(src.indexOf("registry.register('sessions'"), src.indexOf("registry.register('board'"));
   const restore = pass.indexOf('needsYou.restore(priorWaits, STARTED_AT, now)');
-  assert.ok(restore > pass.indexOf('threadsNow = threadTimes(transcripts);'));
+  assert.ok(restore > pass.indexOf('threadsNow = threadTimes(transcripts, now);'));
   assert.ok(restore < pass.indexOf('needsYou.confirm(threadsNow, now)'), 'judged by the same pass');
   assert.match(pass.slice(restore), /^needsYou\.restore\(priorWaits, STARTED_AT, now\);\n\s*priorWaits = null;/);
   assert.match(pass, /\n  if \(priorWaits !== null\) \{\n    const back = needsYou\.restore\(/, 'once, at the first pass');

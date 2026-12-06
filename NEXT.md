@@ -7819,9 +7819,10 @@ expected until the key goes after 2026-12-18); the usage panel's alert strip unc
 to /api/ingest/needs-you from this machine. …"), so make that check once and expect the
 post.
 
-## 78. The Control Room lows bundle (board c2bbb2a1, P3, 21 items folded in on 12-02; and board 8ba7011b, which had landed; staged 2026-12-05 on `jos/lows2-1205`, off main 14d5983)
+## 78. The Control Room lows bundle (board c2bbb2a1, P3, 21 items folded in on 12-02; and board 8ba7011b, which had landed; merged as main 627d888, 2026-12-05; built on `jos/lows2-1205`; live at the next Control Room restart; Ultron GO, his nine lows are §79)
 
-Worktree `~/Projects/.worktrees/ccr-lows2-1205`, not committed, not reviewed. Server, page
+Built in the worktree `~/Projects/.worktrees/ccr-lows2-1205` (it can go once Jarvis
+confirms). Server, page
 and mod. Fifteen of the bundle's twenty-one are built or closed here, one was already
 done, and five are left with the reason each (the table at the end). Board 8ba7011b
 ("Control Room lows staged on jos/lows-1126") needed nothing: that branch is main acdcef6
@@ -7919,7 +7920,7 @@ started since; §53's header says so now.
   direction characters typed as themselves, and `lib/chat-catchup.mjs` the line and
   paragraph separators: invisible in the source. Both are built from code points now;
   what they match is unchanged (chat and catch-up tests as before). `test/chat.test.mjs`
-  lines 305-306 still hold two as test data (left).
+  lines 305-306 still held two as test data; §79 builds those from code points too.
 
 **Choices to defend.**
 (1) L5 sends hashes, not a bare count: the page, the mod and the restart warning all
@@ -8004,3 +8005,158 @@ payload as before. After the restart, in the log: the start lines as before; no
 loopback Host …` line only if something sends one. One check changes: a request through
 Serve with `-H 'Host: 127.0.0.1:8322'` added now answers 421, not 403. The mod is live at
 the merge itself (a session reloads its hooks when a file changes).
+
+## 79. Ultron's nine 12-05 lows on §78, the board's size against its cap, and two characters in a test (board d057ed73, P3; staged 2026-12-06 on `jos/lows3-1206`, off main 627d888)
+
+Worktree `~/Projects/.worktrees/ccr-lows3-1206`, not committed, not reviewed. Server
+only: no page file and no mod file changed. Ultron's GO on `jos/lows2-1205` (§78, main
+627d888) left nine lows, 0 high and 0 medium. All nine are built here, with the two
+other things board d057ed73 names that needed no design first.
+
+**What changed, low by low** (L1 to L9 are his labels).
+
+- **L1, a refused tunnel request is told, and has its own count.** `lib/host-guard.mjs`
+  keeps the proxy lines in a set of their own, keyed by a header's name (one of a fixed
+  list, so the list is their bound): 20 made-up Hosts no longer use up the lines a
+  tunnel's first request would have had. Each such request is handed to `onProxied`, and
+  `lib/tunnel-alert.mjs` makes one alert a day of it for each kind (a loopback Host with
+  a proxy's header; a Funnel request): #pepper the fixed words with the header's name,
+  ntfy the new fixed title `Proxied request on the local port`. Never a header's value,
+  a Host, an address or a path. The guard waits for none of it.
+- **L2, a longer header list, and a Funnel rule.** `lib/proxy-headers.mjs` names 27
+  headers (11 before): his six (`cf-connecting-ip`, `cf-ray`, `cdn-loop`,
+  `x-forwarded-port`, `x-forwarded-server`, `true-client-ip`) and ten of the same kind
+  (`cf-visitor`, `cf-ipcountry`, `x-forwarded-scheme`, `x-forwarded-ssl`,
+  `x-original-forwarded-for`, `x-original-host`, `x-client-ip`, `fly-client-ip`,
+  `fastly-client-ip`, `x-envoy-external-address`). A request that carries
+  `tailscale-funnel-request` is refused with 421 under `hostCheck: "enforce"` whatever
+  its Host, with a line and an alert of its own; under `"log"` it is logged and served.
+  The list also feeds the local-alert routes and the board refusal's log hint, which
+  get the longer list with it.
+- **L3, no path in a failed panel's error.** `cache.mjs`'s `fail`, which every
+  collector's error passes, keeps the text through `lib/page-error.mjs`: anything that
+  reads as a path becomes `(a path)`, on one line, 300 characters at most. The sessions
+  collector's own throw is fixed words, with the roots in `logDetail`. The whole text
+  goes to the service log from `collectors/registry.mjs`, only when the page did not get
+  it whole: the same text once an hour, six lines an hour a collector. README,
+  Architecture.
+- **L4, the two "could not read" lists are salted.** `pathIds(list, salt)` in
+  `lib/path-id.mjs`; `server.mjs` makes 16 random bytes at the start and keeps them
+  nowhere. A row's id and a recent session's id are not salted (the lead recomputes the
+  row's).
+- **L5, a run a card names with no row makes the Restart sheet's list not known.**
+  `runsAtRisk` (`lib/jarvis-recover.mjs`): a wait in the lead's session with `run` set
+  and no row. The sheet then asks for the "could not be seen" confirm.
+- **L6, a standing hold on the fast close is told.** `lib/card-watch.mjs`: a link or a
+  special file where a session folder, a subagents folder or a transcript of the lead's
+  should be, seen at two looks five minutes or more apart with none between that found
+  it gone, calls `onHeld` once; `createHoldAlert` makes one alert a day of it (#pepper
+  fixed words with whole minutes; ntfy `Approval cards closing slowly`, low priority).
+  The watch also answers `held()`. Not in the health panel: that would be a page change
+  for a state that should never last.
+- **L7, a line dated ahead is no time for the threads either.** `threadTimes`
+  (`lib/approval-wait.mjs`), `runIds` and `endedThreads` (`lib/live-agents.mjs`) pass
+  over anything dated more than `FUTURE_MAX_MS` (5 minutes) past the sessions pass's own
+  clock. `endedThreads` was not on his list; a stop dated next year put a thread past
+  its card the same way, so it has the rule too.
+- **L8, a marker that can't be kept is an event while a token is on.** `marker-failed`
+  in `lib/board-token.mjs`, once a spell, told under the name `board-token-broken`
+  (`lib/events.mjs`), in its own words. The two false tellings he lists (a marker
+  planted while the token is off; one edited while the server runs) are accepted and
+  written down in the module and the README: each needs a write inside the 0700 state
+  folder, and each costs one event, never a wrong answer to a write.
+- **L9, at most four refused writes wait on their bodies at once.** `routes.mjs`,
+  `REFUSED_DRAINS_MAX`; a fifth is answered at once. The stale comment on the guard is
+  rewritten.
+- **The board's size is measured as the cap measures it** (from the board item, not
+  Ultron's list). The `board` panel's `bytes` is now `bodySize()` (`todos.mjs`): the
+  list as compact JSON, which is what the page and the lead's write tool send. It was
+  the indented file's length, some 6% more, so on 2026-12-05 the alert said 102% of a
+  cap the board still fitted under (96%). Read from the file, never through the board's
+  own read (which can seed a missing board); one stat a minute, one read when the file
+  changed.
+- **The two direction characters in `test/chat.test.mjs`** (lines 305-306) are built
+  from their code points. The file's three remaining hidden characters are emoji
+  joiners inside emoji, which is what those tests are about.
+
+**Choices to defend.**
+(1) The tunnel alert goes to #pepper and ntfy, not to the lead as an event: a new event
+name would read `event="unknown"` in the lead's channel until a channel release, and
+this alert is for the owner. (2) The Funnel rule has no setting of its own and no
+log-only day: it follows `hostCheck`, live is "enforce", and nothing here uses Funnel
+(the Serve status Ultron read on 12-05 shows one handler, a proxy). If Funnel were ever
+wanted, the rule would have to go first. (3) The longer header list also tightens the
+local-alert routes; no local caller sends any of the 27 (the list's test names what a
+local program and a browser do send, and none is on it). (4) L3 cleans by pattern, at
+the one choke point, and keeps the words, where Ultron's note said "fixed words": a
+panel's error is how the page says why it is unavailable (a timed-out `/usage`, a
+missing sign-in), and fixed words for every collector would lose that. The one error he
+named is fixed words. What a pattern can miss: a bare path with a space in it is cut at
+the space, and its tail stays. (5) L5 holds only for the lead's session (`who` is the
+lead's roster name). A wait in a session with no name yet is left out, as before: the
+live list's own `unplaced` count covers a fresh session's runs. (6) L6's "five minutes"
+is between two looks, and a look happens only while a card is open: a link that sits
+through an hour with no card is told at the first card after it, not before. (7) L8
+tells under an existing event name, so the lead's channel needs only the one name it
+already lacks. (8) L9's cap is per handler, four: the writers the wait is for come one
+at a time.
+
+**Not built** (each stays on the board, in d057ed73).
+
+| Item | Why not here |
+|---|---|
+| 11f65441 and 237a2e15 L2, d5aaa1cf's watch half | As in §78: one observed `/clear`, or Ultron's read of the holds-only design. His 12-05 answer: acceptable in principle, if the hold lapses when the process is gone and checks `procStart`. Not built before he reads a design. |
+| 2804029b, f4946829, 9ad847ce | The parser change and a replay over real transcripts (§78). |
+| 0d6ff782, 9ac75537 | Nobody asked for other limit steps; the pace line is Safari's and the mod harness's. |
+| The lead's channel learns `board-token-broken`; `answer_watch.py` reads the file's `card` field | The lead's repo. The channel's `EVENT_NAMES` needs `board-token-broken` (it already lacks it since §78; the marker's event uses the same name). `answer_watch.py` can read `card` (true: the Chat tab can take the answer now) from each wait in `data/approval-waits.json` to pick its words; the file's version is still 1. |
+
+**Not verified.**
+- No server was started and nothing live was touched. The Funnel rule, the alerts, the
+  salt and the drain cap are proven on handlers and temp folders, not on the running
+  service.
+- Which `Host` and headers Tailscale Serve puts on the wire was not captured (Ultron's
+  12-05 note stands: inferred from the code and the daily chat use).
+- The mod harness (`claude plugin test` in `mod/`, 75 tests by its README) was not run:
+  the agent fence refuses it to a subagent, as on 12-05. No file under `mod/` changed
+  here, so its result is main's; `server/test/mod-lows.test.mjs`, which draws the pane
+  outside the harness, passes in the server suite. Jarvis can run it in the worktree.
+- The service log's mode (0644, Ultron's L3 note) is the LaunchAgent's, not this
+  repo's: the paths now go there on a failure, as the unreadable ones have since §78.
+
+**Verified** (2026-12-06, in the worktree).
+- `cd server && npm test`: 2,373 of 2,373 (main 2,339; 34 new), the same under
+  `TZ=Asia/Tokyo` and under `umask 077`. `cd web && npm test`: 432 of 432, the same
+  under `TZ=Asia/Tokyo` (no page file changed). Run after the last code change.
+- Mutations over a scratch copy, one exact replacement each, every one of the 17 test
+  files' no-op baselines passing: 115, all 115 caught. Not run, as equivalent: the
+  guard's `typeof onProxied` check alone (the call sits in a `try`), and cleaning after
+  the cut in `pageErrorText` (either order leaves no path).
+- Over real sockets, a scratch server on 127.0.0.1:8399 with the guard and the alert
+  and nothing else (allowlist `mini.example.ts.net`, enforce): a plain local request
+  200; `X-Forwarded-For` on the loopback Host 421, one log line, one alert; `CF-Ray`
+  421, its own line, no second alert; the Serve name with Serve's headers 200; the same
+  with `Tailscale-Funnel-Request` 421, a line and an alert of its own; an unlisted Host
+  421. Stopped by its own pid; nothing left listening.
+- Read-only, on the live server: no panel carries an error now, so the cleaning shows
+  nothing there today; and the board (below).
+- `node --check server/server.mjs`, and every name it imports from the modules touched
+  here is exported. `oxlint` on the changed files: the eight warnings it prints are
+  main's (the same eight there), none new. A scan of the changed and new code files for
+  hidden characters: none but the three emoji joiners in `test/chat.test.mjs`.
+
+**Found on the way, for Jarvis and Jeff** (not this branch's to fix). The live board,
+read 2026-12-06 by GET: 1,081 items (260 open, 821 done), 1,025,681 bytes as a body,
+which is **97.8% of the 1 MiB save cap, about 22 KB of room**; the file is 1,090,990
+(104% by the old measure). A PUT past the cap is refused whole. The archive is on at 30
+days; §52's open choice stands (archive at 14 days, or raise the cap), and it is close.
+
+**Go-live (after C&P).** One Control Room restart, with no agent runs going; no web
+build. It also brings §78 live if that restart has not happened yet. After it, in the
+log: the start lines as before, and nothing new unless something happens (`host: …
+Tailscale Funnel …`, `collector: … failed, and the page got its error without the paths
+…`, `card-watch: …`). Three harmless checks, the first two Ultron's from §78:
+`curl http://127.0.0.1:8322/api/health` answers 200; the same with
+`-H 'X-Forwarded-For: 192.0.2.1'` answers 421, and now also posts one #pepper alert
+("refused a request for its loopback Host …"), so say so before running it; and the
+board alert's percent is about six points lower than before (the panel now measures
+the body: 98% today where the old measure said 104%).

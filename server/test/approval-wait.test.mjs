@@ -227,7 +227,7 @@ test('server.mjs: the sessions pass confirms the waits, the check reads the card
   const { readFile } = await import('node:fs/promises');
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   const sessionsPass = src.slice(src.indexOf("registry.register('sessions'"), src.indexOf("registry.register('sessions'") + 3000);
-  assert.ok(sessionsPass.includes('threadsNow = threadTimes(transcripts);') && sessionsPass.includes('needsYou.confirm(threadsNow, now)'), 'confirm in the sessions pass');
+  assert.ok(sessionsPass.includes('threadsNow = threadTimes(transcripts, now);') && sessionsPass.includes('needsYou.confirm(threadsNow, now)'), 'confirm in the sessions pass');
   assert.match(src, /approvalWaits: \(\) => approvalWaitsNow\(Date\.now\(\)\)/, 'the proactive check gets the cards');
   assert.match(src, /const hasCard = hasCardFor\(\{ waitThread: key => needsYou\.permissionThread\(key, Date\.now\(\)\), openCards: \(\) => chatStore\.openPermissions\(\), canAllow: p => approvals\.view\(p\)\.canAllow, threadsOf: id => answeredElsewhere\?\.threadsOf\(id\) \?\? null \}\);/);
   assert.match(src, /createApprovalReminders\(\{ push: body => push\.approvalReminder\(body\), quiet: at => isQuiet\(at\), hasCard \}\)/);

@@ -26,6 +26,7 @@
 // - The same merged waits as the page gets them (pageWaits; board c096fc21): the Now tab
 //   marks the waiting run's row, or names the card once the run has left the list.
 import { agentKey } from './needs-you.mjs';
+import { FUTURE_MAX_MS } from './live-agents.mjs';
 
 const MIN = 60e3;
 export const REMIND_FIRST_MS = 10 * MIN;
@@ -65,10 +66,19 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // (agent-<id>.jsonl), as its hooks send it. The open tool uses ([{ name, at }], lib/
 // parse-transcript.mjs, openTools) are the newest response's that have no result yet: the
 // newest transcript's when a session has two own files.
+//
+// A request dated more than FUTURE_MAX_MS past `now` is no time here (board d057ed73,
+// Ultron's 12-05 L7; the live list has had the rule since 5057beb8). A line's time is its
+// writer's clock and a transcript is a file anything can write: one line dated next year
+// made its thread's newest time next year, so the thread read as past every card
+// (threadPast) and as having answered every wait (lib/needs-you.mjs, confirmWaits), and a
+// forged line could close a card nobody answered. Such a line is passed over; the
+// thread's time is its newest line that is not ahead.
 const AGENT_FILE = /(?:^|\/)agent-([^/]+)\.jsonl$/;
 const openOf = t => (Array.isArray(t.openTools) ? t.openTools.filter(u => isObject(u) && typeof u.name === 'string' && Number.isFinite(u.at)) : []);
-export function threadTimes(transcripts) {
+export function threadTimes(transcripts, now = Date.now()) {
   const out = new Map();
+  const until = now + FUTURE_MAX_MS;
   const entry = sid => {
     if (!out.has(sid)) out.set(sid, { main: undefined, agents: new Map(), types: new Map(), mainOpen: undefined, agentsOpen: new Map() });
     return out.get(sid);
@@ -76,7 +86,7 @@ export function threadTimes(transcripts) {
   for (const t of Array.isArray(transcripts) ? transcripts : []) {
     if (!isObject(t) || typeof t.sessionId !== 'string' || t.sessionId === '') continue;
     let last = -Infinity;
-    for (const r of Array.isArray(t.records) ? t.records : []) if (Number.isFinite(r?.ts) && r.ts > last) last = r.ts;
+    for (const r of Array.isArray(t.records) ? t.records : []) if (Number.isFinite(r?.ts) && r.ts > last && r.ts <= until) last = r.ts;
     const e = entry(t.sessionId);
     if (t.subagent) {
       const id = typeof t.filePath === 'string' ? AGENT_FILE.exec(t.filePath)?.[1] : null;

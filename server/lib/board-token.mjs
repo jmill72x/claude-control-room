@@ -220,8 +220,19 @@ export const boardTokenChangedLine = shown => `board: the write token changed ($
 // whose file is now gone (board writes are open again); a file that can't be used (board
 // be178c63, Ultron's B-L1: each time it turns unusable, or unusable for another reason,
 // the first read of a run included, since "the token was meant to be on and isn't" is
-// true whenever it is seen); and the marker's two findings at a start (above).
-export const BOARD_TOKEN_CHANGES = Object.freeze(['token-changed', 'token-off', 'token-broken', 'token-off-down', 'token-written-down']);
+// true whenever it is seen); the marker's two findings at a start (above); and a marker
+// that could not be written while a token is on (`marker-failed`; board d057ed73, Ultron's
+// 12-05 L8: a folder put at the marker's path, or a state folder that can't be written,
+// turned the marker off with one log line, and the next start would then say nothing of a
+// token removed or written while the server was down).
+//
+// What the marker can't close (all three need a write inside the 0700 state folder, the
+// trust the token file itself rests on, and each costs one false event, never a wrong
+// answer to a write): a marker planted while the token is off reads at the next start as
+// "removed while down"; one edited while the server runs reads at the next start as
+// "written while down" (this run compares the file with what it wrote, held in memory);
+// and one removed together with the token tells nothing.
+export const BOARD_TOKEN_CHANGES = Object.freeze(['token-changed', 'token-off', 'token-broken', 'token-off-down', 'token-written-down', 'marker-failed']);
 // The marker's findings at a start, as log lines.
 export const boardTokenDownLine = (what, shown) => (what === 'token-off-down'
   ? `board: the write token file (${shown}) was removed while this server was down: a token was on when the last run last looked`
@@ -256,6 +267,8 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
   // else { file } (the token file's facts it holds, or null).
   let marked;
   let markerFailed = false;
+  // Whether this spell of the marker failing was told as an event (only while a token is on).
+  let markerTold = false;
   // No listener, or one that throws or rejects: nothing, and the check goes on.
   const tell = what => {
     try { Promise.resolve(onChange(what)).catch(() => {}); } catch { /* a listener never fails a check */ }
@@ -290,9 +303,14 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
         marked = null;
       }
       markerFailed = false;
+      markerTold = false;
     } catch (err) {
       if (!markerFailed) log(boardMarkerFailedLine(err?.code ?? 'error'));
       markerFailed = true;
+      // With a token on, the marker is what a start would have compared with: say so once
+      // a spell. (With the token gone it is the removal that failed, and the token's own
+      // `token-off` has been told.)
+      if (now.state === 'on' && !markerTold) { markerTold = true; tell('marker-failed'); }
     }
   }
   async function look() {

@@ -1,3 +1,5 @@
+import { pageErrorText } from './lib/page-error.mjs';
+
 const DEFAULT_BUDGETS = {
   usage: 15 * 60 * 1000,
   sessions: 5 * 60 * 1000,
@@ -34,12 +36,16 @@ export function createCache({ budgets = {} } = {}) {
     set(key, data, now = Date.now()) {
       store.set(key, { data, fetchedAt: now, error: null });
     },
+    // The error's text goes to the page in the panel's envelope, so it is kept with no
+    // path in it, on one line, cut short (lib/page-error.mjs; board d057ed73, Ultron's
+    // 12-05 L3). Every collector's failure passes here; the whole text is the log's
+    // (collectors/registry.mjs).
     fail(key, error, now = Date.now()) {
       const prev = store.get(key);
       store.set(key, {
         data: prev?.data ?? null,
         fetchedAt: prev?.fetchedAt ?? null,
-        error: String(error?.message ?? error)
+        error: pageErrorText(error)
       });
     },
     get(key, now = Date.now()) {

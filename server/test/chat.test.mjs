@@ -301,9 +301,10 @@ test('a device name is cut at 40 UTF-16 units between whole characters, never in
     assert.ok(out.length <= 40 && out.length >= 32 && !LONE.test(out), JSON.stringify(out));
     assert.deepEqual(got, want.slice(0, got.length), JSON.stringify(out));
   }
-  // The hidden-character cleaning is as before.
-  assert.equal(cleanName('phone‮\u0007'), 'phone');
-  assert.equal(cleanName('a⁦b\u0085c'), 'a b c');
+  // The hidden-character cleaning is as before. (The direction characters are built from
+  // their code points, so none sits in this file unseen.)
+  assert.equal(cleanName(`phone${String.fromCodePoint(0x202e)}\u0007`), 'phone');
+  assert.equal(cleanName(`a${String.fromCodePoint(0x2066)}b\u0085c`), 'a b c');
   assert.equal(cleanName('  My\tphone\n '), 'My phone');
   assert.equal(cleanName(7), '');
   // And pairing keeps the cut name.

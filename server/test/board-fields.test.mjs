@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTodoStore, InvalidBoardError, revisionOf } from '../todos.mjs';
@@ -306,4 +306,46 @@ test("size() is the board file's length in bytes, and 0 before there is one", as
   assert.equal(await store.size(), 0);
   await store.write([{ id: 'a', text: 'héllo', lane: 'idea', tag: 'Ops' }]);
   assert.equal(await store.size(), Buffer.byteLength(readFileSync(path)));
+});
+
+test('bodySize() is the list as a writer sends it (compact JSON, what the save cap measures), not the indented file; read from the file, never seeding one', async () => {
+  const path = tmp();
+  const store = createTodoStore(path);
+  assert.equal(await store.bodySize(), 0, 'no file: 0');
+  assert.equal(existsSync(path), false, 'and none was made: asking the size never seeds a board');
+  const list = [{ id: 'a', text: 'héllo', lane: 'idea', tag: 'Ops' }, { id: 'b', text: 'x'.repeat(500), lane: 'done', tag: 'Ops' }];
+  const written = await store.write(list);
+  const body = Buffer.byteLength(JSON.stringify(written));
+  assert.equal(await store.bodySize(), body);
+  assert.ok(body < await store.size(), 'the file is longer than the body');
+  assert.equal(Buffer.byteLength(JSON.stringify(JSON.parse(readFileSync(path, 'utf8')))), body, 'what a GET then PUT of the same list sends');
+  // Bytes, not characters.
+  assert.ok(body > JSON.stringify(written).length);
+  // Kept until the file changes: a second ask reads nothing.
+  chmodSync(path, 0o000);
+  try { assert.equal(await store.bodySize(), body, 'the same file: the answer kept, no read'); } finally { chmodSync(path, 0o600); }
+  // A write by another process (restore-todos.mjs) is seen: another inode, or time, or length.
+  const other = [{ id: 'c', text: 'y', lane: 'idea', tag: 'Ops' }];
+  writeFileSync(`${path}.new`, JSON.stringify(other, null, 2));
+  renameSync(`${path}.new`, path);
+  assert.equal(await store.bodySize(), Buffer.byteLength(JSON.stringify(other)));
+  // A file that can't be parsed, holds no list, or can't be read answers its own length (the longer).
+  for (const text of ['{ not json', '{"todos": []}', '"a string"']) {
+    const p = tmp();
+    writeFileSync(p, text);
+    assert.equal(await createTodoStore(p).bodySize(), Buffer.byteLength(text), text);
+    assert.equal(readFileSync(p, 'utf8'), text, 'left as it was: never set aside by asking its size');
+  }
+  const locked = tmp();
+  writeFileSync(locked, JSON.stringify(other, null, 2));
+  chmodSync(locked, 0o000);
+  try {
+    if (process.getuid?.() !== 0) assert.equal(await createTodoStore(locked).bodySize(), Buffer.byteLength(JSON.stringify(other, null, 2)));
+  } finally { chmodSync(locked, 0o600); }
+});
+
+test('server.mjs: the board panel\'s bytes are the body\'s, which is what the alert sets against the cap', async () => {
+  const src = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(src, /registry\.register\('board', async \(\) => \(\{\n {2}bytes: await todos\.bodySize\(\),\n {2}cap: BOARD_MAX_BODY,/);
+  assert.equal(/todos\.size\(\)/.test(src), false);
 });

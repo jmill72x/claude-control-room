@@ -14,7 +14,7 @@
 // real traffic first (what Host the Serve proxy passes is read from the log, not
 // assumed); `"enforce"` refuses it with 421. Any other value is a config problem
 // and enforces: a typo in the setting must never leave the check off.
-import { PROXY_HEADERS } from './proxy-headers.mjs';
+import { PROXY_HEADERS, FUNNEL_HEADER } from './proxy-headers.mjs';
 
 const HOST_NAME = /^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)*$/i;
 const HOST_PORT = /^(.*?)(?::(\d{1,5}))?$/;
@@ -85,7 +85,7 @@ const forLog = header => JSON.stringify(String(header ?? '').replace(/[^\x20-\x7
 // The handler wrapped: a request with a Host that isn't ours is logged, and in
 // enforce mode gets 421 and goes no further. Each unlisted Host is logged once,
 // the first 20 distinct ones, so a missing config entry (the Serve name) is found
-// in the log, and a flood isn't.
+// in the log, and a flood isn't. (The cap is the unlisted Hosts' alone: see below.)
 //
 // A loopback Host that came through a proxy (board aa99cb32, Vision and Ultron 11-29).
 // The allowlist can't stop a tunnel: a raw TCP relay lets its visitor write `Host:
@@ -100,10 +100,35 @@ const forLog = header => JSON.stringify(String(header ?? '').replace(/[^\x20-\x7
 // mode refused with 421 before any route. Defence in depth, no more: a relay that adds
 // no header (plain TCP) still passes, and the agent fence and the sandbox are what keep a
 // tunnel from being started here at all.
+//
+// A request through Tailscale Funnel (board d057ed73, Ultron's 12-05 L2). Funnel opens a
+// Serve name to the whole internet, and its request arrives under that name, a Host this
+// server answers to, with Serve's own headers: nothing above tells it from the tailnet's.
+// What it does carry is `Tailscale-Funnel-Request`, which Serve alone never sends. This
+// server is for the tailnet, so a request with that header is treated as an unlisted
+// Host whatever its Host is: logged once, and in enforce mode refused with 421.
+//
+// The proxy lines have a count of their own (Ultron's L1): they are keyed by a header's
+// name, one of a fixed list, so they need no cap, and 20 made-up Hosts no longer use up
+// the lines a tunnel's first request would have had. `onProxied({ kind, header, enforce
+// })` hears every such request, `kind` 'loopback' or 'funnel' and `header` the list's own
+// name for it (server.mjs makes one alert a day of it: lib/tunnel-alert.mjs). It is not
+// waited for, and what it throws never fails a request.
 export const TUNNEL_ERROR = 'this server does not answer a proxy on its loopback Host';
-export function withHostGuard(handler, allowed, { mode = 'log', log = console.error, loopback = null } = {}) {
+export const FUNNEL_ERROR = 'this server does not answer a request through Tailscale Funnel';
+export function withHostGuard(handler, allowed, { mode = 'log', log = console.error, loopback = null, onProxied = null } = {}) {
   const seen = new Set();
+  const seenProxy = new Set();
   const enforce = mode === 'enforce';
+  const proxyLine = (key, line) => {
+    if (seenProxy.has(key)) return;
+    seenProxy.add(key);
+    log(line);
+  };
+  const tell = (kind, header) => {
+    if (typeof onProxied !== 'function') return;
+    try { Promise.resolve(onProxied({ kind, header, enforce })).catch(() => {}); } catch { /* a listener never fails a request */ }
+  };
   const refuse = (res, error) => {
     res.writeHead(421, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff', Connection: 'close' });
     res.end(JSON.stringify({ error }));
@@ -111,17 +136,23 @@ export function withHostGuard(handler, allowed, { mode = 'log', log = console.er
   };
   return function guarded(req, res) {
     const host = req.headers?.host;
+    // In log mode a Funnel request goes on to the checks below; it is told once, here.
+    const funnel = req.headers?.[FUNNEL_HEADER] !== undefined;
+    if (funnel) {
+      proxyLine('funnel', enforce
+        ? `host: refused a request that came through Tailscale Funnel (${FUNNEL_HEADER}): this server answers the tailnet, never the open internet. Funnel is on for a name that reaches this port, or a client set the header`
+        : `host: a request came through Tailscale Funnel (${FUNNEL_HEADER}): Funnel is on for a name that reaches this port, or a client set the header (let through: hostCheck is "log")`);
+      tell('funnel', FUNNEL_HEADER);
+      if (enforce) return refuse(res, FUNNEL_ERROR);
+    }
     if (hostAllowed(host, allowed)) {
       // The header's name is one of a fixed list, so the line holds nothing of the client's.
       const proxied = loopback?.has(host.trim().toLowerCase()) === true ? PROXY_HEADERS.find(name => req.headers[name] !== undefined) : undefined;
-      if (proxied === undefined) return handler(req, res);
-      const key = `proxy ${proxied}`;
-      if (!seen.has(key) && seen.size < MAX_LOGGED) {
-        seen.add(key);
-        log(enforce
-          ? `host: refused a request for a loopback Host that carried a proxy's header (${proxied}): a tunnel or a proxy that rewrites Host, or a client that set it. A proxy is answered only by a name in allowedHosts`
-          : `host: a request for a loopback Host carried a proxy's header (${proxied}): a tunnel or a proxy that rewrites Host, or a client that set it (let through: hostCheck is "log")`);
-      }
+      if (proxied === undefined || funnel) return handler(req, res);
+      proxyLine(`proxy ${proxied}`, enforce
+        ? `host: refused a request for a loopback Host that carried a proxy's header (${proxied}): a tunnel or a proxy that rewrites Host, or a client that set it. A proxy is answered only by a name in allowedHosts`
+        : `host: a request for a loopback Host carried a proxy's header (${proxied}): a tunnel or a proxy that rewrites Host, or a client that set it (let through: hostCheck is "log")`);
+      tell('loopback', proxied);
       return enforce ? refuse(res, TUNNEL_ERROR) : handler(req, res);
     }
     const key = String(host ?? '').slice(0, 80);

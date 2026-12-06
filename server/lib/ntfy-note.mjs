@@ -28,6 +28,8 @@ export const NTFY = Object.freeze({
   restartPage: 'Server restart needs a look',
   ingestOff: 'Ingest socket off',
   ingestRefused: 'Ingest post refused',
+  tunnel: 'Proxied request on the local port',
+  cardWatch: 'Approval cards closing slowly',
   chat: 'Chat security event',
   ack: 'Alert acknowledged',
   renew: 'Acknowledgement renewed',

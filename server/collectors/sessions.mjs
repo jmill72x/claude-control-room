@@ -219,7 +219,10 @@ export async function collectSessions({
   }
 
   if (roots.length > 0 && unavailableRoots.length === roots.length) {
-    throw new Error(`no transcript root is readable: ${unavailableRoots.join(', ')}`);
+    // Fixed words for the page (the panel's `error` goes to every device on the tailnet);
+    // which roots is the log's (collectors/registry.mjs logs `logDetail`). Board d057ed73,
+    // Ultron's 12-05 L3: the roots, under the owner's home, used to be in the message.
+    throw Object.assign(new Error(`no transcript root is readable (${unavailableRoots.length} tried; the service log names ${unavailableRoots.length === 1 ? 'it' : 'them'})`), { logDetail: unavailableRoots.join(', ') });
   }
   // A request copied into a second file (a forked subagent's transcript opens
   // with the parent's launching line) counts once, so this runs over every

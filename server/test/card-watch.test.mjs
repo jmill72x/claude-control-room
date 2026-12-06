@@ -8,7 +8,8 @@ import { mkdtemp, mkdir, rm, appendFile, writeFile, rename, truncate, utimes, sy
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCardWatch, createThreadUses, createFileTail, seedOf, leadFiles, mayMatter, WATCH_EVERY_MS, SETTLE_MS, NEW_FILE_MAX, TICK_READ_MAX, LINE_MAX, SUBAGENT_FILES_MAX } from '../lib/card-watch.mjs';
+import { createCardWatch, createHoldAlert, holdAlertWords, createThreadUses, createFileTail, seedOf, leadFiles, mayMatter, WATCH_EVERY_MS, SETTLE_MS, NEW_FILE_MAX, TICK_READ_MAX, LINE_MAX, SUBAGENT_FILES_MAX, HOLD_TELL_MS, HOLD_ALERT_EVERY_MS } from '../lib/card-watch.mjs';
+import { NTFY, isNtfyTitle } from '../lib/ntfy-note.mjs';
 import { parseTranscript } from '../lib/parse-transcript.mjs';
 import { CARD_NEAR_MS, CARD_SKEW_MS, threadTimes } from '../lib/approval-wait.mjs';
 import { createAnsweredElsewhere } from '../lib/answered-elsewhere.mjs';
@@ -66,7 +67,7 @@ async function setup({ hello = true } = {}) {
   s.fullPass = async () => {
     const r = await collectSessions({ roots: [{ root: proj, surface: 'Code' }], cache });
     s.leads = leadFiles(cache, s.leadIds);
-    return s.ae.pass({ threads: threadTimes(r.transcripts), sessions: s.leadIds, readAt: clock.t, written: new Map(s.leads.map(l => [l.sessionId, l.writtenAt])) });
+    return s.ae.pass({ threads: threadTimes(r.transcripts, clock.t), sessions: s.leadIds, readAt: clock.t, written: new Map(s.leads.map(l => [l.sessionId, l.writtenAt])) });
   };
   s.card = (requestId, tool = 'Bash') => store.openPermission({ requestId, tool, description: 'd', inputPreview: '{}', relayedAt: clock.t });
   s.state = id => store.permission(id).state;
@@ -1156,7 +1157,8 @@ test('server.mjs: the watch is made with the chat store, reads on from the pass\
   // The pass is told when each lead session last wrote, from those files, after they are found.
   assert.match(passSrc, /answeredElsewhere\?\.pass\(\{ threads: threadsNow, sessions: leadSessions, stopped: ended, readAt, written: new Map\(leadFilesNow\.map\(s => \[s\.sessionId, s\.writtenAt\]\)\) \}\)/);
   assert.ok(passSrc.indexOf('leadFilesNow = leadFiles(') < passSrc.indexOf('answeredElsewhere?.pass('), 'found before the pass is told');
-  assert.match(src, /createCardWatch\(\{\n {4}store: chatStore,\n {4}leads: \(\) => leadFilesNow,\n {4}seedFor: path => seedOf\(transcriptCache\.get\(path\)\),\n {4}known: path => transcriptCache\.has\(path\),\n {4}closeAnswered: ids => answeredElsewhere\.closeAnswered\(ids\)\n {2}\}\)\.start\(\);/);
+  // And a hold that stands goes to the day-limited alert, #pepper the words and ntfy its fixed title (board d057ed73, L6).
+  assert.match(src, /createCardWatch\(\{\n {4}store: chatStore,\n {4}leads: \(\) => leadFilesNow,\n {4}seedFor: path => seedOf\(transcriptCache\.get\(path\)\),\n {4}known: path => transcriptCache\.has\(path\),\n {4}closeAnswered: ids => answeredElsewhere\.closeAnswered\(ids\),\n {4}onHeld: createHoldAlert\(\{ send: async words => sendAlert\(\{ topic: await getTopic\(\), title: 'Control Room', message: words, ntfyTitle: NTFY\.cardWatch, priority: 'low' \}\) \}\)\n {2}\}\)\.start\(\);/);
   assert.ok(src.indexOf('createCardWatch({') > src.indexOf('answeredElsewhere = createAnsweredElsewhere('), 'after answered-elsewhere is made');
 });
 
@@ -1344,4 +1346,190 @@ test('L3: a folder named like a transcript in the project folder, not read by th
     await rm(join(s.proj, 'odd.jsonl'), { recursive: true });
     assert.equal(await s.tick(), 1);
   } finally { await s.clean(); }
+});
+
+// ---- board d057ed73, Ultron's 12-05 L6: a hold that stands is told ----
+
+// A watch over the harness's folders with a listener, and cards the test sets by hand.
+function heldWatch(s, { onHeld = null, fs = undefined, holdTellMs = undefined } = {}) {
+  const told = [];
+  const cards = { list: [{ requestId: 'h1', tool: 'Bash', relayedAt: s.clock.t }] };
+  const watch = createCardWatch({
+    store: { closablePermissions: () => cards.list, get permissionSessionAt() { return s.store.permissionSessionAt; } },
+    leads: () => s.leads, seedFor: p => seedOf(s.cache.get(p)), known: p => s.cache.has(p), closeAnswered: () => 0,
+    now: () => s.clock.t, log: l => s.logs.push(l), onHeld: onHeld ?? (what => { told.push(what); }),
+    ...(fs ? { fs } : {}), ...(holdTellMs === undefined ? {} : { holdTellMs })
+  });
+  return { watch, told, cards };
+}
+
+test('L6: a link where a session folder should be is told once it has stood five minutes, once, and again only after a look found it gone', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const base = join(s.proj, LEAD);
+    await rename(base, join(s.dir, 'real-session'));
+    await symlink(join(s.dir, 'real-session'), base);
+    const { watch, told } = heldWatch(s);
+    assert.equal(watch.held(), null);
+    const t0 = s.clock.t;
+    await watch.tick();
+    assert.deepEqual(watch.held(), { since: t0, told: false });
+    s.clock.t = t0 + HOLD_TELL_MS - 1;
+    await watch.tick();
+    assert.deepEqual(told, [], 'one millisecond short');
+    s.clock.t = t0 + HOLD_TELL_MS;
+    await watch.tick();
+    assert.deepEqual(told, [{ since: t0, at: t0 + HOLD_TELL_MS }]);
+    assert.deepEqual(watch.held(), { since: t0, told: true });
+    for (let i = 1; i <= 5; i++) { s.clock.t += 2e3; await watch.tick(); }
+    s.clock.t += 60 * MIN;
+    await watch.tick();
+    assert.equal(told.length, 1, 'once, however long it stands');
+    assert.equal(s.logs.filter(l => l === LINK_LINE).length, 1, 'the log line is as before: once a spell of open cards');
+    // Put right: a look finds it gone, and the spell is over.
+    await rm(base);
+    await rename(join(s.dir, 'real-session'), base);
+    await watch.tick();
+    assert.equal(watch.held(), null);
+    // There again: a new spell, with its own five minutes.
+    await rename(base, join(s.dir, 'real-session'));
+    await symlink(join(s.dir, 'real-session'), base);
+    const t1 = s.clock.t += 1e3;
+    await watch.tick();
+    s.clock.t = t1 + HOLD_TELL_MS - 1;
+    await watch.tick();
+    assert.equal(told.length, 1);
+    s.clock.t = t1 + HOLD_TELL_MS;
+    await watch.tick();
+    assert.deepEqual(told[1], { since: t1, at: t1 + HOLD_TELL_MS });
+    assert.equal(HOLD_TELL_MS, 5 * 60e3);
+  } finally { await s.clean(); }
+});
+
+test('L6: a spell with no open card is no look: the hold seen before it and after it, five minutes apart, is told; one found gone in between is not', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const link = join(s.proj, `${OTHER}.jsonl`);
+    await symlink(join(s.dir, 'nowhere.jsonl'), link);
+    const { watch, told, cards } = heldWatch(s);
+    const t0 = s.clock.t;
+    await watch.tick();
+    assert.deepEqual(watch.held(), { since: t0, told: false });
+    // The card is answered and gone; nothing is looked at for ten minutes.
+    const card = cards.list;
+    cards.list = [];
+    s.clock.t = t0 + 10 * MIN;
+    await watch.tick();
+    assert.deepEqual(told, []);
+    assert.deepEqual(watch.held(), { since: t0, told: false }, 'kept: no look said it was gone');
+    // The next card finds it still there.
+    cards.list = [{ ...card[0], requestId: 'h2', relayedAt: s.clock.t }];
+    await watch.tick();
+    assert.deepEqual(told, [{ since: t0, at: t0 + 10 * MIN }]);
+    // Gone at a look, then back four minutes on: not told.
+    await rm(link);
+    s.clock.t += 2e3;
+    await watch.tick();
+    assert.equal(watch.held(), null);
+    await symlink(join(s.dir, 'nowhere.jsonl'), link);
+    s.clock.t += 2e3;
+    const t1 = s.clock.t;
+    await watch.tick();
+    s.clock.t = t1 + 4 * MIN;
+    await watch.tick();
+    assert.equal(told.length, 1);
+  } finally { await s.clean(); }
+});
+
+test('L6: each standing kind is told (a folder that is a link or a file, a transcript of the lead\'s that is a link, an unread one that is no plain file); a hold a pass ends is not', async () => {
+  const kinds = {
+    'a subagents folder that is a plain file': async s => { await rm(join(s.proj, LEAD, 'subagents'), { recursive: true }); await writeFile(join(s.proj, LEAD, 'subagents'), 'a file'); },
+    'the lead\'s own transcript, a link': async s => { await rename(s.main(), join(s.dir, 'main-aside.jsonl')); await symlink(join(s.dir, 'main-aside.jsonl'), s.main()); },
+    'a folder named like a transcript': async s => { await mkdir(join(s.proj, 'odd.jsonl')); }
+  };
+  for (const [name, make] of Object.entries(kinds)) {
+    const s = await setup();
+    try {
+      await s.begin();
+      await make(s);
+      const { watch, told } = heldWatch(s);
+      const t0 = s.clock.t;
+      await watch.tick();
+      assert.deepEqual(watch.held(), { since: t0, told: false }, name);
+      s.clock.t = t0 + HOLD_TELL_MS;
+      await watch.tick();
+      assert.deepEqual(told, [{ since: t0, at: t0 + HOLD_TELL_MS }], name);
+    } finally { await s.clean(); }
+  }
+  // Holds that end by themselves, or that are an error and no link: held, never told.
+  const s = await setup();
+  try {
+    await s.begin();
+    // A session the pass has not read, written since the hello.
+    await s.write(s.main(OTHER), prompt(OTHER, s.clock.t));
+    const { watch, told } = heldWatch(s);
+    await watch.tick();
+    s.clock.t += 30 * MIN;
+    await watch.tick();
+    assert.match(s.logs.join('\n'), /card-watch: a session the sessions pass has not read yet wrote since the channel's hello/);
+    assert.deepEqual([told, watch.held()], [[], null]);
+    // A session folder that can't be looked at.
+    const base = join(s.proj, LEAD);
+    const denied = heldWatch(s, { fs: { open, readdir, lstat: async p => { if (p === base) throw Object.assign(new Error('x'), { code: 'EACCES' }); return lstat(p); } } });
+    await denied.watch.tick();
+    s.clock.t += 30 * MIN;
+    await denied.watch.tick();
+    assert.ok(s.logs.includes('card-watch: a session folder of the lead\'s could not be looked at (EACCES); open cards wait for the sessions pass'));
+    assert.deepEqual([denied.told, denied.watch.held()], [[], null]);
+  } finally { await s.clean(); }
+});
+
+test('L6: a listener that throws, rejects or never answers fails no look; with none the hold is still kept', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    await mkdir(join(s.proj, 'odd.jsonl'));
+    for (const onHeld of [() => { throw new Error('boom'); }, () => Promise.reject(new Error('boom')), () => new Promise(() => {})]) {
+      const { watch } = heldWatch(s, { onHeld, holdTellMs: 0 });
+      assert.equal(await watch.tick(), 0);
+      assert.equal(watch.held().told, true);
+    }
+    assert.ok(!s.logs.some(l => /a read failed/.test(l)), s.logs.join('\n'));
+    const bare = createCardWatch({ store: { closablePermissions: () => [{ requestId: 'h1', tool: 'Bash', relayedAt: s.clock.t }], permissionSessionAt: s.store.permissionSessionAt }, leads: () => s.leads, known: p => s.cache.has(p), now: () => s.clock.t, log: () => {}, holdTellMs: 0 });
+    assert.equal(await bare.tick(), 0);
+    assert.equal(bare.held().told, true);
+  } finally { await s.clean(); }
+});
+
+test('L6: the alert is fixed words with whole minutes, one a day; a send that fails uses the day, is logged once by its code and never rejects', async () => {
+  const T = Date.parse('2026-12-06T09:00:00Z');
+  const clock = { t: T };
+  const sent = [], logged = [];
+  let fail = false;
+  const alert = createHoldAlert({ clock: () => clock.t, log: l => logged.push(l), send: async words => { if (fail) throw Object.assign(new Error('poster down /home/someone/x'), { code: 'EPIPE' }); sent.push(words); } });
+  assert.deepEqual(await alert({ since: T - 5 * MIN - 30e3, at: T }), { sent: true });
+  assert.equal(sent[0], "The Control Room's fast close of approval cards is off, first seen 5 min ago: a link or a special file sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away ends this. Said at most once a day.");
+  assert.equal(sent[0], holdAlertWords(T - 5 * MIN - 30e3, T));
+  clock.t = T + HOLD_ALERT_EVERY_MS - 1;
+  assert.deepEqual(await alert({ since: T, at: clock.t }), { sent: false, reason: 'held' });
+  clock.t += 1;
+  assert.deepEqual(await alert({ since: T, at: clock.t }), { sent: true });
+  assert.match(sent[1], /first seen 1440 min ago/);
+  assert.equal(HOLD_ALERT_EVERY_MS, 24 * 60 * 60e3);
+  // Times that are no times, or run backwards, are 0 minutes; a huge one is bounded.
+  for (const [since, at] of [[null, T], [T, undefined], ['x', 'y'], [T, T - 60 * MIN]]) assert.match(holdAlertWords(since, at), /first seen 0 min ago/);
+  assert.match(holdAlertWords(0, Number.MAX_SAFE_INTEGER), /first seen 99999 min ago/);
+  assert.match(holdAlertWords(), /first seen 0 min ago/);
+  fail = true;
+  clock.t += HOLD_ALERT_EVERY_MS;
+  assert.deepEqual(await alert({ since: T, at: clock.t }), { sent: false, reason: 'failed' });
+  clock.t += 1000;
+  assert.deepEqual(await alert({ since: T, at: clock.t }), { sent: false, reason: 'held' });
+  assert.deepEqual(logged, ['card-watch: the alert for a standing hold failed (EPIPE); the card-watch: lines are still logged']);
+  assert.deepEqual(await alert(), { sent: false, reason: 'held' });
+  assert.ok(!/[<>`$]|https?:|@|\//.test(sent[0]), 'no path, link or address');
+  assert.equal(NTFY.cardWatch, 'Approval cards closing slowly');
+  assert.ok(isNtfyTitle(NTFY.cardWatch));
 });

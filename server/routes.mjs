@@ -59,7 +59,15 @@ export class HttpError extends Error {
 // writer that stalls is answered then, as before), and nothing at all when the length is
 // not declared, is over the cap, or is zero: those are answered at once, as before.
 // Resolves true when the body ended; false when nothing was read or the wait ran out.
+//
+// And never more than REFUSED_DRAINS_MAX of them at once in one handler (board d057ed73,
+// Ultron's 12-05 L9): each wait holds a socket for up to five seconds, and nothing bounded
+// how many a loop of refused writes could hold. A refusal that comes while that many are
+// waiting is answered at once, its body left to Node, as every refusal was before the
+// wait existed; the few honest writers this is for (the lead's board tool, one at a time)
+// never reach it.
 export const REFUSED_DRAIN_MS = 5e3;
+export const REFUSED_DRAINS_MAX = 4;
 export const dropBody = (req, limit, { waitMs = REFUSED_DRAIN_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) => new Promise(resolve => {
   const declared = Number(req?.headers?.['content-length']);
   if (!(declared > 0 && declared <= limit) || typeof req.on !== 'function' || typeof req.resume !== 'function') return resolve(false);
@@ -493,8 +501,10 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
   // file the check passes everything and the routes go on exactly as before. A refusal
   // is answered in the check's fixed words and logged the way an ingest refusal is: the
   // first of a route and reason at once, later ones counted. No line or answer holds a
-  // header's value. The body is left to Node to drain, not cut off (no `close`): a
-  // writer that is still sending a large board must read the answer, never a broken pipe.
+  // header's value. The refusal is answered once the body it refuses has arrived (dropBody,
+  // above: read to its end and dropped, five seconds at most, a few at a time), with no
+  // `Connection: close`: a writer that is still sending a large board must read the
+  // answer, never a broken pipe.
   //
   // The acks' two write routes stand behind the same check (board 3ad5dadb, Ultron's M2):
   // an ack quiets a live alert's push, so with the token on it takes the token or a paired
@@ -511,6 +521,8 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
       refusalNoticeFailed = true;
     });
   };
+  // How many refused writes are waiting on their bodies now (REFUSED_DRAINS_MAX at most).
+  let draining = 0;
   const guardBoardWrite = async (req, path, { error = null } = {}) => {
     if (!boardAuth) return;
     const verdict = await boardAuth.check(req);
@@ -518,8 +530,12 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
     const reason = `${verdict.reason} (${boardCaller(req)})`;
     countBoardRefusal(path, reason, boardRefusalFirstLine(path, reason));
     noteBoardRefusal(verdict.kind);
-    // The answer waits until the body it refuses has arrived (dropBody, below).
-    await dropBody(req, BOARD_MAX_BODY);
+    // The answer waits until the body it refuses has arrived (dropBody, above), unless
+    // REFUSED_DRAINS_MAX refusals are waiting already: then it goes at once.
+    if (draining < REFUSED_DRAINS_MAX) {
+      draining += 1;
+      try { await dropBody(req, BOARD_MAX_BODY); } finally { draining -= 1; }
+    }
     throw new HttpError(verdict.status, verdict.kind === 'none' && error ? error : verdict.error);
   };
   const UNACK_ROUTE = '/api/acks/<key>';

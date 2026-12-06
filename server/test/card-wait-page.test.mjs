@@ -242,7 +242,7 @@ test('/api/dashboard sends approvalWaits from the server\'s view; none set, not 
 test('server.mjs: the page\'s waits are approvalWaitsNow\'s, with the last pass\'s row ids and the reminders\' hasCard', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(src, /const pageApprovalWaits = now => pageWaits\(approvalWaitsNow\(now\), \{\n {2}view: needsYou\.view\(now\),\n {2}leadName: LEAD_NAME,\n {2}rowOf: r => runIdsNow\.get\(r\.sessionId\)\?\.get\(r\.agent\) \?\? null,\n {2}refsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? null,\n {2}pastOf: r => threadPast\(threadsNow, r\) === true,\n {2}threadOf: key => needsYou\.permissionThread\(key, now\),\n {2}chatFor: w => pageHasCard\(w\)\n\}\);/);
-  assert.match(src, /\n {2}threadsNow = threadTimes\(transcripts\);\n {2}runIdsNow = runIds\(transcripts\);\n/);
+  assert.match(src, /\n {2}threadsNow = threadTimes\(transcripts, now\);\n {2}runIdsNow = runIds\(transcripts, now\);\n/);
   assert.match(src, /\n {2}pageHasCard = hasCard;\n/);
   assert.match(src, /\n {2}approvalWaits: now => pageApprovalWaits\(now\),\n/);
   assert.ok(src.indexOf('const pageApprovalWaits') < src.indexOf('const api = createHandler('), 'defined before the handler');

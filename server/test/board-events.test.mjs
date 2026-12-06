@@ -82,8 +82,11 @@ test('the words for a file that can\'t be used, and for one removed or written w
   assert.equal(boardText('token-off-down', { n: 2, since: T0 }), 'Board write token: its file was removed while the Control Room was down, seen 2 times since 14:05. While there is no file, any program on this machine can write the board and acknowledge an alert.');
   assert.equal(boardText('token-written-down', { since: T0 }), 'Board write token: its file was written while the Control Room was down, seen at 14:05. If the token in it changed, a write that sends the earlier one is refused.');
   assert.equal(boardText('token-written-down', { n: 2, since: T0 }), 'Board write token: its file was written while the Control Room was down, seen 2 times since 14:05. If the token in it changed, a write that sends the earlier one is refused.');
+  // The marker that could not be kept (board d057ed73, Ultron's 12-05 L8).
+  assert.equal(boardText('marker-failed', { since: T0 }), "Board write token: the marker beside its file could not be kept, seen at 14:05. The token still guards every write; but if its file is removed or written while the Control Room is down, the next start will not say so. The Control Room log has the error's code.");
+  assert.match(boardText('marker-failed', { n: 4, since: T0 }), /could not be kept, seen 4 times since 14:05\. /);
   // The words a write-refused event uses are never these, and none of them takes a reason.
-  for (const what of ['token-broken', 'token-off-down', 'token-written-down']) {
+  for (const what of ['token-broken', 'token-off-down', 'token-written-down', 'marker-failed']) {
     assert.equal(boardText(what, { since: T0, reasons: { wrong: 4 }, more: true }), boardText(what, { since: T0 }), what);
     assert.equal(boardText(what, {}), null, what);
   }
@@ -108,9 +111,18 @@ test('a file that can\'t be used is an event under its own name; the marker\'s t
   assert.deepEqual(await s.events.board('token-written-down'), { status: 'made' });
   assert.deepEqual(s.eventsOf().map(e => [e.meta.event.type, e.text]).at(-1), ['board-token-changed', boardText('token-written-down', { n: 1, since: T0 + 5 * MIN })]);
   assert.deepEqual(await s.events.board('token-changed'), { status: 'held' });
-  // None of the three takes a reason.
-  for (const what of ['token-broken', 'token-off-down', 'token-written-down']) assert.deepEqual(await s.events.board(what, { reason: 'wrong' }), { status: 'refused' }, what);
+  // None of them takes a reason.
+  for (const what of ['token-broken', 'token-off-down', 'token-written-down', 'marker-failed']) assert.deepEqual(await s.events.board(what, { reason: 'wrong' }), { status: 'refused' }, what);
   assert.equal(s.eventsOf().length, 3);
+  // A marker that could not be kept is told under the broken file's name, so it waits out
+  // that name's hour, and is then told in its own words.
+  assert.deepEqual(await s.events.board('marker-failed'), { status: 'held' });
+  const fresh = await setup(t);
+  assert.deepEqual(await fresh.events.board('marker-failed'), { status: 'made' });
+  const [made] = fresh.eventsOf();
+  assert.equal(made.text, boardText('marker-failed', { n: 1, since: T0 }));
+  assert.deepEqual(made.meta.event, { v: 1, source: 'board', type: 'board-token-broken', count: 1, keys: [], live: false });
+  assert.deepEqual(fresh.events.ledger.made, [{ source: 'board-token-broken', at: T0 }]);
 });
 
 test('the names: one source, four event names, and the reasons are the refusals\' own kinds', () => {
@@ -118,7 +130,9 @@ test('the names: one source, four event names, and the reasons are the refusals\
   assert.deepEqual({ ...BOARD_EVENTS }, {
     'token-changed': 'board-token-changed', 'token-off': 'board-token-off', 'write-refused': 'board-write-refused',
     // Boards be178c63 and 01c44f6a: one new event name, and the marker's two findings under the names of what they are.
-    'token-broken': 'board-token-broken', 'token-off-down': 'board-token-off', 'token-written-down': 'board-token-changed'
+    'token-broken': 'board-token-broken', 'token-off-down': 'board-token-off', 'token-written-down': 'board-token-changed',
+    // Board d057ed73 (Ultron's 12-05 L8): the marker that could not be kept, under the broken file's name.
+    'marker-failed': 'board-token-broken'
   });
   assert.deepEqual([...new Set(Object.values(BOARD_EVENTS))], ['board-token-changed', 'board-token-off', 'board-write-refused', 'board-token-broken'], 'four event names in all');
   assert.deepEqual(Object.keys(BOARD_EVENTS).filter(w => w !== 'write-refused').sort(), [...BOARD_TOKEN_CHANGES].sort(), 'every word the token tells, and no other');

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { pathId, pathIds, unreadLine, PATH_ID, UNREAD_NAMES_MAX } from '../lib/path-id.mjs';
+import { pathId, pathIds, newSalt, unreadLine, PATH_ID, UNREAD_NAMES_MAX, SALT_BYTES } from '../lib/path-id.mjs';
 import { aggregate } from '../lib/aggregate.mjs';
 import { buildLiveAgents } from '../lib/live-agents.mjs';
 import { runsAtRisk } from '../lib/jarvis-recover.mjs';
@@ -35,12 +35,36 @@ test('a list of paths is its hashes, one each and in order, so its length is sti
   for (const v of [null, undefined, 'x', 3, {}]) assert.deepEqual(pathIds(v), []);
 });
 
+test('with a salt a list\'s hashes can\'t be recomputed from a guessed path; they still count, differ and hold from poll to poll', () => {
+  const roots = ['/home/someone/.claude/projects', '/home/someone/Library/Application Support/Claude'];
+  const salt = newSalt();
+  assert.ok(Buffer.isBuffer(salt) && salt.length === SALT_BYTES && SALT_BYTES === 16);
+  assert.notDeepEqual(newSalt(), salt, 'a new one each time');
+  const out = pathIds(roots, salt);
+  assert.equal(out.length, 2);
+  for (const id of out) assert.match(id, PATH_ID);
+  assert.notEqual(out[0], out[1]);
+  assert.deepEqual(pathIds(roots, salt), out, 'the same in the next poll of the same process');
+  // The guess that the plain hash answered (board d057ed73, Ultron's 12-05 L4).
+  for (const guess of roots) assert.ok(!out.includes(pathId(guess)), 'a guessed path\'s own hash is not in the list');
+  assert.notDeepEqual(pathIds(roots, newSalt()), out, 'another process, another salt');
+  // It is the salt, a zero byte, then the path: a salt can't run on into a path.
+  assert.equal(out[0], createHash('sha256').update(salt).update('\0').update(roots[0]).digest('hex').slice(0, 16));
+  assert.deepEqual(pathIds([roots[0], 7, null, roots[1]], salt), out, 'what is no path is dropped');
+  for (const v of [null, undefined, 'x', 3, {}]) assert.deepEqual(pathIds(v, salt), []);
+  // A salt that is not one never falls back to the plain hash without a word.
+  for (const bad of [null, '', 'salt', 7, Buffer.alloc(0), Buffer.alloc(15), new Uint8Array(16), {}]) assert.throws(() => pathIds(roots, bad), TypeError, String(bad));
+  // A row's id is never salted: the lead recomputes it.
+  assert.equal(pathId(P), createHash('sha256').update(P).digest('hex').slice(0, 16));
+});
+
 test('the restart warning still reads a pass that missed something as "not known" from the hashed lists', () => {
   const roster = { agents: [{ key: 'atlas', name: 'Atlas' }] };
   const panel = data => ({ status: 'ok', data: { liveAgents: { windowMs: 900e3, more: 0, runs: [], unplaced: 0 }, unreadablePaths: [], unavailableRoots: [], ...data } });
   assert.equal(runsAtRisk(panel({}), roster).known, true);
   assert.equal(runsAtRisk(panel({ unreadablePaths: pathIds([P]) }), roster).known, false);
   assert.equal(runsAtRisk(panel({ unavailableRoots: pathIds(['/home/someone/.claude/projects']) }), roster).known, false);
+  assert.equal(runsAtRisk(panel({ unavailableRoots: pathIds(['/home/someone/.claude/projects'], newSalt()) }), roster).known, false, 'salted too');
   assert.equal(runsAtRisk(panel({ unreadablePaths: pathIds([]), unavailableRoots: pathIds([]) }), roster).known, true);
 });
 
@@ -86,9 +110,11 @@ test('what a pass could not read is one log line each time the set changes, path
   assert.equal(unreadLine(null, null, undefined).line, null);
 });
 
-test('server.mjs sends the two lists as hashes and logs the paths', async () => {
+test('server.mjs sends the two lists as salted hashes and logs the paths', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
-  assert.match(src, /\n\s+unavailableRoots: pathIds\(unavailableRoots\),\n\s+unreadablePaths: pathIds\(unreadablePaths\),\n/);
+  assert.match(src, /\n\s+unavailableRoots: pathIds\(unavailableRoots, unreadSalt\),\n\s+unreadablePaths: pathIds\(unreadablePaths, unreadSalt\),\n/);
+  assert.match(src, /\nconst unreadSalt = newSalt\(\);\n/);
+  assert.equal(/unreadSalt/.test(src.replace(/pathIds\(\w+, unreadSalt\)/g, '').replace('const unreadSalt = newSalt();', '')), false, 'the salt goes nowhere else: no log line, no panel');
   assert.equal(/\n\s+unreadablePaths,\n/.test(src), false, 'never the paths themselves');
   assert.equal(/\n\s+unavailableRoots,\n/.test(src), false, 'never the roots themselves');
   assert.match(src, /const unread = unreadLine\(unreadKey, unavailableRoots, unreadablePaths\);\n\s+unreadKey = unread\.key;\n\s+if \(unread\.line !== null\) console\.log\(unread\.line\);/);

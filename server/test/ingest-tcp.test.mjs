@@ -24,6 +24,16 @@ test('PROXY_HEADERS names what Serve adds and what other proxies add, lower-case
   for (const name of ['Tailscale-User-Login', 'tailscale-user-name', 'tailscale-user-profile-pic', 'x-forwarded-for', 'forwarded', 'x-real-ip', 'x-forwarded-host', 'x-forwarded-proto', 'tailscale-funnel-request', 'tailscale-headers-info', 'Via']) {
     assert.ok(PROXY_HEADERS.includes(name.toLowerCase()), name);
   }
+  // What the common tunnels and front proxies add (board d057ed73, Ultron's 12-05 L2).
+  for (const name of ['CF-Connecting-IP', 'CF-Ray', 'CDN-Loop', 'X-Forwarded-Port', 'X-Forwarded-Server', 'True-Client-IP', 'cf-visitor', 'cf-ipcountry', 'x-forwarded-scheme', 'x-forwarded-ssl', 'x-original-forwarded-for', 'x-original-host', 'x-client-ip', 'fly-client-ip', 'fastly-client-ip', 'x-envoy-external-address']) {
+    assert.ok(PROXY_HEADERS.includes(name.toLowerCase()), name);
+  }
+  assert.equal(new Set(PROXY_HEADERS).size, PROXY_HEADERS.length, 'each name once');
+  assert.equal(PROXY_HEADERS.length, 27);
+  // Nothing a program on this machine sends to this server, or a browser sends by itself.
+  for (const name of ['host', 'origin', 'user-agent', 'cookie', 'content-type', 'content-length', 'x-board-token', 'if-match', 'accept', 'referer', 'connection']) {
+    assert.ok(!PROXY_HEADERS.includes(name), name);
+  }
   for (const name of PROXY_HEADERS) assert.equal(name, name.toLowerCase(), 'Node lower-cases header names');
   assert.ok(Object.isFrozen(PROXY_HEADERS));
 });

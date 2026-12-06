@@ -16,7 +16,7 @@ import { PassThrough, Readable } from 'node:stream';
 import { createTodoStore, ARCHIVE_QUIET_MS } from '../todos.mjs';
 import { createAckStore } from '../acks.mjs';
 import { createCache } from '../cache.mjs';
-import { createHandler, dropBody, REFUSED_DRAIN_MS } from '../routes.mjs';
+import { createHandler, dropBody, REFUSED_DRAIN_MS, REFUSED_DRAINS_MAX } from '../routes.mjs';
 import { createDeviceStore, COOKIE_NAME } from '../lib/chat-devices.mjs';
 import { deviceReadGuard } from '../lib/feed-routes.mjs';
 import {
@@ -264,7 +264,7 @@ test('the module compares digests with timingSafeEqual and never the token as te
     "log(boardTokenDownLine('token-off-down', shown));", "log(boardTokenDownLine('token-written-down', shown));", "log(boardMarkerFailedLine(err?.code ?? 'error'));",
     'log(boardTokenLine(now, shown, { first: last === null }));', 'log(boardTokenChangedLine(shown));'
   ]);
-  assert.deepEqual(src.match(/\btell\('[^']*'\)/g), ["tell('token-off-down')", "tell('token-written-down')", "tell('token-broken')", "tell('token-changed')", "tell('token-off')"]);
+  assert.deepEqual(src.match(/\btell\('[^']*'\)/g), ["tell('token-off-down')", "tell('token-written-down')", "tell('marker-failed')", "tell('token-broken')", "tell('token-changed')", "tell('token-off')"]);
   // The marker holds the file's facts and a version: the digest is nowhere near it.
   const marker = src.slice(src.indexOf('export const defaultBoardMarkerPath'), src.indexOf('export function tokenMatches('));
   assert.ok(marker.length > 0 && !/digest|sha256|token\b(?!Path)/i.test(marker.replace(/tokenPath/g, '')), 'the marker\'s code names the token or a digest');
@@ -763,6 +763,9 @@ test('a marker that can\'t be read, written or removed never fails a check, and 
   assert.equal(await a.auth.status(), 'on');
   assert.equal(writes, 3, 'tried again at each look');
   assert.deepEqual(a.lines.filter(l => l.includes('marker')), ["board: the write token's marker could not be kept (EACCES); a token removed or written while this server is down will not be told at the next start"]);
+  // With a token on it is told too, once a spell (board d057ed73, Ultron's 12-05 L8).
+  await a.settle();
+  assert.deepEqual(a.told, [['marker-failed']]);
   // It works again: written, and a later failure is said afresh.
   fail = false;
   await a.auth.status();
@@ -777,7 +780,24 @@ test('a marker that can\'t be read, written or removed never fails a check, and 
   assert.equal(a.lines.filter(l => l.includes('marker')).length, 2);
   assert.match(a.lines.at(-1), /could not be kept \(EPERM\)/);
   await a.settle();
-  assert.deepEqual(a.told, [['token-off']], 'the removal itself is still told');
+  assert.deepEqual(a.told, [['marker-failed'], ['token-off']], 'the removal itself is still told, and a marker that can\'t be removed is no event: the token is gone');
+  // The token back while the marker still can't be kept: the same spell, said no second time.
+  put(join(d, 'board-token'), token);
+  assert.equal(await a.auth.status(), 'on');
+  await a.settle();
+  assert.deepEqual(a.told, [['marker-failed'], ['token-off'], ['marker-failed']], 'the spell that began with the removal was never told, so the first failure with a token on is');
+  assert.equal(await a.auth.status(), 'on');
+  await a.settle();
+  assert.equal(a.told.length, 3, 'once a spell');
+  // Kept again, then failing again with the token on: a new spell, told again.
+  fail = false;
+  await a.auth.status();
+  fail = true;
+  rmSync(join(d, 'board-token'));
+  put(join(d, 'board-token'), newToken());
+  assert.equal(await a.auth.status(), 'on');
+  await a.settle();
+  assert.deepEqual(a.told.slice(3), [['token-changed'], ['marker-failed']]);
   // With no marker path nothing is read, written or removed, whatever the io.
   let touched = 0;
   const none = watched(dir(), { markerIo: { read: async () => { touched++; return { there: true, file: null }; }, write: async () => { touched++; }, remove: async () => { touched++; } } });
@@ -788,6 +808,29 @@ test('a marker that can\'t be read, written or removed never fails a check, and 
   assert.equal(touched, 0);
   // A removed marker that was never there is no error.
   await removeBoardMarker(join(dir(), 'nothing.was-on'));
+});
+
+test('a folder at the marker\'s path: the marker can\'t be kept, said in the log and told once while the token is on; the check goes on', async () => {
+  const d = dir();
+  const token = newToken();
+  put(join(d, 'board-token'), token);
+  mkdirSync(markerOf(d));
+  writeFileSync(join(markerOf(d), 'x'), 'x');
+  const a = watched(d, { marker: markerOf(d) });
+  assert.deepEqual(await a.auth.check(reqOf({ 'X-Board-Token': token })), { ok: true, by: 'token' });
+  assert.equal(await a.auth.status(), 'on');
+  await a.settle();
+  assert.equal(a.lines.filter(l => /marker could not be kept \([A-Z]+\)/.test(l)).length, 1);
+  assert.deepEqual(a.told, [['marker-failed']]);
+  assert.equal(statSync(markerOf(d)).isDirectory(), true, 'what is there is left alone');
+  assert.deepEqual(readdirSync(d).filter(n => n.includes('.tmp-')), [], 'no temp file left beside it');
+  // With no token it is nothing to tell: no marker is wanted.
+  const e = dir();
+  mkdirSync(markerOf(e));
+  const off = watched(e, { marker: markerOf(e) });
+  assert.equal(await off.auth.status(), 'off');
+  await off.settle();
+  assert.deepEqual([off.told, off.lines.filter(l => l.includes('marker'))], [[], []]);
 });
 
 test('a listener that throws, rejects or is not a function never fails or holds a check', async () => {
@@ -1230,6 +1273,67 @@ test('a refused write whose length is declared is answered only once the whole b
   broken.req.end();
   await broken.done;
   assert.equal(broken.sent[0].status, 503);
+});
+
+test('at most four refused writes wait on their bodies at once in one handler; one past that is answered at once, and a place freed is used again', async () => {
+  const d = dir();
+  writeFileSync(join(d, 'todos.json'), JSON.stringify(A));
+  put(join(d, 'board-token'), newToken());
+  const handler = createHandler({ cache: null, todos: createTodoStore(join(d, 'todos.json')), config: {}, log: () => {}, boardAuth: createBoardAuth({ path: join(d, 'board-token'), home: d, log: () => {} }) });
+  const body = Buffer.from(JSON.stringify(B));
+  const send = (url = '/api/todos', method = 'PUT') => {
+    const req = Object.assign(new PassThrough(), { method, url, headers: { host: '127.0.0.1:1', 'content-type': 'application/json', 'content-length': String(body.length), 'x-board-token': newToken() } });
+    const sent = [];
+    const res = {
+      headersSent: false,
+      writeHead(status) { if (this.headersSent) throw new Error('writeHead twice'); this.headersSent = true; sent.push(status); },
+      end() {}
+    };
+    return { req, sent, done: handler(req, res) };
+  };
+  const settle = async () => { for (let i = 0; i < 6; i++) await flush(); };
+  assert.equal(REFUSED_DRAINS_MAX, 4);
+  // Four writers that have sent nothing yet: each waits.
+  const waiting = [];
+  for (let i = 0; i < REFUSED_DRAINS_MAX; i++) waiting.push(send());
+  await settle();
+  assert.deepEqual(waiting.map(w => w.sent), [[], [], [], []]);
+  // A fifth and a sixth, the acks' routes too: answered at once, their bodies never read here.
+  const over = [send(), send('/api/acks', 'POST'), send('/api/acks/cron%3Ax', 'DELETE')];
+  for (const o of over) await o.done;
+  assert.deepEqual(over.map(o => o.sent), [[403], [403], [403]]);
+  assert.deepEqual(waiting.map(w => w.sent), [[], [], [], []], 'the four still wait');
+  // One of the four ends its body: answered, and its place is free for the next.
+  waiting[0].req.end(body);
+  await waiting[0].done;
+  assert.deepEqual(waiting[0].sent, [403]);
+  const next = send();
+  await settle();
+  assert.deepEqual(next.sent, [], 'it waits, in the place freed');
+  const again = send();
+  await again.done;
+  assert.deepEqual(again.sent, [403], 'and the cap holds again');
+  // A writer that hangs up frees its place too.
+  waiting[1].req.destroy();
+  await waiting[1].done;
+  const third = send();
+  await settle();
+  assert.deepEqual(third.sent, []);
+  for (const w of [waiting[2], waiting[3], next, third]) { w.req.end(body); await w.done; assert.deepEqual(w.sent, [403]); }
+  // All free again: four more wait.
+  const more = [];
+  for (let i = 0; i < REFUSED_DRAINS_MAX; i++) more.push(send());
+  await settle();
+  assert.deepEqual(more.map(w => w.sent), [[], [], [], []]);
+  for (const w of more) { w.req.end(body); await w.done; }
+  assert.deepEqual(JSON.parse(readFileSync(join(d, 'todos.json'), 'utf8')), A, 'and nothing was written by any of them');
+});
+
+test('routes.mjs: the comment on the guard says what the refusal does now', async () => {
+  const src = await readFile(new URL('../routes.mjs', import.meta.url), 'utf8');
+  assert.equal(src.includes('The body is left to Node to drain, not cut off'), false, 'the line from before the drain');
+  assert.match(src, /if \(draining < REFUSED_DRAINS_MAX\) \{\n\s+draining \+= 1;\n\s+try \{ await dropBody\(req, BOARD_MAX_BODY\); \} finally \{ draining -= 1; \}\n\s+\}/);
+  assert.equal(src.match(/dropBody\(req, /g).length, 1, 'the one drain, inside the cap');
 });
 
 test('dropBody: nothing is read when the length is not declared, zero, not a number or over the cap; the answer then goes at once, as before', async () => {
@@ -1707,7 +1811,7 @@ test('routes.mjs: both board write routes and both ack write routes ask the toke
 
 test('the changed line and the listener\'s words are fixed', () => {
   assert.equal(boardTokenChangedLine('~/x'), 'board: the write token changed (~/x): a write with the token it held before is refused from now on');
-  assert.deepEqual([...BOARD_TOKEN_CHANGES], ['token-changed', 'token-off', 'token-broken', 'token-off-down', 'token-written-down']);
+  assert.deepEqual([...BOARD_TOKEN_CHANGES], ['token-changed', 'token-off', 'token-broken', 'token-off-down', 'token-written-down', 'marker-failed']);
   assert.deepEqual(Object.values(BOARD_REFUSALS).map(r => r.kind), ['none', 'wrong', 'broken']);
   assert.equal(boardTokenDownLine('token-off-down', '~/x'), 'board: the write token file (~/x) was removed while this server was down: a token was on when the last run last looked');
   assert.equal(boardTokenDownLine('token-written-down', '~/x'), 'board: the write token file (~/x) was written, or another put in its place, while this server was down; whether the token in it changed is not known');

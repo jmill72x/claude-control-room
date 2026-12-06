@@ -103,14 +103,17 @@ export const BOARD_SOURCE = 'board';
 // file that can't be used has an event of its own, and the two things the token's marker
 // finds at a start (the file removed, or written, while this server was down) are told
 // under the names of the two they are, in words that say when they were seen, since when
-// they happened is not known.
+// they happened is not known. And one since board d057ed73 (Ultron's 12-05 L8): the
+// marker itself could not be kept while a token is on, told under the broken file's name
+// (the token's set-up is what is broken), so the channel needs no name it does not have.
 export const BOARD_EVENTS = Object.freeze({
   'token-changed': 'board-token-changed',
   'token-off': 'board-token-off',
   'write-refused': 'board-write-refused',
   'token-broken': 'board-token-broken',
   'token-off-down': 'board-token-off',
-  'token-written-down': 'board-token-changed'
+  'token-written-down': 'board-token-changed',
+  'marker-failed': 'board-token-broken'
 });
 // Why a write was refused (lib/board-token.mjs, BOARD_REFUSALS' kinds), as the event says it.
 export const BOARD_REASONS = Object.freeze({ none: 'with no token', wrong: 'with a wrong token', broken: "while the token file can't be used" });
@@ -211,9 +214,9 @@ export const suppressedText = (n, since) => `${n} event${n === 1 ? '' : 's'} sup
 // the hour after an earlier event of its kind, so it never reads as that event again.
 // Facts in fixed words, not an instruction (an event is data to the lead). Null for
 // anything that is not one of BOARD_EVENTS, or with no count or time.
-// The three that say "seen": what the event names was found, not watched happening (a
-// file that can't be used; a file removed or written while this server was down), so the
-// time is when this server saw it.
+// The four that say "seen": what the event names was found, not watched happening (a
+// file that can't be used; a file removed or written while this server was down; a marker
+// that could not be kept), so the time is when this server saw it.
 export function boardText(what, { n = 1, since = null, reasons = {}, more = false } = {}) {
   if (!Object.hasOwn(BOARD_EVENTS, what) || !Number.isInteger(n) || n < 1 || !Number.isFinite(since)) return null;
   const when = n === 1 ? `at ${clockTime(since)}` : `since ${clockTime(since)}`;
@@ -223,6 +226,7 @@ export function boardText(what, { n = 1, since = null, reasons = {}, more = fals
   if (what === 'token-broken') return `Board write token: its file can't be used, ${seen}. A write that names a token is refused until the file is fixed or removed; a paired device's still goes through. The Control Room log says why.`;
   if (what === 'token-off-down') return `Board write token: its file was removed while the Control Room was down, ${seen}. While there is no file, any program on this machine can write the board and acknowledge an alert.`;
   if (what === 'token-written-down') return `Board write token: its file was written while the Control Room was down, ${seen}. If the token in it changed, a write that sends the earlier one is refused.`;
+  if (what === 'marker-failed') return `Board write token: the marker beside its file could not be kept, ${seen}. The token still guards every write; but if its file is removed or written while the Control Room is down, the next start will not say so. The Control Room log has the error's code.`;
   const parts = Object.keys(BOARD_REASONS)
     .filter(r => Number.isInteger(reasons?.[r]) && reasons[r] > 0)
     .map(r => `${reasons[r]} ${BOARD_REASONS[r]}`);

@@ -1,5 +1,11 @@
-export function createRegistry(cache, timers = { setInterval, clearInterval }, { log = console.error } = {}) {
+import { createHeldErrors } from '../lib/page-error.mjs';
+
+export function createRegistry(cache, timers = { setInterval, clearInterval }, { log = console.error, clock = () => Date.now() } = {}) {
   const collectors = new Map();
+  // A failure whose text the page does not get whole (a path in it, or too long) is said
+  // in the log, whole: the same text once an hour, a few lines an hour a collector
+  // (lib/page-error.mjs; board d057ed73, Ultron's 12-05 L3).
+  const held = createHeldErrors();
   // The collectors a run of `name` would lead back to itself through, were it to be
   // followed by `then`: [name, then, …, name], or null when the chain ends elsewhere.
   // Links are followed as registered so far. The walk always ends: no loop is ever
@@ -58,6 +64,8 @@ export function createRegistry(cache, timers = { setInterval, clearInterval }, {
       } catch (err) {
         failed = true;
         cache.fail(name, err);
+        const line = held(name, err, clock());
+        if (line !== null) log(line);
       } finally {
         c.running = false;
         if (firstPending.delete(name)) {

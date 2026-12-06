@@ -34,13 +34,14 @@ import { getTopic, sendAlert, entryAlert, sendAckPepper, sendAckNtfy } from './n
 import { createChatEventHandler, CHAT_NTFY_TITLE, oneLine } from './lib/chat-events.mjs';
 import { NTFY } from './lib/ntfy-note.mjs';
 import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
-import { createCardWatch, seedOf, leadFiles } from './lib/card-watch.mjs';
+import { createCardWatch, createHoldAlert, seedOf, leadFiles } from './lib/card-watch.mjs';
 import { createAckNotices } from './lib/ack-notice-limit.mjs';
 import { createTodoStore } from './todos.mjs';
 import { createAckStore } from './acks.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { createHandler, createIngestHandler, BOARD_MAX_BODY, INGEST_ROUTES } from './routes.mjs';
 import { createIngestRefusalAlert } from './lib/ingest-refusal-alert.mjs';
+import { createTunnelAlert } from './lib/tunnel-alert.mjs';
 import { startIngestSocket, ingestConfigLeftover } from './lib/ingest-socket.mjs';
 import { createWatchdog } from './lib/watchdog.mjs';
 import { readAllowedHosts, allowedHostSet, loopbackHostSet, withHostGuard } from './lib/host-guard.mjs';
@@ -77,7 +78,7 @@ import { buildHourly } from './lib/hourly.mjs';
 import { buildAgentWork, agentHours } from './lib/agent-work.mjs';
 import { readOtelConfig, createOtelStore, createOtelReceiver, buildOtelPanel, createCheckLog } from './lib/otel.mjs';
 import { buildLiveAgents, endedThreads, runIds } from './lib/live-agents.mjs';
-import { pathIds, unreadLine } from './lib/path-id.mjs';
+import { pathIds, newSalt, unreadLine } from './lib/path-id.mjs';
 import { createStepUp, deviceEvent } from './lib/stepup.mjs';
 import { createAgentStop } from './lib/agent-stop.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
@@ -373,6 +374,9 @@ const pageApprovalWaits = now => pageWaits(approvalWaitsNow(now), {
 let transcriptHours = null;
 // What the last sessions pass could not read (lib/path-id.mjs, unreadLine's key).
 let unreadKey = null;
+// This process's salt for the two "could not read" lists' hashes, so a guessed folder path
+// can't be checked against them (board d057ed73, Ultron's 12-05 L4). In memory only.
+const unreadSalt = newSalt();
 registry.register('sessions', async () => {
   const readAt = Date.now();
   const { transcripts, coworkSessions, unavailableRoots, unreadablePaths, sessionNames, closedSessions } = await collectSessions({ cache: transcriptCache });
@@ -396,8 +400,9 @@ registry.register('sessions', async () => {
   if (stopped.dropped > 0) console.log(`needs-you: ${stopped.dropped} ask${stopped.dropped === 1 ? '' : 's'} of stopped subagents dropped, ${stopped.ended} wait${stopped.ended === 1 ? '' : 's'} ended, ${stopped.open} open`);
   // A permission wait lives while its thread's transcript shows it held, past the
   // 30-minute lapse, and ends once the thread wrote a request after it (board e7427be1).
-  threadsNow = threadTimes(transcripts);
-  runIdsNow = runIds(transcripts);
+  // Both by this pass's clock: a line dated ahead of it is no time (Ultron's 12-05 L7).
+  threadsNow = threadTimes(transcripts, now);
+  runIdsNow = runIds(transcripts, now);
   // The first pass puts back the last process's permission waits (board cf9b6496); the
   // confirm below judges them by these same transcripts.
   if (priorWaits !== null) {
@@ -427,8 +432,9 @@ registry.register('sessions', async () => {
     liveAgents: buildLiveAgents({ transcripts, sessionNames, closedSessions, roster, now }),
     // What the pass could not read, as hashes: the page and the restart warning read only
     // how many (lib/path-id.mjs; board 5057beb8, Ultron's L5). The paths are in the log.
-    unavailableRoots: pathIds(unavailableRoots),
-    unreadablePaths: pathIds(unreadablePaths),
+    // Salted, so a hash can't be matched to a guessed folder (never the rows' own ids).
+    unavailableRoots: pathIds(unavailableRoots, unreadSalt),
+    unreadablePaths: pathIds(unreadablePaths, unreadSalt),
     projects: buildProjects({
       coworkSessions,
       transcripts
@@ -484,10 +490,13 @@ registry.register('otel', async () => {
 }, 60 * 1000);
 
 // The board's size against its PUT cap (routes.mjs), so an alert warns at 75%
-// while there is still room to archive the done lane. A stat, nothing more.
+// while there is still room to archive the done lane. The size is the list's as a writer
+// sends it (todos.mjs, bodySize: the compact JSON the cap measures, not the indented
+// file, which is some 6% longer; board d057ed73): a stat a minute, and one read of the
+// file when it changed.
 // `archive` says whether the done-lane archive is on, its days, its size and the last run.
 registry.register('board', async () => ({
-  bytes: await todos.size(),
+  bytes: await todos.bodySize(),
   cap: BOARD_MAX_BODY,
   archive: {
     ...(archiveSweeper ? archiveSweeper.status() : { on: false, days: null, last: null }),
@@ -807,7 +816,11 @@ if (chatSettings.on && socketsReady) {
     leads: () => leadFilesNow,
     seedFor: path => seedOf(transcriptCache.get(path)),
     known: path => transcriptCache.has(path),
-    closeAnswered: ids => answeredElsewhere.closeAnswered(ids)
+    closeAnswered: ids => answeredElsewhere.closeAnswered(ids),
+    // A link or a special file among the lead's session folders holds every card for as
+    // long as it is there: told once it has stood five minutes, one alert a day at most,
+    // #pepper the words and ntfy its fixed title (board d057ed73, Ultron's 12-05 L6).
+    onHeld: createHoldAlert({ send: async words => sendAlert({ topic: await getTopic(), title: 'Control Room', message: words, ntfyTitle: NTFY.cardWatch, priority: 'low' }) })
   }).start();
   approvals.killed();
   // `serverMode` is config and the kill file; `mode` also needs the channel's word, which comes with its hello.
@@ -1065,7 +1078,16 @@ const routes = withHostGuard(async (req, res) => {
   if (req.url.startsWith('/api/')) return api(req, res);
   if (req.url.startsWith('/avatars/')) return serveAvatar(req, res);
   return serveStatic(req, res);
-}, allowedHostSet(PORT, hosts.names), { mode: hosts.mode, loopback: loopbackHostSet(PORT) });
+}, allowedHostSet(PORT, hosts.names), {
+  mode: hosts.mode,
+  loopback: loopbackHostSet(PORT),
+  // A loopback Host through a proxy, or a request through Funnel (board d057ed73, Ultron's
+  // 12-05 L1 and L2): one alert a day for each, #pepper the words and ntfy its fixed title
+  // (lib/tunnel-alert.mjs). Guarded by a source test (test/host-guard.test.mjs).
+  onProxied: createTunnelAlert({
+    send: async words => sendAlert({ topic: await getTopic(), title: 'Control Room', message: words, ntfyTitle: NTFY.tunnel })
+  })
+});
 
 const server = createServer(async (req, res) => {
   // A policy that runs nothing on every answer; the pages send their own (lib/static.mjs).

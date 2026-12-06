@@ -509,14 +509,22 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   It sends no path, session id or prompt text; `id` is a hash of the transcript's
   path (`server/lib/path-id.mjs`). The rest of the `sessions` panel sends none either
   since 2026-12-05 (board 5057beb8, Ultron's 11-13 L5): a recent session's `id`, and each
-  entry of `unreadablePaths` and `unavailableRoots`, is that same hash, so the page and
+  entry of `unreadablePaths` and `unavailableRoots`, is a hash too, so the page and
   the mod still have a stable key and a count (they read only the lists' lengths), and
   the paths themselves go to the service log, one `sessions: N transcript roots or paths
-  could not be read …` line each time the set changes. Four more of his lows on the
+  could not be read …` line each time the set changes. Those two lists are hashed with
+  16 random bytes this process made at its start and keeps nowhere (board d057ed73,
+  2026-12-06): what they hash is a folder under a home, a short list of likely
+  spellings, and with the plain hash anyone on the tailnet could check a guess. A row's
+  id and a recent session's id are never salted: they hash a path with a random session
+  id in it, and the lead recomputes the row's to find a run. Four more of his lows on the
   panel landed with it: a brief's line is cleaned with the one-line set of
   `lib/hidden-chars.mjs` (a line break becomes a space, every other hidden character
   goes); a line dated more than 5 minutes ahead (`FUTURE_MAX_MS`) is no time at all, so
-  a forged date can't keep a run "live"; past the 20-row cap the lead's session's runs
+  a forged date can't keep a run "live" (the same rule holds, since board d057ed73,
+  2026-12-06, for the three other readers of those times in the pass: a thread's newest
+  request, which closes cards and ends permission waits, a subagent's stop, and which of
+  a thread's two files wrote last); past the 20-row cap the lead's session's runs
   and the roster's come before another session's helpers; and the panel lists every
   session's live subagents, wider than Latest runs, on purpose.
   Top-level sessions (the lead's own, `/usage` polls, other terminals) are not
@@ -702,6 +710,26 @@ Collectors write to cache on a timer; HTTP requests only ever read cache — not
 shells out on page load. Each collector fails independently: one dying (e.g. `claude`
 not being reachable) leaves every other panel intact.
 
+**A failed collector's error reaches the page with no path in it** (board d057ed73,
+2026-12-06). A panel that fails sends its error's text in its envelope, and the page and
+the mod show it ("Unavailable: …"). That text is whatever failed wrote: Node quotes the
+path in a file error, a failed program's error names the program and its arguments, and
+the sessions collector used to list the transcript roots it could not read, each one a
+path under the owner's home on a page every tailnet device can load. So the cache keeps
+every failure's text cleaned (`server/lib/page-error.mjs`, called from `cache.mjs`'s
+`fail`, the one place every collector's error passes): anything that reads as a path
+becomes `(a path)` (a `file://` URL, a quoted run that starts `~/`, `./`, `../`, or `/`
+with a second `/` in it, and a bare run of two or more `/segment`s), on one line, cut at
+300 characters. The words around it stay (`ENOENT: no such file or directory, open (a
+path)`), and so does what is no path: another URL's path, a date, the CLI's own `/usage`.
+The sessions collector's own error is fixed words now (`no transcript root is readable (2
+tried; the service log names them)`). The whole text goes to the service log instead,
+only when the page did not get it whole (`collector: sessions failed, and the page got
+its error without the paths; the whole of it: …`): the same text at most once an hour,
+six lines an hour a collector, the rest counted into its next line. A bare path with a
+space in it is cut at the space, so its tail stays on the page; the head, which holds
+the home folder's name, is what goes.
+
 | Collector | Source | Interval |
 |---|---|---|
 | `usage` | `claude -p "/usage"` | 5 min |
@@ -880,7 +908,8 @@ local-alert routes refuse a request carrying any of them, even on the socket, an
 write the write token refused is logged as carrying them or not (a hint, not a check). A header counts even empty: `Forwarded`, `Via`,
 `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`,
 `Tailscale-User-Login`, `-Name` and `-Profile-Pic`, `Tailscale-Funnel-Request` and
-`Tailscale-Headers-Info`. Serve sets `X-Forwarded-For` and `X-Forwarded-Host` on every
+`Tailscale-Headers-Info`, and since 2026-12-06 sixteen more that other tunnels and front
+proxies add (Security, "The Host check", has the list). Serve sets `X-Forwarded-For` and `X-Forwarded-Host` on every
 request it passes on (and drops any `Tailscale-User-*` a client sent before adding its
 own), but it passes on whatever `Host` the client sent, so a loopback `Host` proves
 nothing through Serve.
@@ -1476,7 +1505,12 @@ cd ~/Projects && ~/Projects/.worktrees/jarvis-release/bin/jarvis-recover
   when any live subagent run is in no named session or has no `.meta.json` (the panel's
   `unplaced`): the lead's current session before its first name line is read puts his runs
   there, so they would drop out of his list, and the server can't tell them from another
-  terminal's; a run with no meta file can't be listed at all. With any run
+  terminal's; a run with no meta file can't be listed at all. And it is false when an
+  approval wait in the lead's session names a run and has no row (board d057ed73,
+  2026-12-06): a card that may be either of two runs, or a subagent whose row could not
+  be found, is a run the restart would end that the list can't show, and one stuck on
+  such a card past the live window was neither listed nor confirmed. The lead's own
+  prompt names no run and changes nothing. With any run
   listed, or `known` false, the sheet says so first ("2 agent runs are going (Vision,
   Ultron). Restarting stops them.", a quiet run or one waiting on a command marked as on
   the pane: the status's runs carry the panel's `background`), Cancel becomes the
@@ -2536,7 +2570,15 @@ mark (Esc at the prompt, or the run stopped).
   card as well, and so does a transcript in his project folder that the pass has not read
   and that is no plain file, whatever its age (board 237a2e15, Ultron's 11-27 L3: a
   linked folder was listed from wherever it pointed, and such a transcript was passed
-  over without a word). With no answered call of the card's tool seen
+  over without a word). That kind of hold stands for as long as the link is there, where
+  the others end at the next sessions pass, so it is told (board d057ed73, 2026-12-06):
+  seen at two looks five minutes or more apart with no look between that found it gone,
+  it is one alert, at most one a day (#pepper the fixed words, `The Control Room's fast
+  close of approval cards is off, first seen N min ago: a link or a special file sits
+  where one of the lead's session folders or transcripts should be …`; ntfy `Approval
+  cards closing slowly`, low priority). A look happens only while a card is open, so "first
+  seen" is the first look that saw it. Cards still close at the minute pass meanwhile.
+  With no answered call of the card's tool seen
   in its window, it says nothing; that is the case for a card relayed long after its call
   (unless another call of its tool in its window was answered after it), which the minute
   pass then closes. With no card open it reads nothing and forgets every file. On five
@@ -4328,7 +4370,16 @@ shape is no marker (or one with no facts), never followed. Whoever can write the
 can remove the marker with the token, and then nothing is told; the folder is the
 owner's (0700), the same trust the token file rests on. A marker that can't be kept is
 one log line, `board: the write token's marker could not be kept (<code>); …`, until it
-can. With no token file there has never been a marker: a dormant server writes nothing.
+can; and while a token is on it is an event too, once a spell (board d057ed73,
+2026-12-06: a folder put at the marker's path turned the marker off with that line
+alone), told under the broken file's name, `board-token-broken`: `Board write token: the
+marker beside its file could not be kept, seen at HH:MM. The token still guards every
+write; but if its file is removed or written while the Control Room is down, the next
+start will not say so. …`. With no token file there has never been a marker: a dormant
+server writes nothing. Two false tellings stay possible, each needing a write inside
+that folder and each costing one event, never a wrong answer to a write: a marker
+planted while the token is off reads at the next start as "removed while down", and one
+edited while the server runs reads at the next start as "written while down".
 
 **A refused write is answered once its body has arrived** (board be178c63, Ultron's
 B-L3). A writer that asks for `Connection: close` (Python's `urllib`, which the lead's
@@ -4338,6 +4389,9 @@ ms slow; 0 of 300 since). So when the token refuses a write whose `Content-Lengt
 declared and within the board's 1 MiB, the server first reads the body to its end,
 keeping none of it, then answers; a body with no declared length, a longer one or none
 is answered at once as before, and a writer that stalls is answered after 5 seconds.
+At most four refused writes wait this way at once (`REFUSED_DRAINS_MAX`; board d057ed73,
+2026-12-06): each wait holds a socket for up to those 5 seconds, so a fifth refusal
+while four wait is answered at once, as every refusal was before the wait existed.
 
 **The health strip shows the mode** (L4): a `Board token` chip, last on the strip, reads
 `off` (grey: open by choice, as before the token), `on` (green) or `broken` (red), and
@@ -4431,9 +4485,14 @@ the live board held one (checked 2026-11-19). Every field is stored and returned
 sent, except `doneAt`, `createdAt` and `restoredAt`; other fields an item carries are kept too.
 
 A board PUT may carry up to **1 MiB**, since every write sends every item ever kept, Done
-included; every other write keeps the 256 KB limit. The `board` panel reports the board
-file's size against that cap each minute, and from 75% an alert says so
+included; every other write keeps the 256 KB limit. The `board` panel reports the
+board's size against that cap each minute, and from 75% an alert says so
 (`The board is at 78% of its save limit`), in time to archive the done lane (below).
+The size is the list's as a writer sends it, compact JSON, which is what the cap
+measures (`bodySize` in `server/todos.mjs`; board d057ed73, 2026-12-06). The file on
+disk is the same list written with indents, some 6% longer, and until then the panel
+measured the file: on 2026-12-05 the alert said 102% of a cap the board still fitted
+under (file 1,073,372 bytes, body 1,010,607 of 1,048,576: 96%).
 
 `doneAt` is worked out against the board each write replaces: an item that enters Done
 without one gets the write's time; an item still in Done that arrives without one gets its
@@ -4654,6 +4713,13 @@ To expose the dashboard through Cloudflare Tunnel + Access:
 4. Verify from a device off the LAN that the hostname prompts for Access
    authentication first, and only renders the dashboard after that succeeds.
 
+Two things the Host check asks of such a route (Security, "The Host check"): the public
+hostname goes in config's `allowedHosts`, since `cloudflared` passes it on as the
+request's `Host`; and the route must never be told to send the loopback name instead
+(`httpHostHeader: 127.0.0.1:8322`), because a loopback `Host` beside Cloudflare's own
+headers is exactly what the server takes for a tunnel aimed at its port: a 421 under
+`hostCheck: "enforce"`, and an alert.
+
 ## Configuration
 
 Real configuration lives in `server/config.json`, which is gitignored because it holds
@@ -4852,7 +4918,8 @@ plain names of what happened, never an order: `Claude usage limit`, `Jarvis at a
 limit`, `Claude credits`, `Board nearly full`, `Jarvis down`, `Job failure`, `Service down`,
 `Waiting on you`, `Needs attention`, `Missed runs`, `Missed-run heal needs a look`, `Server
 restart waiting`, `Server restart needs a look`, `Ingest socket off`, `Ingest post
-refused`, `Chat security event`, `Alert acknowledged`, `Acknowledgement renewed`, `Ack notices
+refused`, `Proxied request on the local port`, `Approval cards closing slowly`, `Chat
+security event`, `Alert acknowledged`, `Acknowledgement renewed`, `Ack notices
 paused until tomorrow`. A title not on the list goes as `Control Room alert`. No number or
 label goes either: a limit's percent, a credit grant's label, a count. `publish` in
 `server/notify.mjs` is the only code that posts to ntfy and takes no text at all
@@ -5084,7 +5151,8 @@ and the two match. So the request's `Host` must be one this server answers to:
 `127.0.0.1:<port>`, `localhost:<port>`, or a name in config's `allowedHosts` (the Serve
 name, with or without a port; a bare name also matches `:80` and `:443`). `hostCheck`
 in config is `"log"` by default, which serves the request and writes one `host:` line
-per distinct unlisted value (the first 20), so the list is proven against real traffic
+per distinct unlisted value (the first 20; the proxy lines below are counted apart), so
+the list is proven against real traffic
 before `"enforce"` turns a miss into a 421; a value that is neither is a `config:`
 problem and enforces. The service log, not an assumption, says which `Host` the Serve
 proxy passes. A refused request never reaches a route. A body that isn't JSON gets a
@@ -5106,6 +5174,29 @@ none of them. Defence in depth, no more: a relay that adds no header still passe
 sandbox and the agent fence are what keep a tunnel from being started on this machine.
 One check changes with it: a request through Serve with `-H 'Host: 127.0.0.1:<port>'`
 added, which the ingest routes used to answer 403, is now a 421 from this guard.
+
+Three things since 2026-12-06 (board d057ed73, Ultron's 12-05 L1 and L2). **The list of
+proxy headers is longer**: beside Serve's own and `Forwarded`, `X-Real-IP` and `Via`, it
+names what Cloudflare's tunnel adds (`CF-Connecting-IP`, `CF-Ray`, `CF-Visitor`,
+`CF-IPCountry`, `CDN-Loop`), the rest of the `X-Forwarded-` family (`-Port`, `-Server`,
+`-Scheme`, `-Ssl`), and other front ends' client-address headers (`True-Client-IP`,
+`X-Client-IP`, `X-Original-Forwarded-For`, `X-Original-Host`, `Fly-Client-IP`,
+`Fastly-Client-IP`, `X-Envoy-External-Address`): 27 names, none of which a program on
+this machine or a browser sends by itself. **A request through Tailscale Funnel is
+refused on any `Host`**: Funnel opens a Serve name to the whole internet, and its request
+arrives under that name with Serve's own headers, so nothing above tells it from the
+tailnet's; what it carries is `Tailscale-Funnel-Request`, which Serve alone never sends.
+With `"enforce"` it is a 421 (`this server does not answer a request through Tailscale
+Funnel`) and one `host: refused a request that came through Tailscale Funnel …` line;
+with `"log"`, the line and the page. Funnel is off here and should stay off; this is
+what answers if that ever changes. **And both are told, not only logged**: the first
+such request of a day is one alert (`server/lib/tunnel-alert.mjs`: #pepper the fixed
+words with the header's name, never its value, a `Host` or an address; ntfy `Proxied
+request on the local port`), one a day for a tunnel's and one for Funnel's. The proxy
+lines no longer share the unlisted Hosts' 20-line cap, which 20 made-up Hosts could use
+up before a tunnel's first request: they are keyed by a header's name, so the list is
+their bound. Any client can set any header, so the words say what was seen and what it
+may be, never that a tunnel is proven.
 
 Everything the static handler sends (the page, its scripts, styles and fonts, the
 single-page fallback and its refusals) carries `Content-Security-Policy: default-src

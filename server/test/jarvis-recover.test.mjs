@@ -1088,6 +1088,27 @@ test('runsAtRisk: a card wait with a row is a run, though it left the live list;
   assert.deepEqual(runsAtRisk(panel([liveRow(A)]), ROSTER, [wait(A, { since: 400 }), wait(A, { since: 900 })]).runs, [{ id: A, name: 'Vision', last: 2000, waiting: 400 }]);
   // No row (the lead's own prompt, a card two runs may be, another session's wait): no run.
   for (const row of [null, undefined, '', 'not-a-hash', 7, `${A}0`]) assert.deepEqual(runsAtRisk(panel([]), ROSTER, [wait(row)]).runs, [], String(row));
+  // But a wait of the lead's session that names a run and has no row is a run the list can't
+  // show (a card two runs may be; board d057ed73, Ultron's 12-05 L5): not known, so the
+  // confirm must say UNSEEN. It was `known: true` with nothing listed.
+  for (const row of [null, undefined, '', 'not-a-hash', 7, `${A}0`]) {
+    for (const run of ['Ultron', 'a subagent']) {
+      assert.deepEqual(runsAtRisk(panel([]), ROSTER, [wait(row, { run })]), { known: false, runs: [] }, `${String(row)} ${run}`);
+    }
+  }
+  assert.deepEqual(missingConfirm(runsAtRisk(panel([]), ROSTER, [wait(null)]), []), [UNSEEN]);
+  assert.deepEqual(missingConfirm(runsAtRisk(panel([]), ROSTER, [wait(null)]), [UNSEEN]), []);
+  // Beside a run that is listed: both asked for.
+  assert.deepEqual(runsAtRisk(panel([liveRow(A)]), ROSTER, [wait(null, { run: 'a subagent' })]), { known: false, runs: [{ id: A, name: 'Vision', last: 2000 }] });
+  // Even one with no time: it still says a run is there.
+  assert.equal(runsAtRisk(panel([]), ROSTER, [wait(null, { since: null })]).known, false);
+  // The lead's own prompt names no run: the lead is no run, and the list is whole.
+  for (const run of [null, undefined, '', 7]) assert.deepEqual(runsAtRisk(panel([]), ROSTER, [wait(null, { run })]), { known: true, runs: [] }, String(run));
+  // Another session's wait (a routine's own run, a session with no name) is not the lead's run.
+  for (const who of ['Vision', 'Someone', null, undefined, 'jarvis']) assert.deepEqual(runsAtRisk(panel([]), ROSTER, [wait(null, { who })]), { known: true, runs: [] }, String(who));
+  // A wait with its row is seen, whoever else waits.
+  assert.equal(runsAtRisk(panel([]), ROSTER, [wait(A), wait(null, { who: 'Vision' })]).known, true);
+  assert.equal(runsAtRisk(panel([]), ROSTER, [wait(A), wait(null)]).known, false);
   // A wait with no time, or that is no wait, adds none.
   for (const bad of [wait(A, { since: null }), wait(A, { since: 'x' }), null, 'x', []]) assert.deepEqual(runsAtRisk(panel([]), ROSTER, [bad]).runs, []);
   // The name is the wait's roster name only when it is plain words; anything else is "subagent".

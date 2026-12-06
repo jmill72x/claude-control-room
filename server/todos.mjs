@@ -849,6 +849,8 @@ export function createTodoStore(path, {
     return { todos: parsed, revision: revisionOf(raw) };
   };
 
+  // The last bodySize answer: { key (the file's time, length and inode), bytes }.
+  let bodySeen = null;
   const store = {
     // The board and its revision, both from one read of the file, so a write
     // landing in between can never pair an old list with a new revision.
@@ -885,6 +887,36 @@ export function createTodoStore(path, {
         if (err.code === 'ENOENT') return 0;
         throw err;
       }
+    },
+
+    // The board as a writer sends it, in bytes: the compact JSON of the list, which is what
+    // the page and the lead's write tool PUT and what the save cap measures (board
+    // d057ed73). The file is the same list written out with indents, some 6% longer, so an
+    // alert on the file's length said 102% of a cap the board still fitted under (2026-12-05:
+    // file 1,073,372, body 1,010,607 of 1,048,576). Read from the file, never through the
+    // board's own read, which can seed a missing board; kept until the file's time, length
+    // or inode changes, so a quiet board costs one stat a call. No file is 0. A file that
+    // can't be read or parsed, or holds no list, answers its own length: the longer of the
+    // two, so the alert errs toward warning.
+    async bodySize() {
+      let info;
+      try {
+        info = await stat(path);
+      } catch (err) {
+        if (err.code === 'ENOENT') return 0;
+        throw err;
+      }
+      const key = `${info.mtimeMs}:${info.size}:${info.ino}`;
+      if (bodySeen?.key === key) return bodySeen.bytes;
+      let bytes = info.size;
+      try {
+        const list = JSON.parse(await readFile(path, 'utf8'));
+        if (Array.isArray(list)) bytes = bodyBytes(list);
+      } catch {
+        bytes = info.size;
+      }
+      bodySeen = { key, bytes };
+      return bytes;
     },
 
     async write(todos) {

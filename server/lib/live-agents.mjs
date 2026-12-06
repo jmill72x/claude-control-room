@@ -194,13 +194,15 @@ export function buildLiveAgents({ transcripts, sessionNames, closedSessions = nu
 // agent id, when it stopped>>. A subagent's transcript is <session>/subagents/
 // agent-<agent id>.jsonl, the id its hooks send as `agent_id`; it stopped at its final
 // answer or at an interruption mark (lib/parse-transcript.mjs, stoppedAt). A stop older
-// than an ask's lapse can end no ask, so it is left out.
+// than an ask's lapse can end no ask, so it is left out. So is one dated more than
+// FUTURE_MAX_MS ahead (board d057ed73, Ultron's 12-05 L7): a stop that has not happened
+// ends no ask and puts no thread past its card.
 const AGENT_FILE = /(?:^|\/)agent-([^/]+)\.jsonl$/;
 export function endedThreads(transcripts, now = Date.now()) {
   const out = new Map();
   for (const t of Array.isArray(transcripts) ? transcripts : []) {
     if (!t?.subagent || typeof t.sessionId !== 'string' || !Number.isFinite(t.stoppedAt)) continue;
-    if (now - t.stoppedAt >= NEEDS_YOU_TTL_MS) continue;
+    if (now - t.stoppedAt >= NEEDS_YOU_TTL_MS || t.stoppedAt > now + FUTURE_MAX_MS) continue;
     const id = typeof t.filePath === 'string' ? AGENT_FILE.exec(t.filePath)?.[1] : null;
     if (!id) continue;
     if (!out.has(t.sessionId)) out.set(t.sessionId, new Map());
@@ -214,16 +216,19 @@ export function endedThreads(transcripts, now = Date.now()) {
 // (lib/approval-wait.mjs, pageWaits; board c096fc21): a card a pass put on one subagent's
 // thread names that run's row, so the Now tab can mark it "waiting on your OK". Kept in
 // the server, never sent: the page gets only the row id it already has. When one thread
-// has two files (a resumed run), the one that wrote last.
-export function runIds(transcripts) {
+// has two files (a resumed run), the one that wrote last, by its newest request not dated
+// more than FUTURE_MAX_MS ahead (Ultron's 12-05 L7: a file with one line dated next year
+// would else be "the one that wrote last" for good, and its row the card's).
+export function runIds(transcripts, now = Date.now()) {
   const out = new Map();
   const newest = new Map();
+  const until = now + FUTURE_MAX_MS;
   for (const t of Array.isArray(transcripts) ? transcripts : []) {
     if (!t?.subagent || typeof t.sessionId !== 'string' || t.sessionId === '') continue;
     const file = typeof t.filePath === 'string' ? AGENT_FILE.exec(t.filePath)?.[1] : null;
     if (!file) continue;
     let last = -Infinity;
-    for (const r of Array.isArray(t.records) ? t.records : []) if (Number.isFinite(r?.ts) && r.ts > last) last = r.ts;
+    for (const r of Array.isArray(t.records) ? t.records : []) if (Number.isFinite(r?.ts) && r.ts > last && r.ts <= until) last = r.ts;
     const key = agentKey(file);
     const seen = `${t.sessionId}\n${key}`;
     if (newest.has(seen) && newest.get(seen) > last) continue;

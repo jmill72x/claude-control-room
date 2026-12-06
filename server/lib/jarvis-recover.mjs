@@ -219,18 +219,28 @@ const missedSome = data => !Array.isArray(data?.unreadablePaths) || !Array.isArr
 // card or a named hooks wait holds (only the lead's waits ever carry one). Each wait with
 // a row is a run: the live row of that id is marked `waiting` (since when), and a run no
 // longer on the live list is added, by the wait's roster name ("a subagent" is "subagent"
-// here), `last` its card's time. A wait with no row names no run (the lead's own prompt,
-// or a card two runs may be): nothing is added for it, as nothing can be confirmed for
-// it. `waits` left out (null) is a caller from before this; one that is no list makes the
-// answer not known, since the stuck runs could then not be seen.
+// here), `last` its card's time. A wait with no row names no run: nothing is added for
+// it, as nothing can be confirmed for it. Whether that leaves the list whole depends on
+// whose it is (board d057ed73, Ultron's 12-05 L5). The lead's own prompt (`run` not set)
+// is no run: the lead is what the restart is for. But a wait in the lead's session that
+// names a run (`run` set: a card that may be either of two runs, or a subagent whose row
+// could not be found) is a run a restart would end that the list can't show; one stuck
+// past LIVE_WINDOW_MS on such a card was neither listed nor confirmed. So that makes the
+// answer not known, and the sheet asks for the confirm that says so. Another session's
+// wait is not the lead's run and changes nothing. `waits` left out (null) is a caller
+// from before this; one that is no list makes the answer not known, since the stuck runs
+// could then not be seen.
 const SAFE_RUN_NAME = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39}$/;
 export function runsAtRisk(panel, roster, waits = null) {
   const live = panel?.data?.liveAgents;
   const agents = Array.isArray(roster?.agents) ? roster.agents : [];
   const lead = agents[0] ?? null;
   const rows = isObject(live) && Array.isArray(live.runs) ? live.runs : null;
+  const hasRow = w => typeof w.row === 'string' && RUN_HASH.test(w.row);
+  // A run of the lead's that a wait names and no row shows.
+  const unseenRun = lead !== null && (Array.isArray(waits) ? waits : []).some(w => isObject(w) && w.who === lead.name && typeof w.run === 'string' && w.run !== '' && !hasRow(w));
   const known = panel?.status === 'ok' && rows !== null && lead !== null && !(Number.isFinite(live.more) && live.more > 0)
-    && !missedSome(panel.data) && live.unplaced === 0 && (waits === null || Array.isArray(waits));
+    && !missedSome(panel.data) && live.unplaced === 0 && (waits === null || Array.isArray(waits)) && !unseenRun;
   const runs = [];
   if (rows === null || lead === null) return { known: false, runs };
   for (const r of rows) {
@@ -243,7 +253,7 @@ export function runsAtRisk(panel, roster, waits = null) {
     runs.push({ id: r.id, name, last: Number.isFinite(r.last) ? r.last : Number.isFinite(r.start) ? r.start : null, ...background });
   }
   for (const w of Array.isArray(waits) ? waits : []) {
-    if (!isObject(w) || typeof w.row !== 'string' || !RUN_HASH.test(w.row) || !Number.isFinite(w.since)) continue;
+    if (!isObject(w) || !hasRow(w) || !Number.isFinite(w.since)) continue;
     const on = runs.find(r => r.id === w.row);
     // Two waits on one run: the older card's time.
     if (on) { on.waiting = Number.isFinite(on.waiting) ? Math.min(on.waiting, w.since) : w.since; continue; }
