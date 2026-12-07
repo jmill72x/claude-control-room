@@ -26,6 +26,7 @@ export const NTFY = Object.freeze({
   missedRunPage: 'Missed-run heal needs a look',
   restartCard: 'Server restart waiting',
   restartPage: 'Server restart needs a look',
+  restartNot: 'Server not restarted',
   ingestOff: 'Ingest socket off',
   ingestRefused: 'Ingest post refused',
   tunnel: 'Proxied request on the local port',

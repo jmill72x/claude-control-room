@@ -25,6 +25,7 @@ import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE, IDLE
 import { REPO_NAME } from './to-push.mjs';
 import { waitWords } from './approval-wait.mjs';
 import { readGate } from './usage-gate.mjs';
+import { sessionsMissedSome } from './live-agents.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const CHECK_EVERY_MS = 5 * MIN;
@@ -296,7 +297,15 @@ export function expiryHits({ keys, now }) {
 // or null when it could not be read. The answer is `{ state }`, the first of these that
 // holds, and with `idle` the wake-up's `fields` (lib/proactive-text.mjs, checkIdle):
 //   sessions-not-current  the live agents list was not read this pass
-//   running               an agent run is live (lib/live-agents.mjs)
+//   running               an agent run is live (lib/live-agents.mjs), with the list's
+//                         `runs` (the idle step counts only the lead's as an answer), or
+//                         a live subagent the list could not show (`unplaced` with no
+//                         row: one with no .meta.json)
+//   sessions-partial      the pass that made the list missed a transcript or a folder, or
+//                         the panel can't show that it read them all (no `unplaced`
+//                         count, or no lists of what it missed): a run may be live that
+//                         the list leaves out (board ee36c2b0; lib/live-agents.mjs,
+//                         sessionsMissedSome, the restart warning's rule)
 //   approval-wait         the lead's own thread waits on an approval card (board
 //                         e7427be1; lib/approval-wait.mjs, `approvals`, own): an event
 //                         can't reach him until it is answered, and would say something
@@ -326,7 +335,10 @@ export function expiryHits({ keys, now }) {
 export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   const live = sessions?.status === 'ok' ? sessions.data?.liveAgents : null;
   if (!isObject(live) || !Array.isArray(live.runs)) return { state: 'sessions-not-current' };
-  if (live.runs.length > 0) return { state: 'running' };
+  if (live.runs.length > 0) return { state: 'running', runs: live.runs };
+  // Nothing listed is "no run is live" only when the read was whole (board ee36c2b0).
+  if (!Number.isInteger(live.unplaced) || sessionsMissedSome(sessions.data)) return { state: 'sessions-partial' };
+  if (live.unplaced > 0) return { state: 'running', runs: [] };
   const waits = (Array.isArray(approvals) ? approvals : []).filter(w => isObject(w) && finite(w.since) && typeof w.who === 'string');
   const own = waits.find(w => w.own === true);
   if (own) return { state: 'approval-wait', wait: own, now };
@@ -357,6 +369,24 @@ export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   return fields.workable === 0 ? { state: 'no-work' } : { state: 'idle', fields };
 }
 
+// Whether the live runs answer the last wake-up (board 6221fa3c, Ultron's 11-20 L1): a run
+// in the lead's own session (lib/live-agents.mjs gives a session named as the lead's the
+// roster's name, `leadName`), not a routine's (`direct`), that started at or after the
+// wake-up went (`sentAt`). A run of another session, a routine's, or the lead's from
+// before is no answer: when any live run counted, a lead that could not act (blocked on
+// every repo) was woken again at the 15-minute gap whenever a terminal ran something, up to
+// the ledger's 48 a day. A lead run in a session not yet named (before its name line) is
+// left out too: the back-off then runs on, the safe side. With no wake-up sent yet, any
+// run of the lead's counts.
+export function answersWakeUp(runs, leadName, sentAt) {
+  if (typeof leadName !== 'string' || leadName === '') return false;
+  return (Array.isArray(runs) ? runs : []).some(r => isObject(r) && r.direct !== true && r.session === leadName
+    && finite(r.start) && (!finite(sentAt) || r.start >= sentAt));
+}
+
+// The lead's last request from a sessions panel read this pass, or null (for the view).
+const leadLastOf = s => (s?.status === 'ok' && finite(s.data?.agentWork?.leadLast) ? s.data.agentWork.leadLast : null);
+
 // A span as the log says it: "40 min", "2 h", "2 h 35 min" (whole minutes, rounded).
 export function spanWords(ms) {
   const m = Math.max(0, Math.round(ms / MIN));
@@ -372,6 +402,7 @@ export function heldWords(found) {
   switch (found?.state) {
     case 'killed': return 'the kill file idle-off is there';
     case 'sessions-not-current': return 'the live agents list was not read this pass';
+    case 'sessions-partial': return 'the sessions read missed a transcript or a folder this pass, so a run may be live';
     case 'approval-wait': return `${found.wait ? waitWords(found.wait, found.now) : 'an approval card of the lead\'s'} waits on the owner, and a wake-up can't reach the lead until it is answered`;
     case 'usage-not-current': return 'the usage panel was not read this pass, or has no session or all-models weekly percent';
     case 'session-high': return `the session limit at ${tenth(found.pct)}%, its bar ${IDLE.sessionPct}%`;
@@ -389,7 +420,7 @@ export function heldWords(found) {
 // (the burn-down is working, and the spell it interrupts goes on when it ends),
 // `settling` (one pass by design after any run), `off` (said at start), and `sent` /
 // `not-sent`, which have their own lines.
-export const HELD_STATES = Object.freeze(['killed', 'sessions-not-current', 'approval-wait', 'usage-not-current', 'session-high', 'week-high', 'board-unreadable', 'no-work', 'quiet-hours', 'waiting', 'no-events']);
+export const HELD_STATES = Object.freeze(['killed', 'sessions-not-current', 'sessions-partial', 'approval-wait', 'usage-not-current', 'session-high', 'week-high', 'board-unreadable', 'no-work', 'quiet-hours', 'waiting', 'no-events']);
 
 // A heal target's name for a hit (config's `heal.targets`, a Map by label of { id,
 // label }): its job's name from config's `jobs`, else its id when that is a plain name.
@@ -490,6 +521,9 @@ export function createProactive({
   // The lead's approval cards (lib/approval-wait.mjs, approvalWaits): [{ who, run, tool,
   // since, own }], or [] when none waits.
   approvalWaits = () => [],
+  // The lead's roster name (roster.agents[0].name): only a run of his own session answers
+  // an idle wake-up (answersWakeUp, board 6221fa3c). None: no run answers one.
+  leadName = null,
   clock = () => Date.now(),
   log = console.log
 }) {
@@ -641,7 +675,8 @@ export function createProactive({
   // 638d21d2). Not at night unless config says so, and never held for the morning: the
   // 07:00 pass decides afresh. After a wake-up a run followed, the next waits IDLE.gapMs;
   // after one no run followed, IDLE.everyMs, doubling (to IDLE.backoffMax times) with
-  // each further one. A run seen live sets the count back to none.
+  // each further one. A run of the lead's own session started since the last one, seen
+  // live, sets the count back to none (answersWakeUp); any other live run only holds.
   async function idleStep(now) {
     if (!idleSettings.on) return { state: 'off' };
     const r = await idleRule(now);
@@ -713,7 +748,7 @@ export function createProactive({
     let approvals = [];
     try { approvals = approvalWaits() ?? []; } catch { approvals = []; }
     const found = idleCheck({ sessions: snapNow.sessions, usage: snapNow.usage, todos: boardNow, now, approvals });
-    if (found.state === 'running') idle.unanswered = 0;
+    if (found.state === 'running' && answersWakeUp(found.runs, leadName, idle.sentAt)) idle.unanswered = 0;
     noteSignals(now, found.state === 'running');
     // The view gets the state only; the log line its numbers too.
     if (found.state !== 'idle') { idle.since = null; return { state: found.state, found }; }
@@ -861,8 +896,10 @@ export function createProactive({
       sources: { ...sources },
       rules: RULES,
       // The idle wake-up: its switch, what the last pass found (a state and whole numbers
-      // only), when one last went, and its numbers.
-      idle: { on: idleSettings.on, quietHours: idleSettings.quietHours, ...(status === 'on' ? idleNow : { state: idleSettings.on ? status : 'off' }), lastSentAt: state.idle.sentAt, rules: IDLE },
+      // only), when one last went, and its numbers. `leadLast`: the lead's last request as
+      // the last pass's sessions panel had it (lib/agent-work.mjs), or null; shown for a
+      // check, it holds nothing (board 638d21d2; b85ff845).
+      idle: { on: idleSettings.on, quietHours: idleSettings.quietHours, ...(status === 'on' ? idleNow : { state: idleSettings.on ? status : 'off' }), lastSentAt: state.idle.sentAt, leadLast: leadLastOf(snapNow.sessions), rules: IDLE },
       delivery: lastDelivery,
       hits,
       generatedAt: now

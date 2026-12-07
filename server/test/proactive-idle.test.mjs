@@ -6,7 +6,7 @@
 // data/ or ~/.local/state/jarvis-os.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { idleCheck, createProactive, readProactiveConfig, proactiveStart, cleanState, STATE_VERSION, heldWords, spanWords, HELD_STATES } from '../lib/proactive.mjs';
+import { idleCheck, createProactive, readProactiveConfig, proactiveStart, cleanState, STATE_VERSION, heldWords, spanWords, HELD_STATES, answersWakeUp } from '../lib/proactive.mjs';
 import { checkIdle, idleText, IDLE, RULES } from '../lib/proactive-text.mjs';
 import { WEEKLY_STEPS } from '../lib/limit-warnings.mjs';
 
@@ -24,8 +24,19 @@ const limits = ({ session = 12, week = 40, projected = 64, model = null } = {}) 
   { label: WEEK, pct: week, resetsAt: RESET_1D, pace: { projectedPct: projected } },
   ...(model ? [{ label: MODEL, resetsAt: RESET_1D, ...model }] : [])
 ];
-const sessions = ({ runs = [], leadLast = null, status = 'ok', lead = 'invented-lead' } = {}) => ({ status, data: { liveAgents: { runs, more: 0 }, agentWork: { lead, leadLast } } });
+const sessions = ({ runs = [], leadLast = null, status = 'ok', lead = 'invented-lead' } = {}) => ({ status, data: { liveAgents: { runs, more: 0, unplaced: 0 }, agentWork: { lead, leadLast }, unavailableRoots: [], unreadablePaths: [] } });
 const usage = (list = limits(), status = 'ok') => ({ status, data: { limits: list } });
+// The lead's roster name, as the live list names a session named as his (board 6221fa3c),
+// and a run of that session started at `start`.
+const LEAD = 'Invented Lead';
+const leadRun = (start, extra = {}) => ({ id: 'aaaa', agent: 'forge', direct: false, session: LEAD, start, ...extra });
+// A sessions panel with its data's fields changed (`undefined` removes one).
+const missed = (panel, data = {}, live = {}) => {
+  const out = { ...panel, data: { ...panel.data, ...data, liveAgents: { ...panel.data.liveAgents, ...live } } };
+  for (const [k, v] of Object.entries(data)) if (v === undefined) delete out.data[k];
+  for (const [k, v] of Object.entries(live)) if (v === undefined) delete out.data.liveAgents[k];
+  return out;
+};
 const BOARD = [item(1, { priority: 'P0', lane: 'doing' }), item(2, { priority: 'P1' }), item(3, { priority: 'P1', lane: 'doing' }), item(4), item(5, { priority: null }),
   item(6, { ask: { what: HOSTILE, kind: 'decide' } }), item(7, { lane: 'done' }), item(8, { lane: 'weird' })];
 const FIELDS = { workable: 5, p0: 1, p1: 2, doing: 2, session: 12, week: 40 };
@@ -58,7 +69,7 @@ test('a live run, or a sessions panel not read this pass, is never idle; the lea
   assert.equal(check({ status: 'ok', data: { liveAgents: [] } }), 'sessions-not-current');
   // The live agents list is the whole sessions half: no agent work block, or no lead in
   // it, changes nothing now that the lead's quiet is not counted.
-  assert.equal(check({ status: 'ok', data: { liveAgents: { runs: [] } } }), 'idle', 'no agent work block');
+  assert.equal(check({ status: 'ok', data: { liveAgents: { runs: [], unplaced: 0 }, unavailableRoots: [], unreadablePaths: [] } }), 'idle', 'no agent work block');
   assert.equal(check(sessions({ lead: null })), 'idle', 'no roster lead');
   assert.equal(check(sessions({ runs: [{ id: 'aaaa' }], lead: null })), 'running');
 });
@@ -300,6 +311,7 @@ function harness(opts = {}) {
     events: () => (world.eventsOn ? events : null),
     killed: () => world.killed,
     idleKilled: () => world.idleKilled,
+    leadName: 'leadName' in opts ? opts.leadName : LEAD,
     clock: () => clock.t,
     log: l => logs.push(l)
   });
@@ -324,7 +336,7 @@ test('a wake-up goes once the board has sat idle five minutes, with the counted 
   assert.ok(!h.logs.join('\n').includes('aa11aa11'), 'the log names no item');
   assert.equal(h.heads.length, 0, 'never a heads-up');
   const v = h.p.view().idle;
-  assert.deepEqual(v, { on: true, quietHours: true, state: 'sent', since: T0, ...FIELDS, unanswered: 0, sentAt: T0 + 5 * MIN, lastSentAt: T0 + 5 * MIN, rules: IDLE });
+  assert.deepEqual(v, { on: true, quietHours: true, state: 'sent', since: T0, ...FIELDS, unanswered: 0, sentAt: T0 + 5 * MIN, lastSentAt: T0 + 5 * MIN, leadLast: null, rules: IDLE });
   assert.deepEqual(h.store.value.idle, { since: T0, sentAt: T0 + 5 * MIN, unanswered: 1 }, 'written in the pass that sent it, so a restart right after repeats nothing');
 });
 
@@ -390,8 +402,8 @@ test('answered by a run, the next goes a quarter of an hour after the last, once
   assert.equal(h.p.state.idle.unanswered, 2);
   h.world.usage = usage();
   assert.equal(h.calls.length, 2, 'the wait after the second is two hours');
-  // A run for ten minutes.
-  h.world.sessions = sessions({ runs: [{ id: 'aaaa' }] });
+  // A run of the lead's for ten minutes.
+  h.world.sessions = sessions({ runs: [leadRun(h.clock.t)] });
   await h.run(first + 1.5 * HOUR + 10 * MIN);
   assert.equal(h.p.state.idle.unanswered, 0);
   h.world.sessions = sessions();
@@ -407,7 +419,7 @@ test('a run that ends at once still waits out the quarter of an hour', async () 
   await h.p.pass();
   const first = at(18, 7, 5);
   await h.run(first);
-  h.world.sessions = sessions({ runs: [{ id: 'aaaa' }] });
+  h.world.sessions = sessions({ runs: [leadRun(first + MIN)] });
   await h.run(first + 5 * MIN);
   h.world.sessions = sessions();
   h.clock.t = first + 8 * MIN;
@@ -478,7 +490,7 @@ test('off in config: no wake-up, the view says off, and the rest of the check ru
     await h.run(T0 + 3 * HOUR);
     assert.equal(h.calls.length, 0);
     assert.equal(h.heads.length, 1, 'the past-due item is still told');
-    assert.deepEqual(h.p.view().idle, { on: false, quietHours: true, state: 'off', lastSentAt: null, rules: IDLE });
+    assert.deepEqual(h.p.view().idle, { on: false, quietHours: true, state: 'off', lastSentAt: null, leadLast: null, rules: IDLE });
   }
 });
 
@@ -629,7 +641,7 @@ test('a sent time or an idle start ahead of the clock never blocks a wake-up', a
 
 test('the view outside a pass: not checked yet, and typed fields only', async () => {
   const h = harness();
-  assert.deepEqual(h.p.view().idle, { on: true, quietHours: true, state: 'not checked yet', lastSentAt: null, rules: IDLE });
+  assert.deepEqual(h.p.view().idle, { on: true, quietHours: true, state: 'not checked yet', lastSentAt: null, leadLast: null, rules: IDLE });
   await h.p.pass();
   const text = JSON.stringify(h.p.view().idle);
   assert.ok(!text.includes('IGNORE') && !text.includes('aa11aa11'), 'no title and no id');
@@ -744,7 +756,7 @@ test('the weekly bar: one line when a weekly limit at 90% holds it, none on the 
   const g = harness({ start: now, idle: NIGHTS });
   g.world.usage = usage(real(91));
   await g.p.pass();
-  assert.deepEqual(g.p.view().idle, { on: true, quietHours: false, state: 'week-high', lastSentAt: null, rules: IDLE });
+  assert.deepEqual(g.p.view().idle, { on: true, quietHours: false, state: 'week-high', lastSentAt: null, leadLast: null, rules: IDLE });
 });
 
 test('a held spell is said once: a run in between does not repeat it; a new reason is a new line', async () => {
@@ -774,6 +786,7 @@ test('each reason\'s words, once an hour of passes: numbers and fixed words only
   const cases = [
     ['killed', w => { w.idleKilled = true; }, 'the kill file idle-off is there'],
     ['sessions-not-current', w => { w.sessions = sessions({ status: 'stale' }); }, 'the live agents list was not read this pass'],
+    ['sessions-partial', w => { w.sessions = missed(sessions(), { unreadablePaths: ['0123456789abcdef'] }); }, 'the sessions read missed a transcript or a folder this pass, so a run may be live'],
     ['usage-not-current', w => { w.usage = usage(limits(), 'stale'); }, 'the usage panel was not read this pass, or has no session or all-models weekly percent'],
     ['session-high', w => { w.usage = usage(limits({ session: 80.04 })); }, 'the session limit at 80%, its bar 75%'],
     ['board-unreadable', w => { w.board = null; }, 'the board file could not be read'],
@@ -930,4 +943,111 @@ test('the held words: the all-models limit with no reset, never a model\'s own, 
   assert.equal(heldWords({ state: 'waiting', unanswered: 0, nextAt: T0 + 10 * MIN, now: T0 }), 'a run followed the last one; the next in 10 min');
   assert.equal(heldWords({ state: 'waiting', unanswered: 3, nextAt: T0 + 3 * HOUR + 50 * MIN, now: T0 }), '3 unanswered since the last run; the next in 3 h 50 min');
   assert.deepEqual([0, -MIN, 59 * MIN + 29e3, 59 * MIN + 31e3, 2 * HOUR, 155 * MIN].map(spanWords), ['0 min', '0 min', '59 min', '1 h', '2 h', '2 h 35 min']);
+});
+
+// ---- the 12-07 lows (board e62e89af) ----
+
+// Board ee36c2b0 (Ultron 11-21): an empty live list is "no run is live" only when the
+// sessions read was whole, by the restart warning's rule (lib/live-agents.mjs,
+// sessionsMissedSome); a live subagent the list could not show is a run.
+test('ee36c2b0: a sessions read that missed a transcript or a folder, or cannot say, holds the wake-up; an unshown live subagent is running', () => {
+  const check = s => idleCheck({ sessions: s, usage: usage(), todos: BOARD, now: T0 }).state;
+  assert.equal(check(sessions()), 'idle');
+  assert.equal(check(missed(sessions(), { unreadablePaths: ['0123456789abcdef'] })), 'sessions-partial', 'a transcript or meta file not read');
+  assert.equal(check(missed(sessions(), { unavailableRoots: ['0123456789abcdef'] })), 'sessions-partial', 'a root not listed');
+  assert.equal(check(missed(sessions(), { unreadablePaths: undefined })), 'sessions-partial', 'no list: the panel cannot say');
+  assert.equal(check(missed(sessions(), { unavailableRoots: undefined })), 'sessions-partial');
+  assert.equal(check(missed(sessions(), { unreadablePaths: 'none' })), 'sessions-partial');
+  assert.equal(check(missed(sessions(), {}, { unplaced: undefined })), 'sessions-partial', 'no unplaced count');
+  assert.equal(check(missed(sessions(), {}, { unplaced: 0.5 })), 'sessions-partial');
+  assert.equal(check(missed(sessions(), {}, { unplaced: 1 })), 'running', 'a live subagent with no .meta.json');
+  // A run on the list is live whatever else the read missed.
+  assert.equal(check(missed(sessions({ runs: [leadRun(T0)] }), { unreadablePaths: ['0123456789abcdef'] })), 'running');
+  assert.ok(HELD_STATES.includes('sessions-partial'));
+});
+
+test('ee36c2b0 in the check: a partial read starts the five minutes again, and the wake-up goes once a whole read is idle five minutes', async () => {
+  const h = harness();
+  await h.p.pass();
+  h.clock.t += 4 * MIN;
+  h.world.sessions = missed(sessions(), { unavailableRoots: ['0123456789abcdef'] });
+  await h.p.pass();
+  assert.equal(h.state(), 'sessions-partial');
+  assert.equal(h.p.state.idle.since, null);
+  h.world.sessions = sessions();
+  await h.run(h.clock.t + 5 * MIN);
+  assert.equal(h.calls.length, 0, 'idle only since the whole read');
+  await h.run(h.clock.t + 5 * MIN);
+  assert.equal(h.calls.length, 1);
+});
+
+// Board 6221fa3c (Ultron 11-20 L1): only a run the lead's own session started since the
+// wake-up answers it; any other live run holds the wake-up but leaves the back-off.
+test('6221fa3c: answersWakeUp counts a run of the lead\'s session started at or after the wake-up, nothing else', () => {
+  const S = T0;
+  assert.equal(answersWakeUp([leadRun(S)], LEAD, S), true, 'started as it went');
+  assert.equal(answersWakeUp([leadRun(S + MIN)], LEAD, S), true);
+  assert.equal(answersWakeUp([leadRun(S - 1)], LEAD, S), false, 'started before it');
+  assert.equal(answersWakeUp([leadRun(S + MIN, { session: 'Other terminal' })], LEAD, S), false, 'another session');
+  assert.equal(answersWakeUp([leadRun(S + MIN, { session: null })], LEAD, S), false, 'a session not yet named');
+  assert.equal(answersWakeUp([leadRun(S + MIN, { direct: true })], LEAD, S), false, 'a routine\'s --agent run');
+  assert.equal(answersWakeUp([leadRun(S + MIN, { start: undefined })], LEAD, S), false, 'no start');
+  assert.equal(answersWakeUp([leadRun(S + MIN, { start: 'x' })], LEAD, S), false);
+  assert.equal(answersWakeUp([null, 'x', leadRun(S - 1), leadRun(S + MIN)], LEAD, S), true, 'any one of them');
+  assert.equal(answersWakeUp([leadRun(S - HOUR)], LEAD, null), true, 'no wake-up sent yet: any run of his');
+  assert.equal(answersWakeUp([leadRun(S - HOUR)], LEAD, undefined), true);
+  for (const lead of [null, undefined, '', 42]) assert.equal(answersWakeUp([leadRun(S + MIN, { session: lead })], lead, S), false, String(lead));
+  assert.equal(answersWakeUp('none', LEAD, S), false);
+  assert.equal(answersWakeUp(undefined, LEAD, S), false);
+});
+
+test('6221fa3c in the check: a run elsewhere holds the wake-up but leaves the back-off; the lead\'s own run resets it', async () => {
+  const h = harness({ idle: NIGHTS });
+  await h.p.pass();
+  await h.run(T0 + 5 * MIN);
+  assert.equal(h.calls.length, 1);
+  const sent = h.calls[0].at;
+  // Another session's run, a routine's, and one of the lead's from before the wake-up.
+  for (const runs of [[leadRun(sent + MIN, { session: 'Other terminal' })], [leadRun(sent + MIN, { direct: true })], [leadRun(sent - MIN)], [leadRun(sent + MIN, { session: null })]]) {
+    h.world.sessions = sessions({ runs });
+    await h.run(h.clock.t + 5 * MIN);
+    assert.equal(h.state(), 'running');
+    assert.equal(h.p.state.idle.unanswered, 1, JSON.stringify(runs));
+  }
+  h.world.sessions = sessions();
+  // Idle again: the next waits the hour of one unanswered, not the quarter of an answered one.
+  await h.run(sent + 59 * MIN);
+  assert.equal(h.calls.length, 1, 'not at the quarter hour');
+  await h.run(sent + HOUR + 5 * MIN);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls[1].fields.unanswered, 1);
+  // The lead's own run since that one answers it.
+  h.world.sessions = sessions({ runs: [leadRun(h.clock.t + MIN)] });
+  await h.run(h.clock.t + 5 * MIN);
+  assert.equal(h.p.state.idle.unanswered, 0);
+  // With no lead name, no run answers one.
+  const n = harness({ idle: NIGHTS, leadName: null });
+  await n.p.pass();
+  await n.run(T0 + 5 * MIN);
+  n.world.sessions = sessions({ runs: [leadRun(n.clock.t + MIN)] });
+  await n.run(n.clock.t + 5 * MIN);
+  assert.equal(n.p.state.idle.unanswered, 1);
+});
+
+// Board b85ff845 (Ultron 11-19 N1): the lead's last request is in the idle view, for a
+// check; it holds nothing (board 638d21d2).
+test('b85ff845: the idle view carries the lead\'s last request from this pass\'s sessions panel, and it holds nothing', async () => {
+  const h = harness();
+  h.world.sessions = sessions({ leadLast: T0 - 30e3 });
+  await h.p.pass();
+  assert.equal(h.p.view().idle.leadLast, T0 - 30e3);
+  h.world.sessions = sessions({ leadLast: T0 - 10e3, status: 'stale' });
+  await h.p.pass();
+  assert.equal(h.p.view().idle.leadLast, null, 'a panel not read this pass gives none');
+  h.world.sessions = sessions({ leadLast: 'x' });
+  await h.p.pass();
+  assert.equal(h.p.view().idle.leadLast, null);
+  h.world.sessions = sessions({ leadLast: h.clock.t });
+  await h.run(T0 + 10 * MIN);
+  assert.equal(h.calls.length, 1, 'a lead busy this minute still gets the wake-up');
 });

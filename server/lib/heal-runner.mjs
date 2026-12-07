@@ -30,8 +30,10 @@
 //
 // One attempt per instance holds across restarts (Ultron's L1, 11-13): at load, the
 // ledger's escalated and relapsed lines of the last day rebuild that record, and a
-// target whose last line is a heal counts as having ended its quiet at the restart
-// (when it really ended isn't on file; "can't tell" holds a comeback off for the hour).
+// target whose last line is a heal counts as having ended its quiet at the restart, or at
+// the quiet's longest ceiling when that came first (when it really ended isn't on file;
+// "can't tell" holds a comeback off for the hour). That end is a guess, so an instance it
+// holds off waits, unchecked and shown as held, and is not closed (board e6477a55).
 //
 // While a loop is checking, its alert carries `holdUntil` (at most 10 minutes after it
 // was detected), and the notifier holds its push and event until then
@@ -47,11 +49,15 @@ import { parseLaunchctlPrint } from './health.mjs';
 import { cronOrder } from './parse-launchd.mjs';
 import {
   CATALOG, loadCatalog, toolsFor, judgeReadings, parseRunInterval, capStop, buildLoopsView, STATUS_WHY,
-  INTERVAL_MARGIN_MS, CALENDAR_GRACE_MS, pastQuietCeiling, quietCeilingMs
+  INTERVAL_MARGIN_MS, CALENDAR_GRACE_MS, pastQuietCeiling, quietCeilingMs, QUIET_CEILING_CAP_MS
 } from './heal.mjs';
 
 const DAY = 24 * 3600e3;
 export const QUIET_WORDS = 'Quiet · ran clean';
+// Why a new instance waits, unchecked, after a restart (board e6477a55): its target's last
+// quiet may have ended at the restart, which is only a guess, so it is held for the
+// comeback's hour rather than closed for good on it.
+export const RESTART_GUESS_WHY = 'its last quiet may have ended at the restart; checked once the hour is up';
 
 // A crons-panel entry that loop 1 may look at: failed, for its log's age alone, with
 // a known instance.
@@ -73,7 +79,7 @@ export function createHealRunner({
   let tools = null;
   const loops = new Map(); // label -> the open or quiet loop of its current instance
   const closed = new Map(); // label -> { since, at, outcome }: one attempt per instance
-  const ended = new Map(); // target id -> { at, since }: when its last quiet loop ended, and its instance
+  const ended = new Map(); // target id -> { at, since, guess? }: when its last quiet loop ended, its instance, and whether that end is rebuild's guess
   let ledgerOk = false;
   let held = [];
 
@@ -162,7 +168,9 @@ export function createHealRunner({
   // forgets those over a day old, as it does any), and a target whose last mark-quiet line
   // is a heal may still have been quiet when the server stopped: when that quiet ended
   // isn't on file, so it counts as ended now, for another instance (the same one checked
-  // again is no comeback). A last line that ended a healed instance at the quiet ceiling
+  // again is no comeback). Ended now, or when its instance passed the longest quiet
+  // ceiling (QUIET_CEILING_CAP_MS from `since`) if that is earlier: no quiet outlasts it, so
+  // a heal line weeks old holds nothing (Ultron's 11-19 L3). Either is a guess (`guess`). A last line that ended a healed instance at the quiet ceiling
   // says when that quiet ended: its own time (Ultron's L1, 11-21). A line stamped ahead of
   // this clock is read like any other: a closed instance stays closed ("can't tell" never
   // acts).
@@ -182,7 +190,7 @@ export function createHealRunner({
     }
     for (const [target, l] of last) {
       const since = Number.isFinite(l.since) ? l.since : null;
-      if (l.outcome === 'healed') ended.set(target, { at, since });
+      if (l.outcome === 'healed') ended.set(target, { at: since === null ? at : Math.min(at, since + QUIET_CEILING_CAP_MS), since, guess: true });
       else if (l.why === 'log-ceiling' && healed.some(h => h.target === target && sameSince(h.since, since))) ended.set(target, { at: l.at, since });
     }
   }
@@ -287,6 +295,12 @@ export function createHealRunner({
           }
           const end = ended.get(target.id);
           const stop = capStop(ledger.lines(), target.id, at, end && !sameSince(end.since, c.lastRunAt) ? end.at : null, c.lastRunAt);
+          // A comeback that rests only on rebuild's guessed end: held, not closed, so the
+          // instance gets its check once the hour is up (Ultron's 11-19 L3).
+          if (stop === 'came-back' && end?.guess === true && capStop(ledger.lines(), target.id, at, null, c.lastRunAt) === null) {
+            held.push({ target: target.id, why: RESTART_GUESS_WHY });
+            continue;
+          }
           if (stop) { await close(loop, 'escalated', stop, at); continue; }
           if (isKilled()) { loops.clear(); return crons; }
           const a = await read(c.label);

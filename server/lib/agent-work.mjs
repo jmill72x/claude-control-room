@@ -97,6 +97,9 @@ function ownerOf(t, rules) {
 }
 
 const HOUR = 3600 * 1000;
+// How far ahead of `now` a line's time may be and still be read as a time (lib/live-agents.mjs
+// has the why; board 5057beb8). Here it bounds the lead's last request (board b85ff845).
+export const FUTURE_MAX_MS = 5 * 60 * 1000;
 // The cross-check's reach: a day's window, plus a week of hours the panel's 7-day
 // figures could ever ask for, plus one for the hour in progress.
 export const HOURS_KEPT = 8 * 24;
@@ -135,7 +138,8 @@ export function buildAgentWork({ transcripts, sessionNames, roster, crons, now =
   }
 
   const totals = Object.fromEntries(agents.map(a => [a.key, { tokens7d: 0, lastActivity: null }]));
-  let leadModel = null, leadLast = null;
+  // The lead's latest readable request, across his sessions.
+  let leadLatest = null;
   const latestOf = records => records.reduce((best, r) => (best === null || r.ts > best.ts ? r : best), null);
   const count = (key, records) => {
     const t = totals[key];
@@ -154,8 +158,10 @@ export function buildAgentWork({ transcripts, sessionNames, roster, crons, now =
     if (!owner) continue;
     if (owner.own) {
       count(lead.key, records);
-      const latest = latestOf(records);
-      if (latest && (leadLast === null || latest.ts > leadLast)) { leadLast = latest.ts; leadModel = familyOf(latest.model); }
+      // A request dated further ahead than FUTURE_MAX_MS is not a time at all, as on the
+      // live list (board b85ff845, Ultron's 11-19 N1).
+      const latest = latestOf(records.filter(r => r.ts <= now + FUTURE_MAX_MS));
+      if (latest && (leadLatest === null || latest.ts > leadLatest.ts)) leadLatest = latest;
       continue;
     }
     const { agent, helper } = owner;
@@ -174,5 +180,9 @@ export function buildAgentWork({ transcripts, sessionNames, roster, crons, now =
   }
 
   runs.sort((a, b) => b.start - a.start);
+  // `leadLast`: one dated ahead of `now` by the clocks' skew is now, never a time to come
+  // (board b85ff845). `leadModel` is its request's family.
+  const leadLast = leadLatest ? Math.min(leadLatest.ts, now) : null;
+  const leadModel = leadLatest ? familyOf(leadLatest.model) : null;
   return { lead: lead.key, leadModel, leadLast, agents: totals, runs: runs.slice(0, MAX_RUNS) };
 }

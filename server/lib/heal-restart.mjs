@@ -74,6 +74,11 @@ const names = list => list.filter(n => typeof n === 'string' && COLLECTOR_NAME.t
 
 export const restartPush = n => `A JarvisOS server restart waits for your tap (${n} merge${n === 1 ? '' : 's'} since it started): Needs you in JarvisOS.`;
 export const RESTART_PAGE = "A JarvisOS server restart needs a look: it didn't come back as expected. The Loops panel in JarvisOS says why.";
+// A tap answered "restarting" whose restart the checkout stopped in the seconds before it
+// ran (L1: moved, unfit or unreadable). Its card comes back on the next pass, but that
+// card's push is most often held by the card cap (1 an hour), so this one push says it,
+// outside the cap (board ee8b767a, Ultron's 11-15 N1). `why` is a WHY_WORDS key.
+export const notRestartedPush = why => `The JarvisOS server was not restarted after your tap: ${WHY_WORDS[why] ?? 'the checkout changed'}. Needs you shows the card again while a restart is due.`;
 
 // `status()` is the heal runner's (lib/heal-runner.mjs): one switch for every loop.
 // `git` is lib/heal-programs.mjs's checkout reader ({ head(), checkout(from),
@@ -251,7 +256,11 @@ export function createRestartLoop({
     const co = await readCheckout();
     if (!co || co.head !== r.expected || co.why) {
       spentHeads.delete(r.expected);
-      return closeRestart(r, 'cleared', !co ? 'git-unreadable' : co.why ?? 'moved', now(), co ? { got: co.head } : {});
+      const why = !co ? 'git-unreadable' : co.why ?? 'moved';
+      await closeRestart(r, 'cleared', why, now(), co ? { got: co.head } : {});
+      // The tap was answered "restarting": say that it didn't, at default priority.
+      try { await notify(notRestartedPush(why), { priority: 'default', ntfyTitle: NTFY.restartNot }); } catch (err) { log(`heal: the not-restarted push failed (${err?.code ?? err?.name ?? 'error'})`); }
+      return;
     }
     try {
       await tools['launchctl:kickstart-kill'](target().label);

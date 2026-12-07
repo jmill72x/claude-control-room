@@ -1650,7 +1650,7 @@ test('README and NEXT.md: the ntfy reasoning is general, never a claim about the
 test('server.mjs: the ingest socket\'s handler gets onLocalAlert, the TCP handler the store\'s view, and the chat sets the push', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(src, /handler: createIngestHandler\(\{[^}]*\bonLocalAlert\b[^}]*\}\)/);
-  assert.match(src, /const localAlerts = createLocalAlerts\(\{\s*push: \(\) => localAlertPush,\s*killed: \(\) => existsSync\(join\(stateDir, LOCAL_ALERTS_KILL_FILE\)\),\s*isAcked: async alert => matchingAck\(alert, await ackStore\.read\(Date\.now\(\)\), Date\.now\(\)\) !== null\s*\}\);/);
+  assert.match(src, /const localAlerts = createLocalAlerts\(\{\s*push: \(\) => localAlertPush,\s*killed: \(\) => killFileThere\(join\(stateDir, LOCAL_ALERTS_KILL_FILE\)\),\s*isAcked: async alert => matchingAck\(alert, await ackStore\.read\(Date\.now\(\)\), Date\.now\(\)\) !== null\s*\}\);/);
   assert.match(src, /import \{ createLocalAlerts, KILL_FILE as LOCAL_ALERTS_KILL_FILE \} from '\.\/lib\/local-alerts\.mjs';/);
   assert.match(src, /const stateDir = join\(homedir\(\), '\.local', 'state', 'jarvis-os'\);/);
   assert.match(src, /const onLocalAlert = value => localAlerts\.post\(value\);/);

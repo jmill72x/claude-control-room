@@ -40,7 +40,8 @@
 // differently from what runs. The default is "guarded": the rules above.
 import { revealHiddenChars, hasHiddenChars } from './hidden-chars.mjs';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, realpathSync, statSync } from 'node:fs';
+import { killFileThere } from './kill-file.mjs';
 import { homedir } from 'node:os';
 import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -798,7 +799,7 @@ export function verdictOriginProblem(headers, allowedHosts) {
 // candidate gives the card its exact text, and the card is redrawn the same way.
 export function createApprovals({
   mode = 'off', killPath = null, patterns = [], home = homedir(), realpath = safeRealpath,
-  now = () => Date.now(), onEvent = () => {}, exists = existsSync, isLead = () => true,
+  now = () => Date.now(), onEvent = () => {}, exists = killFileThere, isLead = () => true,
   bash = 'deny', writeFolders = [], repoRoot = OWN_REPO, isExecutable = fileCanRun,
   writeProtected = [], bashCommands = [], isLeadSession = () => false, isLink = pathIsLink,
   testChannelOk = false, ingestOk = () => true, rules = 'guarded', hidden = 'deny', cards = null

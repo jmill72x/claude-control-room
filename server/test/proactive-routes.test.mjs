@@ -95,10 +95,13 @@ test('server.mjs: the board is read from its file, never through the board store
   assert.match(made, /excludeKeys: eventsSettings\.excludeKeys,/);
   assert.ok(!/\btodos\.[a-zA-Z]+\(/.test(made), 'no board store call in the check');
   assert.match(made, /events: \(\) => events,/);
-  assert.match(made, /killed: \(\) => existsSync\(proactiveOffPath\),/);
-  assert.match(made, /idleKilled: \(\) => existsSync\(idleOffPath\)/);
+  assert.match(made, /killed: \(\) => killFileThere\(proactiveOffPath\),/);
+  assert.match(made, /idleKilled: \(\) => killFileThere\(idleOffPath\)/);
   assert.match(src, /const idleOffPath = join\(stateDir, 'idle-off'\);/);
   assert.match(made, /store: proactiveStore,/);
+  // Only the lead's own runs answer an idle wake-up (board 6221fa3c): his roster name.
+  assert.match(made, /\n {2}leadName: LEAD_NAME$/);
+  assert.match(src, /\nconst LEAD_NAME = roster\.agents\[0\]\?\.name \?\? null;\n/);
   assert.match(src, /const proactiveOffPath = join\(stateDir, 'proactive-off'\);/);
   assert.match(src, /const proactiveStore = createSentStore\(join\(HERE, 'data', 'proactive\.json'\)\);/);
   // The route has the Feed's devices and login, and sits in the router.
@@ -108,7 +111,7 @@ test('server.mjs: the board is read from its file, never through the board store
   assert.match(src, /if \(proactiveRoutes\.owns\(new URL\(req\.url, 'http:\/\/localhost'\)\.pathname\)\) return proactiveRoutes\.handler\(req, res\);/);
   // Passes only when config turns it on and someone can hear or read a hit (L5), after
   // the first collector pass.
-  assert.match(src, /const proactiveStarted = proactiveStart\(\{ settings: proactiveSettings, events: Boolean\(events\), devices: Boolean\(chatDevicesForFeed\), killFile: existsSync\(proactiveOffPath\) \}\);/);
+  assert.match(src, /const proactiveStarted = proactiveStart\(\{ settings: proactiveSettings, events: Boolean\(events\), devices: Boolean\(chatDevicesForFeed\), killFile: killFileThere\(proactiveOffPath\) \}\);/);
   assert.match(src, /console\.log\(proactiveStarted\.line\);/);
   const on = block(src, 'if (proactiveStarted.run) {', '\n}\n');
   assert.match(on, /registry\.whenFirstPass\(\)\.then\(/);

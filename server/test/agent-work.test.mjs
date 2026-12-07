@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildAgentWork, taskLine, ROUTINE_WINDOW_MS, agentHours, HOURS_KEPT } from '../lib/agent-work.mjs';
+import { buildAgentWork, taskLine, ROUTINE_WINDOW_MS, agentHours, HOURS_KEPT, FUTURE_MAX_MS } from '../lib/agent-work.mjs';
+import * as live from '../lib/live-agents.mjs';
 import { isHiddenCodePoint, hasHiddenChars } from '../lib/hidden-chars.mjs';
 
 // The agent views (Orbit plan, Phase 3). An invented roster, invented jobs and
@@ -128,6 +129,26 @@ test("a run's model is the family of its latest request; the lead's own session 
   assert.equal(build(twoLeadSessions).leadLast, NOW - 10 * MIN);
   assert.equal(build([run]).leadModel, null, 'no lead session, no model');
   assert.equal(build([{ ...lead, records: [{ ts: NOW - MIN, tokens: 1, model: 'claude-mythos-1' }] }]).leadModel, 'other');
+});
+
+// Board b85ff845 (Ultron 11-19 N1): a lead request dated ahead of the clock was a time to
+// come on the Now tab. Within the clocks' skew it is now; further ahead, no time at all.
+test('b85ff845: the lead\'s last request is never in the future: within FUTURE_MAX_MS it is now, past it it is not read', () => {
+  const ahead = ms => ({ ...lead, records: [rec(30 * MIN, 50), { ts: NOW + ms, tokens: 1, model: 'claude-fable-5-2' }] });
+  assert.equal(FUTURE_MAX_MS, 5 * MIN);
+  assert.equal(live.FUTURE_MAX_MS, FUTURE_MAX_MS, 'one bound for the live list and the lead');
+  assert.deepEqual([build([ahead(MIN)]).leadLast, build([ahead(MIN)]).leadModel], [NOW, 'fable'], 'a minute ahead: now');
+  assert.deepEqual([build([ahead(FUTURE_MAX_MS)]).leadLast, build([ahead(FUTURE_MAX_MS)]).leadModel], [NOW, 'fable'], 'the edge is read');
+  assert.deepEqual([build([ahead(FUTURE_MAX_MS + 1)]).leadLast, build([ahead(FUTURE_MAX_MS + 1)]).leadModel], [NOW - 30 * MIN, 'opus'], 'past it: the request before');
+  assert.deepEqual([build([ahead(365 * DAY)]).leadLast], [NOW - 30 * MIN]);
+  const onlyAhead = { ...lead, records: [{ ts: NOW + DAY, tokens: 1, model: 'claude-opus-5' }] };
+  assert.deepEqual([build([onlyAhead]).leadLast, build([onlyAhead]).leadModel], [null, null], 'nothing readable: none');
+  // Two sessions: one a minute ahead (now) beats one ten minutes back; of two ahead, the
+  // later-dated request gives the model, in either order of reading.
+  assert.equal(build([{ ...ahead(MIN), sessionId: 's-a' }, { ...lead, sessionId: 's-b', records: [rec(10 * MIN, 1)] }]).leadLast, NOW);
+  const sonnetLater = { ...lead, sessionId: 's-c', records: [{ ts: NOW + 2 * MIN, tokens: 1, model: 'claude-sonnet-4' }] };
+  for (const order of [[{ ...ahead(MIN), sessionId: 's-a' }, sonnetLater], [sonnetLater, { ...ahead(MIN), sessionId: 's-a' }]])
+    assert.deepEqual([build(order).leadLast, build(order).leadModel], [NOW, 'sonnet']);
 });
 
 test('a task line is one plain line: control and direction characters go, spaces close up, and it is cut at 120', () => {

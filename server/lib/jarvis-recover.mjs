@@ -80,6 +80,7 @@ import { oneLine } from './chat-events.mjs';
 import { secretShapes } from './secret-shape.mjs';
 import { RECOVER_COMMAND, RECOVER_LINE } from './recover-command.mjs';
 import { NO_AUTOUPDATE } from './claude-env.mjs';
+import { sessionsMissedSome } from './live-agents.mjs';
 
 // The one line, as the run sheet and every Jarvis-down alert give it (lib/recover-command.mjs).
 export { RECOVER_COMMAND, RECOVER_LINE };
@@ -208,8 +209,8 @@ export function leadHealth(panel, leadName) {
 // it was whole. Nor is a list with a live subagent in no named session (`unplaced`, Ultron's
 // M1 on this fix): the lead's current session before its name line is read puts his runs
 // there, so they would drop out of his list; a panel that doesn't count them can't say.
-const missedSome = data => !Array.isArray(data?.unreadablePaths) || !Array.isArray(data?.unavailableRoots)
-  || data.unreadablePaths.length > 0 || data.unavailableRoots.length > 0;
+// (`sessionsMissedSome`, lib/live-agents.mjs: the idle wake-up reads the same rule.)
+const missedSome = sessionsMissedSome;
 //
 // A run stuck on an approval card is at risk too (board 2b012916, found in NEXT.md §70). It
 // writes nothing while it waits, so after LIVE_WINDOW_MS it leaves the live list, and the

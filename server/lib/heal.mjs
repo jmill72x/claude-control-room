@@ -18,7 +18,6 @@
 //   its one launchctl write verb's reviewed argument list (PROGRAM_ARGS), exactly. So
 //   the act and the verb list can't disagree (design §8).
 // - Targets come from config's `heal.targets` only, looked up by own keys.
-import { lstatSync } from 'node:fs';
 import { LAUNCHD_LABEL, jobDisplayName } from './health.mjs';
 import { sameSince } from './acks.mjs';
 
@@ -347,18 +346,9 @@ export function parseRunInterval(raw) {
   return s >= 10 && s <= 31 * 24 * 3600 ? s : null;
 }
 
-// Whether a kill file is there (Ultron's L3, 11-13): by lstat, so a link counts even when
-// what it points at is gone, and only "no such file" means it isn't. Any other error (a
-// folder that can't be read, a file where a folder should be) counts as there: when the
-// switch can't be read, heals stay off.
-export function killFileThere(path, lstat = lstatSync) {
-  try {
-    lstat(path);
-    return true;
-  } catch (err) {
-    return err?.code !== 'ENOENT';
-  }
-}
+// Whether a kill file is there: lib/kill-file.mjs (every kill switch reads it, board
+// e6477a55). When heal-off can't be read, heals stay off.
+export { killFileThere } from './kill-file.mjs';
 
 // Two readings of one job: is there proof that it ran, and ran clean, in between?
 //   clean       the run counter rose, the last exit was 0 and no signal was on record at both

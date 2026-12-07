@@ -3839,8 +3839,10 @@ runs", is the reference; this is the why, the choices and the go-live.
     still asks.
   - The ask's event (`recover-asked`) names the runs stopped, so the lead knows what to
     re-brief when he is back.
-- **Limits.** The panel is read once a minute, so a run started in the last minute isn't
-  listed. Over 20 live runs (the panel's bound) counts as not known.
+- **Limits.** The panel is read once a minute, and the after-Face-ID check reads that same
+  panel, so a run started in about the last 2 minutes, plus the restart's own time, may not
+  be listed (corrected 2026-12-07, board 0bf28bcd: this said "the last minute"). Over 20
+  live runs (the panel's bound) counts as not known.
 - **Checked (2026-11-20):** server 1,730 tests (6 new in `jarvis-recover.test.mjs`), web
   378 (4 new in `orbit-recover.test.js`), both in local time and `TZ=Asia/Tokyo`. In this
   agent's shell (umask 077), `acks.test.mjs`'s "a fresh file, with the default mode" fails
@@ -8224,7 +8226,7 @@ right after pairing the new one, from the new icon's Chat settings (Chat › ⋮
 devices (the new one is marked "this device"), while it is clear which entry is the old
 one.
 
-## 81. The rename's leftovers: the mod, bin/ and the two-word "Jarvis OS" (board a2c3dba9, parts 1 and 2; staged 2026-12-06 on `jos/rename-leftovers`, off main b4ab5df)
+## 81. The rename's leftovers: the mod, bin/ and the two-word "Jarvis OS" (board a2c3dba9, parts 1 and 2; merged as main 552e7a8, Ultron GO 12-06; built on `jos/rename-leftovers`)
 
 Worktree `~/Projects/.worktrees/ccr-rename-leftovers`, `--no-track`, not committed, not
 reviewed. Same rule as §80: shown text only, and anything another program matches stays.
@@ -8274,3 +8276,85 @@ answers, reasons, reminder and passkey name; no web build is needed (no page fil
 changed). The mod's hooks reload in any open session as soon as the merge lands in the
 main checkout; its `displayName` and the command's description most likely show at the
 next Claude Code start (unverified). No reinstall: the plugin's name is unchanged.
+
+## 82. Loops, idle wake-up and proactive lows: the code-only six (board e62e89af, P3, folded 12-02; staged 2026-12-07 on `jos/idle-lows-1207`, off main 552e7a8)
+
+Worktree `~/Projects/.worktrees/ccr-idle-lows-1207`, `--no-track`, not committed, not
+reviewed. Six of the bundle's thirteen, the ones that are code alone and need no answer
+from Jeff, plus the docs line of 0bf28bcd.
+
+- **b85ff845 (Ultron 11-19 N1), the lead's last request.** Its premise, that a future or
+  null `leadLast` counted as quiet, went with board 638d21d2 (11-20): `idleCheck` no longer
+  reads the lead's session at all. What is left is done: `buildAgentWork` never gives a
+  `leadLast` in the future (a request up to `FUTURE_MAX_MS`, 5 minutes, ahead is now; one
+  further ahead is not read, the live list's rule, so the Now tab can't say a request is
+  still to come), the latest is chosen by its own time across the lead's sessions, and
+  `GET /api/proactive`'s `idle` carries `leadLast` from the last pass's sessions panel, for
+  a check (it holds nothing). `FUTURE_MAX_MS` now lives in `lib/agent-work.mjs` and
+  `lib/live-agents.mjs` hands it on, so its readers' imports are unchanged.
+- **6221fa3c (Ultron 11-20 L1), what answers a wake-up.** Only a run of the lead's own
+  session that started at or after the last wake-up sets the back-off to none
+  (`answersWakeUp`): a run on the live list whose `session` is the lead's roster name (the
+  name the list gives a session named as his, the restart warning's test), not `direct`
+  (a routine's `--agent` run). Another terminal's run, a routine's, one of the lead's from
+  before the wake-up, or one in a session not yet named still holds the wake-up
+  (`running`) but leaves the count. With no wake-up sent yet, any run of his counts; with
+  no lead name, none does. Wired with `leadName: LEAD_NAME` (a source test pins it). The
+  reset that a run ends (§45) still ends on any live run: the reset already set the count
+  to none, so only its words are lost.
+- **ee36c2b0 (Pepper/Ultron 11-21), a partial sessions read.** An empty live list means
+  "no run is live" only when the read was whole: `sessionsMissedSome` (moved from
+  `lib/jarvis-recover.mjs` to `lib/live-agents.mjs`, the restart warning's rule, now shared)
+  on `unreadablePaths`/`unavailableRoots`, and an integer `unplaced`. Otherwise the new
+  held state `sessions-partial` (said once a spell: `the sessions read missed a transcript
+  or a folder this pass, so a run may be live`). A live subagent the list can't show (no
+  `.meta.json`, counted in `unplaced` with no row) is `running`. The live log since its
+  last rotation holds no "could not be read" line and the live panel read 0 and 0 (12-07),
+  so this should hold nothing in practice.
+- **e6477a55 (Ultron 11-19 L3 and L5), loop 1's guess and the kill files.** L3: after a
+  restart, a target whose last ledger line is a heal counts as having ended its quiet at
+  the restart, or when its instance passed the longest ceiling (`QUIET_CEILING_CAP_MS`, 7
+  days from `since`) if that came first, so a heal line weeks old holds nothing. That end
+  is marked a guess: an instance it alone holds off (a comeback with no real cap behind it)
+  is held, shown on the Loops panel (`its last quiet may have ended at the restart; checked
+  once the hour is up`), and checked once the hour is up, never closed as `came-back`. A
+  real comeback (a heal of another instance in the ledger within the hour) closes as
+  before. L5: `lib/kill-file.mjs`'s `killFileThere` (lstat: a dangling link counts, any
+  error but ENOENT counts as there) now reads every kill file: events-off (`events.mjs`'s
+  default, a missing path is no switch), approvals-off (`approvals.mjs`'s default),
+  proactive-off (and the start line), idle-off, routine-chat-off, speech-off, recover-off,
+  shortcuts-off and local-alerts-off in `server.mjs`. `heal.mjs` re-exports it. A source
+  test (`kill-files.test.mjs`) allows `existsSync` in `server.mjs` only for `SAY` and
+  `SIPS` and pins each switch to `killFileThere`. The lead's stop flag (`jarvis-recover`)
+  is not a kill switch and still reads with `existsSync`.
+- **ee8b767a (Ultron 11-15 N1), loop 3's silent clear.** When the 3-second re-read after a
+  tap finds HEAD moved, the checkout unfit or unreadable, the tap closes as `cleared` (as
+  before; the ledger line first) and one push now goes at default priority, outside the
+  card cap: `The JarvisOS server was not restarted after your tap: <WHY_WORDS>. Needs you
+  shows the card again while a restart is due.`, ntfy title `Server not restarted` (new in
+  `NTFY`). Heals switched off in those 3 seconds push nothing (the owner's own switch).
+- **dcd0df7a (Ultron 11-20 L4), a week's first 17 hours.** Nothing to build: the weekly
+  gate has read the percent alone since 11-21 (§29), so the missing projection in a week's
+  first 10% changes nothing. README "The idle wake-up" says so.
+- **0bf28bcd, docs part only.** README's restart warning and §24's limits line said a run
+  "in the last minute" isn't listed; it is about 2 minutes plus the restart's own time
+  (the after-Face-ID check reads the same minute-old panel). Its two code parts stay open
+  (below).
+
+**Checked (2026-12-07):** server 2,392 of 2,392 (12 new tests, 2,380 before) under umask
+077 and in `TZ=Asia/Tokyo`; web 432 of 432 (no page change). Mutation check in a scratch
+copy: 51 mutants over the six fixes all caught, four no-op baselines survived. `oxlint` on
+the changed files: only warnings that were there before. **Not checked:** anything live
+(no restart); a real dangling-link kill file on the running server; Safari.
+
+**Go-live (after C&P):** one Control Room server restart, with no agent runs going. No web
+build (no page file changed). Nothing in config.
+
+**Still open on e62e89af (need Jeff or a live check):** 37bbfd56 (heal-done event, the
+"3 in 14 days" item, the counter chip: design Q3 and a channel release), 4152d8a6 (loop
+2's window for jobs over 10 minutes), d3ef0305 (the session gate's pace: a choice for
+Jeff, who cut three pace rules in three days in November, §29), e4dcf322 (a read path for the morning
+brief: socket route or summary file), 9554e538 (the duration_ms live check in a
+terminal), 9d5bfacb (re-check prompt-wait's session-status fields after each Claude Code
+update), and 0bf28bcd's code parts (the sheet naming background commands Jarvis started,
+`oneLine(name, 40)` for names in the log line).

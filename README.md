@@ -1553,7 +1553,10 @@ cd ~/Projects && ~/Projects/.worktrees/jarvis-release/bin/jarvis-recover
   before the run starts (a run that started while Face ID was up is refused). A page with
   an old status gets the 409, shows the list, and says the runs changed. The ask's log line
   and its `recover-asked` event name the runs it stopped, for the lead once he is back. A
-  run started within the panel's last minute isn't listed yet.
+  run started in about the last 2 minutes may not be listed yet, plus however long the
+  restart itself takes to end the session: the panel is read once a minute, and the
+  after-Face-ID check reads that same panel, not a fresh sessions pass (board 0bf28bcd,
+  Ultron's 11-20 L1).
 - **Limits,** checked before Face ID is asked and again after it: one run at a time (409);
   at most **3** started in any hour and **8** in any day (429, with `nextAt`), counted from
   the ledger, so a restart of the server keeps them; off (403) or the kill file (503). A run
@@ -3361,8 +3364,13 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   restart that re-checks the same instance (the quiet marks live in memory) is no second
   heal; and no heal of another instance of a target within an hour of its last one, or of
   when its quiet ended. When that end isn't known (a restart: the quiet marks live in
-  memory), a target whose last line is a heal counts as ended at the start, so another
-  instance waits the hour; the same instance is checked again as usual.
+  memory), a target whose last line is a heal counts as ended at the start, or when its
+  instance passed the longest quiet ceiling (7 days from the log's write) if that came
+  first, so a heal line weeks old holds nothing; another instance then waits the hour; the
+  same instance is checked again as usual. That end is a guess, so an instance it holds
+  off is not closed: it shows as held ("its last quiet may have ended at the restart;
+  checked once the hour is up") and gets its check when the hour is up (board e6477a55,
+  Ultron's 11-19 L3; before, it closed as `came-back` for good).
 - **The catalog and the floor check.** Each catalog entry declares its verbs; every verb
   has a floor tier (`VERB_FLOORS`: reads T0, `alert:mark-quiet` T1, every `launchctl` write,
   deploy, commit, delete, ack and remote action T2), and the loader refuses the whole
@@ -3376,7 +3384,10 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   read keeps heals off for the run and is never written over.
 - **The kill switch.** While `~/.local/state/jarvis-os/heal-off` exists (read with
   `lstat`, so a dangling link counts, and any error but "no such file" counts as there:
-  Ultron's L3), nothing is read or
+  Ultron's L3; since board e6477a55 every other kill file is read the same way,
+  `lib/kill-file.mjs`, `killFileThere`: events-off, approvals-off, proactive-off,
+  idle-off, routine-chat-off, speech-off, recover-off, shortcuts-off and
+  local-alerts-off), nothing is read or
   marked, every quiet mark is lifted at once (the alert goes red and pushes as it always
   has), the targets show as held, and loop 2's cards stay with their buttons off (a tap
   answers 503). It is checked at each pass and again before each
@@ -3488,7 +3499,12 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   is written (the expected commit, the start commit, a one-time `ref`, the device, and
   the collectors failing at that moment); the tap is answered (202); and 3 s later (so
   the answer, its log line and its alert go out first) the checkout is read once more
-  (moved or unfit: no restart, the tap closes as `cleared`, and the card comes back), then
+  (moved, unfit or unreadable: no restart, the tap closes as `cleared`, the card comes
+  back, and one push at default priority, outside the card cap, says so: `The JarvisOS
+  server was not restarted after your tap: HEAD moved before the restart ran. Needs you
+  shows the card again while a restart is due.`, ntfy's title `Server not restarted`;
+  board ee8b767a, since the returning card's own push is most often held by the hour's
+  cap), then
   the catalog's `/bin/launchctl kickstart -k gui/<uid>/<label>` runs in its own process
   group (launchd ends a dead job's whole group), in the short environment, the label
   checked against `XPC_SERVICE_NAME` again at use. **The check, in the new process:** at
@@ -3621,7 +3637,11 @@ in that pass:
 
 1. **Nothing is running**: the sessions panel is current and its live agents list is
    empty (`lib/live-agents.mjs`; a run waiting on its own background command counts as
-   running, board 6282899a). The lead's own session is not read (board 638d21d2,
+   running, board 6282899a). Empty counts only when the sessions read was whole (board
+   ee36c2b0, the restart warning's rule, `sessionsMissedSome`): a transcript, .meta.json
+   or root it could not read, or a panel without those lists or the `unplaced` count,
+   holds the wake-up (`sessions-partial`), and a live subagent the list can't show (no
+   .meta.json) is running. The lead's own session is not read (board 638d21d2,
    2026-11-20): a lead talking with the owner still gets the cue, since the runs it
    starts are what burn the board down. But an approval card on his own thread holds the
    wake-up (`approval-wait`; board e7427be1, "Approval cards left waiting"), and a card of
@@ -3635,7 +3655,9 @@ in that pass:
    model 95%, and the wake-up was held as `week-high`). One at 90% or over, at 100% too,
    is only said in the wake-up, so the lead starts runs on another model. With no
    all-models limit read, usage can't tell (`usage-not-current`), whatever the models'
-   own limits say. A panel read this pass that the gate can't use raises one alert
+   own limits say. Since nothing reads a projection, a week's first hours (its first
+   10%, about 17 h, when the usage panel has no rate to project from) change nothing
+   here (board dcd0df7a). A panel read this pass that the gate can't use raises one alert
    (boards 6deb4fa8 and 01c73164), so the hold is not only a log line: key
    `usage:no-all-models-week` when it has a session limit but no `Weekly · all models`
    (a model's own, or no weekly line at all: most likely /usage renamed it), key
@@ -3671,7 +3693,12 @@ decides what to run.
 - **The spacing**, kept in the check's state (`proactive.json`'s `idle`, so a restart
   repeats nothing): after a wake-up a run followed, the next may go 15 minutes after it
   (once idle 5 minutes); after one no run followed, an hour, then 2, then 4 (the cap). A
-  run seen live sets the count back to none, and so does either reset below. The events
+  run seen live sets the count back to none only when it is the lead's answer: a run in
+  his own session (one named as his on the live list, not a routine's `--agent` run) that
+  started at or after the last wake-up (`answersWakeUp`; board 6221fa3c, Ultron's 11-20
+  L1: when any live run counted, a lead blocked on every repo was woken again at the
+  quarter hour whenever a terminal ran something). Any other live run holds the wake-up
+  but leaves the count. Either reset below also sets it to none. The events
   ledger is the floor whoever asks: at most one in 15 minutes and 48 in any 24 hours
   (`held`).
 - **The back-off starts again** (board e10a01ed, 2026-11-24) on what frees work, since a
@@ -3738,7 +3765,12 @@ decides what to run.
   memory, so the second pass after a start says what holds it.
 - **The page** has no row for it. `GET /api/proactive` carries `idle`: the switch, the
   last pass's state (`settling`, `quiet-hours`, `waiting`, `sent`, `running`,
-  `session-high`, `week-high`, `no-work`, …), its counts and when one last went.
+  `sessions-partial`, `session-high`, `week-high`, `no-work`, …), its counts, when one
+  last went, and `leadLast`, the lead's last request as that pass's sessions panel had it
+  (board b85ff845; for a check, it holds nothing). The lead's last request is never a time
+  to come: one dated up to 5 minutes ahead of the server's clock reads as now, and one
+  further ahead is not read (`lib/agent-work.mjs`, the live list's `FUTURE_MAX_MS`), so
+  the Now tab never says a request is still to come either.
 - **The lead's side** is not in this repo: its channel's standing words say an event
   alone never justifies a write, so its own instructions need a line that an `idle` event
   is the cue to pick the next item under the owner's standing ask.
@@ -4940,7 +4972,7 @@ header and a priority, and no other header (no Click, Actions or Attach). The ti
 plain names of what happened, never an order: `Claude usage limit`, `Jarvis at a usage
 limit`, `Claude credits`, `Board nearly full`, `Jarvis down`, `Job failure`, `Service down`,
 `Waiting on you`, `Needs attention`, `Missed runs`, `Missed-run heal needs a look`, `Server
-restart waiting`, `Server restart needs a look`, `Ingest socket off`, `Ingest post
+restart waiting`, `Server restart needs a look`, `Server not restarted`, `Ingest socket off`, `Ingest post
 refused`, `Proxied request on the local port`, `Approval cards closing slowly`, `Chat
 security event`, `Alert acknowledged`, `Acknowledgement renewed`, `Ack notices
 paused until tomorrow`. A title not on the list goes as `JarvisOS alert`. No number or

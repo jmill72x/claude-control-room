@@ -47,7 +47,7 @@
 //   one of its alert keys must still be live (unacked and present at the last pass).
 // - A daily triage budget (`takeTriage`), for slice 2's headless runs.
 import { readFile, writeFile, rename, unlink, mkdir } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { killFileThere } from './kill-file.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { dirname } from 'node:path';
 import { prune as pruneKeys } from './push-alerts.mjs';
@@ -332,7 +332,9 @@ export function createEvents({
   clock = () => Date.now(),
   log = console.log,
   setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; },
-  killed = () => existsSync(killSwitchPath)
+  // A dangling link counts as there (lib/kill-file.mjs; board e6477a55). No path, no switch
+  // (an empty one reads as "no such file").
+  killed = () => typeof killSwitchPath === 'string' && killFileThere(killSwitchPath)
 }) {
   let ledger = emptyLedger();
   const lastAt = new Map();      // source -> when its last event was made (this run)

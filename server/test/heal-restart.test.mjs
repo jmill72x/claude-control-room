@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import {
-  createRestartLoop, restartPush, RESTART_PAGE, RESTART, CLASS, KICK_DELAY_MS, NO_RESTART_MS, VERIFY_MS, CHECK_EVERY_MS
+  createRestartLoop, restartPush, notRestartedPush, RESTART_PAGE, RESTART, CLASS, KICK_DELAY_MS, NO_RESTART_MS, VERIFY_MS, CHECK_EVERY_MS
 } from '../lib/heal-restart.mjs';
 import { runSelfRestart, createCheckoutReader, SERVER_PATHS, RESTART_TIMEOUT_MS, parseCheckoutStatus, MAIN_BRANCH } from '../lib/heal-programs.mjs';
 import { parseLaunchdPid } from '../lib/health.mjs';
@@ -993,13 +993,39 @@ test('M1 and L1 at the restart: unfit or moved in the 3 s means no restart, and 
     assert.deepEqual(env.programs, [], why);
     assert.deepEqual(env.outcomes().at(-1), ['cleared', why]);
     assert.equal(env.lines().at(-1).ref, env.lines()[0].ref);
-    assert.deepEqual(env.pushes.length, 1, 'no page: nothing was restarted');
+    // No page (nothing was restarted), but one push at default priority, outside the card
+    // cap: the tap was answered "restarting" (board ee8b767a, Ultron's 11-15 N1).
+    assert.deepEqual(env.pushes.slice(1), [[notRestartedPush(why), 'default']], why);
+    assert.equal(env.ntfyTitles.at(-1), 'Server not restarted');
+    assert.ok(notRestartedPush(why).includes(WHY_WORDS[why]), why);
     env.headFails = false;
     env.why = null;
     await env.loop.pass();
     assert.ok(env.card(), `${why}: the card comes back`);
     assert.equal(env.card().to, env.head.slice(0, 7));
+    assert.equal(env.pushes.length, 2, 'the card that came back is not pushed again inside the hour');
   }
+});
+
+// (A kill switch turned on in the 3 s pushes nothing extra: "the kill switch between the
+// tap and the restart", above. The owner's own switch needs no word back.)
+test('ee8b767a: a not-restarted push that fails is logged, after the ledger line, and runs nothing', async t => {
+  const env = await setup();
+  t.after(env.done);
+  env.head = H2;
+  await env.loop.pass();
+  assert.equal((await env.loop.approve(env.card().id, RESTART, 'iPhone')).status, 202);
+  env.head = H3;
+  const real = env.pushes.push.bind(env.pushes);
+  let lineThen = null;
+  env.pushes.push = () => { lineThen = env.outcomes().at(-1); throw Object.assign(new Error('down'), { code: 'ECONNRESET' }); };
+  env.clock.t += KICK_DELAY_MS;
+  await env.runDue();
+  env.pushes.push = real;
+  assert.deepEqual(lineThen, ['cleared', 'moved'], 'the ledger line was in before the push');
+  assert.deepEqual(env.outcomes().at(-1), ['cleared', 'moved']);
+  assert.ok(env.logs.includes('heal: the not-restarted push failed (ECONNRESET)'), env.logs.join('\n'));
+  assert.deepEqual(env.programs, []);
 });
 
 test('L5: a tap on a card whose HEAD has moved is answered "it moved", with the card brought up to date', async t => {

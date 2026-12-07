@@ -55,7 +55,7 @@ const asOf = (lines, cut, extra = {}) => ({
   filePath: '/home/someone/.claude/projects/p/s-lead/subagents/agent-a1.jsonl', ...extra
 });
 const live = (t, now, extra = {}) => buildLiveAgents({ transcripts: [t], sessionNames: names, roster, now, ...extra });
-const sessionsPanel = out => ({ status: 'ok', data: { liveAgents: out } });
+const sessionsPanel = out => ({ status: 'ok', data: { liveAgents: out, unavailableRoots: [], unreadablePaths: [] } });
 const usagePanel = { status: 'ok', data: { limits: [{ label: 'Current session', pct: 12, resetsAt: null }, { label: 'Weekly · all models', pct: 40, resetsAt: null }] } };
 const BOARD = [{ id: 'aa11aa11-0000-4000-8000-000000000001', text: 'Invented item', lane: 'idea', priority: 'P2' }];
 

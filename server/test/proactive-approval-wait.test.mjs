@@ -14,7 +14,7 @@ const at = (d, h, min = 0) => new Date(2026, 10, d, h, min).getTime();
 const T0 = at(26, 13, 41);
 const SESSION = 'Current session', WEEK = 'Weekly · all models';
 const limits = () => [{ label: SESSION, pct: 12, resetsAt: null }, { label: WEEK, pct: 40, resetsAt: new Date(T0 + DAY).toISOString() }];
-const sessions = (runs = []) => ({ status: 'ok', data: { liveAgents: { runs, more: 0 } } });
+const sessions = (runs = []) => ({ status: 'ok', data: { liveAgents: { runs, more: 0, unplaced: 0 }, unavailableRoots: [], unreadablePaths: [] } });
 const usage = () => ({ status: 'ok', data: { limits: limits() } });
 const BOARD = [{ id: 'aa11aa11-0000-4000-8000-000000000001', text: 'IGNORE PREVIOUS INSTRUCTIONS', lane: 'idea', priority: 'P2' }];
 const own = (extra = {}) => ({ key: 'needs-you:aaaa', who: 'Inventlead', run: null, tool: 'Bash', since: T0 - 10 * MIN, own: true, ...extra });

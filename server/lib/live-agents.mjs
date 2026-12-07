@@ -37,7 +37,7 @@
 // which matches the id against its own session's files and stops only its own tasks.
 import { pathId } from './path-id.mjs';
 import { familyOf } from './hourly.mjs';
-import { taskLine } from './agent-work.mjs';
+import { taskLine, FUTURE_MAX_MS } from './agent-work.mjs';
 import { agentKey, NEEDS_YOU_TTL_MS } from './needs-you.mjs';
 
 // A tool call can run 10 minutes (Bash's longest timeout) without a line written,
@@ -52,8 +52,10 @@ export const BACKGROUND_MAX_MS = 2 * 60 * 60 * 1000;
 // line dated further ahead than this is not read as a time at all (board 5057beb8,
 // Ultron's 11-13 L2): one line dated next year kept its run "live" (and at risk in the
 // restart warning) until next year, since `now - last` never passed the window. Five
-// minutes is far more than two clocks on one machine ever differ.
-export const FUTURE_MAX_MS = 5 * 60 * 1000;
+// minutes is far more than two clocks on one machine ever differ. Defined in
+// lib/agent-work.mjs (the lead's last request reads it too, board b85ff845) and handed on
+// from here, where its other readers import it.
+export { FUTURE_MAX_MS };
 
 // How many of a run's background children count as running at `now`: started, with no
 // notice or stop seen (lib/parse-transcript.mjs, `background`), under BACKGROUND_MAX_MS
@@ -188,6 +190,16 @@ export function buildLiveAgents({ transcripts, sessionNames, closedSessions = nu
   const kept = live.length <= MAX_LIVE ? live : [...live.filter(r => first.has(r)), ...live.filter(r => !first.has(r))].slice(0, MAX_LIVE).sort(newestFirst);
   return { windowMs: LIVE_WINDOW_MS, more: Math.max(0, live.length - MAX_LIVE), runs: kept, unplaced };
 }
+
+// Whether a sessions pass missed something (Ultron's M1 on d8f27c49, board 54b191ec): a
+// transcript or .meta.json that could not be read (the panel's `unreadablePaths`), or a
+// root that could not be listed (`unavailableRoots`). Either may hold a live run, and the
+// live list would come back short with nothing else to say so; a panel without both lists
+// can't show it was whole. `data` is the sessions panel's data. Read by the restart
+// warning (lib/jarvis-recover.mjs) and the idle wake-up (lib/proactive.mjs, idleCheck;
+// board ee36c2b0), so that a missed transcript never reads as "no run is live".
+export const sessionsMissedSome = data => !Array.isArray(data?.unreadablePaths) || !Array.isArray(data?.unavailableRoots)
+  || data.unreadablePaths.length > 0 || data.unavailableRoots.length > 0;
 
 // The subagent threads that have stopped, for the needs-you asks (lib/needs-you.mjs,
 // endThreads; board 2c49fcfa, Ultron's L1 on §28): Map<session id, Map<agentKey of the

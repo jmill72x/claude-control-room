@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer, get, request } from 'node:http';
-import { createHealRunner, isStaleLogCandidate, QUIET_WORDS } from '../lib/heal-runner.mjs';
+import { createHealRunner, isStaleLogCandidate, QUIET_WORDS, RESTART_GUESS_WHY } from '../lib/heal-runner.mjs';
 import { createHealLedger } from '../lib/heal-ledger.mjs';
 import { readHealConfig, CATALOG, SETTLE_MAX_MS, INTERVAL_MARGIN_MS, CALENDAR_GRACE_MS, PER_TARGET_DAY, judgeReadings, killFileThere, WHY_WORDS } from '../lib/heal.mjs';
 import { createHealth } from '../collectors/health.mjs';
@@ -501,14 +501,23 @@ test('L1: after a restart, a target whose last line is a heal holds another inst
   await same.runner.pass([staleCron()]);
   at(same, NOW + 4 * MIN);
   assert.equal(cronOf(await same.runner.pass([staleCron()])).state, 'quiet');
-  // Another instance within the hour of the restart: held off, as a comeback.
+  // Another instance within the hour of the restart: held off, as a comeback, but on
+  // rebuild's guess alone, so held and unchecked rather than closed (board e6477a55).
   await writeFile(path, JSON.stringify([healed]));
   const other = await setup({ ledgerPath: path });
   t.after(other.done);
   at(other, NOW + 30 * MIN);
   assert.equal(cronOf(await other.runner.pass([staleCron({ lastRunAt: NOW - 20 * MIN })])).state, 'failed');
   assert.deepEqual(other.launchctlPrint.calls, []);
-  assert.deepEqual(other.ledger.lines().map(l => [l.outcome, l.why]), [['healed', 'clean'], ['escalated', 'came-back']]);
+  assert.deepEqual(other.ledger.lines().map(l => [l.outcome, l.why]), [['healed', 'clean']], 'no line: nothing was decided');
+  assert.deepEqual(other.runner.view().held, [{ name: 'NAS mount', why: RESTART_GUESS_WHY }]);
+  // The hour up, in the same run: that very instance gets its check and is healed.
+  at(other, NOW + H + MIN);
+  await other.runner.pass([staleCron({ lastRunAt: NOW - 20 * MIN })]);
+  assert.deepEqual(other.launchctlPrint.calls, [L]);
+  assert.deepEqual(other.runner.view().held, []);
+  at(other, NOW + H + 5 * MIN);
+  assert.equal(cronOf(await other.runner.pass([staleCron({ lastRunAt: NOW - 20 * MIN })])).state, 'quiet');
   // An hour after the restart: another instance is healed as usual.
   await writeFile(path, JSON.stringify([healed]));
   const later = await setup({ ledgerPath: path });
@@ -524,6 +533,54 @@ test('L1: after a restart, a target whose last line is a heal holds another inst
   at(relapsed, NOW + 30 * MIN);
   await relapsed.runner.pass([staleCron({ lastRunAt: NOW - 20 * MIN })]);
   assert.deepEqual(relapsed.launchctlPrint.calls, [L]);
+});
+
+// Board e6477a55 (Ultron's 11-19 L3): the guess at the restart held a new instance off
+// whatever the age of the target's last heal (the ledger keeps 30 days), and closed it for
+// good. No quiet outlasts the longest ceiling from its `since`, so a heal that old guesses
+// its end there, and a real cap still closes as before.
+test('e6477a55: a heal line past the longest quiet ceiling holds nothing after a restart; a real cap still closes', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'heal-guess-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
+  const path = join(dir, 'heals.json');
+  // Healed 20 days ago on an instance 21 days old: its quiet ended within 7 days of that.
+  const old = { at: NOW - 20 * 24 * H, class: 'stale-log', action: 'mark-quiet', tier: 'T1', target: 'nas-mount', detectedAt: NOW - 20 * 24 * H, outcome: 'healed', why: 'clean', runs: [1, 3], since: NOW - 21 * 24 * H };
+  await writeFile(path, JSON.stringify([old]));
+  const env = await setup({ ledgerPath: path });
+  t.after(env.done);
+  at(env, NOW + 10 * MIN);
+  await env.runner.pass([staleCron({ lastRunAt: NOW - 20 * MIN })]);
+  assert.deepEqual(env.launchctlPrint.calls, [L], 'read at once: no comeback to wait for');
+  assert.deepEqual(env.runner.view().held, []);
+  // An instance that passed the longest ceiling 30 minutes before the restart: its quiet
+  // ended then at the latest, so 40 minutes after the restart the hour is up.
+  const edge = { ...old, at: NOW - 6 * 24 * H, detectedAt: NOW - 6 * 24 * H, since: NOW - 7 * 24 * H - 30 * MIN };
+  await writeFile(path, JSON.stringify([edge]));
+  const past = await setup({ ledgerPath: path });
+  t.after(past.done);
+  at(past, NOW + 40 * MIN);
+  await past.runner.pass([staleCron({ lastRunAt: NOW - 20 * MIN })]);
+  assert.deepEqual(past.launchctlPrint.calls, [L]);
+  // Just inside the ceiling (6 days 23 h old at the restart): still a guess of "now", held.
+  const near = { ...old, at: NOW - 6 * 24 * H, detectedAt: NOW - 6 * 24 * H, since: NOW - (7 * 24 - 1) * H };
+  await writeFile(path, JSON.stringify([near]));
+  const held = await setup({ ledgerPath: path });
+  t.after(held.done);
+  at(held, NOW + 10 * MIN);
+  await held.runner.pass([staleCron({ lastRunAt: NOW - 20 * MIN })]);
+  assert.deepEqual(held.launchctlPrint.calls, []);
+  assert.deepEqual(held.runner.view().held.map(h => h.why), [RESTART_GUESS_WHY]);
+  // A heal of another instance 30 minutes before the restart: a comeback on the ledger's
+  // own time, not a guess, so it closes as it always has.
+  const recent = { ...old, at: NOW - 30 * MIN, detectedAt: NOW - 40 * MIN, since: NOW - 10 * H };
+  await writeFile(path, JSON.stringify([recent]));
+  const real = await setup({ ledgerPath: path });
+  t.after(real.done);
+  at(real, NOW + 10 * MIN);
+  await real.runner.pass([staleCron({ lastRunAt: NOW - 20 * MIN })]);
+  assert.deepEqual(real.launchctlPrint.calls, []);
+  assert.deepEqual(real.ledger.lines().map(l => [l.outcome, l.why]), [['healed', 'clean'], ['escalated', 'came-back']]);
+  assert.deepEqual(real.runner.view().held, []);
 });
 
 // L2 (Ultron, 11-13): a loop's candidate that drops while its run is unchanged did not

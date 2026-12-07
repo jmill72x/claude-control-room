@@ -587,7 +587,7 @@ test('server.mjs: the ingest socket\'s handler gets onRoutine, which posts into 
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(src, /handler: createIngestHandler\(\{[^}]*\bonRoutine\b[^}]*\}\)/);
   assert.match(src, /const onRoutine = value => routineChat\?\.post\(value\) \?\? \{ ok: false, status: 503, error: 'the chat is off' \};/);
-  assert.match(src, /routineChat = createRoutineChat\(\{ store: chatStore, killed: \(\) => existsSync\(routineOffPath\) \}\);/);
+  assert.match(src, /routineChat = createRoutineChat\(\{ store: chatStore, killed: \(\) => killFileThere\(routineOffPath\) \}\);/);
   assert.match(src, /const routineOffPath = join\(stateDir, 'routine-chat-off'\);/);
   // Only the socket's handler: the TCP handler is never given the way in.
   assert.equal(src.split('onRoutine').length - 1, 3, 'the comment, the definition and the socket\'s handler');
