@@ -84,6 +84,11 @@ export const notRestartedPush = why => `The JarvisOS server was not restarted af
 const whyWords = why => (typeof why === 'string' && Object.hasOwn(WHY_WORDS, why) ? WHY_WORDS[why] : null);
 
 // `status()` is the heal runner's (lib/heal-runner.mjs): one switch for every loop.
+// `killed()` is the runner's own kill switch (its `killed`: the heal-off file), read
+// here only to tell the owner's switch from anything else that turned heals off: the
+// runner's status names the catalog or the ledger before it reads the file, so a status
+// of `off` can hide a kill file the owner put there (Ultron's 12-07 re-read of L3). One
+// that throws counts as on, as the runner reads it. Not given: the status alone decides.
 // `git` is lib/heal-programs.mjs's checkout reader ({ head(), checkout(from),
 // changed(from, to) }), or null when git-read isn't set up. `launchctlPrint(label)` is
 // the read-only `launchctl print`. `runProgram(entry, { uid, label })` runs the entry's
@@ -97,6 +102,7 @@ export function createRestartLoop({
   settings,
   ledger,
   status,
+  killed = null,
   git = null,
   launchctlPrint = async () => { throw new Error('no launchctl print'); },
   runProgram,
@@ -144,8 +150,13 @@ export function createRestartLoop({
   const ready = () => !catalogProblem && settings?.enabled === true && git !== null && started && checked;
   const on = () => ready() && status().status === 'on' && !settings.off.has(RESTART) && selfOk(target()) && startCommit !== null;
   // Whether the owner's own switch is what keeps on() off: heals or this action off in
-  // config, or the kill file (the heal runner's `killed`).
-  const ownSwitchOff = () => settings?.enabled !== true || settings.off.has(RESTART) || status().status === 'killed';
+  // config, or the kill file, read directly (the heal runner's `killed`), since the
+  // runner's status says `off` for a catalog or ledger problem before it reads the file.
+  const killedNow = () => {
+    if (typeof killed !== 'function') return status().status === 'killed';
+    try { return Boolean(killed()); } catch { return true; }
+  };
+  const ownSwitchOff = () => settings?.enabled !== true || settings.off.has(RESTART) || killedNow();
   const once = line => { if (!said.has(line)) { said.add(line); log(line); } };
 
   // A line about the card (its marks and the closes that page no one), so always T2.

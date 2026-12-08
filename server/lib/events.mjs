@@ -8,7 +8,8 @@
 //   never the lead's own session (`service:session:*`), never an ingested cron and
 //   never the needs-you, limit, projection, board or credits alerts.
 // - The proactive check (lib/proactive.mjs, `proactive`): its hits' typed fields, said by
-//   lib/proactive-text.mjs.
+//   lib/proactive-text.mjs; its idle wake-up (`idle`), and the heads-up that the wake-up
+//   has been held a long while by partial sessions reads (`idlePartial`).
 // - The event socket (lib/event-socket.mjs): a typed body from a source on config's
 //   allowlist, empty by default.
 // - The notifier, once every limit it told full has reset (`limitReset`): one fixed
@@ -53,7 +54,7 @@ import { dirname } from 'node:path';
 import { prune as pruneKeys } from './push-alerts.mjs';
 import { clockTime } from './chat-socket.mjs';
 import { KIND as LIMIT_STEP, WARNING_BODY } from './limit-warnings.mjs';
-import { proactiveText, checkHit, checkIdle, idleText, IDLE } from './proactive-text.mjs';
+import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from './proactive-text.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
 export const COALESCE_MS = 60e3;
@@ -71,6 +72,13 @@ export const PROACTIVE_DAILY = 8;
 export const IDLE_GAP_MS = IDLE.gapMs;
 export const IDLE_DAILY = 48;
 export const IDLE_LEDGER = 'proactive-idle';
+// The heads-up that the idle wake-up is held by partial sessions reads (lib/proactive.mjs,
+// `idlePartial`; Ultron's 12-07 re-read of L1): the check sends one a spell; this is the
+// floor whoever asks, one in PARTIAL_GAP_MS. Counted under a name of its own, toward
+// neither the heads-ups' 8 nor the others' 30. A `proactive-` name, so no socket source
+// can take it (reservedSource): the allowlist is this code, not config.
+export const PARTIAL_LEDGER = 'proactive-idle-partial';
+export const PARTIAL_GAP_MS = 2 * HOUR;
 export const EVENT_TTL_MS = 2 * HOUR;
 // An idle wake-up's life (Ultron's L4, 11-19): it says the board sat idle a moment ago,
 // and the check sends another later while that still holds, so an old one would only
@@ -372,8 +380,9 @@ export function createEvents({
     const hour = ledger.made.filter(e => e.source === source && at - e.at < HOUR).length;
     if (hour >= PER_SOURCE_HOURLY) return true;
     const own = source === PROACTIVE_SOURCE;
-    // The idle wake-ups and the board's three are counted under names of their own.
-    const day = ledger.made.filter(e => e.source !== IDLE_LEDGER && !BOARD_LEDGERS.has(e.source) && (e.source === PROACTIVE_SOURCE) === own).length;
+    // The idle wake-ups, the partial-read heads-ups (every `proactive-` name) and the
+    // board's are counted under names of their own.
+    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -744,6 +753,28 @@ export function createEvents({
     });
   }
 
+  // The idle wake-up held by partial sessions reads for a long while (lib/proactive.mjs;
+  // Ultron's 12-07 re-read of L1, his (a)): one event of fixed words and the time the
+  // spell began (lib/proactive-text.mjs, partialText). Source `proactive`, type
+  // `heads-up` (a name the lead's channel already knows), no alert key, the usual 2-hour
+  // life. Made now or not at all, like the wake-up: nothing counted when it is not made,
+  // since the check asks again each pass. Quiet hours as for the wake-up (`nights`). `held`
+  // is the spacing: one was made within PARTIAL_GAP_MS.
+  function idlePartial(fields, opts) {
+    return serial(async () => {
+      const at = clock();
+      const since = isObject(fields) ? fields.since : null;
+      if (!Number.isFinite(since) || since > at) return { status: 'refused' };
+      if (killed()) return { status: 'off' };
+      if (opts?.nights !== true && isQuiet(at)) return { status: 'quiet' };
+      trimMade(at);
+      if (ledger.made.some(e => e.source === PARTIAL_LEDGER && at - e.at < PARTIAL_GAP_MS)) return { status: 'held' };
+      await append({ source: PROACTIVE_SOURCE, type: 'heads-up', text: partialText(since), items: [{ source: PROACTIVE_SOURCE, failure: false, since }], countAs: PARTIAL_LEDGER });
+      await save();
+      return { status: 'made' };
+    });
+  }
+
   // The notifier's "limit reset" (collectors/notifier.mjs): every limit it told full
   // has reset. One item of fixed words (RESET_WORDS) and no alert key, so liveness is
   // not checked at delivery, only the 2-hour life. Told at any hour (`immediate`):
@@ -795,7 +826,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, limitReset, board, deliverable, takeTriage, killed,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, deliverable, takeTriage, killed,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

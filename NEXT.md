@@ -8358,10 +8358,10 @@ terminal), 9d5bfacb (re-check prompt-wait's session-status fields after each Cla
 update), and 0bf28bcd's code parts (the sheet naming background commands Jarvis started,
 `oneLine(name, 40)` for names in the log line).
 
-## 83. Ultron's six lows on §82 (folded into board e62e89af, 2026-12-07; staged 2026-12-07 on `jos/idle-ultron-lows-1207`, off main 332492b)
+## 83. Ultron's six lows on §82 (folded into board e62e89af, 2026-12-07; merged as main fdc3fb4, Ultron GO 12-07; built on `jos/idle-ultron-lows-1207`; live at the next Control Room restart; his re-read lows on it are §84)
 
-Worktree `~/Projects/.worktrees/ccr-idle-ultron-lows-1207`, `--no-track`, not committed,
-not reviewed. All six, code and docs; nothing needs an answer from Jeff.
+Built in worktree `~/Projects/.worktrees/ccr-idle-ultron-lows-1207`. All six, code and
+docs; nothing needs an answer from Jeff.
 
 - **L1, a path that never reads held the idle wake-up for days.** `sessions-partial`
   (§82) held on any entry of `unreadablePaths`, so a broken `.meta.json`, a transcript
@@ -8374,11 +8374,11 @@ not reviewed. All six, code and docs; nothing needs an answer from Jeff.
   longest a run stays live, plus `FUTURE_MAX_MS`). A Cowork session file never counts: no
   live run is read from one. The idle check reads `sessionsMayHideRun` (a root missed,
   or `unreadableRecent` anything but exactly 0); the restart warning keeps the wider
-  `sessionsMissedSome`, where "not known" costs one more confirm. Not done: Ultron's other
-  half, an event after `sessions-partial` has held about 2 hours. With the filter only a
-  folder that stays unlistable, or a recent transcript that keeps failing, can still hold
-  it; the log's `sessions: N … could not be read` line names those. Say if Jeff wants the
-  event too (it needs a new hit kind, or an alert with a hold).
+  `sessionsMissedSome`, where "not known" costs one more confirm. Ultron's other half,
+  an event after `sessions-partial` has held about 2 hours, is §84 (Jarvis's pick). With
+  the filter only a folder that stays unlistable, or a recent transcript that keeps
+  failing, can still hold it; the log's `sessions: N … could not be read` line names
+  those.
 - **L2, loop 1's restart guess: one extra quiet for a real comeback.** Documented, not
   changed (README "Limits" in the self-healing section): when the guess was right, a
   comeback is healed once more after its hour, where without the restart it would have
@@ -8422,3 +8422,62 @@ the page reaches the phone (ntfy and #pepper are the same `sendAlert` the loops 
 
 **Go-live (after C&P):** one Control Room server restart, with no agent runs going. No web
 build. Nothing in config.
+
+## 84. Ultron's 12-07 re-read lows on §83 (board e62e89af; staged 2026-12-07 on `jos/idle-r3-lows-1207`, off main fdc3fb4)
+
+Worktree `~/Projects/.worktrees/ccr-idle-r3-lows-1207`, `--no-track`, not committed, not
+reviewed. Four items, code and docs; nothing needs an answer from Jeff.
+
+- **The alert-switch page, capped per switch.** A kill file that flaps between readable
+  and not started a new spell on every good read (`lib/kill-file.mjs`, `killSwitch`), and
+  each spell paged at high priority through `sendAlert`, which has no limit. Now a switch
+  pages at most once in 6 hours (`SWITCH_PAGE_EVERY_MS`). A spell that starts inside the
+  window is still logged, with one more line (`kill switch <name>: not paged again yet
+  (at most one page in 6 h); paged then if its file still can't be read`), and is owed
+  its page: read again past the window's end while the file still can't be read, it pages
+  then, once, so a long spell after a short one still reaches the owner; one that ends
+  first owes nothing. The window runs on a monotonic clock (`performance.now`), in memory,
+  so a restart may page again. I picked the cap over "a page only after the file read
+  cleanly for some minutes" because the cap bounds pages whatever the flapping looks like,
+  and the owed page keeps a real outage from going unsaid.
+- **The stale comment in `lib/jarvis-recover.mjs`** said the idle wake-up reads the same
+  rule as the restart warning; it now says the wake-up reads the narrower
+  `sessionsMayHideRun` (§83 L1) and why the warning keeps the wider one.
+- **Loop 3 reads the heal kill switch itself.** `createRestartLoop` takes `killed` (server.mjs
+  passes `healOff`, the runner's own switch; source-pinned in `kill-files.test.mjs`), and
+  `ownSwitchOff` reads it directly: the runner's status says `off` for a catalog or ledger
+  problem before it reads the file, so a kill file the owner put there behind such a
+  problem read as `heals-unready` and pushed. A switch that throws counts as on, as the
+  runner reads it. Without `killed` the status alone decides, as before.
+- **An event when the idle wake-up has been held as `sessions-partial` about 2 hours**
+  (Ultron's (a), Jarvis's pick). Once a spell of it (the held spell of §82/§83: from when
+  the reason was first seen; a run between doesn't end it) has lasted `PARTIAL_TELL_MS`
+  (2 h), a pass that finds it again sends the lead one event through the events module
+  (`idlePartial`): source `proactive`, type `heads-up`, a name the channel already knows,
+  so no channel release is needed; fixed words with the time the spell began and no
+  path, code or count ("Idle wake-up held since 14:05 EST: the sessions read keeps
+  missing a transcript folder or a recently written transcript, so a live run could hide
+  in what it missed, and no idle wake-up goes until a read is whole. The JarvisOS
+  server's log names what it could not read (its "sessions:" line)."). Once a spell; a new
+  spell (a wake-up offered, or another reason held two passes) may tell again. Not made
+  (kill switch `off`, `quiet` at night unless config's nights are on, the module's own
+  spacing `held`, a store that refuses it): asked again each pass, the status said once in
+  the log. The module allows one in 2 hours whoever asks (`PARTIAL_GAP_MS`), counts it
+  under `proactive-idle-partial`, toward neither the heads-ups' 8 nor the others' 30 (the
+  day cap now leaves out every `proactive-` ledger name, which only the in-process sources
+  use), and the 2-hour life of any event. The "allowlist" is code: `proactive-` names are
+  reserved, so no socket source in config can take it. Jarvis's style has no line for it
+  yet: the lead should read it as data, look at the server's `sessions:` log line, and tell
+  Jeff only when a folder stays unreadable.
+
+**Checked (2026-12-07):** server 2,419 of 2,419 (12 new tests, 2,407 before) under umask
+077 and in `TZ=Asia/Tokyo`; web 432 of 432 (no page change). Mutation check in a scratch
+copy: 51 of 51 mutants caught, four no-op baselines survived (one more, clearing the
+owed flag when a spell ends, was dead code: removed, with a comment). `oxlint` on the
+changed files: only the three warnings that were there before. **Not checked:** anything
+live (no restart); the event reaching the lead through the real channel (it carries
+type `heads-up`, which the released channel 0.4.12 names; the server side is tested to
+the channel's `toInbound` line).
+
+**Go-live (after C&P):** one Control Room server restart, with no agent runs going (it
+also brings §82 and §83 live). No web build. Nothing in config.

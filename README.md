@@ -3401,8 +3401,12 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   which logs one line when a switch reads as on only because its file can't be read
   (`kill switch <name>: its file could not be read (EACCES), so the switch reads as on
   until it can`, the error's code, never the path) and one when it can be read again;
-  for the two alert switches, local-alerts-off and events-off, it also pages once a
-  spell, at high priority, through ntfy (title `Alert switch unreadable`) and #pepper:
+  for the two alert switches, local-alerts-off and events-off, it also pages when such a
+  spell starts, at high priority, through ntfy (title `Alert switch unreadable`) and
+  #pepper, at most once in 6 hours a switch (`SWITCH_PAGE_EVERY_MS`, on a monotonic
+  clock, in memory: a file that flaps between readable and not starts a spell on every
+  good read; a spell inside the window logs `not paged again yet` and pages when the
+  window ends if its file still can't be read; Ultron's 12-07 re-read):
   a switch nobody put there must not silence alerts unsaid), nothing is read or
   marked, every quiet mark is lifted at once (the alert goes red and pushes as it always
   has), the targets show as held, and loop 2's cards stay with their buttons off (a tap
@@ -3522,7 +3526,9 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   board ee8b767a, since the returning card's own push is most often held by the hour's
   cap; heals off in those 3 s closes it the same way, `cleared`, and pushes too, unless
   the owner's own switch did it, the kill file or heals or the action off in config:
-  `heals-off`, no push; anything else, `heals-unready`, Ultron's 12-07 L3), then
+  `heals-off`, no push; anything else, `heals-unready`, Ultron's 12-07 L3; the loop
+  reads the kill file itself, since the runner's status names a ledger or catalog
+  problem before it), then
   the catalog's `/bin/launchctl kickstart -k gui/<uid>/<label>` runs in its own process
   group (launchd ends a dead job's whole group), in the short environment, the label
   checked against `XPC_SERVICE_NAME` again at use. **The check, in the new process:** at
@@ -3663,7 +3669,16 @@ in that pass:
    minutes a line may stand ahead), or a panel without the roots list, the
    `unreadableRecent` count of 0 or the `unplaced` count, holds the wake-up
    (`sessions-partial`); an older file that can never be read, or a malformed Cowork
-   session file, no longer holds it for days. A live subagent the list can't show (no
+   session file, no longer holds it for days. A `sessions-partial` spell that lasts 2
+   hours (`PARTIAL_TELL_MS`; a run between doesn't end it) gets the lead one event, once
+   a spell, on a pass that finds it again: source `proactive`, type `heads-up`, fixed
+   words with the time it began (`Idle wake-up held since 14:05 EST: the sessions read
+   keeps missing a transcript folder or a recently written transcript, ...`; the server's
+   `sessions:` log line names what), no path or code; at most one in 2 hours whoever asks
+   (`PARTIAL_GAP_MS`), counted under `proactive-idle-partial` toward no other cap, quiet
+   hours as for the wake-up, and the log says `the idle wake-up has been held
+   (sessions-partial) 2 h; a heads-up to the lead's event (made)` (Ultron's 12-07 re-read
+   of L1). A live subagent the list can't show (no
    .meta.json) is running. The restart warning keeps the wider rule
    (`sessionsMissedSome`, any path not read), where "not known" costs one more confirm. The lead's own session is not read (board 638d21d2,
    2026-11-20): a lead talking with the owner still gets the cue, since the runs it
@@ -3773,7 +3788,7 @@ decides what to run.
   a hold` follows the count). When something else holds it, one line names the reason and
   this pass's numbers: `proactive: the idle wake-up is held (week-high): week (all models)
   at 91%, its bar 90%`. The reasons are `killed`, `sessions-not-current`,
-  `usage-not-current`, `session-high`, `week-high` (the all-models weekly limit, never a model's own), `board-unreadable`, `no-work`,
+  `sessions-partial`, `approval-wait`, `usage-not-current`, `session-high`, `week-high` (the all-models weekly limit, never a model's own), `board-unreadable`, `no-work`,
   `quiet-hours`, `waiting` and `no-events` (`HELD_STATES` and `heldWords` in
   `lib/proactive.mjs`). A new reason is a new line once it holds two passes in a row
   (Ultron's 11-21 low): a reason that flips pass to pass, such as `usage-not-current` and

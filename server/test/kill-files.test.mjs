@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, symlink, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { killFileThere, readKillFile, killSwitch, unreadableSwitchPage } from '../lib/kill-file.mjs';
+import { killFileThere, readKillFile, killSwitch, unreadableSwitchPage, SWITCH_PAGE_EVERY_MS } from '../lib/kill-file.mjs';
 import { NTFY } from '../lib/ntfy-note.mjs';
 import { killFileThere as fromHeal } from '../lib/heal.mjs';
 import { createEvents } from '../lib/events.mjs';
@@ -58,7 +58,8 @@ test('killSwitch: one line when a spell of "can\'t be read" starts and one when 
   const pages = [];
   let answer = () => ({});
   const lstat = () => answer();
-  const sw = killSwitch('/secret/path/events-off', { name: 'events-off', log: l => logs.push(l), onError: (name, code) => { pages.push([name, code]); }, lstat });
+  const clock = { t: 0 };
+  const sw = killSwitch('/secret/path/events-off', { name: 'events-off', log: l => logs.push(l), onError: (name, code) => { pages.push([name, code]); }, lstat, now: () => clock.t });
   const err = code => () => { throw Object.assign(new Error('no'), { code }); };
   assert.equal(sw(), true, 'a file');
   answer = err('ENOENT');
@@ -74,6 +75,8 @@ test('killSwitch: one line when a spell of "can\'t be read" starts and one when 
   answer = err('ENOENT');
   assert.equal(sw(), false);
   assert.equal(logs.at(-1), 'kill switch events-off: its file can be read again (it is not there)');
+  // Past the page's window (below), a new spell pages again.
+  clock.t += SWITCH_PAGE_EVERY_MS;
   answer = err('ENOTDIR');
   sw();
   answer = () => ({});
@@ -82,6 +85,69 @@ test('killSwitch: one line when a spell of "can\'t be read" starts and one when 
   assert.deepEqual(pages, [['events-off', 'EACCES'], ['events-off', 'ENOTDIR']], 'a new spell pages again');
   assert.equal(logs.length, 4);
   assert.ok(logs.every(l => !l.includes('/secret')), 'never the path');
+});
+
+// Ultron's 12-07 re-read of L5: a file that flaps between readable and not starts a spell
+// on every good read, and each spell paged at high priority (sendAlert has no limit).
+test('killSwitch: a flapping file pages at most once in 6 h; a spell held inside the window pages once it ends if still unreadable', () => {
+  assert.equal(SWITCH_PAGE_EVERY_MS, 6 * 3600e3);
+  const HOUR = 3600e3;
+  const logs = [];
+  const pages = [];
+  let bad = false;
+  const lstat = () => { if (bad) throw Object.assign(new Error('no'), { code: 'EACCES' }); return {}; };
+  const clock = { t: 1000 };
+  const sw = killSwitch('/k', { name: 'local-alerts-off', log: l => logs.push(l), onError: (name, code) => { pages.push([clock.t, code]); }, lstat, now: () => clock.t });
+  // Flapping every minute for an hour: sixty spells, one page.
+  for (let i = 0; i < 60; i++) { bad = true; sw(); bad = false; sw(); clock.t += 60e3; }
+  assert.deepEqual(pages, [[1000, 'EACCES']]);
+  const held = 'kill switch local-alerts-off: not paged again yet (at most one page in 6 h); paged then if its file still can\'t be read';
+  assert.equal(logs.filter(l => l === held).length, 59, 'each held spell says so');
+  assert.equal(logs.filter(l => l.includes('could not be read')).length, 60, 'every spell is still logged');
+  // A spell that started inside the window and still runs past its end pages then, once.
+  bad = true;
+  sw();
+  clock.t = 1000 + SWITCH_PAGE_EVERY_MS - 1;
+  sw();
+  assert.equal(pages.length, 1, 'a millisecond short of the window');
+  clock.t = 1000 + SWITCH_PAGE_EVERY_MS;
+  sw();
+  assert.deepEqual(pages, [[1000, 'EACCES'], [1000 + SWITCH_PAGE_EVERY_MS, 'EACCES']]);
+  clock.t += HOUR;
+  sw();
+  sw();
+  assert.equal(pages.length, 2, 'that spell paged; it owes nothing more');
+  // A short spell inside the window that ends before it owes nothing.
+  bad = false; sw();
+  bad = true; sw();
+  bad = false; sw();
+  clock.t += SWITCH_PAGE_EVERY_MS;
+  sw();
+  assert.equal(pages.length, 2, 'ended before the window did');
+  // And the window counts from the last page, not the last spell: a new spell now pages.
+  bad = true; sw();
+  assert.equal(pages.length, 3);
+  // A spell whose owed page went owes nothing more, however long it runs.
+  const late = [];
+  const c2 = { t: 0 };
+  const s2 = killSwitch('/k', { name: 'events-off', log: () => {}, onError: () => { late.push(c2.t); }, lstat, now: () => c2.t });
+  bad = true; s2(); bad = false; s2();
+  c2.t = HOUR;
+  bad = true; s2();
+  c2.t = SWITCH_PAGE_EVERY_MS;
+  s2();
+  c2.t = 3 * SWITCH_PAGE_EVERY_MS;
+  s2();
+  assert.deepEqual(late, [0, SWITCH_PAGE_EVERY_MS]);
+  // A wall clock set back is no concern: `now` is monotonic by default.
+  const mono = killSwitch('/k', { name: 'events-off', log: () => {}, onError: () => { pages.push('mono'); }, lstat });
+  bad = true; mono(); bad = false; mono(); bad = true; mono();
+  assert.equal(pages.filter(p => p === 'mono').length, 1, 'the default clock holds the second page too');
+  // A switch with no page to send logs no held line.
+  const quiet = [];
+  const plain = killSwitch('/k', { name: 'idle-off', log: l => quiet.push(l), lstat, now: () => clock.t });
+  bad = true; plain(); bad = false; plain(); bad = true; plain();
+  assert.ok(!quiet.some(l => l.includes('not paged')));
 });
 
 test('killSwitch: a page that throws or rejects is logged, never thrown; no onError, no page', async () => {
@@ -157,6 +223,9 @@ test('server.mjs reads every kill file through killSwitch, and existsSync only f
     }
   }
   assert.match(src, /killed: healOff,/);
+  // Loop 3 reads the same switch itself, to tell the owner's from a heals problem
+  // (Ultron's 12-07 re-read of L3).
+  assert.match(src, /createRestartLoop\(\{\s*settings: healSettings,\s*ledger: healLedger,\s*status: \(\) => heal\.status\(\),\s*killed: healOff,/);
   assert.match(src, /killed: \(\) => \(localAlertsOff \?\?= killSwitch\(join\(stateDir, LOCAL_ALERTS_KILL_FILE\), \{ name: LOCAL_ALERTS_KILL_FILE, onError: pageSwitch\(/);
   assert.match(src, /const eventsOff = killSwitch\(eventsOffPath, \{ name: 'events-off', onError: pageSwitch\(/);
   assert.match(src, /killPath: join\(stateDir, 'approvals-off'\), exists: killSwitch\(join\(stateDir, 'approvals-off'\), \{ name: 'approvals-off' \}\),/);

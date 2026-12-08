@@ -6,7 +6,7 @@
 // data/ or ~/.local/state/jarvis-os.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { idleCheck, createProactive, readProactiveConfig, proactiveStart, cleanState, STATE_VERSION, heldWords, spanWords, HELD_STATES, answersWakeUp } from '../lib/proactive.mjs';
+import { idleCheck, createProactive, readProactiveConfig, proactiveStart, cleanState, STATE_VERSION, heldWords, spanWords, HELD_STATES, answersWakeUp, PARTIAL_TELL_MS } from '../lib/proactive.mjs';
 import { checkIdle, idleText, IDLE, RULES } from '../lib/proactive-text.mjs';
 import { WEEKLY_STEPS } from '../lib/limit-warnings.mjs';
 
@@ -293,7 +293,8 @@ function harness(opts = {}) {
   const nights = [];
   const heads = [];
   const logs = [];
-  const world = { board: JSON.stringify(board), sessions: sessions(), usage: usage(), eventsOn: true, status: 'made', fail: null, killed: false, idleKilled: false };
+  const partials = [];
+  const world = { board: JSON.stringify(board), sessions: sessions(), usage: usage(), eventsOn: true, status: 'made', fail: null, killed: false, idleKilled: false, partialStatus: 'made', partialFail: null };
   const events = {
     proactive: async hits => { heads.push(hits); return { status: 'made' }; },
     idle: async (fields, opts) => {
@@ -301,6 +302,11 @@ function harness(opts = {}) {
       calls.push({ at: clock.t, fields });
       nights.push(opts?.nights);
       return world.status === undefined ? {} : { status: world.status };
+    },
+    idlePartial: async (fields, opts) => {
+      partials.push({ at: clock.t, fields, nights: opts?.nights });
+      if (world.partialFail) throw world.partialFail;
+      return { status: world.partialStatus };
     }
   };
   const p = createProactive({
@@ -308,7 +314,7 @@ function harness(opts = {}) {
     readBoard: async () => { if (world.board === null) throw Object.assign(new Error('gone'), { code: 'ENOENT' }); return world.board; },
     snapshot: () => ({ sessions: world.sessions, usage: world.usage }),
     store,
-    events: () => (world.eventsOn ? events : null),
+    events: () => (world.eventsOn ? (world.noPartial ? { ...events, idlePartial: undefined } : events) : null),
     killed: () => world.killed,
     idleKilled: () => world.idleKilled,
     leadName: 'leadName' in opts ? opts.leadName : LEAD,
@@ -317,7 +323,7 @@ function harness(opts = {}) {
   });
   // Passes every 5 minutes up to and including `to`.
   const run = async to => { while (clock.t + 5 * MIN <= to) { clock.t += 5 * MIN; await p.pass(); } };
-  return { p, clock, calls, nights, heads, logs, world, store, run, state: () => p.view().idle.state };
+  return { p, clock, calls, nights, heads, partials, logs, world, store, run, state: () => p.view().idle.state };
 }
 
 test('a wake-up goes once the board has sat idle five minutes, with the counted fields and one log line', async () => {
@@ -985,6 +991,137 @@ test('ee36c2b0 in the check: a partial read starts the five minutes again, and t
   assert.equal(h.calls.length, 0, 'idle only since the whole read');
   await h.run(h.clock.t + 5 * MIN);
   assert.equal(h.calls.length, 1);
+});
+
+// Ultron's 12-07 re-read of L1, his (a), Jarvis's pick: a folder that can never be listed
+// held the wake-up as sessions-partial for good, and only the log said so.
+const PARTIAL = () => missed(sessions(), { unavailableRoots: ['0123456789abcdef'] });
+const toldLine = span => `proactive: the idle wake-up has been held (sessions-partial) ${span}; a heads-up to the lead's event (made)`;
+
+test('a sessions-partial spell of 2 h tells the lead once: one heads-up with the spell\'s start, one line', async () => {
+  assert.equal(PARTIAL_TELL_MS, 2 * HOUR);
+  const h = harness();
+  h.world.sessions = PARTIAL();
+  await h.p.pass();
+  h.clock.t = T0 + 2 * HOUR - 1;
+  await h.p.pass();
+  assert.equal(h.state(), 'sessions-partial');
+  assert.deepEqual(h.partials, [], 'a millisecond short');
+  h.clock.t = T0 + 2 * HOUR;
+  await h.p.pass();
+  assert.deepEqual(h.partials, [{ at: T0 + 2 * HOUR, fields: { since: T0 }, nights: false }], 'from when it was first seen; nights as config says');
+  assert.ok(h.logs.includes(toldLine('2 h')));
+  await h.run(T0 + 8 * HOUR);
+  assert.equal(h.partials.length, 1, 'once a spell');
+  assert.equal(h.calls.length, 0, 'and never a wake-up');
+  // Nights on in config: the event may go at night.
+  const n = harness({ idle: NIGHTS });
+  n.world.sessions = PARTIAL();
+  await n.p.pass();
+  await n.run(T0 + 2 * HOUR);
+  assert.equal(n.partials[0].nights, true);
+});
+
+test('a run between does not end the spell; it tells only on a pass that is partial itself', async () => {
+  const h = harness();
+  h.world.sessions = PARTIAL();
+  await h.p.pass();
+  await h.run(T0 + HOUR);
+  h.world.sessions = sessions({ runs: [{ id: 'aaaa' }] });
+  await h.run(T0 + 2 * HOUR + 10 * MIN);
+  assert.equal(h.state(), 'running');
+  assert.deepEqual(h.partials, [], 'not while a run is live');
+  h.world.sessions = PARTIAL();
+  h.clock.t += 5 * MIN;
+  await h.p.pass();
+  assert.deepEqual(h.partials.map(c => c.fields), [{ since: T0 }]);
+  assert.ok(h.logs.includes(toldLine('2 h 15 min')));
+});
+
+test('a new spell may tell again: after a wake-up was offered, or another reason held it in between', async () => {
+  const h = harness();
+  h.world.sessions = PARTIAL();
+  await h.p.pass();
+  await h.run(T0 + 2 * HOUR);
+  assert.equal(h.partials.length, 1);
+  // A whole read: the board is idle, a wake-up goes, the spell is over.
+  h.world.sessions = sessions();
+  await h.run(T0 + 2 * HOUR + 15 * MIN);
+  assert.equal(h.calls.length, 1);
+  const again = h.clock.t + 5 * MIN;
+  h.world.sessions = PARTIAL();
+  await h.run(again + 2 * HOUR - 5 * MIN);
+  assert.equal(h.partials.length, 1, 'the new spell is under 2 h');
+  await h.run(again + 2 * HOUR);
+  assert.deepEqual(h.partials.map(c => c.fields), [{ since: T0 }, { since: again }]);
+  // Another reason held two passes in between ends the spell too.
+  const g = harness();
+  g.world.sessions = PARTIAL();
+  await g.p.pass();
+  await g.run(T0 + 30 * MIN);
+  g.world.sessions = sessions({ status: 'stale' });
+  await g.run(T0 + 40 * MIN);
+  g.world.sessions = PARTIAL();
+  await g.run(T0 + 2 * HOUR + 40 * MIN);
+  assert.deepEqual(g.partials, [], 'the spell started again at 0:45');
+  await g.run(T0 + 2 * HOUR + 45 * MIN);
+  assert.deepEqual(g.partials.map(c => c.fields), [{ since: T0 + 45 * MIN }]);
+  // One pass of another reason does not.
+  const f = harness();
+  f.world.sessions = PARTIAL();
+  await f.p.pass();
+  await f.run(T0 + 30 * MIN);
+  f.world.sessions = sessions({ status: 'stale' });
+  await f.run(T0 + 35 * MIN);
+  f.world.sessions = PARTIAL();
+  await f.run(T0 + 2 * HOUR);
+  assert.deepEqual(f.partials.map(c => c.fields), [{ since: T0 }]);
+});
+
+test('not made (off, quiet, held, a throw): asked again each pass, said once a status, until it is made', async () => {
+  const h = harness();
+  h.world.sessions = PARTIAL();
+  h.world.partialStatus = 'off';
+  await h.p.pass();
+  await h.run(T0 + 2 * HOUR + 10 * MIN);
+  assert.equal(h.partials.length, 3, 'each pass from 2 h');
+  h.world.partialStatus = 'quiet';
+  await h.run(T0 + 2 * HOUR + 20 * MIN);
+  h.world.partialStatus = undefined;
+  await h.run(T0 + 2 * HOUR + 25 * MIN);
+  h.world.partialFail = Object.assign(new Error('no'), { code: 'EFAKE' });
+  await h.run(T0 + 2 * HOUR + 35 * MIN);
+  h.world.partialFail = null;
+  h.world.partialStatus = 'made';
+  await h.run(T0 + 3 * HOUR);
+  assert.equal(h.partials.length, 9, 'made on the ninth pass, then no more');
+  const not = s => `proactive: the heads-up that the idle wake-up is held (sessions-partial) was not sent (${s}); offered again each pass`;
+  assert.deepEqual(h.logs.filter(l => l.includes('heads-up')), [not('off'), not('quiet'), not('unknown'), not('error, EFAKE'), toldLine('2 h 40 min')]);
+  // No events module, or one without the call: nothing, and no line.
+  for (const change of [w => { w.eventsOn = false; }, w => { w.noPartial = true; }]) {
+    const g = harness();
+    g.world.sessions = PARTIAL();
+    change(g.world);
+    await g.p.pass();
+    await g.run(T0 + 3 * HOUR);
+    assert.deepEqual(g.partials, []);
+    assert.ok(!g.logs.some(l => l.includes('heads-up')));
+  }
+});
+
+test('only a spell of sessions-partial tells: a first partial pass inside a long spell of another reason does not', async () => {
+  const h = harness();
+  h.world.board = '[]';
+  await h.p.pass();
+  await h.run(T0 + 3 * HOUR);
+  assert.equal(h.state(), 'no-work');
+  h.world.sessions = PARTIAL();
+  h.clock.t += 5 * MIN;
+  await h.p.pass();
+  assert.equal(h.state(), 'sessions-partial');
+  assert.deepEqual(h.partials, [], 'the no-work spell is 3 h old, the partial one not yet begun');
+  await h.run(h.clock.t + 2 * HOUR);
+  assert.deepEqual(h.partials.map(c => c.fields), [{ since: T0 + 3 * HOUR + 5 * MIN }]);
 });
 
 // Board 6221fa3c (Ultron 11-20 L1): only a run the lead's own session started since the

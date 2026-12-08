@@ -68,7 +68,7 @@ function fakeGit(env) {
   };
 }
 
-async function setup({ at = NOW, dir = null, head = START, changes = {}, self = { label: LABEL, launchd: true }, settings = settingsOf(), start = true, git = true, firstPass = null, catalogEntries = CATALOG } = {}) {
+async function setup({ at = NOW, dir = null, head = START, changes = {}, self = { label: LABEL, launchd: true }, settings = settingsOf(), start = true, git = true, firstPass = null, catalogEntries = CATALOG, ownKilled = true } = {}) {
   const home = dir ?? await mkdtemp(join(tmpdir(), 'heal-restart-'));
   const env = {
     dir: home, clock: { t: at }, head, changes, logs: [], pushes: [], ntfyTitles: [], programs: [], gitCalls: [], timers: [], killed: false,
@@ -83,6 +83,7 @@ async function setup({ at = NOW, dir = null, head = START, changes = {}, self = 
     settings,
     ledger: env.ledger,
     status: () => env.heal.status(),
+    ...(ownKilled ? { killed: () => { if (env.killedThrows) throw new Error('lstat'); return env.killed; } } : {}),
     git: git ? fakeGit(env) : null,
     launchctlPrint: async label => {
       env.prints.push(label);
@@ -680,6 +681,33 @@ test('off in the 3 s for no switch of the owner\'s: no restart, the card may com
     assert.ok(env.card(), `${what}: no attempt was made on that HEAD`);
   }
   assert.ok(notRestartedPush('heals-unready').includes(WHY_WORDS['heals-unready']));
+});
+
+// Ultron's 12-07 re-read of L3: the runner's status says `off` for a ledger or catalog
+// problem before it reads the kill file, so the owner's kill file behind one of those
+// read as no switch of his and pushed. The loop reads the switch itself (`killed`).
+test('the kill file behind a ledger or catalog problem is still the owner\'s switch: no push; a switch that throws counts as on', async t => {
+  const off = e => { e.heal.status = () => ({ status: 'off', why: 'x' }); };
+  for (const [what, change, why, pushed, opts] of [
+    ['the kill file while the runner says off', e => { off(e); e.killed = true; }, 'heals-off', false, {}],
+    ['a switch that throws while the runner says off', e => { off(e); e.killedThrows = true; }, 'heals-off', false, {}],
+    ['the runner off and no kill file', e => { off(e); }, 'heals-unready', true, {}],
+    // No `killed` given: the runner's status alone decides, as before.
+    ['no killed given: the kill file the runner names', e => { e.killed = true; }, 'heals-off', false, { ownKilled: false }],
+    ['no killed given: a kill file behind the runner\'s off', e => { off(e); e.killed = true; }, 'heals-unready', true, { ownKilled: false }]
+  ]) {
+    const env = await setup(opts);
+    t.after(env.done);
+    env.head = H2;
+    await env.loop.pass();
+    assert.equal((await env.loop.approve(env.card().id, RESTART, 'iPhone')).status, 202, what);
+    change(env);
+    env.clock.t += KICK_DELAY_MS;
+    await env.runDue();
+    assert.deepEqual(env.programs, [], what);
+    assert.deepEqual(env.outcomes(), [['verifying', 'tapped'], ['cleared', why]], what);
+    assert.deepEqual(env.pushes.slice(1), pushed ? [[notRestartedPush(why), 'default']] : [], what);
+  }
 });
 
 // Ultron's 12-07 L4: a reason key is looked up as an own key only.

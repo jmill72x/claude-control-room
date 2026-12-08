@@ -48,6 +48,9 @@ export const BOARD_MISSES_SAID = 3;
 // batch waiting out a window could still be held, dropped or fail, and the events module
 // no longer coalesces heads-ups anyway, so only an event that exists is sent.
 export const SENT_STATUSES = Object.freeze(['made']);
+// How long the idle wake-up may be held as `sessions-partial` before the lead gets one
+// heads-up that says so (idleStep, tellPartial; Ultron's 12-07 re-read of L1, his (a)).
+export const PARTIAL_TELL_MS = 2 * HOUR;
 
 const OPEN_LANES = new Set(['idea', 'doing']);
 // A launchd job's alert key's prefix (lib/alerts.mjs): `cron:launchd:<label>`.
@@ -684,7 +687,36 @@ export function createProactive({
     if (!idleSettings.on) return { state: 'off' };
     const r = await idleRule(now);
     if (HELD_STATES.includes(r.state)) holdFor(r.state === 'waiting' ? { state: 'waiting', nextAt: r.nextAt, unanswered: r.unanswered, reset: Boolean(r.reset), now } : r.found ?? r, now);
+    if (r.state === 'sessions-partial') await tellPartial(now);
     return r.found ? { state: r.state } : r;
+  }
+
+  // A folder that can never be listed holds the wake-up as `sessions-partial` for good, and
+  // only the service log said so (Ultron's 12-07 re-read of L1; Jarvis picked his (a)).
+  // Once a spell of it (`held`, holdFor: from when the reason was first seen; a run or a
+  // one-pass flip between does not end it) has lasted PARTIAL_TELL_MS, the lead gets one
+  // heads-up event (lib/events.mjs, idlePartial), on a pass that finds it again. Once a
+  // spell: a new spell (another reason in between, or a wake-up offered) may tell again.
+  // Not made (the kill switch, quiet hours, the module's own spacing, a store that refuses
+  // it): asked again each pass, and said in the log once a status.
+  async function tellPartial(now) {
+    if (held?.reason !== 'sessions-partial' || held.told === true || now - held.since < PARTIAL_TELL_MS) return;
+    const ev = events();
+    if (!ev || typeof ev.idlePartial !== 'function') return;
+    let status;
+    try {
+      const r = await ev.idlePartial({ since: held.since }, { nights: !idleSettings.quietHours });
+      status = typeof r?.status === 'string' ? r.status : 'unknown';
+    } catch (err) {
+      status = `error, ${err?.code ?? err?.name ?? 'error'}`;
+    }
+    if (SENT_STATUSES.includes(status)) {
+      held.told = true;
+      log(`proactive: the idle wake-up has been held (sessions-partial) ${spanWords(now - held.since)}; a heads-up to the lead's event (${status})`);
+    } else if (held.toldStatus !== status) {
+      held.toldStatus = status;
+      log(`proactive: the heads-up that the idle wake-up is held (sessions-partial) was not sent (${status}); offered again each pass`);
+    }
   }
 
   // What happened since the last wake-up that may have freed work (board e10a01ed, 11-24:

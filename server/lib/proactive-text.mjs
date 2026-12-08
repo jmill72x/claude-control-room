@@ -271,6 +271,18 @@ export function idleText(fields) {
     + changedWords(f);
 }
 
+// The heads-up that the idle wake-up has been held a long while because the sessions read
+// keeps missing something that could hide a live run (lib/proactive.mjs, `sessions-partial`;
+// Ultron's 12-07 re-read of L1, his (a)): a folder that can never be listed held the
+// wake-up for good, and only the service log said so. Fixed words and the time the spell
+// began, never a path, a code or a count from the read. Null when `since` is no time.
+export function partialText(since) {
+  if (!Number.isFinite(since)) return null;
+  return `Idle wake-up held since ${clockWords(since)}: the sessions read keeps missing a transcript folder or a recently written transcript, `
+    + 'so a live run could hide in what it missed, and no idle wake-up goes until a read is whole. '
+    + 'The JarvisOS server\'s log names what it could not read (its "sessions:" line).';
+}
+
 // The models whose own weekly limit is high, as the wake-up says them: " Fable weekly
 // at 95%: runs on other models only." Information for the lead's choice of model, never
 // a hold. A name the panel gave that is not plain reads "One model". Empty when none.

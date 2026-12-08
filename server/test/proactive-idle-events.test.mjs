@@ -11,7 +11,8 @@ import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createChatStore } from '../lib/chat-store.mjs';
-import { createEvents, readEventsConfig, IDLE_GAP_MS, IDLE_DAILY, IDLE_LEDGER, IDLE_EVENT_TTL_MS, PROACTIVE_DAILY, DAILY_TOTAL, PER_SOURCE_HOURLY, EVENT_TTL_MS } from '../lib/events.mjs';
+import { createEvents, readEventsConfig, IDLE_GAP_MS, IDLE_DAILY, IDLE_LEDGER, IDLE_EVENT_TTL_MS, PROACTIVE_DAILY, DAILY_TOTAL, PER_SOURCE_HOURLY, EVENT_TTL_MS, PARTIAL_LEDGER, PARTIAL_GAP_MS } from '../lib/events.mjs';
+import { partialText, clockWords } from '../lib/proactive-text.mjs';
 import { toInbound } from '../lib/chat-socket.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN;
@@ -223,4 +224,94 @@ test('the ledger forgets idle events older than a day', async t => {
   s.clock.t += 24 * HOUR;
   await s.events.idle(FIELDS);
   assert.deepEqual(s.events.ledger.made, [{ source: IDLE_LEDGER, at: at(19, 8) }]);
+});
+
+// ---- the partial-read heads-up (Ultron's 12-07 re-read of L1, his (a)) ----
+
+const PARTIAL_REST = ': the sessions read keeps missing a transcript folder or a recently written transcript, so a live run could hide in what it missed, and no idle wake-up goes until a read is whole. The JarvisOS server\'s log names what it could not read (its "sessions:" line).';
+
+test('idlePartial: one event of fixed words, source proactive, type heads-up, no alert key, the usual 2-hour life', async t => {
+  const s = await setup(t);
+  const since = at(18, 8);
+  assert.deepEqual(await s.events.idlePartial({ since, title: HOSTILE, path: '/Users/x/.claude/projects' }), { status: 'made' });
+  const [m] = s.eventsOf();
+  assert.equal(s.eventsOf().length, 1);
+  assert.equal(m.from, 'system');
+  assert.equal(m.text, partialText(since));
+  assert.ok(m.text.startsWith('Idle wake-up held since 08:00'), m.text.slice(0, 40));
+  assert.ok(m.text.endsWith(PARTIAL_REST));
+  assert.equal(m.text, `Idle wake-up held since ${clockWords(since)}${PARTIAL_REST}`);
+  assert.doesNotMatch(m.text, /\/|IGNORE/);
+  assert.deepEqual(m.meta.event, { v: 1, source: 'proactive', type: 'heads-up', count: 1, keys: [], live: false });
+  const line = toInbound(m, { eventOk: () => true });
+  assert.deepEqual([line.type, line.source, line.event], ['event', 'proactive', 'heads-up']);
+  assert.ok(s.events.deliverable(m, at(18, 10) + EVENT_TTL_MS - 1), 'two hours, not the wake-up\'s 15 minutes');
+  assert.ok(!s.events.deliverable(m, at(18, 10) + EVENT_TTL_MS));
+  assert.deepEqual(s.events.ledger.keys, {});
+  assert.deepEqual(s.events.ledger.made, [{ source: PARTIAL_LEDGER, at: at(18, 10) }]);
+  assert.equal(PARTIAL_LEDGER, 'proactive-idle-partial');
+  assert.equal(PARTIAL_GAP_MS, 2 * HOUR);
+  assert.equal(partialText(NaN), null);
+});
+
+test('idlePartial: a start that is no time, or later than now, is refused; nothing made, nothing counted', async t => {
+  const s = await setup(t);
+  for (const bad of [undefined, null, {}, { since: NaN }, { since: '1' }, { since: Infinity }, { since: at(18, 10) + 1 }]) {
+    assert.deepEqual(await s.events.idlePartial(bad), { status: 'refused' }, JSON.stringify(bad));
+  }
+  assert.deepEqual(await s.events.idlePartial(), { status: 'refused' });
+  assert.equal((await s.events.idlePartial({ since: at(18, 10) })).status, 'made', 'now itself is a start');
+  assert.equal(s.eventsOf().length, 1);
+});
+
+test('idlePartial: at most one in two hours whoever asks, across a restart; a heads-up or a wake-up does not hold it', async t => {
+  const s = await setup(t);
+  const since = at(18, 8);
+  assert.equal((await s.events.idle(FIELDS)).status, 'made');
+  assert.equal((await s.events.proactive([due(1)])).status, 'made');
+  assert.equal((await s.events.idlePartial({ since })).status, 'made', 'neither the wake-up nor a heads-up holds it');
+  s.clock.t += 2 * HOUR - 1;
+  assert.deepEqual(await s.events.idlePartial({ since }), { status: 'held' });
+  const again = s.make();
+  await again.load();
+  assert.deepEqual(await again.idlePartial({ since }), { status: 'held' }, 'kept in the ledger file');
+  s.clock.t += 1;
+  assert.equal((await again.idlePartial({ since })).status, 'made');
+  assert.equal(again.ledger.made.filter(e => e.source === PARTIAL_LEDGER).length, 2);
+  assert.deepEqual(again.ledger.held, {}, 'no held-back count: the check asks again');
+  // And it holds no wake-up.
+  s.clock.t += 15 * MIN;
+  assert.equal((await again.idle(FIELDS)).status, 'made');
+});
+
+test('idlePartial: the kill switch says off, quiet hours say quiet unless nights are allowed; nothing counted', async t => {
+  const s = await setup(t);
+  await writeFile(s.killSwitchPath, '');
+  assert.deepEqual(await s.events.idlePartial({ since: at(18, 8) }), { status: 'off' });
+  await rm(s.killSwitchPath);
+  s.clock.t = at(18, 22);
+  for (const opts of [undefined, {}, { nights: false }, { nights: 'yes' }]) assert.deepEqual(await s.events.idlePartial({ since: at(18, 20) }, opts), { status: 'quiet' }, JSON.stringify(opts));
+  assert.equal(s.eventsOf().length, 0);
+  assert.deepEqual(s.events.ledger.made, []);
+  assert.equal(s.events.ledger.suppressed.n, 0);
+  assert.deepEqual(s.events.ledger.quiet, []);
+  assert.equal((await s.events.idlePartial({ since: at(18, 20) }, { nights: true })).status, 'made');
+  s.failAppend(true);
+  s.clock.t += 3 * HOUR;
+  await assert.rejects(s.events.idlePartial({ since: at(18, 20) }, { nights: true }), { code: 'EFAKE' });
+  assert.equal(s.events.ledger.made.length, 1, 'a refused store counts nothing');
+});
+
+test('idlePartial events count toward neither the heads-ups\' 8 nor the others\' 30; no socket source may take its name', async t => {
+  const s = await setup(t, { clockAt: at(18, 8) });
+  for (let i = 0; i < DAILY_TOTAL; i++) s.events.ledger.made.push({ source: PARTIAL_LEDGER, at: at(18, 8) - i * MIN });
+  const r = await s.events.fromAlerts([{ kind: 'cron', key: 'cron:launchd:com.example.job', text: 'x', since: at(18, 8) }], { observable: new Set(['cron:launchd']) });
+  assert.equal(r.made, 1, 'a job failure is made');
+  for (let i = 0; i < PROACTIVE_DAILY; i++) {
+    assert.equal((await s.events.proactive([due(i)])).status, 'made', `heads-up ${i}`);
+    s.clock.t += 11 * MIN;
+  }
+  const c = readEventsConfig({ events: { sources: { [PARTIAL_LEDGER]: { title: 'A' } } } });
+  assert.deepEqual([...c.sources.keys()], []);
+  assert.equal(c.problems.length, 1);
 });
