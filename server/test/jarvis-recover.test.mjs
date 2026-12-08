@@ -834,7 +834,8 @@ test('the events: an ask and a result are alerted, in one line each', () => {
 
 test('server.mjs: the restart is made with the stop\'s passkeys, the chat folder, the kill file and the chat\'s events, and served by the chat router; it spawns nothing itself', async () => {
   const src = (await readFile(join(HERE, '..', 'server.mjs'), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
-  assert.match(src, /const recover = createRecover\(\{ home: homedir\(\), dir: chatDir, stepUp, enabled: recoverSettings\.on, killed: \(\) => killFileThere\(recoverOffPath\), onEvent: chatEvents, health: \(\) => leadHealth\(cache\.get\('health'\), leadName\), liveAgents: \(\) => cache\.get\('sessions', Date\.now\(\)\), roster, approvalWaits: \(\) => pageApprovalWaits\(Date\.now\(\)\) \}\);/);
+  assert.match(src, /const recoverOff = killSwitch\(recoverOffPath, \{ name: RECOVER_KILL_FILE \}\);/);
+  assert.match(src, /const recover = createRecover\(\{ home: homedir\(\), dir: chatDir, stepUp, enabled: recoverSettings\.on, killed: recoverOff, onEvent: chatEvents, health: \(\) => leadHealth\(cache\.get\('health'\), leadName\), liveAgents: \(\) => cache\.get\('sessions', Date\.now\(\)\), roster, approvalWaits: \(\) => pageApprovalWaits\(Date\.now\(\)\) \}\);/);
   // The lead's name is the roster's first agent's, as on the page, and is set before the restart is made.
   assert.ok(src.indexOf('const leadName = roster.agents[0]?.name ?? null;') > -1 && src.indexOf('const leadName = roster.agents[0]?.name ?? null;') < src.indexOf('const recover = createRecover('));
   assert.match(src, /const recoverOffPath = join\(stateDir, RECOVER_KILL_FILE\);/);

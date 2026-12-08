@@ -535,7 +535,9 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   entry of `unreadablePaths` and `unavailableRoots`, is a hash too, so the page and
   the mod still have a stable key and a count (they read only the lists' lengths), and
   the paths themselves go to the service log, one `sessions: N transcript roots or paths
-  could not be read …` line each time the set changes. Those two lists are hashed with
+  could not be read …` line each time the set changes. Beside them, `unreadableRecent`
+  is a plain count: how many of those paths could hide a run live now (the idle
+  wake-up's rule, "The idle wake-up" below; Ultron's 12-07 L1). Those two lists are hashed with
   16 random bytes this process made at its start and keeps nowhere (board d057ed73,
   2026-12-06): what they hash is a folder under a home, a short list of likely
   spellings, and with the plain hash anyone on the tailnet could check a guess. A row's
@@ -3370,7 +3372,15 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   same instance is checked again as usual. That end is a guess, so an instance it holds
   off is not closed: it shows as held ("its last quiet may have ended at the restart;
   checked once the hour is up") and gets its check when the hour is up (board e6477a55,
-  Ultron's 11-19 L3; before, it closed as `came-back` for good).
+  Ultron's 11-19 L3; before, it closed as `came-back` for good). The trade, kept on
+  purpose (Ultron's 12-07 L2): when the guess was right, and the quiet really did end just
+  before the restart, that comeback is healed once more after its hour (one extra quiet),
+  where without the restart it would have closed as `came-back`. The other way round, a
+  new instance whose last quiet ended days ago would be closed for good on a guess. A
+  launchctl reading during the held hour can't tell the two apart (a job that ran clean
+  says so either way), and one that didn't run clean still pushes red meanwhile (a held
+  instance has no loop, so no push hold), so the extra quiet is the cheaper mistake. The
+  quiet ceiling and a failed re-check still end that quiet as they end any.
 - **The catalog and the floor check.** Each catalog entry declares its verbs; every verb
   has a floor tier (`VERB_FLOORS`: reads T0, `alert:mark-quiet` T1, every `launchctl` write,
   deploy, commit, delete, ack and remote action T2), and the loader refuses the whole
@@ -3387,7 +3397,13 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   Ultron's L3; since board e6477a55 every other kill file is read the same way,
   `lib/kill-file.mjs`, `killFileThere`: events-off, approvals-off, proactive-off,
   idle-off, routine-chat-off, speech-off, recover-off, shortcuts-off and
-  local-alerts-off), nothing is read or
+  local-alerts-off; since Ultron's 12-07 L5 the server reads each through `killSwitch`,
+  which logs one line when a switch reads as on only because its file can't be read
+  (`kill switch <name>: its file could not be read (EACCES), so the switch reads as on
+  until it can`, the error's code, never the path) and one when it can be read again;
+  for the two alert switches, local-alerts-off and events-off, it also pages once a
+  spell, at high priority, through ntfy (title `Alert switch unreadable`) and #pepper:
+  a switch nobody put there must not silence alerts unsaid), nothing is read or
   marked, every quiet mark is lifted at once (the alert goes red and pushes as it always
   has), the targets show as held, and loop 2's cards stay with their buttons off (a tap
   answers 503). It is checked at each pass and again before each
@@ -3504,7 +3520,9 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   server was not restarted after your tap: HEAD moved before the restart ran. Needs you
   shows the card again while a restart is due.`, ntfy's title `Server not restarted`;
   board ee8b767a, since the returning card's own push is most often held by the hour's
-  cap), then
+  cap; heals off in those 3 s closes it the same way, `cleared`, and pushes too, unless
+  the owner's own switch did it, the kill file or heals or the action off in config:
+  `heals-off`, no push; anything else, `heals-unready`, Ultron's 12-07 L3), then
   the catalog's `/bin/launchctl kickstart -k gui/<uid>/<label>` runs in its own process
   group (launchd ends a dead job's whole group), in the short environment, the label
   checked against `XPC_SERVICE_NAME` again at use. **The check, in the new process:** at
@@ -3637,11 +3655,17 @@ in that pass:
 
 1. **Nothing is running**: the sessions panel is current and its live agents list is
    empty (`lib/live-agents.mjs`; a run waiting on its own background command counts as
-   running, board 6282899a). Empty counts only when the sessions read was whole (board
-   ee36c2b0, the restart warning's rule, `sessionsMissedSome`): a transcript, .meta.json
-   or root it could not read, or a panel without those lists or the `unplaced` count,
-   holds the wake-up (`sessions-partial`), and a live subagent the list can't show (no
-   .meta.json) is running. The lead's own session is not read (board 638d21d2,
+   running, board 6282899a). Empty counts only when the sessions read missed nothing that
+   could hide a live run (board ee36c2b0; Ultron's 12-07 L1, `sessionsMayHideRun`): a
+   root it could not list, a folder, a transcript it could not stat, or a transcript or
+   .meta.json it could not read (or read only in part) whose transcript was written in
+   the last 2 h 5 min (`MISSED_RECENT_MS`: the 2-hour background ceiling plus the 5
+   minutes a line may stand ahead), or a panel without the roots list, the
+   `unreadableRecent` count of 0 or the `unplaced` count, holds the wake-up
+   (`sessions-partial`); an older file that can never be read, or a malformed Cowork
+   session file, no longer holds it for days. A live subagent the list can't show (no
+   .meta.json) is running. The restart warning keeps the wider rule
+   (`sessionsMissedSome`, any path not read), where "not known" costs one more confirm. The lead's own session is not read (board 638d21d2,
    2026-11-20): a lead talking with the owner still gets the cue, since the runs it
    starts are what burn the board down. But an approval card on his own thread holds the
    wake-up (`approval-wait`; board e7427be1, "Approval cards left waiting"), and a card of
@@ -4974,8 +4998,8 @@ limit`, `Claude credits`, `Board nearly full`, `Jarvis down`, `Job failure`, `Se
 `Waiting on you`, `Needs attention`, `Missed runs`, `Missed-run heal needs a look`, `Server
 restart waiting`, `Server restart needs a look`, `Server not restarted`, `Ingest socket off`, `Ingest post
 refused`, `Proxied request on the local port`, `Approval cards closing slowly`, `Chat
-security event`, `Alert acknowledged`, `Acknowledgement renewed`, `Ack notices
-paused until tomorrow`. A title not on the list goes as `JarvisOS alert`. No number or
+security event`, `Alert switch unreadable`, `Alert acknowledged`, `Acknowledgement
+renewed`, `Ack notices paused until tomorrow`. A title not on the list goes as `JarvisOS alert`. No number or
 label goes either: a limit's percent, a credit grant's label, a count. `publish` in
 `server/notify.mjs` is the only code that posts to ntfy and takes no text at all
 (`test/ntfy-note.test.mjs` sweeps the titles and checks that no other file names ntfy's

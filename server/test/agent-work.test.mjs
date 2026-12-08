@@ -151,6 +151,31 @@ test('b85ff845: the lead\'s last request is never in the future: within FUTURE_M
     assert.deepEqual([build(order).leadLast, build(order).leadModel], [NOW, 'sonnet']);
 });
 
+// Ultron's 12-07 L6: past the lead's last request, a line dated further ahead than
+// FUTURE_MAX_MS still set an agent's last activity, a run's start and last, and its tokens.
+// Now it is no request anywhere in the views, as on the live list.
+test('12-07 L6: a request dated past FUTURE_MAX_MS is no request: not an agent\'s activity, a run\'s times or tokens, or the lead\'s', () => {
+  const far = { ts: NOW + FUTURE_MAX_MS + 1, tokens: 9000, model: 'claude-sonnet-4' };
+  const edge = { ts: NOW + FUTURE_MAX_MS, tokens: 7, model: 'claude-opus-5' };
+  const forge = sub('s-lead', { agentType: 'forge', description: 'Build the widget' }, [rec(90 * MIN, 1000), far]);
+  const out = build([lead, forge]);
+  assert.deepEqual(out.runs, [{ agent: 'forge', helper: false, direct: false, task: 'Build the widget', tokens: 1000, start: NOW - 90 * MIN, last: NOW - 90 * MIN, model: 'opus' }]);
+  assert.deepEqual(out.agents.forge, { tokens7d: 1000, lastActivity: NOW - 90 * MIN });
+  // Only the far line: no run at all, and nothing counted.
+  const onlyFar = build([lead, sub('s-lead', { agentType: 'quill', description: 'x' }, [far])]);
+  assert.deepEqual(onlyFar.runs, []);
+  assert.deepEqual(onlyFar.agents.quill, { tokens7d: 0, lastActivity: null });
+  // The lead's own session: its tokens and last activity leave the far line out too.
+  const leadFar = build([{ ...lead, records: [...lead.records, far] }]);
+  assert.deepEqual(leadFar.agents.atlas, { tokens7d: 150, lastActivity: NOW - 30 * MIN });
+  // A --agent run, the same.
+  const direct = build([lead, top('relay', [rec(20 * MIN, 5), far])]);
+  assert.deepEqual([direct.runs[0].tokens, direct.runs[0].last, direct.runs[0].model], [5, NOW - 20 * MIN, 'opus']);
+  // The edge is read, as on the live list.
+  const atEdge = build([lead, sub('s-lead', { agentType: 'forge', description: 'y' }, [rec(10 * MIN, 1), edge])]);
+  assert.deepEqual([atEdge.runs[0].tokens, atEdge.runs[0].last], [8, NOW + FUTURE_MAX_MS]);
+});
+
 test('a task line is one plain line: control and direction characters go, spaces close up, and it is cut at 120', () => {
   assert.equal(taskLine('  Build\u202e the\nwidget\t\u2066now\u0007 '), 'Build the widget now');
   assert.equal(taskLine('\u0085\u009f'), null);

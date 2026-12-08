@@ -355,7 +355,7 @@ test('a panel the idle gate cannot use raises one usage-gate alert in fixed word
 // every panel here, the alert is raised exactly when idleCheck holds on the usage.
 test('the usage-gate alert is raised exactly when the idle gate cannot read the usage', async () => {
   const { idleCheck } = await import('../lib/proactive.mjs');
-  const sessions = { status: 'ok', data: { liveAgents: { runs: [], unplaced: 0 }, unavailableRoots: [], unreadablePaths: [] } };
+  const sessions = { status: 'ok', data: { liveAgents: { runs: [], unplaced: 0 }, unavailableRoots: [], unreadablePaths: [], unreadableRecent: 0 } };
   const todos = [{ id: 'a', lane: 'idea', text: 'x' }];
   const session = { label: 'Current session', pct: 10 };
   const all = { label: 'Weekly · all models', pct: 10 };

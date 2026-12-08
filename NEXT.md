@@ -8277,10 +8277,9 @@ changed). The mod's hooks reload in any open session as soon as the merge lands 
 main checkout; its `displayName` and the command's description most likely show at the
 next Claude Code start (unverified). No reinstall: the plugin's name is unchanged.
 
-## 82. Loops, idle wake-up and proactive lows: the code-only six (board e62e89af, P3, folded 12-02; staged 2026-12-07 on `jos/idle-lows-1207`, off main 552e7a8)
+## 82. Loops, idle wake-up and proactive lows: the code-only six (board e62e89af, P3, folded 12-02; merged as main 332492b, 2026-12-07, Ultron GO; built on `jos/idle-lows-1207`; live at the next Control Room restart; Ultron's six lows on it are §83)
 
-Worktree `~/Projects/.worktrees/ccr-idle-lows-1207`, `--no-track`, not committed, not
-reviewed. Six of the bundle's thirteen, the ones that are code alone and need no answer
+Six of the bundle's thirteen, the ones that are code alone and need no answer
 from Jeff, plus the docs line of 0bf28bcd.
 
 - **b85ff845 (Ultron 11-19 N1), the lead's last request.** Its premise, that a future or
@@ -8358,3 +8357,68 @@ brief: socket route or summary file), 9554e538 (the duration_ms live check in a
 terminal), 9d5bfacb (re-check prompt-wait's session-status fields after each Claude Code
 update), and 0bf28bcd's code parts (the sheet naming background commands Jarvis started,
 `oneLine(name, 40)` for names in the log line).
+
+## 83. Ultron's six lows on §82 (folded into board e62e89af, 2026-12-07; staged 2026-12-07 on `jos/idle-ultron-lows-1207`, off main 332492b)
+
+Worktree `~/Projects/.worktrees/ccr-idle-ultron-lows-1207`, `--no-track`, not committed,
+not reviewed. All six, code and docs; nothing needs an answer from Jeff.
+
+- **L1, a path that never reads held the idle wake-up for days.** `sessions-partial`
+  (§82) held on any entry of `unreadablePaths`, so a broken `.meta.json`, a transcript
+  that can't be read, or a malformed Cowork `local_*.json` held it until the file aged
+  out of the week. Now the collector also says which of its misses could hide a run live
+  now (`unreadableRecentPaths`; the panel sends only the count, `unreadableRecent`): a
+  folder it could not list (or cut at the depth cap), a transcript it could not stat, and
+  a transcript or `.meta.json` it could not read, or read only in part, when the
+  transcript was written within `MISSED_RECENT_MS` (2 h 5 min: `BACKGROUND_MAX_MS`, the
+  longest a run stays live, plus `FUTURE_MAX_MS`). A Cowork session file never counts: no
+  live run is read from one. The idle check reads `sessionsMayHideRun` (a root missed,
+  or `unreadableRecent` anything but exactly 0); the restart warning keeps the wider
+  `sessionsMissedSome`, where "not known" costs one more confirm. Not done: Ultron's other
+  half, an event after `sessions-partial` has held about 2 hours. With the filter only a
+  folder that stays unlistable, or a recent transcript that keeps failing, can still hold
+  it; the log's `sessions: N … could not be read` line names those. Say if Jeff wants the
+  event too (it needs a new hit kind, or an alert with a hold).
+- **L2, loop 1's restart guess: one extra quiet for a real comeback.** Documented, not
+  changed (README "Limits" in the self-healing section): when the guess was right, a
+  comeback is healed once more after its hour, where without the restart it would have
+  closed as `came-back`; the other choice closes a new instance for good on a guess. A
+  reading in the held hour can't tell the two apart, and a job that didn't run clean
+  pushes red meanwhile (a held instance has no loop, so no push hold).
+- **L3, the not-restarted push when heals go off in the 3 s.** Only the owner's own
+  switch stays silent: the kill file, or heals or `restart-control-room` off in config
+  (`heals-off`, as before). Anything else that turns the loop off (the ledger, the
+  catalog, the self check, the start commit) closes as `cleared` with the new reason
+  `heals-unready` and sends the not-restarted push, since the tap was answered
+  "restarting". In practice those are fixed at start, so this is the safe side only.
+- **L4, own keys only.** `whyWords` in `lib/heal-restart.mjs` reads `WHY_WORDS` with
+  `Object.hasOwn`: the push, the 429 and 409 answers and the card's `blocked` line. A key
+  such as `toString` or `__proto__` from the checkout reader gives the fallback words
+  (`the checkout is not fit to run`, or for the push `the checkout changed`).
+- **L5, a kill file that can't be read.** `lib/kill-file.mjs`'s `readKillFile` says why
+  (`file`, `missing`, or the error's code), `killFileThere` is unchanged on top of it, and
+  `killSwitch(path, { name, onError })` is how server.mjs reads every switch now (heal,
+  local-alerts, events, approvals, routine-chat, speech, recover, shortcuts, proactive,
+  idle): one log line when a switch reads as on only because its file can't be read
+  (EACCES, ENOTDIR, ELOOP; the code, never the path), one when it can be read again. The
+  two alert switches page once a spell through `sendAlert` (ntfy title `Alert switch
+  unreadable`, #pepper the words, high priority): local-alerts-off ("no local alert is
+  pushed to the devices") and events-off ("no event is delivered to Jarvis"). A page that
+  fails is logged. The source test (`kill-files.test.mjs`) pins every switch to one
+  `killSwitch` and no `killFileThere` left in server.mjs.
+- **L6, future-dated lines in the agent views.** `buildAgentWork` drops a request dated
+  more than `FUTURE_MAX_MS` ahead once, at the top, as the live list does: no agent's last
+  activity, run start, last, tokens or the lead's model from it (it already did for
+  `leadLast`).
+
+**Checked (2026-12-07):** server 2,407 of 2,407 (15 new tests, 2,392 before) under umask
+077 and in `TZ=Asia/Tokyo`; web 432 of 432 (no page change). Mutation check in a scratch
+copy: 70 of 71 mutants caught, four no-op baselines survived; the one survivor drops the
+Cowork walk's own unlistable folders, which the first walk has already listed (it matters
+only for a folder that goes unreadable between the two walks, kept on the safe side).
+`oxlint` on the changed files: only three warnings that were there before. **Not checked:**
+anything live (no restart); a real EACCES kill file on the running server, and whether
+the page reaches the phone (ntfy and #pepper are the same `sendAlert` the loops use).
+
+**Go-live (after C&P):** one Control Room server restart, with no agent runs going. No web
+build. Nothing in config.

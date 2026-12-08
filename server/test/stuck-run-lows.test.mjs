@@ -74,7 +74,7 @@ async function world() {
   };
   return { dir, clock, make, clean: () => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }) };
 }
-const sessions = () => ({ status: 'ok', data: { liveAgents: { runs: [], more: 0, unplaced: 0 }, unavailableRoots: [], unreadablePaths: [] } });
+const sessions = () => ({ status: 'ok', data: { liveAgents: { runs: [], more: 0, unplaced: 0 }, unavailableRoots: [], unreadablePaths: [], unreadableRecent: 0 } });
 const usage = () => ({ status: 'ok', data: { limits: [{ label: 'Current session', pct: 5, resetsAt: null }, { label: 'Weekly · all models', pct: 17, resetsAt: new Date(T0 + 3 * DAY).toISOString() }] } });
 const BOARD = [{ id: 'bb22bb22-0000-4000-8000-000000000001', text: 'an item', lane: 'idea', priority: 'P2' }];
 

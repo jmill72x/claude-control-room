@@ -32,6 +32,9 @@ export const NTFY = Object.freeze({
   tunnel: 'Proxied request on the local port',
   cardWatch: 'Approval cards closing slowly',
   chat: 'Chat security event',
+  // An alert switch (local-alerts-off, events-off) that reads as on only because its file
+  // can't be read (lib/kill-file.mjs, killSwitch; Ultron's 12-07 L5).
+  killSwitch: 'Alert switch unreadable',
   ack: 'Alert acknowledged',
   renew: 'Acknowledgement renewed',
   ackPaused: 'Ack notices paused until tomorrow'

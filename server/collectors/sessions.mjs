@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { TRANSCRIPT_ROOTS, parseTranscriptFile, dropCopiedRequests } from '../lib/parse-transcript.mjs';
 import { parseCoworkSession } from '../lib/cowork.mjs';
+import { MISSED_RECENT_MS } from '../lib/live-agents.mjs';
 
 // `failures` collects every directory we could not list. Swallowing these
 // silently is what let an unreadable tree look like an empty one: stat()
@@ -102,35 +103,54 @@ export async function readSubagentMeta(file) {
 // exit line Claude Code writes (`closed`, lib/parse-transcript.mjs), from the same files:
 // a subagent of a session that exited can't still be waiting on a background child
 // (lib/live-agents.mjs, backgroundLive).
+//
+// `unreadableRecentPaths` (Ultron's 12-07 L1): of `unreadablePaths`, the ones that could hide a
+// run live now, for the idle wake-up (lib/live-agents.mjs, sessionsMayHideRun): every
+// folder that could not be listed and every transcript that could not be stat'd (its age
+// is unknown), and a transcript or .meta.json that could not be read, or was read only in
+// part, when the transcript was written within MISSED_RECENT_MS of `now`. A Cowork
+// session file (local_*.json) never counts: no live run is read from one.
 export async function collectSessions({
   roots = TRANSCRIPT_ROOTS,
   maxAgeMs = 7 * 24 * 3600 * 1000,
   cache = null,
   readTranscript = parseTranscriptFile,
-  readMeta = readSubagentMeta
+  readMeta = readSubagentMeta,
+  statFile = stat,
+  now = Date.now()
 } = {}) {
-  const cutoff = Date.now() - maxAgeMs;
+  const cutoff = now - maxAgeMs;
+  const recentFrom = now - MISSED_RECENT_MS;
   const transcripts = [];
   const coworkSessions = [];
   const unavailableRoots = [];
   const unreadablePaths = [];
+  const recentMissed = new Set();
   const sessionNames = new Map();
   const closedSessions = new Set();
   const seen = new Set();
 
   for (const { root, surface } of roots) {
     const failures = [];
-    const jsonlFiles = await walk(root, n => n.endsWith('.jsonl'), [], failures);
+    // The folders the walks could not list (or cut at MAX_DEPTH).
+    const dirs = [];
+    const jsonlFiles = await walk(root, n => n.endsWith('.jsonl'), [], dirs);
     // The root itself being unlistable means this whole surface is unreadable,
     // not empty. A failure deeper in the tree costs us one project's sessions,
     // which understates totals — reported, but not fatal.
-    if (failures.includes(root)) {
+    if (dirs.includes(root)) {
       unavailableRoots.push(root);
       continue;
     }
+    failures.push(...dirs);
+    // A failure that could hide a live run, by its transcript's mtime.
+    const missed = (path, mtimeMs) => {
+      failures.push(path);
+      if (mtimeMs >= recentFrom) recentMissed.add(path);
+    };
     for (const file of jsonlFiles) {
       let info;
-      try { info = await stat(file); } catch { failures.push(file); continue; }
+      try { info = await statFile(file); } catch { missed(file, Infinity); continue; }
       // Listed as a regular file, but it could have been swapped since.
       if (!info.isFile()) continue;
       if (info.mtimeMs < cutoff) continue;
@@ -143,7 +163,7 @@ export async function collectSessions({
           read = await readTranscript(file, surface);
         } catch {
           cache?.delete(file);
-          failures.push(file);
+          missed(file, info.mtimeMs);
           continue;
         }
         const { oversizedLines = 0, ...parsed } = read;
@@ -154,7 +174,7 @@ export async function collectSessions({
             meta = await readMeta(file);
           } catch {
             metaFailed = true;
-            failures.push(file.replace(/\.jsonl$/, '.meta.json'));
+            missed(file.replace(/\.jsonl$/, '.meta.json'), info.mtimeMs);
           }
         }
         // Claude Code writes one transcript FILE per parent session plus one
@@ -175,12 +195,17 @@ export async function collectSessions({
         closedSessions.add(entry.transcript.sessionId);
       }
       // A line too long to decode is a part of this file that went unread.
-      if (entry.oversizedLines > 0) failures.push(file);
+      if (entry.oversizedLines > 0) missed(file, info.mtimeMs);
       if (entry.transcript.records.length === 0) continue;
       transcripts.push(entry.transcript);
     }
     if (surface === 'Cowork') {
-      for (const file of await walk(root, n => n.startsWith('local_') && n.endsWith('.json'), [], failures)) {
+      // It lists the same folders as the first walk, so this adds only one that went
+      // unreadable between the two (the dedupe below drops the rest).
+      const listed = dirs.length;
+      const sessionFiles = await walk(root, n => n.startsWith('local_') && n.endsWith('.json'), [], dirs);
+      failures.push(...dirs.slice(listed));
+      for (const file of sessionFiles) {
         // A malformed session file and one we are not allowed to open are
         // different problems with the same consequence — a project missing from
         // the panel — so both are recorded, exactly as the .jsonl path does.
@@ -205,6 +230,9 @@ export async function collectSessions({
     // walks both traverse the whole tree (only file selection differs), so
     // an unreadable subdirectory under a Cowork root is hit by readdir
     // twice and would otherwise be double-counted.
+    // Every folder either walk could not list may hold a live run (L1); a Cowork session
+    // file it could not read can't.
+    for (const dir of dirs) recentMissed.add(dir);
     for (const path of failures) {
       if (!unreadablePaths.includes(path)) unreadablePaths.push(path);
     }
@@ -233,5 +261,5 @@ export async function collectSessions({
     .map(t => ({ ...t, lastTs: t.records.reduce((max, r) => Math.max(max, r.ts), -Infinity) }));
   // A partially-read set understates every total, so say so rather than
   // presenting the remainder as complete.
-  return { transcripts: counted, coworkSessions, unavailableRoots, unreadablePaths, sessionNames, closedSessions };
+  return { transcripts: counted, coworkSessions, unavailableRoots, unreadablePaths, unreadableRecentPaths: unreadablePaths.filter(p => recentMissed.has(p)), sessionNames, closedSessions };
 }

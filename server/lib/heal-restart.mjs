@@ -78,7 +78,10 @@ export const RESTART_PAGE = "A JarvisOS server restart needs a look: it didn't c
 // ran (L1: moved, unfit or unreadable). Its card comes back on the next pass, but that
 // card's push is most often held by the card cap (1 an hour), so this one push says it,
 // outside the cap (board ee8b767a, Ultron's 11-15 N1). `why` is a WHY_WORDS key.
-export const notRestartedPush = why => `The JarvisOS server was not restarted after your tap: ${WHY_WORDS[why] ?? 'the checkout changed'}. Needs you shows the card again while a restart is due.`;
+export const notRestartedPush = why => `The JarvisOS server was not restarted after your tap: ${whyWords(why) ?? 'the checkout changed'}. Needs you shows the card again while a restart is due.`;
+// A WHY_WORDS key's words, or null. Own keys only (Ultron's 12-07 L4): a key from a reader
+// such as `__proto__` or `toString` must never read an inherited member as words.
+const whyWords = why => (typeof why === 'string' && Object.hasOwn(WHY_WORDS, why) ? WHY_WORDS[why] : null);
 
 // `status()` is the heal runner's (lib/heal-runner.mjs): one switch for every loop.
 // `git` is lib/heal-programs.mjs's checkout reader ({ head(), checkout(from),
@@ -140,6 +143,9 @@ export function createRestartLoop({
   const selfOk = t => Boolean(t) && self?.launchd === true && typeof self?.label === 'string' && self.label === t.label;
   const ready = () => !catalogProblem && settings?.enabled === true && git !== null && started && checked;
   const on = () => ready() && status().status === 'on' && !settings.off.has(RESTART) && selfOk(target()) && startCommit !== null;
+  // Whether the owner's own switch is what keeps on() off: heals or this action off in
+  // config, or the kill file (the heal runner's `killed`).
+  const ownSwitchOff = () => settings?.enabled !== true || settings.off.has(RESTART) || status().status === 'killed';
   const once = line => { if (!said.has(line)) { said.add(line); log(line); } };
 
   // A line about the card (its marks and the closes that page no one), so always T2.
@@ -246,20 +252,29 @@ export function createRestartLoop({
   // After a tap, a few seconds on: the precondition once more (L1), then the program.
   async function kick(r) {
     if (restarting !== r) return;
+    // The tap was answered "restarting": say that it didn't, at default priority.
+    const sayNot = async why => {
+      try { await notify(notRestartedPush(why), { priority: 'default', ntfyTitle: NTFY.restartNot }); } catch (err) { log(`heal: the not-restarted push failed (${err?.code ?? err?.name ?? 'error'})`); }
+    };
     // on() holds the self check too; runSelfRestart checks the label at use.
     if (!on()) {
-      // Switched off in the seconds before it ran: no attempt was made, so the card may
-      // come back once heals are on again.
+      // Off in the seconds before it ran: no attempt was made, so the card may come back
+      // once heals are on again. Switched off by the owner (the kill file, or heals or this
+      // action off in config): his own act, so no push. Anything else that turned on() off
+      // (the ledger, the catalog, the self check, the start commit) is no act of his, and
+      // the tap's "restarting" is put right by the push (Ultron's 12-07 L3).
       spentHeads.delete(r.expected);
-      return closeRestart(r, 'cleared', 'heals-off', now());
+      const why = ownSwitchOff() ? 'heals-off' : 'heals-unready';
+      await closeRestart(r, 'cleared', why, now());
+      if (why !== 'heals-off') await sayNot(why);
+      return;
     }
     const co = await readCheckout();
     if (!co || co.head !== r.expected || co.why) {
       spentHeads.delete(r.expected);
       const why = !co ? 'git-unreadable' : co.why ?? 'moved';
       await closeRestart(r, 'cleared', why, now(), co ? { got: co.head } : {});
-      // The tap was answered "restarting": say that it didn't, at default priority.
-      try { await notify(notRestartedPush(why), { priority: 'default', ntfyTitle: NTFY.restartNot }); } catch (err) { log(`heal: the not-restarted push failed (${err?.code ?? err?.name ?? 'error'})`); }
+      await sayNot(why);
       return;
     }
     try {
@@ -378,7 +393,7 @@ export function createRestartLoop({
       if (action !== RESTART) return { status: 400, error: 'that card does not offer that action' };
       if (settings.off.has(RESTART)) return { status: 403, error: `${RESTART} is off in config.json` };
       const capped = tapStop(at);
-      if (capped) return { status: 429, error: `not now: ${WHY_WORDS[capped]}`, name: NAME };
+      if (capped) return { status: 429, error: `not now: ${whyWords(capped)}`, name: NAME };
       // Taken here, before anything waits: a second tap, from any device, finds it taken,
       // and a pass during the reads below leaves it alone (loop 2's M1).
       const c = card;
@@ -407,9 +422,9 @@ export function createRestartLoop({
       }
       const moved = head !== c.head;
       Object.assign(c, { head, merges: changed.merges, files: changed.files, blockedWhy: co.why ?? null });
-      if (co.why) { back(); return { status: 409, error: `not restarted: ${WHY_WORDS[co.why]}`, name: NAME }; }
+      if (co.why) { back(); return { status: 409, error: `not restarted: ${whyWords(co.why) ?? 'the checkout is not fit to run'}`, name: NAME }; }
       if (moved) { back(); return { status: 409, error: 'it moved: another merge came in since the card was drawn; look again', name: NAME }; }
-      if (pid !== self.pid) { back(); return { status: 409, error: `not restarted: ${WHY_WORDS['not-own-pid']}`, name: NAME }; }
+      if (pid !== self.pid) { back(); return { status: 409, error: `not restarted: ${whyWords('not-own-pid')}`, name: NAME }; }
       const r = { ref: randomBytes(8).toString('hex'), target: target().id, since: startedAt, detectedAt: c.detectedAt, from: startCommit, expected: head, at };
       // The line first: the new process checks the restart by it. The collectors failing
       // now go in it, so the new process pages only for new failures (L3).
@@ -470,7 +485,7 @@ export function createRestartLoop({
           // Not now stays on while the checkout blocks Restart, so a blocked card can be
           // dismissed (Jeff, 2026-11-15: option b). It still parks the card until HEAD moves.
           canDecline: live && card.state === 'waiting',
-          blocked: off ?? (card.blockedWhy ? WHY_WORDS[card.blockedWhy] : null)
+          blocked: off ?? (card.blockedWhy ? whyWords(card.blockedWhy) ?? 'the checkout is not fit to run' : null)
         }] : [],
         open,
         generatedAt: at

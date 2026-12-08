@@ -25,7 +25,7 @@ import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE, IDLE
 import { REPO_NAME } from './to-push.mjs';
 import { waitWords } from './approval-wait.mjs';
 import { readGate } from './usage-gate.mjs';
-import { sessionsMissedSome } from './live-agents.mjs';
+import { sessionsMayHideRun } from './live-agents.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const CHECK_EVERY_MS = 5 * MIN;
@@ -301,11 +301,12 @@ export function expiryHits({ keys, now }) {
 //                         `runs` (the idle step counts only the lead's as an answer), or
 //                         a live subagent the list could not show (`unplaced` with no
 //                         row: one with no .meta.json)
-//   sessions-partial      the pass that made the list missed a transcript or a folder, or
-//                         the panel can't show that it read them all (no `unplaced`
-//                         count, or no lists of what it missed): a run may be live that
+//   sessions-partial      the pass that made the list missed a root, a folder, or a
+//                         transcript or meta file written in the last ~2 hours, or the
+//                         panel can't show that it didn't (no `unplaced` count, no list
+//                         of roots, no `unreadableRecent` of 0): a run may be live that
 //                         the list leaves out (board ee36c2b0; lib/live-agents.mjs,
-//                         sessionsMissedSome, the restart warning's rule)
+//                         sessionsMayHideRun; Ultron's 12-07 L1)
 //   approval-wait         the lead's own thread waits on an approval card (board
 //                         e7427be1; lib/approval-wait.mjs, `approvals`, own): an event
 //                         can't reach him until it is answered, and would say something
@@ -336,8 +337,10 @@ export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   const live = sessions?.status === 'ok' ? sessions.data?.liveAgents : null;
   if (!isObject(live) || !Array.isArray(live.runs)) return { state: 'sessions-not-current' };
   if (live.runs.length > 0) return { state: 'running', runs: live.runs };
-  // Nothing listed is "no run is live" only when the read was whole (board ee36c2b0).
-  if (!Number.isInteger(live.unplaced) || sessionsMissedSome(sessions.data)) return { state: 'sessions-partial' };
+  // Nothing listed is "no run is live" only when the read missed nothing that could hold a
+  // live run (board ee36c2b0; Ultron's 12-07 L1: a path that never reads, a week-old
+  // transcript, a broken meta file, held the wake-up for days).
+  if (!Number.isInteger(live.unplaced) || sessionsMayHideRun(sessions.data)) return { state: 'sessions-partial' };
   if (live.unplaced > 0) return { state: 'running', runs: [] };
   const waits = (Array.isArray(approvals) ? approvals : []).filter(w => isObject(w) && finite(w.since) && typeof w.who === 'string');
   const own = waits.find(w => w.own === true);
@@ -402,7 +405,7 @@ export function heldWords(found) {
   switch (found?.state) {
     case 'killed': return 'the kill file idle-off is there';
     case 'sessions-not-current': return 'the live agents list was not read this pass';
-    case 'sessions-partial': return 'the sessions read missed a transcript or a folder this pass, so a run may be live';
+    case 'sessions-partial': return 'the sessions read missed a folder or a recent transcript this pass, so a run may be live';
     case 'approval-wait': return `${found.wait ? waitWords(found.wait, found.now) : 'an approval card of the lead\'s'} waits on the owner, and a wake-up can't reach the lead until it is answered`;
     case 'usage-not-current': return 'the usage panel was not read this pass, or has no session or all-models weekly percent';
     case 'session-high': return `the session limit at ${tenth(found.pct)}%, its bar ${IDLE.sessionPct}%`;

@@ -1005,7 +1005,7 @@ test('the runner reads launchd only through `launchctl print`, and server.mjs wi
   const wired = [
     [/const healLedger = createHealLedger\(\{ path: join\(HERE, 'data', 'heals\.json'\) \}\);/, 'one ledger, in data/'],
     [/createHealRunner\(\{\s*settings: healSettings,\s*ledger: healLedger,\s*launchctlPrint: runLaunchctlPrint,/, 'the runner gets runLaunchctlPrint'],
-    [/killed:\s*\(\)\s*=>\s*killFileThere\(healOffPath\)/, 'the kill switch is the file, read by lstat (L3)'],
+    [/const healOff = killSwitch\(healOffPath, \{ name: 'heal-off' \}\);[\s\S]*createHealRunner\(\{[^}]*killed: healOff,/, 'the kill switch is the file, read by lstat (L3), said when it cannot be read (12-07 L5)'],
     [/const healOffPath = join\(homedir\(\), '\.local', 'state', 'jarvis-os', 'heal-off'\)/, 'the kill switch path'],
     [/out = await heal\.pass\(overlaid,/, 'the crons pass goes through the runner'],
     [/return out;\s*\}, 60 \* 1000\);/, 'and the panel goes out as the runner left it'],

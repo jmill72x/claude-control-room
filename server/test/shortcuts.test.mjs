@@ -2891,7 +2891,7 @@ test('server.mjs: the Shortcut routes exist only when config says so, share the 
   assert.ok(block.indexOf('const convertHeic = ') < block.indexOf('shortcuts = createShortcutRoutes('));
   assert.match(block, /console\.log\(`shortcuts: a shared HEIC photo is \$\{convertHeic \? 'converted to JPEG here' : /);
   assert.ok(block.includes(`'refused (chat.shortcutHeic is not "convert")'`), 'the start says why a HEIC photo is refused');
-  assert.match(block, /const shortcutsOff = \(\) => killFileThere\(shortcutsOffPath\);/);
+  assert.match(block, /const shortcutsOff = killSwitch\(shortcutsOffPath, \{ name: 'shortcuts-off' \}\);/);
   // The kill file reaches the admin socket's code route too.
   assert.match(block, /createShortcutAdminRouter\(\{ keys: shortcutKeys, killed: shortcutsOff \}\)/);
   // A keys file that can't be read keeps the routes off: nothing is made past a failed load.

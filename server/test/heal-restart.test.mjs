@@ -647,6 +647,59 @@ test('the kill switch between the tap and the restart: no restart, no page, and 
   assert.ok(env.card(), 'no attempt was made on that HEAD');
 });
 
+// Ultron's 12-07 L3: on() going off in the 3 s pushed nothing whatever turned it off. Only
+// the owner's own switch (the kill file above, or heals or this action off in config)
+// stays silent; anything else gets the not-restarted push, since the tap said "restarting".
+test('off in the 3 s for no switch of the owner\'s: no restart, the card may come back, and the not-restarted push', async t => {
+  for (const [what, change, why, pushed] of [
+    ['heals off for the ledger', e => { e.heal.status = () => ({ status: 'off', why: 'x' }); }, 'heals-unready', true],
+    ['heals unset by the runner while config says on', e => { e.heal.status = () => ({ status: 'unset', why: 'x' }); }, 'heals-unready', true],
+    ['the action off in config', (e, s) => { s.off.add(RESTART); }, 'heals-off', false],
+    ['heals off in config', (e, s) => { s.enabled = false; }, 'heals-off', false],
+    ['the kill file', e => { e.killed = true; }, 'heals-off', false]
+  ]) {
+    const settings = settingsOf();
+    const env = await setup({ settings });
+    t.after(env.done);
+    env.head = H2;
+    await env.loop.pass();
+    assert.equal((await env.loop.approve(env.card().id, RESTART, 'iPhone')).status, 202, what);
+    const status = env.heal.status;
+    change(env, settings);
+    env.clock.t += KICK_DELAY_MS;
+    await env.runDue();
+    assert.deepEqual(env.programs, [], what);
+    assert.deepEqual(env.outcomes(), [['verifying', 'tapped'], ['cleared', why]], what);
+    assert.deepEqual(env.pushes.slice(1), pushed ? [[notRestartedPush(why), 'default']] : [], what);
+    if (pushed) assert.equal(env.ntfyTitles.at(-1), 'Server not restarted');
+    env.heal.status = status;
+    env.killed = false;
+    settings.off.delete(RESTART);
+    settings.enabled = true;
+    await env.loop.pass();
+    assert.ok(env.card(), `${what}: no attempt was made on that HEAD`);
+  }
+  assert.ok(notRestartedPush('heals-unready').includes(WHY_WORDS['heals-unready']));
+});
+
+// Ultron's 12-07 L4: a reason key is looked up as an own key only.
+test('a reason key that names an inherited member reads as no key: the fallback words, never a function\'s text', async t => {
+  for (const k of ['__proto__', 'toString', 'constructor', 'hasOwnProperty']) {
+    assert.equal(notRestartedPush(k), notRestartedPush('no-such-key'), k);
+    assert.ok(notRestartedPush(k).includes('the checkout changed'), k);
+  }
+  const env = await setup();
+  t.after(env.done);
+  env.head = H2;
+  env.why = 'toString';
+  await env.loop.pass();
+  const c = env.card();
+  assert.equal(c.blocked, 'the checkout is not fit to run');
+  env.why = 'constructor';
+  const r = await env.loop.approve(c.id, RESTART, 'iPhone');
+  assert.deepEqual([r.status, r.error], [409, 'not restarted: the checkout is not fit to run']);
+});
+
 test('launchctl fails, or answers while this process stays: T3 with a page, and that HEAD is never offered again', async t => {
   const env = await setup();
   t.after(env.done);

@@ -24,7 +24,7 @@ const limits = ({ session = 12, week = 40, projected = 64, model = null } = {}) 
   { label: WEEK, pct: week, resetsAt: RESET_1D, pace: { projectedPct: projected } },
   ...(model ? [{ label: MODEL, resetsAt: RESET_1D, ...model }] : [])
 ];
-const sessions = ({ runs = [], leadLast = null, status = 'ok', lead = 'invented-lead' } = {}) => ({ status, data: { liveAgents: { runs, more: 0, unplaced: 0 }, agentWork: { lead, leadLast }, unavailableRoots: [], unreadablePaths: [] } });
+const sessions = ({ runs = [], leadLast = null, status = 'ok', lead = 'invented-lead' } = {}) => ({ status, data: { liveAgents: { runs, more: 0, unplaced: 0 }, agentWork: { lead, leadLast }, unavailableRoots: [], unreadablePaths: [], unreadableRecent: 0 } });
 const usage = (list = limits(), status = 'ok') => ({ status, data: { limits: list } });
 // The lead's roster name, as the live list names a session named as his (board 6221fa3c),
 // and a run of that session started at `start`.
@@ -69,7 +69,7 @@ test('a live run, or a sessions panel not read this pass, is never idle; the lea
   assert.equal(check({ status: 'ok', data: { liveAgents: [] } }), 'sessions-not-current');
   // The live agents list is the whole sessions half: no agent work block, or no lead in
   // it, changes nothing now that the lead's quiet is not counted.
-  assert.equal(check({ status: 'ok', data: { liveAgents: { runs: [], unplaced: 0 }, unavailableRoots: [], unreadablePaths: [] } }), 'idle', 'no agent work block');
+  assert.equal(check({ status: 'ok', data: { liveAgents: { runs: [], unplaced: 0 }, unavailableRoots: [], unreadablePaths: [], unreadableRecent: 0 } }), 'idle', 'no agent work block');
   assert.equal(check(sessions({ lead: null })), 'idle', 'no roster lead');
   assert.equal(check(sessions({ runs: [{ id: 'aaaa' }], lead: null })), 'running');
 });
@@ -786,7 +786,7 @@ test('each reason\'s words, once an hour of passes: numbers and fixed words only
   const cases = [
     ['killed', w => { w.idleKilled = true; }, 'the kill file idle-off is there'],
     ['sessions-not-current', w => { w.sessions = sessions({ status: 'stale' }); }, 'the live agents list was not read this pass'],
-    ['sessions-partial', w => { w.sessions = missed(sessions(), { unreadablePaths: ['0123456789abcdef'] }); }, 'the sessions read missed a transcript or a folder this pass, so a run may be live'],
+    ['sessions-partial', w => { w.sessions = missed(sessions(), { unreadablePaths: ['0123456789abcdef'], unreadableRecent: 1 }); }, 'the sessions read missed a folder or a recent transcript this pass, so a run may be live'],
     ['usage-not-current', w => { w.usage = usage(limits(), 'stale'); }, 'the usage panel was not read this pass, or has no session or all-models weekly percent'],
     ['session-high', w => { w.usage = usage(limits({ session: 80.04 })); }, 'the session limit at 80%, its bar 75%'],
     ['board-unreadable', w => { w.board = null; }, 'the board file could not be read'],
@@ -948,21 +948,27 @@ test('the held words: the all-models limit with no reset, never a model\'s own, 
 // ---- the 12-07 lows (board e62e89af) ----
 
 // Board ee36c2b0 (Ultron 11-21): an empty live list is "no run is live" only when the
-// sessions read was whole, by the restart warning's rule (lib/live-agents.mjs,
-// sessionsMissedSome); a live subagent the list could not show is a run.
-test('ee36c2b0: a sessions read that missed a transcript or a folder, or cannot say, holds the wake-up; an unshown live subagent is running', () => {
+// sessions read missed nothing that could hide a live run (lib/live-agents.mjs,
+// sessionsMayHideRun; Ultron's 12-07 L1: a root, or any of `unreadableRecent`, the
+// folders and the transcripts written in the last ~2 hours that could not be read); a
+// live subagent the list could not show is a run.
+test('ee36c2b0 and 12-07 L1: a read that missed a root or something recent, or cannot say, holds the wake-up; an old unreadable path does not', () => {
   const check = s => idleCheck({ sessions: s, usage: usage(), todos: BOARD, now: T0 }).state;
   assert.equal(check(sessions()), 'idle');
-  assert.equal(check(missed(sessions(), { unreadablePaths: ['0123456789abcdef'] })), 'sessions-partial', 'a transcript or meta file not read');
+  // L1: a path that can never be read, but can't hide a live run (old, or a Cowork
+  // session file), is in unreadablePaths only, and holds nothing.
+  assert.equal(check(missed(sessions(), { unreadablePaths: ['0123456789abcdef'] })), 'idle', 'an old path not read');
+  assert.equal(check(missed(sessions(), { unreadablePaths: ['0123456789abcdef'], unreadableRecent: 1 })), 'sessions-partial', 'a recent transcript, a meta file or a folder not read');
   assert.equal(check(missed(sessions(), { unavailableRoots: ['0123456789abcdef'] })), 'sessions-partial', 'a root not listed');
-  assert.equal(check(missed(sessions(), { unreadablePaths: undefined })), 'sessions-partial', 'no list: the panel cannot say');
+  assert.equal(check(missed(sessions(), { unreadableRecent: undefined })), 'sessions-partial', 'no count: the panel cannot say');
+  for (const bad of [-1, 0.5, '0', null, NaN, [], 2]) assert.equal(check(missed(sessions(), { unreadableRecent: bad })), 'sessions-partial', String(bad));
   assert.equal(check(missed(sessions(), { unavailableRoots: undefined })), 'sessions-partial');
-  assert.equal(check(missed(sessions(), { unreadablePaths: 'none' })), 'sessions-partial');
+  assert.equal(check(missed(sessions(), { unavailableRoots: 'none' })), 'sessions-partial');
   assert.equal(check(missed(sessions(), {}, { unplaced: undefined })), 'sessions-partial', 'no unplaced count');
   assert.equal(check(missed(sessions(), {}, { unplaced: 0.5 })), 'sessions-partial');
   assert.equal(check(missed(sessions(), {}, { unplaced: 1 })), 'running', 'a live subagent with no .meta.json');
   // A run on the list is live whatever else the read missed.
-  assert.equal(check(missed(sessions({ runs: [leadRun(T0)] }), { unreadablePaths: ['0123456789abcdef'] })), 'running');
+  assert.equal(check(missed(sessions({ runs: [leadRun(T0)] }), { unreadableRecent: 1 })), 'running');
   assert.ok(HELD_STATES.includes('sessions-partial'));
 });
 

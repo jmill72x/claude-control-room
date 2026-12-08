@@ -30,7 +30,7 @@ const LIMITS = [{ label: 'Current session', pct: 12, resetsAt: null }, { label: 
 // A run of the lead's own session (board 6221fa3c: only those answer a wake-up).
 const LEAD = 'Invented Lead';
 const leadRun = start => ({ id: 'aaaa', agent: 'forge', direct: false, session: LEAD, start });
-const sessions = (runs = []) => ({ status: 'ok', data: { liveAgents: { runs, more: 0, unplaced: 0 }, unavailableRoots: [], unreadablePaths: [] } });
+const sessions = (runs = []) => ({ status: 'ok', data: { liveAgents: { runs, more: 0, unplaced: 0 }, unavailableRoots: [], unreadablePaths: [], unreadableRecent: 0 } });
 const oid = n => String(n).repeat(40).slice(0, 40);
 const status = (branch, commit) => `# branch.oid ${commit}\n# branch.head ${branch}\n# branch.upstream origin/${branch}\n# branch.ab +0 -0\n`;
 

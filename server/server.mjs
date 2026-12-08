@@ -14,7 +14,8 @@ import { collectPlan, PLAN_INTERVAL_MS } from './collectors/plan.mjs';
 import { collectSessions } from './collectors/sessions.mjs';
 import { collectCrons } from './collectors/crons.mjs';
 import { createHealth, JOB_STATUS_TIMEOUT_MS, runLaunchctlPrint, untilCached } from './collectors/health.mjs';
-import { readHealConfig, withLoopParts, killFileThere } from './lib/heal.mjs';
+import { readHealConfig, withLoopParts } from './lib/heal.mjs';
+import { killSwitch, unreadableSwitchPage } from './lib/kill-file.mjs';
 import { createHealLedger } from './lib/heal-ledger.mjs';
 import { createHealRunner } from './lib/heal-runner.mjs';
 import { createMissedRunLoops } from './lib/heal-missed.mjs';
@@ -180,13 +181,17 @@ for (const problem of healSettings.problems) console.error(`config: ${problem}`)
 // it must pass the same ownership rule (a script with no package beside it).
 for (const problem of await vetPrograms([['heal.missedRuns', healSettings, 'missedRuns', { standalone: true }]])) console.error(`config: ${problem}`);
 const healOffPath = join(homedir(), '.local', 'state', 'jarvis-os', 'heal-off');
+// Every kill switch is read through killSwitch (lib/kill-file.mjs; Ultron's 12-07 L5): by
+// lstat, a file that can't be read reads as on, and that is said once a spell in the log.
+// The two that silence alerts (local-alerts-off, events-off) also page, below.
+const healOff = killSwitch(healOffPath, { name: 'heal-off' });
 // One ledger for every loop: the caps count across them.
 const healLedger = createHealLedger({ path: join(HERE, 'data', 'heals.json') });
 const heal = createHealRunner({
   settings: healSettings,
   ledger: healLedger,
   launchctlPrint: runLaunchctlPrint,
-  killed: () => killFileThere(healOffPath),
+  killed: healOff,
   jobNames: roster.jobs
 });
 // Loop 2 (lib/heal-missed.mjs): a run missed during a restart gets a card in Needs you,
@@ -379,7 +384,7 @@ let unreadKey = null;
 const unreadSalt = newSalt();
 registry.register('sessions', async () => {
   const readAt = Date.now();
-  const { transcripts, coworkSessions, unavailableRoots, unreadablePaths, sessionNames, closedSessions } = await collectSessions({ cache: transcriptCache });
+  const { transcripts, coworkSessions, unavailableRoots, unreadablePaths, unreadableRecentPaths, sessionNames, closedSessions } = await collectSessions({ cache: transcriptCache });
   const now = Date.now();
   // The paths a pass could not read go to the log, once each time the set changes; the
   // page gets their hashes (below).
@@ -435,6 +440,9 @@ registry.register('sessions', async () => {
     // Salted, so a hash can't be matched to a guessed folder (never the rows' own ids).
     unavailableRoots: pathIds(unavailableRoots, unreadSalt),
     unreadablePaths: pathIds(unreadablePaths, unreadSalt),
+    // How many of them could hide a run live now, for the idle wake-up (lib/live-agents.mjs,
+    // sessionsMayHideRun; Ultron's 12-07 L1): a count, so nothing more of a path goes out.
+    unreadableRecent: unreadableRecentPaths.length,
     projects: buildProjects({
       coworkSessions,
       transcripts
@@ -571,9 +579,15 @@ const onRoutine = value => routineChat?.post(value) ?? { ok: false, status: 503,
 // file `local-alerts-off` beside the sockets stops every push at once, no restart; the
 // alerts are still shown.
 let localAlertPush = null;
+// An alert switch whose file can't be read silences alerts with no one choosing it, so it
+// pages, at high priority, through ntfy and #pepper (sendAlert), the way that needs neither
+// switch (Ultron's 12-07 L5). `what` is what the switch has stopped.
+const pageSwitch = what => async (name, code) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message: unreadableSwitchPage(name, code, what), ntfyTitle: NTFY.killSwitch, priority: 'high' });
+// Made at its first read: the state folder's path is set further down.
+let localAlertsOff = null;
 const localAlerts = createLocalAlerts({
   push: () => localAlertPush,
-  killed: () => killFileThere(join(stateDir, LOCAL_ALERTS_KILL_FILE)),
+  killed: () => (localAlertsOff ??= killSwitch(join(stateDir, LOCAL_ALERTS_KILL_FILE), { name: LOCAL_ALERTS_KILL_FILE, onError: pageSwitch('no local alert is pushed to the devices') }))(),
   isAcked: async alert => matchingAck(alert, await ackStore.read(Date.now()), Date.now()) !== null
 });
 // A clears' count the store still holds (its minute not over) is logged as the process
@@ -686,6 +700,7 @@ const adminSocketPath = process.env.JARVIS_OS_ADMIN_SOCKET || join(stateDir, 'ad
 // The event socket (lib/event-socket.mjs) and the kill switch (lib/events.mjs).
 const eventSocketPath = process.env.JARVIS_OS_EVENTS_SOCKET || join(stateDir, 'events.sock');
 const eventsOffPath = join(stateDir, 'events-off');
+const eventsOff = killSwitch(eventsOffPath, { name: 'events-off', onError: pageSwitch('no event is delivered to Jarvis') });
 // Who may say hello after a bye (lib/chat-verify.mjs): config's `chat.channelServer` and
 // the lead's launcher's `launch.json`.
 const channelServer = readChannelServer(config);
@@ -762,8 +777,9 @@ if (chatSettings.on && socketsReady) {
   // The routines' messages (the brief, the digest) go into this store; `routine-chat-off`
   // beside the sockets refuses them with no restart (lib/routine-chat.mjs).
   const routineOffPath = join(stateDir, 'routine-chat-off');
-  routineChat = createRoutineChat({ store: chatStore, killed: () => killFileThere(routineOffPath) });
-  console.log(`routine-chat: on${killFileThere(routineOffPath) ? ' (the kill file is there: every post is refused)' : ''}; the brief and the digest post to the ingest socket`);
+  const routineOff = killSwitch(routineOffPath, { name: 'routine-chat-off' });
+  routineChat = createRoutineChat({ store: chatStore, killed: routineOff });
+  console.log(`routine-chat: on${routineOff() ?' (the kill file is there: every post is refused)' : ''}; the brief and the digest post to the ingest socket`);
   // A revoked device takes the Shortcut keys it made with it (set below, once the
   // keys exist; lib/shortcut-keys.mjs, revokeMadeBy).
   let onDeviceRevoked = null;
@@ -782,7 +798,7 @@ if (chatSettings.on && socketsReady) {
   const passkeys = await stepUp.load();
   console.log(`stop: ${passkeys} Face ID passkey${passkeys === 1 ? '' : 's'} on file for stops`);
   chatDevicesForFeed = chatDevices;
-  events = createEvents({ store: chatStore, ledgerPath: join(HERE, 'data', 'events.json'), killSwitchPath: eventsOffPath, sources: eventsSettings.sources, triagePerDay: eventsSettings.triagePerDay });
+  events = createEvents({ store: chatStore, ledgerPath: join(HERE, 'data', 'events.json'), killSwitchPath: eventsOffPath, killed: eventsOff, sources: eventsSettings.sources, triagePerDay: eventsSettings.triagePerDay });
   await events.load();
   // What the board token's first read had to tell, from before there were events.
   flushBoardTold(boardTold, what => events.board(what));
@@ -793,7 +809,7 @@ if (chatSettings.on && socketsReady) {
   const approvalSettings = readApprovalsConfig(config);
   for (const problem of approvalSettings.problems) console.error(`config: ${problem}`);
   approvals = createApprovals({
-    mode: approvalSettings.mode, patterns: approvalSettings.patterns, killPath: join(stateDir, 'approvals-off'), onEvent: chatEvents,
+    mode: approvalSettings.mode, patterns: approvalSettings.patterns, killPath: join(stateDir, 'approvals-off'), exists: killSwitch(join(stateDir, 'approvals-off'), { name: 'approvals-off' }), onEvent: chatEvents,
     bash: approvalSettings.bash, bashCommands: approvalSettings.bashCommands,
     writeFolders: approvalSettings.writeFolders, writeProtected: approvalSettings.writeProtected,
     isLead: id => { const who = sessionAgents.get(id) ?? null; return who === null || who === leadName; },
@@ -906,10 +922,11 @@ if (chatSettings.on && socketsReady) {
     const speechOffPath = join(stateDir, 'speech-off');
     try {
       const { createSpeech } = await import('./lib/chat-speech.mjs');
-      const made = createSpeech({ store: chatStore, dir: speechCachePath, voice: speechSettings.voice, fallback: speechSettings.fallback, killed: () => killFileThere(speechOffPath) });
+      const speechOff = killSwitch(speechOffPath, { name: 'speech-off' });
+      const made = createSpeech({ store: chatStore, dir: speechCachePath, voice: speechSettings.voice, fallback: speechSettings.fallback, killed: speechOff });
       await made.start();
       speech = made;
-      console.log(`speech: on, asked for ${speechSettings.voice}${killFileThere(speechOffPath) ? ' (the kill file is there: the page reads in the device\'s own voice)' : ''}`);
+      console.log(`speech: on, asked for ${speechSettings.voice}${speechOff() ?' (the kill file is there: the page reads in the device\'s own voice)' : ''}`);
     } catch (err) { console.error(`speech: could not be loaded or started (${err?.code ?? err?.name ?? 'error'}); read aloud on the Mac stays off`); }
   }
   // Restart Jarvis with Face ID (lib/jarvis-recover.mjs; board 98a30b15): off unless
@@ -923,9 +940,10 @@ if (chatSettings.on && socketsReady) {
   // `liveAgents`: the sessions panel the live agents pane, the Stop buttons and the idle
   // wake-up read; a restart stops the lead's runs in it, so the page and the POSTs say so
   // first (board d8f27c49).
-  const recover = createRecover({ home: homedir(), dir: chatDir, stepUp, enabled: recoverSettings.on, killed: () => killFileThere(recoverOffPath), onEvent: chatEvents, health: () => leadHealth(cache.get('health'), leadName), liveAgents: () => cache.get('sessions', Date.now()), roster, approvalWaits: () => pageApprovalWaits(Date.now()) });
+  const recoverOff = killSwitch(recoverOffPath, { name: RECOVER_KILL_FILE });
+  const recover = createRecover({ home: homedir(), dir: chatDir, stepUp, enabled: recoverSettings.on, killed: recoverOff, onEvent: chatEvents, health: () => leadHealth(cache.get('health'), leadName), liveAgents: () => cache.get('sessions', Date.now()), roster, approvalWaits: () => pageApprovalWaits(Date.now()) });
   const recoverRuns = await recover.load();
-  console.log(`recover: Restart Jarvis from the page is ${recoverSettings.on ? 'on' : recoverSettings.state === 'unset' ? 'off (no recover block in config)' : 'off'}${killFileThere(recoverOffPath) ? ` (the kill file ${RECOVER_KILL_FILE} is there: every restart is refused)` : ''}; ${recoverRuns} run${recoverRuns === 1 ? '' : 's'} in its ledger`);
+  console.log(`recover: Restart Jarvis from the page is ${recoverSettings.on ? 'on' : recoverSettings.state === 'unset' ? 'off (no recover block in config)' : 'off'}${recoverOff() ? ` (the kill file ${RECOVER_KILL_FILE} is there: every restart is refused)` : ''}; ${recoverRuns} run${recoverRuns === 1 ? '' : 's'} in its ledger`);
   chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, agentStop, shortcutKeys: shortcutSettings.on, speech, healTaps, recover });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
@@ -946,7 +964,7 @@ if (chatSettings.on && socketsReady) {
   let adminHandler = adminRouter;
   if (shortcutSettings.on) {
     const shortcutsOffPath = join(stateDir, 'shortcuts-off');
-    const shortcutsOff = () => killFileThere(shortcutsOffPath);
+    const shortcutsOff = killSwitch(shortcutsOffPath, { name: 'shortcuts-off' });
     const shortcutKeys = createShortcutKeys({ path: join(chatDir, 'shortcut-keys.json'), onEvent: chatEvents });
     // A keys file that can't be read, or can't be set aside when it is not a list of
     // keys, is never written over: Shortcut keys stay off for this run, and say why.
@@ -1015,6 +1033,8 @@ const proactiveOffPath = join(stateDir, 'proactive-off');
 // The idle wake-up's own kill file (docs/design/2026-11-19-dynamic-projection-idle-wake.md):
 // config's `proactive.idle` turns the wake-up on; while this file exists none goes.
 const idleOffPath = join(stateDir, 'idle-off');
+const proactiveOff = killSwitch(proactiveOffPath, { name: 'proactive-off' });
+const idleOff = killSwitch(idleOffPath, { name: 'idle-off' });
 const proactiveStore = createSentStore(join(HERE, 'data', 'proactive.json'));
 const proactive = createProactive({
   settings: proactiveSettings,
@@ -1027,8 +1047,8 @@ const proactive = createProactive({
   events: () => events,
   jobNames: roster.jobs,
   excludeKeys: eventsSettings.excludeKeys,
-  killed: () => killFileThere(proactiveOffPath),
-  idleKilled: () => killFileThere(idleOffPath),
+  killed: proactiveOff,
+  idleKilled: idleOff,
   ownerChat: after => ownerChatForProactive?.(after) ?? null,
   repoHeads: () => toPush.heads(),
   // The lead's approval cards: one on his own thread holds the wake-up, a subagent's is
@@ -1042,7 +1062,7 @@ const proactiveRoutes = createProactiveRoutes({
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
-const proactiveStarted = proactiveStart({ settings: proactiveSettings, events: Boolean(events), devices: Boolean(chatDevicesForFeed), killFile: killFileThere(proactiveOffPath) });
+const proactiveStarted = proactiveStart({ settings: proactiveSettings, events: Boolean(events), devices: Boolean(chatDevicesForFeed), killFile: proactiveOff() });
 if (proactiveStarted.run) {
   const stale = await proactiveStore.sweep();
   if (stale > 0) console.log(`proactive: removed ${stale} temp file${stale === 1 ? '' : 's'} an interrupted write left`);

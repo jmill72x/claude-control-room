@@ -150,18 +150,21 @@ export function buildAgentWork({ transcripts, sessionNames, roster, crons, now =
   };
 
   const runs = [];
+  // A request dated further ahead than FUTURE_MAX_MS is no request here, as on the live
+  // list (lib/live-agents.mjs): not its time, tokens or model (board b85ff845; Ultron's
+  // 12-07 L6: one such line set an agent's last activity, a run's start and last, and the
+  // lead's model, for as long as it stood ahead of the clock).
+  const until = now + FUTURE_MAX_MS;
   for (const t of Array.isArray(transcripts) ? transcripts : []) {
-    const records = Array.isArray(t?.records) ? t.records.filter(r => Number.isFinite(r?.ts) && Number.isFinite(r?.tokens)) : [];
+    const records = Array.isArray(t?.records) ? t.records.filter(r => Number.isFinite(r?.ts) && Number.isFinite(r?.tokens) && r.ts <= until) : [];
     if (records.length === 0) continue;
 
     const owner = ownerOf(t, rules);
     if (!owner) continue;
     if (owner.own) {
       count(lead.key, records);
-      // A request dated further ahead than FUTURE_MAX_MS is not a time at all, as on the
-      // live list (board b85ff845, Ultron's 11-19 N1).
-      const latest = latestOf(records.filter(r => r.ts <= now + FUTURE_MAX_MS));
-      if (latest && (leadLatest === null || latest.ts > leadLatest.ts)) leadLatest = latest;
+      const latest = latestOf(records);
+      if (leadLatest === null || latest.ts > leadLatest.ts) leadLatest = latest;
       continue;
     }
     const { agent, helper } = owner;

@@ -201,6 +201,25 @@ export function buildLiveAgents({ transcripts, sessionNames, closedSessions = nu
 export const sessionsMissedSome = data => !Array.isArray(data?.unreadablePaths) || !Array.isArray(data?.unavailableRoots)
   || data.unreadablePaths.length > 0 || data.unavailableRoots.length > 0;
 
+// How recently a transcript must have been written for a failed read of it, or of its
+// .meta.json, to hide a run that is live now (Ultron's 12-07 L1): a run is live for
+// LIVE_WINDOW_MS after its last line, or BACKGROUND_MAX_MS after a background child
+// started, and a line's time may stand FUTURE_MAX_MS ahead of the file's own mtime.
+// Older than this, the file can hold no live run, however it failed.
+export const MISSED_RECENT_MS = Math.max(LIVE_WINDOW_MS, BACKGROUND_MAX_MS) + FUTURE_MAX_MS;
+
+// Whether a sessions pass missed something that could hide a live run, for the idle
+// wake-up (lib/proactive.mjs, idleCheck; Ultron's 12-07 L1): a root it could not list, or
+// any of `unreadableRecent` (collectors/sessions.mjs): a folder it could not list, a
+// transcript it could not stat, or a transcript or .meta.json it could not read whose
+// transcript was written within MISSED_RECENT_MS. A path that can never be read (a broken
+// meta file, an unreadable transcript from last week, a malformed Cowork session file,
+// which no live run is read from) held the wake-up for days under sessionsMissedSome.
+// Anything but a count of exactly 0 can't show the read was whole. The restart warning
+// keeps the wider rule (sessionsMissedSome): there "not known" costs one more confirm.
+export const sessionsMayHideRun = data => !Array.isArray(data?.unavailableRoots) || data.unavailableRoots.length > 0
+  || data.unreadableRecent !== 0;
+
 // The subagent threads that have stopped, for the needs-you asks (lib/needs-you.mjs,
 // endThreads; board 2c49fcfa, Ultron's L1 on §28): Map<session id, Map<agentKey of the
 // agent id, when it stopped>>. A subagent's transcript is <session>/subagents/
