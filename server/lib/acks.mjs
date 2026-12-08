@@ -261,7 +261,7 @@ export const unackLogLine = key => oneLine(`un-ack: ${key}`);
 
 // ---- the notice (board a37d853e, Ultron's 11-10 medium) ----
 //
-// Every ack and every renewal is pushed, at low priority, so an ack nobody meant
+// Every ack and every renewal is pushed (an ack at low priority, a renewal at default), so an ack nobody meant
 // can't hide an outage quietly: #pepper gets who, what kind of alert, how long it
 // has been failing, until when it is set aside, and for a renewal how many times
 // this failure has been renewed; ntfy, which shows on a lock screen, gets only
@@ -282,6 +282,9 @@ export const unackLogLine = key => oneLine(`un-ack: ${key}`);
 export const ACK_NTFY_TITLE = NTFY.ack;
 export const RENEW_NTFY_TITLE = NTFY.renew;
 export const ACK_NOTICE_PRIORITY = 'low';
+// A renewal is louder (board 3e642a68): the same failure put off again is the one an ack
+// nobody meant would hide, so its ntfy push comes at ntfy's default priority.
+export const RENEW_NOTICE_PRIORITY = 'default';
 
 // A time as the server's own zone writes it ("Fri, Nov 13, 6:45 PM EST").
 export const noticeTime = ms => new Date(ms).toLocaleString('en-US', {
@@ -314,6 +317,6 @@ export function ackNotice(ack, now, { via = null } = {}) {
   return {
     message: oneLine(`${ack.by} ${did} (${since}${how})${count}: it is off the alerts until ${noticeTime(ack.until)}. ${words.which}, and any note, are on the dashboard.`),
     ntfyTitle: n ? RENEW_NTFY_TITLE : ACK_NTFY_TITLE,
-    priority: ACK_NOTICE_PRIORITY
+    priority: n ? RENEW_NOTICE_PRIORITY : ACK_NOTICE_PRIORITY
   };
 }

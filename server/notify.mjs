@@ -145,11 +145,19 @@ export function runPoster(file, args, { input, env = programEnv() }) {
 const POSTER_EXIT_WORDS = Object.freeze({ 2: 'refused: secret-shaped text, or no webhook stored', 3: 'Discord or the network failed' });
 export async function sendAlert({ topic, title, message, ntfyTitle = null, priority = 'default', feed = 'pepper', ntfy = publish, discord = publishDiscord, logError = console.error }) {
   const viaNtfy = await ntfy({ topic, ntfyTitle, priority });
+  const viaDiscord = await sendFeedAlert({ title, message, feed, discord, logError });
+  return { sent: Boolean(viaNtfy.sent || viaDiscord.sent), ntfy: viaNtfy, discord: viaDiscord };
+}
+
+// The #pepper (or #jarvis) half of sendAlert alone, with its failure logged the same way:
+// for an alert whose ntfy half goes through a budget of its own (the page's verdicts,
+// lib/chat-events.mjs; board a0c129c9).
+export async function sendFeedAlert({ title, message, feed = 'pepper', discord = publishDiscord, logError = console.error }) {
   const viaDiscord = await discord({ title, message, feed: feedOf(feed) });
   // A sent post has no reason, so only a failed one matches.
   const exit = /^discord-post exited (\d+)$/.exec(String(viaDiscord?.reason ?? ''));
   if (exit) logError(`push: the #${feedOf(feed)} copy of an alert was not sent (discord-post exited ${exit[1]}${Object.hasOwn(POSTER_EXIT_WORDS, exit[1]) ? `: ${POSTER_EXIT_WORDS[exit[1]]}` : ''})`);
-  return { sent: Boolean(viaNtfy.sent || viaDiscord.sent), ntfy: viaNtfy, discord: viaDiscord };
+  return viaDiscord;
 }
 
 // The notifier's alert for one entry of lib/push-alerts.mjs's pushableFrom: its title,
@@ -169,8 +177,8 @@ export async function sendAckPepper(notice, { discord = publishDiscord, logError
   return result;
 }
 
-export async function sendAckNtfy({ ntfyTitle, priority }, { topic = getTopic, ntfy = publish, logError = console.error } = {}) {
+export async function sendAckNtfy({ ntfyTitle, priority }, { topic = getTopic, ntfy = publish, logError = console.error, label = 'ack' } = {}) {
   const result = await ntfy({ topic: await topic(), ntfyTitle, priority });
-  if (!result.sent && result.reason !== 'no topic configured') logError(`ack: the ntfy notice was not sent (${result.reason ?? 'unknown'})`);
+  if (!result.sent && result.reason !== 'no topic configured') logError(`${label}: the ntfy notice was not sent (${result.reason ?? 'unknown'})`);
   return result;
 }

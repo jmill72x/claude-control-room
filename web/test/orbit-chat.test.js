@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newClientId, mergeMessages, applyEdit, applyState, lastSeq, oldestId, tickFor, TICK_MARKS, bannerFor,
-  fileKind, transferFiles, dragHasFiles, intake, MAX_FILES, FILE_MAX_BYTES, ACCEPT, permissionView, upsertPermission, changedCard, withStatus, cardFields, exactRows, spacesMark, spacesLabel, SPACES_SHOWN, markerSegments, hasMarker, shownInput, sha256Hex, allowArmed, armedCopy, ALLOW_ARM_MS, sentLine, phaseFor, afterStreamRefusal, effectiveStatus, resizeTarget, fileSize, dayLabel, threadRows, quoted, quoteLine, PERMISSION_TTL_MS,
+  fileKind, transferFiles, dragHasFiles, intake, MAX_FILES, FILE_MAX_BYTES, ACCEPT, permissionView, upsertPermission, changedCard, redrawChanged, withStatus, cardFields, exactRows, spacesMark, spacesLabel, SPACES_SHOWN, markerSegments, hasMarker, shownInput, sha256Hex, allowArmed, armedCopy, ALLOW_ARM_MS, sentLine, phaseFor, afterStreamRefusal, effectiveStatus, resizeTarget, fileSize, dayLabel, threadRows, quoted, quoteLine, PERMISSION_TTL_MS,
   isPhotoType, fileWord, viaWords, keyLine, keyRows, keyGone, pairedSince, codeState, KEY_IDLE_DAYS
 } from '../src/lib/orbit/chat.js';
 import { parseRoute, routeHash } from '../src/lib/orbit/page.js';
@@ -471,4 +471,20 @@ test('a verdict refused because the card changed hands back the card as it is no
   assert.equal(changedCard(Object.assign(new Error('x'), { status: 409, body: { changed: 'yes', request: card } }), 'abcde'), null, 'only a plain true');
   assert.equal(changedCard(new Error('network'), 'abcde'), null);
   assert.equal(changedCard(null, 'abcde'), null);
+});
+
+test('the changed card is drawn only over a copy that is still open; a close that came meanwhile stays (Ultron\'s N1)', () => {
+  const fresh = { requestId: 'abcde', state: 'open', exact: null, exactNote: 'N.' };
+  const open = new Map([['abcde', { requestId: 'abcde', state: 'open', exact: 'ls  -a' }], ['zzzzz', { requestId: 'zzzzz', state: 'open' }]]);
+  const drawn = redrawChanged(open, fresh);
+  assert.notEqual(drawn, open, 'a new map');
+  assert.equal(drawn.get('abcde'), fresh);
+  assert.equal(drawn.get('zzzzz'), open.get('zzzzz'));
+  for (const state of ['allowed', 'denied', 'expired', 'elsewhere']) {
+    const closed = new Map([['abcde', { requestId: 'abcde', state }]]);
+    assert.equal(redrawChanged(closed, fresh), closed, `${state}: kept as it is`);
+  }
+  const gone = new Map();
+  assert.equal(redrawChanged(gone, fresh), gone, 'dismissed or never here: not brought back');
+  assert.equal(redrawChanged(open, null), open);
 });

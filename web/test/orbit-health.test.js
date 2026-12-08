@@ -177,6 +177,11 @@ test('the Jobs details: the acked row in grey with the ack\'s words and its key 
   assert.deepEqual(d.rows[1], { name: 'Scan', when: 'Every day, 06:00', state: 'failed: exit 1', tone: 'bad' });
   const noNote = healthDetail(env({ jobs: jobs([J('Brief', 'failed', { ack: { ...ACK, note: null, by: 'jarvis' } })]), services: [] }), 'jobs', OK, NOW);
   assert.equal(noNote.rows[0].state, 'acknowledged by Jarvis until Fri 8:00 AM');
+  // A renewed ack says how often (board 3e642a68); none, or an odd count, says nothing.
+  const renewed = n => healthDetail(env({ jobs: jobs([J('Brief', 'failed', { ack: { ...ACK, renewals: n } })]), services: [] }), 'jobs', OK, NOW).rows[0].state;
+  assert.equal(renewed(1), 'acknowledged by Jeff until Fri 8:00 AM · renewed 1 time · mini restarted before login');
+  assert.equal(renewed(3), 'acknowledged by Jeff until Fri 8:00 AM · renewed 3 times · mini restarted before login');
+  for (const odd of [0, -1, 1.5, '2', null]) assert.equal(renewed(odd), 'acknowledged by Jeff until Fri 8:00 AM · mini restarted before login', String(odd));
 });
 
 test('a down service with an ack: the chip goes grey with "· acked", and its details gain an Un-ack row', () => {

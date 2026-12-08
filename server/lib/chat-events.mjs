@@ -17,6 +17,7 @@
 // the real character in this repo before).
 
 import { createAlertLimiter } from './chat-alert-limit.mjs';
+import { createAckNtfyBudget } from './ack-notice-limit.mjs';
 import { isHiddenCodePoint } from './hidden-chars.mjs';
 import { NTFY } from './ntfy-note.mjs';
 
@@ -47,7 +48,7 @@ export function oneLine(s, max = LINE_MAX) {
 
 // The kinds that push as well as log.
 export const ALERTED_KINDS = Object.freeze(['client-refused', 'client-replaced', 'channel-silent', 'paired', 'revoked', 'pairing-failed', 'verdict', 'pairing-started', 'push-forbidden',
-  'approver-changed', 'approvals-mode', 'approvals-relay', 'approvals-test-channel', 'approvals-kill', 'approvals-lockout', 'approvals-anonymous', 'approvals-burst', 'approvals-flood', 'approvals-exact-conflict',
+  'approver-changed', 'approvals-mode', 'approvals-relay', 'approvals-test-channel', 'approvals-kill', 'approvals-lockout', 'approvals-anonymous', 'approvals-burst', 'approvals-flood', 'approvals-exact-conflict', 'approvals-fold-drift',
   // Shortcut keys (lib/shortcut-keys.mjs, lib/shortcut-routes.mjs): a key can send as the owner, so its whole life is reported.
   'shortcut-code-made', 'shortcut-paired', 'shortcut-revoked', 'shortcut-pairing-failed', 'shortcut-new-address', 'shortcut-refused', 'shortcut-over-limit', 'shortcut-pair-refused', 'shortcut-expired',
   // Stops and the Face ID behind them (lib/agent-stop.mjs, lib/stepup.mjs): a stop ends work, and a passkey is what lets one through.
@@ -105,6 +106,8 @@ export function chatEventLine(event) {
       : 'two different exact-command reports matched one Bash request (a doubled or forged hook report)'}: ${event.parity === true
       ? 'the card shows no exact text and keeps Allow (parity with the relay), so check the terminal before allowing'
       : 'the card is Deny only'}`,
+    // lib/exact-commands.mjs, oldFoldWhitespace (Ultron's L4, board f9e44a19).
+    'approvals-fold-drift': 'a Bash command\'s exact-command report matched its card only when every run of whitespace is folded: Claude Code\'s relay has likely changed how it folds commands, so Bash cards show no exact command until the server\'s fold follows it (lib/exact-commands.mjs; at most one such alert a day)',
     'shortcut-code-made': `a code for a new Shortcut key was made by ${event.by ?? '?'} (${event.name || 'unnamed'}); whoever enters it in the next 10 minutes gets the key`,
     'shortcut-paired': `a Shortcut key was made: ${event.key?.name ?? '?'} (its code came from ${event.by ?? '?'}); it can send messages as the owner, and nothing else`,
     'shortcut-revoked': `a Shortcut key was revoked: ${event.key?.name ?? '?'} (by ${event.by ?? '?'})`,
@@ -142,16 +145,37 @@ export function chatEventLine(event) {
   return oneLine(line);
 }
 
+// The page's verdicts reach ntfy through a budget (Ultron's L5, board a0c129c9): under
+// parity every Bash approval is a verdict, up to 38 a day so far (the chat log, 12-08),
+// and ntfy.sh allows 250 a day per home IP, shared with the Pi. #pepper still gets every
+// verdict with its words; ntfy, which says only CHAT_NTFY_TITLE, gets the first of an
+// hour at once, one more at the hour's end if any came meanwhile, and at most
+// VERDICT_NTFY_DAY_MAX a server-local day, the last titled NTFY.verdictPaused
+// (lib/ack-notice-limit.mjs, the acks' budget, with its own count).
+export const NTFY_BUDGET_KINDS = Object.freeze(['verdict']);
+export const VERDICT_NTFY_DAY_MAX = 12;
+
 // What server.mjs hands every chat module as `onEvent`. `send(message)` pushes one
 // alert (sendAlert with CHAT_NTFY_TITLE for ntfy); a refused channel and a takeover push
-// at most once per kind per 10 minutes (lib/chat-alert-limit.mjs). Never throws: a
-// failed push is logged.
-export function createChatEventHandler({ send, log = console.log, logError = console.error }) {
+// at most once per kind per 10 minutes (lib/chat-alert-limit.mjs). With `sendPepper(message)`
+// and `sendNtfy({ ntfyTitle, priority })` as well, a verdict goes to each apart, ntfy
+// through its budget (above); without them, through `send` like every other kind.
+// `clock`, `setTimer` and `dayOf` are the budget's. Never throws: a failed push is logged.
+export function createChatEventHandler({ send, sendPepper = null, sendNtfy = null, log = console.log, logError = console.error, clock, setTimer, dayOf }) {
   const alerts = createAlertLimiter({ send, onError: err => logError('chat: alert failed', err?.message ?? err) });
+  const shared = Object.fromEntries(Object.entries({ clock, setTimer, dayOf }).filter(([, v]) => v !== undefined));
+  const budget = typeof sendPepper === 'function' && typeof sendNtfy === 'function'
+    ? createAckNtfyBudget({ send: sendNtfy, dayMax: VERDICT_NTFY_DAY_MAX, lastTitle: NTFY.verdictPaused, onError: err => logError('chat: a verdict push to ntfy failed', err?.message ?? err), ...shared })
+    : null;
   return async event => {
     const line = chatEventLine(event ?? {});
     log(`chat: ${line}`);
     if (!ALERTED_KINDS.includes(event?.kind)) return;
+    if (budget && NTFY_BUDGET_KINDS.includes(event.kind)) {
+      const [pepper, ntfy] = await Promise.allSettled([sendPepper(line), budget.notice({ ntfyTitle: CHAT_NTFY_TITLE, priority: 'default' })]);
+      for (const r of [pepper, ntfy]) if (r.status === 'rejected') logError('chat: alert failed', r.reason?.message ?? r.reason);
+      return;
+    }
     try {
       const { sent, held } = await alerts.alert(event.kind, line);
       if (!sent) log(`chat: alert held back (${held} ${event.kind} in this window)`);

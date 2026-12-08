@@ -1214,6 +1214,33 @@ test('the go-live patch: other names for the same disk (/System, /Volumes, /.vol
   // Near names are ordinary folders.
   for (const p of [`${APP}/System/a.md`, `${APP}/Volumes/a.md`, `${APP}/.vol/a.md`, `${APP}/.nofollow/a.md`]) assert.deepEqual(r('Read', { file_path: p }), [], p);
   for (const p of ['/Systems/a.md', '/Volumes2/a.md', '/.volx/a.md', '/.files/a.md']) assert.ok(!has(r('Read', { file_path: p }), other), p);
+  // A pattern sits under its search's folder: a first folder named so is an ordinary one
+  // (Ultron's delta read, board 8d932ea9), and so is opt/homebrew there.
+  for (const pattern of ['system/*.md', 'Volumes/**/*.md', '.vol/a.md', 'opt/homebrew/*.rb']) {
+    assert.deepEqual(r('Glob', { pattern, path: APP }), [], `Glob ${pattern}`);
+    assert.deepEqual(r('Grep', { pattern: 'x', path: APP, glob: pattern.replace('**/', '') }), [], `Grep glob ${pattern}`);
+  }
+  assert.equal(sensitiveWhy('/system/a.md', HOME, REPO, { anchored: false }), null);
+  assert.match(sensitiveWhy('/system/a.md', HOME, REPO), other);
+});
+
+test('..namedfork is Deny-only anywhere: a file\'s other fork is not the file (board 8d932ea9)', () => {
+  const r = (tool, input) => denyOnlyReasons({ tool, inputPreview: JSON.stringify(input) }, strictOpts);
+  const fork = /other fork/;
+  assert.ok(has(r('Read', { file_path: `${APP}/notes.md/..namedfork/rsrc` }), fork));
+  assert.ok(has(r('Read', { file_path: `${APP}/notes.md/..NamedFork/rsrc` }), fork), 'any case: APFS folds it');
+  assert.ok(has(r('Grep', { pattern: 'x', path: `${APP}/a/..namedfork` }), fork));
+  assert.ok(has(r('Glob', { pattern: '*/..namedfork/rsrc', path: APP }), fork));
+  assert.ok(has(strict(`cat ${APP}/notes.md/..namedfork/rsrc`), fork));
+  assert.deepEqual(r('Read', { file_path: `${APP}/..namedforks/a.md` }), [], 'a near name is an ordinary folder');
+});
+
+test('a Grep glob that ends the way a .env or .dev.vars name can is Deny-only; others are not (board 8d932ea9)', () => {
+  const r = glob => denyOnlyReasons({ tool: 'Grep', inputPreview: JSON.stringify({ pattern: 'x', path: APP, glob }) }, strictOpts);
+  for (const glob of ['*.vars', '*.dev.vars', '*.production', '**/*.env', '*.local', '*.Staging', '*.env.test']) assert.ok(has(r(glob), /\.env or \.dev\.vars/), glob);
+  for (const glob of ['*.js', '*.test.js', '*.env.js', '*.md', '*.json']) assert.deepEqual(r(glob), [], glob);
+  // Glob lists names only: the same pattern there is fine.
+  assert.deepEqual(denyOnlyReasons({ tool: 'Glob', inputPreview: JSON.stringify({ pattern: '*.vars', path: APP }) }, strictOpts), []);
 });
 
 test('the second layer: an existing file that can be run is Deny-only for a write (the disk decides), on a real folder', async () => {
@@ -1488,8 +1515,15 @@ test('a Deny made on a card that was marked but not yet redrawn counts; a change
     const deny = await env.tap('ddddd', env.phone, 'deny', { shown: old });
     assert.equal(deny.status, 200, deny.text);
     assert.equal(env.store.permission('ddddd').state, 'denied');
-    // And on the redrawn card too.
+    // Its verdict line records the card it was tapped on, marked so (Ultron's N2).
+    const verdictOf = id => env.store.newest(50).filter(m => m.kind === 'verdict' && m.meta?.requestId === id).at(-1)?.meta;
+    assert.equal(verdictOf('ddddd').shown, old);
+    assert.equal(verdictOf('ddddd').onPreMark, true);
+    // And on the redrawn card too, recorded as the card it is.
+    const asNow = env.shown('eeeee');
     assert.equal((await env.tap('eeeee', env.phone, 'deny')).status, 200);
+    assert.equal(verdictOf('eeeee').shown, asNow);
+    assert.equal('onPreMark' in verdictOf('eeeee'), false);
     // A closed card keeps no old text.
     assert.equal(env.store.permission('ddddd').exactWas, null);
   } finally { await env.close(); }
@@ -1649,6 +1683,44 @@ test('the store redraws only an open card of its own', async () => {
     await opening;
     assert.deepEqual(sent, ['message', 'permission'], 'sent once, when it opened');
     assert.equal(store.redrawPermission(store.permission('sssss')), true);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('a report that lands while the card is still being written gives it no earlier copy; a closed card drops its parity note (board be4953e0)', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gained-'));
+  try {
+    let t = 1794380000000;
+    const store = createChatStore({ dir, now: () => t });
+    await store.load();
+    const a = createApprovals({ mode: 'on', bash: 'exact', rules: 'parity', now: () => t, isLeadSession: id => id === 'lead', cards: store, exists: () => false, killPath: '/k/off' });
+    a.noteChannelRelay('allow');
+    const assess = p => a.assess(p);
+    // During the append: the report gives the card its text, and the first send carries it.
+    const opening = store.openPermission({ requestId: 'gaaaa', tool: 'Bash', description: 'd', inputPreview: '{"command":"ls -la"}', relayedAt: t }, { assess });
+    assert.equal(store.permission('gaaaa').messageId, null, 'still being written');
+    a.noteExact({ sessionId: 'lead', command: 'ls  -la' });
+    const p = store.permission('gaaaa');
+    assert.equal(p.exact, 'ls  -la');
+    assert.notEqual(p.exactGained, true, 'no page has drawn the card before it');
+    await opening;
+    // Its tap on a folded copy the page never drew is a plain refusal, not "changed".
+    const folded = shownHash('Bash', 'd', '{"command":"ls -la"}');
+    const r = await store.answerPermission('gaaaa', 'allow', 'phone', { shown: folded, requireShown: true });
+    assert.equal(r.status, 409);
+    assert.notEqual(r.changed, true);
+    // After its first send: the text that comes is a change to a card a page may show.
+    t += 5;
+    const q = await store.openPermission({ requestId: 'gbbbb', tool: 'Bash', description: 'd', inputPreview: '{"command":"pwd"}', relayedAt: t }, { assess });
+    assert.notEqual(q.messageId, null);
+    a.noteExact({ sessionId: 'lead', command: 'pwd' });
+    assert.equal(q.exact, 'pwd');
+    assert.equal(q.exactGained, true);
+    // A parity note goes with the card's close, like its texts.
+    q.exactNote = 'N.';
+    await store.answerPermission('gbbbb', 'deny', 'phone');
+    store.openPermissions();
+    assert.equal(q.exactNote, null);
+    assert.equal(q.exact, null);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -1895,5 +1967,9 @@ test('each request logs which paired devices had the chat open when it opened, o
     const before = env.routeLogs.length;
     await env.open('kmnop', undefined, { relayedAt: env.clock.t - LATE_AFTER_MS - 1 });
     assert.equal(env.routeLogs.length, before);
+    // A card drawn again (an exact text came, a mark) is a change, not another opening (Ultron's N3).
+    assert.equal(env.store.redrawPermission(env.store.permission('abcde')), true);
+    assert.equal(env.routeLogs.at(-1), 'chat: request abcde changed (its card drawn again) with no page open on the chat (no new push for a change)');
+    assert.equal(env.routeLogs.filter(l => l.includes('request abcde opened')).length, 1);
   } finally { await env.close(); }
 });

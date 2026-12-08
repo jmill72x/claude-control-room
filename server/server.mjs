@@ -31,7 +31,7 @@ import { vetPrograms } from './lib/program-check.mjs';
 import { collectAccountCredits } from './collectors/account-credits.mjs';
 import { runNotifier, entrySender } from './collectors/notifier.mjs';
 import { createSentStore } from './lib/sent-store.mjs';
-import { getTopic, sendAlert, entryAlert, sendAckPepper, sendAckNtfy } from './notify.mjs';
+import { getTopic, sendAlert, sendFeedAlert, entryAlert, sendAckPepper, sendAckNtfy } from './notify.mjs';
 import { createChatEventHandler, CHAT_NTFY_TITLE, oneLine } from './lib/chat-events.mjs';
 import { NTFY } from './lib/ntfy-note.mjs';
 import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
@@ -754,8 +754,12 @@ if (chatSettings.on && socketsReady) {
   // ntfy a fixed title in fixed words (it shows on a lock screen, L10; lib/ntfy-note.mjs). The words, the one-line guard
   // and the alerted kinds are in lib/chat-events.mjs; a refused channel or a takeover
   // pushes at most once per kind per 10 minutes (lib/chat-alert-limit.mjs).
+  // A verdict's two halves go apart: #pepper each time, ntfy through its day budget
+  // (lib/chat-events.mjs, VERDICT_NTFY_DAY_MAX; board a0c129c9).
   const chatEvents = createChatEventHandler({
-    send: async message => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle: CHAT_NTFY_TITLE })
+    send: async message => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle: CHAT_NTFY_TITLE }),
+    sendPepper: message => sendFeedAlert({ title: 'JarvisOS', message }),
+    sendNtfy: push => sendAckNtfy(push, { label: 'chat' })
   });
   const chatStore = createChatStore({ dir: chatDir, log: line => console.error(line) });
   const loaded = await chatStore.load();

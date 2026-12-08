@@ -114,11 +114,13 @@ export function createAckNoticeLimiter({
 // ntfy's budget, one for every key. `send({ ntfyTitle, priority })` pushes one to ntfy
 // (the notice's `ntfyTitle` and `priority`; notify.mjs turns the title into fixed words,
 // and the notice's message never goes); `dayOf(ms)` names the day a moment falls in
-// (the server's local day); the rest as above.
+// (the server's local day); `lastTitle` titles the day's last push (the page's verdicts
+// use the same budget with their own, lib/chat-events.mjs); the rest as above.
 export function createAckNtfyBudget({
   send,
   windowMs = ACK_NTFY_WINDOW_MS,
   dayMax = ACK_NTFY_DAY_MAX,
+  lastTitle = ACK_NTFY_LAST_TITLE,
   clock = () => Date.now(),
   dayOf = localDay,
   setTimer = unrefTimer,
@@ -143,7 +145,7 @@ export function createAckNtfyBudget({
     const w = { start: now, held: 0, latest: null };
     window = w;
     setTimer(() => flush(w), windowMs);
-    await send({ ntfyTitle: pushed === dayMax ? ACK_NTFY_LAST_TITLE : notice.ntfyTitle, priority: notice.priority });
+    await send({ ntfyTitle: pushed === dayMax ? lastTitle : notice.ntfyTitle, priority: notice.priority });
     return true;
   };
 

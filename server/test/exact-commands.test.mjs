@@ -14,11 +14,12 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   foldWhitespace, exactTextOk, checkExactReport, createExactCommands,
-  EXACT_TTL_MS, EXACT_WINDOW_BEFORE_MS, EXACT_WINDOW_AFTER_MS, EXACT_MAX_CHARS, EXACT_KEEP
+  EXACT_TTL_MS, EXACT_WINDOW_BEFORE_MS, EXACT_WINDOW_AFTER_MS, EXACT_MAX_CHARS, EXACT_KEEP,
+  EXACT_LOG_MAX, exactLogLine, exactHeldLine, oldFoldWhitespace
 } from '../lib/exact-commands.mjs';
-import { createApprovals, denyOnlyReasons, readApprovalsConfig, shownHash, NO_EXACT } from '../lib/approvals.mjs';
+import { createApprovals, denyOnlyReasons, readApprovalsConfig, shownHash, NO_EXACT, FOLD_DRIFT_ALERT_MS } from '../lib/approvals.mjs';
 import { createHandler, createIngestHandler } from '../routes.mjs';
-import { chatEventLine } from '../lib/chat-events.mjs';
+import { chatEventLine, ALERTED_KINDS } from '../lib/chat-events.mjs';
 import { createCache } from '../cache.mjs';
 
 // A short scratch HOME: macOS caps a Unix socket path at 104 bytes, and the socket sits
@@ -212,6 +213,40 @@ const gate = (extra = {}) => {
   };
   return env;
 };
+
+test('fold drift (Ultron\'s L4, board f9e44a19): a report that matches only under the old any-whitespace fold is alerted once a day, never used', () => {
+  assert.equal(oldFoldWhitespace('ls a\n\trm  b'), 'ls a rm b');
+  const s = createExactCommands({ now: () => T0 });
+  s.note('ls /a\nrm /b');
+  assert.deepEqual(s.candidates('ls /a rm /b', T0), { texts: [], unusable: false, conflict: false, evicted: false, drift: true }, 'a relay that folds line breaks too');
+  assert.deepEqual(s.candidates('ls /a\nrm /b', T0), { texts: ['ls /a\nrm /b'], unusable: false, conflict: false, evicted: false }, 'a match: no drift word');
+  assert.deepEqual(s.candidates('ls /a rm /b', T0 + EXACT_WINDOW_BEFORE_MS + 1), { texts: [], unusable: false, conflict: false, evicted: false }, 'only a report inside the window says so');
+  assert.deepEqual(s.candidates('pwd', T0), { texts: [], unusable: false, conflict: false, evicted: false });
+  // The gate: an event, the card unchanged (no text, Deny-only as with no report), once a day.
+  const env = gate();
+  env.report(`cat ${APP}/a.txt\ncat ${APP}/b.txt`);
+  const p = env.open(`cat ${APP}/a.txt cat ${APP}/b.txt`);
+  assert.equal(p.exact, null);
+  assert.deepEqual(p.denyOnly, [NO_EXACT]);
+  assert.deepEqual(env.events, [{ kind: 'approvals-fold-drift' }]);
+  env.clock.t += 60e3;
+  env.report(`cat ${APP}/c.txt\ncat ${APP}/d.txt`);
+  env.open(`cat ${APP}/c.txt cat ${APP}/d.txt`);
+  assert.equal(env.events.length, 1, 'not again within the day');
+  env.clock.t += FOLD_DRIFT_ALERT_MS;
+  env.report(`cat ${APP}/e.txt\ncat ${APP}/f.txt`);
+  env.open(`cat ${APP}/e.txt cat ${APP}/f.txt`);
+  assert.equal(env.events.length, 2, 'again a day later');
+  // A late report (the card opened first, the hook 20 ms later) is judged the same way.
+  const late = gateWithCards();
+  const lp = late.open(`cat ${APP}/a.txt cat ${APP}/b.txt`);
+  late.clock.t += 20;
+  late.report(`cat ${APP}/a.txt\ncat ${APP}/b.txt`);
+  assert.equal(lp.exact, null);
+  assert.deepEqual(late.events, [{ kind: 'approvals-fold-drift' }]);
+  assert.ok(ALERTED_KINDS.includes('approvals-fold-drift'));
+  assert.match(chatEventLine({ kind: 'approvals-fold-drift' }), /relay has likely changed how it folds/);
+});
 
 test('exact mode: no report means Deny-only; one report gives the exact text and tier 1 allows a strict one-liner', () => {
   const env = gate();
@@ -648,6 +683,19 @@ test('config: approvalsBashCommands is a short list of plain commands; a bad lis
     assert.equal(r.problems.length, 1);
     assert.equal(r.bash, 'exact');
   }
+  assert.deepEqual(read(['npm test']).problems, [], 'plain commands: nothing to say');
+});
+
+test('config: listed commands with quotes or backslashes are kept and said at each start (Ultron\'s L5, board f9e44a19)', () => {
+  const read = list => readApprovalsConfig({ chat: { approvalsBash: 'exact', approvalsBashCommands: list } });
+  for (const [list, n] of [[["grep 'a  b' x"], 1], [['echo "x"', 'ls', 'printf a\\\\b', 'echo `date`'], 3]]) {
+    const r = read(list);
+    assert.deepEqual(r.bashCommands, list, 'kept: the match is character for character anyway');
+    assert.equal(r.problems.length, 1);
+    assert.match(r.problems[0], new RegExp(`^chat\\.approvalsBashCommands: ${n} listed command`));
+    assert.match(r.problems[0], /spaces inside the quotes included$/);
+  }
+  assert.match(read(['echo "a"', "echo 'b'"]).problems[0], /2 listed commands hold quotes or backslashes; they are kept/);
 });
 
 test('the shown hash covers the exact text when the card showed one', () => {
@@ -695,6 +743,27 @@ const deps = () => {
 };
 const SECRET_LOOKING = 'cat /home/owner/Projects/app/zz-marker-9471.txt';
 const hookBody = (extra = {}) => ({ hook_event_name: 'PermissionRequest', session_id: LEAD, tool_name: 'Bash', command: SECRET_LOOKING, ...extra });
+
+test('POST /api/ingest/exact-command: at most EXACT_LOG_MAX lines an hour, the rest counted into one line that never holds a command (board ddb2abf7)', async () => {
+  const d = deps();
+  const timers = [];
+  let t = 5_000_000;
+  const h = createIngestHandler({ ...d, clock: () => t, setTimer: (fn, ms) => timers.push({ fn, at: t + ms }), onExact: v => (v.sessionId === LEAD ? 'kept' : 'other') });
+  for (let i = 0; i < EXACT_LOG_MAX + 3; i++) assert.equal((await call(h, 'POST', '/api/ingest/exact-command', hookBody(i === EXACT_LOG_MAX + 2 ? { session_id: 'another' } : {}))).statusCode, 200);
+  assert.equal(d.logged.length, EXACT_LOG_MAX, 'past the cap nothing more is logged one by one');
+  assert.ok(d.logged.every(l => l === exactLogLine('kept')));
+  assert.equal(timers.length, 1);
+  t += 60 * 60e3;
+  timers[0].fn();
+  assert.equal(d.logged.length, EXACT_LOG_MAX + 1);
+  assert.equal(d.logged.at(-1), `exact-command: 3 more Bash reports in the last 60 minutes, past the ${EXACT_LOG_MAX} lines logged one by one (2 kept, 1 not the lead's, dropped)`);
+  assert.equal(d.logged.at(-1), exactHeldLine({ kept: 2, other: 1 }, 60 * 60e3));
+  assert.ok(!JSON.stringify(d.logged).includes('zz-marker'), 'the count line never holds the command');
+  // The words of each outcome, and the one-report form.
+  assert.equal(exactLogLine('other'), 'exact-command: a Bash report, not from the lead\'s session, dropped');
+  assert.equal(exactLogLine('anything'), 'exact-command: a Bash report, dropped (approvals for Bash are not in "exact" mode)');
+  assert.match(exactHeldLine({ off: 1 }, 60 * 60e3), /^exact-command: 1 more Bash report in the last 60 minutes, .*\(1 dropped, not in "exact" mode\)$/);
+});
 
 test('POST /api/ingest/exact-command: on the ingest socket only, the report goes to the gate, and the command is never in the log or the answer', async () => {
   const d = deps();

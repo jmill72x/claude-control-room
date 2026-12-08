@@ -17,7 +17,7 @@ import {
   threadRows, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, armedCopy, ALLOW_ARM_MS, sentLine, cardGone, DENY_ONLY_LEAD,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho,
-  isPhotoType, fileWord, viaWords, routineWord, unsentWords, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine
+  isPhotoType, fileWord, viaWords, routineWord, unsentWords, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine, staleAskLine
 } from '../lib/orbit/chat.js';
 import { RunbookLink } from './Runbook.jsx';
 import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
@@ -545,6 +545,7 @@ function PermissionCard({ p, chat, now }) {
               {p.denyOnly?.length > 0 && <><span className="o-chat-card-key">Why</span><ul>{p.denyOnly.map(r => <li key={r}>{r}</li>)}</ul></>}
             </div>
           )}
+          {staleAskLine(age) && <p className="o-chat-sub o-chat-card-stale">{staleAskLine(age)}</p>}
           <div className="o-chat-card-actions">
             <button type="button" className="o-cbtn o-cbtn-deny" disabled={busy !== null} onClick={() => answer('deny', shown)}>{busy === 'deny' ? 'Denying…' : 'Deny'}</button>
             {p.canAllow && (

@@ -37,7 +37,10 @@ export const NTFY = Object.freeze({
   killSwitch: 'Alert switch unreadable',
   ack: 'Alert acknowledged',
   renew: 'Acknowledgement renewed',
-  ackPaused: 'Ack notices paused until tomorrow'
+  ackPaused: 'Ack notices paused until tomorrow',
+  // The day's last verdict push to ntfy (lib/chat-events.mjs; board a0c129c9): #pepper keeps
+  // every verdict, ntfy none more until the day ends.
+  verdictPaused: 'Verdict pushes paused until tomorrow'
 });
 export const NTFY_FALLBACK = 'JarvisOS alert';
 const KNOWN = new Set(Object.values(NTFY));

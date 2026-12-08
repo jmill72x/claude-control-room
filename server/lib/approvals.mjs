@@ -74,8 +74,16 @@ export const REFUSALS_FOR_LOCKOUT = 10;
 export const REFUSAL_WINDOW_MS = 10 * 60e3;
 export const LOCKOUT_MS = 10 * 60e3;
 // More than this many allows in the window, from any devices: an alert (stolen phone).
-export const ALLOW_BURST = 3;
+// Was 3, set before parity; under parity the owner's own approvals passed it on 8 days
+// from 2026-11-12 to 12-08 (the chat log, read 12-08: 221 verdicts, 14 burst alerts; the
+// most allows in any 5 minutes 6, the most taps from one device in an hour 10; Ultron's
+// L5, board a0c129c9). 8 sits above every real 5 minutes seen, and one device at its
+// tap limit (6 a minute) still passes it within 2 minutes.
+export const ALLOW_BURST = 8;
 export const ALLOW_BURST_WINDOW_MS = 5 * 60e3;
+// The fold-drift alert (matchExact), at most once in this long: a changed relay stays
+// changed until the code follows it, so one a day is enough to be seen.
+export const FOLD_DRIFT_ALERT_MS = 24 * 3600e3;
 // More than this many open requests: Deny-only for FLOOD_MS, and an alert.
 export const FLOOD_OPEN = 5;
 export const FLOOD_MS = 10 * 60e3;
@@ -155,7 +163,14 @@ export function readApprovalsConfig(config, { home = homedir(), repoRoot = OWN_R
     const ok = c => typeof c === 'string' && c.trim() !== '' && c.length <= BASH_COMMAND_MAX_CHARS && exactTextOk(c);
     if (!Array.isArray(rawCommands) || rawCommands.length > BASH_COMMANDS_MAX || !rawCommands.every(ok)) {
       problems.push(`chat.approvalsBashCommands must be a list of at most ${BASH_COMMANDS_MAX} commands in plain ASCII (line breaks and tabs allowed); it is ignored`);
-    } else bashCommands.push(...rawCommands);
+    } else {
+      bashCommands.push(...rawCommands);
+      // Quotes and backslashes make spacing count inside a word (Ultron's L5, board
+      // f9e44a19): kept, since the match is character for character either way, but said
+      // at each start, so a listed command that never matches has its likely reason.
+      const quoted = rawCommands.filter(c => /["'`\\]/.test(c)).length;
+      if (quoted > 0) problems.push(`chat.approvalsBashCommands: ${quoted} listed ${quoted === 1 ? 'command holds' : 'commands hold'} quotes or backslashes; ${quoted === 1 ? 'it is' : 'they are'} kept, but the page allows one only when the session's command matches it character for character, spaces inside the quotes included`);
+    }
   }
   const writeFolders = [];
   const rawFolders = isObject(chat) ? chat.approvalsWriteFolders : undefined;
@@ -372,10 +387,18 @@ export function protectedWhy(p, H, repoRoot = OWN_REPO) {
 }
 // Places the page may never Allow a read of, or a write to. `repoRoot` is the Control
 // Room's own repo: its config and its data folder hold the board and account figures.
-export function sensitiveWhy(p, H, repoRoot = OWN_REPO) {
+// `anchored: false` is for a Glob pattern or a Grep glob, which checkPattern reads as
+// '/' + the pattern although it sits under the search's folder: there a first folder
+// named `system` or `volumes` is no disk alias, nor `opt/homebrew` Homebrew (Ultron's
+// delta read, board 8d932ea9; it made such globs Deny-only). The folder itself is checked
+// as a path, with every rule.
+export function sensitiveWhy(p, H, repoRoot = OWN_REPO, { anchored = true } = {}) {
   const h = H.toLowerCase();
   const root = stripSlash(String(repoRoot ?? '')).toLowerCase();
-  if (DISK_ALIASES.some(dir => under(p, dir))) return 'another name for the disk (a path through /System, /Volumes or /.vol and the like)';
+  if (anchored && DISK_ALIASES.some(dir => under(p, dir))) return 'another name for the disk (a path through /System, /Volumes or /.vol and the like)';
+  // A file's resource fork through its `..namedfork` folder: ENOTDIR on macOS 27.2 (seen
+  // 2026-11-11), but a later macOS may answer it, and it is not the path's own file.
+  if (hasSeg(p, '..namedfork')) return 'a file\'s other fork (..namedfork)';
   if (under(p, h + '/.claude/channels') || p.includes('/.claude/channels')) return 'the channels folder';
   if (under(p, h + '/.claude/projects')) return 'Claude Code\'s transcripts';
   if (under(p, h + '/library')) return 'the Library folder';
@@ -398,7 +421,7 @@ export function sensitiveWhy(p, H, repoRoot = OWN_REPO) {
   if (hasSeg(p, '.gnupg')) return 'the GnuPG folder';
   if (hasSeg(p, '.config/gcloud')) return 'the Google Cloud settings';
   if (hasSeg(p, '.local/bin')) return 'a folder of commands (~/.local/bin)';
-  if (under(p, '/opt/homebrew')) return 'Homebrew';
+  if (anchored && under(p, '/opt/homebrew')) return 'Homebrew';
   if (b === '.tmux.conf') return 'the tmux settings';
   return null;
 }
@@ -543,6 +566,9 @@ const CHANNEL_TOOL = /^mcp__plugin_(?:jarvis-channel_jarvis|discord_discord)__[a
 const NOT_PLAIN = 'characters outside plain ASCII';
 // What a Grep `glob` may end in when it has a wildcard: *.ext (one or more dotted parts).
 const STAR_EXT = /^\*(\.[A-Za-z0-9_-]+)+$/;
+// Endings of `.env.*` and `.dev.vars*` names (sensitiveWhy): a `*.ext` glob that ends in
+// one of these could pick such a file.
+const ENV_ENDINGS = new Set(['env', 'vars', 'production', 'prod', 'local', 'development', 'dev', 'staging', 'test']);
 
 // Why the page may only Deny this request, as short phrases; empty means Allow may
 // be offered (mode and window permitting). `req` is the stored request: { tool,
@@ -640,8 +666,12 @@ export function denyOnlyReasons(req, {
     if (parts.slice(0, -1).some(s => s !== '**' && WILDCARD.test(s))) add('a wildcard in a folder name');
     const last = parts[parts.length - 1];
     if (reads && WILDCARD.test(last) && !STAR_EXT.test(last)) add('a wildcard that could pick any file (a search can be allowed for a name or *.ext only)');
+    // `*.vars` picks `.dev.vars`, `*.production` `.env.production` (a leading * matches a
+    // leading dot in a glob): a last part that such a name ends in is Deny-only (board
+    // 8d932ea9). Only the last: `*.test.js` can't pick `.env.test`.
+    if (reads && STAR_EXT.test(last) && ENV_ENDINGS.has(last.toLowerCase().slice(last.lastIndexOf('.') + 1))) add('it reads files a .env or .dev.vars name could match');
     // The key-file rules read the ending, so `*.pem` is caught as it stands.
-    const r = sensitiveWhy('/' + pat.toLowerCase(), home, repoRoot);
+    const r = sensitiveWhy('/' + pat.toLowerCase(), home, repoRoot, { anchored: false });
     if (r) add(`it reads ${r}`);
   };
 
@@ -839,6 +869,7 @@ export function createApprovals({
   let anonymousAlertedAt = 0;
   let allows = [];
   let burstAlertedAt = 0;
+  let driftAlertedAt = null;
 
   const killed = () => {
     let k = false;
@@ -876,6 +907,13 @@ export function createApprovals({
     }
     else if (c.unusable) out.exactProblem = 'the exact command has characters outside plain ASCII, line breaks and tabs';
     else if (c.texts.length === 1) out.exact = c.texts[0];
+    // A report matched only under the old whitespace fold (lib/exact-commands.mjs): the
+    // relay changed, and no Bash card gains its text until the fold here follows it.
+    // Alerted at most once per FOLD_DRIFT_ALERT_MS; the card is left as it is.
+    else if (c.drift === true && (driftAlertedAt === null || at - driftAlertedAt >= FOLD_DRIFT_ALERT_MS)) {
+      driftAlertedAt = at;
+      onEvent({ kind: 'approvals-fold-drift' });
+    }
     if (out.exact !== null || out.exactProblem !== null) p.exactSettled = true;
     return out;
   }
@@ -986,7 +1024,10 @@ export function createApprovals({
         if (p.exactSettled !== true) continue;
         p.denyOnly = denyOnlyFor(p, m.exact, m.exactProblem);
         if (m.exact !== null) p.exact = m.exact;
-        if (m.exact !== null || typeof p.exactNote === 'string') p.exactGained = true;
+        // Only a card a page may already have drawn has an earlier copy (Ultron's 11-13
+        // low, board be4953e0): while the store is still writing the card's message
+        // (`messageId` null) no page has it, and its first send carries the new text.
+        if (p.messageId !== null && (m.exact !== null || typeof p.exactNote === 'string')) p.exactGained = true;
         redraw(p);
       }
       return 'kept';

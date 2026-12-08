@@ -322,7 +322,8 @@ export function createPushService({
       for (const target of devices.pushTargets()) considerChat(target, m.at ?? now());
     } else if (event.type === 'permission') {
       // Only a request the page can answer: a late or repeated one is the terminal's.
-      if (event.request?.state !== 'open') return;
+      // A redraw of a card already pushed (lib/chat-store.mjs) pushes nothing more.
+      if (event.request?.state !== 'open' || event.redraw === true) return;
       for (const target of devices.pushTargets()) considerApproval(target);
     }
   }

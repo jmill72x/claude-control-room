@@ -394,7 +394,11 @@ export function requestLine({ method, path, headers = {}, status, reason = 'ok',
   return `shortcut: request ${LOGGED_METHODS.has(method) ? method : 'OTHER'} ${routeName(path)} ${status} (${reason})`
     + ` type=${type === '' ? 'none' : LOGGED_TYPES.has(type) ? type : 'other'} length=${length === undefined ? 'none' : /^\d{1,15}$/.test(length) ? length : 'odd'}`
     + ` chunked=${yes(/chunked/i.test(String(headers['transfer-encoding'] ?? '')))} expect=${yes(headers.expect !== undefined)} form=${yes(seen.form)} read=${seen.read ?? 0}${parts}`
-    + (seen.drain === 'full' ? ' drain=full' : '');
+    + (seen.drain === 'full' ? ' drain=full' : '')
+    // A request that carries a page's headers (Origin or Sec-Fetch-Site; Ultron's B-L2,
+    // board d54451ed): a Shortcut sends neither, and its answer is the only kind that
+    // waits for an unread body (`fromShortcut`, below). Like `drain`, said only when so.
+    + (headers.origin !== undefined || headers['sec-fetch-site'] !== undefined ? ' page=yes' : '');
 }
 // The request with its bytes counted into `seen.read` as they are read, once.
 function counted(req, seen) {

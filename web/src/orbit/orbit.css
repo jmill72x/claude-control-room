@@ -1098,6 +1098,8 @@ ul.o-md-list { list-style-type: disc; }
 .o-chat-card-input { margin: 0; max-height: 28vh; overflow: auto; padding: 10px 12px; border-radius: 10px; background: var(--c-quote); font-size: 0.8em; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .o-chat-card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .o-chat-card-actions .o-cbtn { min-height: 48px; font-size: 1em; }
+/* An open card asked 30 minutes ago or more: a label by the buttons, never a gate. */
+.o-chat-card-stale { font-size: 0.85em; font-weight: 600; }
 .o-chat-card-expired-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; font-size: 0.9em; color: var(--c-sub); }
 .o-chat-card-error { margin: 0; font-size: 0.85em; color: var(--c-bad); }
 /* Approvals (docs/design/2026-11-11-jarvis-os-approvals.md): the preview's fields lead,

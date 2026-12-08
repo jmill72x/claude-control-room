@@ -9,7 +9,8 @@ import {
   applyAcks, decoratePayload, checkAckRequest, makeAck, isAckKey, ACK_MAX_BODY, ackLogLine, unackLogLine, ackNotice
 } from './lib/acks.mjs';
 import { checkNeedsYou, needsYouLogLine, BLOCK_EVENTS } from './lib/needs-you.mjs';
-import { checkExactReport } from './lib/exact-commands.mjs';
+import { checkExactReport, exactLogLine, exactOutcome, exactHeldLine, EXACT_LOG_MAX } from './lib/exact-commands.mjs';
+import { createLineCap } from './lib/line-cap.mjs';
 import { checkLocalAlert, checkLocalAlertClear, proxyHeaderOf, LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, LOCAL_ALERT_BODY_MAX } from './lib/local-alerts.mjs';
 import { createRefusalCounts } from './lib/refusal-counts.mjs';
 import { boardCaller, boardRefusalFirstLine, BOARD_REFUSAL_WORDS, ACK_NO_TOKEN_ERROR } from './lib/board-token.mjs';
@@ -275,7 +276,9 @@ const answerError = (res, path, err) => {
 // `{ status, body, headers? }`; without one the route answers 503.
 // `onLocalAlertClear` takes a checked clear (lib/local-alerts.mjs, clear: one exact key)
 // and returns `{ status, body }`; without one its route answers 503.
-function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log, onBlock = null, onExact = null, onMoved = null, onRoutine = null, onLocalAlert = null, onLocalAlertClear = null }) {
+// `clock` and `setTimer` are the exact-command lines' hourly cap's (lib/line-cap.mjs).
+function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log, onBlock = null, onExact = null, onMoved = null, onRoutine = null, onLocalAlert = null, onLocalAlertClear = null, clock, setTimer }) {
+  const exactLine = createLineCap({ log, max: EXACT_LOG_MAX, summary: exactHeldLine, ...(clock ? { clock } : {}), ...(setTimer ? { setTimer } : {}) });
   // A local alert, or its clear, never comes from behind a proxy, even on the socket:
   // refused unread, and the line names the header, never its value.
   const refuseProxied = (req, what) => {
@@ -327,7 +330,8 @@ function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log,
       if (!checked.ok) throw new HttpError(400, checked.error);
       let took = 'off';
       try { took = onExact ? onExact(checked.value) : 'off'; } catch { took = 'off'; }
-      log(`exact-command: a Bash report, ${took === 'kept' ? 'from the lead\'s session, kept for 2 minutes' : took === 'other' ? 'not from the lead\'s session, dropped' : 'dropped (approvals for Bash are not in "exact" mode)'}`);
+      // At most EXACT_LOG_MAX lines an hour; the rest are counted into one line.
+      exactLine(exactLogLine(took), exactOutcome(took));
       json(res, 200, { ok: true, kept: took === 'kept' });
       return true;
     }

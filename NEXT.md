@@ -8484,7 +8484,7 @@ the channel's `toInbound` line).
 **Go-live (after C&P):** one Control Room server restart, with no agent runs going (it
 also brings §82 and §83 live). No web build. Nothing in config.
 
-## 85. Ultron's three lows on §84 (board e62e89af, his 12-07 read of main 3ca7735; staged 2026-12-08 on `jos/idle-r4-lows-1208`, off main 3ca7735)
+## 85. Ultron's three lows on §84 (board e62e89af, his 12-07 read of main 3ca7735; merged as main ff82a2a, 2026-12-08; built on `jos/idle-r4-lows-1208`; live at the next Control Room restart)
 
 Worktree `~/Projects/.worktrees/ccr-idle-r4-lows-1208`, `--no-track`, not committed, not
 reviewed. Server code, tests and docs; nothing needs an answer from Jeff.
@@ -8544,3 +8544,96 @@ warnings that were there before. **Not checked:** anything live (no restart); a 
 
 **Go-live (after C&P):** one Control Room server restart, with no agent runs going (it
 also brings §82-§84 live). No web build. Nothing in config.
+
+## 86. The approvals and card lows bundle: the code-only parts (board a2cf73ec, P3, 18 items folded on 12-02; staged 2026-12-08 on `jos/approvals-lows-1208`, off main ff82a2a)
+
+Pepper's server and page parts of the bundle; the channel's parts (Jarvis's repo) and the
+checks that need a device or the live server are listed at the end. Where a folded item is
+named, it is its board id. Parity is live (`approvalsRules: "parity"`), so the guarded-mode
+rules below (L4-L6) only matter if approvals go back to guarded.
+
+**Server (12):**
+- **Exact-command log cap** (ddb2abf7): `lib/line-cap.mjs`, a cap of `EXACT_LOG_MAX` (30)
+  lines an hour for `exact-command: a Bash report, …`; the rest are counted by outcome
+  into one line at the hour's end (`exact-command: N more Bash reports in the last 60
+  minutes, past the 30 lines logged one by one (…)`). Never the command. `/usr/bin/curl`
+  in the hook entries, the item's other half, was already done (README's entries all use it).
+- **Fold drift** (f9e44a19, L4): a report in a card's window that matches its preview only
+  under the old any-whitespace fold (`oldFoldWhitespace`) raises `approvals-fold-drift`
+  (alerted, at most once in `FOLD_DRIFT_ALERT_MS`, 24 h); nothing is matched by it.
+- **Quoted listed commands** (f9e44a19, L5): a `chat.approvalsBashCommands` entry with a
+  quote, backtick or backslash is kept, with a `config:` line at each start. Warn, not
+  refuse (my pick): the match is character for character either way.
+- **N2** (e1554d4b): a verdict's log line records the card the tap was made on: a Deny on
+  the pre-mark copy carries that copy's hash and `onPreMark: true`.
+- **N3** (e1554d4b): `redrawPermission` tags its event `redraw: true`; chat-push sends no
+  approval push for it, and the route log says `chat: request <id> changed (its card drawn
+  again) with …`. A card put back after a restart is not a redraw and still pushes.
+- **exactGained** (be4953e0): set only when the card has its message (`messageId` not
+  null), so a report that lands during the card's own append gives it no earlier copy; a
+  closed card drops `exactNote` with its texts.
+- **Verdict pushes to ntfy** (a0c129c9): `createChatEventHandler` takes `sendPepper` and
+  `sendNtfy`; a verdict goes to #pepper each time and to ntfy through the acks' budget
+  (`createAckNtfyBudget`, now with a `lastTitle` option): first of an hour at once, one at
+  the hour's end, at most `VERDICT_NTFY_DAY_MAX` (12) a day, the last titled
+  `NTFY.verdictPaused`. `notify.mjs` gains `sendFeedAlert` (sendAlert's #pepper half) and
+  `sendAckNtfy`'s `label`.
+- **Burst alert retuned** (a0c129c9): `ALLOW_BURST` 3 to 8. Measured from the chat log
+  (read-only, 12-08): 221 verdicts 11-12 to 12-08, 14 burst alerts on 8 days under the old
+  rule, the most allows in any 5 minutes 6, the most taps from one device in an hour 10.
+- **Tap limits** (4561cfa3): measured, no change. 6 a minute and 30 an hour per device
+  were never reached (most: 4 a minute, 10 an hour). Said in the README.
+- **Renewals louder** (3e642a68): a renewal's ntfy push is at `default` priority
+  (`RENEW_NOTICE_PRIORITY`); a first ack stays `low`.
+- **Shortcut request line** (d54451ed, B-L2): ` page=yes` when the request carries Origin or
+  Sec-Fetch-Site, said only when so, like `drain=full` (my pick: every other line stays as
+  it was). B-L3 (`Math.max` on the drain timer) was already in (`Math.max(1, …)`).
+- **Slice 2, Pepper's parts** (b8853fae): `bin/chat-pair <CODE>` refuses without a TTY when
+  its admin socket is the live one (by device and inode, so a link counts as live); a
+  harness's own socket may approve. `chat-pair passkey` shows the device id's first 6
+  characters (`pendingInfo().id`). The set-up slot: an ask for options from another device
+  replaces one that has made no passkey yet; only a made passkey waiting for its code
+  holds the slot (10 minutes, alerted).
+
+**Guarded-mode rules (3, board 8d932ea9):** `..namedfork` anywhere is Deny-only;
+`sensitiveWhy(…, { anchored: false })` for a Glob pattern or Grep glob, so a first folder
+named `system`, `volumes`, `.vol` or `opt/homebrew` under the search's folder is an
+ordinary one; a Grep glob `*.ext` whose last part is an `.env`/`.dev.vars` ending (`env`,
+`vars`, `production`, `prod`, `local`, `development`, `dev`, `staging`, `test`) is
+Deny-only. Not done: `~/NAS/Backup` as a private place (a private folder name; it belongs
+in config, `approvalsDenyOnly`, which applies in parity too and would make the page
+stricter than the app, so left alone).
+
+**Page (4):** N1 (`redrawChanged`): the card from a `changed` 409 is drawn only over a copy
+that is still open. A-L2 (`staleAskLine`): an open card asked 30 minutes ago or more says
+"Asked N min ago: check it still applies." above its buttons. The acked row says
+"renewed N times" (3e642a68). Doc: the 15 s window in which an Allow is acked but dropped
+after `approvals-allow` is removed (a99f1a8b) is written in README as a known gap.
+
+**Already done before this run:** 5926149a's edge spaces (the card has drawn leading and
+trailing spaces since exact-bash-4; `spaceParts`); its `~/Library/Logs` read stays out (the
+11-11 choice: no `~/Library` exception). ddb2abf7's names (11-11) and curl path.
+
+**Left open, and why:**
+- Channel (Jarvis's repo, a channel release): 594d8432 (terminal/Discord verdicts alert:
+  the channel would have to report which surface answered), 4032740d (heartbeat lists held
+  ids; a server half to end unlisted cards would follow the channel's field), 1abb2adf
+  (re-post held bodies to a new server), 75c13c15 (poison a reused id), b8853fae's Jarvis
+  part (ask rules for chat-pair/admin.sock in jarvis-start's settings), and a99f1a8b's
+  fix (the channel reporting a dropped Allow).
+- Needs the live server or a device: 10b83d69 (TOOL_KEYS against real Glob/Grep/channel
+  prompts; under parity a missing key no longer makes a card Deny-only, so this matters
+  only for guarded) and bfac4cf9 (the redraw after a `changed` 409 in a real browser; N1's
+  rule is now a tested function, the drawing is not).
+
+**Checked (2026-12-08):** server 2,438 of 2,438 (14 new tests; 2,424 before) in local time
+and `TZ=Asia/Tokyo`; web 434 of 434 (2 new; 432 before); `vite build` to a scratch folder
+(the live `web/dist` untouched). Mutation check in a scratch copy: 39 of 39 mutants caught.
+`oxlint` on the changed files: only warnings that were there before. **Not checked:**
+anything live; the stale mark and the renewal mark in a browser; `chat-pair` at a real
+terminal (the tests run it without a TTY).
+
+**Go-live (after C&P):** one Control Room server restart (it also brings §82-§85 live), with
+no agent runs going, and a web build (`npm --prefix web run build`; the page parts: N1, the
+stale mark, the renewal mark). Nothing in config. The ntfy budget starts counting at the
+restart.

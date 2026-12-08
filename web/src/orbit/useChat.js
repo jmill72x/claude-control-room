@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from './chatApi.js';
 import { holdReload } from './buildWatch.js';
 import { hasUnsent } from '../lib/orbit/build.js';
-import { sendBody, isStaleRefusal, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, PAGE } from '../lib/orbit/chat.js';
+import { sendBody, isStaleRefusal, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, PAGE } from '../lib/orbit/chat.js';
 import { reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from '../lib/orbit/chat-search.js';
 
 // The Chat tab's state (jarvis-os-chat-spec.md, C5): whether this device is
@@ -333,7 +333,8 @@ export function useChat({ active }) {
       // ask for a fresh look before another tap.
       const fresh = changedCard(err, requestId);
       if (fresh) {
-        if (keepCard(fresh, dismissedRef.current)) setPermissions(map => upsertPermission(map, fresh));
+        // Only over a copy that is still open: a close that came meanwhile is newer (N1).
+        if (keepCard(fresh, dismissedRef.current)) setPermissions(map => redrawChanged(map, fresh));
         return { ok: false, error: 'this request changed while it was on screen; read the card again before answering' };
       }
       // Any other 409: already answered (in Discord, or on another device); the

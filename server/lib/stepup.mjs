@@ -125,11 +125,15 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   const live = at => (pending && at - pending.at < REGISTER_TTL_MS && pending.attempts < REGISTER_ATTEMPTS ? pending : null);
 
   // Step 1, on an approver device: the creation options. A newer ask replaces an
-  // unconfirmed one from the same device; another device's waits it out.
+  // unconfirmed one from the same device, and one from another device that has made no
+  // passkey yet (Ultron's 11-14 re-read, board b8853fae: asking for options costs nothing,
+  // so it must not let one device hold the slot from the others). Another device's made
+  // passkey, waiting for its code, is waited out: making one takes Face ID, and each is
+  // alerted (passkey-pending).
   function registerOptions(device, origin) {
     const at = now();
     const p = live(at);
-    if (p && p.deviceId !== device.id) return { ok: false, status: 409, error: 'another device is setting up Face ID; confirm or wait 10 minutes' };
+    if (p && p.deviceId !== device.id && p.cred) return { ok: false, status: 409, error: 'another device\'s Face ID set-up is waiting for its code at the Mac mini; confirm it there or wait 10 minutes' };
     // A made passkey waits for its code: no second one over it (Ultron's L2).
     if (p && p.cred) return { ok: false, status: 409, error: 'a Face ID set-up from this device is waiting for its code at the Mac mini; confirm it there or wait 10 minutes' };
     const rpId = new URL(origin).hostname;
@@ -262,8 +266,10 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
 
   // For the page: until when this device's made passkey waits for its code, or null; never the code.
   const pendingFor = deviceId => { const p = live(now()); return p && p.deviceId === deviceId && p.cred ? p.at + REGISTER_TTL_MS : null; };
-  // For chat-pair at the terminal: which device and when; never the code.
-  const pendingInfo = () => { const p = live(now()); return p && p.cred ? { name: p.deviceName, at: p.at, expiresAt: p.at + REGISTER_TTL_MS } : null; };
+  // For chat-pair at the terminal: which device and when; never the code. `id` is the
+  // device id's first 6 characters, so two devices with one name are told apart (board
+  // b8853fae; `chat-pair --devices` lists the whole ids).
+  const pendingInfo = () => { const p = live(now()); return p && p.cred ? { name: p.deviceName, id: String(p.deviceId).slice(0, 6), at: p.at, expiresAt: p.at + REGISTER_TTL_MS } : null; };
   return { load, has, registerOptions, register, confirm, challenge, verifyAssertion, forget, pendingFor, pendingInfo };
 }
 

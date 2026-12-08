@@ -691,7 +691,8 @@ test('a renewal makes one notice that says renewed and how many times, in #peppe
   assert.match(once.message, /^local renewed the acknowledgement of a failed job \(failing since .*, 11 days ago\), renewed 1 time for this failure: it is off the alerts until /);
   assert.equal(once.ntfyTitle, RENEW_NTFY_TITLE);
   assert.equal(ntfyNote(once.ntfyTitle), 'Acknowledgement renewed: details are in JarvisOS.');
-  assert.equal(once.priority, 'low');
+  assert.equal(once.priority, 'default', 'a renewal is louder than a first ack (board 3e642a68)');
+  assert.equal(ackNotice({ ...ack(), renewals: 0 }, NOW).priority, 'low');
   assert.match(ackNotice({ ...ack(), renewals: 4 }, NOW).message, /, renewed 4 times for this failure:/);
   assert.match(ackLogLine({ ...ack(), renewals: 4 }), /^ack: cron by jeff until \S+ \(renewal 4\) \(cron:launchd:com\.example\.friday\)$/);
   assert.doesNotMatch(ackLogLine({ ...ack(), renewals: 0 }), /renewal/);

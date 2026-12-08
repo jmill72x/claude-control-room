@@ -241,6 +241,11 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   store.subscribe?.(event => {
     if (event.type !== 'permission' || event.request?.state !== 'open') return;
     const names = [...new Set([...streams].map(s => devices.list?.().find(d => d.id === s.deviceId)?.name ?? 'a device'))];
+    // A redraw is the same card changed (an exact text came, or a mark): no new push goes.
+    if (event.redraw === true) {
+      log(`chat: request ${event.request.requestId} changed (its card drawn again) with ${names.length ? `the chat open on ${names.join(', ')}` : 'no page open on the chat (no new push for a change)'}`);
+      return;
+    }
     log(`chat: request ${event.request.requestId} opened with ${names.length ? `the chat open on ${names.join(', ')}` : 'no page open on the chat (a push goes to each device that takes one)'}`);
   });
   const writeEvent = (res, name, id, data) => { try { res.write(`event: ${name}\n${id !== null ? `id: ${id}\n` : ''}data: ${JSON.stringify(data)}\n\n`); } catch { /* gone */ } };

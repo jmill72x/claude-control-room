@@ -26,10 +26,14 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // the server that didn't name itself) is said as such.
 export const byName = by => (by === 'local' ? 'a local script' : typeof by === 'string' && by !== '' ? by[0].toUpperCase() + by.slice(1) : 'someone');
 
-// A covered row's words: "acknowledged by Jeff until Fri 6:45 PM · mini restarted before login".
+// A covered row's words: "acknowledged by Jeff until Fri 6:45 PM · renewed 2 times · mini
+// restarted before login". The renewal count (board 3e642a68) is the server's `renewals`:
+// how often this same failure has been put off again.
 export function ackLine(ack, now) {
   const note = typeof ack?.note === 'string' && ack.note !== '' ? ` · ${ack.note}` : '';
-  return `acknowledged by ${byName(ack?.by)} until ${when(ack?.until, now)}${note}`;
+  const n = Number.isSafeInteger(ack?.renewals) && ack.renewals > 0 ? ack.renewals : 0;
+  const renewed = n > 0 ? ` · renewed ${n} ${n === 1 ? 'time' : 'times'}` : '';
+  return `acknowledged by ${byName(ack?.by)} until ${when(ack?.until, now)}${renewed}${note}`;
 }
 
 // A failed job with an active ack still reads `failed`; the server never rewrites

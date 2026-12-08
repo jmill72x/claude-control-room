@@ -374,6 +374,15 @@ export function ageLine(seconds) {
   return `${Math.floor(s / 3600)} h ago`;
 }
 
+// An open card asked this long ago or more says so by its buttons (Ultron's A-L2, board
+// d54451ed): with cards that live up to 12 hours, the work may have moved on. A label,
+// never a gate: Allow and Deny stay as they are. null for a younger card.
+export const STALE_ASK_SECONDS = 30 * 60;
+export const staleAskLine = seconds => {
+  const s = Math.floor(Number(seconds));
+  return Number.isFinite(s) && s >= STALE_ASK_SECONDS ? `Asked ${ageLine(s)}: check it still applies.` : null;
+};
+
 // A span of time in words: "10 minutes", "90 minutes", "12 hours".
 const spanWords = ms => {
   const min = Math.round(ms / 60e3);
@@ -456,6 +465,14 @@ export function upsertPermission(map, p) {
 export function changedCard(err, requestId) {
   const card = err?.status === 409 && err?.body?.changed === true ? err.body.request : null;
   return card && typeof card === 'object' && card.requestId === requestId ? card : null;
+}
+// That card goes on the page only while the page's own copy is still open (Ultron's N1,
+// board e1554d4b): the answer was made before the 409 came back, so an event that closed
+// the card in the meantime (answered on another device, ended) is newer and stays.
+export function redrawChanged(map, fresh) {
+  const held = map?.get?.(fresh?.requestId);
+  if (!held || held.state !== 'open') return map;
+  return upsertPermission(map, fresh);
 }
 
 // ---- photos (§2.5) ----

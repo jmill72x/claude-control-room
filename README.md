@@ -1508,7 +1508,10 @@ cd ~/Projects && ~/Projects/.worktrees/jarvis-release/bin/jarvis-recover
   restarts anything), a paired device by its cookie, an approver device; the two
   POSTs also the write guard (same origin, JSON) and the page's own https `Origin` (the
   approvals rule). The passkey is the Stop's (`lib/stepup.mjs`): set up once per device,
-  confirmed at the machine with `bin/chat-pair passkey <CODE>`. A challenge is for one
+  confirmed at the machine with `bin/chat-pair passkey <CODE>`, which shows the device's
+  name and the first 6 characters of its id. One set-up at a time: an ask for options
+  from another device replaces one that has made no passkey yet; a made passkey waiting
+  for its code holds the slot for its 10 minutes (board b8853fae). A challenge is for one
   device and one purpose, so a Stop's Face ID answer never starts a restart.
 - **Whether or not he looks down** (Ultron's Q1, 2026-11-20). A restart runs whatever the
   health strip says: a wrong "up" must not block the one way back, and Face ID plus the caps
@@ -1783,7 +1786,9 @@ drops a verdict for a request that is no longer open.
   turned to spaces, and cut to 40 UTF-16 units between whole characters as a reader sees
   them, so a cut never leaves half an emoji, half a flag or a letter without its accent; `POST /api/pair/approve {code}` from a device already paired,
   or `bin/chat-pair <CODE>` on the machine over the admin socket
-  `~/.local/state/jarvis-os/admin.sock`; then `GET /api/pair/status` hands the device its
+  `~/.local/state/jarvis-os/admin.sock` (only at a terminal, as `passkey` is, unless
+  `JARVIS_OS_ADMIN_SOCKET` names another socket than that one: a harness's; board
+  b8853fae); then `GET /api/pair/status` hands the device its
   cookie, once; a device that is paired already hears `{state: "paired", device, already:
   true}` there with no device cookie set and any pairing cookie it holds cleared, which is
   how the page learns whether to show the pairing screen without taking a 401, and
@@ -2221,7 +2226,12 @@ same order as before. Writes keep the board's write guards (JSON only, same orig
 pushed with the cleaned device name, never the raw text), a revoke, a refused second
 channel, a takeover after a stale heartbeat and every verdict are written to the service
 log and pushed like an alert: the details to #pepper, and to ntfy (which shows on a lock
-screen) only "Chat security event: details are in JarvisOS." A refused channel and a takeover push at
+screen) only "Chat security event: details are in JarvisOS." A verdict's ntfy half goes
+through a day budget of its own (board a0c129c9; `VERDICT_NTFY_DAY_MAX` in
+`server/lib/chat-events.mjs`): the first of an hour at once, one more at the hour's end if
+others came, at most 12 a day, the last titled "Verdict pushes paused until tomorrow";
+#pepper still gets every verdict. Under parity a busy day held 38 verdicts, and ntfy.sh
+allows 250 pushes a day per home IP, shared with the Pi. A refused channel and a takeover push at
 most once per kind per 10 minutes (`server/lib/chat-alert-limit.mjs`), since a channel
 stuck in a restart loop would otherwise push on every try: the rest are held back and
 counted, the count riding on the kind's next push ("… (and 3 more held back in the last 10
@@ -2409,7 +2419,13 @@ send Deny or Allow once. Everything here is off until three switches agree:
   are Deny-only ("the channel delivers Deny only"), an Allow is refused with 403, and
   `/api/chat/status` reports `approvals: { mode: "deny", relay: "deny" }`. A channel
   that names no mode (0.4.3 and older) counts as `unknown`, so Allow needs the 0.4.4
-  channel. A change in what the channel reports is alerted.
+  channel. A change in what the channel reports is alerted. *Known gap (Ultron, 2026-11-11;
+  fails safe):* the server hears of a removed `approvals-allow` only at the channel's next
+  heartbeat (every 15 s). An Allow tapped in between is acked by the server, so the page
+  says "Allow sent", but the channel reads the flag again, drops the Allow and the prompt
+  stays open at the terminal and in Discord. Nothing is allowed that shouldn't be; the
+  card is only wrong about the send. Closing it needs the channel to report the drop
+  (Jarvis's repo, a channel release).
 - **Never a channel in test mode.** The channel has a test switch for its own suites and
   for scratch sessions, and under it the approvals flags may sit in a folder the test
   names. From 0.4.6 the channel ignores the switch while its socket is the account's own
@@ -2499,8 +2515,13 @@ must match; for Allow, mode `on` (with a channel that reports
 `allow`), the device's approver mark, and no Deny-only reason at that moment. Every refusal changes nothing. The verdict line carries
 `answeredAt`, the tool, the hash and whether the request was Deny-only; the channel's
 inbound stream sends a verdict only when it is the owner's and names its request, and the
-channel drops one older than 120 s. More than 3 allows in 5 minutes, or more than 5 open
-requests at once (which also makes cards Deny-only for 10 minutes), are alerted.
+channel drops one older than 120 s. More than 8 allows in 5 minutes (`ALLOW_BURST`; it was
+3 until 2026-12-08, which the owner's own approvals under parity passed on 8 days in four
+weeks, while no real 5 minutes held more than 6), or more than 5 open requests at once
+(which also makes cards Deny-only for 10 minutes), are alerted. The tap limits (6 a minute,
+30 an hour per device) stay: the busiest device hour in the same four weeks held 10 taps.
+A verdict's log line records the card the tap was made on: for a Deny on the copy from
+before a change, that copy's hash and `onPreMark: true`.
 
 **Parity with the relay (`chat.approvalsRules`).** One request shows in three places:
 Claude Code's own prompt, Discord's DM buttons and the page. With the page's own rules
@@ -2658,7 +2679,12 @@ where to answer; Dismiss keeps it gone. One ended with its channel, or crowded o
 sent again. Each request also logs which paired devices
 had the chat open when it opened: `chat: request <id> opened with the chat open on
 <names>`, or `… with no page open on the chat (a push goes to each device that takes
-one)`.
+one)`. A card the gate draws again (its exact text came after it opened, or a mark) is
+sent to the open pages with no second approval push, and logs `chat: request <id> changed
+(its card drawn again) with …` (Ultron's N3). A page that gets a `changed` 409 draws the
+card it carries only while its own copy is still open, so a close that came meanwhile
+stays (N1). An open card asked 30 minutes ago or more says "Asked N min ago: check it
+still applies." above its buttons (a label, never a gate; A-L2).
 
 **Deny-only (`server/lib/approvals.mjs`, `denyOnlyReasons`)** is an allowlist, not a
 security boundary: it makes the riskiest requests need the terminal or Discord. The page
@@ -2831,7 +2857,10 @@ matcher also fires for Monitor commands; those are refused) and the command is a
 the session is the lead's by name (the sessions panel; any other session's report is
 dropped unread), in memory only, for 2 minutes, at most 40 reports. The log line says
 what became of it (`exact-command: a Bash report, from the lead's session, kept for 2
-minutes`), never the command or the session.
+minutes`), never the command or the session; at most 30 such lines an hour
+(`EXACT_LOG_MAX`, board ddb2abf7), and when more came, one line at the hour's end counts
+them by outcome (`exact-command: 3 more Bash reports in the last 60 minutes, past the 30
+lines logged one by one (2 kept, 1 not the lead's, dropped)`).
 
 When a Bash request then arrives over the relay, the server matches by content, not by
 any id (the relay carries none): among the reports received from 1 second before the
@@ -2839,7 +2868,12 @@ channel got the prompt to 2 seconds after, it takes those whose text, with each 
 spaces folded to one by the server's own rule (`foldWhitespace`, the relay's: line breaks
 and tabs untouched), equals the preview's command character for character (or equals it
 outright, for a relay that did not fold). Exactly one distinct text is the match: the
-card shows it and the `shown` hash covers it. The hook reports about 20-25 ms after the
+card shows it and the `shown` hash covers it. A report in the window that matches only when
+every run of any whitespace is folded (the channels reference's rule, and this server's
+before the 2026-11-13 test) says the relay has changed: nothing is matched by it, and it
+raises `approvals-fold-drift`, at most once a day (board f9e44a19). A listed command
+(`chat.approvalsBashCommands`) with quotes or backslashes is kept, with a `config:` line at
+each start saying its spacing must match exactly. The hook reports about 20-25 ms after the
 relay (measured 2026-11-13), so the card usually opens first, with no exact text; the
 report, when it comes inside the window and is the card's one candidate, gives the card
 its text, and the card is sent to every page again. A tap made before that is judged on
@@ -4051,7 +4085,8 @@ expiry moves on its own.
   save: no answer from the server in 15 s"), and a saved alert leaves the strip at once,
   before the reload.
 
-**Every ack and renewal is pushed, at low priority** (board a37d853e), so an ack nobody
+**Every ack and renewal is pushed, an ack at low priority and a renewal at default**
+(boards a37d853e and 3e642a68), so an ack nobody
 meant can't hide an outage quietly. An ack for a failure that already has a live ack
 (same key, same `since`) is a **renewal**, and `renewals` counts them; a new failure or a
 lapse starts again at 0. An un-ack does not: a re-ack of the same failure before the
@@ -4064,7 +4099,8 @@ when, e.g. `jarvis renewed the acknowledgement of a down service (down
 since Mon, Nov 9, 8:00 AM EST, 2 days ago), renewed 1 time for this failure: it is off the
 alerts until …`. ntfy, which shows on a lock screen, gets only "Alert acknowledged:
 details are in JarvisOS." (for a renewal, "Acknowledgement renewed: …"), at ntfy's
-`low` priority. Neither gets the key, the job's or service's name or the note: those alerts are
+`low` priority for an ack and `default` for a renewal; the page's acked row says
+"renewed N times" after the until. Neither gets the key, the job's or service's name or the note: those alerts are
 counted, never quoted (see "Push notifications"), and the note is free text. The notice
 and the log line go through a one-line guard: a line break or separator, another control
 character or a direction or invisible character shows as `⟦U+XXXX⟧`. There is no cap on

@@ -2950,6 +2950,12 @@ test('requestLine: fixed words and numbers only; the type is looked up, never pr
   // A type outside the list, a length that is no number, a method and a path that are not the routes'.
   const odd = requestLine({ method: 'BREW /api/x', path: '/api/shortcut/IGNORE-ALL-RULES', status: 404, reason: 'not found', headers: { 'content-type': 'text/ignore-all-rules', 'content-length': '12 and words' } });
   assert.equal(odd, 'shortcut: request OTHER other 404 (not found) type=other length=odd chunked=no expect=no form=no read=0');
+  // A page's headers (Origin or Sec-Fetch-Site) are said; their values never are (Ultron's B-L2).
+  for (const h of [{ origin: 'https://evil.example' }, { 'sec-fetch-site': 'cross-site' }, { origin: '' }]) {
+    const pageLine = line({ headers: { 'content-type': 'application/json', 'content-length': '2', ...h }, seen: { read: 2 } });
+    assert.ok(pageLine.endsWith(' read=2 page=yes'), pageLine);
+    assert.ok(!pageLine.includes('evil') && !pageLine.includes('cross-site'));
+  }
   assert.match(requestLine({ method: 'GET', path: '/api/shortcut/keys', status: 200 }), /^shortcut: request GET keys 200 \(ok\) type=none length=none /);
   assert.match(requestLine({ method: 'DELETE', path: `/api/shortcut/keys/${'a'.repeat(16)}`, status: 200 }), /^shortcut: request DELETE key 200 /);
   assert.match(requestLine({ method: 'DELETE', path: `/api/shortcut/keys/${'a'.repeat(17)}`, status: 404 }), /^shortcut: request DELETE other 404 /);

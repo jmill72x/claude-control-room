@@ -255,6 +255,21 @@ test('a permission request pushes "Jarvis needs an approval", urgent, to every d
   } finally { await t.close(); }
 });
 
+test('a card drawn again (an exact text came, or a mark) pushes nothing more, even past the 15 s window (Ultron\'s N3)', async () => {
+  const t = await pushEnv();
+  try {
+    const phone = await t.device('phone');
+    await t.env.store.openPermission({ requestId: 'abcde', tool: 'Bash', description: 'd', inputPreview: '{"command":"pwd"}' });
+    await t.svc.idle();
+    assert.equal(t.opened(phone).length, 1);
+    await t.advance(APPROVAL_REPEAT_MS + SEC);
+    assert.equal(t.env.store.redrawPermission(t.env.store.permission('abcde')), true);
+    await t.svc.idle();
+    await t.advance(APPROVAL_REPEAT_MS + SEC);
+    assert.equal(t.opened(phone).length, 1, 'the change is drawn on open pages only');
+  } finally { await t.close(); }
+});
+
 test('a request the page cannot answer (late on arrival, or a repeated id) pushes nothing', async () => {
   const t = await pushEnv();
   try {

@@ -479,7 +479,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       if (p.state === 'open' && at - p.relayedAt >= p.windowMs) endPermission(p, 'timeout');
       else if (p.state === 'open' && gone) endPermission(p, 'channel');
       // A closed request drops its exact command at the next look (any read prunes).
-      if (p.state !== 'open') { p.exact = null; p.exactWas = null; p.exactGained = false; }
+      // Its parity note too (board be4953e0): nothing is answered on a closed card.
+      if (p.state !== 'open') { p.exact = null; p.exactWas = null; p.exactGained = false; p.exactNote = null; }
       if (at - p.openedAt >= PREVIEW_TTL_MS) p.inputPreview = null;
       if (at - p.openedAt >= 7 * DAY) forget(uid, p);
     }
@@ -747,12 +748,17 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     // A Deny counts (Ultron's L2: Deny always works); an Allow is refused as `changed`,
     // with the request, so the route sends the page the card as it is now and doesn't
     // count the tap as a refusal (L1). Any other hash is a plain refusal.
+    // The verdict line records the card the tap was made on (Ultron's N2, board e1554d4b):
+    // for a Deny on an earlier copy, that copy's hash and `onPreMark`, not the card as it
+    // is now, which the tapper never saw.
+    let tapped = hash;
     if ((requireShown || shown !== null) && shown !== hash) {
       const earlier = [];
       if (typeof p.exactWas === 'string') earlier.push(shownHash(p.tool, p.description, p.inputPreview, p.exactWas));
       if (p.exactGained === true) earlier.push(shownHash(p.tool, p.description, p.inputPreview));
       if (!earlier.includes(shown)) return { ok: false, status: 409, error: 'the request changed; reload' };
       if (behavior !== 'deny') return { ok: false, status: 409, error: 'the request changed; reload', changed: true, request: p };
+      tapped = shown;
     }
     if (behavior === 'allow') {
       const why = allowProblem(p);
@@ -761,7 +767,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     p.state = behavior === 'allow' ? 'allowed' : 'denied';
     p.answeredBy = typeof by === 'string' ? by.slice(0, 40) : null;
     p.answeredAt = now();
-    await append({ from: 'jeff', kind: 'verdict', text: behavior, replyTo: p.messageId, device: p.answeredBy, meta: { requestId, behavior, answeredAt: p.answeredAt, tool: p.tool, shown: hash, denyOnly: p.denyOnly.length > 0 } });
+    await append({ from: 'jeff', kind: 'verdict', text: behavior, replyTo: p.messageId, device: p.answeredBy, meta: { requestId, behavior, answeredAt: p.answeredAt, tool: p.tool, shown: tapped, ...(tapped !== hash ? { onPreMark: true } : {}), denyOnly: p.denyOnly.length > 0 } });
     emit({ type: 'permission-closed', request: p });
     permChanged();
     return { ok: true, request: p };
@@ -774,7 +780,9 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // to come (no message yet: that send carries the change).
   const redrawPermission = p => {
     if (!p || p.state !== 'open' || findPermission(p.requestId) !== p || p.messageId === null) return false;
-    emit({ type: 'permission', request: p });
+    // `redraw`: the same request again, not a new one (Ultron's N3): no second approval
+    // push (chat-push.mjs), and the log says changed, not opened (chat-routes.mjs).
+    emit({ type: 'permission', request: p, redraw: true });
     return true;
   };
   // What a page gets when its stream opens: the open requests, and those that timed

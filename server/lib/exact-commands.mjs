@@ -28,6 +28,26 @@ export const EXACT_MAX_CHARS = 4000;
 // flood must not push the real text out and leave a forged copy alone in the window.
 export const EXACT_KEEP = 40;
 
+// The service log's line for each report (routes.mjs): what became of it, never the
+// command. At most EXACT_LOG_MAX of them an hour (lib/line-cap.mjs, Ultron's 11-11 low,
+// board ddb2abf7): a person answers prompts at a person's pace, so past that the hook
+// or a loop is misbehaving, and the rest are counted into one line at the hour's end.
+export const EXACT_LOG_MAX = 30;
+const EXACT_OUTCOME_WORDS = Object.freeze({
+  kept: 'from the lead\'s session, kept for 2 minutes',
+  other: 'not from the lead\'s session, dropped',
+  off: 'dropped (approvals for Bash are not in "exact" mode)'
+});
+const outcomeOf = took => (took === 'kept' || took === 'other' ? took : 'off');
+export const exactLogLine = took => `exact-command: a Bash report, ${EXACT_OUTCOME_WORDS[outcomeOf(took)]}`;
+export const exactOutcome = outcomeOf;
+const SHORT_OUTCOME = Object.freeze({ kept: 'kept', other: 'not the lead\'s, dropped', off: 'dropped, not in "exact" mode' });
+export const exactHeldLine = (counts, windowMs) => {
+  const parts = Object.entries(counts).map(([k, n]) => `${n} ${SHORT_OUTCOME[k] ?? k}`);
+  const total = Object.values(counts).reduce((a, n) => a + n, 0);
+  return `exact-command: ${total} more Bash ${total === 1 ? 'report' : 'reports'} in the last ${Math.round(windowMs / 60e3)} minutes, past the ${EXACT_LOG_MAX} lines logged one by one (${parts.join(', ')})`;
+};
+
 const SESSION_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const fail = error => ({ ok: false, error });
@@ -37,6 +57,12 @@ const fail = error => ({ ok: false, error });
 // must give what Claude Code's relay gives for the same text, or nothing matches (which
 // is the safe side); the scratch test (design 9.2, bin/exact-hook-check.mjs) checks.
 export const foldWhitespace = s => String(s ?? '').replace(/ {2,}/g, ' ');
+// The fold the channels reference describes, and this server used until the scratch test
+// of 2026-11-13: every run of any whitespace to one space. A report that matches a preview
+// only under this fold says the relay has changed to it (a Claude Code update; Ultron's
+// L4, board f9e44a19): no Bash card then gains its exact text, so it is alerted
+// (`drift`, below), never used to match.
+export const oldFoldWhitespace = s => String(s ?? '').replace(/\s+/gu, ' ');
 
 // Text the card can show in full: printable ASCII, line breaks and tabs, nothing else
 // (no carriage return, no other control, nothing a disk or a font could fold).
@@ -98,17 +124,24 @@ export function createExactCommands({ now = () => Date.now() } = {}) {
       if (typeof previewCommand !== 'string' || !Number.isFinite(relayedAt)) return { texts, unusable, conflict: false, evicted: false };
       const all = [];
       let anyUnusable = false;
+      let drift = false;
       for (const e of list) {
-        if (!matches(e, previewCommand)) continue;
+        const inWindow = e.at >= relayedAt - EXACT_WINDOW_BEFORE_MS && e.at <= relayedAt + EXACT_WINDOW_AFTER_MS;
+        if (!matches(e, previewCommand)) {
+          // Only the old fold makes it match: the relay may have changed (oldFoldWhitespace).
+          if (inWindow && oldFoldWhitespace(e.text) === previewCommand) drift = true;
+          continue;
+        }
         if (!e.usable) anyUnusable = true;
         else if (!all.includes(e.text)) all.push(e.text);
-        if (e.at < relayedAt - EXACT_WINDOW_BEFORE_MS || e.at > relayedAt + EXACT_WINDOW_AFTER_MS) continue;
+        if (!inWindow) continue;
         if (!e.usable) unusable = true;
         else if (!texts.includes(e.text)) texts.push(e.text);
       }
       const matched = texts.length > 0 || unusable;
       const dropped = matched && evicted();
-      return { texts, unusable, conflict: matched && (dropped || all.length + (anyUnusable ? 1 : 0) > 1), evicted: dropped };
+      // `drift: true` only when nothing matched (the shape is otherwise as before).
+      return { texts, unusable, conflict: matched && (dropped || all.length + (anyUnusable ? 1 : 0) > 1), evicted: dropped, ...(drift && !matched ? { drift: true } : {}) };
     },
     disputes(previewCommand, exact) {
       prune();

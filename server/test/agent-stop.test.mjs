@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { join } from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises';
 import { makeChatEnv } from './helpers/chat-env.mjs';
 import { createStepUp, deviceEvent, CHALLENGE_TTL_MS, REGISTER_TTL_MS } from '../lib/stepup.mjs';
 import { spawnSync } from 'node:child_process';
@@ -306,7 +306,8 @@ test('Ultron 11-13: a waiting set-up blocks a new one and shows no code; the nam
     const st = await env.call({ path: '/api/stepup/status', headers: { host: HOST, cookie: dev.cookie } });
     assert.deepEqual(st.json, { passkey: false, pending: true, pendingUntil: env.clock.t + REGISTER_TTL_MS });
     assert.equal(st.text.includes(made.json.code), false);
-    assert.deepEqual(Object.keys(env.stepUp.pendingInfo()).sort(), ['at', 'expiresAt', 'name']);
+    assert.deepEqual(Object.keys(env.stepUp.pendingInfo()).sort(), ['at', 'expiresAt', 'id', 'name']);
+    assert.equal(env.stepUp.pendingInfo().id, dev.id.slice(0, 6), 'the short id tells two devices with one name apart');
     // M1: the device name typed back; a wrong one is a wrong try.
     assert.equal((await env.stepUp.confirm(made.json.code, { isApprover })).status, 400, 'no name');
     assert.equal((await env.stepUp.confirm(made.json.code, { isApprover, name: 'iPad' })).status, 400);
@@ -323,6 +324,32 @@ test('Ultron 11-13: a waiting set-up blocks a new one and shows no code; the nam
     assert.equal(deviceEvent(env.stepUp, { kind: 'paired', device: { id: dev.id } }), null);
     assert.equal(await deviceEvent(env.stepUp, { kind: 'approver-changed', device: { id: dev.id }, on: false }), 1);
     assert.equal(env.stepUp.has(dev.id), false);
+  } finally { await env.close(); }
+});
+
+test('the set-up slot: an ask for options holds nothing from another device; a made passkey waiting for its code does (board b8853fae)', async () => {
+  const env = await setup();
+  try {
+    const phone = await env.approver('iPhone');
+    const pad = await env.approver('iPad');
+    const auth = authenticator();
+    const options = dev => env.post('/api/stepup/register/options', dev.cookie);
+    // The phone keeps asking for options and never makes a passkey: the pad still gets its turn.
+    assert.equal((await options(phone)).status, 200);
+    env.clock.t += 60e3;
+    assert.equal((await options(phone)).status, 200);
+    const padStart = await options(pad);
+    assert.equal(padStart.status, 200, 'the phone held nothing');
+    // The phone's half-done set-up is gone: its passkey made now is refused, start again.
+    const late = await env.post('/api/stepup/register', phone.cookie, auth.create({ challenge: (await options(pad)).json.publicKey.challenge }));
+    assert.equal(late.status, 409);
+    // The pad makes its passkey: now that waits for its code, and the phone waits it out.
+    const made = await env.post('/api/stepup/register', pad.cookie, auth.create({ challenge: (await options(pad)).json.publicKey.challenge }));
+    assert.equal(made.status, 200);
+    const blocked = await options(phone);
+    assert.equal(blocked.status, 409);
+    assert.match(blocked.json.error, /another device's Face ID set-up is waiting for its code/);
+    assert.equal(env.stepUp.pendingInfo().id, pad.id.slice(0, 6));
   } finally { await env.close(); }
 });
 
@@ -350,4 +377,29 @@ test('server.mjs hands every device event to deviceEvent; chat-pair passkey refu
   const r = spawnSync(process.execPath, [new URL('../../bin/chat-pair', import.meta.url).pathname, 'passkey', 'ABCDEF'], { input: '', encoding: 'utf8', env: { PATH: process.env.PATH, JARVIS_OS_ADMIN_SOCKET: '/nonexistent.sock' } });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /only at a terminal/);
+});
+
+test('chat-pair <CODE> on the live admin socket refuses without a TTY; a harness socket elsewhere may approve (board b8853fae)', async () => {
+  const bin = new URL('../../bin/chat-pair', import.meta.url).pathname;
+  const home = await mkdtemp(join('/tmp', 'cp-'));
+  try {
+    const state = join(home, '.local', 'state', 'jarvis-os');
+    await mkdir(state, { recursive: true });
+    const live = join(state, 'admin.sock');
+    await writeFile(live, '');
+    await symlink(live, join(home, 'link.sock'));
+    const run = (args, sock) => spawnSync(process.execPath, [bin, ...args], { input: '', encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, ...(sock ? { JARVIS_OS_ADMIN_SOCKET: sock } : {}) } });
+    for (const sock of [undefined, live, join(home, 'link.sock')]) {
+      const r = run(['ABCDEF'], sock);
+      assert.equal(r.status, 2, String(sock));
+      assert.match(r.stderr, /chat-pair <CODE> runs only at a terminal/, String(sock));
+    }
+    // Another socket (a harness's): past the gate, to the connection (none here: exit 2, its own words).
+    const elsewhere = run(['ABCDEF'], join(home, 'harness.sock'));
+    assert.equal(elsewhere.status, 2);
+    assert.match(elsewhere.stderr, /could not reach the JarvisOS server's admin socket/);
+    // The other subcommands are not gated by it (passkey has its own TTY rule).
+    assert.match(run(['--devices']).stderr, /could not reach/);
+    assert.match(run(['approver', 'phone', 'on']).stderr, /could not reach/);
+  } finally { await rm(home, { recursive: true, force: true }); }
 });

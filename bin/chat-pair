@@ -29,11 +29,29 @@
 // Talks to the Control Room over its admin socket (JARVIS_OS_ADMIN_SOCKET, default
 // ~/.local/state/jarvis-os/admin.sock, 0600). Exit 0 on success, 1 on a refusal, 2
 // on a usage or connection problem.
+//
+// Approving a pairing code (`chat-pair <CODE>`) on the live server runs only at a
+// terminal, like `passkey` (Ultron's 11-14 re-read, board b8853fae): a paired device reads
+// the chat and its cards, and any process of this user can reach the admin socket, so a
+// person types it. A harness's own admin socket (JARVIS_OS_ADMIN_SOCKET naming another
+// file than the live one, by device and inode, so a link to it counts as the live one)
+// may approve without a terminal.
 import { request } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { statSync } from 'node:fs';
 
-const socketPath = process.env.JARVIS_OS_ADMIN_SOCKET || join(homedir(), '.local', 'state', 'jarvis-os', 'admin.sock');
+const liveSocket = join(homedir(), '.local', 'state', 'jarvis-os', 'admin.sock');
+const socketPath = process.env.JARVIS_OS_ADMIN_SOCKET || liveSocket;
+const sameFile = (a, b) => {
+  if (a === b) return true;
+  try {
+    const x = statSync(a, { bigint: true }), y = statSync(b, { bigint: true });
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch { return false; }
+};
+const onLive = sameFile(socketPath, liveSocket);
+const atTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const arg = process.argv[2];
 if (!arg || arg === '-h' || arg === '--help') {
   console.error('usage: chat-pair <CODE> | --devices | approver <device> on|off | passkey <CODE> | shortcut-code <name> | shortcuts | shortcut-revoke <key>');
@@ -49,6 +67,11 @@ if (arg === 'passkey' && process.argv.length !== 4) {
 }
 if (arg === 'passkey' && !(process.stdin.isTTY && process.stdout.isTTY)) {
   console.error('chat-pair passkey runs only at a terminal (an interactive TTY): Jeff types it himself, never a script or an agent');
+  process.exit(2);
+}
+const SUBCOMMANDS = new Set(['--devices', 'approver', 'passkey', 'shortcut-code', 'shortcuts', 'shortcut-revoke']);
+if (!SUBCOMMANDS.has(arg) && onLive && !atTerminal) {
+  console.error('chat-pair <CODE> runs only at a terminal (an interactive TTY) on the live server: Jeff types it himself, never a script or an agent');
   process.exit(2);
 }
 if (arg === 'approver' && (process.argv.length !== 5 || !['on', 'off'].includes(process.argv[4]))) {
@@ -98,7 +121,9 @@ try {
     if (seen.status !== 200) { console.error(seen.status === 404 ? 'this server has no Face ID for stops (an older build)' : seen.body.error ?? `HTTP ${seen.status}`); process.exit(1); }
     const p = seen.body.pending;
     if (!p) { console.error('no Face ID set-up is waiting'); process.exit(1); }
-    console.log(`Face ID set-up waiting: device "${String(p.name).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')}", made ${new Date(p.at).toISOString()}, expires ${new Date(p.expiresAt).toISOString()}`);
+    // The short id tells two devices with one name apart (chat-pair --devices lists the whole ids).
+    const shortId = typeof p.id === 'string' && /^[0-9a-f]{1,16}$/.test(p.id) ? ` (id ${p.id}…)` : '';
+    console.log(`Face ID set-up waiting: device "${String(p.name).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')}"${shortId}, made ${new Date(p.at).toISOString()}, expires ${new Date(p.expiresAt).toISOString()}`);
     const { createInterface } = await import('node:readline/promises');
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     const typed = await rl.question('Type that device name to confirm (anything else cancels): ');

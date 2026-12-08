@@ -11,8 +11,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { oneLine, chatEventLine, createChatEventHandler, ALERTED_KINDS, LINE_MAX, CHAT_NTFY_TITLE } from '../lib/chat-events.mjs';
-import { ntfyNote } from '../lib/ntfy-note.mjs';
+import { oneLine, chatEventLine, createChatEventHandler, ALERTED_KINDS, LINE_MAX, CHAT_NTFY_TITLE, VERDICT_NTFY_DAY_MAX } from '../lib/chat-events.mjs';
+import { ntfyNote, NTFY } from '../lib/ntfy-note.mjs';
 import { createApprovals, shownHash } from '../lib/approvals.mjs';
 import { createChatStore } from '../lib/chat-store.mjs';
 import { createDeviceStore, COOKIE_NAME, PAIR_COOKIE_NAME } from '../lib/chat-devices.mjs';
@@ -107,6 +107,46 @@ test('the handler logs every event as one `chat:` line and pushes the alerted on
   for (let i = 0; i < 10; i++) await c.handle({ kind: 'verdict', behavior: 'denied', device: 'phone', tool: 'Read' });
   assert.equal(c.sent.length, 12);
   assert.deepEqual(c.errors, []);
+});
+
+test('a verdict, with the two halves given: #pepper each time with its words, ntfy through the day budget (board a0c129c9)', async () => {
+  const h = { logs: [], errors: [], sent: [], pepper: [], ntfy: [], timers: [], t: 1794380000000 };
+  const handle = createChatEventHandler({
+    send: async m => { h.sent.push(m); },
+    sendPepper: async m => { h.pepper.push(m); },
+    sendNtfy: async push => { h.ntfy.push(push); },
+    log: l => h.logs.push(l),
+    logError: (...a) => h.errors.push(a.join(' ')),
+    clock: () => h.t,
+    setTimer: (fn, ms) => { h.timers.push({ fn, at: h.t + ms }); },
+    dayOf: ms => Math.floor(ms / 86400e3)
+  });
+  const verdict = { kind: 'verdict', behavior: 'allowed', device: 'phone', tool: 'Bash' };
+  for (let i = 0; i < 5; i++) await handle(verdict);
+  assert.equal(h.pepper.length, 5, '#pepper gets every verdict');
+  assert.ok(h.pepper.every(m => m === 'a permission was allowed from phone (Bash)'));
+  assert.deepEqual(h.ntfy, [{ ntfyTitle: CHAT_NTFY_TITLE, priority: 'default' }], 'ntfy: the first of the hour at once, the rest held');
+  assert.deepEqual(h.sent, [], 'not through the both-channels send');
+  // The hour's end: one more for the four held.
+  h.t += 3600e3;
+  for (const x of h.timers.splice(0)) if (x.at <= h.t) await x.fn();
+  assert.equal(h.ntfy.length, 2);
+  // Every other alerted kind still goes through `send`, both channels at once.
+  await handle({ kind: 'revoked', device: { name: 'phone' } });
+  assert.equal(h.sent.length, 1);
+  assert.deepEqual(h.errors, []);
+  assert.equal(ntfyNote(NTFY.verdictPaused), 'Verdict pushes paused until tomorrow: details are in JarvisOS.');
+});
+
+test('the verdict budget\'s count and last title, on a fixed day', async () => {
+  const ntfy = [];
+  let t = 0;
+  const handle = createChatEventHandler({ send: async () => {}, sendPepper: async () => {}, sendNtfy: async p => { ntfy.push(p); }, log: () => {}, logError: () => {}, clock: () => t, setTimer: () => {}, dayOf: () => 'one day' });
+  // Each verdict an hour and a minute apart: each finds its window over and pushes.
+  for (let i = 0; i < VERDICT_NTFY_DAY_MAX + 5; i++) { await handle({ kind: 'verdict', behavior: 'denied' }); t += 3660e3; }
+  assert.equal(ntfy.length, VERDICT_NTFY_DAY_MAX);
+  assert.equal(ntfy.at(-1).ntfyTitle, NTFY.verdictPaused);
+  assert.ok(ntfy.slice(0, -1).every(p => p.ntfyTitle === CHAT_NTFY_TITLE));
 });
 
 test('a refused channel pushes once per window (lib/chat-alert-limit.mjs), and the held-back one is logged', async () => {

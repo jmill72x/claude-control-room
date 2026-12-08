@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { getTopic, publish, publishDiscord, runPoster, sendAlert, sendAckPepper, sendAckNtfy, entryAlert, DISCORD_POSTER } from '../notify.mjs';
+import { readFile } from 'node:fs/promises';
+import { getTopic, publish, publishDiscord, runPoster, sendAlert, sendFeedAlert, sendAckPepper, sendAckNtfy, entryAlert, DISCORD_POSTER } from '../notify.mjs';
 import { NTFY, NTFY_FALLBACK } from '../lib/ntfy-note.mjs';
 
 // No test here may touch the real network or the real Keychain — `run` and
@@ -321,4 +322,18 @@ test('sendAckNtfy: the notice\'s ntfy title, never its message, goes to ntfy at 
   const ok = await sendAckNtfy({ ntfyTitle: NTFY.ack, priority: 'low' }, { topic: async () => 't', ntfy: async () => ({ sent: true, reason: null }), logError: e => errors.push(e) });
   assert.equal(ok.sent, true);
   assert.equal(errors.length, 1);
+  // The page's verdicts use it too, with their own word in the line (board a0c129c9).
+  await sendAckNtfy({ ntfyTitle: NTFY.chat, priority: 'default' }, { topic: async () => 'secret-topic', ntfy, logError: e => errors.push(e), label: 'chat' });
+  assert.equal(errors.at(-1), 'chat: the ntfy notice was not sent (request failed)');
+});
+
+test('sendFeedAlert: the #pepper half alone, its refusal logged as sendAlert logs it, and no ntfy at all', async () => {
+  const posts = [], errors = [];
+  const r = await sendFeedAlert({ title: 'JarvisOS', message: 'a permission was allowed from phone (Bash)', discord: async p => { posts.push(p); return { sent: false, reason: 'discord-post exited 3' }; }, logError: e => errors.push(e) });
+  assert.deepEqual(posts, [{ title: 'JarvisOS', message: 'a permission was allowed from phone (Bash)', feed: 'pepper' }]);
+  assert.equal(r.sent, false);
+  assert.deepEqual(errors, ['push: the #pepper copy of an alert was not sent (discord-post exited 3: Discord or the network failed)']);
+  // And server.mjs hands both halves to the chat's events.
+  const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(src, /sendPepper: message => sendFeedAlert\(\{ title: 'JarvisOS', message \}\),\s*sendNtfy: push => sendAckNtfy\(push, \{ label: 'chat' \}\)/);
 });
