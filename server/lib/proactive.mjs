@@ -49,7 +49,8 @@ export const BOARD_MISSES_SAID = 3;
 // no longer coalesces heads-ups anyway, so only an event that exists is sent.
 export const SENT_STATUSES = Object.freeze(['made']);
 // How long the idle wake-up may be held as `sessions-partial` before the lead gets one
-// heads-up that says so (idleStep, tellPartial; Ultron's 12-07 re-read of L1, his (a)).
+// heads-up that says so, counted from the last live run (idleStep, tellPartial; Ultron's
+// 12-07 re-read of L1, his (a); his 12-08 L1).
 export const PARTIAL_TELL_MS = 2 * HOUR;
 
 const OPEN_LANES = new Set(['idea', 'doing']);
@@ -687,32 +688,55 @@ export function createProactive({
     if (!idleSettings.on) return { state: 'off' };
     const r = await idleRule(now);
     if (HELD_STATES.includes(r.state)) holdFor(r.state === 'waiting' ? { state: 'waiting', nextAt: r.nextAt, unanswered: r.unanswered, reset: Boolean(r.reset), now } : r.found ?? r, now);
-    if (r.state === 'sessions-partial') await tellPartial(now);
+    if (r.state === 'running') partialRun();
+    if (r.state === 'sessions-partial') {
+      partialFrom ??= now;
+      await tellPartial(now);
+    }
     return r.found ? { state: r.state } : r;
   }
 
   // A folder that can never be listed holds the wake-up as `sessions-partial` for good, and
   // only the service log said so (Ultron's 12-07 re-read of L1; Jarvis picked his (a)).
-  // Once a spell of it (`held`, holdFor: from when the reason was first seen; a run or a
-  // one-pass flip between does not end it) has lasted PARTIAL_TELL_MS, the lead gets one
-  // heads-up event (lib/events.mjs, idlePartial), on a pass that finds it again. Once a
-  // spell: a new spell (another reason in between, or a wake-up offered) may tell again.
-  // Not made (the kill switch, quiet hours, the module's own spacing, a store that refuses
-  // it): asked again each pass, and said in the log once a status.
+  // Once it has held PARTIAL_TELL_MS with no run live, the lead gets one heads-up event
+  // (lib/events.mjs, idlePartial), on a pass that finds it again. The count starts at the
+  // later of the spell's start (`held`, holdFor: from when the reason was first seen; a
+  // one-pass flip between does not end it) and `partialFrom`, the first sessions-partial
+  // pass since the last pass that found a run live (Ultron's 12-08 L1 on §84): a run
+  // between doesn't end the held spell, and counting from the spell's start told the lead
+  // "held 2 h" one pass after a long run ended, when the wake-up had been held a few
+  // minutes. A run also opens a new count's one heads-up (`told` is cleared), so a read
+  // still partial 2 h after the run tells again. Once a count: a new spell (another reason
+  // in between, or a wake-up offered) may tell again too. Not made (the kill switch, quiet
+  // hours, the module's own spacing, a store that refuses it): asked again each pass, and
+  // said in the log once a status.
+  let partialFrom = null;
+  // `told` and `toldStatus` are read only on a sessions-partial spell (tellPartial), so a
+  // run clears them on whatever spell holds; another reason's spell never reads them.
+  function partialRun() {
+    partialFrom = null;
+    if (held) {
+      held.told = false;
+      held.toldStatus = null;
+    }
+  }
   async function tellPartial(now) {
-    if (held?.reason !== 'sessions-partial' || held.told === true || now - held.since < PARTIAL_TELL_MS) return;
+    if (held?.reason !== 'sessions-partial' || held.told === true) return;
+    // idleStep set `partialFrom` on this pass if no earlier one had.
+    const from = Math.max(held.since, partialFrom);
+    if (now - from < PARTIAL_TELL_MS) return;
     const ev = events();
     if (!ev || typeof ev.idlePartial !== 'function') return;
     let status;
     try {
-      const r = await ev.idlePartial({ since: held.since }, { nights: !idleSettings.quietHours });
+      const r = await ev.idlePartial({ since: from }, { nights: !idleSettings.quietHours });
       status = typeof r?.status === 'string' ? r.status : 'unknown';
     } catch (err) {
       status = `error, ${err?.code ?? err?.name ?? 'error'}`;
     }
     if (SENT_STATUSES.includes(status)) {
       held.told = true;
-      log(`proactive: the idle wake-up has been held (sessions-partial) ${spanWords(now - held.since)}; a heads-up to the lead's event (${status})`);
+      log(`proactive: the idle wake-up has been held (sessions-partial) ${spanWords(now - from)}; a heads-up to the lead's event (${status})`);
     } else if (held.toldStatus !== status) {
       held.toldStatus = status;
       log(`proactive: the heads-up that the idle wake-up is held (sessions-partial) was not sent (${status}); offered again each pass`);

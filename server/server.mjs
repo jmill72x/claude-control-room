@@ -219,13 +219,15 @@ if (missed.catalogProblem()) console.error(`heal: loop 2's catalog entries were 
 // a tap acts: the catalog's `kickstart -k` on config's self target, which must be the job
 // launchd started this process as. The checkout is read through git-read (toPush.gitRead,
 // vetted above), never git itself, and the new process checks the restart it comes from.
-// It reads heal-off itself too (`killed`), only to tell the owner's switch from a heals
-// problem when a tap's restart is called off (Ultron's 12-07 re-read of L3).
+// It reads heal-off itself too (`killed`, the switch's `.read`: whether the file is there
+// or could not be read), only to tell the owner's switch from a heals problem when a tap's
+// restart is called off (Ultron's 12-07 re-read of L3; his 12-08 L2: an unreadable file
+// is no switch of the owner's).
 const restartLoop = createRestartLoop({
   settings: healSettings,
   ledger: healLedger,
   status: () => heal.status(),
-  killed: healOff,
+  killed: healOff.read,
   git: toPushSettings.gitRead ? createCheckoutReader({ gitRead: toPushSettings.gitRead, repo: join(HERE, '..') }) : null,
   launchctlPrint: runLaunchctlPrint,
   runProgram: (entry, target) => runSelfRestart(entry, target),

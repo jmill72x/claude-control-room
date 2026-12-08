@@ -8423,10 +8423,12 @@ the page reaches the phone (ntfy and #pepper are the same `sendAlert` the loops 
 **Go-live (after C&P):** one Control Room server restart, with no agent runs going. No web
 build. Nothing in config.
 
-## 84. Ultron's 12-07 re-read lows on §83 (board e62e89af; staged 2026-12-07 on `jos/idle-r3-lows-1207`, off main fdc3fb4)
+## 84. Ultron's 12-07 re-read lows on §83 (board e62e89af; merged as main 3ca7735, Ultron GO 12-07; built on `jos/idle-r3-lows-1207`; live at the next Control Room restart; his three lows on it are §85)
 
-Worktree `~/Projects/.worktrees/ccr-idle-r3-lows-1207`, `--no-track`, not committed, not
-reviewed. Four items, code and docs; nothing needs an answer from Jeff.
+Four items, code and docs; nothing needed an answer from Jeff. Three points below were
+changed by §85: a switch that throws, and a kill file that can't be read, are no longer
+the owner's switch for loop 3; a live run now starts the 2-hour count again; and a page
+that failed no longer starts the 6-hour window.
 
 - **The alert-switch page, capped per switch.** A kill file that flaps between readable
   and not started a new spell on every good read (`lib/kill-file.mjs`, `killSwitch`), and
@@ -8481,3 +8483,64 @@ the channel's `toInbound` line).
 
 **Go-live (after C&P):** one Control Room server restart, with no agent runs going (it
 also brings §82 and §83 live). No web build. Nothing in config.
+
+## 85. Ultron's three lows on §84 (board e62e89af, his 12-07 read of main 3ca7735; staged 2026-12-08 on `jos/idle-r4-lows-1208`, off main 3ca7735)
+
+Worktree `~/Projects/.worktrees/ccr-idle-r4-lows-1208`, `--no-track`, not committed, not
+reviewed. Server code, tests and docs; nothing needs an answer from Jeff.
+
+- **L1: the 2-hour heads-up counts from the last live run** (`lib/proactive.mjs`,
+  `idleStep`, `tellPartial`). A run between doesn't end the held `sessions-partial`
+  spell (the held-line rule of §82: `running` is not a held state), and the heads-up
+  counted from the spell's start, so one pass after a long run ended it could tell the
+  lead "held 2 h" when the wake-up had been held a few minutes. Now `partialFrom` is the
+  first `sessions-partial` pass since the last pass that found a run live (`running`,
+  a listed run or an unplaced live subagent), and the count runs from the later of it
+  and the held spell's start; the event's `since` and the log line's span say that
+  time. Choice: a live run also clears the spell's `told` (and the "not sent" status
+  said), so a read that is still partial 2 hours after the run tells once more. The lead
+  was working in between, and a read still partial after it is news; the events module
+  still allows one in 2 hours (`PARTIAL_GAP_MS`). Passes that are neither (another
+  reason for one pass, settling, `sessions-not-current`) don't touch the count.
+- **L2: a heal-off file that can't be read is not the owner's switch** (`lib/heal-restart.mjs`,
+  `killedNow`). Loop 3 took the runner's boolean, which reads an unreadable file
+  (EACCES, ENOTDIR, ELOOP) as on, so a tapped restart that heals then stopped was closed
+  `cleared (heals-off)` with no push, though no one put the file there. `killSwitch`'s
+  function now has `.read()`, readKillFile's `{ there, why }` from the same read (the
+  same spell lines and pages), and server.mjs gives loop 3 `healOff.read`
+  (source-pinned in `kill-files.test.mjs`). Only `why` `'file'` is the owner's; any
+  error, or a read that throws (§84 counted a throw as his), closes the tap as
+  `heals-unready` and sends the not-restarted push. A plain `true` still counts (a
+  `killFileThere`-shaped reader). `heals-unready`'s words now name "a heal-off file that
+  can't be read" among the causes. The runner itself still reads the file as on: heals
+  stay stopped, as the kill switch rule wants.
+- **L3: only a page that went starts the alert-switch window** (`lib/kill-file.mjs`,
+  `killSwitch`). `pagedAt` was set when the page was tried, so a page that failed
+  (ntfy and #pepper both down) held every spell for 6 hours behind a page nobody got.
+  Now `onError` answers whether it went (`pageSwitch` returns `sendAlert`'s
+  `{ sent }`; `true` also counts; anything else, a throw or a rejection, is not sent).
+  Sent: the window starts then, at the try's time. Not sent: the spell's page stays
+  owed, tried again on a read at least 5 minutes later (`SWITCH_PAGE_RETRY_MS`; these
+  switches can be read many times a minute, and each try is a `sendAlert` with a
+  `discord-post` child) while the file still can't be read. One line a spell says the
+  first failure (`kill switch <name>: telling the owner failed (not sent|<code>); tried
+  again on a read at least 5 min on while its file can't be read`), one more when a later
+  try goes (`paged on a later try`). A page in flight holds every other read's page; if
+  its spell ended meanwhile, a failure is logged without the retry clause (nothing is
+  owed), and a success still starts the window, so a spell that began during the flight
+  is owed its page until the window ends. A plain (non-promise) answer is taken at once.
+
+**Checked (2026-12-08):** server 2,424 of 2,424 (5 new tests, 2,419 before; existing
+tests rewritten where the behaviour changed: the "a run between" heads-up test, loop 3's
+throw row, every `onError` stub, which must now answer sent) under umask 077 and in
+`TZ=Asia/Tokyo`; web 432 of 432 (no page change). Mutation check in a scratch copy: 50
+of 50 mutants caught, three no-op baselines survived; a first run found three dead
+checks (clearing `retryAt` on a page that went, `there === true` beside `why ===
+'file'`, a reason test before clearing `told`), removed with comments, and three weak
+spots, covered by new cases (a spell ended in flight, a second spell's own failure line,
+no held line inside a retry gap). `oxlint` on the changed files: only the three
+warnings that were there before. **Not checked:** anything live (no restart); a real
+`sendAlert` failing (the tests stand in its `{ sent }` answer).
+
+**Go-live (after C&P):** one Control Room server restart, with no agent runs going (it
+also brings §82-§84 live). No web build. Nothing in config.

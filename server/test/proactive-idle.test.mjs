@@ -1022,7 +1022,9 @@ test('a sessions-partial spell of 2 h tells the lead once: one heads-up with the
   assert.equal(n.partials[0].nights, true);
 });
 
-test('a run between does not end the spell; it tells only on a pass that is partial itself', async () => {
+// Ultron's 12-08 L1 on §84: a run between doesn't end the held spell, and counting from the
+// spell's start told "held 2 h" one pass after a long run ended.
+test('a run between starts the count again: 2 h from the first partial pass after the last live run', async () => {
   const h = harness();
   h.world.sessions = PARTIAL();
   await h.p.pass();
@@ -1032,10 +1034,66 @@ test('a run between does not end the spell; it tells only on a pass that is part
   assert.equal(h.state(), 'running');
   assert.deepEqual(h.partials, [], 'not while a run is live');
   h.world.sessions = PARTIAL();
+  const back = T0 + 2 * HOUR + 15 * MIN;
+  await h.run(back + 2 * HOUR - 5 * MIN);
+  assert.equal(h.state(), 'sessions-partial');
+  assert.deepEqual(h.partials, [], 'the spell is 4 h old, but only 1 h 55 min of it with no run live');
+  assert.ok(!h.logs.some(l => l.includes('heads-up')));
+  await h.run(back + 2 * HOUR);
+  assert.deepEqual(h.partials.map(c => c.fields), [{ since: back }], 'since the first partial pass after the run');
+  assert.ok(h.logs.includes(toldLine('2 h')));
+  // The held spell itself went on through the run: no second "held" line, no "no longer".
+  assert.equal(h.logs.filter(l => l.startsWith('proactive: the idle wake-up is held (sessions-partial)')).length, 1);
+  assert.ok(!h.logs.some(l => l.includes('no longer held')));
+});
+
+test('a run after the heads-up opens a new count, which may tell once more; one pass of a run is enough', async () => {
+  const h = harness();
+  h.world.sessions = PARTIAL();
+  await h.p.pass();
+  await h.run(T0 + 2 * HOUR);
+  assert.deepEqual(h.partials.map(c => c.fields), [{ since: T0 }]);
+  await h.run(T0 + 3 * HOUR);
+  assert.equal(h.partials.length, 1, 'told once this count');
+  // One pass with a live subagent the list can't place (`unplaced`) counts as a run too.
+  h.world.sessions = missed(sessions(), {}, { unplaced: 1 });
   h.clock.t += 5 * MIN;
   await h.p.pass();
-  assert.deepEqual(h.partials.map(c => c.fields), [{ since: T0 }]);
-  assert.ok(h.logs.includes(toldLine('2 h 15 min')));
+  assert.equal(h.state(), 'running');
+  h.world.sessions = PARTIAL();
+  const back = h.clock.t + 5 * MIN;
+  await h.run(back + 2 * HOUR - 5 * MIN);
+  assert.equal(h.partials.length, 1);
+  await h.run(back + 2 * HOUR);
+  assert.deepEqual(h.partials.map(c => c.fields), [{ since: T0 }, { since: back }]);
+  await h.run(back + 5 * HOUR);
+  assert.equal(h.partials.length, 2, 'once a count');
+  // A pass that is not a run (another reason, one pass) does not start the count again.
+  const g = harness();
+  g.world.sessions = PARTIAL();
+  await g.p.pass();
+  await g.run(T0 + HOUR);
+  g.world.sessions = sessions({ status: 'stale' });
+  await g.run(T0 + HOUR + 5 * MIN);
+  g.world.sessions = PARTIAL();
+  await g.run(T0 + 2 * HOUR);
+  assert.deepEqual(g.partials.map(c => c.fields), [{ since: T0 }]);
+});
+
+test('a run between also clears the not-sent status said, so the new count says its own', async () => {
+  const h = harness();
+  h.world.sessions = PARTIAL();
+  h.world.partialStatus = 'off';
+  await h.p.pass();
+  await h.run(T0 + 2 * HOUR + 5 * MIN);
+  h.world.sessions = sessions({ runs: [{ id: 'aaaa' }] });
+  await h.run(T0 + 2 * HOUR + 10 * MIN);
+  h.world.sessions = PARTIAL();
+  const back = T0 + 2 * HOUR + 15 * MIN;
+  await h.run(back + 2 * HOUR);
+  const not = 'proactive: the heads-up that the idle wake-up is held (sessions-partial) was not sent (off); offered again each pass';
+  assert.equal(h.logs.filter(l => l === not).length, 2, 'once before the run, once in the new count');
+  assert.deepEqual(h.partials.at(-1).fields, { since: back });
 });
 
 test('a new spell may tell again: after a wake-up was offered, or another reason held it in between', async () => {

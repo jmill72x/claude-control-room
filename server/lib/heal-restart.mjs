@@ -87,8 +87,11 @@ const whyWords = why => (typeof why === 'string' && Object.hasOwn(WHY_WORDS, why
 // `killed()` is the runner's own kill switch (its `killed`: the heal-off file), read
 // here only to tell the owner's switch from anything else that turned heals off: the
 // runner's status names the catalog or the ledger before it reads the file, so a status
-// of `off` can hide a kill file the owner put there (Ultron's 12-07 re-read of L3). One
-// that throws counts as on, as the runner reads it. Not given: the status alone decides.
+// of `off` can hide a kill file the owner put there (Ultron's 12-07 re-read of L3). It
+// answers readKillFile's `{ there, why }` (lib/kill-file.mjs, the switch's `.read`), so a
+// file that can't be read is told from one that is there (Ultron's 12-08 L2): only `why`
+// 'file' is the owner's; an error, or a read that throws, is a heals problem, and the
+// tap's "restarting" is put right by a push. Not given: the status alone decides.
 // `git` is lib/heal-programs.mjs's checkout reader ({ head(), checkout(from),
 // changed(from, to) }), or null when git-read isn't set up. `launchctlPrint(label)` is
 // the read-only `launchctl print`. `runProgram(entry, { uid, label })` runs the entry's
@@ -152,9 +155,18 @@ export function createRestartLoop({
   // Whether the owner's own switch is what keeps on() off: heals or this action off in
   // config, or the kill file, read directly (the heal runner's `killed`), since the
   // runner's status says `off` for a catalog or ledger problem before it reads the file.
+  // Only a file that is there is the owner's (Ultron's 12-08 L2 on §84): a kill file that
+  // can't be read (EACCES, ENOTDIR, ...) reads as on to the runner, so heals stop, but no
+  // one put it there, and calling it his switch called a tapped restart off unsaid. So an
+  // answer of readKillFile's shape (`{ there, why }`, the switch's `.read`) is his only
+  // with `why` 'file'; a plain true or false is taken as it is; a read that throws is no
+  // file of his either.
   const killedNow = () => {
     if (typeof killed !== 'function') return status().status === 'killed';
-    try { return Boolean(killed()); } catch { return true; }
+    let r;
+    try { r = killed(); } catch { return false; }
+    // readKillFile gives `why` 'file' only with `there` true.
+    return r !== null && typeof r === 'object' ? r.why === 'file' : r === true;
   };
   const ownSwitchOff = () => settings?.enabled !== true || settings.off.has(RESTART) || killedNow();
   const once = line => { if (!said.has(line)) { said.add(line); log(line); } };
@@ -270,10 +282,11 @@ export function createRestartLoop({
     // on() holds the self check too; runSelfRestart checks the label at use.
     if (!on()) {
       // Off in the seconds before it ran: no attempt was made, so the card may come back
-      // once heals are on again. Switched off by the owner (the kill file, or heals or this
-      // action off in config): his own act, so no push. Anything else that turned on() off
-      // (the ledger, the catalog, the self check, the start commit) is no act of his, and
-      // the tap's "restarting" is put right by the push (Ultron's 12-07 L3).
+      // once heals are on again. Switched off by the owner (the kill file there, or heals or
+      // this action off in config): his own act, so no push. Anything else that turned on()
+      // off (the ledger, the catalog, the self check, the start commit, a kill file that
+      // can't be read) is no act of his, and the tap's "restarting" is put right by the push
+      // (Ultron's 12-07 L3; his 12-08 L2).
       spentHeads.delete(r.expected);
       const why = ownSwitchOff() ? 'heals-off' : 'heals-unready';
       await closeRestart(r, 'cleared', why, now());

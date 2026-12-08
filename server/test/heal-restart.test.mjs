@@ -83,7 +83,14 @@ async function setup({ at = NOW, dir = null, head = START, changes = {}, self = 
     settings,
     ledger: env.ledger,
     status: () => env.heal.status(),
-    ...(ownKilled ? { killed: () => { if (env.killedThrows) throw new Error('lstat'); return env.killed; } } : {}),
+    // As server.mjs gives it: the switch's `.read`, readKillFile's `{ there, why }`
+    // (`env.killWhy` an error's code: the file there only as the runner reads it); with
+    // `ownKilled: 'plain'`, a plain true or false.
+    ...(ownKilled ? { killed: () => {
+      if (env.killedThrows) throw new Error('lstat');
+      if (ownKilled === 'plain') return env.killed;
+      return env.killed ? { there: true, why: env.killWhy ?? 'file' } : { there: false, why: 'missing' };
+    } } : {}),
     git: git ? fakeGit(env) : null,
     launchctlPrint: async label => {
       env.prints.push(label);
@@ -686,12 +693,25 @@ test('off in the 3 s for no switch of the owner\'s: no restart, the card may com
 // Ultron's 12-07 re-read of L3: the runner's status says `off` for a ledger or catalog
 // problem before it reads the kill file, so the owner's kill file behind one of those
 // read as no switch of his and pushed. The loop reads the switch itself (`killed`).
-test('the kill file behind a ledger or catalog problem is still the owner\'s switch: no push; a switch that throws counts as on', async t => {
+// Ultron's 12-08 L2 on §84: a kill file that can't be read reads as on to the runner, and
+// loop 3 took it for the owner's switch, so a tapped restart was called off unsaid. Only a
+// file that is there (`why` 'file') is his; an error, or a read that throws, pushes.
+test('the kill file behind a ledger or catalog problem is still the owner\'s switch: no push; one that can\'t be read, or a read that throws, is not', async t => {
   const off = e => { e.heal.status = () => ({ status: 'off', why: 'x' }); };
   for (const [what, change, why, pushed, opts] of [
     ['the kill file while the runner says off', e => { off(e); e.killed = true; }, 'heals-off', false, {}],
-    ['a switch that throws while the runner says off', e => { off(e); e.killedThrows = true; }, 'heals-off', false, {}],
+    ['a dangling link is the file itself', e => { off(e); e.killed = true; e.killWhy = 'file'; }, 'heals-off', false, {}],
+    ['a switch that throws while the runner says off', e => { off(e); e.killedThrows = true; }, 'heals-unready', true, {}],
+    ['a kill file that can\'t be read (EACCES): the runner reads it as on', e => { e.killed = true; e.killWhy = 'EACCES'; }, 'heals-unready', true, {}],
+    ['a kill file that can\'t be read (ENOTDIR) behind the runner\'s off', e => { off(e); e.killed = true; e.killWhy = 'ENOTDIR'; }, 'heals-unready', true, {}],
+    ['an error with no code', e => { e.killed = true; e.killWhy = 'error'; }, 'heals-unready', true, {}],
     ['the runner off and no kill file', e => { off(e); }, 'heals-unready', true, {}],
+    // A plain true or false (killFileThere's shape) is taken as it is.
+    ['plain: the kill file', e => { off(e); e.killed = true; }, 'heals-off', false, { ownKilled: 'plain' }],
+    ['plain: no kill file behind the runner\'s off', e => { off(e); }, 'heals-unready', true, { ownKilled: 'plain' }],
+    ['plain: an answer that is not true is not his', e => { off(e); e.killed = 'yes'; }, 'heals-unready', true, { ownKilled: 'plain' }],
+    ['plain: null is no file', e => { off(e); e.killed = null; }, 'heals-unready', true, { ownKilled: 'plain' }],
+    ['an object without why file is not his', e => { off(e); e.killed = true; e.killWhy = 'File'; }, 'heals-unready', true, {}],
     // No `killed` given: the runner's status alone decides, as before.
     ['no killed given: the kill file the runner names', e => { e.killed = true; }, 'heals-off', false, { ownKilled: false }],
     ['no killed given: a kill file behind the runner\'s off', e => { off(e); e.killed = true; }, 'heals-unready', true, { ownKilled: false }]

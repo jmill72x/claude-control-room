@@ -420,7 +420,7 @@ export const WHY_WORDS = Object.freeze({
   'not-self': "this server isn't running as the target's launchd job",
   'heals-off': 'heals were switched off before the restart ran',
   // Ultron's 12-07 L3: on() went off for no switch of the owner's.
-  'heals-unready': "heals could no longer run it in the seconds before the restart (the heal ledger, the catalog, the checkout's commit or the server's launchd job)",
+  'heals-unready': "heals could no longer run it in the seconds before the restart (the heal ledger, the catalog, the checkout's commit, the server's launchd job, or a heal-off file that can't be read)",
   'back-on-start': 'the checkout is back on the commit this server runs',
   'no-server-change': "the new commits change none of the server's files",
   'cap-restarts': `it was already restarted ${RESTARTS_PER_DAY} times in 24 hours`,

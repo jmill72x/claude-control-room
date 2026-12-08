@@ -33,8 +33,10 @@ export function killFileThere(path, lstat = lstatSync) {
 // starts (the error's code, never the path), one when the file can be read again, and
 // `onError(name, code)` when a spell starts, for the switches whose silence must reach the
 // owner another way (local-alerts-off and events-off page: server.mjs), at most once in
-// `pageEveryMs` a switch. A real file is no spell. `onError` may be async; what it throws
-// or rejects with is logged, never thrown here.
+// `pageEveryMs` a switch. A real file is no spell. `onError` may be async, and says
+// whether the page went: `{ sent: true }` (sendAlert's answer) or `true`; anything else,
+// a throw or a rejection included, is a page not sent. What it throws or rejects with is
+// logged, never thrown here.
 //
 // The page's cap (Ultron's 12-07 re-read of L5): a file that flaps between readable and not
 // starts a new spell on every good read, and each spell paged at high priority, with no
@@ -45,45 +47,92 @@ export function killFileThere(path, lstat = lstatSync) {
 // first owes nothing. The window runs on `now`, a monotonic clock in ms (a wall clock set
 // back would hold a page for as long as it went back), in memory only: a restart may
 // page again.
+//
+// Only a page that went starts the window (Ultron's 12-08 L3 on §84): one that failed
+// (ntfy and #pepper both down) used to start it too, so the next 6 hours of spells were
+// held behind a page nobody got. A page not sent leaves the spell's page owed, tried
+// again on a read at least SWITCH_PAGE_RETRY_MS later while the file still can't be read
+// (so a switch read many times a minute doesn't start a sendAlert on each read); one
+// line says the first failure of a spell, one more when a later try goes. A page in
+// flight holds every other read's page until its answer.
 export const SWITCH_PAGE_EVERY_MS = 6 * 3600e3;
-export function killSwitch(path, { name, log = console.error, onError = null, lstat = lstatSync, now = () => performance.now(), pageEveryMs = SWITCH_PAGE_EVERY_MS } = {}) {
+export const SWITCH_PAGE_RETRY_MS = 5 * 60e3;
+export function killSwitch(path, { name, log = console.error, onError = null, lstat = lstatSync, now = () => performance.now(), pageEveryMs = SWITCH_PAGE_EVERY_MS, retryMs = SWITCH_PAGE_RETRY_MS } = {}) {
   let spell = null;
-  let pagedAt = null; // when this switch last paged, on `now`
-  let owed = false;   // the spell under way started inside the window and has not paged
+  let spells = 0;         // spells started, so a page's answer knows whether its spell still runs
+  let pagedAt = null;     // when this switch's last page that went was tried, on `now`
+  let owed = false;       // the spell under way has not paged
+  let sending = false;    // a page is in flight
+  let retryAt = null;     // a page not sent: none before this, on `now`
+  let failSaid = false;   // this spell's failed page was said
   const label = typeof name === 'string' && name !== '' ? name : 'a kill file';
-  const failed = err => log(`kill switch ${label}: telling the owner failed (${codeOf(err)})`);
   const pages = typeof onError === 'function';
-  const page = (code, at) => {
-    pagedAt = at;
-    owed = false;
-    try { Promise.resolve(onError(label, code)).catch(failed); } catch (e) { failed(e); }
-  };
   const windowOver = at => pagedAt === null || at - pagedAt >= pageEveryMs;
-  return () => {
+  const mayPage = at => !sending && windowOver(at) && (retryAt === null || at >= retryAt);
+  const page = (code, at) => {
+    const mine = spells;
+    sending = true;
+    // `why` is null for a page that went, else what the failure line says.
+    const answer = why => {
+      sending = false;
+      const ours = mine === spells && spell !== null;
+      if (why === null) {
+        // `retryAt` needs no clearing: a try is made only at or past it, so it is never
+        // ahead of a page that went.
+        pagedAt = at;
+        if (ours) {
+          owed = false;
+          if (failSaid) log(`kill switch ${label}: paged on a later try`);
+        }
+        return;
+      }
+      retryAt = at + retryMs;
+      // Once a spell. A spell that has ended (`ours` false) owes nothing, so its line says
+      // no more try.
+      if (!ours) return log(`kill switch ${label}: telling the owner failed (${why})`);
+      if (failSaid) return;
+      failSaid = true;
+      log(`kill switch ${label}: telling the owner failed (${why}); tried again on a read at least ${Math.round(retryMs / 60e3)} min on while its file can't be read`);
+    };
+    const got = r => answer(r === true || r?.sent === true ? null : 'not sent');
+    const refused = err => answer(codeOf(err));
+    let r;
+    try { r = onError(label, code); } catch (e) { refused(e); return; }
+    // A plain answer is taken at once; a promise when it settles.
+    if (typeof r?.then === 'function') Promise.resolve(r).then(got, refused);
+    else got(r);
+  };
+  const check = () => {
     const r = readKillFile(path, lstat);
     const err = r.there && r.why !== 'file' ? r.why : null;
     if (err !== null && spell === null) {
       spell = err;
+      spells++;
+      failSaid = false;
       log(`kill switch ${label}: its file could not be read (${err}), so the switch reads as on until it can`);
       if (pages) {
+        owed = true;
         const at = now();
-        if (windowOver(at)) page(err, at);
-        else {
-          owed = true;
-          log(`kill switch ${label}: not paged again yet (at most one page in ${Math.round(pageEveryMs / 3600e3)} h); paged then if its file still can't be read`);
-        }
+        if (mayPage(at)) page(err, at);
+        else if (!windowOver(at)) log(`kill switch ${label}: not paged again yet (at most one page in ${Math.round(pageEveryMs / 3600e3)} h); paged then if its file still can't be read`);
       }
     } else if (err !== null && owed) {
       const at = now();
-      if (windowOver(at)) page(spell, at);
+      if (mayPage(at)) page(spell, at);
     } else if (err === null && spell !== null) {
       // A spell that ends owes nothing: `owed` is read only while a spell runs, and the
       // next spell's start sets it afresh.
       spell = null;
       log(`kill switch ${label}: its file can be read again (${r.there ? 'it is there' : 'it is not there'})`);
     }
-    return r.there;
+    return r;
   };
+  // Whether the switch reads as on; `.read()` gives readKillFile's answer from the same
+  // read (`{ there, why }`), for a reader that must tell the owner's file from an error
+  // (loop 3, lib/heal-restart.mjs; Ultron's 12-08 L2 on §84).
+  const sw = () => check().there;
+  sw.read = check;
+  return sw;
 }
 
 // The page for an alert switch that reads as on only because its file can't be read

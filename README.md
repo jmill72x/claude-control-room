@@ -3406,7 +3406,11 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   #pepper, at most once in 6 hours a switch (`SWITCH_PAGE_EVERY_MS`, on a monotonic
   clock, in memory: a file that flaps between readable and not starts a spell on every
   good read; a spell inside the window logs `not paged again yet` and pages when the
-  window ends if its file still can't be read; Ultron's 12-07 re-read):
+  window ends if its file still can't be read; Ultron's 12-07 re-read; only a page that
+  went, by `sendAlert`'s `sent`, starts the window, and one that failed stays owed and is
+  tried again on a read at least 5 minutes on, `SWITCH_PAGE_RETRY_MS`, with one `telling
+  the owner failed (…); tried again …` line a spell and a `paged on a later try` line
+  when it goes; Ultron's 12-08 L3):
   a switch nobody put there must not silence alerts unsaid), nothing is read or
   marked, every quiet mark is lifted at once (the alert goes red and pushes as it always
   has), the targets show as held, and loop 2's cards stay with their buttons off (a tap
@@ -3528,7 +3532,9 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   the owner's own switch did it, the kill file or heals or the action off in config:
   `heals-off`, no push; anything else, `heals-unready`, Ultron's 12-07 L3; the loop
   reads the kill file itself, since the runner's status names a ledger or catalog
-  problem before it), then
+  problem before it, through the switch's `.read`, and only a file that is there is
+  the owner's: one that can't be read, EACCES or ENOTDIR, stops heals as the runner
+  reads it but pushes `heals-unready`, Ultron's 12-08 L2), then
   the catalog's `/bin/launchctl kickstart -k gui/<uid>/<label>` runs in its own process
   group (launchd ends a dead job's whole group), in the short environment, the label
   checked against `XPC_SERVICE_NAME` again at use. **The check, in the new process:** at
@@ -3670,8 +3676,10 @@ in that pass:
    `unreadableRecent` count of 0 or the `unplaced` count, holds the wake-up
    (`sessions-partial`); an older file that can never be read, or a malformed Cowork
    session file, no longer holds it for days. A `sessions-partial` spell that lasts 2
-   hours (`PARTIAL_TELL_MS`; a run between doesn't end it) gets the lead one event, once
-   a spell, on a pass that finds it again: source `proactive`, type `heads-up`, fixed
+   hours (`PARTIAL_TELL_MS`) with no run live gets the lead one event, on a pass that
+   finds it again (a run between doesn't end the held spell, but the 2 hours count from
+   the first partial pass after the last pass that found a run live, and that run opens
+   a new count's one event; Ultron's 12-08 L1): source `proactive`, type `heads-up`, fixed
    words with the time it began (`Idle wake-up held since 14:05 EST: the sessions read
    keeps missing a transcript folder or a recently written transcript, ...`; the server's
    `sessions:` log line names what), no path or code; at most one in 2 hours whoever asks
