@@ -8545,7 +8545,7 @@ warnings that were there before. **Not checked:** anything live (no restart); a 
 **Go-live (after C&P):** one Control Room server restart, with no agent runs going (it
 also brings §82-§84 live). No web build. Nothing in config.
 
-## 86. The approvals and card lows bundle: the code-only parts (board a2cf73ec, P3, 18 items folded on 12-02; staged 2026-12-08 on `jos/approvals-lows-1208`, off main ff82a2a)
+## 86. The approvals and card lows bundle: the code-only parts (board a2cf73ec, P3, 18 items folded on 12-02; merged as main 72aa492, seen 2026-12-08; built on `jos/approvals-lows-1208`; live at the next Control Room restart and web build; its `chat-pair <CODE>` terminal rule broke the channel's e2e, see §87)
 
 Pepper's server and page parts of the bundle; the channel's parts (Jarvis's repo) and the
 checks that need a device or the live server are listed at the end. Where a folded item is
@@ -8637,3 +8637,131 @@ terminal (the tests run it without a TTY).
 no agent runs going, and a web build (`npm --prefix web run build`; the page parts: N1, the
 stale mark, the renewal mark). Nothing in config. The ntfy budget starts counting at the
 restart.
+
+## 87. The admin socket no longer pairs a device or makes an approver by itself (board 14c24c04, Ultron's 12-08 M1 on JarvisOS pairing; staged 2026-12-08 on `jos/pair-guard-1208`, off main 72aa492)
+
+**The hole (Ultron):** a process running as Jeff on the mini could `POST /api/pair/start` on
+loopback with a made-up `Tailscale-User-Login`, approve the code through the admin
+socket's `/admin/approve`, then use `approver … on` and `shortcut-code`, which had no
+terminal check. Only the fence's word list and the alerts stood in the way. The admin
+socket is 0600: that keeps other users out, not other processes of this user.
+
+**What changed (Jarvis's pick, all three):**
+1. **`/admin/approve` refuses while any device is active** (`lib/chat-devices.mjs`,
+   `approve(…, { machine: true })`, which only the admin router passes). 409, no try
+   counted against the code, one alert (`machine-refused`, capped to one per 10 minutes).
+   A later device is approved from a paired device's page, as before
+   (`POST /api/pair/approve`, that device's cookie). The pairing screen now says which
+   way applies (`first` in `/api/pair/start`'s answer; `pairHow` on the page).
+2. **`approver … on` and `shortcut-code` over the socket are asked, not done**
+   (`lib/machine-asks.mjs`, new). The call answers 202 with an ask; every paired device's
+   Chat tab shows a card ("The Mac mini asks", the status's `machineAsk`); an approver
+   device that holds a passkey confirms it with Face ID, through the step-up a Stop and
+   a Jarvis restart use (`lib/stepup.mjs`; the challenge's purpose is
+   `machine-ask:<id>`, so an answer for anything else confirms nothing). `chat-pair`
+   waits with a ticket only it holds and prints the result. A 4-letter check word is on
+   the terminal and on the card. One ask at a time, 5 minutes, 6 in 10 minutes, Ctrl-C
+   cancels. README, "What the admin socket does alone, and what it only asks", has the
+   table and the routes.
+3. **`bin/chat-pair approver <device> on` and `shortcut-code` want a terminal on the
+   live socket**, like `<CODE>` and `passkey` (defence in depth: the server no longer
+   relies on it). And the live socket is now also the one under this user's home as the
+   password database has it, so `HOME=/elsewhere JARVIS_OS_ADMIN_SOCKET=<the real one>`
+   no longer reads as "a harness's" (that got past §86's `<CODE>` rule).
+
+**First-device bootstrap, as it works now.** With no active device, `bin/chat-pair <CODE>`
+at the Mac's terminal approves the first one, exactly as before. With no approver holding
+a passkey, `approver <device> on` is set from the socket as before (there is nobody to
+ask): that is how the first approver is made. Face ID is then set up on it (the page's
+sheet, `bin/chat-pair passkey <CODE>`), and from then on later devices, later approvers
+and Shortcut codes go through a paired device. A Shortcut code has no such bootstrap:
+with no passkey anywhere the socket refuses it (a paired page can still make one).
+If every device is revoked, the machine approves the next first device again.
+
+**On the live mini today** (read 12-08, counts only): 3 active devices, all approvers, 2
+with a passkey. So after go-live `chat-pair <CODE>` is refused there, and `approver … on`
+and `shortcut-code` wait for Face ID on one of those two.
+
+**Choices to defend:**
+- An ask is never replaced by a newer one (a card can't change under a thumb); the price
+  is that a process could hold the one slot. Jeff sees the card and the alert, and Refuse
+  frees it.
+- `approver … off` stays direct: it takes power away. It also means the mark's
+  no-passkey bootstrap can be brought back from the socket (turn every approver off; the
+  passkeys go with the marks). That gains a process with no device nothing, and it gets no
+  Shortcut code that way (the test "a Shortcut code with nobody to confirm it is refused
+  and reported" turns every mark off and tries). It would matter to a
+  process that also held a stolen device cookie, which is outside M1; see "Not closed".
+- With an approver but no passkey anywhere, `approver … on` is direct, not refused:
+  refusing would only add `approver … off` as a first step (above).
+- Refuse needs no Face ID and any approver may tap it: saying no should be easy.
+- The Shortcut code goes back to the waiting `chat-pair` (by ticket, once), not onto the
+  page: the documented command keeps working, and the code is in no status or event.
+- `machine-ask` pushes once per 10 minutes (the rest counted): six asks could open in that
+  time, and ntfy.sh's day budget is shared.
+
+**Not closed, all of it this user's own reach (for Ultron's judgement):** the bootstrap
+states above; `chat-pair passkey` is still confirmed from the socket (its code is shown
+only on the approver device's page, so a process needs that device's cookie to learn it);
+any paired device's page may revoke any other (a revoke of every approver also brings the
+bootstrap back); `server/data/chat/devices.json` and `passkeys.json` can be written by
+this user and are read at start.
+
+**Found on the way: the channel's e2e (Jarvis's repo) has been broken since §86 (72aa492),
+and this needs one more change there.** `jarvis-local/plugins/jarvis-channel/test/e2e/
+e2e.test.mjs` runs `bin/chat-pair` with `HOME` set to its scratch home and no
+`JARVIS_OS_ADMIN_SOCKET`, so its harness socket is "the live one" to chat-pair and §86's
+terminal rule exits 2: 20 of 21 scenarios fail against main (run 12-08 against an export
+of 72aa492). The fix is the e2e's: name the harness socket in `JARVIS_OS_ADMIN_SOCKET` and
+give chat-pair another `HOME`; and scenario 17 must approve its second device from the
+first device's page, since the machine now refuses. With both, 19 of 21 pass against this
+branch; 19 and 20 fail against main too and were failing on 11-30 (not this work). Not
+mine to edit: the patch was handed to Jarvis in the 12-08 report.
+
+**Files:** `server/lib/machine-asks.mjs` (new), `lib/chat-devices.mjs`, `lib/chat-routes.mjs`,
+`lib/shortcut-routes.mjs`, `lib/chat-events.mjs`, `lib/chat-alert-limit.mjs`, `server.mjs`,
+`bin/chat-pair`; page: `web/src/lib/orbit/machine-ask.js`, `web/src/orbit/MachineAsk.jsx`,
+`machineAskApi.js`, `Chat.jsx`, `useChat.js` (no new CSS: the permission card's classes).
+Tests: `server/test/machine-asks.test.mjs` (new), `test/helpers/passkey.mjs` and
+`fake-account-home.mjs` (new), `web/test/orbit-machine-ask.test.js` (new), and the pins in
+`shortcuts`, `agent-stop` and `chat-alert-limit` tests.
+
+**Checked (2026-12-08):** server 2,463 of 2,463 (25 new tests; 2,438 before) in local time,
+`TZ=Asia/Tokyo` and under umask 077; web 441 of 441 (7 new; 434 before) in both time
+zones; `vite build` to a scratch folder (this work never touched the live `web/dist`).
+Mutation check in a scratch copy: 125 of 125 mutants caught (the first pass found two
+missing tests, since written: an ask that ends while Face ID is being checked, and a busy
+slot reported as "nobody has Face ID"). A headless pass, 34 checks, all passed: Chrome 158
+through playwright-core, a scratch https server with the real routes and both admin
+routers on a scratch socket, a virtual authenticator for Face ID, and the real
+`bin/chat-pair` run against that scratch socket. It covered, at 390, 820 and 1440 px,
+light and dark: the pairing screen's words for a first and a later device; `chat-pair
+<CODE>` approving the first and refused for the second; the second approved from the
+first one's Settings; the card on an approver and on a non-approver page with the
+terminal's check word and "5 minutes left"; Confirm with Face ID ending `chat-pair` with
+the result; Refuse; a Shortcut code printed only after Face ID; Ctrl-C; no sideways
+scroll, buttons at least 44 px tall, no policy violation or page error. That pass found
+one bug, fixed: the card counted down from the server's end time against the device's
+clock and read "6 minutes left"; the status now carries what is left and the page counts
+from when it got it. `oxlint` on the changed files: only the five warnings that were
+there. The channel's e2e (Jarvis's repo), from a scratch copy with the patch: 19 of 21,
+the two that fail (19 and 20) fail against main as well. **Not checked:** anything live;
+Safari and a real Face ID sheet; `chat-pair` at a real terminal (the tests run it without
+one, against a harness socket); `server.mjs` started as a whole (its new lines are pinned
+by source tests, their order included).
+
+**Go-live (after C&P):** one Control Room restart with no agent runs going, and a web
+build (`npm --prefix web run build`). Either order is safe (the old page ignores
+`machineAsk` and `first`; the new page shows no card against the old server), but until
+both are done an ask opened at the terminal has no card to confirm it, so do them
+together. `bin/chat-pair` itself changes at the merge: its terminal rule for
+`approver … on` and `shortcut-code` is live from then. After the restart the log has one
+line, `pairing: 3 devices paired, so the admin socket approves no pairing code (a paired
+device's page does); the approver mark and a Shortcut code asked there wait for Face ID
+on an approver device (2 can confirm)`. Nothing in config.
+
+**Jeff's checks after go-live (a device and a terminal; not checked here):** at the mini's
+terminal, `bin/chat-pair shortcut-code Test`: the iPhone's Chat tab shows the card with
+the terminal's check word; Refuse ends it with nothing made; again with Confirm, Face ID,
+and the code prints (revoke or let it lapse). Safari's Face ID sheet for this purpose is
+unverified (headless Chrome with a virtual authenticator only).

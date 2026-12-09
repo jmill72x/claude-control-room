@@ -56,7 +56,19 @@ export const ALERTED_KINDS = Object.freeze(['client-refused', 'client-replaced',
   // A tap on a heal card (lib/heal-routes.mjs): it runs a job or silences an alert, so it is reported like a verdict.
   'heal-tap', 'heal-tap-refused',
   // Restart Jarvis with Face ID (lib/jarvis-recover.mjs): it restarts the lead, so the ask, its result and a refused one are reported.
-  'recover-asked', 'recover-done', 'recover-refused']);
+  'recover-asked', 'recover-done', 'recover-refused',
+  // The admin socket (lib/machine-asks.mjs, board 14c24c04): any process of this user can reach it, so what it asks an
+  // approver's Face ID for, and what it is refused outright, are reported (each at most once per 10 minutes, lib/chat-alert-limit.mjs).
+  // An ask's end is a log line: what was done alerts itself.
+  'machine-ask', 'machine-refused']);
+
+// What an ask from this Mac is for, in words (lib/machine-asks.mjs).
+export function machineAskWords(event) {
+  if (event?.what === 'approver-on') return `let ${event.device?.name ?? 'a device'} allow permissions`;
+  if (event?.what === 'shortcut-code') return `make the code for a new Shortcut key (${event.name || 'unnamed'})`;
+  return 'do something it may only ask for';
+}
+const ASK_OUTCOMES = Object.freeze({ done: 'was confirmed with Face ID', refused: 'was refused', expired: 'timed out unanswered', cancelled: 'was cancelled at the Mac', failed: 'was confirmed with Face ID but could not be done' });
 
 // What a heal tap did, in the words its buttons use.
 export const HEAL_TAP_WORDS = Object.freeze({ 'rerun-job': 'Run it now', 'ack-until-next-run': 'Ack until its next run', 'restart-control-room': 'Restart', 'not-now': 'Not now' });
@@ -138,6 +150,13 @@ export function chatEventLine(event) {
         : `a Jarvis restart from ${event.device ?? 'a device'} was refused: Face ID did not pass (${event.error ?? 'no reason given'})`,
     // The script's own last line, already one line, cleaned and capped (lib/jarvis-recover.mjs, cleanLine).
     'recover-done': `the Jarvis restart asked from ${event.device ?? 'a device'} ended: ${event.verdict === 'ok' || event.verdict === 'degraded' ? 'OK' : event.verdict === 'unknown' ? 'no verdict' : 'NOT OK'}. Its last line: ${event.line ?? '(none)'}`,
+    // The Mac's admin socket (chat-pair, or any process of this user): an ask waits for Face ID on an approver device.
+    'machine-ask': `this Mac (chat-pair on its admin socket) asked to ${machineAskWords(event)}; nothing happens unless an approver device confirms it with Face ID in the next 5 minutes. If nobody just ran chat-pair, refuse the card`,
+    'machine-ask-ended': `this Mac's ask to ${machineAskWords(event)} ${ASK_OUTCOMES[event.outcome] ?? 'ended'}${event.by ? ` (on ${event.by})` : ''}${event.outcome === 'failed' && event.error ? `: ${event.error}` : ''}`,
+    // Capped (lib/chat-alert-limit.mjs): a loop of these is how a process trying the socket would show.
+    'machine-refused': event.what === 'pairing'
+      ? 'this Mac (chat-pair on its admin socket) tried to approve a pairing code and was refused: a device is already paired, so a new one is approved from a paired device\'s page'
+      : 'this Mac (chat-pair on its admin socket) asked for a Shortcut code and was refused: no approver device has Face ID set up to confirm it',
     'heal-tap': `a ${event.card === 'restart-due' ? 'restart' : 'missed-run'} card was answered from ${event.device ?? 'a device'}: ${HEAL_TAP_WORDS[event.action] ?? 'an action'} (${event.name ?? 'a job'})`,
     'shortcut-expired': `the Shortcut key ${event.key?.name ?? '?'} was tried and refused: it expired after ${event.days ?? 'too many'} days without use (to use it again, make a new code and run the Jarvis Setup Shortcut)`
   };

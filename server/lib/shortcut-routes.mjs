@@ -85,7 +85,8 @@ import { json, readBody, guardWrite, guardDelete, HttpError } from '../routes.mj
 import { isClientId, sniffType, MAX_PAGE_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
 import { formBoundary, parseMultipart, mediaType, MultipartError } from './multipart.mjs';
 import { PRESENCE_EVENTS } from './events.mjs';
-import { proxyAddress, readBearer, KEY_IDLE_DAYS } from './shortcut-keys.mjs';
+import { proxyAddress, readBearer, cleanKeyName, KEY_IDLE_DAYS, KEY_NAME_WORDS } from './shortcut-keys.mjs';
+import { NO_HOLDER } from './machine-asks.mjs';
 import { oneLine } from './chat-events.mjs';
 import { isHiddenCodePoint } from './hidden-chars.mjs';
 import { REASONS } from './heic-convert.mjs';
@@ -947,10 +948,16 @@ export function createShortcutRoutes({
   return { handler, owns };
 }
 
-// The admin socket's side (`bin/chat-pair shortcut-code …` on the machine): make the
+// The admin socket's side (`bin/chat-pair shortcut-code …` on the machine): ask for the
 // code for a new key, list the keys, revoke one by id or exact name. Reachable only
-// through the 0600 admin socket.
-export function createShortcutAdminRouter({ keys, killed = () => false }) {
+// through the 0600 admin socket, which every process of this user can reach, and a key
+// sends as the owner: so the socket never makes a code by itself (Ultron's 12-08 M1,
+// board 14c24c04). The call opens an ask (`asks`, lib/machine-asks.mjs; 202 with the ask
+// and its ticket), and the code is made only after Face ID on an approver device; the
+// caller then reads it with the ticket (POST /admin/ask, the chat's admin router).
+// With no approver holding a passkey, or no `asks` at all, it is refused: a paired
+// device's page makes codes too (its Settings), with that device's cookie.
+export function createShortcutAdminRouter({ keys, killed = () => false, asks = null, onEvent = () => {} }) {
   const owns = path => path === '/admin/shortcuts' || path.startsWith('/admin/shortcut/');
   async function handler(req, res) {
     const path = new URL(req.url, 'http://unix').pathname;
@@ -960,9 +967,19 @@ export function createShortcutAdminRouter({ keys, killed = () => false }) {
         // The kill file stops new codes from the machine too; listing and revoking go on.
         if (killed()) throw new HttpError(503, 'Shortcut keys are switched off on the server (remove the kill file first)');
         const body = await readBody(req, SMALL_BODY_MAX);
-        const r = await keys.mint(isObject(body) ? body.name : null, { by: 'chat-pair on this machine' });
-        if (!r.ok) throw new HttpError(r.status, r.error);
-        return json(res, 200, { ok: true, code: r.code, name: r.name, expiresAt: r.expiresAt });
+        // The name as the key will carry it, checked before anyone is asked.
+        const name = cleanKeyName(isObject(body) ? body.name : null);
+        if (!name) throw new HttpError(400, KEY_NAME_WORDS);
+        // The kill file is read again once Face ID has passed: it may have come since.
+        const run = async ({ by }) => (killed()
+          ? { ok: false, status: 503, error: 'Shortcut keys are switched off on the server (remove the kill file first)' }
+          : keys.mint(name, { by: `chat-pair on this machine, with Face ID on ${by}` }));
+        const a = asks ? asks.open({ kind: 'shortcut-code', name, run }) : { ok: false, status: 409, noHolder: true, error: NO_HOLDER };
+        if (!a.ok) {
+          if (a.noHolder === true) onEvent({ kind: 'machine-refused', what: 'shortcut-code' });
+          throw new HttpError(a.status, a.error);
+        }
+        return json(res, 202, { pending: true, name, ask: { id: a.id, check: a.check, expiresAt: a.expiresAt, confirmOn: a.confirmOn }, ticket: a.ticket }, { 'Cache-Control': 'no-store' });
       }
       if (req.method === 'POST' && path === '/admin/shortcut/revoke') {
         const body = await readBody(req, SMALL_BODY_MAX);

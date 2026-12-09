@@ -2,15 +2,24 @@
 // Approve a pairing code for the chat from this machine (jarvis-os-chat-spec.md,
 // §2.2): the first device, when no paired device exists to approve from.
 //
-//   bin/chat-pair <CODE>                      approve the code the new device shows
+//   bin/chat-pair <CODE>                      approve the code the FIRST device shows.
+//                                             Refused once a device is paired: a later
+//                                             one is approved from a paired device's
+//                                             page (Chat, the menu, Settings, Approve
+//                                             another device)
 //   bin/chat-pair --devices                   list the paired devices
 //   bin/chat-pair approver <device> on|off    mark a device as one that may Allow
 //                                             a permission (by its name or id); every
-//                                             change is alerted, and a revoke clears it
-//   bin/chat-pair shortcut-code <name>        make the one-time code for a new Shortcut
-//                                             key of that name (the Setup Shortcut asks
-//                                             for it; the key sends messages, and reads
-//                                             or approves nothing). The name is plain
+//                                             change is alerted, and a revoke clears it.
+//                                             `on` waits for Face ID on an approver
+//                                             device once one has it set up (below)
+//   bin/chat-pair shortcut-code <name>        ask for the one-time code for a new
+//                                             Shortcut key of that name (the Setup
+//                                             Shortcut asks for it; the key sends
+//                                             messages, and reads or approves nothing).
+//                                             It waits for Face ID on an approver
+//                                             device (below), and is refused when none
+//                                             has Face ID set up. The name is plain
 //                                             letters and digits, 22 at most. Refused
 //                                             while the kill file exists
 //                                             (~/.local/state/jarvis-os/shortcuts-off)
@@ -35,14 +44,28 @@
 // the chat and its cards, and any process of this user can reach the admin socket, so a
 // person types it. A harness's own admin socket (JARVIS_OS_ADMIN_SOCKET naming another
 // file than the live one, by device and inode, so a link to it counts as the live one)
-// may approve without a terminal.
+// may approve without a terminal. The live one is the default under HOME, and the one
+// under this user's home as the password database has it, whatever HOME says.
+//
+// `approver <device> on` and `shortcut-code` on the live server run only at a terminal
+// too (board 14c24c04). That check is this tool's alone, a second line: the server
+// itself no longer does either from the socket's word. It opens an ask, every paired
+// device's Chat tab shows it as a card with a 4-letter check word, and it is done only
+// when an approver device confirms it with Face ID (server/lib/machine-asks.mjs). This
+// tool prints the check word, waits (5 minutes at most; Ctrl-C cancels the ask), and
+// then prints the result. While no approver has Face ID set up, `approver … on` still
+// works directly (the first approver), and `shortcut-code` is refused.
 import { request } from 'node:http';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { statSync } from 'node:fs';
 
 const liveSocket = join(homedir(), '.local', 'state', 'jarvis-os', 'admin.sock');
 const socketPath = process.env.JARVIS_OS_ADMIN_SOCKET || liveSocket;
+// The live socket by this user's home in the password database as well: HOME is the
+// caller's to set, and a made-up one must not turn the real socket into "a harness's".
+let accountSocket = null;
+try { accountSocket = join(userInfo().homedir, '.local', 'state', 'jarvis-os', 'admin.sock'); } catch { accountSocket = null; }
 const sameFile = (a, b) => {
   if (a === b) return true;
   try {
@@ -50,7 +73,7 @@ const sameFile = (a, b) => {
     return x.dev === y.dev && x.ino === y.ino;
   } catch { return false; }
 };
-const onLive = sameFile(socketPath, liveSocket);
+const onLive = sameFile(socketPath, liveSocket) || (accountSocket !== null && sameFile(socketPath, accountSocket));
 const atTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const arg = process.argv[2];
 if (!arg || arg === '-h' || arg === '--help') {
@@ -78,6 +101,10 @@ if (arg === 'approver' && (process.argv.length !== 5 || !['on', 'off'].includes(
   console.error('usage: chat-pair approver <device name or id> on|off');
   process.exit(2);
 }
+if (((arg === 'approver' && process.argv[4] === 'on') || arg === 'shortcut-code') && onLive && !atTerminal) {
+  console.error(`chat-pair ${arg === 'approver' ? 'approver <device> on' : 'shortcut-code'} runs only at a terminal (an interactive TTY) on the live server: Jeff types it himself, never a script or an agent`);
+  process.exit(2);
+}
 
 const call = (method, path, body) => new Promise((resolve, reject) => {
   const req = request({ socketPath, method, path, headers: body ? { 'Content-Type': 'application/json' } : {}, timeout: 5000 }, res => {
@@ -92,13 +119,43 @@ const call = (method, path, body) => new Promise((resolve, reject) => {
   req.end();
 });
 
+// A 202 from the server: what was asked waits for Face ID on an approver device
+// (server/lib/machine-asks.mjs). Says what the card must show, then asks for the outcome
+// with the ticket this call alone was given, until it ends. Ctrl-C takes the card away.
+const ASK_POLL_MS = 1000;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const plain = v => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
+async function waitForAsk(body, what) {
+  const { ask, ticket } = body;
+  const on = Array.isArray(ask.confirmOn) && ask.confirmOn.length ? ask.confirmOn.map(plain).join(' or ') : 'an approver device';
+  console.error(`Waiting for Face ID: open JarvisOS on ${on} (the Chat tab shows a card).`);
+  console.error(`The card must say: ${what}, with the check word ${ask.check}.`);
+  console.error(`Confirm it there by ${new Date(ask.expiresAt).toISOString()} (5 minutes). Ctrl-C here cancels it.`);
+  let stopping = false;
+  process.on('SIGINT', () => {
+    if (stopping) process.exit(130);
+    stopping = true;
+    call('POST', '/admin/ask/cancel', { id: ask.id, ticket }).catch(() => {}).finally(() => { console.error('cancelled: nothing was done'); process.exit(130); });
+  });
+  for (;;) {
+    await pause(ASK_POLL_MS);
+    const { status, body: r } = await call('POST', '/admin/ask', { id: ask.id, ticket });
+    if (status !== 200) { console.error(r.error ?? `HTTP ${status}`); process.exit(1); }
+    if (r.state === 'waiting') continue;
+    if (r.state === 'done') return r;
+    const why = { refused: `refused on ${plain(r.by ?? 'an approver device')}`, expired: 'nobody confirmed it in time', cancelled: 'cancelled', failed: `Face ID passed on ${plain(r.by ?? 'an approver device')}, but it could not be done: ${plain(r.error ?? 'no reason given')}` }[r.state] ?? `ended (${plain(r.state)})`;
+    console.error(`not done: ${why}`);
+    process.exit(1);
+  }
+}
+
 try {
   if (arg === '--devices') {
     const { status, body } = await call('GET', '/admin/devices');
     if (status !== 200) { console.error(body.error ?? `HTTP ${status}`); process.exit(1); }
     for (const d of body.devices) console.log(`${d.id}  ${d.name}${d.revokedAt ? '  (revoked)' : ''}${d.approver ? '  (approver)' : ''}  paired ${new Date(d.createdAt).toISOString()}  seen ${d.lastSeenAt ? new Date(d.lastSeenAt).toISOString() : 'never'}`);
     if (body.devices.length === 0) console.log('no devices');
-    if (body.pending) console.log('a pairing is pending: chat-pair <CODE> approves it');
+    if (body.pending) console.log(body.devices.some(d => !d.revokedAt) ? 'a pairing is pending: approve its code from a paired device (its Chat tab, the menu, Settings)' : 'a pairing is pending: chat-pair <CODE> approves it (the first device)');
   } else if (arg === 'shortcuts') {
     const { status, body } = await call('GET', '/admin/shortcuts');
     if (status !== 200) { console.error(status === 404 ? 'Shortcut keys are off on this server (config chat.shortcuts)' : body.error ?? `HTTP ${status}`); process.exit(1); }
@@ -110,8 +167,10 @@ try {
     if (body.waiting) console.log(`a code is waiting for its Shortcut (${body.waiting.name}) until ${new Date(body.waiting.expiresAt).toISOString()}`);
   } else if (arg === 'shortcut-code') {
     const { status, body } = await call('POST', '/admin/shortcut/code', { name: process.argv[3] });
-    if (status !== 200) { console.error(status === 404 && body.error === 'not found' ? 'Shortcut keys are off on this server (config chat.shortcuts)' : body.error ?? `HTTP ${status}`); process.exit(1); }
-    console.log(`${body.code}  the code for the Shortcut key ${body.name}: enter it in the Setup Shortcut within 10 minutes`);
+    if (status !== 200 && status !== 202) { console.error(status === 404 && body.error === 'not found' ? 'Shortcut keys are off on this server (config chat.shortcuts)' : body.error ?? `HTTP ${status}`); process.exit(1); }
+    // 202: the code is made only once an approver device confirms with Face ID. (200 is an older server.)
+    const made = status === 202 ? (await waitForAsk(body, `make a code for the Shortcut key "${plain(body.name)}"`)).result : body;
+    console.log(`${made.code}  the code for the Shortcut key ${made.name}: enter it in the Setup Shortcut within 10 minutes`);
   } else if (arg === 'shortcut-revoke') {
     const { status, body } = await call('POST', '/admin/shortcut/revoke', { key: process.argv[3] });
     if (status !== 200) { console.error(status === 404 && body.error === 'not found' ? 'Shortcut keys are off on this server (config chat.shortcuts)' : body.error ?? `HTTP ${status}`); process.exit(1); }
@@ -134,8 +193,10 @@ try {
   } else if (arg === 'approver') {
     const on = process.argv[4] === 'on';
     const { status, body } = await call('POST', '/admin/approver', { device: process.argv[3], on });
-    if (status !== 200) { console.error(body.error ?? `HTTP ${status}`); process.exit(1); }
-    console.log(`${body.device.name}: ${on ? 'may now allow permissions' : 'may no longer allow permissions'}${body.changed ? '' : ' (unchanged)'}`);
+    if (status !== 200 && status !== 202) { console.error(body.error ?? `HTTP ${status}`); process.exit(1); }
+    // 202: an approver device has Face ID, so the mark waits for it there.
+    const set = status === 202 ? (await waitForAsk(body, `let "${plain(body.device?.name ?? process.argv[3])}" allow permissions`)).result : body;
+    console.log(`${set.device.name}: ${on ? 'may now allow permissions' : 'may no longer allow permissions'}${set.changed ? '' : ' (unchanged)'}`);
   } else {
     const { status, body } = await call('POST', '/admin/approve', { code: String(arg).trim().toUpperCase() });
     if (status !== 200) { console.error(body.error ?? `HTTP ${status}`); process.exit(1); }

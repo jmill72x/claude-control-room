@@ -398,8 +398,9 @@ test('chat-pair <CODE> on the live admin socket refuses without a TTY; a harness
     const elsewhere = run(['ABCDEF'], join(home, 'harness.sock'));
     assert.equal(elsewhere.status, 2);
     assert.match(elsewhere.stderr, /could not reach the JarvisOS server's admin socket/);
-    // The other subcommands are not gated by it (passkey has its own TTY rule).
+    // The reads and `approver … off` are not gated by it (passkey has its own TTY rule);
+    // `approver … on` and `shortcut-code` have theirs (test/machine-asks.test.mjs).
     assert.match(run(['--devices']).stderr, /could not reach/);
-    assert.match(run(['approver', 'phone', 'on']).stderr, /could not reach/);
+    assert.match(run(['approver', 'phone', 'off']).stderr, /could not reach/);
   } finally { await rm(home, { recursive: true, force: true }); }
 });

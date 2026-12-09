@@ -1785,10 +1785,13 @@ drops a verdict for a request that is no longer open.
   10-minute pairing cookie; the name is made one line, control and direction characters
   turned to spaces, and cut to 40 UTF-16 units between whole characters as a reader sees
   them, so a cut never leaves half an emoji, half a flag or a letter without its accent; `POST /api/pair/approve {code}` from a device already paired,
-  or `bin/chat-pair <CODE>` on the machine over the admin socket
+  or, for the first device only, `bin/chat-pair <CODE>` on the machine over the admin socket
   `~/.local/state/jarvis-os/admin.sock` (only at a terminal, as `passkey` is, unless
   `JARVIS_OS_ADMIN_SOCKET` names another socket than that one: a harness's; board
-  b8853fae); then `GET /api/pair/status` hands the device its
+  b8853fae). The machine approves only while no device is paired; once one is,
+  `/admin/approve` answers 409 and says to approve from a paired device ("What the admin
+  socket does alone", below; staged 2026-12-08, board 14c24c04). The start's answer says
+  which it is (`first`), and the pairing screen words itself by it. Then `GET /api/pair/status` hands the device its
   cookie, once; a device that is paired already hears `{state: "paired", device, already:
   true}` there with no device cookie set and any pairing cookie it holds cleared, which is
   how the page learns whether to show the pairing screen without taking a 401, and
@@ -1844,9 +1847,10 @@ drops a verdict for a request that is no longer open.
   in view clears both. Each poll sets the icon again, never skipping an unchanged
   count, because a push may have set it in between. When the page isn't running (iOS
   freezes a hidden one), only a Web Push sets the icon (`app_badge: 1`, `public/sw.js`). An unpaired device (`/api/pair/status` says so) gets the
-  pairing screen: a name, the 6-letter code, a 2-second poll of `/api/pair/status`, and the
-  two ways to approve (a paired device's settings sheet, or `bin/chat-pair <CODE>` on the
-  machine); a pairing started before a reload resumes from its cookie. The thread puts the
+  pairing screen: a name, the 6-letter code, a 2-second poll of `/api/pair/status`, and who
+  approves it (`src/lib/orbit/machine-ask.js`, `pairHow`): `bin/chat-pair <CODE>` on the
+  machine for the first device, a paired device's settings sheet for every later one, and
+  both said when the page no longer knows which (after a reload); a pairing started before a reload resumes from its cookie. The thread puts the
   owner on the right and the lead on the left with his avatar, day lines, times, reply
   quotes, an "edited" mark, and notices (a channel restart, a permission asked, a verdict)
   as quiet centred lines. A chat message's text, the lead's and the owner's alike, is shown
@@ -2805,8 +2809,59 @@ After a classifier block in the lead's session, every card is Deny-only for 15 m
 **Approvers.** Every paired device sees cards and may Deny; only a device with the
 approver mark may Allow. The mark is set only on the Serve host, over the admin socket:
 `bin/chat-pair approver "<device name or id>" on|off` (`--devices` shows it); each change
-is alerted, and a revoke clears it. The same mark lets a device stop a live agent
+is alerted, and a revoke clears it. Once an approver device has Face ID set up, `on` is
+only asked there and done after Face ID on that device (next paragraph). The same mark lets a device stop a live agent
 (Live agents, "Stop"), after Face ID set up with `bin/chat-pair passkey <CODE>`.
+
+**What the admin socket does alone, and what it only asks (staged 2026-12-08, board
+14c24c04; Ultron's 12-08 M1).** The admin socket is 0600, which keeps other users out and
+nobody else: any process running as this user can reach it, and can also start a pairing
+on loopback with a made-up `Tailscale-User-Login`. `bin/chat-pair`'s terminal check is in
+the tool, not the socket. So the server itself no longer grants from the socket's word
+what a person should grant:
+
+| On the socket | What the server does |
+| --- | --- |
+| `chat-pair <CODE>` (`POST /admin/approve`) | Approves only while **no device is paired**: the first device, or the way back after every device was revoked. With one paired: 409, an alert (`machine-refused`, at most one per 10 minutes), no try counted against the code. A later device is approved from a paired device's page (Chat, the menu, Settings, Approve another device), which takes that device's cookie. |
+| `chat-pair approver <device> on` | While **no approver holds a Face ID passkey**: set at once, as before (the first approver). Once one does: an *ask* (below). |
+| `chat-pair approver <device> off` | Set at once: it only takes power away, and a passkey goes with it. |
+| `chat-pair shortcut-code <name>` | Always an *ask*. With no approver holding a passkey: refused (409, alerted). A paired device's page still makes a code by itself (its cookie is its right to send). |
+| `chat-pair passkey <CODE>` | As before: the code is shown only on the approver device that made the passkey, and the name is typed back. |
+| `--devices`, `shortcuts`, `shortcut-revoke` | As before. |
+
+An *ask* (`server/lib/machine-asks.mjs`): the socket's call answers 202 with the ask's id, a
+4-letter check word, and a ticket only that caller gets. Every paired device's Chat tab
+shows a card ("The Mac mini asks", with what is asked and the check word; the status
+carries it as `machineAsk`, pushed to open streams at once). An approver device that holds
+a passkey confirms it: `POST /api/machine-ask/<id>/challenge`, the browser's Face ID sheet,
+`POST /api/machine-ask/<id>/confirm`; the challenge is issued for that device and the
+purpose `machine-ask:<id>` (`lib/stepup.mjs`, the step-up a Stop and a Jarvis restart use),
+so an answer made for a stop, another ask or another device confirms nothing. Any approver
+device may refuse (`…/refuse`, no Face ID). The three routes take the owner's login, the
+write guard, no `Authorization` header, a paired device, the page's own https Origin and
+an approver device. Only after Face ID does the server set the mark or make the code;
+`chat-pair` waits, reading the outcome with its ticket (`POST /admin/ask`), prints the
+check word so the card can be matched to the terminal, and prints the result (a Shortcut
+code goes to the ticket's holder once, never into a status, an event or the log). One ask
+waits at a time, for 5 minutes, and a second is refused rather than put in its place;
+at most 6 open in 10 minutes; Ctrl-C cancels (`POST /admin/ask/cancel`). An ask is
+alerted (`machine-ask`: the first in 10 minutes pushes, later ones are logged and counted
+into one push, `lib/chat-alert-limit.mjs`); its end is a log line (`machine-ask-ended`), since what was done
+alerts itself. The start logs one line: `pairing: N devices paired, so the admin socket …`.
+
+A new install, in order: pair the first device and approve its code at the Mac
+(`bin/chat-pair <CODE>`, a terminal); mark it approver (`bin/chat-pair approver <name> on`,
+direct while nobody has Face ID); set up Face ID on it (the page's Stop or Restart Jarvis
+sheet, then `bin/chat-pair passkey <CODE>`); from then on later devices are approved on its
+page, and later approvers and Shortcut codes asked at the Mac are confirmed on it with Face ID.
+
+What this does not close, since all of it is this user's own: the two states with nobody
+to ask stay the machine's alone (no device paired; no approver with a passkey, which
+`approver … off` for every approver brings back, each change alerted, though a process
+with no device of its own gains nothing from the mark and gets no Shortcut code that
+way); `passkey` is still confirmed from the socket (its code is shown only on the device);
+any paired device's page may revoke another; and `server/data/chat/devices.json` and
+`passkeys.json` are files this user can write (read at start).
 
 **Who can answer.** The relay reaches only the session that loaded the channel, the lead's.
 Its prompts can be answered at the terminal, in the Discord DM, through Remote Control
@@ -2964,7 +3019,8 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
   with a `say` of its own (below), given only to a request that carries the real key.
 - **Pairing never shows the key.** A paired device makes a one-time code on the page (Chat
   settings › Shortcut keys › New key: `POST /api/shortcut/keys {name}`, the owner's login
-  first, then the write guards and the device cookie), or `bin/chat-pair shortcut-code <name>` does on the machine: 6
+  first, then the write guards and the device cookie), or `bin/chat-pair shortcut-code <name>` asks for one on the machine
+  (made only once an approver device confirms the ask with Face ID, and refused when none has Face ID set up: "What the admin socket does alone", above; staged 2026-12-08): 6
   letters, 10 minutes, one at a time (a new one replaces the last), dead after three wrong
   tries. The Shortcut sends it once (`POST /api/shortcut/pair {code}`) and the answer
   carries the key, which the Shortcut saves to a file on the phone; the other Shortcuts

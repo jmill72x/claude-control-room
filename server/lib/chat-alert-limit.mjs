@@ -23,7 +23,14 @@ export const LIMITED_KINDS = Object.freeze({
   // A refused heal tap (lib/heal-routes.mjs) can come in a loop too, and so can a
   // refused Jarvis restart (lib/jarvis-recover.mjs; Ultron's L4, 11-20).
   'heal-tap-refused': 'refused heal taps',
-  'recover-refused': 'refused Jarvis restarts'
+  'recover-refused': 'refused Jarvis restarts',
+  // What the admin socket is refused outright (a pairing code once a device is paired,
+  // a Shortcut code with no Face ID to confirm it; board 14c24c04): a process that
+  // keeps trying would loop.
+  'machine-refused': 'refused tries on this Mac\'s admin socket',
+  // Its asks too (up to six open in ten minutes, lib/machine-asks.mjs): the card on the
+  // page is what answers one, so the first of a window pushes and the rest are counted.
+  'machine-ask': 'asks from this Mac\'s admin socket for Face ID'
 });
 
 const minutes = ms => `${Math.round(ms / 60e3)} minutes`;

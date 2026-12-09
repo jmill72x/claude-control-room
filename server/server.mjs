@@ -81,6 +81,7 @@ import { readOtelConfig, createOtelStore, createOtelReceiver, buildOtelPanel, cr
 import { buildLiveAgents, endedThreads, runIds } from './lib/live-agents.mjs';
 import { pathIds, newSalt, unreadLine } from './lib/path-id.mjs';
 import { createStepUp, deviceEvent } from './lib/stepup.mjs';
+import { createMachineAsks } from './lib/machine-asks.mjs';
 import { createAgentStop } from './lib/agent-stop.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
 import { buildProjects } from './lib/projects.mjs';
@@ -806,6 +807,17 @@ if (chatSettings.on && socketsReady) {
   await chatDevices.load();
   const passkeys = await stepUp.load();
   console.log(`stop: ${passkeys} Face ID passkey${passkeys === 1 ? '' : 's'} on file for stops`);
+  // What the admin socket may only ask for (lib/machine-asks.mjs, board 14c24c04): the
+  // approver mark and a Shortcut code wait for Face ID on an approver device. Guarded by
+  // a source test (test/machine-asks.test.mjs): both admin routers and the page get it.
+  const machineAsks = createMachineAsks({ stepUp, devices: chatDevices, onEvent: chatEvents });
+  {
+    const paired = chatDevices.list().filter(d => !d.revokedAt).length;
+    const holders = machineAsks.holders().length;
+    console.log(`pairing: ${paired} device${paired === 1 ? '' : 's'} paired, so the admin socket ${paired === 0 ? 'approves the first pairing code' : 'approves no pairing code (a paired device\'s page does)'}; ${holders === 0
+      ? 'no approver has Face ID, so the approver mark is set from the admin socket and a Shortcut code is refused there'
+      : `the approver mark and a Shortcut code asked there wait for Face ID on an approver device (${holders} can confirm)`}`);
+  }
   chatDevicesForFeed = chatDevices;
   events = createEvents({ store: chatStore, ledgerPath: join(HERE, 'data', 'events.json'), killSwitchPath: eventsOffPath, killed: eventsOff, sources: eventsSettings.sources, triagePerDay: eventsSettings.triagePerDay });
   await events.load();
@@ -953,7 +965,7 @@ if (chatSettings.on && socketsReady) {
   const recover = createRecover({ home: homedir(), dir: chatDir, stepUp, enabled: recoverSettings.on, killed: recoverOff, onEvent: chatEvents, health: () => leadHealth(cache.get('health'), leadName), liveAgents: () => cache.get('sessions', Date.now()), roster, approvalWaits: () => pageApprovalWaits(Date.now()) });
   const recoverRuns = await recover.load();
   console.log(`recover: Restart Jarvis from the page is ${recoverSettings.on ? 'on' : recoverSettings.state === 'unset' ? 'off (no recover block in config)' : 'off'}${recoverOff() ? ` (the kill file ${RECOVER_KILL_FILE} is there: every restart is refused)` : ''}; ${recoverRuns} run${recoverRuns === 1 ? '' : 's'} in its ledger`);
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, agentStop, shortcutKeys: shortcutSettings.on, speech, healTaps, recover });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, healTaps, recover });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }
@@ -969,7 +981,7 @@ if (chatSettings.on && socketsReady) {
   // kill file beside the sockets refuses every send at once, with no restart. Guarded
   // by a source test (test/shortcuts.test.mjs): the routes get the chat's own store,
   // devices, events and login.
-  const adminRouter = createAdminRouter({ devices: chatDevices, onEvent: chatEvents, stepUp });
+  const adminRouter = createAdminRouter({ devices: chatDevices, onEvent: chatEvents, stepUp, asks: machineAsks });
   let adminHandler = adminRouter;
   if (shortcutSettings.on) {
     const shortcutsOffPath = join(stateDir, 'shortcuts-off');
@@ -986,7 +998,7 @@ if (chatSettings.on && socketsReady) {
       // then it is made a JPEG with macOS's own sips (lib/heic-convert.mjs).
       const convertHeic = shortcutSettings.heic === 'convert' && existsSync(SIPS) ? createHeicConverter({ maxBytes: ATTACHMENT_MAX_BYTES }) : null;
       shortcuts = createShortcutRoutes({ keys: shortcutKeys, devices: chatDevices, store: chatStore, events, socket: socketRouter, login: chatSettings.login, onEvent: chatEvents, killed: shortcutsOff, convertHeic });
-      const shortcutAdmin = createShortcutAdminRouter({ keys: shortcutKeys, killed: shortcutsOff });
+      const shortcutAdmin = createShortcutAdminRouter({ keys: shortcutKeys, killed: shortcutsOff, asks: machineAsks, onEvent: chatEvents });
       adminHandler = (req, res) => (shortcutAdmin.owns(new URL(req.url, 'http://unix').pathname) ? shortcutAdmin.handler(req, res) : adminRouter(req, res));
       onDeviceRevoked = device => {
         shortcutKeys.revokeMadeBy(device?.id, `the revoke of the device ${device?.name ?? '?'}`)

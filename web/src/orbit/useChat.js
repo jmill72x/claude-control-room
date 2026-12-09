@@ -368,7 +368,8 @@ export function useChat({ active }) {
     try {
       const r = await api.pairStart(name);
       if (!aliveRef.current) return;
-      setPairing({ name, code: r.code, expiresAt: r.expiresAt, state: 'pending', error: null });
+      // `first`: nothing was paired when the code was made, so the Mac mini approves it.
+      setPairing({ name, code: r.code, expiresAt: r.expiresAt, state: 'pending', error: null, first: typeof r.first === 'boolean' ? r.first : null });
       pairingRef.current = setTimeout(pollPairing, PAIR_POLL_MS);
     } catch (err) {
       if (!aliveRef.current) return;

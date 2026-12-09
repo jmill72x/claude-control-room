@@ -30,6 +30,7 @@ import {
   FORM_TIMEOUT_MS, CONVERSIONS_PER_WINDOW, CONVERSIONS_PER_DAY, FIELD_BYTES_MAX, requestLine, partsSeen, DRAINS_AT_ONCE, SERVER_REQUEST_TIMEOUT_MS,
   LOGIN_REFUSALS_EVERY_MS
 } from '../lib/shortcut-routes.mjs';
+import { NO_HOLDER } from '../lib/machine-asks.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const LOGIN = 'owner@example.com';
@@ -1056,9 +1057,9 @@ test('making and revoking a key: the login before the write guard; anyone else\'
   assert.equal(env.keys.list()[0].revokedAt, null);
 });
 
-test('the admin socket: make a code on the machine, list the keys, revoke by name', async t => {
+test('the admin socket: no code from the machine alone, list the keys, revoke by name', async t => {
   const env = await setup(t);
-  const admin = createShortcutAdminRouter({ keys: env.keys, killed: () => env.state.killed });
+  const admin = createShortcutAdminRouter({ keys: env.keys, killed: () => env.state.killed, onEvent: e => env.seen.push(e) });
   assert.ok(admin.owns('/admin/shortcuts') && admin.owns('/admin/shortcut/code') && admin.owns('/admin/shortcut/revoke'));
   assert.ok(!admin.owns('/admin/approve') && !admin.owns('/admin/devices') && !admin.owns('/admin/approver'), 'the chat\'s own admin routes are not taken');
   const sockPath = join(env.dir, 'admin.sock');
@@ -1070,10 +1071,14 @@ test('the admin socket: make a code on the machine, list the keys, revoke by nam
   // bin/chat-pair speaks to it: a code, the list, a revoke, and a refusal's words with exit 1.
   const bin = fileURLToPath(new URL('../../bin/chat-pair', import.meta.url));
   const run = args => new Promise(resolve => execFile(process.execPath, [bin, ...args], { env: { ...process.env, JARVIS_OS_ADMIN_SOCKET: sockPath } }, (err, stdout, stderr) => resolve({ code: err?.code ?? 0, stdout, stderr })));
-  const made = await run(['shortcut-code', 'Phone']);
-  assert.equal(made.code, 0, made.stderr);
-  const code = /^([A-Z]{6}) {2}the code for the Shortcut key Phone: /.exec(made.stdout)?.[1];
-  assert.ok(code, made.stdout);
+  // The machine alone makes no code (board 14c24c04): with nothing to confirm it by Face ID
+  // the socket's ask is refused and reported. The ask itself, and the code after Face ID,
+  // are in test/machine-asks.test.mjs.
+  const alone = await run(['shortcut-code', 'Phone']);
+  assert.deepEqual([alone.code, alone.stdout, alone.stderr.trim()], [1, '', NO_HOLDER]);
+  assert.equal(env.keys.waiting(), null);
+  assert.deepEqual(env.seen.at(-1), { kind: 'machine-refused', what: 'shortcut-code' });
+  const { code } = await env.keys.mint('Phone', { by: 'chat-pair on this machine' });
   assert.equal(env.seen.at(-1).by, 'chat-pair on this machine');
   assert.match((await run(['shortcuts'])).stdout, /no Shortcut keys\na code is waiting for its Shortcut \(Phone\) until /);
   const got = await env.post('/api/shortcut/pair', { code });
@@ -2893,7 +2898,7 @@ test('server.mjs: the Shortcut routes exist only when config says so, share the 
   assert.ok(block.includes(`'refused (chat.shortcutHeic is not "convert")'`), 'the start says why a HEIC photo is refused');
   assert.match(block, /const shortcutsOff = killSwitch\(shortcutsOffPath, \{ name: 'shortcuts-off' \}\);/);
   // The kill file reaches the admin socket's code route too.
-  assert.match(block, /createShortcutAdminRouter\(\{ keys: shortcutKeys, killed: shortcutsOff \}\)/);
+  assert.match(block, /createShortcutAdminRouter\(\{ keys: shortcutKeys, killed: shortcutsOff, asks: machineAsks, onEvent: chatEvents \}\)/);
   // A keys file that can't be read keeps the routes off: nothing is made past a failed load.
   assert.match(block, /let keyCount = null;\n\s*try \{ keyCount = await shortcutKeys\.load\(\); \} catch/);
   assert.ok(block.indexOf('if (keyCount !== null) {') > 0 && block.indexOf('if (keyCount !== null) {') < block.indexOf('shortcuts = createShortcutRoutes('));

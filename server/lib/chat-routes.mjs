@@ -108,6 +108,9 @@ const CHAT_ROUTE_SHAPES = [
   [/^\/api\/chat\/speech\/[^/]+$/, '/api/chat/speech/:id'],
   [/^\/api\/agents\/[^/]+\/stop$/, '/api/agents/:run/stop'],
   [/^\/api\/agents\/[^/]+\/stop\/challenge$/, '/api/agents/:run/stop/challenge'],
+  [/^\/api\/machine-ask\/[^/]+\/challenge$/, '/api/machine-ask/:ask/challenge'],
+  [/^\/api\/machine-ask\/[^/]+\/confirm$/, '/api/machine-ask/:ask/confirm'],
+  [/^\/api\/machine-ask\/[^/]+\/refuse$/, '/api/machine-ask/:ask/refuse'],
   [/^\/api\/loops\/[^/]+\/approve$/, '/api/loops/:card/approve'],
   [/^\/api\/loops\/[^/]+\/decline$/, '/api/loops/:card/decline']
 ];
@@ -166,7 +169,10 @@ export function notificationOrigin(raw, allowedHosts) {
 // `speech` is read aloud in the Mac's own voice (lib/chat-speech.mjs), or null while it
 // is off: its route, and the voice it reads in, which every status carries.
 // `setTimer` is the login refusals' hourly timer (lib/refusal-counts.mjs), a test's own.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, setTimer = null }) {
+// `machineAsks` is what this Mac asks an approver's Face ID for (lib/machine-asks.mjs):
+// its three routes, and the waiting ask in every status, sent to every open stream the
+// moment it opens or ends.
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -234,7 +240,9 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   // A request as the page gets it: the store's fields plus the gate's view (mode, the
   // reasons it is Deny-only now, whether Allow may be offered).
   const pubPermission = p => (approvals ? { ...store.publicPermission(p), ...approvals.view(p, now()) } : { ...store.publicPermission(p), mode: 'off', canAllow: false });
-  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals }), speech: speech ? speech.info() : null });
+  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null });
+  // An ask that opens or ends reaches every open page at once, not at its next ping.
+  machineAsks?.subscribe(() => { const s = state(); for (const entry of streams) writeEvent(entry.res, 'status', null, s); });
   // Each request, as it opens: which paired devices had the chat open to draw its card
   // (board: "this approval never went to Jarvis OS", 2026-11-12, when nothing said
   // whether a page was there to show it). Names only; the push rule is chat-push.mjs's.
@@ -268,6 +276,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
       if (recover?.owns(path)) return await recover.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
       // ---- taps on a heal card (lib/heal-routes.mjs): the same device and Origin rules ----
       if (healTaps?.owns(path)) return await healTaps.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
+      // ---- what this Mac asks an approver's Face ID for (lib/machine-asks.mjs): the same rules ----
+      if (machineAsks?.owns(path)) return await machineAsks.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
       // ---- read aloud in the Mac's own voice (lib/chat-speech.mjs): a paired device ----
       if (speech?.owns(path)) return await speech.handle(req, res, path, { requireDevice });
       // ---- pairing (§2.2) ----
@@ -282,7 +292,9 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         // The cleaned name, the one the device will carry: never the raw text.
         log(`chat: a device asked to pair (${r.name})`);
         onEvent({ kind: 'pairing-started', name: r.name });
-        return json(res, 200, { code: r.code, expiresAt: r.expiresAt }, { ...NO_STORE, 'Set-Cookie': cookieHeader(PAIR_COOKIE_NAME, r.pairToken, Math.round(PAIR_CODE_TTL_MS / 1000)) });
+        // `first`: nothing is paired yet, so the code is approved on the machine; any
+        // later one is approved from a paired device's page (the page says which).
+        return json(res, 200, { code: r.code, expiresAt: r.expiresAt, first: r.first === true }, { ...NO_STORE, 'Set-Cookie': cookieHeader(PAIR_COOKIE_NAME, r.pairToken, Math.round(PAIR_CODE_TTL_MS / 1000)) });
       }
       if (req.method === 'POST' && path === '/api/pair/approve') {
         writeAsOwner(req);
@@ -541,7 +553,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   }
 
   // Which paths this router owns.
-  const owns = path => agentStop?.owns(path) === true || healTaps?.owns(path) === true || recover?.owns(path) === true || path.startsWith('/api/chat/') || path.startsWith('/api/pair/') || path.startsWith('/api/push/') || path === '/api/devices' || path.startsWith('/api/devices/');
+  const owns = path => agentStop?.owns(path) === true || healTaps?.owns(path) === true || recover?.owns(path) === true || machineAsks?.owns(path) === true || path.startsWith('/api/chat/') || path.startsWith('/api/pair/') || path.startsWith('/api/push/') || path === '/api/devices' || path.startsWith('/api/devices/');
   // How many devices hold a stream open now (the push rule later: none in 10 s means push).
   const streaming = () => new Set([...streams].map(s => s.deviceId));
 
@@ -553,26 +565,54 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
 }
 
 // The admin socket's router: `bin/chat-pair <code>` on the machine approves the
-// pending code (the first device, with nothing paired yet to approve from), lists
+// pending code (the first device only, with nothing paired yet to approve from), lists
 // the devices, and sets a device's approver mark (`chat-pair approver <name> on|off`,
 // alerted through the device store's onEvent). Reachable only through the 0600 admin
-// socket.
-export function createAdminRouter({ devices, onEvent = () => {}, stepUp = null }) {
+// socket, which every process of this user can reach (Ultron's 12-08 M1, board
+// 14c24c04): so a code is refused here once a device is paired (the device store's
+// `machine`), and turning the mark on is only asked, and done after Face ID on an
+// approver device, whenever one holds a passkey (`asks`, lib/machine-asks.mjs; 202
+// with the ask and its ticket, then POST /admin/ask until it ends). With no passkey
+// on any approver there is nobody to ask, and the mark is set as before. Turning it
+// off takes power away and stays direct.
+export function createAdminRouter({ devices, onEvent = () => {}, stepUp = null, asks = null }) {
   return async function handler(req, res) {
     const path = new URL(req.url, 'http://unix').pathname;
     try {
       if (req.method === 'POST' && path === '/admin/approve') {
         const body = await readBody(req);
-        const r = await devices.approve(isObject(body) ? body.code : null, { by: 'chat-pair on this machine' });
-        if (!r.ok) throw new HttpError(r.status, r.error);
+        const r = await devices.approve(isObject(body) ? body.code : null, { by: 'chat-pair on this machine', machine: true });
+        if (!r.ok) {
+          if (r.paired === true) onEvent({ kind: 'machine-refused', what: 'pairing' });
+          throw new HttpError(r.status, r.error);
+        }
         onEvent({ kind: 'pairing-approved', by: 'chat-pair', name: r.name });
         return json(res, 200, { ok: true, name: r.name });
       }
       if (req.method === 'POST' && path === '/admin/approver') {
         const body = await readBody(req);
-        const r = await devices.setApprover(isObject(body) ? body.device : null, isObject(body) ? body.on : null);
+        const which = isObject(body) ? body.device : null;
+        const on = isObject(body) ? body.on : null;
+        if (on === true && asks?.needed()) {
+          const found = devices.find(which);
+          if (!found.ok) throw new HttpError(found.status, found.error);
+          const target = found.device;
+          if (target.approver) return json(res, 200, { ok: true, changed: false, device: { id: target.id, name: target.name, approver: true } });
+          // By its id, as found now: a rename or a second device of that name can't move the ask.
+          const a = asks.open({ kind: 'approver-on', device: { id: target.id, name: target.name }, run: ({ by }) => devices.setApprover(target.id, true, `chat-pair on this machine, with Face ID on ${by}`) });
+          if (!a.ok) throw new HttpError(a.status, a.error);
+          return json(res, 202, { pending: true, device: { id: target.id, name: target.name }, ask: { id: a.id, check: a.check, expiresAt: a.expiresAt, confirmOn: a.confirmOn }, ticket: a.ticket }, NO_STORE);
+        }
+        const r = await devices.setApprover(which, on);
         if (!r.ok) throw new HttpError(r.status, r.error);
         return json(res, 200, { ok: true, changed: r.changed, device: r.device });
+      }
+      // The caller of an ask reads its outcome with the ticket it was given, or gives up.
+      if (req.method === 'POST' && (path === '/admin/ask' || path === '/admin/ask/cancel') && asks) {
+        const body = await readBody(req);
+        const r = (path === '/admin/ask' ? asks.outcome : asks.cancel)(isObject(body) ? body.id : null, isObject(body) ? body.ticket : null);
+        if (!r.ok) throw new HttpError(r.status, r.error);
+        return json(res, 200, r, NO_STORE);
       }
       // `chat-pair passkey <CODE>`: shows which device set up Face ID for stops (GET),
       // then confirms it with the code and the device name typed back (lib/stepup.mjs).

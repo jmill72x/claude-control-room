@@ -22,6 +22,8 @@ import {
 import { RunbookLink } from './Runbook.jsx';
 import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
 import { noteQueued } from '../lib/orbit/runbook.js';
+import { MachineAskCard } from './MachineAsk.jsx';
+import { askCard, noteAsk, pairHow } from '../lib/orbit/machine-ask.js';
 
 // The Chat tab (jarvis-os-chat-spec.md, C5): the pairing screen when this device
 // holds no cookie, else the thread with the owner on the right and the lead on
@@ -29,8 +31,6 @@ import { noteQueued } from '../lib/orbit/runbook.js';
 // settings sheet. Phone first; on a wide screen the thread sits centred at a
 // reading width. Nothing here carries an inline style attribute: the policy has
 // no 'unsafe-inline', and the few sizes set at runtime go through the CSSOM.
-
-const HOW_TO_APPROVE = 'Approve it from a device that is already paired (Settings in its Chat tab), or on the machine run';
 
 export function ChatTab({ chat, now, lead }) {
   const [settings, setSettings] = useState(false);
@@ -64,6 +64,9 @@ function Pairing({ chat, now }) {
     if (name.trim()) chat.startPairing(name.trim());
   };
   const left = p?.expiresAt ? Math.max(0, Math.ceil((p.expiresAt - now) / 1000)) : null;
+  // Who approves: the Mac mini for the first device only, a paired device after that
+  // (lib/orbit/machine-ask.js, pairHow; the answer that carried the code said which).
+  const how = pairHow(p?.first ?? null);
   return (
     <div className="o-wrap o-chat">
       <div className="o-chat-pair" role="region" aria-label="Pair this device">
@@ -84,7 +87,7 @@ function Pairing({ chat, now }) {
             <span className="o-chat-label">Code for {p.name}</span>
             <span className="o-mono o-chat-code" aria-label={`Pairing code ${p.code.split('').join(' ')}`}>{p.code}</span>
             <p className="o-chat-p">
-              {HOW_TO_APPROVE} <code className="o-mono o-chat-cmd">bin/chat-pair {p.code}</code>.
+              {how.text}{how.command && <> <code className="o-mono o-chat-cmd">bin/chat-pair {p.code}</code>.</>}
               {left !== null && <> The code lasts {left > 60 ? `${Math.floor(left / 60)} more minutes` : `${left} s`}.</>}
             </p>
             <p className="o-chat-sub">{p.state === 'error' ? `Couldn't check: ${p.error}` : 'Waiting for the approval…'}</p>
@@ -93,7 +96,7 @@ function Pairing({ chat, now }) {
         )}
         {p && !p.code && p.state === 'pending' && (
           <div className="o-chat-pair-code" role="status">
-            <p className="o-chat-p">A pairing from this device is waiting for its approval (the code was shown before this page reloaded). {HOW_TO_APPROVE} <code className="o-mono o-chat-cmd">bin/chat-pair &lt;CODE&gt;</code>.</p>
+            <p className="o-chat-p">A pairing from this device is waiting for its approval (the code was shown before this page reloaded). {how.text}{how.command && <> <code className="o-mono o-chat-cmd">bin/chat-pair &lt;CODE&gt;</code>.</>}</p>
             <button type="button" className="o-cbtn" onClick={chat.cancelPairing}>Start over</button>
           </div>
         )}
@@ -243,6 +246,13 @@ function Thread({ chat, now, lead, onSettings }) {
   const approvalContext = { approver: chat.device?.approver === true, approvals: chat.status?.approvals ?? null };
   const cards = [...chat.permissions.values()].map(p => permissionView(p, now, approvalContext))
     .filter(p => p && !cardGone(p, now));
+  // What the Mac mini asks an approver's Face ID for (MachineAsk.jsx): every status carries it.
+  // Its time left counts from when this page got the status, on this device's clock alone.
+  const machineAsk = chat.status?.machineAsk ?? null;
+  const askSeenRef = useRef(null);
+  askSeenRef.current = noteAsk(askSeenRef.current, machineAsk, now);
+  const askElapsed = askSeenRef.current ? now - askSeenRef.current.at : 0;
+  const askShown = askCard(machineAsk, { elapsed: askElapsed, approver: approvalContext.approver }) !== null;
 
   return (
     <div className={`o-chat o-chat-thread-page${dragging > 0 ? ' o-chat-dropping' : ''}`} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
@@ -289,8 +299,9 @@ function Thread({ chat, now, lead, onSettings }) {
             : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} onReply={setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} />))}
         </ol>
         <div className="o-chat-bottom">
-          {cards.length > 0 && (
-            <div className="o-chat-cards" role="region" aria-label="Permission requests">
+          {(cards.length > 0 || askShown) && (
+            <div className="o-chat-cards" role="region" aria-label="Requests waiting for you">
+              {askShown && <MachineAskCard ask={machineAsk} approver={approvalContext.approver} elapsed={askElapsed} />}
               {cards.map(p => <PermissionCard key={p.requestId} p={p} chat={chat} now={now} />)}
             </div>
           )}

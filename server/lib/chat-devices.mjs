@@ -2,9 +2,10 @@
 // a browser that holds the `__Host-jos` cookie: 32 random bytes, of which only the
 // sha256 is kept in `server/data/chat/devices.json`. Pairing: the new device asks
 // for a code (6 letters, 10 minutes, 3 attempts, one pending at a time) and a short
-// pairing cookie; a device already paired, or `bin/chat-pair` on the machine over the
-// admin socket, approves the code; the new device then collects its cookie. At most
-// 4 active devices; a revoked one keeps its row with `revokedAt`.
+// pairing cookie; a device already paired approves the code; the new device then
+// collects its cookie. `bin/chat-pair` on the machine, over the admin socket, approves
+// only the first device, while none is paired (`machine`, below; board 14c24c04). At
+// most 4 active devices; a revoked one keeps its row with `revokedAt`.
 import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
@@ -14,6 +15,7 @@ export const COOKIE_MAX_AGE_S = 34560000; // 400 days
 export const PAIR_CODE_TTL_MS = 10 * 60e3;
 export const PAIR_ATTEMPTS = 3;
 export const DEVICES_MAX = 4;
+export const MACHINE_APPROVE_REFUSED = 'a device is already paired, so this Mac no longer approves pairing codes: approve it from a paired device (its Chat tab, the menu, Settings, Approve another device)';
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no I, L or O: read aloud, typed on a phone
 const NAME_MAX = 40;
 
@@ -122,14 +124,24 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
       }
       const pairToken = newToken();
       pending = { code: newCode(), name: clean, pairSha256: sha256(pairToken), createdAt: now(), attempts: 0, approved: false, token: null };
-      return { ok: true, code: pending.code, name: clean, pairToken, expiresAt: pending.createdAt + PAIR_CODE_TTL_MS };
+      // `first`: nothing is paired yet, so this one is approved on the machine (the page says which way).
+      return { ok: true, code: pending.code, name: clean, pairToken, expiresAt: pending.createdAt + PAIR_CODE_TTL_MS, first: active().length === 0 };
     });
   }
 
-  // Step 2: a paired device (or the machine's owner) approves the code. The new
-  // device's cookie value is minted here and handed over at step 3.
-  function approve(code, { by = 'a paired device', login = null } = {}) {
+  // Step 2: a paired device approves the code, or the machine while nothing is paired.
+  // The new device's cookie value is minted here and handed over at step 3.
+  //
+  // `machine: true` is the admin socket's approval (`bin/chat-pair <CODE>`). The socket
+  // is 0600, which keeps other users out and nobody else: any process of this user can
+  // reach it, and can also start a pairing on loopback with a made-up login header. So
+  // the machine approves only while no device is active (the first device, or the way
+  // back after every device was revoked); after that a code is approved from a paired
+  // device's page, which takes that device's cookie (Ultron's 12-08 M1, board 14c24c04).
+  // A refusal here is no wrong code: it counts no try and leaves the pairing waiting.
+  function approve(code, { by = 'a paired device', login = null, machine = false } = {}) {
     return serial(async () => {
+      if (machine === true && active().length > 0) return { ok: false, status: 409, paired: true, error: MACHINE_APPROVE_REFUSED };
       if (!pending || now() - pending.createdAt >= PAIR_CODE_TTL_MS) { pending = null; return { ok: false, status: 404, error: 'no pairing is pending' }; }
       if (pending.attempts >= PAIR_ATTEMPTS) { pending = null; return { ok: false, status: 429, error: 'too many wrong codes; start the pairing again' }; }
       if (pending.approved) return { ok: false, status: 409, error: 'already approved; the device collects its cookie next' };
@@ -186,13 +198,21 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
 
   // The "may approve" mark (G7): set only from this machine (the admin socket), by an
   // active device's id or its exact name; every change is reported. Answers the device.
+  // The one active device an id or an exact name means, or why there is none.
+  function named(which) {
+    const found = typeof which === 'string' ? active().filter(x => x.id === which || x.name === which) : [];
+    if (found.length === 0) return { ok: false, status: 404, error: 'no such active device' };
+    if (found.length > 1) return { ok: false, status: 409, error: 'more than one active device has that name; use its id' };
+    return { ok: true, device: found[0] };
+  }
+  // The same for a caller outside (the admin router, before it asks for Face ID).
+  const find = which => { const r = named(which); return r.ok ? { ok: true, device: { id: r.device.id, name: r.device.name, approver: r.device.approver === true } } : r; };
   function setApprover(which, on, by = 'chat-pair on this machine') {
     return serial(async () => {
       if (typeof on !== 'boolean') return { ok: false, status: 400, error: 'on must be true or false' };
-      const named = typeof which === 'string' ? active().filter(x => x.id === which || x.name === which) : [];
-      if (named.length === 0) return { ok: false, status: 404, error: 'no such active device' };
-      if (named.length > 1) return { ok: false, status: 409, error: 'more than one active device has that name; use its id' };
-      const d = named[0];
+      const one = named(which);
+      if (!one.ok) return one;
+      const d = one.device;
       if ((d.approver === true) === on) return { ok: true, changed: false, device: { id: d.id, name: d.name, approver: on } };
       d.approver = on;
       await persist();
@@ -231,5 +251,5 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // Whether a device is still paired: what an open stream re-checks on every ping.
   const isActive = id => active().some(d => d.id === id);
 
-  return { load, authenticate, start, approve, status, revoke, list, isActive, setApprover, setPush, dropPush, pushTargets, hasPush, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
+  return { load, authenticate, start, approve, status, revoke, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
 }
