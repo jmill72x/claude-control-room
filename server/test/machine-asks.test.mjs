@@ -152,7 +152,7 @@ test('the first device still pairs from the machine: /admin/approve with nothing
 
 // ---- 2. the approver mark ----
 
-test('approver on, with no passkey anywhere: set from the socket as before (the first approver), and off is always direct', async () => {
+test('approver on, with no passkey anywhere: set from the socket as before (the first approver), and off is direct', async () => {
   const env = await setup();
   try {
     await env.pair('iPhone');
@@ -196,13 +196,13 @@ test('approver on, once an approver has Face ID: the socket only asks, every pag
     assert.deepEqual(ask.confirmOn, ['iPhone']);
     assert.ok(ticket.length >= 40);
     // Asked, alerted, and nothing done.
-    assert.deepEqual(env.events.slice(before), [{ kind: 'machine-ask', what: 'approver-on', device: { id: pad.id, name: 'iPad' }, name: null }]);
+    assert.deepEqual(env.events.slice(before), [{ kind: 'machine-ask', what: 'approver-on', device: { id: pad.id, name: 'iPad' }, name: null, from: null }]);
     assert.equal(env.isApprover('iPad'), false);
     assert.deepEqual((await env.machine('/admin/ask', { id: ask.id, ticket })).json, { ok: true, state: 'waiting', expiresAt: ask.expiresAt });
     // Every paired device's status carries the card's fields, never the ticket.
     for (const dev of [phone, pad]) {
       const s = await env.status(dev);
-      assert.deepEqual(s.machineAsk, { id: ask.id, kind: 'approver-on', check: ask.check, left: ASK_TTL_MS, device: 'iPad', name: null });
+      assert.deepEqual(s.machineAsk, { id: ask.id, kind: 'approver-on', check: ask.check, left: ASK_TTL_MS, device: 'iPad', deviceId: pad.id.slice(0, 6), name: null, from: null, holders: [{ id: phone.id, name: 'iPhone' }] });
       assert.ok(!JSON.stringify(s).includes(ticket));
     }
     // The device asked about is no approver: it can neither confirm nor refuse its own mark.
@@ -215,7 +215,7 @@ test('approver on, once an approver has Face ID: the socket only asks, every pag
     assert.equal(env.isApprover('iPad'), true);
     const changed = env.events.find(e => e.kind === 'approver-changed' && e.device.name === 'iPad');
     assert.equal(changed.by, 'chat-pair on this machine, with Face ID on iPhone');
-    assert.deepEqual(env.events.at(-1), { kind: 'machine-ask-ended', what: 'approver-on', outcome: 'done', device: { id: pad.id, name: 'iPad' }, name: null, by: 'iPhone', error: null });
+    assert.deepEqual(env.events.at(-1), { kind: 'machine-ask-ended', what: 'approver-on', outcome: 'done', device: { id: pad.id, name: 'iPad' }, name: null, from: null, by: 'iPhone', error: null });
     assert.equal((await env.status(phone)).machineAsk, null);
     // The caller reads the outcome with its ticket, once.
     const out = await env.machine('/admin/ask', { id: ask.id, ticket });
@@ -239,9 +239,6 @@ test('approver on: an unknown device, two of one name and a device already marke
     assert.deepEqual([same.status, same.json], [200, { ok: true, changed: false, device: { id: phone.id, name: 'iPhone', approver: true } }]);
     assert.equal(env.asks.view(), null);
     assert.ok(!env.kinds().includes('machine-ask'));
-    // Off stays direct with a passkey on file: it only takes power away.
-    const off = await env.machine('/admin/approver', { device: 'iPhone', on: false });
-    assert.deepEqual([off.status, off.json.changed], [200, true]);
   } finally { await env.close(); }
 });
 
@@ -362,7 +359,7 @@ test('what changes while Face ID is being checked is seen: the mark gone, the as
     const { ask, ticket } = await open();
     env.during = () => env.devices.setApprover(phone.id, false);
     const r = await env.confirm(phone, ask.id);
-    assert.deepEqual([r.status, r.json.error], [403, 'only an approver device can answer what this Mac asks']);
+    assert.deepEqual([r.status, r.json.error], [403, 'only an approver device can answer an ask']);
     assert.equal(env.isApprover('iPad'), false);
     assert.equal((await env.machine('/admin/ask', { id: ask.id, ticket })).json.state, 'waiting');
   } finally { await env.close(); }
@@ -383,7 +380,7 @@ test('refused on an approver device: nothing is done, the caller hears who refus
     assert.equal(env.isApprover('iPad'), false);
     assert.equal((await env.status(phone)).machineAsk, null);
     assert.equal(env.events.at(-1).outcome, 'refused');
-    assert.ok(env.logs.includes('machine-ask: Mac refused what this Mac asked (approver-on)'));
+    assert.ok(env.logs.includes('machine-ask: Mac refused what was asked (approver-on)'));
     assert.equal((await env.confirm(phone, ask.id)).status, 404, 'a refused ask can\'t be confirmed after');
     assert.deepEqual((await env.machine('/admin/ask', { id: ask.id, ticket })).json, { ok: true, state: 'refused', result: null, error: null, status: null, by: 'Mac' });
   } finally { await env.close(); }
@@ -464,7 +461,8 @@ test('one ask at a time, never replaced; at most six in ten minutes', async () =
     const first = (await env.machine('/admin/approver', { device: 'iPad', on: true })).json;
     const second = await env.machine('/admin/shortcut/code', { name: 'Phone' });
     assert.equal(second.status, 409);
-    assert.match(second.json.error, /^another ask from this Mac is waiting for Face ID until /);
+    // Whoever hears this may not have started the ask that is waiting (Ultron's 12-08 L5).
+    assert.equal(second.json.error, `another ask is waiting for Face ID until ${new Date(env.clock.t + ASK_TTL_MS).toISOString()}. If you did not start it, refuse it (an approver device's Chat tab shows its card); if you did, answer it there, or wait`);
     assert.equal(env.asks.view().id, first.ask.id, 'the card on the page did not change');
     assert.equal(env.asks.view().kind, 'approver-on');
     // A busy slot is no "nobody has Face ID": that refusal has its own alert, not sent here.
@@ -527,9 +525,9 @@ test('a Shortcut code: asked, never made by the socket alone; Face ID makes it, 
     assert.deepEqual(Object.keys(r.json).sort(), ['ask', 'name', 'pending', 'ticket']);
     assert.equal(r.json.name, 'Phone', 'the name as the key will carry it');
     assert.equal(r.headers['Cache-Control'], 'no-store');
-    assert.deepEqual(env.events.at(-1), { kind: 'machine-ask', what: 'shortcut-code', device: null, name: 'Phone' });
+    assert.deepEqual(env.events.at(-1), { kind: 'machine-ask', what: 'shortcut-code', device: null, name: 'Phone', from: null });
     assert.equal(env.keys.waiting(), null);
-    assert.deepEqual((await env.status(phone)).machineAsk, { id: r.json.ask.id, kind: 'shortcut-code', check: r.json.ask.check, left: ASK_TTL_MS, device: null, name: 'Phone' });
+    assert.deepEqual((await env.status(phone)).machineAsk, { id: r.json.ask.id, kind: 'shortcut-code', check: r.json.ask.check, left: ASK_TTL_MS, device: null, deviceId: null, name: 'Phone', from: null, holders: [{ id: phone.id, name: 'iPhone' }] });
     // What is left is counted on the server's clock, for a page whose own may be off.
     env.clock.t += 61e3;
     assert.equal((await env.status(phone)).machineAsk.left, ASK_TTL_MS - 61e3);
@@ -557,13 +555,19 @@ test('a Shortcut code with nobody to confirm it is refused and reported: no appr
     assert.deepEqual(env.events.at(-1), { kind: 'machine-refused', what: 'shortcut-code' });
     const mac = await env.approver('Mac');
     assert.equal((await env.machine('/admin/shortcut/code', { name: 'Phone' })).status, 409);
-    // What M1's chain would reach by turning every mark off first: still nothing.
+    // What M1's chain reached for next, turning every mark off first (the passkeys go
+    // with the marks): the last holder's off is only asked now (board 5cf02159).
     const phone = await env.holder('iPhone');
-    for (const d of [mac, phone]) {
-      await env.machine('/admin/approver', { device: d.id, on: false });
-      // As server.mjs wires it: a passkey goes with its mark.
-      await deviceEvent(env.stepUp, { kind: 'approver-changed', on: false, device: { id: d.id } });
-    }
+    assert.equal((await env.machine('/admin/approver', { device: mac.id, on: false })).status, 200);
+    const off = await env.machine('/admin/approver', { device: phone.id, on: false });
+    assert.equal(off.status, 202);
+    assert.equal(env.asks.needed(), true);
+    assert.equal((await env.machine('/admin/ask/cancel', { id: off.json.ask.id, ticket: off.json.ticket })).status, 200);
+    // Were the holder gone all the same (the README's break-glass, at the Mac with the
+    // server stopped), the socket still makes no code. As server.mjs wires it, a
+    // passkey goes with its mark.
+    await env.devices.setApprover(phone.id, false);
+    await deviceEvent(env.stepUp, { kind: 'approver-changed', on: false, device: { id: phone.id } });
     assert.equal(env.asks.needed(), false);
     assert.equal((await env.machine('/admin/shortcut/code', { name: 'Phone' })).status, 409);
     assert.equal((await env.machine('/admin/approver', { device: phone.id, on: true })).status, 200, 'the mark comes back from the socket (nobody to ask)');
@@ -616,7 +620,7 @@ test('what an ask runs throws: the ask fails with fixed words, and the next one 
     const phone = await env.holder('iPhone');
     assert.throws(() => env.asks.open({ kind: 'something-else', run: () => ({ ok: true }) }), /needs its kind/);
     assert.throws(() => env.asks.open({ kind: 'approver-on' }), /needs its kind/);
-    assert.deepEqual(ASK_KINDS, ['approver-on', 'shortcut-code']);
+    assert.deepEqual(ASK_KINDS, ['approver-on', 'shortcut-code', 'approver-off', 'revoke', 'passkey-new', 'passkey-replace']);
     const a = env.asks.open({ kind: 'shortcut-code', name: 'Phone', run: async () => { throw Object.assign(new Error('secret detail'), { code: 'EBOOM' }); } });
     const r = await env.confirm(phone, a.id);
     assert.deepEqual([r.status, r.json.error], [409, 'Face ID passed, but it could not be done: the server could not do it']);
@@ -663,7 +667,7 @@ test('the events in words: an ask and an outright refusal push, at most one of e
   for (const kind of ['machine-ask', 'machine-refused']) assert.ok(ALERTED_KINDS.includes(kind), kind);
   assert.ok(!ALERTED_KINDS.includes('machine-ask-ended'), 'what was done alerts itself (approver-changed, shortcut-code-made)');
   assert.equal(LIMITED_KINDS['machine-refused'], 'refused tries on this Mac\'s admin socket');
-  assert.equal(LIMITED_KINDS['machine-ask'], 'asks from this Mac\'s admin socket for Face ID', 'six may open in ten minutes; one pushes, the rest are counted');
+  assert.equal(LIMITED_KINDS['machine-ask'], 'asks for Face ID from this Mac\'s admin socket or a paired device\'s page', 'six may open in ten minutes; one pushes, the rest are counted');
   assert.equal(chatEventLine({ kind: 'machine-ask', what: 'approver-on', device: { id: 'x', name: 'iPad' }, name: null }),
     'this Mac (chat-pair on its admin socket) asked to let iPad allow permissions; nothing happens unless an approver device confirms it with Face ID in the next 5 minutes. If nobody just ran chat-pair, refuse the card');
   assert.match(chatEventLine({ kind: 'machine-ask', what: 'shortcut-code', device: null, name: 'Phone' }), /asked to make the code for a new Shortcut key \(Phone\); nothing happens unless/);
@@ -712,7 +716,7 @@ test('bin/chat-pair approver … on waits for Face ID, says the check word the c
   await until('the words', () => /Ctrl-C here cancels it/.test(run.err));
   const ask = env.asks.view();
   assert.ok(run.err.includes('Waiting for Face ID: open JarvisOS on iPhone (the Chat tab shows a card).'), run.err);
-  assert.ok(run.err.includes(`The card must say: let "iPad" allow permissions, with the check word ${ask.check}.`), run.err);
+  assert.ok(run.err.includes(`The card must say: let "iPad" (id ${pad.id.slice(0, 6)}…) allow permissions, with the check word ${ask.check}.`), run.err);
   assert.equal(run.out, '', 'nothing is done yet');
   assert.equal(env.isApprover('iPad'), false);
   assert.equal((await env.confirm(phone, ask.id)).status, 200);

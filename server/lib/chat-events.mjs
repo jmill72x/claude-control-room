@@ -62,13 +62,26 @@ export const ALERTED_KINDS = Object.freeze(['client-refused', 'client-replaced',
   // An ask's end is a log line: what was done alerts itself.
   'machine-ask', 'machine-refused']);
 
-// What an ask from this Mac is for, in words (lib/machine-asks.mjs).
+// What an ask is for, in words (lib/machine-asks.mjs): the admin socket's, and those a
+// paired device's page opens (a passkey once a holder exists, the last holder's revoke).
 export function machineAskWords(event) {
-  if (event?.what === 'approver-on') return `let ${event.device?.name ?? 'a device'} allow permissions`;
+  const device = event?.device?.name ?? 'a device';
+  if (event?.what === 'approver-on') return `let ${device} allow permissions`;
   if (event?.what === 'shortcut-code') return `make the code for a new Shortcut key (${event.name || 'unnamed'})`;
+  if (event?.what === 'approver-off') return `take the approver mark from ${device}, the last device with Face ID (its passkey goes with the mark)`;
+  if (event?.what === 'revoke') return `revoke ${device}, the last device with Face ID`;
+  if (event?.what === 'passkey-new') return `set up Face ID on ${device}`;
+  if (event?.what === 'passkey-replace') return `replace the Face ID passkey of ${device}`;
   return 'do something it may only ask for';
 }
+// Who asked: a paired device's page (`from`, its name), else this Mac's admin socket.
+const askerWords = event => (typeof event?.from === 'string' && event.from ? `${event.from} (its page)` : 'this Mac (chat-pair on its admin socket)');
 const ASK_OUTCOMES = Object.freeze({ done: 'was confirmed with Face ID', refused: 'was refused', expired: 'timed out unanswered', cancelled: 'was cancelled at the Mac', failed: 'was confirmed with Face ID but could not be done' });
+const MACHINE_REFUSED = Object.freeze({
+  pairing: 'tried to approve a pairing code and was refused: a device is already paired, so a new one is approved from a paired device\'s page',
+  'shortcut-code': 'asked for a Shortcut code and was refused: no approver device has Face ID set up to confirm it',
+  passkey: 'tried to confirm a Face ID passkey and was refused: an approver device already has Face ID, so a new passkey is confirmed there'
+});
 
 // What a heal tap did, in the words its buttons use.
 export const HEAL_TAP_WORDS = Object.freeze({ 'rerun-job': 'Run it now', 'ack-until-next-run': 'Ack until its next run', 'restart-control-room': 'Restart', 'not-now': 'Not now' });
@@ -133,7 +146,7 @@ export function chatEventLine(event) {
     'shortcut-pair-refused': `${event.count ?? 'several'} Shortcut pairing tries were refused in 10 minutes (a wrong code, or no code waiting)`,
     // At most once a day per key (lib/shortcut-routes.mjs), however often the key is tried.
     'stop-asked': `a stop was asked from ${event.device ?? 'a device'} for a ${event.agent ?? 'background'} run (Face ID passed); Jarvis answers in the chat`,
-    'passkey-pending': `${event.device?.name ?? 'a device'} made a Face ID passkey for stops; it counts only once its code is confirmed with chat-pair on the machine`,
+    'passkey-pending': `${event.device?.name ?? 'a device'} made a Face ID passkey for stops; it counts only once it is confirmed: with Face ID on a device that already has it, or, for the very first one, by its code with chat-pair on the machine`,
     'passkey-added': `a Face ID passkey for stops was confirmed for ${event.device?.name ?? '?'} (by ${event.by ?? '?'})`,
     'passkey-failed': 'a Face ID set-up for stops failed on three wrong codes',
     'heal-tap-refused': event.why === 'key'
@@ -150,13 +163,11 @@ export function chatEventLine(event) {
         : `a Jarvis restart from ${event.device ?? 'a device'} was refused: Face ID did not pass (${event.error ?? 'no reason given'})`,
     // The script's own last line, already one line, cleaned and capped (lib/jarvis-recover.mjs, cleanLine).
     'recover-done': `the Jarvis restart asked from ${event.device ?? 'a device'} ended: ${event.verdict === 'ok' || event.verdict === 'degraded' ? 'OK' : event.verdict === 'unknown' ? 'no verdict' : 'NOT OK'}. Its last line: ${event.line ?? '(none)'}`,
-    // The Mac's admin socket (chat-pair, or any process of this user): an ask waits for Face ID on an approver device.
-    'machine-ask': `this Mac (chat-pair on its admin socket) asked to ${machineAskWords(event)}; nothing happens unless an approver device confirms it with Face ID in the next 5 minutes. If nobody just ran chat-pair, refuse the card`,
-    'machine-ask-ended': `this Mac's ask to ${machineAskWords(event)} ${ASK_OUTCOMES[event.outcome] ?? 'ended'}${event.by ? ` (on ${event.by})` : ''}${event.outcome === 'failed' && event.error ? `: ${event.error}` : ''}`,
+    // The Mac's admin socket (chat-pair, or any process of this user), or a paired device's page: an ask waits for Face ID on an approver device.
+    'machine-ask': `${askerWords(event)} asked to ${machineAskWords(event)}; nothing happens unless an approver device confirms it with Face ID in the next 5 minutes. ${event.from ? 'If you did not just do that there' : 'If nobody just ran chat-pair'}, refuse the card`,
+    'machine-ask-ended': `${event.from ? `the ask from ${event.from}'s page` : 'this Mac\'s ask'} to ${machineAskWords(event)} ${ASK_OUTCOMES[event.outcome] ?? 'ended'}${event.by ? ` (on ${event.by})` : ''}${event.outcome === 'failed' && event.error ? `: ${event.error}` : ''}`,
     // Capped (lib/chat-alert-limit.mjs): a loop of these is how a process trying the socket would show.
-    'machine-refused': event.what === 'pairing'
-      ? 'this Mac (chat-pair on its admin socket) tried to approve a pairing code and was refused: a device is already paired, so a new one is approved from a paired device\'s page'
-      : 'this Mac (chat-pair on its admin socket) asked for a Shortcut code and was refused: no approver device has Face ID set up to confirm it',
+    'machine-refused': `this Mac (chat-pair on its admin socket) ${MACHINE_REFUSED[event.what] ?? MACHINE_REFUSED['shortcut-code']}`,
     'heal-tap': `a ${event.card === 'restart-due' ? 'restart' : 'missed-run'} card was answered from ${event.device ?? 'a device'}: ${HEAL_TAP_WORDS[event.action] ?? 'an action'} (${event.name ?? 'a job'})`,
     'shortcut-expired': `the Shortcut key ${event.key?.name ?? '?'} was tried and refused: it expired after ${event.days ?? 'too many'} days without use (to use it again, make a new code and run the Jarvis Setup Shortcut)`
   };

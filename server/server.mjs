@@ -808,8 +808,10 @@ if (chatSettings.on && socketsReady) {
   const passkeys = await stepUp.load();
   console.log(`stop: ${passkeys} Face ID passkey${passkeys === 1 ? '' : 's'} on file for stops`);
   // What the admin socket may only ask for (lib/machine-asks.mjs, board 14c24c04): the
-  // approver mark and a Shortcut code wait for Face ID on an approver device. Guarded by
-  // a source test (test/machine-asks.test.mjs): both admin routers and the page get it.
+  // approver mark and a Shortcut code wait for Face ID on an approver device, and so do
+  // a passkey once any device holds one and the last holder's off or revoke (boards
+  // 0a4fdfbb, 5cf02159). Guarded by a source test (test/machine-asks.test.mjs): both
+  // admin routers, the page and the Face ID set-up routes get this one set.
   const machineAsks = createMachineAsks({ stepUp, devices: chatDevices, onEvent: chatEvents });
   {
     const paired = chatDevices.list().filter(d => !d.revokedAt).length;
@@ -926,7 +928,7 @@ if (chatSettings.on && socketsReady) {
   for (const problem of shortcutSettings.problems) console.error(`config: ${problem}`);
   // Stop buttons (war room slice 2, lib/agent-stop.mjs): the rows come from the
   // sessions panel's latest pass, so a stop names only a run live this minute.
-  const agentStop = createAgentStop({ stepUp, socket: socketRouter, store: chatStore, onEvent: chatEvents, liveRuns: () => cache.get('sessions', Date.now())?.data?.liveAgents?.runs ?? [] });
+  const agentStop = createAgentStop({ stepUp, asks: machineAsks, socket: socketRouter, store: chatStore, onEvent: chatEvents, liveRuns: () => cache.get('sessions', Date.now())?.data?.liveAgents?.runs ?? [] });
   // Taps on a heal card (lib/heal-routes.mjs): an approver device, the page's Origin.
   const healTaps = createHealTaps({ loops: { missed, restart: restartLoop }, onEvent: chatEvents, log: line => console.log(oneLine(line)) });
   // Read aloud in the Mac's own voice (lib/chat-speech.mjs): off unless config has a

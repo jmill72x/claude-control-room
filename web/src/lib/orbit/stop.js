@@ -52,3 +52,20 @@ export function faceIdError(err) {
   if (err?.name === 'InvalidStateError') return 'This device already has a passkey for stops.';
   return err?.message ?? 'Face ID failed. Nothing was sent.';
 }
+
+// How a made passkey comes to count (server/lib/stepup.mjs; board 0a4fdfbb): the very
+// first one by a code at the Mac mini, every later one with Face ID on a device that
+// already has it (a card in its Chat tab). The sheets' words for each, so a Stop and a
+// Jarvis restart say the same. `what` is what the sheet is for ("A stop", "A restart").
+export const setupWords = what => `${what} needs Face ID on this device. Set it up once: make the passkey here, then confirm it on a device that already has Face ID (or, when this is the first device to set it up, with a code at the Mac mini).`;
+// A set-up made earlier that still waits: `how` is the status's `pendingHow` ('ask' or
+// 'code'), `until` a clock time in words or null.
+export function pendingWords(how, until = null) {
+  const by = until ? ` until ${until}` : '';
+  return how === 'ask'
+    ? `A Face ID set-up from this device is waiting for Face ID on a device that already has it${by}. Confirm the card in that device's Chat tab.`
+    : `A Face ID set-up from this device is waiting for its code at the Mac mini${by}. Confirm it there.`;
+}
+// Right after a set-up the server only asked for (its answer's `ask`, read by
+// machine-ask.js's askedNote: { check, where }): where to confirm it.
+export const askedWords = note => `Now confirm it with Face ID on ${note?.where ?? 'a device that already has Face ID'}: its Chat tab shows a card for the next 5 minutes, with this check word:`;

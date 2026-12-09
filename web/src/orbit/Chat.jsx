@@ -23,7 +23,7 @@ import { RunbookLink } from './Runbook.jsx';
 import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
 import { noteQueued } from '../lib/orbit/runbook.js';
 import { MachineAskCard } from './MachineAsk.jsx';
-import { askCard, noteAsk, pairHow } from '../lib/orbit/machine-ask.js';
+import { askCard, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
 
 // The Chat tab (jarvis-os-chat-spec.md, C5): the pairing screen when this device
 // holds no cookie, else the thread with the owner on the right and the lead on
@@ -246,7 +246,7 @@ function Thread({ chat, now, lead, onSettings }) {
   const approvalContext = { approver: chat.device?.approver === true, approvals: chat.status?.approvals ?? null };
   const cards = [...chat.permissions.values()].map(p => permissionView(p, now, approvalContext))
     .filter(p => p && !cardGone(p, now));
-  // What the Mac mini asks an approver's Face ID for (MachineAsk.jsx): every status carries it.
+  // What waits for an approver's Face ID (MachineAsk.jsx): every status carries it.
   // Its time left counts from when this page got the status, on this device's clock alone.
   const machineAsk = chat.status?.machineAsk ?? null;
   const askSeenRef = useRef(null);
@@ -301,7 +301,7 @@ function Thread({ chat, now, lead, onSettings }) {
         <div className="o-chat-bottom">
           {(cards.length > 0 || askShown) && (
             <div className="o-chat-cards" role="region" aria-label="Requests waiting for you">
-              {askShown && <MachineAskCard ask={machineAsk} approver={approvalContext.approver} elapsed={askElapsed} />}
+              {askShown && <MachineAskCard ask={machineAsk} approver={approvalContext.approver} deviceId={chat.device?.id ?? null} elapsed={askElapsed} />}
               {cards.map(p => <PermissionCard key={p.requestId} p={p} chat={chat} now={now} />)}
             </div>
           )}
@@ -703,6 +703,8 @@ function SettingsSheet({ chat, now, onClose }) {
   const [confirm, setConfirm] = useState(null);
   const [code, setCode] = useState('');
   const [approved, setApproved] = useState(null);
+  // A revoke the server only asked for: the last device with Face ID (machine-ask.js, revokeAsked).
+  const [asked, setAsked] = useState(null);
   const load = useCallback(() => chat.devices().then(setDevices).catch(err => setError(String(err?.message ?? err))), [chat]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -712,9 +714,13 @@ function SettingsSheet({ chat, now, onClose }) {
   }, [onClose]);
   const revoke = async id => {
     setError(null);
+    setAsked(null);
     try {
-      await chat.revoke(id);
+      const r = await chat.revoke(id);
       setConfirm(null);
+      // Not revoked yet: it waits for that device's own Face ID, on the card in its Chat tab.
+      const waits = revokeAsked(r);
+      if (waits) { setAsked(waits); return; }
       // Revoking this device ends the session: the pairing screen replaces the
       // sheet, and the list would only answer 401 now.
       if (id !== chat.device?.id) load();
@@ -752,6 +758,9 @@ function SettingsSheet({ chat, now, onClose }) {
             ))}
             {devices.length === 0 && <li className="o-chat-sub">No devices.</li>}
           </ul>
+        )}
+        {asked && (
+          <p className="o-chat-sub" role="status">{asked.text}{asked.check && <> <span className="o-mono" aria-label={`Check word ${asked.check.split('').join(' ')}`}>{asked.check}</span></>}</p>
         )}
         <Notifications onChange={load} />
         <VoicePicker />

@@ -32,6 +32,25 @@
 // ask: the approver mark then works from the socket as it did (the first approver, and
 // the way back when Face ID is gone from every device), and a Shortcut code is refused
 // (a paired device's page makes one; the socket alone never does).
+//
+// That no-holder state is the socket's old reach, so the ways into and around it are
+// asks too (boards 0a4fdfbb and 5cf02159, Ultron's 12-08 mediums):
+//
+//   passkey-new      an approver device made a passkey (its Stop or Restart Jarvis sheet)
+//   passkey-replace  a device that holds one made another in its place
+//                    Both from a device's page (`from` names it), once any holder
+//                    exists: a holder's Face ID confirms it, never the socket's code
+//                    (lib/stepup.mjs, confirmMade). A replacement can be confirmed by
+//                    the device's own old passkey, which counts until the new one does.
+//   approver-off     `chat-pair approver <device> off`, and
+//   revoke           a paired page's Revoke, each only when the device is the LAST
+//                    holder (`takeAway`): its passkey goes with the mark or the revoke,
+//                    so its own Face ID confirms it. Every other off or revoke is done
+//                    at once, as before: a dead or lost holder is revoked from any
+//                    paired page while another holder stays.
+//
+// A holder that is lost while it is the last one can confirm nothing: that is the
+// break-glass in the README ("When no device can confirm"), at the Mac, server stopped.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { json, readBody, guardWrite, HttpError } from '../routes.mjs';
 import { verdictOriginProblem } from './approvals.mjs';
@@ -42,7 +61,7 @@ export const ASK_TTL_MS = 5 * 60e3;
 export const ASK_KEEP_MS = 2 * 60e3;
 export const ASKS_PER_WINDOW = 6;
 export const ASK_WINDOW_MS = 10 * 60e3;
-export const ASK_KINDS = Object.freeze(['approver-on', 'shortcut-code']);
+export const ASK_KINDS = Object.freeze(['approver-on', 'shortcut-code', 'approver-off', 'revoke', 'passkey-new', 'passkey-replace']);
 export const purposeOf = id => `machine-ask:${id}`;
 export const NO_HOLDER = 'no approver device has Face ID set up, so nothing can confirm this: set it up on an approver device first (its page: Restart Jarvis or Stop, Set up Face ID; then bin/chat-pair passkey <CODE> at the terminal)';
 const ROUTE = /^\/api\/machine-ask\/([a-f0-9]{16})\/(challenge|confirm|refuse)$/;
@@ -54,7 +73,7 @@ const sameHash = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 // `stepUp` is lib/stepup.mjs's, `devices` the device store. `setTimer(fn, ms)` runs the
 // expiry (unref'd, so it never keeps the process up); a test passes its own.
 export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onEvent = () => {}, log = console.log, setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; } }) {
-  let ask = null;   // { id, ticketSha, kind, check, at, state, device, name, run, result, error, status, by, settledAt }
+  let ask = null;   // { id, ticketSha, kind, check, at, state, device, name, from, run, ended, result, error, status, by, settledAt }
   let opened = [];  // when each ask opened, the last window
   const listeners = new Set();
   let queue = Promise.resolve();
@@ -66,8 +85,11 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
   const needed = () => holders().length > 0;
   const isApprover = id => devices.list().some(d => d.id === id && !d.revokedAt && d.approver === true);
 
-  // An ask ends once: its outcome, who or what ended it, and one log line through the events.
+  // An ask ends once: its outcome, who or what ended it, and one log line through the
+  // events. `ended(outcome)` is the opener's own tidying (a set-up that was not confirmed
+  // is dropped), called once.
   function settle(a, state, { result = null, error = null, status = null, by = null } = {}) {
+    const { ended } = a;
     a.state = state;
     a.result = result;
     a.error = error;
@@ -75,7 +97,9 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
     a.by = by;
     a.settledAt = now();
     a.run = null;
-    onEvent({ kind: 'machine-ask-ended', what: a.kind, outcome: state, device: a.device, name: a.name, by, error });
+    a.ended = null;
+    try { ended?.(state); } catch { /* the opener's own trouble */ }
+    onEvent({ kind: 'machine-ask-ended', what: a.kind, outcome: state, device: a.device, name: a.name, from: a.from?.name ?? null, by, error });
     tell();
   }
   // Time's work, before anything reads the ask: a waiting one expires, a settled one
@@ -87,34 +111,75 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
   }
   const waiting = id => { sweep(now()); return ask && ask.state === 'waiting' && (id === undefined || ask.id === id) ? ask : null; };
 
-  // From the admin socket: open an ask. `run({ by })` does it once Face ID passed, and
-  // answers the store's `{ ok, … }`; `device` ({ id, name }) or `name` is what the card says.
-  function open({ kind, device = null, name = null, run }) {
+  // The one slot taken, as a refusal, or null. Whoever reads it may not have opened the
+  // ask that holds it, so the words say what to do about one nobody here started
+  // (Ultron's 12-08 L5).
+  function busy() {
+    sweep(now());
+    if (!ask || (ask.state !== 'waiting' && ask.state !== 'running')) return null;
+    return { ok: false, status: 409, error: `another ask is waiting for Face ID until ${new Date(ask.at + ASK_TTL_MS).toISOString()}. If you did not start it, refuse it (an approver device's Chat tab shows its card); if you did, answer it there, or wait` };
+  }
+
+  // Open an ask: from the admin socket, or from a paired device's page (`from`, that
+  // device's { id, name }). `run({ by })` does it once Face ID passed, and answers the
+  // store's `{ ok, … }`; `device` ({ id, name }) or `name` is what the card says;
+  // `ended(outcome)` hears how it ended, once.
+  function open({ kind, device = null, name = null, from = null, run, ended = null }) {
     if (!ASK_KINDS.includes(kind) || typeof run !== 'function') throw new Error('a machine ask needs its kind and what to run');
     const at = now();
     sweep(at);
     const who = holders();
     if (who.length === 0) return { ok: false, status: 409, noHolder: true, error: NO_HOLDER };
-    if (ask && (ask.state === 'waiting' || ask.state === 'running')) {
-      return { ok: false, status: 409, error: `another ask from this Mac is waiting for Face ID until ${new Date(ask.at + ASK_TTL_MS).toISOString()}: answer or refuse it on an approver device's Chat tab, or wait` };
-    }
+    const taken = busy();
+    if (taken) return taken;
     opened = opened.filter(t => at - t < ASK_WINDOW_MS);
-    if (opened.length >= ASKS_PER_WINDOW) return { ok: false, status: 429, error: `this Mac asked for Face ID ${ASKS_PER_WINDOW} times in ${Math.round(ASK_WINDOW_MS / 60e3)} minutes; wait a little` };
+    if (opened.length >= ASKS_PER_WINDOW) return { ok: false, status: 429, error: `Face ID was asked for ${ASKS_PER_WINDOW} times in ${Math.round(ASK_WINDOW_MS / 60e3)} minutes; wait a little` };
     opened.push(at);
     const ticket = randomBytes(32).toString('base64url');
-    const made = { id: randomBytes(8).toString('hex'), ticketSha: sha(ticket), kind, check: newCode().slice(0, 4), at, state: 'waiting', device: device ? { id: device.id, name: device.name } : null, name, run, result: null, error: null, status: null, by: null, settledAt: null };
+    const made = {
+      id: randomBytes(8).toString('hex'), ticketSha: sha(ticket), kind, check: newCode().slice(0, 4), at, state: 'waiting',
+      device: device ? { id: device.id, name: device.name } : null, name, from: from ? { id: from.id, name: from.name } : null,
+      run, ended, result: null, error: null, status: null, by: null, settledAt: null
+    };
     ask = made;
     // The sweep goes by the clock, so this timer firing late on a later ask ends nothing early.
     setTimer(() => sweep(now()), ASK_TTL_MS + 50);
-    onEvent({ kind: 'machine-ask', what: kind, device: made.device, name });
+    onEvent({ kind: 'machine-ask', what: kind, device: made.device, name, from: made.from?.name ?? null });
     tell();
     return { ok: true, id: made.id, ticket, check: made.check, expiresAt: at + ASK_TTL_MS, confirmOn: who.map(d => d.name) };
+  }
+
+  // Taking Face ID away from a device (its approver mark off, its revoke). `act({ by })`
+  // does it and answers the device store's `{ ok, … }`. While another holder stays, or
+  // the device holds no passkey, it is done at once (`by` null), as it always was. When
+  // the device is the LAST holder it is only asked: with no holder left the admin socket
+  // alone would make approvers and confirm passkeys again, so that device's own Face ID
+  // confirms it (board 5cf02159, Ultron's pick (b), narrowed). The check and a direct
+  // change run one after another here, so two changes at once can't each count on the
+  // other's device still holding one.
+  function takeAway({ kind, device, from = null, act }) {
+    if (typeof act !== 'function' || typeof device?.id !== 'string') throw new Error('taking Face ID away needs the device and what to run');
+    return serial(async () => {
+      const who = holders();
+      if (who.length === 0 || who.some(d => d.id !== device.id)) return { ok: true, asked: false, result: await act({ by: null }) };
+      const a = open({ kind, device, from, run: ({ by }) => act({ by }) });
+      return a.ok ? { ok: true, asked: true, ask: a } : a;
+    });
   }
 
   // For the page's status: the waiting ask in typed fields, or null. Never the ticket.
   // `left` is how many ms it still waits as this status is made: the page counts down
   // from when it got the status, so a device whose clock is off shows the right time.
-  const view = () => { const a = waiting(); return a ? { id: a.id, kind: a.kind, check: a.check, left: a.at + ASK_TTL_MS - now(), device: a.device?.name ?? null, name: a.name ?? null } : null; };
+  // `deviceId` is the first 6 characters of the id of the device it is about, so two
+  // devices of one name are told apart (Ultron's 12-08 L8; Settings lists the ids' owners
+  // by name, `chat-pair --devices` the whole ids). `from` names the paired device whose
+  // page asked, null for the Mac's admin socket. `holders` are the devices that can
+  // confirm, by id and name: a page offers Confirm only on one of them.
+  const view = () => {
+    const a = waiting();
+    if (!a) return null;
+    return { id: a.id, kind: a.kind, check: a.check, left: a.at + ASK_TTL_MS - now(), device: a.device?.name ?? null, deviceId: a.device ? String(a.device.id).slice(0, 6) : null, name: a.name ?? null, from: a.from?.name ?? null, holders: holders() };
+  };
 
   // For the caller that holds the ticket: where its ask stands. A settled ask is handed
   // over once and forgotten.
@@ -148,9 +213,10 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
     const device = requireDevice(req);
     const problem = verdictOriginProblem(req.headers, notifyHosts);
     if (problem) throw new HttpError(403, problem.replace('a verdict', 'this'));
-    if (device.approver !== true) throw new HttpError(403, 'only an approver device can answer what this Mac asks');
+    if (device.approver !== true) throw new HttpError(403, NOT_APPROVER);
     return { device, origin: new URL(req.headers.origin).origin };
   }
+  const NOT_APPROVER = 'only an approver device can answer an ask';
   const GONE = 'that ask is no longer waiting (answered, refused or timed out)';
 
   async function handle(req, res, path, ctx) {
@@ -161,7 +227,7 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
     if (!waiting(id)) throw new HttpError(404, GONE);
     if (step === 'refuse') {
       const a = waiting(id);
-      log(`machine-ask: ${device.name} refused what this Mac asked (${a.kind})`);
+      log(`machine-ask: ${device.name} refused what was asked (${a.kind})`);
       settle(a, 'refused', { by: device.name });
       return json(res, 200, { ok: true }, NO_STORE);
     }
@@ -177,7 +243,7 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
       // Looked up again after the Face ID wait: the ask may have ended, the mark gone.
       const a = waiting(id);
       if (!a) return { ok: false, status: 404, error: GONE };
-      if (!isApprover(device.id)) return { ok: false, status: 403, error: 'only an approver device can answer what this Mac asks' };
+      if (!isApprover(device.id)) return { ok: false, status: 403, error: NOT_APPROVER };
       a.state = 'running';
       const { run } = a;
       let r;
@@ -193,5 +259,5 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
     return json(res, 200, { ok: true }, NO_STORE);
   }
 
-  return { holders, needed, open, view, outcome, cancel, owns, handle, subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); } };
+  return { holders, needed, isApprover, busy, open, takeAway, view, outcome, cancel, owns, handle, subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); } };
 }

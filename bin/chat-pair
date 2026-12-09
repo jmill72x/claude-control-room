@@ -12,7 +12,11 @@
 //                                             a permission (by its name or id); every
 //                                             change is alerted, and a revoke clears it.
 //                                             `on` waits for Face ID on an approver
-//                                             device once one has it set up (below)
+//                                             device once one has it set up (below).
+//                                             `off` is done at once, except for the
+//                                             last device that has Face ID set up: its
+//                                             passkey goes with the mark, so that
+//                                             device's own Face ID confirms it
 //   bin/chat-pair shortcut-code <name>        ask for the one-time code for a new
 //                                             Shortcut key of that name (the Setup
 //                                             Shortcut asks for it; the key sends
@@ -23,9 +27,13 @@
 //                                             letters and digits, 22 at most. Refused
 //                                             while the kill file exists
 //                                             (~/.local/state/jarvis-os/shortcuts-off)
-//   bin/chat-pair passkey <CODE>              confirm the Face ID passkey an approver
-//                                             device just made for stops (the page
-//                                             shows the code; 10 minutes, 3 tries).
+//   bin/chat-pair passkey <CODE>              confirm the FIRST Face ID passkey, the
+//                                             one an approver device made while no
+//                                             device had one (the page shows the
+//                                             code; 10 minutes, 3 tries). Refused once
+//                                             a device has Face ID: a later passkey
+//                                             is confirmed with Face ID on that
+//                                             device, from the card in its Chat tab.
 //                                             Only at a terminal: it refuses without
 //                                             a TTY, shows the device and when it was
 //                                             set up, and asks for the device's name
@@ -52,9 +60,11 @@
 // itself no longer does either from the socket's word. It opens an ask, every paired
 // device's Chat tab shows it as a card with a 4-letter check word, and it is done only
 // when an approver device confirms it with Face ID (server/lib/machine-asks.mjs). This
-// tool prints the check word, waits (5 minutes at most; Ctrl-C cancels the ask), and
-// then prints the result. While no approver has Face ID set up, `approver … on` still
-// works directly (the first approver), and `shortcut-code` is refused.
+// tool prints the check word, waits (5 minutes at most; Ctrl-C, a closed terminal or a
+// kill cancels the ask), and then prints the result. While no approver has Face ID set
+// up, `approver … on` still works directly (the first approver), and `shortcut-code` is
+// refused. `approver <device> off` waits the same way when that device is the last one
+// with Face ID (boards 0a4fdfbb, 5cf02159).
 import { request } from 'node:http';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
@@ -121,22 +131,33 @@ const call = (method, path, body) => new Promise((resolve, reject) => {
 
 // A 202 from the server: what was asked waits for Face ID on an approver device
 // (server/lib/machine-asks.mjs). Says what the card must show, then asks for the outcome
-// with the ticket this call alone was given, until it ends. Ctrl-C takes the card away.
+// with the ticket this call alone was given, until it ends. Ctrl-C takes the card away,
+// and so do a closed terminal (SIGHUP) and a kill (SIGTERM): a card nobody waits for is
+// never left for a thumb (Ultron's 12-08 L7).
 const ASK_POLL_MS = 1000;
+const CANCEL_SIGNALS = Object.freeze({ SIGINT: 130, SIGHUP: 129, SIGTERM: 143 });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const plain = v => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
+// A device as the card names it: its name, and its id's first 6 characters (the card
+// shows the same, so two devices of one name are told apart).
+const deviceWords = d => `"${plain(d?.name ?? '?')}"${typeof d?.id === 'string' && /^[0-9a-f]{6,16}$/.test(d.id) ? ` (id ${d.id.slice(0, 6)}…)` : ''}`;
 async function waitForAsk(body, what) {
   const { ask, ticket } = body;
   const on = Array.isArray(ask.confirmOn) && ask.confirmOn.length ? ask.confirmOn.map(plain).join(' or ') : 'an approver device';
+  let stopping = false;
+  // The terminal may be gone by then (SIGHUP): the cancel still goes, the words may not.
+  process.stderr.on('error', () => {});
+  for (const [signal, code] of Object.entries(CANCEL_SIGNALS)) {
+    process.on(signal, () => {
+      if (stopping) process.exit(code);
+      stopping = true;
+      call('POST', '/admin/ask/cancel', { id: ask.id, ticket }).catch(() => {}).finally(() => { try { console.error('cancelled: nothing was done'); } catch { /* no terminal left */ } process.exit(code); });
+    });
+  }
+  // Said only once the signals are caught: a Ctrl-C the moment the words show still cancels.
   console.error(`Waiting for Face ID: open JarvisOS on ${on} (the Chat tab shows a card).`);
   console.error(`The card must say: ${what}, with the check word ${ask.check}.`);
   console.error(`Confirm it there by ${new Date(ask.expiresAt).toISOString()} (5 minutes). Ctrl-C here cancels it.`);
-  let stopping = false;
-  process.on('SIGINT', () => {
-    if (stopping) process.exit(130);
-    stopping = true;
-    call('POST', '/admin/ask/cancel', { id: ask.id, ticket }).catch(() => {}).finally(() => { console.error('cancelled: nothing was done'); process.exit(130); });
-  });
   for (;;) {
     await pause(ASK_POLL_MS);
     const { status, body: r } = await call('POST', '/admin/ask', { id: ask.id, ticket });
@@ -180,6 +201,8 @@ try {
     if (seen.status !== 200) { console.error(seen.status === 404 ? 'this server has no Face ID for stops (an older build)' : seen.body.error ?? `HTTP ${seen.status}`); process.exit(1); }
     const p = seen.body.pending;
     if (!p) { console.error('no Face ID set-up is waiting'); process.exit(1); }
+    // A device already has Face ID: this set-up is that device's to confirm, never this tool's.
+    if (p.how === 'ask') { console.error(`the Face ID set-up from "${plain(p.name)}" is not confirmed here: a device already has Face ID, so it is confirmed there, with Face ID, from the card in its Chat tab`); process.exit(1); }
     // The short id tells two devices with one name apart (chat-pair --devices lists the whole ids).
     const shortId = typeof p.id === 'string' && /^[0-9a-f]{1,16}$/.test(p.id) ? ` (id ${p.id}…)` : '';
     console.log(`Face ID set-up waiting: device "${String(p.name).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')}"${shortId}, made ${new Date(p.at).toISOString()}, expires ${new Date(p.expiresAt).toISOString()}`);
@@ -194,8 +217,10 @@ try {
     const on = process.argv[4] === 'on';
     const { status, body } = await call('POST', '/admin/approver', { device: process.argv[3], on });
     if (status !== 200 && status !== 202) { console.error(body.error ?? `HTTP ${status}`); process.exit(1); }
-    // 202: an approver device has Face ID, so the mark waits for it there.
-    const set = status === 202 ? (await waitForAsk(body, `let "${plain(body.device?.name ?? process.argv[3])}" allow permissions`)).result : body;
+    // 202: an approver device has Face ID, so the mark waits for it there (`on`); or this
+    // is the last device that has it, and its own Face ID confirms the `off`.
+    const which = deviceWords(body.device ?? { name: process.argv[3] });
+    const set = status === 202 ? (await waitForAsk(body, on ? `let ${which} allow permissions` : `take the approver mark and Face ID from ${which}, the last device with Face ID`)).result : body;
     console.log(`${set.device.name}: ${on ? 'may now allow permissions' : 'may no longer allow permissions'}${set.changed ? '' : ' (unchanged)'}`);
   } else {
     const { status, body } = await call('POST', '/admin/approve', { code: String(arg).trim().toUpperCase() });

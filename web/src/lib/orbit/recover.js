@@ -87,15 +87,19 @@ export function sheetNotes(status) {
 }
 
 // The sheet's step, from what it is doing (`local`: 'working' while Face ID is up, 'code'
-// once a passkey waits for its code), the run it started (`mine`, a run id) and the
-// status: a run going, then the end of its own run, then Face ID set up or not.
+// once a passkey waits for its code, 'asked' once one waits for Face ID on a device that
+// already has it), the run it started (`mine`, a run id) and the status: a run going,
+// then the end of its own run, then Face ID set up or not. 'asked' is 'pending' with the
+// check word this sheet was just given: it lasts while the status says the set-up still
+// waits, then gives way to the confirm (it was confirmed) or the set-up (refused, or
+// timed out).
 export function sheetPhase(local, status, mine = null) {
   if (local === 'working' || local === 'code') return local;
   if (status === null) return 'loading';
   if (status.usable === true && status.running) return 'running';
   if (mine !== null && status.usable === true && status.last?.id === mine) return 'done';
   if (status.usable !== true) return 'unusable';
-  if (status.passkey !== true) return status.pending === true ? 'pending' : 'setup';
+  if (status.passkey !== true) return status.pending === true ? (local === 'asked' ? 'asked' : 'pending') : 'setup';
   return 'confirm';
 }
 

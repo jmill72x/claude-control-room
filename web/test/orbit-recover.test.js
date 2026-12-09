@@ -107,6 +107,35 @@ test('the sheet\'s steps: loading, Face ID up, the code, a run going, its own ru
   assert.equal(sheetPhase(null, status({ passkey: false })), 'setup');
   assert.equal(sheetPhase(null, status({ passkey: false, pending: true })), 'pending');
   assert.equal(sheetPhase(null, status()), 'confirm');
+  // A set-up this sheet just made that waits for Face ID on another device (board
+  // 0a4fdfbb): 'asked' for as long as the status says it waits, then on to the confirm
+  // (it was confirmed) or back to the set-up (refused, or timed out). A run comes first.
+  assert.equal(sheetPhase('asked', status({ passkey: false, pending: true, pendingHow: 'ask' })), 'asked');
+  assert.equal(sheetPhase('asked', status({ passkey: true, pending: false })), 'confirm');
+  assert.equal(sheetPhase('asked', status({ passkey: false, pending: false })), 'setup');
+  assert.equal(sheetPhase('asked', null), 'loading');
+  assert.equal(sheetPhase('asked', { usable: false }), 'unusable');
+  assert.equal(sheetPhase('asked', status({ passkey: false, pending: true, running: run({ finishedAt: null, verdict: 'running' }) })), 'running');
+});
+
+test('the restart sheet shows where a set-up is confirmed, and reads the status while it waits for Face ID elsewhere', () => {
+  const jsx = readFileSync(new URL('../src/orbit/Recover.jsx', import.meta.url), 'utf8');
+  // The server's answer decides: an ask (a device already has Face ID) or a code (the first).
+  assert.match(jsx, /const note = askedNote\(r\);\n\s*if \(note\) \{\n\s*setAsked\(note\);/);
+  assert.match(jsx, /ctx\.setStatus\(s => \(\{ \.\.\.s, pending: true, pendingHow: 'ask', pendingUntil: r\.expiresAt \}\)\);\n\s*setLocal\('asked'\);/);
+  assert.match(jsx, /\} else \{\n\s*setCode\(r\.code\);\n\s*setLocal\('code'\);/);
+  assert.match(jsx, /const waitingAsk = \(phase === 'asked' \|\| phase === 'pending'\) && status\?\.pendingHow === 'ask';/);
+  assert.match(jsx, /if \(!waitingAsk\) return undefined;\n\s*const t = setInterval\(readStatus, POLL_MS\);\n\s*return \(\) => clearInterval\(t\);/);
+  assert.match(jsx, /\{phase === 'setup' && <p className="o-stop-detail">\{setupWords\('A restart'\)\} It is the same passkey as Stop\.<\/p>\}/);
+  assert.match(jsx, /\{phase === 'pending' && <p className="o-stop-detail">\{pendingWords\(status\?\.pendingHow, pendingUntil\)\} Then come back\.<\/p>\}/);
+  assert.match(jsx, /\{phase === 'asked' && asked && \(/);
+  // The Stop sheet says the same, and a tap on Stop without a passkey reads the status again first.
+  const live = readFileSync(new URL('../src/orbit/Live.jsx', import.meta.url), 'utf8');
+  assert.match(live, /setState\(note \? \{ phase: 'asked', note \} : \{ phase: 'code', code: r\.code \}\);/);
+  assert.match(live, /onStep\(\{ \.\.\.step, pendingUntil: r\.expiresAt, pendingHow: note \? 'ask' : 'code' \}\);/);
+  assert.match(live, /if \(step\?\.ok && !step\.passkey\) \{ try \{ setStep\(await readStep\(\)\); \} catch \{[^}]*\} \}\n\s*setSheet\(row\);/);
+  assert.match(live, /onClick=\{\(\) => openSheet\(r\)\}/);
+  assert.equal(live.split('setSheet(r)').length, 1, 'no Stop opens the sheet past the fresh read');
 });
 
 test('Needs you: the lead\'s down card says how to bring him back first, in its lines; another service\'s does not', () => {

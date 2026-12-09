@@ -2,7 +2,7 @@
 // (src/lib/orbit/stop.js, src/lib/orbit/live.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toBuf, toB64, creationOptions, requestOptions, registration, assertion, stopQuestion, faceIdError } from '../src/lib/orbit/stop.js';
+import { toBuf, toB64, creationOptions, requestOptions, registration, assertion, stopQuestion, faceIdError, setupWords, pendingWords, askedWords } from '../src/lib/orbit/stop.js';
 import { liveRows } from '../src/lib/orbit/live.js';
 
 test('base64url round trip, padding and the url alphabet', () => {
@@ -31,6 +31,20 @@ test('the sheet\'s words and Face ID refusals', () => {
   assert.deepEqual(stopQuestion({ name: 'Pepper', task: 'Build war room slice 2', running: '42 min' }), { title: 'Stop Pepper?', detail: 'Build war room slice 2, running 42 min.' });
   assert.match(faceIdError({ name: 'NotAllowedError' }), /Nothing was sent/);
   assert.match(faceIdError({}), /Nothing was sent/);
+});
+
+test('how a made passkey comes to count: on a device that already has Face ID, or, for the first, a code at the Mac mini (board 0a4fdfbb)', () => {
+  assert.equal(setupWords('A stop'), 'A stop needs Face ID on this device. Set it up once: make the passkey here, then confirm it on a device that already has Face ID (or, when this is the first device to set it up, with a code at the Mac mini).');
+  assert.match(setupWords('A restart'), /^A restart needs Face ID on this device\. /);
+  // A set-up made earlier that still waits: where, by the status's `pendingHow`.
+  assert.equal(pendingWords('ask', '09:41'), 'A Face ID set-up from this device is waiting for Face ID on a device that already has it until 09:41. Confirm the card in that device\'s Chat tab.');
+  assert.equal(pendingWords('code', '09:41'), 'A Face ID set-up from this device is waiting for its code at the Mac mini until 09:41. Confirm it there.');
+  // An older server says no `pendingHow`: the code, as it was.
+  for (const how of [null, undefined, 'other']) assert.equal(pendingWords(how), 'A Face ID set-up from this device is waiting for its code at the Mac mini. Confirm it there.', String(how));
+  assert.equal(pendingWords('ask'), 'A Face ID set-up from this device is waiting for Face ID on a device that already has it. Confirm the card in that device\'s Chat tab.');
+  // Right after a set-up the server only asked for.
+  assert.equal(askedWords({ check: 'KQTM', where: 'iPhone or iPad' }), 'Now confirm it with Face ID on iPhone or iPad: its Chat tab shows a card for the next 5 minutes, with this check word:');
+  assert.equal(askedWords(null), 'Now confirm it with Face ID on a device that already has Face ID: its Chat tab shows a card for the next 5 minutes, with this check word:');
 });
 
 test('a live row is stoppable only on the server\'s mark with an id', () => {

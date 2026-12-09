@@ -6,7 +6,8 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { recoverStatus, restartJarvis } from './recoverApi.js';
 import { setUpFaceId } from './stopApi.js';
-import { faceIdError } from '../lib/orbit/stop.js';
+import { faceIdError, setupWords, pendingWords, askedWords } from '../lib/orbit/stop.js';
+import { askedNote } from '../lib/orbit/machine-ask.js';
 import { RECOVER_COMMAND, RECOVER_WHERE, POLL_MS, RUNS_CHANGED, buttonState, recoverCard, sheetPhase, sheetNotes, runsWarning, verdictWords } from '../lib/orbit/recover.js';
 import { clock } from '../lib/orbit/page.js';
 import { RunbookLink } from './Runbook.jsx';
@@ -124,12 +125,14 @@ export function RecoverMenuItem({ onClose }) {
 }
 
 // The sheet: a confirm, Face ID, then the run going and its end. Without a passkey it
-// sets one up (the Stop's own), and shows the code to confirm at the Mac mini.
+// sets one up (the Stop's own), and says how that is confirmed: the card on a device
+// that already has Face ID, or, for the very first device, the code for the Mac mini.
 function RecoverSheet({ onClose }) {
   const ctx = useRecover();
   const [local, setLocal] = useState(null);
   const [mine, setMine] = useState(null);
   const [code, setCode] = useState(null);
+  const [asked, setAsked] = useState(null);
   const [error, setError] = useState(null);
   const [settingUp, setSettingUp] = useState(false);
   const status = ctx.status;
@@ -170,8 +173,17 @@ function RecoverSheet({ onClose }) {
     setError(null);
     try {
       const r = await setUpFaceId();
-      setCode(r.code);
-      setLocal('code');
+      // With a device that already has Face ID, the server asks it; else it answers a code.
+      const note = askedNote(r);
+      if (note) {
+        setAsked(note);
+        // Said at once, so the sheet never shows the set-up button again before the read is back.
+        ctx.setStatus(s => ({ ...s, pending: true, pendingHow: 'ask', pendingUntil: r.expiresAt }));
+        setLocal('asked');
+      } else {
+        setCode(r.code);
+        setLocal('code');
+      }
       ctx.read();
     } catch (err) {
       setError(err?.status ? err.message : faceIdError(err));
@@ -179,6 +191,15 @@ function RecoverSheet({ onClose }) {
       setSettingUp(false);
     }
   };
+  // A set-up waiting for Face ID on another device: the status is read until it is
+  // confirmed (on to the restart), refused or timed out (back to the set-up).
+  const waitingAsk = (phase === 'asked' || phase === 'pending') && status?.pendingHow === 'ask';
+  const readStatus = ctx.read;
+  useEffect(() => {
+    if (!waitingAsk) return undefined;
+    const t = setInterval(readStatus, POLL_MS);
+    return () => clearInterval(t);
+  }, [waitingAsk, readStatus]);
   const last = status?.last ?? null;
   const result = phase === 'done' && last ? verdictWords(last.verdict) : null;
   const pendingUntil = Number.isFinite(status?.pendingUntil) ? clock(status.pendingUntil) : null;
@@ -186,7 +207,7 @@ function RecoverSheet({ onClose }) {
     <div className="o-chat o-chat-sheet-back" onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="o-chat-sheet o-stop-sheet o-recover-sheet" role="dialog" aria-modal="true" aria-labelledby="o-recover-sheet-title">
         <div className="o-chat-sheet-head">
-          <h2 id="o-recover-sheet-title" className="o-chat-h2">{phase === 'setup' || phase === 'pending' || phase === 'code' ? 'Face ID for restarts' : 'Restart Jarvis'}</h2>
+          <h2 id="o-recover-sheet-title" className="o-chat-h2">{phase === 'setup' || phase === 'pending' || phase === 'code' || phase === 'asked' ? 'Face ID for restarts' : 'Restart Jarvis'}</h2>
           <button type="button" className="o-chat-iconbtn" aria-label="Close" onClick={onClose} disabled={busy}>×</button>
         </div>
         {phase === 'loading' && <p className="o-stop-small">Checking…</p>}
@@ -198,8 +219,15 @@ function RecoverSheet({ onClose }) {
             {!btn.can && btn.why && <p className="o-stop-error" role="status">{btn.why}</p>}
           </>
         )}
-        {phase === 'setup' && <p className="o-stop-detail">A restart needs Face ID on this device (the same passkey as Stop). Set it up once: make the passkey here, then confirm its code at the Mac mini.</p>}
-        {phase === 'pending' && <p className="o-stop-detail">A Face ID set-up from this device is waiting for its code at the Mac mini{pendingUntil ? ` until ${pendingUntil}` : ''}. Confirm it there, then come back.</p>}
+        {phase === 'setup' && <p className="o-stop-detail">{setupWords('A restart')} It is the same passkey as Stop.</p>}
+        {phase === 'pending' && <p className="o-stop-detail">{pendingWords(status?.pendingHow, pendingUntil)} Then come back.</p>}
+        {phase === 'asked' && asked && (
+          <>
+            <p className="o-stop-detail">{askedWords(asked)}</p>
+            <p className="o-mono o-stop-code" aria-label={`Check word ${asked.check.split('').join(' ')}`}>{asked.check}</p>
+            <p className="o-stop-small">Confirm there only if the card shows the same check word. This sheet moves on once it is confirmed.</p>
+          </>
+        )}
         {phase === 'code' && (
           <>
             <p className="o-stop-detail">At the Mac mini, within 10 minutes, run:</p>

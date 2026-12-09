@@ -523,7 +523,8 @@ export function createRecover({
       if (req.method !== 'GET') throw new HttpError(405, 'GET only');
       const { device } = gate(req, ctx, false);
       const until = stepUp.pendingFor(device.id);
-      return json(res, 200, { ...view(), passkey: stepUp.has(device.id), pending: until !== null, pendingUntil: until }, NO_STORE);
+      // `pendingHow`: a made passkey waits for its code at the Mac ('code', the very first) or for Face ID on a device that has it ('ask').
+      return json(res, 200, { ...view(), passkey: stepUp.has(device.id), pending: until !== null, pendingUntil: until, pendingHow: stepUp.pendingHow(device.id) }, NO_STORE);
     }
     if (req.method !== 'POST') throw new HttpError(405, 'POST only');
     const { device, origin } = gate(req, ctx, true);

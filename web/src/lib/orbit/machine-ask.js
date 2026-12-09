@@ -1,11 +1,17 @@
-// What the Mac mini asks an approver's Face ID for (server/lib/machine-asks.mjs; board
-// 14c24c04): the card's words, from the typed fields every chat status carries as
-// `machineAsk` ({ id, kind, check, left, device, name }). The Mac's admin socket can be
-// reached by any program running there, so turning a device into an approver, or
-// making the code for a Shortcut key, happens only when an approver device confirms it
-// here with Face ID. Checked by web/test/orbit-machine-ask.test.js.
+// What waits for an approver's Face ID (server/lib/machine-asks.mjs; boards 14c24c04,
+// 0a4fdfbb, 5cf02159): the card's words, from the typed fields every chat status carries
+// as `machineAsk` ({ id, kind, check, left, device, deviceId, name, from, holders }).
+//
+// Two things can ask. The Mac mini's admin socket, which any program running there can
+// reach: turning a device into an approver, making the code for a Shortcut key, or
+// taking the approver mark from the last device with Face ID. And a paired device's
+// page (`from` names it): a new or replacement Face ID passkey once a device has one,
+// or the revoke of the last device with Face ID. Each happens only when a device that
+// holds a Face ID passkey (`holders`) confirms it here.
+// Checked by web/test/orbit-machine-ask.test.js.
 
 const ID = /^[a-f0-9]{16}$/;
+const SHORT_ID = /^[a-f0-9]{6}$/;
 const CHECK = /^[A-Z]{4}$/;
 // A name as the card shows it: one line, never empty.
 const shown = (v, fallback) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
@@ -27,32 +33,92 @@ export function noteAsk(prev, ask, at) {
   return prev && prev.ask === ask ? prev : { ask, at };
 }
 
+// The devices that can confirm, as the status lists them: [{ id, name }], anything else dropped.
+const holdersOf = ask => (Array.isArray(ask.holders) ? ask.holders.filter(h => h !== null && typeof h === 'object' && ID.test(String(h.id ?? ''))).map(h => ({ id: h.id, name: shown(h.name, 'a device') })) : []);
+// "iPhone", "iPhone or iPad", "iPhone, iPad or Mac".
+export function orList(names) {
+  if (names.length === 0) return 'an approver device with Face ID';
+  if (names.length === 1) return names[0];
+  return `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
+}
+
+const LAST = 'It is the last device with Face ID set up. After this nothing could confirm a Stop, a Jarvis restart or a card like this one, and the Mac mini alone could make approvers again.';
+// What each kind asks: `title`, `detail`. `device` is the device it is about, `asker` the
+// paired device whose page asked.
+const WORDS = {
+  'approver-on': ({ device }) => ({
+    title: `Let “${device}” allow permissions?`,
+    detail: `The Mac mini was asked (bin/chat-pair approver) to mark ${device} as an approver: it could then answer Jarvis's permission requests with Allow, and set up Face ID for stops and restarts.`
+  }),
+  'shortcut-code': ({ name }) => ({
+    title: `Make a code for the Shortcut key “${name}”?`,
+    detail: `The Mac mini was asked (bin/chat-pair shortcut-code) for the one-time code of a new Shortcut key. Whoever enters that code gets a key that sends messages to Jarvis as you.`
+  }),
+  'approver-off': ({ device }) => ({
+    title: `Take the approver mark and Face ID from “${device}”?`,
+    detail: `The Mac mini was asked (bin/chat-pair approver, off) to take the approver mark from ${device}; its Face ID passkey goes with the mark. ${LAST}`
+  }),
+  revoke: ({ device, asker }) => ({
+    title: `Revoke “${device}”?`,
+    detail: `${asker} asked (Chat settings, Revoke) to revoke ${device}; its Face ID passkey goes with it. ${LAST}`
+  }),
+  'passkey-new': ({ device }) => ({
+    title: `Let “${device}” set up Face ID?`,
+    detail: `${device} made a Face ID passkey (its Stop or Restart Jarvis sheet). Once confirmed, ${device} can stop runs, restart Jarvis and confirm cards like this one.`
+  }),
+  'passkey-replace': ({ device }) => ({
+    title: `Replace the Face ID passkey of “${device}”?`,
+    detail: `${device} made a new Face ID passkey in place of the one it has. Once confirmed, the old one stops working and the new one stops runs, restarts Jarvis and confirms cards like this one.`
+  })
+};
+// The kinds a paired device's page opens; the rest come from the Mac mini's admin socket.
+const PAGE_KINDS = new Set(['revoke', 'passkey-new', 'passkey-replace']);
+
+export const ASK_CHECK_WORDS = 'Confirm only if you just ran that command yourself and the terminal shows the same check word. If not, refuse: something else on the Mac mini asked.';
+export const askCheckWordsFrom = asker => `Confirm only if you just did that yourself on ${asker} and it shows the same check word. If not, refuse.`;
+// After the answer, for a moment, before the server's next status takes the card away.
+export const ASK_DONE_WORDS = Object.freeze({ confirm: 'Confirmed. The terminal has the result.', refuse: 'Refused. Nothing was done.' });
+export const ASK_DONE_WORDS_PAGE = Object.freeze({ confirm: 'Confirmed.', refuse: 'Refused. Nothing was done.' });
+
 // The card for a status's ask, or null: no ask, one this page can't read, or one whose
 // time has run out. `elapsed` is the ms since this page got that status (noteAsk);
-// `approver` is whether this device is marked approver (the status route's `device`).
-export function askCard(ask, { elapsed = 0, approver = false } = {}) {
+// `approver` is whether this device is marked approver and `deviceId` its own id (the
+// status route's `device`). Confirm is offered only on a device that holds a Face ID
+// passkey (the status's `holders`): an approver without one could only fail at Face ID
+// (Ultron's 12-08 L8). Any approver may refuse.
+export function askCard(ask, { elapsed = 0, approver = false, deviceId = null } = {}) {
   if (ask === null || typeof ask !== 'object') return null;
   if (!ID.test(String(ask.id ?? '')) || !CHECK.test(String(ask.check ?? '')) || !Number.isFinite(ask.left)) return null;
   // A tick that is a moment behind the status's arrival is no time gained.
   const left = askLeft(ask.left - Math.max(0, Number.isFinite(elapsed) ? elapsed : 0));
   if (left === null) return null;
-  let title, detail;
-  if (ask.kind === 'approver-on') {
-    const device = shown(ask.device, 'a device');
-    title = `Let “${device}” allow permissions?`;
-    detail = `The Mac mini was asked (bin/chat-pair approver) to mark ${device} as an approver: it could then answer Jarvis's permission requests with Allow, and set up Face ID for stops and restarts.`;
-  } else if (ask.kind === 'shortcut-code') {
-    const name = shown(ask.name, 'unnamed');
-    title = `Make a code for the Shortcut key “${name}”?`;
-    detail = `The Mac mini was asked (bin/chat-pair shortcut-code) for the one-time code of a new Shortcut key. Whoever enters that code gets a key that sends messages to Jarvis as you.`;
-  } else {
-    return null;
-  }
+  if (!Object.hasOwn(WORDS, ask.kind)) return null;
+  const fromPage = PAGE_KINDS.has(ask.kind);
+  const asker = fromPage ? shown(ask.from, 'A paired device') : null;
+  const device = shown(ask.device, 'a device');
+  const { title, detail } = WORDS[ask.kind]({ device, name: shown(ask.name, 'unnamed'), asker });
+  const holders = holdersOf(ask);
+  const isApprover = approver === true;
+  // A server from before 2026-12-09 lists no holders: then any approver may try, as the
+  // card always let it, and the server's Face ID check decides. (The page and the server
+  // go live moments apart, in either order.)
+  const listed = Array.isArray(ask.holders);
+  const canConfirm = isApprover && (!listed || (typeof deviceId === 'string' && holders.some(h => h.id === deviceId)));
+  const where = orList(holders.map(h => h.name));
   return {
     id: ask.id, kind: ask.kind, title, detail, check: ask.check, left,
-    canConfirm: approver === true,
-    // Said on a device that can't confirm, in place of the buttons.
-    why: approver === true ? null : 'Only an approver device with Face ID can confirm or refuse this. Open JarvisOS on one.'
+    heading: fromPage ? `${asker} asks` : 'The Mac mini asks',
+    // The device it is about, with its id's first 6 characters when the status has them:
+    // two devices of one name are told apart (`bin/chat-pair --devices` lists the ids).
+    subject: typeof ask.device === 'string' && ask.device.trim() ? `${device}${typeof ask.deviceId === 'string' && SHORT_ID.test(ask.deviceId) ? ` (id ${ask.deviceId}…)` : ''}` : null,
+    checkLabel: fromPage ? `Check word (${asker} shows the same)` : 'Check word (the terminal shows the same)',
+    checkWords: fromPage ? askCheckWordsFrom(asker) : ASK_CHECK_WORDS,
+    doneWords: fromPage ? ASK_DONE_WORDS_PAGE : ASK_DONE_WORDS,
+    canConfirm, canRefuse: isApprover,
+    // Said on a device that can't confirm, in place of the Confirm button.
+    why: canConfirm ? null
+      : isApprover ? `This device has no Face ID set up, so it can refuse this but not confirm it. To confirm, open JarvisOS on ${where}.`
+        : `Only an approver device with Face ID can confirm or refuse this. Open JarvisOS on ${where}.`
   };
 }
 
@@ -67,6 +133,25 @@ export function pairHow(first) {
   return { text: 'Approve it from a device that is already paired (its Chat tab, the menu, Settings, Approve another device). Only the very first device is approved at the Mac mini instead, with', command: true };
 }
 
-export const ASK_CHECK_WORDS = 'Confirm only if you just ran that command yourself and the terminal shows the same check word. If not, refuse: something else on the Mac mini asked.';
-// After the answer, for a moment, before the server's next status takes the card away.
-export const ASK_DONE_WORDS = Object.freeze({ confirm: 'Confirmed. The terminal has the result.', refuse: 'Refused. Nothing was done.' });
+// A revoke the server only asked for (202, `pending: true`): the last device with Face
+// ID is revoked with its own Face ID. The Settings sheet's words, and the check word
+// its card shows; null when the answer is a plain revoke.
+export function revokeAsked(answer) {
+  if (answer === null || typeof answer !== 'object' || answer.pending !== true) return null;
+  const note = askedNote(answer);
+  const name = shown(answer.device?.name, 'That device');
+  return {
+    text: `${name} is the last device with Face ID set up, so it is not revoked yet. Confirm the card in the Chat tab on ${note?.where ?? 'that device'} with Face ID, within 5 minutes. The card shows this check word:`,
+    check: note?.check ?? null
+  };
+}
+
+// A Face ID set-up or a revoke that the server only asked for (its answer carries
+// `ask: { check, confirmOn }`): the words for the page that asked, or null when the
+// answer is not one. The card itself is in every paired device's Chat tab.
+export function askedNote(answer) {
+  const a = answer?.ask;
+  if (a === null || typeof a !== 'object' || !CHECK.test(String(a.check ?? ''))) return null;
+  const names = Array.isArray(a.confirmOn) ? a.confirmOn.filter(n => typeof n === 'string' && n.trim()).map(n => n.trim()) : [];
+  return { check: a.check, where: orList(names) };
+}

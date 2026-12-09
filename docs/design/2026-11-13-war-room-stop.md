@@ -195,7 +195,10 @@ dependency):
   code, and it counts only once confirmed at the machine with `bin/chat-pair passkey
   <CODE>` (the admin socket; 10 minutes, 3 wrong codes end it; one pending set-up at a
   time). That is the same confirm a first pairing takes, so a stolen unlocked phone can't
-  enrol its own passkey from the page alone. Kept in `data/chat/passkeys.json` (0600),
+  enrol its own passkey from the page alone. (Since 2026-12-09, boards 0a4fdfbb and
+  5cf02159, that holds for the first passkey only: once a device holds one, a later
+  passkey gets no code and is confirmed with Face ID on a device that has it. README,
+  "What the admin socket does alone, and what it only asks".) Kept in `data/chat/passkeys.json` (0600),
   one per device.
 - **Assertion:** the challenge is the server's (32 random bytes), single use, 2 minutes,
   for one device and one purpose; the answer must name that device's credential, carry

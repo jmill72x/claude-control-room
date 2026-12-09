@@ -222,9 +222,20 @@ test('a restart with Face ID from an approver runs the one fixed program, detach
   const env = await setup();
   try {
     const dev = await env.approver('iPhone');
-    const auth = await env.enrol(dev);
+    // The sheet's status says whether a made passkey waits, until when, and how it is
+    // confirmed ('code': at the Mac, the very first one; board 0a4fdfbb).
     let s = await env.status(dev);
+    assert.deepEqual([s.json.passkey, s.json.pending, s.json.pendingUntil, s.json.pendingHow], [false, false, null, null]);
+    const auth = authenticator();
+    const o = await env.post('/api/stepup/register/options', dev.cookie);
+    const made = await env.post('/api/stepup/register', dev.cookie, auth.create({ challenge: o.json.publicKey.challenge }));
+    s = await env.status(dev);
+    assert.deepEqual([s.json.passkey, s.json.pending, s.json.pendingHow], [false, true, 'code']);
+    assert.equal(s.json.pendingUntil, env.stepUp.pendingFor(dev.id));
+    assert.equal((await env.stepUp.confirm(made.json.code, { name: 'iPhone', isApprover: id => env.devices.list().some(d => d.id === id && d.approver) })).ok, true);
+    s = await env.status(dev);
     assert.equal(s.status, 200, s.text);
+    assert.equal(s.json.pendingHow, null);
     assert.deepEqual([s.json.on, s.json.passkey, s.json.running, s.json.last, s.json.blocked, s.json.command], [true, true, null, null, null, RECOVER_COMMAND]);
     assert.deepEqual(s.json.jarvis, { health: 'unknown', stopped: false });
     assert.equal(s.headers['cache-control'], 'no-store');

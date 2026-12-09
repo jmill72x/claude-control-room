@@ -380,9 +380,14 @@ export function useChat({ active }) {
 
   // ---- devices ----
   const devices = useCallback(() => api.listDevices().then(r => r.devices), []);
+  // Answers the server's answer: `pending: true` when the revoke was only asked for (the
+  // last device with Face ID is revoked with its own Face ID, on the card in its Chat
+  // tab), and then nothing is revoked yet, this device included.
   const revoke = useCallback(async id => {
-    await api.revokeDevice(id);
+    const r = await api.revokeDevice(id);
+    if (r?.pending === true) return r;
     if (device && id === device.id) unpaired();
+    return r;
   }, [device, unpaired]);
   const approve = useCallback(code => api.pairApprove(code), []);
   // Shortcut keys: null when the server has them off (404), so the sheet shows nothing.

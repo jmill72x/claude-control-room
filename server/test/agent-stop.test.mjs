@@ -11,6 +11,7 @@ import { makeChatEnv } from './helpers/chat-env.mjs';
 import { createStepUp, deviceEvent, CHALLENGE_TTL_MS, REGISTER_TTL_MS } from '../lib/stepup.mjs';
 import { spawnSync } from 'node:child_process';
 import { createAgentStop, stopText } from '../lib/agent-stop.mjs';
+import { createMachineAsks } from '../lib/machine-asks.mjs';
 import { createChatRoutes, createAdminRouter } from '../lib/chat-routes.mjs';
 import { toInbound, STOP_DELIVER_MS } from '../lib/chat-socket.mjs';
 import { buildLiveAgents } from '../lib/live-agents.mjs';
@@ -54,10 +55,12 @@ async function setup({ stopsOk = true, runs } = {}) {
   env.stopsOk = stopsOk;
   const socket = { ...env.socket, stopsOk: () => env.stopsOk };
   env.logs = [];
-  const agentStop = createAgentStop({ stepUp, socket, store: env.store, now: env.now, onEvent: e => env.events.push(e), log: l => env.logs.push(l), liveRuns: () => env.runs });
+  // The asks the set-up routes and the admin router share, as server.mjs wires them.
+  env.asks = createMachineAsks({ stepUp, devices: env.devices, now: env.now, onEvent: e => env.events.push(e), log: () => {}, setTimer: () => {} });
+  const agentStop = createAgentStop({ stepUp, asks: env.asks, socket, store: env.store, now: env.now, onEvent: e => env.events.push(e), log: l => env.logs.push(l), liveRuns: () => env.runs });
   env.routes = createChatRoutes({ store: env.store, devices: env.devices, socket, config: { allowedHosts: [HOST] }, now: env.now, onEvent: e => env.events.push(e), log: () => {}, pingMs: 60e3, agentStop });
   env.extra.push(async (req, res) => { await env.routes.handler(req, res); return true; });
-  env.admin = createAdminRouter({ devices: env.devices, stepUp });
+  env.admin = createAdminRouter({ devices: env.devices, stepUp, asks: env.asks });
   env.stepUp = stepUp;
   env.approver = async name => { const d = await env.pair(name); await env.devices.setApprover(d.id, true); return { ...d, name }; };
   env.post = (path, cookie, body = {}, headers = {}) => env.call({ method: 'POST', path, headers: { ...PAGE, cookie, ...headers }, body });
@@ -304,9 +307,10 @@ test('Ultron 11-13: a waiting set-up blocks a new one and shows no code; the nam
     // L2: no second set-up over a waiting one; the status says pending and until when, never the code.
     assert.equal((await env.post('/api/stepup/register/options', dev.cookie)).status, 409);
     const st = await env.call({ path: '/api/stepup/status', headers: { host: HOST, cookie: dev.cookie } });
-    assert.deepEqual(st.json, { passkey: false, pending: true, pendingUntil: env.clock.t + REGISTER_TTL_MS });
+    assert.deepEqual(st.json, { passkey: false, pending: true, pendingUntil: env.clock.t + REGISTER_TTL_MS, pendingHow: 'code' });
     assert.equal(st.text.includes(made.json.code), false);
-    assert.deepEqual(Object.keys(env.stepUp.pendingInfo()).sort(), ['at', 'expiresAt', 'id', 'name']);
+    assert.deepEqual(Object.keys(env.stepUp.pendingInfo()).sort(), ['at', 'expiresAt', 'how', 'id', 'name']);
+    assert.equal(env.stepUp.pendingInfo().how, 'code', 'no device has Face ID yet: the Mac confirms this one');
     assert.equal(env.stepUp.pendingInfo().id, dev.id.slice(0, 6), 'the short id tells two devices with one name apart');
     // M1: the device name typed back; a wrong one is a wrong try.
     assert.equal((await env.stepUp.confirm(made.json.code, { isApprover })).status, 400, 'no name');

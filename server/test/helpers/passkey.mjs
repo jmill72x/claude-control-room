@@ -37,13 +37,18 @@ export function authenticator({ rpId = HOST, flags = 0x05, counter = 0 } = {}) {
 }
 
 // A confirmed passkey for a device ({ id, name }, an approver), through the store's own
-// three steps. Answers the authenticator that holds its key.
+// three steps. Answers the authenticator that holds its key. The first one in a store is
+// confirmed as the machine does it, by its code; with a holder there already the store
+// refuses that (board 0a4fdfbb), and this stands in for the holder's Face ID
+// (`confirmMade`, what an ask's run calls once an answer was verified).
 export async function enrol(stepUp, devices, device, auth = authenticator()) {
   const o = stepUp.registerOptions(device, ORIGIN);
   if (!o.ok) throw new Error(o.error);
   const r = stepUp.register(device, auth.create({ challenge: o.options.challenge }), ORIGIN);
   if (!r.ok) throw new Error(r.error);
-  const c = await stepUp.confirm(r.code, { name: device.name, isApprover: id => devices.list().some(d => d.id === id && !d.revokedAt && d.approver === true) });
+  const isApprover = id => devices.list().some(d => d.id === id && !d.revokedAt && d.approver === true);
+  let c = await stepUp.confirm(r.code, { name: device.name, isApprover });
+  if (!c.ok && c.holder === true) c = await stepUp.confirmMade(r.reg, { by: 'Face ID on a holder (the test)', isApprover });
   if (!c.ok) throw new Error(c.error);
   return auth;
 }

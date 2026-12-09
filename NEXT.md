@@ -2161,9 +2161,9 @@ is too far back or no longer there. (3) **Icon badge:** `useUnseen.js` now also 
 the page is hidden (every minute) and sets `navigator.setAppBadge(count)` whenever the Chat
 tab isn't in view. The Chat tab in view clears it; that clear moved here from `useChat.js`.
 Push still sets the badge when the page isn't running (`sw.js` unchanged, `app_badge: 1`).
-**The Mac app has no push subscription:** `devices.json` (read 11-15, names and the
-`push` flag only) has "Jeff's Mac Mini" paired 11-12 with `push: false`; the iPhone and
-iPad are on Apple's push service. So on the Mac the Dock badge shows only while the
+**The Mac app has no push subscription** (read 11-15 from `devices.json`, the `push` flag
+only): the Mac's own paired app has `push: false`, and the phone and the tablet are on
+Apple's push service. So on the Mac the Dock badge shows only while the
 Chrome app is running. To get pushes (and a badge while it is closed), Jeff taps Chat
 settings, then Turn on notifications, in the Mac app. That is his tap, and macOS also has
 to allow Chrome's notifications. **Verified:** server 1294 tests in local time and Tokyo
@@ -8638,7 +8638,7 @@ no agent runs going, and a web build (`npm --prefix web run build`; the page par
 stale mark, the renewal mark). Nothing in config. The ntfy budget starts counting at the
 restart.
 
-## 87. The admin socket no longer pairs a device or makes an approver by itself (board 14c24c04, Ultron's 12-08 M1 on JarvisOS pairing; staged 2026-12-08 on `jos/pair-guard-1208`, off main 72aa492)
+## 87. The admin socket no longer pairs a device or makes an approver by itself (board 14c24c04, Ultron's 12-08 M1 on JarvisOS pairing; merged as main f495b8a, web built and server restarted 2026-12-09 02:37Z per Jarvis, live; Ultron GO, his two mediums and lows on it are §88)
 
 **The hole (Ultron):** a process running as Jeff on the mini could `POST /api/pair/start` on
 loopback with a made-up `Tailscale-User-Login`, approve the code through the admin
@@ -8678,34 +8678,36 @@ and Shortcut codes go through a paired device. A Shortcut code has no such boots
 with no passkey anywhere the socket refuses it (a paired page can still make one).
 If every device is revoked, the machine approves the next first device again.
 
-**On the live mini today** (read 12-08, counts only): 3 active devices, all approvers, 2
-with a passkey. So after go-live `chat-pair <CODE>` is refused there, and `approver … on`
-and `shortcut-code` wait for Face ID on one of those two.
+**On the live mini** (read 12-08): devices are paired and approver devices hold passkeys,
+so after go-live `chat-pair <CODE>` is refused there, and `approver … on` and
+`shortcut-code` wait for Face ID on a device that has it. (How many of each is the live
+server's own state: its start line says, and this public file no longer does; Ultron's
+12-08 L10.)
 
 **Choices to defend:**
 - An ask is never replaced by a newer one (a card can't change under a thumb); the price
   is that a process could hold the one slot. Jeff sees the card and the alert, and Refuse
   frees it.
-- `approver … off` stays direct: it takes power away. It also means the mark's
-  no-passkey bootstrap can be brought back from the socket (turn every approver off; the
-  passkeys go with the marks). That gains a process with no device nothing, and it gets no
-  Shortcut code that way (the test "a Shortcut code with nobody to confirm it is refused
-  and reported" turns every mark off and tries). It would matter to a
-  process that also held a stolen device cookie, which is outside M1; see "Not closed".
+- `approver … off` stayed direct in this change: it takes power away. It also meant the
+  mark's no-passkey bootstrap could be brought back from the socket (turn every approver
+  off; the passkeys go with the marks), which would matter to a process that also held a
+  stolen device cookie. Ultron's medium on it is closed in §88: the last holder's off is
+  an ask now, and every other off is still direct.
 - With an approver but no passkey anywhere, `approver … on` is direct, not refused:
-  refusing would only add `approver … off` as a first step (above).
+  there is nobody to ask (the first approver, and the state after §88's break-glass).
 - Refuse needs no Face ID and any approver may tap it: saying no should be easy.
 - The Shortcut code goes back to the waiting `chat-pair` (by ticket, once), not onto the
   page: the documented command keeps working, and the code is in no status or event.
 - `machine-ask` pushes once per 10 minutes (the rest counted): six asks could open in that
   time, and ntfy.sh's day budget is shared.
 
-**Not closed, all of it this user's own reach (for Ultron's judgement):** the bootstrap
-states above; `chat-pair passkey` is still confirmed from the socket (its code is shown
-only on the approver device's page, so a process needs that device's cookie to learn it);
-any paired device's page may revoke any other (a revoke of every approver also brings the
-bootstrap back); `server/data/chat/devices.json` and `passkeys.json` can be written by
-this user and are read at start.
+**Not closed by this change, all of it this user's own reach:** the bootstrap states
+above; `chat-pair passkey` was still confirmed from the socket, and any paired device's
+page could revoke any other (a revoke of every approver also brought the bootstrap back).
+Ultron read these as two mediums, and §88 closes both: a later passkey and the last
+holder's off or revoke wait for Face ID. What stays: `server/data/chat/devices.json` and
+`passkeys.json` can be written by this user and are read at start (his third medium, not
+built here).
 
 **Found on the way: the channel's e2e (Jarvis's repo) has been broken since §86 (72aa492),
 and this needs one more change there.** `jarvis-local/plugins/jarvis-channel/test/e2e/
@@ -8756,12 +8758,167 @@ build (`npm --prefix web run build`). Either order is safe (the old page ignores
 both are done an ask opened at the terminal has no card to confirm it, so do them
 together. `bin/chat-pair` itself changes at the merge: its terminal rule for
 `approver … on` and `shortcut-code` is live from then. After the restart the log has one
-line, `pairing: 3 devices paired, so the admin socket approves no pairing code (a paired
+line, `pairing: N devices paired, so the admin socket approves no pairing code (a paired
 device's page does); the approver mark and a Shortcut code asked there wait for Face ID
-on an approver device (2 can confirm)`. Nothing in config.
+on an approver device (M can confirm)`. Nothing in config.
 
 **Jeff's checks after go-live (a device and a terminal; not checked here):** at the mini's
 terminal, `bin/chat-pair shortcut-code Test`: the iPhone's Chat tab shows the card with
 the terminal's check word; Refuse ends it with nothing made; again with Confirm, Face ID,
 and the code prints (revoke or let it lapse). Safari's Face ID sheet for this purpose is
 unverified (headless Chrome with a virtual authenticator only).
+
+## 88. No way into "nobody has Face ID" without Face ID: a later passkey, and the last holder's off or revoke, are asks (boards 0a4fdfbb and 5cf02159, Ultron's two 12-08 mediums on §87; lows L5, L7-L11 of board 66782e2b; staged 2026-12-09 on `jos/passkey-asks-1209`, off main f495b8a)
+
+**The two holes (Ultron's read of §87).** §87 made the admin socket ask for Face ID once a
+device holds a passkey, and left the socket its old reach while nobody does. Two ways led
+back into that state, or around it, with no Face ID:
+1. **A passkey was still confirmed from the socket (0a4fdfbb).** A process holding a
+   device's cookie could start a new set-up for that device from loopback, sign it with a
+   key of its own, and confirm it with `/admin/passkey`, which dropped the real passkey
+   and left one the process controls. (`lib/stepup.mjs`, the old `confirm`.)
+2. **`approver … off` was direct, and a passkey goes with its mark (5cf02159).** An off
+   from the socket for each device that holds a passkey returned the mark to the socket
+   alone and deleted Face ID for Stop and Restart. A page's Revoke of each holder did the
+   same.
+
+**What changed.**
+1. **Once any approver device holds a passkey, a new passkey is an ask** (`passkey-new`),
+   and so is a device's replacement of its own (`passkey-replace`). The set-up route
+   (`POST /api/stepup/register`, `lib/agent-stop.mjs`) opens it through §87's module
+   (`lib/machine-asks.mjs`) and answers `{ ask: { id, check, confirmOn }, expiresAt }`, no
+   code. Every paired device's Chat tab shows the card ("iPad asks: Let "iPad" set up Face
+   ID?"); a device that holds a passkey confirms it with Face ID, and only then does the
+   store count the new passkey (`stepUp.confirmMade`, called from that ask's run and from
+   nowhere else, pinned by a source test). A replacement can be confirmed by the device's
+   own old passkey, which counts until the new one does. The set-up lives as long as its
+   ask (5 minutes) and goes with it when it is refused or times out.
+2. **The socket's confirm (`chat-pair passkey <CODE>`, `/admin/passkey`) works only for
+   the very first passkey.** `stepUp.confirm` refuses, before the code is even looked at
+   and with no try counted, while any active approver device holds a passkey (409, one
+   `machine-refused` alert per 10 minutes). The rule is in the store, so no router can
+   leave it out. `chat-pair passkey` at the terminal says where such a set-up is confirmed
+   instead of asking for the name.
+3. **The last holder's off and revoke are asks** (`approver-off` from the socket, `revoke`
+   from a page; `asks.takeAway`). While another device holds a passkey, or the device
+   holds none, both are done at once, as before: a lost or dead holder is revoked from any
+   paired page while another holder stays. When the device is the last one that holds a
+   passkey, the call answers 202 and the device's own Face ID confirms it. The check and a
+   direct change run one at a time, so two offs at once can't each count on the other's
+   device (tested: one is done, the other asked).
+
+**The lows folded in (board 66782e2b).**
+- **L5:** the busy refusal now reads "another ask is waiting for Face ID until <time>. If
+  you did not start it, refuse it (an approver device's Chat tab shows its card); if you
+  did, answer it there, or wait". The stronger form (the approver types the terminal's
+  check word into the card) is **not built**: it only adds safety if the card stops
+  showing the word, which changes what Jeff sees on every ask; a choice for him, below.
+- **L6:** accepted, as the brief says (one slot and a shared 6-in-10-minutes limit can be
+  held by a process; a paired page can now open asks too, the same limit).
+- **L7:** `bin/chat-pair` cancels its ask on SIGHUP (a closed terminal) and SIGTERM as
+  well as Ctrl-C, exit 129 and 143. Found on the way: the handlers were set after the
+  words "Ctrl-C here cancels it" were printed, so a signal in that instant left the card;
+  they are set first now.
+- **L8:** Confirm is offered only on a device that holds a passkey (the status's
+  `machineAsk.holders`); an approver without one gets Refuse alone and is told where to
+  confirm. The card has a Device line with the first 6 characters of the id
+  (`machineAsk.deviceId`), and `chat-pair` prints the same.
+- **L9:** an admin router given Face ID (`stepUp`) but no asks changes no approver mark
+  and confirms no passkey (503, `ADMIN_NO_ASKS`). One given neither is a server with no
+  Face ID at all and works as before.
+- **L10:** the live device counts and a paired device's name are out of this file (the
+  11-16 push note under §10, and §87).
+- **L11:** README, "When no device can confirm (break-glass)": the server stopped,
+  `devices.json` rows marked revoked, `passkeys.json` rows removed. A test does exactly
+  that over real stores and checks the Mac has its first-device reach back.
+
+**Also changed, because the above needed it.** The two sheets that set Face ID up (Stop,
+Restart Jarvis) say where a set-up is confirmed, and show the check word when it was only
+asked for; the status routes carry `pendingHow` (`code` or `ask`). The Restart sheet reads
+its status every 3 s while a set-up waits for Face ID elsewhere, and moves on by itself.
+A tap on Stop while the last read showed no passkey reads the status again first (before
+this the Now tab needed a reload after any set-up was confirmed). Settings says when a
+Revoke was only asked for, with its check word.
+
+**Choices to defend.**
+- **"Holder" is one rule everywhere:** an active device, marked approver, with a
+  confirmed passkey (`asks.holders()`; the store's own check uses the same approver test).
+  A passkey row left behind for a device whose mark is gone holds nothing.
+- **A page's asks reuse the one slot and the one card.** `from` says who asked ("iPad
+  asks"), so a page's ask never reads as the Mac mini's, and the caution names that device.
+- **No ticket for a page's ask.** The page that asked reads nothing back; its sheet or
+  Settings shows the check word from the 202/200 answer, and the status says the rest.
+- **The first passkey keeps the socket's code**, as the brief says. With no holder there
+  is nobody to ask.
+- **A replacement is not specially gated beyond "a holder confirms".** In practice the
+  page never offers one (the sheets show Set up only without a passkey, and the browser
+  refuses to make a second passkey beside the first: `excludeCredentials`), so this path
+  is what a process with a device's cookie would try. It now needs Face ID on a holder.
+- **The last holder confirms its own removal.** Nobody else can. If that device is lost,
+  nothing can: that is the break-glass, at the Mac, server stopped, which is what Ultron's
+  narrowed (b) trades for closing the socket-only way back.
+
+**Not closed (for Ultron's judgement).** `devices.json` and `passkeys.json` are this user's
+files, read at start, and an unreadable one loads as empty (his third medium; not in this
+brief). An approver device that holds no passkey can still Allow from its cookie alone
+(Ultron's high on §87, which was there before; Jeff's 12-09 decision on it is on the
+board). With this change such a cookie can no longer give that device, or any device, a
+passkey without Face ID on a holder.
+A paired page that is no approver can open a `revoke` ask for the last holder and so hold
+the slot (L6's kind). The typed check word (L5's stronger form).
+
+**Files.** `server/lib/stepup.mjs`, `machine-asks.mjs`, `agent-stop.mjs`,
+`chat-routes.mjs`, `chat-events.mjs`, `chat-alert-limit.mjs`, `jarvis-recover.mjs` (the
+status's `pendingHow`), `server.mjs` (the set-up routes get the asks), `bin/chat-pair`;
+page: `web/src/lib/orbit/machine-ask.js`, `stop.js`, `recover.js`,
+`web/src/orbit/MachineAsk.jsx`, `Chat.jsx`, `useChat.js`, `Live.jsx`, `Recover.jsx`.
+Tests: `server/test/passkey-asks.test.mjs` (new), and `machine-asks`, `agent-stop`,
+`jarvis-recover` tests and `helpers/passkey.mjs`; `web/test/orbit-machine-ask.test.js`,
+`orbit-stop.test.js`, `orbit-recover.test.js`.
+
+**Checked (2026-12-09).** Server 2,483 of 2,483 (20 new tests, all in
+`passkey-asks.test.mjs`; 2,463 before) in local time, `TZ=Asia/Tokyo` and under umask 077;
+web 447 of 447 (6 new; 441 before) in both time zones; `oxlint` on `web/src` and
+`web/test`: nothing; `vite build` to a scratch folder (the live `web/dist` did not move).
+Mutation check in a scratch copy: 121 mutants, all caught (the first pass found two
+missing tests, since written: a wrong code refused as a holder's refusal with no try
+counted, and a set-up ended when its mark is lost at the confirm; and guards that could
+never fire, removed rather than tested). A headless pass, 51
+checks, all passed: Chrome through playwright-core, a scratch https server with the real
+chat, set-up, restart and admin routes on a scratch socket, three devices each with its
+own virtual authenticator, and the real `bin/chat-pair` against that scratch socket,
+through a pty where it wants a terminal. It covered, at 390, 820 and 1440 px, light and
+dark: the first passkey by its code at the terminal (a wrong name refused first); a
+second device's passkey asked, its sheet's check word on the holder's card, Refuse alone
+on the approver without a passkey, `chat-pair passkey` saying it is not confirmed there,
+Confirm with Face ID, the sheet moving on by itself; Stop with the new passkey from the
+Now tab with no reload; off at once beside another holder and asked for the last one;
+the busy words; SIGTERM and SIGHUP taking the card away; a page's revoke at once, then
+asked for the last holder with Settings' check word on the card, Refuse, then Confirm;
+the socket's reach back once no holder is left; no sideways scroll, buttons at least
+44 px, no policy violation or page error. The channel's e2e (Jarvis's repo), from a
+scratch copy with the 12-08 patch: 19 of 21 against an export of this branch, the same
+two (19 and 20) failing against an export of main. **Not checked:** anything live;
+Safari and a real Face ID sheet; `chat-pair` at a real terminal by a person;
+`server.mjs` started as a whole (its one changed line is pinned by a source test, its
+order included); a replacement made in a real browser (it refuses a second passkey
+beside the first, so only the routes were driven, in tests).
+
+**Go-live (after C&P).** One Control Room restart with no agent runs going, and a web
+build (`npm --prefix web run build`), together: the old page draws no card for the four
+new kinds (it shows nothing for a kind it does not know), so between the two a later
+passkey or a last-holder off would wait for a card nobody sees. The other order is
+harmless: the new page against the old server finds no `holders` in an ask and offers
+Confirm to any approver, as the old page did. `bin/chat-pair` changes at the merge.
+Nothing in config. The start line is §87's, unchanged.
+
+**Jeff's checks after go-live (a device and a terminal; not checked here).** Nothing
+needs doing for the passkeys already set up. Two things to know before touching the
+marks: `approver <device> off` for a device with Face ID is still done at once while
+another device has Face ID, so it is no way to "try the card"; and the one check worth
+doing is §87's (`bin/chat-pair shortcut-code Test`), where a device that is an approver
+without Face ID now shows Refuse alone and says where to confirm. When a device without
+Face ID sets it up (Restart Jarvis or Stop, Set up Face ID), its sheet shows a check word
+and a device that has Face ID shows "<device> asks" with the same word; Confirm with
+Face ID there. Safari's Face ID sheets for these are unverified (headless Chrome with
+virtual authenticators only).

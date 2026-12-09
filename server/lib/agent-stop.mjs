@@ -7,7 +7,14 @@
 //   POST /api/agents/<id>/stop            the Face ID answer; the stop goes to the lead
 //   GET  /api/stepup/status               whether this device has Face ID for stops
 //   POST /api/stepup/register/options     start a Face ID set-up (lib/stepup.mjs)
-//   POST /api/stepup/register             the made passkey; answers the code to confirm
+//   POST /api/stepup/register             the made passkey; answers how it is confirmed
+//
+// A made passkey counts only once confirmed. The very first one (no approver device
+// holds a passkey yet) answers a code for `bin/chat-pair passkey` at the Mac. Every
+// later one, a device's replacement of its own included, opens an ask instead (`asks`,
+// lib/machine-asks.mjs; board 0a4fdfbb): a card on every paired device, confirmed with
+// Face ID on a device that already holds a passkey. No code is sent then: the socket
+// would refuse it (lib/stepup.mjs).
 //
 // Every route: the write guard and the Origin rule (except the status read), no Authorization header (a Shortcut key
 // never stops anything, C3), a paired device by its cookie and the login header, the
@@ -35,7 +42,10 @@ export function stopText({ agent, start }) {
   return `Stop asked: ${agent}'s background run, started ${new Date(start).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-export function createAgentStop({ stepUp, liveRuns, socket, store, now = () => Date.now(), onEvent = () => {}, log = console.log }) {
+// `asks` is lib/machine-asks.mjs's (server.mjs passes the one set the admin routers
+// use). Without it a later passkey can't be confirmed at all: the page gets a code the
+// socket refuses.
+export function createAgentStop({ stepUp, liveRuns, socket, store, asks = null, now = () => Date.now(), onEvent = () => {}, log = console.log }) {
   const lastByRow = new Map(); // row id -> when its last stop went
   let recent = [];             // when each stop went, the last minute
 
@@ -85,10 +95,16 @@ export function createAgentStop({ stepUp, liveRuns, socket, store, now = () => D
     if (req.method === 'GET' && path === '/api/stepup/status') {
       const { device } = gate(req, { ...ctx, write: false });
       const until = stepUp.pendingFor(device.id);
-      return json(res, 200, { passkey: stepUp.has(device.id), pending: until !== null, pendingUntil: until }, NO_STORE);
+      // `pendingHow`: 'code' (the Mac confirms it, the very first passkey) or 'ask' (Face ID on a device that has it).
+      return json(res, 200, { passkey: stepUp.has(device.id), pending: until !== null, pendingUntil: until, pendingHow: stepUp.pendingHow(device.id) }, NO_STORE);
     }
     if (req.method === 'POST' && path === '/api/stepup/register/options') {
       const { device, origin } = gate(req, ctx);
+      // With a holder, the made passkey will need an ask, and only one waits at a time:
+      // said here, before this device's Face ID sheet, not after. (With no holder no ask
+      // can be waiting.)
+      const taken = asks ? asks.busy() : null;
+      if (taken) throw new HttpError(taken.status, taken.error);
       const r = stepUp.registerOptions(device, origin);
       if (!r.ok) throw new HttpError(r.status, r.error);
       log(`stop: ${device.name} started a Face ID set-up`);
@@ -99,6 +115,25 @@ export function createAgentStop({ stepUp, liveRuns, socket, store, now = () => D
       const body = await readBody(req);
       const r = stepUp.register(device, isObject(body) ? body : null, origin);
       if (!r.ok) { log(`stop: a Face ID set-up from ${device.name} was refused (${r.error})`); throw new HttpError(r.status, r.error); }
+      // A holder exists: this passkey is confirmed with Face ID on one, through an ask
+      // (board 0a4fdfbb). A set-up whose ask can't open, or ends unconfirmed, is dropped.
+      if (asks?.needed()) {
+        const a = asks.open({
+          kind: r.replaces ? 'passkey-replace' : 'passkey-new',
+          device: { id: device.id, name: device.name }, from: { id: device.id, name: device.name },
+          run: ({ by }) => stepUp.confirmMade(r.reg, { by: `Face ID on ${by}`, isApprover: asks.isApprover }),
+          // However it ended: confirmed, the set-up is gone already and this finds nothing.
+          ended: () => { stepUp.abandon(r.reg); }
+        });
+        if (!a.ok) {
+          stepUp.abandon(r.reg);
+          log(`stop: a Face ID set-up from ${device.name} could not be asked for (${a.error})`);
+          throw new HttpError(a.status, a.error);
+        }
+        stepUp.handOver(r.reg, a.expiresAt);
+        log(`stop: ${device.name} made a Face ID passkey; waiting for Face ID on a device that has it`);
+        return json(res, 200, { ask: { id: a.id, check: a.check, confirmOn: a.confirmOn }, expiresAt: a.expiresAt }, NO_STORE);
+      }
       log(`stop: ${device.name} made a Face ID passkey; waiting for its code at chat-pair`);
       return json(res, 200, { code: r.code, expiresAt: r.expiresAt }, NO_STORE);
     }

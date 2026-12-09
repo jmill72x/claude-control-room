@@ -25,12 +25,13 @@ export const LIMITED_KINDS = Object.freeze({
   'heal-tap-refused': 'refused heal taps',
   'recover-refused': 'refused Jarvis restarts',
   // What the admin socket is refused outright (a pairing code once a device is paired,
-  // a Shortcut code with no Face ID to confirm it; board 14c24c04): a process that
-  // keeps trying would loop.
+  // a Shortcut code with no Face ID to confirm it, a passkey's code once a device has
+  // Face ID; boards 14c24c04 and 0a4fdfbb): a process that keeps trying would loop.
   'machine-refused': 'refused tries on this Mac\'s admin socket',
-  // Its asks too (up to six open in ten minutes, lib/machine-asks.mjs): the card on the
-  // page is what answers one, so the first of a window pushes and the rest are counted.
-  'machine-ask': 'asks from this Mac\'s admin socket for Face ID'
+  // The asks too, the socket's and a paired page's (up to six open in ten minutes,
+  // lib/machine-asks.mjs): the card on the page is what answers one, so the first of a
+  // window pushes and the rest are counted.
+  'machine-ask': 'asks for Face ID from this Mac\'s admin socket or a paired device\'s page'
 });
 
 const minutes = ms => `${Math.round(ms / 60e3)} minutes`;

@@ -7,15 +7,28 @@
 // one the authenticator made.
 //
 // Registration: an approver device asks for options, makes the passkey (Face ID),
-// and posts it; the server keeps it pending and answers a 6-letter code. Nothing is
-// trusted until the code is confirmed on the machine (`bin/chat-pair passkey <CODE>`,
-// the admin socket), the same confirm a first pairing takes, and only at a terminal:
-// chat-pair refuses without a TTY, shows the device name and set-up time, and the
-// server wants that name typed back (Ultron's medium, 11-13: any same-user process
-// can reach the admin socket, so the confirm needs a person reading it). One pending
-// at a time, 10 minutes, 3 wrong codes end it; a made passkey waiting for its code
-// blocks a new set-up until it is confirmed or expires. A device's passkey goes with
-// its revoke and with its approver mark (deviceEvent below).
+// and posts it; the server keeps it pending. Nothing is trusted until it is confirmed,
+// one of two ways:
+//
+//   the very first passkey (no approver device holds one yet): by its 6-letter code on
+//   the machine (`bin/chat-pair passkey <CODE>`, the admin socket), the same confirm a
+//   first pairing takes, and only at a terminal: chat-pair refuses without a TTY, shows
+//   the device name and set-up time, and the server wants that name typed back (Ultron's
+//   medium, 11-13: any same-user process can reach the admin socket, so the confirm
+//   needs a person reading it);
+//
+//   every later one, a device's replacement of its own included: with Face ID on a
+//   device that already holds a passkey (`confirmMade`, reached only through an ask,
+//   lib/machine-asks.mjs). The socket's confirm is refused from then on (board
+//   0a4fdfbb, Ultron's 12-08 medium: a process holding a device's cookie could make a
+//   passkey of its own for that device and confirm it over the socket, which dropped
+//   the real one). A replacement can be confirmed by the device's own old passkey,
+//   which counts until the new one does.
+//
+// One pending at a time, 10 minutes (or as long as its ask waits), 3 wrong codes end
+// it; a made passkey waiting to be confirmed blocks a new set-up until it is confirmed,
+// refused or expires. A device's passkey goes with its revoke and with its approver
+// mark (deviceEvent below).
 //
 // An assertion answers a challenge the server issued for one device and one purpose
 // ("stop:<row id>"), used once, for 2 minutes. It must say the user was verified (UV),
@@ -33,6 +46,7 @@ export const CHALLENGES_PER_DEVICE = 5;
 export const B64URL_MAX = 4096;
 // At most one "passkey made, waiting for its code" alert per device in this window.
 export const PENDING_ALERT_MS = 10 * 60e3;
+export const SOCKET_CONFIRM_REFUSED = 'an approver device already has Face ID, so this Mac no longer confirms a passkey: a new one is confirmed with Face ID on a device that has it (the card in its Chat tab)';
 const FLAG_UP = 0x01, FLAG_UV = 0x04, FLAG_AT = 0x40;
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -105,7 +119,7 @@ export function attestedProblem(authData, credentialId, spkiDer) {
 
 export function createStepUp({ path, now = () => Date.now(), onEvent = () => {}, rpName = 'JarvisOS' }) {
   let creds = [];            // { deviceId, credId, spki, rpId, signCount, createdAt, confirmedBy }
-  let pending = null;        // { deviceId, deviceName, challenge, rpId, origin, at, cred, code, attempts }
+  let pending = null;        // { deviceId, deviceName, challenge, rpId, origin, at, cred, code, attempts, id, asked, until }
   const challenges = new Map(); // challenge -> { deviceId, purpose, rpId, origin, at }
   const alertedAt = new Map();  // device id -> when its last passkey-pending alert went
   let queue = Promise.resolve();
@@ -122,23 +136,27 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   const credOf = deviceId => creds.find(c => c.deviceId === deviceId) ?? null;
   const has = deviceId => credOf(deviceId) !== null;
   const sweep = at => { for (const [k, c] of challenges) if (at - c.at > CHALLENGE_TTL_MS) challenges.delete(k); };
-  const live = at => (pending && at - pending.at < REGISTER_TTL_MS && pending.attempts < REGISTER_ATTEMPTS ? pending : null);
+  // A set-up handed to an ask (`handOver`) lives as long as that ask waits, not the 10 minutes.
+  const untilOf = p => p.until ?? p.at + REGISTER_TTL_MS;
+  const live = at => (pending && at < untilOf(pending) && pending.attempts < REGISTER_ATTEMPTS ? pending : null);
+  // Where a made passkey waits to be confirmed, for the words of a refusal.
+  const waitsAt = p => (p.asked ? 'Face ID on a device that already has it; confirm or refuse its card there, or wait 5 minutes' : 'its code at the Mac mini; confirm it there or wait 10 minutes');
 
   // Step 1, on an approver device: the creation options. A newer ask replaces an
   // unconfirmed one from the same device, and one from another device that has made no
   // passkey yet (Ultron's 11-14 re-read, board b8853fae: asking for options costs nothing,
   // so it must not let one device hold the slot from the others). Another device's made
-  // passkey, waiting for its code, is waited out: making one takes Face ID, and each is
-  // alerted (passkey-pending).
+  // passkey, waiting to be confirmed, is waited out: making one takes Face ID, and each
+  // is alerted (passkey-pending).
   function registerOptions(device, origin) {
     const at = now();
     const p = live(at);
-    if (p && p.deviceId !== device.id && p.cred) return { ok: false, status: 409, error: 'another device\'s Face ID set-up is waiting for its code at the Mac mini; confirm it there or wait 10 minutes' };
-    // A made passkey waits for its code: no second one over it (Ultron's L2).
-    if (p && p.cred) return { ok: false, status: 409, error: 'a Face ID set-up from this device is waiting for its code at the Mac mini; confirm it there or wait 10 minutes' };
+    if (p && p.deviceId !== device.id && p.cred) return { ok: false, status: 409, error: `another device's Face ID set-up is waiting for ${waitsAt(p)}` };
+    // A made passkey waits to be confirmed: no second one over it (Ultron's L2).
+    if (p && p.cred) return { ok: false, status: 409, error: `a Face ID set-up from this device is waiting for ${waitsAt(p)}` };
     const rpId = new URL(origin).hostname;
     const challenge = randomBytes(32).toString('base64url');
-    pending = { deviceId: device.id, deviceName: device.name, challenge, rpId, origin, at, cred: null, code: null, attempts: 0 };
+    pending = { deviceId: device.id, deviceName: device.name, challenge, rpId, origin, at, cred: null, code: null, attempts: 0, id: null, asked: false, until: null };
     return {
       ok: true,
       options: {
@@ -152,7 +170,10 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
     };
   }
 
-  // Step 2: the made passkey, checked, kept pending behind a code.
+  // Step 2: the made passkey, checked, kept pending. The answer carries the code for the
+  // machine's confirm (the very first passkey), the set-up's own id (`reg`, for the
+  // caller that hands it to an ask instead: `handOver`, `confirmMade`, `abandon`) and
+  // whether this device holds a confirmed passkey already (`replaces`).
   function register(device, body, origin) {
     const at = now();
     const p = live(at);
@@ -166,19 +187,44 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
     if (why) { pending = null; return { ok: false, status: 400, error: why }; }
     p.cred = { deviceId: device.id, credId: credId.toString('base64url'), spki: spki.toString('base64url'), rpId: p.rpId, signCount: authData.readUInt32BE(33), createdAt: at };
     p.code = newCode();
+    p.id = randomBytes(8).toString('hex');
     const last = alertedAt.get(device.id);
     if (last === undefined || at - last >= PENDING_ALERT_MS) {
       alertedAt.set(device.id, at);
       onEvent({ kind: 'passkey-pending', device: { id: device.id, name: device.name } });
     }
-    return { ok: true, code: p.code, expiresAt: p.at + REGISTER_TTL_MS };
+    return { ok: true, code: p.code, expiresAt: p.at + REGISTER_TTL_MS, reg: p.id, replaces: has(device.id) };
   }
 
-  // Step 3, on the machine only (admin socket): the code makes the passkey count.
+  // A made passkey handed to an ask (lib/machine-asks.mjs): it now waits for Face ID on
+  // a holder until `until`, the ask's own end, and the machine's code confirms it no more.
+  function handOver(reg, until) {
+    const p = live(now());
+    if (!p || !p.cred || typeof reg !== 'string' || p.id !== reg || !Number.isFinite(until)) return false;
+    p.asked = true;
+    p.until = until;
+    return true;
+  }
+  // Its ask ended without a confirm (refused, timed out, could not open): the set-up
+  // goes, so the device can start again at once.
+  function abandon(reg) {
+    if (pending === null || typeof reg !== 'string' || pending.id !== reg) return false;
+    pending = null;
+    return true;
+  }
+
+  // Step 3 for the very first passkey, on the machine only (admin socket): the code
+  // makes the passkey count. `isApprover(id)` says whether a device is an active
+  // approver now. Once any such device holds a confirmed passkey this is refused, before
+  // anything else and with no try counted: a later passkey is confirmed with Face ID on
+  // a holder (confirmMade), never from the socket's word (board 0a4fdfbb).
   function confirm(code, { by = 'chat-pair on this machine', isApprover = () => false, name } = {}) {
     return serial(async () => {
+      if (creds.some(c => isApprover(c.deviceId) === true)) return { ok: false, status: 409, holder: true, error: SOCKET_CONFIRM_REFUSED };
       const p = live(now());
       if (!p || !p.cred) { pending = null; return { ok: false, status: 404, error: 'no Face ID set-up is waiting' }; }
+      // Handed to an ask while a holder was there: it stays the ask's to confirm.
+      if (p.asked) return { ok: false, status: 409, holder: true, error: SOCKET_CONFIRM_REFUSED };
       // The device name typed back at the terminal (chat-pair shows it): a wrong one
       // counts as a wrong try.
       if (typeof name !== 'string' || name.trim().toLowerCase() !== p.deviceName.toLowerCase()) {
@@ -193,6 +239,24 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
       }
       // The device must still be an approver now, not only when it asked.
       if (!isApprover(p.deviceId)) { pending = null; return { ok: false, status: 403, error: 'that device is no longer a paired approver' }; }
+      creds = creds.filter(c => c.deviceId !== p.deviceId);
+      creds.push({ ...p.cred, confirmedBy: by });
+      pending = null;
+      await persist();
+      onEvent({ kind: 'passkey-added', device: { id: p.deviceId, name: p.deviceName }, by });
+      return { ok: true, name: p.deviceName };
+    });
+  }
+
+  // Step 3 for every later passkey: the set-up `reg` names counts now. The caller is an
+  // ask's run (lib/machine-asks.mjs), reached only after a holder's Face ID answer was
+  // verified for that ask; `by` says which device. No code and no name: the holder
+  // read the card. It replaces the device's old passkey, if it had one.
+  function confirmMade(reg, { by, isApprover = () => false } = {}) {
+    return serial(async () => {
+      const p = live(now());
+      if (!p || !p.cred || typeof reg !== 'string' || p.id !== reg) return { ok: false, status: 404, error: 'that Face ID set-up is no longer waiting' };
+      if (isApprover(p.deviceId) !== true) { pending = null; return { ok: false, status: 403, error: 'that device is no longer a paired approver' }; }
       creds = creds.filter(c => c.deviceId !== p.deviceId);
       creds.push({ ...p.cred, confirmedBy: by });
       pending = null;
@@ -264,13 +328,16 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
     });
   }
 
-  // For the page: until when this device's made passkey waits for its code, or null; never the code.
-  const pendingFor = deviceId => { const p = live(now()); return p && p.deviceId === deviceId && p.cred ? p.at + REGISTER_TTL_MS : null; };
-  // For chat-pair at the terminal: which device and when; never the code. `id` is the
-  // device id's first 6 characters, so two devices with one name are told apart (board
-  // b8853fae; `chat-pair --devices` lists the whole ids).
-  const pendingInfo = () => { const p = live(now()); return p && p.cred ? { name: p.deviceName, id: String(p.deviceId).slice(0, 6), at: p.at, expiresAt: p.at + REGISTER_TTL_MS } : null; };
-  return { load, has, registerOptions, register, confirm, challenge, verifyAssertion, forget, pendingFor, pendingInfo };
+  // For the page: until when this device's made passkey waits to be confirmed, or null; never the code.
+  const pendingFor = deviceId => { const p = live(now()); return p && p.deviceId === deviceId && p.cred ? untilOf(p) : null; };
+  // And how it is confirmed: 'ask' (Face ID on a device that has it) or 'code' (the
+  // machine, the very first passkey); null when nothing of this device's waits.
+  const pendingHow = deviceId => { const p = live(now()); return p && p.deviceId === deviceId && p.cred ? (p.asked ? 'ask' : 'code') : null; };
+  // For chat-pair at the terminal: which device, when, and how it is confirmed; never
+  // the code. `id` is the device id's first 6 characters, so two devices with one name
+  // are told apart (board b8853fae; `chat-pair --devices` lists the whole ids).
+  const pendingInfo = () => { const p = live(now()); return p && p.cred ? { name: p.deviceName, id: String(p.deviceId).slice(0, 6), at: p.at, expiresAt: untilOf(p), how: p.asked ? 'ask' : 'code' } : null; };
+  return { load, has, registerOptions, register, handOver, abandon, confirm, confirmMade, challenge, verifyAssertion, forget, pendingFor, pendingHow, pendingInfo };
 }
 
 // The device store's events that end a passkey: a revoke, and the approver mark taken

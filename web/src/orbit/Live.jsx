@@ -8,11 +8,16 @@
 import { Fragment, useEffect, useState } from 'react';
 import { envelopeOf } from '../lib/format.js';
 import { liveRows, approvalNote, okWaits } from '../lib/orbit/live.js';
-import { stopQuestion, faceIdError } from '../lib/orbit/stop.js';
+import { stopQuestion, faceIdError, setupWords, pendingWords, askedWords } from '../lib/orbit/stop.js';
+import { askedNote } from '../lib/orbit/machine-ask.js';
 import { unavailable, PARTIAL } from '../lib/orbit/page.js';
 import { stepUpStatus, setUpFaceId, stopRun } from './stopApi.js';
 import { Avatar } from './Avatar.jsx';
 import { Note } from './Note.jsx';
+
+// What the Stop button needs of the Face ID status: a passkey, or a set-up still waiting
+// (until when, and for what: 'code' at the Mac mini, 'ask' on a device with Face ID).
+const readStep = () => stepUpStatus().then(s => ({ ok: true, passkey: s.passkey === true, pendingUntil: s.pending === true ? s.pendingUntil : null, pendingHow: s.pending === true ? s.pendingHow ?? null : null }));
 
 export function LiveList({ payload, now, roster }) {
   const env = envelopeOf(payload?.sessions);
@@ -31,10 +36,16 @@ export function LiveList({ payload, now, roster }) {
   useEffect(() => {
     if (!anyStoppable || step !== null) return;
     let gone = false;
-    stepUpStatus().then(s => { if (!gone) setStep({ ok: true, passkey: s.passkey === true, pendingUntil: s.pending === true ? s.pendingUntil : null }); })
-      .catch(() => { if (!gone) setStep({ ok: false }); });
+    readStep().then(s => { if (!gone) setStep(s); }).catch(() => { if (!gone) setStep({ ok: false }); });
     return () => { gone = true; };
   }, [anyStoppable, step]);
+  // A tap on Stop while the last read showed no passkey reads again first: a set-up is
+  // confirmed somewhere else (another device's Face ID, or the Mac mini), and this page
+  // hears of it only by asking.
+  const openSheet = async row => {
+    if (step?.ok && !step.passkey) { try { setStep(await readStep()); } catch { /* the last read stands */ } }
+    setSheet(row);
+  };
   let note = null;
   if (env.status === 'unavailable' && !live) note = unavailable(env);
   else if (env.data && !live) note = 'The server running now does not send live agents. They arrive with its next restart.';
@@ -62,7 +73,7 @@ export function LiveList({ payload, now, roster }) {
                 </p>
               </div>
               {r.stoppable && step?.ok && (
-                <button type="button" className="o-live-stop" onClick={() => setSheet(r)} aria-label={`Stop ${r.name}`}>Stop</button>
+                <button type="button" className="o-live-stop" onClick={() => openSheet(r)} aria-label={`Stop ${r.name}`}>Stop</button>
               )}
             </li>
           ))}
@@ -76,7 +87,8 @@ export function LiveList({ payload, now, roster }) {
 }
 
 // The confirm sheet: two taps and Face ID. Without a passkey yet, it sets one up and
-// shows the code to confirm at the Mac mini instead.
+// says how that is confirmed instead: the card on a device that already has Face ID
+// (`asked`), or, for the very first device, the code to type at the Mac mini (`code`).
 function StopSheet({ row, step, onStep, onClose }) {
   const [state, setState] = useState({ phase: step.passkey ? 'confirm' : 'setup' });
   useEffect(() => {
@@ -99,8 +111,10 @@ function StopSheet({ row, step, onStep, onClose }) {
     setState({ phase: 'working' });
     try {
       const r = await setUpFaceId();
-      onStep({ ...step, pendingUntil: r.expiresAt });
-      setState({ phase: 'code', code: r.code });
+      // With a device that already has Face ID, the server asks it; else it answers a code.
+      const note = askedNote(r);
+      onStep({ ...step, pendingUntil: r.expiresAt, pendingHow: note ? 'ask' : 'code' });
+      setState(note ? { phase: 'asked', note } : { phase: 'code', code: r.code });
     } catch (err) {
       setState({ phase: 'setup', error: err?.status ? err.message : faceIdError(err) });
     }
@@ -109,7 +123,7 @@ function StopSheet({ row, step, onStep, onClose }) {
     <div className="o-chat o-chat-sheet-back" onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="o-chat-sheet o-stop-sheet" role="dialog" aria-modal="true" aria-labelledby="o-stop-title">
         <div className="o-chat-sheet-head">
-          <h2 id="o-stop-title" className="o-chat-h2">{state.phase === 'setup' || state.phase === 'code' ? 'Face ID for stops' : q.title}</h2>
+          <h2 id="o-stop-title" className="o-chat-h2">{state.phase === 'setup' || state.phase === 'code' || state.phase === 'asked' ? 'Face ID for stops' : q.title}</h2>
           <button type="button" className="o-chat-iconbtn" aria-label="Close" onClick={onClose} disabled={busy}>×</button>
         </div>
         {(state.phase === 'confirm' || state.phase === 'working') && step.passkey && (
@@ -120,8 +134,15 @@ function StopSheet({ row, step, onStep, onClose }) {
         )}
         {(state.phase === 'setup' || (state.phase === 'working' && !step.passkey)) && (
           <p className="o-stop-detail">{step.pendingUntil
-            ? `A Face ID set-up from this device is waiting for its code at the Mac mini until ${new Date(step.pendingUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Confirm it there, then tap Stop again.`
-            : 'A stop needs Face ID on this device. Set it up once: make the passkey here, then confirm its code at the Mac mini.'}</p>
+            ? `${pendingWords(step.pendingHow, new Date(step.pendingUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))} Then tap Stop again.`
+            : setupWords('A stop')}</p>
+        )}
+        {state.phase === 'asked' && (
+          <>
+            <p className="o-stop-detail">{askedWords(state.note)}</p>
+            <p className="o-mono o-stop-code" aria-label={`Check word ${state.note.check.split('').join(' ')}`}>{state.note.check}</p>
+            <p className="o-stop-small">Confirm there only if the card shows the same check word. Then come back and tap Stop again.</p>
+          </>
         )}
         {state.phase === 'code' && (
           <>
@@ -139,7 +160,7 @@ function StopSheet({ row, step, onStep, onClose }) {
           {!step.passkey && !step.pendingUntil && (state.phase === 'setup' || state.phase === 'working') && (
             <button type="button" className="o-stop-go o-stop-setup" onClick={setUp} disabled={busy}>{busy ? 'Waiting for Face ID…' : 'Set up Face ID'}</button>
           )}
-          <button type="button" className="o-stop-cancel" onClick={onClose} disabled={busy}>{state.phase === 'sent' || state.phase === 'code' ? 'Done' : 'Cancel'}</button>
+          <button type="button" className="o-stop-cancel" onClick={onClose} disabled={busy}>{state.phase === 'sent' || state.phase === 'code' || state.phase === 'asked' ? 'Done' : 'Cancel'}</button>
         </div>
       </div>
     </div>

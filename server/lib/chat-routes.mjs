@@ -169,9 +169,10 @@ export function notificationOrigin(raw, allowedHosts) {
 // `speech` is read aloud in the Mac's own voice (lib/chat-speech.mjs), or null while it
 // is off: its route, and the voice it reads in, which every status carries.
 // `setTimer` is the login refusals' hourly timer (lib/refusal-counts.mjs), a test's own.
-// `machineAsks` is what this Mac asks an approver's Face ID for (lib/machine-asks.mjs):
-// its three routes, and the waiting ask in every status, sent to every open stream the
-// moment it opens or ends.
+// `machineAsks` is what this Mac, or a paired device's page, asks an approver's Face ID
+// for (lib/machine-asks.mjs): its three routes, the waiting ask in every status, sent to
+// every open stream the moment it opens or ends, and the revoke of the last device that
+// holds a passkey, which is asked there, not done.
 export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
@@ -326,9 +327,33 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
       if (req.method === 'DELETE' && dev) {
         deleteAsOwner(req);
         const device = requireDevice(req);
-        const r = await devices.revoke(dev[1], device.name);
+        // The revoke itself, with its streams closed: at once (`by` null), or later, from
+        // an ask's confirm (`by` is the device whose Face ID confirmed it).
+        const act = async ({ by }) => {
+          const done = await devices.revoke(dev[1], by ? `${device.name}, with Face ID on ${by}` : device.name);
+          if (done.ok) closeStreams(dev[1], 'revoked');
+          return done;
+        };
+        let r;
+        if (machineAsks) {
+          // The last device that holds a Face ID passkey is revoked only with its own Face
+          // ID (lib/machine-asks.mjs, takeAway; board 5cf02159): 202, and every paired
+          // device's Chat tab shows the card. Any other device is revoked at once, so a
+          // lost one can always be revoked from a paired page while another holder stays.
+          // (One revoked already is no holder: the store answers its 404 below.)
+          const target = devices.list().find(d => d.id === dev[1]);
+          if (!target) throw new HttpError(404, 'no such device');
+          const t = await machineAsks.takeAway({ kind: 'revoke', device: { id: target.id, name: target.name }, from: { id: device.id, name: device.name }, act });
+          if (!t.ok) throw new HttpError(t.status, t.error);
+          if (t.asked) {
+            log(`chat: ${device.name} asked to revoke ${target.name}, the last device with Face ID; it waits for Face ID there`);
+            return json(res, 202, { pending: true, device: { id: target.id, name: target.name }, ask: { id: t.ask.id, check: t.ask.check, expiresAt: t.ask.expiresAt, confirmOn: t.ask.confirmOn } }, NO_STORE);
+          }
+          r = t.result;
+        } else {
+          r = await act({ by: null });
+        }
         if (!r.ok) throw new HttpError(r.status, r.error);
-        closeStreams(dev[1], 'revoked');
         // Revoking itself, the device also drops the cookie it can no longer use.
         return json(res, 200, { ok: true }, dev[1] === device.id ? { 'Set-Cookie': clearCookieHeader(COOKIE_NAME) } : {});
       }
@@ -574,8 +599,19 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
 // approver device, whenever one holds a passkey (`asks`, lib/machine-asks.mjs; 202
 // with the ask and its ticket, then POST /admin/ask until it ends). With no passkey
 // on any approver there is nobody to ask, and the mark is set as before. Turning it
-// off takes power away and stays direct.
+// off takes power away and is done at once, except for the last device that holds a
+// passkey: its passkey goes with the mark, which would hand the socket its old reach
+// back, so that off is asked too and the device's own Face ID confirms it (board
+// 5cf02159; `asks.takeAway`). A passkey's code is confirmed here only while no approver
+// device holds a passkey (the very first; lib/stepup.mjs refuses any later one, board
+// 0a4fdfbb).
+//
+// A router given Face ID (`stepUp`) but not its asks would do from the socket's word
+// what it may only ask: it changes no mark and confirms no passkey (Ultron's 12-08 L9).
+// One given neither is a server with no Face ID at all, where there is nobody to ask.
+export const ADMIN_NO_ASKS = 'this server has Face ID but was started without its asks, so the admin socket changes no approver mark and confirms no passkey; restart it from a whole build';
 export function createAdminRouter({ devices, onEvent = () => {}, stepUp = null, asks = null }) {
+  const unguarded = stepUp !== null && asks === null;
   return async function handler(req, res) {
     const path = new URL(req.url, 'http://unix').pathname;
     try {
@@ -593,6 +629,21 @@ export function createAdminRouter({ devices, onEvent = () => {}, stepUp = null, 
         const body = await readBody(req);
         const which = isObject(body) ? body.device : null;
         const on = isObject(body) ? body.on : null;
+        if (unguarded) throw new HttpError(503, ADMIN_NO_ASKS);
+        if (on === false && asks) {
+          const found = devices.find(which);
+          if (!found.ok) throw new HttpError(found.status, found.error);
+          const target = found.device;
+          // By its id, as found now, like `on` below.
+          const t = await asks.takeAway({
+            kind: 'approver-off', device: { id: target.id, name: target.name },
+            act: ({ by }) => devices.setApprover(target.id, false, by ? `chat-pair on this machine, with Face ID on ${by}` : undefined)
+          });
+          if (!t.ok) throw new HttpError(t.status, t.error);
+          if (t.asked) return json(res, 202, { pending: true, device: { id: target.id, name: target.name }, ask: { id: t.ask.id, check: t.ask.check, expiresAt: t.ask.expiresAt, confirmOn: t.ask.confirmOn }, ticket: t.ask.ticket }, NO_STORE);
+          if (!t.result.ok) throw new HttpError(t.result.status, t.result.error);
+          return json(res, 200, { ok: true, changed: t.result.changed, device: t.result.device });
+        }
         if (on === true && asks?.needed()) {
           const found = devices.find(which);
           if (!found.ok) throw new HttpError(found.status, found.error);
@@ -614,14 +665,20 @@ export function createAdminRouter({ devices, onEvent = () => {}, stepUp = null, 
         if (!r.ok) throw new HttpError(r.status, r.error);
         return json(res, 200, r, NO_STORE);
       }
-      // `chat-pair passkey <CODE>`: shows which device set up Face ID for stops (GET),
-      // then confirms it with the code and the device name typed back (lib/stepup.mjs).
+      // `chat-pair passkey <CODE>`: shows which device set up Face ID for stops (GET, with
+      // `how`: 'code' when the Mac confirms it, 'ask' when a holder's Face ID does), then
+      // confirms the very first one with the code and the device name typed back
+      // (lib/stepup.mjs). Once an approver device holds a passkey the store refuses, and
+      // the try is reported.
       if (req.method === 'GET' && path === '/admin/passkey' && stepUp) return json(res, 200, { pending: stepUp.pendingInfo() });
       if (req.method === 'POST' && path === '/admin/passkey' && stepUp) {
+        if (unguarded) throw new HttpError(503, ADMIN_NO_ASKS);
         const body = await readBody(req);
-        const isApprover = id => devices.list().some(d => d.id === id && !d.revokedAt && d.approver === true);
-        const r = await stepUp.confirm(isObject(body) ? body.code : null, { isApprover, name: isObject(body) ? body.name : null });
-        if (!r.ok) throw new HttpError(r.status, r.error);
+        const r = await stepUp.confirm(isObject(body) ? body.code : null, { isApprover: asks.isApprover, name: isObject(body) ? body.name : null });
+        if (!r.ok) {
+          if (r.holder === true) onEvent({ kind: 'machine-refused', what: 'passkey' });
+          throw new HttpError(r.status, r.error);
+        }
         return json(res, 200, { ok: true, name: r.name });
       }
       if (req.method === 'GET' && path === '/admin/devices') return json(res, 200, { devices: devices.list(), pending: devices.pendingCode() !== null });
