@@ -1,6 +1,7 @@
 // What waits for an approver's Face ID (server/lib/machine-asks.mjs; boards 14c24c04,
 // 0a4fdfbb, 5cf02159): the card's words, from the typed fields every chat status carries
-// as `machineAsk` ({ id, kind, check, left, device, deviceId, name, from, holders, after }).
+// as `machineAsk` ({ id, kind, check, left, device, deviceId, name, from, holders, after,
+// named }).
 //
 // Two things can ask. The Mac mini's admin socket, which any program running there can
 // reach: turning a device into an approver, making the code for a Shortcut key, or
@@ -13,7 +14,8 @@
 // refusal needs no Face ID, and a program holding an approver device's cookie could
 // refuse the real card and ask for something of its own). The server opens nothing for
 // 30 s after a refusal, a taking back, a cancel or its own restart, and says on the next
-// card how the last one ended (`after`; a timeout is said too); the page draws each ask
+// card how the last one ended (`after`; a timeout is said too), and of the last refusal
+// or taking back apart from that (`named`), so no later end re-words it; the page draws each ask
 // as a new card (keyed by the ask's id, Chat.jsx) whose Confirm waits ASK_ARM_MS before
 // it can be tapped. An answer that comes after its card ended is said in the chat.
 // Checked by web/test/orbit-machine-ask.test.js.
@@ -53,14 +55,28 @@ export const ASK_ARM_MS = 2500;
 // timeout, and the server's own restart, which forgets how the card before it ended.
 const CARE = 'Read this one with care, and refuse it unless it is what you just asked for.';
 const care = `r${CARE.slice(1)}`;
+const agoWords = ms => (ms < 90e3 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60e3)} minutes`);
 export function askAfterWords(after) {
   if (after === null || typeof after !== 'object' || !Number.isFinite(after.ago) || after.ago < 0) return null;
-  const ago = after.ago < 90e3 ? `${Math.max(1, Math.round(after.ago / 1000))} s` : `${Math.round(after.ago / 60e3)} minutes`;
+  const ago = agoWords(after.ago);
   if (after.outcome === 'refused') return `The last card was refused on ${shown(after.by, 'an approver device')} ${ago} ago. If you did not refuse it, something else did: ${care}`;
   if (after.outcome === 'withdrawn') return `The last card was taken back ${ago} ago: ${shown(after.by, 'its device')} was revoked or lost its approver mark. ${CARE}`;
   if (after.outcome === 'cancelled') return `The last card was cancelled at the Mac mini ${ago} ago. If you did not cancel it there (Ctrl-C in its terminal), something else did: ${care}`;
   if (after.outcome === 'expired') return `The last card timed out unanswered ${ago} ago. If you did not ask for that one, something else did: ${care}`;
   if (after.outcome === 'restarted') return `JarvisOS restarted on the Mac mini ${ago} ago, so it no longer knows how the last card ended. ${CARE}`;
+  return null;
+}
+
+// The last refusal or taking back, when another end came after it (`named`, the same
+// fields; the server's NAMED_ENDS): a cancel, a restart or a card that Face ID answered
+// in between used to re-word or clear a refusal's note (Ultron's low on the ask hold, board 66782e2b). Said beside
+// `after`'s words, for an ask opened within ten minutes of it; null otherwise. Shorter
+// than `after`'s: the card is read on a phone, and what to do is said once already.
+export function askNamedWords(named) {
+  if (named === null || typeof named !== 'object' || !Number.isFinite(named.ago) || named.ago < 0) return null;
+  const ago = agoWords(named.ago);
+  if (named.outcome === 'refused') return `An earlier card was refused on ${shown(named.by, 'an approver device')} ${ago} ago. If you did not refuse it, something else did: read this one with care.`;
+  if (named.outcome === 'withdrawn') return `An earlier card was taken back ${ago} ago: ${shown(named.by, 'its device')} was revoked or lost its approver mark.`;
   return null;
 }
 
@@ -171,6 +187,8 @@ export function askCard(ask, { elapsed = 0, approver = false, deviceId = null } 
     canConfirm, canRefuse: isApprover,
     // How the card before this one ended, when no Face ID ended it and that was not long ago.
     after: askAfterWords(ask.after ?? null),
+    // And the last refusal or taking back before that, when the status says it apart.
+    named: askNamedWords(ask.named ?? null),
     // Said on a device that can't confirm, in place of the Confirm button.
     why: canConfirm ? null
       : isApprover ? `This device has no Face ID set up, so it can refuse this but not confirm it. To confirm, open JarvisOS on ${where}.`

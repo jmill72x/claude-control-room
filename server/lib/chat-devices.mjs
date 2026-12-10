@@ -5,9 +5,13 @@
 // pairing cookie; a device already paired approves the code; the new device then
 // collects its cookie. `bin/chat-pair` on the machine, over the admin socket, approves
 // only the first device, while none is paired (`machine`, below; board 14c24c04). At
-// most 4 active devices; a revoked one keeps its row with `revokedAt`.
-import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
+// most 4 active devices; a revoked one keeps its row with `revokedAt`. "None is paired"
+// is something a start must have read: a file that is there and can't be read as this
+// server writes it, or one that is gone, closes pairing instead (lib/pair-files.mjs,
+// board 087549a9).
+import { writeFile, rename, unlink } from 'node:fs/promises';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readRows, NOT_WRITTEN } from './pair-files.mjs';
 
 export const COOKIE_NAME = '__Host-jos';
 export const PAIR_COOKIE_NAME = '__Host-jos-pair';
@@ -21,6 +25,8 @@ const NAME_MAX = 40;
 
 const sha256 = v => createHash('sha256').update(v).digest('hex');
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+// A device's row as this server writes it: what the file's every entry must be.
+export const isDeviceRow = d => isObject(d) && typeof d.id === 'string' && typeof d.tokenSha256 === 'string';
 
 export const newToken = () => randomBytes(32).toString('base64url');
 export function newCode() {
@@ -83,28 +89,43 @@ async function writeJson(path, value) {
   }
 }
 
-export function createDeviceStore({ path, now = () => Date.now(), onEvent = () => {} }) {
+// `closed()` is the pairing files' guard (lib/pair-files.mjs, board 087549a9): words while
+// this run may grant nothing, because devices.json or passkeys.json was there and could
+// not be read, or is gone; else null. A closed store starts and approves no pairing and
+// changes no approver mark, whoever asks. `onSaved()` hears each write of the file.
+export function createDeviceStore({ path, now = () => Date.now(), onEvent = () => {}, closed = () => null, onSaved = () => {} }) {
   let devices = [];
-  let read = false;   // whether the last load really read a list from the file
+  let file = { state: 'absent' }; // what the last load found at the path: 'read', 'absent' or 'broken' (readRows)
   let pending = null; // { code, name, tokenSha256, createdAt, attempts }
   let queue = Promise.resolve();
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
 
+  // The file is a list of device rows, never an empty one: a revoked device keeps its
+  // row, so this server writes no list without one. Anything else that is there (not
+  // readable, no JSON, no list, an entry that is no row, an empty list) is a broken
+  // file, not "no devices": the list in memory is empty, and the guard closes pairing.
   async function load() {
-    try {
-      const raw = JSON.parse(await readFile(path, 'utf8'));
-      devices = Array.isArray(raw) ? raw.filter(d => isObject(d) && typeof d.id === 'string' && typeof d.tokenSha256 === 'string') : [];
-      read = Array.isArray(raw);
-    } catch {
-      devices = [];
-    }
+    const found = await readRows(path, isDeviceRow, { empty: false });
+    devices = found.rows;
+    file = found.state === 'broken' ? { state: 'broken', why: found.why, code: found.code } : { state: found.state };
     return devices.length;
   }
-  // Whether the list in memory came from the file: false for a file that is missing,
-  // unreadable or no list, where "no devices" is not knowledge. The passkey store keeps
-  // its rows on file then (lib/stepup.mjs, load).
-  const wasRead = () => read;
-  const persist = () => writeJson(path, devices);
+  // Whether the list in memory came from the file: false for a file that is missing or
+  // broken, where "no devices" is not knowledge. The passkey store keeps its rows on
+  // file then (lib/stepup.mjs, load).
+  const wasRead = () => file.state === 'read';
+  const fileState = () => ({ ...file });
+  // The guard's refusal, or null.
+  const shut = () => { const why = closed(); return why ? { ok: false, status: 503, closed: true, error: String(why) } : null; };
+  // A file that was there and could not be read is never written over, and nothing is
+  // written in the place of one a closed run did not find: what is on disk stays as it
+  // was found, for whoever puts it right.
+  async function persist() {
+    if (file.state === 'broken' || (file.state !== 'read' && closed())) throw Object.assign(new Error('the device list is closed: its file is not written'), { code: NOT_WRITTEN });
+    await writeJson(path, devices);
+    file = { state: 'read' };
+    try { onSaved(); } catch { /* the guard's own trouble */ }
+  }
   const active = () => devices.filter(d => !d.revokedAt);
 
   // The device a request's cookie names, or null. `lastSeenAt` moves at most once a minute.
@@ -122,6 +143,8 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // Step 1: a new device asks to pair. One pending at a time; a stale one is replaced.
   function start(name) {
     return serial(async () => {
+      const no = shut();
+      if (no) return no;
       const clean = cleanName(name);
       if (!clean) return { ok: false, status: 400, error: 'name must be a short line' };
       if (active().length >= DEVICES_MAX) return { ok: false, status: 409, error: `at most ${DEVICES_MAX} devices can be paired; revoke one first` };
@@ -147,6 +170,9 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // A refusal here is no wrong code: it counts no try and leaves the pairing waiting.
   function approve(code, { by = 'a paired device', login = null, machine = false } = {}) {
     return serial(async () => {
+      // Closed: no code is approved, the machine's or a page's, and no try is counted.
+      const no = shut();
+      if (no) return no;
       if (machine === true && active().length > 0) return { ok: false, status: 409, paired: true, error: MACHINE_APPROVE_REFUSED };
       if (!pending || now() - pending.createdAt >= PAIR_CODE_TTL_MS) { pending = null; return { ok: false, status: 404, error: 'no pairing is pending' }; }
       if (pending.attempts >= PAIR_ATTEMPTS) { pending = null; return { ok: false, status: 429, error: 'too many wrong codes; start the pairing again' }; }
@@ -173,7 +199,8 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
       if (!pending.approved) return { ok: true, state: 'pending', expiresAt: pending.createdAt + PAIR_CODE_TTL_MS };
       const device = { id: randomBytes(8).toString('hex'), name: pending.name, createdAt: now(), lastSeenAt: now(), login: pending.login, tokenSha256: sha256(pending.token), revokedAt: null, approver: false };
       devices.push(device);
-      await persist();
+      // A write that fails (a closed store's included) leaves no device behind in memory.
+      try { await persist(); } catch (err) { devices.splice(devices.indexOf(device), 1); throw err; }
       const token = pending.token;
       const by = pending.by;
       pending = null;
@@ -215,6 +242,10 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   const find = which => { const r = named(which); return r.ok ? { ok: true, device: { id: r.device.id, name: r.device.name, approver: r.device.approver === true } } : r; };
   function setApprover(which, on, by = 'chat-pair on this machine') {
     return serial(async () => {
+      // Closed: no mark changes, on or off. With the passkeys unread nobody is a holder,
+      // so an off would pass for one that needs no Face ID.
+      const no = shut();
+      if (no) return no;
       if (typeof on !== 'boolean') return { ok: false, status: 400, error: 'on must be true or false' };
       const one = named(which);
       if (!one.ok) return one;
@@ -257,5 +288,5 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // Whether a device is still paired: what an open stream re-checks on every ping.
   const isActive = id => active().some(d => d.id === id);
 
-  return { load, wasRead, authenticate, start, approve, status, revoke, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
+  return { load, wasRead, fileState, closed: () => shut()?.error ?? null, authenticate, start, approve, status, revoke, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
 }

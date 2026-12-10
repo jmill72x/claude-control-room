@@ -977,6 +977,8 @@ export function createShortcutAdminRouter({ keys, killed = () => false, asks = n
         const a = asks ? asks.open({ kind: 'shortcut-code', name, run }) : { ok: false, status: 409, noHolder: true, error: NO_HOLDER };
         if (!a.ok) {
           if (a.noHolder === true) onEvent({ kind: 'machine-refused', what: 'shortcut-code' });
+          // A pairing file lost or unreadable (lib/pair-files.mjs): nothing is asked at all.
+          if (a.closed === true) onEvent({ kind: 'machine-refused', what: 'closed' });
           throw new HttpError(a.status, a.error);
         }
         return json(res, 202, { pending: true, name, ask: askFields(a), ticket: a.ticket }, { 'Cache-Control': 'no-store' });

@@ -80,7 +80,9 @@ const ASK_OUTCOMES = Object.freeze({ done: 'was confirmed with Face ID', refused
 const MACHINE_REFUSED = Object.freeze({
   pairing: 'tried to approve a pairing code and was refused: a device is already paired, so a new one is approved from a paired device\'s page',
   'shortcut-code': 'asked for a Shortcut code and was refused: no approver device has Face ID set up to confirm it',
-  passkey: 'tried to confirm a Face ID passkey and was refused: an approver device already has Face ID, so a new passkey is confirmed there'
+  passkey: 'tried to confirm a Face ID passkey and was refused: an approver device already has Face ID, so a new passkey is confirmed there',
+  // The pairing files' guard (lib/pair-files.mjs, board 087549a9). Which file, and why, is in the start's own alert and its `pairing:` line.
+  closed: 'asked for something and was refused: pairing is closed, because devices.json or passkeys.json was lost or could not be read at the start, so this Mac approves no pairing code, sets no approver mark, confirms no passkey and asks for no Shortcut code until that is put right'
 });
 
 // What a heal tap did, in the words its buttons use.

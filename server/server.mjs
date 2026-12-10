@@ -81,7 +81,8 @@ import { readOtelConfig, createOtelStore, createOtelReceiver, buildOtelPanel, cr
 import { buildLiveAgents, endedThreads, runIds } from './lib/live-agents.mjs';
 import { pathIds, newSalt, unreadLine } from './lib/path-id.mjs';
 import { createStepUp, deviceEvent, passkeyStartLine } from './lib/stepup.mjs';
-import { createMachineAsks } from './lib/machine-asks.mjs';
+import { createMachineAsks, readNamedEnd, writeNamedEnd } from './lib/machine-asks.mjs';
+import { createPairGuard, pairStartLine, DEVICES_FILE, PASSKEYS_FILE, SEEN_FILE } from './lib/pair-files.mjs';
 import { createAgentStop } from './lib/agent-stop.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
 import { buildProjects } from './lib/projects.mjs';
@@ -793,10 +794,21 @@ if (chatSettings.on && socketsReady) {
   // A revoked device takes the Shortcut keys it made with it (set below, once the
   // keys exist; lib/shortcut-keys.mjs, revokeMadeBy).
   let onDeviceRevoked = null;
+  // The two pairing files' guard (lib/pair-files.mjs, board 087549a9): a file that is there
+  // and can't be read as this server writes it, or one that is gone, closes pairing for
+  // the run and pages, at high priority, by the way that needs no paired device (ntfy and
+  // #pepper). Its note of which files were ever there is kept beside the sockets, outside
+  // the data folder. Both stores get it; it judges once both have read (below).
+  const pairGuard = createPairGuard({
+    notePath: join(stateDir, SEEN_FILE),
+    page: async (message, ntfyTitle) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority: 'high' })
+  });
   // Face ID for stops (lib/stepup.mjs): a device's passkey goes with its revoke or its approver mark.
-  const stepUp = createStepUp({ path: join(chatDir, 'passkeys.json'), onEvent: event => chatEvents(event) });
+  const stepUp = createStepUp({ path: join(chatDir, PASSKEYS_FILE), onEvent: event => chatEvents(event), closed: pairGuard.closed, onSaved: () => pairGuard.seen(PASSKEYS_FILE) });
   const chatDevices = createDeviceStore({
-    path: join(chatDir, 'devices.json'),
+    path: join(chatDir, DEVICES_FILE),
+    closed: pairGuard.closed,
+    onSaved: () => pairGuard.seen(DEVICES_FILE),
     onEvent: event => {
       const logged = chatEvents(event);
       if (event?.kind === 'revoked') onDeviceRevoked?.(event.device);
@@ -809,20 +821,24 @@ if (chatSettings.on && socketsReady) {
   // a row for any other is taken out of the file, unless the device list itself could
   // not be read (lib/stepup.mjs, load).
   const passkeys = await stepUp.load({ isApprover: id => chatDevices.list().some(d => d.id === id && !d.revokedAt && d.approver === true), devicesRead: chatDevices.wasRead() });
-  console.log(passkeyStartLine(passkeys));
+  console.log(passkeyStartLine(passkeys, stepUp.fileState()));
+  // Both files are read: what the start may conclude from them. Until this line the guard
+  // is closed, and so are both stores.
+  await pairGuard.judge({ [DEVICES_FILE]: chatDevices.fileState(), [PASSKEYS_FILE]: stepUp.fileState() });
   // What the admin socket may only ask for (lib/machine-asks.mjs, board 14c24c04): the
   // approver mark and a Shortcut code wait for Face ID on an approver device, and so do
   // a passkey once any device holds one and the last holder's off or revoke (boards
   // 0a4fdfbb, 5cf02159). Guarded by a source test (test/machine-asks.test.mjs): both
   // admin routers, the page and the Face ID set-up routes get this one set.
-  const machineAsks = createMachineAsks({ stepUp, devices: chatDevices, onEvent: chatEvents });
-  {
-    const paired = chatDevices.list().filter(d => !d.revokedAt).length;
-    const holders = machineAsks.holders().length;
-    console.log(`pairing: ${paired} device${paired === 1 ? '' : 's'} paired, so the admin socket ${paired === 0 ? 'approves the first pairing code' : 'approves no pairing code (a paired device\'s page does)'}; ${holders === 0
-      ? 'no approver has Face ID, so the approver mark is set from the admin socket and a Shortcut code is refused there'
-      : `the approver mark and a Shortcut code asked there wait for Face ID on an approver device (${holders} can confirm)`}`);
-  }
+  // The last refusal or taking back is kept in a file beside the devices, so a restart
+  // inside its ten minutes does not turn it into "the server restarted" (Ultron's low on the ask hold, board 66782e2b).
+  const namedEndPath = join(chatDir, 'last-named-end.json');
+  const machineAsks = createMachineAsks({
+    stepUp, devices: chatDevices, onEvent: chatEvents,
+    named: await readNamedEnd(namedEndPath),
+    saveNamed: end => writeNamedEnd(namedEndPath, end).catch(err => console.error(`machine-ask: the last refusal could not be kept (${err?.code ?? err?.name ?? 'error'}); a restart in the next 10 minutes forgets it`))
+  });
+  console.log(pairStartLine({ paired: chatDevices.list().filter(d => !d.revokedAt).length, holders: machineAsks.holders().length, problems: pairGuard.problems() }));
   chatDevicesForFeed = chatDevices;
   events = createEvents({ store: chatStore, ledgerPath: join(HERE, 'data', 'events.json'), killSwitchPath: eventsOffPath, killed: eventsOff, sources: eventsSettings.sources, triagePerDay: eventsSettings.triagePerDay });
   await events.load();

@@ -6,8 +6,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { askCard, askLeft, noteAsk, pairHow, orList, askedNote, revokeAsked, askCheckWordsFrom, askAfterWords, askFailure, askLostWords, ASK_ARM_MS, ASK_CHECK_WORDS, ASK_DONE_WORDS, ASK_DONE_WORDS_PAGE } from '../src/lib/orbit/machine-ask.js';
-import { createMachineAsks, ASK_KINDS, ASK_TTL_MS, ASK_REFUSED_WAIT_MS, ASK_AFTER_NOTE_MS, NOTED_AFTER } from '../../server/lib/machine-asks.mjs';
+import { askCard, askLeft, noteAsk, pairHow, orList, askedNote, revokeAsked, askCheckWordsFrom, askAfterWords, askNamedWords, askFailure, askLostWords, ASK_ARM_MS, ASK_CHECK_WORDS, ASK_DONE_WORDS, ASK_DONE_WORDS_PAGE } from '../src/lib/orbit/machine-ask.js';
+import { createMachineAsks, ASK_KINDS, ASK_TTL_MS, ASK_REFUSED_WAIT_MS, ASK_AFTER_NOTE_MS, NOTED_AFTER, NAMED_ENDS } from '../../server/lib/machine-asks.mjs';
 
 const NOW = 1794380000000;
 const PHONE = '1111aaaa2222bbbb';
@@ -25,7 +25,7 @@ test('the card for an approver mark: what is asked, the device and its short id,
     check: 'KQTM', left: '5 minutes left',
     heading: 'The Mac mini asks', subject: 'iPad (id 3333cc…)',
     checkLabel: 'Check word (the terminal shows the same)', checkWords: ASK_CHECK_WORDS, doneWords: ASK_DONE_WORDS,
-    canConfirm: true, canRefuse: true, after: null, why: null
+    canConfirm: true, canRefuse: true, after: null, named: null, why: null
   });
   // The short id is the id's first 6 hex characters, or it is left out; a Shortcut code names no device.
   for (const bad of [null, undefined, '3333c', '3333ccc', 'XYZ123', 333333, PAD]) assert.equal(askCard(ask({ deviceId: bad }), HOLDER).subject, 'iPad', String(bad));
@@ -193,8 +193,9 @@ test('every kind the server can ask has a card, drawn from the fields its status
     const opened = asks.open({ kind, device: kind === 'shortcut-code' ? null : { id: PAD, name: 'iPad' }, name: kind === 'shortcut-code' ? 'Phone' : null, from: fromPage.has(kind) ? { id: PAD, name: 'iPad' } : null, run: async () => ({ ok: true }) });
     assert.equal(opened.ok, true, kind);
     const view = asks.view();
-    assert.deepEqual(Object.keys(view).sort(), ['after', 'check', 'device', 'deviceId', 'from', 'holders', 'id', 'kind', 'left', 'name']);
+    assert.deepEqual(Object.keys(view).sort(), ['after', 'check', 'device', 'deviceId', 'from', 'holders', 'id', 'kind', 'left', 'name', 'named']);
     assert.equal(view.after, null, 'nothing was refused before it');
+    assert.equal(view.named, null);
     assert.equal(view.left, ASK_TTL_MS);
     assert.deepEqual(view.holders, [{ id: PHONE, name: 'iPhone' }]);
     const card = askCard(view, HOLDER);
@@ -241,6 +242,8 @@ test('the card\'s fixed words, and where the page draws it', async () => {
   assert.ok(ASK_ARM_MS >= 2000 && ASK_ARM_MS <= 3000, 'two to three seconds');
   // How the last card ended, above what this one asks.
   assert.ok(cardSrc.indexOf('{card.after && <p className="o-chat-card-why" role="note">{card.after}</p>}') > 0 && cardSrc.indexOf('{card.after && ') < cardSrc.indexOf('>{card.title}</h3>'));
+  // And the last refusal or taking back, when another end came after it: right under that, above the title too.
+  assert.match(cardSrc, /\{card\.after && <p className="o-chat-card-why" role="note">\{card\.after\}<\/p>\}\n\s*\{card\.named && <p className="o-chat-card-why" role="note">\{card\.named\}<\/p>\}\n\s*<h3 className="o-chat-card-tool">\{card\.title\}<\/h3>/);
   assert.equal(cardSrc.split('Confirm with Face ID').length, 2, 'one Confirm button');
   assert.match(cardSrc, /\{card\.subject && \(/);
   assert.match(cardSrc, /\{card\.doneWords\[done\]\}/);
@@ -293,6 +296,31 @@ test('the card after a cancel at the Mac, a timeout or a restart says so too (bo
   // The server's own list of the ends it notes: none of them leaves the card without its words.
   assert.deepEqual([...NOTED_AFTER].sort(), ['cancelled', 'expired', 'refused', 'restarted', 'withdrawn']);
   for (const outcome of NOTED_AFTER) assert.match(askAfterWords({ outcome, by: 'Mac', ago: 5e3 }), / 5 s ago[.:,] /, outcome);
+});
+
+test('the last refusal or taking back is said beside how the last card ended, when the status carries it apart (Ultron\'s low on the ask hold, board 66782e2b)', () => {
+  const said = named => askCard(ask({ named }), HOLDER).named;
+  assert.equal(said({ outcome: 'refused', by: 'iPhone', ago: 61e3 }), 'An earlier card was refused on iPhone 61 s ago. If you did not refuse it, something else did: read this one with care.');
+  assert.equal(said({ outcome: 'withdrawn', by: 'iPad', ago: 4 * 60e3 }), 'An earlier card was taken back 4 minutes ago: iPad was revoked or lost its approver mark.');
+  // The same clock words as `after`, and a name the status lost is still said as a device.
+  assert.match(askNamedWords({ outcome: 'refused', by: 'Mac', ago: 0 }), / on Mac 1 s ago\. /);
+  assert.match(askNamedWords({ outcome: 'refused', by: 'Mac', ago: 89.4e3 }), / on Mac 89 s ago\. /);
+  assert.match(askNamedWords({ outcome: 'refused', by: 'Mac', ago: 90e3 }), / on Mac 2 minutes ago\. /);
+  assert.match(askNamedWords({ outcome: 'refused', by: null, ago: 5e3 }), /^An earlier card was refused on an approver device 5 s ago\. /);
+  assert.equal(askNamedWords({ outcome: 'withdrawn', by: ' ', ago: 5e3 }), 'An earlier card was taken back 5 s ago: its device was revoked or lost its approver mark.');
+  // Both notes on one card: each says its own end.
+  const card = askCard(ask({ after: { outcome: 'cancelled', by: null, ago: 30e3 }, named: { outcome: 'refused', by: 'iPhone', ago: 60e3 } }), HOLDER);
+  assert.match(card.after, /^The last card was cancelled at the Mac mini 30 s ago\. /);
+  assert.match(card.named, /^An earlier card was refused on iPhone 60 s ago\. /);
+  // Nothing: no field (an older server), an end that names nobody, or a field this page can't read.
+  for (const none of [undefined, null, 'refused', 7, [], {}, { outcome: 'refused', by: 'Mac' }, { outcome: 'refused', by: 'Mac', ago: '5' }, { outcome: 'refused', by: 'Mac', ago: -1 }, { outcome: 'refused', by: 'Mac', ago: NaN }, { outcome: 'cancelled', by: null, ago: 5e3 }, { outcome: 'restarted', by: null, ago: 5e3 }, { outcome: 'expired', by: null, ago: 5e3 }, { outcome: 'done', by: 'Mac', ago: 5e3 }]) {
+    assert.equal(said(none), null, JSON.stringify(none));
+    assert.ok(askCard(ask({ named: none }), HOLDER), 'the card is still drawn');
+  }
+  // The server's own list of the ends it keeps apart: each has its words, on every device that draws the card.
+  assert.deepEqual([...NAMED_ENDS].sort(), ['refused', 'withdrawn']);
+  for (const outcome of NAMED_ENDS) assert.match(askNamedWords({ outcome, by: 'Mac', ago: 5e3 }), /^An earlier card was .* 5 s ago[.:] .*\.$/, outcome);
+  for (const me of [HOLDER, { approver: true, deviceId: PAD }, { approver: false, deviceId: PAD }]) assert.match(askCard(ask({ named: { outcome: 'refused', by: 'Mac', ago: 31e3 } }), me).named, /^An earlier card was refused on Mac 31 s ago\./);
 });
 
 test('an answer that came after its card ended is said in the chat once the card is off the page (Ultron\'s 12-09 low)', async () => {
@@ -364,9 +392,13 @@ test('the server\'s own status after an ask was taken back: the next card, opene
   const third = open();
   assert.equal(third.ok, true, third.error);
   assert.match(askCard(asks.view(), HOLDER).after, /^The last card was cancelled at the Mac mini 30 s ago\. /);
+  // The taking back is still said, apart: the cancel after it did not re-word it (Ultron's low on the ask hold, board 66782e2b).
+  assert.deepEqual(asks.view().named, { outcome: 'withdrawn', by: 'iPad', ago: 2 * ASK_REFUSED_WAIT_MS + 4e3 });
+  assert.equal(askCard(asks.view(), HOLDER).named, 'An earlier card was taken back 64 s ago: iPad was revoked or lost its approver mark.');
   assert.equal(asks.cancel(third.id, third.ticket).ok, true);
   t += ASK_AFTER_NOTE_MS;
   assert.equal(open().ok, true);
   assert.equal(asks.view().after, null);
   assert.equal(askCard(asks.view(), HOLDER).after, null);
+  assert.deepEqual([asks.view().named, askCard(asks.view(), HOLDER).named], [null, null]);
 });

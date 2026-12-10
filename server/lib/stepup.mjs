@@ -43,9 +43,15 @@
 // come from the page's own https origin, not cross-origin, name this device's
 // credential, and its signature must check against the stored key. A sign count that
 // moves must move up.
-import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
+//
+// The file is read once, at the start. One that is there and can't be read as this
+// server writes it, or one that is gone, is not "no passkeys": the guard closes pairing
+// for the run (`closed`, lib/pair-files.mjs; board 087549a9), and then no set-up starts,
+// no passkey is confirmed from the socket or by an ask, and the file is not written.
+import { writeFile, rename, unlink } from 'node:fs/promises';
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify as verifySig } from 'node:crypto';
 import { newCode } from './chat-devices.mjs';
+import { readRows, NOT_WRITTEN } from './pair-files.mjs';
 
 export const REGISTER_TTL_MS = 10 * 60e3;
 export const REGISTER_ATTEMPTS = 3;
@@ -125,8 +131,14 @@ export function attestedProblem(authData, credentialId, spkiDer) {
   return null;
 }
 
-export function createStepUp({ path, now = () => Date.now(), onEvent = () => {}, rpName = 'JarvisOS' }) {
+// A passkey's row as this server writes it: what the file's every entry must be.
+export const isPasskeyRow = c => isObject(c) && typeof c.deviceId === 'string' && typeof c.credId === 'string' && typeof c.spki === 'string' && typeof c.rpId === 'string';
+
+// `closed()` is the pairing files' guard: words while this run may grant nothing, else
+// null. `onSaved()` hears each write of the file.
+export function createStepUp({ path, now = () => Date.now(), onEvent = () => {}, closed = () => null, onSaved = () => {}, rpName = 'JarvisOS' }) {
   let creds = [];            // { deviceId, credId, spki, rpId, signCount, createdAt, confirmedBy }
+  let file = { state: 'absent' }; // what the last load found at the path: 'read', 'absent' or 'broken' (readRows)
   let aside = [];            // rows on file that count for nothing, kept there: the device list could not be read (load)
   let pending = null;        // { deviceId, deviceName, challenge, rpId, origin, at, cred, code, attempts, id, asked, until, gone }
   const challenges = new Map(); // challenge -> { deviceId, purpose, rpId, origin, at }
@@ -134,8 +146,18 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   let queue = Promise.resolve();
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
   // The file is the passkeys that count plus the rows set aside, whatever `list` is to count.
-  const write = list => writeJson(path, [...list, ...aside]);
+  // Never over a file that was there and could not be read, and never in the place of one
+  // a closed run did not find: what is on disk stays as it was found.
+  async function write(list) {
+    if (file.state === 'broken' || (file.state !== 'read' && closed())) throw Object.assign(new Error('the passkey list is closed: its file is not written'), { code: NOT_WRITTEN });
+    await writeJson(path, [...list, ...aside]);
+    file = { state: 'read' };
+    try { onSaved(); } catch { /* the guard's own trouble */ }
+  }
   const persist = () => write(creds);
+  const fileState = () => ({ ...file });
+  // The guard's refusal, or null.
+  const shut = () => { const why = closed(); return why ? { ok: false, status: 503, closed: true, error: String(why) } : null; };
 
   // Read the file. `isApprover(id)` says whether a device is a paired approver now: a
   // row for any other device counts for nothing from here on, even if its mark comes
@@ -149,12 +171,15 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   // ignored, and whether those stay on file (`kept`) or could not be taken out
   // (`failed`, an error's code: the next save or start takes them out). With no
   // `isApprover` every row counts, as it always did (a test's own store).
+  //
+  // The file itself is a list of passkey rows (an empty one when the last passkey went).
+  // One that is there and is not that (not readable, no JSON, no list, an entry that is
+  // no row) is a broken file: no row counts, nothing is written, and `fileState` says so
+  // to the guard.
   async function load({ isApprover = null, devicesRead = false } = {}) {
-    let rows;
-    try {
-      const raw = JSON.parse(await readFile(path, 'utf8'));
-      rows = Array.isArray(raw) ? raw.filter(c => isObject(c) && typeof c.deviceId === 'string' && typeof c.credId === 'string' && typeof c.spki === 'string' && typeof c.rpId === 'string') : [];
-    } catch { rows = []; }
+    const found = await readRows(path, isPasskeyRow);
+    file = found.state === 'broken' ? { state: 'broken', why: found.why, code: found.code } : { state: found.state };
+    const rows = found.rows;
     creds = typeof isApprover === 'function' ? rows.filter(c => isApprover(c.deviceId) === true) : rows;
     const stale = rows.filter(c => !creds.includes(c));
     aside = devicesRead === true ? [] : stale;
@@ -178,6 +203,9 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   // passkey, waiting to be confirmed, is waited out: making one takes Face ID, and each
   // is alerted (passkey-pending).
   function registerOptions(device, origin) {
+    // Closed: said before the device makes a passkey nothing could confirm.
+    const no = shut();
+    if (no) return no;
     const at = now();
     const p = live(at);
     if (p && p.deviceId !== device.id && p.cred) return { ok: false, status: 409, error: `another device's Face ID set-up is waiting for ${waitsAt(p)}` };
@@ -204,6 +232,8 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   // caller that hands it to an ask instead: `handOver`, `confirmMade`, `abandon`) and
   // whether this device holds a confirmed passkey already (`replaces`).
   function register(device, body, origin) {
+    const no = shut();
+    if (no) return no;
     const at = now();
     const p = live(at);
     if (!p || p.deviceId !== device.id || p.cred) return { ok: false, status: 409, error: 'no Face ID set-up is waiting for this device; start again' };
@@ -253,6 +283,9 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   // a holder (confirmMade), never from the socket's word (board 0a4fdfbb).
   function confirm(code, { by = 'chat-pair on this machine', isApprover = () => false, name } = {}) {
     return serial(async () => {
+      // Closed: "no holder" is not known, so the socket confirms nothing; no try is counted.
+      const no = shut();
+      if (no) return no;
       if (creds.some(c => isApprover(c.deviceId) === true)) return { ok: false, status: 409, holder: true, error: SOCKET_CONFIRM_REFUSED };
       const p = live(now());
       if (!p || !p.cred) { pending = null; return { ok: false, status: 404, error: 'no Face ID set-up is waiting' }; }
@@ -293,6 +326,8 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   // read the card. It replaces the device's old passkey, if it had one.
   function confirmMade(reg, { by, isApprover = () => false } = {}) {
     return serial(async () => {
+      const no = shut();
+      if (no) return no;
       const p = live(now());
       if (!p || !p.cred || typeof reg !== 'string' || p.id !== reg) return { ok: false, status: 404, error: 'that Face ID set-up is no longer waiting' };
       if (isApprover(p.deviceId) !== true) { pending = null; return { ok: false, status: 403, error: 'that device is no longer a paired approver' }; }
@@ -306,7 +341,8 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
     const at = now();
     sweep(at);
     const c = credOf(deviceId);
-    if (!c) return { ok: false, status: 403, error: 'set up Face ID on this device first' };
+    // Closed, no passkey was read: "set it up first" would send the owner into a set-up nothing confirms.
+    if (!c) return shut() ?? { ok: false, status: 403, error: 'set up Face ID on this device first' };
     if (new URL(origin).hostname !== c.rpId) return { ok: false, status: 403, error: 'this page is not where Face ID was set up' };
     const mine = [...challenges].filter(([, v]) => v.deviceId === deviceId);
     // Oldest first out, so a page that keeps asking holds at most a few.
@@ -379,12 +415,15 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   // the code. `id` is the device id's first 6 characters, so two devices with one name
   // are told apart (board b8853fae; `chat-pair --devices` lists the whole ids).
   const pendingInfo = () => { const p = live(now()); return p && p.cred ? { name: p.deviceName, id: String(p.deviceId).slice(0, 6), at: p.at, expiresAt: untilOf(p), how: p.asked ? 'ask' : 'code' } : null; };
-  return { load, has, registerOptions, register, handOver, abandon, confirm, confirmMade, challenge, verifyAssertion, forget, pendingFor, pendingHow, pendingInfo };
+  return { load, fileState, has, registerOptions, register, handOver, abandon, confirm, confirmMade, challenge, verifyAssertion, forget, pendingFor, pendingHow, pendingInfo };
 }
 
 // The start's log line for what `load` found: how many passkeys count, and what became
-// of the rows that count for nothing. Counts only, never a device.
-export function passkeyStartLine({ count, ignored, kept, failed }) {
+// of the rows that count for nothing. Counts only, never a device. `file` is the store's
+// `fileState()`: a file that was there and could not be read is said as that, not as
+// "0 on file".
+export function passkeyStartLine({ count, ignored, kept, failed }, file = null) {
+  if (file?.state === 'broken') return 'stop: no Face ID passkey counts: passkeys.json is there and could not be read as this server writes it (the pairing line says more)';
   const rows = n => `${n} row${n === 1 ? '' : 's'}`;
   const tail = ignored === 0 ? ''
     : kept ? `; ${rows(ignored)} more on file ${ignored === 1 ? 'counts' : 'count'} for nothing and ${ignored === 1 ? 'stays' : 'stay'} there, because the device list could not be read`

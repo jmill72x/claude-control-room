@@ -58,6 +58,7 @@ export function MachineAskCard({ ask, approver, deviceId, elapsed, onLost }) {
         <span className="o-chat-sub">{card.left}</span>
       </div>
       {card.after && <p className="o-chat-card-why" role="note">{card.after}</p>}
+      {card.named && <p className="o-chat-card-why" role="note">{card.named}</p>}
       <h3 className="o-chat-card-tool">{card.title}</h3>
       <p className="o-chat-card-desc">{card.detail}</p>
       {card.subject && (

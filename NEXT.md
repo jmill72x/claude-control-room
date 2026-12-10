@@ -8707,7 +8707,7 @@ page could revoke any other (a revoke of every approver also brought the bootstr
 Ultron read these as two mediums, and §88 closes both: a later passkey and the last
 holder's off or revoke wait for Face ID. What stays: `server/data/chat/devices.json` and
 `passkeys.json` can be written by this user and are read at start (his third medium, not
-built here).
+built here; a file that is lost or can't be read closes pairing since §91).
 
 **Found on the way: the channel's e2e (Jarvis's repo) has been broken since §86 (72aa492),
 and this needs one more change there.** `jarvis-local/plugins/jarvis-channel/test/e2e/
@@ -8859,8 +8859,8 @@ Revoke was only asked for, with its check word.
   narrowed (b) trades for closing the socket-only way back.
 
 **Not closed (for Ultron's judgement).** `devices.json` and `passkeys.json` are this user's
-files, read at start, and an unreadable one loads as empty (his third medium; not in this
-brief). An approver device that holds no passkey can still Allow from its cookie alone
+files, read at start, and an unreadable one loaded as empty (his third medium; not in this
+brief; closed by §91). An approver device that holds no passkey can still Allow from its cookie alone
 (Ultron's high on §87, which was there before; Jeff's 12-09 decision on it is on the
 board). With this change such a cookie can no longer give that device, or any device, a
 passkey without Face ID on a holder.
@@ -8924,7 +8924,7 @@ and a device that has Face ID shows "<device> asks" with the same word; Confirm 
 Face ID there. Safari's Face ID sheets for these are unverified (headless Chrome with
 virtual authenticators only).
 
-## 89. A card is never swapped under a thumb: the wait after a refusal, a new card per ask, Confirm's delay; and Ultron's five lows on §88 (his 12-09 M1 and lows 3-6 and 8 on main 6f9e92d, board 66782e2b; merged as main ac2d973, 2026-12-09; built on `jos/ask-swap-1209`; not live on the evening of 2026-12-09 per Jarvis: the restart and the web build wait for Jeff's word; Ultron's medium and four lows on it are §90)
+## 89. A card is never swapped under a thumb: the wait after a refusal, a new card per ask, Confirm's delay; and Ultron's five lows on §88 (his 12-09 M1 and lows 3-6 and 8 on main 6f9e92d, board 66782e2b; merged as main ac2d973, 2026-12-09; built on `jos/ask-swap-1209`; live since 2026-12-10 01:05Z per Jarvis, the restart and the web build done; Ultron's medium and four lows on it are §90)
 
 **The hole (Ultron's M1 on §88).** Refuse takes only an approver device's cookie, no Face
 ID, and a new ask could open the instant the slot was free. The page drew the new ask in
@@ -9012,8 +9012,8 @@ a card can still follow a refused one; it then carries the note, is a new card, 
 its Confirm waits, but only reading it tells it from the expected one, since the check
 word is on the card (the typed word, board 77b7180a, Jeff's pick). Removing a holder
 that is not the last one still takes no Face ID (his M2, board 42278d8f, Jeff's pick).
-`devices.json` and `passkeys.json` still load as empty when unreadable (his third
-medium); the passkey rows now survive an unreadable device list, which is the half of it
+`devices.json` and `passkeys.json` still loaded as empty when unreadable (his third
+medium, closed by §91); the passkey rows now survive an unreadable device list, which is the half of it
 this brief asked for. The wait, the note and the shares are kept in memory, so a restart
 of the service cleared them (whoever can restart it runs as this user: the third medium's
 ground again); since §90 a start begins with the wait and its own note, and only the
@@ -9060,7 +9060,8 @@ person; `server.mjs` started as a whole (its changed lines are pinned by a sourc
 a real failed write to `passkeys.json` on the service's own disk (tests make a folder
 read-only).
 
-**Go-live (after C&P).** One Control Room restart with no agent runs going, and a web
+**Go-live: done.** ac2d973 went live 2026-12-10 01:05Z per Jarvis. What it took, for
+the record: one Control Room restart with no agent runs going, and a web
 build (`npm --prefix web run build`), in either order: the old page against the new
 server ignores `after` and shows its card as before (no note, no delay), and the new
 page against the old server finds no `after` and says nothing. `bin/chat-pair` changes
@@ -9076,7 +9077,7 @@ within 30 s answers "the last card was refused on <phone> … Try again in N s";
 that it opens, the terminal prints the Note line, and the card says who refused the
 last one. Ctrl-C ends it. Safari is unverified (headless Chrome only).
 
-## 90. A cancel and a restart shut the slot too; a timeout leaves its note; a late answer is said in the chat (board d047203e, Ultron's 12-09 medium on main ac2d973, and his four lows left in board 66782e2b; staged 2026-12-09 on `jos/ask-hold-1210`, off main ac2d973)
+## 90. A cancel and a restart shut the slot too; a timeout leaves its note; a late answer is said in the chat (board d047203e, Ultron's 12-09 medium on main ac2d973, and his four lows left in board 66782e2b; merged as main 58ee3c5, built on `jos/ask-hold-1210`; live since 2026-12-10 01:52Z per Jarvis; Ultron's lows on it, and his third medium, are §91)
 
 **The hole (Ultron's medium on §89).** Only a refusal and a taking back started the 30 s
 wait. A cancel did not, and `bin/chat-pair` cancels its own ask on SIGINT, SIGTERM,
@@ -9156,10 +9157,10 @@ approver device may refuse (562fbb44, Jeff's pick). A SIGKILL to `chat-pair` can
 nothing: the owner's card stays its 5 minutes with nobody to read the outcome, and the
 next card then says the last one timed out. A restart still forgets who asked how often
 (the 6 and the 3 in 10 minutes); it no longer forgets the wait. The wait goes by the
-system clock: a clock moved forward ends it early, which takes root. `devices.json` and
-`passkeys.json` still load as empty when unreadable (his third medium on §88). If the
-cancel call itself fails (the server going down), `chat-pair` still prints "cancelled:
-nothing was done", as before; the card may wait out its 5 minutes.
+system clock: a clock moved forward ends it early, which takes root. Two things listed
+here when this was written are closed by §91: `devices.json` and `passkeys.json` loading
+as empty when unreadable (his third medium on §88), and `chat-pair` printing "cancelled:
+nothing was done" when its cancel call had failed.
 
 **Files.** `server/lib/machine-asks.mjs`, `server/lib/agent-stop.mjs` (one line),
 `bin/chat-pair`; page: `web/src/lib/orbit/machine-ask.js`, `web/src/orbit/MachineAsk.jsx`,
@@ -9197,7 +9198,8 @@ live; Safari and a real Face ID sheet (the hold in the check is a held request, 
 person's thumb); `chat-pair` at a real terminal by a person; `server.mjs` started as a
 whole (it is not changed: the seed is inside the asks).
 
-**Go-live (after C&P; it brings §89 live with it).** One Control Room restart with no
+**Go-live: done.** 58ee3c5 went live 2026-12-10 01:52Z per Jarvis (§89 had gone live
+at 01:05Z, on its own). What it took, for the record: one Control Room restart with no
 agent runs going, and a web build (`npm --prefix web run build`), in either order: the
 old page ignores the three new outcomes in `after` (it draws the card with no note) and
 shows a late answer as before (nothing); the new page against the old server finds no
@@ -9214,3 +9216,217 @@ after the restart; the card says JarvisOS restarted; Ctrl-C in the terminal, whi
 prints "cancelled: nothing was done (a new ask can open in 30 s)"; the same command at
 once answers "the last card was cancelled at the Mac … Try again in N s"; after that it
 opens, and the card says the last one was cancelled at the Mac mini. Ctrl-C ends it.
+
+## 91. The two pairing files fail closed; the last refusal is kept apart from the last end; `chat-pair` says "cancelled" only when it was (board 087549a9, Ultron's third 12-08 medium on pairing; and his lows on §90, board 66782e2b; staged 2026-12-09, evening ET, on `jos/files-closed-1210`, off main 58ee3c5)
+
+**The hole (his third medium).** "No device is paired" lets the admin socket approve the
+first pairing code, and "no approver has Face ID" lets it set the approver mark and
+confirm the first passkey: the new install, where there is nobody yet to ask. The
+server read both from `server/data/chat/devices.json` and `passkeys.json` at its start,
+and took a file that was missing, unreadable or malformed for an empty one
+(`lib/chat-devices.mjs` and `lib/stepup.mjs`, `load`). So deleting a file and restarting
+the service, both of which any process of this user can do, gave the socket a new
+install's reach on a machine that had devices and passkeys the moment before.
+
+**What changed.**
+1. **A start tells three things apart, for each file** (`lib/pair-files.mjs`, `readRows`):
+   *read* (a list of rows as the server writes them), *broken* (there, and not that:
+   can't be read, not JSON, not a list, an entry that is no row, or an empty
+   `devices.json`), *absent* (no such file).
+2. **"Absent because never created" against "absent because deleted"** (the choice the
+   brief asked for). Three things say a file was there before, and without any of them
+   an absent file is a new install's:
+   - **A note outside the data folder:** `~/.local/state/jarvis-os/pair-files-seen.json`
+     (0600, beside the admin socket): each file's name, with the time it was first
+     seen. Written when a start first reads the file, or when the server first writes
+     it (the first pairing, the first passkey). An install from before this change gets
+     its note at the first start that reads its files.
+   - **The other file:** `passkeys.json` there with no `devices.json`, since a passkey is
+     only ever made for a paired device. (Not the other way round: `devices.json` says
+     nothing of whether a passkey was ever made.)
+   - **A note that is there and can't be read:** it proves nothing was never there, so an
+     absent file then counts as gone.
+3. **A broken file, or one that is gone, closes pairing for the run** (`createPairGuard`,
+   `closed()`; both stores hold it, and it is closed until it has judged). While closed:
+   the admin socket approves no pairing code, sets no approver mark and takes none off,
+   confirms no passkey and asks for no Shortcut code (each 503 with the file and the
+   reason, each reported as `machine-refused`); no page starts a pairing; no device
+   starts a Face ID set-up (the sheet's Set up Face ID says so, before the device makes
+   a passkey nothing could confirm), and a Face ID challenge asked with no passkey read
+   answers "pairing is closed", not "set up Face ID on this device first"; no ask opens. Nothing is written over a broken file or in the place
+   of one that is gone (the stores' own writes throw `EPAIRCLOSED`), so what is on disk
+   stays as found for whoever puts it right. The earlier rule holds and is wider: no
+   passkey row is pruned against a device list that was not read, and an empty or
+   foreign list is now "not read" too.
+4. **A loud alert that names the file.** At the start, one page for each file at fault,
+   at high priority, through `sendAlert` (ntfy and #pepper: the way that needs no paired
+   device). #pepper gets the file and the reason ("devices.json is gone, though it was
+   there at an earlier start", "passkeys.json could not be read (EACCES)": a code, never
+   a path); ntfy one of two new fixed titles, "Paired-device list lost or unreadable"
+   and "Face ID passkeys lost or unreadable". A page that did not go is tried again
+   every 5 minutes until one does. The start's line reads `pairing: CLOSED: …`, and the
+   passkeys' own line no longer says "0 on file" of a file it could not read.
+5. **A check before a restart:** `node server/pair-files-check.mjs` reads the two files
+   and the note with the stores' own checks, writes nothing, and prints each file's
+   state and what the next start would conclude (exit 0 open, 1 closed; never a device
+   or a count). For a go-live, a restore, or an edit by hand.
+6. **The last refusal is kept apart** (his low on §90: any later end replaced the note,
+   so a refusal could be re-worded as "cancelled" or "restarted", and a confirmed card
+   cleared it). `lib/machine-asks.mjs` keeps the last refusal or taking back
+   (`NAMED_ENDS`) beside `lastEnd`, and each ask carries it as `named` when it is another
+   end than `after`'s and less than 10 minutes old: the card says "An earlier card was
+   refused on <device> N s ago. If you did not refuse it, something else did: read this
+   one with care." under the first note, and `bin/chat-pair` prints a second `Note:`
+   line. It is written to `server/data/chat/last-named-end.json` (0600) at each refusal
+   or taking back and read at a start, so a restart inside the 10 minutes says both
+   "JarvisOS restarted …" and the refusal. The wait and the 404's words stay on the last
+   end, as the brief asked.
+7. **`chat-pair` on a failed cancel** (his low): when the cancel call does not reach
+   the server it prints "could not reach the server to cancel; a card may still be
+   waiting — refuse it on a device". When the server refuses the cancel (404 or 409:
+   the ask had just been answered or had ended) it prints "not cancelled: <the server's
+   words> (it may have been answered a moment before; if it was confirmed, it was
+   done)", where it used to print "cancelled: nothing was done" for both.
+8. **§89 and §90 say when they went live** (01:05Z and 01:52Z on 2026-12-10), and their
+   "not closed" lists point here for the two things this closes.
+
+**Choices to defend.**
+- **The note lives in the state folder, not beside the files.** `server/data/` is
+  untracked, so a `git clean -fdx`, a wiped or re-cloned checkout, or a restore that
+  leaves the folder empty takes the two files and anything kept beside them together,
+  and that would read as a new install. The state folder is outside the repo, is made
+  0700 at every start, and already holds the sockets and the kill files. A marker
+  inside the files themselves (a count, a hash) can't say anything about a file that is
+  gone.
+- **Not "the folder is new or empty".** A server that ran before anything was paired
+  leaves the chat's own files in the folder, so an empty-folder rule would close a new
+  install at its second start. The test "a server restarted before anything was paired
+  is a new install still" pins that.
+- **A broken note closes; it is rewritten only by a start that read both files.** A
+  note written anew from one file would make the next start read the other as never
+  there: two restarts would open what one had closed.
+- **An empty `devices.json` is broken.** §89 called an empty list that was read
+  "knowledge: nobody is paired". The server never writes one (a revoked device keeps
+  its row), so `[]` there is the same hole with two more characters. The README's
+  break-glass marks rows revoked and still works (a test runs it under the guard). An
+  empty `passkeys.json` is what the server writes when the last passkey went, and reads.
+- **An entry that is no row breaks the file.** Such entries used to be dropped, and the
+  next save then wrote the file without them. A dropped row could be the only device or
+  the only holder, so the file is left alone and the run closed instead.
+- **Either file closes everything the socket grants by itself.** One verdict is simpler
+  to reason about than which power rests on which file, and no closed state has a
+  holder, so nothing can be asked either.
+- **Approver off is refused too.** With the passkeys unread nobody is a holder, so the
+  last holder's off would pass for one that needs no Face ID, and after the file is put
+  back its passkey would be pruned: the no-holder state by another road.
+- **A paired page's revoke stays.** It takes power away and is how a lost device is
+  shut out; refusing it while closed would be the worse failure.
+- **Both lines refuse.** The admin router checks first and reports; each store refuses
+  by itself, and its write throws even if nothing told it "closed" (tested with a store
+  wired with no guard).
+- **The page is the guard's own, not a chat event.** A chat event's ntfy half is one
+  fixed title and its alerts are capped per kind; this needs the file in the title and
+  must go out even with nothing paired. The socket's refused tries are chat events
+  (`machine-refused`, capped at one push per 10 minutes).
+- **`named` is beside `after`, not instead of it.** `after` still says how the LAST card
+  ended, which §90 chose on purpose; `named` is only shown when it is another end. Its
+  words are shorter than `after`'s, because two full warnings pushed the buttons off a
+  phone's screen in the headless pass.
+- **The file for it is read with suspicion:** only the two named ends, only with a
+  time, a time ahead of the clock counted as now (so a forged one can't make a note
+  that never ends), the name cleaned as a pairing cleans one. A file that can't be read
+  is no note, and the restart's own note still shows.
+- **One small fix on the way:** a pairing whose write failed left its device in the
+  list in memory (never usable: its cookie was not handed over). It is taken out again.
+
+**Not closed (for Ultron's judgement).** The guard tells a file that is gone or damaged
+from one that was never there, and nothing more. A process of this user that writes
+the files well is taken at its word: a row of its own in `devices.json`, a
+`passkeys.json` emptied to `[]`, or both files and the note removed together, which is
+a new install. The README says so ("What this does not close"). While pairing is
+closed for `passkeys.json`, a paired page's revoke is done at once, the last holder's
+too, since no Face ID can be asked; after the file is put back that device's passkey is
+pruned. A Shortcut key made before `devices.json` was lost still sends. Closed lasts
+for the run: nothing re-reads the files, so the fix needs a restart. A file removed
+under a running server is written again at its next save, since memory is what counts;
+it only bites at a restart that comes first, and then closes. The server keeps no
+backup of the two files (a follow-up idea is on the report). ntfy carries only the
+fixed title; the reason is in #pepper and the log. Jeff's three open picks are
+untouched: the typed check word (77b7180a), removing any holder (42278d8f), who may
+refuse (562fbb44).
+
+**Files.** New: `server/lib/pair-files.mjs`, `server/pair-files-check.mjs`,
+`server/test/pair-files.test.mjs`. Changed: `server/lib/chat-devices.mjs`, `stepup.mjs`,
+`machine-asks.mjs`, `chat-routes.mjs` (the admin router), `shortcut-routes.mjs` (one
+line), `chat-events.mjs`, `ntfy-note.mjs`, `server/server.mjs`, `bin/chat-pair`; page:
+`web/src/lib/orbit/machine-ask.js`, `web/src/orbit/MachineAsk.jsx`. Tests:
+`passkey-asks.test.mjs`, `machine-asks.test.mjs`, `web/test/orbit-machine-ask.test.js`.
+README: "When a pairing file is lost or unreadable" (new), and lines in "What the admin
+socket does alone", the break-glass, the backup paragraph and "What this does not
+close".
+
+**Checked (2026-12-09, evening ET).** Server 2,519 of 2,519 (21 new tests; 2,498
+before) in local time, `TZ=Asia/Tokyo` and under umask 077; web 453 of 453 (1 new; 452
+before) in both time zones; `oxlint` on the touched files: nothing new (`server.mjs` and
+`chat-routes.mjs` warn on lines from before); `vite build` to a scratch folder (the live
+`web/dist` did not move). Mutation check in scratch copies: 136 mutants, all caught,
+each of the three runs with four no-change baselines that passed. A first pass had
+found two test gaps and one dead check: the millisecond at which the kept refusal ends,
+the socket's answer carrying `named`, and a check in the note's writer that its callers
+already make; the tests were added and the dead check removed. It also showed a race in
+the new tests themselves: the stores do not wait for the note's write, and a test that
+"restarted" in the same moment could read the note before it landed. The tests now wait
+for it; a real restart is another process. A headless pass, 53 checks, all passed:
+Chrome through playwright-core, a scratch https server wired as `server.mjs` wires the
+guard (the note in a state folder of its own, the two files in a data folder), started
+five times by the check over one install, two devices each with its own virtual
+authenticator, and the real `bin/chat-pair` against the scratch socket. It covered: a
+whole new install under the guard (the first device, both marks, the first passkey by
+its code at a pty) and the note written 0600 outside the data folder; a card refused on
+an approver with no Face ID, the next one cancelled by SIGINT, and the third showing
+both notes at the terminal and on the card, at 390 px and at 1440 px dark, both above
+what the card asks, with no sideways scroll; that card confirmed with Face ID, and the
+next one (a page's own ask) still saying the refusal, alone; a restart, after which the
+terminal and the card say the restart and the refusal; `passkeys.json` torn: the
+start's CLOSED line, the page under its title, `approver … on`, `approver … off` and
+`shortcut-code` refused with the file and the reason, the paired phone still in the
+chat, its Face ID set-up refused in the sheet with the same words (they fit 390 px),
+the file byte for byte as found; `devices.json` moved away: CLOSED, the page, the
+passkey rows kept, the phone on the pairing screen and its try answered with the reason
+(fits 390 px), `chat-pair <CODE>` refused, nothing written in the file's place; the
+file put back: open, the old cookie works, both passkeys count; no policy violation or
+page error. The same check against a page built without the second note failed 5
+checks, so it sees it. The channel's e2e (Jarvis's repo, the 12-09 scratch copy with
+the 12-08 patch) against a copy of this worktree's `server/` and `bin/`: 19 of 21, the
+same two (19 and 20) that fail on main. **Not checked:** anything live, the live files
+included (step 1 of the go-live reads them; this run did not); Safari and a real Face
+ID sheet; `chat-pair` at a real terminal by a person; `server.mjs` started as a whole
+(its new lines are pinned by source tests: the guard made before both stores, judged
+after both loads and before the asks and every router); a real ntfy or #pepper post of
+the new page (the tests' pager is a stub; the two titles pass `ntfy-note`'s sweep).
+
+**Go-live (after C&P).**
+1. Before the restart, in the main checkout: `node server/pair-files-check.mjs`. It
+   reads the live `devices.json`, `passkeys.json` and the note, writes nothing, and
+   prints states only. It must end `the next start: pairing open` (the note will read
+   "not there" the first time). If it says CLOSED, do not restart: with `devices.json`
+   at fault the restart would leave no paired device until the file is put right.
+2. One Control Room restart with no agent runs going, and a web build
+   (`npm --prefix web run build`), in either order: the old page ignores `named`, and
+   the new page against the old server finds none. `bin/chat-pair` changes at the merge
+   and works against the old server. Nothing in config.
+3. The start must log `pairing: N devices paired, so the admin socket approves no
+   pairing code …`, not `pairing: CLOSED`, and
+   `~/.local/state/jarvis-os/pair-files-seen.json` exists afterwards (0600, both
+   names). For 30 s after the restart every ask is refused, as since §90.
+4. Open JarvisOS on each device so it loads the new page.
+
+To go back: revert the commit, restart, rebuild. The note and `last-named-end.json`
+stay on disk and the older code reads neither.
+
+**Jeff's checks after go-live (a device and a terminal; not checked here).** Nothing
+needs doing. To see the second note: `bin/chat-pair shortcut-code Test` at the Mac,
+Refuse on a device; 30 s later the same command, then Ctrl-C; 30 s later the same
+command again: the terminal prints two `Note:` lines and the card two notes, "cancelled
+at the Mac mini" and "An earlier card was refused on <device>". Ctrl-C ends it. The
+closed state is not something to try on the live files.

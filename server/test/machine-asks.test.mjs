@@ -199,8 +199,9 @@ test('approver on, once an approver has Face ID: the socket only asks, every pag
     assert.match(ask.check, /^[A-HJKMNP-Z]{4}$/);
     assert.equal(ask.expiresAt, env.clock.t + ASK_TTL_MS);
     assert.deepEqual(ask.confirmOn, ['iPhone']);
-    assert.deepEqual(Object.keys(ask).sort(), ['after', 'check', 'confirmOn', 'expiresAt', 'id']);
+    assert.deepEqual(Object.keys(ask).sort(), ['after', 'check', 'confirmOn', 'expiresAt', 'id', 'named']);
     assert.equal(ask.after, null, 'no card was refused before it');
+    assert.equal(ask.named, null);
     assert.ok(ticket.length >= 40);
     // Asked, alerted, and nothing done.
     assert.deepEqual(env.events.slice(before), [{ kind: 'machine-ask', what: 'approver-on', device: { id: pad.id, name: 'iPad' }, name: null, from: null }]);
@@ -209,7 +210,7 @@ test('approver on, once an approver has Face ID: the socket only asks, every pag
     // Every paired device's status carries the card's fields, never the ticket.
     for (const dev of [phone, pad]) {
       const s = await env.status(dev);
-      assert.deepEqual(s.machineAsk, { id: ask.id, kind: 'approver-on', check: ask.check, left: ASK_TTL_MS, device: 'iPad', deviceId: pad.id.slice(0, 6), name: null, from: null, holders: [{ id: phone.id, name: 'iPhone' }], after: null });
+      assert.deepEqual(s.machineAsk, { id: ask.id, kind: 'approver-on', check: ask.check, left: ASK_TTL_MS, device: 'iPad', deviceId: pad.id.slice(0, 6), name: null, from: null, holders: [{ id: phone.id, name: 'iPhone' }], after: null, named: null });
       assert.ok(!JSON.stringify(s).includes(ticket));
     }
     // The device asked about is no approver: it can neither confirm nor refuse its own mark.
@@ -564,12 +565,12 @@ test('a Shortcut code: asked, never made by the socket alone; Face ID makes it, 
     const r = await env.machine('/admin/shortcut/code', { name: ' Phone ' });
     assert.equal(r.status, 202, JSON.stringify(r.json));
     assert.deepEqual(Object.keys(r.json).sort(), ['ask', 'name', 'pending', 'ticket']);
-    assert.deepEqual(Object.keys(r.json.ask).sort(), ['after', 'check', 'confirmOn', 'expiresAt', 'id']);
+    assert.deepEqual(Object.keys(r.json.ask).sort(), ['after', 'check', 'confirmOn', 'expiresAt', 'id', 'named']);
     assert.equal(r.json.name, 'Phone', 'the name as the key will carry it');
     assert.equal(r.headers['Cache-Control'], 'no-store');
     assert.deepEqual(env.events.at(-1), { kind: 'machine-ask', what: 'shortcut-code', device: null, name: 'Phone', from: null });
     assert.equal(env.keys.waiting(), null);
-    assert.deepEqual((await env.status(phone)).machineAsk, { id: r.json.ask.id, kind: 'shortcut-code', check: r.json.ask.check, left: ASK_TTL_MS, device: null, deviceId: null, name: 'Phone', from: null, holders: [{ id: phone.id, name: 'iPhone' }], after: null });
+    assert.deepEqual((await env.status(phone)).machineAsk, { id: r.json.ask.id, kind: 'shortcut-code', check: r.json.ask.check, left: ASK_TTL_MS, device: null, deviceId: null, name: 'Phone', from: null, holders: [{ id: phone.id, name: 'iPhone' }], after: null, named: null });
     // What is left is counted on the server's clock, for a page whose own may be off.
     env.clock.t += 61e3;
     assert.equal((await env.status(phone)).machineAsk.left, ASK_TTL_MS - 61e3);
@@ -874,8 +875,10 @@ test('bin/chat-pair approver … on and shortcut-code on the live admin socket r
 
 test('server.mjs: one set of asks for the page and both admin routers, made from the live passkeys and devices; the start says which way the socket works', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
-  assert.match(src, /import \{ createMachineAsks \} from '\.\/lib\/machine-asks\.mjs';/);
-  assert.match(src, /const machineAsks = createMachineAsks\(\{ stepUp, devices: chatDevices, onEvent: chatEvents \}\);/);
+  assert.match(src, /import \{ createMachineAsks, readNamedEnd, writeNamedEnd \} from '\.\/lib\/machine-asks\.mjs';/);
+  // With the last refusal or taking back the run before kept, and a keeper for this run's (Ultron's low on the ask hold, board 66782e2b).
+  assert.match(src, /const machineAsks = createMachineAsks\(\{\n\s*stepUp, devices: chatDevices, onEvent: chatEvents,\n\s*named: await readNamedEnd\(namedEndPath\),\n\s*saveNamed: end => writeNamedEnd\(namedEndPath, end\)\.catch\(/);
+  assert.match(src, /const namedEndPath = join\(chatDir, 'last-named-end\.json'\);/);
   assert.match(src, /createAdminRouter\(\{[^}]*\bstepUp, asks: machineAsks \}\)/);
   assert.match(src, /createShortcutAdminRouter\(\{[^}]*\basks: machineAsks, onEvent: chatEvents \}\)/);
   assert.match(src, /chat = createChatRoutes\(\{[^}]*\bmachineAsks,[^}]*\}\);/);
@@ -887,7 +890,7 @@ test('server.mjs: one set of asks for the page and both admin routers, made from
   // server.mjs can't be run in a test, so what the new line names must be declared above it.
   for (const name of ['const chatEvents = ', 'const stepUp = ', 'const chatDevices = ']) assert.ok(at(name) < at('const machineAsks = '), name);
   assert.ok(at('const machineAsks = ') < at('chat = createChatRoutes(') && at('const machineAsks = ') < at('const adminRouter = createAdminRouter('));
-  assert.match(src, /console\.log\(`pairing: \$\{paired\} device/);
+  assert.match(src, /console\.log\(pairStartLine\(\{ paired: chatDevices\.list\(\)\.filter\(d => !d\.revokedAt\)\.length, holders: machineAsks\.holders\(\)\.length, problems: pairGuard\.problems\(\) \}\)\);/);
   // The admin router hands the store `machine: true`, and only it does.
   const routes = await readFile(new URL('../lib/chat-routes.mjs', import.meta.url), 'utf8');
   assert.equal(routes.split('machine: true').length, 2);

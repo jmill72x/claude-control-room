@@ -613,11 +613,23 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
 export const ADMIN_NO_ASKS = 'this server has Face ID but was started without its asks, so the admin socket changes no approver mark and confirms no passkey; restart it from a whole build';
 export function createAdminRouter({ devices, onEvent = () => {}, stepUp = null, asks = null }) {
   const unguarded = stepUp !== null && asks === null;
+  // The pairing files' guard (lib/pair-files.mjs, board 087549a9): while devices.json or
+  // passkeys.json could not be read as this server writes it, or is gone, "nobody is
+  // paired" and "nobody has Face ID" are not known, so the socket grants none of the
+  // three things it grants in those states. Said here first, and reported; the stores
+  // refuse by themselves too.
+  const closedCheck = () => {
+    const shut = devices.closed?.() ?? null;
+    if (!shut) return;
+    onEvent({ kind: 'machine-refused', what: 'closed' });
+    throw new HttpError(503, shut);
+  };
   return async function handler(req, res) {
     const path = new URL(req.url, 'http://unix').pathname;
     try {
       if (req.method === 'POST' && path === '/admin/approve') {
         const body = await readBody(req);
+        closedCheck();
         const r = await devices.approve(isObject(body) ? body.code : null, { by: 'chat-pair on this machine', machine: true });
         if (!r.ok) {
           if (r.paired === true) onEvent({ kind: 'machine-refused', what: 'pairing' });
@@ -631,6 +643,7 @@ export function createAdminRouter({ devices, onEvent = () => {}, stepUp = null, 
         const which = isObject(body) ? body.device : null;
         const on = isObject(body) ? body.on : null;
         if (unguarded) throw new HttpError(503, ADMIN_NO_ASKS);
+        closedCheck();
         if (on === false && asks) {
           const found = devices.find(which);
           if (!found.ok) throw new HttpError(found.status, found.error);
@@ -675,6 +688,7 @@ export function createAdminRouter({ devices, onEvent = () => {}, stepUp = null, 
       if (req.method === 'POST' && path === '/admin/passkey' && stepUp) {
         if (unguarded) throw new HttpError(503, ADMIN_NO_ASKS);
         const body = await readBody(req);
+        closedCheck();
         const r = await stepUp.confirm(isObject(body) ? body.code : null, { isApprover: asks.isApprover, name: isObject(body) ? body.name : null });
         if (!r.ok) {
           if (r.holder === true) onEvent({ kind: 'machine-refused', what: 'passkey' });

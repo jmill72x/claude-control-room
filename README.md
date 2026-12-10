@@ -2822,7 +2822,9 @@ for the last device that has it. The same mark lets a device stop a live agent
 14c24c04; Ultron's 12-08 M1; the passkey and last-holder rows live since 2026-12-09, boards
 0a4fdfbb and 5cf02159; the wait after a refusal, the card's tap delay and each opener's
 share merged 2026-12-09, Ultron's 12-09 M1; the wait after a cancel and after a start,
-the timeout's note and the late answer's line staged 2026-12-09 on `jos/ask-hold-1210`, board d047203e).** The admin socket is 0600, which keeps other users out and
+the timeout's note and the late answer's line live since 2026-12-10 01:52Z, board d047203e;
+the two pairing files failing closed, and the last refusal kept apart, staged 2026-12-09 on
+`jos/files-closed-1210`, board 087549a9).** The admin socket is 0600, which keeps other users out and
 nobody else: any process running as this user can reach it, and can also start a pairing
 on loopback with a made-up `Tailscale-User-Login`. `bin/chat-pair`'s terminal check is in
 the tool, not the socket. So the server itself no longer grants from the socket's word
@@ -2836,6 +2838,11 @@ what a person should grant:
 | `chat-pair shortcut-code <name>` | Always an *ask*. With no approver holding a passkey: refused (409, alerted). A paired device's page still makes a code by itself (its cookie is its right to send). |
 | `chat-pair passkey <CODE>` | Confirms only the **first** passkey, while no approver device holds one (the code is shown only on the device that made it, and the name is typed back). Once one does: 409, an alert (`machine-refused`), no try counted. |
 | `--devices`, `shortcuts`, `shortcut-revoke` | As before. |
+
+Every row above that grants something rests on the server knowing who is paired and who
+has Face ID. A start that could not read `devices.json` or `passkeys.json`, or found one
+gone, knows neither, and grants none of it: each of the first five answers 503 and says
+which file ("When a pairing file is lost or unreadable", below).
 
 Two things a paired device's page does are asks too, for the same reason (they lead to, or
 go around, the state where nobody has Face ID):
@@ -2873,7 +2880,8 @@ from before the call that opens the ask, so a signal that beats the server's ans
 cancels the card the moment it opens). An ask is
 alerted (`machine-ask`: the first in 10 minutes pushes, later ones are logged and counted
 into one push, `lib/chat-alert-limit.mjs`); its end is a log line (`machine-ask-ended`), since what was done
-alerts itself. The start logs one line: `pairing: N devices paired, so the admin socket …`.
+alerts itself. The start logs one line: `pairing: N devices paired, so the admin socket …`,
+or `pairing: CLOSED: <file> …` when a pairing file could not be read or is gone.
 
 A card is answered by a thumb, and Refuse takes no Face ID, so a card must not change
 under one: a process holding an approver device's cookie could refuse the real card and
@@ -2889,7 +2897,10 @@ typed rather than shown (an open choice):
   (Ultron's 12-09 medium, board d047203e). A start counts because the wait is kept in
   memory and whoever can restart the service runs as this user; no file is kept for it.
   So your own Ctrl-C costs 30 s too: `chat-pair` says so as it leaves ("cancelled: nothing
-  was done (a new ask can open in 30 s)"). The try answers 429 with how the last card
+  was done (a new ask can open in 30 s)"). It says "cancelled" only when the server said
+  so: when the cancel never reached it, "could not reach the server to cancel; a card may
+  still be waiting — refuse it on a device", and when the server refused the cancel (the
+  card had just been answered), "not cancelled: …". The try answers 429 with how the last card
   ended and how long is left; a Face ID set-up hears it before the device makes a
   passkey. What needs no ask is done as ever, in a start's first 30 s too (a revoke of a
   device that is not the last holder; the first device, the first approver and the first
@@ -2902,7 +2913,17 @@ typed rather than shown (an open choice):
   no longer knows how the last card ended") and `expired` ("timed out unanswered": said
   with no wait before it, since nothing can make a card time out in under 5 minutes). A
   card that Face ID answered leaves no note. `bin/chat-pair` prints the same as a `Note:`
-  line before it waits.
+  line before it waits. That note is of the last end, so a later end takes its place. A
+  refusal on a device, and a taking back, are the ends that name who made them, and must
+  not be re-worded by a cancel or a restart after them, or cleared by a card that was
+  confirmed. So the last of those is kept apart (`machineAsk.named`, the same fields) and
+  said beside the first note, for an ask opened within 10 minutes of it, whatever ended in
+  between: "An earlier card was refused on <device> 3 minutes ago. If you did not refuse
+  it, something else did …". It is kept in `server/data/chat/last-named-end.json` (0600:
+  the time, `refused` or `withdrawn`, the device's name), so a restart inside those 10
+  minutes still says it, beside "JarvisOS restarted …"; what a start reads from that file
+  is checked (one of the two ends, a time no later than now, the name cleaned), and a file
+  that can't be read is no note. The 404 of a late answer still speaks of the last end.
 - **A new ask is a new card**: the page keys the card by the ask's id, so nothing of the
   last card stays (no error left showing, no button mid-tap), and Confirm can't be tapped
   for 2.5 s after a card appears (`ASK_ARM_MS`). Refuse is live at once.
@@ -2924,8 +2945,10 @@ changed after), and only for a device that is a paired approver when the file is
 start. A row left behind for any other device (a stop between the two files' writes, a
 removal that could not be written) is taken out of the file at start, so it can't count
 again if the mark comes back; the start's `stop: N Face ID passkeys on file …` line says
-how many. When `devices.json` itself could not be read (missing, not JSON, no list), every
-device looks unpaired: no row counts, and none is taken out of the file. That taking out
+how many. When `devices.json` itself could not be read (missing, not JSON, no list, an
+empty list, an entry that is no device's row), every device looks unpaired: no row counts,
+none is taken out of the file, and pairing is closed for that run ("When a pairing file
+is lost or unreadable", below). That taking out
 goes one way: a row removed at a start does not come back when `devices.json` is put
 right afterwards, and the device sets Face ID up again. So the two files are one backup
 (below).
@@ -2938,6 +2961,66 @@ page, and later approvers, later devices' Face ID and Shortcut codes asked at th
 confirmed on it with Face ID. Set up Face ID on a second device soon: one holder is one
 device to lose.
 
+**When a pairing file is lost or unreadable (staged 2026-12-09, board 087549a9).** "No
+device is paired" and "no approver has Face ID" are the two states in which the Mac's
+socket grants things by itself, and the server reads both from two files at its start:
+`server/data/chat/devices.json` and `passkeys.json`. It used to take a file it could not
+read, could not parse or did not find for an empty one, so a deleted file and a restart
+led straight back to a new install's reach. Now each file is one of three things at a
+start (`server/lib/pair-files.mjs`):
+
+- **read**: a list of rows as the server writes them.
+- **broken**: the file is there and is not that. It can't be read, is not JSON, is not a
+  list, holds an entry that is no row, or (`devices.json` only) is an empty list. The
+  server never writes an empty device list, because a revoked device keeps its row; an
+  empty `passkeys.json` is what it writes when the last passkey went, and reads.
+- **absent**: no such file. That is a new install only if nothing says the file was ever
+  there. What says so is a note outside the data folder,
+  `~/.local/state/jarvis-os/pair-files-seen.json` (0600, each file's name and when it was
+  first seen; written when a start first reads a file or the server first writes it), so
+  a data folder that was wiped, cleaned (`server/data/` is untracked: `git clean` takes
+  it) or restored empty does not read as a new install. Two more things say it:
+  `passkeys.json` there with no `devices.json`, since a passkey is only made for a paired
+  device; and a note that is there and can't be read, which proves nothing was never
+  there. Otherwise an absent file is a new install's, and everything works as it did.
+
+A broken file, or an absent one that was there before, **closes pairing for that run**.
+The start logs `pairing: CLOSED: devices.json is gone, though it was there at an earlier
+start. …` and pages at once, at high priority, through ntfy and #pepper (the way that
+needs no paired device): ntfy says "Paired-device list lost or unreadable" or "Face ID
+passkeys lost or unreadable", #pepper the file and the reason (an error's code, never a
+path); a page that did not go is tried again every 5 minutes until one does. While
+closed:
+
+- the admin socket approves no pairing code, sets no approver mark, takes none off,
+  confirms no passkey and asks for no Shortcut code: each answers 503 with the file and
+  the reason, and is reported (`machine-refused`);
+- no page can start a pairing, and no device can start a Face ID set-up: the Stop or
+  Restart Jarvis sheet's Set up Face ID answers with the file and the reason, before the
+  device makes a passkey nothing could confirm (and a Face ID challenge asked with no
+  passkey read answers the same, not "set up Face ID on this device first");
+- nothing is written over the file as it was found, and nothing in the place of one that
+  is gone; passkey rows are never pruned against a device list that was not read;
+- what was read still serves: with `passkeys.json` at fault the paired devices open the
+  page, chat and answer permission cards as before, and a paired page can still revoke a
+  device (at once: no Face ID can be asked). With `devices.json` at fault no device is
+  known, so every page shows the pairing screen, and its try says why.
+
+To put it right, at the Mac: stop the service, put both files back from the same backup
+(below) or fix what made the file unreadable, then check before starting:
+
+```sh
+node server/pair-files-check.mjs
+```
+
+It reads the two files and the note with the server's own checks, writes nothing, and
+prints each file's state and what the next start would conclude (never a device or a
+count); exit 0 for open, 1 for closed. `--data <folder>` and `--state <folder>` point it
+at other folders. Run it before any restart that follows an edit by hand, too. To begin
+again as a new install on purpose (every device pairs anew): with the service stopped,
+move `devices.json` and `passkeys.json` out of `server/data/chat/` and remove
+`~/.local/state/jarvis-os/pair-files-seen.json`; the next start says `0 devices paired`.
+
 **When no device can confirm (break-glass).** Two states have no way out through a page
 or the socket: every paired device has lost its cookie (cleared site data, a wiped
 device), so no page can revoke or approve and the Mac still refuses a pairing code; or the
@@ -2947,8 +3030,9 @@ memory and writes them back, so an edit under a running server is lost): stop th
 service ("Run it as a background service"); in `server/data/chat/devices.json` give each
 lost device's row `"revokedAt": <now in ms>`, `"approver": false` and `"push": null`; in
 `server/data/chat/passkeys.json` remove the rows whose `deviceId` is one of those ids
-(the start takes out any you leave: a row counts only for a paired approver);
-start the service. Its start line then says what the socket does again: with no device
+(the start takes out any you leave: a row counts only for a paired approver); run
+`node server/pair-files-check.mjs` (a slip that leaves a file unreadable, or a device
+list emptied instead of marked, closes pairing for the run: above); start the service. Its start line then says what the socket does again: with no device
 left, `bin/chat-pair <CODE>` approves the next first device; with no passkey left, the
 approver mark and the first passkey are the Mac's, as on a new install. Both files are
 0600 and read at start, and nothing but this user can write them.
@@ -2957,9 +3041,10 @@ Back up and restore `devices.json` and `passkeys.json` together, from the same m
 with the server stopped. The start reads the passkeys against the devices and takes out
 every row whose device is not a paired approver in that `devices.json`, for good: an
 older `devices.json` beside a newer `passkeys.json` loses the passkeys of every device it
-lacks, shows revoked or shows unmarked (all of them, if it is empty, and then the Mac
-alone makes approvers again); an older `passkeys.json` beside a newer `devices.json`
-brings back a passkey that was replaced since. Copy both before any edit by hand.
+lacks, shows revoked or shows unmarked; an older `passkeys.json` beside a newer `devices.json`
+brings back a passkey that was replaced since. Copy both before any edit by hand, and
+run `node server/pair-files-check.mjs` before the start (below): a file the start can't
+read closes pairing for the whole run.
 
 What this does not close, since all of it is this user's own: the two states with nobody
 to ask stay the machine's alone (no device paired; no approver with a passkey: a new
@@ -2979,7 +3064,12 @@ is shown on the card, so a card opened by something else right after the wait is
 from the expected one only by reading it; a restart of the service forgets the counts of
 who asked how often (not the wait: a start begins with it); and
 `server/data/chat/devices.json` and `passkeys.json` are files this user can write (read
-at start).
+at start). A start tells a file that is gone or damaged from one that was never there
+(above), and nothing more: a file written well by something else is taken as written (a
+row of its own in `devices.json`, an emptied `passkeys.json`), and both files removed
+together with the note in the state folder is a new install. While pairing is closed a
+paired page's revoke is done at once, the last holder's too, since no Face ID can be
+asked; and a Shortcut key made before the loss still sends.
 
 **Who can answer.** The relay reaches only the session that loaded the channel, the lead's.
 Its prompts can be answered at the terminal, in the Discord DM, through Remote Control

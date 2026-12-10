@@ -32,6 +32,10 @@ export const NTFY = Object.freeze({
   tunnel: 'Proxied request on the local port',
   cardWatch: 'Approval cards closing slowly',
   chat: 'Chat security event',
+  // A pairing file that a start found broken or gone (lib/pair-files.mjs, board 087549a9):
+  // pairing is closed until it is put right. One title for each file.
+  pairDevices: 'Paired-device list lost or unreadable',
+  pairPasskeys: 'Face ID passkeys lost or unreadable',
   // An alert switch (local-alerts-off, events-off) that reads as on only because its file
   // can't be read (lib/kill-file.mjs, killSwitch; Ultron's 12-07 L5).
   killSwitch: 'Alert switch unreadable',

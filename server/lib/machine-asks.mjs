@@ -40,6 +40,11 @@
 // ASK_REFUSED_WAIT_MS of a run and the first card says the server restarted). An ask that
 // timed out is said on the next card too, with no wait: nothing can bring one about in
 // less than ASK_TTL_MS. An ask Face ID answered (done, or failed) leaves no note.
+// That note is of the LAST end, so a later end takes its place. A refusal on a device,
+// or a taking back, is the one end that names who made it, and must not be re-worded by
+// whatever comes after (a cancel, a restart) or cleared by a card that was confirmed: the
+// last of those is kept apart (`named`, with `after` on each ask) and said for its own
+// ASK_AFTER_NOTE_MS, across a restart too (Ultron's low on the ask hold, board 66782e2b).
 // The page's part is in web/src/orbit/MachineAsk.jsx: a new card is a new component, and
 // its Confirm waits.
 // At most ASKS_PER_WINDOW open in ASK_WINDOW_MS (each is alerted), and of those at most
@@ -70,9 +75,10 @@
 // A holder that is lost while it is the last one can confirm nothing: that is the
 // break-glass in the README ("When no device can confirm"), at the Mac, server stopped.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFile, writeFile, rename, unlink } from 'node:fs/promises';
 import { json, readBody, guardWrite, HttpError } from '../routes.mjs';
 import { verdictOriginProblem } from './approvals.mjs';
-import { newCode } from './chat-devices.mjs';
+import { newCode, cleanName } from './chat-devices.mjs';
 
 export const ASK_TTL_MS = 5 * 60e3;
 // How long a settled ask's outcome waits for the caller that holds its ticket.
@@ -91,6 +97,9 @@ export const ASK_AFTER_NOTE_MS = 10 * 60e3;
 // the last one as a run begins.
 export const HELD_AFTER = Object.freeze(['refused', 'withdrawn', 'cancelled', 'restarted']);
 export const NOTED_AFTER = Object.freeze([...HELD_AFTER, 'expired']);
+// The ends a named device made: a refusal on a device, and a taking back because a device
+// went. The last of them is kept apart from the last end (`named`, below).
+export const NAMED_ENDS = Object.freeze(['refused', 'withdrawn']);
 // What the wait's refusal says came before it, by how the last ask ended.
 const HELD_WORDS = Object.freeze({
   refused: last => `the last card was refused on ${last.by}`,
@@ -113,7 +122,7 @@ export const purposeOf = id => `machine-ask:${id}`;
 // An opened ask as its asker hears it (`open`'s answer): never the ticket, which goes
 // beside it to the admin socket's caller alone. `after` is how the ask before it ended,
 // when no Face ID ended it and that was not long ago: the terminal says it.
-export const askFields = a => ({ id: a.id, check: a.check, expiresAt: a.expiresAt, confirmOn: a.confirmOn, after: a.after });
+export const askFields = a => ({ id: a.id, check: a.check, expiresAt: a.expiresAt, confirmOn: a.confirmOn, after: a.after, named: a.named ?? null });
 export const NO_HOLDER = 'no approver device has Face ID set up, so nothing can confirm this: set it up on an approver device first (its page: Restart Jarvis or Stop, Set up Face ID; then bin/chat-pair passkey <CODE> at the terminal)';
 const ROUTE = /^\/api\/machine-ask\/([a-f0-9]{16})\/(challenge|confirm|refuse)$/;
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -121,9 +130,40 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const sha = v => createHash('sha256').update(String(v)).digest();
 const sameHash = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 
+// The last refusal or taking back as a run may take it from the one before (`named`), or
+// null: one of NAMED_ENDS, with a time, less than ASK_AFTER_NOTE_MS ago. The file is this
+// user's to write, so nothing in it is trusted further: a time ahead of this clock counts
+// as now (the note never outlasts its ten minutes from here), and the device's name is
+// cleaned as a pairing cleans one.
+export function namedEndFrom(value, at) {
+  if (!isObject(value) || !NAMED_ENDS.includes(value.outcome) || !Number.isFinite(value.at)) return null;
+  const when = Math.min(value.at, at);
+  if (at - when >= ASK_AFTER_NOTE_MS) return null;
+  return { at: when, outcome: value.outcome, by: typeof value.by === 'string' ? cleanName(value.by) || null : null };
+}
+// Its file (server.mjs keeps it beside devices.json, 0600): read whole at a start, null
+// for none or one that can't be read; written whole at each refusal or taking back.
+export async function readNamedEnd(path, read = readFile) {
+  try { return JSON.parse(await read(path, 'utf8')); } catch { return null; }
+}
+export async function writeNamedEnd(path, end) {
+  const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
+  try {
+    await writeFile(tmp, JSON.stringify({ at: end.at, outcome: end.outcome, by: end.by ?? null }), { mode: 0o600, flag: 'wx' });
+    await rename(tmp, path);
+  } catch (err) {
+    await unlink(tmp).catch(() => {});
+    throw err;
+  }
+}
+
 // `stepUp` is lib/stepup.mjs's, `devices` the device store. `setTimer(fn, ms)` runs the
 // expiry (unref'd, so it never keeps the process up); a test passes its own.
-export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onEvent = () => {}, log = console.log, setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; } }) {
+//
+// `named` is the last refusal or taking back the run before this one kept (`readNamedEnd`),
+// or null; `saveNamed(end)` keeps this run's, and may be async (what it throws or rejects
+// with is its caller's to log: server.mjs).
+export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onEvent = () => {}, log = console.log, named = null, saveNamed = () => {}, setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; } }) {
   let ask = null;   // { id, ticketSha, kind, check, at, state, device, name, from, run, ended, result, error, status, by, settledAt }
   let opened = [];  // { at, who } of each ask opened in the last window; `who` is the page's device id, null for the socket
   // How the last ask ended, whatever ended it: { id, at, outcome, by }. A run begins
@@ -131,6 +171,11 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
   // this user, so it begins as if a card had just been ended from outside (Ultron's 12-09
   // low): the wait, and the note on the first card. No file is kept for it.
   let lastEnd = { id: null, at: now(), outcome: 'restarted', by: null };
+  // The last refusal or taking back, apart from `lastEnd` (Ultron's low on the ask hold, board 66782e2b): any later
+  // end used to take its place there, so a cancel, a restart or a card Face ID answered
+  // re-worded or cleared the note of a refusal. This one stays its ASK_AFTER_NOTE_MS
+  // whatever ends in between, across a restart too (it is kept in a file, by the caller).
+  let namedEnd = namedEndFrom(named, now());
   const listeners = new Set();
   let queue = Promise.resolve();
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
@@ -158,6 +203,10 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
     // answer to this one. A timeout counts from when the time ran out, not from the
     // sweep that found it.
     lastEnd = { id: a.id, at: state === 'expired' ? a.at + ASK_TTL_MS : a.settledAt, outcome: state, by: state === 'withdrawn' ? a.device?.name ?? null : by };
+    if (NAMED_ENDS.includes(state)) {
+      namedEnd = lastEnd;
+      try { Promise.resolve(saveNamed({ at: namedEnd.at, outcome: namedEnd.outcome, by: namedEnd.by })).catch(() => {}); } catch { /* the keeper's own trouble */ }
+    }
     try { ended?.(state); } catch { /* the opener's own trouble */ }
     onEvent({ kind: 'machine-ask-ended', what: a.kind, outcome: state, device: a.device, name: a.name, from: a.from?.name ?? null, by, error });
     tell();
@@ -196,6 +245,10 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
     if (!ASK_KINDS.includes(kind) || typeof run !== 'function') throw new Error('a machine ask needs its kind and what to run');
     const at = now();
     sweep(at);
+    // The pairing files' guard (lib/pair-files.mjs): a closed run asks nothing. It has no
+    // holder either, but "set up Face ID first" would be the wrong thing to say.
+    const shut = devices.closed?.() ?? null;
+    if (shut) return { ok: false, status: 503, closed: true, error: shut };
     const who = holders();
     if (who.length === 0) return { ok: false, status: 409, noHolder: true, error: NO_HOLDER };
     const taken = busy();
@@ -218,16 +271,21 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
       // How the ask before it ended, when no Face ID ended it and that was not long ago:
       // kept with this ask (a later end makes a new `lastEnd`, never changes this one),
       // so its card says the same from its first moment to its last.
-      after: lastEnded(at, ASK_AFTER_NOTE_MS, NOTED_AFTER) ? lastEnd : null
+      after: lastEnded(at, ASK_AFTER_NOTE_MS, NOTED_AFTER) ? lastEnd : null,
+      // And the last refusal or taking back, when that is another end than `after`'s and
+      // not long ago: kept with this ask the same way.
+      named: namedEnd !== null && namedEnd !== lastEnd && at - namedEnd.at < ASK_AFTER_NOTE_MS ? namedEnd : null
     };
     ask = made;
     // The sweep goes by the clock, so this timer firing late on a later ask ends nothing early.
     setTimer(() => sweep(now()), ASK_TTL_MS + 50);
     onEvent({ kind: 'machine-ask', what: kind, device: made.device, name, from: made.from?.name ?? null });
     tell();
-    return { ok: true, id: made.id, ticket, check: made.check, expiresAt: at + ASK_TTL_MS, confirmOn: who.map(d => d.name), after: afterOf(made, at) };
+    return { ok: true, id: made.id, ticket, check: made.check, expiresAt: at + ASK_TTL_MS, confirmOn: who.map(d => d.name), after: afterOf(made, at), named: namedOf(made, at) };
   }
-  const afterOf = (a, at) => (a.after ? { outcome: a.after.outcome, by: a.after.by, ago: Math.max(0, at - a.after.at) } : null);
+  const noteOf = (end, at) => (end ? { outcome: end.outcome, by: end.by, ago: Math.max(0, at - end.at) } : null);
+  const afterOf = (a, at) => noteOf(a.after, at);
+  const namedOf = (a, at) => noteOf(a.named, at);
 
   // What a waiting ask was about is gone, says its opener: a Face ID set-up whose device
   // was revoked or lost its approver mark (lib/stepup.mjs, forget). The card goes at
@@ -269,11 +327,13 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
   // confirm, by id and name: a page offers Confirm only on one of them. `after` is how
   // the ask before this one ended when no Face ID ended it and that was not long ago
   // (`{ outcome, by, ago }`; the outcomes are NOTED_AFTER), else null: the card says it.
+  // `named` is the last refusal or taking back in the same fields, when that is another
+  // end than `after`'s and less than ASK_AFTER_NOTE_MS before this ask opened; else null.
   const view = () => {
     const a = waiting();
     if (!a) return null;
     const at = now();
-    return { id: a.id, kind: a.kind, check: a.check, left: a.at + ASK_TTL_MS - at, device: a.device?.name ?? null, deviceId: a.device ? String(a.device.id).slice(0, 6) : null, name: a.name ?? null, from: a.from?.name ?? null, holders: holders(), after: afterOf(a, at) };
+    return { id: a.id, kind: a.kind, check: a.check, left: a.at + ASK_TTL_MS - at, device: a.device?.name ?? null, deviceId: a.device ? String(a.device.id).slice(0, 6) : null, name: a.name ?? null, from: a.from?.name ?? null, holders: holders(), after: afterOf(a, at), named: namedOf(a, at) };
   };
 
   // For the caller that holds the ticket: where its ask stands. A settled ask is handed
