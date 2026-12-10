@@ -2821,7 +2821,8 @@ for the last device that has it. The same mark lets a device stop a live agent
 **What the admin socket does alone, and what it only asks (live since 2026-12-09, board
 14c24c04; Ultron's 12-08 M1; the passkey and last-holder rows live since 2026-12-09, boards
 0a4fdfbb and 5cf02159; the wait after a refusal, the card's tap delay and each opener's
-share staged 2026-12-09, Ultron's 12-09 M1).** The admin socket is 0600, which keeps other users out and
+share merged 2026-12-09, Ultron's 12-09 M1; the wait after a cancel and after a start,
+the timeout's note and the late answer's line staged 2026-12-09 on `jos/ask-hold-1210`, board d047203e).** The admin socket is 0600, which keeps other users out and
 nobody else: any process running as this user can reach it, and can also start a pairing
 on loopback with a made-up `Tailscale-User-Login`. `bin/chat-pair`'s terminal check is in
 the tool, not the socket. So the server itself no longer grants from the socket's word
@@ -2881,15 +2882,27 @@ land on it (Ultron's 12-09 M1). Three things stand in the way, until the check w
 typed rather than shown (an open choice):
 
 - **Nothing new is asked for 30 s after a refusal** (`ASK_REFUSED_WAIT_MS`), nor after an
-  ask was taken back because its device went (below). The try answers 429 with who refused
-  the last card and how long is left; a Face ID set-up hears it before the device makes a
-  passkey. What needs no ask is done as ever (a revoke of a device that is not the last
-  holder).
+  ask was taken back because its device went (below), nor after a cancel, nor in the first
+  30 s of a start of the service. A cancel counts because `bin/chat-pair` cancels its own
+  ask on a signal and any process of this user may send it one: without the wait such a
+  process ends the real card and opens its own in the same moment, with no cookie at all
+  (Ultron's 12-09 medium, board d047203e). A start counts because the wait is kept in
+  memory and whoever can restart the service runs as this user; no file is kept for it.
+  So your own Ctrl-C costs 30 s too: `chat-pair` says so as it leaves ("cancelled: nothing
+  was done (a new ask can open in 30 s)"). The try answers 429 with how the last card
+  ended and how long is left; a Face ID set-up hears it before the device makes a
+  passkey. What needs no ask is done as ever, in a start's first 30 s too (a revoke of a
+  device that is not the last holder; the first device, the first approver and the first
+  passkey while nobody has Face ID).
 - **The next card says how the last one ended**, on every device, for as long as it shows:
   "The last card was refused on <device> 40 s ago. If you did not refuse it, something
   else did …" (`machineAsk.after`: `{ outcome, by, ago }`, for an ask opened within 10
-  minutes of the refusal). `bin/chat-pair` prints the same as a `Note:` line before it
-  waits.
+  minutes of that end). The outcomes are `refused`, `withdrawn` (taken back), `cancelled`
+  ("cancelled at the Mac mini"), `restarted` ("JarvisOS restarted on the Mac mini … so it
+  no longer knows how the last card ended") and `expired` ("timed out unanswered": said
+  with no wait before it, since nothing can make a card time out in under 5 minutes). A
+  card that Face ID answered leaves no note. `bin/chat-pair` prints the same as a `Note:`
+  line before it waits.
 - **A new ask is a new card**: the page keys the card by the ask's id, so nothing of the
   last card stays (no error left showing, no button mid-tap), and Confirm can't be tapped
   for 2.5 s after a card appears (`ASK_ARM_MS`). Refuse is live at once.
@@ -2898,13 +2911,24 @@ An ask ends with what it was about: when a device with a Face ID set-up waiting 
 or loses its approver mark, its card goes at once (`machine-ask-ended`, "was taken back"),
 not when someone refuses it or its 5 minutes run out.
 
+An answer can reach the server after its card ended: Face ID takes a moment, and another
+device may refuse the card meanwhile. The 404 then says how that card ended ("that card
+was refused on <device>", "was cancelled at the Mac", "timed out", "was already confirmed
+on <device>"; only for the last card that ended, to an approver device that names its
+id). The card is off the page by then, so the Chat tab says it in the card's place, until
+dismissed: "Your Confirm came too late: that card was refused on <device>." The same line
+carries "Face ID passed, but it could not be done: …" when the card went with that.
+
 A passkey counts once its row is on disk (the file is written first, the list in memory
 changed after), and only for a device that is a paired approver when the file is read at
 start. A row left behind for any other device (a stop between the two files' writes, a
 removal that could not be written) is taken out of the file at start, so it can't count
 again if the mark comes back; the start's `stop: N Face ID passkeys on file …` line says
 how many. When `devices.json` itself could not be read (missing, not JSON, no list), every
-device looks unpaired: no row counts, and none is taken out of the file.
+device looks unpaired: no row counts, and none is taken out of the file. That taking out
+goes one way: a row removed at a start does not come back when `devices.json` is put
+right afterwards, and the device sets Face ID up again. So the two files are one backup
+(below).
 
 A new install, in order: pair the first device and approve its code at the Mac
 (`bin/chat-pair <CODE>`, a terminal); mark it approver (`bin/chat-pair approver <name> on`,
@@ -2929,16 +2953,31 @@ left, `bin/chat-pair <CODE>` approves the next first device; with no passkey lef
 approver mark and the first passkey are the Mac's, as on a new install. Both files are
 0600 and read at start, and nothing but this user can write them.
 
+Back up and restore `devices.json` and `passkeys.json` together, from the same moment,
+with the server stopped. The start reads the passkeys against the devices and takes out
+every row whose device is not a paired approver in that `devices.json`, for good: an
+older `devices.json` beside a newer `passkeys.json` loses the passkeys of every device it
+lacks, shows revoked or shows unmarked (all of them, if it is empty, and then the Mac
+alone makes approvers again); an older `passkeys.json` beside a newer `devices.json`
+brings back a passkey that was replaced since. Copy both before any edit by hand.
+
 What this does not close, since all of it is this user's own: the two states with nobody
 to ask stay the machine's alone (no device paired; no approver with a passkey: a new
 install, or after the break-glass above; no off, revoke or passkey leads back there
 without Face ID on the last device that holds one); a paired device's page may revoke
 any device but that last holder; one ask holds the one slot for up to 5 minutes, so a
 process that keeps asking can hold it for its share (3 asks in 10 minutes from the
-socket or an approver's page; each ask is alerted, and Refuse frees the slot after 30 s);
+socket or an approver's page; each ask is alerted, and Refuse frees the slot after 30 s),
+and two openers together (the socket and a paired device's cookie, or two cookies) can
+use all 6, so the slot can be kept busy for as long as they go on. A cookie's part ends
+with a revoke of the device it belongs to, from another paired page (Chat settings,
+Revoke): that is done at once and needs no ask and no free slot, for any device but the
+last one with Face ID; the alert and the card name the device whose page asked. The
+socket's part is a process running as this user, which only finding it ends;
 a process holding an approver device's cookie can still refuse every ask; the check word
 is shown on the card, so a card opened by something else right after the wait is told
-from the expected one only by reading it; and
+from the expected one only by reading it; a restart of the service forgets the counts of
+who asked how often (not the wait: a start begins with it); and
 `server/data/chat/devices.json` and `passkeys.json` are files this user can write (read
 at start).
 

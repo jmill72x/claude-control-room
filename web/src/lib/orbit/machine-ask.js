@@ -12,9 +12,10 @@
 // A card is answered by a thumb, so it must not change under one (Ultron's 12-09 M1: a
 // refusal needs no Face ID, and a program holding an approver device's cookie could
 // refuse the real card and ask for something of its own). The server opens nothing for
-// 30 s after a refusal, and says on the next card how the last one ended (`after`); the
-// page draws each ask as a new card (keyed by the ask's id, Chat.jsx) whose Confirm
-// waits ASK_ARM_MS before it can be tapped.
+// 30 s after a refusal, a taking back, a cancel or its own restart, and says on the next
+// card how the last one ended (`after`; a timeout is said too); the page draws each ask
+// as a new card (keyed by the ask's id, Chat.jsx) whose Confirm waits ASK_ARM_MS before
+// it can be tapped. An answer that comes after its card ended is said in the chat.
 // Checked by web/test/orbit-machine-ask.test.js.
 
 const ID = /^[a-f0-9]{16}$/;
@@ -46,13 +47,44 @@ export const ASK_ARM_MS = 2500;
 
 // How the card before this one ended, in words, when the status says it (`after`:
 // { outcome, by, ago }); null otherwise. `ago` is the server's own count as it made the
-// status, said roughly: seconds up to a minute and a half, then minutes.
+// status, said roughly: seconds up to a minute and a half, then minutes. The outcomes
+// are the ends no Face ID made (the server's NOTED_AFTER): a refusal, a taking back, a
+// cancel at the Mac mini (which a signal from any program there brings about), a
+// timeout, and the server's own restart, which forgets how the card before it ended.
+const CARE = 'Read this one with care, and refuse it unless it is what you just asked for.';
+const care = `r${CARE.slice(1)}`;
 export function askAfterWords(after) {
   if (after === null || typeof after !== 'object' || !Number.isFinite(after.ago) || after.ago < 0) return null;
   const ago = after.ago < 90e3 ? `${Math.max(1, Math.round(after.ago / 1000))} s` : `${Math.round(after.ago / 60e3)} minutes`;
-  if (after.outcome === 'refused') return `The last card was refused on ${shown(after.by, 'an approver device')} ${ago} ago. If you did not refuse it, something else did: read this one with care, and refuse it unless it is what you just asked for.`;
-  if (after.outcome === 'withdrawn') return `The last card was taken back ${ago} ago: ${shown(after.by, 'its device')} was revoked or lost its approver mark. Read this one with care, and refuse it unless it is what you just asked for.`;
+  if (after.outcome === 'refused') return `The last card was refused on ${shown(after.by, 'an approver device')} ${ago} ago. If you did not refuse it, something else did: ${care}`;
+  if (after.outcome === 'withdrawn') return `The last card was taken back ${ago} ago: ${shown(after.by, 'its device')} was revoked or lost its approver mark. ${CARE}`;
+  if (after.outcome === 'cancelled') return `The last card was cancelled at the Mac mini ${ago} ago. If you did not cancel it there (Ctrl-C in its terminal), something else did: ${care}`;
+  if (after.outcome === 'expired') return `The last card timed out unanswered ${ago} ago. If you did not ask for that one, something else did: ${care}`;
+  if (after.outcome === 'restarted') return `JarvisOS restarted on the Mac mini ${ago} ago, so it no longer knows how the last card ended. ${CARE}`;
   return null;
+}
+
+// An answer that reached the server after its card had ended: a Confirm that was at Face
+// ID while another device refused the card, say. By then the status has taken the card
+// off this page, and the card's own error line with it, so the answer used to fail with
+// nothing said (Ultron's 12-09 low). The card hands the server's refusal up to the chat
+// (`askFailure`), which says it while no card of that id is on the page (`askLostWords`).
+// Only the two refusals that mean the card is over: 404, whose words say how it ended
+// ("that card was refused on iPad"), and 409 (Face ID passed, but it could not be done).
+// Any other refusal leaves the card where it is, with the error on it.
+export function askFailure(id, how, err) {
+  if (!ID.test(String(id ?? '')) || (err?.status !== 404 && err?.status !== 409)) return null;
+  // Said as one sentence with its own full stop, so the server's is dropped.
+  const text = shown(err.message, '').replace(/[.\s]+$/, '');
+  if (!text) return null;
+  return { id, late: err.status === 404, how: how === 'confirm' ? 'confirm' : 'refuse', text };
+}
+// The chat's line for it, or null: nothing failed, or that card is still on the page
+// (`shownId`) and says so itself.
+export function askLostWords(failure, shownId = null) {
+  if (failure === null || typeof failure !== 'object' || failure.id === shownId) return null;
+  if (!failure.late) return `${failure.text[0].toUpperCase()}${failure.text.slice(1)}.`;
+  return `Your ${failure.how === 'confirm' ? 'Confirm' : 'Refuse'} came too late: ${failure.text}.`;
 }
 
 // The devices that can confirm, as the status lists them: [{ id, name }], anything else dropped.
@@ -137,7 +169,7 @@ export function askCard(ask, { elapsed = 0, approver = false, deviceId = null } 
     checkWords: fromPage ? askCheckWordsFrom(asker) : ASK_CHECK_WORDS,
     doneWords: fromPage ? ASK_DONE_WORDS_PAGE : ASK_DONE_WORDS,
     canConfirm, canRefuse: isApprover,
-    // How the card before this one ended, when that was a refusal not long ago.
+    // How the card before this one ended, when no Face ID ended it and that was not long ago.
     after: askAfterWords(ask.after ?? null),
     // Said on a device that can't confirm, in place of the Confirm button.
     why: canConfirm ? null

@@ -23,7 +23,7 @@ import { RunbookLink } from './Runbook.jsx';
 import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
 import { noteQueued } from '../lib/orbit/runbook.js';
 import { MachineAskCard } from './MachineAsk.jsx';
-import { askCard, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
+import { askCard, askLostWords, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
 
 // The Chat tab (jarvis-os-chat-spec.md, C5): the pairing screen when this device
 // holds no cookie, else the thread with the owner on the right and the lead on
@@ -253,6 +253,10 @@ function Thread({ chat, now, lead, onSettings }) {
   askSeenRef.current = noteAsk(askSeenRef.current, machineAsk, now);
   const askElapsed = askSeenRef.current ? now - askSeenRef.current.at : 0;
   const askShown = askCard(machineAsk, { elapsed: askElapsed, approver: approvalContext.approver }) !== null;
+  // An answer this page sent that came after its card had ended (MachineAsk.jsx, onLost):
+  // said here once that card is off the page, until dismissed.
+  const [askLost, setAskLost] = useState(null);
+  const askLostText = askLostWords(askLost, askShown ? machineAsk.id : null);
 
   return (
     <div className={`o-chat o-chat-thread-page${dragging > 0 ? ' o-chat-dropping' : ''}`} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
@@ -299,10 +303,18 @@ function Thread({ chat, now, lead, onSettings }) {
             : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} onReply={setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} />))}
         </ol>
         <div className="o-chat-bottom">
-          {(cards.length > 0 || askShown) && (
+          {(cards.length > 0 || askShown || askLostText) && (
             <div className="o-chat-cards" role="region" aria-label="Requests waiting for you">
+              {askLostText && (
+                <section className="o-chat-card o-chat-card-expired" aria-label="An answer that came too late">
+                  <div className="o-chat-card-expired-note">
+                    <span role="alert">{askLostText}</span>
+                    <button type="button" className="o-cbtn o-cbtn-small" onClick={() => setAskLost(null)}>Dismiss</button>
+                  </div>
+                </section>
+              )}
               {/* Keyed by the ask: a new ask is a new card, with none of the last one's state (MachineAsk.jsx). */}
-              {askShown && <MachineAskCard key={machineAsk.id} ask={machineAsk} approver={approvalContext.approver} deviceId={chat.device?.id ?? null} elapsed={askElapsed} />}
+              {askShown && <MachineAskCard key={machineAsk.id} ask={machineAsk} approver={approvalContext.approver} deviceId={chat.device?.id ?? null} elapsed={askElapsed} onLost={setAskLost} />}
               {cards.map(p => <PermissionCard key={p.requestId} p={p} chat={chat} now={now} />)}
             </div>
           )}

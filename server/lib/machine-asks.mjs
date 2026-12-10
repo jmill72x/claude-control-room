@@ -32,8 +32,16 @@
 // device's cookie refuses the real ask and opens its own, and the thumb comes down
 // again): after a refusal, or an ask taken back because its device went, nothing new
 // opens for ASK_REFUSED_WAIT_MS, and the next ask's card and terminal say how the last
-// one ended (`after`, for ASK_AFTER_NOTE_MS). The page's part is in
-// web/src/orbit/MachineAsk.jsx: a new card is a new component, and its Confirm waits.
+// one ended (`after`, for ASK_AFTER_NOTE_MS). The same holds for the two other ends a
+// program on this Mac can bring about with no cookie at all (Ultron's 12-09 medium, board
+// d047203e): a cancel, since `bin/chat-pair` cancels its own ask on a signal and any
+// process of this user may signal it; and a restart of this service, which forgets
+// every end (the wait is seeded as the asks are made, so nothing opens for the first
+// ASK_REFUSED_WAIT_MS of a run and the first card says the server restarted). An ask that
+// timed out is said on the next card too, with no wait: nothing can bring one about in
+// less than ASK_TTL_MS. An ask Face ID answered (done, or failed) leaves no note.
+// The page's part is in web/src/orbit/MachineAsk.jsx: a new card is a new component, and
+// its Confirm waits.
 // At most ASKS_PER_WINDOW open in ASK_WINDOW_MS (each is alerted), and of those at most
 // ASKS_PER_OPENER from one opener (this Mac's socket, or one paired device's page;
 // ASKS_PER_NON_APPROVER from a page whose device is no approver, which can open only the
@@ -76,14 +84,35 @@ export const ASKS_PER_NON_APPROVER = 1;
 // After a refusal nothing new opens for this long, and the next ask says so for that long.
 export const ASK_REFUSED_WAIT_MS = 30e3;
 export const ASK_AFTER_NOTE_MS = 10 * 60e3;
-// The ends that came from somewhere else than the asker's own Face ID or Ctrl-C.
-const HELD_AFTER = new Set(['refused', 'withdrawn']);
+// The ends no Face ID made. After each of them the next ask says how the last one ended;
+// after those something can bring about at will (a cookie's refusal or revoke, a signal
+// to the terminal's chat-pair, a restart of this service) nothing new opens for
+// ASK_REFUSED_WAIT_MS either. `restarted` is no ask's end: it is what the asks know of
+// the last one as a run begins.
+export const HELD_AFTER = Object.freeze(['refused', 'withdrawn', 'cancelled', 'restarted']);
+export const NOTED_AFTER = Object.freeze([...HELD_AFTER, 'expired']);
+// What the wait's refusal says came before it, by how the last ask ended.
+const HELD_WORDS = Object.freeze({
+  refused: last => `the last card was refused on ${last.by}`,
+  withdrawn: last => `the last card was taken back (${last.by ?? 'its device'} is no longer a paired approver)`,
+  cancelled: () => 'the last card was cancelled at the Mac',
+  restarted: () => 'the server restarted'
+});
+// What an answer to a card that has ended hears, by how it ended (the 404's words).
+const ENDED_WORDS = Object.freeze({
+  refused: last => `was refused on ${last.by}`,
+  withdrawn: last => `was taken back (${last.by ?? 'its device'} is no longer a paired approver)`,
+  cancelled: () => 'was cancelled at the Mac',
+  expired: () => 'timed out',
+  done: last => `was already confirmed on ${last.by}`,
+  failed: last => `was confirmed on ${last.by}, but it could not be done`
+});
 export const WITHDRAWN = 'the device it was for is no longer a paired approver';
 export const ASK_KINDS = Object.freeze(['approver-on', 'shortcut-code', 'approver-off', 'revoke', 'passkey-new', 'passkey-replace']);
 export const purposeOf = id => `machine-ask:${id}`;
 // An opened ask as its asker hears it (`open`'s answer): never the ticket, which goes
 // beside it to the admin socket's caller alone. `after` is how the ask before it ended,
-// when that was a refusal not long ago: the terminal says it.
+// when no Face ID ended it and that was not long ago: the terminal says it.
 export const askFields = a => ({ id: a.id, check: a.check, expiresAt: a.expiresAt, confirmOn: a.confirmOn, after: a.after });
 export const NO_HOLDER = 'no approver device has Face ID set up, so nothing can confirm this: set it up on an approver device first (its page: Restart Jarvis or Stop, Set up Face ID; then bin/chat-pair passkey <CODE> at the terminal)';
 const ROUTE = /^\/api\/machine-ask\/([a-f0-9]{16})\/(challenge|confirm|refuse)$/;
@@ -97,7 +126,11 @@ const sameHash = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onEvent = () => {}, log = console.log, setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; } }) {
   let ask = null;   // { id, ticketSha, kind, check, at, state, device, name, from, run, ended, result, error, status, by, settledAt }
   let opened = [];  // { at, who } of each ask opened in the last window; `who` is the page's device id, null for the socket
-  let lastEnd = null; // { at, outcome, by } of the last ask refused or taken back
+  // How the last ask ended, whatever ended it: { id, at, outcome, by }. A run begins
+  // knowing nothing of the one before it, and whoever can restart this service runs as
+  // this user, so it begins as if a card had just been ended from outside (Ultron's 12-09
+  // low): the wait, and the note on the first card. No file is kept for it.
+  let lastEnd = { id: null, at: now(), outcome: 'restarted', by: null };
   const listeners = new Set();
   let queue = Promise.resolve();
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
@@ -121,8 +154,10 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
     a.settledAt = now();
     a.run = null;
     a.ended = null;
-    // Who refused it, or which device went: the next ask says so.
-    if (HELD_AFTER.has(state)) lastEnd = { at: a.settledAt, outcome: state, by: state === 'refused' ? by : a.device?.name ?? null };
+    // Who answered it, or which device went: the next ask says so, and so does a late
+    // answer to this one. A timeout counts from when the time ran out, not from the
+    // sweep that found it.
+    lastEnd = { id: a.id, at: state === 'expired' ? a.at + ASK_TTL_MS : a.settledAt, outcome: state, by: state === 'withdrawn' ? a.device?.name ?? null : by };
     try { ended?.(state); } catch { /* the opener's own trouble */ }
     onEvent({ kind: 'machine-ask-ended', what: a.kind, outcome: state, device: a.device, name: a.name, from: a.from?.name ?? null, by, error });
     tell();
@@ -136,21 +171,21 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
   }
   const waiting = id => { sweep(now()); return ask && ask.state === 'waiting' && (id === undefined || ask.id === id) ? ask : null; };
 
-  // How the last ask ended, for the next one: `{ outcome, by, ago }`, or null once it is
-  // longer ago than `within`.
-  const lastEnded = (at, within) => (lastEnd && at - lastEnd.at < within ? { outcome: lastEnd.outcome, by: lastEnd.by, ago: Math.max(0, at - lastEnd.at) } : null);
+  // How the last ask ended, for the next one: `{ outcome, by, ago }` when it was one of
+  // `kinds` and less than `within` ago, else null.
+  const lastEnded = (at, within, kinds) => (kinds.includes(lastEnd.outcome) && at - lastEnd.at < within ? { outcome: lastEnd.outcome, by: lastEnd.by, ago: Math.max(0, at - lastEnd.at) } : null);
   // The one slot taken, as a refusal, or null. Whoever reads it may not have opened the
   // ask that holds it, so the words say what to do about one nobody here started
-  // (Ultron's 12-08 L5). And for ASK_REFUSED_WAIT_MS after a refusal the slot stays
-  // shut, so the card that comes next is never the one a thumb was already on its way to.
+  // (Ultron's 12-08 L5). And for ASK_REFUSED_WAIT_MS after a refusal, a taking back, a
+  // cancel or this service's start the slot stays shut, so the card that comes next is
+  // never the one a thumb was already on its way to.
   function busy() {
     const at = now();
     sweep(at);
     if (ask && (ask.state === 'waiting' || ask.state === 'running')) return { ok: false, status: 409, error: `another ask is waiting for Face ID until ${new Date(ask.at + ASK_TTL_MS).toISOString()}. If you did not start it, refuse it (an approver device's Chat tab shows its card); if you did, answer it there, or wait` };
-    const last = lastEnded(at, ASK_REFUSED_WAIT_MS);
+    const last = lastEnded(at, ASK_REFUSED_WAIT_MS, HELD_AFTER);
     if (!last) return null;
-    const how = last.outcome === 'refused' ? `was refused on ${last.by}` : `was taken back (${last.by ?? 'its device'} is no longer a paired approver)`;
-    return { ok: false, status: 429, refused: last, error: `the last card ${how} ${Math.round(last.ago / 1000)} s ago, and nothing new is asked for ${Math.round(ASK_REFUSED_WAIT_MS / 1000)} s after that, so one card is never swapped for another. Try again in ${Math.ceil((ASK_REFUSED_WAIT_MS - last.ago) / 1000)} s` };
+    return { ok: false, status: 429, held: last, error: `${HELD_WORDS[last.outcome](last)} ${Math.round(last.ago / 1000)} s ago, and nothing new is asked for ${Math.round(ASK_REFUSED_WAIT_MS / 1000)} s after that, so one card is never swapped for another. Try again in ${Math.ceil((ASK_REFUSED_WAIT_MS - last.ago) / 1000)} s` };
   }
 
   // Open an ask: from the admin socket, or from a paired device's page (`from`, that
@@ -180,10 +215,10 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
       id: randomBytes(8).toString('hex'), ticketSha: sha(ticket), kind, check: newCode().slice(0, 4), at, state: 'waiting',
       device: device ? { id: device.id, name: device.name } : null, name, from: from ? { id: from.id, name: from.name } : null,
       run, ended, result: null, error: null, status: null, by: null, settledAt: null,
-      // How the ask before it ended, when that was a refusal not long ago: kept with
-      // this ask (a later refusal makes a new `lastEnd`, never changes this one), so its
-      // card says the same from its first moment to its last.
-      after: lastEnded(at, ASK_AFTER_NOTE_MS) ? lastEnd : null
+      // How the ask before it ended, when no Face ID ended it and that was not long ago:
+      // kept with this ask (a later end makes a new `lastEnd`, never changes this one),
+      // so its card says the same from its first moment to its last.
+      after: lastEnded(at, ASK_AFTER_NOTE_MS, NOTED_AFTER) ? lastEnd : null
     };
     ask = made;
     // The sweep goes by the clock, so this timer firing late on a later ask ends nothing early.
@@ -232,8 +267,8 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
   // by name, `chat-pair --devices` the whole ids). `from` names the paired device whose
   // page asked, null for the Mac's admin socket. `holders` are the devices that can
   // confirm, by id and name: a page offers Confirm only on one of them. `after` is how
-  // the ask before this one ended when that was a refusal or a taking back not long ago
-  // (`{ outcome, by, ago }`), else null: the card says it.
+  // the ask before this one ended when no Face ID ended it and that was not long ago
+  // (`{ outcome, by, ago }`; the outcomes are NOTED_AFTER), else null: the card says it.
   const view = () => {
     const a = waiting();
     if (!a) return null;
@@ -251,14 +286,16 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
     ask = null;
     return { ok: true, state: a.state, result: a.result, error: a.error, status: a.status, by: a.by };
   }
-  // The caller gives up (Ctrl-C at the terminal): the card goes.
+  // The caller gives up (Ctrl-C at the terminal): the card goes. A signal from any
+  // process of this user makes `bin/chat-pair` do the same, so the slot waits after it
+  // as after a refusal; `wait` tells the caller how long.
   function cancel(id, ticket) {
     sweep(now());
     if (!ask || typeof id !== 'string' || typeof ticket !== 'string' || ask.id !== id || !sameHash(sha(ticket), ask.ticketSha)) return { ok: false, status: 404, error: 'no such ask' };
     if (ask.state !== 'waiting') return { ok: false, status: 409, error: 'that ask is no longer waiting' };
     settle(ask, 'cancelled');
     ask = null;
-    return { ok: true };
+    return { ok: true, wait: ASK_REFUSED_WAIT_MS };
   }
 
   // ---- the page's side ----
@@ -278,13 +315,19 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
   }
   const NOT_APPROVER = 'only an approver device can answer an ask';
   const GONE = 'that ask is no longer waiting (answered, refused or timed out)';
+  // An answer that comes after its card ended, a Confirm that was at Face ID while
+  // another device refused it, say: the page that sent it has no card left to show an
+  // error on, so the 404 says how that card ended and the page says it in the chat
+  // (Ultron's 12-09 low). Only of the last ask that ended, to an approver device that
+  // names its id; any other id hears the plain words.
+  const gone = id => (lastEnd.id === id ? `that card ${ENDED_WORDS[lastEnd.outcome](lastEnd)}` : GONE);
 
   async function handle(req, res, path, ctx) {
     const m = ROUTE.exec(path);
     if (req.method !== 'POST' || !m) throw new HttpError(404, 'not found');
     const [, id, step] = m;
     const { device, origin } = gate(req, ctx);
-    if (!waiting(id)) throw new HttpError(404, GONE);
+    if (!waiting(id)) throw new HttpError(404, gone(id));
     if (step === 'refuse') {
       const a = waiting(id);
       log(`machine-ask: ${device.name} refused what was asked (${a.kind})`);
@@ -302,7 +345,7 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
       if (!v.ok) { log(`machine-ask: a Face ID answer from ${device.name} was refused (${v.error})`); return v; }
       // Looked up again after the Face ID wait: the ask may have ended, the mark gone.
       const a = waiting(id);
-      if (!a) return { ok: false, status: 404, error: GONE };
+      if (!a) return { ok: false, status: 404, error: gone(id) };
       if (!isApprover(device.id)) return { ok: false, status: 403, error: NOT_APPROVER };
       a.state = 'running';
       const { run } = a;

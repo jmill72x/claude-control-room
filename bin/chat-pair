@@ -62,8 +62,10 @@
 // when an approver device confirms it with Face ID (server/lib/machine-asks.mjs). This
 // tool prints the check word, waits (5 minutes at most; Ctrl-C, Ctrl-\, a closed
 // terminal or a kill cancels the ask, from before the call that opens it), and then
-// prints the result. If the card before this one was refused a little earlier, it says
-// so first; for 30 s after a refusal nothing new is asked at all. While no approver has Face ID set
+// prints the result. If the card before this one was refused, taken back, cancelled or
+// left to time out a little earlier, or the server restarted, it says so first; for 30 s
+// after a refusal, a taking back, a cancel (this tool's own included: any process of
+// this user can signal it) or a restart nothing new is asked at all. While no approver has Face ID set
 // up, `approver … on` still works directly (the first approver), and `shortcut-code` is
 // refused. `approver <device> off` waits the same way when that device is the last one
 // with Face ID (boards 0a4fdfbb, 5cf02159).
@@ -146,7 +148,13 @@ const plain = v => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
 // server said so; `stopCode` the exit code of a signal that came.
 let asked = null;
 let stopCode = null;
-const cancelAndExit = code => call('POST', '/admin/ask/cancel', asked).catch(() => {}).finally(() => { try { console.error('cancelled: nothing was done'); } catch { /* no terminal left */ } process.exit(code); });
+// After a cancel the server asks nothing new for a while (its answer's `wait`, ms), since
+// a signal from anything on this Mac cancels too: said here, so the next try is no surprise.
+const cancelAndExit = code => call('POST', '/admin/ask/cancel', asked).catch(() => null).then(r => {
+  const wait = Number.isFinite(r?.body?.wait) ? ` (a new ask can open in ${Math.ceil(r.body.wait / 1000)} s)` : '';
+  try { console.error(`cancelled: nothing was done${wait}`); } catch { /* no terminal left */ }
+  process.exit(code);
+});
 function catchSignals() {
   // The terminal may be gone by then (SIGHUP): the cancel still goes, the words may not.
   process.stderr.on('error', () => {});
@@ -173,12 +181,15 @@ async function opening(method, path, body) {
   return r;
 }
 // How the card before this one ended, when the server says it (`ask.after`): a refusal
-// just before an ask is how a swapped card would look from here.
+// or a cancel just before an ask is how a swapped card would look from here.
 function afterWords(after) {
   if (after === null || typeof after !== 'object' || !Number.isFinite(after.ago)) return null;
   const ago = after.ago < 90e3 ? `${Math.round(after.ago / 1000)} s` : `${Math.round(after.ago / 60e3)} minutes`;
   if (after.outcome === 'refused') return `Note: the last card was refused on ${plain(after.by)} ${ago} ago. If that was not you, something else answered it.`;
   if (after.outcome === 'withdrawn') return `Note: the last card was taken back ${ago} ago, because ${plain(after.by)} was revoked or lost its approver mark.`;
+  if (after.outcome === 'cancelled') return `Note: the last card was cancelled at the Mac ${ago} ago. If that was not you, something else stopped the command that asked.`;
+  if (after.outcome === 'expired') return `Note: the last card timed out unanswered ${ago} ago. If you did not ask for that one, something else did.`;
+  if (after.outcome === 'restarted') return `Note: the server restarted ${ago} ago, so it no longer knows how the last card ended.`;
   return null;
 }
 // A device as the card names it: its name, and its id's first 6 characters (the card

@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { makeChatEnv } from './helpers/chat-env.mjs';
 import { authenticator, enrol, direct, HOST, ORIGIN, PAGE } from './helpers/passkey.mjs';
 import { createStepUp, deviceEvent } from '../lib/stepup.mjs';
-import { createMachineAsks, purposeOf, ASK_TTL_MS, ASK_KEEP_MS, ASKS_PER_WINDOW, ASKS_PER_OPENER, ASK_WINDOW_MS, ASK_REFUSED_WAIT_MS, ASK_KINDS, NO_HOLDER, WITHDRAWN } from '../lib/machine-asks.mjs';
+import { createMachineAsks, purposeOf, ASK_TTL_MS, ASK_KEEP_MS, ASKS_PER_WINDOW, ASKS_PER_OPENER, ASK_WINDOW_MS, ASK_REFUSED_WAIT_MS, ASK_AFTER_NOTE_MS, ASK_KINDS, NO_HOLDER, WITHDRAWN } from '../lib/machine-asks.mjs';
 import { createChatRoutes, createAdminRouter, chatRouteName } from '../lib/chat-routes.mjs';
 import { createShortcutAdminRouter } from '../lib/shortcut-routes.mjs';
 import { createShortcutKeys, KEY_NAME_WORDS, KEYS_MAX } from '../lib/shortcut-keys.mjs';
@@ -29,7 +29,7 @@ const BIN = fileURLToPath(new URL('../../bin/chat-pair', import.meta.url));
 // One chat server per test: the page routes with the asks, and the admin socket's two
 // routers split the way server.mjs splits them, called with no socket in between
 // (`env.machine`) or, for bin/chat-pair, behind a Unix socket of the test's own.
-async function setup({ wrapStepUp = null } = {}) {
+async function setup({ wrapStepUp = null, justStarted = false } = {}) {
   const env = await makeChatEnv();
   const onEvent = e => env.events.push(e);
   const stepUp = createStepUp({ path: join(env.dir, 'passkeys.json'), now: env.now, onEvent });
@@ -37,7 +37,12 @@ async function setup({ wrapStepUp = null } = {}) {
   env.stepUp = stepUp;
   env.timers = [];
   env.logs = [];
+  // The asks as a server holds them that started ten minutes before the test's clock:
+  // the wait and the note a start seeds are over. `justStarted` makes them at the
+  // test's own time, as a restart does.
+  if (!justStarted) env.clock.t -= ASK_AFTER_NOTE_MS;
   env.asks = createMachineAsks({ stepUp: wrapStepUp ? wrapStepUp(stepUp, env) : stepUp, devices: env.devices, now: env.now, onEvent, log: l => env.logs.push(l), setTimer: (fn, ms) => { env.timers.push({ fn, ms }); } });
+  if (!justStarted) env.clock.t += ASK_AFTER_NOTE_MS;
   env.keys = createShortcutKeys({ path: join(env.dir, 'shortcut-keys.json'), now: env.now, onEvent, log: () => {} });
   await env.keys.load();
   env.killed = false;
@@ -319,6 +324,7 @@ test('a Face ID answer is good for one ask and one device: not a stop\'s, not an
     const c3 = await env.challenge(phone, first.ask.id);
     const kept = phone.auth.get({ challenge: c3.json.publicKey.challenge });
     assert.equal((await env.machine('/admin/ask/cancel', { id: first.ask.id, ticket: first.ticket })).status, 200);
+    env.clock.t += ASK_REFUSED_WAIT_MS;
     const second = (await env.machine('/admin/approver', { device: 'iPad', on: true })).json;
     assert.notEqual(second.ask.id, first.ask.id);
     assert.equal(purposeOf(second.ask.id), `machine-ask:${second.ask.id}`);
@@ -347,13 +353,16 @@ test('what changes while Face ID is being checked is seen: the mark gone, the as
     const late = await open();
     env.during = () => { env.clock.t += ASK_TTL_MS; };
     const timedOut = await env.confirm(phone, late.ask.id);
-    assert.deepEqual([timedOut.status, timedOut.json.error], [404, 'that ask is no longer waiting (answered, refused or timed out)']);
+    // The 404 says how that card ended: the page has no card left to say it on
+    // (Ultron's 12-09 low; the page's part is web/src/lib/orbit/machine-ask.js, askLost).
+    assert.deepEqual([timedOut.status, timedOut.json.error], [404, 'that card timed out']);
     assert.equal(env.isApprover('iPad'), false);
     assert.equal((await env.machine('/admin/ask', { id: late.ask.id, ticket: late.ticket })).json.state, 'expired');
-    // Another approver refuses it during the check.
+    // Another approver refuses it during the check: the Confirm in flight hears who.
     const no = await open();
     env.during = async () => { assert.equal((await env.page(`/api/machine-ask/${no.ask.id}/refuse`, mac.cookie)).status, 200); };
-    assert.equal((await env.confirm(phone, no.ask.id)).status, 404);
+    const refusedMeanwhile = await env.confirm(phone, no.ask.id);
+    assert.deepEqual([refusedMeanwhile.status, refusedMeanwhile.json.error], [404, 'that card was refused on Mac']);
     assert.equal(env.isApprover('iPad'), false);
     assert.deepEqual(env.events.filter(e => e.kind === 'machine-ask-ended').map(e => e.outcome), ['expired', 'refused'], 'each ended once, neither as done');
     assert.equal((await env.machine('/admin/ask', { id: no.ask.id, ticket: no.ticket })).json.by, 'Mac');
@@ -443,12 +452,15 @@ test('the ticket: only its holder reads the outcome or cancels; a cancel takes t
     }
     assert.equal(env.asks.view()?.id, ask.id);
     const gone = await env.machine('/admin/ask/cancel', { id: ask.id, ticket });
-    assert.deepEqual([gone.status, gone.json], [200, { ok: true }]);
+    // The cancel says how long the slot now waits (board d047203e): the terminal prints it.
+    assert.deepEqual([gone.status, gone.json], [200, { ok: true, wait: ASK_REFUSED_WAIT_MS }]);
     assert.equal(env.events.at(-1).outcome, 'cancelled');
     assert.equal(env.asks.view(), null);
-    assert.equal((await env.confirm(phone, ask.id)).status, 404);
+    const late = await env.confirm(phone, ask.id);
+    assert.deepEqual([late.status, late.json.error], [404, 'that card was cancelled at the Mac']);
     assert.equal((await env.machine('/admin/ask', { id: ask.id, ticket })).status, 404);
     // A settled ask can't be cancelled into something else.
+    env.clock.t += ASK_REFUSED_WAIT_MS;
     const next = (await env.machine('/admin/approver', { device: 'iPad', on: true })).json;
     await env.page(`/api/machine-ask/${next.ask.id}/refuse`, phone.cookie);
     assert.equal((await env.machine('/admin/ask/cancel', { id: next.ask.id, ticket: next.ticket })).status, 409);
@@ -461,6 +473,7 @@ test('one ask at a time, never replaced; at most six in ten minutes, and three o
   try {
     const phone = await env.holder('iPhone');
     await env.pair('iPad');
+    const t0 = env.clock.t;
     const first = (await env.machine('/admin/approver', { device: 'iPad', on: true })).json;
     const second = await env.machine('/admin/shortcut/code', { name: 'Phone' });
     assert.equal(second.status, 409);
@@ -471,12 +484,15 @@ test('one ask at a time, never replaced; at most six in ten minutes, and three o
     // A busy slot is no "nobody has Face ID": that refusal has its own alert, not sent here.
     assert.ok(!env.kinds().includes('machine-refused'));
     assert.equal((await env.machine('/admin/ask/cancel', { id: first.ask.id, ticket: first.ticket })).status, 200);
+    // A cancel shuts the slot for 30 s (board d047203e), so each ask here is cancelled
+    // and waited out: the six open 30 s apart, from `t0` on.
+    env.clock.t += ASK_REFUSED_WAIT_MS;
     // The refused try above opened nothing, so it counts toward no limit. This Mac's own
     // share is three (Ultron's 12-09 low): whatever reaches the socket can't use the room
     // a paired device's page needs for its own ask.
     const mine = async () => {
       const r = await env.machine('/admin/approver', { device: 'iPad', on: true });
-      if (r.status === 202) await env.machine('/admin/ask/cancel', { id: r.json.ask.id, ticket: r.json.ticket });
+      if (r.status === 202) { await env.machine('/admin/ask/cancel', { id: r.json.ask.id, ticket: r.json.ticket }); env.clock.t += ASK_REFUSED_WAIT_MS; }
       return r;
     };
     for (let i = 1; i < ASKS_PER_OPENER; i++) assert.equal((await mine()).status, 202, `ask ${i + 1}`);
@@ -487,7 +503,7 @@ test('one ask at a time, never replaced; at most six in ten minutes, and three o
     // Pages have their own: three each, until six were opened in all.
     const page = from => {
       const a = env.asks.open({ kind: 'revoke', device: { id: phone.id, name: 'iPhone' }, from, run: async () => ({ ok: true }) });
-      if (a.ok) assert.equal(env.asks.cancel(a.id, a.ticket).ok, true);
+      if (a.ok) { assert.equal(env.asks.cancel(a.id, a.ticket).ok, true); env.clock.t += ASK_REFUSED_WAIT_MS; }
       return a;
     };
     const refusal = a => [a.ok, a.status, a.error];
@@ -498,12 +514,14 @@ test('one ask at a time, never replaced; at most six in ten minutes, and three o
     assert.equal(ASKS_PER_WINDOW, 2 * ASKS_PER_OPENER);
     assert.deepEqual(refusal(page({ id: watch.id, name: 'Watch' })), [false, 429, 'Face ID was asked for 6 times in 10 minutes; wait a little'], 'a third opener meets the limit for all');
     assert.equal(env.events.filter(e => e.kind === 'machine-ask').length, ASKS_PER_WINDOW, 'each ask alerted once, the refused ones never');
-    env.clock.t += ASK_WINDOW_MS - 1;
+    // The window is each ask's own ten minutes: a moment before the first one's are up
+    // all six still count, and at that moment this Mac has room for one again.
+    env.clock.t = t0 + ASK_WINDOW_MS - 1;
     assert.equal((await mine()).status, 429);
     assert.equal(page({ id: watch.id, name: 'Watch' }).ok, false);
-    env.clock.t += 1;
+    env.clock.t = t0 + ASK_WINDOW_MS;
     assert.equal((await mine()).status, 202);
-    assert.equal(page({ id: watch.id, name: 'Watch' }).ok, true);
+    assert.equal(page({ id: watch.id, name: 'Watch' }).ok, true, 'and by then the second ask has left the window too');
   } finally { await env.close(); }
 });
 
@@ -697,7 +715,7 @@ test('while what was asked is being done, the ask can\'t be refused, cancelled, 
     assert.equal(env.asks.busy().error, 'the last card was taken back (its device is no longer a paired approver) 0 s ago, and nothing new is asked for 30 s after that, so one card is never swapped for another. Try again in 30 s');
     // A clock set back meanwhile shortens no wait and makes no time negative.
     env.clock.t -= 5e3;
-    assert.deepEqual(env.asks.busy().refused, { outcome: 'withdrawn', by: null, ago: 0 });
+    assert.deepEqual(env.asks.busy().held, { outcome: 'withdrawn', by: null, ago: 0 });
     env.clock.t += 5e3 + ASK_REFUSED_WAIT_MS;
     assert.equal(env.asks.busy(), null);
     const c = env.asks.open({ kind: 'shortcut-code', name: 'Phone', run: async () => ({ ok: true }) });
@@ -802,7 +820,7 @@ test('bin/chat-pair shortcut-code prints the code only after Face ID; Ctrl-C can
   await until('the words', () => /Ctrl-C here cancels it/.test(stopped.err));
   stopped.child.kill('SIGINT');
   assert.equal(await stopped.exit, 130);
-  assert.ok(stopped.err.endsWith('cancelled: nothing was done\n'), stopped.err);
+  assert.ok(stopped.err.endsWith('cancelled: nothing was done (a new ask can open in 30 s)\n'), stopped.err);
   assert.equal(env.asks.view(), null);
   assert.equal(env.events.at(-1).outcome, 'cancelled');
   assert.equal(env.keys.waiting(), null);

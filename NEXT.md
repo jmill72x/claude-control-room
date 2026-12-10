@@ -8924,7 +8924,7 @@ and a device that has Face ID shows "<device> asks" with the same word; Confirm 
 Face ID there. Safari's Face ID sheets for these are unverified (headless Chrome with
 virtual authenticators only).
 
-## 89. A card is never swapped under a thumb: the wait after a refusal, a new card per ask, Confirm's delay; and Ultron's five lows on §88 (his 12-09 M1 and lows 3-6 and 8 on main 6f9e92d, board 66782e2b; staged 2026-12-09 on `jos/ask-swap-1209`, off main 6f9e92d)
+## 89. A card is never swapped under a thumb: the wait after a refusal, a new card per ask, Confirm's delay; and Ultron's five lows on §88 (his 12-09 M1 and lows 3-6 and 8 on main 6f9e92d, board 66782e2b; merged as main ac2d973, 2026-12-09; built on `jos/ask-swap-1209`; not live on the evening of 2026-12-09 per Jarvis: the restart and the web build wait for Jeff's word; Ultron's medium and four lows on it are §90)
 
 **The hole (Ultron's M1 on §88).** Refuse takes only an approver device's cookie, no Face
 ID, and a new ask could open the instant the slot was free. The page drew the new ask in
@@ -8941,8 +8941,9 @@ and is not built).**
    `lib/machine-asks.mjs`, `busy`). Every way to open an ask answers 429 with who refused
    the last card and how many seconds are left; a Face ID set-up hears it at its first
    step, before the device makes a passkey. What needs no ask is done as ever (the revoke
-   or mark-off of a device that is not the last holder). A cancel by the asker, a timeout
-   and a confirm start no wait.
+   or mark-off of a device that is not the last holder). As built here a cancel by the
+   asker, a timeout and a confirm started no wait; §90 changes that: a cancel and a
+   start of the service now start it too, and a timeout leaves its note.
 2. **The next card says how the last one ended.** An ask opened within 10 minutes of a
    refusal carries `after: { outcome, by, ago }` (in the status's `machineAsk`, and in the
    202 the terminal's caller gets). The card says, above what it asks: "The last card was
@@ -9014,8 +9015,9 @@ that is not the last one still takes no Face ID (his M2, board 42278d8f, Jeff's 
 `devices.json` and `passkeys.json` still load as empty when unreadable (his third
 medium); the passkey rows now survive an unreadable device list, which is the half of it
 this brief asked for. The wait, the note and the shares are kept in memory, so a restart
-of the service clears them (whoever can restart it runs as this user: the third medium's
-ground again). An approver-on ask for a device that is revoked while it waits
+of the service cleared them (whoever can restart it runs as this user: the third medium's
+ground again); since §90 a start begins with the wait and its own note, and only the
+shares are forgotten. An approver-on ask for a device that is revoked while it waits
 keeps its card until refused or timed out, and its confirm fails (only the set-up's ask
 is taken back).
 
@@ -9073,3 +9075,142 @@ the card's Confirm is grey for about two seconds; Refuse it; the same command ag
 within 30 s answers "the last card was refused on <phone> … Try again in N s"; after
 that it opens, the terminal prints the Note line, and the card says who refused the
 last one. Ctrl-C ends it. Safari is unverified (headless Chrome only).
+
+## 90. A cancel and a restart shut the slot too; a timeout leaves its note; a late answer is said in the chat (board d047203e, Ultron's 12-09 medium on main ac2d973, and his four lows left in board 66782e2b; staged 2026-12-09 on `jos/ask-hold-1210`, off main ac2d973)
+
+**The hole (Ultron's medium on §89).** Only a refusal and a taking back started the 30 s
+wait. A cancel did not, and `bin/chat-pair` cancels its own ask on SIGINT, SIGTERM,
+SIGHUP and SIGQUIT. Any process running as this user may signal it. So such a process
+could end the owner's real card with one signal and open its own ask on the admin socket
+in the same moment, with no note on it: the swap §89 closed for a cookie, done with no
+cookie at all, and the prize a Shortcut code.
+
+**What changed.**
+1. **A cancel starts the wait** (`HELD_AFTER` in `lib/machine-asks.mjs`: refused,
+   withdrawn, cancelled, restarted). For 30 s after it every way to open an ask answers
+   429, "the last card was cancelled at the Mac N s ago, and nothing new is asked for
+   30 s after that …"; the card that follows says "The last card was cancelled at the Mac
+   mini N s ago. If you did not cancel it there (Ctrl-C in its terminal), something else
+   did …", and `bin/chat-pair` prints the same as its `Note:` line. The owner's own
+   Ctrl-C costs the 30 s too, so the cancel's answer carries `wait` and the tool says it
+   as it leaves: "cancelled: nothing was done (a new ask can open in 30 s)".
+2. **A timeout leaves its note and no wait** (`NOTED_AFTER`: the four above and
+   expired). "The last card timed out unanswered N minutes ago. If you did not ask for
+   that one, something else did …". Counted from when the card's 5 minutes ran out, not
+   from the sweep that noticed.
+3. **A start begins as after a refusal** (Ultron's low: the wait lived in memory, so a
+   restart cleared it). `createMachineAsks` seeds `lastEnd` with `restarted` at its own
+   start: nothing is asked for 30 s ("the server restarted N s ago, …"), and the first
+   card in the next 10 minutes says "JarvisOS restarted on the Mac mini N s ago, so it no
+   longer knows how the last card ended." No file is kept. What needs no ask is done in
+   those 30 s as ever: the first device, the first approver and the first passkey while
+   nobody has Face ID (the new install and the break-glass way back), and the revoke or
+   mark-off of a device that is not the last holder. For that the set-up route reads the
+   wait only when a holder exists (`asks?.needed()` in `lib/agent-stop.mjs`).
+4. **A late answer is said** (his low: a Confirm in flight on a card that is then refused
+   failed with nothing shown). The 404 now says how that card ended: "that card was
+   refused on <device>", "was cancelled at the Mac", "was taken back (…)", "timed out",
+   "was already confirmed on <device>", "was confirmed on <device>, but it could not be
+   done"; only for the last ask that ended, to an approver device that names its id (any
+   other id hears the old words). The card is unmounted by then, so `MachineAskCard`
+   hands the refusal up (`onLost`; 404, and the 409 of "Face ID passed, but it could not
+   be done") and `Chat.jsx` shows it where the cards are, until dismissed: "Your Confirm
+   came too late: that card was refused on <device>."
+5. **Two README lines, no code** (his other two lows). Two openers together can use all 6
+   asks in 10 minutes: a cookie's part ends with a direct revoke of the device it belongs
+   to, from another paired page, which needs no ask and no free slot ("What this does not
+   close"). The start's pruning of passkey rows goes one way: back up and restore
+   `devices.json` and `passkeys.json` together, from the same moment, server stopped
+   (after the break-glass).
+
+**Choices to defend.**
+- **`lastEnd` is the last end, whatever made it.** It carries the ask's id (for the 404)
+  and its outcome; the two lists say what follows. So a card Face ID answered (done, or
+  failed) leaves no wait and no note, and takes the note of the card before it away. In
+  §89 a refusal's note stayed for 10 minutes across a confirmed card and read "the last
+  card was refused" on a card that followed a confirmed one. Nothing is lost by it: only
+  a holder's Face ID ends a card that way.
+- **The seed is in the asks, not in `server.mjs`**, so nothing that builds them can leave
+  it out. Tests build theirs ten minutes before their own clock (`setup`), and the tests
+  of the start itself build them at it (`justStarted`); no option in the code pre-dates a
+  start.
+- **A timeout has no wait.** Nothing can make a card time out in under 5 minutes, and a
+  wait there would hold the owner's next try for no gain.
+- **The restart's note does not blame anyone.** A start has many causes (a crash, a
+  reboot, a go-live), so the card says what is true: the server no longer knows how the
+  last card ended. The cancel's and the timeout's notes say "something else did" only
+  under "if you did not".
+- **The late line is the server's words, not a guess from the status.** The page that
+  sent the answer is the only one that says it; the others sent nothing.
+- **Only 404 and 409 are handed up.** Any other refusal (403, 429, 400) leaves the card
+  on the page with its own error line; handing those up would repeat them later, when
+  the card times out.
+- **`busy()`'s field is `held` now** (it was `refused`): no caller read it, and it now
+  carries a cancel or a start.
+
+**Not closed (for Ultron's judgement).** After the 30 s anyone may still open the next
+ask; it carries the note, is a new card and its Confirm waits (§89), and only reading it
+tells it from the expected one (the typed check word, board 77b7180a, Jeff's pick).
+Removing a holder that is not the last takes no Face ID (42278d8f, Jeff's pick), and any
+approver device may refuse (562fbb44, Jeff's pick). A SIGKILL to `chat-pair` cancels
+nothing: the owner's card stays its 5 minutes with nobody to read the outcome, and the
+next card then says the last one timed out. A restart still forgets who asked how often
+(the 6 and the 3 in 10 minutes); it no longer forgets the wait. The wait goes by the
+system clock: a clock moved forward ends it early, which takes root. `devices.json` and
+`passkeys.json` still load as empty when unreadable (his third medium on §88). If the
+cancel call itself fails (the server going down), `chat-pair` still prints "cancelled:
+nothing was done", as before; the card may wait out its 5 minutes.
+
+**Files.** `server/lib/machine-asks.mjs`, `server/lib/agent-stop.mjs` (one line),
+`bin/chat-pair`; page: `web/src/lib/orbit/machine-ask.js`, `web/src/orbit/MachineAsk.jsx`,
+`Chat.jsx`. Tests: `server/test/passkey-asks.test.mjs`, `machine-asks.test.mjs`,
+`web/test/orbit-machine-ask.test.js`. README: "What the admin socket does alone, and what
+it only asks" (the two bullets, the late-answer paragraph, the one-way note), the
+break-glass's backup paragraph, "What this does not close".
+
+**Checked (2026-12-09).** Server 2,498 of 2,498 (5 new tests; 2,493 before) in local
+time, `TZ=Asia/Tokyo` and under umask 077; web 452 of 452 (3 new; 449 before) in both
+time zones; `oxlint` on the touched files: nothing; `vite build` to a scratch folder
+(the live `web/dist` did not move). Mutation check in scratch copies: 78 mutants, 77
+caught on the first pass; the one left (a cancel call that fails ended the tool with no
+words) got a test and is caught. A headless pass, 38 checks, all passed: Chrome through
+playwright-core, a scratch https server with the real chat, set-up and admin routes on a
+scratch socket and a clock the check moves on for the asks, three devices each with its
+own virtual authenticator, and the real `bin/chat-pair` against that scratch socket. It
+covered: a whole first install inside the start's first 30 s (pairing, the mark, the
+first passkey by its code); an ask in those 30 s refused with the restart's words; the
+restart's note at the terminal and above what the first card asks; no note after a card
+Face ID confirmed; SIGTERM to the owner's `chat-pair` (143, the wait said), then a
+Shortcut-code ask on the socket and a page's set-up at once, both 429 with the cancel's
+words and nothing opened; the cancel's note at the terminal, at 390 px, at 820 px with
+no buttons and at 1440 px dark with Refuse alone; the phone's Confirm held on its way
+while the Mac's page refuses the card: the card leaves, nothing is said until the
+answer is back, then "Your Confirm came too late: that card was refused on Mac." where
+the cards are, with Dismiss at least 44 px, kept above the next card until dismissed,
+and no code made; a card left 5 minutes, the next ask open at once with the timeout's
+note at the terminal and on the card; no sideways scroll, no policy violation or page
+error. The same check against the page built without the hand-up failed 3 checks, so it
+sees it. The channel's e2e (Jarvis's repo), from the 12-09 scratch copy with the 12-08
+patch, against a copy of this worktree's `server/` and `bin/`: 19 of 21, the same two
+(19 and 20) that fail on main; its harness builds no asks. **Not checked:** anything
+live; Safari and a real Face ID sheet (the hold in the check is a held request, not a
+person's thumb); `chat-pair` at a real terminal by a person; `server.mjs` started as a
+whole (it is not changed: the seed is inside the asks).
+
+**Go-live (after C&P; it brings §89 live with it).** One Control Room restart with no
+agent runs going, and a web build (`npm --prefix web run build`), in either order: the
+old page ignores the three new outcomes in `after` (it draws the card with no note) and
+shows a late answer as before (nothing); the new page against the old server finds no
+new outcome, and shows the old 404's words in its late line. `bin/chat-pair` changes at
+the merge and works against the old server (no `wait` in the cancel's answer, so the
+plain words). Nothing in config. For 30 s after that restart every ask is refused with
+"the server restarted N s ago …", and the first card in the next 10 minutes carries the
+restart's note: both are the change working. Then open JarvisOS on each device so it
+loads the new page.
+
+**Jeff's checks after go-live (a device and a terminal; not checked here).** Nothing
+needs doing. To see it: `bin/chat-pair shortcut-code Test` at the Mac more than 30 s
+after the restart; the card says JarvisOS restarted; Ctrl-C in the terminal, which
+prints "cancelled: nothing was done (a new ask can open in 30 s)"; the same command at
+once answers "the last card was cancelled at the Mac … Try again in N s"; after that it
+opens, and the card says the last one was cancelled at the Mac mini. Ctrl-C ends it.

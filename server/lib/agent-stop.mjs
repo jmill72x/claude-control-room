@@ -101,9 +101,11 @@ export function createAgentStop({ stepUp, liveRuns, socket, store, asks = null, 
     if (req.method === 'POST' && path === '/api/stepup/register/options') {
       const { device, origin } = gate(req, ctx);
       // With a holder, the made passkey will need an ask, and only one waits at a time,
-      // none for a moment after a refusal: said here, before this device's Face ID sheet,
-      // not after. (With no holder no ask can be waiting.)
-      const taken = asks ? asks.busy() : null;
+      // none for a moment after a refusal, a cancel or this service's start: said here,
+      // before this device's Face ID sheet, not after. With no holder nothing is asked
+      // (the Mac's code confirms the very first passkey), so nothing is waited for: a
+      // first set-up in the half minute after a start is not held up.
+      const taken = asks?.needed() ? asks.busy() : null;
       if (taken) throw new HttpError(taken.status, taken.error);
       const r = stepUp.registerOptions(device, origin);
       if (!r.ok) throw new HttpError(r.status, r.error);

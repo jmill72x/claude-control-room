@@ -6,8 +6,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { askCard, askLeft, noteAsk, pairHow, orList, askedNote, revokeAsked, askCheckWordsFrom, askAfterWords, ASK_ARM_MS, ASK_CHECK_WORDS, ASK_DONE_WORDS, ASK_DONE_WORDS_PAGE } from '../src/lib/orbit/machine-ask.js';
-import { createMachineAsks, ASK_KINDS, ASK_TTL_MS, ASK_REFUSED_WAIT_MS, ASK_AFTER_NOTE_MS } from '../../server/lib/machine-asks.mjs';
+import { askCard, askLeft, noteAsk, pairHow, orList, askedNote, revokeAsked, askCheckWordsFrom, askAfterWords, askFailure, askLostWords, ASK_ARM_MS, ASK_CHECK_WORDS, ASK_DONE_WORDS, ASK_DONE_WORDS_PAGE } from '../src/lib/orbit/machine-ask.js';
+import { createMachineAsks, ASK_KINDS, ASK_TTL_MS, ASK_REFUSED_WAIT_MS, ASK_AFTER_NOTE_MS, NOTED_AFTER } from '../../server/lib/machine-asks.mjs';
 
 const NOW = 1794380000000;
 const PHONE = '1111aaaa2222bbbb';
@@ -186,7 +186,10 @@ test('every kind the server can ask has a card, drawn from the fields its status
   assert.deepEqual(ASK_KINDS, ['approver-on', 'shortcut-code', 'approver-off', 'revoke', 'passkey-new', 'passkey-replace']);
   const fromPage = new Set(['revoke', 'passkey-new', 'passkey-replace']);
   for (const kind of ASK_KINDS) {
-    const asks = createMachineAsks({ stepUp: { has: id => id === PHONE }, devices, now: () => NOW, setTimer: () => {} });
+    // A server that started ten minutes ago: a start's own wait and note are over.
+    let t = NOW - ASK_AFTER_NOTE_MS;
+    const asks = createMachineAsks({ stepUp: { has: id => id === PHONE }, devices, now: () => t, setTimer: () => {} });
+    t = NOW;
     const opened = asks.open({ kind, device: kind === 'shortcut-code' ? null : { id: PAD, name: 'iPad' }, name: kind === 'shortcut-code' ? 'Phone' : null, from: fromPage.has(kind) ? { id: PAD, name: 'iPad' } : null, run: async () => ({ ok: true }) });
     assert.equal(opened.ok, true, kind);
     const view = asks.view();
@@ -225,7 +228,7 @@ test('the card\'s fixed words, and where the page draws it', async () => {
   const chat = await readFile(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8');
   assert.match(chat, /const machineAsk = chat\.status\?\.machineAsk \?\? null;/);
   // Keyed by the ask's id, so a new ask is a new component (Ultron's 12-09 M1): the one place the card is drawn.
-  assert.match(chat, /\{askShown && <MachineAskCard key=\{machineAsk\.id\} ask=\{machineAsk\} approver=\{approvalContext\.approver\} deviceId=\{chat\.device\?\.id \?\? null\} elapsed=\{askElapsed\} \/>\}/);
+  assert.match(chat, /\{askShown && <MachineAskCard key=\{machineAsk\.id\} ask=\{machineAsk\} approver=\{approvalContext\.approver\} deviceId=\{chat\.device\?\.id \?\? null\} elapsed=\{askElapsed\} onLost=\{setAskLost\} \/>\}/);
   assert.equal(chat.split('<MachineAskCard ').length, 2);
   // The card: Refuse for any approver, Confirm inside it only where the passkey is; the device row; the page's own done words.
   const cardSrc = await readFile(new URL('../src/orbit/MachineAsk.jsx', import.meta.url), 'utf8');
@@ -247,7 +250,7 @@ test('the card\'s fixed words, and where the page draws it', async () => {
   assert.match(hookSrc, /const r = await api\.revokeDevice\(id\);\n\s*if \(r\?\.pending === true\) return r;\n\s*if \(device && id === device\.id\) unpaired\(\);/);
   assert.match(chat, /askSeenRef\.current = noteAsk\(askSeenRef\.current, machineAsk, now\);\n\s*const askElapsed = askSeenRef\.current \? now - askSeenRef\.current\.at : 0;/);
   // With the permission cards, above the composer, and there with no permission card too.
-  assert.match(chat, /\{\(cards\.length > 0 \|\| askShown\) && \(/);
+  assert.match(chat, /\{\(cards\.length > 0 \|\| askShown \|\| askLostText\) && \(/);
   // The pairing screen's bin/chat-pair line shows only where pairHow says so.
   assert.equal(chat.split('bin/chat-pair').length - 1, chat.split('how.command && <> <code className="o-mono o-chat-cmd">bin/chat-pair').length - 1);
   const hook = await readFile(new URL('../src/orbit/useChat.js', import.meta.url), 'utf8');
@@ -274,7 +277,7 @@ test('the card after a refusal says how the last one ended, on who and how long 
   assert.match(askAfterWords({ outcome: 'refused', by: '  ', ago: 5e3 }), / on an approver device /);
   assert.match(askAfterWords({ outcome: 'withdrawn', by: null, ago: 5e3 }), / ago: its device was revoked /);
   // No note: no field (an older server), another outcome, or a field this page can't read.
-  for (const none of [undefined, null, 'refused', 7, [], {}, { outcome: 'refused', by: 'Mac' }, { outcome: 'refused', by: 'Mac', ago: '5' }, { outcome: 'refused', by: 'Mac', ago: -1 }, { outcome: 'refused', by: 'Mac', ago: NaN }, { outcome: 'done', by: 'Mac', ago: 5e3 }, { outcome: 'expired', by: null, ago: 5e3 }]) {
+  for (const none of [undefined, null, 'refused', 7, [], {}, { outcome: 'refused', by: 'Mac' }, { outcome: 'refused', by: 'Mac', ago: '5' }, { outcome: 'refused', by: 'Mac', ago: -1 }, { outcome: 'refused', by: 'Mac', ago: NaN }, { outcome: 'done', by: 'Mac', ago: 5e3 }, { outcome: 'failed', by: 'Mac', ago: 5e3 }]) {
     assert.equal(said(none), null, JSON.stringify(none));
     assert.ok(askCard(ask({ after: none }), HOLDER), 'the card is still drawn');
   }
@@ -282,10 +285,68 @@ test('the card after a refusal says how the last one ended, on who and how long 
   for (const me of [HOLDER, { approver: true, deviceId: PAD }, { approver: false, deviceId: PAD }]) assert.match(askCard(ask({ after: { outcome: 'refused', by: 'Mac', ago: 31e3 } }), me).after, /^The last card was refused on Mac 31 s ago\./);
 });
 
-test('the server\'s own status after an ask was taken back: the next card, opened once the wait is over, carries the note for ten minutes', () => {
+test('the card after a cancel at the Mac, a timeout or a restart says so too (board d047203e, Ultron\'s 12-09 lows); every end the server notes has its words', () => {
+  const said = after => askCard(ask({ after }), HOLDER).after;
+  assert.equal(said({ outcome: 'cancelled', by: null, ago: 31e3 }), 'The last card was cancelled at the Mac mini 31 s ago. If you did not cancel it there (Ctrl-C in its terminal), something else did: read this one with care, and refuse it unless it is what you just asked for.');
+  assert.equal(said({ outcome: 'expired', by: null, ago: 3 * 60e3 }), 'The last card timed out unanswered 3 minutes ago. If you did not ask for that one, something else did: read this one with care, and refuse it unless it is what you just asked for.');
+  assert.equal(said({ outcome: 'restarted', by: null, ago: 45e3 }), 'JarvisOS restarted on the Mac mini 45 s ago, so it no longer knows how the last card ended. Read this one with care, and refuse it unless it is what you just asked for.');
+  // The server's own list of the ends it notes: none of them leaves the card without its words.
+  assert.deepEqual([...NOTED_AFTER].sort(), ['cancelled', 'expired', 'refused', 'restarted', 'withdrawn']);
+  for (const outcome of NOTED_AFTER) assert.match(askAfterWords({ outcome, by: 'Mac', ago: 5e3 }), / 5 s ago[.:,] /, outcome);
+});
+
+test('an answer that came after its card ended is said in the chat once the card is off the page (Ultron\'s 12-09 low)', async () => {
+  const ID = 'a1b2c3d4e5f60718';
+  const gone = (message, ...status) => Object.assign(new Error(message), { status: status.length ? status[0] : 404 });
+  // The server's 404 says how the card ended; the chat says which answer it was that came late.
+  const late = askFailure(ID, 'confirm', gone('that card was refused on Mac'));
+  assert.deepEqual(late, { id: ID, late: true, how: 'confirm', text: 'that card was refused on Mac' });
+  assert.equal(askLostWords(late), 'Your Confirm came too late: that card was refused on Mac.');
+  assert.equal(askLostWords(late, null), 'Your Confirm came too late: that card was refused on Mac.');
+  assert.equal(askLostWords(askFailure(ID, 'refuse', gone('that card was already confirmed on iPad'))), 'Your Refuse came too late: that card was already confirmed on iPad.');
+  assert.equal(askLostWords(askFailure(ID, 'confirm', gone('that ask is no longer waiting (answered, refused or timed out)'))), 'Your Confirm came too late: that ask is no longer waiting (answered, refused or timed out).');
+  // Face ID passed and the server could not do it: the card went with that too.
+  const failed = askFailure(ID, 'confirm', gone('Face ID passed, but it could not be done: that device is not paired.', 409));
+  assert.deepEqual(failed, { id: ID, late: false, how: 'confirm', text: 'Face ID passed, but it could not be done: that device is not paired' });
+  assert.equal(askLostWords(failed), 'Face ID passed, but it could not be done: that device is not paired.');
+  assert.equal(askLostWords(askFailure(ID, 'confirm', gone('could not be done', 409))), 'Could not be done.');
+  // While that card is still on the page it says so itself; another card being there changes nothing.
+  assert.equal(askLostWords(late, ID), null);
+  assert.equal(askLostWords(late, 'ffffffffffffffff'), 'Your Confirm came too late: that card was refused on Mac.');
+  // Nothing to say: no failure, a refusal that leaves the card where it is, a Face ID sheet put away, no words, no id.
+  for (const none of [null, undefined, 'x', 7]) assert.equal(askLostWords(none), null, String(none));
+  for (const status of [400, 401, 403, 429, 500, 503, undefined, '404']) assert.equal(askFailure(ID, 'confirm', gone('no', status)), null, String(status));
+  assert.equal(askFailure(ID, 'confirm', Object.assign(new Error('The operation was cancelled'), { name: 'NotAllowedError' })), null);
+  for (const err of [null, undefined, { status: 404 }, { status: 404, message: '  ' }, { status: 404, message: ' . ' }, { status: 404, message: 7 }]) assert.equal(askFailure(ID, 'confirm', err), null, JSON.stringify(err));
+  for (const id of [null, undefined, '', 'A1B2C3D4E5F60718', 'a1b2', 7]) assert.equal(askFailure(id, 'confirm', gone('that card timed out')), null, String(id));
+  assert.equal(askFailure(ID, 'anything else', gone('that card timed out')).how, 'refuse');
+  // The card hands it up from its one catch, and the chat keeps it until dismissed.
+  const cardSrc = await readFile(new URL('../src/orbit/MachineAsk.jsx', import.meta.url), 'utf8');
+  assert.match(cardSrc, /export function MachineAskCard\(\{ ask, approver, deviceId, elapsed, onLost \}\) \{/);
+  assert.match(cardSrc, /\} catch \(err\) \{\n\s*setError\(err\?\.status \? err\.message : faceIdError\(err\)\);\n(\s*\/\/[^\n]*\n)*\s*const lost = askFailure\(card\.id, how, err\);\n\s*if \(lost\) onLost\?\.\(lost\);\n\s*\} finally \{/);
+  const chat = await readFile(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8');
+  assert.match(chat, /const \[askLost, setAskLost\] = useState\(null\);\n\s*const askLostText = askLostWords\(askLost, askShown \? machineAsk\.id : null\);/);
+  assert.match(chat, /\{askLostText && \(\n\s*<section className="o-chat-card o-chat-card-expired" aria-label="An answer that came too late">\n\s*<div className="o-chat-card-expired-note">\n\s*<span role="alert">\{askLostText\}<\/span>\n\s*<button type="button" className="o-cbtn o-cbtn-small" onClick=\{\(\) => setAskLost\(null\)\}>Dismiss<\/button>/);
+});
+
+test('the server\'s own status in a start\'s first minutes: nothing opens for 30 s, and the first card says JarvisOS restarted', () => {
   let t = NOW;
   const devices = { list: () => [{ id: PHONE, name: 'iPhone', approver: true, revokedAt: null }, { id: PAD, name: 'iPad', approver: true, revokedAt: null }] };
   const asks = createMachineAsks({ stepUp: { has: id => id === PHONE }, devices, now: () => t, setTimer: () => {} });
+  const open = () => asks.open({ kind: 'approver-on', device: { id: PAD, name: 'iPad' }, run: async () => ({ ok: true }) });
+  assert.deepEqual([open().status, asks.view()], [429, null]);
+  t += ASK_REFUSED_WAIT_MS;
+  assert.equal(open().ok, true);
+  t += 2e3;
+  assert.equal(askCard(asks.view(), HOLDER).after, 'JarvisOS restarted on the Mac mini 32 s ago, so it no longer knows how the last card ended. Read this one with care, and refuse it unless it is what you just asked for.');
+});
+
+test('the server\'s own status after an ask was taken back: the next card, opened once the wait is over, carries the note for ten minutes', () => {
+  // The asks of a server that started ten minutes ago: a start's own wait and note are over.
+  let t = NOW - ASK_AFTER_NOTE_MS;
+  const devices = { list: () => [{ id: PHONE, name: 'iPhone', approver: true, revokedAt: null }, { id: PAD, name: 'iPad', approver: true, revokedAt: null }] };
+  const asks = createMachineAsks({ stepUp: { has: id => id === PHONE }, devices, now: () => t, setTimer: () => {} });
+  t = NOW;
   const open = () => asks.open({ kind: 'approver-on', device: { id: PAD, name: 'iPad' }, run: async () => ({ ok: true }) });
   const first = open();
   assert.equal(asks.withdraw(first.id), true);
@@ -297,9 +358,14 @@ test('the server\'s own status after an ask was taken back: the next card, opene
   const view = asks.view();
   assert.deepEqual(view.after, { outcome: 'withdrawn', by: 'iPad', ago: ASK_REFUSED_WAIT_MS + 4e3 });
   assert.equal(askCard(view, HOLDER).after, 'The last card was taken back 34 s ago: iPad was revoked or lost its approver mark. Read this one with care, and refuse it unless it is what you just asked for.');
-  // An ask opened ten minutes after the last one was taken back says nothing of it.
+  // Cancelled at the Mac: the card after that one says so, and one opened ten minutes on says nothing.
   assert.equal(asks.cancel(next.id, next.ticket).ok, true);
-  t = NOW + ASK_AFTER_NOTE_MS;
+  t += ASK_REFUSED_WAIT_MS;
+  const third = open();
+  assert.equal(third.ok, true, third.error);
+  assert.match(askCard(asks.view(), HOLDER).after, /^The last card was cancelled at the Mac mini 30 s ago\. /);
+  assert.equal(asks.cancel(third.id, third.ticket).ok, true);
+  t += ASK_AFTER_NOTE_MS;
   assert.equal(open().ok, true);
   assert.equal(asks.view().after, null);
   assert.equal(askCard(asks.view(), HOLDER).after, null);

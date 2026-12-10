@@ -10,12 +10,16 @@
 // and its Confirm can't be tapped for ASK_ARM_MS after it appears. A thumb on its way
 // to one card never lands on the next (Ultron's 12-09 M1). Refuse is live at once:
 // refusing the wrong card does nothing.
+//
+// An answer can come back after the card is gone: Face ID takes a moment, and another
+// device may refuse the card meanwhile. This component is unmounted by then, so the
+// server's refusal is handed up (`onLost`) and Chat.jsx says it (Ultron's 12-09 low).
 import { useEffect, useState } from 'react';
 import { confirmAsk, refuseAsk } from './machineAskApi.js';
-import { askCard, ASK_ARM_MS } from '../lib/orbit/machine-ask.js';
+import { askCard, askFailure, ASK_ARM_MS } from '../lib/orbit/machine-ask.js';
 import { faceIdError } from '../lib/orbit/stop.js';
 
-export function MachineAskCard({ ask, approver, deviceId, elapsed }) {
+export function MachineAskCard({ ask, approver, deviceId, elapsed, onLost }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   // The ask answered or put away on this page: { id, how }. The server's next status
@@ -38,6 +42,9 @@ export function MachineAskCard({ ask, approver, deviceId, elapsed }) {
       setAnswered({ id: card.id, how });
     } catch (err) {
       setError(err?.status ? err.message : faceIdError(err));
+      // The card is over (lib/orbit/machine-ask.js, askFailure): the chat says so once it is off the page.
+      const lost = askFailure(card.id, how, err);
+      if (lost) onLost?.(lost);
     } finally {
       setBusy(null);
     }
