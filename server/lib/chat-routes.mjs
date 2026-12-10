@@ -22,6 +22,7 @@ import { oneLine } from './chat-events.mjs';
 import { searchAnswer } from './chat-search.mjs';
 import { composedAtOf, badTime, staleSend, lateMeta, lateBy, when } from './chat-late.mjs';
 import { createRefusalCounts } from './refusal-counts.mjs';
+import { askFields } from './machine-asks.mjs';
 
 export const SSE_PING_MS = 20e3;
 export const SLOW_AFTER_MS = 10 * 60e3;
@@ -347,7 +348,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           if (!t.ok) throw new HttpError(t.status, t.error);
           if (t.asked) {
             log(`chat: ${device.name} asked to revoke ${target.name}, the last device with Face ID; it waits for Face ID there`);
-            return json(res, 202, { pending: true, device: { id: target.id, name: target.name }, ask: { id: t.ask.id, check: t.ask.check, expiresAt: t.ask.expiresAt, confirmOn: t.ask.confirmOn } }, NO_STORE);
+            return json(res, 202, { pending: true, device: { id: target.id, name: target.name }, ask: askFields(t.ask) }, NO_STORE);
           }
           r = t.result;
         } else {
@@ -640,7 +641,7 @@ export function createAdminRouter({ devices, onEvent = () => {}, stepUp = null, 
             act: ({ by }) => devices.setApprover(target.id, false, by ? `chat-pair on this machine, with Face ID on ${by}` : undefined)
           });
           if (!t.ok) throw new HttpError(t.status, t.error);
-          if (t.asked) return json(res, 202, { pending: true, device: { id: target.id, name: target.name }, ask: { id: t.ask.id, check: t.ask.check, expiresAt: t.ask.expiresAt, confirmOn: t.ask.confirmOn }, ticket: t.ask.ticket }, NO_STORE);
+          if (t.asked) return json(res, 202, { pending: true, device: { id: target.id, name: target.name }, ask: askFields(t.ask), ticket: t.ask.ticket }, NO_STORE);
           if (!t.result.ok) throw new HttpError(t.result.status, t.result.error);
           return json(res, 200, { ok: true, changed: t.result.changed, device: t.result.device });
         }
@@ -652,7 +653,7 @@ export function createAdminRouter({ devices, onEvent = () => {}, stepUp = null, 
           // By its id, as found now: a rename or a second device of that name can't move the ask.
           const a = asks.open({ kind: 'approver-on', device: { id: target.id, name: target.name }, run: ({ by }) => devices.setApprover(target.id, true, `chat-pair on this machine, with Face ID on ${by}`) });
           if (!a.ok) throw new HttpError(a.status, a.error);
-          return json(res, 202, { pending: true, device: { id: target.id, name: target.name }, ask: { id: a.id, check: a.check, expiresAt: a.expiresAt, confirmOn: a.confirmOn }, ticket: a.ticket }, NO_STORE);
+          return json(res, 202, { pending: true, device: { id: target.id, name: target.name }, ask: askFields(a), ticket: a.ticket }, NO_STORE);
         }
         const r = await devices.setApprover(which, on);
         if (!r.ok) throw new HttpError(r.status, r.error);

@@ -28,7 +28,15 @@
 // One pending at a time, 10 minutes (or as long as its ask waits), 3 wrong codes end
 // it; a made passkey waiting to be confirmed blocks a new set-up until it is confirmed,
 // refused or expires. A device's passkey goes with its revoke and with its approver
-// mark (deviceEvent below).
+// mark (deviceEvent below), and a set-up it had waiting goes too, with the ask that
+// was waiting on it (`handOver`'s `gone`).
+//
+// A passkey counts once its row is on disk: the file is written first, the list in
+// memory changed after (Ultron's 12-09 low: a failed write used to leave the new
+// passkey counting until the next start, while its card said it could not be done).
+// And a row counts only for a device that is a paired approver when the file is read
+// (`load`): one left behind by a stop between the two files' writes, or by a removal
+// that could not be written, would count again if the mark came back.
 //
 // An assertion answers a challenge the server issued for one device and one purpose
 // ("stop:<row id>"), used once, for 2 minutes. It must say the user was verified (UV),
@@ -119,19 +127,40 @@ export function attestedProblem(authData, credentialId, spkiDer) {
 
 export function createStepUp({ path, now = () => Date.now(), onEvent = () => {}, rpName = 'JarvisOS' }) {
   let creds = [];            // { deviceId, credId, spki, rpId, signCount, createdAt, confirmedBy }
-  let pending = null;        // { deviceId, deviceName, challenge, rpId, origin, at, cred, code, attempts, id, asked, until }
+  let aside = [];            // rows on file that count for nothing, kept there: the device list could not be read (load)
+  let pending = null;        // { deviceId, deviceName, challenge, rpId, origin, at, cred, code, attempts, id, asked, until, gone }
   const challenges = new Map(); // challenge -> { deviceId, purpose, rpId, origin, at }
   const alertedAt = new Map();  // device id -> when its last passkey-pending alert went
   let queue = Promise.resolve();
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
-  const persist = () => writeJson(path, creds);
+  // The file is the passkeys that count plus the rows set aside, whatever `list` is to count.
+  const write = list => writeJson(path, [...list, ...aside]);
+  const persist = () => write(creds);
 
-  async function load() {
+  // Read the file. `isApprover(id)` says whether a device is a paired approver now: a
+  // row for any other device counts for nothing from here on, even if its mark comes
+  // back (Ultron's 12-09 low; a passkey belongs only to an approver, and goes with the
+  // mark). `devicesRead` says whether the device list those answers come from was really
+  // read. When it was, such rows are taken out of the file too, here, so the next start
+  // does not find them beside a mark that returned. When it was not (the file missing,
+  // unreadable or not a list), every device looks unpaired: the rows still count for
+  // nothing, but they stay in the file, set aside and written back with every save, for
+  // the start that reads the devices again. Answers how many count, how many were
+  // ignored, and whether those stay on file (`kept`) or could not be taken out
+  // (`failed`, an error's code: the next save or start takes them out). With no
+  // `isApprover` every row counts, as it always did (a test's own store).
+  async function load({ isApprover = null, devicesRead = false } = {}) {
+    let rows;
     try {
       const raw = JSON.parse(await readFile(path, 'utf8'));
-      creds = Array.isArray(raw) ? raw.filter(c => isObject(c) && typeof c.deviceId === 'string' && typeof c.credId === 'string' && typeof c.spki === 'string' && typeof c.rpId === 'string') : [];
-    } catch { creds = []; }
-    return creds.length;
+      rows = Array.isArray(raw) ? raw.filter(c => isObject(c) && typeof c.deviceId === 'string' && typeof c.credId === 'string' && typeof c.spki === 'string' && typeof c.rpId === 'string') : [];
+    } catch { rows = []; }
+    creds = typeof isApprover === 'function' ? rows.filter(c => isApprover(c.deviceId) === true) : rows;
+    const stale = rows.filter(c => !creds.includes(c));
+    aside = devicesRead === true ? [] : stale;
+    let failed = null;
+    if (stale.length > aside.length) { try { await persist(); } catch (err) { failed = String(err?.code ?? err?.name ?? 'error'); } }
+    return { count: creds.length, ignored: stale.length, kept: aside.length > 0, failed };
   }
   const credOf = deviceId => creds.find(c => c.deviceId === deviceId) ?? null;
   const has = deviceId => credOf(deviceId) !== null;
@@ -156,7 +185,7 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
     if (p && p.cred) return { ok: false, status: 409, error: `a Face ID set-up from this device is waiting for ${waitsAt(p)}` };
     const rpId = new URL(origin).hostname;
     const challenge = randomBytes(32).toString('base64url');
-    pending = { deviceId: device.id, deviceName: device.name, challenge, rpId, origin, at, cred: null, code: null, attempts: 0, id: null, asked: false, until: null };
+    pending = { deviceId: device.id, deviceName: device.name, challenge, rpId, origin, at, cred: null, code: null, attempts: 0, id: null, asked: false, until: null, gone: null };
     return {
       ok: true,
       options: {
@@ -198,11 +227,15 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
 
   // A made passkey handed to an ask (lib/machine-asks.mjs): it now waits for Face ID on
   // a holder until `until`, the ask's own end, and the machine's code confirms it no more.
-  function handOver(reg, until) {
+  // `gone()` is the ask's to hear, once, if the set-up is dropped from under it (its
+  // device revoked, or its approver mark off: `forget`): the ask ends then, not at its
+  // next answer (Ultron's 12-09 low).
+  function handOver(reg, until, gone = null) {
     const p = live(now());
     if (!p || !p.cred || typeof reg !== 'string' || p.id !== reg || !Number.isFinite(until)) return false;
     p.asked = true;
     p.until = until;
+    p.gone = gone;
     return true;
   }
   // Its ask ended without a confirm (refused, timed out, could not open): the set-up
@@ -239,13 +272,19 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
       }
       // The device must still be an approver now, not only when it asked.
       if (!isApprover(p.deviceId)) { pending = null; return { ok: false, status: 403, error: 'that device is no longer a paired approver' }; }
-      creds = creds.filter(c => c.deviceId !== p.deviceId);
-      creds.push({ ...p.cred, confirmedBy: by });
-      pending = null;
-      await persist();
-      onEvent({ kind: 'passkey-added', device: { id: p.deviceId, name: p.deviceName }, by });
+      await count(p, by);
       return { ok: true, name: p.deviceName };
     });
+  }
+  // A confirmed set-up's passkey counts, in place of any the device had: on disk first,
+  // then in memory. A write that fails throws with nothing changed; the set-up still
+  // waits (the Mac's code can be tried again; an ask that fails drops it, `abandon`).
+  async function count(p, by) {
+    const next = [...creds.filter(c => c.deviceId !== p.deviceId), { ...p.cred, confirmedBy: by }];
+    await write(next);
+    creds = next;
+    if (pending === p) pending = null;
+    onEvent({ kind: 'passkey-added', device: { id: p.deviceId, name: p.deviceName }, by });
   }
 
   // Step 3 for every later passkey: the set-up `reg` names counts now. The caller is an
@@ -257,11 +296,7 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
       const p = live(now());
       if (!p || !p.cred || typeof reg !== 'string' || p.id !== reg) return { ok: false, status: 404, error: 'that Face ID set-up is no longer waiting' };
       if (isApprover(p.deviceId) !== true) { pending = null; return { ok: false, status: 403, error: 'that device is no longer a paired approver' }; }
-      creds = creds.filter(c => c.deviceId !== p.deviceId);
-      creds.push({ ...p.cred, confirmedBy: by });
-      pending = null;
-      await persist();
-      onEvent({ kind: 'passkey-added', device: { id: p.deviceId, name: p.deviceName }, by });
+      await count(p, by);
       return { ok: true, name: p.deviceName };
     });
   }
@@ -316,10 +351,17 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
     });
   }
 
-  // A revoked device's passkey goes, and any set-up it had waiting.
+  // A revoked device's passkey goes, and any set-up it had waiting; an ask that was
+  // waiting on that set-up hears it (`handOver`). Memory first here, unlike a passkey
+  // that starts to count: taking one away must hold even when the write fails (`load`
+  // then drops the row the file kept).
   function forget(deviceId) {
     return serial(async () => {
-      if (pending?.deviceId === deviceId) pending = null;
+      if (pending?.deviceId === deviceId) {
+        const { gone } = pending;
+        pending = null;
+        try { gone?.(); } catch { /* the ask's own trouble */ }
+      }
       for (const [k, v] of challenges) if (v.deviceId === deviceId) challenges.delete(k);
       const before = creds.length;
       creds = creds.filter(c => c.deviceId !== deviceId);
@@ -338,6 +380,17 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   // are told apart (board b8853fae; `chat-pair --devices` lists the whole ids).
   const pendingInfo = () => { const p = live(now()); return p && p.cred ? { name: p.deviceName, id: String(p.deviceId).slice(0, 6), at: p.at, expiresAt: untilOf(p), how: p.asked ? 'ask' : 'code' } : null; };
   return { load, has, registerOptions, register, handOver, abandon, confirm, confirmMade, challenge, verifyAssertion, forget, pendingFor, pendingHow, pendingInfo };
+}
+
+// The start's log line for what `load` found: how many passkeys count, and what became
+// of the rows that count for nothing. Counts only, never a device.
+export function passkeyStartLine({ count, ignored, kept, failed }) {
+  const rows = n => `${n} row${n === 1 ? '' : 's'}`;
+  const tail = ignored === 0 ? ''
+    : kept ? `; ${rows(ignored)} more on file ${ignored === 1 ? 'counts' : 'count'} for nothing and ${ignored === 1 ? 'stays' : 'stay'} there, because the device list could not be read`
+      : failed ? `; ${rows(ignored)} more for a device that is no longer a paired approver ${ignored === 1 ? 'counts' : 'count'} for nothing, and could not be taken out of the file (${failed}): the next save or start tries again`
+        : `; ${rows(ignored)} more for a device that is no longer a paired approver ${ignored === 1 ? 'was' : 'were'} taken out of the file`;
+  return `stop: ${count} Face ID passkey${count === 1 ? '' : 's'} on file for stops${tail}`;
 }
 
 // The device store's events that end a passkey: a revoke, and the approver mark taken

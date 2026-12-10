@@ -60,8 +60,10 @@
 // itself no longer does either from the socket's word. It opens an ask, every paired
 // device's Chat tab shows it as a card with a 4-letter check word, and it is done only
 // when an approver device confirms it with Face ID (server/lib/machine-asks.mjs). This
-// tool prints the check word, waits (5 minutes at most; Ctrl-C, a closed terminal or a
-// kill cancels the ask), and then prints the result. While no approver has Face ID set
+// tool prints the check word, waits (5 minutes at most; Ctrl-C, Ctrl-\, a closed
+// terminal or a kill cancels the ask, from before the call that opens it), and then
+// prints the result. If the card before this one was refused a little earlier, it says
+// so first; for 30 s after a refusal nothing new is asked at all. While no approver has Face ID set
 // up, `approver … on` still works directly (the first approver), and `shortcut-code` is
 // refused. `approver <device> off` waits the same way when that device is the last one
 // with Face ID (boards 0a4fdfbb, 5cf02159).
@@ -132,29 +134,62 @@ const call = (method, path, body) => new Promise((resolve, reject) => {
 // A 202 from the server: what was asked waits for Face ID on an approver device
 // (server/lib/machine-asks.mjs). Says what the card must show, then asks for the outcome
 // with the ticket this call alone was given, until it ends. Ctrl-C takes the card away,
-// and so do a closed terminal (SIGHUP) and a kill (SIGTERM): a card nobody waits for is
-// never left for a thumb (Ultron's 12-08 L7).
+// and so do Ctrl-\ (SIGQUIT), a closed terminal (SIGHUP) and a kill (SIGTERM): a card
+// nobody waits for is never left for a thumb (Ultron's 12-08 L7).
 const ASK_POLL_MS = 1000;
-const CANCEL_SIGNALS = Object.freeze({ SIGINT: 130, SIGHUP: 129, SIGTERM: 143 });
+const CANCEL_SIGNALS = Object.freeze({ SIGINT: 130, SIGHUP: 129, SIGTERM: 143, SIGQUIT: 131 });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const plain = v => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
+// The signals are caught before the call that may open an ask goes out, not once its
+// answer is back (Ultron's 12-09 low): a signal in between used to end this tool with
+// the card left waiting its 5 minutes. `asked` is the ask this run opened, once the
+// server said so; `stopCode` the exit code of a signal that came.
+let asked = null;
+let stopCode = null;
+const cancelAndExit = code => call('POST', '/admin/ask/cancel', asked).catch(() => {}).finally(() => { try { console.error('cancelled: nothing was done'); } catch { /* no terminal left */ } process.exit(code); });
+function catchSignals() {
+  // The terminal may be gone by then (SIGHUP): the cancel still goes, the words may not.
+  process.stderr.on('error', () => {});
+  for (const [signal, code] of Object.entries(CANCEL_SIGNALS)) {
+    process.on(signal, () => {
+      // A second signal leaves at once.
+      if (stopCode !== null) process.exit(code);
+      stopCode = code;
+      if (asked) cancelAndExit(code);
+      // No answer yet: `opening` cancels what the call opened the moment it says so.
+      else { try { console.error('stopping: waiting for the server\'s answer, to cancel what it may have asked (again to leave now)'); } catch { /* no terminal left */ } }
+    });
+  }
+}
+// A call that may open an ask (202 with the ask and its ticket). Answers like `call`.
+async function opening(method, path, body) {
+  catchSignals();
+  const r = await call(method, path, body);
+  if (r.status === 202) {
+    asked = { id: r.body.ask.id, ticket: r.body.ticket };
+    // The signal came while the call was out: the card it opened goes at once.
+    if (stopCode !== null) await cancelAndExit(stopCode);
+  }
+  return r;
+}
+// How the card before this one ended, when the server says it (`ask.after`): a refusal
+// just before an ask is how a swapped card would look from here.
+function afterWords(after) {
+  if (after === null || typeof after !== 'object' || !Number.isFinite(after.ago)) return null;
+  const ago = after.ago < 90e3 ? `${Math.round(after.ago / 1000)} s` : `${Math.round(after.ago / 60e3)} minutes`;
+  if (after.outcome === 'refused') return `Note: the last card was refused on ${plain(after.by)} ${ago} ago. If that was not you, something else answered it.`;
+  if (after.outcome === 'withdrawn') return `Note: the last card was taken back ${ago} ago, because ${plain(after.by)} was revoked or lost its approver mark.`;
+  return null;
+}
 // A device as the card names it: its name, and its id's first 6 characters (the card
 // shows the same, so two devices of one name are told apart).
 const deviceWords = d => `"${plain(d?.name ?? '?')}"${typeof d?.id === 'string' && /^[0-9a-f]{6,16}$/.test(d.id) ? ` (id ${d.id.slice(0, 6)}…)` : ''}`;
 async function waitForAsk(body, what) {
   const { ask, ticket } = body;
   const on = Array.isArray(ask.confirmOn) && ask.confirmOn.length ? ask.confirmOn.map(plain).join(' or ') : 'an approver device';
-  let stopping = false;
-  // The terminal may be gone by then (SIGHUP): the cancel still goes, the words may not.
-  process.stderr.on('error', () => {});
-  for (const [signal, code] of Object.entries(CANCEL_SIGNALS)) {
-    process.on(signal, () => {
-      if (stopping) process.exit(code);
-      stopping = true;
-      call('POST', '/admin/ask/cancel', { id: ask.id, ticket }).catch(() => {}).finally(() => { try { console.error('cancelled: nothing was done'); } catch { /* no terminal left */ } process.exit(code); });
-    });
-  }
-  // Said only once the signals are caught: a Ctrl-C the moment the words show still cancels.
+  const note = afterWords(ask.after);
+  if (note) console.error(note);
+  // Said only once the signals are caught (`opening`): a Ctrl-C the moment the words show still cancels.
   console.error(`Waiting for Face ID: open JarvisOS on ${on} (the Chat tab shows a card).`);
   console.error(`The card must say: ${what}, with the check word ${ask.check}.`);
   console.error(`Confirm it there by ${new Date(ask.expiresAt).toISOString()} (5 minutes). Ctrl-C here cancels it.`);
@@ -187,8 +222,9 @@ try {
     if (body.keys.length === 0) console.log('no Shortcut keys');
     if (body.waiting) console.log(`a code is waiting for its Shortcut (${body.waiting.name}) until ${new Date(body.waiting.expiresAt).toISOString()}`);
   } else if (arg === 'shortcut-code') {
-    const { status, body } = await call('POST', '/admin/shortcut/code', { name: process.argv[3] });
-    if (status !== 200 && status !== 202) { console.error(status === 404 && body.error === 'not found' ? 'Shortcut keys are off on this server (config chat.shortcuts)' : body.error ?? `HTTP ${status}`); process.exit(1); }
+    const { status, body } = await opening('POST', '/admin/shortcut/code', { name: process.argv[3] });
+    // A refusal can name a device (who refused the last card, whose share is used up): printed plain.
+    if (status !== 200 && status !== 202) { console.error(status === 404 && body.error === 'not found' ? 'Shortcut keys are off on this server (config chat.shortcuts)' : plain(body.error ?? `HTTP ${status}`)); process.exit(1); }
     // 202: the code is made only once an approver device confirms with Face ID. (200 is an older server.)
     const made = status === 202 ? (await waitForAsk(body, `make a code for the Shortcut key "${plain(body.name)}"`)).result : body;
     console.log(`${made.code}  the code for the Shortcut key ${made.name}: enter it in the Setup Shortcut within 10 minutes`);
@@ -215,8 +251,8 @@ try {
     console.log(`confirmed: ${body.name} can now stop the lead's background agents with Face ID`);
   } else if (arg === 'approver') {
     const on = process.argv[4] === 'on';
-    const { status, body } = await call('POST', '/admin/approver', { device: process.argv[3], on });
-    if (status !== 200 && status !== 202) { console.error(body.error ?? `HTTP ${status}`); process.exit(1); }
+    const { status, body } = await opening('POST', '/admin/approver', { device: process.argv[3], on });
+    if (status !== 200 && status !== 202) { console.error(plain(body.error ?? `HTTP ${status}`)); process.exit(1); }
     // 202: an approver device has Face ID, so the mark waits for it there (`on`); or this
     // is the last device that has it, and its own Face ID confirms the `off`.
     const which = deviceWords(body.device ?? { name: process.argv[3] });

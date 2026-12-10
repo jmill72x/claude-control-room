@@ -301,7 +301,8 @@ function Thread({ chat, now, lead, onSettings }) {
         <div className="o-chat-bottom">
           {(cards.length > 0 || askShown) && (
             <div className="o-chat-cards" role="region" aria-label="Requests waiting for you">
-              {askShown && <MachineAskCard ask={machineAsk} approver={approvalContext.approver} deviceId={chat.device?.id ?? null} elapsed={askElapsed} />}
+              {/* Keyed by the ask: a new ask is a new card, with none of the last one's state (MachineAsk.jsx). */}
+              {askShown && <MachineAskCard key={machineAsk.id} ask={machineAsk} approver={approvalContext.approver} deviceId={chat.device?.id ?? null} elapsed={askElapsed} />}
               {cards.map(p => <PermissionCard key={p.requestId} p={p} chat={chat} now={now} />)}
             </div>
           )}

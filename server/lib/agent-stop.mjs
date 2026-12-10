@@ -100,9 +100,9 @@ export function createAgentStop({ stepUp, liveRuns, socket, store, asks = null, 
     }
     if (req.method === 'POST' && path === '/api/stepup/register/options') {
       const { device, origin } = gate(req, ctx);
-      // With a holder, the made passkey will need an ask, and only one waits at a time:
-      // said here, before this device's Face ID sheet, not after. (With no holder no ask
-      // can be waiting.)
+      // With a holder, the made passkey will need an ask, and only one waits at a time,
+      // none for a moment after a refusal: said here, before this device's Face ID sheet,
+      // not after. (With no holder no ask can be waiting.)
       const taken = asks ? asks.busy() : null;
       if (taken) throw new HttpError(taken.status, taken.error);
       const r = stepUp.registerOptions(device, origin);
@@ -130,7 +130,8 @@ export function createAgentStop({ stepUp, liveRuns, socket, store, asks = null, 
           log(`stop: a Face ID set-up from ${device.name} could not be asked for (${a.error})`);
           throw new HttpError(a.status, a.error);
         }
-        stepUp.handOver(r.reg, a.expiresAt);
+        // Dropped from under its ask (this device revoked, or its mark off): the ask goes with it.
+        stepUp.handOver(r.reg, a.expiresAt, () => { asks.withdraw(a.id); });
         log(`stop: ${device.name} made a Face ID passkey; waiting for Face ID on a device that has it`);
         return json(res, 200, { ask: { id: a.id, check: a.check, confirmOn: a.confirmOn }, expiresAt: a.expiresAt }, NO_STORE);
       }

@@ -4,9 +4,15 @@
 // last device with Face ID). It sits with the permission cards in the Chat tab, on every
 // paired device. Confirm, which opens Face ID, is offered only on a device that holds a
 // passkey; any approver device may refuse. The words are in src/lib/orbit/machine-ask.js.
-import { useState } from 'react';
+//
+// One card is one ask: Chat.jsx keys it by the ask's id, so a new ask is a new
+// component with nothing of the last one's (no error left showing, no button mid-tap),
+// and its Confirm can't be tapped for ASK_ARM_MS after it appears. A thumb on its way
+// to one card never lands on the next (Ultron's 12-09 M1). Refuse is live at once:
+// refusing the wrong card does nothing.
+import { useEffect, useState } from 'react';
 import { confirmAsk, refuseAsk } from './machineAskApi.js';
-import { askCard } from '../lib/orbit/machine-ask.js';
+import { askCard, ASK_ARM_MS } from '../lib/orbit/machine-ask.js';
 import { faceIdError } from '../lib/orbit/stop.js';
 
 export function MachineAskCard({ ask, approver, deviceId, elapsed }) {
@@ -15,6 +21,12 @@ export function MachineAskCard({ ask, approver, deviceId, elapsed }) {
   // The ask answered or put away on this page: { id, how }. The server's next status
   // drops it for every device; until then this page shows what was sent, not the buttons.
   const [answered, setAnswered] = useState(null);
+  // Confirm waits a moment after the card appears.
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setArmed(true), ASK_ARM_MS);
+    return () => clearTimeout(t);
+  }, []);
   const card = askCard(ask, { elapsed, approver, deviceId });
   if (!card) return null;
   const done = answered?.id === card.id ? answered.how : null;
@@ -38,6 +50,7 @@ export function MachineAskCard({ ask, approver, deviceId, elapsed }) {
         <span className="o-chat-label">{card.heading}</span>
         <span className="o-chat-sub">{card.left}</span>
       </div>
+      {card.after && <p className="o-chat-card-why" role="note">{card.after}</p>}
       <h3 className="o-chat-card-tool">{card.title}</h3>
       <p className="o-chat-card-desc">{card.detail}</p>
       {card.subject && (
@@ -56,7 +69,7 @@ export function MachineAskCard({ ask, approver, deviceId, elapsed }) {
       {!done && card.canRefuse && (
         <div className="o-chat-card-actions">
           <button type="button" className="o-cbtn o-cbtn-deny" disabled={busy !== null} onClick={() => act('refuse')}>{busy === 'refuse' ? 'Refusing…' : 'Refuse'}</button>
-          {card.canConfirm && <button type="button" className="o-cbtn o-cbtn-allow" disabled={busy !== null} onClick={() => act('confirm')}>{busy === 'confirm' ? 'Waiting for Face ID…' : 'Confirm with Face ID'}</button>}
+          {card.canConfirm && <button type="button" className="o-cbtn o-cbtn-allow" disabled={busy !== null || !armed} onClick={() => act('confirm')}>{busy === 'confirm' ? 'Waiting for Face ID…' : 'Confirm with Face ID'}</button>}
         </div>
       )}
       {error && <p className="o-chat-card-error" role="alert">Couldn't answer: {error}</p>}

@@ -80,7 +80,7 @@ import { buildAgentWork, agentHours } from './lib/agent-work.mjs';
 import { readOtelConfig, createOtelStore, createOtelReceiver, buildOtelPanel, createCheckLog } from './lib/otel.mjs';
 import { buildLiveAgents, endedThreads, runIds } from './lib/live-agents.mjs';
 import { pathIds, newSalt, unreadLine } from './lib/path-id.mjs';
-import { createStepUp, deviceEvent } from './lib/stepup.mjs';
+import { createStepUp, deviceEvent, passkeyStartLine } from './lib/stepup.mjs';
 import { createMachineAsks } from './lib/machine-asks.mjs';
 import { createAgentStop } from './lib/agent-stop.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
@@ -805,8 +805,11 @@ if (chatSettings.on && socketsReady) {
     }
   });
   await chatDevices.load();
-  const passkeys = await stepUp.load();
-  console.log(`stop: ${passkeys} Face ID passkey${passkeys === 1 ? '' : 's'} on file for stops`);
+  // A passkey counts only for a device that is a paired approver as the files are read;
+  // a row for any other is taken out of the file, unless the device list itself could
+  // not be read (lib/stepup.mjs, load).
+  const passkeys = await stepUp.load({ isApprover: id => chatDevices.list().some(d => d.id === id && !d.revokedAt && d.approver === true), devicesRead: chatDevices.wasRead() });
+  console.log(passkeyStartLine(passkeys));
   // What the admin socket may only ask for (lib/machine-asks.mjs, board 14c24c04): the
   // approver mark and a Shortcut code wait for Face ID on an approver device, and so do
   // a passkey once any device holds one and the last holder's off or revoke (boards

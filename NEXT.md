@@ -8768,7 +8768,7 @@ the terminal's check word; Refuse ends it with nothing made; again with Confirm,
 and the code prints (revoke or let it lapse). Safari's Face ID sheet for this purpose is
 unverified (headless Chrome with a virtual authenticator only).
 
-## 88. No way into "nobody has Face ID" without Face ID: a later passkey, and the last holder's off or revoke, are asks (boards 0a4fdfbb and 5cf02159, Ultron's two 12-08 mediums on §87; lows L5, L7-L11 of board 66782e2b; staged 2026-12-09 on `jos/passkey-asks-1209`, off main f495b8a)
+## 88. No way into "nobody has Face ID" without Face ID: a later passkey, and the last holder's off or revoke, are asks (boards 0a4fdfbb and 5cf02159, Ultron's two 12-08 mediums on §87; lows L5, L7-L11 of board 66782e2b; merged as main 6f9e92d, Ultron GO; built on `jos/passkey-asks-1209`; live since the 2026-12-09 19:13Z start, read in the log; his M1 and lows on it are §89)
 
 **The two holes (Ultron's read of §87).** §87 made the admin socket ask for Face ID once a
 device holds a passkey, and left the socket its old reach while nobody does. Two ways led
@@ -8865,7 +8865,8 @@ brief). An approver device that holds no passkey can still Allow from its cookie
 board). With this change such a cookie can no longer give that device, or any device, a
 passkey without Face ID on a holder.
 A paired page that is no approver can open a `revoke` ask for the last holder and so hold
-the slot (L6's kind). The typed check word (L5's stronger form).
+the slot (L6's kind; §89 gives it one ask in 10 minutes). The typed check word (L5's
+stronger form; still Jeff's pick, board 77b7180a).
 
 **Files.** `server/lib/stepup.mjs`, `machine-asks.mjs`, `agent-stop.mjs`,
 `chat-routes.mjs`, `chat-events.mjs`, `chat-alert-limit.mjs`, `jarvis-recover.mjs` (the
@@ -8922,3 +8923,153 @@ Face ID sets it up (Restart Jarvis or Stop, Set up Face ID), its sheet shows a c
 and a device that has Face ID shows "<device> asks" with the same word; Confirm with
 Face ID there. Safari's Face ID sheets for these are unverified (headless Chrome with
 virtual authenticators only).
+
+## 89. A card is never swapped under a thumb: the wait after a refusal, a new card per ask, Confirm's delay; and Ultron's five lows on §88 (his 12-09 M1 and lows 3-6 and 8 on main 6f9e92d, board 66782e2b; staged 2026-12-09 on `jos/ask-swap-1209`, off main 6f9e92d)
+
+**The hole (Ultron's M1 on §88).** Refuse takes only an approver device's cookie, no Face
+ID, and a new ask could open the instant the slot was free. The page drew the new ask in
+the same component, buttons live, the old card's error still showing. So a process that
+holds the cookie of an approver device (a browser on the Mac itself, say) could refuse
+Jeff's real ask and open its own in the same moment, "Let <that device> set up Face ID?"
+with a passkey it made. Jeff sees "that ask is no longer waiting" and taps again, on the other
+card. Only the check word and the device name differ. The prize since §88 is a passkey
+that confirms everything.
+
+**What changed (the interim fixes Ultron listed; the typed check word is Jeff's open pick
+and is not built).**
+1. **Nothing new is asked for 30 s after a refusal** (`ASK_REFUSED_WAIT_MS`,
+   `lib/machine-asks.mjs`, `busy`). Every way to open an ask answers 429 with who refused
+   the last card and how many seconds are left; a Face ID set-up hears it at its first
+   step, before the device makes a passkey. What needs no ask is done as ever (the revoke
+   or mark-off of a device that is not the last holder). A cancel by the asker, a timeout
+   and a confirm start no wait.
+2. **The next card says how the last one ended.** An ask opened within 10 minutes of a
+   refusal carries `after: { outcome, by, ago }` (in the status's `machineAsk`, and in the
+   202 the terminal's caller gets). The card says, above what it asks: "The last card was
+   refused on <device> 40 s ago. If you did not refuse it, something else did: read this
+   one with care, and refuse it unless it is what you just asked for." `bin/chat-pair`
+   prints "Note: the last card was refused on <device> 40 s ago. If that was not you,
+   something else answered it." before it waits. The note is kept with the ask, so the
+   card says the same from its first moment to its last.
+3. **A new ask is a new card.** `Chat.jsx` keys the card by the ask's id, so React makes
+   a new component: no error left from the last card, no button mid-tap.
+4. **Confirm waits 2.5 s after a card appears** (`ASK_ARM_MS`, `MachineAsk.jsx`). Refuse
+   is live at once: refusing the wrong card does nothing.
+
+**The lows (board 66782e2b; his numbers 3-6 and 8).**
+- **3, each opener's share.** Of the 6 asks in 10 minutes, at most 3 from one opener: the
+  admin socket is one opener, each paired device's page another. A page whose device is
+  no approver gets 1 (its only ask is the last holder's revoke, and it can refuse
+  nothing), so it holds the slot for 5 minutes in 10 at most and never uses the others'
+  room. The refusal says who and how many ("Watch asked for Face ID once in 10 minutes,
+  all one device may; wait a little, or ask from an approver device").
+- **4, `bin/chat-pair`'s signals.** The handlers are set before the call that may open an
+  ask (`opening`), not after its 202. A signal that comes while the server has not
+  answered prints "stopping: waiting for the server's answer …" and cancels the card the
+  moment the answer says one opened; a second signal leaves at once. SIGQUIT (Ctrl-\) is
+  caught too, exit 131.
+- **5, an ask outlives its set-up.** `stepUp.handOver(reg, until, gone)` keeps a callback;
+  `forget` (a revoke, or the mark off) calls it, and the set-up route passes
+  `asks.withdraw(id)`. The ask ends `withdrawn` at once ("was taken back: the device it
+  was for is no longer a paired approver"), the card goes, and the slot waits 30 s as
+  after a refusal, because this is a second way for a cookie to end someone's card (it
+  may revoke any device that is not the last holder).
+- **6, write first.** `confirm` and `confirmMade` build the new list, write it, and only
+  then swap it in and drop the set-up (`count`). A write that fails throws with nothing
+  changed: the Mac's code can be tried again; an ask ends "failed" and drops the set-up.
+  `forget` and the sign counter stay memory-first on purpose: taking a passkey away, or
+  moving a counter up, must hold even when the write fails.
+- **8, rows that count for nothing.** `stepUp.load({ isApprover, devicesRead })`: a row
+  counts only for a device that is a paired approver as the file is read. With a device
+  list that was read (`chatDevices.wasRead()`: the file parsed as a list), the other rows
+  are taken out of `passkeys.json` at the load, so a later start can't find them beside a
+  mark that returned (ignoring them in memory alone would not hold across two starts).
+  With a device list that could not be read (missing, not JSON, no list) every device
+  looks unpaired: no row counts, and none leaves the file, at the load or at any later
+  save (they are set aside and written back). The start line says what it did, in counts.
+
+**Choices to defend.**
+- **The wait is on the slot, not on the refuser.** Whoever asks next, the card that
+  follows a refusal comes 30 s later and says so. A wait per opener would let the socket
+  and a cookie take turns.
+- **A taking back starts the wait too**, and says which device went.
+- **The note lasts 10 minutes and travels with the ask**, not with the clock: a card
+  never changes its words while it shows.
+- **Refuse is not delayed and needs no Face ID**, as before (§87): saying no must stay
+  easy. So a cookie on an approver device can still refuse every ask; that is said in the
+  README's "does not close".
+- **Tiered shares, not one number.** One share for all would either pinch the terminal
+  (two asks is a new phone's whole set-up) or let a device that can refuse nothing hold
+  the slot back to back.
+- **The page's state is not keyed by hand as well as by `key`.** One mechanism, pinned by
+  a source test and driven in the headless check; a second would be dead code.
+- **The break-glass keeps its by-hand step in the README**, and the start now does it
+  too: a revoked device's passkey row is taken out at the next start.
+
+**Not closed (for Ultron's judgement).** After the 30 s anyone may open the next ask, so
+a card can still follow a refused one; it then carries the note, is a new card, and
+its Confirm waits, but only reading it tells it from the expected one, since the check
+word is on the card (the typed word, board 77b7180a, Jeff's pick). Removing a holder
+that is not the last one still takes no Face ID (his M2, board 42278d8f, Jeff's pick).
+`devices.json` and `passkeys.json` still load as empty when unreadable (his third
+medium); the passkey rows now survive an unreadable device list, which is the half of it
+this brief asked for. The wait, the note and the shares are kept in memory, so a restart
+of the service clears them (whoever can restart it runs as this user: the third medium's
+ground again). An approver-on ask for a device that is revoked while it waits
+keeps its card until refused or timed out, and its confirm fails (only the set-up's ask
+is taken back).
+
+**Files.** `server/lib/machine-asks.mjs`, `stepup.mjs`, `agent-stop.mjs`,
+`chat-devices.mjs` (`wasRead`), `chat-routes.mjs`, `shortcut-routes.mjs` (`askFields`),
+`chat-events.mjs`, `server.mjs` (the passkey load and its start line), `bin/chat-pair`;
+page: `web/src/lib/orbit/machine-ask.js`, `web/src/orbit/MachineAsk.jsx`, `Chat.jsx`.
+Tests: `server/test/passkey-asks.test.mjs`, `machine-asks.test.mjs`,
+`web/test/orbit-machine-ask.test.js`. README: "What the admin socket does alone, and
+what it only asks", and the break-glass.
+
+**Checked (2026-12-09).** Server 2,493 of 2,493 (10 new tests, in
+`passkey-asks.test.mjs`; 2,483 before) in local time, `TZ=Asia/Tokyo` and under umask
+077; web 449 of 449 (2 new; 447 before) in both time zones; `oxlint` on the touched
+files: nothing new (five warnings that main has too); `vite build` to a scratch folder
+(the live `web/dist` did not move). Mutation check in scratch copies: 103 mutants; 102
+caught in the end, and one showed a copy that changed nothing, which is gone. The first
+pass left five: that copy, a constant the test imported (its value is pinned now), and
+three missing asserts, since written (a store read twice, "read" said by anything but
+`true`, the Shortcut code's 202). A headless pass, 38 checks, all passed: Chrome through
+playwright-core, a scratch https server with the real chat, set-up and admin routes on a
+scratch socket and a clock the check moves on for the asks, three devices each with its
+own virtual authenticator, and the real `bin/chat-pair` against that scratch socket. It
+covered: Confirm off as a card appears and on 2 to 3.6 s later, Refuse live at once; the
+swap as Ultron found it, with the phone's page in the background while an approver
+device with no passkey refuses the real ask and starts a set-up of its own: the 429 from
+the page, from the Restart sheet and at the terminal, nothing opened; after the wait the
+other ask on the returning phone as a new card (a new node, none of the old card's "no
+longer waiting" error, Confirm off again), with the note above what it asks; the note at
+820 px with no buttons and at 1440 px dark with Refuse alone; the terminal's Note line
+and the card that follows it; a set-up taken back the moment its device's mark goes off,
+and the wait after it; SIGQUIT; no sideways scroll, buttons at least 44 px, no policy
+violation or page error. The same check against the page built without the `key` failed
+4 checks (the old node, the old error, Confirm live), and without Confirm's delay 5, so
+it sees both. The channel's e2e (Jarvis's repo), from a scratch copy with the 12-08
+patch: 19 of 21 against an export of this branch, the same two (19 and 20) that fail on
+main. **Not checked:** anything live; Safari and a real Face ID sheet (the delay is a
+timer and a `disabled` button, the note a paragraph); `chat-pair` at a real terminal by a
+person; `server.mjs` started as a whole (its changed lines are pinned by a source test);
+a real failed write to `passkeys.json` on the service's own disk (tests make a folder
+read-only).
+
+**Go-live (after C&P).** One Control Room restart with no agent runs going, and a web
+build (`npm --prefix web run build`), in either order: the old page against the new
+server ignores `after` and shows its card as before (no note, no delay), and the new
+page against the old server finds no `after` and says nothing. `bin/chat-pair` changes
+at the merge, and works against the old server (a 202 is a 202). Nothing in config. The
+start then logs `stop: N Face ID passkeys on file for stops`, with a tail only if a row
+was ignored. Then open JarvisOS on each device so it loads the new page (a page from
+before draws the card with Confirm live at once).
+
+**Jeff's checks after go-live (a device and a terminal; not checked here).** Nothing
+needs doing. To see it: `bin/chat-pair shortcut-code Test` at the Mac, then on the phone
+the card's Confirm is grey for about two seconds; Refuse it; the same command again
+within 30 s answers "the last card was refused on <phone> … Try again in N s"; after
+that it opens, the terminal prints the Note line, and the card says who refused the
+last one. Ctrl-C ends it. Safari is unverified (headless Chrome only).

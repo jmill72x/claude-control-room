@@ -76,7 +76,7 @@ export function machineAskWords(event) {
 }
 // Who asked: a paired device's page (`from`, its name), else this Mac's admin socket.
 const askerWords = event => (typeof event?.from === 'string' && event.from ? `${event.from} (its page)` : 'this Mac (chat-pair on its admin socket)');
-const ASK_OUTCOMES = Object.freeze({ done: 'was confirmed with Face ID', refused: 'was refused', expired: 'timed out unanswered', cancelled: 'was cancelled at the Mac', failed: 'was confirmed with Face ID but could not be done' });
+const ASK_OUTCOMES = Object.freeze({ done: 'was confirmed with Face ID', refused: 'was refused', expired: 'timed out unanswered', cancelled: 'was cancelled at the Mac', failed: 'was confirmed with Face ID but could not be done', withdrawn: 'was taken back: the device it was for is no longer a paired approver' });
 const MACHINE_REFUSED = Object.freeze({
   pairing: 'tried to approve a pairing code and was refused: a device is already paired, so a new one is approved from a paired device\'s page',
   'shortcut-code': 'asked for a Shortcut code and was refused: no approver device has Face ID set up to confirm it',

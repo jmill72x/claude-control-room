@@ -1,6 +1,6 @@
 // What waits for an approver's Face ID (server/lib/machine-asks.mjs; boards 14c24c04,
 // 0a4fdfbb, 5cf02159): the card's words, from the typed fields every chat status carries
-// as `machineAsk` ({ id, kind, check, left, device, deviceId, name, from, holders }).
+// as `machineAsk` ({ id, kind, check, left, device, deviceId, name, from, holders, after }).
 //
 // Two things can ask. The Mac mini's admin socket, which any program running there can
 // reach: turning a device into an approver, making the code for a Shortcut key, or
@@ -8,6 +8,13 @@
 // page (`from` names it): a new or replacement Face ID passkey once a device has one,
 // or the revoke of the last device with Face ID. Each happens only when a device that
 // holds a Face ID passkey (`holders`) confirms it here.
+//
+// A card is answered by a thumb, so it must not change under one (Ultron's 12-09 M1: a
+// refusal needs no Face ID, and a program holding an approver device's cookie could
+// refuse the real card and ask for something of its own). The server opens nothing for
+// 30 s after a refusal, and says on the next card how the last one ended (`after`); the
+// page draws each ask as a new card (keyed by the ask's id, Chat.jsx) whose Confirm
+// waits ASK_ARM_MS before it can be tapped.
 // Checked by web/test/orbit-machine-ask.test.js.
 
 const ID = /^[a-f0-9]{16}$/;
@@ -31,6 +38,21 @@ export function askLeft(ms) {
 export function noteAsk(prev, ask, at) {
   if (ask === null || typeof ask !== 'object') return null;
   return prev && prev.ask === ask ? prev : { ask, at };
+}
+
+// How long a card must have been on this page before its Confirm can be tapped: a tap
+// on its way to the card before it lands on nothing.
+export const ASK_ARM_MS = 2500;
+
+// How the card before this one ended, in words, when the status says it (`after`:
+// { outcome, by, ago }); null otherwise. `ago` is the server's own count as it made the
+// status, said roughly: seconds up to a minute and a half, then minutes.
+export function askAfterWords(after) {
+  if (after === null || typeof after !== 'object' || !Number.isFinite(after.ago) || after.ago < 0) return null;
+  const ago = after.ago < 90e3 ? `${Math.max(1, Math.round(after.ago / 1000))} s` : `${Math.round(after.ago / 60e3)} minutes`;
+  if (after.outcome === 'refused') return `The last card was refused on ${shown(after.by, 'an approver device')} ${ago} ago. If you did not refuse it, something else did: read this one with care, and refuse it unless it is what you just asked for.`;
+  if (after.outcome === 'withdrawn') return `The last card was taken back ${ago} ago: ${shown(after.by, 'its device')} was revoked or lost its approver mark. Read this one with care, and refuse it unless it is what you just asked for.`;
+  return null;
 }
 
 // The devices that can confirm, as the status lists them: [{ id, name }], anything else dropped.
@@ -115,6 +137,8 @@ export function askCard(ask, { elapsed = 0, approver = false, deviceId = null } 
     checkWords: fromPage ? askCheckWordsFrom(asker) : ASK_CHECK_WORDS,
     doneWords: fromPage ? ASK_DONE_WORDS_PAGE : ASK_DONE_WORDS,
     canConfirm, canRefuse: isApprover,
+    // How the card before this one ended, when that was a refusal not long ago.
+    after: askAfterWords(ask.after ?? null),
     // Said on a device that can't confirm, in place of the Confirm button.
     why: canConfirm ? null
       : isApprover ? `This device has no Face ID set up, so it can refuse this but not confirm it. To confirm, open JarvisOS on ${where}.`

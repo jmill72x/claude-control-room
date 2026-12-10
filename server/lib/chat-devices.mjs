@@ -85,6 +85,7 @@ async function writeJson(path, value) {
 
 export function createDeviceStore({ path, now = () => Date.now(), onEvent = () => {} }) {
   let devices = [];
+  let read = false;   // whether the last load really read a list from the file
   let pending = null; // { code, name, tokenSha256, createdAt, attempts }
   let queue = Promise.resolve();
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
@@ -93,11 +94,16 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
     try {
       const raw = JSON.parse(await readFile(path, 'utf8'));
       devices = Array.isArray(raw) ? raw.filter(d => isObject(d) && typeof d.id === 'string' && typeof d.tokenSha256 === 'string') : [];
+      read = Array.isArray(raw);
     } catch {
       devices = [];
     }
     return devices.length;
   }
+  // Whether the list in memory came from the file: false for a file that is missing,
+  // unreadable or no list, where "no devices" is not knowledge. The passkey store keeps
+  // its rows on file then (lib/stepup.mjs, load).
+  const wasRead = () => read;
   const persist = () => writeJson(path, devices);
   const active = () => devices.filter(d => !d.revokedAt);
 
@@ -251,5 +257,5 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // Whether a device is still paired: what an open stream re-checks on every ping.
   const isActive = id => active().some(d => d.id === id);
 
-  return { load, authenticate, start, approve, status, revoke, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
+  return { load, wasRead, authenticate, start, approve, status, revoke, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
 }

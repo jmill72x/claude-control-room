@@ -86,7 +86,7 @@ import { isClientId, sniffType, MAX_PAGE_TEXT, ATTACHMENT_MAX_BYTES } from './ch
 import { formBoundary, parseMultipart, mediaType, MultipartError } from './multipart.mjs';
 import { PRESENCE_EVENTS } from './events.mjs';
 import { proxyAddress, readBearer, cleanKeyName, KEY_IDLE_DAYS, KEY_NAME_WORDS } from './shortcut-keys.mjs';
-import { NO_HOLDER } from './machine-asks.mjs';
+import { NO_HOLDER, askFields } from './machine-asks.mjs';
 import { oneLine } from './chat-events.mjs';
 import { isHiddenCodePoint } from './hidden-chars.mjs';
 import { REASONS } from './heic-convert.mjs';
@@ -979,7 +979,7 @@ export function createShortcutAdminRouter({ keys, killed = () => false, asks = n
           if (a.noHolder === true) onEvent({ kind: 'machine-refused', what: 'shortcut-code' });
           throw new HttpError(a.status, a.error);
         }
-        return json(res, 202, { pending: true, name, ask: { id: a.id, check: a.check, expiresAt: a.expiresAt, confirmOn: a.confirmOn }, ticket: a.ticket }, { 'Cache-Control': 'no-store' });
+        return json(res, 202, { pending: true, name, ask: askFields(a), ticket: a.ticket }, { 'Cache-Control': 'no-store' });
       }
       if (req.method === 'POST' && path === '/admin/shortcut/revoke') {
         const body = await readBody(req, SMALL_BODY_MAX);
