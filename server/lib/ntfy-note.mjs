@@ -36,6 +36,9 @@ export const NTFY = Object.freeze({
   // pairing is closed until it is put right. One title for each file.
   pairDevices: 'Paired-device list lost or unreadable',
   pairPasskeys: 'Face ID passkeys lost or unreadable',
+  // The note beside them (which files were there, whether a passkey counts) could not be
+  // written, after its tries (lib/pair-files.mjs; Ultron's 12-10 low, board 66782e2b).
+  pairNote: 'Pairing note not written',
   // An alert switch (local-alerts-off, events-off) that reads as on only because its file
   // can't be read (lib/kill-file.mjs, killSwitch; Ultron's 12-07 L5).
   killSwitch: 'Alert switch unreadable',

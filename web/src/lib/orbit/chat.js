@@ -258,7 +258,10 @@ export function permissionView(p, now = Date.now(), { approver = false, approval
   // or the card's "Why" would be empty.
   if (p.canAllow === true && approver !== true && !reasons.length) reasons.push(NOT_APPROVER);
   const canAllow = p.canAllow === true && approver === true && approvals?.mode !== 'deny' && !windowOn && reasons.length === 0;
-  return { ...p, view: 'open', state, canAllow, denyOnly: reasons };
+  // A device with no approver mark can never Allow here, so the card also says how it
+  // gets the mark (APPROVER_HOW; board 880d0333: a phone paired again showed Deny alone
+  // and nothing said why it differed from the iPad).
+  return { ...p, view: 'open', state, canAllow, denyOnly: reasons, notApprover: approver !== true };
 }
 
 // A card the server put back after a restart of the Control Room (`restored`; board
@@ -433,7 +436,29 @@ export function rememberDismissed(dismissed, requestId, now) {
   return next;
 }
 
-export const NOT_APPROVER = 'this device is not marked as one that may allow (bin/chat-pair approver, on the machine)';
+export const NOT_APPROVER = 'this device has no approver mark yet: a device starts without one when it is paired, or paired again';
+
+// How a device gets the mark (board 880d0333; README "Approvers"): the Mac asks for it
+// over its admin socket, and a device that already holds Face ID confirms the card that
+// then shows on every paired page. Nothing on the page itself can give it, so the card
+// says where. `approverCommand(name)` is that command for this device, with its name in
+// double quotes only when nothing in the name means anything to a shell there (letters,
+// digits, spaces, apostrophes, dots, underscores and hyphens, not first), else null: a
+// device's name is typed by whoever asked to pair, and a command shown on the card is
+// one that may be copied into a terminal.
+const RIGHT_QUOTE = String.fromCharCode(0x2019);
+const nameCharOk = ch => /^[\p{L}\p{N}]$/u.test(ch) || " '._-".includes(ch) || ch === RIGHT_QUOTE;
+export function approverCommand(name) {
+  if (typeof name !== 'string' || name.length === 0 || name.length > 40 || name.trim() !== name || name.startsWith('-')) return null;
+  return [...name].every(nameCharOk) ? `bin/chat-pair approver "${name}" on` : null;
+}
+export const APPROVER_HOW = Object.freeze({
+  summary: 'How to allow from this device',
+  mac: 'At the Mac mini, in a terminal in the claude-control-room folder, run:',
+  fallback: 'bin/chat-pair approver <this device\'s name> on',
+  names: 'bin/chat-pair --devices lists the names.',
+  confirm: 'A card then shows on the Chat tab of each paired device: confirm it with Face ID on one that can already allow. Allow then shows here. Nothing on this page alone gives the mark.'
+});
 
 // What a card that can only be denied here says first: where Allow is. In parity
 // (`rules: "parity"` in the status) the page offers what the relay offers, so a

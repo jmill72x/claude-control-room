@@ -9434,7 +9434,7 @@ command again: the terminal prints two `Note:` lines and the card two notes, "ca
 at the Mac mini" and "An earlier card was refused on <device>". Ctrl-C ends it. The
 closed state is not something to try on the live files.
 
-## 92. Ultron's three lows on §91: the check's NEW INSTALL, the note's passkey mark, three tries of a file that can't be read (board 66782e2b, his 12-10 read of `jos/files-closed-1210`; staged 2026-12-10 on `jos/files-lows-1210`, off main a18dcc8)
+## 92. Ultron's three lows on §91: the check's NEW INSTALL, the note's passkey mark, three tries of a file that can't be read (board 66782e2b, his 12-10 read of `jos/files-closed-1210`; merged as main 02706ff, built on `jos/files-lows-1210`; live at the next Control Room restart, with §91; the last start was 2026-12-10 03:20Z, read in the log 12-11; his second round of lows on it is §93)
 
 Ultron's GO on §91 came with five lows. Three are built here; one is recorded; one
 is folded into Jeff's open pick on removing a holder (42278d8f) and is not built.
@@ -9622,3 +9622,158 @@ To go back: revert the commit and restart; the older code ignores the extra key.
 
 **Jeff's checks after go-live.** Nothing needs doing. The closed state is not
 something to try on the live files.
+
+## 93. A phone paired again says how it gets Allow, and reads its mark again; Ultron's second round of lows on the pairing note (board 880d0333, and his four 12-10 lows on main 02706ff, board 66782e2b; staged 2026-12-11 on `jos/lows2-1211`, off main 02706ff)
+
+**The bug (880d0333).** On 2026-12-11 a phone's home-screen app was deleted and added
+again, to get the new "JarvisOS" label. Removing a home-screen app on iOS takes its
+storage, the device cookie included, so the app added again asked to pair and was
+approved from another device's page under a new name. A new
+pairing starts with no approver mark (`lib/chat-devices.mjs`: `approver: false`, and a
+revoke clears it too), and the verdict route allows only from a device with the mark.
+So that page's cards were Deny-only (`permission … denied by iPhone`, twice), while the
+iPad, which has the mark, could Allow. Allow needs the mark, not a passkey: the brief's
+guess (a counted passkey) was close but not it. The card did give a reason, `this device
+is not marked as one that may allow (bin/chat-pair approver, on the machine)`, but only
+when no other reason came first, without saying how, and since §87 that command alone
+does nothing until a device with Face ID confirms it.
+
+The old device's row stays as it was (its mark, its Face ID passkey if it had one, its
+push subscription) until it is revoked: nobody holds its cookie any more, so it can never
+answer again, yet it still counts as a device that "can confirm" and still gets pushes.
+The live facts for this case went to Jarvis in the report, not here.
+
+**What changed (page only).**
+- An open card on a device with no approver mark says so whatever else it says
+  (`notApprover` in `permissionView`), with new words: `this device has no approver mark
+  yet: a device starts without one when it is paired, or paired again`.
+- Under the reasons, folded so the buttons stay in view on a phone, "How to allow from
+  this device": where (`At the Mac mini, in a terminal in the claude-control-room folder,
+  run:`), the command with this device's name (`bin/chat-pair approver "iPhone" on`),
+  and who confirms (`A card then shows on the Chat tab of each paired device: confirm it
+  with Face ID on one that can already allow. Allow then shows here. Nothing on this page
+  alone gives the mark.`). The name goes into the command only when it is letters,
+  digits, spaces, apostrophes (straight or curly), dots, underscores and hyphens, not
+  first, at most 40, no edge spaces (`approverCommand`): a device's name is typed by
+  whoever asked to pair, and a command on a card is one that gets copied into a terminal.
+  Otherwise a placeholder and `bin/chat-pair --devices lists the names.`
+- The page read its own record (name, mark) only at load, so once the mark was given its
+  cards stayed Deny-only until a reload. It now reads `/api/chat/status` again whenever
+  an ask ends (`askEnded`, `lib/orbit/machine-ask.js`) and whenever its stream opens
+  (back from the background). One more GET per stream open and per ask end.
+
+**Not built (said, for Jeff or Ultron).** A way to ask for the mark from the page itself
+(a button on the non-approver's card that opens the approver-on ask for a holder to
+confirm): that is a new kind of ask a non-approver page may open, so a new budget and a
+new surface; proposed on the board instead. Nothing changes on the server for the bug.
+
+**Ultron's second round of lows on §92 (board 66782e2b).**
+- **L1, the mark decided before the queue.** `seen()` compared the count with the note
+  before its write was queued, so a write that counted one, told while the write of none
+  was still taking the mark off, was skipped as "already marked" (and the other way
+  round), leaving the mark wrong. Now `seen()` only records what it was told (the file,
+  and the last whole count) and queues `settle`, which works out what the note owes
+  inside the queue (`owed()`: the files this run knows are there, the mark as the last
+  count says). Writes told while the queue is busy settle from the last count, so the
+  mark is not taken off and put back in between. A write that tells no whole count
+  leaves the last one standing.
+- **L1, retry a failed mark-off.** A note that can't be written is tried three times over
+  about a second (`READ_RETRY_WAITS_MS`, the guard's `pause`), then again every 5
+  minutes (`retryMs`, one timer at a time) until nothing is owed. Any owed change is
+  retried, not only the mark coming off: a mark that can't go on is the fail-open side.
+- **L2, a mark that could not be written was only logged.** After the three tries it is
+  paged once a spell (ntfy `Pairing note not written`, a new fixed title; #pepper gets
+  `noteWords`: the code, the retry, and what a start would get wrong while it lasts).
+  The page is not awaited, so a start is never held for it; one that did not go is a log
+  line. A write that comes good is `pairing: the note (pair-files-seen.json) was written
+  on a later try`, and the next failure is a new spell. `pair-files-check.mjs` also says
+  `pair-files-seen.json: does not say that a passkey counts, though one does` when the
+  mark is missing (open, exit 0).
+- **L3, the false alarm read as tampering.** The none-count words now name both causes:
+  `passkeys.json holds no passkey that counts, though the note says one counted before:
+  either the files were changed outside this server (passkeys.json emptied or its rows
+  swapped, the holder unmarked or revoked in devices.json by hand, an older copy put
+  back), or this server took the last one away and a write of that failed or was cut
+  short`. The comment over `forget` in `lib/stepup.mjs` said `load` drops the row a failed
+  removal left; it does only while another passkey counts, and for the last one the start
+  is closed (the false alarm, way out: the README's, remove the note). Rewritten.
+- **L4, the check was silent with no device paired.** With every row in `devices.json`
+  revoked it now prints `NO DEVICE PAIRED: every row in devices.json is revoked, so at the
+  next start the admin socket would approve the first pairing code, from whoever asks
+  first.` and ends `the next start: pairing open, with no device paired`. Still exit 0:
+  the server reaches that state by itself (every device revoked from a page), unlike a
+  wrong folder.
+- One dead condition went: `judge` rewrote a broken note only when "both files were read
+  and the start is open", but open with a broken note already means both were read
+  (a missing file or none counting is closed then); a mutant showed it.
+
+**Choices to defend.**
+- The last count is kept as told (synchronously), not inside the queue: with the queue's
+  order alone the note would still end right, but it would pass through "no mark" while a
+  passkey counts, and a stop at that moment fails open. A test pins one write, mark set.
+- Retry every owed change, page once a spell, every 5 minutes: the files' own pages use
+  that interval, and a page per failed write would flood.
+- The how-to is folded: two warnings on one card once pushed its buttons off a 390 px
+  screen (§91). Folded, Deny stays in view at 390 x 844 (headless check).
+- No live refresh pushed from the server: the page asks again when an ask ends, which is
+  when a mark changes by the ways a page can see; a mark changed some other way (the
+  socket while nobody has Face ID) shows at the next stream open.
+
+**Files.** `server/lib/pair-files.mjs` (`owed`, `settle`, `tellNote`, `noteWords`, the
+none-count words, `seen`, `judge`), `server/lib/ntfy-note.mjs` (`pairNote`),
+`server/lib/stepup.mjs` (a comment), `server/pair-files-check.mjs` (two lines),
+`server/test/pair-files.test.mjs`; `web/src/lib/orbit/chat.js` (`notApprover`,
+`NOT_APPROVER`, `approverCommand`, `APPROVER_HOW`), `web/src/lib/orbit/machine-ask.js`
+(`askId`, `askEnded`), `web/src/orbit/Chat.jsx` (`ApproverHow`), `web/src/orbit/useChat.js`
+(`refreshDevice`), `web/src/orbit/orbit.css` (`.o-chat-card-how`), two web test files.
+README: "Approvers", the home-screen paragraph, "When a pairing file is lost or
+unreadable".
+
+**Checked (2026-12-11).** Server 2,525 of 2,525 (one new test, and new checks in four)
+in local time, `TZ=Asia/Tokyo` and under umask 077; web 455 of 455 in both zones (two new
+tests); `oxlint` on the touched files: clean. Mutation check in scratch copies: 44
+mutants, all caught, with three no-change baselines that passed (among them the old
+`seen()` early return, the count told inside the queue, no retries, no page, a page every
+failure, the timer flag, each check line, each name rule). A headless pass, 28 checks,
+all passed: Chrome through playwright-core, a scratch https server with the worktree's
+real chat routes, approvals on in parity, the real `bin/chat-pair` on a scratch socket,
+CDP virtual authenticators. It played the evening through: a pad (approver, Face ID by
+code), an old phone (marked and given Face ID through the pad's asks), the old phone's
+app gone, the new app paired on the pad as "iPhone"; its card Deny-only with the reason
+and the folded how-to, Deny in view at 390 x 844, open with `bin/chat-pair approver
+"iPhone" on`, no sideways scroll, dark mode readable; the pad's card with Allow once and
+no how-to; the card's own command run at the "Mac", the ask confirmed with the pad's Face
+ID, Allow showing on the phone's open card with no reload, a two-tap Allow recorded as
+by iPhone; the old phone revoked from the pad at once (the pad still a holder), the new
+phone's mark kept; no page errors or policy violations. The same check against main's
+page failed at the reason and then stopped (no how-to), and before the `useChat` change
+Allow showed only after a reload. **Not checked:** the live files and note (read
+nothing in `server/data`), a real iPhone, Safari and a real Face ID sheet, a real ntfy
+or #pepper post of the note's page (the pager is a stub), the 5-minute timer in real
+time (tests fire it by hand), and `server.mjs` started as a whole (its lines are
+unchanged).
+
+**Go-live (after C&P).** Server and page both:
+1. As §91/§92 (not live yet: the last start was 2026-12-10 03:20Z): in the main checkout
+   `node server/pair-files-check.mjs` must end `the next start: pairing open` (exit 0).
+2. One Control Room restart with no agent runs going, and one web build, either order
+   (the page's change needs no new server field: it reads `/api/chat/status` as it is).
+To go back: revert the commit, restart and build.
+
+**For a device paired again (what the owner does; nothing here does it).** In order:
+1. On the new page: Chat settings, turn notifications on (pushes go to the old row's
+   subscription until it is revoked).
+2. At the Mac, in the claude-control-room folder: `bin/chat-pair approver "<name>" on`,
+   then confirm the card with Face ID on a device that holds it. Allow then shows on the
+   new page (before this change, after a reload of the app).
+3. From a paired page, Chat settings: revoke the old row. It is done at once while
+   another device holds Face ID, and takes the old row's mark, passkey and pushes. If the
+   old row was the LAST holder, it is an ask its own Face ID must confirm, which a deleted
+   app can't: that is the README's break-glass, so do step 4 first.
+4. Optional (needed in that last case): Face ID on the new page (its Stop or Restart
+   Jarvis sheet, Set up Face ID), confirmed on a holder.
+
+**Renaming the home-screen label without a new pairing:** none that this repo controls.
+The label is taken from the page (`apple-mobile-web-app-title`, the manifest's name) when
+the app is added, and as far as known iOS offers no rename of an added web app (not
+verified on a device). Any re-add is a new pairing, so the steps above follow it.

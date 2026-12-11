@@ -41,6 +41,10 @@
 // passkey that counts (passkeys.json emptied to `[]`, its rows swapped for ones that
 // count for nothing, the holder's row in devices.json marked revoked or unmarked by
 // hand) closes pairing too, instead of handing the socket "no approver has Face ID".
+// What the note owes is worked out in the guard's queue, from the last count told, and
+// a note that can't be written is tried three times over about a second, then paged
+// once a spell (ntfy's "Pairing note not written") and tried again every 5 minutes
+// until it is (Ultron's second round of 12-10 lows).
 //
 // A file that can't be read is tried again a few times over about a second before it is
 // called broken (READ_RETRY_WAITS_MS; his low on one read deciding a whole run). One
@@ -188,7 +192,7 @@ export function problemWords(p) {
   if (p.why === 'none-count') {
     return p.how === 'note-unreadable'
       ? `${p.file} holds no passkey that counts, and the note of whether one counted before (${SEEN_FILE}) could not be read (${p.code})`
-      : `${p.file} holds no passkey that counts, though one counted before and this server did not take the last one away`;
+      : `${p.file} holds no passkey that counts, though the note says one counted before: either the files were changed outside this server (${p.file} emptied or its rows swapped, the holder unmarked or revoked in ${DEVICES_FILE} by hand, an older copy put back), or this server took the last one away and a write of that failed or was cut short`;
   }
   if (p.how === 'other-file') return `${p.file} is gone, though ${PASSKEYS_FILE} is there`;
   if (p.how === 'note-unreadable') return `${p.file} is not there, and the note of which files were there before (${SEEN_FILE}) could not be read (${p.code})`;
@@ -201,6 +205,15 @@ const faults = problems => problems.map(problemWords).join('; ');
 export const closedWords = problems => `pairing is closed on this server: ${faults(problems)}. ${UNTIL}`;
 // The page for one file. With devices.json at fault no paired device is known at all.
 export const pageWords = p => `JarvisOS pairing is closed: ${problemWords(p)}. Until that is put right at the Mac and the server restarted, ${WHAT_STOPS}${p.file === DEVICES_FILE ? ', and no paired device is known: every page asks to pair, and none can' : ''}. Nothing was changed on file. README: "${README_SECTION}".`;
+
+// The page for a note the guard could not write after its tries (Ultron's 12-10 low,
+// board 66782e2b): what is owed (`files` to add, `mark` true to set or false to take off),
+// the write's error `code`, and every how many `minutes` it is tried again.
+export const noteWords = ({ files = [], mark = null, code = null, minutes = PAGE_RETRY_MS / 60e3 }) => `JarvisOS: the pairing note (${SEEN_FILE}, in the state folder) could not be written${code ? ` (${code})` : ''} after three tries; it is tried again every ${minutes} minutes. ${files.length > 0
+  ? `Until it is, a start that finds ${files.join(' or ')} gone would take this for a new install.`
+  : mark === true
+    ? `Until it is, a start that finds ${PASSKEYS_FILE} emptied would take it for an install with no Face ID yet.`
+    : `It still says a passkey counts, though this server took the last one away: if it is not written before the next start, that start closes pairing over ${PASSKEYS_FILE} until the note is removed.`} README: "${README_SECTION}".`;
 
 // ntfy's fixed title for a file's page (lib/ntfy-note.mjs): the phone names the file too.
 export const pairNtfyTitle = file => (file === DEVICES_FILE ? NTFY.pairDevices : NTFY.pairPasskeys);
@@ -220,20 +233,27 @@ export function pairStartLine({ paired, holders, problems = null }) {
 // `{ sent: true }` or `true` when it went (sendAlert's answer); anything else, a throw
 // included, is a page not sent, tried again every `retryMs`. `setTimer(fn, ms)`
 // schedules that try (unref'd, so it never keeps the process up).
-// `pause` is the wait between tries of a note that can't be read (readText's).
+// `pause` is the wait between tries of a note that can't be read (readText's), and of
+// one that can't be written (`settle`).
 export function createPairGuard({ notePath, now = () => Date.now(), log = console.log, logError = console.error, page = null, retryMs = PAGE_RETRY_MS, read = readFile, write = writeSeen, pause, setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; } }) {
   let verdict = null;                       // null until `judge`: closed until then
   let note = { state: 'absent', seen: {} };  // the note as this run knows it
   let early = null;                         // the note as `held` read it before `judge`, which then judges by that same read
   let noteFailed = false;                   // a spell of the note not being written, said once
+  let notePaged = false;                    // and paged once (Ultron's 12-10 low: it was only logged)
+  let noteTimer = false;                    // a later try of a note that could not be written is set
+  let noteCode = null;                      // the last write's error code, for the page
+  const known = new Set();                  // the files this run read or wrote: each belongs in the note
+  let lastCount = null;                     // how many passkeys counted at the judgement or the passkey store's last write
   let queue = Promise.resolve();
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
   const readNote = () => readSeen(notePath, read, { pause, log: logError });
+  const wait = pause ?? sleep;
 
   // Change the note: `files` are added (its callers pass only files it lacks), and
-  // `mark` sets HELD_MARK (true), takes it off (false) or leaves it (null). Never throws:
-  // a note that can't be written is one log line a spell, and the line says what a
-  // start would get wrong while that lasts.
+  // `mark` sets HELD_MARK (true), takes it off (false) or leaves it (null). Answers
+  // whether it was written; never throws. A note that can't be written is one log line
+  // a spell, and the line says what a start would get wrong while that lasts.
   async function keep(files, mark = null) {
     const next = { ...note.seen };
     for (const file of files) next[file] = new Date(now()).toISOString();
@@ -242,22 +262,68 @@ export function createPairGuard({ notePath, now = () => Date.now(), log = consol
     try {
       await write(notePath, next);
       note = { state: 'read', seen: next };
+      if (noteFailed) log(`pairing: the note (${SEEN_FILE}) was written on a later try`);
       noteFailed = false;
+      notePaged = false;
+      return true;
     } catch (err) {
-      if (!noteFailed) {
-        logError(files.length > 0
-          ? `pairing: the note that ${files.join(' and ')} ${files.length === 1 ? 'is' : 'are'} there could not be kept (${codeOf(err)}); a start that finds ${files.length === 1 ? 'it' : 'one'} gone while that lasts would take this for a new install`
-          : mark === true
-            ? `pairing: the note that a passkey counts could not be kept (${codeOf(err)}); a start that finds ${PASSKEYS_FILE} emptied while that lasts would take it for an install with no Face ID yet`
-            : `pairing: the note still says a passkey counts, and could not be changed (${codeOf(err)}), though this server took the last one away; if that lasts, the next start closes pairing over ${PASSKEYS_FILE} until the note is removed (README: "${README_SECTION}")`);
-      }
+      noteCode = codeOf(err);
+      if (!noteFailed) logError(noteTrouble(files, mark, noteCode));
       noteFailed = true;
+      return false;
     }
   }
+  const noteTrouble = (files, mark, code) => (files.length > 0
+    ? `pairing: the note that ${files.join(' and ')} ${files.length === 1 ? 'is' : 'are'} there could not be kept (${code}); a start that finds ${files.length === 1 ? 'it' : 'one'} gone while that lasts would take this for a new install`
+    : mark === true
+      ? `pairing: the note that a passkey counts could not be kept (${code}); a start that finds ${PASSKEYS_FILE} emptied while that lasts would take it for an install with no Face ID yet`
+      : `pairing: the note still says a passkey counts, and could not be changed (${code}), though this server took the last one away; if that lasts, the next start closes pairing over ${PASSKEYS_FILE} until the note is removed (README: "${README_SECTION}")`);
   // What HELD_MARK should become after a judgement or a write that counted `count`
   // passkeys: true or false, or null to leave it. It moves only in an open run (a closed
   // one knows nothing of who holds what) and only on a whole number.
   const markFor = count => (verdict === null || verdict.closed || !Number.isInteger(count) || (count > 0) === Boolean(note.seen[HELD_MARK]) ? null : count > 0);
+  // What the note lacks now, as `{ files, mark }` for `keep`, or null: the files this run
+  // knows are there, and the mark as the last count says. Asked only inside the queue, so
+  // it reads the note as every write before it left it. (Ultron's 12-10 low: `seen` used
+  // to decide before the queue, so a write that counted one, made while the write of
+  // none was still taking the mark off, was skipped as "already marked", and the mark
+  // ended off with a passkey counting.)
+  function owed() {
+    if (note.state === 'broken') return null;
+    const files = [...known].filter(file => !note.seen[file]);
+    const mark = markFor(lastCount);
+    return files.length > 0 || mark !== null ? { files, mark } : null;
+  }
+  // Bring the note up to what this run knows, inside the queue: tried three times over
+  // about a second (READ_RETRY_WAITS_MS, as a read is), then paged once a spell and tried
+  // again every `retryMs` until it is written, or nothing is owed any more. A mark that
+  // could not come off would close the next start; one that could not go on would let a
+  // start take an emptied passkeys.json for "no Face ID yet". Both are worth a page.
+  async function settle() {
+    let o = null;
+    for (let tries = 0; ; tries++) {
+      o = owed();
+      if (o === null || await keep(o.files, o.mark)) return true;
+      if (tries >= READ_RETRY_WAITS_MS.length) break;
+      await wait(READ_RETRY_WAITS_MS[tries]);
+    }
+    if (!notePaged && typeof page === 'function') {
+      notePaged = true;
+      tellNote(noteWords({ ...o, code: noteCode, minutes: Math.round(retryMs / 60e3) }));
+    }
+    if (!noteTimer) {
+      noteTimer = true;
+      setTimer(() => { noteTimer = false; serial(settle); }, retryMs);
+    }
+    return false;
+  }
+
+  // The note's page, not awaited (a start is not held for it); one that did not go is said.
+  async function tellNote(words) {
+    let sent = false;
+    try { const r = await page(words, NTFY.pairNote); sent = r === true || r?.sent === true; } catch { sent = false; }
+    if (!sent) logError('pairing: the alert about the note was not sent');
+  }
 
   // Asked by the passkey store as it reads its file, before `judge`: does the note say a
   // passkey counted before? A note that can't be read says nothing was never there, so
@@ -290,18 +356,15 @@ export function createPairGuard({ notePath, now = () => Date.now(), log = consol
       const found = judgePairFiles(files, note);
       verdict = { ...found, words: found.closed ? closedWords(found.problems) : null };
       const there = PAIR_FILES.filter(file => files?.[file]?.state === 'read');
-      if (note.state === 'broken') {
-        // Open with both files read and no note to go by means a passkey counts.
-        if (there.length === PAIR_FILES.length && !found.closed) {
-          note = { state: 'absent', seen: {} };
-          await keep(there, true);
-        }
-      } else {
-        const missing = there.filter(file => !note.seen[file]);
-        const mark = markFor(files?.[PASSKEYS_FILE]?.count);
-        if (missing.length > 0 || mark !== null) await keep(missing, mark);
-      }
+      for (const file of there) known.add(file);
+      lastCount = files?.[PASSKEYS_FILE]?.count ?? null;
+      // A note that can't be read is left as it is, unless the start is open. With no note
+      // to go by, open means both files were read and a passkey counts (a file not there,
+      // or none counting, is closed then: judgePairFiles), so it is written anew, names
+      // and mark.
+      if (note.state === 'broken' && !found.closed) note = { state: 'absent', seen: {} };
       if (typeof page === 'function') for (const p of found.problems) tell(p, 0);
+      await settle();
       return verdict;
     });
   }
@@ -312,11 +375,14 @@ export function createPairGuard({ notePath, now = () => Date.now(), log = consol
   // The passkey store says how many passkeys count in what it wrote (`count`): HELD_MARK
   // follows that, so the mark comes off only by this server's own write of a list in
   // which none counts, and a start that finds none without that write is closed.
+  // What is owed is worked out inside the queue (`settle`), from the latest count: the
+  // store's writes are told in the order they reached the file, so the last told is what
+  // is on file. A write the note can't take is tried again (above).
   function seen(file, count) {
-    if (verdict === null || !PAIR_FILES.includes(file) || note.state === 'broken') return queue;
-    const mark = () => (file === PASSKEYS_FILE ? markFor(count) : null);
-    if (note.seen[file] && mark() === null) return queue;
-    return serial(async () => { if (!note.seen[file] || mark() !== null) await keep(note.seen[file] ? [] : [file], mark()); });
+    if (verdict === null || !PAIR_FILES.includes(file)) return queue;
+    known.add(file);
+    if (file === PASSKEYS_FILE && Number.isInteger(count)) lastCount = count;
+    return serial(settle);
   }
 
   const closed = () => (verdict === null ? NOT_JUDGED : verdict.words);

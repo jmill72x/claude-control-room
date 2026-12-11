@@ -26,7 +26,7 @@ import { createShortcutKeys } from '../lib/shortcut-keys.mjs';
 import { chatEventLine } from '../lib/chat-events.mjs';
 import { NTFY } from '../lib/ntfy-note.mjs';
 import {
-  readRows, readSeen, judgePairFiles, problemWords, closedWords, pageWords, pairStartLine, pairNtfyTitle, createPairGuard, codeOf,
+  readRows, readSeen, judgePairFiles, problemWords, closedWords, pageWords, noteWords, pairStartLine, pairNtfyTitle, createPairGuard, codeOf,
   DEVICES_FILE, PASSKEYS_FILE, PAIR_FILES, SEEN_FILE, HELD_MARK, NOT_JUDGED, NOT_WRITTEN, PAGE_RETRY_MS, READ_RETRY_WAITS_MS, README_SECTION
 } from '../lib/pair-files.mjs';
 
@@ -310,9 +310,9 @@ test('the words: each problem names its file and why, never a path; the refusal,
   assert.equal(problemWords({ file: DEVICES_FILE, why: 'unreadable', code: null }), 'devices.json could not be read');
   assert.equal(problemWords({ file: DEVICES_FILE, why: 'malformed', code: null }), 'devices.json is not the list this server writes');
   const emptied = { file: PASSKEYS_FILE, why: 'none-count', how: 'noted', code: null };
-  assert.equal(problemWords(emptied), 'passkeys.json holds no passkey that counts, though one counted before and this server did not take the last one away');
+  assert.equal(problemWords(emptied), 'passkeys.json holds no passkey that counts, though the note says one counted before: either the files were changed outside this server (passkeys.json emptied or its rows swapped, the holder unmarked or revoked in devices.json by hand, an older copy put back), or this server took the last one away and a write of that failed or was cut short');
   assert.equal(problemWords({ file: PASSKEYS_FILE, why: 'none-count', how: 'note-unreadable', code: 'EACCES' }), 'passkeys.json holds no passkey that counts, and the note of whether one counted before (pair-files-seen.json) could not be read (EACCES)');
-  assert.equal(pageWords(emptied), 'JarvisOS pairing is closed: passkeys.json holds no passkey that counts, though one counted before and this server did not take the last one away. Until that is put right at the Mac and the server restarted, this Mac approves no pairing code, sets no approver mark and confirms no Face ID passkey. Nothing was changed on file. README: "When a pairing file is lost or unreadable".');
+  assert.equal(pageWords(emptied), 'JarvisOS pairing is closed: passkeys.json holds no passkey that counts, though the note says one counted before: either the files were changed outside this server (passkeys.json emptied or its rows swapped, the holder unmarked or revoked in devices.json by hand, an older copy put back), or this server took the last one away and a write of that failed or was cut short. Until that is put right at the Mac and the server restarted, this Mac approves no pairing code, sets no approver mark and confirms no Face ID passkey. Nothing was changed on file. README: "When a pairing file is lost or unreadable".');
   assert.equal(closedWords([lost]), `pairing is closed on this server: devices.json is gone, though it was there at an earlier start. ${UNTIL}`);
   assert.equal(closedWords([lost, locked]), `pairing is closed on this server: devices.json is gone, though it was there at an earlier start; passkeys.json could not be read (EACCES). ${UNTIL}`);
   assert.equal(README_SECTION, 'When a pairing file is lost or unreadable');
@@ -429,32 +429,54 @@ test('a note that can\'t be read is written anew only by a start that read both 
     assert.deepEqual(Object.keys(await w.onFile()), [...PAIR_FILES, HELD_MARK]);
     assert.deepEqual(w.errors, []);
 
-    // The note can't be written: one line for the spell, with the code and no path, and
-    // each later write of the file tries again.
+    // The note can't be written: three tries over about a second with the guard's own
+    // wait, then one line for the spell (the code, no path), one page under its own ntfy
+    // title (Ultron's second round of 12-10 lows: it was only logged), and a later try
+    // every 5 minutes; each later write of the file tries again too.
     await rm(w.note);
+    w.pages.length = 0;
     let fail = true, tries = 0;
-    const real = w.guard({ write: async (path, seen) => { tries++; if (fail) throw Object.assign(new Error(`EACCES: ${path}`), { code: 'EACCES' }); await writeFile(path, JSON.stringify(seen)); } });
+    const waits = [];
+    const real = w.guard({ write: async (path, seen) => { tries++; if (fail) throw Object.assign(new Error(`EACCES: ${path}`), { code: 'EACCES' }); await writeFile(path, JSON.stringify(seen)); }, pause: async ms => { waits.push(ms); } });
     assert.equal((await real.judge(both(READ, ABSENT))).closed, false, 'the judgement does not rest on the write');
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual([tries, waits], [3, [...READ_RETRY_WAITS_MS]]);
     assert.deepEqual(w.errors, ['pairing: the note that devices.json is there could not be kept (EACCES); a start that finds it gone while that lasts would take this for a new install']);
+    assert.deepEqual(w.pages, [[NTFY.pairNote, noteWords({ files: [DEVICES_FILE], mark: null, code: 'EACCES', minutes: 5 })]]);
+    assert.equal(w.pages[0][1], 'JarvisOS: the pairing note (pair-files-seen.json, in the state folder) could not be written (EACCES) after three tries; it is tried again every 5 minutes. Until it is, a start that finds devices.json gone would take this for a new install. README: "When a pairing file is lost or unreadable".');
+    assert.deepEqual(w.timers.map(t => t.ms), [PAGE_RETRY_MS]);
     await real.seen(DEVICES_FILE);
     await real.seen(DEVICES_FILE);
-    assert.equal(tries, 3);
-    assert.equal(w.errors.length, 1, 'said once');
+    assert.equal(tries, 9);
+    assert.deepEqual([w.errors.length, w.pages.length, w.timers.length], [1, 1, 1], 'said, paged and set once a spell');
+    // The later try: still failing, it sets the next one, and pages no more.
+    w.timers.shift().fn();
+    await real.seen(DEVICES_FILE);
+    assert.deepEqual([tries, w.pages.length, w.timers.length], [15, 1, 1]);
     fail = false;
+    w.timers.shift().fn();
     await real.seen(DEVICES_FILE);
     assert.deepEqual(Object.keys(await w.onFile()), [DEVICES_FILE]);
+    assert.equal(tries, 16, 'kept by the later try, and the write after it owes nothing');
+    assert.deepEqual(w.logs, ['pairing: the note (pair-files-seen.json) was written on a later try']);
     await real.seen(DEVICES_FILE);
-    assert.equal(tries, 4, 'kept: no more writes');
-    // A new spell is said again, by the same guard and by a new one, and of two files in one line.
+    assert.deepEqual([tries, w.timers.length], [16, 0], 'kept: no more writes, no later try');
+    // A new spell is said and paged again, by the same guard and by a new one, and of two files in one line.
     fail = true;
     await real.seen(PASSKEYS_FILE);
     await real.seen(PASSKEYS_FILE);
+    await new Promise(r => setImmediate(r));
     assert.deepEqual(w.errors.slice(1), ['pairing: the note that passkeys.json is there could not be kept (EACCES); a start that finds it gone while that lasts would take this for a new install']);
+    assert.deepEqual(w.pages.slice(1).map(p => p[0]), [NTFY.pairNote]);
     assert.deepEqual(Object.keys(await w.onFile()), [DEVICES_FILE], 'what was noted stays');
     await rm(w.note);
+    w.pageAnswer = () => ({ sent: false });
     const two = w.guard({ write: async () => { throw new Error('no code'); } });
     await two.judge(both(READ, READ));
-    assert.equal(w.errors.at(-1), 'pairing: the note that devices.json and passkeys.json are there could not be kept (error); a start that finds one gone while that lasts would take this for a new install');
+    await new Promise(r => setImmediate(r));
+    assert.equal(w.errors.at(-2), 'pairing: the note that devices.json and passkeys.json are there could not be kept (error); a start that finds one gone while that lasts would take this for a new install');
+    assert.equal(w.errors.at(-1), 'pairing: the alert about the note was not sent', 'a page that did not go is said');
+    assert.match(w.pages.at(-1)[1], /could not be written \(error\) after three tries; .* a start that finds devices\.json or passkeys\.json gone /);
   } finally { await w.close(); }
 });
 
@@ -505,7 +527,7 @@ test('the guard keeps the mark that a passkey counts: set by a start or a write 
     const v = await g3.judge(both(READ, NO_KEYS));
     await new Promise(r => setImmediate(r));
     assert.deepEqual(v.problems, [{ file: PASSKEYS_FILE, why: 'none-count', how: 'noted', code: null }]);
-    assert.equal(v.words, `pairing is closed on this server: passkeys.json holds no passkey that counts, though one counted before and this server did not take the last one away. ${UNTIL}`);
+    assert.equal(v.words, `pairing is closed on this server: passkeys.json holds no passkey that counts, though the note says one counted before: either the files were changed outside this server (passkeys.json emptied or its rows swapped, the holder unmarked or revoked in devices.json by hand, an older copy put back), or this server took the last one away and a write of that failed or was cut short. ${UNTIL}`);
     assert.equal(g3.closed(), v.words);
     assert.deepEqual(w.pages, [[NTFY.pairPasskeys, pageWords(v.problems[0])]]);
     assert.equal(await readFile(w.note, 'utf8'), kept);
@@ -572,30 +594,110 @@ test('the guard keeps the mark that a passkey counts: set by a start or a write 
     assert.deepEqual([waits, w.errors, w.logs], [[...READ_RETRY_WAITS_MS], ['pairing: pair-files-seen.json could not be read at first (EIO); it was read on try 3'], []]);
     w.errors.length = 0;
 
-    // The mark can't be written: said once a spell, in words for what a start would get
-    // wrong, and tried again at the next write.
+    // The mark can't be written: tried three times, said once a spell in words for what a
+    // start would get wrong, paged once, and tried again later and at the next write.
     await writeFile(w.note, JSON.stringify({ 'devices.json': 'then', 'passkeys.json': 'then' }), { mode: 0o600 });
+    w.pages.length = 0;
+    w.timers.length = 0;
     let fail = true, tries = 0;
     const real = w.guard({ write: async (path, seen) => { tries++; if (fail) throw Object.assign(new Error(`EACCES: ${path}`), { code: 'EACCES' }); await writeFile(path, JSON.stringify(seen)); } });
     assert.equal((await real.judge(both(READ, KEYS))).closed, false, 'the judgement does not rest on the write');
+    await new Promise(r => setImmediate(r));
     assert.deepEqual(w.errors, ['pairing: the note that a passkey counts could not be kept (EACCES); a start that finds passkeys.json emptied while that lasts would take it for an install with no Face ID yet']);
+    assert.deepEqual(w.pages, [[NTFY.pairNote, noteWords({ files: [], mark: true, code: 'EACCES', minutes: 5 })]]);
+    assert.match(w.pages[0][1], /Until it is, a start that finds passkeys\.json emptied would take it for an install with no Face ID yet\./);
     await real.seen(PASSKEYS_FILE, 1);
-    assert.deepEqual([tries, w.errors.length], [2, 1]);
+    assert.deepEqual([tries, w.errors.length, w.pages.length, w.timers.length], [6, 1, 1, 1]);
     fail = false;
     await real.seen(PASSKEYS_FILE, 1);
     assert.deepEqual(Object.keys(await w.onFile()), [...PAIR_FILES, HELD_MARK]);
     await real.seen(PASSKEYS_FILE, 1);
-    assert.equal(tries, 3, 'kept: no more writes');
-    // The mark can't be taken off: the next start would close, and the line says so and what to do.
+    assert.equal(tries, 7, 'kept: no more writes');
+    // The timer set while it failed finds nothing owed and writes nothing.
+    w.timers.shift().fn();
+    await real.seen(PASSKEYS_FILE, 1);
+    assert.deepEqual([tries, w.timers.length], [7, 0]);
+    // The mark can't be taken off: the next start would close, and the line and the page
+    // say so and what to do; it is tried again until it comes off (Ultron's 12-10 low).
     fail = true;
     await real.seen(PASSKEYS_FILE, 0);
     await real.seen(PASSKEYS_FILE, 0);
+    await new Promise(r => setImmediate(r));
     assert.deepEqual(w.errors.slice(1), ['pairing: the note still says a passkey counts, and could not be changed (EACCES), though this server took the last one away; if that lasts, the next start closes pairing over passkeys.json until the note is removed (README: "When a pairing file is lost or unreadable")']);
-    assert.equal(tries, 5);
+    assert.equal(tries, 13);
+    assert.deepEqual(w.pages.slice(1), [[NTFY.pairNote, noteWords({ files: [], mark: false, code: 'EACCES', minutes: 5 })]]);
+    assert.equal(w.pages[1][1], 'JarvisOS: the pairing note (pair-files-seen.json, in the state folder) could not be written (EACCES) after three tries; it is tried again every 5 minutes. It still says a passkey counts, though this server took the last one away: if it is not written before the next start, that start closes pairing over passkeys.json until the note is removed. README: "When a pairing file is lost or unreadable".');
     assert.deepEqual(Object.keys(await w.onFile()), [...PAIR_FILES, HELD_MARK], 'what was noted stays');
+    // With no write of the file after it, the later try takes the mark off.
+    fail = false;
+    w.timers.shift().fn();
+    await real.seen(DEVICES_FILE);
+    assert.deepEqual(Object.keys(await w.onFile()), PAIR_FILES);
+    assert.deepEqual([tries, w.timers.length], [14, 0]);
+    // A passkey set up again before the later try: the try owes nothing and writes nothing.
+    fail = true;
+    await real.seen(PASSKEYS_FILE, 1);
     fail = false;
     await real.seen(PASSKEYS_FILE, 0);
-    assert.deepEqual(Object.keys(await w.onFile()), PAIR_FILES);
+    assert.deepEqual(Object.keys(await w.onFile()), PAIR_FILES, 'the mark that failed to go on is not owed once none counts');
+    const settled = tries;
+    w.timers.shift().fn();
+    await real.seen(DEVICES_FILE);
+    assert.equal(tries, settled);
+    // A write that tells no whole count leaves the last count standing: what was owed stays owed.
+    fail = true;
+    await real.seen(PASSKEYS_FILE, 1);
+    await real.seen(PASSKEYS_FILE, undefined);
+    fail = false;
+    w.timers.shift().fn();
+    await real.seen(DEVICES_FILE);
+    assert.ok(HELD_MARK in await w.onFile(), 'still owed after a write with no count, and written by the later try');
+  } finally { await w.close(); }
+});
+
+// Ultron's second round of 12-10 lows (board 66782e2b), L1: `seen` decided before the
+// queue, from a note a write still in the queue was about to change.
+test('two passkey writes told while one note write is under way leave the mark as the last write counted, either way', async () => {
+  const w = await guardWorld();
+  try {
+    for (const [start, first, then, marked] of [[KEYS, 0, 1, true], [NO_KEYS, 1, 0, false]]) {
+      await rm(w.note, { force: true });
+      let release = null, writes = 0;
+      const g = w.guard({ write: async (path, seen) => { writes++; if (release === null) await new Promise(r => { release = r; }); await writeFile(path, JSON.stringify(seen)); } });
+      release = () => {};
+      assert.equal((await g.judge(both(READ, start))).closed, false);
+      assert.equal(HELD_MARK in await w.onFile(), start === KEYS);
+      release = null;
+      const a = g.seen(PASSKEYS_FILE, first);
+      await new Promise(r => setImmediate(r));
+      assert.equal(typeof release, 'function', 'the first note write is under way');
+      const b = g.seen(PASSKEYS_FILE, then);
+      release();
+      await Promise.all([a, b]);
+      assert.equal(HELD_MARK in await w.onFile(), marked, `${first} then ${then}: the mark follows the last write`);
+      // And the next start reads what is on file the same way: open.
+      assert.equal((await w.guard().judge(both(READ, then > 0 ? KEYS : NO_KEYS))).closed, false);
+      assert.ok(writes >= 2);
+    }
+    // Writes told while the note's queue is busy are settled from the last count told,
+    // not one by one: the mark is not taken off and put back on in between, which a stop
+    // at that moment would leave off with a passkey counting.
+    await rm(w.note, { force: true });
+    const shots = [];
+    let hold = () => {};
+    const g = w.guard({ write: async (path, seen) => { shots.push(HELD_MARK in seen); await hold(); await writeFile(path, JSON.stringify(seen)); } });
+    await g.judge(both(READ, NO_KEYS));
+    shots.length = 0;
+    let open = null;
+    hold = () => new Promise(r => { open = r; });
+    const first = g.seen(PASSKEYS_FILE, 1);
+    await new Promise(r => setImmediate(r));
+    const rest = [g.seen(PASSKEYS_FILE, 0), g.seen(PASSKEYS_FILE, 1)];
+    hold = () => {};
+    open();
+    await Promise.all([first, ...rest]);
+    assert.deepEqual(shots, [true], 'one write, the mark set, and never taken off in between');
+    assert.deepEqual([w.errors, w.pages], [[], []]);
   } finally { await w.close(); }
 });
 
@@ -1284,7 +1386,7 @@ test('passkeys.json emptied, or left with nothing that counts, by something else
     const note = await readFile(w.note, 'utf8');
     const good = await readFile(w.keys, 'utf8');
     const paired = await readFile(w.devices, 'utf8');
-    const said = 'passkeys.json holds no passkey that counts, though one counted before and this server did not take the last one away';
+    const said = 'passkeys.json holds no passkey that counts, though the note says one counted before: either the files were changed outside this server (passkeys.json emptied or its rows swapped, the holder unmarked or revoked in devices.json by hand, an older copy put back), or this server took the last one away and a write of that failed or was cut short';
     const words = `pairing is closed on this server: ${said}. ${UNTIL}`;
     const row = JSON.parse(paired)[0];
     const cases = [
@@ -1411,7 +1513,7 @@ test('the README\'s break-glass still works under the guard: rows marked revoked
     // A slip: the note left in place still says a passkey counts, so the start closes
     // and says so (and so does the check before the start).
     const slip = await boot(w);
-    assert.equal(slip.verdict.words, `pairing is closed on this server: passkeys.json holds no passkey that counts, though one counted before and this server did not take the last one away. ${UNTIL}`);
+    assert.equal(slip.verdict.words, `pairing is closed on this server: passkeys.json holds no passkey that counts, though the note says one counted before: either the files were changed outside this server (passkeys.json emptied or its rows swapped, the holder unmarked or revoked in devices.json by hand, an older copy put back), or this server took the last one away and a write of that failed or was cut short. ${UNTIL}`);
     assert.equal((await slip.pairAtMac('new phone')).status, 503);
     await slip.flush();
     // The note removed too, as the README says: the start writes it anew from what it reads.
@@ -1523,10 +1625,16 @@ test('pair-files-check.mjs says what the next start would conclude, with the sto
     const good = await readFile(w.keys, 'utf8');
     const paired = await readFile(w.devices, 'utf8');
     const marked = await readFile(w.note, 'utf8');
+    // A note that can't be read, both files read and a passkey counting: open (the start
+    // writes the note anew), and not said as a missing mark.
+    await writeFile(w.note, '[', { mode: 0o600 });
+    r = run();
+    assert.deepEqual([r.status, r.stdout], [0, `${head}devices.json: read\npasskeys.json: read\npair-files-seen.json: there, and could not be read (error)\nthe next start: pairing open\n`]);
+    await writeFile(w.note, marked, { mode: 0o600 });
 
     // His other low: passkeys.json emptied, or left with no row that counts, would close the
     // start, and the check says so with the start's own count (a paired approver's rows).
-    const EMPTIED = 'the next start: pairing CLOSED: passkeys.json holds no passkey that counts, though one counted before and this server did not take the last one away (README: "When a pairing file is lost or unreadable")\n';
+    const EMPTIED = 'the next start: pairing CLOSED: passkeys.json holds no passkey that counts, though the note says one counted before: either the files were changed outside this server (passkeys.json emptied or its rows swapped, the holder unmarked or revoked in devices.json by hand, an older copy put back), or this server took the last one away and a write of that failed or was cut short (README: "When a pairing file is lost or unreadable")\n';
     const NONE = `${head}devices.json: read\npasskeys.json: read, and no passkey in it counts for a paired approver\npair-files-seen.json: notes devices.json and passkeys.json, and that a passkey counts\n`;
     await writeFile(w.keys, '[]', { mode: 0o600 });
     r = run();
@@ -1539,12 +1647,29 @@ test('pair-files-check.mjs says what the next start would conclude, with the sto
       assert.deepEqual([r.status, r.stdout], [1, `${NONE}${EMPTIED}`], JSON.stringify(change));
     }
     // The same files with no mark in the note: a paired install with no Face ID yet. Open, and said.
+    // The one device's row is revoked here, so no device is paired either: as on a new
+    // install the socket would approve the first code, and that is said too (Ultron's
+    // second round of 12-10 lows: the check was silent there).
+    const NO_DEVICE = 'NO DEVICE PAIRED: every row in devices.json is revoked, so at the next start the admin socket would approve the first pairing code, from whoever asks first.\n';
+    const NO_FACE_ID = '; no Face ID passkey counts, so the admin socket sets the approver mark and confirms the first passkey\n';
     await writeFile(w.note, JSON.stringify({ 'devices.json': 'then', 'passkeys.json': 'then' }), { mode: 0o600 });
     r = run();
-    assert.deepEqual([r.status, r.stdout], [0, `${head}devices.json: read\npasskeys.json: read, and no passkey in it counts for a paired approver\npair-files-seen.json: notes devices.json and passkeys.json\nthe next start: pairing open; no Face ID passkey counts, so the admin socket sets the approver mark and confirms the first passkey\n`]);
+    assert.deepEqual([r.status, r.stdout], [0, `${head}devices.json: read\npasskeys.json: read, and no passkey in it counts for a paired approver\npair-files-seen.json: notes devices.json and passkeys.json\n${NO_DEVICE}the next start: pairing open, with no device paired${NO_FACE_ID}`]);
+    assert.equal(run('--new-install').stdout, r.stdout, 'said with the flag too: it is no new install');
+    // A device that is paired and only unmarked: no such line.
+    await writeFile(w.devices, JSON.stringify([{ ...JSON.parse(paired)[0], approver: false }]), { mode: 0o600 });
+    r = run();
+    assert.deepEqual([r.status, r.stdout], [0, `${head}devices.json: read\npasskeys.json: read, and no passkey in it counts for a paired approver\npair-files-seen.json: notes devices.json and passkeys.json\nthe next start: pairing open${NO_FACE_ID}`]);
+    // A passkey counts and the note lacks the mark (the server could not write it, or an
+    // install from before the mark): said, open.
+    await writeFile(w.devices, paired, { mode: 0o600 });
+    r = run();
+    assert.deepEqual([r.status, r.stdout], [0, `${head}devices.json: read\npasskeys.json: read\npair-files-seen.json: notes devices.json and passkeys.json\npair-files-seen.json: does not say that a passkey counts, though one does; the next start that counts one writes it\nthe next start: pairing open\n`]);
     // And with the mark alone in the note.
+    await writeFile(w.devices, JSON.stringify([{ ...JSON.parse(paired)[0], revokedAt: T0 }]), { mode: 0o600 });
     await writeFile(w.note, JSON.stringify({ 'passkey-held': 'then' }), { mode: 0o600 });
     assert.match(run().stdout, /\npair-files-seen\.json: notes neither file, and that a passkey counts\nthe next start: pairing CLOSED: passkeys\.json holds no passkey that counts, /);
+    assert.ok(!run().stdout.includes('NO DEVICE PAIRED'), 'closed says only why');
     await writeFile(w.devices, paired, { mode: 0o600 });
     await writeFile(w.note, marked, { mode: 0o600 });
     assert.equal(run().stdout, OPEN);

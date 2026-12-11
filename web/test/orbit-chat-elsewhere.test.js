@@ -99,3 +99,31 @@ test('a card the server would let be allowed, on a device with no approver mark,
   assert.deepEqual(own.denyOnly, ['it carries invisible or direction characters'], 'the request\'s own reason is the one that matters');
   assert.deepEqual(permissionView(P, T0 + 1000, { approver: false, approvals: { mode: 'deny', denyOnlyUntil: null } }).denyOnly, ['approvals are Deny only for now']);
 });
+
+// Board 880d0333: the iPhone's home-screen app added again paired it anew, with no mark,
+// and its cards showed Deny alone with nothing saying what to do about it.
+test('an open card on a device with no approver mark says how the device gets it, whatever else the card says; an approver device and a closed card do not', async () => {
+  const { NOT_APPROVER, APPROVER_HOW, approverCommand } = await import('../src/lib/orbit/chat.js');
+  const on = { mode: 'on', relay: 'allow', denyOnlyUntil: null };
+  assert.equal(permissionView(P, T0 + 1000, { approver: false, approvals: on }).notApprover, true);
+  assert.equal(permissionView({ ...P, canAllow: false, denyOnly: ['x'] }, T0 + 1000, { approver: false, approvals: on }).notApprover, true, 'with reasons of its own too');
+  assert.equal(permissionView(P, T0 + 1000).notApprover, true, 'nothing known: no mark');
+  assert.equal(permissionView(P, T0 + 1000, { approver: true, approvals: on }).notApprover, false);
+  for (const state of ['allowed', 'denied', 'expired', 'late']) assert.equal(permissionView({ ...P, state }, T0 + 1000, { approver: false, approvals: on }).notApprover, undefined, state);
+  assert.equal(NOT_APPROVER, 'this device has no approver mark yet: a device starts without one when it is paired, or paired again');
+  // The command names the device when nothing in its name means anything to a shell in double quotes.
+  const rq = String.fromCharCode(0x2019);
+  assert.equal(approverCommand('iPhone'), 'bin/chat-pair approver "iPhone" on');
+  assert.equal(approverCommand(`Jeff${rq}s iPhone`), `bin/chat-pair approver "Jeff${rq}s iPhone" on`);
+  assert.equal(approverCommand("Ann's iPad 2_b.c-d"), 'bin/chat-pair approver "Ann\'s iPad 2_b.c-d" on');
+  const zoe = `Zo${String.fromCharCode(0xeb)}`;
+  assert.equal(approverCommand(zoe), `bin/chat-pair approver "${zoe}" on`);
+  for (const bad of ['a"b', 'a$(x)', 'a`x`', 'a\\b', 'a;b', 'a!b', 'a\nb', '-x', ' x', 'x ', '', 'x'.repeat(41), null, undefined, 3, 'a' + String.fromCharCode(0x202e) + 'b']) {
+    assert.equal(approverCommand(bad), null, JSON.stringify(bad));
+  }
+  assert.ok(approverCommand('x'.repeat(40)));
+  assert.ok(Object.isFrozen(APPROVER_HOW));
+  assert.equal(APPROVER_HOW.fallback, "bin/chat-pair approver <this device's name> on");
+  assert.match(APPROVER_HOW.confirm, /Face ID on one that can already allow/);
+  assert.match(APPROVER_HOW.confirm, /Nothing on this page alone gives the mark\./);
+});

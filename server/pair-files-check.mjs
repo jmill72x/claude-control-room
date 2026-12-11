@@ -19,6 +19,10 @@
 // mistyped), so it is said in capitals and is no pass unless `--new-install` says a new
 // install is what is expected (Ultron's 12-10 low, board 66782e2b).
 //
+// A list in which every device is revoked is said too (`NO DEVICE PAIRED`): the socket
+// would then approve the first pairing code, as on a new install. That is a state the
+// server can reach by itself (every device revoked from a page), so it is no failure.
+//
 // Exit 0 when the start would be open, 1 when closed, 2 on a usage error, 3 for a new
 // install that `--new-install` did not announce.
 import { homedir } from 'node:os';
@@ -60,6 +64,11 @@ console.log(`${PASSKEYS_FILE}: ${stateWords(passkeys)}${noneCount ? ', and no pa
 const notedFiles = PAIR_FILES.filter(file => note.seen[file]);
 const heldWords = note.seen[HELD_MARK] ? ', and that a passkey counts' : '';
 console.log(`${SEEN_FILE}: ${note.state === 'broken' ? `there, and could not be read (${note.code})` : note.state === 'absent' ? 'not there (nothing is noted as having been there)' : notedFiles.length ? `notes ${notedFiles.join(' and ')}${heldWords}` : `notes neither file${heldWords}`}`);
+// A passkey counts and the note does not say so: a mark the server could not write (it
+// pages that, and tries again), or an install from before the mark. Said, since a start
+// that then finds passkeys.json emptied would take it for "no Face ID yet" (Ultron's
+// 12-10 low on the note's writes).
+if (count > 0 && note.state !== 'broken' && !note.seen[HELD_MARK]) console.log(`${SEEN_FILE}: does not say that a passkey counts, though one does; the next start that counts one writes it`);
 const verdict = judgePairFiles(files, note);
 if (verdict.closed) {
   console.log(`the next start: pairing CLOSED: ${verdict.problems.map(problemWords).join('; ')} (README: "${README_SECTION}")`);
@@ -75,5 +84,9 @@ if (devices.state === 'absent') {
   console.log('If a new install is what you expect, run this again with --new-install. If devices are paired, this is the wrong folder: run it in the checkout the service runs from, or pass --data.');
   process.exit(3);
 }
-console.log(`the next start: pairing open${count === 0 ? '; no Face ID passkey counts, so the admin socket sets the approver mark and confirms the first passkey' : ''}`);
+// Every device revoked: as on a new install, the socket would approve the first pairing
+// code (Ultron's 12-10 low: the check said nothing of it).
+const paired = devices.rows.filter(d => !d.revokedAt).length;
+if (paired === 0) console.log(`NO DEVICE PAIRED: every row in ${DEVICES_FILE} is revoked, so at the next start the admin socket would approve the first pairing code, from whoever asks first.`);
+console.log(`the next start: pairing open${paired === 0 ? ', with no device paired' : ''}${count === 0 ? '; no Face ID passkey counts, so the admin socket sets the approver mark and confirms the first passkey' : ''}`);
 process.exit(0);

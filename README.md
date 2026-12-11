@@ -455,7 +455,12 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   `server/test/name-jarvisos.test.mjs` fails on any other "Control Room", or any "Jarvis
   OS", outside a comment in the server, the page, the mod's hooks and `plugin.json`, and
   the two tools. The manifest's `id` is still `/`, so an installed copy stays the same app; its
-  home-screen label changes only when the icon is removed and added again.
+  home-screen label changes only when the icon is removed and added again. On an iPhone or
+  iPad that removal takes the app's own storage, the device cookie included, so the app
+  added again is a **new pairing**: a new device row with no approver mark and no Face ID
+  passkey, while the old row (with its mark, its passkey and its push subscription) stays
+  until it is revoked from another paired page. To give the new one Allow, see "Approvers"
+  (board 880d0333).
   In standalone mode Safari shows no Back button; the tabs and "Open on the board" work
   without one, and the hash route survives a relaunch. A board item waits on you when it carries an `ask` (what you do, why it
   matters, and whether it's a decision or a task). It is due soon when its `due` date is
@@ -2814,7 +2819,14 @@ approver mark may Allow. The mark is set only on the Serve host, over the admin 
 `bin/chat-pair approver "<device name or id>" on|off` (`--devices` shows it); each change
 is alerted, and a revoke clears it. Once an approver device has Face ID set up, `on` is
 only asked there and done after Face ID on that device (next paragraph), and so is `off`
-for the last device that has it. The same mark lets a device stop a live agent
+for the last device that has it. A device paired anew (a home-screen app removed and
+added again, cleared site data) starts with no mark, so its cards are Deny-only: each
+says why ("this device has no approver mark yet") and folds the way to it under "How to
+allow from this device", with the command for that device's name (shown only when the
+name is plain letters, digits, spaces, apostrophes, dots, underscores and hyphens;
+otherwise a placeholder and `--devices`). Once the mark's card is confirmed, the page reads
+its own record again and Allow shows without a reload (it does so whenever an ask ends,
+and whenever its stream opens: back from the background; board 880d0333). The same mark lets a device stop a live agent
 (Live agents, "Stop"), after Face ID is set up: the first passkey is confirmed with
 `bin/chat-pair passkey <CODE>`, every later one on a device that already has Face ID.
 
@@ -2962,8 +2974,9 @@ confirmed on it with Face ID. Set up Face ID on a second device soon: one holder
 device to lose.
 
 **When a pairing file is lost or unreadable (board 087549a9, merged 2026-12-10; the
-passkey mark, the retries and the check's new-install answer staged 2026-12-10, board
-66782e2b).** "No
+passkey mark, the retries and the check's new-install answer merged 2026-12-10 as
+02706ff, board 66782e2b; the note's queue, retries and page and the check's two new
+lines staged 2026-12-11 on `jos/lows2-1211`, the same board).** "No
 device is paired" and "no approver has Face ID" are the two states in which the Mac's
 socket grants things by itself, and the server reads both from two files at its start:
 `server/data/chat/devices.json` and `passkeys.json`. It used to take a file it could not
@@ -2998,9 +3011,23 @@ device's Face ID). So a start that finds the mark and no passkey that counts did
 there through the server: `passkeys.json` was emptied to `[]`, its rows were swapped for
 rows that count for nothing, or the holder's row in `devices.json` was marked revoked or
 unmarked by hand, or came from an older backup. That start is closed too ("passkeys.json
-holds no passkey that counts, though one counted before and this server did not take the
-last one away"), and the rows that count for nothing are **not** taken out of the file as
-they otherwise are, so putting the right `devices.json` back brings the passkeys back.
+holds no passkey that counts, though the note says one counted before: either the files
+were changed outside this server (…), or this server took the last one away and a write
+of that failed or was cut short"), and the rows that count for nothing are **not** taken
+out of the file as they otherwise are, so putting the right `devices.json` back brings
+the passkeys back. The words name both causes, because the server's own taking away can
+end there too, losing nothing: a stop between its write of the list and the note's, a
+note it could not write, or a removal whose write of `passkeys.json` failed (the row is
+still on file at the next start, and was the last). The way out of each is the
+break-glass's last step, removing the note.
+
+The note itself is written in the server's own order: what it owes (a file's name, the
+mark on or off) is worked out from the last count the passkey store told it, inside one
+queue, so two quick writes of `passkeys.json` can't leave the mark off with a passkey
+counting. A note that can't be written is tried three times over about a second, then
+paged once (ntfy "Pairing note not written", #pepper with the code and what a start would
+get wrong) and tried again every 5 minutes until it is; `pairing: the note
+(pair-files-seen.json) was written on a later try` says when.
 Without the mark (an install that never set up Face ID, or whose last passkey the server
 took away), no passkey counting is "no approver has Face ID", as before. A note that
 can't be read closes this case as well: nothing says a passkey never counted.
@@ -3052,6 +3079,13 @@ in a worktree, whose `server/data/chat` is empty, or a mistyped `--data`), so th
 says `NEW INSTALL:` with the folder it read and exits 3, never "pairing open". Run it
 with `--new-install` when a new install is what is expected: it then exits 0 and still
 says so. The flag allows a new install; it changes nothing else.
+
+Two more lines, neither of which changes the exit code: `NO DEVICE PAIRED:` when every row
+in `devices.json` is revoked (the socket would then approve the first pairing code, as on
+a new install; the last line ends `pairing open, with no device paired`), and
+`pair-files-seen.json: does not say that a passkey counts, though one does` when the note
+lacks the mark (a note the server could not write, or an install from before the mark;
+the next start that counts one writes it).
 
 To begin again as a new install on purpose (every device pairs anew): with the service
 stopped, move `devices.json` and `passkeys.json` out of `server/data/chat/` and remove

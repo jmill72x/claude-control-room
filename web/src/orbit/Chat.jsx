@@ -14,7 +14,7 @@ import { reachProblem } from '../lib/orbit/chat-search.js';
 import { pushView } from '../lib/orbit/push.js';
 import { clock } from '../lib/orbit/page.js';
 import {
-  threadRows, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, armedCopy, ALLOW_ARM_MS, sentLine, cardGone, DENY_ONLY_LEAD,
+  threadRows, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, armedCopy, ALLOW_ARM_MS, sentLine, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho,
   isPhotoType, fileWord, viaWords, routineWord, unsentWords, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine, staleAskLine
@@ -567,6 +567,7 @@ function PermissionCard({ p, chat, now }) {
             <div className="o-chat-card-denyonly">
               <span>{DENY_ONLY_LEAD}</span>
               {p.denyOnly?.length > 0 && <><span className="o-chat-card-key">Why</span><ul>{p.denyOnly.map(r => <li key={r}>{r}</li>)}</ul></>}
+              {p.notApprover && <ApproverHow name={chat.device?.name} />}
             </div>
           )}
           {staleAskLine(age) && <p className="o-chat-sub o-chat-card-stale">{staleAskLine(age)}</p>}
@@ -582,6 +583,21 @@ function PermissionCard({ p, chat, now }) {
       )}
       {error && <p className="o-chat-card-error" role="alert">Couldn't answer: {error}</p>}
     </section>
+  );
+}
+
+// What a device with no approver mark does to get Allow (lib/orbit/chat.js, APPROVER_HOW;
+// board 880d0333). Folded, so the card's buttons stay in view on a phone.
+function ApproverHow({ name }) {
+  const command = approverCommand(name);
+  return (
+    <details className="o-chat-card-how">
+      <summary>{APPROVER_HOW.summary}</summary>
+      <p>{APPROVER_HOW.mac}</p>
+      <code className="o-mono">{command ?? APPROVER_HOW.fallback}</code>
+      {command === null && <p>{APPROVER_HOW.names}</p>}
+      <p>{APPROVER_HOW.confirm}</p>
+    </details>
   );
 }
 

@@ -1118,6 +1118,10 @@ ul.o-md-list { list-style-type: disc; }
 .o-chat-card-summary .o-chat-card-desc { font-size: 0.88em; color: var(--c-sub); overflow-wrap: anywhere; max-height: 20vh; overflow: auto; }
 .o-chat-card-denyonly { display: flex; flex-direction: column; gap: 4px; font-size: 0.88em; color: var(--c-sub); }
 .o-chat-card-denyonly ul { margin: 0; padding-left: 18px; }
+/* How a device with no approver mark gets Allow (board 880d0333): folded under the reasons. */
+.o-chat-card-how summary { cursor: pointer; color: var(--c-ink); min-height: 44px; display: flex; align-items: center; }
+.o-chat-card-how p { margin: 4px 0; }
+.o-chat-card-how code { display: block; padding: 6px 8px; border-radius: 6px; background: var(--c-quote); color: var(--c-ink); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 .o-chat-card-actions > :only-child { grid-column: 1 / -1; }
 .o-chat-card-actions .o-cbtn-armed { outline: 3px solid var(--c-amber); outline-offset: 2px; }
 

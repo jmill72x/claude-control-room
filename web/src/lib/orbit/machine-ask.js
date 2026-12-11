@@ -43,6 +43,17 @@ export function noteAsk(prev, ask, at) {
   return prev && prev.ask === ask ? prev : { ask, at };
 }
 
+// The id of a status's ask, or null; and whether a status ends the ask the page last
+// saw (`prevId`, or null): gone, or another in its place. An ask's end may have changed
+// this device's own marks (the approver mark set or taken off, a passkey confirmed),
+// which the page reads only with /api/chat/status, so it reads them again then (board
+// 880d0333: a phone given the mark kept showing Deny alone until it was reloaded).
+export const askId = status => {
+  const a = status !== null && typeof status === 'object' ? status.machineAsk : null;
+  return a !== null && typeof a === 'object' && typeof a.id === 'string' && a.id ? a.id : null;
+};
+export const askEnded = (prevId, status) => typeof prevId === 'string' && askId(status) !== prevId;
+
 // How long a card must have been on this page before its Confirm can be tapped: a tap
 // on its way to the card before it lands on nothing.
 export const ASK_ARM_MS = 2500;

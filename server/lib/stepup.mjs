@@ -401,8 +401,14 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
 
   // A revoked device's passkey goes, and any set-up it had waiting; an ask that was
   // waiting on that set-up hears it (`handOver`). Memory first here, unlike a passkey
-  // that starts to count: taking one away must hold even when the write fails (`load`
-  // then drops the row the file kept).
+  // that starts to count: taking one away must hold even when the write fails. The row
+  // the file kept then counts for nothing at the next start (its device is no paired
+  // approver), and `load` takes it out while another passkey still counts. When it was
+  // the last one, `load` leaves it there (`kept: 'last'`): the note still says a passkey
+  // counts, since no write of none was told to it, so that start is closed over
+  // passkeys.json and paged, a false alarm that loses nothing (lib/pair-files.mjs; its
+  // words name this cause beside a change made by hand). The way out is the README's
+  // ("When a pairing file is lost or unreadable"): remove the note, or the row, at the Mac.
   function forget(deviceId) {
     return serial(async () => {
       if (pending?.deviceId === deviceId) {

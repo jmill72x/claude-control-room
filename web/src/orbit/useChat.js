@@ -4,6 +4,7 @@ import { holdReload } from './buildWatch.js';
 import { hasUnsent } from '../lib/orbit/build.js';
 import { sendBody, isStaleRefusal, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, PAGE } from '../lib/orbit/chat.js';
 import { reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from '../lib/orbit/chat-search.js';
+import { askId, askEnded } from '../lib/orbit/machine-ask.js';
 
 // The Chat tab's state (jarvis-os-chat-spec.md, C5): whether this device is
 // paired, the thread, the open permission requests, the status, and the stream.
@@ -77,12 +78,24 @@ export function useChat({ active }) {
     setPhase('unpaired');
   }, [closeStream]);
 
+  // This device's own record (its name and approver mark) as the status route has it
+  // now. Read at load, and again whenever the stream opens (back from the background)
+  // and when an ask ends, since an ask's end may have changed the mark (board 880d0333).
+  // A failed read changes nothing.
+  const refreshDevice = useCallback(() => {
+    api.chatStatus().then(s => { if (aliveRef.current && s?.device) setDevice(s.device); }).catch(() => {});
+  }, []);
+
   // A status (an event or /api/chat/status's answer) also clears the open cards
   // the server no longer counts.
+  const askSeenRef = useRef(null);
   const applyStatus = useCallback(s => {
     setStatus(s);
     setPermissions(map => withStatus(map, s));
-  }, []);
+    const ended = askEnded(askSeenRef.current, s);
+    askSeenRef.current = askId(s);
+    if (ended) refreshDevice();
+  }, [refreshDevice]);
 
   const openStream = useCallback(() => {
     if (!aliveRef.current) return;
@@ -99,6 +112,7 @@ export function useChat({ active }) {
     // (lib/orbit/chat.js, mergeFresh; Ultron 2026-11-19). A failed fetch changes nothing.
     es.addEventListener('open', () => {
       setStream('open');
+      refreshDevice();
       api.latestMessages(PAGE).then(page => {
         if (!aliveRef.current || esRef.current !== es) return;
         setMessages(list => mergeFresh(list, page?.messages));
@@ -133,7 +147,7 @@ export function useChat({ active }) {
         setProblem(String(err?.message ?? err));
       });
     });
-  }, [closeStream, unpaired, applyStatus]);
+  }, [closeStream, unpaired, applyStatus, refreshDevice]);
 
   // The thread's first load: the status (which also says whether this device is
   // paired), the latest page, then the stream.

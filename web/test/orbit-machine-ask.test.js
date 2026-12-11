@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { askCard, askLeft, noteAsk, pairHow, orList, askedNote, revokeAsked, askCheckWordsFrom, askAfterWords, askNamedWords, askFailure, askLostWords, ASK_ARM_MS, ASK_CHECK_WORDS, ASK_DONE_WORDS, ASK_DONE_WORDS_PAGE } from '../src/lib/orbit/machine-ask.js';
+import { askId, askEnded, askCard, askLeft, noteAsk, pairHow, orList, askedNote, revokeAsked, askCheckWordsFrom, askAfterWords, askNamedWords, askFailure, askLostWords, ASK_ARM_MS, ASK_CHECK_WORDS, ASK_DONE_WORDS, ASK_DONE_WORDS_PAGE } from '../src/lib/orbit/machine-ask.js';
 import { createMachineAsks, ASK_KINDS, ASK_TTL_MS, ASK_REFUSED_WAIT_MS, ASK_AFTER_NOTE_MS, NOTED_AFTER, NAMED_ENDS } from '../../server/lib/machine-asks.mjs';
 
 const NOW = 1794380000000;
@@ -401,4 +401,18 @@ test('the server\'s own status after an ask was taken back: the next card, opene
   assert.equal(asks.view().after, null);
   assert.equal(askCard(asks.view(), HOLDER).after, null);
   assert.deepEqual([asks.view().named, askCard(asks.view(), HOLDER).named], [null, null]);
+});
+
+// Board 880d0333: the page read its own approver mark only at load, so a phone given the
+// mark kept its cards Deny-only until reloaded. It reads its record again when an ask ends.
+test('an ask ends for the page when the next status has none, or another: the page then reads its own record again', () => {
+  const st = id => ({ state: 'online', machineAsk: id === null ? null : { id, kind: 'approver-on' } });
+  assert.equal(askId(st('a1')), 'a1');
+  for (const s of [st(null), {}, null, undefined, 'x', { machineAsk: { id: '' } }, { machineAsk: { id: 3 } }, { machineAsk: 'a1' }]) assert.equal(askId(s), null, JSON.stringify(s));
+  assert.equal(askEnded('a1', st(null)), true, 'gone');
+  assert.equal(askEnded('a1', st('a2')), true, 'another in its place');
+  assert.equal(askEnded('a1', st('a1')), false, 'the same ask');
+  assert.equal(askEnded(null, st(null)), false, 'none before, none now');
+  assert.equal(askEnded(null, st('a1')), false, 'one opens: nothing has changed yet');
+  assert.equal(askEnded(undefined, st(null)), false);
 });
