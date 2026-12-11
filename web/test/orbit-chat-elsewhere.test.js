@@ -111,19 +111,16 @@ test('an open card on a device with no approver mark says how the device gets it
   assert.equal(permissionView(P, T0 + 1000, { approver: true, approvals: on }).notApprover, false);
   for (const state of ['allowed', 'denied', 'expired', 'late']) assert.equal(permissionView({ ...P, state }, T0 + 1000, { approver: false, approvals: on }).notApprover, undefined, state);
   assert.equal(NOT_APPROVER, 'this device has no approver mark yet: a device starts without one when it is paired, or paired again');
-  // The command names the device when nothing in its name means anything to a shell in double quotes.
+  // The command names the device by its id, never its name (Ultron's 12-11 low: a curly
+  // apostrophe in a name typed on a phone, typed straight at the Mac, found no device).
+  assert.equal(approverCommand('0123456789abcdef'), 'bin/chat-pair approver 0123456789abcdef on');
   const rq = String.fromCharCode(0x2019);
-  assert.equal(approverCommand('iPhone'), 'bin/chat-pair approver "iPhone" on');
-  assert.equal(approverCommand(`Jeff${rq}s iPhone`), `bin/chat-pair approver "Jeff${rq}s iPhone" on`);
-  assert.equal(approverCommand("Ann's iPad 2_b.c-d"), 'bin/chat-pair approver "Ann\'s iPad 2_b.c-d" on');
-  const zoe = `Zo${String.fromCharCode(0xeb)}`;
-  assert.equal(approverCommand(zoe), `bin/chat-pair approver "${zoe}" on`);
-  for (const bad of ['a"b', 'a$(x)', 'a`x`', 'a\\b', 'a;b', 'a!b', 'a\nb', '-x', ' x', 'x ', '', 'x'.repeat(41), null, undefined, 3, 'a' + String.fromCharCode(0x202e) + 'b']) {
+  for (const bad of ['iPhone', `Ann${rq}s iPhone`, '0123456789ABCDEF', '0123456789abcde', '0123456789abcdef0', '0123456789abcdeg', ' 0123456789abcdef', '0123456789abcdef\n', '', null, undefined, 3, {}]) {
     assert.equal(approverCommand(bad), null, JSON.stringify(bad));
   }
-  assert.ok(approverCommand('x'.repeat(40)));
   assert.ok(Object.isFrozen(APPROVER_HOW));
-  assert.equal(APPROVER_HOW.fallback, "bin/chat-pair approver <this device's name> on");
+  assert.equal(APPROVER_HOW.fallback, "bin/chat-pair approver <this device's id> on");
+  assert.equal(APPROVER_HOW.names, "bin/chat-pair --devices lists each device's id beside its name.");
   assert.match(APPROVER_HOW.confirm, /Face ID on one that can already allow/);
   assert.match(APPROVER_HOW.confirm, /Nothing on this page alone gives the mark\./);
 });

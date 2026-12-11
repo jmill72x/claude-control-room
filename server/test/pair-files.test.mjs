@@ -655,6 +655,81 @@ test('the guard keeps the mark that a passkey counts: set by a start or a write 
   } finally { await w.close(); }
 });
 
+// Ultron's 12-11 low on main fbf0bc2 (board 06223c6d, item 1): the note's page covered only
+// the first change owed in a spell, and a spell that ended with nothing owed (no write)
+// never ended, so the next failure was neither said nor paged.
+test('a spell of the note not being written is said and paged again when the change it owes changes, and ends when nothing is owed', async () => {
+  const w = await guardWorld();
+  try {
+    await writeFile(w.note, JSON.stringify({ 'devices.json': 'then', 'passkeys.json': 'then' }), { mode: 0o600 });
+    let fail = true, tries = 0;
+    const real = w.guard({ write: async (path, seen) => { tries++; if (fail) throw Object.assign(new Error(`EACCES: ${path}`), { code: 'EACCES' }); await writeFile(path, JSON.stringify(seen)); } });
+    // The mark can't go on: said, paged.
+    assert.equal((await real.judge(both(READ, KEYS))).closed, false);
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual([w.errors.length, w.pages.length], [1, 1]);
+    assert.deepEqual(w.pages[0], [NTFY.pairNote, noteWords({ files: [], mark: true, code: 'EACCES', minutes: 5 })]);
+    // The last passkey goes before any try came good: nothing is owed, no write, and the spell is over.
+    const before = tries;
+    await real.seen(PASSKEYS_FILE, 0);
+    assert.equal(tries, before, 'nothing owed: nothing written');
+    assert.deepEqual(w.logs, ['pairing: the note (pair-files-seen.json) owes no change any more: what it could not take no longer applies']);
+    // A passkey again, and the write fails again: a new spell, said and paged again.
+    await real.seen(PASSKEYS_FILE, 1);
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual([w.errors.length, w.pages.length], [2, 2], 'the next failure is a new spell');
+    assert.equal(w.errors[1], w.errors[0]);
+    // The same change owed again: nothing more said or paged.
+    await real.seen(PASSKEYS_FILE, 1);
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual([w.errors.length, w.pages.length], [2, 2]);
+    // The timer's try finds the same owed: still quiet. (Its later try is set once.)
+    w.timers.shift().fn();
+    await real.seen(PASSKEYS_FILE, 1);
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual([w.errors.length, w.pages.length], [2, 2]);
+    assert.equal(w.logs.length, 1, 'no "owes nothing" while something is owed');
+  } finally { await w.close(); }
+
+  // Another kind of change in one spell: a file first, then the file and the mark. The
+  // second is said and paged with words for both.
+  const v = await guardWorld();
+  try {
+    await writeFile(v.note, JSON.stringify({ 'devices.json': 'then' }), { mode: 0o600 });
+    const g = v.guard({ write: async () => { throw Object.assign(new Error('locked'), { code: 'EPERM' }); } });
+    // passkeys.json read with no count told: the file is owed, the mark is not.
+    assert.equal((await g.judge(both(READ, READ))).closed, false);
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual(v.pages.map(p => p[1]), [noteWords({ files: [PASSKEYS_FILE], mark: null, code: 'EPERM', minutes: 5 })]);
+    assert.deepEqual(v.errors, ['pairing: the note that passkeys.json is there could not be kept (EPERM); a start that finds it gone while that lasts would take this for a new install']);
+    await g.seen(PASSKEYS_FILE, 1);
+    await new Promise(r => setImmediate(r));
+    assert.equal(v.pages.length, 2, 'paged again: the change owed is another');
+    assert.equal(v.pages[1][1], 'JarvisOS: the pairing note (pair-files-seen.json, in the state folder) could not be written (EPERM) after three tries; it is tried again every 5 minutes. Until it is, a start that finds passkeys.json gone would take this for a new install; nor does it say that a passkey counts, so a start that finds passkeys.json emptied would take it for an install with no Face ID yet. README: "When a pairing file is lost or unreadable".');
+    assert.equal(v.errors[1], 'pairing: the note that passkeys.json is there could not be kept (EPERM); a start that finds it gone while that lasts would take this for a new install; nor does it say that a passkey counts, so a start that finds passkeys.json emptied would take it for an install with no Face ID yet');
+    await g.seen(PASSKEYS_FILE, 1);
+    await g.seen(DEVICES_FILE);
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual([v.errors.length, v.pages.length], [2, 2], 'the same change owed: once');
+    assert.ok(noteWords({ files: [DEVICES_FILE], mark: false }).includes('; and it still says a passkey counts, though this server took the last one away, so the next start would close pairing over passkeys.json until the note is removed.'));
+  } finally { await v.close(); }
+
+  // Another file owed, the mark the same: paged again too.
+  const f = await guardWorld();
+  try {
+    await writeFile(f.note, '{}', { mode: 0o600 });
+    const g = f.guard({ write: async () => { throw Object.assign(new Error('locked'), { code: 'EPERM' }); } });
+    assert.equal((await g.judge(both(READ, ABSENT))).closed, false);
+    await g.seen(DEVICES_FILE);
+    await new Promise(r => setImmediate(r));
+    assert.equal(f.pages.length, 1);
+    await g.seen(PASSKEYS_FILE);
+    await new Promise(r => setImmediate(r));
+    assert.deepEqual(f.pages.map(p => p[1]), [noteWords({ files: [DEVICES_FILE], code: 'EPERM', minutes: 5 }), noteWords({ files: [DEVICES_FILE, PASSKEYS_FILE], code: 'EPERM', minutes: 5 })]);
+    assert.equal(f.errors.length, 2);
+  } finally { await f.close(); }
+});
+
 // Ultron's second round of 12-10 lows (board 66782e2b), L1: `seen` decided before the
 // queue, from a note a write still in the queue was about to change.
 test('two passkey writes told while one note write is under way leave the mark as the last write counted, either way', async () => {
@@ -1134,7 +1209,9 @@ async function allRefused(b, words, phone = null) {
     ['/admin/approver', { device: phone?.id ?? 'iPhone', on: true }],
     ['/admin/approver', { device: phone?.id ?? 'iPhone', on: false }],
     ['/admin/passkey', { code: 'ABCDEF', name: 'iPhone' }],
-    ['/admin/shortcut/code', { name: 'Phone' }]
+    ['/admin/shortcut/code', { name: 'Phone' }],
+    // Taking revoked rows out writes devices.json: refused while closed too (board f590c8c1).
+    ['/admin/devices/forget', { ids: ['0123456789abcdef'] }]
   ];
   for (const [path, body] of tries) {
     const r = await b.machine(path, body);
@@ -1146,6 +1223,83 @@ async function allRefused(b, words, phone = null) {
   assert.deepEqual([start.status, start.json.error], [503, words]);
   assert.equal(b.devices.pendingCode(), null);
 }
+
+// Board f590c8c1: revoked rows taken out of devices.json. A revoked row grants nothing, so
+// the next start must read the same: who is paired, who has Face ID, the note, the line.
+test('taking revoked rows out changes nothing a start concludes: pairing stays shut to the Mac, Face ID stays where it was, and the list is never left empty', async () => {
+  const w = await install();
+  try {
+    const b = await boot(w);
+    const phone = await firstInstall(b);
+    // Two devices paired from the phone's page and revoked there (neither holds Face ID).
+    const others = [];
+    for (const name of ['iPad', 'old phone']) {
+      const s = await b.devices.start(name);
+      assert.equal((await b.page('/api/pair/approve', phone.cookie, { code: s.code })).status, 200);
+      const d = await b.devices.status(`${PAIR_COOKIE_NAME}=${s.pairToken}`);
+      w.clock.t += 60e3;
+      assert.equal((await b.page(`/api/devices/${d.device.id}`, phone.cookie, undefined, 'DELETE')).status, 200);
+      others.push(d.device.id);
+    }
+    await b.flush();
+    const before = await boot(w);
+    const note = await readFile(w.note, 'utf8');
+    // At the Mac: both revoked rows go, the phone's active row is refused and stays.
+    const live = await before.machine('/admin/devices/forget', { ids: [phone.id, ...others] });
+    assert.deepEqual([live.status, live.json.error], [409, `${phone.id} is not revoked: only revoked rows are removed (revoke it first, from a paired device's page)`]);
+    const r = await before.machine('/admin/devices/forget', { ids: others });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual(r.json.forgotten.map(d => d.name), ['iPad', 'old phone']);
+    assert.deepEqual([r.json.kept, r.json.missing], [null, []]);
+    assert.deepEqual(before.events.filter(e => e.kind === 'devices-forgotten').map(e => [e.count, e.names, e.by]), [[2, ['iPad', 'old phone'], 'chat-pair on this machine']]);
+    assert.deepEqual(before.events.filter(e => e.kind === 'device-forgotten').map(e => e.device.id), others);
+    await before.flush();
+    assert.deepEqual(JSON.parse(await readFile(w.devices, 'utf8')).map(d => d.id), [phone.id]);
+    assert.equal(await readFile(w.note, 'utf8'), note, 'the note is as it was: nothing it says changed');
+    const after = await boot(w);
+    assert.deepEqual([after.verdict, after.loaded, after.startLine, after.pages], [before.verdict, before.loaded, before.startLine, []]);
+    assert.deepEqual(after.asks.holders(), [{ id: phone.id, name: 'iPhone' }]);
+    // The Mac still approves no code, and a mark from it is still an ask.
+    const s = await after.devices.start('new phone');
+    assert.equal((await after.machine('/admin/approve', { code: s.code })).status, 409);
+    assert.equal((await after.machine('/admin/approver', { device: phone.id, on: false })).status, 202, 'the last holder\'s off is still an ask');
+    // The same ids again: already gone, nothing written, nothing told.
+    const again = await after.machine('/admin/devices/forget', { ids: others });
+    assert.deepEqual([again.status, again.json.forgotten, again.json.missing], [200, [], others]);
+    assert.equal(after.events.filter(e => /forgotten/.test(e.kind)).length, 0);
+  } finally { await w.close(); }
+
+  // Every row revoked (the server can get there by itself): the one revoked last stays, so
+  // the file is no empty list, and the start reads as it did: open, no device paired.
+  const v = await install();
+  try {
+    const b = await boot(v);
+    const ids = [];
+    for (const name of ['iPhone', 'iPad']) {
+      const dev = await b.pairAtMac(name);
+      assert.equal(dev.ok, true, dev.error);
+      v.clock.t += 60e3;
+      assert.equal((await b.page(`/api/devices/${dev.id}`, dev.cookie, undefined, 'DELETE')).status, 200);
+      ids.push(dev.id);
+    }
+    // No passkey here, so not `flush` (it tells the guard of passkeys.json, which was never
+    // written): the device store's queue, then its note.
+    const settle = async x => { await x.devices.revoke('nobody'); await x.guard.seen(DEVICES_FILE); };
+    await settle(b);
+    const before = await boot(v);
+    const r = await before.machine('/admin/devices/forget', { ids });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual([r.json.forgotten.map(d => d.id), r.json.kept], [[ids[0]], { id: ids[1], name: 'iPad' }]);
+    assert.deepEqual(before.events.find(e => e.kind === 'devices-forgotten').kept, 'iPad');
+    const only = await before.machine('/admin/devices/forget', { ids: [ids[1]] });
+    assert.deepEqual([only.status, only.json.forgotten, only.json.kept], [200, [], { id: ids[1], name: 'iPad' }], 'the last row stays');
+    await settle(before);
+    assert.equal(JSON.parse(await readFile(v.devices, 'utf8')).length, 1);
+    const after = await boot(v);
+    assert.deepEqual([after.verdict.closed, after.startLine], [false, before.startLine]);
+    assert.match(after.startLine, /^pairing: 0 devices paired, so the admin socket approves the first pairing code;/);
+  } finally { await v.close(); }
+});
 
 test('a new install works as it did: nothing on file and nothing noted is open, and what it writes is noted outside the data folder', async () => {
   const w = await install();
@@ -1575,7 +1729,7 @@ test('server.mjs: one guard for both stores, its note beside the sockets, judged
   assert.match(src, /const chatDir = join\(HERE, 'data', 'chat'\);/);
   // Each store refuses by itself, and the admin router says so first.
   const routes = await readFile(new URL('../lib/chat-routes.mjs', import.meta.url), 'utf8');
-  assert.equal(routes.split('closedCheck();').length, 4, 'the code, the mark and the passkey');
+  assert.equal(routes.split('closedCheck();').length, 5, 'the code, the mark, the passkey and forget-revoked');
 });
 
 test('pair-files-check.mjs says what the next start would conclude, with the stores\' own checks and the folders it read, and writes nothing', async () => {
@@ -1650,7 +1804,8 @@ test('pair-files-check.mjs says what the next start would conclude, with the sto
     // The one device's row is revoked here, so no device is paired either: as on a new
     // install the socket would approve the first code, and that is said too (Ultron's
     // second round of 12-10 lows: the check was silent there).
-    const NO_DEVICE = 'NO DEVICE PAIRED: every row in devices.json is revoked, so at the next start the admin socket would approve the first pairing code, from whoever asks first.\n';
+    // "No active row" (Ultron's 12-11 low: "every row is revoked" is said of an empty list too).
+    const NO_DEVICE = 'NO DEVICE PAIRED: devices.json holds no active row, so at the next start the admin socket would approve the first pairing code, from whoever asks first.\n';
     const NO_FACE_ID = '; no Face ID passkey counts, so the admin socket sets the approver mark and confirms the first passkey\n';
     await writeFile(w.note, JSON.stringify({ 'devices.json': 'then', 'passkeys.json': 'then' }), { mode: 0o600 });
     r = run();

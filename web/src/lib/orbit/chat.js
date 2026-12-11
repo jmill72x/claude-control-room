@@ -441,24 +441,33 @@ export const NOT_APPROVER = 'this device has no approver mark yet: a device star
 // How a device gets the mark (board 880d0333; README "Approvers"): the Mac asks for it
 // over its admin socket, and a device that already holds Face ID confirms the card that
 // then shows on every paired page. Nothing on the page itself can give it, so the card
-// says where. `approverCommand(name)` is that command for this device, with its name in
-// double quotes only when nothing in the name means anything to a shell there (letters,
-// digits, spaces, apostrophes, dots, underscores and hyphens, not first), else null: a
-// device's name is typed by whoever asked to pair, and a command shown on the card is
-// one that may be copied into a terminal.
-const RIGHT_QUOTE = String.fromCharCode(0x2019);
-const nameCharOk = ch => /^[\p{L}\p{N}]$/u.test(ch) || " '._-".includes(ch) || ch === RIGHT_QUOTE;
-export function approverCommand(name) {
-  if (typeof name !== 'string' || name.length === 0 || name.length > 40 || name.trim() !== name || name.startsWith('-')) return null;
-  return [...name].every(nameCharOk) ? `bin/chat-pair approver "${name}" on` : null;
+// says where. `approverCommand(id)` is that command for this device, by its id (16
+// lower-case hex characters, as the server makes them), else null. By the id, not the
+// name (Ultron's 12-11 low): a name typed on a phone can hold a character a Mac keyboard
+// types otherwise (a curly apostrophe), and the command then finds "no such active
+// device"; and an id holds nothing a shell reads, while a name is typed by whoever asked
+// to pair, and a command on a card may be copied into a terminal.
+export function approverCommand(id) {
+  return typeof id === 'string' && /^[0-9a-f]{16}$/.test(id) ? `bin/chat-pair approver ${id} on` : null;
 }
 export const APPROVER_HOW = Object.freeze({
   summary: 'How to allow from this device',
   mac: 'At the Mac mini, in a terminal in the claude-control-room folder, run:',
-  fallback: 'bin/chat-pair approver <this device\'s name> on',
-  names: 'bin/chat-pair --devices lists the names.',
+  fallback: 'bin/chat-pair approver <this device\'s id> on',
+  names: 'bin/chat-pair --devices lists each device\'s id beside its name.',
   confirm: 'A card then shows on the Chat tab of each paired device: confirm it with Face ID on one that can already allow. Allow then shows here. Nothing on this page alone gives the mark.'
 });
+
+// The Settings sheet's device list (board f590c8c1): revoked rows are left out unless
+// asked for (`showRevoked`), and counted, so the toggle can say how many. A revoked row
+// stays on file until `bin/chat-pair forget-revoked` takes it out at the Mac.
+export function deviceRows(devices, showRevoked) {
+  const list = Array.isArray(devices) ? devices.filter(d => d !== null && typeof d === 'object') : [];
+  const revoked = list.filter(d => Boolean(d.revokedAt)).length;
+  return { rows: showRevoked === true ? list : list.filter(d => !d.revokedAt), revoked };
+}
+export const revokedToggle = (count, shown) => `${shown ? 'Hide' : 'Show'} revoked (${count})`;
+export const REVOKED_FORGET_HINT = 'A revoked device can no longer read or answer anything. At the Mac, bin/chat-pair forget-revoked takes revoked rows out of the list.';
 
 // What a card that can only be denied here says first: where Allow is. In parity
 // (`rules: "parity"` in the status) the page offers what the relay offers, so a

@@ -7,7 +7,20 @@
 //                                             one is approved from a paired device's
 //                                             page (Chat, the menu, Settings, Approve
 //                                             another device)
-//   bin/chat-pair --devices                   list the paired devices
+//   bin/chat-pair --devices [--all]           list the paired devices; --all lists the
+//                                             revoked rows too (left out by default,
+//                                             with a count of them)
+//   bin/chat-pair forget-revoked [--older-than <days>]
+//                                             take revoked rows out of the device list
+//                                             (all of them, or those revoked at least
+//                                             that many days ago). It lists them and,
+//                                             at a terminal, asks for "yes" first. A
+//                                             revoked row grants nothing, so no Face ID
+//                                             is asked; the call is alerted, and the
+//                                             service log keeps each row's id and dates.
+//                                             The list is never left empty: when every
+//                                             row is revoked, the one revoked last stays.
+//                                             On the live server, only at a terminal
 //   bin/chat-pair approver <device> on|off    mark a device as one that may Allow
 //                                             a permission (by its name or id); every
 //                                             change is alerted, and a revoke clears it.
@@ -71,9 +84,13 @@
 // approver), and `shortcut-code` is refused. `approver <device> off` waits the same way
 // when that device is the last one with Face ID (boards 0a4fdfbb, 5cf02159).
 //
+// `forget-revoked` on the live server runs only at a terminal too (board f590c8c1): it
+// takes rows out of a file, which a person decides, though the rows it takes grant
+// nothing (so it asks no Face ID). At a terminal it lists what goes and waits for "yes".
+//
 // A server whose devices.json or passkeys.json was lost or could not be read at its
-// start refuses a code, an approver mark (on or off), a passkey and a Shortcut code
-// alike, and says which file (server/lib/pair-files.mjs; the README's "When a pairing
+// start refuses a code, an approver mark (on or off), a passkey, a Shortcut code and a
+// forget-revoked alike, and says which file (server/lib/pair-files.mjs; the README's "When a pairing
 // file is lost or unreadable").
 import { request } from 'node:http';
 import { homedir, userInfo } from 'node:os';
@@ -97,8 +114,24 @@ const onLive = sameFile(socketPath, liveSocket) || (accountSocket !== null && sa
 const atTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const arg = process.argv[2];
 if (!arg || arg === '-h' || arg === '--help') {
-  console.error('usage: chat-pair <CODE> | --devices | approver <device> on|off | passkey <CODE> | shortcut-code <name> | shortcuts | shortcut-revoke <key>');
+  console.error('usage: chat-pair <CODE> | --devices [--all] | forget-revoked [--older-than <days>] | approver <device> on|off | passkey <CODE> | shortcut-code <name> | shortcuts | shortcut-revoke <key>');
   process.exit(2);
+}
+if (arg === '--devices' && !(process.argv.length === 3 || (process.argv.length === 4 && process.argv[3] === '--all'))) {
+  console.error('usage: chat-pair --devices [--all]');
+  process.exit(2);
+}
+// `forget-revoked`'s age, in days (0 or more, at most ten years), or null for every revoked row.
+const FORGET_USAGE = 'usage: chat-pair forget-revoked [--older-than <days>]';
+let forgetDays = null;
+if (arg === 'forget-revoked') {
+  const rest = process.argv.slice(3);
+  const days = rest.length === 2 && rest[0] === '--older-than' && /^\d{1,4}(\.\d{1,3})?$/.test(rest[1]) ? Number(rest[1]) : NaN;
+  if (rest.length !== 0 && !(days >= 0 && days <= 3650)) {
+    console.error(FORGET_USAGE);
+    process.exit(2);
+  }
+  forgetDays = rest.length === 0 ? null : days;
 }
 if ((arg === 'shortcut-code' || arg === 'shortcut-revoke') && process.argv.length !== 4) {
   console.error(arg === 'shortcut-code' ? 'usage: chat-pair shortcut-code <name for the key>' : 'usage: chat-pair shortcut-revoke <key name or id>');
@@ -112,7 +145,7 @@ if (arg === 'passkey' && !(process.stdin.isTTY && process.stdout.isTTY)) {
   console.error('chat-pair passkey runs only at a terminal (an interactive TTY): Jeff types it himself, never a script or an agent');
   process.exit(2);
 }
-const SUBCOMMANDS = new Set(['--devices', 'approver', 'passkey', 'shortcut-code', 'shortcuts', 'shortcut-revoke']);
+const SUBCOMMANDS = new Set(['--devices', 'forget-revoked', 'approver', 'passkey', 'shortcut-code', 'shortcuts', 'shortcut-revoke']);
 if (!SUBCOMMANDS.has(arg) && onLive && !atTerminal) {
   console.error('chat-pair <CODE> runs only at a terminal (an interactive TTY) on the live server: Jeff types it himself, never a script or an agent');
   process.exit(2);
@@ -121,8 +154,8 @@ if (arg === 'approver' && (process.argv.length !== 5 || !['on', 'off'].includes(
   console.error('usage: chat-pair approver <device name or id> on|off');
   process.exit(2);
 }
-if (((arg === 'approver' && process.argv[4] === 'on') || arg === 'shortcut-code') && onLive && !atTerminal) {
-  console.error(`chat-pair ${arg === 'approver' ? 'approver <device> on' : 'shortcut-code'} runs only at a terminal (an interactive TTY) on the live server: Jeff types it himself, never a script or an agent`);
+if (((arg === 'approver' && process.argv[4] === 'on') || arg === 'shortcut-code' || arg === 'forget-revoked') && onLive && !atTerminal) {
+  console.error(`chat-pair ${arg === 'approver' ? 'approver <device> on' : arg} runs only at a terminal (an interactive TTY) on the live server: Jeff types it himself, never a script or an agent`);
   process.exit(2);
 }
 
@@ -220,6 +253,9 @@ function namedWords(named) {
 }
 // A device as the card names it: its name, and its id's first 6 characters (the card
 // shows the same, so two devices of one name are told apart).
+// One device row, as `--devices` and `forget-revoked` list it.
+const isoOf = at => (Number.isFinite(at) ? new Date(at).toISOString() : 'unknown');
+const deviceLine = d => `${plain(d.id)}  ${plain(d.name)}${d.revokedAt ? `  (revoked ${isoOf(d.revokedAt)})` : ''}${d.approver ? '  (approver)' : ''}  paired ${isoOf(d.createdAt)}  seen ${d.lastSeenAt ? isoOf(d.lastSeenAt) : 'never'}`;
 const deviceWords = d => `"${plain(d?.name ?? '?')}"${typeof d?.id === 'string' && /^[0-9a-f]{6,16}$/.test(d.id) ? ` (id ${d.id.slice(0, 6)}…)` : ''}`;
 async function waitForAsk(body, what) {
   const { ask, ticket } = body;
@@ -245,9 +281,40 @@ try {
   if (arg === '--devices') {
     const { status, body } = await call('GET', '/admin/devices');
     if (status !== 200) { console.error(body.error ?? `HTTP ${status}`); process.exit(1); }
-    for (const d of body.devices) console.log(`${d.id}  ${d.name}${d.revokedAt ? '  (revoked)' : ''}${d.approver ? '  (approver)' : ''}  paired ${new Date(d.createdAt).toISOString()}  seen ${d.lastSeenAt ? new Date(d.lastSeenAt).toISOString() : 'never'}`);
-    if (body.devices.length === 0) console.log('no devices');
+    // Revoked rows are left out unless --all asks for them (board f590c8c1): said by count.
+    const all = process.argv[3] === '--all';
+    const shown = all ? body.devices : body.devices.filter(d => !d.revokedAt);
+    const hidden = body.devices.length - shown.length;
+    for (const d of shown) console.log(deviceLine(d));
+    if (shown.length === 0) console.log(body.devices.length === 0 || all ? 'no devices' : 'no active devices');
+    if (hidden > 0) console.log(`${hidden} revoked row${hidden === 1 ? '' : 's'} not shown: --devices --all lists ${hidden === 1 ? 'it' : 'them'}, forget-revoked takes ${hidden === 1 ? 'it' : 'them'} out`);
     if (body.pending) console.log(body.devices.some(d => !d.revokedAt) ? 'a pairing is pending: approve its code from a paired device (its Chat tab, the menu, Settings)' : 'a pairing is pending: chat-pair <CODE> approves it (the first device)');
+  } else if (arg === 'forget-revoked') {
+    const { status, body } = await call('GET', '/admin/devices');
+    if (status !== 200) { console.error(plain(body.error ?? `HTTP ${status}`)); process.exit(1); }
+    const at = Date.now();
+    const age = forgetDays === null ? '' : ` revoked at least ${forgetDays} day${forgetDays === 1 ? '' : 's'} ago`;
+    // A row revoked at no time that can be read is old enough for any age.
+    const old = d => forgetDays === null || !Number.isFinite(d.revokedAt) || at - d.revokedAt >= forgetDays * 864e5;
+    const rows = body.devices.filter(d => d.revokedAt && old(d));
+    if (rows.length === 0) { console.log(`no revoked rows${age} to take out`); process.exit(0); }
+    console.log(`${rows.length} revoked row${rows.length === 1 ? '' : 's'}${age}:`);
+    for (const d of rows) console.log(`  ${deviceLine(d)}`);
+    if (rows.length === body.devices.length) console.log('Every row is revoked, so the one revoked last stays: the list is never left empty.');
+    // What is shown is what goes: the call names these ids and no others.
+    if (atTerminal) {
+      const { createInterface } = await import('node:readline/promises');
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      const typed = await rl.question(`Take ${rows.length === 1 ? 'it' : 'them'} out of the device list? Type yes to go on (anything else stops): `);
+      rl.close();
+      if (typed.trim().toLowerCase() !== 'yes') { console.error('stopped: nothing was taken out'); process.exit(1); }
+    }
+    const r = await call('POST', '/admin/devices/forget', { ids: rows.map(d => d.id) });
+    if (r.status !== 200) { console.error(plain(r.body.error ?? `HTTP ${r.status}`)); process.exit(1); }
+    for (const d of r.body.forgotten) console.log(`taken out: "${plain(d.name)}" (id ${plain(d.id)})`);
+    if (r.body.kept) console.log(`kept: "${plain(r.body.kept.name)}" (id ${plain(r.body.kept.id)}), so the list is not empty`);
+    if (r.body.missing.length) console.log(`already gone: ${r.body.missing.map(plain).join(', ')}`);
+    console.log(r.body.forgotten.length ? 'The alert went to the feed; the service log keeps each id and its dates.' : 'nothing was taken out');
   } else if (arg === 'shortcuts') {
     const { status, body } = await call('GET', '/admin/shortcuts');
     if (status !== 200) { console.error(status === 404 ? 'Shortcut keys are off on this server (config chat.shortcuts)' : body.error ?? `HTTP ${status}`); process.exit(1); }

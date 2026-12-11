@@ -19,7 +19,7 @@
 // mistyped), so it is said in capitals and is no pass unless `--new-install` says a new
 // install is what is expected (Ultron's 12-10 low, board 66782e2b).
 //
-// A list in which every device is revoked is said too (`NO DEVICE PAIRED`): the socket
+// A list with no active row (every device in it revoked) is said too (`NO DEVICE PAIRED`): the socket
 // would then approve the first pairing code, as on a new install. That is a state the
 // server can reach by itself (every device revoked from a page), so it is no failure.
 //
@@ -87,6 +87,7 @@ if (devices.state === 'absent') {
 // Every device revoked: as on a new install, the socket would approve the first pairing
 // code (Ultron's 12-10 low: the check said nothing of it).
 const paired = devices.rows.filter(d => !d.revokedAt).length;
-if (paired === 0) console.log(`NO DEVICE PAIRED: every row in ${DEVICES_FILE} is revoked, so at the next start the admin socket would approve the first pairing code, from whoever asks first.`);
+// "No active row", not "every row is revoked": said of a list with no rows, too (Ultron's 12-11 low).
+if (paired === 0) console.log(`NO DEVICE PAIRED: ${DEVICES_FILE} holds no active row, so at the next start the admin socket would approve the first pairing code, from whoever asks first.`);
 console.log(`the next start: pairing open${paired === 0 ? ', with no device paired' : ''}${count === 0 ? '; no Face ID passkey counts, so the admin socket sets the approver mark and confirms the first passkey' : ''}`);
 process.exit(0);

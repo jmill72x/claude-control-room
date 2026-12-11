@@ -1803,7 +1803,9 @@ drops a verdict for a request that is no longer open.
   true}` there with no device cookie set and any pairing cookie it holds cleared, which is
   how the page learns whether to show the pairing screen without taking a 401, and
   `pair/start` refuses it (409); the pairing answers carry `Cache-Control: no-store`), the devices (`GET
-  /api/devices`, `DELETE /api/devices/<id>`, at most 4 active; a revoke ends every open
+  /api/devices`, `DELETE /api/devices/<id>`, at most 4 active; a revoked device keeps its
+  row, which the Settings sheet leaves out until "Show revoked" asks for it, and which
+  `bin/chat-pair forget-revoked` takes out at the Mac: "Revoked rows", below; a revoke ends every open
   stream of that device at once with a last `revoked` event, and each stream's ping
   re-checks its device, so a revoke by any path ends it within 20 s; a revoke also drops a
   pairing that was approved but not yet collected, and a device revoking itself gets its
@@ -2816,17 +2818,18 @@ After a classifier block in the lead's session, every card is Deny-only for 15 m
 
 **Approvers.** Every paired device sees cards and may Deny; only a device with the
 approver mark may Allow. The mark is set only on the Serve host, over the admin socket:
-`bin/chat-pair approver "<device name or id>" on|off` (`--devices` shows it); each change
+`bin/chat-pair approver <device id or "name"> on|off` (`--devices` shows both); each change
 is alerted, and a revoke clears it. Once an approver device has Face ID set up, `on` is
 only asked there and done after Face ID on that device (next paragraph), and so is `off`
 for the last device that has it. A device paired anew (a home-screen app removed and
 added again, cleared site data) starts with no mark, so its cards are Deny-only: each
 says why ("this device has no approver mark yet") and folds the way to it under "How to
-allow from this device", with the command for that device's name (shown only when the
-name is plain letters, digits, spaces, apostrophes, dots, underscores and hyphens;
-otherwise a placeholder and `--devices`). Once the mark's card is confirmed, the page reads
-its own record again and Allow shows without a reload (it does so whenever an ask ends,
-and whenever its stream opens: back from the background; board 880d0333). The same mark lets a device stop a live agent
+allow from this device", with the command for that device by its id (`bin/chat-pair
+approver <id> on`; by the id, since a name typed on a phone can hold a character a Mac
+keyboard types otherwise, such as a curly apostrophe, and then names no device). Once the
+mark's card is confirmed, the page reads its own record again and Allow shows without a
+reload (it does so whenever an ask ends, and whenever its stream opens: back from the
+background; board 880d0333; only the newest of two reads in flight applies). The same mark lets a device stop a live agent
 (Live agents, "Stop"), after Face ID is set up: the first passkey is confirmed with
 `bin/chat-pair passkey <CODE>`, every later one on a device that already has Face ID.
 
@@ -2849,12 +2852,33 @@ what a person should grant:
 | `chat-pair approver <device> off` | Set at once, and a passkey goes with it. Except for the **last device that holds a Face ID passkey**: with it gone the socket alone would make approvers and confirm passkeys again, so that off is an *ask*, confirmed with that device's own Face ID. |
 | `chat-pair shortcut-code <name>` | Always an *ask*. With no approver holding a passkey: refused (409, alerted). A paired device's page still makes a code by itself (its cookie is its right to send). |
 | `chat-pair passkey <CODE>` | Confirms only the **first** passkey, while no approver device holds one (the code is shown only on the device that made it, and the name is typed back). Once one does: 409, an alert (`machine-refused`), no try counted. |
-| `--devices`, `shortcuts`, `shortcut-revoke` | As before. |
+| `--devices`, `shortcuts`, `shortcut-revoke` | As before (`--devices` leaves revoked rows out and counts them; `--devices --all` lists them). |
+| `chat-pair forget-revoked [--older-than <days>]` (`POST /admin/devices/forget`) | Takes the revoked rows it lists out of `devices.json`, at once, with no ask: a revoked row grants nothing ("Revoked rows", below). Only at a terminal on the live socket, where it waits for a typed `yes`. Refused while pairing is closed. |
 
 Every row above that grants something rests on the server knowing who is paired and who
 has Face ID. A start that could not read `devices.json` or `passkeys.json`, or found one
 gone, knows neither, and grants none of it: each of the first five answers 503 and says
-which file ("When a pairing file is lost or unreadable", below).
+which file ("When a pairing file is lost or unreadable", below), and so does
+`forget-revoked`, which would write `devices.json`.
+
+**Revoked rows (board f590c8c1).** A revoked device keeps its row in `devices.json`
+(`revokedAt`, the mark off, no push subscription; its passkey went at the revoke), so
+the file is never an empty list while a device has ever been paired. The lists leave
+those rows out by default: `bin/chat-pair --devices` prints `N revoked rows not shown`,
+`--devices --all` lists them, and the Settings sheet has "Show revoked (N)".
+`bin/chat-pair forget-revoked` (or `--older-than <days>`, those revoked at least that long
+ago) lists them, waits for `yes` at the terminal, and takes them out. It names the ids it
+listed, so it takes out no row it did not show; an active id among them refuses the
+whole call. No Face ID is asked: nobody can use a revoked row (no cookie of it
+authenticates, it holds no mark, no passkey counts for it), so who is paired, who may
+allow and who holds Face ID read the same at the next start, and so do the pairing
+note and the start's `pairing:` line (a test boots the server over the files before and
+after). The list is never left empty: when every row would go, the one revoked last
+stays, because a start reads an empty `devices.json` as broken and closes pairing. Each
+call that takes rows out is one alert (`devices-forgotten`, its names) and one log line
+per row (`device-forgotten`: the whole id, when it was paired and revoked), which is the
+audit trail that is left. A `passkeys.json` row still on file for a device that is gone
+counts for nothing, exactly as for one that is revoked.
 
 Two things a paired device's page does are asks too, for the same reason (they lead to, or
 go around, the state where nobody has Face ID):
@@ -2966,7 +2990,7 @@ right afterwards, and the device sets Face ID up again. So the two files are one
 (below).
 
 A new install, in order: pair the first device and approve its code at the Mac
-(`bin/chat-pair <CODE>`, a terminal); mark it approver (`bin/chat-pair approver <name> on`,
+(`bin/chat-pair <CODE>`, a terminal); mark it approver (`bin/chat-pair approver <id> on`,
 direct while nobody has Face ID); set up Face ID on it (the page's Stop or Restart Jarvis
 sheet, then `bin/chat-pair passkey <CODE>`); from then on later devices are approved on its
 page, and later approvers, later devices' Face ID and Shortcut codes asked at the Mac are
@@ -2987,7 +3011,8 @@ start (`server/lib/pair-files.mjs`):
 - **read**: a list of rows as the server writes them.
 - **broken**: the file is there and is not that. It can't be read, is not JSON, is not a
   list, holds an entry that is no row, or (`devices.json` only) is an empty list. The
-  server never writes an empty device list, because a revoked device keeps its row; an
+  server never writes an empty device list, because a revoked device keeps its row (and
+  `forget-revoked` always leaves one: "Revoked rows", above); an
   empty `passkeys.json` is what it writes when the last passkey went, and reads (but see
   "no passkey counts", below). A file that can't be read is tried three times over about
   a second before it is called broken, so one failed read does not close a whole run; a
@@ -3025,9 +3050,13 @@ The note itself is written in the server's own order: what it owes (a file's nam
 mark on or off) is worked out from the last count the passkey store told it, inside one
 queue, so two quick writes of `passkeys.json` can't leave the mark off with a passkey
 counting. A note that can't be written is tried three times over about a second, then
-paged once (ntfy "Pairing note not written", #pepper with the code and what a start would
+paged (ntfy "Pairing note not written", #pepper with the code and what a start would
 get wrong) and tried again every 5 minutes until it is; `pairing: the note
-(pair-files-seen.json) was written on a later try` says when.
+(pair-files-seen.json) was written on a later try` says when. It is said and paged once
+for each change it owes in one spell: a spell that comes to owe another change (a file
+added, the mark owed the other way) is paged again in that change's words, and a spell
+that ends with nothing owed (`… owes no change any more`) makes the next failure a new
+one.
 Without the mark (an install that never set up Face ID, or whose last passkey the server
 took away), no passkey counting is "no approver has Face ID", as before. A note that
 can't be read closes this case as well: nothing says a passkey never counted.
@@ -3080,8 +3109,8 @@ says `NEW INSTALL:` with the folder it read and exits 3, never "pairing open". R
 with `--new-install` when a new install is what is expected: it then exits 0 and still
 says so. The flag allows a new install; it changes nothing else.
 
-Two more lines, neither of which changes the exit code: `NO DEVICE PAIRED:` when every row
-in `devices.json` is revoked (the socket would then approve the first pairing code, as on
+Two more lines, neither of which changes the exit code: `NO DEVICE PAIRED:` when
+`devices.json` holds no active row (the socket would then approve the first pairing code, as on
 a new install; the last line ends `pairing open, with no device paired`), and
 `pair-files-seen.json: does not say that a passkey counts, though one does` when the note
 lacks the mark (a note the server could not write, or an install from before the mark;

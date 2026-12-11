@@ -9217,7 +9217,7 @@ prints "cancelled: nothing was done (a new ask can open in 30 s)"; the same comm
 once answers "the last card was cancelled at the Mac … Try again in N s"; after that it
 opens, and the card says the last one was cancelled at the Mac mini. Ctrl-C ends it.
 
-## 91. The two pairing files fail closed; the last refusal is kept apart from the last end; `chat-pair` says "cancelled" only when it was (board 087549a9, Ultron's third 12-08 medium on pairing; and his lows on §90, board 66782e2b; merged as main a18dcc8, 2026-12-10 13:45Z, Ultron GO with five lows; built on `jos/files-closed-1210`; live at the next Control Room restart and web build; three of his lows on it are §92)
+## 91. The two pairing files fail closed; the last refusal is kept apart from the last end; `chat-pair` says "cancelled" only when it was (board 087549a9, Ultron's third 12-08 medium on pairing; and his lows on §90, board 66782e2b; merged as main a18dcc8, 2026-12-10 13:45Z, Ultron GO with five lows; built on `jos/files-closed-1210`; live since the 2026-12-11 restart and web build; three of his lows on it are §92)
 
 **The hole (his third medium).** "No device is paired" lets the admin socket approve the
 first pairing code, and "no approver has Face ID" lets it set the approver mark and
@@ -9434,7 +9434,7 @@ command again: the terminal prints two `Note:` lines and the card two notes, "ca
 at the Mac mini" and "An earlier card was refused on <device>". Ctrl-C ends it. The
 closed state is not something to try on the live files.
 
-## 92. Ultron's three lows on §91: the check's NEW INSTALL, the note's passkey mark, three tries of a file that can't be read (board 66782e2b, his 12-10 read of `jos/files-closed-1210`; merged as main 02706ff, built on `jos/files-lows-1210`; live at the next Control Room restart, with §91; the last start was 2026-12-10 03:20Z, read in the log 12-11; his second round of lows on it is §93)
+## 92. Ultron's three lows on §91: the check's NEW INSTALL, the note's passkey mark, three tries of a file that can't be read (board 66782e2b, his 12-10 read of `jos/files-closed-1210`; merged as main 02706ff, built on `jos/files-lows-1210`; live since the 2026-12-11 restart, with §91; his second round of lows on it is §93)
 
 Ultron's GO on §91 came with five lows. Three are built here; one is recorded; one
 is folded into Jeff's open pick on removing a holder (42278d8f) and is not built.
@@ -9623,16 +9623,16 @@ To go back: revert the commit and restart; the older code ignores the extra key.
 **Jeff's checks after go-live.** Nothing needs doing. The closed state is not
 something to try on the live files.
 
-## 93. A phone paired again says how it gets Allow, and reads its mark again; Ultron's second round of lows on the pairing note (board 880d0333, and his four 12-10 lows on main 02706ff, board 66782e2b; staged 2026-12-11 on `jos/lows2-1211`, off main 02706ff)
+## 93. A phone paired again says how it gets Allow, and reads its mark again; Ultron's second round of lows on the pairing note (board 880d0333, and his four 12-10 lows on main 02706ff, board 66782e2b; merged as main fbf0bc2, live since the 2026-12-11 restart and web build, which brought §91 and §92 live too; his 12-11 lows on it are §94)
 
-**The bug (880d0333).** On 2026-12-11 a phone's home-screen app was deleted and added
-again, to get the new "JarvisOS" label. Removing a home-screen app on iOS takes its
-storage, the device cookie included, so the app added again asked to pair and was
-approved from another device's page under a new name. A new
+**The bug (880d0333).** A device's home-screen app was deleted and added again (to get
+a new label). Removing a home-screen app on iOS takes its storage, the device cookie
+included, so the app added again asked to pair and was approved from another device's
+page as a new device. A new
 pairing starts with no approver mark (`lib/chat-devices.mjs`: `approver: false`, and a
 revoke clears it too), and the verdict route allows only from a device with the mark.
-So that page's cards were Deny-only (`permission … denied by iPhone`, twice), while the
-iPad, which has the mark, could Allow. Allow needs the mark, not a passkey: the brief's
+So that page's cards were Deny-only, while another device, which has the mark, could
+Allow. Allow needs the mark, not a passkey: the brief's
 guess (a counted passkey) was close but not it. The card did give a reason, `this device
 is not marked as one that may allow (bin/chat-pair approver, on the machine)`, but only
 when no other reason came first, without saying how, and since §87 that command alone
@@ -9641,7 +9641,6 @@ does nothing until a device with Face ID confirms it.
 The old device's row stays as it was (its mark, its Face ID passkey if it had one, its
 push subscription) until it is revoked: nobody holds its cookie any more, so it can never
 answer again, yet it still counts as a device that "can confirm" and still gets pushes.
-The live facts for this case went to Jarvis in the report, not here.
 
 **What changed (page only).**
 - An open card on a device with no approver mark says so whatever else it says
@@ -9649,14 +9648,12 @@ The live facts for this case went to Jarvis in the report, not here.
   yet: a device starts without one when it is paired, or paired again`.
 - Under the reasons, folded so the buttons stay in view on a phone, "How to allow from
   this device": where (`At the Mac mini, in a terminal in the claude-control-room folder,
-  run:`), the command with this device's name (`bin/chat-pair approver "iPhone" on`),
-  and who confirms (`A card then shows on the Chat tab of each paired device: confirm it
-  with Face ID on one that can already allow. Allow then shows here. Nothing on this page
-  alone gives the mark.`). The name goes into the command only when it is letters,
-  digits, spaces, apostrophes (straight or curly), dots, underscores and hyphens, not
-  first, at most 40, no edge spaces (`approverCommand`): a device's name is typed by
-  whoever asked to pair, and a command on a card is one that gets copied into a terminal.
-  Otherwise a placeholder and `bin/chat-pair --devices lists the names.`
+  run:`), the command for this device, and who confirms (`A card then shows on the Chat
+  tab of each paired device: confirm it with Face ID on one that can already allow. Allow
+  then shows here. Nothing on this page alone gives the mark.`). The command named the
+  device by its name when the name was plain (`approverCommand`); §94 changed it to the
+  device's id, since a name typed on a phone can hold a character typed otherwise at the
+  Mac.
 - The page read its own record (name, mark) only at load, so once the mark was given its
   cards stayed Deny-only until a reload. It now reads `/api/chat/status` again whenever
   an ask ends (`askEnded`, `lib/orbit/machine-ask.js`) and whenever its stream opens
@@ -9737,34 +9734,30 @@ mutants, all caught, with three no-change baselines that passed (among them the 
 failure, the timer flag, each check line, each name rule). A headless pass, 28 checks,
 all passed: Chrome through playwright-core, a scratch https server with the worktree's
 real chat routes, approvals on in parity, the real `bin/chat-pair` on a scratch socket,
-CDP virtual authenticators. It played the evening through: a pad (approver, Face ID by
-code), an old phone (marked and given Face ID through the pad's asks), the old phone's
-app gone, the new app paired on the pad as "iPhone"; its card Deny-only with the reason
-and the folded how-to, Deny in view at 390 x 844, open with `bin/chat-pair approver
-"iPhone" on`, no sideways scroll, dark mode readable; the pad's card with Allow once and
-no how-to; the card's own command run at the "Mac", the ask confirmed with the pad's Face
-ID, Allow showing on the phone's open card with no reload, a two-tap Allow recorded as
-by iPhone; the old phone revoked from the pad at once (the pad still a holder), the new
-phone's mark kept; no page errors or policy violations. The same check against main's
+CDP virtual authenticators. It played the case through with invented devices: a first
+device (approver, Face ID by code), a second (marked and given Face ID through the
+first's asks), the second's app gone and a new app paired on the first; the new card
+Deny-only with the reason and the folded how-to, Deny in view at 390 x 844, no sideways
+scroll, dark mode readable; the first device's card with Allow once and no how-to; the
+card's own command run at the "Mac", the ask confirmed with the first device's Face ID,
+Allow showing on the new page's open card with no reload, a two-tap Allow recorded as by
+the new device; the old row revoked from the first device at once (it still a holder),
+the new device's mark kept; no page errors or policy violations. The same check against main's
 page failed at the reason and then stopped (no how-to), and before the `useChat` change
 Allow showed only after a reload. **Not checked:** the live files and note (read
-nothing in `server/data`), a real iPhone, Safari and a real Face ID sheet, a real ntfy
+nothing in `server/data`), a real phone, Safari and a real Face ID sheet, a real ntfy
 or #pepper post of the note's page (the pager is a stub), the 5-minute timer in real
 time (tests fire it by hand), and `server.mjs` started as a whole (its lines are
 unchanged).
 
-**Go-live (after C&P).** Server and page both:
-1. As §91/§92 (not live yet: the last start was 2026-12-10 03:20Z): in the main checkout
-   `node server/pair-files-check.mjs` must end `the next start: pairing open` (exit 0).
-2. One Control Room restart with no agent runs going, and one web build, either order
-   (the page's change needs no new server field: it reads `/api/chat/status` as it is).
-To go back: revert the commit, restart and build.
+**Go-live: done** (main fbf0bc2, one restart and one web build on 2026-12-11, with §91 and
+§92). To go back: revert the commit, restart and build.
 
 **For a device paired again (what the owner does; nothing here does it).** In order:
 1. On the new page: Chat settings, turn notifications on (pushes go to the old row's
    subscription until it is revoked).
-2. At the Mac, in the claude-control-room folder: `bin/chat-pair approver "<name>" on`,
-   then confirm the card with Face ID on a device that holds it. Allow then shows on the
+2. At the Mac, in the claude-control-room folder: `bin/chat-pair approver <id> on` (the
+   card's how-to shows it; `bin/chat-pair --devices` lists the ids), then confirm the card with Face ID on a device that holds it. Allow then shows on the
    new page (before this change, after a reload of the app).
 3. From a paired page, Chat settings: revoke the old row. It is done at once while
    another device holds Face ID, and takes the old row's mark, passkey and pushes. If the
@@ -9777,3 +9770,120 @@ To go back: revert the commit, restart and build.
 The label is taken from the page (`apple-mobile-web-app-title`, the manifest's name) when
 the app is added, and as far as known iOS offers no rename of an added web app (not
 verified on a device). Any re-add is a new pairing, so the steps above follow it.
+
+## 94. Revoked device rows: hidden from the lists, and taken out on a command; Ultron's 12-11 lows on §93 (boards f590c8c1 and 06223c6d; staged 2026-12-11 on `jos/devices-1211`, off main fbf0bc2)
+
+**Revoked rows (f590c8c1, Jeff 12-11: "clear out the revoked devices from the list").**
+A revoked device keeps its row in `devices.json` (`revokedAt`, mark off, no push), so
+the file is never an empty list (a start reads that as broken and closes pairing), and
+every revoke stayed in both lists for good.
+- **Hidden by default.** `bin/chat-pair --devices` lists active rows and ends `N revoked
+  rows not shown: --devices --all lists them, forget-revoked takes them out` (`no active
+  devices` when none is); `--devices --all` lists every row, a revoked one as `(revoked
+  <time>)`. The Settings sheet lists active rows, with a "Show revoked (N)" button under
+  the list when there are any; shown, the rows are greyed as before, with no Revoke, and a
+  line says `bin/chat-pair forget-revoked` takes them out (`deviceRows`, `revokedToggle`,
+  `REVOKED_FORGET_HINT` in `lib/orbit/chat.js`). Both read the same routes as before.
+- **Taken out on a command.** `bin/chat-pair forget-revoked [--older-than <days>]` lists
+  the revoked rows (all, or those revoked at least that long ago), waits for a typed
+  `yes` at a terminal, and posts exactly the ids it listed to `POST
+  /admin/devices/forget` (`forgetRevoked` in `lib/chat-devices.mjs`). An active id among
+  them refuses the whole call (409, nothing changed); an id that is no row comes back as
+  `missing`. When every row would go, the one revoked last stays (`kept`), so the file is
+  never empty. On the live socket it runs only at a terminal (exit 2 otherwise, like
+  `approver … on`); a harness's socket runs it without a terminal and without the
+  question. Refused while pairing is closed (503 with the closed words, `machine-refused`
+  as for the rest), since it writes `devices.json`.
+- **Alerted, with an audit line per row.** Each row taken out is one log line
+  (`device-forgotten`: the whole id, when it was paired and revoked, by whom); each call
+  that takes any out is one alert (`devices-forgotten`, in `ALERTED_KINDS`: how many, up
+  to 10 names, and the row kept if one was). A call that takes none out writes nothing
+  and tells nothing.
+
+**Why no Face ID for it (a choice to defend).** A revoked row grants nothing: no cookie
+of it authenticates (`active()` only), a revoke took its mark and push subscription,
+and its passkey went with the revoke (`deviceEvent` → `stepUp.forget`). So who is paired,
+who may allow and who holds Face ID read the same before and after, and so do the
+machine's first-device rule (active rows only), the passkey store's `isPairedApprover`
+(a row that is gone and one that is revoked both answer false), the pairing note (it
+names files and a passkey mark, never a device) and the start's `pairing:` line. A test
+boots the whole start over the files before and after and compares the verdict, the
+passkeys loaded, the start line and the note byte for byte; another runs the
+every-row-revoked case (open, 0 paired, the last row kept). What it can remove is the
+history, so it is a person's step: a terminal on the live socket, the typed `yes`, and
+the alert. A `passkeys.json` row left on file for a device that is gone counts for
+nothing at the next start, as for a revoked one (the `kept: 'last'` case of §91 is
+unchanged: forgetting the row does not reopen it, the note still closes it).
+
+**Not built.** No automatic pruning after N days (a timer that deletes would be a write
+nobody asked for at that moment; `--older-than` covers the use); no button on the page
+to take rows out (a new write surface from a page, for rows that already do nothing).
+
+**Ultron's 12-11 lows on §93 (06223c6d).**
+1. **The note's page covered only the first change owed in a spell**, and a spell that
+   came to owe nothing ended without a write and so never ended: the next failure was
+   neither said nor paged. Now the spell remembers which change it said and paged
+   (`kindOf`: the files owed and the mark), says and pages again when the change owed is
+   another, and ends when nothing is owed (`pairing: the note (pair-files-seen.json) owes
+   no change any more: what it could not take no longer applies`). The words for a note
+   owing files and the mark at once now name both (`markTail`).
+2. **The how-to command names the device by its id** (`bin/chat-pair approver <id> on`;
+   `approverCommand(id)` takes only 16 lower-case hex characters), with `bin/chat-pair
+   --devices lists each device's id beside its name.` under it. A name typed on a phone
+   can hold a curly apostrophe, which the Mac's keyboard types straight, and then the
+   command finds `no such active device`. The status route already sent the id.
+3. **§93 named live devices and restart times** in this public repo: rewritten in general
+   terms ("a device", "another device"), times dropped, and §91-§93 marked live.
+4. **`refreshDevice` could apply status answers out of order.** Every read of the page's
+   own record now goes through one `latestReads()` (`lib/orbit/latest.js`): only the
+   newest read applies, a failed one applies nothing, and an unpaired page takes a ticket
+   so a read still in flight can't put the device back. The first load takes one too,
+   and sets the record before applying the status (a read the status starts is newer).
+5. **`NO DEVICE PAIRED` said "every row is revoked"** of a list with no rows: it now says
+   `devices.json holds no active row`.
+
+**Files.** `server/lib/chat-devices.mjs` (`forgetRevoked`, `FORGET_MAX`),
+`server/lib/chat-routes.mjs` (`POST /admin/devices/forget`), `server/lib/chat-events.mjs`
+(`device-forgotten`, `devices-forgotten`), `server/lib/pair-files.mjs` (`kindOf`,
+`saidKind`, `pagedKind`, `markTail`), `server/pair-files-check.mjs`, `bin/chat-pair`
+(`--devices [--all]`, `forget-revoked`); `web/src/lib/orbit/chat.js` (`approverCommand`,
+`APPROVER_HOW`, `deviceRows`), `web/src/lib/orbit/latest.js` (new),
+`web/src/orbit/useChat.js`, `web/src/orbit/Chat.jsx`, `web/src/orbit/orbit.css`
+(`.o-chat-revoked-toggle`). Tests: `server/test/devices-forget.test.mjs` (new),
+`server/test/pair-files.test.mjs`, `web/test/orbit-latest.test.js` (new),
+`web/test/orbit-devices.test.js` (new), `web/test/orbit-chat-elsewhere.test.js`. README:
+the page's routes, "Approvers", the admin socket's table, "Revoked rows" (new), the note's
+retries, the check's lines.
+
+**Checked (2026-12-11).** Server 2,532 of 2,532 in local time, `TZ=Asia/Tokyo` and under
+umask 077 (seven new tests: five in `devices-forget.test.mjs`, a whole start before and
+after taking rows out, the note's spell kinds; `allRefused` now tries forget-revoked on
+every closed start); web 459 of 459 in both zones (four new tests, among them a pin of
+`useChat`'s wiring); `oxlint` on the touched files: clean. Mutation check in scratch
+copies: 76 mutants over four runs, with no-change baselines that passed in each; 71
+caught at once. Of the five that survived, two pointed at redundant code (a per-name
+one-line cut the whole line already makes; a count beside the names it counts) and two
+were equivalent (a sort of files that only grow, the `'some'` of an empty event), all
+four removed, and one (another file owed with the same mark) got a test; each change
+re-run and caught. `bin/chat-pair forget-revoked` at a pseudo-terminal against a scratch
+socket: `no` stops with nothing taken out (exit 1), `yes` and ` YES ` take the listed
+rows out, `--older-than 30` takes only the row revoked 40 days before, not the one revoked 5 days before. A headless pass, 38
+checks, all passed: §93's run (Chrome through playwright-core, a scratch https server
+with the worktree's real chat routes, the real `bin/chat-pair` on a scratch socket, CDP
+virtual authenticators) with the how-to's command now the new device's id, split and
+run at the "Mac" as shown; then the Settings sheet after the revoke (the revoked row out
+of the list, "Show revoked (1)", shown greyed with no Revoke and the hint, hidden again,
+no sideways scroll at 390 px, dark mode), `chat-pair --devices` counting it,
+`chat-pair forget-revoked` taking it out with holders and marks unchanged, and no
+toggle after; no page errors or policy violations. **Not checked:** the live files
+(nothing in `server/data` read), a real phone and Safari, the out-of-order status race
+in a browser (a unit test and a source pin only), a real ntfy or #pepper post of the
+new alert, and `server.mjs` started as a whole (its lines are unchanged).
+
+**Go-live (after C&P).** Server and page both: one Control Room restart with no agent
+runs going, and one web build, either order (the page reads the same routes; an old page
+against the new server shows revoked rows as before, and the new page against the old
+server works too). Then, at the Mac in a terminal: `bin/chat-pair --devices --all`, and
+`bin/chat-pair forget-revoked` to clear the revoked rows (Jeff's ask). To go back: revert
+the commit, restart and build; rows already taken out stay out (the log lines keep their
+ids and dates).

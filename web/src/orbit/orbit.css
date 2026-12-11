@@ -1165,6 +1165,9 @@ ul.o-md-list { list-style-type: disc; }
 .o-chat-device-revoked .o-chat-device-name { color: var(--c-sub); font-weight: 500; }
 .o-chat-this { padding: 1px 8px; border-radius: 999px; background: var(--c-quote); font-size: 0.7em; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-sub); }
 .o-chat-device-actions { display: flex; gap: 6px; flex: none; }
+/* revoked rows are left out until this asks for them (board f590c8c1) */
+.o-chat-revoked-toggle { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: -6px; }
+.o-chat-revoked-toggle .o-chat-sub { margin: 0; }
 .o-chat-approve { display: flex; gap: 8px; align-items: center; }
 .o-chat-approve .o-chat-input { flex: 1 1 auto; min-width: 0; letter-spacing: 0.2em; text-transform: uppercase; }
 /* the read-aloud voice: the list takes the row; the sample button keeps one width

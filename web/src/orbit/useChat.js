@@ -5,6 +5,7 @@ import { hasUnsent } from '../lib/orbit/build.js';
 import { sendBody, isStaleRefusal, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, PAGE } from '../lib/orbit/chat.js';
 import { reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from '../lib/orbit/chat-search.js';
 import { askId, askEnded } from '../lib/orbit/machine-ask.js';
+import { latestReads } from '../lib/orbit/latest.js';
 
 // The Chat tab's state (jarvis-os-chat-spec.md, C5): whether this device is
 // paired, the thread, the open permission requests, the status, and the stream.
@@ -58,6 +59,10 @@ export function useChat({ active }) {
   if (reachGateRef.current === null) reachGateRef.current = singleFlight();
   const pairingRef = useRef(null); // the pairing poll's timer
   const pollRef = useRef(null);    // the poll itself, for a pairing resumed after a reload
+  // This device's own record is read from several places (load, stream open, an ask's
+  // end): only the newest read applies (lib/orbit/latest.js; Ultron's 12-11 low).
+  const deviceReadsRef = useRef(null);
+  deviceReadsRef.current ??= latestReads();
 
   const closeStream = useCallback(() => {
     clearTimeout(reopenRef.current);
@@ -70,6 +75,8 @@ export function useChat({ active }) {
   // nothing of it stays behind: a later pairing starts from an empty thread.
   const unpaired = useCallback(() => {
     closeStream();
+    // A read still in flight must not put the device back.
+    deviceReadsRef.current.take();
     setDevice(null);
     setMessages([]);
     setPermissions(new Map());
@@ -81,9 +88,10 @@ export function useChat({ active }) {
   // This device's own record (its name and approver mark) as the status route has it
   // now. Read at load, and again whenever the stream opens (back from the background)
   // and when an ask ends, since an ask's end may have changed the mark (board 880d0333).
-  // A failed read changes nothing.
+  // A failed read changes nothing, and an answer older than the last read started is
+  // dropped: two reads can answer out of order (Ultron's 12-11 low).
   const refreshDevice = useCallback(() => {
-    api.chatStatus().then(s => { if (aliveRef.current && s?.device) setDevice(s.device); }).catch(() => {});
+    deviceReadsRef.current.run(() => api.chatStatus(), s => { if (aliveRef.current && s?.device) setDevice(s.device); });
   }, []);
 
   // A status (an event or /api/chat/status's answer) also clears the open cards
@@ -168,10 +176,12 @@ export function useChat({ active }) {
         unpaired();
         return;
       }
+      const ticket = deviceReadsRef.current.take();
       const s = await api.chatStatus();
       if (!aliveRef.current) return;
+      // The record first: a read the status then starts (an ask's end) is newer, and wins.
+      if (deviceReadsRef.current.latest(ticket)) setDevice(s.device ?? null);
       applyStatus(s);
-      setDevice(s.device ?? null);
       setShortcutsOn(s.shortcutKeys === true);
       const page = await api.latestMessages(PAGE);
       if (!aliveRef.current) return;

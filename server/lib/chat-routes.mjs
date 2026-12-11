@@ -697,6 +697,17 @@ export function createAdminRouter({ devices, onEvent = () => {}, stepUp = null, 
         return json(res, 200, { ok: true, name: r.name });
       }
       if (req.method === 'GET' && path === '/admin/devices') return json(res, 200, { devices: devices.list(), pending: devices.pendingCode() !== null });
+      // `chat-pair forget-revoked`: takes the revoked rows it lists out of devices.json
+      // (board f590c8c1). Done at once, with no ask: a revoked row grants nothing, so
+      // nothing anyone may do changes with it (the device store, forgetRevoked). Every
+      // call that takes one out is alerted. Closed, it is refused like the rest.
+      if (req.method === 'POST' && path === '/admin/devices/forget') {
+        const body = await readBody(req);
+        closedCheck();
+        const r = await devices.forgetRevoked(isObject(body) ? body.ids : null);
+        if (!r.ok) throw new HttpError(r.status, r.error);
+        return json(res, 200, { ok: true, forgotten: r.forgotten, kept: r.kept, missing: r.missing });
+      }
       return json(res, 404, { error: 'not found' });
     } catch (err) {
       const code = err instanceof HttpError ? err.status : 500;

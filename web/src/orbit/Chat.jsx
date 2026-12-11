@@ -17,7 +17,8 @@ import {
   threadRows, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, armedCopy, ALLOW_ARM_MS, sentLine, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho,
-  isPhotoType, fileWord, viaWords, routineWord, unsentWords, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine, staleAskLine
+  isPhotoType, fileWord, viaWords, routineWord, unsentWords, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine, staleAskLine,
+  deviceRows, revokedToggle, REVOKED_FORGET_HINT
 } from '../lib/orbit/chat.js';
 import { RunbookLink } from './Runbook.jsx';
 import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
@@ -567,7 +568,7 @@ function PermissionCard({ p, chat, now }) {
             <div className="o-chat-card-denyonly">
               <span>{DENY_ONLY_LEAD}</span>
               {p.denyOnly?.length > 0 && <><span className="o-chat-card-key">Why</span><ul>{p.denyOnly.map(r => <li key={r}>{r}</li>)}</ul></>}
-              {p.notApprover && <ApproverHow name={chat.device?.name} />}
+              {p.notApprover && <ApproverHow id={chat.device?.id} />}
             </div>
           )}
           {staleAskLine(age) && <p className="o-chat-sub o-chat-card-stale">{staleAskLine(age)}</p>}
@@ -588,14 +589,14 @@ function PermissionCard({ p, chat, now }) {
 
 // What a device with no approver mark does to get Allow (lib/orbit/chat.js, APPROVER_HOW;
 // board 880d0333). Folded, so the card's buttons stay in view on a phone.
-function ApproverHow({ name }) {
-  const command = approverCommand(name);
+function ApproverHow({ id }) {
+  const command = approverCommand(id);
   return (
     <details className="o-chat-card-how">
       <summary>{APPROVER_HOW.summary}</summary>
       <p>{APPROVER_HOW.mac}</p>
       <code className="o-mono">{command ?? APPROVER_HOW.fallback}</code>
-      {command === null && <p>{APPROVER_HOW.names}</p>}
+      <p>{APPROVER_HOW.names}</p>
       <p>{APPROVER_HOW.confirm}</p>
     </details>
   );
@@ -734,6 +735,9 @@ function SettingsSheet({ chat, now, onClose }) {
   const [approved, setApproved] = useState(null);
   // A revoke the server only asked for: the last device with Face ID (machine-ask.js, revokeAsked).
   const [asked, setAsked] = useState(null);
+  // Revoked rows are left out until asked for (board f590c8c1).
+  const [showRevoked, setShowRevoked] = useState(false);
+  const listed = deviceRows(devices, showRevoked);
   const load = useCallback(() => chat.devices().then(setDevices).catch(err => setError(String(err?.message ?? err))), [chat]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -773,8 +777,8 @@ function SettingsSheet({ chat, now, onClose }) {
         <h3 className="o-chat-label">Paired devices</h3>
         {!devices && !error && <p className="o-chat-sub">Loading…</p>}
         {devices && (
-          <ul className="o-chat-devices">
-            {devices.map(d => (
+          <ul className="o-chat-devices" id="o-chat-device-list">
+            {listed.rows.map(d => (
               <li key={d.id} className={`o-chat-device${d.revokedAt ? ' o-chat-device-revoked' : ''}`}>
                 <div className="o-chat-device-main">
                   <span className="o-chat-device-name">{d.name}{chat.device?.id === d.id && <span className="o-chat-this">this device</span>}{!d.revokedAt && d.push && <span className="o-chat-this">notifications</span>}</span>
@@ -785,8 +789,14 @@ function SettingsSheet({ chat, now, onClose }) {
                   : <button type="button" className="o-cbtn o-cbtn-small" onClick={() => setConfirm(d.id)}>Revoke</button>)}
               </li>
             ))}
-            {devices.length === 0 && <li className="o-chat-sub">No devices.</li>}
+            {listed.rows.length === 0 && <li className="o-chat-sub">{devices.length === 0 ? 'No devices.' : 'No active devices.'}</li>}
           </ul>
+        )}
+        {devices && listed.revoked > 0 && (
+          <div className="o-chat-revoked-toggle">
+            <button type="button" className="o-cbtn o-cbtn-small" aria-expanded={showRevoked} aria-controls="o-chat-device-list" onClick={() => setShowRevoked(v => !v)}>{revokedToggle(listed.revoked, showRevoked)}</button>
+            {showRevoked && <p className="o-chat-sub">{REVOKED_FORGET_HINT}</p>}
+          </div>
         )}
         {asked && (
           <p className="o-chat-sub" role="status">{asked.text}{asked.check && <> <span className="o-mono" aria-label={`Check word ${asked.check.split('').join(' ')}`}>{asked.check}</span></>}</p>

@@ -48,7 +48,7 @@ export function oneLine(s, max = LINE_MAX) {
 
 // The kinds that push as well as log.
 export const ALERTED_KINDS = Object.freeze(['client-refused', 'client-replaced', 'channel-silent', 'paired', 'revoked', 'pairing-failed', 'verdict', 'pairing-started', 'push-forbidden',
-  'approver-changed', 'approvals-mode', 'approvals-relay', 'approvals-test-channel', 'approvals-kill', 'approvals-lockout', 'approvals-anonymous', 'approvals-burst', 'approvals-flood', 'approvals-exact-conflict', 'approvals-fold-drift',
+  'approver-changed', 'devices-forgotten', 'approvals-mode', 'approvals-relay', 'approvals-test-channel', 'approvals-kill', 'approvals-lockout', 'approvals-anonymous', 'approvals-burst', 'approvals-flood', 'approvals-exact-conflict', 'approvals-fold-drift',
   // Shortcut keys (lib/shortcut-keys.mjs, lib/shortcut-routes.mjs): a key can send as the owner, so its whole life is reported.
   'shortcut-code-made', 'shortcut-paired', 'shortcut-revoked', 'shortcut-pairing-failed', 'shortcut-new-address', 'shortcut-refused', 'shortcut-over-limit', 'shortcut-pair-refused', 'shortcut-expired',
   // Stops and the Face ID behind them (lib/agent-stop.mjs, lib/stepup.mjs): a stop ends work, and a passkey is what lets one through.
@@ -103,6 +103,21 @@ export function recoverRunsWords(event) {
   return seen + unseen;
 }
 
+// A moment as ISO, or '?' for one that is not a time.
+const isoOr = at => (Number.isFinite(at) && Math.abs(at) <= 8.64e15 ? new Date(at).toISOString() : '?');
+// `devices-forgotten` in words: how many revoked rows went and whose (at most 10 names),
+// by whom, and the row kept when every row would have gone.
+const FORGOTTEN_NAMES_MAX = 10;
+function forgottenWords(event) {
+  // A name is made one line with the whole line (chatEventLine's oneLine, below).
+  const names = Array.isArray(event?.names) ? event.names.map(n => String(n ?? '?')) : [];
+  // The names are the count (the store sends one per row; `count` is for a reader of the event).
+  const n = names.length;
+  const one = n === 1;
+  const shown = names.slice(0, FORGOTTEN_NAMES_MAX).join(', ') + (names.length > FORGOTTEN_NAMES_MAX ? `, and ${names.length - FORGOTTEN_NAMES_MAX} more` : '');
+  return `${n} revoked device row${one ? '' : 's'}${shown ? ` (${shown})` : ''} ${one ? 'was' : 'were'} taken out of the chat's device list (by ${event?.by ?? '?'}); ${one ? 'it' : 'they'} granted nothing any more, and the service log keeps ${one ? 'its' : 'each one\'s'} id and dates${event?.kept ? `. The row of ${event.kept} stays: the list is never left empty` : ''}`;
+}
+
 export function chatEventLine(event) {
   const words = {
     'client-refused': 'a second chat channel tried to connect and was refused',
@@ -119,6 +134,10 @@ export function chatEventLine(event) {
     verdict: `a permission was ${event.behavior} from ${event.device ?? 'a device'} (${event.tool ?? 'a tool'})`,
     'push-forbidden': `Apple's push service refused the chat's notification key (403) for ${event.device ?? 'a device'}`,
     'approver-changed': `${event.device?.name ?? 'a device'} ${event.on ? 'may now allow' : 'may no longer allow'} permissions (by ${event.by})`,
+    // Revoked rows taken out of devices.json (board f590c8c1): a log line for each, with its
+    // id and dates (what is left of the row), and one alerted line for the call.
+    'device-forgotten': `the revoked row of ${event.device?.name ?? '?'} (id ${event.device?.id ?? '?'}, paired ${isoOr(event.createdAt)}, revoked ${isoOr(event.revokedAt)}) was taken out of the device list (by ${event.by ?? '?'})`,
+    'devices-forgotten': forgottenWords(event),
     'approvals-mode': `chat approvals are ${event.mode === 'on' ? 'on (Deny and Allow once)' : event.mode === 'deny' ? 'on, Deny only' : 'off'} at this start${event.previous && event.previous !== event.mode ? ` (were ${event.previous})` : ''}${event.rules === 'parity' && event.mode !== 'off' ? `; parity with the relay: the page may allow whatever the channel relays${event.hidden === 'allow' ? ', hidden characters marked but allowed' : ', but a request with hidden characters stays Deny only'}` : ''}`,
     'approvals-relay': `the channel now says its permission relay is ${event.relay === 'allow' ? 'allow (Deny and Allow)' : event.relay === 'deny' ? 'Deny only' : event.relay === 'off' ? 'off' : 'not stated (the page offers Deny only)'}; it was ${event.previous ?? 'unknown'}`,
     'approvals-test-channel': 'a chat channel said hello in test mode: page approvals are Deny only while it holds the socket (the lead\'s own channel never runs that way; look for JARVIS_CHANNEL_TEST in a settings env block)',

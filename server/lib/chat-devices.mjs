@@ -5,7 +5,8 @@
 // pairing cookie; a device already paired approves the code; the new device then
 // collects its cookie. `bin/chat-pair` on the machine, over the admin socket, approves
 // only the first device, while none is paired (`machine`, below; board 14c24c04). At
-// most 4 active devices; a revoked one keeps its row with `revokedAt`. "None is paired"
+// most 4 active devices; a revoked one keeps its row with `revokedAt`, until
+// `bin/chat-pair forget-revoked` takes it out (`forgetRevoked`, never the last row). "None is paired"
 // is something a start must have read: a file that is there and can't be read as this
 // server writes it, or one that is gone, closes pairing instead (lib/pair-files.mjs,
 // board 087549a9).
@@ -19,6 +20,8 @@ export const COOKIE_MAX_AGE_S = 34560000; // 400 days
 export const PAIR_CODE_TTL_MS = 10 * 60e3;
 export const PAIR_ATTEMPTS = 3;
 export const DEVICES_MAX = 4;
+// The most rows one `forgetRevoked` call takes (a revoked row is kept until then, so there may be many).
+export const FORGET_MAX = 200;
 export const MACHINE_APPROVE_REFUSED = 'a device is already paired, so this Mac no longer approves pairing codes: approve it from a paired device (its Chat tab, the menu, Settings, Approve another device)';
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no I, L or O: read aloud, typed on a phone
 const NAME_MAX = 40;
@@ -106,7 +109,8 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
 
   // The file is a list of device rows, never an empty one: a revoked device keeps its
-  // row, so this server writes no list without one. Anything else that is there (not
+  // row, and taking revoked rows out (`forgetRevoked`) always leaves one, so this server
+  // writes no list without one. Anything else that is there (not
   // readable, no JSON, no list, an entry that is no row, an empty list) is a broken
   // file, not "no devices": the list in memory is empty, and the guard closes pairing.
   // One that can't be read is tried again first (readRows).
@@ -233,6 +237,48 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
     });
   }
 
+  // Take revoked rows out of the file (board f590c8c1; `bin/chat-pair forget-revoked`):
+  // the ids asked for, each of which must be a revoked row. A revoked row grants nothing
+  // (no cookie of it authenticates, a revoke took its mark, its push subscription and,
+  // through the passkey store, its passkey), so taking it out changes who is paired, who
+  // may allow and who holds Face ID in no way: the active rows, and so the machine's
+  // first-device rule and the passkey store's "paired approver" test, read the same
+  // before and after. An id that is no row is said (`missing`), not refused: it may have
+  // gone already. An active id refuses the whole call, nothing changed. The file is never
+  // left an empty list (a start reads that as broken and closes pairing): when every row
+  // would go, the one revoked last stays (`kept`). Closed, it does nothing. Each row that
+  // goes is told (`device-forgotten`, with its id and dates: the service log keeps them),
+  // and the call once (`devices-forgotten`, alerted like every device change).
+  function forgetRevoked(ids, by = 'chat-pair on this machine') {
+    return serial(async () => {
+      const no = shut();
+      if (no) return no;
+      if (!Array.isArray(ids) || ids.length === 0 || ids.length > FORGET_MAX || !ids.every(id => typeof id === 'string' && id.length > 0 && id.length <= 64)) {
+        return { ok: false, status: 400, error: `ids must be a list of 1 to ${FORGET_MAX} device ids` };
+      }
+      const asked = new Set(ids);
+      const live = devices.find(d => asked.has(d.id) && !d.revokedAt);
+      if (live) return { ok: false, status: 409, error: `${live.id} is not revoked: only revoked rows are removed (revoke it first, from a paired device's page)` };
+      const missing = [...asked].filter(id => !devices.some(d => d.id === id));
+      let going = devices.filter(d => asked.has(d.id));
+      let kept = null;
+      if (going.length > 0 && going.length === devices.length) {
+        const at = d => (Number.isFinite(d.revokedAt) ? d.revokedAt : -Infinity);
+        kept = going.reduce((a, b) => (at(b) >= at(a) ? b : a));
+        going = going.filter(d => d !== kept);
+      }
+      const keptWords = kept ? { id: kept.id, name: kept.name } : null;
+      if (going.length === 0) return { ok: true, forgotten: [], kept: keptWords, missing };
+      const before = devices;
+      devices = devices.filter(d => !going.includes(d));
+      try { await persist(); } catch (err) { devices = before; throw err; }
+      const forgotten = going.map(d => ({ id: d.id, name: d.name, createdAt: d.createdAt ?? null, revokedAt: d.revokedAt ?? null }));
+      for (const d of forgotten) onEvent({ kind: 'device-forgotten', device: { id: d.id, name: d.name }, createdAt: d.createdAt, revokedAt: d.revokedAt, by });
+      onEvent({ kind: 'devices-forgotten', count: forgotten.length, names: forgotten.map(d => d.name), kept: keptWords?.name ?? null, by });
+      return { ok: true, forgotten, kept: keptWords, missing };
+    });
+  }
+
   const list = () => devices.map(d => ({ id: d.id, name: d.name, createdAt: d.createdAt, lastSeenAt: d.lastSeenAt ?? null, revokedAt: d.revokedAt ?? null, push: Boolean(d.push), approver: d.approver === true }));
 
   // The "may approve" mark (G7): set only from this machine (the admin socket), by an
@@ -294,5 +340,5 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // Whether a device is still paired: what an open stream re-checks on every ping.
   const isActive = id => active().some(d => d.id === id);
 
-  return { load, wasRead, fileState, closed: () => shut()?.error ?? null, authenticate, start, approve, status, revoke, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
+  return { load, wasRead, fileState, closed: () => shut()?.error ?? null, authenticate, start, approve, status, revoke, forgetRevoked, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
 }

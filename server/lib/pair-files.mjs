@@ -209,8 +209,14 @@ export const pageWords = p => `JarvisOS pairing is closed: ${problemWords(p)}. U
 // The page for a note the guard could not write after its tries (Ultron's 12-10 low,
 // board 66782e2b): what is owed (`files` to add, `mark` true to set or false to take off),
 // the write's error `code`, and every how many `minutes` it is tried again.
+// With files owed, the mark's words follow theirs when it is owed too (`markTail`).
+const markTail = mark => (mark === true
+  ? `; nor does it say that a passkey counts, so a start that finds ${PASSKEYS_FILE} emptied would take it for an install with no Face ID yet`
+  : mark === false
+    ? `; and it still says a passkey counts, though this server took the last one away, so the next start would close pairing over ${PASSKEYS_FILE} until the note is removed`
+    : '');
 export const noteWords = ({ files = [], mark = null, code = null, minutes = PAGE_RETRY_MS / 60e3 }) => `JarvisOS: the pairing note (${SEEN_FILE}, in the state folder) could not be written${code ? ` (${code})` : ''} after three tries; it is tried again every ${minutes} minutes. ${files.length > 0
-  ? `Until it is, a start that finds ${files.join(' or ')} gone would take this for a new install.`
+  ? `Until it is, a start that finds ${files.join(' or ')} gone would take this for a new install${markTail(mark)}.`
   : mark === true
     ? `Until it is, a start that finds ${PASSKEYS_FILE} emptied would take it for an install with no Face ID yet.`
     : `It still says a passkey counts, though this server took the last one away: if it is not written before the next start, that start closes pairing over ${PASSKEYS_FILE} until the note is removed.`} README: "${README_SECTION}".`;
@@ -239,8 +245,14 @@ export function createPairGuard({ notePath, now = () => Date.now(), log = consol
   let verdict = null;                       // null until `judge`: closed until then
   let note = { state: 'absent', seen: {} };  // the note as this run knows it
   let early = null;                         // the note as `held` read it before `judge`, which then judges by that same read
-  let noteFailed = false;                   // a spell of the note not being written, said once
-  let notePaged = false;                    // and paged once (Ultron's 12-10 low: it was only logged)
+  // A spell of the note not being written is said once, and paged once (Ultron's 12-10
+  // low: it was only logged), for each kind of change it owes (`kindOf`): a spell that
+  // starts owing one change and comes to owe another (the mark that could not go on now
+  // owed off, a file added) is said and paged again, since the words, and what a start
+  // would get wrong, are another's (Ultron's 12-11 low). A spell ends when the note is
+  // written, or when it owes nothing any more.
+  let saidKind = null;                      // the kind of change the spell's line said, or null: no spell
+  let pagedKind = null;                     // the kind its page said, or null
   let noteTimer = false;                    // a later try of a note that could not be written is set
   let noteCode = null;                      // the last write's error code, for the page
   const known = new Set();                  // the files this run read or wrote: each belongs in the note
@@ -262,19 +274,26 @@ export function createPairGuard({ notePath, now = () => Date.now(), log = consol
     try {
       await write(notePath, next);
       note = { state: 'read', seen: next };
-      if (noteFailed) log(`pairing: the note (${SEEN_FILE}) was written on a later try`);
-      noteFailed = false;
-      notePaged = false;
+      if (saidKind !== null) log(`pairing: the note (${SEEN_FILE}) was written on a later try`);
+      saidKind = null;
+      pagedKind = null;
       return true;
     } catch (err) {
       noteCode = codeOf(err);
-      if (!noteFailed) logError(noteTrouble(files, mark, noteCode));
-      noteFailed = true;
+      const kind = kindOf(files, mark);
+      if (saidKind !== kind) logError(noteTrouble(files, mark, noteCode));
+      saidKind = kind;
       return false;
     }
   }
+  // Which change a note write owes, as one word: the files it adds and the mark. While a
+  // spell lasts the files owed only grow (`known` only gains, and a write is all or
+  // nothing), in the order `known` met them, so no sort is needed.
+  const kindOf = (files, mark) => `${files.join('+')}|${mark}`;
+  // Files and a mark both owed: the files' words, then the mark's (Ultron's 12-11 low: the
+  // mark's half went unsaid).
   const noteTrouble = (files, mark, code) => (files.length > 0
-    ? `pairing: the note that ${files.join(' and ')} ${files.length === 1 ? 'is' : 'are'} there could not be kept (${code}); a start that finds ${files.length === 1 ? 'it' : 'one'} gone while that lasts would take this for a new install`
+    ? `pairing: the note that ${files.join(' and ')} ${files.length === 1 ? 'is' : 'are'} there could not be kept (${code}); a start that finds ${files.length === 1 ? 'it' : 'one'} gone while that lasts would take this for a new install${markTail(mark)}`
     : mark === true
       ? `pairing: the note that a passkey counts could not be kept (${code}); a start that finds ${PASSKEYS_FILE} emptied while that lasts would take it for an install with no Face ID yet`
       : `pairing: the note still says a passkey counts, and could not be changed (${code}), though this server took the last one away; if that lasts, the next start closes pairing over ${PASSKEYS_FILE} until the note is removed (README: "${README_SECTION}")`);
@@ -303,12 +322,21 @@ export function createPairGuard({ notePath, now = () => Date.now(), log = consol
     let o = null;
     for (let tries = 0; ; tries++) {
       o = owed();
-      if (o === null || await keep(o.files, o.mark)) return true;
+      if (o === null) {
+        // Nothing owed any more (a mark that could not go on, and then none counted): the
+        // spell is over without a write, and the next failure is a new one.
+        if (saidKind !== null) log(`pairing: the note (${SEEN_FILE}) owes no change any more: what it could not take no longer applies`);
+        saidKind = null;
+        pagedKind = null;
+        return true;
+      }
+      if (await keep(o.files, o.mark)) return true;
       if (tries >= READ_RETRY_WAITS_MS.length) break;
       await wait(READ_RETRY_WAITS_MS[tries]);
     }
-    if (!notePaged && typeof page === 'function') {
-      notePaged = true;
+    const kind = kindOf(o.files, o.mark);
+    if (pagedKind !== kind && typeof page === 'function') {
+      pagedKind = kind;
       tellNote(noteWords({ ...o, code: noteCode, minutes: Math.round(retryMs / 60e3) }));
     }
     if (!noteTimer) {
