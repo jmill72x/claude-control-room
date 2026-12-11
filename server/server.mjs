@@ -49,7 +49,7 @@ import { readAllowedHosts, allowedHostSet, loopbackHostSet, withHostGuard } from
 import { createNeedsYouStore } from './lib/needs-you.mjs';
 import { createChatStore, isOwnerChat, ATTACHMENT_MAX_BYTES } from './lib/chat-store.mjs';
 import { createRoutineChat, isRoutineMessage } from './lib/routine-chat.mjs';
-import { createDeviceStore } from './lib/chat-devices.mjs';
+import { createDeviceStore, isPairedApprover } from './lib/chat-devices.mjs';
 import { createSocketRouter } from './lib/chat-socket.mjs';
 import { createChatRoutes, createAdminRouter, readChatConfig } from './lib/chat-routes.mjs';
 import { prepareSocketPath } from './lib/chat-listen.mjs';
@@ -804,7 +804,7 @@ if (chatSettings.on && socketsReady) {
     page: async (message, ntfyTitle) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority: 'high' })
   });
   // Face ID for stops (lib/stepup.mjs): a device's passkey goes with its revoke or its approver mark.
-  const stepUp = createStepUp({ path: join(chatDir, PASSKEYS_FILE), onEvent: event => chatEvents(event), closed: pairGuard.closed, onSaved: () => pairGuard.seen(PASSKEYS_FILE) });
+  const stepUp = createStepUp({ path: join(chatDir, PASSKEYS_FILE), onEvent: event => chatEvents(event), closed: pairGuard.closed, onSaved: count => pairGuard.seen(PASSKEYS_FILE, count) });
   const chatDevices = createDeviceStore({
     path: join(chatDir, DEVICES_FILE),
     closed: pairGuard.closed,
@@ -819,12 +819,14 @@ if (chatSettings.on && socketsReady) {
   await chatDevices.load();
   // A passkey counts only for a device that is a paired approver as the files are read;
   // a row for any other is taken out of the file, unless the device list itself could
-  // not be read (lib/stepup.mjs, load).
-  const passkeys = await stepUp.load({ isApprover: id => chatDevices.list().some(d => d.id === id && !d.revokedAt && d.approver === true), devicesRead: chatDevices.wasRead() });
+  // not be read, or the guard's note says a passkey counted before and none would be
+  // left: this server takes the last one away only while it runs, so the rows stay as
+  // found and the judgement below closes pairing (lib/stepup.mjs, load).
+  const passkeys = await stepUp.load({ isApprover: id => isPairedApprover(chatDevices.list(), id), devicesRead: chatDevices.wasRead(), held: pairGuard.held });
   console.log(passkeyStartLine(passkeys, stepUp.fileState()));
-  // Both files are read: what the start may conclude from them. Until this line the guard
-  // is closed, and so are both stores.
-  await pairGuard.judge({ [DEVICES_FILE]: chatDevices.fileState(), [PASSKEYS_FILE]: stepUp.fileState() });
+  // Both files are read: what the start may conclude from them, and from how many
+  // passkeys count. Until this line the guard is closed, and so are both stores.
+  await pairGuard.judge({ [DEVICES_FILE]: chatDevices.fileState(), [PASSKEYS_FILE]: { ...stepUp.fileState(), count: passkeys.count } });
   // What the admin socket may only ask for (lib/machine-asks.mjs, board 14c24c04): the
   // approver mark and a Shortcut code wait for Face ID on an approver device, and so do
   // a passkey once any device holds one and the last holder's off or revoke (boards

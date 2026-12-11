@@ -135,8 +135,10 @@ export function attestedProblem(authData, credentialId, spkiDer) {
 export const isPasskeyRow = c => isObject(c) && typeof c.deviceId === 'string' && typeof c.credId === 'string' && typeof c.spki === 'string' && typeof c.rpId === 'string';
 
 // `closed()` is the pairing files' guard: words while this run may grant nothing, else
-// null. `onSaved()` hears each write of the file.
-export function createStepUp({ path, now = () => Date.now(), onEvent = () => {}, closed = () => null, onSaved = () => {}, rpName = 'JarvisOS' }) {
+// null. `onSaved(count)` hears each write of the file, and how many passkeys count in
+// what was written (the guard's note follows that: lib/pair-files.mjs, HELD_MARK).
+// `readPause` is the wait between tries of a file that can't be read (readRows').
+export function createStepUp({ path, now = () => Date.now(), onEvent = () => {}, closed = () => null, onSaved = () => {}, readPause, rpName = 'JarvisOS' }) {
   let creds = [];            // { deviceId, credId, spki, rpId, signCount, createdAt, confirmedBy }
   let file = { state: 'absent' }; // what the last load found at the path: 'read', 'absent' or 'broken' (readRows)
   let aside = [];            // rows on file that count for nothing, kept there: the device list could not be read (load)
@@ -152,7 +154,7 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
     if (file.state === 'broken' || (file.state !== 'read' && closed())) throw Object.assign(new Error('the passkey list is closed: its file is not written'), { code: NOT_WRITTEN });
     await writeJson(path, [...list, ...aside]);
     file = { state: 'read' };
-    try { onSaved(); } catch { /* the guard's own trouble */ }
+    try { onSaved(list.length); } catch { /* the guard's own trouble */ }
   }
   const persist = () => write(creds);
   const fileState = () => ({ ...file });
@@ -172,20 +174,30 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   // (`failed`, an error's code: the next save or start takes them out). With no
   // `isApprover` every row counts, as it always did (a test's own store).
   //
+  // One more case keeps the rows on file (`kept: 'last'`): taking them out would leave no
+  // passkey counting, and `held()` (the guard's note, asked only then) says one counted
+  // before. This server takes the last passkey away only while it runs, after Face ID on
+  // its holder, and its note is told then; rows that stopped counting between two starts
+  // were orphaned by something else (the holder's row in devices.json marked revoked or
+  // unmarked by hand, an older devices.json put back beside these passkeys). The guard
+  // closes pairing for the run, and what is on file stays as found for whoever puts it
+  // right (Ultron's 12-10 low, board 66782e2b).
+  //
   // The file itself is a list of passkey rows (an empty one when the last passkey went).
   // One that is there and is not that (not readable, no JSON, no list, an entry that is
   // no row) is a broken file: no row counts, nothing is written, and `fileState` says so
-  // to the guard.
-  async function load({ isApprover = null, devicesRead = false } = {}) {
-    const found = await readRows(path, isPasskeyRow);
+  // to the guard. One that can't be read is tried again first (readRows).
+  async function load({ isApprover = null, devicesRead = false, held = null } = {}) {
+    const found = await readRows(path, isPasskeyRow, { pause: readPause });
     file = found.state === 'broken' ? { state: 'broken', why: found.why, code: found.code } : { state: found.state };
     const rows = found.rows;
     creds = typeof isApprover === 'function' ? rows.filter(c => isApprover(c.deviceId) === true) : rows;
     const stale = rows.filter(c => !creds.includes(c));
-    aside = devicesRead === true ? [] : stale;
+    const last = devicesRead === true && creds.length === 0 && stale.length > 0 && typeof held === 'function' && (await held()) !== false;
+    aside = devicesRead === true && !last ? [] : stale;
     let failed = null;
     if (stale.length > aside.length) { try { await persist(); } catch (err) { failed = String(err?.code ?? err?.name ?? 'error'); } }
-    return { count: creds.length, ignored: stale.length, kept: aside.length > 0, failed };
+    return { count: creds.length, ignored: stale.length, kept: last ? 'last' : aside.length > 0, failed };
   }
   const credOf = deviceId => creds.find(c => c.deviceId === deviceId) ?? null;
   const has = deviceId => credOf(deviceId) !== null;
@@ -419,16 +431,19 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
 }
 
 // The start's log line for what `load` found: how many passkeys count, and what became
-// of the rows that count for nothing. Counts only, never a device. `file` is the store's
+// of the rows that count for nothing (`kept`: true when the device list could not be
+// read, 'last' when taking them out would leave none of a list that counted before).
+// Counts only, never a device. `file` is the store's
 // `fileState()`: a file that was there and could not be read is said as that, not as
 // "0 on file".
 export function passkeyStartLine({ count, ignored, kept, failed }, file = null) {
   if (file?.state === 'broken') return 'stop: no Face ID passkey counts: passkeys.json is there and could not be read as this server writes it (the pairing line says more)';
   const rows = n => `${n} row${n === 1 ? '' : 's'}`;
   const tail = ignored === 0 ? ''
-    : kept ? `; ${rows(ignored)} more on file ${ignored === 1 ? 'counts' : 'count'} for nothing and ${ignored === 1 ? 'stays' : 'stay'} there, because the device list could not be read`
-      : failed ? `; ${rows(ignored)} more for a device that is no longer a paired approver ${ignored === 1 ? 'counts' : 'count'} for nothing, and could not be taken out of the file (${failed}): the next save or start tries again`
-        : `; ${rows(ignored)} more for a device that is no longer a paired approver ${ignored === 1 ? 'was' : 'were'} taken out of the file`;
+    : kept === 'last' ? `; ${rows(ignored)} more on file for a device that is no longer a paired approver ${ignored === 1 ? 'counts' : 'count'} for nothing and ${ignored === 1 ? 'stays' : 'stay'} there, because a passkey counted before and none would be left (the pairing line says more)`
+      : kept ? `; ${rows(ignored)} more on file ${ignored === 1 ? 'counts' : 'count'} for nothing and ${ignored === 1 ? 'stays' : 'stay'} there, because the device list could not be read`
+        : failed ? `; ${rows(ignored)} more for a device that is no longer a paired approver ${ignored === 1 ? 'counts' : 'count'} for nothing, and could not be taken out of the file (${failed}): the next save or start tries again`
+          : `; ${rows(ignored)} more for a device that is no longer a paired approver ${ignored === 1 ? 'was' : 'were'} taken out of the file`;
   return `stop: ${count} Face ID passkey${count === 1 ? '' : 's'} on file for stops${tail}`;
 }
 

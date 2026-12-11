@@ -9217,7 +9217,7 @@ prints "cancelled: nothing was done (a new ask can open in 30 s)"; the same comm
 once answers "the last card was cancelled at the Mac … Try again in N s"; after that it
 opens, and the card says the last one was cancelled at the Mac mini. Ctrl-C ends it.
 
-## 91. The two pairing files fail closed; the last refusal is kept apart from the last end; `chat-pair` says "cancelled" only when it was (board 087549a9, Ultron's third 12-08 medium on pairing; and his lows on §90, board 66782e2b; staged 2026-12-09, evening ET, on `jos/files-closed-1210`, off main 58ee3c5)
+## 91. The two pairing files fail closed; the last refusal is kept apart from the last end; `chat-pair` says "cancelled" only when it was (board 087549a9, Ultron's third 12-08 medium on pairing; and his lows on §90, board 66782e2b; merged as main a18dcc8, 2026-12-10 13:45Z, Ultron GO with five lows; built on `jos/files-closed-1210`; live at the next Control Room restart and web build; three of his lows on it are §92)
 
 **The hole (his third medium).** "No device is paired" lets the admin socket approve the
 first pairing code, and "no approver has Face ID" lets it set the approver mark and
@@ -9269,7 +9269,8 @@ install's reach on a machine that had devices and passkeys the moment before.
 5. **A check before a restart:** `node server/pair-files-check.mjs` reads the two files
    and the note with the stores' own checks, writes nothing, and prints each file's
    state and what the next start would conclude (exit 0 open, 1 closed; never a device
-   or a count). For a go-live, a restore, or an edit by hand.
+   or a count). For a go-live, a restore, or an edit by hand. (§92: it also says the
+   folders it read, and a folder with neither file is `NEW INSTALL`, exit 3.)
 6. **The last refusal is kept apart** (his low on §90: any later end replaced the note,
    so a refusal could be re-worded as "cancelled" or "restarted", and a confirmed card
    cleared it). `lib/machine-asks.mjs` keeps the last refusal or taking back
@@ -9342,8 +9343,9 @@ install's reach on a machine that had devices and passkeys the moment before.
 **Not closed (for Ultron's judgement).** The guard tells a file that is gone or damaged
 from one that was never there, and nothing more. A process of this user that writes
 the files well is taken at its word: a row of its own in `devices.json`, a
-`passkeys.json` emptied to `[]`, or both files and the note removed together, which is
-a new install. The README says so ("What this does not close"). While pairing is
+`passkeys.json` emptied to `[]` (closed by §92, unless the note goes with it), or both
+files and the note removed together, which is a new install. The README says so ("What
+this does not close"). While pairing is
 closed for `passkeys.json`, a paired page's revoke is done at once, the last holder's
 too, since no Face ID can be asked; after the file is put back that device's passkey is
 pruned. A Shortcut key made before `devices.json` was lost still sends. Closed lasts
@@ -9405,7 +9407,8 @@ ID sheet; `chat-pair` at a real terminal by a person; `server.mjs` started as a 
 after both loads and before the asks and every router); a real ntfy or #pepper post of
 the new page (the tests' pager is a stub; the two titles pass `ntfy-note`'s sweep).
 
-**Go-live (after C&P).**
+**Go-live (merged 2026-12-10 13:45Z; the restart waits on Jeff; if §92 is merged
+before it, one restart covers both and §92's go-live adds nothing to these steps).**
 1. Before the restart, in the main checkout: `node server/pair-files-check.mjs`. It
    reads the live `devices.json`, `passkeys.json` and the note, writes nothing, and
    prints states only. It must end `the next start: pairing open` (the note will read
@@ -9430,3 +9433,192 @@ Refuse on a device; 30 s later the same command, then Ctrl-C; 30 s later the sam
 command again: the terminal prints two `Note:` lines and the card two notes, "cancelled
 at the Mac mini" and "An earlier card was refused on <device>". Ctrl-C ends it. The
 closed state is not something to try on the live files.
+
+## 92. Ultron's three lows on §91: the check's NEW INSTALL, the note's passkey mark, three tries of a file that can't be read (board 66782e2b, his 12-10 read of `jos/files-closed-1210`; staged 2026-12-10 on `jos/files-lows-1210`, off main a18dcc8)
+
+Ultron's GO on §91 came with five lows. Three are built here; one is recorded; one
+is folded into Jeff's open pick on removing a holder (42278d8f) and is not built.
+
+**1. The check before a restart passed an empty folder.** `node
+server/pair-files-check.mjs` run where there are no pairing files (a worktree, whose
+`server/data/chat` is empty; a mistyped `--data`) printed both files "not there" and
+"the next start: pairing open", exit 0: the words a go-live waits for, said of the
+state in which the socket approves the first pairing code. Now:
+- it prints the two folders it read first (`data folder:`, `state folder:`, whole
+  paths), whatever it finds;
+- a folder with neither file and nothing noted prints `NEW INSTALL: devices.json and
+  passkeys.json are not in <folder>, and nothing says they ever were. At the next start
+  no device would be known, and the admin socket would approve the first pairing
+  code.`, a line on what to do, and exits 3. It never says "pairing open" there;
+- `--new-install` says a new install is expected: exit 0, and the last line still says
+  `pairing open, as a NEW INSTALL (--new-install)`. The flag only allows a new install:
+  closed stays exit 1, and paired devices read as before;
+- with paired devices and Face ID the output still ends `the next start: pairing open`,
+  exit 0, so §91's go-live step reads as written.
+Exit codes: 0 open, 1 closed, 2 usage, 3 a new install nobody announced.
+
+**2. `[]` in `passkeys.json` reopened the Face ID bootstrap.** An empty list is what the
+server writes when the last passkey went, so §91 read it as "no approver has Face ID":
+with every device still paired, the socket then set approver marks and confirmed the
+first passkey by itself. One small write and a restart, not "both files plus the note".
+- **The note keeps a mark, `"passkey-held"`** (in
+  `~/.local/state/jarvis-os/pair-files-seen.json`, beside the two names): set when a
+  start, or a write of the server's, counts a passkey; taken off only when the running
+  server itself writes a list in which none counts (the last holder's mark off or its
+  revoke, each behind that device's Face ID since §88).
+- **A start that finds the mark and no passkey that counts is closed**
+  (`judgePairFiles`, `why: 'none-count'`): "passkeys.json holds no passkey that counts,
+  though one counted before and this server did not take the last one away", paged
+  under "Face ID passkeys lost or unreadable", with everything §91 closes.
+- **"Counts" is the start's own count, not the file's length.** A row counts only for a
+  device that is paired and marked approver, so the rule also catches rows swapped for
+  rows that count for nothing, and the holder's row in `devices.json` unmarked or
+  marked revoked by hand (or an older `devices.json` restored beside the passkeys).
+  A rule on `[]` alone would have been passed by one made-up row.
+- **Nothing is taken out of the file in that case.** The start used to take out every
+  row whose device is no paired approver. When that would leave none counting, the
+  passkey store first asks the guard's note (`held`); with the mark set the rows stay
+  as found (`kept: 'last'`, said in the `stop:` line), so putting the right
+  `devices.json` back brings the passkeys back. The judgement goes by that same read
+  of the note.
+- **A closed run never moves the mark.** A page's revoke of the last holder while
+  pairing is closed for `passkeys.json` is done at once (§91), and would otherwise take
+  the mark off and open the next start. That road now ends closed.
+- **A note that can't be read closes this case too** (nothing says a passkey never
+  counted), and such a note is no longer rewritten by a start at which none counts.
+- **An install from before the mark** (the note has the two names, or is not there):
+  a start that counts a passkey sets the mark; one that counts none is open, as it was.
+  So the first start with this code closes nothing that §91 leaves open.
+- `pair-files-check.mjs` counts the same way (`isPairedApprover`, one rule for the
+  start and the check) and says "no passkey in it counts for a paired approver" and
+  whether the note has the mark. Open with none counting ends `pairing open; no Face ID
+  passkey counts, so the admin socket sets the approver mark and confirms the first
+  passkey`.
+
+**3. One read decided a whole run.** A file that can't be read (anything but "no such
+file") is now tried three times, 300 ms and 700 ms apart, before it is called broken
+(`readText`, `READ_RETRY_WAITS_MS`); the note is read the same way, and so does the
+check. A file that is not there is an answer at any try; one that was read and is not
+the list this server writes is not tried again (writes are a temp file and a rename, so
+a torn read is not a thing). A read that came good is one log line: `pairing:
+devices.json could not be read at first (EIO); it was read on try 2`.
+
+**Recorded, not changed (his fifth low).** `saveNamed` is not awaited in `settle`
+(`lib/machine-asks.mjs`), so a kill in the instant after a refusal can lose
+`last-named-end.json`. The restart's own note and the 30 s hold still apply; the cost
+is one "refused" note not shown beside "restarted". Left as it is.
+
+**Not built (his third low, Jeff's pick 42278d8f).** While pairing is closed for
+`passkeys.json` a page still revokes any device at once, the last holder included.
+What changed here is only where that leads: the next start is closed, not the Mac's.
+
+**What this costs: the break-glass has one more step.** The README's break-glass for a
+lost last holder (rows marked revoked, passkey rows removed, by hand) now ends closed
+unless the note is removed too: the note says a passkey counted, and a hand edit is
+"something else than this server". The README says so, the check says CLOSED before
+the start if it was forgotten, and the start writes the note anew from the files it
+reads. That is the accepted line: getting back to "the Mac confirms by itself" takes a
+write in the data folder and one in the state folder.
+
+**Choices to defend.**
+- **Count, not length** (above): the brief's example was the empty list; a rule that a
+  one-row file walks past would have been the same low again next week.
+- **The mark is taken off by the server's own write, not by Face ID as such.** The
+  store's write of a list with none counting is the one place every legitimate removal
+  passes through; who may ask for it is the routes' business (§88).
+- **File first, then the note.** The server writes the emptied list, then the note,
+  not awaited (as the names are). A stop between the two leaves the mark, and the next
+  start closed: the safe side, said in the log if the note's write fails ("the next
+  start closes pairing over passkeys.json until the note is removed"). Note first
+  would fail open for that instant.
+- **Remove the note, not edit it.** The break-glass says "remove the file": one step
+  that can't leave bad JSON, and with both files read the start rebuilds it.
+  (`"passkey-held": false` works too; only a time written as text is a mark.)
+- **Exit 3, not 1, for NEW INSTALL.** Closed and "you are looking at the wrong folder"
+  are different mistakes, and a script can tell them apart.
+- **The flag allows, it does not assert.** `--new-install` on a paired install is
+  exit 0 with the plain words; making it fail there would add a second way to be wrong.
+- **The folders are printed.** The check's header promised "never a device, a name, a
+  count": a path is none of those, it is what Ultron asked for, and it is the only
+  thing that shows the wrong-folder mistake when the live note makes it read CLOSED.
+- **Three tries, about a second, and the note too.** The start is held for at most a
+  second a file; a transient that outlasts that is worth a page.
+- **`isPairedApprover` is one function** (`lib/chat-devices.mjs`) for `server.mjs` and
+  the check, so the check can't count differently from the start.
+
+**Not closed (for Ultron's judgement).** Jeff accepted, for now, that a process
+running as him outside the fence that can write both `server/data` and the note gets
+in; this does not try to solve that. Concretely: `passkeys.json` emptied or removed
+*with the note* is a paired install with no Face ID yet; a row forged whole (a device
+row with the mark, and a passkey row for it) is a holder. Both are in the README. The
+mark's own false alarms, all of which close and none of which lose anything: a stop
+between the server's write of the emptied list and the note's; a note that could not
+be written then; a removal whose passkey write failed (the row is still on file at the
+next start). The way out of each is the break-glass's last step. A closed run still
+serves what it read, so devices chat and answer cards meanwhile. Jeff's three open
+picks are untouched: the typed check word (77b7180a), removing any holder (42278d8f),
+who may refuse (562fbb44).
+
+**Files.** `server/lib/pair-files.mjs` (`readText`, `HELD_MARK`, `judgePairFiles`,
+the guard's `held`, `markFor`, `seen(file, count)`), `server/lib/stepup.mjs` (`load`'s
+`held`, `onSaved(count)`, `readPause`, the `stop:` line), `server/lib/chat-devices.mjs`
+(`isPairedApprover`, `readPause`), `server/server.mjs` (three lines),
+`server/pair-files-check.mjs`. Tests: `server/test/pair-files.test.mjs` (18 to 23
+tests), one source pin in `passkey-asks.test.mjs`. README: "When a pairing file is
+lost or unreadable", the break-glass, the backup paragraph, "What this does not
+close". No page change, nothing in config.
+
+**Checked (2026-12-10).** Server 2,524 of 2,524 (5 new tests; 2,519 before) in local
+time, `TZ=Asia/Tokyo` and under umask 077; web 453 of 453 in both time zones (no page
+change); `oxlint` on the touched files: nothing new (`server.mjs` warns on a line from
+before). The new tests against main's behaviour (an export of a18dcc8 with only the
+three new names added): 14 of the 23 tests in `pair-files.test.mjs` fail, and the
+source pin in `passkey-asks.test.mjs`. Mutation check in scratch copies: 118 mutants,
+all caught, in two runs each with two no-change baselines that passed. A headless
+pass, 83 checks, all passed: Chrome through playwright-core, a scratch https server
+wired as `server.mjs` wires the guard (the note in a state folder of its own), started
+nine times by the check over one install, two devices each with its own virtual
+authenticator, the real `bin/chat-pair` and the real `pair-files-check.mjs` against the
+scratch folders. Beyond §91's 53 it covered: the note with its three keys after the
+first passkey; the check on the open install (the folders, `pairing open`, exit 0);
+`passkeys.json` emptied to `[]`: the check says CLOSED first (exit 1), the start's
+CLOSED line, the page under the passkeys' title, `approver … on`, `approver … off` and
+`shortcut-code` refused with the reason, the phone still in the chat, its Face ID
+set-up refused in the sheet with the same words (they fit 390 px; screenshot read),
+the file and the note as found; both holders unmarked in `devices.json` by hand:
+CLOSED, the `stop:` line saying two rows stay, the passkeys byte for byte, the Mac
+unable to put a mark back; both files put back: open, two can confirm, and a card
+confirmed with the phone's Face ID (nothing was lost); the server's own way: the Mac's
+mark off at the socket (not the last holder, the mark stays in the note), the phone's
+off confirmed with its own Face ID, the list written `[]` by the server, the mark gone
+from the note, the check "open; no Face ID passkey counts", the next start open with
+nothing paged, and the Mac setting the first mark again; the check on an empty folder:
+`NEW INSTALL` with the folder, exit 3, and exit 0 with `--new-install`, nothing
+written; no policy violation or page error. The same check against a copy with the
+none-count rule and the NEW INSTALL answer taken out failed 8 checks and then stopped,
+waiting for a refusal that never came (the Mac's mark came off, a first passkey was
+made), so it sees the hole. The
+channel's e2e (Jarvis's repo, the 12-09 scratch copy with the 12-08 patch) against a
+copy of this worktree's `server/` and `bin/`: 19 of 21, the same two (19 and 20) that
+fail on main. **Not checked:** anything live, the live files and the live note
+included (the check was run only on scratch folders and on this worktree's own empty
+data folder with a scratch `--state`); a file that is truly unreadable for a moment on
+the real disk (the tests use an injected read, a folder in the file's place and
+`chmod 000`); `server.mjs` started as a whole (its three changed lines are pinned by
+source tests, and the scratch server uses the same three); a real ntfy or #pepper post
+of the new reason (the pager is a stub; the title is §91's); Safari and a real Face ID
+sheet.
+
+**Go-live (after C&P).** Nothing beyond §91's steps, whichever lands first:
+1. In the main checkout, `node server/pair-files-check.mjs`. With this merged it
+   prints the two folders first and must still end `the next start: pairing open`
+   (exit 0). `NEW INSTALL` (exit 3) means the wrong folder; CLOSED (exit 1) means do
+   not restart.
+2. One Control Room restart with no agent runs going. No web build is needed for §92
+   (§91 needs one). `bin/chat-pair` is unchanged.
+3. The start logs `pairing: N devices paired …` and the note then holds three keys:
+   the two names and `passkey-held` (0600).
+To go back: revert the commit and restart; the older code ignores the extra key.
+
+**Jeff's checks after go-live.** Nothing needs doing. The closed state is not
+something to try on the live files.

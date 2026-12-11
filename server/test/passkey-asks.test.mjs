@@ -1407,12 +1407,13 @@ test('the low as found: a mark goes off and the passkey\'s removal never reaches
 test('server.mjs reads the passkeys against the devices it just read, and says what it found in the start\'s line', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
   assert.match(src, /import \{ createStepUp, deviceEvent, passkeyStartLine \} from '\.\/lib\/stepup\.mjs';/);
-  assert.match(src, /await chatDevices\.load\(\);\n\s*const passkeys = await stepUp\.load\(\{ isApprover: id => chatDevices\.list\(\)\.some\(d => d\.id === id && !d\.revokedAt && d\.approver === true\), devicesRead: chatDevices\.wasRead\(\) \}\);\n\s*console\.log\(passkeyStartLine\(passkeys, stepUp\.fileState\(\)\)\);/);
+  // `held` is the pairing guard's note, asked before the last row would be taken out
+  // (lib/pair-files.mjs; test/pair-files.test.mjs has that half).
+  assert.match(src, /await chatDevices\.load\(\);\n\s*const passkeys = await stepUp\.load\(\{ isApprover: id => isPairedApprover\(chatDevices\.list\(\), id\), devicesRead: chatDevices\.wasRead\(\), held: pairGuard\.held \}\);\n\s*console\.log\(passkeyStartLine\(passkeys, stepUp\.fileState\(\)\)\);/);
   assert.equal(src.split('stepUp.load(').length, 2, 'read once');
   // The asks' own "holder" is the same rule: active, marked, with a passkey.
   const asks = await readFile(new URL('../lib/machine-asks.mjs', import.meta.url), 'utf8');
-  assert.match(asks, /const isApprover = id => devices\.list\(\)\.some\(d => d\.id === id && !d\.revokedAt && d\.approver === true\);/);
-  // The set-up route hands its ask the way to end with the set-up.
+  assert.match(asks, /const isApprover = id => devices\.list\(\)\.some\(d => d\.id === id && !d\.revokedAt && d\.approver === true\);/);  // The set-up route hands its ask the way to end with the set-up.
   const stop = await readFile(new URL('../lib/agent-stop.mjs', import.meta.url), 'utf8');
   assert.match(stop, /stepUp\.handOver\(r\.reg, a\.expiresAt, \(\) => \{ asks\.withdraw\(a\.id\); \}\);/);
 });

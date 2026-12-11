@@ -27,6 +27,10 @@ const sha256 = v => createHash('sha256').update(v).digest('hex');
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // A device's row as this server writes it: what the file's every entry must be.
 export const isDeviceRow = d => isObject(d) && typeof d.id === 'string' && typeof d.tokenSha256 === 'string';
+// Whether `id` is a paired approver among `rows` (the file's rows, or `list()`'s): not
+// revoked, and marked. A passkey counts only for such a device (lib/stepup.mjs, load);
+// the start and the check before a restart (pair-files-check.mjs) both ask it here.
+export const isPairedApprover = (rows, id) => Array.isArray(rows) && rows.some(d => isObject(d) && d.id === id && !d.revokedAt && d.approver === true);
 
 export const newToken = () => randomBytes(32).toString('base64url');
 export function newCode() {
@@ -93,7 +97,8 @@ async function writeJson(path, value) {
 // this run may grant nothing, because devices.json or passkeys.json was there and could
 // not be read, or is gone; else null. A closed store starts and approves no pairing and
 // changes no approver mark, whoever asks. `onSaved()` hears each write of the file.
-export function createDeviceStore({ path, now = () => Date.now(), onEvent = () => {}, closed = () => null, onSaved = () => {} }) {
+// `readPause` is the wait between tries of a file that can't be read (readRows').
+export function createDeviceStore({ path, now = () => Date.now(), onEvent = () => {}, closed = () => null, onSaved = () => {}, readPause }) {
   let devices = [];
   let file = { state: 'absent' }; // what the last load found at the path: 'read', 'absent' or 'broken' (readRows)
   let pending = null; // { code, name, tokenSha256, createdAt, attempts }
@@ -104,8 +109,9 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // row, so this server writes no list without one. Anything else that is there (not
   // readable, no JSON, no list, an entry that is no row, an empty list) is a broken
   // file, not "no devices": the list in memory is empty, and the guard closes pairing.
+  // One that can't be read is tried again first (readRows).
   async function load() {
-    const found = await readRows(path, isDeviceRow, { empty: false });
+    const found = await readRows(path, isDeviceRow, { empty: false, pause: readPause });
     devices = found.rows;
     file = found.state === 'broken' ? { state: 'broken', why: found.why, code: found.code } : { state: found.state };
     return devices.length;

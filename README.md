@@ -2961,7 +2961,9 @@ page, and later approvers, later devices' Face ID and Shortcut codes asked at th
 confirmed on it with Face ID. Set up Face ID on a second device soon: one holder is one
 device to lose.
 
-**When a pairing file is lost or unreadable (staged 2026-12-09, board 087549a9).** "No
+**When a pairing file is lost or unreadable (board 087549a9, merged 2026-12-10; the
+passkey mark, the retries and the check's new-install answer staged 2026-12-10, board
+66782e2b).** "No
 device is paired" and "no approver has Face ID" are the two states in which the Mac's
 socket grants things by itself, and the server reads both from two files at its start:
 `server/data/chat/devices.json` and `passkeys.json`. It used to take a file it could not
@@ -2973,7 +2975,10 @@ start (`server/lib/pair-files.mjs`):
 - **broken**: the file is there and is not that. It can't be read, is not JSON, is not a
   list, holds an entry that is no row, or (`devices.json` only) is an empty list. The
   server never writes an empty device list, because a revoked device keeps its row; an
-  empty `passkeys.json` is what it writes when the last passkey went, and reads.
+  empty `passkeys.json` is what it writes when the last passkey went, and reads (but see
+  "no passkey counts", below). A file that can't be read is tried three times over about
+  a second before it is called broken, so one failed read does not close a whole run; a
+  file that is not there, or was read and is not the list, is not tried again.
 - **absent**: no such file. That is a new install only if nothing says the file was ever
   there. What says so is a note outside the data folder,
   `~/.local/state/jarvis-os/pair-files-seen.json` (0600, each file's name and when it was
@@ -2984,7 +2989,24 @@ start (`server/lib/pair-files.mjs`):
   device; and a note that is there and can't be read, which proves nothing was never
   there. Otherwise an absent file is a new install's, and everything works as it did.
 
-A broken file, or an absent one that was there before, **closes pairing for that run**.
+One more thing is read at a start: **whether any passkey counts** (a row counts only for
+a device that is paired and marked approver in `devices.json`). The note keeps a mark for
+it, `"passkey-held"`: set when a start or a write of the server's counts a passkey, and
+taken off only when the running server itself writes a list in which none counts (the
+last holder's approver mark taken off, or its revoke, each of which waits for that
+device's Face ID). So a start that finds the mark and no passkey that counts did not get
+there through the server: `passkeys.json` was emptied to `[]`, its rows were swapped for
+rows that count for nothing, or the holder's row in `devices.json` was marked revoked or
+unmarked by hand, or came from an older backup. That start is closed too ("passkeys.json
+holds no passkey that counts, though one counted before and this server did not take the
+last one away"), and the rows that count for nothing are **not** taken out of the file as
+they otherwise are, so putting the right `devices.json` back brings the passkeys back.
+Without the mark (an install that never set up Face ID, or whose last passkey the server
+took away), no passkey counting is "no approver has Face ID", as before. A note that
+can't be read closes this case as well: nothing says a passkey never counted.
+
+A broken file, an absent one that was there before, or passkeys of which none counts
+though one did, **closes pairing for that run**.
 The start logs `pairing: CLOSED: devices.json is gone, though it was there at an earlier
 start. …` and pages at once, at high priority, through ntfy and #pepper (the way that
 needs no paired device): ntfy says "Paired-device list lost or unreadable" or "Face ID
@@ -3003,23 +3025,38 @@ closed:
   is gone; passkey rows are never pruned against a device list that was not read;
 - what was read still serves: with `passkeys.json` at fault the paired devices open the
   page, chat and answer permission cards as before, and a paired page can still revoke a
-  device (at once: no Face ID can be asked). With `devices.json` at fault no device is
-  known, so every page shows the pairing screen, and its try says why.
+  device (at once: no Face ID can be asked; a closed run never takes the note's mark off,
+  so if that was the last device with Face ID the next start is still closed, and the
+  way on is the break-glass below). With `devices.json` at fault no device is known, so
+  every page shows the pairing screen, and its try says why.
 
 To put it right, at the Mac: stop the service, put both files back from the same backup
-(below) or fix what made the file unreadable, then check before starting:
+(below) or fix what made the file unreadable (if no passkey counts because the last
+holder is truly gone, the break-glass below is the way), then check before starting:
 
 ```sh
 node server/pair-files-check.mjs
 ```
 
-It reads the two files and the note with the server's own checks, writes nothing, and
-prints each file's state and what the next start would conclude (never a device or a
-count); exit 0 for open, 1 for closed. `--data <folder>` and `--state <folder>` point it
-at other folders. Run it before any restart that follows an edit by hand, too. To begin
-again as a new install on purpose (every device pairs anew): with the service stopped,
-move `devices.json` and `passkeys.json` out of `server/data/chat/` and remove
-`~/.local/state/jarvis-os/pair-files-seen.json`; the next start says `0 devices paired`.
+It reads the two files and the note with the server's own checks (the same count of
+which passkeys count, the same three tries of a file it can't read), writes nothing, and
+prints the two folders it read, each file's state and what the next start would conclude
+(never a device, a name or a number). For paired devices with Face ID it ends `the next
+start: pairing open`, exit 0; closed is exit 1, with the start's own words. `--data
+<folder>` and `--state <folder>` point it at other folders. Run it before any restart
+that follows an edit by hand, too.
+
+A folder with neither file and nothing noted is a new install, where the socket approves
+the first pairing code. That is also what the **wrong folder** looks like (the check run
+in a worktree, whose `server/data/chat` is empty, or a mistyped `--data`), so the check
+says `NEW INSTALL:` with the folder it read and exits 3, never "pairing open". Run it
+with `--new-install` when a new install is what is expected: it then exits 0 and still
+says so. The flag allows a new install; it changes nothing else.
+
+To begin again as a new install on purpose (every device pairs anew): with the service
+stopped, move `devices.json` and `passkeys.json` out of `server/data/chat/` and remove
+`~/.local/state/jarvis-os/pair-files-seen.json`; `node server/pair-files-check.mjs
+--new-install` then passes, and the next start says `0 devices paired`.
 
 **When no device can confirm (break-glass).** Two states have no way out through a page
 or the socket: every paired device has lost its cookie (cleared site data, a wiped
@@ -3030,9 +3067,14 @@ memory and writes them back, so an edit under a running server is lost): stop th
 service ("Run it as a background service"); in `server/data/chat/devices.json` give each
 lost device's row `"revokedAt": <now in ms>`, `"approver": false` and `"push": null`; in
 `server/data/chat/passkeys.json` remove the rows whose `deviceId` is one of those ids
-(the start takes out any you leave: a row counts only for a paired approver); run
-`node server/pair-files-check.mjs` (a slip that leaves a file unreadable, or a device
-list emptied instead of marked, closes pairing for the run: above); start the service. Its start line then says what the socket does again: with no device
+(the start takes out any you leave: a row counts only for a paired approver); if that
+leaves no device with Face ID, also remove the note,
+`~/.local/state/jarvis-os/pair-files-seen.json`: it says a passkey counted, and a start
+that then finds none closes pairing instead of handing the Mac its reach back (the start
+writes the note anew from the two files it reads); run
+`node server/pair-files-check.mjs` (a slip that leaves a file unreadable, a device
+list emptied instead of marked, or the note left in place closes pairing for the run:
+above; it must end `pairing open`); start the service. Its start line then says what the socket does again: with no device
 left, `bin/chat-pair <CODE>` approves the next first device; with no passkey left, the
 approver mark and the first passkey are the Mac's, as on a new install. Both files are
 0600 and read at start, and nothing but this user can write them.
@@ -3041,7 +3083,8 @@ Back up and restore `devices.json` and `passkeys.json` together, from the same m
 with the server stopped. The start reads the passkeys against the devices and takes out
 every row whose device is not a paired approver in that `devices.json`, for good: an
 older `devices.json` beside a newer `passkeys.json` loses the passkeys of every device it
-lacks, shows revoked or shows unmarked; an older `passkeys.json` beside a newer `devices.json`
+lacks, shows revoked or shows unmarked (unless that would leave none counting where one
+counted before: then nothing is taken out and the start is closed, above); an older `passkeys.json` beside a newer `devices.json`
 brings back a passkey that was replaced since. Copy both before any edit by hand, and
 run `node server/pair-files-check.mjs` before the start (below): a file the start can't
 read closes pairing for the whole run.
@@ -3064,12 +3107,21 @@ is shown on the card, so a card opened by something else right after the wait is
 from the expected one only by reading it; a restart of the service forgets the counts of
 who asked how often (not the wait: a start begins with it); and
 `server/data/chat/devices.json` and `passkeys.json` are files this user can write (read
-at start). A start tells a file that is gone or damaged from one that was never there
-(above), and nothing more: a file written well by something else is taken as written (a
-row of its own in `devices.json`, an emptied `passkeys.json`), and both files removed
-together with the note in the state folder is a new install. While pairing is closed a
+at start). A start tells a file that is gone or damaged from one that was never there,
+and passkeys of which none counts any more from an install that never had one (above),
+and nothing more: a file written well by something else is taken as written (a row of
+its own in `devices.json`, with a passkey row of its own for it in `passkeys.json`), and
+whoever can write both the data folder and the note in the state folder is past all of
+it: both files removed together with the note is a new install, and `passkeys.json`
+emptied or removed together with the note is a paired install with no Face ID yet, where
+the Mac sets the approver mark and confirms the first passkey. Only a separate user
+account for the server would close that. A stop of the server in the instant between its
+own write of the emptied passkey list and the note's (or a note that could not be
+written then, which the log says) leaves the mark behind, and the next start closed
+until the note is removed. While pairing is closed a
 paired page's revoke is done at once, the last holder's too, since no Face ID can be
-asked; and a Shortcut key made before the loss still sends.
+asked (the next start is then closed, not the Mac's: above); and a Shortcut key made
+before the loss still sends.
 
 **Who can answer.** The relay reaches only the session that loaded the channel, the lead's.
 Its prompts can be answered at the terminal, in the Discord DM, through Remote Control
