@@ -9771,7 +9771,7 @@ The label is taken from the page (`apple-mobile-web-app-title`, the manifest's n
 the app is added, and as far as known iOS offers no rename of an added web app (not
 verified on a device). Any re-add is a new pairing, so the steps above follow it.
 
-## 94. Revoked device rows: hidden from the lists, and taken out on a command; Ultron's 12-11 lows on §93 (boards f590c8c1 and 06223c6d; merged as main 02c69f7, built on `jos/devices-1211`; not live at 2026-12-11 (no restart since 03:31Z); Ultron's lows on it are §95)
+## 94. Revoked device rows: hidden from the lists, and taken out on a command; Ultron's 12-11 lows on §93 (boards f590c8c1 and 06223c6d; merged as main 02c69f7, built on `jos/devices-1211`; live with the next restart and web build; Ultron's lows on it are §95)
 
 **Revoked rows (f590c8c1, Jeff 12-11: "clear out the revoked devices from the list").**
 A revoked device keeps its row in `devices.json` (`revokedAt`, mark off, no push), so
@@ -9889,7 +9889,7 @@ server works too). Then, at the Mac in a terminal: `bin/chat-pair --devices --al
 the commit, restart and build; rows already taken out stay out (the log lines keep their
 ids and dates).
 
-## 95. Ultron's 12-11 lows on §94: who checks forget-revoked, an older good read applies, id before name, keys of a gone device (board 0fa88ee3; staged 2026-12-11 on `jos/devlows-1211`, off main 02c69f7)
+## 95. Ultron's 12-11 lows on §94: who checks forget-revoked, an older good read applies, id before name, keys of a gone device (board 0fa88ee3; merged as main 94e2b80, built on `jos/devlows-1211`; live with the next restart and web build; Ultron's three lows on it are §96)
 
 1. **L1, the docs read as if the server held forget-revoked's gate.** The terminal check
    and the typed `yes` are `bin/chat-pair`'s alone: `POST /admin/devices/forget` takes the
@@ -9913,7 +9913,7 @@ ids and dates).
    sweep at the start (`sweepAtStart` in `server/lib/shortcut-keys.mjs`, awaited in
    `server.mjs` once the keys file is read, after the pairing guard's judgement, before any
    Shortcut route exists). It revokes every key not revoked yet whose `madeById` names no
-   active device (expired ones too), drops a waiting code of such a device, reports each
+   active device (expired ones too), reports each
    as `shortcut-revoked` (alerted) "by the start's sweep: the device that made it is no
    longer paired", and logs a `shortcuts:` count line. Why not "forget calls revokeMadeBy
    first": with keys off there is no key store to call (the store exists only with keys
@@ -9923,9 +9923,10 @@ ids and dates).
    active: it runs only when the device list is known (read from its file, or absent with
    pairing open: a new install, no device at all); a broken file, or one gone while pairing
    is closed, sweeps nothing and says so. Pairing closed for `passkeys.json` alone still
-   sweeps (the device list was read). Keys with no `madeById` (`chat-pair shortcut-code`,
-   or rows from before the field) stay. A write that fails is an error line; those keys are
-   revoked for that run and swept again next start.
+   sweeps (the device list was read). Keys with no `madeById` (`chat-pair shortcut-code`)
+   stay. A write that fails is an error line, and since §96 an alert per key too; those
+   keys are revoked for that run and swept again next start. (As merged it also dropped a
+   waiting code of a gone device, a line that could never run at a start: §96 took it out.)
 5. **L5:** nothing to do.
 
 **Files.** `bin/chat-pair` (comments), `README.md` (the admin-socket table, "Approvers",
@@ -9953,3 +9954,57 @@ build (L2 is page code; L3 and L4 are server code; either order). The first star
 Shortcut keys on revokes, with an alert each, any key whose maker is no active device:
 expect one alert per such key at that start if any exist. To go back: revert, restart,
 build; keys the sweep revoked stay revoked (a new code makes a new key).
+
+## 96. Ultron's three lows on §95: hidden characters in a device name, a failed key write alerted, a dead line (board ee05add0; staged 2026-12-12 on `jos/devlows2-1212`, off main 94e2b80)
+
+1. **A hidden character got an id-shaped name past the check, and chat-pair hid it.**
+   `start` in `server/lib/chat-devices.mjs` now refuses a cleaned name holding any
+   character of the cards' set (`lib/hidden-chars.mjs`, `card: true`: format and
+   default-ignorable characters such as U+200B and the word joiner U+2060, the braille
+   blank, private-use and unassigned code points), with words that name it
+   (`⟦U+200B⟧`); and the id-shaped test runs on the NFKC form too (`idShaped`), so
+   full-width digits and letters are refused. Controls, direction marks and what
+   JavaScript counts as a space (the byte-order mark among them) are still made spaces,
+   as before. `bin/chat-pair`'s `plain()` is now `revealHiddenChars(…, { card: true })`,
+   and every name, key name and server error it prints goes through it (a control now
+   shows as `⟦U+001B⟧` where it was a space; three tests in `passkey-asks.test.mjs`
+   follow). Its help and the README's "Approvers" say to copy the id column of
+   `--devices`, never the name. Choices: the cards' wider set, not the one-line set,
+   since the braille blank also looks like nothing in a list; the check on the cleaned
+   name, so a tab is still a space and not a refusal. **Known cost:** an emoji written
+   with its hidden joiner (U+200D) or variation selector (U+FE0F) is refused at pairing,
+   and the words name the character; a plain emoji passes. **Not caught:** lookalikes NFKC
+   keeps apart (Cyrillic U+0430 for a Latin a); their bytes differ from the id, so typing
+   the id still finds its own device, and the docs say to copy the id.
+2. **A failed sweep write sent no alert.** `writeRevokes` in
+   `server/lib/shortcut-keys.mjs` reports each key revoked whether or not the keys file
+   was written; a failed write marks the event `unwritten`, whose alert adds "the keys
+   file could not be written, so this holds for this run only, and the next start's sweep
+   revokes it again", and the error still goes on to the caller's log line. Used by the
+   sweep and by `revokeMadeBy` (a device's revoke had the same gap; its log line in
+   `server.mjs` now says the keys are revoked for the run). Not changed: `revoke` of one
+   key from `chat-pair shortcut-revoke`, whose failure is answered to the person at the
+   terminal as an error.
+3. **The sweep's line dropping a waiting code was dead** (the sweep runs once at the
+   start, before any code can be made), and every key a device made has had `madeById`
+   since keys began (fc845fc), so there are no rows "from before the field". The line is
+   gone, the comments, README and §95 say so, and a test pins that the sweep leaves a
+   waiting code alone. §94's heading no longer carries a restart time.
+
+**Files.** `bin/chat-pair`, `README.md` ("Approvers", "Shortcut keys"), `NEXT.md` (§94, §95
+headings and L4, this section), `server/lib/chat-devices.mjs`, `server/lib/chat-events.mjs`,
+`server/lib/shortcut-keys.mjs`, `server/server.mjs`. Tests:
+`server/test/device-names-ids.test.mjs` (3 new), `server/test/shortcut-sweep.test.mjs`
+(1 new, 2 changed), `server/test/passkey-asks.test.mjs` (3 expectations).
+
+**Checked (2026-12-12).** Server 2,546 of 2,546 in local time, `TZ=Asia/Tokyo` and under
+umask 077 (four new tests); web 461 of 461 in both zones; `oxlint` on the touched files:
+clean but for the warning main already has in `server.mjs`; 17 mutants plus three no-change
+baselines in a scratch copy, all 17 caught. **Not checked:** the page showing the new
+refusal words (it shows any start error with Try again, seen in §95's headless pass), a
+real failed write on the live keys file, a real alert post.
+
+**Go-live (after C&P).** One Control Room restart with no agent runs going, no web build
+(server code and `bin/chat-pair` only; `chat-pair` changes at the merge). Rows already on
+file are not touched: a name with a hidden character stays, and now shows its codes in
+`chat-pair --devices`. To go back: revert and restart.

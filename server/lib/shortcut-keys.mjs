@@ -149,7 +149,7 @@ export async function sweepAtStart({ keys, devices, log = console.log, logError 
     log(`shortcuts: the start's sweep revoked ${n} key${n === 1 ? '' : 's'} made by a device no longer paired${n ? ` (${gone.map(k => (isKeyName(k.name) ? k.name : UNNAMED)).join(', ')})` : ''}`);
     return gone;
   } catch (err) {
-    logError(`shortcuts: the start's sweep could not write the keys file (${err?.code ?? err?.name ?? 'error'}); the keys made by a device no longer paired are revoked for this run only, and the next start sweeps them again`);
+    logError(`shortcuts: the start's sweep could not write the keys file (${err?.code ?? err?.name ?? 'error'}); the keys made by a device no longer paired are revoked for this run only (each one alerted), and the next start sweeps them again`);
     return null;
   }
 }
@@ -339,10 +339,21 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
       if (rows.length === 0) return [];
       for (const row of rows) row.revokedAt = now();
       pending = null;
-      await persist();
-      for (const row of rows) onEvent({ kind: 'shortcut-revoked', key: { id: row.id, name: row.name }, by });
+      await writeRevokes(rows, by);
       return rows.map(row => ({ id: row.id, name: row.name }));
     });
+  }
+
+  // Writes the revokes a device's revoke or the start's sweep just made, and reports each
+  // key. A write that fails reports them all the same (Ultron's 12-11 low on 94e2b80,
+  // board ee05add0: the sweep's failed write used to tell only the service log), marked
+  // `unwritten`: they hold for this run only, and the next start's sweep revokes them
+  // again, since their maker is no active device. The error then goes on to the caller.
+  async function writeRevokes(rows, by) {
+    let failed = null;
+    try { await persist(); } catch (err) { failed = err; }
+    for (const row of rows) onEvent({ kind: 'shortcut-revoked', key: { id: row.id, name: row.name }, by, ...(failed ? { unwritten: true } : {}) });
+    if (failed) throw failed;
   }
 
   // The start's sweep (Ultron's 12-11 L4, board 0fa88ee3): `revokeMadeBy` runs on a
@@ -350,19 +361,20 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
   // off, one whose row was taken out since (`forget-revoked`), or one whose revoke's write
   // here failed, left its keys live. Once both files are read, every key not revoked yet
   // whose `madeById` names a device `isActive` does not know is revoked, expired ones
-  // too, each reported like any key revoke. A key with no `madeById` (the machine's
-  // code, or a row from before the field) has no device to go with and stays. The
-  // caller runs it only when the device list is known: `isActive` answering false for
-  // a device that is in fact active would take its keys. Answers the keys revoked.
+  // too, each reported like any key revoke (a failed write too: `writeRevokes`). A key
+  // with no `madeById` (a code `chat-pair shortcut-code` made on the machine; every key a
+  // device made has had it since keys began, fc845fc) has no device to go with and
+  // stays. A code still waiting is left alone: the sweep runs once, at the start, before
+  // any code can be made. The caller runs it only when the device list is known:
+  // `isActive` answering false for a device that is in fact active would take its keys.
+  // Answers the keys revoked.
   function revokeMakersGone(isActive, by) {
     return serial(async () => {
       if (typeof isActive !== 'function') return [];
       const rows = keys.filter(k => !k.revokedAt && typeof k.madeById === 'string' && k.madeById !== '' && isActive(k.madeById) !== true);
-      if (pending && typeof pending.byId === 'string' && pending.byId !== '' && isActive(pending.byId) !== true) pending = null;
       if (rows.length === 0) return [];
       for (const row of rows) row.revokedAt = now();
-      await persist();
-      for (const row of rows) onEvent({ kind: 'shortcut-revoked', key: { id: row.id, name: row.name }, by });
+      await writeRevokes(rows, by);
       return rows.map(row => ({ id: row.id, name: row.name }));
     });
   }

@@ -156,7 +156,8 @@ export function chatEventLine(event) {
     'approvals-fold-drift': 'a Bash command\'s exact-command report matched its card only when every run of whitespace is folded: Claude Code\'s relay has likely changed how it folds commands, so Bash cards show no exact command until the server\'s fold follows it (lib/exact-commands.mjs; at most one such alert a day)',
     'shortcut-code-made': `a code for a new Shortcut key was made by ${event.by ?? '?'} (${event.name || 'unnamed'}); whoever enters it in the next 10 minutes gets the key`,
     'shortcut-paired': `a Shortcut key was made: ${event.key?.name ?? '?'} (its code came from ${event.by ?? '?'}); it can send messages as the owner, and nothing else`,
-    'shortcut-revoked': `a Shortcut key was revoked: ${event.key?.name ?? '?'} (by ${event.by ?? '?'})`,
+    // `unwritten`: the keys file could not be written (lib/shortcut-keys.mjs, writeRevokes).
+    'shortcut-revoked': `a Shortcut key was revoked: ${event.key?.name ?? '?'} (by ${event.by ?? '?'})${event.unwritten === true ? '; the keys file could not be written, so this holds for this run only, and the next start\'s sweep revokes it again' : ''}`,
     'shortcut-pairing-failed': `a Shortcut pairing failed on three wrong codes (the code came from ${event.by ?? '?'})`,
     // The address itself is in the service log (lib/shortcut-keys.mjs writes that line): never in a push.
     'shortcut-new-address': `the Shortcut key ${event.key?.name ?? '?'} was used from an address it had not used before`,

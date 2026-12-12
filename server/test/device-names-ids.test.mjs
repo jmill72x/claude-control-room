@@ -1,11 +1,22 @@
 // A device is found by its id first, and by its name only when no active device has
 // that id; a new pairing can't be named like an id (Ultron's 12-11 L3, board 0fa88ee3).
+// Ultron's 12-11 lows on 94e2b80 (board ee05add0): a name with a hidden character, or one
+// that is id-shaped only once NFKC folds it, is refused too, and chat-pair shows a hidden
+// character in a name as its code. Every character below is built from its code point:
+// typed into the source, nobody could see it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDeviceStore, PAIR_COOKIE_NAME, ID_SHAPED, ID_SHAPED_WORDS } from '../lib/chat-devices.mjs';
+import { fileURLToPath } from 'node:url';
+import { createDeviceStore, PAIR_COOKIE_NAME, ID_SHAPED, ID_SHAPED_WORDS, hiddenNameWords, idShaped } from '../lib/chat-devices.mjs';
+import { createAdminRouter } from '../lib/chat-routes.mjs';
+
+const cp = (...c) => String.fromCodePoint(...c);
+const BIN = fileURLToPath(new URL('../../bin/chat-pair', import.meta.url));
 
 async function store(t) {
   const dir = await mkdtemp(join(tmpdir(), 'dev-ids-'));
@@ -78,4 +89,99 @@ test('two active devices with one name: the name is ambiguous, and each id still
   assert.deepEqual([s.devices.find('Phone').ok, s.devices.find('Phone').status], [false, 409]);
   assert.equal(s.devices.find(a).device.id, a);
   assert.equal(s.devices.find(b).device.id, b);
+});
+
+test('a pairing whose name holds a hidden character is refused at its start, and the words name it; nothing is left pending', async t => {
+  const s = await store(t);
+  const ID = '0123456789abcdef';
+  const cases = [
+    [`${ID}${cp(0x200b)}`, 0x200b], // zero-width space after an id: the bypass Ultron found
+    [`0123${cp(0x2060)}456789abcdef`, 0x2060], // word joiner inside one
+    [`iPad${cp(0x200d)}`, 0x200d], // zero-width joiner
+    [`iPad ${cp(0xad)}x`, 0xad], // soft hyphen
+    [`${ID}${cp(0x2800)}`, 0x2800], // braille blank (the cards' wider set)
+    [`iPad ${cp(0x3164)}`, 0x3164], // Hangul filler
+    [`iPad ${cp(0xe000)}`, 0xe000], // private use
+    [`iPad ${cp(0xe0041)}`, 0xe0041], // a tag character
+    [`iPad ${cp(0x2764, 0xfe0f)}`, 0xfe0f] // known cost: an emoji's variation selector
+  ];
+  for (const [name, c] of cases) {
+    const r = await s.devices.start(name);
+    assert.deepEqual([r.ok, r.status, r.error], [false, 400, hiddenNameWords(c)], c.toString(16));
+  }
+  assert.equal(hiddenNameWords(0x200b), 'name must not hold a character that shows as nothing or as something else (⟦U+200B⟧); type the name again without it');
+  // Controls, direction marks and what JavaScript counts as a space (the byte-order mark
+  // among them) are still made spaces (cleanName), as before, not refused; a plain emoji
+  // and accents pass.
+  for (const [name, clean] of [[`Home${cp(9)}iPad`, 'Home iPad'], [`iPad${cp(0x202e)}x`, 'iPad x'], [`iPad${cp(0xfeff)}x`, 'iPad x'], [`${'0123456789abcdef'}${cp(0xfeff)}x`, '0123456789abcdef x'], [`iPad ${cp(0x1f600)}`, `iPad ${cp(0x1f600)}`], [`Ren${cp(0xe9)}e's iPad`, `Ren${cp(0xe9)}e's iPad`]]) {
+    const r = await s.devices.start(name);
+    assert.equal(r.ok, true, `${JSON.stringify(name)}: ${r.error}`);
+    assert.equal(r.name, clean);
+    s.clock.t += 11 * 60e3; // past the pending code's 10 minutes, so the next start is not refused as pending
+  }
+});
+
+test('a pairing whose name is id-shaped once NFKC folds it (full-width digits and letters) is refused too', async t => {
+  const s = await store(t);
+  // U+FF10-FF19 are the full-width digits, U+FF41-FF46 the full-width a-f, U+FF21-FF26 A-F.
+  const wide = [...'0123456789abcdef'].map(ch => cp(/\d/.test(ch) ? 0xff10 + Number(ch) : 0xff41 + ch.charCodeAt(0) - 97)).join('');
+  const mixed = `0123456789abcde${cp(0xff26)}`;
+  for (const name of [wide, mixed, ` ${wide} `]) {
+    assert.equal(ID_SHAPED.test(name.trim()), false, 'not id-shaped as typed');
+    assert.equal(idShaped(name.trim()), true);
+    const r = await s.devices.start(name);
+    assert.deepEqual([r.ok, r.status, r.error], [false, 400, ID_SHAPED_WORDS]);
+  }
+  // A full-width name that folds to something else passes.
+  const ok = await s.devices.start(`${cp(0xff29)}${cp(0xff30)}${cp(0xff41)}${cp(0xff44)}`);
+  assert.equal(ok.ok, true, ok.error);
+});
+
+test('chat-pair --devices shows a hidden character in a name on file as its code; the id column is the plain id', async t => {
+  // A short folder of the test's own: a socket's path must fit in 104 bytes.
+  const dir = await mkdtemp(join('/tmp', 'dni-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
+  const path = join(dir, 'devices.json');
+  const T = Date.UTC(2026, 11, 11, 12);
+  const make = () => createDeviceStore({ path, now: () => T, readPause: async () => {} });
+  let devices = make();
+  await devices.load();
+  const ids = [];
+  for (const name of ['iPad', 'iPhone']) {
+    const st = await devices.start(name);
+    assert.equal((await devices.approve(st.code)).ok, true);
+    ids.push((await devices.status(`${PAIR_COOKIE_NAME}=${st.pairToken}`)).device.id);
+  }
+  const [a, b] = ids;
+  // Rows from before the start's check, edited by hand: a's name is b's id with a
+  // zero-width space after it; b's holds a tab, a word joiner and a no-break space.
+  const rows = JSON.parse(await readFile(path, 'utf8'));
+  rows.find(d => d.id === a).name = `${b}${cp(0x200b)}`;
+  rows.find(d => d.id === b).name = `i${cp(9)}Ph${cp(0x2060)}one${cp(0xa0)}`;
+  await writeFile(path, JSON.stringify(rows));
+  devices = make();
+  await devices.load();
+  const sock = join(dir, 'a.sock');
+  const router = createAdminRouter({ devices });
+  const srv = createServer((req, res) => router(req, res));
+  await new Promise(r => srv.listen(sock, r));
+  t.after(() => new Promise(r => { srv.closeAllConnections(); srv.close(r); }));
+  const r = await new Promise(resolve => {
+    const child = spawn(process.execPath, [BIN, '--devices'], { env: { PATH: process.env.PATH, HOME: dir, JARVIS_OS_ADMIN_SOCKET: sock }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '', err = '';
+    child.stdout.on('data', c => { out += c; });
+    child.stderr.on('data', c => { err += c; });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 10e3);
+    child.on('exit', code => { clearTimeout(timer); resolve({ code, out, err }); });
+  });
+  assert.equal(r.code, 0, r.err);
+  const iso = new Date(T).toISOString();
+  assert.deepEqual(r.out.split('\n'), [
+    `${a}  ${b}⟦U+200B⟧  paired ${iso}  seen ${iso}`,
+    `${b}  i⟦U+0009⟧Ph⟦U+2060⟧one⟦U+00A0⟧  paired ${iso}  seen ${iso}`,
+    ''
+  ]);
+  // The help says which column to copy.
+  const src = await readFile(BIN, 'utf8');
+  assert.match(src, /Each line starts\n\/\/ +with the device's id: to name a device\n\/\/ +to `approver`, copy that first column,\n\/\/ +never the name/);
 });

@@ -13,6 +13,7 @@
 import { writeFile, rename, unlink } from 'node:fs/promises';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readRows, NOT_WRITTEN } from './pair-files.mjs';
+import { isHiddenCodePoint, hiddenMarker } from './hidden-chars.mjs';
 
 export const COOKIE_NAME = '__Host-jos';
 export const PAIR_COOKIE_NAME = '__Host-jos-pair';
@@ -69,9 +70,31 @@ const NAME_UNSAFE = new RegExp(`[\\p{Cc}${String.fromCodePoint(0x202a)}-${String
 // A device's id is 16 hex characters (`approve`'s randomBytes(8)). A new device may not
 // be named like one, in either case (Ultron's 12-11 L3, board 0fa88ee3): `chat-pair
 // approver <device>` takes an id or a name, and a name like another device's id would
-// read as that id to whoever types it.
+// read as that id to whoever types it. The test is made on the name and on its NFKC
+// form (Ultron's 12-11 low on 94e2b80, board ee05add0), so full-width digits and
+// letters, which look like the plain ones, are refused too. Lookalikes NFKC keeps apart
+// (the Cyrillic U+0430 for a Latin a) are not caught here: their bytes are not the id's, so
+// typing the id still finds the device with that id, and chat-pair's help says to copy
+// the id column of `--devices`, never a name.
 export const ID_SHAPED = /^[0-9a-f]{16}$/i;
 export const ID_SHAPED_WORDS = 'name must not look like a device id (16 characters, only digits and letters a-f); add a word to it';
+export const idShaped = clean => ID_SHAPED.test(clean) || ID_SHAPED.test(clean.normalize('NFKC').replace(/\s+/g, ' ').trim());
+// A new device's name may not hold a character that shows as nothing or as something
+// else (Ultron's 12-11 low on 94e2b80, board ee05add0): a zero-width space or a word
+// joiner inside an id-shaped name hid it from the test above, and nobody can see one in
+// a list. The cards' wider set (lib/hidden-chars.mjs, `card: true`): format and
+// default-ignorable characters, the braille blank, private-use and unassigned code
+// points. Tested on the cleaned name, so a control or a direction mark is still made a
+// space, as before. Known cost: an emoji written with its hidden joiner (U+200D) or
+// variation selector (U+FE0F) is refused too, and the words name the character.
+export const hiddenInName = clean => {
+  for (const ch of clean) {
+    const c = ch.codePointAt(0);
+    if (isHiddenCodePoint(c, { card: true })) return c;
+  }
+  return null;
+};
+export const hiddenNameWords = c => `name must not hold a character that shows as nothing or as something else (${hiddenMarker(c)}); type the name again without it`;
 export const cleanName = v => (typeof v === 'string' ? cutWhole(v.replace(NAME_UNSAFE, ' ').replace(/\s+/g, ' ').trim(), NAME_MAX).trimEnd() : '');
 
 // The cookie header's value, and how to read ours back out of a Cookie header.
@@ -163,7 +186,9 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
       if (no) return no;
       const clean = cleanName(name);
       if (!clean) return { ok: false, status: 400, error: 'name must be a short line' };
-      if (ID_SHAPED.test(clean)) return { ok: false, status: 400, error: ID_SHAPED_WORDS };
+      const hidden = hiddenInName(clean);
+      if (hidden !== null) return { ok: false, status: 400, error: hiddenNameWords(hidden) };
+      if (idShaped(clean)) return { ok: false, status: 400, error: ID_SHAPED_WORDS };
       if (active().length >= DEVICES_MAX) return { ok: false, status: 409, error: `at most ${DEVICES_MAX} devices can be paired; revoke one first` };
       if (pending && now() - pending.createdAt < PAIR_CODE_TTL_MS && pending.attempts < PAIR_ATTEMPTS) {
         return { ok: false, status: 409, error: 'a pairing is already pending; approve it or wait 10 minutes' };

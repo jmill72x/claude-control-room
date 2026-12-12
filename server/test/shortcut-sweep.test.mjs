@@ -105,17 +105,18 @@ test('a start revokes, alerted, every key whose maker was revoked or taken out o
   assert.deepEqual([three.works(keys.phone), three.works(keys.machine)], [true, true]);
 });
 
-test('a code a gone device made that is still waiting is dropped by the sweep; one an active device made stays', async t => {
+test('the sweep leaves a waiting code alone (it runs at the start, before any code can be made); a bad isActive', async t => {
+  // Ultron's 12-11 low on 94e2b80 (board ee05add0): the line that dropped a gone device's
+  // waiting code could never run at a start, so it went; a code a revoked device made is
+  // dropped by that revoke (revokeMadeBy), as before.
   const w = await world(t);
   const b = await boot(w);
-  const phone = await b.pair('Phone');
-  const sweep = () => b.keys.revokeMakersGone(id => b.devices.isActive(id), SWEEP_BY);
-  await b.keys.mint('Waiting', { by: 'the phone', byId: phone });
-  assert.deepEqual(await sweep(), []);
-  assert.equal(b.keys.waiting()?.name, 'Waiting');
   await b.keys.mint('Waiting too', { by: 'a gone device', byId: 'a'.repeat(16) });
-  assert.deepEqual(await sweep(), []);
-  assert.equal(b.keys.waiting(), null);
+  assert.deepEqual(await b.keys.revokeMakersGone(id => b.devices.isActive(id), SWEEP_BY), []);
+  assert.equal(b.keys.waiting()?.name, 'Waiting too');
+  const src = await readFile(new URL('../lib/shortcut-keys.mjs', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('function revokeMakersGone('), src.indexOf('// What the page and the machine may see of the keys'));
+  assert.ok(body.length > 100 && !body.includes('pending'), 'revokeMakersGone touches no waiting code');
   // Not a function: nothing is swept.
   await b.key('Kept', 'b'.repeat(16));
   assert.deepEqual(await b.keys.revokeMakersGone(null, SWEEP_BY), []);
@@ -171,7 +172,7 @@ test('pairing closed for the passkeys file alone still sweeps: the device list w
   assert.deepEqual([two.works(kept), two.works(goes)], [true, false]);
 });
 
-test('a sweep whose write fails is said as an error; the keys are revoked for the run, and the next start sweeps them again', async t => {
+test('a sweep whose write fails is said as an error and alerted per key; the keys are revoked for the run, and the next start sweeps them again', async t => {
   const w = await world(t);
   const one = await boot(w);
   const pad = await one.pair('Pad');
@@ -185,10 +186,46 @@ test('a sweep whose write fails is said as an error; the keys are revoked for th
   const swept = await sweepAtStart({ keys: two.keys, devices: two.devices, log: l => two.logs.push(l), logError: l => two.errors.push(l) });
   await chmod(w.data, 0o700);
   assert.equal(swept, null);
-  assert.equal(two.errors.filter(l => l.startsWith('shortcuts: the start\'s sweep could not write the keys file (')).length, 1);
+  assert.deepEqual(two.errors, ['shortcuts: the start\'s sweep could not write the keys file (EACCES); the keys made by a device no longer paired are revoked for this run only (each one alerted), and the next start sweeps them again']);
   assert.equal(two.works(key), false, 'revoked for this run');
+  // Alerted all the same (Ultron's 12-11 low on 94e2b80, board ee05add0), marked unwritten.
+  const told = two.events.filter(e => e.kind === 'shortcut-revoked');
+  assert.equal(told.length, 1);
+  assert.deepEqual({ ...told[0], key: { name: told[0].key.name } }, { kind: 'shortcut-revoked', key: { name: 'Pad key' }, by: SWEEP_BY, unwritten: true });
+  assert.equal(chatEventLine(told[0]), `a Shortcut key was revoked: Pad key (by ${SWEEP_BY}); the keys file could not be written, so this holds for this run only, and the next start's sweep revokes it again`);
   const three = await boot(w);
   assert.deepEqual(three.swept.map(k => k.name), ['Pad key']);
+  // Written this time: the alert has no unwritten mark.
+  const again = three.events.filter(e => e.kind === 'shortcut-revoked');
+  assert.deepEqual(again.map(e => [e.key.name, e.by, 'unwritten' in e]), [['Pad key', SWEEP_BY, false]]);
+  assert.equal(chatEventLine(again[0]), `a Shortcut key was revoked: Pad key (by ${SWEEP_BY})`);
+});
+
+test('a device revoke whose keys-file write fails alerts each key too, marked unwritten, and the next start sweeps them', async t => {
+  const w = await world(t);
+  const one = await boot(w);
+  const pad = await one.pair('Pad');
+  const phone = await one.pair('Phone');
+  const keys = { a: await one.key('Pad key', pad), b: await one.key('Pad two', pad), phone: await one.key('Phone key', phone) };
+  assert.equal((await one.devices.revoke(pad)).ok, true);
+  await one.flush();
+  // The revoke's wiring (server.mjs, onDeviceRevoked) with the folder shut to writes.
+  await chmod(w.data, 0o500);
+  t.after(() => chmod(w.data, 0o700).catch(() => {}));
+  const err = await one.keys.revokeMadeBy(pad, 'the revoke of the device Pad').then(() => null, e => e);
+  await chmod(w.data, 0o700);
+  assert.equal(err?.code, 'EACCES');
+  const told = one.events.filter(e => e.kind === 'shortcut-revoked');
+  assert.deepEqual(told.map(e => [e.key.name, e.by, e.unwritten]).sort(), [['Pad key', 'the revoke of the device Pad', true], ['Pad two', 'the revoke of the device Pad', true]]);
+  assert.deepEqual([one.works(keys.a), one.works(keys.b), one.works(keys.phone)], [false, false, true]);
+  const two = await boot(w);
+  assert.deepEqual(two.swept.map(k => k.name).sort(), ['Pad key', 'Pad two']);
+  assert.deepEqual([two.works(keys.a), two.works(keys.b), two.works(keys.phone)], [false, false, true]);
+  // A revoke that writes reports with no mark, as before.
+  const three = await boot(w);
+  const ok = await three.keys.revokeMadeBy(phone, 'the revoke of the device Phone');
+  assert.deepEqual(ok.map(k => k.name), ['Phone key']);
+  assert.deepEqual(three.events.filter(e => e.kind === 'shortcut-revoked').map(e => 'unwritten' in e), [false]);
 });
 
 // server.mjs can't start in a test: the sweep's place in its start is pinned in its source.

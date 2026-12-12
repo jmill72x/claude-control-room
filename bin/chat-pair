@@ -9,7 +9,11 @@
 //                                             another device)
 //   bin/chat-pair --devices [--all]           list the paired devices; --all lists the
 //                                             revoked rows too (left out by default,
-//                                             with a count of them)
+//                                             with a count of them). Each line starts
+//                                             with the device's id: to name a device
+//                                             to `approver`, copy that first column,
+//                                             never the name (a name can look like
+//                                             an id or like another name)
 //   bin/chat-pair forget-revoked [--older-than <days>]
 //                                             take revoked rows out of the device list
 //                                             (all of them, or those revoked at least
@@ -104,10 +108,19 @@
 // start refuses a code, an approver mark (on or off), a passkey, a Shortcut code and a
 // forget-revoked alike, and says which file (server/lib/pair-files.mjs; the README's "When a pairing
 // file is lost or unreadable").
+//
+// What the server sends back (names, errors, who answered a card) is printed with every
+// hidden character shown as its code, ⟦U+200B⟧ for a zero-width space
+// (server/lib/hidden-chars.mjs, the cards' set, the one a pairing's name is checked
+// against: controls, format characters, spaces other than the plain one, the braille
+// blank and the rest; Ultron's 12-11 low on 94e2b80, board ee05add0): a name with one
+// inside, such as a row from before that check, can't pass for another name or for an
+// id in a list.
 import { request } from 'node:http';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { statSync } from 'node:fs';
+import { revealHiddenChars } from '../server/lib/hidden-chars.mjs';
 
 const liveSocket = join(homedir(), '.local', 'state', 'jarvis-os', 'admin.sock');
 const socketPath = process.env.JARVIS_OS_ADMIN_SOCKET || liveSocket;
@@ -192,7 +205,7 @@ const call = (method, path, body) => new Promise((resolve, reject) => {
 const ASK_POLL_MS = 1000;
 const CANCEL_SIGNALS = Object.freeze({ SIGINT: 130, SIGHUP: 129, SIGTERM: 143, SIGQUIT: 131 });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const plain = v => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
+const plain = v => revealHiddenChars(String(v ?? ''), { card: true });
 // The signals are caught before the call that may open an ask goes out, not once its
 // answer is back (Ultron's 12-09 low): a signal in between used to end this tool with
 // the card left waiting its 5 minutes. `asked` is the ask this run opened, once the
@@ -280,7 +293,7 @@ async function waitForAsk(body, what) {
   for (;;) {
     await pause(ASK_POLL_MS);
     const { status, body: r } = await call('POST', '/admin/ask', { id: ask.id, ticket });
-    if (status !== 200) { console.error(r.error ?? `HTTP ${status}`); process.exit(1); }
+    if (status !== 200) { console.error(plain(r.error ?? `HTTP ${status}`)); process.exit(1); }
     if (r.state === 'waiting') continue;
     if (r.state === 'done') return r;
     const why = { refused: `refused on ${plain(r.by ?? 'an approver device')}`, expired: 'nobody confirmed it in time', cancelled: 'cancelled', failed: `Face ID passed on ${plain(r.by ?? 'an approver device')}, but it could not be done: ${plain(r.error ?? 'no reason given')}` }[r.state] ?? `ended (${plain(r.state)})`;
@@ -292,7 +305,7 @@ async function waitForAsk(body, what) {
 try {
   if (arg === '--devices') {
     const { status, body } = await call('GET', '/admin/devices');
-    if (status !== 200) { console.error(body.error ?? `HTTP ${status}`); process.exit(1); }
+    if (status !== 200) { console.error(plain(body.error ?? `HTTP ${status}`)); process.exit(1); }
     // Revoked rows are left out unless --all asks for them (board f590c8c1): said by count.
     const all = process.argv[3] === '--all';
     const shown = all ? body.devices : body.devices.filter(d => !d.revokedAt);
@@ -329,41 +342,41 @@ try {
     console.log(r.body.forgotten.length ? 'The alert went to the feed; the service log keeps each id and its dates.' : 'nothing was taken out');
   } else if (arg === 'shortcuts') {
     const { status, body } = await call('GET', '/admin/shortcuts');
-    if (status !== 200) { console.error(status === 404 ? 'Shortcut keys are off on this server (config chat.shortcuts)' : body.error ?? `HTTP ${status}`); process.exit(1); }
+    if (status !== 200) { console.error(status === 404 ? 'Shortcut keys are off on this server (config chat.shortcuts)' : plain(body.error ?? `HTTP ${status}`)); process.exit(1); }
     // A key unused for 30 days expires (server/lib/shortcut-keys.mjs): a live key's line ends
     // with when. A revoked key comes with no `expiresAt`.
     const iso = at => (Number.isFinite(at) ? new Date(at).toISOString() : 'unknown');
-    for (const k of body.keys) console.log(`${k.id}  ${k.name}${k.revokedAt ? '  (revoked)' : k.expired ? '  (expired)' : ''}  made ${iso(k.createdAt)}  used ${k.lastUsedAt ? iso(k.lastUsedAt) : 'never'}  ${k.uses} use${k.uses === 1 ? '' : 's'}${k.expired || !Number.isFinite(k.expiresAt) ? '' : `  expires ${iso(k.expiresAt)} if unused`}`);
+    for (const k of body.keys) console.log(`${plain(k.id)}  ${plain(k.name)}${k.revokedAt ? '  (revoked)' : k.expired ? '  (expired)' : ''}  made ${iso(k.createdAt)}  used ${k.lastUsedAt ? iso(k.lastUsedAt) : 'never'}  ${k.uses} use${k.uses === 1 ? '' : 's'}${k.expired || !Number.isFinite(k.expiresAt) ? '' : `  expires ${iso(k.expiresAt)} if unused`}`);
     if (body.keys.length === 0) console.log('no Shortcut keys');
-    if (body.waiting) console.log(`a code is waiting for its Shortcut (${body.waiting.name}) until ${new Date(body.waiting.expiresAt).toISOString()}`);
+    if (body.waiting) console.log(`a code is waiting for its Shortcut (${plain(body.waiting.name)}) until ${new Date(body.waiting.expiresAt).toISOString()}`);
   } else if (arg === 'shortcut-code') {
     const { status, body } = await opening('POST', '/admin/shortcut/code', { name: process.argv[3] });
     // A refusal can name a device (who refused the last card, whose share is used up): printed plain.
     if (status !== 200 && status !== 202) { console.error(status === 404 && body.error === 'not found' ? 'Shortcut keys are off on this server (config chat.shortcuts)' : plain(body.error ?? `HTTP ${status}`)); process.exit(1); }
     // 202: the code is made only once an approver device confirms with Face ID. (200 is an older server.)
     const made = status === 202 ? (await waitForAsk(body, `make a code for the Shortcut key "${plain(body.name)}"`)).result : body;
-    console.log(`${made.code}  the code for the Shortcut key ${made.name}: enter it in the Setup Shortcut within 10 minutes`);
+    console.log(`${made.code}  the code for the Shortcut key ${plain(made.name)}: enter it in the Setup Shortcut within 10 minutes`);
   } else if (arg === 'shortcut-revoke') {
     const { status, body } = await call('POST', '/admin/shortcut/revoke', { key: process.argv[3] });
-    if (status !== 200) { console.error(status === 404 && body.error === 'not found' ? 'Shortcut keys are off on this server (config chat.shortcuts)' : body.error ?? `HTTP ${status}`); process.exit(1); }
-    console.log(`revoked: the Shortcut key ${body.key.name}`);
+    if (status !== 200) { console.error(status === 404 && body.error === 'not found' ? 'Shortcut keys are off on this server (config chat.shortcuts)' : plain(body.error ?? `HTTP ${status}`)); process.exit(1); }
+    console.log(`revoked: the Shortcut key ${plain(body.key.name)}`);
   } else if (arg === 'passkey') {
     const seen = await call('GET', '/admin/passkey');
-    if (seen.status !== 200) { console.error(seen.status === 404 ? 'this server has no Face ID for stops (an older build)' : seen.body.error ?? `HTTP ${seen.status}`); process.exit(1); }
+    if (seen.status !== 200) { console.error(seen.status === 404 ? 'this server has no Face ID for stops (an older build)' : plain(seen.body.error ?? `HTTP ${seen.status}`)); process.exit(1); }
     const p = seen.body.pending;
     if (!p) { console.error('no Face ID set-up is waiting'); process.exit(1); }
     // A device already has Face ID: this set-up is that device's to confirm, never this tool's.
     if (p.how === 'ask') { console.error(`the Face ID set-up from "${plain(p.name)}" is not confirmed here: a device already has Face ID, so it is confirmed there, with Face ID, from the card in its Chat tab`); process.exit(1); }
     // The short id tells two devices with one name apart (chat-pair --devices lists the whole ids).
     const shortId = typeof p.id === 'string' && /^[0-9a-f]{1,16}$/.test(p.id) ? ` (id ${p.id}…)` : '';
-    console.log(`Face ID set-up waiting: device "${String(p.name).replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')}"${shortId}, made ${new Date(p.at).toISOString()}, expires ${new Date(p.expiresAt).toISOString()}`);
+    console.log(`Face ID set-up waiting: device "${plain(p.name)}"${shortId}, made ${new Date(p.at).toISOString()}, expires ${new Date(p.expiresAt).toISOString()}`);
     const { createInterface } = await import('node:readline/promises');
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     const typed = await rl.question('Type that device name to confirm (anything else cancels): ');
     rl.close();
     const { status, body } = await call('POST', '/admin/passkey', { code: String(process.argv[3]).trim().toUpperCase(), name: typed });
-    if (status !== 200) { console.error(status === 404 && body.error === 'not found' ? 'this server has no Face ID for stops (an older build)' : body.error ?? `HTTP ${status}`); process.exit(1); }
-    console.log(`confirmed: ${body.name} can now stop the lead's background agents with Face ID`);
+    if (status !== 200) { console.error(status === 404 && body.error === 'not found' ? 'this server has no Face ID for stops (an older build)' : plain(body.error ?? `HTTP ${status}`)); process.exit(1); }
+    console.log(`confirmed: ${plain(body.name)} can now stop the lead's background agents with Face ID`);
   } else if (arg === 'approver') {
     const on = process.argv[4] === 'on';
     const { status, body } = await opening('POST', '/admin/approver', { device: process.argv[3], on });
@@ -372,11 +385,11 @@ try {
     // is the last device that has it, and its own Face ID confirms the `off`.
     const which = deviceWords(body.device ?? { name: process.argv[3] });
     const set = status === 202 ? (await waitForAsk(body, on ? `let ${which} allow permissions` : `take the approver mark and Face ID from ${which}, the last device with Face ID`)).result : body;
-    console.log(`${set.device.name}: ${on ? 'may now allow permissions' : 'may no longer allow permissions'}${set.changed ? '' : ' (unchanged)'}`);
+    console.log(`${plain(set.device.name)}: ${on ? 'may now allow permissions' : 'may no longer allow permissions'}${set.changed ? '' : ' (unchanged)'}`);
   } else {
     const { status, body } = await call('POST', '/admin/approve', { code: String(arg).trim().toUpperCase() });
-    if (status !== 200) { console.error(body.error ?? `HTTP ${status}`); process.exit(1); }
-    console.log(`approved: ${body.name} can now collect its cookie (the page's pairing screen does that)`);
+    if (status !== 200) { console.error(plain(body.error ?? `HTTP ${status}`)); process.exit(1); }
+    console.log(`approved: ${plain(body.name)} can now collect its cookie (the page's pairing screen does that)`);
   }
 } catch (err) {
   console.error(`chat-pair: could not reach the JarvisOS server's admin socket (${err.message})`);

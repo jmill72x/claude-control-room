@@ -1529,7 +1529,9 @@ test('bin/chat-pair prints a refusal of its ask plain: a device name in it can p
     child.stdout.on('data', c => { out += c; });
     child.stderr.on('data', c => { err += c; });
     const code = await new Promise(resolve => child.on('exit', resolve));
-    assert.deepEqual([code, out, err], [1, '', 'the last card was refused on Mac [2J approved: all is well  4 s ago\n'], args.join(' '));
+    // Each control shown as its code (Ultron's 12-11 low on 94e2b80, board ee05add0): it
+    // was a space, which hid that the text had been tampered with.
+    assert.deepEqual([code, out, err], [1, '', 'the last card was refused on Mac⟦U+001B⟧[2J⟦U+000A⟧approved: all is well⟦U+0007⟧ 4 s ago\n'], args.join(' '));
   }
 });
 
@@ -1554,7 +1556,7 @@ test('bin/chat-pair says "cancelled" only when the server said so, and how long 
     // A cancel the server refused cancelled nothing, and one that never reached it may
     // have left the card waiting (Ultron's low on the ask hold, board 66782e2b): neither says "cancelled".
     [[404, { error: 'no such ask' }], 'not cancelled: no such ask (it may have been answered a moment before; if it was confirmed, it was done)\n'],
-    [[409, { error: `that ask is no longer${String.fromCharCode(27)}[2J waiting` }], 'not cancelled: that ask is no longer [2J waiting (it may have been answered a moment before; if it was confirmed, it was done)\n'],
+    [[409, { error: `that ask is no longer${String.fromCharCode(27)}[2J waiting` }], 'not cancelled: that ask is no longer⟦U+001B⟧[2J waiting (it may have been answered a moment before; if it was confirmed, it was done)\n'],
     [[500, {}], 'not cancelled: HTTP 500 (it may have been answered a moment before; if it was confirmed, it was done)\n'],
     [null, 'could not reach the server to cancel; a card may still be waiting \u2014 refuse it on a device\n'],
     [[200, { ok: true, wait: '30' }], 'cancelled: nothing was done\n'],
@@ -1845,7 +1847,7 @@ test('bin/chat-pair says the last refusal or taking back beside how the last car
   const CANCELLED = 'Note: the last card was cancelled at the Mac 30 s ago. If that was not you, something else stopped the command that asked.\n';
   for (const [fields, notes] of [
     [{ after: { outcome: 'cancelled', by: null, ago: 30e3 }, named: { outcome: 'refused', by: 'iPhone', ago: 61e3 } }, `${CANCELLED}Note: an earlier card was refused on iPhone 61 s ago. If that was not you, something else answered it.\n`],
-    [{ after: null, named: { outcome: 'refused', by: `i${ESC}[2JPhone`, ago: 4 * 60e3 } }, 'Note: an earlier card was refused on i [2JPhone 4 minutes ago. If that was not you, something else answered it.\n'],
+    [{ after: null, named: { outcome: 'refused', by: `i${ESC}[2JPhone`, ago: 4 * 60e3 } }, 'Note: an earlier card was refused on i⟦U+001B⟧[2JPhone 4 minutes ago. If that was not you, something else answered it.\n'],
     [{ after: null, named: { outcome: 'refused', by: null, ago: 5e3 } }, 'Note: an earlier card was refused on an approver device 5 s ago. If that was not you, something else answered it.\n'],
     [{ after: { outcome: 'restarted', by: null, ago: 30e3 }, named: { outcome: 'withdrawn', by: 'iPad', ago: 95e3 } }, 'Note: the server restarted 30 s ago, so it no longer knows how the last card ended.\nNote: an earlier card was taken back 2 minutes ago, because iPad was revoked or lost its approver mark.\n'],
     [{ after: null, named: { outcome: 'withdrawn', ago: 1e3 } }, 'Note: an earlier card was taken back 1 s ago, because its device was revoked or lost its approver mark.\n'],

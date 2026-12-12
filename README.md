@@ -2820,8 +2820,14 @@ After a classifier block in the lead's session, every card is Deny-only for 15 m
 approver mark may Allow. The mark is set only on the Serve host, over the admin socket:
 `bin/chat-pair approver <device id or "name"> on|off` (`--devices` shows both); each change
 is alerted, and a revoke clears it. An id is matched first, and a name only when no active
-device has that id; a pairing whose name looks like an id (16 hex characters) is refused at
-its start, so a name can never stand in for another device's id (board 0fa88ee3, L3). Once an approver device has Face ID set up, `on` is
+device has that id; a pairing whose name looks like an id (16 hex characters, also once
+NFKC folds full-width digits and letters to plain ones) is refused at its start, and so is
+one that holds a character that shows as nothing or as something else (a zero-width
+space, a word joiner, the braille blank: the cards' set, `lib/hidden-chars.mjs`; an
+emoji written with its hidden joiner or variation selector too), so a name can never
+stand in for another device's id (board 0fa88ee3, L3; board ee05add0). `chat-pair`
+prints every name with such a character shown as its code (`⟦U+200B⟧`). **To name a
+device, copy the first column of `bin/chat-pair --devices` (its id), never the name.** Once an approver device has Face ID set up, `on` is
 only asked there and done after Face ID on that device (next paragraph), and so is `off`
 for the last device that has it. A device paired anew (a home-screen app removed and
 added again, cleared site data) starts with no mark, so its cards are Deny-only: each
@@ -3375,8 +3381,11 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
   active device (one revoked while keys were off, one whose row `forget-revoked` took
   out, one whose revoke could not be written) is revoked and reported like any key
   revoke, by "the start's sweep", and a `shortcuts:` line counts them. A key with no
-  `madeById` (made by `chat-pair shortcut-code` on the machine, or before the field
-  existed) has no device to go with and stays. When the device list can't be trusted
+  `madeById` (made by `chat-pair shortcut-code` on the machine; every key a device made
+  has one) has no device to go with and stays. When the keys file can't be written, by
+  the sweep or by a device's revoke, each key is still alerted, with "the keys file could
+  not be written, so this holds for this run only", and the next start's sweep revokes
+  it again (board ee05add0). When the device list can't be trusted
   (its file broken, or gone with pairing closed), no active device is known, so the
   sweep revokes nothing and the line says so: it never takes a key whose maker may be
   active.

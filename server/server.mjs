@@ -1030,7 +1030,7 @@ if (chatSettings.on && socketsReady) {
       adminHandler = (req, res) => (shortcutAdmin.owns(new URL(req.url, 'http://unix').pathname) ? shortcutAdmin.handler(req, res) : adminRouter(req, res));
       onDeviceRevoked = device => {
         shortcutKeys.revokeMadeBy(device?.id, `the revoke of the device ${device?.name ?? '?'}`)
-          .catch(err => console.error(`shortcuts: the keys a revoked device made could not be revoked (${err?.code ?? err?.name ?? 'error'})`));
+          .catch(err => console.error(`shortcuts: the keys a revoked device made could not be written as revoked (${err?.code ?? err?.name ?? 'error'}); they are revoked for this run only (each one alerted), and the next start's sweep revokes them again`));
       };
       console.log(`shortcuts: on, ${keyCount} key${keyCount === 1 ? '' : 's'} on file${shortcutsOff() ? ' (the kill file is there: every send is refused)' : ''}`);
       console.log(`shortcuts: a shared HEIC photo is ${convertHeic ? 'converted to JPEG here' : shortcutSettings.heic === 'convert' ? `refused (${SIPS} is not there)` : 'refused (chat.shortcutHeic is not "convert")'}`);
