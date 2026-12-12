@@ -9771,7 +9771,7 @@ The label is taken from the page (`apple-mobile-web-app-title`, the manifest's n
 the app is added, and as far as known iOS offers no rename of an added web app (not
 verified on a device). Any re-add is a new pairing, so the steps above follow it.
 
-## 94. Revoked device rows: hidden from the lists, and taken out on a command; Ultron's 12-11 lows on §93 (boards f590c8c1 and 06223c6d; staged 2026-12-11 on `jos/devices-1211`, off main fbf0bc2)
+## 94. Revoked device rows: hidden from the lists, and taken out on a command; Ultron's 12-11 lows on §93 (boards f590c8c1 and 06223c6d; merged as main 02c69f7, built on `jos/devices-1211`; not live at 2026-12-11 (no restart since 03:31Z); Ultron's lows on it are §95)
 
 **Revoked rows (f590c8c1, Jeff 12-11: "clear out the revoked devices from the list").**
 A revoked device keeps its row in `devices.json` (`revokedAt`, mark off, no push), so
@@ -9810,8 +9810,9 @@ names files and a passkey mark, never a device) and the start's `pairing:` line.
 boots the whole start over the files before and after and compares the verdict, the
 passkeys loaded, the start line and the note byte for byte; another runs the
 every-row-revoked case (open, 0 paired, the last row kept). What it can remove is the
-history, so it is a person's step: a terminal on the live socket, the typed `yes`, and
-the alert. A `passkeys.json` row left on file for a device that is gone counts for
+history, so `bin/chat-pair` makes it a person's step: a terminal on the live socket and
+the typed `yes`. Those are the tool's checks only; the route takes ids from any caller on
+the socket, so the alert and the log lines are the record (§95, L1). A `passkeys.json` row left on file for a device that is gone counts for
 nothing at the next start, as for a revoked one (the `kept: 'last'` case of §91 is
 unchanged: forgetting the row does not reopen it, the note still closes it).
 
@@ -9887,3 +9888,68 @@ server works too). Then, at the Mac in a terminal: `bin/chat-pair --devices --al
 `bin/chat-pair forget-revoked` to clear the revoked rows (Jeff's ask). To go back: revert
 the commit, restart and build; rows already taken out stay out (the log lines keep their
 ids and dates).
+
+## 95. Ultron's 12-11 lows on §94: who checks forget-revoked, an older good read applies, id before name, keys of a gone device (board 0fa88ee3; staged 2026-12-11 on `jos/devlows-1211`, off main 02c69f7)
+
+1. **L1, the docs read as if the server held forget-revoked's gate.** The terminal check
+   and the typed `yes` are `bin/chat-pair`'s alone: `POST /admin/devices/forget` takes the
+   revoked ids it is sent from any caller on the socket. The README's admin-socket table,
+   its "Revoked rows" paragraph, §94 above and `bin/chat-pair`'s comments now say so, and
+   that the alert (`devices-forgotten`) and the log lines (`device-forgotten`) are the
+   record. The usage line cut off at `bin/chat-pair:23` is finished. Docs only.
+2. **L2, a failed newer read threw away an older good one.** `latestReads`
+   (`web/src/lib/orbit/latest.js`) now keeps the highest ticket applied and a floor that
+   `reset()` raises; an answer applies when its ticket is above both (`claim`). So an older
+   answer never undoes a newer one, an older good answer still applies when the newer read
+   failed (a network blip no longer leaves the page Deny-only until the next read), and an
+   unpaired page's `reset()` makes every read in flight stale. `useChat` calls `reset()`
+   when unpaired and `claim(ticket)` at load; the source pin follows.
+3. **L3, a name could stand in for another device's id.** `named()` (the approver mark,
+   `find`) matches an active device's id first and a name only when no active id matches.
+   A pairing whose cleaned name is 16 hex characters, either case, is refused at its start
+   (400, "name must not look like a device id …"; the page shows it with Try again). A row
+   on file from before may still carry such a name: the id-first match covers it.
+4. **L4, keys of a device revoked while Shortcut keys were off stayed live.** Picked: a
+   sweep at the start (`sweepAtStart` in `server/lib/shortcut-keys.mjs`, awaited in
+   `server.mjs` once the keys file is read, after the pairing guard's judgement, before any
+   Shortcut route exists). It revokes every key not revoked yet whose `madeById` names no
+   active device (expired ones too), drops a waiting code of such a device, reports each
+   as `shortcut-revoked` (alerted) "by the start's sweep: the device that made it is no
+   longer paired", and logs a `shortcuts:` count line. Why not "forget calls revokeMadeBy
+   first": with keys off there is no key store to call (the store exists only with keys
+   on), it would not cover a device revoked while keys were off and never forgotten, nor a
+   revoke whose key write failed. Keys can only come back on through a start, so a sweep
+   at every start with keys on covers every path. It never takes a key whose maker is
+   active: it runs only when the device list is known (read from its file, or absent with
+   pairing open: a new install, no device at all); a broken file, or one gone while pairing
+   is closed, sweeps nothing and says so. Pairing closed for `passkeys.json` alone still
+   sweeps (the device list was read). Keys with no `madeById` (`chat-pair shortcut-code`,
+   or rows from before the field) stay. A write that fails is an error line; those keys are
+   revoked for that run and swept again next start.
+5. **L5:** nothing to do.
+
+**Files.** `bin/chat-pair` (comments), `README.md` (the admin-socket table, "Approvers",
+"Revoked rows", "Shortcut keys"), `server/lib/chat-devices.mjs` (`named`, `ID_SHAPED`,
+`ID_SHAPED_WORDS`, `start`), `server/lib/shortcut-keys.mjs` (`revokeMakersGone`,
+`sweepAtStart`, `SWEEP_BY`), `server/server.mjs`, `web/src/lib/orbit/latest.js`,
+`web/src/orbit/useChat.js`. Tests: `server/test/device-names-ids.test.mjs` (new, 3),
+`server/test/shortcut-sweep.test.mjs` (new, 7, with a pin of the sweep's place in
+`server.mjs`), `web/test/orbit-latest.test.js` (rewritten, 5).
+
+**Checked (2026-12-11).** Server 2,542 of 2,542 in local time, `TZ=Asia/Tokyo` and under
+umask 077 (ten new tests); web 461 of 461 in both zones (the latest-reads file rewritten:
+five tests where there were three); `oxlint` on the touched files: clean but for one
+warning in `server.mjs` that main already has (`{ then: 'notifier' }`); 29 mutants plus three
+no-change baselines in a scratch copy, all 29 caught; a headless pass (39 checks: §94's run
+plus an id-shaped name refused on the page with its words, then the same phone pairing as
+"iPhone"; Allow shows without a reload once the mark is confirmed); `bin/chat-pair
+forget-revoked` at a pseudo-terminal on a scratch socket (no, yes, ` YES `,
+`--older-than 30`). **Not checked:** `server.mjs` started as a whole (a source pin holds
+the sweep's place), the live keys and devices files (nothing in `server/data` read), a
+real phone and Safari, the L2 race in a browser (unit tests only), a real alert post.
+
+**Go-live (after C&P).** One Control Room restart with no agent runs going and one web
+build (L2 is page code; L3 and L4 are server code; either order). The first start with
+Shortcut keys on revokes, with an alert each, any key whose maker is no active device:
+expect one alert per such key at that start if any exist. To go back: revert, restart,
+build; keys the sweep revoked stay revoked (a new code makes a new key).

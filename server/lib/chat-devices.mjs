@@ -66,6 +66,12 @@ export function cutWhole(s, max) {
 // U+2066-2069). The marks' ranges are built from code points: typed into a pattern they
 // are characters nobody can see in the source, and this line held four of them.
 const NAME_UNSAFE = new RegExp(`[\\p{Cc}${String.fromCodePoint(0x202a)}-${String.fromCodePoint(0x202e)}${String.fromCodePoint(0x2066)}-${String.fromCodePoint(0x2069)}]`, 'gu');
+// A device's id is 16 hex characters (`approve`'s randomBytes(8)). A new device may not
+// be named like one, in either case (Ultron's 12-11 L3, board 0fa88ee3): `chat-pair
+// approver <device>` takes an id or a name, and a name like another device's id would
+// read as that id to whoever types it.
+export const ID_SHAPED = /^[0-9a-f]{16}$/i;
+export const ID_SHAPED_WORDS = 'name must not look like a device id (16 characters, only digits and letters a-f); add a word to it';
 export const cleanName = v => (typeof v === 'string' ? cutWhole(v.replace(NAME_UNSAFE, ' ').replace(/\s+/g, ' ').trim(), NAME_MAX).trimEnd() : '');
 
 // The cookie header's value, and how to read ours back out of a Cookie header.
@@ -157,6 +163,7 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
       if (no) return no;
       const clean = cleanName(name);
       if (!clean) return { ok: false, status: 400, error: 'name must be a short line' };
+      if (ID_SHAPED.test(clean)) return { ok: false, status: 400, error: ID_SHAPED_WORDS };
       if (active().length >= DEVICES_MAX) return { ok: false, status: 409, error: `at most ${DEVICES_MAX} devices can be paired; revoke one first` };
       if (pending && now() - pending.createdAt < PAIR_CODE_TTL_MS && pending.attempts < PAIR_ATTEMPTS) {
         return { ok: false, status: 409, error: 'a pairing is already pending; approve it or wait 10 minutes' };
@@ -283,9 +290,14 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
 
   // The "may approve" mark (G7): set only from this machine (the admin socket), by an
   // active device's id or its exact name; every change is reported. Answers the device.
-  // The one active device an id or an exact name means, or why there is none.
+  // The one active device an id or an exact name means, or why there is none. The id
+  // first, and a name only when no active device has that id (Ultron's 12-11 L3, board
+  // 0fa88ee3): a device named like another's id must never take that id's place. A new
+  // pairing can't be named like an id (`start`); a row on file from before may be.
   function named(which) {
-    const found = typeof which === 'string' ? active().filter(x => x.id === which || x.name === which) : [];
+    if (typeof which !== 'string') return { ok: false, status: 404, error: 'no such active device' };
+    const byId = active().filter(x => x.id === which);
+    const found = byId.length > 0 ? byId : active().filter(x => x.name === which);
     if (found.length === 0) return { ok: false, status: 404, error: 'no such active device' };
     if (found.length > 1) return { ok: false, status: 409, error: 'more than one active device has that name; use its id' };
     return { ok: true, device: found[0] };

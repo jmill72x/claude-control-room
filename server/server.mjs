@@ -66,7 +66,7 @@ import { holdBoardTold, flushBoardTold } from './lib/board-told.mjs';
 import { createProactive, createSoonPass, readProactiveConfig, proactiveStart, targetNamer, nextQuietEnd, CHECK_EVERY_MS as PROACTIVE_EVERY_MS } from './lib/proactive.mjs';
 import { IDLE } from './lib/proactive-text.mjs';
 import { createProactiveRoutes } from './lib/proactive-routes.mjs';
-import { createShortcutKeys } from './lib/shortcut-keys.mjs';
+import { createShortcutKeys, sweepAtStart } from './lib/shortcut-keys.mjs';
 import { createShortcutRoutes, createShortcutAdminRouter, readShortcutsConfig, SERVER_REQUEST_TIMEOUT_MS } from './lib/shortcut-routes.mjs';
 import { createHeicConverter, SIPS } from './lib/heic-convert.mjs';
 import { readSpeechConfig, clearSpeechCache, SAY } from './lib/chat-speech-config.mjs';
@@ -792,7 +792,8 @@ if (chatSettings.on && socketsReady) {
   routineChat = createRoutineChat({ store: chatStore, killed: routineOff });
   console.log(`routine-chat: on${routineOff() ?' (the kill file is there: every post is refused)' : ''}; the brief and the digest post to the ingest socket`);
   // A revoked device takes the Shortcut keys it made with it (set below, once the
-  // keys exist; lib/shortcut-keys.mjs, revokeMadeBy).
+  // keys exist; lib/shortcut-keys.mjs, revokeMadeBy). One revoked while keys were off
+  // is caught by the start's sweep there (sweepAtStart).
   let onDeviceRevoked = null;
   // The two pairing files' guard (lib/pair-files.mjs, board 087549a9): a file that is there
   // and can't be read as this server writes it, or one that is gone, closes pairing for
@@ -1015,6 +1016,10 @@ if (chatSettings.on && socketsReady) {
     let keyCount = null;
     try { keyCount = await shortcutKeys.load(); } catch (err) { console.error(`shortcuts: the keys file could not be read (${err?.code ?? err?.name ?? 'error'}); Shortcut keys stay off`); }
     if (keyCount !== null) {
+      // Before any route takes a key: the keys a device made go with it even when it was
+      // revoked while keys were off, or its row was taken out since (lib/shortcut-keys.mjs,
+      // sweepAtStart; Ultron's 12-11 L4). Both files are read by now (the guard judged above).
+      await sweepAtStart({ keys: shortcutKeys, devices: chatDevices });
       shortcutKeysForProactive = shortcutKeys;
       // A shared HEIC photo is refused (the Shortcut is told to share it as Most
       // Compatible) unless config's `chat.shortcutHeic` is "convert" and sips is there:

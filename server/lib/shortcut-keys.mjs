@@ -15,7 +15,8 @@
 // most, with no brackets or commas: a message's `device` is that name plus
 // " (Shortcut…)", cut at 40 UTF-16 units by the store, and the lead reads that mark, so
 // no name may push it out or imitate it. Each key remembers the device that made its
-// code; revoking that device revokes the keys it made.
+// code; revoking that device revokes the keys it made, and a start with keys on revokes
+// any whose maker is no longer an active device (`sweepAtStart`).
 //
 // A keys file that can't be parsed is never written over: it is set aside under
 // another name (or, when only some entries are bad, copied aside) and logged; a file
@@ -127,6 +128,29 @@ async function writeJson(path, value) {
   } catch (err) {
     await unlink(tmp).catch(() => {});
     throw err;
+  }
+}
+
+// The start's sweep, as the server runs it once the device list and the keys file are
+// both read (Ultron's 12-11 L4, board 0fa88ee3; `revokeMakersGone` below). The device
+// list is known when it was read from its file, or when it was not there and pairing
+// is open (a new install: no device at all). A broken file, or one gone while pairing
+// is closed, knows no active device, so nothing is swept: a key whose maker is in fact
+// active is never taken. Answers the keys revoked, or null when nothing was swept.
+export const SWEEP_BY = "the start's sweep: the device that made it is no longer paired";
+export async function sweepAtStart({ keys, devices, log = console.log, logError = console.error }) {
+  if (!(devices.wasRead() || !devices.closed())) {
+    log('shortcuts: no sweep of keys made by a device no longer paired: the device list could not be read, so no active device is known and no key was revoked');
+    return null;
+  }
+  try {
+    const gone = await keys.revokeMakersGone(id => devices.isActive(id), SWEEP_BY);
+    const n = gone.length;
+    log(`shortcuts: the start's sweep revoked ${n} key${n === 1 ? '' : 's'} made by a device no longer paired${n ? ` (${gone.map(k => (isKeyName(k.name) ? k.name : UNNAMED)).join(', ')})` : ''}`);
+    return gone;
+  } catch (err) {
+    logError(`shortcuts: the start's sweep could not write the keys file (${err?.code ?? err?.name ?? 'error'}); the keys made by a device no longer paired are revoked for this run only, and the next start sweeps them again`);
+    return null;
   }
 }
 
@@ -321,6 +345,28 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
     });
   }
 
+  // The start's sweep (Ultron's 12-11 L4, board 0fa88ee3): `revokeMadeBy` runs on a
+  // device's revoke only while Shortcut keys are on, so a device revoked while they were
+  // off, one whose row was taken out since (`forget-revoked`), or one whose revoke's write
+  // here failed, left its keys live. Once both files are read, every key not revoked yet
+  // whose `madeById` names a device `isActive` does not know is revoked, expired ones
+  // too, each reported like any key revoke. A key with no `madeById` (the machine's
+  // code, or a row from before the field) has no device to go with and stays. The
+  // caller runs it only when the device list is known: `isActive` answering false for
+  // a device that is in fact active would take its keys. Answers the keys revoked.
+  function revokeMakersGone(isActive, by) {
+    return serial(async () => {
+      if (typeof isActive !== 'function') return [];
+      const rows = keys.filter(k => !k.revokedAt && typeof k.madeById === 'string' && k.madeById !== '' && isActive(k.madeById) !== true);
+      if (pending && typeof pending.byId === 'string' && pending.byId !== '' && isActive(pending.byId) !== true) pending = null;
+      if (rows.length === 0) return [];
+      for (const row of rows) row.revokedAt = now();
+      await persist();
+      for (const row of rows) onEvent({ kind: 'shortcut-revoked', key: { id: row.id, name: row.name }, by });
+      return rows.map(row => ({ id: row.id, name: row.name }));
+    });
+  }
+
   // What the page and the machine may see of the keys: never a hash or an address.
   // `madeBy` is the name of the device that made the key's code (or chat-pair's words).
   // `expiresAt` is when the key stops working unless it is used first (null once
@@ -338,5 +384,5 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
   // Whether a code is waiting for its Shortcut, and for which name (never the code).
   const waiting = () => (fresh() ? { name: pending.name, expiresAt: pending.createdAt + PAIR_CODE_TTL_MS } : null);
 
-  return { load, mint, claim, check, authenticate, used, revoke, revokeMadeBy, list, waiting };
+  return { load, mint, claim, check, authenticate, used, revoke, revokeMadeBy, revokeMakersGone, list, waiting };
 }

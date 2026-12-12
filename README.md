@@ -2819,7 +2819,9 @@ After a classifier block in the lead's session, every card is Deny-only for 15 m
 **Approvers.** Every paired device sees cards and may Deny; only a device with the
 approver mark may Allow. The mark is set only on the Serve host, over the admin socket:
 `bin/chat-pair approver <device id or "name"> on|off` (`--devices` shows both); each change
-is alerted, and a revoke clears it. Once an approver device has Face ID set up, `on` is
+is alerted, and a revoke clears it. An id is matched first, and a name only when no active
+device has that id; a pairing whose name looks like an id (16 hex characters) is refused at
+its start, so a name can never stand in for another device's id (board 0fa88ee3, L3). Once an approver device has Face ID set up, `on` is
 only asked there and done after Face ID on that device (next paragraph), and so is `off`
 for the last device that has it. A device paired anew (a home-screen app removed and
 added again, cleared site data) starts with no mark, so its cards are Deny-only: each
@@ -2829,7 +2831,8 @@ approver <id> on`; by the id, since a name typed on a phone can hold a character
 keyboard types otherwise, such as a curly apostrophe, and then names no device). Once the
 mark's card is confirmed, the page reads its own record again and Allow shows without a
 reload (it does so whenever an ask ends, and whenever its stream opens: back from the
-background; board 880d0333; only the newest of two reads in flight applies). The same mark lets a device stop a live agent
+background; board 880d0333; an answer applies when no newer one has applied and no reset
+came since, so a newer read that fails leaves an older good answer in force). The same mark lets a device stop a live agent
 (Live agents, "Stop"), after Face ID is set up: the first passkey is confirmed with
 `bin/chat-pair passkey <CODE>`, every later one on a device that already has Face ID.
 
@@ -2853,7 +2856,7 @@ what a person should grant:
 | `chat-pair shortcut-code <name>` | Always an *ask*. With no approver holding a passkey: refused (409, alerted). A paired device's page still makes a code by itself (its cookie is its right to send). |
 | `chat-pair passkey <CODE>` | Confirms only the **first** passkey, while no approver device holds one (the code is shown only on the device that made it, and the name is typed back). Once one does: 409, an alert (`machine-refused`), no try counted. |
 | `--devices`, `shortcuts`, `shortcut-revoke` | As before (`--devices` leaves revoked rows out and counts them; `--devices --all` lists them). |
-| `chat-pair forget-revoked [--older-than <days>]` (`POST /admin/devices/forget`) | Takes the revoked rows it lists out of `devices.json`, at once, with no ask: a revoked row grants nothing ("Revoked rows", below). Only at a terminal on the live socket, where it waits for a typed `yes`. Refused while pairing is closed. |
+| `chat-pair forget-revoked [--older-than <days>]` (`POST /admin/devices/forget`) | Takes the revoked rows it lists out of `devices.json`, at once, with no ask: a revoked row grants nothing ("Revoked rows", below). The route answers any caller on the socket: `bin/chat-pair` runs it only at a terminal on the live socket and waits for a typed `yes` first, but those checks are the tool's alone, so the alert and the log lines are the record of what went. Refused while pairing is closed. |
 
 Every row above that grants something rests on the server knowing who is paired and who
 has Face ID. A start that could not read `devices.json` or `passkeys.json`, or found one
@@ -2867,7 +2870,10 @@ the file is never an empty list while a device has ever been paired. The lists l
 those rows out by default: `bin/chat-pair --devices` prints `N revoked rows not shown`,
 `--devices --all` lists them, and the Settings sheet has "Show revoked (N)".
 `bin/chat-pair forget-revoked` (or `--older-than <days>`, those revoked at least that long
-ago) lists them, waits for `yes` at the terminal, and takes them out. It names the ids it
+ago) lists them, waits for `yes` at the terminal, and takes them out. The terminal and the
+`yes` are the tool's checks, not the server's: `POST /admin/devices/forget` takes the
+revoked ids it is sent from any caller on the socket, with no prompt (board 0fa88ee3, L1),
+which is why the alert and the log lines below matter. It names the ids it
 listed, so it takes out no row it did not show; an active id among them refuses the
 whole call. No Face ID is asked: nobody can use a revoked row (no cookie of it
 authenticates, it holds no mark, no passkey counts for it), so who is paired, who may
@@ -2878,7 +2884,11 @@ stays, because a start reads an empty `devices.json` as broken and closes pairin
 call that takes rows out is one alert (`devices-forgotten`, its names) and one log line
 per row (`device-forgotten`: the whole id, when it was paired and revoked), which is the
 audit trail that is left. A `passkeys.json` row still on file for a device that is gone
-counts for nothing, exactly as for one that is revoked.
+counts for nothing, exactly as for one that is revoked. So does a Shortcut key whose code
+such a device made: a revoke takes those keys at once while Shortcut keys are on, and every
+start with keys on revokes, alerted, each key whose maker is no active device ("Shortcut
+keys", the start's sweep), which covers a device revoked while keys were off and one whose
+row was since taken out.
 
 Two things a paired device's page does are asks too, for the same reason (they lead to, or
 go around, the state where nobody has Face ID):
@@ -3359,7 +3369,17 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
 - **A key remembers the device whose code made it** (`madeBy`, shown on the page; the
   device's id stays on the server). Revoking that device revokes every key it made that
   is not revoked yet (expired ones too) and drops a code of its that is still waiting,
-  each reported like any key revoke.
+  each reported like any key revoke. That revoke runs only while Shortcut keys are on,
+  so **every start with keys on sweeps too** (board 0fa88ee3, L4): once the device list
+  and the keys file are both read, each key not revoked yet whose `madeById` names no
+  active device (one revoked while keys were off, one whose row `forget-revoked` took
+  out, one whose revoke could not be written) is revoked and reported like any key
+  revoke, by "the start's sweep", and a `shortcuts:` line counts them. A key with no
+  `madeById` (made by `chat-pair shortcut-code` on the machine, or before the field
+  existed) has no device to go with and stays. When the device list can't be trusted
+  (its file broken, or gone with pairing closed), no active device is known, so the
+  sweep revokes nothing and the line says so: it never takes a key whose maker may be
+  active.
 - **The Shortcut's side refuses a browser.** `pair`, `send` and `event` answer 403 to any
   request with an `Origin` or `Sec-Fetch-Site` header (a Shortcut sends neither, a page
   always sends one), want JSON (`send` also takes a form, below), and want the owner's

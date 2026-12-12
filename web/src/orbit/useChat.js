@@ -60,7 +60,8 @@ export function useChat({ active }) {
   const pairingRef = useRef(null); // the pairing poll's timer
   const pollRef = useRef(null);    // the poll itself, for a pairing resumed after a reload
   // This device's own record is read from several places (load, stream open, an ask's
-  // end): only the newest read applies (lib/orbit/latest.js; Ultron's 12-11 low).
+  // end): an answer applies only when it is newer than the one shown (lib/orbit/latest.js;
+  // Ultron's 12-11 lows).
   const deviceReadsRef = useRef(null);
   deviceReadsRef.current ??= latestReads();
 
@@ -76,7 +77,7 @@ export function useChat({ active }) {
   const unpaired = useCallback(() => {
     closeStream();
     // A read still in flight must not put the device back.
-    deviceReadsRef.current.take();
+    deviceReadsRef.current.reset();
     setDevice(null);
     setMessages([]);
     setPermissions(new Map());
@@ -88,8 +89,9 @@ export function useChat({ active }) {
   // This device's own record (its name and approver mark) as the status route has it
   // now. Read at load, and again whenever the stream opens (back from the background)
   // and when an ask ends, since an ask's end may have changed the mark (board 880d0333).
-  // A failed read changes nothing, and an answer older than the last read started is
-  // dropped: two reads can answer out of order (Ultron's 12-11 low).
+  // A failed read changes nothing, and an answer older than one already applied is
+  // dropped: two reads can answer out of order. An older good answer still applies when
+  // the newer read failed (Ultron's 12-11 lows, boards 06223c6d and 0fa88ee3).
   const refreshDevice = useCallback(() => {
     deviceReadsRef.current.run(() => api.chatStatus(), s => { if (aliveRef.current && s?.device) setDevice(s.device); });
   }, []);
@@ -180,7 +182,7 @@ export function useChat({ active }) {
       const s = await api.chatStatus();
       if (!aliveRef.current) return;
       // The record first: a read the status then starts (an ask's end) is newer, and wins.
-      if (deviceReadsRef.current.latest(ticket)) setDevice(s.device ?? null);
+      if (deviceReadsRef.current.claim(ticket)) setDevice(s.device ?? null);
       applyStatus(s);
       setShortcutsOn(s.shortcutKeys === true);
       const page = await api.latestMessages(PAGE);

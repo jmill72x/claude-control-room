@@ -20,9 +20,15 @@
 //                                             service log keeps each row's id and dates.
 //                                             The list is never left empty: when every
 //                                             row is revoked, the one revoked last stays.
-//                                             On the live server, only at a terminal
+//                                             On the live server this tool runs it only
+//                                             at a terminal; that check and the "yes"
+//                                             are this tool's alone. The server's route
+//                                             (POST /admin/devices/forget) answers any
+//                                             caller on the socket, so the alert and
+//                                             the log lines are the record of it (below)
 //   bin/chat-pair approver <device> on|off    mark a device as one that may Allow
-//                                             a permission (by its name or id); every
+//                                             a permission (by its id, or by its name
+//                                             when no active device has that id); every
 //                                             change is alerted, and a revoke clears it.
 //                                             `on` waits for Face ID on an approver
 //                                             device once one has it set up (below).
@@ -87,6 +93,12 @@
 // `forget-revoked` on the live server runs only at a terminal too (board f590c8c1): it
 // takes rows out of a file, which a person decides, though the rows it takes grant
 // nothing (so it asks no Face ID). At a terminal it lists what goes and waits for "yes".
+// Both checks are this tool's, and nothing more (Ultron's 12-11 L1, board 0fa88ee3):
+// the server's `POST /admin/devices/forget` takes the revoked ids it is sent from any
+// caller on the socket, with no terminal and no "yes", as any process of this user can
+// reach the socket. What stands behind it is that a revoked row grants nothing, and
+// the record: one alert per call (`devices-forgotten`, its names) and one service-log
+// line per row (`device-forgotten`, its whole id and dates).
 //
 // A server whose devices.json or passkeys.json was lost or could not be read at its
 // start refuses a code, an approver mark (on or off), a passkey, a Shortcut code and a
