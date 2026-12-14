@@ -8717,8 +8717,9 @@ terminal rule exits 2: 20 of 21 scenarios fail against main (run 12-08 against a
 of 72aa492). The fix is the e2e's: name the harness socket in `JARVIS_OS_ADMIN_SOCKET` and
 give chat-pair another `HOME`; and scenario 17 must approve its second device from the
 first device's page, since the machine now refuses. With both, 19 of 21 pass against this
-branch; 19 and 20 fail against main too and were failing on 11-30 (not this work). Not
-mine to edit: the patch was handed to Jarvis in the 12-08 report.
+branch; 19 and 20 fail against main too and were failing on 11-30 (not this work). The
+patch was handed to Jarvis in the 12-08 report, and the whole run is fixed in §98
+(2026-12-13: that patch, and 19 and 20, whose cause was the e2e's own).
 
 **Files:** `server/lib/machine-asks.mjs` (new), `lib/chat-devices.mjs`, `lib/chat-routes.mjs`,
 `lib/shortcut-routes.mjs`, `lib/chat-events.mjs`, `lib/chat-alert-limit.mjs`, `server.mjs`,
@@ -10008,7 +10009,7 @@ real failed write on the live keys file, a real alert post.
 file are not touched: a name with a hidden character stays, and now shows its codes in
 `chat-pair --devices`. To go back: revert and restart.
 
-## 97. Ultron's three lows on §96: lookalike names, a revoke whose write fails, clock times in headings (board 334dbd97; staged 2026-12-11 on `jos/devlows3-1212`, off main be51bdc)
+## 97. Ultron's three lows on §96: lookalike names, a revoke whose write fails, clock times in headings (board 334dbd97; merged as main 91a71c3, seen 2026-12-13; built on `jos/devlows3-1212`; live with the next restart: on 2026-12-13 the server was still the one started 12-10)
 
 Dates in headings are Jeff's local date (US Eastern) from here on, with no clock time.
 
@@ -10075,3 +10076,78 @@ post.
 
 **Go-live (after C&P).** One Control Room restart with no agent runs going, no web build
 (server code only). To go back: revert and restart.
+
+## 98. The channel's end-to-end run passes again: all of its causes were the run's own (board 81d045c4, P2; staged 2026-12-13 in Jarvis's repo on `pepper/channel-e2e-1213`, off build/v1 b60a826; this repo: notes only, `jos/e2e-note-1213`, off main 91a71c3)
+
+The channel's end-to-end run (`tests/jarvis-channel/e2e/` in Jarvis's
+repo: the channel's real process against an export of this repo's `server/` and
+`bin/chat-pair`) had failed since §86: 1 of its 21 scenarios passed against main. It
+passes whole again, 21 of 21 against main 91a71c3. **Nothing in this repo's code was
+wrong, and nothing in it changed:** each cause was a place where the run had not followed
+a change made here on purpose.
+
+1. **Scenarios 2 to 18: `bin/chat-pair` took the run's admin socket for the live one**
+   (§86, §87's note). The run gave the tool the harness's scratch `HOME` and named no
+   socket, so the socket was the default one under `HOME`, which the tool's terminal rule
+   counts as live: exit 2, nothing paired, every later scenario down with it. The run now
+   names its socket in `JARVIS_OS_ADMIN_SOCKET` and gives the tool another `HOME`, the
+   tool's own rule for a harness (the 12-08 patch).
+2. **Scenario 17: the machine approves only the first device** (§87). The scenario checks
+   that refusal and approves its second device from the first one's page.
+3. **Scenario 19: the run folded previews the old way,** every run of whitespace to one
+   space, line breaks too. This server has matched the real relay since 5cf038e of
+   2026-11-13 (runs of spaces only; `foldWhitespace`, lib/exact-commands.mjs), so the
+   scenario's "folded two-liner" card never got its exact text: failing since that day,
+   not since 11-30 as §87 guessed. A probe of `createApprovals` alone shows it: the same
+   report and preview match on 5cf038e's parent and not on main, where the gate raises
+   `approvals-fold-drift` (§86) instead. The scenario now folds as the relay does and
+   also checks, end to end, what it could not before: the drift alert for a preview
+   folded the old way, and a report that comes after the card (the real hook's order)
+   giving the open card its text and sending it to the page again. For that the harness
+   hands the store to the gate (`cards`), as `server.mjs` does.
+4. **Scenario 20 had no fault of its own.** 19 stopped half-way with its channel still
+   running, so 20's channel was refused (409) while the socket still read as streaming.
+   From scenario 13 on each scenario now closes whatever is still running and starts
+   its own server.
+
+**What it costs to land, and it is not this repo's:** every file in the folder the channel
+runs from is under the reviewed hash, the tests too, so the fix is channel release 0.4.13
+(Jarvis's repo, `docs/jarvis-os-channel-golive.md` §10: the pin moved with the channel,
+the plugin update, a new reviewed hash, a Jarvis restart). The Control Room needs no
+restart and no build for it. That release also carries one fix to the channel itself,
+found while checking: its launch guard read its parent's start time (`ps`) in two
+different time zones when the channel had a `TZ` set (a shell started from the mini's
+Jarvis session had none on 12-13);
+this server's own `ps` read (lib/chat-verify.mjs) already hands `TZ` on and needed
+nothing.
+
+**For the next change here:** README "Tests and build" now says when and how to run it
+against a copy of a branch (before a change to `bin/chat-pair`, a socket, pairing, the
+approvals gate or the exact-command match is handed over). Two things seen on the way,
+neither a fault: the status route shows a new card a moment before the page's stream
+does (the store awaits the card's message in between), so a report in that moment rides
+on the card's first send, as lib/approvals.mjs says; and the harness is a hand-made copy
+of `server.mjs`'s chat wiring, with no machine asks and no parity rules, so those are
+checked only by this repo's own tests.
+
+**Checked (2026-12-13), all against an export of main 91a71c3 with sockets, data and a
+port of the run's own under the temp folder:** the e2e folder 26 of 26 (the 21 scenarios,
+2 event-name guards, 3 harness guards; `server` and `bin/chat-pair` are enough for the
+export); the channel's whole suite with it 141 of 141, in local time, under
+`TZ=Asia/Tokyo` and under umask 077 (before: 120 of 140). The e2e file alone passed 10
+runs of 10 in a row and 8 of 8 beside 20 CPU burners (13 s a run, 18 s under load). Each
+of the four causes was reproduced before it was fixed: the unpatched run (1 of 21), the
+12-08 patch alone (19 of 21), the fold alone (21 of 21), and 19 stopped half-way with and
+without the new isolation (20 passes, 20 fails). Mutants of this repo's code in the
+export, each failing the scenario that pins it: the old fold, no exact text for a card
+from a late report, no fold-drift alert, a second report that is no conflict, a changed
+card not sent again (all 19), a machine that approves a later device (17). An export
+whose `chat-pair` has no terminal rule passes the run whole: that rule is pinned here
+(`agent-stop.test.mjs`, `machine-asks.test.mjs`), not there. This repo's own suites, run once
+on main for the README's numbers (it still said 1947 and 410): server 2,554 of 2,554, web
+461 of 461, in local time. **Not checked:** anything live; that
+Claude Code's relay still folds as it did on 2026-11-13 (the drift alert is the watch
+for that); the channel release itself (Jarvis's repo, not run).
+
+**Go-live.** None here: notes only (`NEXT.md`, `README.md`). The fix goes live with the
+channel release in Jarvis's repo, and only matters to whoever next runs the e2e.

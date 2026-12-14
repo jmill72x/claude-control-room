@@ -4608,8 +4608,8 @@ commands, and where it draws.
 ### Tests and build
 
 ```bash
-cd server && npm test      # 1947 tests, pure-function and collector-seam unit tests, no network, no shelling out to `claude`
-cd web && npm test         # 410 tests of the Orbit page's logic (node --test, nothing to install)
+cd server && npm test      # 2554 tests (2026-12-13), pure-function and collector-seam unit tests, no network, no shelling out to `claude`
+cd web && npm test         # 461 tests of the Orbit page's logic (node --test, nothing to install)
 cd web && npm run build    # produces web/dist (one page, index.html), which the server serves
 ```
 
@@ -4628,6 +4628,30 @@ one.
 
 (`server/package.json` also exposes `npm run build` as a convenience alias that runs
 the web build from the server directory.)
+
+**The channel's end-to-end run is in the lead's repo, and a chat change runs it too
+(2026-12-13).** `tests/jarvis-channel/e2e/` there starts the channel's
+real process against a copy of this repo's `server/` and `bin/chat-pair` (the store, the
+devices, both sockets, the page routes behind the Host check), all under the temp folder
+and on a port of its own, never the live server's. The two suites above never see a
+change from the channel's side: `chat-pair`'s terminal rule for a code (NEXT.md §86) broke
+20 of its 21 scenarios and was merged before anyone ran it. So before a change to `bin/chat-pair`,
+the admin or channel socket, pairing, the approvals gate or the exact-command match is
+handed over, run it against a copy of the branch:
+
+```bash
+# the tracked and staged files as they are on disk (a commit: git archive <commit> server bin/chat-pair | tar -x -C "$S")
+S=$(mktemp -d) && git ls-files -z server bin/chat-pair | tar --null -T - -cf - | tar -x -C "$S"
+cd <a checkout of the lead's repo>
+CCR_SERVER_DIR="$S/server" node --test tests/jarvis-channel/e2e/  # 26 tests: 21 scenarios, 2 event-name guards, 3 harness guards
+```
+
+Copy by `git ls-files` or `git archive`, never the folder whole: `server/` in the running
+checkout also holds the board, the config and the chat's data, which are not tracked. Use
+a development checkout of the lead's repo, never its release worktree (a stray file in the
+folder the channel runs from keeps the channel off at the next start). A scenario that
+fails because this server's behaviour changed on purpose is fixed there, in the same
+hand-over (the lead's repo; say so in the report).
 
 ### Run it directly (foreground, for trying it out)
 
