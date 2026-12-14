@@ -812,7 +812,7 @@ if (chatSettings.on && socketsReady) {
     onSaved: () => pairGuard.seen(DEVICES_FILE),
     onEvent: event => {
       const logged = chatEvents(event);
-      if (event?.kind === 'revoked') onDeviceRevoked?.(event.device);
+      if (event?.kind === 'revoked') onDeviceRevoked?.(event.device, { deviceUnwritten: event.unwritten === true });
       deviceEvent(stepUp, event)?.catch(err => console.error(`stop: a device's passkey could not be removed (${err?.code ?? err?.name ?? 'error'})`));
       return logged;
     }
@@ -1028,9 +1028,12 @@ if (chatSettings.on && socketsReady) {
       shortcuts = createShortcutRoutes({ keys: shortcutKeys, devices: chatDevices, store: chatStore, events, socket: socketRouter, login: chatSettings.login, onEvent: chatEvents, killed: shortcutsOff, convertHeic });
       const shortcutAdmin = createShortcutAdminRouter({ keys: shortcutKeys, killed: shortcutsOff, asks: machineAsks, onEvent: chatEvents });
       adminHandler = (req, res) => (shortcutAdmin.owns(new URL(req.url, 'http://unix').pathname) ? shortcutAdmin.handler(req, res) : adminRouter(req, res));
-      onDeviceRevoked = device => {
-        shortcutKeys.revokeMadeBy(device?.id, `the revoke of the device ${device?.name ?? '?'}`)
-          .catch(err => console.error(`shortcuts: the keys a revoked device made could not be written as revoked (${err?.code ?? err?.name ?? 'error'}); they are revoked for this run only (each one alerted), and the next start's sweep revokes them again`));
+      // A device revoke whose own write failed (lib/chat-devices.mjs, revoke) still takes
+      // its keys for the run; the next start's sweep would not, since the device is on
+      // file as active, so their alerts say so (`deviceUnwritten`).
+      onDeviceRevoked = (device, { deviceUnwritten = false } = {}) => {
+        shortcutKeys.revokeMadeBy(device?.id, `the revoke of the device ${device?.name ?? '?'}`, { swept: !deviceUnwritten })
+          .catch(err => console.error(`shortcuts: the keys a revoked device made could not be written as revoked (${err?.code ?? err?.name ?? 'error'}); they are revoked for this run only (each one alerted)${deviceUnwritten ? '' : ', and the next start\'s sweep revokes them again'}`));
       };
       console.log(`shortcuts: on, ${keyCount} key${keyCount === 1 ? '' : 's'} on file${shortcutsOff() ? ' (the kill file is there: every send is refused)' : ''}`);
       console.log(`shortcuts: a shared HEIC photo is ${convertHeic ? 'converted to JPEG here' : shortcutSettings.heic === 'convert' ? `refused (${SIPS} is not there)` : 'refused (chat.shortcutHeic is not "convert")'}`);

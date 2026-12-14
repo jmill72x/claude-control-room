@@ -128,7 +128,9 @@ export function chatEventLine(event) {
     'pairing-started': `a device asked to pair with the chat (${event.name || 'unnamed'})`,
     'pairing-approved': `a chat pairing was approved by ${event.by}`,
     paired: `a device was paired with the chat: ${event.device?.name ?? '?'} (by ${event.by})`,
-    revoked: `a chat device was revoked: ${event.device?.name ?? '?'}`,
+    // `unwritten`: the device list could not be written (lib/chat-devices.mjs, revoke);
+    // `retried`: a revoke held that way, written on a later try.
+    revoked: `a chat device was revoked: ${event.device?.name ?? '?'}${event.unwritten === true ? '; the device list could not be written, so this holds for this run only, and the device is paired again after a restart unless the revoke is made again' : event.retried === true ? ' (written to the device list on a second try)' : ''}`,
     'pairing-failed': 'a chat pairing failed on three wrong codes',
     'permission-opened': `the lead asked for a permission (${event.tool ?? 'a tool'})`,
     verdict: `a permission was ${event.behavior} from ${event.device ?? 'a device'} (${event.tool ?? 'a tool'})`,
@@ -156,8 +158,12 @@ export function chatEventLine(event) {
     'approvals-fold-drift': 'a Bash command\'s exact-command report matched its card only when every run of whitespace is folded: Claude Code\'s relay has likely changed how it folds commands, so Bash cards show no exact command until the server\'s fold follows it (lib/exact-commands.mjs; at most one such alert a day)',
     'shortcut-code-made': `a code for a new Shortcut key was made by ${event.by ?? '?'} (${event.name || 'unnamed'}); whoever enters it in the next 10 minutes gets the key`,
     'shortcut-paired': `a Shortcut key was made: ${event.key?.name ?? '?'} (its code came from ${event.by ?? '?'}); it can send messages as the owner, and nothing else`,
-    // `unwritten`: the keys file could not be written (lib/shortcut-keys.mjs, writeRevokes).
-    'shortcut-revoked': `a Shortcut key was revoked: ${event.key?.name ?? '?'} (by ${event.by ?? '?'})${event.unwritten === true ? '; the keys file could not be written, so this holds for this run only, and the next start\'s sweep revokes it again' : ''}`,
+    // `unwritten`: the keys file could not be written (lib/shortcut-keys.mjs, writeRevokes);
+    // `swept: false` when no start's sweep would revoke it again (one key's revoke, or a
+    // device revoke that was not written either); `retried`: written on a later try.
+    'shortcut-revoked': `a Shortcut key was revoked: ${event.key?.name ?? '?'} (by ${event.by ?? '?'})${event.unwritten === true
+      ? `; the keys file could not be written, so this holds for this run only, ${event.swept === false ? 'and the key works again after a restart unless the revoke is made again' : 'and the next start\'s sweep revokes it again'}`
+      : event.retried === true ? '; written to the keys file on a second try' : ''}`,
     'shortcut-pairing-failed': `a Shortcut pairing failed on three wrong codes (the code came from ${event.by ?? '?'})`,
     // The address itself is in the service log (lib/shortcut-keys.mjs writes that line): never in a push.
     'shortcut-new-address': `the Shortcut key ${event.key?.name ?? '?'} was used from an address it had not used before`,

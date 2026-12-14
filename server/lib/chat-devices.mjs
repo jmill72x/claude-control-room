@@ -73,12 +73,21 @@ const NAME_UNSAFE = new RegExp(`[\\p{Cc}${String.fromCodePoint(0x202a)}-${String
 // read as that id to whoever types it. The test is made on the name and on its NFKC
 // form (Ultron's 12-11 low on 94e2b80, board ee05add0), so full-width digits and
 // letters, which look like the plain ones, are refused too. Lookalikes NFKC keeps apart
-// (the Cyrillic U+0430 for a Latin a) are not caught here: their bytes are not the id's, so
-// typing the id still finds the device with that id, and chat-pair's help says to copy
-// the id column of `--devices`, never a name.
+// (the Cyrillic U+0430 for a Latin a), and an id with a combining mark after a character
+// (U+0345, U+0338), are caught by a wider test (Ultron's 12-11 low on be51bdc, board
+// 334dbd97): the name's NFKC form with every combining mark taken out (`folded`) may not
+// be exactly 16 letters or digits of any script, with no space or punctuation. A real
+// device's name has a space or an apostrophe ("This device", "Sam's iPad") or is short
+// ("iPhone"), so only a name of one 16-character word is refused that was not before.
+// Typed ids are still matched byte for byte, and chat-pair's help says to copy the id
+// column of `--devices`, never a name.
 export const ID_SHAPED = /^[0-9a-f]{16}$/i;
-export const ID_SHAPED_WORDS = 'name must not look like a device id (16 characters, only digits and letters a-f); add a word to it';
-export const idShaped = clean => ID_SHAPED.test(clean) || ID_SHAPED.test(clean.normalize('NFKC').replace(/\s+/g, ' ').trim());
+const ID_LOOKALIKE = /^[\p{L}\p{N}]{16}$/u;
+export const ID_SHAPED_WORDS = 'name must not look like a device id (16 letters or digits with no space); add a word to it';
+// NFKD, the marks out, then NFC: NFKC's form, but with a mark that NFKC would leave or
+// fold into its letter taken out first.
+export const folded = s => s.normalize('NFKD').replace(/\p{M}/gu, '').normalize('NFC').replace(/\s+/g, ' ').trim();
+export const idShaped = clean => ID_SHAPED.test(clean) || ID_LOOKALIKE.test(folded(clean));
 // A new device's name may not hold a character that shows as nothing or as something
 // else (Ultron's 12-11 low on 94e2b80, board ee05add0): a zero-width space or a word
 // joiner inside an id-shaped name hid it from the test above, and nobody can see one in
@@ -114,6 +123,9 @@ const same = (a, b) => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
+// The answer to a revoke whose write failed (`revoke`, status 507).
+export const revokeUnwrittenWords = err => `revoked for this run only; the device list could not be written (${err?.code ?? err?.name ?? 'error'}), so the device is paired again after a restart: revoke it again to try the write once more`;
+
 async function writeJson(path, value) {
   const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
   try {
@@ -134,6 +146,7 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   let devices = [];
   let file = { state: 'absent' }; // what the last load found at the path: 'read', 'absent' or 'broken' (readRows)
   let pending = null; // { code, name, tokenSha256, createdAt, attempts }
+  const unwritten = new Set(); // ids revoked in memory whose write failed (`revoke`)
   let queue = Promise.resolve();
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
 
@@ -163,6 +176,8 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
     if (file.state === 'broken' || (file.state !== 'read' && closed())) throw Object.assign(new Error('the device list is closed: its file is not written'), { code: NOT_WRITTEN });
     await writeJson(path, devices);
     file = { state: 'read' };
+    // Every revoke held in memory is on file now (the whole list is written).
+    unwritten.clear();
     try { onSaved(); } catch { /* the guard's own trouble */ }
   }
   const active = () => devices.filter(d => !d.revokedAt);
@@ -251,20 +266,37 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
     });
   }
 
+  // A revoke whose write fails (Ultron's 12-11 low on be51bdc, board 334dbd97) still holds
+  // for this run: the row stays revoked in memory, so its cookie no longer works. It is
+  // told as any revoke is (`revoked`, alerted, which also takes the device's Shortcut keys
+  // and its passkey), marked `unwritten`, and the answer is a 507 that says so, never a
+  // plain "internal error". The id is kept in `unwritten` until a write reaches the file
+  // (this one tried again, or any later one): a revoke of it meanwhile tries the write
+  // again instead of answering "no such device", and is told again (`retried`) once it
+  // is written.
   function revoke(id, by) {
     return serial(async () => {
-      const d = devices.find(x => x.id === id && !x.revokedAt);
+      let d = devices.find(x => x.id === id && !x.revokedAt);
+      const retried = !d && unwritten.has(id);
+      if (retried) d = devices.find(x => x.id === id);
       if (!d) return { ok: false, status: 404, error: 'no such device' };
-      d.revokedAt = now();
-      // A revoke clears the approver mark too: a device paired again starts without it.
-      d.approver = false;
-      // Its push subscription goes with it: a revoked device hears nothing more.
-      d.push = null;
-      // An approved pairing not yet collected goes too: whichever device asked for
-      // it, a revoke must never leave a cookie waiting to be picked up.
-      if (pending?.approved) pending = null;
-      await persist();
-      onEvent({ kind: 'revoked', device: { id: d.id, name: d.name }, by });
+      if (!retried) {
+        d.revokedAt = now();
+        // A revoke clears the approver mark too: a device paired again starts without it.
+        d.approver = false;
+        // Its push subscription goes with it: a revoked device hears nothing more.
+        d.push = null;
+        // An approved pairing not yet collected goes too: whichever device asked for
+        // it, a revoke must never leave a cookie waiting to be picked up.
+        if (pending?.approved) pending = null;
+      }
+      const device = { id: d.id, name: d.name };
+      try { await persist(); } catch (err) {
+        unwritten.add(d.id);
+        onEvent({ kind: 'revoked', device, by, unwritten: true });
+        return { ok: false, status: 507, unwritten: true, device, error: revokeUnwrittenWords(err) };
+      }
+      onEvent({ kind: 'revoked', device, by, ...(retried ? { retried: true } : {}) });
       return { ok: true };
     });
   }

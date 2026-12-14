@@ -5643,7 +5643,7 @@ does (GET with ETag, PUT with If-Match and no Origin, read-back count). Jarvis c
 against a scratch server from this branch. Safari and real devices (no WebKit here). The
 first real move on the live board.
 
-## 53. Six small lows in one branch (boards c73778aa, f8e1ea1b, bd038b0c, 1a17b845, 903c5147, 3d38337f, all P3, later bundled as board 8ba7011b; merged as main acdcef6, 2026-11-26; built on `jos/lows-1126`; in every server started since, the last on 2026-12-04 14:41Z)
+## 53. Six small lows in one branch (boards c73778aa, f8e1ea1b, bd038b0c, 1a17b845, 903c5147, 3d38337f, all P3, later bundled as board 8ba7011b; merged as main acdcef6, 2026-11-26; built on `jos/lows-1126`; in every server started since, the last on 2026-12-04)
 
 Worktree `~/Projects/.worktrees/ccr-lows-1126`, no upstream, not committed. All server-side:
 it goes live with one Control Room restart (no web build, no config change).
@@ -5700,7 +5700,7 @@ it goes live with one Control Room restart (no web build, no config change).
 - **Go-live (Jeff, after C&P):** a Control Room restart, server only, with no agent runs
   going.
 
-## 54. Approval cards left waiting: a reminder push, and the words say the card (board e7427be1, P0 incident 2026-11-26; merged as main 5ddb7a6, built and restarted 2026-11-26 23:55Z per Jarvis)
+## 54. Approval cards left waiting: a reminder push, and the words say the card (board e7427be1, P0 incident 2026-11-26; merged as main 5ddb7a6, built and restarted 2026-11-26 per Jarvis)
 
 Worktree `~/Projects/.worktrees/ccr-approval-wait`, no upstream, not committed. The lead's
 repo half is on its own branch, `jos/approval-wait` in `~/Projects/.worktrees/jarvis-approval-wait`
@@ -7219,7 +7219,7 @@ with no agent runs going. Safe in either order: a page built first reads `needsY
 the restart (same waits as today, new words), and a server restarted first sends
 `approvalWaits` the old page ignores.
 
-## 71. A write token for the board, dormant until its file exists (board aa307679; merged as main 2eb4d3e, 2026-12-02; live but dormant since the Control Room restart at 21:48Z that day, per Jarvis; Ultron GO, his M2 and L1-L4 are §72)
+## 71. A write token for the board, dormant until its file exists (board aa307679; merged as main 2eb4d3e, 2026-12-02; live but dormant since the Control Room restart that day, per Jarvis; Ultron GO, his M2 and L1-L4 are §72)
 
 **The gap.** Only Jarvis writes the board (rule 7), but nothing in the server held anyone
 to that. The port is on loopback, and with the sandbox on, a sandboxed command still
@@ -7654,7 +7654,7 @@ after it: the crons panel reads as before (launchctl and plutil), and the next a
 ntfy push still goes (the Keychain read of the topic); a refused name would log the
 collector's error with `ERR_PROGRAM_NOT_ABSOLUTE`.
 
-## 76. The old TCP ingest route is gone: the TCP port refuses every ingest post, `PROXY_HEADERS` has its own module, a leftover `ingest` key is ignored with one line (board 4f457fe5, P3; merged as main c1cd973, live since the Control Room restart at 2026-12-04 14:41:59Z, read in the log; Ultron GO, his four lows are §77)
+## 76. The old TCP ingest route is gone: the TCP port refuses every ingest post, `PROXY_HEADERS` has its own module, a leftover `ingest` key is ignored with one line (board 4f457fe5, P3; merged as main c1cd973, live since the Control Room restart of 2026-12-04, read in the log; Ultron GO, his four lows are §77)
 
 **The gate, read from `~/Library/Logs/control-room.log` on 2026-12-04 (read only).** The
 first start to log `ingest: socket at …; the TCP port takes no ingest posts` was
@@ -8638,7 +8638,7 @@ no agent runs going, and a web build (`npm --prefix web run build`; the page par
 stale mark, the renewal mark). Nothing in config. The ntfy budget starts counting at the
 restart.
 
-## 87. The admin socket no longer pairs a device or makes an approver by itself (board 14c24c04, Ultron's 12-08 M1 on JarvisOS pairing; merged as main f495b8a, web built and server restarted 2026-12-09 02:37Z per Jarvis, live; Ultron GO, his two mediums and lows on it are §88)
+## 87. The admin socket no longer pairs a device or makes an approver by itself (board 14c24c04, Ultron's 12-08 M1 on JarvisOS pairing; merged as main f495b8a, web built and server restarted 2026-12-08 per Jarvis, live; Ultron GO, his two mediums and lows on it are §88)
 
 **The hole (Ultron):** a process running as Jeff on the mini could `POST /api/pair/start` on
 loopback with a made-up `Tailscale-User-Login`, approve the code through the admin
@@ -8768,7 +8768,7 @@ the terminal's check word; Refuse ends it with nothing made; again with Confirm,
 and the code prints (revoke or let it lapse). Safari's Face ID sheet for this purpose is
 unverified (headless Chrome with a virtual authenticator only).
 
-## 88. No way into "nobody has Face ID" without Face ID: a later passkey, and the last holder's off or revoke, are asks (boards 0a4fdfbb and 5cf02159, Ultron's two 12-08 mediums on §87; lows L5, L7-L11 of board 66782e2b; merged as main 6f9e92d, Ultron GO; built on `jos/passkey-asks-1209`; live since the 2026-12-09 19:13Z start, read in the log; his M1 and lows on it are §89)
+## 88. No way into "nobody has Face ID" without Face ID: a later passkey, and the last holder's off or revoke, are asks (boards 0a4fdfbb and 5cf02159, Ultron's two 12-08 mediums on §87; lows L5, L7-L11 of board 66782e2b; merged as main 6f9e92d, Ultron GO; built on `jos/passkey-asks-1209`; live since a start on 2026-12-09, read in the log; his M1 and lows on it are §89)
 
 **The two holes (Ultron's read of §87).** §87 made the admin socket ask for Face ID once a
 device holds a passkey, and left the socket its old reach while nobody does. Two ways led
@@ -8924,7 +8924,7 @@ and a device that has Face ID shows "<device> asks" with the same word; Confirm 
 Face ID there. Safari's Face ID sheets for these are unverified (headless Chrome with
 virtual authenticators only).
 
-## 89. A card is never swapped under a thumb: the wait after a refusal, a new card per ask, Confirm's delay; and Ultron's five lows on §88 (his 12-09 M1 and lows 3-6 and 8 on main 6f9e92d, board 66782e2b; merged as main ac2d973, 2026-12-09; built on `jos/ask-swap-1209`; live since 2026-12-10 01:05Z per Jarvis, the restart and the web build done; Ultron's medium and four lows on it are §90)
+## 89. A card is never swapped under a thumb: the wait after a refusal, a new card per ask, Confirm's delay; and Ultron's five lows on §88 (his 12-09 M1 and lows 3-6 and 8 on main 6f9e92d, board 66782e2b; merged as main ac2d973, 2026-12-09; built on `jos/ask-swap-1209`; live since 2026-12-09 per Jarvis, the restart and the web build done; Ultron's medium and four lows on it are §90)
 
 **The hole (Ultron's M1 on §88).** Refuse takes only an approver device's cookie, no Face
 ID, and a new ask could open the instant the slot was free. The page drew the new ask in
@@ -9077,7 +9077,7 @@ within 30 s answers "the last card was refused on <phone> … Try again in N s";
 that it opens, the terminal prints the Note line, and the card says who refused the
 last one. Ctrl-C ends it. Safari is unverified (headless Chrome only).
 
-## 90. A cancel and a restart shut the slot too; a timeout leaves its note; a late answer is said in the chat (board d047203e, Ultron's 12-09 medium on main ac2d973, and his four lows left in board 66782e2b; merged as main 58ee3c5, built on `jos/ask-hold-1210`; live since 2026-12-10 01:52Z per Jarvis; Ultron's lows on it, and his third medium, are §91)
+## 90. A cancel and a restart shut the slot too; a timeout leaves its note; a late answer is said in the chat (board d047203e, Ultron's 12-09 medium on main ac2d973, and his four lows left in board 66782e2b; merged as main 58ee3c5, built on `jos/ask-hold-1210`; live since 2026-12-09 per Jarvis; Ultron's lows on it, and his third medium, are §91)
 
 **The hole (Ultron's medium on §89).** Only a refusal and a taking back started the 30 s
 wait. A cancel did not, and `bin/chat-pair` cancels its own ask on SIGINT, SIGTERM,
@@ -9217,7 +9217,7 @@ prints "cancelled: nothing was done (a new ask can open in 30 s)"; the same comm
 once answers "the last card was cancelled at the Mac … Try again in N s"; after that it
 opens, and the card says the last one was cancelled at the Mac mini. Ctrl-C ends it.
 
-## 91. The two pairing files fail closed; the last refusal is kept apart from the last end; `chat-pair` says "cancelled" only when it was (board 087549a9, Ultron's third 12-08 medium on pairing; and his lows on §90, board 66782e2b; merged as main a18dcc8, 2026-12-10 13:45Z, Ultron GO with five lows; built on `jos/files-closed-1210`; live since the 2026-12-11 restart and web build; three of his lows on it are §92)
+## 91. The two pairing files fail closed; the last refusal is kept apart from the last end; `chat-pair` says "cancelled" only when it was (board 087549a9, Ultron's third 12-08 medium on pairing; and his lows on §90, board 66782e2b; merged as main a18dcc8, 2026-12-10, Ultron GO with five lows; built on `jos/files-closed-1210`; live since the 2026-12-11 restart and web build; three of his lows on it are §92)
 
 **The hole (his third medium).** "No device is paired" lets the admin socket approve the
 first pairing code, and "no approver has Face ID" lets it set the approver mark and
@@ -9955,7 +9955,7 @@ Shortcut keys on revokes, with an alert each, any key whose maker is no active d
 expect one alert per such key at that start if any exist. To go back: revert, restart,
 build; keys the sweep revoked stay revoked (a new code makes a new key).
 
-## 96. Ultron's three lows on §95: hidden characters in a device name, a failed key write alerted, a dead line (board ee05add0; staged 2026-12-12 on `jos/devlows2-1212`, off main 94e2b80)
+## 96. Ultron's three lows on §95: hidden characters in a device name, a failed key write alerted, a dead line (board ee05add0; merged as main be51bdc, 2026-12-11, built on `jos/devlows2-1212`; live with the next restart; Ultron's three lows on it are §97)
 
 1. **A hidden character got an id-shaped name past the check, and chat-pair hid it.**
    `start` in `server/lib/chat-devices.mjs` now refuses a cleaned name holding any
@@ -9973,18 +9973,17 @@ build; keys the sweep revoked stay revoked (a new code makes a new key).
    since the braille blank also looks like nothing in a list; the check on the cleaned
    name, so a tab is still a space and not a refusal. **Known cost:** an emoji written
    with its hidden joiner (U+200D) or variation selector (U+FE0F) is refused at pairing,
-   and the words name the character; a plain emoji passes. **Not caught:** lookalikes NFKC
-   keeps apart (Cyrillic U+0430 for a Latin a); their bytes differ from the id, so typing
-   the id still finds its own device, and the docs say to copy the id.
+   and the words name the character; a plain emoji passes. Lookalikes NFKC keeps apart
+   (Cyrillic U+0430 for a Latin a) and an id with a combining mark were not caught here;
+   §97 catches them.
 2. **A failed sweep write sent no alert.** `writeRevokes` in
    `server/lib/shortcut-keys.mjs` reports each key revoked whether or not the keys file
    was written; a failed write marks the event `unwritten`, whose alert adds "the keys
    file could not be written, so this holds for this run only, and the next start's sweep
    revokes it again", and the error still goes on to the caller's log line. Used by the
    sweep and by `revokeMadeBy` (a device's revoke had the same gap; its log line in
-   `server.mjs` now says the keys are revoked for the run). Not changed: `revoke` of one
-   key from `chat-pair shortcut-revoke`, whose failure is answered to the person at the
-   terminal as an error.
+   `server.mjs` now says the keys are revoked for the run). `revoke` of one key was left
+   answering "internal error" with no alert; §97 sends it through `writeRevokes` too.
 3. **The sweep's line dropping a waiting code was dead** (the sweep runs once at the
    start, before any code can be made), and every key a device made has had `madeById`
    since keys began (fc845fc), so there are no rows "from before the field". The line is
@@ -9997,7 +9996,7 @@ headings and L4, this section), `server/lib/chat-devices.mjs`, `server/lib/chat-
 `server/test/device-names-ids.test.mjs` (3 new), `server/test/shortcut-sweep.test.mjs`
 (1 new, 2 changed), `server/test/passkey-asks.test.mjs` (3 expectations).
 
-**Checked (2026-12-12).** Server 2,546 of 2,546 in local time, `TZ=Asia/Tokyo` and under
+**Checked (2026-12-11).** Server 2,546 of 2,546 in local time, `TZ=Asia/Tokyo` and under
 umask 077 (four new tests); web 461 of 461 in both zones; `oxlint` on the touched files:
 clean but for the warning main already has in `server.mjs`; 17 mutants plus three no-change
 baselines in a scratch copy, all 17 caught. **Not checked:** the page showing the new
@@ -10008,3 +10007,71 @@ real failed write on the live keys file, a real alert post.
 (server code and `bin/chat-pair` only; `chat-pair` changes at the merge). Rows already on
 file are not touched: a name with a hidden character stays, and now shows its codes in
 `chat-pair --devices`. To go back: revert and restart.
+
+## 97. Ultron's three lows on §96: lookalike names, a revoke whose write fails, clock times in headings (board 334dbd97; staged 2026-12-11 on `jos/devlows3-1212`, off main be51bdc)
+
+Dates in headings are Jeff's local date (US Eastern) from here on, with no clock time.
+
+1. **Lookalikes NFKC keeps apart still made an id-shaped name** (Cyrillic U+0430 for a
+   Latin a; an id with a combining mark such as U+0345 or U+0338 after a character).
+   `idShaped` in `server/lib/chat-devices.mjs` now also refuses a name whose `folded`
+   form (NFKD, every combining mark out, then NFC: NFKC's form with the marks gone) is
+   exactly 16 letters or digits of any script, with no space or punctuation. The words
+   are now "name must not look like a device id (16 letters or digits with no space); add
+   a word to it". Checked to pass: "iPhone", "iPad", "Mac", "This device", a name with a
+   curly or plain apostrophe ("Sam's iPad"), 15 or 17 letters, a hyphenated 16.
+   **Known cost:** one 16-letter word with no space (`abcdefghijklmnop`) is refused.
+2. **A revoke whose write fails is told, and a retry writes it.** One Shortcut key's
+   revoke (`revoke` in `server/lib/shortcut-keys.mjs`; the page's DELETE and `chat-pair
+   shortcut-revoke`) now goes through `writeRevokes`. When the keys file can't be
+   written, the key stays revoked for the run, is alerted as `unwritten` with
+   `swept: false` ("… holds for this run only, and the key works again after a restart
+   unless the revoke is made again", since its maker may be active and no sweep would
+   take it), and the answer is a 507: "revoked for this run only; the keys file could not
+   be written (EACCES), so the key works again after a restart: revoke it again to try
+   the write once more". The page and `chat-pair` show those words (no page change: both
+   already show a refusal's `error`). Each such key is held in `unwritten` until a write
+   of the keys file lands (any write: the file is the whole list; a `shortcut:` line
+   says so). Meanwhile a revoke of it by id or name tries the write again instead of
+   answering "no such active Shortcut key"; once written it is told again (`retried`,
+   "written to the keys file on a second try"), and only then does a revoke answer 404.
+   The sweep's and a device revoke's keys are held the same way. A **device's revoke**
+   (`revoke` in `server/lib/chat-devices.mjs`) does the same: the row stays revoked in
+   memory, the `revoked` event goes out marked `unwritten` (alerted: "the device list
+   could not be written, so this holds for this run only, and the device is paired again
+   after a restart unless the revoke is made again"), so its Shortcut keys and passkey go
+   for the run too, which they did not before; the answer is a 507 with words like the
+   key's; the route closes the device's streams on that answer too; a revoke of it again
+   retries the write. `server.mjs` tells `revokeMadeBy` when the device's own write
+   failed (`swept: false`), so the keys' alerts don't promise a sweep that won't come.
+   **Found on the way:** a working key named like another key's id made that id
+   ambiguous (409), so the other key could not be revoked by its id while the named one
+   was live. `revoke` now matches an id first, as its comment always said.
+3. **Clock times out of the headings.** §53, §54, §71, §76, §87-§90 and §91 (Ultron
+   listed all but §91, which had one too) now give only the date, in US Eastern: §87
+   became 2026-12-08 and §89-§90 became 2026-12-09, since those UTC times were the
+   evening before for Jeff. §96's heading and its Checked line say 2026-12-11. §18 and
+   §67 give their times in ET and were left alone.
+
+**Files.** `NEXT.md` (headings, §96, this section), `README.md` (the devices route,
+"Approvers", "Shortcut keys"), `server/lib/chat-devices.mjs` (`folded`, `idShaped`,
+`ID_SHAPED_WORDS`, `revoke`, `revokeUnwrittenWords`), `server/lib/chat-events.mjs`
+(`revoked`, `shortcut-revoked` words), `server/lib/chat-routes.mjs` (streams closed on a
+507), `server/lib/shortcut-keys.mjs` (`revoke`, `revokeAnswer`, `revokeMadeBy`'s `swept`,
+`writeRevokes`, `keyUnwrittenWords`, `persist`), `server/server.mjs` (the revoke wiring).
+Tests: `server/test/revoke-unwritten.test.mjs` (new, 7), `server/test/device-names-ids.test.mjs`
+(1 new), `server/test/shortcut-sweep.test.mjs` and `server/test/shortcuts.test.mjs`
+(pins on the new wiring and the event's `swept` field).
+
+**Checked (2026-12-11).** Server 2,554 of 2,554 in local time, `TZ=Asia/Tokyo` and under
+umask 077 (eight new tests); web 461 of 461 in both zones; `oxlint` on the touched files:
+clean but for warnings main already has; 25 mutants plus three no-change baselines in a
+scratch copy, all 25 caught. The failed writes are real ones (the test's folder made
+read-only), over a loopback port and a socket, with `bin/chat-pair shortcut-revoke` run
+against it. **Not checked:** the page showing the 507's words (it shows any refusal's
+`error`), the passkey going with an unwritten device revoke (the existing `deviceEvent`
+wiring, not exercised in these tests), a real failed write on the live files, a real alert
+post.
+
+**Go-live (after C&P).** One Control Room restart with no agent runs going, no web build
+(server code only). To go back: revert and restart.

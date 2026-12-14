@@ -191,7 +191,7 @@ test('a sweep whose write fails is said as an error and alerted per key; the key
   // Alerted all the same (Ultron's 12-11 low on 94e2b80, board ee05add0), marked unwritten.
   const told = two.events.filter(e => e.kind === 'shortcut-revoked');
   assert.equal(told.length, 1);
-  assert.deepEqual({ ...told[0], key: { name: told[0].key.name } }, { kind: 'shortcut-revoked', key: { name: 'Pad key' }, by: SWEEP_BY, unwritten: true });
+  assert.deepEqual({ ...told[0], key: { name: told[0].key.name } }, { kind: 'shortcut-revoked', key: { name: 'Pad key' }, by: SWEEP_BY, unwritten: true, swept: true });
   assert.equal(chatEventLine(told[0]), `a Shortcut key was revoked: Pad key (by ${SWEEP_BY}); the keys file could not be written, so this holds for this run only, and the next start's sweep revokes it again`);
   const three = await boot(w);
   assert.deepEqual(three.swept.map(k => k.name), ['Pad key']);
@@ -237,7 +237,7 @@ test('server.mjs sweeps once both files are read and before any route takes a ke
   const block = at('if (keyCount !== null) {');
   const sweep = at('await sweepAtStart({ keys: shortcutKeys, devices: chatDevices });');
   const routes = at('shortcuts = createShortcutRoutes(');
-  const revokeWire = at('onDeviceRevoked = device => {');
+  const revokeWire = at('onDeviceRevoked = (device, { deviceUnwritten = false } = {}) => {');
   assert.ok(judged < loaded && loaded < block && block < sweep && sweep < routes && sweep < revokeWire, 'judge, load, the block, the sweep, then the routes and the revoke wiring');
   assert.match(src, /import \{ createShortcutKeys, sweepAtStart \} from '\.\/lib\/shortcut-keys\.mjs';/);
 });

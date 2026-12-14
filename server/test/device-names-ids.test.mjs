@@ -12,7 +12,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDeviceStore, PAIR_COOKIE_NAME, ID_SHAPED, ID_SHAPED_WORDS, hiddenNameWords, idShaped } from '../lib/chat-devices.mjs';
+import { createDeviceStore, PAIR_COOKIE_NAME, ID_SHAPED, ID_SHAPED_WORDS, hiddenNameWords, idShaped, folded } from '../lib/chat-devices.mjs';
 import { createAdminRouter } from '../lib/chat-routes.mjs';
 
 const cp = (...c) => String.fromCodePoint(...c);
@@ -135,6 +135,37 @@ test('a pairing whose name is id-shaped once NFKC folds it (full-width digits an
   // A full-width name that folds to something else passes.
   const ok = await s.devices.start(`${cp(0xff29)}${cp(0xff30)}${cp(0xff41)}${cp(0xff44)}`);
   assert.equal(ok.ok, true, ok.error);
+});
+
+test('lookalikes NFKC keeps apart, and an id with a combining mark, are refused: no name of exactly 16 letters or digits', async t => {
+  // Ultron's 12-11 low on be51bdc (board 334dbd97): each of these got past as an id-shaped name.
+  const s = await store(t);
+  const ID = '0123456789abcdef';
+  const cases = [
+    `0123456789${cp(0x430)}bcdef`, // Cyrillic a in place of the Latin one
+    `${ID}${cp(0x345)}`, // a combining mark after an id
+    `${ID}${cp(0x338)}`,
+    `0123456789a${cp(0x338)}bcdef`, // one inside it
+    `${cp(0x3b1, 0x3b2, 0x3b3, 0x3b4)}0123456789ab`, // Greek letters: any script counts
+    `0123456789${cp(0xff41)}bcde${cp(0x301)}f`, // full-width and a mark together
+    'abcdefghijklmnop' // the known cost: one 16-letter word, no space
+  ];
+  for (const name of cases) {
+    assert.equal(idShaped(name), true, JSON.stringify(name));
+    const r = await s.devices.start(name);
+    assert.deepEqual([r.ok, r.status, r.error], [false, 400, ID_SHAPED_WORDS], JSON.stringify(name));
+  }
+  assert.equal(ID_SHAPED_WORDS, 'name must not look like a device id (16 letters or digits with no space); add a word to it');
+  assert.equal(folded(`a${cp(0x338)}${cp(0xff41)}  b`), 'aa b');
+  // What the page offers and names people give: a space, an apostrophe, fewer or more
+  // letters, or a hyphen, and each one passes.
+  const fine = ['iPhone', 'iPad', 'Mac', 'This device', `Sam${cp(0x2019)}s iPad`, "Sam's iPad", 'abcdefghijklmno', 'abcdefghijklmnopq', 'abcdefgh-ijklmnop', '0123456789 abcdef', `0123456789${cp(0x430)}bcde`, `Ren${cp(0xe9)}e${cp(0x2019)}s MacBook Pro`];
+  for (const name of fine) {
+    assert.equal(idShaped(name), false, JSON.stringify(name));
+    const r = await s.devices.start(name);
+    assert.equal(r.ok, true, `${JSON.stringify(name)}: ${r.error}`);
+    s.clock.t += 11 * 60e3; // past the pending code's 10 minutes
+  }
 });
 
 test('chat-pair --devices shows a hidden character in a name on file as its code; the id column is the plain id', async t => {

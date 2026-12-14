@@ -2903,8 +2903,9 @@ test('server.mjs: the Shortcut routes exist only when config says so, share the 
   assert.match(block, /let keyCount = null;\n\s*try \{ keyCount = await shortcutKeys\.load\(\); \} catch/);
   assert.ok(block.indexOf('if (keyCount !== null) {') > 0 && block.indexOf('if (keyCount !== null) {') < block.indexOf('shortcuts = createShortcutRoutes('));
   // A revoked device takes the keys it made: the device store's events reach the keys.
-  assert.match(src, /if \(event\?\.kind === 'revoked'\) onDeviceRevoked\?\.\(event\.device\);/);
-  assert.match(block, /onDeviceRevoked = device => \{\n\s*shortcutKeys\.revokeMadeBy\(device\?\.id, /);
+  // (Since board 334dbd97 it also says whether the device's own revoke was written.)
+  assert.match(src, /if \(event\?\.kind === 'revoked'\) onDeviceRevoked\?\.\(event\.device, \{ deviceUnwritten: event\.unwritten === true \}\);/);
+  assert.match(block, /onDeviceRevoked = \(device, \{ deviceUnwritten = false \} = \{\}\) => \{\n\s*shortcutKeys\.revokeMadeBy\(device\?\.id, /);
   assert.match(block, /createShortcutKeys\(\{ path: join\(chatDir, 'shortcut-keys\.json'\), onEvent: chatEvents \}\)/);
   assert.match(block, /const shortcutsOffPath = join\(stateDir, 'shortcuts-off'\);/);
   // Made inside the chat's own block: with the chat off there are no Shortcut routes.

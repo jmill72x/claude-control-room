@@ -1809,7 +1809,11 @@ drops a verdict for a request that is no longer open.
   stream of that device at once with a last `revoked` event, and each stream's ping
   re-checks its device, so a revoke by any path ends it within 20 s; a revoke also drops a
   pairing that was approved but not yet collected, and a device revoking itself gets its
-  `__Host-jos` cookie cleared), the messages
+  `__Host-jos` cookie cleared; a revoke whose write of `devices.json` fails still holds
+  for the run, streams, keys and passkey included, is alerted with "the device list could
+  not be written, so this holds for this run only", answers 507 "revoked for this run
+  only …", and a revoke of it again tries the write again until any write of the list
+  lands; board 334dbd97), the messages
   (`GET`/`POST /api/chat/messages`, 8,000 characters, `clientId` dedup first, then the
   late-send rule below), uploads (`POST
   /api/chat/attachments` with the raw bytes of a png, jpeg, webp or heic photo or a PDF,
@@ -2820,8 +2824,10 @@ After a classifier block in the lead's session, every card is Deny-only for 15 m
 approver mark may Allow. The mark is set only on the Serve host, over the admin socket:
 `bin/chat-pair approver <device id or "name"> on|off` (`--devices` shows both); each change
 is alerted, and a revoke clears it. An id is matched first, and a name only when no active
-device has that id; a pairing whose name looks like an id (16 hex characters, also once
-NFKC folds full-width digits and letters to plain ones) is refused at its start, and so is
+device has that id; a pairing whose name looks like an id (16 hex characters; and, once
+NFKC folds it and its combining marks are taken out, exactly 16 letters or digits of any
+script with no space or punctuation, which catches full-width digits, a Cyrillic letter
+in place of a Latin one and a mark after an id; board 334dbd97) is refused at its start, and so is
 one that holds a character that shows as nothing or as something else (a zero-width
 space, a word joiner, the braille blank: the cards' set, `lib/hidden-chars.mjs`; an
 emoji written with its hidden joiner or variation selector too), so a name can never
@@ -3385,7 +3391,14 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
   has one) has no device to go with and stays. When the keys file can't be written, by
   the sweep or by a device's revoke, each key is still alerted, with "the keys file could
   not be written, so this holds for this run only", and the next start's sweep revokes
-  it again (board ee05add0). When the device list can't be trusted
+  it again (board ee05add0). One key's revoke (the page's Revoke, `chat-pair
+  shortcut-revoke`) whose write fails is alerted the same way, saying the key works again
+  after a restart unless the revoke is made again (its maker may be active, so no sweep
+  takes it), and answers 507 "revoked for this run only; the keys file could not be
+  written …", which the page and `chat-pair` show. Until a write of the keys file lands
+  (any write: it is the whole list), a revoke of that key by its id or name tries the
+  write again instead of answering "no such active Shortcut key" (board 334dbd97). A
+  device's revoke whose own write failed says the same of its keys. When the device list can't be trusted
   (its file broken, or gone with pairing closed), no active device is known, so the
   sweep revokes nothing and the line says so: it never takes a key whose maker may be
   active.

@@ -120,6 +120,9 @@ export function proxyAddress(headers) {
   return isIP(v) ? v.toLowerCase() : null;
 }
 
+// The answer to one key's revoke whose write failed (`revoke`, status 507).
+export const keyUnwrittenWords = err => `revoked for this run only; the keys file could not be written (${err?.code ?? err?.name ?? 'error'}), so the key works again after a restart: revoke it again to try the write once more`;
+
 async function writeJson(path, value) {
   const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
   try {
@@ -157,6 +160,8 @@ export async function sweepAtStart({ keys, devices, log = console.log, logError 
 export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () => {}, log = console.log }) {
   let keys = [];
   let pending = null; // { code, name, createdAt, attempts, by, byId }: a code waiting for its Shortcut
+  // Ids of keys revoked in memory whose write failed (`writeRevokes`), until a write lands.
+  const unwritten = new Set();
   let queue = Promise.resolve();
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
 
@@ -205,7 +210,15 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
     const names = await readdir(dirname(path)).catch(() => []);
     return names.filter(n => n.startsWith(prefix) && /^\d+$/.test(n.slice(prefix.length)));
   }
-  const persist = () => writeJson(path, keys);
+  // Every write is the whole list, so one that lands puts every revoke held in memory
+  // (`unwritten`, below) on file.
+  const persist = async () => {
+    await writeJson(path, keys);
+    if (unwritten.size > 0) {
+      log(`shortcut: the keys file was written; ${unwritten.size} revoke${unwritten.size === 1 ? '' : 's'} that had held for this run only ${unwritten.size === 1 ? 'is' : 'are'} on file now`);
+      unwritten.clear();
+    }
+  };
   // A write nothing waits for (a use, a new address). A failed one is logged: a last
   // use that never reached the file would let the key expire early after a restart.
   const saveSoon = () => { serial(persist).catch(err => log(`shortcut: the keys file could not be written (${err?.code ?? err?.name ?? 'error'}); a key's last use may be lost at the next restart`)); };
@@ -308,30 +321,56 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
   // means that row, working or expired. A name means the working key of that name when
   // there is one (a phone paired again after its key expired keeps the name), and an
   // expired one only when no working key has it.
+  //
+  // A write that fails (Ultron's 12-11 low on be51bdc, board 334dbd97) leaves the key
+  // revoked for this run, alerted as such (`writeRevokes`), and answers a 507 that says
+  // so; the page's DELETE and `chat-pair shortcut-revoke` show its words. A revoke of a
+  // key held that way (`unwritten`: by its id or name, before any write lands) tries the
+  // write again instead of answering "no such active Shortcut key", which would read as
+  // done; written, it is told again (`retried`).
   function revoke(which, by) {
     return serial(async () => {
       const at = now();
       const open = typeof which === 'string' ? keys.filter(k => !k.revokedAt && (k.id === which || k.name === which)) : [];
-      const first = open.filter(k => k.id === which || !keyExpired(k, at));
+      // The id first (found 12-11 with board 334dbd97): a working key named like another
+      // key's id made that id ambiguous (409), so the other key could not be revoked by
+      // its id, from the page or chat-pair, while the named one was live.
+      const byId = open.filter(k => k.id === which);
+      const first = byId.length > 0 ? byId : open.filter(k => !keyExpired(k, at));
       const named = first.length > 0 ? first : open;
-      if (named.length === 0) return { ok: false, status: 404, error: 'no such active Shortcut key' };
+      if (named.length === 0) {
+        const held = typeof which === 'string' ? keys.filter(k => unwritten.has(k.id) && (k.id === which || k.name === which)) : [];
+        const again = held.filter(k => k.id === which);
+        const one = again.length > 0 ? again : held;
+        if (one.length === 0) return { ok: false, status: 404, error: 'no such active Shortcut key' };
+        if (one.length > 1) return { ok: false, status: 409, error: 'more than one Shortcut key of that name waits for its revoke to be written; use its id' };
+        return revokeAnswer(one[0], by, { retried: true });
+      }
       if (named.length > 1) return { ok: false, status: 409, error: 'more than one active Shortcut key has that name; use its id' };
       const row = named[0];
       row.revokedAt = now();
       // A code not yet used goes too: a revoke must never leave a key waiting to be
       // picked up.
       pending = null;
-      await persist();
-      onEvent({ kind: 'shortcut-revoked', key: { id: row.id, name: row.name }, by });
-      return { ok: true, key: { id: row.id, name: row.name } };
+      return revokeAnswer(row, by);
     });
+  }
+  // One key's revoke written (or tried again) and answered. Its maker may be an active
+  // device, so no start's sweep would revoke it again: the alert says to revoke it again.
+  async function revokeAnswer(row, by, { retried = false } = {}) {
+    const key = { id: row.id, name: row.name };
+    try { await writeRevokes([row], by, { swept: false, retried }); } catch (err) {
+      return { ok: false, status: 507, unwritten: true, key, error: keyUnwrittenWords(err) };
+    }
+    return { ok: true, key };
   }
 
   // A paired device was revoked: every key whose code it made and that is not revoked
   // yet goes with it, expired ones too (so none of them can come back, whatever the
   // clock or the build), and so does a code it made that is still waiting. Answers the
-  // keys revoked.
-  function revokeMadeBy(deviceId, by) {
+  // keys revoked. `swept`: whether the next start's sweep would revoke them again should
+  // this write fail, false when the device's own revoke was not written (server.mjs).
+  function revokeMadeBy(deviceId, by, { swept = true } = {}) {
     return serial(async () => {
       if (typeof deviceId !== 'string' || deviceId === '') return [];
       if (pending?.byId === deviceId) pending = null;
@@ -339,20 +378,23 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
       if (rows.length === 0) return [];
       for (const row of rows) row.revokedAt = now();
       pending = null;
-      await writeRevokes(rows, by);
+      await writeRevokes(rows, by, { swept });
       return rows.map(row => ({ id: row.id, name: row.name }));
     });
   }
 
-  // Writes the revokes a device's revoke or the start's sweep just made, and reports each
-  // key. A write that fails reports them all the same (Ultron's 12-11 low on 94e2b80,
-  // board ee05add0: the sweep's failed write used to tell only the service log), marked
-  // `unwritten`: they hold for this run only, and the next start's sweep revokes them
-  // again, since their maker is no active device. The error then goes on to the caller.
-  async function writeRevokes(rows, by) {
+  // Writes the revokes just made (one key's, a device's revoke or the start's sweep), and
+  // reports each key. A write that fails reports them all the same (Ultron's 12-11 lows on
+  // 94e2b80 and be51bdc, boards ee05add0 and 334dbd97), marked `unwritten`: they hold for
+  // this run only, and each stays in `unwritten` until a write lands. `swept` says the
+  // next start's sweep revokes them again (their maker is no active device on file);
+  // without it the alert says to revoke the key again. The error then goes on to the
+  // caller.
+  async function writeRevokes(rows, by, { swept = true, retried = false } = {}) {
     let failed = null;
     try { await persist(); } catch (err) { failed = err; }
-    for (const row of rows) onEvent({ kind: 'shortcut-revoked', key: { id: row.id, name: row.name }, by, ...(failed ? { unwritten: true } : {}) });
+    if (failed) for (const row of rows) unwritten.add(row.id);
+    for (const row of rows) onEvent({ kind: 'shortcut-revoked', key: { id: row.id, name: row.name }, by, ...(failed ? { unwritten: true, swept } : {}), ...(retried ? { retried: true } : {}) });
     if (failed) throw failed;
   }
 

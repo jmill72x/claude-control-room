@@ -332,7 +332,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         // an ask's confirm (`by` is the device whose Face ID confirmed it).
         const act = async ({ by }) => {
           const done = await devices.revoke(dev[1], by ? `${device.name}, with Face ID on ${by}` : device.name);
-          if (done.ok) closeStreams(dev[1], 'revoked');
+          // Unwritten (507) is revoked too, for this run: its streams close all the same.
+          if (done.ok || done.unwritten === true) closeStreams(dev[1], 'revoked');
           return done;
         };
         let r;
