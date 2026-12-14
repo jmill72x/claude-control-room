@@ -97,10 +97,11 @@ export function askNamedWords(named) {
 // nothing said (Ultron's 12-09 low). The card hands the server's refusal up to the chat
 // (`askFailure`), which says it while no card of that id is on the page (`askLostWords`).
 // Only the two refusals that mean the card is over: 404, whose words say how it ended
-// ("that card was refused on iPad"), and 409 (Face ID passed, but it could not be done).
-// Any other refusal leaves the card where it is, with the error on it.
+// ("that card was refused on iPad"), 409 (Face ID passed, but it could not be done), and
+// 507 (Face ID passed, and it holds for this run only: its file could not be written;
+// board 70cb9658). Any other refusal leaves the card where it is, with the error on it.
 export function askFailure(id, how, err) {
-  if (!ID.test(String(id ?? '')) || (err?.status !== 404 && err?.status !== 409)) return null;
+  if (!ID.test(String(id ?? '')) || (err?.status !== 404 && err?.status !== 409 && err?.status !== 507)) return null;
   // Said as one sentence with its own full stop, so the server's is dropped.
   const text = shown(err.message, '').replace(/[.\s]+$/, '');
   if (!text) return null;

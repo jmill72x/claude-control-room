@@ -411,6 +411,15 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
       const { run } = a;
       let r;
       try { r = await run({ by: device.name }); } catch (err) { r = { ok: false, status: 500, error: 'the server could not do it' }; log(`machine-ask: what was asked failed (${err?.code ?? err?.name ?? 'error'})`); }
+      // Done for this run only (Ultron's 12-11 low on 91a71c3, board 70cb9658): a revoke
+      // whose write failed holds in memory (lib/chat-devices.mjs, revoke: 507, `unwritten`).
+      // That is no "could not be done": the ask ends done, with the store's words, and the
+      // page hears its 507 and those words.
+      if (isObject(r) && r.ok === false && r.status === 507 && r.unwritten === true) {
+        const words = typeof r.error === 'string' ? r.error : 'done for this run only: it could not be written';
+        settle(a, 'done', { by: device.name, result: r, error: words, status: 507 });
+        return { ok: false, status: 507, error: `Face ID passed: ${words}` };
+      }
       if (!isObject(r) || r.ok !== true) {
         settle(a, 'failed', { by: device.name, error: typeof r?.error === 'string' ? r.error : 'the server could not do it', status: Number.isInteger(r?.status) ? r.status : 500 });
         return { ok: false, status: 409, error: `Face ID passed, but it could not be done: ${a.error}` };

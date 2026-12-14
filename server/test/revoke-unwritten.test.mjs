@@ -8,13 +8,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { execFile } from 'node:child_process';
-import { chmod, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createChatStore } from '../lib/chat-store.mjs';
 import { createDeviceStore, cookieHeader, COOKIE_NAME, PAIR_COOKIE_NAME, revokeUnwrittenWords } from '../lib/chat-devices.mjs';
-import { createChatRoutes } from '../lib/chat-routes.mjs';
-import { createShortcutKeys, keyUnwrittenWords } from '../lib/shortcut-keys.mjs';
+import { createChatRoutes, createAdminRouter } from '../lib/chat-routes.mjs';
+import { createShortcutKeys, keyUnwrittenWords, KEY_ID_SHAPED_WORDS } from '../lib/shortcut-keys.mjs';
 import { createShortcutRoutes, createShortcutAdminRouter } from '../lib/shortcut-routes.mjs';
 import { chatEventLine, ALERTED_KINDS } from '../lib/chat-events.mjs';
 
@@ -64,8 +64,9 @@ async function setup(t) {
   await new Promise(r => env.srv.listen(0, '127.0.0.1', r));
   env.port = env.srv.address().port;
   const admin = createShortcutAdminRouter({ keys: env.keys, killed: () => false, onEvent });
+  const devAdmin = createAdminRouter({ devices: env.devices, onEvent });
   env.sock = join(dir, 'a.sock');
-  env.admin = createServer((req, res) => admin.handler(req, res));
+  env.admin = createServer((req, res) => (admin.owns(new URL(req.url, 'http://unix').pathname) ? admin.handler(req, res) : devAdmin(req, res)));
   await new Promise(r => env.admin.listen(env.sock, r));
   t.after(() => Promise.all([env.srv, env.admin].map(s => new Promise(r => { s.closeAllConnections(); s.close(r); }))));
   env.pairDevice = async name => {
@@ -140,17 +141,30 @@ test('a revoke left unwritten is not retried forever: any later write of the key
   await before.load();
   assert.notEqual(before.authenticate(`Bearer ${a.secret}`), null, 'holds for this run only');
   await env.open();
-  // Another key's revoke writes the whole list: Watch's revoke lands with it.
-  assert.equal((await env.keys.revoke('Phone', 'chat-pair on this machine')).ok, true);
+  // Another key's revoke writes the whole list: Watch's revoke lands with it, and is told
+  // (board 70cb9658), by who made it; Phone's own revoke is told once, as itself.
+  env.seen.length = 0;
+  assert.equal((await env.keys.revoke('Phone', 'the pad')).ok, true);
   assert.ok((await env.onFile(env.keysPath, a.id)).revokedAt > 0);
   assert.deepEqual([env.works(a), env.works(b)], [false, false]);
-  // Nothing is held now: a revoke of it is the plain 404.
+  assert.deepEqual(env.seen, [
+    { kind: 'shortcut-revoked', key: { id: a.id, name: 'Watch' }, by: 'chat-pair on this machine', landed: true },
+    { kind: 'shortcut-revoked', key: { id: b.id, name: 'Phone' }, by: 'the pad' }
+  ]);
+  assert.equal(chatEventLine(env.seen[0]), 'a Shortcut key was revoked: Watch (by chat-pair on this machine); written to the keys file with a later change: the revoke that had held for this run only is on file now');
+  // Nothing is held now: a revoke of it is the plain 404, and no write tells it again.
   assert.deepEqual(await env.keys.revoke('Watch', 'x'), { ok: false, status: 404, error: 'no such active Shortcut key' });
   // Two held keys of one name: the name is ambiguous, each id still tries its own write.
-  // A key named like another's id: the id is matched first, held or working.
+  // A key named like another's id (a row from before such names were refused at `mint`,
+  // board 70cb9658, edited in by hand here): the id is matched first, held or working.
   const c = await env.key('Twin');
   const d = await env.key('Twin');
-  const e = await env.key(c.id);
+  const e = await env.key('Third');
+  const rows = JSON.parse(await readFile(env.keysPath, 'utf8'));
+  rows.find(r => r.id === e.id).name = c.id;
+  await writeFile(env.keysPath, JSON.stringify(rows));
+  env.keys = env.makeKeys();
+  await env.keys.load();
   await env.shut();
   env.seen.length = 0;
   for (const k of [c, d, e]) assert.equal((await env.keys.revoke(k.id, 'x')).status, 507);
@@ -179,9 +193,45 @@ test('chat-pair shortcut-revoke prints the 507\'s words and exits 1; run again i
   await env.open();
   const done = await env.chatPair(['shortcut-revoke', key.id]);
   assert.equal(done.code, 0, done.stderr);
-  assert.equal(done.stdout.trim(), 'revoked: the Shortcut key Watch');
+  assert.equal(done.stdout.trim(), `revoked: the Shortcut key Watch (id ${key.id})`);
   const gone = await env.chatPair(['shortcut-revoke', 'Watch']);
   assert.deepEqual([gone.code, gone.stderr.trim()], [1, 'no such active Shortcut key']);
+});
+
+test('a new key may not be named like a key id, on the page or at the Mac; chat-pair\'s revoked line names the id it took', async t => {
+  // Ultron's 12-11 low on 91a71c3 (board 70cb9658): ids are matched first, so a revoke by a
+  // name that is another key's id took that other key, and nothing said which.
+  const env = await setup(t);
+  const pad = await env.pairDevice('the pad');
+  const watch = await env.key('Watch');
+  assert.equal(KEY_ID_SHAPED_WORDS, 'name must not look like a key id (16 letters or digits with no space); add a word to it');
+  for (const name of [watch.id, watch.id.toUpperCase(), ` ${watch.id} `, '0123456789abcdef', 'abcdefghijklmnop']) {
+    assert.deepEqual(await env.keys.mint(name, { by: 'x' }), { ok: false, status: 400, error: KEY_ID_SHAPED_WORDS }, name);
+  }
+  assert.equal(env.keys.waiting(), null, 'no code was made');
+  // The page's route says the same.
+  const page = await call({ port: env.port, method: 'POST', path: '/api/shortcut/keys', headers: pad.headers, body: { name: watch.id } });
+  assert.deepEqual([page.status, page.json], [400, { error: KEY_ID_SHAPED_WORDS }]);
+  // At the Mac: refused before anything is asked (no ask, no refusal of the socket's).
+  env.seen.length = 0;
+  const mac = await env.chatPair(['shortcut-code', watch.id]);
+  assert.deepEqual([mac.code, mac.stderr.trim()], [1, KEY_ID_SHAPED_WORDS]);
+  assert.deepEqual(env.seen, []);
+  // Near misses pass: a space, one fewer or more, punctuation.
+  for (const name of [`Watch ${watch.id.slice(0, 10)}`, '0123456789abcde', '0123456789abcdef0', '01234567-89abcdef']) {
+    const r = await env.keys.mint(name, { by: 'x' });
+    assert.equal(r.ok, true, `${name}: ${r.error}`);
+  }
+  // A key on file from before, named like Watch's id: chat-pair given that text revokes
+  // Watch (the id first), and its line says so by the id.
+  const old = await env.key('Old');
+  const rows = JSON.parse(await readFile(env.keysPath, 'utf8'));
+  rows.find(r => r.id === old.id).name = watch.id;
+  await writeFile(env.keysPath, JSON.stringify(rows));
+  await env.keys.load();
+  const out = await env.chatPair(['shortcut-revoke', watch.id]);
+  assert.deepEqual([out.code, out.stdout.trim()], [0, `revoked: the Shortcut key Watch (id ${watch.id})`]);
+  assert.deepEqual([env.works(watch), env.works(old)], [false, true]);
 });
 
 test('a key the sweep or a device revoke left unwritten can be revoked again by hand, which writes it', async t => {
@@ -248,10 +298,72 @@ test('a device revoke left unwritten lands with the next write of the device lis
   const r = await env.devices.revoke(pad.id, 'the phone');
   assert.deepEqual([r.ok, r.status, r.unwritten, r.device], [false, 507, true, { id: pad.id, name: 'the pad' }]);
   await env.open();
-  // Another write (the phone's approver mark) writes the whole list.
+  // Another write (the phone's approver mark) writes the whole list, and the revoke it
+  // carried is told (board 70cb9658): its alert had said it held for this run only.
+  env.seen.length = 0;
   assert.equal((await env.devices.setApprover(phone.id, true)).ok, true);
   assert.ok((await env.onFile(env.devicesPath, pad.id)).revokedAt > 0);
+  const told = env.seen.filter(e => e.kind === 'revoked');
+  assert.deepEqual(told, [{ kind: 'revoked', device: { id: pad.id, name: 'the pad' }, by: 'the phone', landed: true }]);
+  assert.equal(chatEventLine(told[0]), 'a chat device was revoked: the pad (written to the device list with a later change: the revoke that had held for this run only is on file now)');
   assert.deepEqual(await env.devices.revoke(pad.id, 'the phone'), { ok: false, status: 404, error: 'no such device' });
+  // Told once: the next write has nothing held.
+  env.seen.length = 0;
+  assert.equal((await env.devices.setApprover(phone.id, false)).ok, true);
+  assert.deepEqual(env.seen.filter(e => e.kind === 'revoked'), []);
+  // A held row that forget-revoked takes out is told by that call's own events, not as landed.
+  const spare = await env.pairDevice('the spare');
+  await env.shut();
+  assert.equal((await env.devices.revoke(spare.id, 'the phone')).status, 507);
+  await env.open();
+  env.seen.length = 0;
+  const gone = await env.devices.forgetRevoked([spare.id]);
+  assert.deepEqual(gone.forgotten.map(d => d.id), [spare.id]);
+  assert.deepEqual(env.seen.map(e => e.kind), ['device-forgotten', 'devices-forgotten']);
+  assert.equal(env.devices.list().some(d => d.id === spare.id), false);
+});
+
+test('a held revoke is marked in the lists, and chat-pair says so (--devices without --all, shortcuts)', async t => {
+  // Ultron's 12-11 low on 91a71c3 (board 70cb9658): after a reload the page had no way to
+  // know a revoke held for this run only, so it could not offer to try the write again.
+  const env = await setup(t);
+  const phone = await env.pairDevice('the phone');
+  const pad = await env.pairDevice('the pad');
+  const watch = await env.key('Watch');
+  const phoneKey = await env.key('Phone');
+  assert.deepEqual(env.devices.list().map(d => d.unwritten), [false, false]);
+  assert.deepEqual(env.keys.list().map(k => k.unwritten), [false, false]);
+  await env.shut();
+  assert.equal((await env.devices.revoke(pad.id, 'the phone')).status, 507);
+  assert.equal((await env.keys.revoke(watch.id, 'chat-pair on this machine')).status, 507);
+  assert.deepEqual(env.devices.list().map(d => [d.id, Boolean(d.revokedAt), d.unwritten]), [[phone.id, false, false], [pad.id, true, true]]);
+  assert.deepEqual(env.keys.list().map(k => [k.id, Boolean(k.revokedAt), k.unwritten]), [[watch.id, true, true], [phoneKey.id, false, false]]);
+  // The page's list (GET /api/devices) carries the mark too.
+  const listed = await call({ port: env.port, path: '/api/devices', headers: phone.headers });
+  assert.deepEqual(listed.json.devices.map(d => d.unwritten), [false, true]);
+  const keys = await call({ port: env.port, path: '/api/shortcut/keys', headers: phone.headers });
+  assert.deepEqual(keys.json.keys.map(k => k.unwritten), [true, false]);
+  // chat-pair shortcuts says it on the key's line.
+  const out = await env.chatPair(['shortcuts']);
+  assert.equal(out.code, 0, out.stderr);
+  const line = out.stdout.split('\n').find(l => l.startsWith(watch.id)) ?? '';
+  assert.ok(line.includes('  (revoked for this run only: the keys file could not be written, so a restart brings the key back; chat-pair shortcut-revoke <its id> tries the write once more)  made '), line);
+  // chat-pair --devices lists the held row without --all, and says it; a settled revoked
+  // row stays out of it and is counted.
+  const devs = await env.chatPair(['--devices']);
+  assert.equal(devs.code, 0, devs.stderr);
+  const held = devs.stdout.split('\n').find(l => l.startsWith(pad.id)) ?? '';
+  assert.ok(held.includes(', for this run only: the device list could not be written, so a restart pairs it again; Revoke again on a paired device\'s page tries the write once more)'), devs.stdout);
+  assert.ok(!devs.stdout.includes('not shown'), devs.stdout);
+  // The write lands: the marks go.
+  await env.open();
+  assert.equal((await env.devices.setApprover(phone.id, true)).ok, true);
+  assert.equal((await env.keys.revoke(phoneKey.id, 'x')).ok, true);
+  assert.deepEqual(env.devices.list().map(d => d.unwritten), [false, false]);
+  assert.deepEqual(env.keys.list().map(k => k.unwritten), [false, false]);
+  const settled = await env.chatPair(['--devices']);
+  assert.ok(!settled.stdout.includes(pad.id) && settled.stdout.includes('1 revoked row not shown'), settled.stdout);
+  assert.match((await env.chatPair(['shortcuts'])).stdout, /Watch {2}\(revoked\) {2}made /);
 });
 
 // server.mjs can't start in a test: the wiring is pinned in its source.

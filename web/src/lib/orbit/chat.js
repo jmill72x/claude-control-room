@@ -461,11 +461,18 @@ export const APPROVER_HOW = Object.freeze({
 // The Settings sheet's device list (board f590c8c1): revoked rows are left out unless
 // asked for (`showRevoked`), and counted, so the toggle can say how many. A revoked row
 // stays on file until `bin/chat-pair forget-revoked` takes it out at the Mac.
+// A revoke that holds for this run only (`unwritten`, board 70cb9658) is no settled row:
+// it is listed whatever the toggle says, not counted among the hidden, and offers Revoke
+// again (`isHeld`).
+export const isHeld = r => Boolean(r?.revokedAt) && r.unwritten === true;
 export function deviceRows(devices, showRevoked) {
   const list = Array.isArray(devices) ? devices.filter(d => d !== null && typeof d === 'object') : [];
-  const revoked = list.filter(d => Boolean(d.revokedAt)).length;
-  return { rows: showRevoked === true ? list : list.filter(d => !d.revokedAt), revoked };
+  const revoked = list.filter(d => Boolean(d.revokedAt) && !isHeld(d)).length;
+  return { rows: showRevoked === true ? list : list.filter(d => !d.revokedAt || isHeld(d)), revoked };
 }
+// A held device row's line, and the words a held key's line ends with.
+export const heldDeviceLine = (d, when = at => String(at)) => `revoked ${when(d?.revokedAt)} for this run only: the device list could not be written, so a restart pairs it again. Revoke again tries the write once more.`;
+export const HELD_KEY_WORDS = 'for this run only: the keys file could not be written, so a restart brings the key back. Revoke again tries the write once more.';
 export const revokedToggle = (count, shown) => `${shown ? 'Hide' : 'Show'} revoked (${count})`;
 export const REVOKED_FORGET_HINT = 'A revoked device can no longer read or answer anything. At the Mac, bin/chat-pair forget-revoked takes revoked rows out of the list.';
 
@@ -567,6 +574,7 @@ export const KEY_IDLE_DAYS = 30;
 const isTime = v => typeof v === 'number' && Number.isFinite(v) && v > 0;
 export function keyLine(k, when = at => String(at)) {
   if (!k) return '';
+  if (isHeld(k)) return `revoked ${when(k.revokedAt)} ${HELD_KEY_WORDS}`;
   if (k.revokedAt) return `revoked ${when(k.revokedAt)}`;
   if (k.expired === true) return `expired${isTime(k.expiresAt) ? ` ${when(k.expiresAt)}` : ''} after ${KEY_IDLE_DAYS} days without use · make a new key and run Jarvis Setup again`;
   const uses = Number.isInteger(k.uses) ? k.uses : 0;
@@ -590,13 +598,14 @@ export function codeState(made, data) {
   if (pairedSince(made.before, data?.keys, made.name)) return 'paired';
   return data?.waiting && data.waiting.name === made.name ? 'waiting' : 'gone';
 }
-// The keys to list: the ones that work, then the three that most recently stopped
+// The keys to list: the ones that work, then every revoke held for this run only (each
+// offers Revoke again: board 70cb9658), then the three that most recently stopped
 // (revoked or expired), newest first.
 const goneAt = k => (k.revokedAt ? k.revokedAt : isTime(k.expiresAt) ? k.expiresAt : 0);
 export function keyRows(keys) {
   const list = Array.isArray(keys) ? keys.filter(k => k && typeof k.id === 'string') : [];
-  const gone = list.filter(keyGone).sort((a, b) => goneAt(b) - goneAt(a)).slice(0, 3);
-  return [...list.filter(k => !keyGone(k)), ...gone];
+  const gone = list.filter(k => keyGone(k) && !isHeld(k)).sort((a, b) => goneAt(b) - goneAt(a)).slice(0, 3);
+  return [...list.filter(k => !keyGone(k)), ...list.filter(isHeld), ...gone];
 }
 
 // What a file goes up as: a `photo` (resized to a JPEG first), a `pdf` (sent as

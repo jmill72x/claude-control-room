@@ -137,7 +137,7 @@ test('a pairing whose name is id-shaped once NFKC folds it (full-width digits an
   assert.equal(ok.ok, true, ok.error);
 });
 
-test('lookalikes NFKC keeps apart, and an id with a combining mark, are refused: no name of exactly 16 letters or digits', async t => {
+test('lookalikes NFKC keeps apart, and an id with a combining mark, are refused: no name of exactly 16 letters, digits or symbols', async t => {
   // Ultron's 12-11 low on be51bdc (board 334dbd97): each of these got past as an id-shaped name.
   const s = await store(t);
   const ID = '0123456789abcdef';
@@ -155,11 +155,39 @@ test('lookalikes NFKC keeps apart, and an id with a combining mark, are refused:
     const r = await s.devices.start(name);
     assert.deepEqual([r.ok, r.status, r.error], [false, 400, ID_SHAPED_WORDS], JSON.stringify(name));
   }
-  assert.equal(ID_SHAPED_WORDS, 'name must not look like a device id (16 letters or digits with no space); add a word to it');
+  assert.equal(ID_SHAPED_WORDS, 'name must not look like a device id (16 letters, digits or symbols with no space); add a word to it');
   assert.equal(folded(`a${cp(0x338)}${cp(0xff41)}  b`), 'aa b');
   // What the page offers and names people give: a space, an apostrophe, fewer or more
   // letters, or a hyphen, and each one passes.
   const fine = ['iPhone', 'iPad', 'Mac', 'This device', `Sam${cp(0x2019)}s iPad`, "Sam's iPad", 'abcdefghijklmno', 'abcdefghijklmnopq', 'abcdefgh-ijklmnop', '0123456789 abcdef', `0123456789${cp(0x430)}bcde`, `Ren${cp(0xe9)}e${cp(0x2019)}s MacBook Pro`];
+  for (const name of fine) {
+    assert.equal(idShaped(name), false, JSON.stringify(name));
+    const r = await s.devices.start(name);
+    assert.equal(r.ok, true, `${JSON.stringify(name)}: ${r.error}`);
+    s.clock.t += 11 * 60e3; // past the pending code's 10 minutes
+  }
+});
+
+test('symbol lookalikes count too: an id with the music flat for b or the partial sign for d is refused', async t => {
+  // Ultron's 12-11 low on 91a71c3 (board 70cb9658): U+266D (a symbol, So) reads as b and
+  // U+2202 (Sm) as d, and neither is a letter, so the 16-letters-or-digits test let them by.
+  const s = await store(t);
+  const cases = [
+    `0123456789a${cp(0x266d)}cdef`,
+    `0123456789abc${cp(0x2202)}ef`,
+    `0123456789a${cp(0x266d)}c${cp(0x2202)}ef`,
+    `${cp(0x2202)}${cp(0x266d)}0123456789abcd`,
+    `0123456789abcde${cp(0x20ac)}`, // a currency sign (Sc)
+    `0123456789abcde${cp(0x2c2)}` // a modifier symbol (Sk)
+  ];
+  for (const name of cases) {
+    assert.equal(ID_SHAPED.test(name), false, 'not id-shaped as typed');
+    assert.equal(idShaped(name), true, JSON.stringify(name));
+    const r = await s.devices.start(name);
+    assert.deepEqual([r.ok, r.status, r.error], [false, 400, ID_SHAPED_WORDS], JSON.stringify(name));
+  }
+  // With a space, one fewer or one more, or a hyphen (punctuation, not a symbol), it passes.
+  const fine = [`0123456789a${cp(0x266d)}c def`, `0123456789a${cp(0x266d)}cde`, `0123456789a${cp(0x266d)}cdef0`, `01234567-89a${cp(0x266d)}cdef`, `iPad ${cp(0x266d)}`];
   for (const name of fine) {
     assert.equal(idShaped(name), false, JSON.stringify(name));
     const r = await s.devices.start(name);

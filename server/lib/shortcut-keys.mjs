@@ -44,7 +44,7 @@ import { readFile, writeFile, rename, unlink, copyFile, chmod, readdir } from 'n
 import { basename, dirname, join } from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
-import { newCode, cleanName, PAIR_CODE_TTL_MS, PAIR_ATTEMPTS } from './chat-devices.mjs';
+import { newCode, cleanName, idShaped, PAIR_CODE_TTL_MS, PAIR_ATTEMPTS } from './chat-devices.mjs';
 import { oneLine } from './chat-events.mjs';
 
 export const KEYS_MAX = 4;
@@ -59,6 +59,13 @@ export const KEY_NAME_MAX = 22;
 export const KEY_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,21}$/;
 export const isKeyName = v => typeof v === 'string' && KEY_NAME.test(v);
 export const KEY_NAME_WORDS = "name must be plain: letters, digits, spaces and . _ ' - only, 22 at most";
+// A key's id is 16 hex characters (`claim`'s randomBytes(8)), and a revoke takes an id or
+// a name, the id first. A key named like another key's id would make a revoke by that
+// name take the other key (Ultron's 12-11 low on 91a71c3, board 70cb9658), so a new code's
+// name may not look like an id, by the devices' rule (`idShaped`: 16 letters or digits
+// with no space; a key's name is plain ASCII, so its lookalikes don't arise). Keys on
+// file from before keep their names, and the revoke's id-first match still holds for them.
+export const KEY_ID_SHAPED_WORDS = 'name must not look like a key id (16 letters or digits with no space); add a word to it';
 // What a key whose stored name is not plain (a file edited by hand) is called.
 export const UNNAMED = 'unnamed key';
 export const KEY_PREFIX = 'jsk_';
@@ -160,8 +167,8 @@ export async function sweepAtStart({ keys, devices, log = console.log, logError 
 export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () => {}, log = console.log }) {
   let keys = [];
   let pending = null; // { code, name, createdAt, attempts, by, byId }: a code waiting for its Shortcut
-  // Ids of keys revoked in memory whose write failed (`writeRevokes`), until a write lands.
-  const unwritten = new Set();
+  // Keys revoked in memory whose write failed (`writeRevokes`), until a write lands: id -> who revoked it.
+  const unwritten = new Map();
   let queue = Promise.resolve();
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
 
@@ -211,12 +218,22 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
     return names.filter(n => n.startsWith(prefix) && /^\d+$/.test(n.slice(prefix.length)));
   }
   // Every write is the whole list, so one that lands puts every revoke held in memory
-  // (`unwritten`, below) on file.
-  const persist = async () => {
+  // (`unwritten`, below) on file. Each one is told (Ultron's 12-11 low on 91a71c3, board
+  // 70cb9658): its alert said it held for this run only, so the one that says it is on
+  // file must come too, whichever write took it (`landed`), save the keys whose caller
+  // reports them itself (`own`: the ids `writeRevokes` was given). `persist` takes no
+  // argument: `serial(persist)` hands it the queue's last answer.
+  const persist = () => save(null);
+  const save = async own => {
     await writeJson(path, keys);
     if (unwritten.size > 0) {
       log(`shortcut: the keys file was written; ${unwritten.size} revoke${unwritten.size === 1 ? '' : 's'} that had held for this run only ${unwritten.size === 1 ? 'is' : 'are'} on file now`);
+      const held = [...unwritten];
       unwritten.clear();
+      for (const [id, by] of held) {
+        const row = own?.has(id) ? null : keys.find(k => k.id === id);
+        if (row) onEvent({ kind: 'shortcut-revoked', key: { id: row.id, name: row.name }, by, landed: true });
+      }
     }
   };
   // A write nothing waits for (a use, a new address). A failed one is logged: a last
@@ -234,6 +251,7 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
     return serial(async () => {
       const clean = cleanKeyName(name);
       if (!clean) return { ok: false, status: 400, error: KEY_NAME_WORDS };
+      if (idShaped(clean)) return { ok: false, status: 400, error: KEY_ID_SHAPED_WORDS };
       if (active().length >= KEYS_MAX) return { ok: false, status: 409, error: `at most ${KEYS_MAX} Shortcut keys can be active; revoke one first` };
       pending = { code: newCode(), name: clean, createdAt: now(), attempts: 0, by, byId: typeof byId === 'string' ? byId : null };
       onEvent({ kind: 'shortcut-code-made', name: clean, by });
@@ -334,7 +352,10 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
       const open = typeof which === 'string' ? keys.filter(k => !k.revokedAt && (k.id === which || k.name === which)) : [];
       // The id first (found 12-11 with board 334dbd97): a working key named like another
       // key's id made that id ambiguous (409), so the other key could not be revoked by
-      // its id, from the page or chat-pair, while the named one was live.
+      // its id, from the page or chat-pair, while the named one was live. The other way
+      // round, a revoke by such a name takes the key whose id it is: so a new code's name
+      // may not look like an id (`mint`, board 70cb9658), and chat-pair prints the id of
+      // the key it revoked.
       const byId = open.filter(k => k.id === which);
       const first = byId.length > 0 ? byId : open.filter(k => !keyExpired(k, at));
       const named = first.length > 0 ? first : open;
@@ -392,8 +413,8 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
   // caller.
   async function writeRevokes(rows, by, { swept = true, retried = false } = {}) {
     let failed = null;
-    try { await persist(); } catch (err) { failed = err; }
-    if (failed) for (const row of rows) unwritten.add(row.id);
+    try { await save(new Set(rows.map(row => row.id))); } catch (err) { failed = err; }
+    if (failed) for (const row of rows) unwritten.set(row.id, by);
     for (const row of rows) onEvent({ kind: 'shortcut-revoked', key: { id: row.id, name: row.name }, by, ...(failed ? { unwritten: true, swept } : {}), ...(retried ? { retried: true } : {}) });
     if (failed) throw failed;
   }
@@ -425,13 +446,15 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
   // `madeBy` is the name of the device that made the key's code (or chat-pair's words).
   // `expiresAt` is when the key stops working unless it is used first (null once
   // revoked, or with no time on file), and `expired` whether that has passed, by this
-  // machine's clock.
+  // machine's clock. `unwritten`: a revoked key whose revoke holds for this run only
+  // (`writeRevokes`), so the page offers Revoke again and `chat-pair shortcuts` says so
+  // (Ultron's 12-11 low on 91a71c3, board 70cb9658).
   const list = () => {
     const at = now();
     return keys.map(k => ({
       id: k.id, name: k.name, createdAt: k.createdAt, lastUsedAt: k.lastUsedAt ?? null, uses: Number.isInteger(k.uses) ? k.uses : 0,
       revokedAt: k.revokedAt ?? null, madeBy: typeof k.madeBy === 'string' ? k.madeBy : null,
-      expiresAt: k.revokedAt ? null : keyExpiresAt(k), expired: !k.revokedAt && keyExpired(k, at)
+      expiresAt: k.revokedAt ? null : keyExpiresAt(k), expired: !k.revokedAt && keyExpired(k, at), unwritten: unwritten.has(k.id)
     }));
   };
 

@@ -10197,3 +10197,78 @@ environment (I never start claude), and the live `xcrun_db` growth after the res
 
 **Go-live:** one Control Room restart (Jeff's, through Vision: no plist change, no web
 build). Until then the running server keeps the shim.
+
+## 100. Ultron's five lows on §97: symbol lookalikes, key names like ids, held revokes on the page, a held revoke that lands later, the Face ID path's 507 (board 70cb9658; staged 2026-12-14 on `pepper/devlows3-fixes`, off main 37b3d1a; live with the next restart and web build)
+
+1. **A symbol that reads as a letter made an id-shaped name** (the music flat U+266D for a
+   b, the partial sign U+2202 for a d: symbols, not letters). `idShaped` in
+   `server/lib/chat-devices.mjs` now counts letters, digits and symbols of any script
+   (`[\p{L}\p{N}\p{S}]{16}` on the folded form), and the words say "16 letters, digits or
+   symbols with no space". A hyphen is punctuation, not a symbol, so a hyphenated 16 still
+   passes. **Known cost:** a name of 16 emoji with no space is refused.
+2. **A key named like another key's id made a revoke by that name take the other key**
+   (ids are matched first). A new code's name may not look like a key id (`mint` in
+   `server/lib/shortcut-keys.mjs`, the devices' `idShaped` rule; `KEY_ID_SHAPED_WORDS`),
+   and the admin socket's `shortcut-code` refuses one before it opens an ask, so no Face
+   ID is spent on a name `mint` would refuse. `chat-pair shortcut-revoke` now prints
+   `revoked: the Shortcut key <name> (id <id>)`. Keys on file from before keep their names.
+3. **A held revoke could not be retried from the page after a reload.** Both stores'
+   `list()` now carry `unwritten` (true while a revoke holds for this run only). The
+   Settings sheet lists a held device whatever "Show revoked" says (and leaves it out of
+   the hidden count) and a held key always (beside the three most recent gone ones), each
+   with its line ("revoked … for this run only: the device list could not be written, so
+   a restart pairs it again") and a **Revoke again** button that sends the same DELETE,
+   which tries the write again. A 507 on the page's own revoke reloads the list, so the
+   mark shows at once. `chat-pair --devices` lists a held row without `--all` and says it
+   on the row; `chat-pair shortcuts` says it on the key's line, with
+   `shortcut-revoke <its id>` as the way to try again (devices have no revoke at the Mac).
+4. **A held revoke that another write carried to the file was not told.** Both stores keep
+   who made each held revoke; any write of the file that lands now tells each one it
+   carried (`revoked` / `shortcut-revoked` with `landed: true`, alerted: "written to the
+   device list with a later change: the revoke that had held for this run only is on file
+   now"), except the one a retry is telling itself (`retried`, as before). A held device
+   row that `forget-revoked` took out is told by its own event, not this one. The device
+   wiring in `server.mjs` hears a second `revoked` for that device; its keys and passkey
+   were taken at the first, so nothing more happens.
+5. **The Face ID path said "could not be done" for a held revoke.** `handle` in
+   `server/lib/machine-asks.mjs` now passes a run's 507 with `unwritten` through: the ask
+   ends **done** (the device is revoked for the run) with the store's words as its error,
+   the `machine-ask-ended` line adds them ("was confirmed with Face ID (on iPhone):
+   revoked for this run only …"), and the confirming page gets 507 "Face ID passed:
+   revoked for this run only; the device list could not be written (…), so the device is
+   paired again after a restart: revoke it again to try the write once more". The card's
+   `askFailure` (`web/src/lib/orbit/machine-ask.js`) treats 507 as the card's end, like
+   409, so the chat says those words once the card is gone.
+
+**Files.** `server/lib/chat-devices.mjs`, `server/lib/shortcut-keys.mjs`,
+`server/lib/shortcut-routes.mjs`, `server/lib/machine-asks.mjs`,
+`server/lib/chat-events.mjs`, `bin/chat-pair`, `web/src/lib/orbit/chat.js`,
+`web/src/lib/orbit/machine-ask.js`, `web/src/orbit/Chat.jsx`, `README.md` (the devices
+route, "Approvers", "Shortcut keys"), this section. Tests: `server/test/revoke-unwritten.test.mjs`
+(2 new, 3 changed), `server/test/device-names-ids.test.mjs` (1 new, words),
+`server/test/passkey-asks.test.mjs` (1 new), `server/test/shortcuts.test.mjs` (the list's
+new field, the revoked line's id), `web/test/orbit-devices.test.js` (2 new),
+`web/test/orbit-machine-ask.test.js` (the 507 case).
+
+**Checked (2026-12-14).** Server 2,564 of 2,564 in local time, under `TZ=Asia/Tokyo` and
+under umask 077 (2,560 before: four new tests); web 463 of 463 in both zones (461 before);
+`oxlint` on the touched files: clean. 31 mutants plus two no-change baselines in a scratch
+copy, all 31 caught (each item's rule, the marks in both lists and both chat-pair lines,
+the page's rows and words, the landed events, their `by` and their once-only, and the
+Face ID path's state, status and words). The failed writes are real ones (the test's
+folder made read-only; for the Face ID test, a folder in the place of `devices.json`, so
+the passkeys file beside it still writes and the passkey is seen to go with the revoke,
+which §97 left unchecked). A scratch build (to a scratch folder; the live `web/dist`
+untouched) served by a scratch server with held revokes, in headless Chrome at 390 and
+1,024 px: the held device and key are listed with their lines and Revoke again, a settled
+revoked device stays under "Show revoked (1)", no sideways scroll; Revoke again while the
+folder is shut shows the 507's words and keeps the row; once it is open, Revoke again
+writes it and the row goes under "Show revoked (2)", the key's line settles, and both
+`retried` events go out. **Not checked:** Safari/WebKit (none on the mini), the Face ID
+card's 507 words on a real device, a real failed write on the live files, a real alert post.
+
+**Go-live (after C&P).** One Control Room restart with no agent runs going, and one web
+build (the Settings sheet's held rows and the card's 507). Either order is safe: the old
+page ignores `unwritten` (a held row stays hidden under "Show revoked", as today), and the
+new page on the old server sees no `unwritten` and shows what it shows now. To go back:
+revert, restart and build.

@@ -503,7 +503,7 @@ test('a key used from an address it has not used is reported, with the address i
   const onFile = JSON.parse(await readFile(env.keysPath, 'utf8'));
   assert.deepEqual(onFile[0].addrs, [ADDR, '100.64.0.99', '100.64.0.3', '100.64.0.4']);
   // What the page and the machine see of a key: no hash, no address.
-  assert.deepEqual(Object.keys(env.keys.list()[0]).sort(), ['createdAt', 'expired', 'expiresAt', 'id', 'lastUsedAt', 'madeBy', 'name', 'revokedAt', 'uses']);
+  assert.deepEqual(Object.keys(env.keys.list()[0]).sort(), ['createdAt', 'expired', 'expiresAt', 'id', 'lastUsedAt', 'madeBy', 'name', 'revokedAt', 'unwritten', 'uses']);
 });
 
 test('every Shortcut event kind is alerted and has words of its own', () => {
@@ -993,7 +993,7 @@ test('the page lists the keys and revokes one: a device cookie, never a hash or 
   const list = await call({ port: env.port, path: '/api/shortcut/keys', headers: asPad });
   assert.equal(list.status, 200);
   const id = env.keys.list()[0].id;
-  assert.deepEqual(list.json, { keys: [{ id, name: 'Phone', createdAt: AFTERNOON, lastUsedAt: AFTERNOON, uses: 1, revokedAt: null, madeBy: 'the test', expiresAt: AFTERNOON + KEY_IDLE_MS, expired: false }], waiting: null, off: false });
+  assert.deepEqual(list.json, { keys: [{ id, name: 'Phone', createdAt: AFTERNOON, lastUsedAt: AFTERNOON, uses: 1, revokedAt: null, madeBy: 'the test', expiresAt: AFTERNOON + KEY_IDLE_MS, expired: false, unwritten: false }], waiting: null, off: false });
   assert.ok(!list.text.includes(ADDR) && !/sha256|[a-f0-9]{64}/i.test(list.text));
   assert.equal(list.headers['cache-control'], 'no-store');
   const code = (await env.keys.mint('Waiting')).code;
@@ -1090,7 +1090,7 @@ test('the admin socket: no code from the machine alone, list the keys, revoke by
   const refused = await run(['shortcut-revoke', 'Nobody']);
   assert.deepEqual([refused.code, refused.stderr.trim()], [1, 'no such active Shortcut key']);
   const gone = await run(['shortcut-revoke', 'Phone']);
-  assert.deepEqual([gone.code, gone.stdout.trim()], [0, 'revoked: the Shortcut key Phone']);
+  assert.deepEqual([gone.code, gone.stdout.trim()], [0, `revoked: the Shortcut key Phone (id ${env.keys.list().find(k => k.name === 'Phone').id})`]);
   assert.equal(env.keys.authenticate(`Bearer ${got.json.key}`), null);
   assert.match((await run(['shortcuts'])).stdout, /Phone {2}\(revoked\)/);
   assert.equal((await run(['shortcut-code'])).code, 2, 'usage');
@@ -1111,7 +1111,7 @@ test('the admin socket: no code from the machine alone, list the keys, revoke by
   const idle = (await run(['shortcuts'])).stdout.split('\n').find(l => l.includes('Idle')) ?? '';
   assert.equal(idle.replace(/^[a-f0-9]{16}/, 'ID'), `ID  Idle  (expired)  made ${new Date(AFTERNOON).toISOString()}  used never  0 uses`);
   const dead = await run(['shortcut-revoke', 'Idle']);
-  assert.deepEqual([dead.code, dead.stdout.trim()], [0, 'revoked: the Shortcut key Idle']);
+  assert.deepEqual([dead.code, dead.stdout.trim()], [0, `revoked: the Shortcut key Idle (id ${env.keys.list().find(k => k.name === 'Idle').id})`]);
   assert.match((await run(['shortcuts'])).stdout, /Idle {2}\(revoked\)/);
   assert.deepEqual([(await run(['shortcut-revoke', 'Idle'])).code, env.keys.list().filter(k => k.name === 'Idle').length], [1, 1], 'once');
 });

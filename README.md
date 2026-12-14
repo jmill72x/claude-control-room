@@ -1845,7 +1845,11 @@ drops a verdict for a request that is no longer open.
   for the run, streams, keys and passkey included, is alerted with "the device list could
   not be written, so this holds for this run only", answers 507 "revoked for this run
   only …", and a revoke of it again tries the write again until any write of the list
-  lands; board 334dbd97), the messages
+  lands; board 334dbd97; until then the list marks the row `unwritten`, the Settings sheet
+  lists it whatever "Show revoked" says, with Revoke again, and `chat-pair --devices`
+  says it; a later write that carries it is alerted too, "written to the device list with
+  a later change"; and the last holder's revoke confirmed with Face ID answers that same
+  507, "Face ID passed: revoked for this run only …"; board 70cb9658), the messages
   (`GET`/`POST /api/chat/messages`, 8,000 characters, `clientId` dedup first, then the
   late-send rule below), uploads (`POST
   /api/chat/attachments` with the raw bytes of a png, jpeg, webp or heic photo or a PDF,
@@ -2857,9 +2861,10 @@ approver mark may Allow. The mark is set only on the Serve host, over the admin 
 `bin/chat-pair approver <device id or "name"> on|off` (`--devices` shows both); each change
 is alerted, and a revoke clears it. An id is matched first, and a name only when no active
 device has that id; a pairing whose name looks like an id (16 hex characters; and, once
-NFKC folds it and its combining marks are taken out, exactly 16 letters or digits of any
-script with no space or punctuation, which catches full-width digits, a Cyrillic letter
-in place of a Latin one and a mark after an id; board 334dbd97) is refused at its start, and so is
+NFKC folds it and its combining marks are taken out, exactly 16 letters, digits or
+symbols of any script with no space or punctuation, which catches full-width digits, a
+Cyrillic letter in place of a Latin one, a mark after an id, and a symbol that reads as
+a letter, such as the music flat for a b; boards 334dbd97, 70cb9658) is refused at its start, and so is
 one that holds a character that shows as nothing or as something else (a zero-width
 space, a word joiner, the braille blank: the cards' set, `lib/hidden-chars.mjs`; an
 emoji written with its hidden joiner or variation selector too), so a name can never
@@ -3409,7 +3414,10 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
   plain one first). A message's `device` is the name plus the mark below, and the store
   cuts `device` at 40 UTF-16 units, so a 22-unit name can never push the mark out; no
   brackets or commas, so a name can't imitate it. A name read back from a file edited by
-  hand that is not plain is sent as `unnamed key`.
+  hand that is not plain is sent as `unnamed key`. A new key's name may not look like a
+  key id either (16 letters or digits with no space; board 70cb9658): a revoke takes an
+  id first, so a key named like another's id would make a revoke by that name take the
+  other key. `chat-pair shortcut-revoke` prints the id of the key it revoked.
 - **A key remembers the device whose code made it** (`madeBy`, shown on the page; the
   device's id stays on the server). Revoking that device revokes every key it made that
   is not revoked yet (expired ones too) and drops a code of its that is still waiting,
@@ -3430,7 +3438,10 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
   written …", which the page and `chat-pair` show. Until a write of the keys file lands
   (any write: it is the whole list), a revoke of that key by its id or name tries the
   write again instead of answering "no such active Shortcut key" (board 334dbd97). A
-  device's revoke whose own write failed says the same of its keys. When the device list can't be trusted
+  device's revoke whose own write failed says the same of its keys. Meanwhile the key's
+  row is marked `unwritten`: the page lists it with Revoke again, `chat-pair shortcuts`
+  says it on its line, and a later write of the file that carries it is alerted, "written
+  to the keys file with a later change" (board 70cb9658). When the device list can't be trusted
   (its file broken, or gone with pairing closed), no active device is known, so the
   sweep revokes nothing and the line says so: it never takes a key whose maker may be
   active.

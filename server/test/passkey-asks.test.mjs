@@ -25,7 +25,7 @@ import { createMachineAsks, namedEndFrom, readNamedEnd, writeNamedEnd, ASK_TTL_M
 import { createAgentStop } from '../lib/agent-stop.mjs';
 import { createChatRoutes, createAdminRouter, ADMIN_NO_ASKS } from '../lib/chat-routes.mjs';
 import { chatEventLine, machineAskWords } from '../lib/chat-events.mjs';
-import { createDeviceStore, PAIR_COOKIE_NAME } from '../lib/chat-devices.mjs';
+import { createDeviceStore, PAIR_COOKIE_NAME, revokeUnwrittenWords } from '../lib/chat-devices.mjs';
 
 const LOGIN = 'owner@example.test';
 const OWNER = { ...PAGE, 'tailscale-user-login': LOGIN };
@@ -560,6 +560,46 @@ test('a page\'s revoke: any device at once while another holder stays (a lost on
     assert.deepEqual(env.last('revoked'), { kind: 'revoked', device: { id: phone.id, name: 'iPhone' }, by: 'Watch, with Face ID on iPhone' });
     assert.equal((await env.get('/api/chat/status', phone.cookie)).status, 401);
     assert.equal(env.stepUp.has(phone.id), false);
+  } finally { await env.close(); }
+});
+
+test('the last holder\'s revoke confirmed with Face ID whose write fails: the 507 and its words, not "could not be done"; revoked for the run, its passkey gone', async () => {
+  // Ultron's 12-11 low on 91a71c3 (board 70cb9658): the store's 507 (lib/chat-devices.mjs,
+  // revoke) came out of the Face ID path as a 409 saying it could not be done, though the
+  // device was revoked for the run.
+  const env = await setup({ wired: true });
+  try {
+    const phone = await env.holder('iPhone');
+    const watch = await env.pair('Watch');
+    const r = await env.revoke(watch, phone.id);
+    assert.equal(r.status, 202, r.text);
+    // The device list's file can no longer be replaced (a folder in its place), while the
+    // passkeys file beside it still can.
+    const devicesFile = join(env.dir, 'devices.json');
+    await rm(devicesFile);
+    await mkdir(devicesFile);
+    const done = await env.confirm(phone, r.json.ask.id);
+    assert.equal(done.status, 507, done.text);
+    assert.equal(done.json.error, `Face ID passed: ${revokeUnwrittenWords({ code: 'EISDIR' })}`);
+    assert.ok(!done.json.error.includes('could not be done'));
+    // Revoked for the run: inactive, its cookie dead, its passkey gone with it (the device
+    // event's wiring), marked unwritten in the list, and the event says so.
+    assert.deepEqual(env.active(), ['Watch']);
+    assert.equal((await env.get('/api/chat/status', phone.cookie)).status, 401);
+    assert.equal(env.stepUp.has(phone.id), false);
+    assert.equal(env.devices.list().find(d => d.id === phone.id).unwritten, true);
+    assert.deepEqual(env.last('revoked'), { kind: 'revoked', device: { id: phone.id, name: 'iPhone' }, by: 'Watch, with Face ID on iPhone', unwritten: true });
+    // The ask ended done, with the store's words: the log line and the late answer say so.
+    const ended = env.last('machine-ask-ended');
+    assert.deepEqual([ended.outcome, ended.by, ended.error], ['done', 'iPhone', revokeUnwrittenWords({ code: 'EISDIR' })]);
+    assert.equal(chatEventLine(ended), `the ask from Watch's page to ${machineAskWords(ended)} was confirmed with Face ID (on iPhone): ${revokeUnwrittenWords({ code: 'EISDIR' })}`);
+    assert.equal(env.asks.view(), null);
+    // Revoke again from the page: the write is tried again at once (no holder is left to ask).
+    await rm(devicesFile, { recursive: true });
+    const again = await env.revoke(watch, phone.id);
+    assert.deepEqual([again.status, again.json], [200, { ok: true }]);
+    assert.equal(env.devices.list().find(d => d.id === phone.id).unwritten, false);
+    assert.ok(JSON.parse(await readFile(devicesFile, 'utf8')).find(d => d.id === phone.id).revokedAt > 0);
   } finally { await env.close(); }
 });
 

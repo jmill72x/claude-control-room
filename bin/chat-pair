@@ -9,7 +9,9 @@
 //                                             another device)
 //   bin/chat-pair --devices [--all]           list the paired devices; --all lists the
 //                                             revoked rows too (left out by default,
-//                                             with a count of them). Each line starts
+//                                             with a count of them; a revoke that holds
+//                                             for this run only, its write failed, is
+//                                             listed and said all the same). Each line starts
 //                                             with the device's id: to name a device
 //                                             to `approver`, copy that first column,
 //                                             never the name (a name can look like
@@ -63,8 +65,10 @@
 //                                             typed back (any process of this user
 //                                             can reach the admin socket, so a person
 //                                             must read what is confirmed)
-//   bin/chat-pair shortcuts                   list the Shortcut keys
-//   bin/chat-pair shortcut-revoke <key>       revoke a Shortcut key, by its name or id
+//   bin/chat-pair shortcuts                   list the Shortcut keys (a revoke that holds
+//                                             for this run only is said on its line)
+//   bin/chat-pair shortcut-revoke <key>       revoke a Shortcut key, by its id or name
+//                                             (an id first); prints the id it revoked
 //
 // Talks to the Control Room over its admin socket (JARVIS_OS_ADMIN_SOCKET, default
 // ~/.local/state/jarvis-os/admin.sock, 0600). Exit 0 on success, 1 on a refusal, 2
@@ -280,7 +284,13 @@ function namedWords(named) {
 // shows the same, so two devices of one name are told apart).
 // One device row, as `--devices` and `forget-revoked` list it.
 const isoOf = at => (Number.isFinite(at) ? new Date(at).toISOString() : 'unknown');
-const deviceLine = d => `${plain(d.id)}  ${plain(d.name)}${d.revokedAt ? `  (revoked ${isoOf(d.revokedAt)})` : ''}${d.approver ? '  (approver)' : ''}  paired ${isoOf(d.createdAt)}  seen ${d.lastSeenAt ? isoOf(d.lastSeenAt) : 'never'}`;
+// A revoke that holds for this run only (`unwritten`: its file could not be written) is
+// said on its row, with how to try the write again (Ultron's 12-11 low on 91a71c3, board
+// 70cb9658); `--devices` lists such a row without --all.
+const HELD_DEVICE = 'for this run only: the device list could not be written, so a restart pairs it again; Revoke again on a paired device\'s page tries the write once more';
+const HELD_KEY = 'revoked for this run only: the keys file could not be written, so a restart brings the key back; chat-pair shortcut-revoke <its id> tries the write once more';
+const isHeld = d => Boolean(d?.revokedAt) && d.unwritten === true;
+const deviceLine = d => `${plain(d.id)}  ${plain(d.name)}${d.revokedAt ? `  (revoked ${isoOf(d.revokedAt)}${isHeld(d) ? `, ${HELD_DEVICE}` : ''})` : ''}${d.approver ? '  (approver)' : ''}  paired ${isoOf(d.createdAt)}  seen ${d.lastSeenAt ? isoOf(d.lastSeenAt) : 'never'}`;
 const deviceWords = d => `"${plain(d?.name ?? '?')}"${typeof d?.id === 'string' && /^[0-9a-f]{6,16}$/.test(d.id) ? ` (id ${d.id.slice(0, 6)}…)` : ''}`;
 async function waitForAsk(body, what) {
   const { ask, ticket } = body;
@@ -308,7 +318,7 @@ try {
     if (status !== 200) { console.error(plain(body.error ?? `HTTP ${status}`)); process.exit(1); }
     // Revoked rows are left out unless --all asks for them (board f590c8c1): said by count.
     const all = process.argv[3] === '--all';
-    const shown = all ? body.devices : body.devices.filter(d => !d.revokedAt);
+    const shown = all ? body.devices : body.devices.filter(d => !d.revokedAt || isHeld(d));
     const hidden = body.devices.length - shown.length;
     for (const d of shown) console.log(deviceLine(d));
     if (shown.length === 0) console.log(body.devices.length === 0 || all ? 'no devices' : 'no active devices');
@@ -346,7 +356,9 @@ try {
     // A key unused for 30 days expires (server/lib/shortcut-keys.mjs): a live key's line ends
     // with when. A revoked key comes with no `expiresAt`.
     const iso = at => (Number.isFinite(at) ? new Date(at).toISOString() : 'unknown');
-    for (const k of body.keys) console.log(`${plain(k.id)}  ${plain(k.name)}${k.revokedAt ? '  (revoked)' : k.expired ? '  (expired)' : ''}  made ${iso(k.createdAt)}  used ${k.lastUsedAt ? iso(k.lastUsedAt) : 'never'}  ${k.uses} use${k.uses === 1 ? '' : 's'}${k.expired || !Number.isFinite(k.expiresAt) ? '' : `  expires ${iso(k.expiresAt)} if unused`}`);
+    // A revoke that holds for this run only (`unwritten`: the keys file could not be
+    // written) is said, with how to try the write again (board 70cb9658).
+    for (const k of body.keys) console.log(`${plain(k.id)}  ${plain(k.name)}${k.revokedAt ? (k.unwritten === true ? `  (${HELD_KEY})` : '  (revoked)') : k.expired ? '  (expired)' : ''}  made ${iso(k.createdAt)}  used ${k.lastUsedAt ? iso(k.lastUsedAt) : 'never'}  ${k.uses} use${k.uses === 1 ? '' : 's'}${k.expired || !Number.isFinite(k.expiresAt) ? '' : `  expires ${iso(k.expiresAt)} if unused`}`);
     if (body.keys.length === 0) console.log('no Shortcut keys');
     if (body.waiting) console.log(`a code is waiting for its Shortcut (${plain(body.waiting.name)}) until ${new Date(body.waiting.expiresAt).toISOString()}`);
   } else if (arg === 'shortcut-code') {
@@ -359,7 +371,9 @@ try {
   } else if (arg === 'shortcut-revoke') {
     const { status, body } = await call('POST', '/admin/shortcut/revoke', { key: process.argv[3] });
     if (status !== 200) { console.error(status === 404 && body.error === 'not found' ? 'Shortcut keys are off on this server (config chat.shortcuts)' : plain(body.error ?? `HTTP ${status}`)); process.exit(1); }
-    console.log(`revoked: the Shortcut key ${plain(body.key.name)}`);
+    // The id too (board 70cb9658): a name typed here that is another key's id revokes that
+    // key (ids are matched first), and the line shows which one went.
+    console.log(`revoked: the Shortcut key ${plain(body.key.name)} (id ${plain(body.key.id)})`);
   } else if (arg === 'passkey') {
     const seen = await call('GET', '/admin/passkey');
     if (seen.status !== 200) { console.error(seen.status === 404 ? 'this server has no Face ID for stops (an older build)' : plain(seen.body.error ?? `HTTP ${seen.status}`)); process.exit(1); }

@@ -129,8 +129,9 @@ export function chatEventLine(event) {
     'pairing-approved': `a chat pairing was approved by ${event.by}`,
     paired: `a device was paired with the chat: ${event.device?.name ?? '?'} (by ${event.by})`,
     // `unwritten`: the device list could not be written (lib/chat-devices.mjs, revoke);
-    // `retried`: a revoke held that way, written on a later try.
-    revoked: `a chat device was revoked: ${event.device?.name ?? '?'}${event.unwritten === true ? '; the device list could not be written, so this holds for this run only, and the device is paired again after a restart unless the revoke is made again' : event.retried === true ? ' (written to the device list on a second try)' : ''}`,
+    // `retried`: a revoke held that way, written on a later try; `landed`: written by
+    // another write of the list (board 70cb9658).
+    revoked: `a chat device was revoked: ${event.device?.name ?? '?'}${event.unwritten === true ? '; the device list could not be written, so this holds for this run only, and the device is paired again after a restart unless the revoke is made again' : event.retried === true ? ' (written to the device list on a second try)' : event.landed === true ? ' (written to the device list with a later change: the revoke that had held for this run only is on file now)' : ''}`,
     'pairing-failed': 'a chat pairing failed on three wrong codes',
     'permission-opened': `the lead asked for a permission (${event.tool ?? 'a tool'})`,
     verdict: `a permission was ${event.behavior} from ${event.device ?? 'a device'} (${event.tool ?? 'a tool'})`,
@@ -160,10 +161,12 @@ export function chatEventLine(event) {
     'shortcut-paired': `a Shortcut key was made: ${event.key?.name ?? '?'} (its code came from ${event.by ?? '?'}); it can send messages as the owner, and nothing else`,
     // `unwritten`: the keys file could not be written (lib/shortcut-keys.mjs, writeRevokes);
     // `swept: false` when no start's sweep would revoke it again (one key's revoke, or a
-    // device revoke that was not written either); `retried`: written on a later try.
+    // device revoke that was not written either); `retried`: written on a later try;
+    // `landed`: written by another write of the file (board 70cb9658).
     'shortcut-revoked': `a Shortcut key was revoked: ${event.key?.name ?? '?'} (by ${event.by ?? '?'})${event.unwritten === true
       ? `; the keys file could not be written, so this holds for this run only, ${event.swept === false ? 'and the key works again after a restart unless the revoke is made again' : 'and the next start\'s sweep revokes it again'}`
-      : event.retried === true ? '; written to the keys file on a second try' : ''}`,
+      : event.retried === true ? '; written to the keys file on a second try'
+        : event.landed === true ? '; written to the keys file with a later change: the revoke that had held for this run only is on file now' : ''}`,
     'shortcut-pairing-failed': `a Shortcut pairing failed on three wrong codes (the code came from ${event.by ?? '?'})`,
     // The address itself is in the service log (lib/shortcut-keys.mjs writes that line): never in a push.
     'shortcut-new-address': `the Shortcut key ${event.key?.name ?? '?'} was used from an address it had not used before`,
@@ -193,7 +196,7 @@ export function chatEventLine(event) {
     'recover-done': `the Jarvis restart asked from ${event.device ?? 'a device'} ended: ${event.verdict === 'ok' || event.verdict === 'degraded' ? 'OK' : event.verdict === 'unknown' ? 'no verdict' : 'NOT OK'}. Its last line: ${event.line ?? '(none)'}`,
     // The Mac's admin socket (chat-pair, or any process of this user), or a paired device's page: an ask waits for Face ID on an approver device.
     'machine-ask': `${askerWords(event)} asked to ${machineAskWords(event)}; nothing happens unless an approver device confirms it with Face ID in the next 5 minutes. ${event.from ? 'If you did not just do that there' : 'If nobody just ran chat-pair'}, refuse the card`,
-    'machine-ask-ended': `${event.from ? `the ask from ${event.from}'s page` : 'this Mac\'s ask'} to ${machineAskWords(event)} ${ASK_OUTCOMES[event.outcome] ?? 'ended'}${event.by ? ` (on ${event.by})` : ''}${event.outcome === 'failed' && event.error ? `: ${event.error}` : ''}`,
+    'machine-ask-ended': `${event.from ? `the ask from ${event.from}'s page` : 'this Mac\'s ask'} to ${machineAskWords(event)} ${ASK_OUTCOMES[event.outcome] ?? 'ended'}${event.by ? ` (on ${event.by})` : ''}${(event.outcome === 'failed' || event.outcome === 'done') && event.error ? `: ${event.error}` : ''}`,
     // Capped (lib/chat-alert-limit.mjs): a loop of these is how a process trying the socket would show.
     'machine-refused': `this Mac (chat-pair on its admin socket) ${MACHINE_REFUSED[event.what] ?? MACHINE_REFUSED['shortcut-code']}`,
     'heal-tap': `a ${event.card === 'restart-due' ? 'restart' : 'missed-run'} card was answered from ${event.device ?? 'a device'}: ${HEAL_TAP_WORDS[event.action] ?? 'an action'} (${event.name ?? 'a job'})`,

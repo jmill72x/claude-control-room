@@ -18,7 +18,7 @@ import {
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho,
   isPhotoType, fileWord, viaWords, routineWord, unsentWords, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine, staleAskLine,
-  deviceRows, revokedToggle, REVOKED_FORGET_HINT
+  deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine
 } from '../lib/orbit/chat.js';
 import { RunbookLink } from './Runbook.jsx';
 import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
@@ -757,7 +757,11 @@ function SettingsSheet({ chat, now, onClose }) {
       // Revoking this device ends the session: the pairing screen replaces the
       // sheet, and the list would only answer 401 now.
       if (id !== chat.device?.id) load();
-    } catch (err) { setError(String(err?.message ?? err)); }
+    } catch (err) {
+      setError(String(err?.message ?? err));
+      // A 507 is revoked for this run only: the list shows the row so, with Revoke again (board 70cb9658).
+      if (err?.status === 507) { setConfirm(null); if (id !== chat.device?.id) chat.devices().then(setDevices).catch(() => {}); }
+    }
   };
   const approve = async e => {
     e.preventDefault();
@@ -782,8 +786,10 @@ function SettingsSheet({ chat, now, onClose }) {
               <li key={d.id} className={`o-chat-device${d.revokedAt ? ' o-chat-device-revoked' : ''}`}>
                 <div className="o-chat-device-main">
                   <span className="o-chat-device-name">{d.name}{chat.device?.id === d.id && <span className="o-chat-this">this device</span>}{!d.revokedAt && d.push && <span className="o-chat-this">notifications</span>}</span>
-                  <span className="o-chat-sub">{d.revokedAt ? `revoked ${when(d.revokedAt)}` : `paired ${when(d.createdAt)} · seen ${when(d.lastSeenAt)}`}</span>
+                  <span className="o-chat-sub">{isHeld(d) ? heldDeviceLine(d, when) : d.revokedAt ? `revoked ${when(d.revokedAt)}` : `paired ${when(d.createdAt)} · seen ${when(d.lastSeenAt)}`}</span>
                 </div>
+                {/* A revoke that holds for this run only: its write is tried again (board 70cb9658). */}
+                {isHeld(d) && <button type="button" className="o-cbtn o-cbtn-small" aria-label={`Revoke ${d.name} again`} onClick={() => revoke(d.id)}>Revoke again</button>}
                 {!d.revokedAt && (confirm === d.id
                   ? <span className="o-chat-device-actions"><button type="button" className="o-cbtn o-cbtn-deny o-cbtn-small" onClick={() => revoke(d.id)}>Confirm revoke</button><button type="button" className="o-cbtn o-cbtn-small" onClick={() => setConfirm(null)}>Keep</button></span>
                   : <button type="button" className="o-cbtn o-cbtn-small" onClick={() => setConfirm(d.id)}>Revoke</button>)}
@@ -851,7 +857,11 @@ function ShortcutKeys({ chat, when }) {
   };
   const revoke = async id => {
     setError(null);
-    try { await chat.revokeShortcutKey(id); setConfirm(null); setMade(null); load(); } catch (err) { setError(String(err?.message ?? err)); }
+    try { await chat.revokeShortcutKey(id); setConfirm(null); setMade(null); load(); } catch (err) {
+      setError(String(err?.message ?? err));
+      // A 507 is revoked for this run only: the list shows the key so, with Revoke again (board 70cb9658).
+      if (err?.status === 507) { setConfirm(null); chat.shortcutKeys().then(setData).catch(() => {}); }
+    }
   };
   const rows = keyRows(data.keys);
   return (
@@ -865,6 +875,7 @@ function ShortcutKeys({ chat, when }) {
               <span className="o-chat-device-name">{k.name}</span>
               <span className="o-chat-sub">{keyLine(k, when)}</span>
             </div>
+            {isHeld(k) && <button type="button" className="o-cbtn o-cbtn-small" aria-label={`Revoke the Shortcut key ${k.name} again`} onClick={() => revoke(k.id)}>Revoke again</button>}
             {!k.revokedAt && (confirm === k.id
               ? <span className="o-chat-device-actions"><button type="button" className="o-cbtn o-cbtn-deny o-cbtn-small" onClick={() => revoke(k.id)}>Confirm revoke</button><button type="button" className="o-cbtn o-cbtn-small" onClick={() => setConfirm(null)}>Keep</button></span>
               : <button type="button" className="o-cbtn o-cbtn-small" aria-label={`Revoke the Shortcut key ${k.name}`} onClick={() => setConfirm(k.id)}>Revoke</button>)}

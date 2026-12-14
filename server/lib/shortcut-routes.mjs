@@ -85,7 +85,8 @@ import { json, readBody, guardWrite, guardDelete, HttpError } from '../routes.mj
 import { isClientId, sniffType, MAX_PAGE_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
 import { formBoundary, parseMultipart, mediaType, MultipartError } from './multipart.mjs';
 import { PRESENCE_EVENTS } from './events.mjs';
-import { proxyAddress, readBearer, cleanKeyName, KEY_IDLE_DAYS, KEY_NAME_WORDS } from './shortcut-keys.mjs';
+import { proxyAddress, readBearer, cleanKeyName, KEY_IDLE_DAYS, KEY_NAME_WORDS, KEY_ID_SHAPED_WORDS } from './shortcut-keys.mjs';
+import { idShaped } from './chat-devices.mjs';
 import { NO_HOLDER, askFields } from './machine-asks.mjs';
 import { oneLine } from './chat-events.mjs';
 import { isHiddenCodePoint } from './hidden-chars.mjs';
@@ -970,6 +971,8 @@ export function createShortcutAdminRouter({ keys, killed = () => false, asks = n
         // The name as the key will carry it, checked before anyone is asked.
         const name = cleanKeyName(isObject(body) ? body.name : null);
         if (!name) throw new HttpError(400, KEY_NAME_WORDS);
+        // Refused before anyone is asked, as `mint` would refuse it after Face ID (board 70cb9658).
+        if (idShaped(name)) throw new HttpError(400, KEY_ID_SHAPED_WORDS);
         // The kill file is read again once Face ID has passed: it may have come since.
         const run = async ({ by }) => (killed()
           ? { ok: false, status: 503, error: 'Shortcut keys are switched off on the server (remove the kill file first)' }

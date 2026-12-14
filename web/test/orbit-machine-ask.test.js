@@ -338,6 +338,10 @@ test('an answer that came after its card ended is said in the chat once the card
   assert.deepEqual(failed, { id: ID, late: false, how: 'confirm', text: 'Face ID passed, but it could not be done: that device is not paired' });
   assert.equal(askLostWords(failed), 'Face ID passed, but it could not be done: that device is not paired.');
   assert.equal(askLostWords(askFailure(ID, 'confirm', gone('could not be done', 409))), 'Could not be done.');
+  // Face ID passed and it holds for this run only (507, board 70cb9658): the card went too, and the chat says the server's words.
+  const held = askFailure(ID, 'confirm', gone('Face ID passed: revoked for this run only; the device list could not be written (EACCES), so the device is paired again after a restart: revoke it again to try the write once more', 507));
+  assert.deepEqual([held.late, held.how], [false, 'confirm']);
+  assert.equal(askLostWords(held), 'Face ID passed: revoked for this run only; the device list could not be written (EACCES), so the device is paired again after a restart: revoke it again to try the write once more.');
   // While that card is still on the page it says so itself; another card being there changes nothing.
   assert.equal(askLostWords(late, ID), null);
   assert.equal(askLostWords(late, 'ffffffffffffffff'), 'Your Confirm came too late: that card was refused on Mac.');

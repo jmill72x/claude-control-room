@@ -76,14 +76,16 @@ const NAME_UNSAFE = new RegExp(`[\\p{Cc}${String.fromCodePoint(0x202a)}-${String
 // (the Cyrillic U+0430 for a Latin a), and an id with a combining mark after a character
 // (U+0345, U+0338), are caught by a wider test (Ultron's 12-11 low on be51bdc, board
 // 334dbd97): the name's NFKC form with every combining mark taken out (`folded`) may not
-// be exactly 16 letters or digits of any script, with no space or punctuation. A real
+// be exactly 16 letters, digits or symbols of any script, with no space or punctuation.
+// Symbols count too (Ultron's 12-11 low on 91a71c3, board 70cb9658): the music flat
+// U+266D reads as a b and the partial sign U+2202 as a d, and neither is a letter. A real
 // device's name has a space or an apostrophe ("This device", "Sam's iPad") or is short
 // ("iPhone"), so only a name of one 16-character word is refused that was not before.
 // Typed ids are still matched byte for byte, and chat-pair's help says to copy the id
 // column of `--devices`, never a name.
 export const ID_SHAPED = /^[0-9a-f]{16}$/i;
-const ID_LOOKALIKE = /^[\p{L}\p{N}]{16}$/u;
-export const ID_SHAPED_WORDS = 'name must not look like a device id (16 letters or digits with no space); add a word to it';
+const ID_LOOKALIKE = /^[\p{L}\p{N}\p{S}]{16}$/u;
+export const ID_SHAPED_WORDS = 'name must not look like a device id (16 letters, digits or symbols with no space); add a word to it';
 // NFKD, the marks out, then NFC: NFKC's form, but with a mark that NFKC would leave or
 // fold into its letter taken out first.
 export const folded = s => s.normalize('NFKD').replace(/\p{M}/gu, '').normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -146,7 +148,7 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   let devices = [];
   let file = { state: 'absent' }; // what the last load found at the path: 'read', 'absent' or 'broken' (readRows)
   let pending = null; // { code, name, tokenSha256, createdAt, attempts }
-  const unwritten = new Set(); // ids revoked in memory whose write failed (`revoke`)
+  const unwritten = new Map(); // id -> who revoked it: revoked in memory, its write failed (`revoke`)
   let queue = Promise.resolve();
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
 
@@ -172,12 +174,24 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // A file that was there and could not be read is never written over, and nothing is
   // written in the place of one a closed run did not find: what is on disk stays as it
   // was found, for whoever puts it right.
-  async function persist() {
+  // `persist` takes no argument: `serial(persist)` hands it the queue's last answer.
+  const persist = () => save(null);
+  // `own`: the id of a held revoke whose caller tells it itself (`revoke`, tried again).
+  async function save(own) {
     if (file.state === 'broken' || (file.state !== 'read' && closed())) throw Object.assign(new Error('the device list is closed: its file is not written'), { code: NOT_WRITTEN });
     await writeJson(path, devices);
     file = { state: 'read' };
-    // Every revoke held in memory is on file now (the whole list is written).
+    // Every revoke held in memory is on file now (the whole list is written). Each one
+    // another write carried is told (Ultron's 12-11 low on 91a71c3, board 70cb9658): its
+    // alert said it held for this run only, so the one that says it is on file must come
+    // too, whichever write took it. A row taken out meanwhile (forget-revoked) is told by
+    // its own event.
+    const held = [...unwritten];
     unwritten.clear();
+    for (const [id, by] of held) {
+      const d = id === own ? null : devices.find(x => x.id === id);
+      if (d) onEvent({ kind: 'revoked', device: { id: d.id, name: d.name }, by, landed: true });
+    }
     try { onSaved(); } catch { /* the guard's own trouble */ }
   }
   const active = () => devices.filter(d => !d.revokedAt);
@@ -273,7 +287,9 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // plain "internal error". The id is kept in `unwritten` until a write reaches the file
   // (this one tried again, or any later one): a revoke of it meanwhile tries the write
   // again instead of answering "no such device", and is told again (`retried`) once it
-  // is written.
+  // is written; written by another write, it is told as well (`landed`, in `save`). Until
+  // then `list()` marks the row `unwritten`, so the page and `chat-pair --devices` show it
+  // and the page offers Revoke again (Ultron's 12-11 low on 91a71c3, board 70cb9658).
   function revoke(id, by) {
     return serial(async () => {
       let d = devices.find(x => x.id === id && !x.revokedAt);
@@ -291,8 +307,8 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
         if (pending?.approved) pending = null;
       }
       const device = { id: d.id, name: d.name };
-      try { await persist(); } catch (err) {
-        unwritten.add(d.id);
+      try { await save(d.id); } catch (err) {
+        unwritten.set(d.id, by);
         onEvent({ kind: 'revoked', device, by, unwritten: true });
         return { ok: false, status: 507, unwritten: true, device, error: revokeUnwrittenWords(err) };
       }
@@ -343,7 +359,8 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
     });
   }
 
-  const list = () => devices.map(d => ({ id: d.id, name: d.name, createdAt: d.createdAt, lastSeenAt: d.lastSeenAt ?? null, revokedAt: d.revokedAt ?? null, push: Boolean(d.push), approver: d.approver === true }));
+  // `unwritten`: a revoked row whose revoke holds for this run only (`revoke`).
+  const list = () => devices.map(d => ({ id: d.id, name: d.name, createdAt: d.createdAt, lastSeenAt: d.lastSeenAt ?? null, revokedAt: d.revokedAt ?? null, push: Boolean(d.push), approver: d.approver === true, unwritten: unwritten.has(d.id) }));
 
   // The "may approve" mark (G7): set only from this machine (the admin socket), by an
   // active device's id or its exact name; every change is reported. Answers the device.
