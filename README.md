@@ -1848,8 +1848,13 @@ drops a verdict for a request that is no longer open.
   lands; board 334dbd97; until then the list marks the row `unwritten`, the Settings sheet
   lists it whatever "Show revoked" says, with Revoke again, and `chat-pair --devices`
   says it; a later write that carries it is alerted too, "written to the device list with
-  a later change"; and the last holder's revoke confirmed with Face ID answers that same
-  507, "Face ID passed: revoked for this run only …"; board 70cb9658), the messages
+  a later change", naming who made the revoke; and the last holder's revoke confirmed with
+  Face ID answers that same 507, "Face ID passed: revoked for this run only …"; board
+  70cb9658; Revoke again sends `DELETE /api/devices/<id>?again=1`, which only tries a held
+  revoke's write and never opens a Face ID ask: when none holds (a restart since the list
+  was loaded made the device active again, or the revoke is on file) it answers 409 with
+  why, revokes nothing, and the sheet loads its list again; a try again that fails as
+  well is logged, not alerted again; board 55d78cd7), the messages
   (`GET`/`POST /api/chat/messages`, 8,000 characters, `clientId` dedup first, then the
   late-send rule below), uploads (`POST
   /api/chat/attachments` with the raw bytes of a png, jpeg, webp or heic photo or a PDF,
@@ -3441,7 +3446,11 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
   device's revoke whose own write failed says the same of its keys. Meanwhile the key's
   row is marked `unwritten`: the page lists it with Revoke again, `chat-pair shortcuts`
   says it on its line, and a later write of the file that carries it is alerted, "written
-  to the keys file with a later change" (board 70cb9658). When the device list can't be trusted
+  to the keys file with a later change", naming who made the revoke (board 70cb9658). The
+  page's Revoke again sends `DELETE /api/shortcut/keys/<id>?again=1`, which only tries a
+  held revoke's write: none held (a restart brought the key back, or it is on file), it
+  answers 409 with why and revokes nothing. A try again that fails as well is logged, not
+  alerted again (board 55d78cd7). When the device list can't be trusted
   (its file broken, or gone with pairing closed), no active device is known, so the
   sweep revokes nothing and the line says so: it never takes a key whose maker may be
   active.

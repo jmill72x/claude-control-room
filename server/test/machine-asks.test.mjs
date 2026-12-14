@@ -677,6 +677,22 @@ test('what an ask runs throws: the ask fails with fixed words, and the next one 
   } finally { await env.close(); }
 });
 
+test('a run of another kind than a revoke that answers a held revoke\'s 507 shape ends failed, not done (board 55d78cd7)', async () => {
+  // Ultron's 12-14 low on d2ed112: the done-on-507 path matched the answer's shape only.
+  // Only a revoke holds in memory when its write fails; any other kind's 507 is a refusal.
+  const env = await setup();
+  try {
+    const phone = await env.holder('iPhone');
+    const held = { ok: false, status: 507, unwritten: true, error: 'held words' };
+    const a = env.asks.open({ kind: 'shortcut-code', name: 'Phone', run: async () => held });
+    const r = await env.confirm(phone, a.id);
+    assert.deepEqual([r.status, r.json.error], [409, 'Face ID passed, but it could not be done: held words']);
+    assert.deepEqual(env.asks.outcome(a.id, a.ticket), { ok: true, state: 'failed', result: null, error: 'held words', status: 507, by: 'iPhone' });
+    const ended = env.events.filter(e => e.kind === 'machine-ask-ended').at(-1);
+    assert.deepEqual([ended.what, ended.outcome], ['shortcut-code', 'failed']);
+  } finally { await env.close(); }
+});
+
 test('while what was asked is being done, the ask can\'t be refused, cancelled, replaced or timed out: it ends once', async () => {
   const env = await setup();
   try {

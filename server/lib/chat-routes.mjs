@@ -328,16 +328,20 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
       if (req.method === 'DELETE' && dev) {
         deleteAsOwner(req);
         const device = requireDevice(req);
+        // `?again=1`: the page's Revoke again, which only tries a held revoke's write
+        // (lib/chat-devices.mjs, revoke; board 55d78cd7). The store answers 409 when none
+        // holds, and it never opens an ask: a held device is revoked, so it holds no passkey.
+        const again = url.searchParams.get('again') === '1';
         // The revoke itself, with its streams closed: at once (`by` null), or later, from
         // an ask's confirm (`by` is the device whose Face ID confirmed it).
         const act = async ({ by }) => {
-          const done = await devices.revoke(dev[1], by ? `${device.name}, with Face ID on ${by}` : device.name);
+          const done = await devices.revoke(dev[1], by ? `${device.name}, with Face ID on ${by}` : device.name, { again });
           // Unwritten (507) is revoked too, for this run: its streams close all the same.
           if (done.ok || done.unwritten === true) closeStreams(dev[1], 'revoked');
           return done;
         };
         let r;
-        if (machineAsks) {
+        if (machineAsks && !again) {
           // The last device that holds a Face ID passkey is revoked only with its own Face
           // ID (lib/machine-asks.mjs, takeAway; board 5cf02159): 202, and every paired
           // device's Chat tab shows the card. Any other device is revoked at once, so a

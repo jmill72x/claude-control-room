@@ -129,6 +129,13 @@ export function proxyAddress(headers) {
 
 // The answer to one key's revoke whose write failed (`revoke`, status 507).
 export const keyUnwrittenWords = err => `revoked for this run only; the keys file could not be written (${err?.code ?? err?.name ?? 'error'}), so the key works again after a restart: revoke it again to try the write once more`;
+// The 409 of a Revoke again (`revoke` with `again`) whose revoke no longer holds: the key
+// is not revoked (a restart since the page's list was loaded read the file, where the
+// revoke never was), or the revoke is on file already.
+export const KEY_REVOKE_AGAIN_WORDS = Object.freeze({
+  works: 'nothing was revoked: the revoke this list showed no longer holds (the server restarted since), so the key is not revoked; revoke it from the list, with Confirm',
+  written: 'nothing to try again: that revoke is on file already'
+});
 
 async function writeJson(path, value) {
   const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
@@ -346,8 +353,20 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
   // key held that way (`unwritten`: by its id or name, before any write lands) tries the
   // write again instead of answering "no such active Shortcut key", which would read as
   // done; written, it is told again (`retried`).
-  function revoke(which, by) {
+  //
+  // `again` is the page's Revoke again (`?again=1`; Ultron's 12-14 lows on d2ed112, board
+  // 55d78cd7): by id only, it tries a held revoke's write and nothing else. A list loaded
+  // before a restart still shows the button for a key the restart brought back, and a
+  // plain revoke would take it in one tap with no Confirm: not held, it is a 409 that
+  // says why, and nothing changes.
+  function revoke(which, by, { again = false } = {}) {
     return serial(async () => {
+      if (again === true) {
+        const row = typeof which === 'string' ? keys.find(k => k.id === which) : undefined;
+        if (!row) return { ok: false, status: 404, error: 'no such active Shortcut key' };
+        if (!unwritten.has(row.id)) return { ok: false, status: 409, error: row.revokedAt ? KEY_REVOKE_AGAIN_WORDS.written : KEY_REVOKE_AGAIN_WORDS.works };
+        return revokeAnswer(row, by, { retried: true });
+      }
       const at = now();
       const open = typeof which === 'string' ? keys.filter(k => !k.revokedAt && (k.id === which || k.name === which)) : [];
       // The id first (found 12-11 with board 334dbd97): a working key named like another
@@ -411,11 +430,15 @@ export function createShortcutKeys({ path, now = () => Date.now(), onEvent = () 
   // next start's sweep revokes them again (their maker is no active device on file);
   // without it the alert says to revoke the key again. The error then goes on to the
   // caller.
+  // A key held already whose write fails again (a revoke of it tried again) keeps who
+  // made its revoke, so a `landed` later names them, and is told without an alert
+  // (`repeat`: alerted at the first failure; Ultron's 12-14 lows on d2ed112, board 55d78cd7).
   async function writeRevokes(rows, by, { swept = true, retried = false } = {}) {
     let failed = null;
+    const held = new Set(rows.filter(row => unwritten.has(row.id)).map(row => row.id));
     try { await save(new Set(rows.map(row => row.id))); } catch (err) { failed = err; }
-    if (failed) for (const row of rows) unwritten.set(row.id, by);
-    for (const row of rows) onEvent({ kind: 'shortcut-revoked', key: { id: row.id, name: row.name }, by, ...(failed ? { unwritten: true, swept } : {}), ...(retried ? { retried: true } : {}) });
+    if (failed) for (const row of rows) if (!held.has(row.id)) unwritten.set(row.id, by);
+    for (const row of rows) onEvent({ kind: 'shortcut-revoked', key: { id: row.id, name: row.name }, by, ...(failed ? { unwritten: true, swept } : {}), ...(retried ? { retried: true } : {}), ...(failed && held.has(row.id) ? { repeat: true } : {}) });
     if (failed) throw failed;
   }
 

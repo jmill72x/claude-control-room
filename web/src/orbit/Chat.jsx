@@ -18,7 +18,7 @@ import {
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho,
   isPhotoType, fileWord, viaWords, routineWord, unsentWords, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine, staleAskLine,
-  deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine
+  deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, revokeAgainStale
 } from '../lib/orbit/chat.js';
 import { RunbookLink } from './Runbook.jsx';
 import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
@@ -745,11 +745,13 @@ function SettingsSheet({ chat, now, onClose }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-  const revoke = async id => {
+  // `again`: Revoke again on a held row, which the server takes only while that revoke
+  // holds (board 55d78cd7); its 409 or 404 (a restart since this list was loaded) reloads it.
+  const revoke = async (id, again = false) => {
     setError(null);
     setAsked(null);
     try {
-      const r = await chat.revoke(id);
+      const r = await chat.revoke(id, { again });
       setConfirm(null);
       // Not revoked yet: it waits for that device's own Face ID, on the card in its Chat tab.
       const waits = revokeAsked(r);
@@ -760,7 +762,7 @@ function SettingsSheet({ chat, now, onClose }) {
     } catch (err) {
       setError(String(err?.message ?? err));
       // A 507 is revoked for this run only: the list shows the row so, with Revoke again (board 70cb9658).
-      if (err?.status === 507) { setConfirm(null); if (id !== chat.device?.id) chat.devices().then(setDevices).catch(() => {}); }
+      if (err?.status === 507 || (again && revokeAgainStale(err))) { setConfirm(null); if (id !== chat.device?.id) chat.devices().then(setDevices).catch(() => {}); }
     }
   };
   const approve = async e => {
@@ -789,7 +791,7 @@ function SettingsSheet({ chat, now, onClose }) {
                   <span className="o-chat-sub">{isHeld(d) ? heldDeviceLine(d, when) : d.revokedAt ? `revoked ${when(d.revokedAt)}` : `paired ${when(d.createdAt)} · seen ${when(d.lastSeenAt)}`}</span>
                 </div>
                 {/* A revoke that holds for this run only: its write is tried again (board 70cb9658). */}
-                {isHeld(d) && <button type="button" className="o-cbtn o-cbtn-small" aria-label={`Revoke ${d.name} again`} onClick={() => revoke(d.id)}>Revoke again</button>}
+                {isHeld(d) && <button type="button" className="o-cbtn o-cbtn-small" aria-label={`Revoke ${d.name} again`} onClick={() => revoke(d.id, true)}>Revoke again</button>}
                 {!d.revokedAt && (confirm === d.id
                   ? <span className="o-chat-device-actions"><button type="button" className="o-cbtn o-cbtn-deny o-cbtn-small" onClick={() => revoke(d.id)}>Confirm revoke</button><button type="button" className="o-cbtn o-cbtn-small" onClick={() => setConfirm(null)}>Keep</button></span>
                   : <button type="button" className="o-cbtn o-cbtn-small" onClick={() => setConfirm(d.id)}>Revoke</button>)}
@@ -855,12 +857,13 @@ function ShortcutKeys({ chat, when }) {
       setMade({ ...r, before });
     } catch (err) { setError(String(err?.message ?? err)); }
   };
-  const revoke = async id => {
+  // `again`: Revoke again on a held key (board 55d78cd7), as on the device list.
+  const revoke = async (id, again = false) => {
     setError(null);
-    try { await chat.revokeShortcutKey(id); setConfirm(null); setMade(null); load(); } catch (err) {
+    try { await chat.revokeShortcutKey(id, { again }); setConfirm(null); setMade(null); load(); } catch (err) {
       setError(String(err?.message ?? err));
       // A 507 is revoked for this run only: the list shows the key so, with Revoke again (board 70cb9658).
-      if (err?.status === 507) { setConfirm(null); chat.shortcutKeys().then(setData).catch(() => {}); }
+      if (err?.status === 507 || (again && revokeAgainStale(err))) { setConfirm(null); chat.shortcutKeys().then(setData).catch(() => {}); }
     }
   };
   const rows = keyRows(data.keys);
@@ -875,7 +878,7 @@ function ShortcutKeys({ chat, when }) {
               <span className="o-chat-device-name">{k.name}</span>
               <span className="o-chat-sub">{keyLine(k, when)}</span>
             </div>
-            {isHeld(k) && <button type="button" className="o-cbtn o-cbtn-small" aria-label={`Revoke the Shortcut key ${k.name} again`} onClick={() => revoke(k.id)}>Revoke again</button>}
+            {isHeld(k) && <button type="button" className="o-cbtn o-cbtn-small" aria-label={`Revoke the Shortcut key ${k.name} again`} onClick={() => revoke(k.id, true)}>Revoke again</button>}
             {!k.revokedAt && (confirm === k.id
               ? <span className="o-chat-device-actions"><button type="button" className="o-cbtn o-cbtn-deny o-cbtn-small" onClick={() => revoke(k.id)}>Confirm revoke</button><button type="button" className="o-cbtn o-cbtn-small" onClick={() => setConfirm(null)}>Keep</button></span>
               : <button type="button" className="o-cbtn o-cbtn-small" aria-label={`Revoke the Shortcut key ${k.name}`} onClick={() => setConfirm(k.id)}>Revoke</button>)}

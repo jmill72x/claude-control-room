@@ -25,7 +25,7 @@ import { createMachineAsks, namedEndFrom, readNamedEnd, writeNamedEnd, ASK_TTL_M
 import { createAgentStop } from '../lib/agent-stop.mjs';
 import { createChatRoutes, createAdminRouter, ADMIN_NO_ASKS } from '../lib/chat-routes.mjs';
 import { chatEventLine, machineAskWords } from '../lib/chat-events.mjs';
-import { createDeviceStore, PAIR_COOKIE_NAME, revokeUnwrittenWords } from '../lib/chat-devices.mjs';
+import { createDeviceStore, PAIR_COOKIE_NAME, revokeUnwrittenWords, REVOKE_AGAIN_WORDS } from '../lib/chat-devices.mjs';
 
 const LOGIN = 'owner@example.test';
 const OWNER = { ...PAGE, 'tailscale-user-login': LOGIN };
@@ -600,6 +600,24 @@ test('the last holder\'s revoke confirmed with Face ID whose write fails: the 50
     assert.deepEqual([again.status, again.json], [200, { ok: true }]);
     assert.equal(env.devices.list().find(d => d.id === phone.id).unwritten, false);
     assert.ok(JSON.parse(await readFile(devicesFile, 'utf8')).find(d => d.id === phone.id).revokedAt > 0);
+  } finally { await env.close(); }
+});
+
+test('Revoke again on the last holder, from a list loaded before a restart: a 409, no ask opened, nothing revoked (board 55d78cd7)', async () => {
+  // Ultron's 12-14 low on d2ed112: a held row's Revoke again on a page not reloaded since a
+  // restart named a device the restart made active again. `?again=1` only tries a held
+  // revoke's write, and a held device holds no passkey, so it never needs an ask either.
+  const env = await setup({ wired: true });
+  try {
+    const phone = await env.holder('iPhone');
+    const watch = await env.pair('Watch');
+    const again = await env.call({ method: 'DELETE', path: `/api/devices/${phone.id}?again=1`, headers: { ...OWNER, cookie: watch.cookie } });
+    assert.deepEqual([again.status, again.json], [409, { error: REVOKE_AGAIN_WORDS.paired }]);
+    assert.equal(env.asks.view(), null, 'no ask opened');
+    assert.deepEqual(env.active().sort(), ['Watch', 'iPhone']);
+    assert.equal(env.stepUp.has(phone.id), true);
+    // Without the mark it is the plain revoke, which asks for the last holder's Face ID.
+    assert.equal((await env.revoke(watch, phone.id)).status, 202);
   } finally { await env.close(); }
 });
 

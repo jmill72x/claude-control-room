@@ -938,7 +938,10 @@ export function createShortcutRoutes({
       requireLogin(req);
       guardDelete(req);
       const device = requireDevice(req);
-      const r = await keys.revoke(one[1], device.name);
+      // `?again=1`: the page's Revoke again, which only tries a held revoke's write
+      // (lib/shortcut-keys.mjs, revoke; board 55d78cd7): 409 when none holds.
+      const again = new URL(req.url, 'http://localhost').searchParams.get('again') === '1';
+      const r = await keys.revoke(one[1], device.name, { again });
       if (!r.ok) throw new HttpError(r.status, r.error);
       return json(res, 200, { ok: true }, NO_STORE);
     }

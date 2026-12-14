@@ -127,6 +127,13 @@ const same = (a, b) => {
 
 // The answer to a revoke whose write failed (`revoke`, status 507).
 export const revokeUnwrittenWords = err => `revoked for this run only; the device list could not be written (${err?.code ?? err?.name ?? 'error'}), so the device is paired again after a restart: revoke it again to try the write once more`;
+// The 409 of a Revoke again (`revoke` with `again`) whose revoke no longer holds: the
+// device is paired (a restart since the page's list was loaded read the file, where the
+// revoke never was), or the revoke is on file already.
+export const REVOKE_AGAIN_WORDS = Object.freeze({
+  paired: 'nothing was revoked: the revoke this list showed no longer holds (the server restarted since), so the device is paired again; revoke it from the list, with Confirm',
+  written: 'nothing to try again: that revoke is on file already'
+});
 
 async function writeJson(path, value) {
   const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
@@ -290,8 +297,22 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // is written; written by another write, it is told as well (`landed`, in `save`). Until
   // then `list()` marks the row `unwritten`, so the page and `chat-pair --devices` show it
   // and the page offers Revoke again (Ultron's 12-11 low on 91a71c3, board 70cb9658).
-  function revoke(id, by) {
+  //
+  // `again` is that Revoke again (the page's `?again=1`; Ultron's 12-14 lows on d2ed112,
+  // board 55d78cd7). It tries a held revoke's write and nothing else: a list loaded before
+  // a restart still shows the button, but the restart read the file, where the revoke
+  // never was, so the device is active again and a plain revoke would take it in one tap
+  // with no Confirm. Not held, it is a 409 that says why, and nothing changes.
+  // A try again that fails as well is told without an alert (`repeat`: alerted at the
+  // first failure, so tapping Revoke again can't flood the phone), and the revoke keeps
+  // who made it, so a `landed` later names them, not the last one who tried again.
+  function revoke(id, by, { again = false } = {}) {
     return serial(async () => {
+      if (again === true && !unwritten.has(id)) {
+        const row = devices.find(x => x.id === id);
+        if (!row) return { ok: false, status: 404, error: 'no such device' };
+        return { ok: false, status: 409, error: row.revokedAt ? REVOKE_AGAIN_WORDS.written : REVOKE_AGAIN_WORDS.paired };
+      }
       let d = devices.find(x => x.id === id && !x.revokedAt);
       const retried = !d && unwritten.has(id);
       if (retried) d = devices.find(x => x.id === id);
@@ -308,8 +329,9 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
       }
       const device = { id: d.id, name: d.name };
       try { await save(d.id); } catch (err) {
-        unwritten.set(d.id, by);
-        onEvent({ kind: 'revoked', device, by, unwritten: true });
+        const repeat = unwritten.has(d.id);
+        if (!repeat) unwritten.set(d.id, by);
+        onEvent({ kind: 'revoked', device, by, unwritten: true, ...(repeat ? { repeat: true } : {}) });
         return { ok: false, status: 507, unwritten: true, device, error: revokeUnwrittenWords(err) };
       }
       onEvent({ kind: 'revoked', device, by, ...(retried ? { retried: true } : {}) });

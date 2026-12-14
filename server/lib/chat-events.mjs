@@ -118,6 +118,13 @@ function forgottenWords(event) {
   return `${n} revoked device row${one ? '' : 's'}${shown ? ` (${shown})` : ''} ${one ? 'was' : 'were'} taken out of the chat's device list (by ${event?.by ?? '?'}); ${one ? 'it' : 'they'} granted nothing any more, and the service log keeps ${one ? 'its' : 'each one\'s'} id and dates${event?.kept ? `. The row of ${event.kept} stays: the list is never left empty` : ''}`;
 }
 
+// A held revoke tried again whose write failed as well (lib/chat-devices.mjs and
+// lib/shortcut-keys.mjs, `repeat`; Ultron's 12-14 lows on d2ed112, board 55d78cd7): its
+// line is logged, never pushed, since the first failure was alerted already and each
+// tap of Revoke again would push once more.
+export const REPEAT_WORDS = 'tried again and still not written (alerted at the first failure only)';
+export const isRepeat = event => event?.repeat === true && (event.kind === 'revoked' || event.kind === 'shortcut-revoked');
+
 export function chatEventLine(event) {
   const words = {
     'client-refused': 'a second chat channel tried to connect and was refused',
@@ -130,8 +137,9 @@ export function chatEventLine(event) {
     paired: `a device was paired with the chat: ${event.device?.name ?? '?'} (by ${event.by})`,
     // `unwritten`: the device list could not be written (lib/chat-devices.mjs, revoke);
     // `retried`: a revoke held that way, written on a later try; `landed`: written by
-    // another write of the list (board 70cb9658).
-    revoked: `a chat device was revoked: ${event.device?.name ?? '?'}${event.unwritten === true ? '; the device list could not be written, so this holds for this run only, and the device is paired again after a restart unless the revoke is made again' : event.retried === true ? ' (written to the device list on a second try)' : event.landed === true ? ' (written to the device list with a later change: the revoke that had held for this run only is on file now)' : ''}`,
+    // another write of the list (board 70cb9658). `repeat`: a try again that failed as
+    // well, logged only (REPEAT_WORDS, board 55d78cd7).
+    revoked: `a chat device was revoked: ${event.device?.name ?? '?'}${event.unwritten === true ? '; the device list could not be written, so this holds for this run only, and the device is paired again after a restart unless the revoke is made again' : event.retried === true ? ' (written to the device list on a second try)' : event.landed === true ? ' (written to the device list with a later change: the revoke that had held for this run only is on file now)' : ''}${event.repeat === true ? `; ${REPEAT_WORDS} by ${event.by ?? '?'}` : ''}`,
     'pairing-failed': 'a chat pairing failed on three wrong codes',
     'permission-opened': `the lead asked for a permission (${event.tool ?? 'a tool'})`,
     verdict: `a permission was ${event.behavior} from ${event.device ?? 'a device'} (${event.tool ?? 'a tool'})`,
@@ -166,7 +174,7 @@ export function chatEventLine(event) {
     'shortcut-revoked': `a Shortcut key was revoked: ${event.key?.name ?? '?'} (by ${event.by ?? '?'})${event.unwritten === true
       ? `; the keys file could not be written, so this holds for this run only, ${event.swept === false ? 'and the key works again after a restart unless the revoke is made again' : 'and the next start\'s sweep revokes it again'}`
       : event.retried === true ? '; written to the keys file on a second try'
-        : event.landed === true ? '; written to the keys file with a later change: the revoke that had held for this run only is on file now' : ''}`,
+        : event.landed === true ? '; written to the keys file with a later change: the revoke that had held for this run only is on file now' : ''}${event.repeat === true ? `; ${REPEAT_WORDS}` : ''}`,
     'shortcut-pairing-failed': `a Shortcut pairing failed on three wrong codes (the code came from ${event.by ?? '?'})`,
     // The address itself is in the service log (lib/shortcut-keys.mjs writes that line): never in a push.
     'shortcut-new-address': `the Shortcut key ${event.key?.name ?? '?'} was used from an address it had not used before`,
@@ -231,7 +239,7 @@ export function createChatEventHandler({ send, sendPepper = null, sendNtfy = nul
   return async event => {
     const line = chatEventLine(event ?? {});
     log(`chat: ${line}`);
-    if (!ALERTED_KINDS.includes(event?.kind)) return;
+    if (!ALERTED_KINDS.includes(event?.kind) || isRepeat(event)) return;
     if (budget && NTFY_BUDGET_KINDS.includes(event.kind)) {
       const [pepper, ntfy] = await Promise.allSettled([sendPepper(line), budget.notice({ ntfyTitle: CHAT_NTFY_TITLE, priority: 'default' })]);
       for (const r of [pepper, ntfy]) if (r.status === 'rejected') logError('chat: alert failed', r.reason?.message ?? r.reason);

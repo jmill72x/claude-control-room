@@ -414,8 +414,10 @@ export function createMachineAsks({ stepUp, devices, now = () => Date.now(), onE
       // Done for this run only (Ultron's 12-11 low on 91a71c3, board 70cb9658): a revoke
       // whose write failed holds in memory (lib/chat-devices.mjs, revoke: 507, `unwritten`).
       // That is no "could not be done": the ask ends done, with the store's words, and the
-      // page hears its 507 and those words.
-      if (isObject(r) && r.ok === false && r.status === 507 && r.unwritten === true) {
+      // page hears its 507 and those words. Only a revoke's ask (Ultron's 12-14 low on
+      // d2ed112, board 55d78cd7): any other kind whose run answered that shape is no
+      // revoke held in memory, so it ends failed like any other refusal.
+      if (a.kind === 'revoke' && isObject(r) && r.ok === false && r.status === 507 && r.unwritten === true) {
         const words = typeof r.error === 'string' ? r.error : 'done for this run only: it could not be written';
         settle(a, 'done', { by: device.name, result: r, error: words, status: 507 });
         return { ok: false, status: 507, error: `Face ID passed: ${words}` };

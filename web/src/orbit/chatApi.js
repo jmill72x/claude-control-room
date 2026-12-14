@@ -3,6 +3,8 @@
 // nothing here holds a credential. A refusal's words become the error's message
 // and its status its `status`: 401 means "not paired", which the hook turns into
 // the pairing screen.
+import { revokePath } from '../lib/orbit/chat.js';
+
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 export class ChatError extends Error {
@@ -24,14 +26,15 @@ export const pairApprove = code => post('/api/pair/approve', { code });
 
 // ---- devices ----
 export const listDevices = () => get('/api/devices');
-export const revokeDevice = id => fetch(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(answer);
+// `{ again: true }`: Revoke again, which only tries a held revoke's write (revokePath).
+export const revokeDevice = (id, opts) => fetch(revokePath('device', id, opts), { method: 'DELETE' }).then(answer);
 
 // ---- Shortcut keys (server/lib/shortcut-routes.mjs): the page makes the one-time
 // code for a new key, lists the keys and revokes; the key itself goes only to the
 // Shortcut that enters the code. A 404 means they are off. ----
 export const listShortcutKeys = () => get('/api/shortcut/keys');
 export const newShortcutCode = name => post('/api/shortcut/keys', { name });
-export const revokeShortcutKey = id => fetch(`/api/shortcut/keys/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(answer);
+export const revokeShortcutKey = (id, opts) => fetch(revokePath('key', id, opts), { method: 'DELETE' }).then(answer);
 
 // ---- the thread (§2.3) ----
 export const chatStatus = () => get('/api/chat/status');

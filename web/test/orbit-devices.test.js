@@ -2,7 +2,8 @@
 // (board f590c8c1).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, keyLine, keyRows } from '../src/lib/orbit/chat.js';
+import { readFile } from 'node:fs/promises';
+import { deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, keyLine, keyRows, revokePath, revokeAgainStale } from '../src/lib/orbit/chat.js';
 
 const T = 1794380000000;
 const list = [
@@ -49,4 +50,34 @@ test('a Shortcut key whose revoke is held: its line says so, and it is always li
   // A held key newer than the gone ones is listed once, and the three gone ones still follow.
   keys[0].revokedAt = 50;
   assert.deepEqual(keyRows(keys).map(k => k.id), ['b', 'h', 'c', 'd', 'e']);
+});
+
+test('Revoke again sends the mark, a first revoke never does, and its 409 or 404 reloads the list (board 55d78cd7)', async () => {
+  // Ultron's 12-14 low on d2ed112: on a list loaded before a restart, Revoke again sent the
+  // plain DELETE, which revoked a device or key the restart had made active again, in one
+  // tap with no Confirm. The mark makes the server try a held revoke's write and nothing else.
+  assert.equal(revokePath('device', 'abcdef0123456789'), '/api/devices/abcdef0123456789');
+  assert.equal(revokePath('device', 'abcdef0123456789', { again: true }), '/api/devices/abcdef0123456789?again=1');
+  assert.equal(revokePath('key', 'abcdef0123456789', { again: true }), '/api/shortcut/keys/abcdef0123456789?again=1');
+  assert.equal(revokePath('key', 'abcdef0123456789', { again: false }), '/api/shortcut/keys/abcdef0123456789');
+  assert.equal(revokePath('key', 'a/b?c', { again: 'yes' }), '/api/shortcut/keys/a%2Fb%3Fc', 'only true marks it; the id is escaped');
+  assert.deepEqual([{ status: 409 }, { status: 404 }, { status: 507 }, { status: 500 }, null].map(revokeAgainStale), [true, true, false, false, false]);
+  // The sheet: each Revoke again passes true, each Confirm revoke passes nothing; the
+  // requests go through revokePath with what they are handed.
+  const sheet = await readFile(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8');
+  const agains = sheet.split('\n').filter(l => l.includes('>Revoke again</button>'));
+  assert.equal(agains.length, 2);
+  assert.ok(agains[0].includes('onClick={() => revoke(d.id, true)}') && agains[1].includes('onClick={() => revoke(k.id, true)}'), agains.join('\n'));
+  const confirms = sheet.split('\n').filter(l => l.includes('>Confirm revoke</button>'));
+  assert.equal(confirms.length, 2);
+  assert.ok(confirms[0].includes('onClick={() => revoke(d.id)}') && confirms[1].includes('onClick={() => revoke(k.id)}'), confirms.join('\n'));
+  assert.equal(sheet.split('\n').filter(l => l.includes('(again && revokeAgainStale(err))')).length, 2, 'both lists reload on a stale Revoke again');
+  assert.ok(sheet.includes('const r = await chat.revoke(id, { again });'));
+  assert.ok(sheet.includes('await chat.revokeShortcutKey(id, { again });'));
+  const api = await readFile(new URL('../src/orbit/chatApi.js', import.meta.url), 'utf8');
+  assert.ok(api.includes("export const revokeDevice = (id, opts) => fetch(revokePath('device', id, opts), { method: 'DELETE' }).then(answer);"));
+  assert.ok(api.includes("export const revokeShortcutKey = (id, opts) => fetch(revokePath('key', id, opts), { method: 'DELETE' }).then(answer);"));
+  const hook = await readFile(new URL('../src/orbit/useChat.js', import.meta.url), 'utf8');
+  assert.ok(hook.includes('const r = await api.revokeDevice(id, opts);'));
+  assert.ok(hook.includes('const revokeShortcutKey = useCallback((id, opts) => api.revokeShortcutKey(id, opts), []);'));
 });

@@ -409,8 +409,9 @@ export function useChat({ active }) {
   // Answers the server's answer: `pending: true` when the revoke was only asked for (the
   // last device with Face ID is revoked with its own Face ID, on the card in its Chat
   // tab), and then nothing is revoked yet, this device included.
-  const revoke = useCallback(async id => {
-    const r = await api.revokeDevice(id);
+  // `opts.again`: Revoke again (lib/orbit/chat.js, revokePath).
+  const revoke = useCallback(async (id, opts) => {
+    const r = await api.revokeDevice(id, opts);
     if (r?.pending === true) return r;
     if (device && id === device.id) unpaired();
     return r;
@@ -419,7 +420,7 @@ export function useChat({ active }) {
   // Shortcut keys: null when the server has them off (404), so the sheet shows nothing.
   const shortcutKeys = useCallback(() => api.listShortcutKeys().catch(err => { if (err?.status === 404) return null; throw err; }), []);
   const newShortcutCode = useCallback(name => api.newShortcutCode(name), []);
-  const revokeShortcutKey = useCallback(id => api.revokeShortcutKey(id), []);
+  const revokeShortcutKey = useCallback((id, opts) => api.revokeShortcutKey(id, opts), []);
 
   return {
     phase, problem, device, status, messages, permissions, hasOlder, loadingOlder, stream,

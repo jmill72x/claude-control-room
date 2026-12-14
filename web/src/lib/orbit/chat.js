@@ -475,6 +475,13 @@ export const heldDeviceLine = (d, when = at => String(at)) => `revoked ${when(d?
 export const HELD_KEY_WORDS = 'for this run only: the keys file could not be written, so a restart brings the key back. Revoke again tries the write once more.';
 export const revokedToggle = (count, shown) => `${shown ? 'Hide' : 'Show'} revoked (${count})`;
 export const REVOKED_FORGET_HINT = 'A revoked device can no longer read or answer anything. At the Mac, bin/chat-pair forget-revoked takes revoked rows out of the list.';
+// Where a revoke goes (server/lib/chat-routes.mjs and shortcut-routes.mjs). Revoke again
+// says so (`?again=1`; Ultron's 12-14 lows on d2ed112, board 55d78cd7): the server then
+// only tries a held revoke's write, and answers 409 when none holds, so a list loaded
+// before a restart can never revoke, in one tap with no Confirm, a device or key the
+// restart made active again. The 409 reloads the list (`revokeAgainStale`).
+export const revokePath = (what, id, { again = false } = {}) => `${what === 'key' ? '/api/shortcut/keys/' : '/api/devices/'}${encodeURIComponent(String(id))}${again === true ? '?again=1' : ''}`;
+export const revokeAgainStale = err => err?.status === 409 || err?.status === 404;
 
 // What a card that can only be denied here says first: where Allow is. In parity
 // (`rules: "parity"` in the status) the page offers what the relay offers, so a
