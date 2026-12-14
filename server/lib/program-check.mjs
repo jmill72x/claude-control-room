@@ -3,9 +3,16 @@ import { dirname, join } from 'node:path';
 
 // The two programs this server runs on a timer from paths in config.json: the
 // lead's job-status (every minute, for the health strip) and git-read (every 5
-// minutes, for To push). Both are Python scripts for /usr/bin/python3, and run as
+// minutes, for To push). Both are Python scripts for the Command Line Tools'
+// python3, and run as
 //
-//   /usr/bin/python3 -I <path> <args>
+//   /Library/Developer/CommandLineTools/usr/bin/python3 -I <path> <args>
+//
+// That is the binary /usr/bin/python3 ends up starting, named directly (board
+// 792b32ca, Vision 12-13): /usr/bin/python3 is xcrun's shim, and each shim run adds
+// to the per-user xcrun_db cache (Vision put about half its growth down to this
+// server) and costs a lookup on every run. The jarvis scripts' own first lines name the same
+// path, and git-read runs that folder's git, never the shim.
 //
 // Isolated mode reads no PYTHON* variable and puts neither the script's own folder
 // nor the user's site-packages on sys.path, so only the script, the package it puts
@@ -14,15 +21,15 @@ import { dirname, join } from 'node:path';
 // also turns off Apple's per-user cache of compiled code (under ~/Library/Caches),
 // so the package's compiled copies can come only from its own __pycache__, which
 // is checked below with the rest of the package.
-export const PYTHON = '/usr/bin/python3';
+export const PYTHON = '/Library/Developer/CommandLineTools/usr/bin/python3';
 export const pythonArgs = (script, args = []) => ['-I', script, ...args];
 
 // Their environment: the short list git-read itself passes on to git (HOME, PATH,
 // TMPDIR, USER, LOGNAME, LANG and LC_*), nothing else of this service's, and
-// xcrun_nocache=1. /usr/bin/python3 is xcrun's shim, which reads variables that
-// move it (DEVELOPER_DIR, SDKROOT, TOOLCHAINS, and xcrun_db, a lookup cache it
-// trusts as it stands); none of them comes through, and the shim looks python3 up
-// afresh rather than from a cache, as git-read has the shim do for git.
+// xcrun_nocache=1. None of what moves xcrun's shims (DEVELOPER_DIR, SDKROOT,
+// TOOLCHAINS, and xcrun_db, a lookup cache it trusts as it stands) comes through,
+// and a shim the script still reaches looks its tool up afresh rather than from
+// the cache.
 const PASSED_ENV = ['HOME', 'PATH', 'TMPDIR', 'USER', 'LOGNAME', 'LANG'];
 export const programEnv = (env = process.env) => ({
   ...Object.fromEntries(Object.entries(env).filter(([k, v]) => typeof v === 'string' && (PASSED_ENV.includes(k) || k.startsWith('LC_')))),

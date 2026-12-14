@@ -7,7 +7,7 @@
 //   shell, no other argument. Only the heal runner calls it, and only on a tap.
 // - `runMissedRuns(path)`: the machine's read-only `missed-runs --since boot --json`, the
 //   path from config (checked at start like job-status: lib/program-check.mjs), run
-//   as `/usr/bin/python3 -I <path> --since boot --json` in the short environment the
+//   as `<PYTHON> -I <path> --since boot --json` in the short environment the
 //   other timed programs get. It exits 1 when a job needs a look; that is an answer.
 // - `runSelfRestart(entry, { uid, label })` (loop 3, lib/heal-restart.mjs): the catalog's
 //   `/bin/launchctl kickstart -k gui/<uid>/<label>` on this server's own launchd label,

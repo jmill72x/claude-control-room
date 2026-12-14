@@ -101,8 +101,8 @@ export async function publishDiscord({ title, message, feed = 'pepper', run = ru
 // apart. So a long body is never cut off mid-post and then posted again whole
 // on the retry. The poster prints neither the webhook URL nor the message, so
 // its output goes on to this service's log.
-// The poster is a Python script whose first line names /usr/bin/python3, xcrun's shim,
-// so it gets the short environment the server's other Python programs get
+// The poster is a Python script (its first line names the Command Line Tools' python3
+// since 12-13; /usr/bin/python3, xcrun's shim, before), so it gets the short environment the server's other Python programs get
 // (lib/program-check.mjs: HOME, PATH, TMPDIR, USER, LOGNAME, LANG and LC_*, plus
 // xcrun_nocache=1) and nothing else of this service's (board 434c0ddd, 12-03).
 export function runPoster(file, args, { input, env = programEnv() }) {

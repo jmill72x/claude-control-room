@@ -40,8 +40,8 @@ export function untilCached(cache, key, { timeoutMs = FIRST_CRONS_WAIT_MS, every
 // board), and ps. `launchctl print` for this server's own job runs once, at
 // the first pass that gets an answer.
 //
-// job-status is a Python script, run as `/usr/bin/python3 -I <path> --json
-// --only jobs` with the short environment git-read gets (lib/program-check.mjs),
+// job-status is a Python script, run as `<PYTHON> -I <path> --json --only jobs`
+// (PYTHON is the Command Line Tools' python3, never xcrun's shim) with the short environment git-read gets (lib/program-check.mjs),
 // and at its time limit it gets SIGKILL, which a script can't ignore (the
 // 2026-10-21 security review). job-status captures what its own `launchctl print`
 // runs write, so our pipes close when it dies. python3 would report a missing

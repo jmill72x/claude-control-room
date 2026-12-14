@@ -10151,3 +10151,49 @@ for that); the channel release itself (Jarvis's repo, not run).
 
 **Go-live.** None here: notes only (`NEXT.md`, `README.md`). The fix goes live with the
 channel release in Jarvis's repo, and only matters to whoever next runs the e2e.
+
+## 99. No xcrun shim: the Command Line Tools' python3 for the timed programs, and their bin ahead of /usr/bin for every claude (board 792b32ca, from Vision's 308bfc0c of 2026-12-13; staged 2026-12-14 on `pepper/clt-python`, off main 090340e; live at the next Control Room restart)
+
+Vision found on 2026-12-13 that this server accounted for about half the growth of the
+per-user `xcrun_db`, and that each run through `/usr/bin`'s shims costs a lookup. §73
+(main 596b668, `xcrun_nocache=1` on every child) kept the shims from trusting that cache,
+but the server still went through them. It no longer does (README "No xcrun shim"):
+
+- `PYTHON` in `server/lib/program-check.mjs` is
+  `/Library/Developer/CommandLineTools/usr/bin/python3`, the binary the shim started
+  (3.9.6, the same `sys.executable`; `-I` behaves the same, checked 12-14). job-status,
+  git-read and missed-runs run on it. The jarvis scripts' own first lines (discord-post,
+  git-read) already name it, and git-read runs that folder's git.
+- `claudeEnv` (`server/lib/claude-env.mjs`) now also puts
+  `/Library/Developer/CommandLineTools/usr/bin` just before the first `/usr/bin` on
+  `PATH` (`cltFirstPath`: left alone when already ahead, appended when there is no
+  `/usr/bin`, launchd's default when unset), and sets
+  `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk` and `xcrun_nocache=1`,
+  the values of the LinkedIn plists and `jarvis-start`/`jarvis-recover`. So the bare `git`
+  claude runs for the `/usage` poll and `claude auth status` is the real binary.
+  `recoverEnv` is unchanged: `jarvis-recover` sets its own PATH and SDKROOT.
+
+**The stale worktree `ccr-xcrun-nocache`** (branch `pepper/xcrun-nocache`, 596b668) was
+already merged into main (§73) and is clean; nothing in it was left to reuse. It, and the
+other merged `ccr-*` worktrees, can go when Jarvis says.
+
+**Checked (2026-12-14), in the worktree `~/Projects/.worktrees/ccr-clt-python`:** server
+suite 2,560 of 2,560 in local time and under `TZ=Asia/Tokyo` (2,554 before; 6 new tests:
+`claude-env.test.mjs` 4, one each in `health-collector` and `to-push-collector`). How a
+shim run shows: xcrun's shim hands the python3 it starts `SDKROOT`, `CPATH`,
+`LIBRARY_PATH` and `MANPATH` (a direct run gets none), so the two collector tests assert
+none of them reaches job-status or git-read, and `claude-env.test.mjs` runs `which` and
+`env python3` on claude's PATH. Ten mutants in a scratch copy (PYTHON back to the shim,
+no PATH change, no SDKROOT/xcrun_nocache, base winning over them, each branch of
+`cltFirstPath`, the SDK path), all caught. Of the CLT bin's 134 names, 75 are also in
+`/usr/bin`; all but `stapler` are the shim there, so the new PATH order changes no other
+tool claude might run. **Not checked:** a real `claude -p /usage` with the new
+environment (I never start claude), and the live `xcrun_db` growth after the restart
+(Vision's measure; ask him to look again a day after it).
+
+**Still through a shim, and not the server's:** the tests' `/usr/bin/git` scratch repos
+(`gitignore.test.mjs`, `heal-restart*.test.mjs`), `deploy/add-needs-you-matching.py`
+(run by hand), and README's by-hand token line (`/usr/bin/python3 -c 'import secrets…'`).
+
+**Go-live:** one Control Room restart (Jeff's, through Vision: no plist change, no web
+build). Until then the running server keeps the shim.

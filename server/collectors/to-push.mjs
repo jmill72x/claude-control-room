@@ -7,11 +7,11 @@ import { PYTHON, pythonArgs, programEnv } from '../lib/program-check.mjs';
 // The To push collector (Orbit plan, Phase 4). Every 5 minutes, for each repo
 // in config, one after another:
 //
-//   /usr/bin/python3 -I <toPush.gitRead> <repo> status --porcelain=v2 --branch --untracked-files=no
+//   <PYTHON> -I <toPush.gitRead> <repo> status --porcelain=v2 --branch --untracked-files=no
 //
 // git-read is the lead's hardened read-only git runner, a Python script started
-// in isolated mode (lib/program-check.mjs): it reads only repos under its own
-// root, runs /usr/bin/git with no hooks, pager, fsmonitor, optional locks, or
+// in isolated mode by the Command Line Tools' python3 (lib/program-check.mjs): it
+// reads only repos under its own root, runs that folder's git (never xcrun's shim) with no hooks, pager, fsmonitor, optional locks, or
 // global or system config, and redacts secret-shaped text from what git prints.
 // Untracked files never count, so git isn't asked to list them. Only the counts
 // and the branch name are kept (lib/to-push.mjs).

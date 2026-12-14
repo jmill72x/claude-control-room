@@ -13,6 +13,7 @@ import { createCache } from '../cache.mjs';
 import { createRegistry } from '../collectors/registry.mjs';
 import { createHandler } from '../routes.mjs';
 import { readHealthConfig, findSession } from '../lib/health.mjs';
+import { PYTHON } from '../lib/program-check.mjs';
 
 const NOW = Date.parse('2026-10-21T15:00:00Z');
 const fresh = () => mkdtempSync(join(tmpdir(), 'ccr-health-'));
@@ -222,7 +223,7 @@ test('the whole job-status call is bounded: a script that ignores SIGTERM is kil
   assert.ok(Date.now() - started < 3000, 'stopped at its timeout, not when the script ended');
 });
 
-test('job-status runs as /usr/bin/python3 -I <path> --json --only jobs: no PYTHON* variable, user site-packages or script folder counts', async () => {
+test('job-status runs as <PYTHON> -I <path> --json --only jobs: no PYTHON* variable, user site-packages or script folder counts', async () => {
   const dir = fresh();
   const planted = join(dir, 'planted');
   const script = pyScript(dir, [
@@ -258,6 +259,17 @@ test("job-status gets the short environment git-read gets, plus xcrun_nocache, a
       else delete process.env[k];
     }
   }
+});
+
+// xcrun's shim (/usr/bin/python3) hands the python3 it starts SDKROOT, CPATH,
+// LIBRARY_PATH and MANPATH, none of which the short environment passes on. So a run
+// that sees none of them started python3 itself, with no lookup and no xcrun_db write
+// (board 792b32ca). Shown 12-14: the shim's run had all four, a direct run none.
+test("job-status starts the Command Line Tools' python3 itself, never xcrun's shim", async () => {
+  const script = pyScript(fresh(), ['import json, os, sys', 'print(json.dumps({"exe": sys.executable, "env": sorted(os.environ)}))']);
+  const seen = JSON.parse(await runJobStatus(script));
+  assert.equal(seen.exe, PYTHON);
+  for (const shimOnly of ['SDKROOT', 'CPATH', 'LIBRARY_PATH', 'MANPATH']) assert.ok(!seen.env.includes(shimOnly), `${shimOnly} set: python3 came through xcrun's shim`);
 });
 
 test('a missing or unreadable job-status is said as such, not as python3 failing to open it', async () => {

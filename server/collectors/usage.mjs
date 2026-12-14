@@ -17,9 +17,11 @@ const execFileAsync = promisify(execFile);
 // the week to 2026-10-20 they came to 2,022 files under ~/.claude/projects, each
 // one walked by the sessions collector. None of the three flags changes what
 // /usage prints. DISABLE_AUTOUPDATER=1 (lib/claude-env.mjs) keeps the poll from
-// updating Claude Code on its own. xcrun_nocache=1 (lib/child-process.mjs) goes with
-// it, for the /usr/bin/git that claude starts: xcrun's shim, which would otherwise
-// find the real git through a cache file anything running as this user can write.
+// updating Claude Code on its own. The same module puts the Command Line Tools ahead
+// of /usr/bin on PATH, so the git that claude starts is the real binary, not xcrun's
+// shim, which would add to the per-user xcrun_db cache on every poll (board 792b32ca).
+// xcrun_nocache=1 (there and in lib/child-process.mjs) keeps any shim still reached
+// off that cache, which anything running as this user can write.
 export const runUsageCli = async ({ exec = execFileAsync, env = process.env } = {}) => {
   const { stdout } = await exec('claude', ['-p', '/usage', '--strict-mcp-config', '--permission-mode', 'manual', '--no-session-persistence'], { timeout: 120000, maxBuffer: 4 * 1024 * 1024, env: noCacheEnv(claudeEnv(env)) });
   return stdout;

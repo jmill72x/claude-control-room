@@ -8,8 +8,9 @@ const exec = promisify(execFile);
 // Daily since 2026-10-30 (hourly before). See the note where server.mjs registers it.
 export const PLAN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-// With updates off (lib/claude-env.mjs), like every claude this server starts, and
-// with xcrun_nocache=1 (lib/child-process.mjs) for the /usr/bin/git claude may start.
+// With updates off and the Command Line Tools ahead of /usr/bin on PATH
+// (lib/claude-env.mjs), like every claude this server starts, so a git claude may
+// start is the real binary, and with xcrun_nocache=1 for any shim still reached.
 export const runPlanCli = async ({ exec: run = exec, env = process.env } = {}) => {
   const { stdout } = await run('claude', ['auth', 'status', '--json'], { timeout: 30000, maxBuffer: 1024 * 1024, env: noCacheEnv(claudeEnv(env)) });
   return stdout;

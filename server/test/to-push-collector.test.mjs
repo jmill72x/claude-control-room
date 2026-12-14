@@ -1,6 +1,6 @@
 // The To push collector (collectors/to-push.mjs): what it runs, how a run is
 // bounded, what a failure looks like on the page and in the log. git-read is a
-// Python script run as /usr/bin/python3 -I, so it is stood in for by small
+// Python script run as <PYTHON> -I (the Command Line Tools' python3), so it is stood in for by small
 // invented Python scripts; every path, repo and branch is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import {
   createToPush, runGitRead, whyNotRead, STATUS_ARGS, GIT_READ_TIMEOUT_MS
 } from '../collectors/to-push.mjs';
 import { readToPushConfig } from '../lib/to-push.mjs';
-import { programEnv } from '../lib/program-check.mjs';
+import { programEnv, PYTHON } from '../lib/program-check.mjs';
 
 const fresh = () => mkdtempSync(join(tmpdir(), 'ccr-topush-'));
 const script = (dir, lines, name = 'git-read') => {
@@ -30,8 +30,8 @@ const gone = async (pid, ms = 3000) => {
 };
 
 // The two time-limit tests (board 5ae1e2c6, Ultron's L3 on jos/card-lows). Their script
-// can be killed before it has started its child: /usr/bin/python3 goes through the xcrun
-// shim (xcrun_nocache, programEnv) and took 0.5-1.1 s to start with three suites running
+// can be killed before it has started its child: /usr/bin/python3, as it was then, went
+// through the xcrun shim (xcrun_nocache, programEnv) and took 0.5-1.1 s to start with three suites running
 // at once, past a 400 ms limit. So the script says when it is ready (its child's pid, put
 // in place whole by a rename), and a run killed before that proves nothing about the
 // child: it is run again with a longer limit. Every run must stop at its own limit.
@@ -144,7 +144,7 @@ test('a git-read that is missing or unreadable is said as such, not as python3 f
   await assert.rejects(runGitRead(locked, '/r'), err => err.code === 'EACCES');
 });
 
-test('git-read runs as /usr/bin/python3 -I, so no user site-packages or script folder counts', async () => {
+test('git-read runs as <PYTHON> -I, so no user site-packages or script folder counts', async () => {
   const dir = fresh();
   const out = await runGitRead(script(dir, [
     'import json, os, sys',
@@ -152,6 +152,16 @@ test('git-read runs as /usr/bin/python3 -I, so no user site-packages or script f
     'print(json.dumps({"isolated": sys.flags.isolated, "noUserSite": sys.flags.no_user_site, "here": here in [os.path.realpath(p) for p in sys.path if p]}))'
   ]), '/r');
   assert.deepEqual(JSON.parse(out), { isolated: 1, noUserSite: 1, here: false });
+});
+
+// xcrun's shim hands the python3 it starts SDKROOT, CPATH, LIBRARY_PATH and MANPATH,
+// which the short environment never passes on: none of them means no shim, so no
+// lookup and no xcrun_db write (board 792b32ca).
+test("git-read starts the Command Line Tools' python3 itself, never xcrun's shim", async () => {
+  const out = await runGitRead(script(fresh(), ['import json, os, sys', 'print(json.dumps({"exe": sys.executable, "env": sorted(os.environ)}))']), '/r');
+  const seen = JSON.parse(out);
+  assert.equal(seen.exe, PYTHON);
+  for (const shimOnly of ['SDKROOT', 'CPATH', 'LIBRARY_PATH', 'MANPATH']) assert.ok(!seen.env.includes(shimOnly), `${shimOnly} set: python3 came through xcrun's shim`);
 });
 
 test('each kind of failure has fixed words for the page', () => {

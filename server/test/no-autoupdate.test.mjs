@@ -19,22 +19,30 @@ import { setup } from '../../bin/exact-hook-check.mjs';
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BASE = { PATH: '/usr/bin:/bin', HOME: '/Users/someone', DISABLE_AUTOUPDATER: '0' };
 
+const CLT_FIRST = '/Library/Developer/CommandLineTools/usr/bin:/usr/bin:/bin';
+
 test('claudeEnv: the base environment kept, DISABLE_AUTOUPDATER forced to 1', () => {
   assert.deepEqual(NO_AUTOUPDATE, { DISABLE_AUTOUPDATER: '1' });
   assert.ok(Object.isFrozen(NO_AUTOUPDATE));
-  assert.deepEqual(claudeEnv(BASE), { PATH: '/usr/bin:/bin', HOME: '/Users/someone', DISABLE_AUTOUPDATER: '1' }, 'a base that says 0 is overruled');
+  assert.deepEqual(claudeEnv(BASE), {
+    PATH: CLT_FIRST, HOME: '/Users/someone', DISABLE_AUTOUPDATER: '1',
+    SDKROOT: '/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk', xcrun_nocache: '1'
+  }, 'a base that says 0 is overruled; the Command Line Tools go ahead of /usr/bin (lib/claude-env.mjs, board 792b32ca)');
   assert.equal(claudeEnv({}).DISABLE_AUTOUPDATER, '1');
   assert.equal(BASE.DISABLE_AUTOUPDATER, '0', 'the base itself is not changed');
-  assert.equal(claudeEnv().PATH, process.env.PATH, 'by default, this process\'s own environment');
+  assert.equal(BASE.PATH, '/usr/bin:/bin', 'nor its PATH');
+  assert.deepEqual(claudeEnv(), claudeEnv(process.env), 'by default, this process\'s own environment');
 });
 
-test('the /usage poll starts claude with updates off, and its own PATH kept', async () => {
+test('the /usage poll starts claude with updates off, and its own PATH kept with the Command Line Tools ahead of /usr/bin', async () => {
   const calls = [];
   await runUsageCli({ env: BASE, exec: async (file, args, opts) => { calls.push({ file, opts }); return { stdout: '' }; } });
   const [{ file, opts }] = calls;
   assert.equal(file, 'claude');
   assert.equal(opts.env.DISABLE_AUTOUPDATER, '1');
-  assert.equal(opts.env.PATH, BASE.PATH, 'claude is still found on the server\'s PATH');
+  assert.equal(opts.env.PATH, CLT_FIRST, 'claude is still found on the server\'s PATH, and its git is the real one');
+  assert.equal(opts.env.SDKROOT, '/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk');
+  assert.equal(opts.env.xcrun_nocache, '1');
   assert.equal(opts.timeout, 120000, 'the other options as before');
 });
 
@@ -46,6 +54,7 @@ test('the plan check (claude auth status) starts claude with updates off', async
   assert.deepEqual(args, ['auth', 'status', '--json']);
   assert.equal(opts.env.DISABLE_AUTOUPDATER, '1');
   assert.equal(opts.env.HOME, BASE.HOME);
+  assert.equal(opts.env.PATH, CLT_FIRST, 'the Command Line Tools ahead of /usr/bin, as for the /usage poll');
 });
 
 test('Restart Jarvis: the recovery script, and the claude it starts, get updates off', () => {

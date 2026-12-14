@@ -147,7 +147,10 @@ test('the /usage poll and the plan check start claude with xcrun_nocache=1, upda
   assert.equal(calls.length, 2);
   for (const { file, opts } of calls) {
     assert.equal(file, 'claude');
-    assert.deepEqual(opts.env, { PATH: '/usr/bin:/bin', HOME: '/Users/someone', xcrun_nocache: '1', DISABLE_AUTOUPDATER: '1' });
+    assert.deepEqual(opts.env, {
+      PATH: '/Library/Developer/CommandLineTools/usr/bin:/usr/bin:/bin', HOME: '/Users/someone', xcrun_nocache: '1', DISABLE_AUTOUPDATER: '1',
+      SDKROOT: '/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk'
+    }, 'and the Command Line Tools ahead of /usr/bin, with SDKROOT (lib/claude-env.mjs, board 792b32ca)');
   }
   assert.equal(base.xcrun_nocache, '0', 'the base itself is not changed');
 });
@@ -392,7 +395,7 @@ test('every program a file names at a call site is an absolute path, or exactly 
   assert.ok(has('server/collectors/crons.mjs', '/bin/launchctl'), 'crons.mjs\'s launchctl list');
   assert.ok(has('server/collectors/crons.mjs', '/usr/bin/plutil'), 'crons.mjs\'s plutil');
   assert.ok(has('server/collectors/usage.mjs', 'claude') && has('server/collectors/plan.mjs', 'claude'), 'the two claude launches');
-  assert.ok(has('server/collectors/health.mjs', '/bin/ps') && has('server/collectors/health.mjs', '/usr/bin/python3'), 'health.mjs\'s ps and python3');
+  assert.ok(has('server/collectors/health.mjs', '/bin/ps') && has('server/collectors/health.mjs', '/Library/Developer/CommandLineTools/usr/bin/python3'), 'health.mjs\'s ps and python3');
   assert.ok(has('server/lib/vapid-store.mjs', '/usr/bin/security'), 'vapid-store\'s security');
 });
 

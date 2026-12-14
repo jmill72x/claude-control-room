@@ -664,7 +664,8 @@ Where the new figures come from:
   verdict); this server's `startedAt`, `runs` and `lastStop`; a KeepAlive job's
   `launchd` state and `reason`; the NAS's `label`, `line`, `checkedAt` and `why`. The
   sources:
-  - Jobs: `/usr/bin/python3 -I <health.jobStatus> --json --only jobs`, with the short
+  - Jobs: `<CLT>/python3 -I <health.jobStatus> --json --only jobs` (`<CLT>` is
+    `/Library/Developer/CommandLineTools/usr/bin`; see "No xcrun shim"), with the short
     environment described under "The program check", a narrow mode of the lead's own
     job-status check that runs only `launchctl print` per job and reads the plists. Its verdict per job is its `ok`, with log age judged against the schedule; the
     list is every job it reports except the labels a service chip speaks for.
@@ -690,13 +691,13 @@ Where the new figures come from:
   are a lower bound); when not, `why`, in fixed words. Nothing else of what git prints is
   kept: no path, commit id or file name, and nothing it printed on stderr, which goes to
   the service log once, when a failure starts or changes. The source is
-  `/usr/bin/python3 -I <toPush.gitRead> <repo> status --porcelain=v2 --branch
+  `<CLT>/python3 -I <toPush.gitRead> <repo> status --porcelain=v2 --branch
   --untracked-files=no`, one repo after another, each run with 10 s for the whole run
   (then SIGKILL to its process group, git included), at most 1 MiB of output, and only
   `HOME`, `PATH`, `TMPDIR`, `USER`, `LOGNAME`, `LANG` and `LC_*` from the service's
   environment, plus `xcrun_nocache=1`. git-read is the lead's
   hardened read-only runner: it reads only repos under its own root, and runs
-  `/usr/bin/git` with no hooks, pager, fsmonitor, optional locks, or global or system
+  `<CLT>/git` (never xcrun's shim) with no hooks, pager, fsmonitor, optional locks, or global or system
   config, and redacts secret-shaped text. A staged change is an entry whose index column
   isn't `.`; a merge conflict and an untracked file aren't.
 - `crons[]` takes job-status's verdict for each job it knows (`ok`, `state` and `last`),
@@ -831,11 +832,11 @@ launches, `security`, `ps`, `launchctl`, `plutil`, `say` and `sips` ran without 
   names through `PATH`, so the absolute path would no longer say what runs.
 - **The #pepper poster** (`runPoster` in `notify.mjs`) now gets the short environment
   the other Python programs get (`HOME`, `PATH`, `TMPDIR`, `USER`, `LOGNAME`, `LANG`,
-  `LC_*` and the variable), no longer the whole of this service's: discord-post's first
-  line is `#!/usr/bin/python3 -I`.
+  `LC_*` and the variable), no longer the whole of this service's: discord-post is a
+  Python script (its first line names the Command Line Tools' python3 since 2026-12-13).
 - **The two `claude` launches** (the `/usage` poll and `claude auth status`) keep the
   server's environment, which `claude` needs, and say the variable themselves
-  (`noCacheEnv(claudeEnv(env))`).
+  (`noCacheEnv(claudeEnv(env))`; since board 792b32ca `claudeEnv` sets it too).
 - **The launchd template** (`deploy/control-room.plist.example`) sets it for the server
   itself. That is a second layer, not what the rule rests on: a plist installed before
   2026-12-03 needs no change for the above to hold.
@@ -853,6 +854,37 @@ or `import()` given anything but one plain quoted name, and `createRequire` in a
 (the require it makes takes a name built at run time; board 01c73164). Not covered: a variable that moves the shim
 set in the service's own environment (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`), which
 only the plist could set; the short environment drops those for the Python programs.
+
+### No xcrun shim: the Command Line Tools' python3 and git (board 792b32ca, 2026-12-14)
+
+`xcrun_nocache=1` keeps a shim from trusting its cache, but every shim run still costs a
+lookup, and Vision found on 2026-12-13 that this server accounted for about half the
+growth of the per-user `xcrun_db`. So the server no longer goes through the shims at
+all. `<CLT>` below is `/Library/Developer/CommandLineTools/usr/bin`, where the binaries
+the shims start live:
+
+- **The timed Python programs** (job-status, git-read, missed-runs) run as
+  `<CLT>/python3 -I <path> …` (`PYTHON` in `server/lib/program-check.mjs`), the same
+  binary `/usr/bin/python3` ends up starting (Python 3.9.6 on 2026-12-14). Their short
+  environment is unchanged.
+- **Every `claude` the server starts** (the `/usage` poll, `claude auth status`) gets,
+  from `claudeEnv` in `server/lib/claude-env.mjs`: `<CLT>` just before the first
+  `/usr/bin` on `PATH` (left as it is when it is already ahead of `/usr/bin`; at the end
+  when there is no `/usr/bin`; launchd's `/usr/bin:/bin:/usr/sbin:/sbin` when `PATH` is
+  unset), `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk` (the shim used to
+  hand its child one) and `xcrun_nocache=1`, each set over whatever the server's own
+  environment says. The bare `git` claude runs is then the real binary. These are the
+  values the LinkedIn jobs' plists and the lead's `jarvis-start` and `jarvis-recover` set.
+  Restart Jarvis's script sets its own `PATH` and `SDKROOT`, so `recoverEnv` is unchanged.
+
+How to tell a shim ran: it hands the program it starts `SDKROOT`, `CPATH`,
+`LIBRARY_PATH` and `MANPATH`, which the short environment never passes on.
+`server/test/health-collector.test.mjs` and `to-push-collector.test.mjs` check that
+job-status and git-read see none of them, and `server/test/claude-env.test.mjs` that a
+bare `git` and `python3` on claude's `PATH` are `<CLT>`'s. This needs the Command Line
+Tools installed (`xcode-select --install`), which `/usr/bin/python3` needed anyway.
+Still through a shim, and not the server's: the tests' own `/usr/bin/git` scratch repos
+(`gitignore`, `heal-restart*` tests) and `deploy/add-needs-you-matching.py`, run by hand.
 
 ### What the ingest endpoints require
 
@@ -3886,7 +3918,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   covered due times as "ran, log old".
 - **Loop 2, a run missed during a restart (T2: only a tap acts).** the machine's read-only
   `missed-runs --since boot --json` (config's `heal.missedRuns`, checked at start like
-  job-status, run as `/usr/bin/python3 -I <path> --since boot --json` in the short
+  job-status, run as `<CLT>/python3 -I <path> --since boot --json` in the short
   environment) runs at the first crons pass after a start, then once a day (10 minutes
   after a failed read). A job it flags in `needs_look` whose latest missed fire fell in a
   restart, or in a sleep gap it is sure of, and that has not run since, is one instance
@@ -4600,15 +4632,17 @@ commands, and where it draws.
 - Node.js (developed against v26; anything reasonably current should work)
 - The `claude` CLI installed and already authenticated (`claude auth status` should
   show a logged-in session)
-- `/usr/bin/python3` (the Command Line Tools), which runs the health strip's job-status
-  and To push's git-read, and the tests' stand-ins for them
+- The Command Line Tools (`xcode-select --install`): their own
+  `/Library/Developer/CommandLineTools/usr/bin/python3`, not `/usr/bin/python3`'s shim,
+  runs the health strip's job-status and To push's git-read, and the tests' stand-ins for
+  them; their `git` is the one on `claude`'s `PATH` (see "No xcrun shim")
 - macOS, since crons are read from `launchd` and `plutil`, and Cowork sessions are read
   from a macOS-specific path — this has not been ported to another OS
 
 ### Tests and build
 
 ```bash
-cd server && npm test      # 2554 tests (2026-12-13), pure-function and collector-seam unit tests, no network, no shelling out to `claude`
+cd server && npm test      # 2560 tests (2026-12-14), pure-function and collector-seam unit tests, no network, no shelling out to `claude`
 cd web && npm test         # 461 tests of the Orbit page's logic (node --test, nothing to install)
 cd web && npm run build    # produces web/dist (one page, index.html), which the server serves
 ```
@@ -5357,7 +5391,7 @@ A bad entry is left out and named once in the service log at startup (`config: �
 
 | Field | Type | Meaning |
 |---|---|---|
-| `health.jobStatus` | absolute path | The job-status program, a Python script, run every minute as `/usr/bin/python3 -I <path> --json --only jobs`, with 20 s for the whole call and then SIGKILL. It and the package it imports must pass the program check below. Without it, Jobs reads "not set up" and the KeepAlive jobs "unknown". |
+| `health.jobStatus` | absolute path | The job-status program, a Python script, run every minute as `<CLT>/python3 -I <path> --json --only jobs`, with 20 s for the whole call and then SIGKILL. It and the package it imports must pass the program check below. Without it, Jobs reads "not set up" and the KeepAlive jobs "unknown". |
 | `health.services` | list | The service chips, in order after Jobs. Each has a `kind`, a `name` (the chip's word, unique, at most 40 characters) and an optional `about` line (at most 120) for its details. |
 | … `kind: "session"` | `session`, `launcher` | `session`: the name the lead's session was started with (`claude -n <name>`, no spaces). `launcher`, optional: the label of the job that starts it, shown as a detail. |
 | … `kind: "self"` | `label` | This server's own launchd label. |
@@ -5385,7 +5419,7 @@ kill switch is a file, not config (Architecture, "Self-healing loops").
 
 | Field | Type | Meaning |
 |---|---|---|
-| `toPush.gitRead` | absolute path | The hardened git-read program, a Python script, run every 5 minutes as `/usr/bin/python3 -I <path> <repo> status --porcelain=v2 --branch --untracked-files=no` for each repo, with 10 s for each run. It and the package it imports must pass the program check below. Without it, or with no repos, To push reads "not set up". |
+| `toPush.gitRead` | absolute path | The hardened git-read program, a Python script, run every 5 minutes as `<CLT>/python3 -I <path> <repo> status --porcelain=v2 --branch --untracked-files=no` for each repo, with 10 s for each run. It and the package it imports must pass the program check below. Without it, or with no repos, To push reads "not set up". |
 | `toPush.repos` | list of `{ "path", "owner" }` | The repos to check, at most 20, in order. `path` is the repo's top folder (absolute); its folder's name is the repo's name on the page, and must be unique. `owner`, optional, is the roster key whose avatar the card shows. |
 
 A bad entry is left out and named once in the service log at startup. Only the folder's
@@ -5407,16 +5441,17 @@ fails is left out like any bad entry, with one line in the service log
 users (group- or world-writable), so it is left out`), and its part of the page reads
 "not set up" until it is fixed and the service restarts.
 
-Both run as `/usr/bin/python3 -I <path> …`: isolated mode reads no `PYTHON*` variable and
+Both run as `<CLT>/python3 -I <path> …` (the Command Line Tools' own python3, never
+`/usr/bin/python3`'s shim; see "No xcrun shim"): isolated mode reads no `PYTHON*` variable and
 puts neither the script's own folder nor the user's site-packages on `sys.path`, and it
 turns off the per-user cache of compiled code that Apple's python3 keeps under
 `~/Library/Caches`, so the package's compiled copies can come only from its own
-`__pycache__`. Each must therefore be a Python script for `/usr/bin/python3` that puts
+`__pycache__`. Each must therefore be a Python 3.9 script that puts
 its own package on `sys.path`, as the lead's two do. Both get the same short
 environment: `HOME`, `PATH`, `TMPDIR`, `USER`, `LOGNAME`, `LANG` and `LC_*` from the
-service's, nothing else, plus `xcrun_nocache=1`. `/usr/bin/python3` is xcrun's shim,
-which reads variables that move it (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS` and a lookup
-cache); none of them comes through, and the shim looks python3 up afresh. A path that
+service's, nothing else, plus `xcrun_nocache=1`. None of what moves xcrun's shims
+(`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS` and a lookup cache) comes through, and a shim
+the script still reaches looks its tool up afresh. A path that
 goes missing later fails as missing, since the file is looked at before python3 starts.
 
 `/avatars/<key>.png` (`server/lib/avatars.mjs`) serves only `<roster.avatarDir>/<key>.png`,
@@ -5806,8 +5841,8 @@ What it runs, as the service's own user: `claude -p /usage` every 5 minutes (wit
 [How often the server starts `claude`](#how-often-the-server-starts-claude)),
 `claude auth status --json` daily, `launchctl
 list` and `plutil` on each LaunchAgent every minute, and for the health strip,
-`/usr/bin/python3 -I <health.jobStatus> --json --only jobs` (20 s, then SIGKILL) and `ps`
-every minute and `launchctl print` for its own job once, and for To push, `/usr/bin/python3
+`<CLT>/python3 -I <health.jobStatus> --json --only jobs` (20 s, then SIGKILL) and `ps`
+every minute and `launchctl print` for its own job once, and for To push, `<CLT>/python3
 -I <toPush.gitRead> <repo> status --porcelain=v2 --branch --untracked-files=no` for each
 repo in config every 5 minutes, one after another, each with 10 s and then SIGKILL to its
 process group, both with the short environment under "The program check". **job-status

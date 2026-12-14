@@ -60,8 +60,9 @@ const LAUNCHER = '/home/me/kit/bin/job-status';
 const check = (entries, path = LAUNCHER) => checkProgram(path, { uid: ME, fs: fakeFs(entries) });
 const problemOf = async (entries, path) => (await check(entries, path)).problem;
 
-test('both programs start as /usr/bin/python3 -I <script> <args>', () => {
-  assert.equal(PYTHON, '/usr/bin/python3');
+test("both programs start as the Command Line Tools' python3 -I <script> <args>, never xcrun's shim", () => {
+  assert.equal(PYTHON, '/Library/Developer/CommandLineTools/usr/bin/python3');
+  assert.notEqual(PYTHON, '/usr/bin/python3', 'the shim adds to the per-user xcrun_db on every run (board 792b32ca)');
   assert.deepEqual(pythonArgs('/home/me/kit/bin/job-status', ['--json', '--only', 'jobs']), ['-I', '/home/me/kit/bin/job-status', '--json', '--only', 'jobs']);
 });
 
