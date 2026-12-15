@@ -66,7 +66,10 @@
 // or again at a later look when its alert could not go out (server.mjs makes one alert a
 // day of it: createHoldAlert, below). A look happens only while a card is open, so `since` is
 // the first look that saw it, not when the link was made. Cards still close at the minute
-// pass all the while; what is lost is the seconds.
+// pass all the while; what is lost is the seconds. An error of any other code stands too
+// once every look of a spell of open cards has hit that same code for HOLD_TELL_MS
+// (Ultron's 12-15 L3 on §106: EMFILE from a leak of open files held the cards at every
+// look and was never told); `onHeld` then also gets the `code`.
 //
 // Cost: nothing while no card is open (it forgets every file then). With a card open, one
 // readdir per current lead session and an lstat per file each time; only files with new
@@ -98,8 +101,12 @@ export const DONE_MAX = 200;
 export const HOLD_TELL_MS = 5 * 60e3;
 // The errors that make a folder that can't be looked at or listed a standing hold: each
 // lasts until someone changes the folder (its mode, an ACL, a link loop, a file where a
-// folder should be). Any other (EMFILE, ENFILE, EIO, and the like) passes by itself, so it
-// holds the cards for that look only and is never told (Ultron's 12-15 low 5 on §105).
+// folder should be). Any other (EMFILE, ENFILE, EIO, and the like) most often passes by
+// itself, so it holds the cards for that look only (Ultron's 12-15 low 5 on §105), unless
+// it keeps coming back: one that every look of a spell of open cards has hit for
+// HOLD_TELL_MS stands too, whatever the code (board 12141eef, Ultron's 12-15 L3 on §106:
+// EMFILE from a leak of open files, ENAMETOOLONG, EIO from a failing disk held the cards
+// at every look and was never told).
 const STANDING_CODES = new Set(['EACCES', 'EPERM', 'ELOOP', 'ENOTDIR']);
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -237,16 +244,32 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
   // An alert that could not go out (`failed`, or `retry` while createHoldAlert waits to try
   // again) leaves the hold untold, so a later look of the same spell asks again (Ultron's
   // 12-06 low 2 on §79); `held` (the day's alert went) and anything else count as told.
-  const standing = at => {
-    if (heldSince === null) heldSince = at;
+  // `since` is the first look that saw it (a recurring error's own first look); `code` is
+  // that error's, for one that stands only because it keeps coming back, and goes to onHeld.
+  const standing = (at, since = at, code = null) => {
+    if (heldSince === null) heldSince = since;
     if (heldTold || at - heldSince < holdTellMs) return;
     heldTold = true;
     if (typeof onHeld !== 'function') return;
     const spell = heldSince;
     const untold = r => { if ((r?.reason === 'failed' || r?.reason === 'retry') && heldSince === spell) heldTold = false; };
-    try { Promise.resolve(onHeld({ since: heldSince, at })).then(untold, () => {}); } catch { /* a listener never fails a look */ }
+    try { Promise.resolve(onHeld(code === null ? { since: heldSince, at } : { since: heldSince, at, code })).then(untold, () => {}); } catch { /* a listener never fails a look */ }
   };
-  const forget = () => { files.clear(); broken.clear(); lost = false; };
+  // A passing error that keeps coming back (Ultron's 12-15 L3 on §106): each code with the
+  // first look of this spell of open cards that hit it, kept only while every look since
+  // has hit it too. `recur(at, codes)` takes one look's codes and answers the one hit
+  // longest, once that is HOLD_TELL_MS or more ({ code, since }), or null. A look with
+  // none, a look with another code only, and a spell with no card open all start it over:
+  // two busy moments an hour apart are not one error that stands.
+  const passing = new Map();
+  const recur = (at, codes) => {
+    for (const c of passing.keys()) if (!codes.has(c)) passing.delete(c);
+    for (const c of codes) if (!passing.has(c)) passing.set(c, at);
+    let first = null;
+    for (const [code, since] of passing) if (at - since >= holdTellMs && (first === null || since < first.since)) first = { code, since };
+    return first;
+  };
+  const forget = () => { files.clear(); broken.clear(); lost = false; passing.clear(); };
   const said = new Set();
   let running = false, timer = null;
   const say = (key, line) => { if (!said.has(key)) { said.add(key); log(line); } };
@@ -256,6 +279,13 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
     running = true;
     try { return await step(); } catch (err) {
       say('failed', `card-watch: a read failed (${err?.code ?? err?.name ?? 'error'}); open cards wait for the sessions pass`);
+      // A look cut short by an error (EIO reading a transcript) is a look that hit that
+      // code; one that every look hits for HOLD_TELL_MS stands (Ultron's 12-15 L3 on §106).
+      try {
+        const at = now();
+        const r = recur(at, new Set([typeof err?.code === 'string' ? err.code : 'error']));
+        if (r !== null) standing(at, r.since, r.code);
+      } catch { /* the clock: nothing to note */ }
       return 0;
     } finally { running = false; }
   }
@@ -275,7 +305,8 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
     // this tick may still read.
     // `standing`: one of the holds is a link, a special file or a session folder that can't
     // be looked at or listed (not ENOENT), which no pass ends.
-    const run = { hold: false, budget: readMax, standing: false };
+    // `codes`: the passing errors (not STANDING_CODES) this look hit, for `recur`.
+    const run = { hold: false, budget: readMax, standing: false, codes: new Set() };
     const seen = new Set();
 
     let sessions = [];
@@ -313,8 +344,10 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
             // can't be looked at for a reason that lasts (STANDING_CODES: EACCES and the
             // like), holds every card just as long as a link does, and no pass ends it
             // either. A passing error (EMFILE, EIO: Ultron's 12-15 low 5 on §105) is a
-            // plain hold, as it was before §105.
+            // plain hold, as it was before §105, until every look has hit it for
+            // HOLD_TELL_MS (`recur`; Ultron's 12-15 L3 on §106).
             if (st !== null || STANDING_CODES.has(code)) run.standing = true;
+            else run.codes.add(code);
             say(`link:${d}`, st === null
               ? `card-watch: a session folder of the lead's could not be looked at (${code}); open cards wait for the sessions pass`
               : 'card-watch: a session folder of the lead\'s is not a plain folder (a link or a file); open cards wait for the sessions pass');
@@ -324,7 +357,7 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
         if (!plain || !there) continue;
         let names = [];
         try { names = await fs.readdir(dir); } catch (err) {
-          if (err?.code !== 'ENOENT') { run.hold = true; if (STANDING_CODES.has(err?.code)) run.standing = true; say(`dir:${dir}`, `card-watch: a subagents folder of the lead's could not be listed (${err?.code ?? 'error'}); open cards wait for the sessions pass`); }
+          if (err?.code !== 'ENOENT') { run.hold = true; if (STANDING_CODES.has(err?.code)) run.standing = true; else run.codes.add(err?.code ?? 'error'); say(`dir:${dir}`, `card-watch: a subagents folder of the lead's could not be listed (${err?.code ?? 'error'}); open cards wait for the sessions pass`); }
           continue;
         }
         const agents = names.filter(n => typeof n === 'string' && AGENT_FILE.test(n));
@@ -339,7 +372,14 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
     // since the hello (a new process of the lead's, most likely) it holds every card.
     for (const dir of projects) {
       let names = [];
-      try { names = await fs.readdir(dir); } catch { run.hold = true; continue; }
+      // One that can't be listed holds the cards (no line: a session that is not current
+      // names its folder here too). An error other than ENOENT that every look hits stands
+      // (Ultron's 12-15 L3 on §106); one that is gone ends at the next sessions pass.
+      try { names = await fs.readdir(dir); } catch (err) {
+        run.hold = true;
+        if (err?.code !== 'ENOENT') run.codes.add(err?.code ?? 'error');
+        continue;
+      }
       for (const n of names) {
         if (typeof n !== 'string' || !n.endsWith('.jsonl')) continue;
         const p = join(dir, n);
@@ -357,7 +397,9 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
       }
     }
 
+    const recurring = recur(readAt, run.codes);
     if (run.standing) standing(readAt);
+    else if (recurring !== null) standing(readAt, recurring.since, recurring.code);
     else { heldSince = null; heldTold = false; }
 
     const answered = new Set();
@@ -461,8 +503,16 @@ export const HOLD_ALERT_EVERY_MS = 24 * 60 * 60 * 1000;
 // 12-06 low 2 on §79). The watch asks again at each look while the hold stands (it keeps
 // the hold untold on `failed` and `retry`), so a hold gone by then is never told late.
 export const HOLD_ALERT_RETRY_MS = 15 * 60 * 1000;
-export function holdAlertWords(since, at) {
+// `code`: for a hold that stands because the same error keeps coming back (Ultron's 12-15
+// L3 on §106), that error's code, said only when it has the shape of a system error's
+// name (E and capitals: EMFILE), else "an error".
+export const HOLD_CODE = /^E[A-Z0-9]{1,23}$/;
+export function holdAlertWords(since, at, code = null) {
   const mins = Number.isFinite(since) && Number.isFinite(at) ? Math.min(99999, Math.max(0, Math.floor((at - since) / 60e3))) : 0;
+  if (code !== null && code !== undefined) {
+    const name = typeof code === 'string' && HOLD_CODE.test(code) ? code : 'an error with no code';
+    return `JarvisOS's fast close of approval cards is off, first seen ${mins} min ago: every look of the watch that closes a card within seconds of its answer has hit the same error (${name}) since then, so it reads nothing. One that keeps coming back has a cause to find: EMFILE or ENFILE is a process out of open files, EIO a disk that fails to read. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say more. Said at most once a day.`;
+  }
   return `JarvisOS's fast close of approval cards is off, first seen ${mins} min ago: a link, a special file or a folder it may not read sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away, or letting it be read, ends this. Said at most once a day.`;
 }
 // At most ALERT_RETRIES_PER_DAY retries in a row, then a day on (lib/alert-retry.mjs;
@@ -472,13 +522,13 @@ export function holdAlertWords(since, at) {
 export function createHoldAlert({ send, clock = () => Date.now(), everyMs = HOLD_ALERT_EVERY_MS, retryMs = HOLD_ALERT_RETRY_MS, log = console.error }) {
   const schedule = createAlertSchedule({ everyMs, retryMs });
   let failedSaid = false;
-  return async function onHeld({ since, at } = {}) {
+  return async function onHeld({ since, at, code = null } = {}) {
     const now = clock();
     const wait = schedule.wait('hold', now);
     if (wait !== null) return { sent: false, reason: wait };
     schedule.claim('hold', now);
     try {
-      await send(holdAlertWords(since, at));
+      await send(holdAlertWords(since, at, code));
     } catch (err) {
       schedule.failed('hold', now);
       if (!failedSaid) log(`card-watch: the alert for a standing hold failed (${err?.code ?? err?.name ?? 'error'}); the card-watch: lines are still logged`);

@@ -147,6 +147,10 @@ export function withHostGuard(handler, allowed, { mode = 'log', log = console.er
     }
     if (hostAllowed(host, allowed)) {
       // The header's name is one of a fixed list, so the line holds nothing of the client's.
+      // The first present in the list's order, which puts the most specific first (board
+      // 12141eef, Ultron's 12-15 L1 on §106): a Cloudflare tunnel's request is cf-connecting-ip,
+      // not the x-forwarded-for it also carries, so a local request with that one header
+      // does not use up the tunnel's day.
       const proxied = loopback?.has(host.trim().toLowerCase()) === true ? PROXY_HEADERS.find(name => req.headers[name] !== undefined) : undefined;
       if (proxied === undefined || funnel) return handler(req, res);
       proxyLine(`proxy ${proxied}`, enforce

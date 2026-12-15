@@ -32,9 +32,21 @@ export const TUNNEL_KINDS = Object.freeze(['loopback', 'funnel']);
 // frees. Funnel's alert is outside the limit: it says the server is open to the internet,
 // and a local process spending the limit must not hold that one back.
 export const TUNNEL_HEADERS_PER_DAY = 3;
+// A held header is told when the limit frees, whether or not another request comes
+// (board 12141eef, Ultron's 12-15 L2 on §106: it waited for a later loopback alert, and
+// with no later proxied request it was never told). A timer wakes when the oldest of the
+// day's alerts is a day old, and the first header still held goes then, with the others'
+// count. Never sooner than this after it is armed, and after a send that failed, not
+// before the retry (TUNNEL_RETRY_MS), so an outage is not a burst of tries.
+export const TUNNEL_DRAIN_MIN_MS = 1000;
+
+const realTimers = {
+  set(fn, ms) { const t = setTimeout(fn, ms); t.unref?.(); return t; }
+};
 
 // `others`: loopback headers held by the limit since the last loopback alert went.
-export function tunnelAlertWords(kind, header, enforce, others = 0) {
+// `late`: this header was itself held by the limit, and is told now that the limit freed.
+export function tunnelAlertWords(kind, header, enforce, others = 0, late = false) {
   const did = enforce ? 'refused' : 'let through (hostCheck is "log")';
   const tail = 'The service log has the host: lines; this is said at most once a day.';
   if (kind === 'funnel') {
@@ -42,7 +54,8 @@ export function tunnelAlertWords(kind, header, enforce, others = 0) {
   }
   const n = Number.isSafeInteger(others) && others > 0 ? others : 0;
   const more = n > 0 ? ` It also saw ${n} other proxy header${n === 1 ? '' : 's'} on such requests, held by its limit of ${TUNNEL_HEADERS_PER_DAY} headers a day.` : '';
-  return `JarvisOS ${enforce ? 'refused' : 'saw'} a request for its loopback Host that carried a proxy's header (${header})${enforce ? '' : `, ${did}`}. That is what a tunnel aimed at its port looks like, or a proxy that rewrites Host, or a client that set the header itself; no program on this machine sends one.${more} ${tail}`;
+  const held = late === true ? ` This was held by its limit of ${TUNNEL_HEADERS_PER_DAY} headers a day and is told now that the limit has freed.` : '';
+  return `JarvisOS ${enforce ? 'refused' : 'saw'} a request for its loopback Host that carried a proxy's header (${header})${enforce ? '' : `, ${did}`}. That is what a tunnel aimed at its port looks like, or a proxy that rewrites Host, or a client that set the header itself; no program on this machine sends one.${held}${more} ${tail}`;
 }
 
 // `send(words, key)` sends the alert (server.mjs: #pepper, and ntfy its fixed title,
@@ -59,14 +72,45 @@ export function tunnelAlertWords(kind, header, enforce, others = 0) {
 // times in a row, then a day on (lib/alert-retry.mjs), never on every request; it is said
 // in the log once until a send works again, and answered as `failed` (the guard waits for
 // none of this).
-export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TUNNEL_ALERT_EVERY_MS, retryMs = TUNNEL_RETRY_MS, perDay = TUNNEL_HEADERS_PER_DAY, log = console.error }) {
+//
+// A header held by the limit is told when the limit frees (TUNNEL_DRAIN_MIN_MS above):
+// `timers.set(fn, ms)` arms that wake-up (a real, unref'd setTimeout by default; tests
+// pass their own). One is armed at a time, only while a header is held.
+export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TUNNEL_ALERT_EVERY_MS, retryMs = TUNNEL_RETRY_MS, perDay = TUNNEL_HEADERS_PER_DAY, log = console.error, timers = realTimers }) {
   const schedule = createAlertSchedule({ everyMs, retryMs });
   let taken = [];             // when each loopback alert of the last day was taken (sent, or in flight)
-  const waiting = new Set();  // loopback headers held by the limit since the last loopback alert went
+  // Loopback headers held by the limit since the last loopback alert went, each with the
+  // enforce of its latest request (for the words when it is told late).
+  const waiting = new Map();
   let failedSaid = false;
-  return async function onProxied({ kind, header, enforce } = {}) {
-    if (!TUNNEL_KINDS.includes(kind)) return { sent: false, reason: 'not a kind' };
-    if (kind === 'funnel' ? header !== FUNNEL_HEADER : !PROXY_HEADERS.includes(header) || header === FUNNEL_HEADER) return { sent: false, reason: 'not a proxy header' };
+  let timer = null;           // the armed wake-up, or null
+  let notBefore = -Infinity;  // after a send that failed, no wake-up before its retry
+
+  function arm() {
+    if (timer !== null || waiting.size === 0) return;
+    const now = clock();
+    taken = taken.filter(t => now - t < everyMs);
+    const free = taken.length < perDay ? now : Math.min(...taken) + everyMs;
+    // None that may be tried now (each waits for its retry, or its day): a retry on.
+    const none = [...waiting.keys()].every(h => schedule.wait(`loopback:${h}`, now) !== null);
+    const at = Math.max(free, notBefore, none ? now + retryMs : now);
+    try {
+      timer = timers.set(() => { timer = null; drain().catch(() => {}); }, Math.max(TUNNEL_DRAIN_MIN_MS, at - now));
+    } catch { timer = null; }
+  }
+
+  // The first held header that may be tried goes, as if its request came again, and its
+  // words say it was held. One whose own key is waiting (its late alert failed, and its
+  // retry, or after five failed tries the day, has not come: lib/alert-retry.mjs) is
+  // passed over, and the wake-up comes again no sooner than a retry on.
+  async function drain() {
+    const now = clock();
+    const next = [...waiting].find(([h]) => schedule.wait(`loopback:${h}`, now) === null);
+    if (next !== undefined) await tell('loopback', next[0], next[1], true);
+    arm();
+  }
+
+  async function tell(kind, header, enforce, late) {
     const now = clock();
     const key = `${kind}:${header}`;
     if (schedule.wait(key, now) !== null) return { sent: false, reason: 'held' };
@@ -74,14 +118,14 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
     let counted = [];
     if (loopback) {
       taken = taken.filter(t => now - t < everyMs);
-      if (taken.length >= perDay) { waiting.add(header); return { sent: false, reason: 'capped' }; }
+      if (taken.length >= perDay) { waiting.set(header, enforce); arm(); return { sent: false, reason: 'capped' }; }
       taken.push(now);
       waiting.delete(header);
-      counted = [...waiting];
+      counted = [...waiting.keys()];
     }
     schedule.claim(key, now);
     try {
-      await send(tunnelAlertWords(kind, header, enforce === true, counted.length), key);
+      await send(tunnelAlertWords(kind, header, enforce, counted.length, late), key);
     } catch (err) {
       schedule.failed(key, now);
       // A send that failed does not use up the day's limit.
@@ -89,12 +133,29 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
       // not there to give back; Ultron's L4 on §106.)
       const i = loopback ? taken.lastIndexOf(now) : -1;
       if (i >= 0) taken.splice(i, 1);
+      // A held header whose late alert failed is still held, and goes again at its retry;
+      // nothing held is tried again before then. It keeps its place, first.
+      if (late) {
+        const rest = [...waiting];
+        waiting.clear();
+        waiting.set(header, enforce);
+        for (const [h, e] of rest) waiting.set(h, e);
+      }
+      notBefore = now + retryMs;
       if (!failedSaid) log(`host: a proxied request's alert failed (${err?.code ?? err?.name ?? 'error'}); the host: lines are still logged`);
       failedSaid = true;
+      // (No arm here: while a header is held a wake-up is always armed, by the capped
+      // request that held it or by the drain that tried it.)
       return { sent: false, reason: 'failed' };
     }
     for (const h of counted) waiting.delete(h);
     failedSaid = false;
     return { sent: true };
+  }
+
+  return async function onProxied({ kind, header, enforce } = {}) {
+    if (!TUNNEL_KINDS.includes(kind)) return { sent: false, reason: 'not a kind' };
+    if (kind === 'funnel' ? header !== FUNNEL_HEADER : !PROXY_HEADERS.includes(header) || header === FUNNEL_HEADER) return { sent: false, reason: 'not a proxy header' };
+    return tell(kind, header, enforce === true, false);
   };
 }

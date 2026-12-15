@@ -139,7 +139,8 @@ test('a refusal is logged once per route and reason, through a proxy or not, nam
   await call(h, '/api/ingest/needs-you', POSTS[4][1], { via: '1.1 proxy.example' });
   const lines = d.logged.filter(l => l.startsWith('ingest:'));
   assert.deepEqual(lines, [
-    'ingest: refused a post to /api/ingest/needs-you on the TCP port through a proxy (it carried x-forwarded-for; the ingest takes posts on its Unix socket only)',
+    // Serve's request names Serve's own header, the most specific it carries (Ultron's 12-15 L1 on §106).
+    'ingest: refused a post to /api/ingest/needs-you on the TCP port through a proxy (it carried tailscale-user-login; the ingest takes posts on its Unix socket only)',
     'ingest: refused a post to /api/ingest/crons on the TCP port (the ingest takes posts on its Unix socket only)',
     'ingest: refused a post to /api/ingest/needs-you on the TCP port (the ingest takes posts on its Unix socket only)'
   ], 'a tailnet address with no proxy header is this machine\'s reason: Serve always adds one');

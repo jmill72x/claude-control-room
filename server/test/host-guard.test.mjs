@@ -144,11 +144,11 @@ test('in enforce mode a loopback Host with any proxy header is refused with 421 
   assert.equal(g.reached, 0, 'none reached a route');
   // One line for each header name, however many requests, and nothing of the client's in it.
   assert.equal(g.logged.length, PROXY_HEADERS.length);
-  assert.equal(g.logged[0], "host: refused a request for a loopback Host that carried a proxy's header (forwarded): a tunnel or a proxy that rewrites Host, or a client that set it. A proxy is answered only by a name in allowedHosts");
+  assert.equal(g.logged[0], "host: refused a request for a loopback Host that carried a proxy's header (cf-connecting-ip): a tunnel or a proxy that rewrites Host, or a client that set it. A proxy is answered only by a name in allowedHosts");
   assert.ok(g.logged.every(l => !l.includes('203.0.113.9')), 'the header\'s value is never logged');
   // Every one of them was handed on, by its kind and the list's own name for the header.
   assert.equal(g.told.length, PROXY_HEADERS.length * 4);
-  assert.deepEqual(g.told[0], { kind: 'loopback', header: 'forwarded', enforce: true });
+  assert.deepEqual(g.told[0], { kind: 'loopback', header: 'cf-connecting-ip', enforce: true });
   assert.deepEqual(g.told.filter(t => t.kind === 'funnel'), Array(4).fill({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true }));
   assert.ok(g.told.every(t => PROXY_HEADERS.includes(t.header) && Object.keys(t).length === 3));
   // A program on this machine sends none of them: it passes, as before.
@@ -188,8 +188,9 @@ test('in log mode the same request is logged once and goes through', async () =>
     assert.equal(res.statusCode, 200);
   }
   assert.equal(g.reached, 3);
-  assert.deepEqual(g.logged, ["host: a request for a loopback Host carried a proxy's header (x-forwarded-for): a tunnel or a proxy that rewrites Host, or a client that set it (let through: hostCheck is \"log\")"]);
-  assert.deepEqual(g.told, Array(3).fill({ kind: 'loopback', header: 'x-forwarded-for', enforce: false }));
+  // Filed under the more specific of the two (Ultron's 12-15 L1 on §106): Via, not X-Forwarded-For.
+  assert.deepEqual(g.logged, ["host: a request for a loopback Host carried a proxy's header (via): a tunnel or a proxy that rewrites Host, or a client that set it (let through: hostCheck is \"log\")"]);
+  assert.deepEqual(g.told, Array(3).fill({ kind: 'loopback', header: 'via', enforce: false }));
 });
 
 test('without the loopback set the guard is the allowlist alone, as before; the proxy lines have a count of their own, so 20 made-up Hosts never silence a tunnel\'s line', async () => {

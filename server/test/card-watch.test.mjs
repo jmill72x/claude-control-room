@@ -1515,7 +1515,11 @@ test('12-06 low 4: a session folder that can\'t be looked at, or a subagents fol
 // one (EMFILE at a busy moment, EIO) could be told as if someone had to fix a folder. Only
 // EACCES, EPERM, ELOOP and ENOTDIR stand now; the rest hold that look's cards and are
 // never told. Fails on 5c7ab1b (EMFILE, ENFILE and EIO were told).
-test('12-15 low 5: only EACCES, EPERM, ELOOP and ENOTDIR make a standing hold; EMFILE, ENFILE, EIO and the like are a plain hold, never told', async () => {
+// Since Ultron's 12-15 L3 on §106 a passing error that every look hits for HOLD_TELL_MS
+// stands too, so this test now says what is left of the difference: a standing code
+// stands from its first look, a passing one only once it keeps coming back (and then it
+// is told with its code). The L3 tests below have the rest.
+test('12-15 low 5: EACCES, EPERM, ELOOP and ENOTDIR stand from the first look; EMFILE, ENFILE, EIO and the like only once every look has hit them for HOLD_TELL_MS', async () => {
   const s = await setup();
   try {
     await s.begin();
@@ -1531,17 +1535,131 @@ test('12-15 low 5: only EACCES, EPERM, ELOOP and ENOTDIR make a standing hold; E
         const w = heldWatch(s, { fs: failing(where, code) });
         const t0 = s.clock.t;
         await w.watch.tick();
-        s.clock.t = t0 + HOLD_TELL_MS;
-        await w.watch.tick();
         // The look is held either way: its line is said.
         assert.ok(s.logs.some(l => l.startsWith(where === 'readdir' ? 'card-watch: a subagents folder of the lead\'s could not be listed' : 'card-watch: a session folder of the lead\'s could not be looked at')), `${name}: ${s.logs.join('\n')}`);
-        if (['EACCES', 'EPERM', 'ELOOP', 'ENOTDIR'].includes(code)) {
-          assert.deepEqual(w.told, [{ since: t0, at: t0 + HOLD_TELL_MS }], name);
-        } else {
-          assert.deepEqual([w.told, w.watch.held()], [[], null], name);
-        }
+        const stands = ['EACCES', 'EPERM', 'ELOOP', 'ENOTDIR'].includes(code);
+        assert.deepEqual(w.watch.held(), stands ? { since: t0, told: false } : null, `${name}: first look`);
+        s.clock.t = t0 + HOLD_TELL_MS - 1;
+        await w.watch.tick();
+        assert.deepEqual(w.told, [], `${name}: not yet`);
+        s.clock.t = t0 + HOLD_TELL_MS;
+        await w.watch.tick();
+        assert.deepEqual(w.told, [stands ? { since: t0, at: t0 + HOLD_TELL_MS } : { since: t0, at: t0 + HOLD_TELL_MS, code: code ?? 'error' }], name);
       }
     }
+  } finally { await s.clean(); }
+});
+
+// Ultron's 12-15 L3 on §106 (board 12141eef): a passing error that keeps coming back
+// (EMFILE from a leak of open files, ENAMETOOLONG, EIO from a failing disk) held the cards
+// at every look and was never told. Now one that every look of a spell of open cards hits
+// for HOLD_TELL_MS stands, whatever the code, and is told with it. Fails on 8de9ca3.
+test('12-15 L3 (§106): the same error at every look for HOLD_TELL_MS is told with its code, wherever the watch hits it', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const base = join(s.proj, LEAD);
+    const sub = join(base, 'subagents');
+    const err = code => Object.assign(new Error('secret words'), { code });
+    const at = [
+      ['lstat base', 'EMFILE', code => ({ open, readdir, lstat: async p => { if (p === base) throw err(code); return lstat(p); } })],
+      ['readdir sub', 'ENAMETOOLONG', code => ({ open, lstat, readdir: async p => { if (p === sub) throw err(code); return readdir(p); } })],
+      ['readdir project', 'EIO', code => ({ open, lstat, readdir: async p => { if (p === s.proj) throw err(code); return readdir(p); } })],
+      // A transcript whose read fails: the look itself is cut short.
+      ['read', 'EIO', code => ({ lstat, readdir, open: async () => ({ stat: async () => { throw err(code); }, read: async () => ({ bytesRead: 0 }), close: async () => {} }) })]
+    ];
+    for (const [where, code, fs] of at) {
+      const w = heldWatch(s, { fs: fs(code) });
+      const t0 = s.clock.t;
+      for (let k = 0; k * 60e3 < HOLD_TELL_MS; k++) {
+        s.clock.t = t0 + k * 60e3;
+        await s.write(s.main(), prompt(LEAD, s.clock.t));
+        await w.watch.tick();
+        assert.deepEqual(w.told, [], `${where}: not before HOLD_TELL_MS (${k} min)`);
+      }
+      s.clock.t = t0 + HOLD_TELL_MS;
+      await s.write(s.main(), prompt(LEAD, s.clock.t));
+      await w.watch.tick();
+      assert.deepEqual(w.told, [{ since: t0, at: t0 + HOLD_TELL_MS, code }], where);
+      assert.deepEqual(w.watch.held(), { since: t0, told: true }, where);
+      // Told once for the spell, however long it goes on.
+      for (let k = 1; k <= 5; k++) { s.clock.t += 60e3; await s.write(s.main(), prompt(LEAD, s.clock.t)); await w.watch.tick(); }
+      assert.equal(w.told.length, 1, where);
+      // The next case reads on from a fresh pass.
+      await s.pass();
+    }
+    // The alert's words name the code, and nothing of the error's message or any path.
+    const words = holdAlertWords(BASE, BASE + HOLD_TELL_MS, 'EMFILE');
+    assert.match(words, /^JarvisOS's fast close of approval cards is off, first seen 5 min ago: every look .* has hit the same error \(EMFILE\) since then/);
+    assert.ok(!words.includes('secret') && !words.includes(s.proj));
+    for (const bad of ['error', 'emfile', 'E', 'EMFILE; rm -rf', `E${'X'.repeat(30)}`, 7, '/tmp/x']) assert.match(holdAlertWords(BASE, BASE, bad), /the same error \(an error with no code\)/, String(bad));
+    assert.equal(holdAlertWords(BASE, BASE + HOLD_TELL_MS), holdAlertWords(BASE, BASE + HOLD_TELL_MS, null), 'no code: the standing words, as before');
+    assert.match(holdAlertWords(BASE, BASE + HOLD_TELL_MS), /a link, a special file or a folder it may not read/);
+    // createHoldAlert hands the code to the words.
+    const sent = [];
+    const alert = createHoldAlert({ clock: () => BASE, log: () => {}, send: async w => { sent.push(w); } });
+    assert.deepEqual(await alert({ since: BASE - HOLD_TELL_MS, at: BASE, code: 'EMFILE' }), { sent: true });
+    assert.equal(sent[0], holdAlertWords(BASE - HOLD_TELL_MS, BASE, 'EMFILE'));
+  } finally { await s.clean(); }
+});
+
+test('12-15 L3 (§106): only the same code at every look of one spell counts: another code, a clean look or a spell with no card open starts it over', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const base = join(s.proj, LEAD);
+    const codes = { now: 'EMFILE' };
+    const fs = { open, readdir, lstat: async p => { if (p === base && codes.now !== null) throw Object.assign(new Error('x'), { code: codes.now }); return lstat(p); } };
+    // Two codes taking turns: never one that keeps coming back.
+    const turns = heldWatch(s, { fs });
+    const t0 = s.clock.t;
+    for (let k = 0; k <= 12; k++) {
+      s.clock.t = t0 + k * 60e3;
+      codes.now = k % 2 === 0 ? 'EMFILE' : 'EIO';
+      await turns.watch.tick();
+    }
+    assert.deepEqual([turns.told, turns.watch.held()], [[], null], 'EMFILE and EIO by turns');
+    // A clean look starts it over: told HOLD_TELL_MS after the look after it.
+    const clean = heldWatch(s, { fs });
+    const t1 = s.clock.t;
+    codes.now = 'EMFILE';
+    await clean.watch.tick();
+    s.clock.t = t1 + 2 * 60e3;
+    codes.now = null;
+    await clean.watch.tick();
+    codes.now = 'EMFILE';
+    s.clock.t = t1 + 4 * 60e3;
+    await clean.watch.tick();
+    s.clock.t = t1 + HOLD_TELL_MS;
+    await clean.watch.tick();
+    assert.deepEqual(clean.told, [], 'counted from the look after the clean one');
+    s.clock.t = t1 + 4 * 60e3 + HOLD_TELL_MS;
+    await clean.watch.tick();
+    assert.deepEqual(clean.told, [{ since: t1 + 4 * 60e3, at: t1 + 4 * 60e3 + HOLD_TELL_MS, code: 'EMFILE' }]);
+    // A spell with no card open between two looks: two busy moments, not one error.
+    const spells = heldWatch(s, { fs });
+    const t2 = s.clock.t;
+    await spells.watch.tick();
+    const list = spells.cards.list;
+    spells.cards.list = [];
+    s.clock.t = t2 + 60e3;
+    await spells.watch.tick();
+    spells.cards.list = list;
+    s.clock.t = t2 + HOLD_TELL_MS;
+    await spells.watch.tick();
+    assert.deepEqual([spells.told, spells.watch.held()], [[], null]);
+    // A standing code alongside a recurring one is told with the standing words (no code).
+    const both = heldWatch(s, { fs: { open, readdir: async p => { if (p === join(base, 'subagents')) throw Object.assign(new Error('x'), { code: 'EACCES' }); if (p === s.proj) throw Object.assign(new Error('x'), { code: 'EIO' }); return readdir(p); }, lstat } });
+    const t3 = s.clock.t;
+    await both.watch.tick();
+    s.clock.t = t3 + HOLD_TELL_MS;
+    await both.watch.tick();
+    assert.deepEqual(both.told, [{ since: t3, at: t3 + HOLD_TELL_MS }]);
+    // ENOENT on the project folder (its session went) never stands, however long.
+    const gone = heldWatch(s, { fs: { open, lstat, readdir: async p => { if (p === s.proj) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return readdir(p); } } });
+    const t4 = s.clock.t;
+    for (let k = 0; k <= 10; k++) { s.clock.t = t4 + k * 60e3; await gone.watch.tick(); }
+    assert.deepEqual([gone.told, gone.watch.held()], [[], null]);
   } finally { await s.clean(); }
 });
 

@@ -265,3 +265,167 @@ test('L4 (§106): a failed send whose slot the day already let go gives back no 
   assert.deepEqual(await same({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true }), { sent: false, reason: 'failed' });
   assert.deepEqual(await same({ kind: 'loopback', header: 'cf-visitor', enforce: true }), { sent: false, reason: 'capped' });
 });
+
+// Ultron's 12-15 L1 on §106 (board 12141eef): the guard names the first proxy header in
+// the list's order, and with the generic ones first a Cloudflare tunnel's request (which
+// also carries X-Forwarded-For) was filed as x-forwarded-for, the same key as a local
+// request or the go-live check: that one used up the day, and the tunnel was held. The
+// most specific come first now. Fails on 8de9ca3.
+test('12-15 L1 (§106): a tunnel\'s request is filed under its own header, so a local X-Forwarded-For the same day never holds it', async () => {
+  const specific = ['cf-connecting-ip', 'cf-ray', 'cf-visitor', 'cf-ipcountry', 'cdn-loop', 'fly-client-ip', 'fastly-client-ip', 'x-envoy-external-address', 'tailscale-user-login', 'tailscale-user-name', 'tailscale-user-profile-pic', 'tailscale-headers-info', FUNNEL_HEADER];
+  const generic = ['via', 'forwarded', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-forwarded-server', 'x-forwarded-scheme', 'x-forwarded-ssl', 'x-forwarded-for'];
+  const at = h => PROXY_HEADERS.indexOf(h);
+  for (const s of specific) for (const g of generic) assert.ok(at(s) >= 0 && at(s) < at(g), `${s} before ${g}`);
+  assert.equal(PROXY_HEADERS.at(-1), 'x-forwarded-for', 'the one set by hand most often is last');
+  const { sent, alert } = harness();
+  const told = [];
+  const guarded = withHostGuard((rq, rs) => { rs.writeHead(200, {}); rs.end('ok'); }, allowedHostSet(8322, ['mini.example.ts.net']), { mode: 'enforce', log: () => {}, loopback: loopbackHostSet(8322), onProxied: async what => { told.push(what.header); return alert(what); } });
+  const ask = headers => { const res = { writeHead() {}, end() {} }; guarded({ method: 'GET', url: '/', headers: { host: '127.0.0.1:8322', ...headers } }, res); };
+  const settle = () => new Promise(r => setImmediate(r));
+  // The go-live check, or a local tool: X-Forwarded-For alone.
+  ask({ 'x-forwarded-for': '127.0.0.1' });
+  await settle();
+  // A Cloudflare tunnel aimed at the port: its own headers and the generic ones.
+  ask({ 'x-forwarded-for': '203.0.113.9', 'x-forwarded-proto': 'https', 'cf-connecting-ip': '203.0.113.9', 'cf-ray': '8f00-LAX', 'cf-visitor': '{"scheme":"https"}', 'cdn-loop': 'cloudflare', 'cf-ipcountry': 'US' });
+  await settle();
+  // A Fly front end, and Serve's own header on a loopback Host.
+  ask({ 'x-forwarded-for': '203.0.113.9', via: '1.1 fly.io', 'fly-client-ip': '203.0.113.9' });
+  await settle();
+  assert.deepEqual(told, ['x-forwarded-for', 'cf-connecting-ip', 'fly-client-ip']);
+  assert.deepEqual(sent, [tunnelAlertWords('loopback', 'x-forwarded-for', true), tunnelAlertWords('loopback', 'cf-connecting-ip', true), tunnelAlertWords('loopback', 'fly-client-ip', true)], 'the tunnel is told the same day');
+});
+
+// Ultron's 12-15 L2 on §106 (board 12141eef): a header held by the 3-a-day limit was told
+// only when a later loopback alert went, so with no later proxied request it never was.
+// Now a wake-up is armed when one is held, for when the oldest of the day's alerts is a
+// day old, and the first header still held goes then, its words saying it was held, with
+// the others' count. Fails on 8de9ca3 (no wake-up).
+const fakeTimers = () => {
+  const armed = [];
+  return { armed, set(fn, ms) { armed.push({ fn, ms }); return armed.length; } };
+};
+const settled = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
+
+test('12-15 L2 (§106): a held header is told when the limit frees, with no later request; one wake-up at a time', async () => {
+  const timers = fakeTimers();
+  const { clock, sent, alert } = harness({ timers });
+  for (const header of ['via', 'forwarded', 'x-real-ip']) { assert.deepEqual(await alert({ kind: 'loopback', header, enforce: true }), { sent: true }); clock.t += 1000; }
+  assert.deepEqual(timers.armed, [], 'nothing held, nothing armed');
+  clock.t = T0 + 10 * 60e3;
+  const heldAt = clock.t;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: false, reason: 'capped' });
+  clock.t += 1000;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'fly-client-ip', enforce: false }), { sent: false, reason: 'capped' });
+  for (let i = 0; i < 5; i++) await alert({ kind: 'loopback', header: 'cf-ray', enforce: true });
+  assert.equal(timers.armed.length, 1, 'one wake-up, however many are held');
+  // It wakes when the first of the day's three is a day old.
+  assert.equal(timers.armed[0].ms, T0 + DAY - heldAt);
+  clock.t = T0 + DAY;
+  timers.armed.shift().fn();
+  await settled();
+  assert.equal(sent.length, 4);
+  assert.equal(sent[3], tunnelAlertWords('loopback', 'cf-ray', true, 1, true));
+  assert.match(sent[3], /\(cf-ray\)\. That is what a tunnel .* sends one\. This was held by its limit of 3 headers a day and is told now that the limit has freed\. It also saw 1 other proxy header on such requests, held by its limit of 3 headers a day\. The service log/);
+  assert.deepEqual(timers.armed, [], 'nothing held now: the other was counted');
+  // Its day is used: the same header again is held for the day.
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: false, reason: 'held' });
+  // The counted one was not told on its own, so its own day is free: once the limit frees it goes.
+  clock.t = T0 + DAY + 1000;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'fly-client-ip', enforce: true }), { sent: true });
+  assert.equal(sent[4], tunnelAlertWords('loopback', 'fly-client-ip', true, 0));
+  // Not held words when it was not held, and log mode keeps its own words when late.
+  assert.ok(!sent[4].includes('This was held'));
+  assert.match(tunnelAlertWords('loopback', 'via', false, 0, true), /^JarvisOS saw .*\(via\), let through \(hostCheck is "log"\)\. .* This was held by its limit/);
+});
+
+test('12-15 L2 (§106): a held header whose request comes again once the limit frees is told then, and the wake-up finds nothing', async () => {
+  const timers = fakeTimers();
+  const { clock, sent, alert } = harness({ timers });
+  for (const header of ['via', 'forwarded', 'x-real-ip']) await alert({ kind: 'loopback', header, enforce: true });
+  await alert({ kind: 'loopback', header: 'cdn-loop', enforce: true });
+  assert.equal(timers.armed.length, 1);
+  clock.t = T0 + DAY;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'cdn-loop', enforce: true }), { sent: true });
+  assert.equal(sent.at(-1), tunnelAlertWords('loopback', 'cdn-loop', true, 0));
+  timers.armed.shift().fn();
+  await settled();
+  assert.equal(sent.length, 4, 'nothing left to tell');
+  assert.deepEqual(timers.armed, []);
+  // A wake-up that comes while the limit is still full tells nothing and waits again.
+  for (const header of ['cf-ray', 'cf-visitor']) await alert({ kind: 'loopback', header, enforce: true });
+  clock.t += 1000;
+  await alert({ kind: 'loopback', header: 'cf-ipcountry', enforce: true });
+  assert.equal(timers.armed.length, 1);
+  const early = timers.armed.shift();
+  early.fn();
+  await settled();
+  assert.equal(sent.length, 6, 'no slot: nothing sent');
+  assert.equal(timers.armed.length, 1, 'armed again');
+  assert.ok(timers.armed[0].ms > 0);
+});
+
+test('12-15 L2 (§106): a held header whose late alert fails stays held and goes at its retry, not in a burst', async () => {
+  const timers = fakeTimers();
+  const clock = { t: T0 };
+  const sent = [];
+  let fail = false;
+  const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, timers, send: async words => { if (fail) throw Object.assign(new Error('x'), { code: 'ENOTSENT' }); sent.push(words); } });
+  for (const header of ['via', 'forwarded', 'x-real-ip']) await alert({ kind: 'loopback', header, enforce: true });
+  for (const header of ['cf-ray', 'cf-visitor', 'cdn-loop']) await alert({ kind: 'loopback', header, enforce: true });
+  clock.t = T0 + DAY;
+  fail = true;
+  timers.armed.shift().fn();
+  await settled();
+  assert.equal(sent.length, 3);
+  assert.equal(timers.armed.length, 1, 'armed again');
+  assert.ok(timers.armed[0].ms >= tunnel.TUNNEL_RETRY_MS, `not before the retry: ${timers.armed[0].ms}`);
+  fail = false;
+  clock.t = T0 + DAY + tunnel.TUNNEL_RETRY_MS;
+  timers.armed.shift().fn();
+  await settled();
+  assert.equal(sent.length, 4);
+  assert.equal(sent[3], tunnelAlertWords('loopback', 'cf-ray', true, 2, true), 'the first held, still first, with the other two counted');
+  assert.deepEqual(timers.armed, []);
+  assert.equal(tunnel.TUNNEL_DRAIN_MIN_MS, 1000);
+});
+
+test('12-15 L2 (§106): a held header whose late alert keeps failing wakes no sooner than a retry apart, and is tried as often as any other', async () => {
+  const MIN = 60e3;
+  // Drives the wake-ups for up to three days: [tries of cf-ray, other sends, waits].
+  const drive = async also => {
+    const timers = fakeTimers();
+    const clock = { t: T0 };
+    const tries = [];
+    const sent = [];
+    const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, timers, send: async (words, key) => { if (key !== 'loopback:cf-ray') { sent.push([clock.t, words]); return; } tries.push(clock.t); throw Object.assign(new Error('x'), { code: 'ENOTSENT' }); } });
+    for (const header of ['via', 'forwarded', 'x-real-ip']) await alert({ kind: 'loopback', header, enforce: true });
+    sent.length = 0;
+    await alert({ kind: 'loopback', header: 'cf-ray', enforce: true });
+    for (const header of also) await alert({ kind: 'loopback', header, enforce: false });
+    const waits = [];
+    for (let i = 0; i < 300 && clock.t < T0 + 3 * DAY && timers.armed.length > 0; i++) {
+      const { fn, ms } = timers.armed.shift();
+      waits.push(ms);
+      clock.t += ms;
+      fn();
+      await settled();
+    }
+    assert.ok(waits.slice(1).every(ms => ms >= tunnel.TUNNEL_RETRY_MS), `no wake-up sooner than a retry: ${waits.slice(0, 12)}`);
+    return { tries, sent, timers };
+  };
+  // Alone: the first try and four retries 15 minutes apart, then a day on (lib/alert-retry.mjs),
+  // with no wake-up sooner than a retry while it waits out the day.
+  const alone = await drive([]);
+  assert.deepEqual(alone.tries.map(t => (t - T0 - DAY) / MIN), [0, 15, 30, 45, 60, ...[60, 75, 90, 105, 120].map(m => DAY / MIN + m)]);
+  assert.deepEqual(alone.sent, []);
+  // A second held one, from a request let through in log mode.
+  const { tries, sent, timers } = await drive(['cf-visitor']);
+  assert.deepEqual(tries.filter(t => t < T0 + 2 * DAY).map(t => (t - T0 - DAY) / MIN), [0, 15, 30, 45, 60]);
+  // Once cf-ray waits out its day, the other held one goes at the next wake-up, with its
+  // own log-mode words and cf-ray counted in them (so said, and no longer held).
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], T0 + DAY + 75 * MIN);
+  assert.equal(sent[0][1], tunnelAlertWords('loopback', 'cf-visitor', false, 1, true));
+  assert.equal(tries.length, 5);
+  assert.deepEqual(timers.armed, [], 'nothing held: no wake-up');
+});

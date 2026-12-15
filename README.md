@@ -2739,13 +2739,21 @@ mark (Esc at the prompt, or the run stopped).
   the others end at the next sessions pass, and so does a session or `subagents` folder
   that can't be looked at or listed for a reason that lasts (EACCES, EPERM, ELOOP or
   ENOTDIR; since 2026-12-15, Ultron's 12-06 low 4 and his 12-15 low 5: a passing EMFILE,
-  ENFILE or EIO holds that look's cards and is never told), so it is told (board
+  ENFILE or EIO holds that look's cards only), so it is told (board
   d057ed73, 2026-12-06):
   seen at two looks five minutes or more apart with no look between that found it gone,
   it is one alert, at most one a day (#pepper the fixed words, `JarvisOS's fast
   close of approval cards is off, first seen N min ago: a link, a special file or a folder
   it may not read sits where one of the lead's session folders or transcripts should be …`;
-  ntfy `Approval cards closing slowly`, low priority). An alert that reached neither ntfy
+  ntfy `Approval cards closing slowly`, low priority). A passing error that keeps coming
+  back stands too (board 12141eef, Ultron's 12-15 L3 on §106: EMFILE from a leak of open
+  files, ENAMETOOLONG or EIO held the cards at every look and was never told): when every
+  look of one spell of open cards has hit the same code for five minutes, on a session or
+  `subagents` folder, the project folder (any code but ENOENT) or a transcript's read, it
+  is the same alert with the code in it (`… every look of the watch … has hit the same
+  error (EMFILE) since then …`; a code not shaped like a system error's name reads `an
+  error with no code`). Another code, a clean look or a spell with no card open starts it
+  over. An alert that reached neither ntfy
   nor #pepper leaves the hold untold, so a later look asks again, and the send is tried
   again 15 minutes on (since 2026-12-15, Ultron's 12-06 low 2), at most four times in a
   row, then a day on (Ultron's 12-15 low 3). A look happens only while a card is open, so "first
@@ -5902,7 +5910,22 @@ in any 24 hours in all (Ultron's 12-15 low 4: any local process could make 26 al
 day). A header past that limit is held and counted into the next loopback alert that
 goes (`It also saw N other proxy headers on such requests, held by its limit of 3
 headers a day.`), and is told on its own once the limit frees; Funnel's alert is outside
-the limit. An alert that reached neither ntfy nor #pepper is tried again for its header
+the limit. Since board 12141eef (Ultron's 12-15 L2 on §106) the limit freeing is enough:
+a wake-up (one unref'd timer, armed only while a header is held) fires when the oldest of
+the day's three is a day old, and the first header still held goes then, with `This was
+held by its limit of 3 headers a day and is told now that the limit has freed.` and the
+others' count; a late alert that fails keeps its header held and first, and nothing held
+is tried again before its retry. **Which header a request is filed under** is the first
+present in `PROXY_HEADERS`' order, which since board 12141eef (Ultron's 12-15 L1 on
+§106) puts the most specific first: one tunnel's, CDN's or proxy's own (Cloudflare's,
+Fly's, Fastly's, Envoy's, Tailscale's), then the client-address headers several front
+ends add, then the generic `Via`, `Forwarded` and `X-Forwarded-` family with
+`X-Forwarded-For` last. A Cloudflare tunnel's request, which also carries
+`X-Forwarded-For`, is `cf-connecting-ip`, so a local request or the go-live check with
+`X-Forwarded-For` alone no longer uses up its day. (The other choice, telling every
+header present, would spend the three a day on one tunnel's request.) The same order
+names the header in the local-alert and ingest refusal lines: a request through Serve now
+reads `tailscale-user-login` there. An alert that reached neither ntfy nor #pepper is tried again for its header
 15 minutes on, not the next day (`sendAlertOrThrow` in `notify.mjs`: `sendAlert` answers
 `sent: false` rather than throwing, which this alert, the standing-hold alert and the
 ingest refusal alert read as sent; Ultron's 12-06 low 2), at most four times in a row,
