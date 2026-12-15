@@ -28,8 +28,8 @@ export const TUNNEL_KINDS = Object.freeze(['loopback', 'funnel']);
 // low 4 on §105): any process on this machine can send a request with every proxy header,
 // one by one, and the day per header let that make 26 alerts a day. Past the limit a
 // header is held and counted into the next loopback alert that goes ("also saw 4 other
-// proxy headers …"); its own day is not used, so it is told on its own once the limit
-// frees. Funnel's alert is outside the limit: it says the server is open to the internet,
+// proxy headers on such requests (cf-ray, via, forwarded and 1 more) …"); its own day is
+// not used, so it is told on its own once the limit frees. Funnel's alert is outside the limit: it says the server is open to the internet,
 // and a local process spending the limit must not hold that one back.
 export const TUNNEL_HEADERS_PER_DAY = 3;
 // A held header is told when the limit frees, whether or not another request comes
@@ -44,12 +44,26 @@ export const TUNNEL_DRAIN_MIN_MS = 1000;
 // poll. A wake-up cut to this finds nothing to tell and is armed again.
 export const TUNNEL_DRAIN_MAX_MS = 2 ** 31 - 1;
 
-const realTimers = {
+// The wake-up's timers. `now` is the time they count in: setTimeout runs on a monotonic
+// clock, so a step of the wall clock moves no timer, and the armed wake-up's due time is
+// kept on this clock, not on the alert's (Ultron's 12-15 low 1 on §109, board 69d185bd:
+// kept on the wall clock, a wake-up armed before a forward step looked overdue and was
+// kept, though it was still up to a day off). Tests pass their own.
+export const TUNNEL_TIMERS = Object.freeze({
   set(fn, ms) { const t = setTimeout(fn, ms); t.unref?.(); return t; },
-  clear(t) { clearTimeout(t); }
-};
+  clear(t) { clearTimeout(t); },
+  now: () => performance.now()
+});
 
-// `others`: loopback headers held by the limit since the last loopback alert went.
+// At most this many of the headers an alert counts are named in its words (Ultron's 12-15
+// low 3 on §109): a bare count let a local process turn a real tunnel's header into "1
+// other" (its send failed, its retry found the limit full, and a junk request counted it).
+export const TUNNEL_NAMED_OTHERS = 3;
+const LOOPBACK_HEADERS = new Set(PROXY_HEADERS.filter(h => h !== FUNNEL_HEADER));
+
+// `others`: the loopback headers held by the limit since the last loopback alert went, as
+// their names (the first seen first), or as a bare count. Up to TUNNEL_NAMED_OTHERS names
+// on the fixed list are said; any other name is counted, never said.
 // `late`: this header was itself held by the limit, and is told now that the limit freed.
 export function tunnelAlertWords(kind, header, enforce, others = 0, late = false) {
   const did = enforce ? 'refused' : 'let through (hostCheck is "log")';
@@ -57,8 +71,13 @@ export function tunnelAlertWords(kind, header, enforce, others = 0, late = false
   if (kind === 'funnel') {
     return `JarvisOS ${enforce ? 'refused' : 'saw'} a request that came through Tailscale Funnel (the header ${FUNNEL_HEADER})${enforce ? '' : `, ${did}`}. Funnel opens a Serve name to the whole internet, and this server is for the tailnet only: either Funnel is on for a name that reaches its port, or a client set the header itself. ${tail}`;
   }
-  const n = Number.isSafeInteger(others) && others > 0 ? others : 0;
-  const more = n > 0 ? ` It also saw ${n} other proxy header${n === 1 ? '' : 's'} on such requests, held by its limit of ${TUNNEL_HEADERS_PER_DAY} headers a day.` : '';
+  const listed = Array.isArray(others);
+  const n = listed ? others.length : Number.isSafeInteger(others) && others > 0 ? others : 0;
+  const names = listed ? others.filter(h => LOOPBACK_HEADERS.has(h)).slice(0, TUNNEL_NAMED_OTHERS) : [];
+  const rest = n - names.length;
+  const parts = rest > 0 && names.length > 0 ? [...names, `${rest} more`] : names;
+  const named = parts.length === 0 ? '' : ` (${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`})`;
+  const more = n > 0 ? ` It also saw ${n} other proxy header${n === 1 ? '' : 's'} on such requests${named}, held by its limit of ${TUNNEL_HEADERS_PER_DAY} headers a day.` : '';
   const held = late === true ? ` This was held by its limit of ${TUNNEL_HEADERS_PER_DAY} headers a day and is told now that the limit has freed.` : '';
   return `JarvisOS ${enforce ? 'refused' : 'saw'} a request for its loopback Host that carried a proxy's header (${header})${enforce ? '' : `, ${did}`}. That is what a tunnel aimed at its port looks like, or a proxy that rewrites Host, or a client that set the header itself; no program on this machine sends one.${held}${more} ${tail}`;
 }
@@ -82,23 +101,33 @@ export function tunnelAlertWords(kind, header, enforce, others = 0, late = false
 // an alert whose send failed goes again at its retry whether or not its request comes again
 // (board 8481d564, Ultron's 12-15 low 1 on §107: one sent at a request and failed was not
 // held, so with no later request it was never tried again; Funnel's too). `timers.set(fn,
-// ms)` arms that wake-up and `timers.clear(handle)`, when there, drops one (a real, unref'd
-// setTimeout by default; tests pass their own). One is armed at a time, only while
-// something waits, and an earlier one replaces it (a Funnel alert that failed while held
-// headers wait for the limit's day goes at its retry, not at the day).
-export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TUNNEL_ALERT_EVERY_MS, retryMs = TUNNEL_RETRY_MS, perDay = TUNNEL_HEADERS_PER_DAY, log = console.error, timers = realTimers }) {
+// ms)` arms that wake-up, `timers.clear(handle)`, when there, drops one, and `timers.now()`,
+// when there, is the time they count in (TUNNEL_TIMERS by default: a real, unref'd
+// setTimeout and performance.now(); tests pass their own, and without `now` the alert's
+// clock is used). One is armed at a time, only while something waits, and an earlier one
+// replaces it (a Funnel alert that failed while held headers wait for the limit's day goes
+// at its retry, not at the day).
+export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TUNNEL_ALERT_EVERY_MS, retryMs = TUNNEL_RETRY_MS, perDay = TUNNEL_HEADERS_PER_DAY, log = console.error, timers = TUNNEL_TIMERS }) {
   const schedule = createAlertSchedule({ everyMs, retryMs });
-  let taken = [];             // when each loopback alert of the last day was taken (sent, or in flight)
-  // What waits to be told, by header: `{ kind, enforce, held }`. `held`: a loopback header
-  // held by the limit since the last loopback alert went (counted into the next one, and
-  // its words say so when it is told late); not held: an alert whose send failed, loopback
-  // or Funnel's, which goes again at its retry in its own words and is not counted as held
-  // (unless, loopback, its retry finds the limit full: then it is held, board 96a87bdb).
-  // `enforce` is its latest request's (for the words). In order: the next to go first.
+  // When each loopback alert of the last day was taken: sent, or in flight. An alert in
+  // flight counts as sent here and in `settle` (Ultron's 12-15 low 4 on §109): if its send
+  // then fails, the slot is given back, but an alert `settle` held meanwhile for want of
+  // that slot stays held (counted into the next loopback alert, or told late in held
+  // words). A send takes seconds and the hold only changes the words, so this is kept.
+  let taken = [];
+  // What waits to be told, by header: `{ kind, enforce, held, seen }`. `held`: a loopback
+  // header held by the limit since the last loopback alert went (counted into the next
+  // one, and its words say so when it is told late); not held: an alert whose send failed,
+  // loopback or Funnel's, which goes again at its retry in its own words and is not counted
+  // as held (unless, loopback, its retry finds the limit full: then it is held, board
+  // 96a87bdb). `enforce` is its latest request's (for the words); `seen`, when it first
+  // came to wait (the names in a count go first seen first, board 69d185bd low 3). In
+  // order: the next to go first.
   const waiting = new Map();
   let failedSaid = false;
-  let timer = null;           // the armed wake-up ({ handle, at }), or null
+  let timer = null;           // the armed wake-up ({ handle, due }, due on the timers' clock), or null
   let notBefore = -Infinity;  // after a send that failed, no wake-up before its retry
+  const timersNow = now => (typeof timers.now === 'function' ? timers.now() : now);
 
   const keyOf = (header, w) => `${w.kind}:${header}`;
 
@@ -133,9 +162,11 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
       soonest = Math.min(soonest, w.held ? Math.max(free, at) : at);
     }
     const ms = Math.min(TUNNEL_DRAIN_MAX_MS, Math.max(TUNNEL_DRAIN_MIN_MS, Math.max(soonest, notBefore) - now));
-    if (timer !== null && timer.at <= now + ms) return;
+    // The armed one stays if it fires no later, on the timers' own clock (low 1 on §109).
+    const due = timersNow(now) + ms;
+    if (timer !== null && timer.due <= due) return;
     if (timer !== null) { try { timers.clear?.(timer.handle); } catch { /* it then finds itself replaced */ } }
-    const mine = { handle: null, at: now + ms };
+    const mine = { handle: null, due };
     timer = mine;
     try {
       mine.handle = timers.set(() => { if (timer !== mine) return; timer = null; drain().catch(() => {}); }, ms);
@@ -162,17 +193,30 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
     const key = `${kind}:${header}`;
     if (schedule.wait(key, now) !== null) return { sent: false, reason: 'held' };
     const loopback = kind === 'loopback';
+    const prev = waiting.get(header);
+    const seen = prev?.seen ?? now;
     let counted = [];
     if (loopback) {
       settle(now);
-      if (taken.length >= perDay) { waiting.set(header, { kind, enforce, held: true }); arm(); return { sent: false, reason: 'capped' }; }
+      if (taken.length >= perDay) {
+        // Seen again while it waits, it keeps its entry (so an alert in flight that counted
+        // it still deletes it: low 2 on §109) and its place. (It is held already: a waiting
+        // one whose key may be tried now, as the check above found, was held by settle.)
+        if (prev !== undefined) prev.enforce = enforce;
+        else waiting.set(header, { kind, enforce, held: true, seen });
+        arm();
+        return { sent: false, reason: 'capped' };
+      }
       taken.push(now);
     }
     waiting.delete(header);
-    if (loopback) counted = [...waiting].filter(([, w]) => w.held).map(([h]) => h);
+    // The held entries themselves, first seen first (a stable sort keeps the line's order on
+    // a tie): their names go in the words (low 3 on §109), and only these very entries are
+    // deleted when the send works (low 2).
+    if (loopback) counted = [...waiting].filter(([, w]) => w.held).sort(([, a], [, b]) => a.seen - b.seen);
     schedule.claim(key, now);
     try {
-      await send(tunnelAlertWords(kind, header, enforce, counted.length, late), key);
+      await send(tunnelAlertWords(kind, header, enforce, counted.map(([h]) => h), late), key);
     } catch (err) {
       schedule.failed(key, now);
       // A send that failed does not use up the day's limit.
@@ -186,7 +230,7 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
       // then. Map.set keeps an old key's place, so the map is rebuilt.
       const rest = [...waiting].filter(([h]) => h !== header);
       waiting.clear();
-      waiting.set(header, { kind, enforce, held: late === true });
+      waiting.set(header, { kind, enforce, held: late === true, seen });
       for (const [h, w] of rest) waiting.set(h, w);
       notBefore = now + retryMs;
       if (!failedSaid) log(`host: a proxied request's alert failed (${err?.code ?? err?.name ?? 'error'}); the host: lines are still logged`);
@@ -194,9 +238,12 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
       arm();
       return { sent: false, reason: 'failed' };
     }
-    // Only those still held (Ultron's 12-15 low 2 on §108): one counted here may have been
-    // told on its own while this send was out, failed, and wait again for its retry.
-    for (const h of counted) if (waiting.get(h)?.held === true) waiting.delete(h);
+    // Only the entries this send counted, still there (Ultron's 12-15 low 2 on §108, and low
+    // 2 on §109): one counted here may have been told on its own while this send was out
+    // (its own request, or the wake-up telling it late), failed, and wait again for its
+    // retry, under a new entry, held or not; that one stays. One whose request only came
+    // again, held, kept its entry and was counted.
+    for (const [h, w] of counted) if (waiting.get(h) === w) waiting.delete(h);
     failedSaid = false;
     return { sent: true };
   }

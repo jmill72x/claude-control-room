@@ -94,8 +94,9 @@ test('12-15 low 4: three loopback headers a day in all; the rest are counted int
   // other held ones (22 of the 23 held; it is one of them itself).
   clock.t = T0 + DAY + 1000;
   assert.deepEqual(await alert({ kind: 'loopback', header: loop[10], enforce: true }), { sent: true });
-  assert.equal(sent[4], tunnelAlertWords('loopback', loop[10], true, 22));
-  assert.match(sent[4], /\. It also saw 22 other proxy headers on such requests, held by its limit of 3 headers a day\. The service log/);
+  // (Since board 69d185bd low 3 the first three seen are named: loop[3] again kept its place.)
+  assert.equal(sent[4], tunnelAlertWords('loopback', loop[10], true, loop.slice(3).filter(h => h !== loop[10])));
+  assert.ok(sent[4].includes(`. It also saw 22 other proxy headers on such requests (${loop[3]}, ${loop[4]}, ${loop[5]} and 19 more), held by its limit of 3 headers a day. The service log`), sent[4]);
   assert.equal(tunnelAlertWords('loopback', 'via', true, 1).includes('It also saw 1 other proxy header on such requests'), true);
   // The count was said: the next one carries only what was held since.
   clock.t = T0 + DAY + 2000;
@@ -324,8 +325,8 @@ test('12-15 L2 (§106): a held header is told when the limit frees, with no late
   timers.armed.shift().fn();
   await settled();
   assert.equal(sent.length, 4);
-  assert.equal(sent[3], tunnelAlertWords('loopback', 'cf-ray', true, 1, true));
-  assert.match(sent[3], /\(cf-ray\)\. That is what a tunnel .* sends one\. This was held by its limit of 3 headers a day and is told now that the limit has freed\. It also saw 1 other proxy header on such requests, held by its limit of 3 headers a day\. The service log/);
+  assert.equal(sent[3], tunnelAlertWords('loopback', 'cf-ray', true, ['fly-client-ip'], true));
+  assert.match(sent[3], /\(cf-ray\)\. That is what a tunnel .* sends one\. This was held by its limit of 3 headers a day and is told now that the limit has freed\. It also saw 1 other proxy header on such requests \(fly-client-ip\), held by its limit of 3 headers a day\. The service log/);
   assert.deepEqual(timers.armed, [], 'nothing held now: the other was counted');
   // Its day is used: the same header again is held for the day.
   assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: false, reason: 'held' });
@@ -384,7 +385,7 @@ test('12-15 L2 (§106): a held header whose late alert fails stays held and goes
   timers.armed.shift().fn();
   await settled();
   assert.equal(sent.length, 4);
-  assert.equal(sent[3], tunnelAlertWords('loopback', 'cf-ray', true, 2, true), 'the first held, still first, with the other two counted');
+  assert.equal(sent[3], tunnelAlertWords('loopback', 'cf-ray', true, ['cf-visitor', 'cdn-loop'], true), 'the first held, still first, with the other two counted');
   assert.deepEqual(timers.armed, []);
   assert.equal(tunnel.TUNNEL_DRAIN_MIN_MS, 1000);
 });
@@ -416,9 +417,11 @@ test('12-15 L2 (§106): a held header whose late alert keeps failing wakes no so
   // Alone: the first try and four retries 15 minutes apart, then a day on (lib/alert-retry.mjs),
   // with no wake-up sooner than a retry while it waits out the day.
   const alone = await drive([]);
-  // (Within the three days: since board 96a87bdb low 5 the day's wait is one wake-up, not
-  // 96, so the last one lands past the third day and starts a third series there.)
-  assert.deepEqual(alone.tries.filter(t => t < T0 + 3 * DAY).map(t => (t - T0 - DAY) / MIN), [0, 15, 30, 45, 60, ...[60, 75, 90, 105, 120].map(m => DAY / MIN + m)]);
+  // Since board 96a87bdb low 5 the day's wait is one wake-up, not 96, so the drive's last
+  // wake-up lands past the third day and starts a third series there: its first try, a day
+  // and an hour after the second series' first (Ultron's 12-15 low 4 on §109: pinned, not
+  // cut off by a filter).
+  assert.deepEqual(alone.tries.map(t => (t - T0 - DAY) / MIN), [0, 15, 30, 45, 60, ...[60, 75, 90, 105, 120].map(m => DAY / MIN + m), 2 * DAY / MIN + 120]);
   assert.deepEqual(alone.sent, []);
   // A second held one, from a request let through in log mode.
   const { tries, sent, timers } = await drive(['cf-visitor']);
@@ -427,7 +430,7 @@ test('12-15 L2 (§106): a held header whose late alert keeps failing wakes no so
   // own log-mode words and cf-ray counted in them (so said, and no longer held).
   assert.equal(sent.length, 1);
   assert.equal(sent[0][0], T0 + DAY + 75 * MIN);
-  assert.equal(sent[0][1], tunnelAlertWords('loopback', 'cf-visitor', false, 1, true));
+  assert.equal(sent[0][1], tunnelAlertWords('loopback', 'cf-visitor', false, ['cf-ray'], true));
   assert.equal(tries.length, 5);
   assert.deepEqual(timers.armed, [], 'nothing held: no wake-up');
 });
@@ -483,7 +486,7 @@ test('8481d564 low 1: an alert told at its request whose send fails waits first 
   c2.t = T0 + DAY;
   t2.armed.shift().fn();
   await settled();
-  assert.deepEqual(s2.slice(3), [tunnelAlertWords('loopback', 'cf-ray', true, 1, true)], 'the failed one first, held since its retry, the other counted');
+  assert.deepEqual(s2.slice(3), [tunnelAlertWords('loopback', 'cf-ray', true, ['cdn-loop'], true)], 'the failed one first, held since its retry, the other counted');
   assert.deepEqual(t2.armed, []);
 });
 
@@ -601,7 +604,7 @@ test('96a87bdb low 1: a failed loopback alert whose retry finds the limit full i
   assert.ok(sent[0][0] >= firstRetry && sent[2][0] < firstRetry + 10e3, 'at the retry');
   // The other three were held at their retry: one goes when the limit frees, in held
   // words, with the other two counted; nothing is left waiting.
-  assert.equal(sent[3][1], tunnelAlertWords('loopback', 'x-real-ip', true, 2, true));
+  assert.equal(sent[3][1], tunnelAlertWords('loopback', 'x-real-ip', true, ['via', 'forwarded'], true));
   assert.equal(sent[3][0], sent[0][0] + DAY);
   assert.deepEqual(timers.armed, []);
 });
@@ -698,7 +701,7 @@ test('96a87bdb low 2: an alert that failed during another alert\'s send stays wa
   failKey = null;
   open();
   assert.deepEqual(await slow, { sent: true });
-  assert.equal(sent.at(-1), tunnelAlertWords('loopback', 'x-forwarded-for', true, 1), 'cf-ray was held when it began');
+  assert.equal(sent.at(-1), tunnelAlertWords('loopback', 'x-forwarded-for', true, ['cf-ray']), 'cf-ray was held when it began');
   // cf-ray still waits for its retry, and goes then in its own words. (The wake-up armed
   // for the limit's day is due now: it finds cf-ray waiting for its retry and arms for it.)
   const before = sent.length;
@@ -757,4 +760,204 @@ test('96a87bdb low 5: an alert whose retries are used up is woken for at its nex
   const waits = await driveTimers(timers, clock, T0 + DAY + 60 * MIN);
   assert.deepEqual(waits.map(ms => ms / MIN), [15, 15, 15, 15, DAY / MIN]);
   assert.deepEqual(tries.map(t => (t - T0) / MIN), [0, 15, 30, 45, 60, DAY / MIN + 60]);
+});
+
+// ---- Ultron's four lows on §109 (board 69d185bd) ----
+// Timers that count in their own time (`now`), apart from the wall clock the alert reads, as
+// Node's setTimeout does (it runs on a monotonic clock, so a step of the wall clock moves no
+// timer). The driver fires them in due order and moves both clocks by the same amount.
+const monoTimers = () => {
+  const mono = { t: 1e6 };
+  const armed = [];
+  let ids = 0;
+  return {
+    mono, armed,
+    now: () => mono.t,
+    set(fn, ms) { const id = ++ids; armed.push({ id, fn, due: mono.t + ms }); return id; },
+    clear(id) { const i = armed.findIndex(a => a.id === id); if (i >= 0) armed.splice(i, 1); }
+  };
+};
+const driveMono = async (timers, clock, until, max = 400) => {
+  for (let i = 0; i < max && timers.armed.length > 0; i++) {
+    timers.armed.sort((a, b) => a.due - b.due);
+    if (timers.armed[0].due > until) break;
+    const { fn, due } = timers.armed.shift();
+    const step = Math.max(0, due - timers.mono.t);
+    timers.mono.t += step;
+    clock.t += step;
+    fn();
+    await settled();
+  }
+};
+
+// Low 1: the armed wake-up's due time was kept on the wall clock, and a sooner one replaced
+// it only when that time lay further ahead. After the wall clock stepped forward past it, a
+// wake-up still a day off in real time looked overdue, so it was kept: an alert whose send
+// failed then, and the held header the step had freed, waited that day. The due time is now
+// kept on the timers' own clock (performance.now() for the real ones). Fails on 0bee6d9.
+test('69d185bd low 1: after the wall clock steps forward, a wake-up armed before the step is replaced by a sooner one, by the timers\' own time', async () => {
+  const clock = { t: T0 };
+  const timers = monoTimers();
+  const sent = [];
+  let fail = false;
+  const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, timers, send: async words => { if (fail) throw failing(); sent.push([clock.t, words]); } });
+  for (const header of ['via', 'forwarded', 'x-real-ip']) await alert({ kind: 'loopback', header, enforce: true });
+  clock.t += 10 * MIN;
+  timers.mono.t += 10 * MIN;
+  assert.equal((await alert({ kind: 'loopback', header: 'cf-ray', enforce: true })).reason, 'capped');
+  assert.deepEqual(timers.armed.map(a => a.due - timers.mono.t), [DAY - 10 * MIN], 'a wake-up for the limit\'s day');
+  // The wall clock steps two days forward; a second passes on the timers' own clock.
+  clock.t += 2 * DAY;
+  timers.mono.t += 1000;
+  const step = clock.t;
+  fail = true;
+  assert.equal((await alert({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true })).reason, 'failed');
+  fail = false;
+  assert.deepEqual(timers.armed.map(a => a.due - timers.mono.t), [tunnel.TUNNEL_RETRY_MS], 'the day-long one dropped for the retry');
+  await driveMono(timers, clock, timers.mono.t + 2 * DAY);
+  assert.deepEqual(sent.slice(3).map(([t, w]) => [t - step, w]), [
+    [tunnel.TUNNEL_RETRY_MS, tunnelAlertWords('funnel', FUNNEL_HEADER, true)],
+    [tunnel.TUNNEL_RETRY_MS + 1000, tunnelAlertWords('loopback', 'cf-ray', true, [], true)]
+  ]);
+  assert.deepEqual(timers.armed, []);
+  // The real timers count on performance.now(), which a step of the wall clock leaves alone.
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 2 * DAY;
+    assert.ok(Math.abs(tunnel.TUNNEL_TIMERS.now() - performance.now()) < 1000);
+  } finally { Date.now = realNow; }
+});
+
+// Low 2: a held header counted into an alert whose send was out could be told late by the
+// wake-up meanwhile (a slot freed), fail, and wait again, still held; the first send's
+// success then deleted it as counted (it was still held), so its retry never came. Now a
+// send deletes only the very entries it counted, unchanged since; a header only seen again
+// meanwhile keeps its entry, so it is one of those counted. Fails on 0bee6d9 (cf-ray is
+// never told).
+test('69d185bd low 2: a late alert from the wake-up that fails during a counting send stays waiting and goes at its retry; a header only seen again meanwhile is counted', async () => {
+  const timers = fakeTimers();
+  const clock = { t: T0 };
+  const sent = [];
+  let gate = null;
+  let failKey = null;
+  const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, timers, send: async (words, key) => { if (gate !== null && key === 'loopback:x-forwarded-for') await gate.promise; if (key === failKey) throw failing(); sent.push([clock.t, words]); } });
+  for (const [i, header] of ['via', 'forwarded', 'x-real-ip'].entries()) { clock.t = T0 + i * 1000; await alert({ kind: 'loopback', header, enforce: true }); }
+  clock.t = T0 + 10 * MIN;
+  for (const header of ['cf-ray', 'cf-visitor']) assert.equal((await alert({ kind: 'loopback', header, enforce: true })).reason, 'capped', header);
+  assert.equal(timers.armed.length, 1);
+  // via's slot frees: a new header goes, counting both held ones, and its send is slow.
+  clock.t = T0 + DAY;
+  let open;
+  gate = { promise: new Promise(r => { open = r; }) };
+  const slow = alert({ kind: 'loopback', header: 'x-forwarded-for', enforce: true });
+  await settled();
+  // cf-visitor's request comes again while the limit is full: still the one held header.
+  clock.t = T0 + DAY + 500;
+  assert.equal((await alert({ kind: 'loopback', header: 'cf-visitor', enforce: true })).reason, 'capped');
+  // forwarded's slot frees, and the wake-up tells cf-ray late; its send fails.
+  clock.t = T0 + DAY + 1000;
+  failKey = 'loopback:cf-ray';
+  timers.armed.shift().fn();
+  await settled();
+  failKey = null;
+  assert.equal(sent.length, 3, 'nothing sent yet');
+  open();
+  assert.deepEqual(await slow, { sent: true });
+  assert.equal(sent.at(-1)[1], tunnelAlertWords('loopback', 'x-forwarded-for', true, ['cf-ray', 'cf-visitor']), 'both were held when it began');
+  // cf-ray still waits, held, and goes at its retry in held words; cf-visitor was counted.
+  const before = sent.length;
+  await driveTimers(timers, clock, T0 + 2 * DAY + 10 * MIN);
+  assert.deepEqual(sent.slice(before), [[T0 + DAY + 1000 + tunnel.TUNNEL_RETRY_MS, tunnelAlertWords('loopback', 'cf-ray', true, [], true)]]);
+  assert.deepEqual(timers.armed, []);
+});
+
+// Low 3: a header counted into another alert was only a number in its words, so a local
+// process could turn a real tunnel's header into "1 other": its send fails, its retry finds
+// the limit full and holds it, and a junk request when the limit frees counts it. Now up to
+// three counted headers are named, the first seen first (a junk flood that comes later is
+// never named before it), and only names on the fixed PROXY_HEADERS list. Fails on 0bee6d9.
+test('69d185bd low 3: a loopback alert names up to three of the headers it counts, the first seen first, from the fixed list only', () => {
+  const also = (others, enforce = true) => tunnelAlertWords('loopback', 'via', enforce, others).replace(/^.* no program on this machine sends one\./, '');
+  assert.equal(also(['cf-ray']), ' It also saw 1 other proxy header on such requests (cf-ray), held by its limit of 3 headers a day. The service log has the host: lines; this is said at most once a day.');
+  assert.equal(also(['cf-ray', 'cdn-loop']), ' It also saw 2 other proxy headers on such requests (cf-ray and cdn-loop), held by its limit of 3 headers a day. The service log has the host: lines; this is said at most once a day.');
+  assert.equal(also(['cf-ray', 'cdn-loop', 'fly-client-ip']), ' It also saw 3 other proxy headers on such requests (cf-ray, cdn-loop and fly-client-ip), held by its limit of 3 headers a day. The service log has the host: lines; this is said at most once a day.');
+  assert.equal(also(['cf-ray', 'cdn-loop', 'fly-client-ip', 'x-real-ip', 'forwarded']), ' It also saw 5 other proxy headers on such requests (cf-ray, cdn-loop, fly-client-ip and 2 more), held by its limit of 3 headers a day. The service log has the host: lines; this is said at most once a day.');
+  // A name not on the list, or Funnel's, is counted and never named.
+  const odd = also(['Host: evil.example', 'cf-ray', FUNNEL_HEADER, 'CF-RAY', 'x-forwarded-for']);
+  assert.ok(odd.startsWith(' It also saw 5 other proxy headers on such requests (cf-ray, x-forwarded-for and 3 more), held'), odd);
+  assert.equal(also(['nope']), ' It also saw 1 other proxy header on such requests, held by its limit of 3 headers a day. The service log has the host: lines; this is said at most once a day.');
+  // A number is a bare count, as before; none is nothing.
+  assert.ok(also(2).startsWith(' It also saw 2 other proxy headers on such requests, held'));
+  assert.ok(also([]).startsWith(' The service log'));
+});
+
+test('69d185bd low 3: a real header whose retry is held is named first when a later junk request counts it, whatever the later failures did to the order', async () => {
+  const clock = { t: T0 };
+  const timers = clockTimers(clock);
+  const sent = [];
+  let fail = false;
+  const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, timers, send: async words => { if (fail) throw failing(); sent.push([clock.t, words]); } });
+  for (const header of ['via', 'forwarded']) await alert({ kind: 'loopback', header, enforce: true });
+  // The network goes down: a tunnel's cf-ray fails, then four junk headers fail after it
+  // (each failed one waits first, so cf-ray ends last in line).
+  fail = true;
+  clock.t = T0 + MIN;
+  assert.equal((await alert({ kind: 'loopback', header: 'cf-ray', enforce: true })).reason, 'failed');
+  const junk = ['true-client-ip', 'x-client-ip', 'x-original-host', 'x-forwarded-host'];
+  for (const header of junk) { clock.t += MIN; assert.equal((await alert({ kind: 'loopback', header, enforce: true })).reason, 'failed', header); }
+  // It comes back, and a junk request fills the limit; every retry then finds it full.
+  fail = false;
+  clock.t += MIN;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'x-real-ip', enforce: true }), { sent: true });
+  await driveDue(timers, clock, T0 + DAY - 1);
+  assert.equal(sent.length, 3, 'all five held at their retry');
+  // The limit frees, and a junk request gets there before the wake-up: it counts all five.
+  clock.t = T0 + DAY;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'x-forwarded-proto', enforce: true }), { sent: true });
+  assert.match(sent.at(-1)[1], /\(x-forwarded-proto\)\. .* It also saw 5 other proxy headers on such requests \(cf-ray, true-client-ip, x-client-ip and 2 more\), held by its limit of 3 headers a day\. /);
+  assert.equal(sent.at(-1)[1], tunnelAlertWords('loopback', 'x-forwarded-proto', true, ['cf-ray', ...junk]));
+  await driveDue(timers, clock, T0 + 2 * DAY);
+  assert.equal(sent.length, 4, 'nothing left: all five were counted');
+});
+
+// "First seen" is when a header first came to wait, and a send of it that fails keeps
+// that: two held headers whose own requests fail in the other order are still named in the
+// order they were first seen. And one seen again while held takes the latest request's mode.
+test('69d185bd low 3: a held header keeps its first sighting through a failed send, and takes the latest request\'s mode', async () => {
+  const clock = { t: T0 };
+  const timers = clockTimers(clock);
+  const sent = [];
+  let fail = false;
+  const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, timers, send: async words => { if (fail) throw failing(); sent.push([clock.t, words]); } });
+  for (const [i, header] of ['via', 'forwarded', 'x-real-ip'].entries()) { clock.t = T0 + i * 1000; await alert({ kind: 'loopback', header, enforce: true }); }
+  clock.t = T0 + MIN;
+  assert.equal((await alert({ kind: 'loopback', header: 'cf-ray', enforce: true })).reason, 'capped');
+  clock.t = T0 + 2 * MIN;
+  assert.equal((await alert({ kind: 'loopback', header: 'x-client-ip', enforce: true })).reason, 'capped');
+  // The limit frees while the network is down: x-client-ip's request comes, then cf-ray's.
+  fail = true;
+  clock.t = T0 + DAY + 3000;
+  assert.equal((await alert({ kind: 'loopback', header: 'x-client-ip', enforce: true })).reason, 'failed');
+  clock.t += 1000;
+  assert.equal((await alert({ kind: 'loopback', header: 'cf-ray', enforce: true })).reason, 'failed');
+  // It comes back, the limit fills, and both are held at their retry.
+  fail = false;
+  for (const header of ['true-client-ip', 'x-original-host', 'x-forwarded-host']) { clock.t += 1000; assert.deepEqual(await alert({ kind: 'loopback', header, enforce: true }), { sent: true }, header); }
+  const freeAt = clock.t - 2000 + DAY;
+  await driveDue(timers, clock, freeAt - 1);
+  assert.equal(sent.length, 6);
+  clock.t = freeAt;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'x-forwarded-proto', enforce: true }), { sent: true });
+  assert.equal(sent.at(-1)[1], tunnelAlertWords('loopback', 'x-forwarded-proto', true, ['cf-ray', 'x-client-ip']), 'first seen first, not failed last first');
+
+  // The mode: held under "enforce", seen again in log mode, told late in log mode.
+  const c2 = { t: T0 };
+  const t2 = clockTimers(c2);
+  const s2 = [];
+  const a2 = createTunnelAlert({ clock: () => c2.t, log: () => {}, timers: t2, send: async words => { s2.push(words); } });
+  for (const header of ['via', 'forwarded', 'x-real-ip', 'cf-ray']) await a2({ kind: 'loopback', header, enforce: true });
+  c2.t += MIN;
+  assert.equal((await a2({ kind: 'loopback', header: 'cf-ray', enforce: false })).reason, 'capped');
+  await driveDue(t2, c2, T0 + 2 * DAY);
+  assert.deepEqual(s2.slice(3), [tunnelAlertWords('loopback', 'cf-ray', false, [], true)]);
 });

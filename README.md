@@ -5921,9 +5921,11 @@ day kept for the kind alone let a harmless `X-Forwarded-For`, such as the go-liv
 check's, silence a real tunnel's `CF-Ray` that day), and at most three loopback headers
 in any 24 hours in all (Ultron's 12-15 low 4: any local process could make 26 alerts a
 day). A header past that limit is held and counted into the next loopback alert that
-goes (`It also saw N other proxy headers on such requests, held by its limit of 3
-headers a day.`), and is told on its own once the limit frees; Funnel's alert is outside
-the limit. Since board 12141eef (Ultron's 12-15 L2 on §106) the limit freeing is enough:
+goes (`It also saw N other proxy headers on such requests (cf-ray, via, forwarded and 2
+more), held by its limit of 3 headers a day.`: since board 69d185bd, Ultron's 12-15 low 3
+on §109, up to three of them are named, the first seen first, and only names on the fixed
+list, so a local flood can't turn a real tunnel's header into a bare count), and is told on
+its own once the limit frees; Funnel's alert is outside the limit. Since board 12141eef (Ultron's 12-15 L2 on §106) the limit freeing is enough:
 a wake-up (one unref'd timer, armed only while a header is held) fires when the oldest of
 the day's three is a day old, and the first header still held goes then, with `This was
 held by its limit of 3 headers a day and is told now that the limit has freed.` and the
@@ -5933,7 +5935,11 @@ loopback alert whose send failed and whose retry finds the limit full is held th
 way (counted, then told late), so a flood of headers during an outage ends as three
 alerts and one count; the wake-up comes at the soonest waiting alert's own next try (not
 every 15 minutes while one waits out its day); and a clock stepped back drops alert times
-that lie ahead and cuts each wait to what it was set for. **Which header a request is filed under** is the first
+that lie ahead and cuts each wait to what it was set for. The armed wake-up's due time is
+kept on the timer's own clock (`performance.now()`, as `setTimeout` counts), so after the
+clock steps forward a sooner wake-up still replaces it (board 69d185bd low 1); and an
+alert that counted a header deletes only that very entry, so a header told late meanwhile
+whose send failed still goes at its retry (low 2). **Which header a request is filed under** is the first
 present in `PROXY_HEADERS`' order, which since board 12141eef (Ultron's 12-15 L1 on
 §106) puts the most specific first: one tunnel's, CDN's or proxy's own (Cloudflare's,
 Fly's, Fastly's, Envoy's, Tailscale's), then the client-address headers several front
