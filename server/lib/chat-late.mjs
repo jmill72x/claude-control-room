@@ -17,10 +17,11 @@
 // - A message stored more than STALE_SEND_MS after it was written keeps
 //   `meta.composedAt`, the page shows "written 12:10 PM" under it, and the lead's
 //   inbound line starts with a note saying when it was written and when it arrived.
-// - A message stored on time but sent down the inbound stream more than
-//   STALE_SEND_MS after it reached the server (a replay: the lead's session or its
-//   channel was down while it waited) is late too, the same way (Ultron's M1 on
-//   channel 0.4.12, board dacb4f5d, 2026-11-30): see leadTimes.
+// - A message stored on time but handed to the lead more than STALE_SEND_MS after its
+//   Send tap (kept as `meta.tappedAt`, sendMeta) or, with no tap known, after it reached
+//   the server (a replay: the lead's session or its channel was down while it waited;
+//   or the restart catch-up) is late too, the same way (Ultron's M1 on channel 0.4.12,
+//   board dacb4f5d, 2026-11-30, and his L2 on it, board 52301e7b): see leadTimes.
 //
 // A page built before this change sends no `composedAt`; its clientId
 // (`p_<ms in base 36>_<6 random>`, web lib/orbit/chat.js newClientId) carries the
@@ -66,6 +67,19 @@ export const staleSend = ({ composedAt, confirmed = false }, now) =>
 export const lateMeta = (composedAt, at) =>
   (Number.isSafeInteger(composedAt) && at - composedAt > STALE_SEND_MS ? { composedAt } : null);
 
+// What goes in the meta of an owner's message from the page: the Send tap's time
+// (`tappedAt`, composedAtOf's: the body's composedAt, else the clientId's stamp) whenever
+// it is known, and `composedAt` as well when it was stored late (lateMeta: the page draws
+// its "written" line from that one only). Null when no time is known (a Shortcut, an id
+// with no stamp). Ultron's L2 on §102 (board 52301e7b, 2026-12-15): with only the arrival
+// kept, the lead's lateness was measured from it, so a send up to 5 minutes on the way
+// and a line up to 5 minutes in the store were each on time and together could reach the
+// lead about 10 minutes after the tap with no mark. leadTimes measures from tappedAt.
+export function sendMeta(composedAt, at) {
+  if (!Number.isSafeInteger(composedAt)) return null;
+  return { ...lateMeta(composedAt, at), tappedAt: composedAt };
+}
+
 const pad2 = n => String(n).padStart(2, '0');
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -110,6 +124,17 @@ export function lateBy(ms) {
 export const lateNote = (composedAt, at) =>
   `[Written ${when(composedAt, at)}, delivered ${when(at)}: ${lateBy(at - composedAt)} late. Read it as of when it was written.]`;
 
+// The late note at the very start of a text in the lead's form (leadText), with the gap
+// that follows it, or '' when the text doesn't start with one. The restart catch-up puts
+// its left-out note after it, never in front (lib/chat-catchup.mjs fitCatchUp; Ultron's
+// low on §103, board 52301e7b): the lead's style reads a message as late when its text
+// starts with "[Written ", so a waited message must still start that way. Matched by its
+// shape, not rebuilt from times: the catch-up gets the lead-form text only. Text the owner
+// typed in this shape (a late note pasted back) already starts with "[Written ", so the
+// left-out note going after it changes nothing the lead reads.
+const LATE_NOTE_START = /^\[Written [^\]\n]*, delivered [^\]\n]*: [^\]\n]* late\. Read it as of when it was written\.\](?:\n\n|$)/;
+export const lateNoteStart = text => (typeof text === 'string' ? LATE_NOTE_START.exec(text)?.[0] ?? '' : '');
+
 // The composedAt of a stored message that arrived late, or null.
 export function lateComposedAt(m) {
   const c = m?.meta?.composedAt;
@@ -123,25 +148,47 @@ export function lateComposedAt(m) {
 //
 // - Handed over within STALE_SEND_MS of reaching the server (the live stream, and the
 //   history call, which passes no `sentAt`): `at` is when it reached the server, and
-//   `composedAt` is the late send's own (lateComposedAt), as before.
+//   `composedAt` is the late send's own (lateComposedAt), as before; or, when the tap was
+//   more than STALE_SEND_MS before `sentAt`, the tap (below).
 // - Handed over later than that (a replay after the lead's session or channel was down,
 //   Ultron's M1 on channel 0.4.12, board dacb4f5d; or the restart catch-up of a message a
 //   stalled session's channel acked hours before, Ultron's 12-15 M1, board a5824874,
 //   chat-socket leadMessage): `at` is `sentAt`, and `composedAt` is
-//   the late send's own, else when it reached the server. A message that waited in the
-//   store read as new before: the line carried only the time it reached the server, and
-//   the channel marks late only what `composedAt` says was written more than 5 minutes
-//   before `at`. Since the page's Send tap is at most STALE_SEND_MS before `m.at` for a
-//   message stored on time, written= is then right to within those 5 minutes.
+//   the late send's own, else the tap (tappedAtOf: meta.tappedAt, else when it reached
+//   the server). A message that waited in the store read as new before: the line carried
+//   only the time it reached the server, and the channel marks late only what
+//   `composedAt` says was written more than 5 minutes before `at`.
 //
 // So `at` (the tag's `ts`) is when the message reached the server, except on a line
 // handed over more than 5 minutes after that, where it is when the line went: either way
 // within 5 minutes of when the lead was handed it, which is what the channel's
 // instruction calls ts ("when it arrived"). The page and the store keep `m.at` unchanged.
+//
+// Measured from the Send tap when it is known (Ultron's L2 on §102, board 52301e7b): a
+// message stored on time carries `meta.tappedAt` (sendMeta), and one handed over more
+// than STALE_SEND_MS after its tap is late even when neither leg alone was (4 minutes on
+// the way, 4 in the store): `at` is then `sentAt` and `composedAt` the tap, so the
+// channel's rule (`at - composedAt` over 5 minutes) marks it and written= is the tap
+// itself, not the arrival. A message stored before tappedAt existed, or with no tap time
+// (a Shortcut), is measured from its arrival as before. The history call (no `sentAt`)
+// is unchanged: a message stored on time is within 5 minutes of its tap.
 export function leadTimes(m, sentAt = m?.at) {
   const stored = lateComposedAt(m);
-  if (Number.isSafeInteger(m?.at) && Number.isSafeInteger(sentAt) && sentAt - m.at > STALE_SEND_MS) return { at: sentAt, composedAt: stored ?? m.at };
-  return { at: m?.at, composedAt: stored };
+  if (!Number.isSafeInteger(m?.at) || !Number.isSafeInteger(sentAt)) return { at: m?.at, composedAt: stored };
+  if (sentAt - m.at > STALE_SEND_MS) return { at: sentAt, composedAt: stored ?? tappedAtOf(m) };
+  if (stored !== null) return { at: m.at, composedAt: stored };
+  const tap = tappedAtOf(m);
+  if (sentAt - tap > STALE_SEND_MS) return { at: sentAt, composedAt: tap };
+  return { at: m.at, composedAt: null };
+}
+
+// When the owner tapped Send on a stored message, as well as the server knows: the meta's
+// tappedAt (a time in ms, not after the arrival), else a late send's composedAt, else the
+// arrival itself. `m.at` must be a time in ms.
+export function tappedAtOf(m) {
+  const t = m?.meta?.tappedAt;
+  if (Number.isSafeInteger(t) && t <= m.at) return t;
+  return lateComposedAt(m) ?? m.at;
 }
 
 // The owner's chat text as the lead reads it, wherever it reads it: the inbound

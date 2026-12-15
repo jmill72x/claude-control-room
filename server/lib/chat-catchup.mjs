@@ -23,8 +23,9 @@
 // - It is never empty when anything is unanswered: a newest message too big for the
 //   room on its own goes in cut down, its start kept (where a late note sits), ending
 //   in a note that says how much was shown and to read it whole with fetch_history.
-// - The lead is told when messages were left out: the oldest message listed starts with
-//   a note giving the count, and the answer carries `omitted` for a channel that reads it.
+// - The lead is told when messages were left out: the oldest message listed carries a
+//   note giving the count (at its start, or right after its late note: withLeftOut), and
+//   the answer carries `omitted` for a channel that reads it.
 //
 // The room is counted the way the jarvis channel counts its catch-up (jarvis-channel
 // server.mjs catchUpContent and capContent): code points, one line per message,
@@ -35,7 +36,9 @@
 // The words are the lead's copy (chat-socket leadMessage as of the catch-up's time, so
 // leadText's late note is counted, on a message that waited in the store too).
 
-export const CATCHUP_MAX = 10;              // the channel lists at most 10 (catchUp .slice(0, 10))
+import { lateNoteStart } from './chat-late.mjs';
+
+export const CATCHUP_MAX = 10;             // the channel lists at most 10 (catchUp .slice(0, 10))
 export const CHANNEL_CONTENT_MAX = 8000;    // the channel's cap on the whole catch-up, code points
 export const CATCHUP_CHARS = 7600;          // the room used here: under the channel's cap, with slack
 export const HEADER_RESERVE = 200;          // the channel's header line (about 117 code points today)
@@ -107,7 +110,19 @@ export function fitCatchUp(list, { upTo = Infinity } = {}) {
     // Fit again with room kept for the note (its count can only be smaller than pool's).
     messages = fit(room - channelCost(leftOutNote(pool.length) + LEAD_GAP));
     const omitted = pool.length - messages.length;
-    messages[0] = { ...messages[0], text: `${leftOutNote(omitted)}${LEAD_GAP}${messages[0].text}` };
+    messages[0] = { ...messages[0], text: withLeftOut(String(messages[0].text ?? ''), leftOutNote(omitted)) };
   }
   return { messages, omitted: pool.length - messages.length };
+}
+
+// The oldest listed message's text with the left-out note: in front, or, on a message
+// that starts with leadText's late note, right after that note (Ultron's low on §103,
+// board 52301e7b), so a waited message still starts with "[Written …". Either way it
+// costs the note and one gap more, which fitCatchUp kept room for.
+export function withLeftOut(text, note) {
+  const late = lateNoteStart(text);
+  if (!late) return `${note}${LEAD_GAP}${text}`;
+  const head = late.endsWith(LEAD_GAP) ? late.slice(0, -LEAD_GAP.length) : late;
+  const rest = text.slice(late.length);
+  return `${head}${LEAD_GAP}${note}${rest ? `${LEAD_GAP}${rest}` : ''}`;
 }

@@ -1778,8 +1778,8 @@ drops a verdict for a request that is no longer open.
   most 10 and the channel's 8,000-character room, oldest first in the answer; never
   empty when any are open, the newest cut down if it alone is too big, and a note on
   the oldest listed when older ones were left out: `lib/chat-catchup.mjs`, NEXT.md §42;
-  one that waited more than 5 minutes since it reached the server starts with the late
-  note, NEXT.md §103),
+  one handed over more than 5 minutes after its Send tap starts with the late note, and
+  the left-out note goes after that note, never in front of it, NEXT.md §103-§104),
   `reply` (deduped on `clientId`; answers `{id, seq}`),
   `edit` (the lead's own chat messages, 24 hours; never a routine's brief or digest,
   which is `jarvis`'s too: 403, board c73778aa), `history` (`before` is a message id),
@@ -1984,8 +1984,8 @@ drops a verdict for a request that is no longer open.
   **Late on the stream** (board dacb4f5d, Ultron's M1 on channel 0.4.12, since 2026-12-15):
   a message stored on time but sent down the inbound stream more than 5 minutes after it
   reached the server (the replay after the lead's session or its channel was down) is
-  late too. Its line carries `composedAt` (the late send's own, else when it reached the
-  server, which is at most 5 minutes after the Send tap) and `at` set to when the line was
+  late too. Its line carries `composedAt` (the late send's own, else the Send tap kept in
+  `meta.tappedAt`, else when it reached the server) and `at` set to when the line was
   sent, and starts with the same note, delivered at that time; the channel (0.4.12 on)
   turns that into `written=` and `late="1"` with no change of its own, so a "C&P" that
   waited out an outage is never read as a fresh go. Before, the line carried only the
@@ -2006,7 +2006,18 @@ drops a verdict for a request that is no longer open.
   (the time on the channel's catch-up line) stays when it reached the server, and the
   room counts the note (`lib/chat-catchup.mjs`). The history call is a record and keeps
   the arrival time. The channel's catch-up tag has no `late="1"` of its own yet; the note
-  in the text is the mark. A clock set back is logged here too, once per catch-up.
+  in the text is the mark, so it stays first: when older messages are left out, their
+  note goes after the late note on the oldest listed (`withLeftOut`). A clock set back is
+  logged here too, once per catch-up.
+  **Measured from the tap** (board 52301e7b, Ultron's L2, since 2026-12-15): every message
+  sent from the page keeps its Send tap in `meta.tappedAt` (the body's `composedAt`, else
+  the `clientId`'s time; `sendMeta`), and the stream and the catch-up call a message late
+  when it is handed over more than 5 minutes after that tap, with `written=` and the note's
+  "Written" time the tap itself. Before, both counted from the arrival, so 4 minutes on the
+  way and 4 in the store reached the lead 8 minutes after the tap unmarked. A message with
+  no tap time (a Shortcut, one stored before this) is measured from its arrival, as
+  before. `meta.composedAt` still means "stored late" and is what the page's "written"
+  line reads, so the page is unchanged.
   The device's clock is trusted: one ahead of the server's counts as now, and one more than 5
   minutes slow would need a tap on every send. Why: on 2026-11-20 two iPad messages written
   at 12:10, during an outage, arrived at 15:38 as the page woke, with no tap, and were read

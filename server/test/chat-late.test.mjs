@@ -6,8 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeChatEnv } from './helpers/chat-env.mjs';
+import { importAway, awayFromAccount } from './helpers/channel-away.mjs';
 import { request, createServer } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
 import { existsSync } from 'node:fs';
@@ -87,7 +88,7 @@ test('Send now (confirmed) stores it, marks it late, and the lead\'s line starts
     const ok = await send(env, ipad.cookie, { ...body, confirmed: true });
     assert.equal(ok.status, 200, ok.text);
     const m = env.store.byClientId(body.clientId);
-    assert.deepEqual(m.meta, { composedAt: T0 });
+    assert.deepEqual(m.meta, { composedAt: T0, tappedAt: T0 });
     assert.equal(m.text, 'held message', 'the stored text stays as typed');
     assert.equal(m.attachments.length, 1, 'the upload waited for the tap');
     const line = toInbound(m);
@@ -122,13 +123,13 @@ test('the window: 5 minutes is still sent unmarked, a millisecond more is held; 
     const T = env.clock.t;
     const edge = await send(env, ipad.cookie, { clientId: 'edge', text: 'x', composedAt: T - STALE_SEND_MS });
     assert.equal(edge.status, 200, edge.text);
-    assert.equal(env.store.byClientId('edge').meta, null, 'not late, so no mark');
+    assert.deepEqual(env.store.byClientId('edge').meta, { tappedAt: T - STALE_SEND_MS }, 'not late, so no composedAt: only the tap (L2)');
     assert.equal(toInbound(env.store.byClientId('edge')).text, 'x');
     assert.ok(!('composedAt' in toInbound(env.store.byClientId('edge'))));
     assert.equal((await send(env, ipad.cookie, { clientId: 'past', text: 'x', composedAt: T - STALE_SEND_MS - 1 })).status, 409);
     const ahead = await send(env, ipad.cookie, { clientId: 'ahead', text: 'x', composedAt: T + HOUR });
     assert.equal(ahead.status, 200, 'a device clock ahead of the server is taken as now');
-    assert.equal(env.store.byClientId('ahead').meta, null);
+    assert.deepEqual(env.store.byClientId('ahead').meta, { tappedAt: T }, 'the tap kept as now too');
   } finally { await env.close(); }
 });
 
@@ -275,7 +276,7 @@ test('M1: the late note is the same on the inbound stream, the restart catch-up 
     const page = await env.call({ path: '/api/chat/messages', headers: { cookie: ipad.cookie } });
     const pageLate = page.json.messages.find(m => m.id === late.json.id);
     assert.equal(pageLate.text, 'pasted terminal check');
-    assert.deepEqual(pageLate.meta, { composedAt: T0 });
+    assert.deepEqual(pageLate.meta, { composedAt: T0, tappedAt: T0 });
     assert.equal(env.store.get(late.json.id).text, 'pasted terminal check', 'the store keeps the text as typed');
   } finally {
     await new Promise(r => server.close(r));
@@ -375,13 +376,54 @@ test('L3: in a zone with no short English name the offset is the name; under UTC
 // The channel's own code, not a copy (Ultron's L4, board 52301e7b): the release the
 // mini runs (jarvis-release, jarvis-local/plugins/jarvis-channel/server.mjs), imported
 // (it starts nothing unless run as the main module). Where it isn't on the machine, the
-// checks that need it are skipped and the server-side ones still run.
-const CHANNEL_SRC = join(homedir(), 'Projects/.worktrees/jarvis-release/jarvis-local/plugins/jarvis-channel/server.mjs');
-const channel = existsSync(CHANNEL_SRC) ? await import(pathToFileURL(CHANNEL_SRC).href) : null;
+// checks that need it are skipped and the server-side ones still run. Its path is read
+// under the real home; the import itself runs with $HOME a temp folder and no JARVIS_
+// variables (helpers/channel-away.mjs), so a channel whose isMain guard broke can't
+// reach the live socket (Ultron's low on §103, board 52301e7b).
+const REAL_HOME = homedir();
+const CHANNEL_SRC = join(REAL_HOME, 'Projects/.worktrees/jarvis-release/jarvis-local/plugins/jarvis-channel/server.mjs');
+const channel = existsSync(CHANNEL_SRC) ? await importAway(pathToFileURL(CHANNEL_SRC).href) : null;
 const NO_CHANNEL = channel ? false : 'the jarvis channel source is not on this machine';
 // Whether the channel's tag marks a line late="1" (its lateFields, through the tag it builds).
 const channelMarks = l => (channel ? channel.messageNotification(l).params.meta.late === '1' : NO_CHANNEL);
 const MARKED = channel ? true : NO_CHANNEL, UNMARKED = channel ? false : NO_CHANNEL;
+
+// Ultron's low on §103 (52301e7b): the import above trusted the channel's isMain guard
+// with the real $HOME and environment, so a release whose guard broke would have run
+// main() in this process and dialled the live channel socket. A stand-in channel with
+// its guard "broken" (it takes its config at import, as main() would) proves where it
+// would dial; the real channel's own makeConfig, asked here, agrees. Fails on 57b7acc.
+test('52301e7b: the channel is imported with $HOME a temp folder and no JARVIS_ variables, so a broken isMain guard dials no live socket', async () => {
+  const away = awayFromAccount();
+  assert.notEqual(away, REAL_HOME);
+  assert.equal(homedir(), away, 'this file runs away from the account');
+  assert.ok(away.startsWith(tmpdir()), away);
+  // Variables a test runner, a shell or a session could carry: dropped at the import.
+  process.env.JARVIS_OS_SOCKET = join(REAL_HOME, '.local/state/jarvis-os/channel.sock');
+  process.env.JARVIS_CHANNEL_TEST = '1';
+  const dir = await mkdtemp(join(tmpdir(), 'broken-guard-'));
+  try {
+    const file = join(dir, 'server.mjs');
+    await writeFile(file, [
+      "import os from 'node:os';",
+      "import path from 'node:path';",
+      '// What a main() run on import would take: the socket from the variable, else under $HOME.',
+      'const asked = process.env.JARVIS_OS_SOCKET;',
+      "export const seen = { home: os.homedir(), socket: asked ?? path.join(os.homedir(), '.local', 'state', 'jarvis-os', 'channel.sock'), vars: Object.keys(process.env).filter(k => k.startsWith('JARVIS_')) };",
+      ''
+    ].join('\n'));
+    const { seen } = await importAway(pathToFileURL(file).href);
+    assert.deepEqual(seen, { home: away, socket: join(away, '.local/state/jarvis-os/channel.sock'), vars: [] });
+    assert.ok(!seen.socket.startsWith(REAL_HOME), seen.socket);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+  // The released channel's own config, as its main() would make it now: not the account's socket.
+  if (channel && typeof channel.makeConfig === 'function') {
+    const cfg = channel.makeConfig();
+    assert.equal(cfg.socket, join(away, '.local/state/jarvis-os/channel.sock'));
+    assert.equal(cfg.test, false);
+    if (typeof channel.isAccountSocket === 'function') assert.equal(channel.isAccountSocket(cfg.socket), false, 'never the live socket');
+  }
+});
 
 test('M1 (dacb4f5d): a replay sends a message that waited more than 5 minutes with its arrival as composedAt and the send time as at, and the note; on time, and 5 minutes exactly, go as stored', async () => {
   const env = await makeChatEnv();
@@ -404,7 +446,7 @@ test('M1 (dacb4f5d): a replay sends a message that waited more than 5 minutes wi
     const edge = await at(T1 - STALE_SEND_MS, { clientId: 'edge', text: 'five minutes', composedAt: T1 - STALE_SEND_MS });
     // Stored just as the channel came back: replayed at once, as stored.
     const fresh = await at(T1, { clientId: 'fresh', text: 'new now', composedAt: T1 });
-    assert.equal(waited.meta, null, 'stored on time: no mark in the store');
+    assert.deepEqual(waited.meta, { tappedAt: T0 }, 'stored on time: the tap only, no late mark in the store');
 
     const token = JSON.parse((await viaSocket(sockPath, 'POST', '/v1/hello', { pid: 1 })).text).token;
     const lines = await readMessages(sockPath, '/v1/inbound?after=0', token, { want: 5 });
@@ -423,7 +465,7 @@ test('M1 (dacb4f5d): a replay sends a message that waited more than 5 minutes wi
     assert.equal(lines.map(l => l.seq).join(), [waited, both, over, edge, fresh].map(m => m.seq).join(), 'seq order holds');
     // Only the line changed: the store, the page and the history call keep when it reached the server.
     assert.equal(env.store.get(waited.id).at, T0);
-    assert.equal(env.store.get(waited.id).meta, null);
+    assert.deepEqual(env.store.get(waited.id).meta, { tappedAt: T0 });
     const history = JSON.parse((await viaSocket(sockPath, 'GET', '/v1/history?limit=10', undefined, token)).text).messages;
     assert.deepEqual(history.filter(m => m.id === waited.id).map(m => [m.at, m.text]), [[T0, 'C&P']]);
   } finally {
@@ -525,7 +567,7 @@ test('12-15 M1 (a5824874): the catch-up marks an owner message that waited more 
     ]);
     // Nothing changed in the store or for the page.
     assert.equal(env.store.get(waited.id).text, 'C&P');
-    assert.equal(env.store.get(waited.id).meta, null);
+    assert.deepEqual(env.store.get(waited.id).meta, { tappedAt: T0 });
     assert.deepEqual(s.logs.filter(l => /clock/.test(l)), [], 'no clock line when the clock moved forward');
   } finally { await s.close(); }
 });
@@ -619,4 +661,106 @@ test('L3 (52301e7b): a clock set back since a message was stored marks nothing a
     assert.deepEqual(sock.clockBehind([base], T0), { count: 0, most: 0 }, 'the same ms is not behind');
     assert.deepEqual(sock.clockBehind([base], undefined), { count: 0, most: 0 });
   } finally { await s.close(); }
+});
+
+// ---- Ultron's L2 on §102 (board 52301e7b, 2026-12-15): the page's Send tap is kept on
+// every stored owner message (meta.tappedAt), and the lead's copy is judged late from it.
+// Before, a send up to 5 minutes on the way was stored on time, and a line up to 5
+// minutes in the store went on time, so the two could add up to about 10 minutes with no
+// mark. Every name and message here is invented.
+
+test('L2 (52301e7b): 4 minutes on the way and 4 in the store is late from the tap, on the replay and the catch-up, with written= the tap; 5 minutes from the tap is not; no tap known is measured from the arrival; history is unchanged', async () => {
+  const s = await socketEnv();
+  const { env } = s;
+  try {
+    const ipad = await env.pair('ipad');
+    const T0 = env.clock.t;
+    const T1 = T0 + 8 * MIN; // when the channel is back and the replay runs
+    const at = async (t, body) => { env.clock.t = t; const r = await send(env, ipad.cookie, body); assert.equal(r.status, 200, r.text); return env.store.get(r.json.id); };
+    // Tapped at T0, 4 minutes on the way: stored on time, the tap kept.
+    const slow = await at(T0 + 4 * MIN, { clientId: pageId(T0, 'eeeeee'), text: 'C&P', composedAt: T0 });
+    assert.deepEqual(slow.meta, { tappedAt: T0 }, 'stored on time: the tap, no late mark');
+    // From the tap, both ways: 5 minutes exactly is on time, a millisecond more is late.
+    const edge = await at(T1 - 2 * MIN, { clientId: 'edge2', text: 'five from the tap', composedAt: T1 - STALE_SEND_MS });
+    const over = await at(T1 - 1 * MIN, { clientId: 'over2', text: 'just over from the tap', composedAt: T1 - STALE_SEND_MS - 1 });
+    // No tap time known (an id with no stamp, as a Shortcut's): measured from the arrival.
+    const blind = await at(T1 - 4 * MIN, { clientId: 'no-stamp', text: 'no tap known' });
+    assert.equal(blind.meta, null);
+
+    env.clock.t = T1;
+    const token = await s.hello(1);
+    const lines = await readMessages(s.sockPath, '/v1/inbound?after=0', token, { want: 4 });
+    const got = Object.fromEntries(lines.map(l => [l.id, { at: l.at, composedAt: l.composedAt ?? null, text: l.text, marked: channelMarks(l) }]));
+    const late = (m, tap) => ({ at: T1, composedAt: tap, text: `${lateNote(tap, T1)}\n\n${m.text}`, marked: MARKED });
+    const asStored = m => ({ at: m.at, composedAt: null, text: m.text, marked: UNMARKED });
+    assert.deepEqual(got, {
+      [slow.id]: late(slow, T0),
+      [edge.id]: asStored(edge),
+      [over.id]: late(over, T1 - STALE_SEND_MS - 1),
+      [blind.id]: asStored(blind)
+    });
+    assert.ok(got[slow.id].text.startsWith(`[Written ${hm(T0)}, delivered ${hm(T1)}: 8 min late. Read it as of when it was written.]\n\nC&P`), got[slow.id].text);
+    if (channel) {
+      const tag = channel.messageNotification(lines.find(l => l.id === slow.id)).params.meta;
+      assert.deepEqual([tag.late, tag.written, tag.ts], ['1', new Date(T0).toISOString(), new Date(T1).toISOString()], 'written= is the tap itself');
+    }
+
+    // The catch-up, once a channel was handed them all and acked: the same marks, at the same time.
+    await env.store.ack(env.store.seq);
+    const caught = await s.get('/v1/unanswered', token);
+    assert.deepEqual(caught.messages?.map(m => [m.id, m.at, m.text]), [
+      [slow.id, slow.at, `${lateNote(T0, T1)}\n\nC&P`],
+      [edge.id, edge.at, 'five from the tap'],
+      [over.id, over.at, `${lateNote(T1 - STALE_SEND_MS - 1, T1)}\n\njust over from the tap`],
+      [blind.id, blind.at, 'no tap known']
+    ], '`at` stays the arrival; the note carries the tap');
+
+    // The history call is a record as of arrival: no note on any of them.
+    const history = await s.get('/v1/history?limit=10', token);
+    assert.deepEqual(history.messages.map(m => m.text), ['C&P', 'five from the tap', 'just over from the tap', 'no tap known']);
+  } finally { await s.close(); }
+});
+
+test('L2 (52301e7b): sendMeta keeps the tap on every timed send; leadTimes and tappedAtOf measure from it, and ignore a tap that is not a time or is after the arrival', () => {
+  const T = Date.UTC(2026, 11, 15, 15, 0);
+  // sendMeta: nothing without a time; the tap alone on time; the tap and composedAt when late.
+  assert.equal(late.sendMeta(null, T), null);
+  assert.equal(late.sendMeta(undefined, T), null);
+  assert.deepEqual(late.sendMeta(T - 4 * MIN, T), { tappedAt: T - 4 * MIN });
+  assert.deepEqual(late.sendMeta(T - STALE_SEND_MS, T), { tappedAt: T - STALE_SEND_MS });
+  assert.deepEqual(late.sendMeta(T - STALE_SEND_MS - 1, T), { composedAt: T - STALE_SEND_MS - 1, tappedAt: T - STALE_SEND_MS - 1 });
+
+  const m = { seq: 1, id: 'm_t', at: T, from: 'jeff', kind: 'chat', text: 'go', meta: { tappedAt: T - 4 * MIN }, attachments: [] };
+  assert.equal(late.tappedAtOf(m), T - 4 * MIN);
+  assert.deepEqual(late.leadTimes(m), { at: T, composedAt: null }, 'no send time: as stored');
+  assert.deepEqual(late.leadTimes(m, T), { at: T, composedAt: null }, 'live, 4 minutes after the tap');
+  assert.deepEqual(late.leadTimes(m, T + MIN), { at: T, composedAt: null }, '5 minutes from the tap exactly: on time');
+  assert.deepEqual(late.leadTimes(m, T + MIN + 1), { at: T + MIN + 1, composedAt: T - 4 * MIN }, 'a millisecond more: late, written at the tap');
+  assert.deepEqual(late.leadTimes(m, T + 2 * HOUR), { at: T + 2 * HOUR, composedAt: T - 4 * MIN }, 'long in the store: written at the tap, not the arrival');
+  assert.deepEqual(late.leadTimes(m, T - HOUR), { at: T, composedAt: null }, 'a clock set back marks nothing');
+  assert.equal(late.leadText(m, T + MIN + 1), `${lateNote(T - 4 * MIN, T + MIN + 1)}\n\ngo`);
+  assert.equal(late.leadText(m, T + MIN), 'go');
+  // A tap that can't be right is not used: the arrival stands in, as before.
+  for (const bad of [T + 1, String(T - 4 * MIN), T - 4 * MIN + 0.5, null]) {
+    const b = { ...m, meta: { tappedAt: bad } };
+    assert.equal(late.tappedAtOf(b), T, String(bad));
+    assert.deepEqual(late.leadTimes(b, T + MIN + 1), { at: T, composedAt: null }, String(bad));
+  }
+  // Stored before tappedAt existed, or from a Shortcut: from the arrival.
+  for (const meta of [null, { shortcut: { key: 'k', via: 'shortcut' } }]) {
+    const old = { ...m, meta };
+    assert.equal(late.tappedAtOf(old), T);
+    assert.deepEqual(late.leadTimes(old, T + STALE_SEND_MS), { at: T, composedAt: null });
+    assert.deepEqual(late.leadTimes(old, T + STALE_SEND_MS + 1), { at: T + STALE_SEND_MS + 1, composedAt: T });
+  }
+  // Stored late (both fields) and stored late before tappedAt (composedAt only): as before.
+  for (const meta of [{ composedAt: T - HOUR, tappedAt: T - HOUR }, { composedAt: T - HOUR }]) {
+    const lateOne = { ...m, meta };
+    assert.equal(late.tappedAtOf(lateOne), T - HOUR);
+    assert.deepEqual(late.leadTimes(lateOne), { at: T, composedAt: T - HOUR });
+    assert.deepEqual(late.leadTimes(lateOne, T + MIN), { at: T, composedAt: T - HOUR }, 'handed over at once: at stays the arrival');
+    assert.deepEqual(late.leadTimes(lateOne, T + 2 * HOUR), { at: T + 2 * HOUR, composedAt: T - HOUR });
+  }
+  // The lead's own messages and events carry no note whatever their meta.
+  assert.equal(late.leadText({ ...m, from: 'jarvis' }, T + HOUR), 'go');
 });

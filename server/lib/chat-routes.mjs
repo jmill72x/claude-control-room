@@ -20,7 +20,7 @@ import { readAllowedHosts } from './host-guard.mjs';
 import { verdictOriginProblem } from './approvals.mjs';
 import { oneLine } from './chat-events.mjs';
 import { searchAnswer } from './chat-search.mjs';
-import { composedAtOf, badTime, staleSend, lateMeta, lateBy, when } from './chat-late.mjs';
+import { composedAtOf, badTime, staleSend, sendMeta, lateBy, when } from './chat-late.mjs';
 import { createRefusalCounts } from './refusal-counts.mjs';
 import { askFields } from './machine-asks.mjs';
 
@@ -404,7 +404,9 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           log(`chat: a message from ${device.name} written ${lateBy(at - composedAt)} ago was held for a tap, not stored`);
           return json(res, 409, { error: `this message was written at ${when(composedAt, at)} and reached the server only now, so it was not sent; send it again if it still holds`, stale: true, composedAt });
         }
-        const m = await store.append({ from: 'jeff', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, device: device.name, clientId: body.clientId, attachments, state: 'queued', meta: lateMeta(composedAt, at) });
+        // The tap's time is kept on every send (sendMeta: meta.tappedAt), so the lead's copy
+        // is judged late from the tap, not the arrival (Ultron's L2, board 52301e7b).
+        const m = await store.append({ from: 'jeff', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, device: device.name, clientId: body.clientId, attachments, state: 'queued', meta: sendMeta(composedAt, at) });
         for (const id of ids) pendingUploads.delete(id);
         return json(res, 200, { id: m.id, seq: m.seq });
       }

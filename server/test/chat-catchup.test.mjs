@@ -264,6 +264,62 @@ test('board b547ea09: the late note, its zones included, counts toward the room:
   assert.ok(fitsChannel([{ ...over, text: got }]));
 });
 
+// Ultron's low on §103 (board 52301e7b, 2026-12-15): the left-out note went in front of
+// the oldest listed message, so a waited message read "[Catch-up: N older …] ⏎ ⏎
+// [Written …] ⏎ C&P" and no longer started with the late note, which is what the lead's
+// style looks for. Now the note goes right after the late note. Fails on 57b7acc.
+test('52301e7b: every waited message in the catch-up starts with "[Written ", the oldest listed too: the left-out note goes after its late note, the room still kept', async () => {
+  const cu = await import('../lib/chat-catchup.mjs');
+  const late = await import('../lib/chat-late.mjs');
+  const { leadMessage } = await import('../lib/chat-socket.mjs');
+  const T = Date.UTC(2026, 11, 15, 6, 53);
+  const sentAt = T + 3 * HOUR + 28 * MIN;
+  // Ten stalled "C&P"-sized messages and their text: too many for the room, the oldest give way.
+  const waited = Array.from({ length: 10 }, (_, i) => leadMessage(msg(`C&P ${i} ${'w'.repeat(800)}`, { at: T + i }), sentAt));
+  const got = fitCatchUp(waited);
+  assert.ok(got.omitted > 0 && got.messages.length > 1, JSON.stringify({ omitted: got.omitted, n: got.messages.length }));
+  for (const m of got.messages) assert.ok(m.text.startsWith('[Written '), m.text.slice(0, 160));
+  const first = got.messages[0];
+  const own = waited.find(m => m.id === first.id);
+  const note = late.lateNote(first.at, sentAt);
+  assert.ok(own.text.startsWith(`${note}\n\nC&P `), 'the lead-form text starts with its note');
+  assert.equal(first.text, `${note}\n\n${leftOutNote(got.omitted)}\n\n${own.text.slice(note.length + 2)}`, 'late note, left-out note, then the message');
+  const used = got.messages.reduce((n, m) => n + lineFrame(m) + channelCost(m.text), 0);
+  assert.ok(used <= CATCHUP_CHARS - HEADER_RESERVE, `${used} within the room`);
+  assert.ok(fitsChannel(got.messages));
+  // The channel's line for it: "[ISO] jeff: [Written … late. …] ⏎ [Catch-up: …] ⏎ C&P …".
+  assert.ok(channelText([first]).split('\n')[1].includes(`] jeff: ${note} ⏎ [Catch-up: ${got.omitted} older`));
+
+  // A message with no late note still gets the note in front, as before.
+  const plain = [msg('o'.repeat(500)), msg('x'.repeat(7000))];
+  assert.equal(fitCatchUp(plain).messages[0].text, `${leftOutNote(1)}\n\n${'x'.repeat(7000)}`);
+  // A files-only waited message (the note alone) gets no gap at the end.
+  const files = leadMessage(msg('', { at: T, attachments: [{ id: 'a' }] }), sentAt);
+  assert.equal(files.text, late.lateNote(T, sentAt));
+  assert.equal(cu.withLeftOut(files.text, leftOutNote(2)), `${files.text}\n\n${leftOutNote(2)}`);
+  // A huge waited message cut to fit, with older ones left out: note, left-out note, the cut text.
+  const huge = leadMessage(msg('z'.repeat(9000), { at: T + 50 }), sentAt);
+  const cut = fitCatchUp([msg('older one', { at: T }), huge]).messages[0].text;
+  assert.match(cut, /^\[Written [^\]]+ late\. Read it as of when it was written\.\]\n\n\[Catch-up: 1 older unanswered message left out to fit\. [^\]]+\]\n\nz+ … \[Cut to fit the catch-up: the first \d+ of \d+ characters\./);
+  // Only a note at the very start counts: one later in the text, or a bracket that only
+  // begins like one, leaves the left-out note in front.
+  assert.equal(cu.withLeftOut(`hi ${note}`, 'N'), `N\n\nhi ${note}`);
+  assert.equal(cu.withLeftOut('[Written by me] ok', 'N'), 'N\n\n[Written by me] ok');
+});
+
+test('52301e7b: lateNoteStart knows every late note lateNote writes (same day, another day, days late, short waits) and nothing else', async () => {
+  const late = await import('../lib/chat-late.mjs');
+  const T = Date.UTC(2026, 11, 15, 6, 53);
+  for (const [w, d] of [[T, T + 6 * MIN], [T, T + 3 * HOUR + 28 * MIN], [T - 30 * HOUR, T], [T - 9 * 24 * HOUR, T], [Date.UTC(2026, 10, 1, 5, 50), Date.UTC(2026, 10, 1, 6, 20)]]) {
+    const note = late.lateNote(w, d);
+    assert.equal(late.lateNoteStart(note), note, note);
+    assert.equal(late.lateNoteStart(`${note}\n\nC&P`), `${note}\n\n`, note);
+    assert.equal(late.lateNoteStart(`${note} C&P`), '', 'the note is followed by a gap or nothing');
+    assert.equal(late.lateNoteStart(` ${note}`), '');
+  }
+  for (const v of [undefined, null, 42, '', 'C&P', '[Written 1:53 AM EST]']) assert.equal(late.lateNoteStart(v), '', String(v));
+});
+
 // Ultron's L3: the copies of the channel's catch-up format above must match the
 // channel's source. Read as text, never imported; skipped where the channel isn't.
 const CHANNEL_SRC = join(homedir(), 'Projects/.worktrees/jarvis-release/jarvis-local/plugins/jarvis-channel/server.mjs');

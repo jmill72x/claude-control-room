@@ -112,7 +112,8 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 //
 // `sentAt` is when the lead is handed it, given by the restart catch-up only (Ultron's
 // 12-15 M1, board a5824874): the catch-up lists owner messages a previous channel acked
-// but the lead never answered, so one that has waited more than 5 minutes (a session
+// but the lead never answered, so one handed over more than 5 minutes after its Send tap
+// (lib/chat-late.mjs leadTimes; its arrival when no tap is known) (a session
 // alive but stalled by a login lapse, a usage stop or a hang while its channel kept
 // acking) starts with the late note, and an old "C&P" no longer reads as new. The
 // history call passes none: it is a record, read as of when each message reached the
@@ -564,8 +565,9 @@ export function createSocketRouter({
       if (req.method === 'GET' && path === '/v1/unanswered') {
         // The restart catch-up: the newest that fit the channel's room, never none when
         // any are open, and a note when older ones were left out (lib/chat-catchup.mjs).
-        // Each owner message as of now: one that waited more than 5 minutes since it
-        // reached the server carries the late note (leadMessage; Ultron's 12-15 M1).
+        // Each owner message as of now: one handed over more than 5 minutes after its Send
+        // tap (or, with no tap known, its arrival) carries the late note first (leadMessage;
+        // Ultron's 12-15 M1 and L2), and the left-out note goes after it (withLeftOut).
         const at = now();
         const list = store.unanswered();
         const behind = clockBehind(list.filter(m => m.seq <= store.deliveredSeq), at);
