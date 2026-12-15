@@ -17,6 +17,10 @@
 // - A message stored more than STALE_SEND_MS after it was written keeps
 //   `meta.composedAt`, the page shows "written 12:10 PM" under it, and the lead's
 //   inbound line starts with a note saying when it was written and when it arrived.
+// - A message stored on time but sent down the inbound stream more than
+//   STALE_SEND_MS after it reached the server (a replay: the lead's session or its
+//   channel was down while it waited) is late too, the same way (Ultron's M1 on
+//   channel 0.4.12, board dacb4f5d, 2026-11-30): see leadTimes.
 //
 // A page built before this change sends no `composedAt`; its clientId
 // (`p_<ms in base 36>_<6 random>`, web lib/orbit/chat.js newClientId) carries the
@@ -112,16 +116,43 @@ export function lateComposedAt(m) {
   return Number.isSafeInteger(c) && Number.isSafeInteger(m?.at) && m.at - c > STALE_SEND_MS ? c : null;
 }
 
+// The two times the lead's copy of a stored message carries when it is handed over at
+// `sentAt` (by default when it reached the server, `m.at`): `at`, the inbound line's
+// time (the channel's tag shows it as `ts`), and `composedAt`, when it was written if
+// that was long before `at` (the tag's written= and late="1"), else null.
+//
+// - Handed over within STALE_SEND_MS of reaching the server (the live stream, the
+//   catch-up and history calls, which pass no `sentAt`): `at` is when it reached the
+//   server, and `composedAt` is the late send's own (lateComposedAt), as before.
+// - Handed over later than that (a replay after the lead's session or channel was down,
+//   Ultron's M1 on channel 0.4.12, board dacb4f5d): `at` is `sentAt`, and `composedAt` is
+//   the late send's own, else when it reached the server. A message that waited in the
+//   store read as new before: the line carried only the time it reached the server, and
+//   the channel marks late only what `composedAt` says was written more than 5 minutes
+//   before `at`. Since the page's Send tap is at most STALE_SEND_MS before `m.at` for a
+//   message stored on time, written= is then right to within those 5 minutes.
+//
+// So `at` (the tag's `ts`) is when the message reached the server, except on a line
+// handed over more than 5 minutes after that, where it is when the line went: either way
+// within 5 minutes of when the lead was handed it, which is what the channel's
+// instruction calls ts ("when it arrived"). The page and the store keep `m.at` unchanged.
+export function leadTimes(m, sentAt = m?.at) {
+  const stored = lateComposedAt(m);
+  if (Number.isSafeInteger(m?.at) && Number.isSafeInteger(sentAt) && sentAt - m.at > STALE_SEND_MS) return { at: sentAt, composedAt: stored ?? m.at };
+  return { at: m?.at, composedAt: stored };
+}
+
 // The owner's chat text as the lead reads it, wherever it reads it: the inbound
-// stream (chat-socket toInbound), the restart catch-up (/v1/unanswered) and the
-// history call (/v1/history). A late one starts with the note; everything else, the
-// lead's own words included, is the stored text unchanged. Ultron's M1 (board
-// cd4d7dc3): only the stream had the note, so a message caught up after a restart
-// read as new. The page gets the stored text and draws its own "written" line.
-export function leadText(m) {
+// stream (chat-socket toInbound, which passes the time it sends the line), the
+// restart catch-up (/v1/unanswered) and the history call (/v1/history). A late one
+// (leadTimes) starts with the note; everything else, the lead's own words included,
+// is the stored text unchanged. Ultron's M1 (board cd4d7dc3): only the stream had the
+// note, so a message caught up after a restart read as new. The page gets the stored
+// text and draws its own "written" line.
+export function leadText(m, sentAt = m?.at) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
-  const composedAt = lateComposedAt(m);
+  const { at, composedAt } = leadTimes(m, sentAt);
   if (composedAt === null) return m.text;
-  const note = lateNote(composedAt, m.at);
+  const note = lateNote(composedAt, at);
   return m.text ? `${note}\n\n${m.text}` : note;
 }

@@ -139,7 +139,8 @@ test('no live message falls between the replay and the subscription, and none co
           if (!fired && opts?.after !== undefined) {
             fired = true;
             const overlap = target.list({ after: 150, limit: 1 })[0];
-            extra = { seq: target.seq + 1, id: 'm_zzzzzzzz', at: 0, from: 'jeff', kind: 'chat', text: 'between', attachments: [] };
+            // At the store's clock: a message from 1970 would be sent marked late (board dacb4f5d).
+            extra = { seq: target.seq + 1, id: 'm_zzzzzzzz', at: overlap.at, from: 'jeff', kind: 'chat', text: 'between', attachments: [] };
             if (listener) { listener({ type: 'message', message: overlap }); listener({ type: 'message', message: extra }); }
           }
           return out;

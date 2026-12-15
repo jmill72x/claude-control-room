@@ -24,7 +24,9 @@
 //
 // Inbound replay pages through everything after `after`, not one page of 100, and
 // an ack moves the cursor only as far as this session's streams have actually sent
-// (the end-to-end run lost 30 of 130 queued messages to both).
+// (the end-to-end run lost 30 of 130 queued messages to both). An owner's message the
+// replay sends more than 5 minutes after it reached the server goes marked late, with
+// the send time as its `at` (toInbound, lib/chat-late.mjs leadTimes; board dacb4f5d).
 //
 // Backpressure (Ultron's third 11-11 re-read): the replay writes one message at a
 // time and waits for 'drain' whenever a write says the buffer is full, so a big
@@ -52,7 +54,7 @@ import { json, readBody, HttpError } from '../routes.mjs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { publicMessage, isMessageId, isClientId, isAttachmentId, MAX_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
 import { isRoutineMessage } from './routine-chat.mjs';
-import { lateComposedAt, leadText } from './chat-late.mjs';
+import { leadTimes, leadText } from './chat-late.mjs';
 import { fitCatchUp } from './chat-catchup.mjs';
 import { secretShapes } from './secret-shape.mjs';
 import { readFile } from 'node:fs/promises';
@@ -120,7 +122,9 @@ export const historyMessage = m => {
 // its alert is still live. One that fails any of these is skipped, failing closed, and
 // marked `undelivered` in the store so the page says so (Ultron's L3). Its line carries the template's words and typed fields,
 // never an alert key or a label beyond what the words say (README, "Events").
-export function toInbound(m, { eventOk = () => false, stopOk = () => false } = {}) {
+// `sentAt` is when the line goes (the stream passes its clock; left out, the message's
+// own `at`), so a chat message that waited in the store is marked late (leadTimes).
+export function toInbound(m, { eventOk = () => false, stopOk = () => false, sentAt } = {}) {
   if (m.kind === 'event') {
     if (m.from !== 'system' || !eventOk(m)) return null;
     const ev = m.meta?.event ?? {};
@@ -133,13 +137,16 @@ export function toInbound(m, { eventOk = () => false, stopOk = () => false } = {
     if (m.from !== 'jeff' || !isStopMeta(st) || !stopOk(m)) return null;
     return { type: 'stop', seq: m.seq, id: m.id, at: m.at, row: st.row, agent: st.agent, start: st.start };
   }
-  // A message that reached the server long after it was written (lib/chat-late.mjs)
-  // starts with a note saying so (leadText, the same text the catch-up and history
-  // calls give), and carries `composedAt`: the channel's tag shows only the arrival
-  // time (`ts`), and an old message read as new misleads the lead.
+  // A message that reached the server long after it was written, or that waited in the
+  // store long after it reached the server (lib/chat-late.mjs leadTimes), starts with a
+  // note saying so (leadText; the catch-up and history calls give the same note for the
+  // first kind) and carries `composedAt`, from which the channel (0.4.12 on) puts
+  // written= and late="1" in the tag. `at` is the tag's `ts`: when the message reached
+  // the server, or, on a line sent more than 5 minutes after that, when the line went.
+  // An old message read as new misleads the lead: a late one is never a go.
   if (m.from === 'jeff' && m.kind === 'chat') {
-    const composedAt = lateComposedAt(m);
-    return { type: 'message', seq: m.seq, id: m.id, at: m.at, ...(composedAt === null ? {} : { composedAt }), text: leadText(m), replyTo: m.replyTo ?? null, device: m.device ?? null, attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })) };
+    const { at, composedAt } = leadTimes(m, sentAt ?? m.at);
+    return { type: 'message', seq: m.seq, id: m.id, at, ...(composedAt === null ? {} : { composedAt }), text: leadText(m, sentAt ?? m.at), replyTo: m.replyTo ?? null, device: m.device ?? null, attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })) };
   }
   // A verdict only from the owner's side and naming its request (L8): the store makes
   // them from a device's tap alone, and anything else in the store is never one.
@@ -464,7 +471,7 @@ export function createSocketRouter({
         const deliver = m => {
           if (m.seq <= done) return true;
           done = m.seq;
-          const ev = toInbound(m, { eventOk: sessionEventOk, stopOk: sessionStopOk });
+          const ev = toInbound(m, { eventOk: sessionEventOk, stopOk: sessionStopOk, sentAt: now() });
           if (!ev) skipped(m);
           let ok = true;
           if (ev?.type === 'event' && catchingUp) gathered.push(ev);

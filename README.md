@@ -1763,7 +1763,9 @@ drops a verdict for a request that is no longer open.
   live messages before the replay starts and holding them until it ends, so each seq is sent
   once and none falls in between; it waits for `drain` whenever the buffer fills, and a
   holder that stops reading is cut once 4 MB sits unsent, logged, to reconnect from its
-  cursor), `ack` (`{seq, epoch}`; the epoch is required, 400 without
+  cursor; a message line's `at`, the channel's `ts`, is when the message reached the server,
+  except on a line sent more than 5 minutes after that, which is marked late: see "Late
+  sends"), `ack` (`{seq, epoch}`; the epoch is required, 400 without
   it, and one that isn't current is refused with 409; the cursor moves only as far as this
   session's streams have sent, or as far as the `after` the channel asked from, never to a
   seq that was never written to it), `bye` (a clean exit: the place is free at once, the
@@ -1968,7 +1970,8 @@ drops a verdict for a request that is no longer open.
   12:10 PM" under it, and every copy the lead reads starts with `[Written 12:10 PM EST,
   delivered 3:38 PM EST: 3 h 28 min late. Read it as of when it was written.]` (the
   server's local time on the page's 12-hour clock, each time with its own zone, so it
-  can't be read as the channel's UTC `ts` and reads right across a clock change; GMT+9
+  can't be read as the channel's UTC `ts`, when the message reached the server, and
+  reads right across a clock change; GMT+9
   style where a zone has no short name): the inbound stream's line
   (which also carries `composedAt`), the restart catch-up (`/v1/unanswered`) and the
   history call (`/v1/history`), all from one function, `leadText` (the stored text, and
@@ -1976,6 +1979,19 @@ drops a verdict for a request that is no longer open.
   `composedAt`; the time in its `clientId` (`p_<ms in base 36>_…`) is used instead. A
   `composedAt` that is not whole milliseconds from 2020 on is refused with a 400 (board
   f8e1ea1b): before that rule one before 2020 read as no time and skipped the stale check.
+  **Late on the stream** (board dacb4f5d, Ultron's M1 on channel 0.4.12, since 2026-12-15):
+  a message stored on time but sent down the inbound stream more than 5 minutes after it
+  reached the server (the replay after the lead's session or its channel was down) is
+  late too. Its line carries `composedAt` (the late send's own, else when it reached the
+  server, which is at most 5 minutes after the Send tap) and `at` set to when the line was
+  sent, and starts with the same note, delivered at that time; the channel (0.4.12 on)
+  turns that into `written=` and `late="1"` with no change of its own, so a "C&P" that
+  waited out an outage is never read as a fresh go. Before, the line carried only the
+  time the message reached the server, and nothing marked it. So the line's `at` (the
+  tag's `ts`) is when the message reached the server, or, on a line sent more than 5
+  minutes after that, when the line went: within 5 minutes of when it reached the lead
+  either way. The store, the page and the history and catch-up calls keep the arrival
+  time (`leadTimes` in `chat-late.mjs`; the catch-up adds no wait note).
   The device's clock is trusted: one ahead of the server's counts as now, and one more than 5
   minutes slow would need a tap on every send. Why: on 2026-11-20 two iPad messages written
   at 12:10, during an outage, arrived at 15:38 as the page woke, with no tap, and were read
