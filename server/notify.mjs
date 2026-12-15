@@ -217,9 +217,13 @@ export async function sendAlertOrThrow(opts) {
 // Whether a sendAlert answer that was not sent has a #pepper (or #jarvis) post that may have
 // gone all the same (publishDiscord's `maybe`), said in the log when it has: a caller that
 // retries counts it as sent, so it is not posted again (sendAlertOrThrow, entryAlert).
-function mayHaveGone(result, { feed, logError = console.error } = {}) {
+// Counted as sent, it also lets its `logKey` go from the "not sent" set, as a send that
+// worked does (Ultron's 12-15 low 3 on §108, board 96a87bdb): sendFeedAlert had already
+// put it there, so the next sure failure of that alert logged nothing.
+function mayHaveGone(result, { feed, logError = console.error, logKey = null, notSent = NOT_SENT } = {}) {
   if (result?.discord?.maybe !== true) return false;
   logError(`push: an alert's #${feedOf(feed)} copy may have posted (the poster failed after the request was out); it counts as sent, so it is not posted again`);
+  notSent.delete(logKey); // (no key: null, never in the set)
   return true;
 }
 
@@ -254,8 +258,9 @@ export async function sendFeedAlert({ title, message, feed = 'pepper', discord =
 // here too (board 8481d564):
 // - A #pepper post that may have gone (the poster failed after the request was out:
 //   publishDiscord's `maybe`) counts as sent, said in the log once, so it is not posted
-//   again every five minutes while ntfy is down too. Only that case: a sure failure is
-//   answered not sent, and the next pass tries it again.
+//   again every five minutes while ntfy is down too, and its log key is let go as for any
+//   send that worked (board 96a87bdb). Only that case: a sure failure is answered not
+//   sent, and the next pass tries it again.
 // - Its "not sent" line (sendFeedAlert) is said once for the entry until a send of it
 //   works (`logKey`: the entry's alert keys), not at every pass. These keys are the
 //   notifier's own (`notSent`, apart from the three retried alerts' set, so a long outage
@@ -275,7 +280,7 @@ export const entryAlert = ({ topic, send = sendAlert, logError = console.error, 
   const logKey = entryLogKey(entry?.keys);
   if (logKey !== null) tried.set(logKey, now);
   const result = await send({ topic, title: entry.title, message: entry.message, ntfyTitle: typeof entry.ntfyTitle === 'string' ? entry.ntfyTitle : null, feed: entry.feed, logError, logKey, notSent });
-  if (!result?.sent && mayHaveGone(result, { feed: entry.feed, logError })) return { ...result, sent: true, maybe: true };
+  if (!result?.sent && mayHaveGone(result, { feed: entry.feed, logError, logKey, notSent })) return { ...result, sent: true, maybe: true };
   return result;
 };
 

@@ -13,37 +13,55 @@
 // gone (`held`, or `retry` once that send fails).
 export const ALERT_RETRIES_PER_DAY = 4;
 
+//
+// A clock stepped back (Ultron's 12-15 low 4 on §108, board 96a87bdb) leaves a wait that
+// now ends further ahead than it was set for: a day held for three after a two-day step.
+// Each read cuts it to what it was set for (`gap`), from when the step is seen.
 export function createAlertSchedule({ everyMs, retryMs, retries = ALERT_RETRIES_PER_DAY }) {
-  const keys = new Map(); // key -> { nextAt, failedLast, seriesAt, fails }
+  const keys = new Map(); // key -> { nextAt, gap, failedLast, seriesAt, fails }
   const of = key => {
     let s = keys.get(key);
-    if (s === undefined) { s = { nextAt: null, failedLast: false, seriesAt: null, fails: 0 }; keys.set(key, s); }
+    if (s === undefined) { s = { nextAt: null, gap: 0, failedLast: false, seriesAt: null, fails: 0 }; keys.set(key, s); }
+    return s;
+  };
+  const read = (key, now) => {
+    const s = keys.get(key);
+    if (s !== undefined && s.nextAt !== null && s.nextAt - now > s.gap) s.nextAt = now + s.gap;
     return s;
   };
   return {
     // Why `key` may not be tried at `now`: null when it may; 'retry' while a failed one
     // waits for its next try; 'held' inside the day of one that went.
     wait(key, now) {
-      const s = keys.get(key);
+      const s = read(key, now);
       if (s === undefined || s.nextAt === null || now >= s.nextAt) return null;
       return s.failedLast ? 'retry' : 'held';
+    },
+    // When `key` may be tried next (Ultron's 12-15 low 5 on §108: the tunnel alert's
+    // wake-up is armed for it, not polled every retry while a key waits out its day): a
+    // time, which may have gone by, or null for a key never held.
+    nextAt(key, now) {
+      return read(key, now)?.nextAt ?? null;
     },
     // Taken for the day, before the send is awaited.
     claim(key, now) {
       const s = of(key);
       s.nextAt = now + everyMs;
+      s.gap = everyMs;
       s.failedLast = false;
     },
     // (No `sent`: the claim already holds the day, and the next try after it comes a day or
     // more after any failure before it, so the series has already run its day and starts
     // over. A mutation showed a `sent` that cleared the series changed nothing.)
-    // A failed send: the next try `retryMs` on while the series has retries left, else a day on.
+    // A failed send: the next try `retryMs` on while the series has retries left, else a day
+    // on. A series that began after `now` (the clock stepped back) starts again.
     failed(key, now) {
       const s = of(key);
-      if (s.seriesAt === null || now - s.seriesAt >= everyMs) { s.seriesAt = now; s.fails = 0; }
+      if (s.seriesAt === null || s.seriesAt > now || now - s.seriesAt >= everyMs) { s.seriesAt = now; s.fails = 0; }
       s.fails += 1;
       s.failedLast = true;
-      s.nextAt = now + (s.fails > retries ? everyMs : retryMs);
+      s.gap = s.fails > retries ? everyMs : retryMs;
+      s.nextAt = now + s.gap;
     }
   };
 }

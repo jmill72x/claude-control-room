@@ -134,3 +134,36 @@ test('8481d564: the notifier keeps its keys apart from the day-limited alerts\''
   for (let i = 0; i < 3; i++) await sendAlert({ topic: null, title: 'JarvisOS', message: 'm', ntfy: off, discord: down, logError: l => lines.push(l), logKey: 'tunnel:loopback:cf-ray' });
   assert.equal(lines.length, n + 1, 'the tunnel\'s line once: its set has room');
 });
+
+// Ultron's 12-15 low 3 on §108 (board 96a87bdb): a maybe counts as sent, but sendFeedAlert
+// had already put its log key in the "said" set, so the next sure failure of that alert
+// (raised again within the hour) logged nothing. A maybe now lets the key go, for the
+// notifier and for the day-limited alerts alike. Fails on 19f20ce.
+test('96a87bdb low 3: after a maybe, the next sure failure of the same alert is said again', async () => {
+  const state = { maybe: true };
+  const r = rig({ discord: async () => ({ sent: false, reason: 'discord-post exited 3', ...(state.maybe ? { maybe: true } : {}) }) });
+  assert.equal((await r.pass()).sent, 1);
+  // The job runs clean, then fails again ten minutes later, and this time nothing went.
+  r.job.failing = false;
+  r.clock.t += 5 * MIN;
+  await r.pass();
+  r.job.failing = true;
+  state.maybe = false;
+  r.clock.t += 5 * MIN;
+  assert.equal((await r.pass()).sent, 0);
+  assert.deepEqual(r.lines, [NOT_SENT_LINE, MAYBE_LINE, NOT_SENT_LINE]);
+
+  // The day-limited alerts (sendAlertOrThrow with its own logKey) likewise.
+  const lines = [];
+  const notSent = new Set();
+  const base = { topic: null, title: 'JarvisOS', message: 'm', ntfy: off, logError: l => lines.push(l), notSent, logKey: 'tunnel:loopback:cf-ray' };
+  const maybe = await notify.sendAlertOrThrow({ ...base, discord: async () => ({ sent: false, reason: 'discord-post exited 3', maybe: true }) });
+  assert.equal(maybe.maybe, true);
+  assert.deepEqual([...notSent], [], 'the key is let go');
+  await assert.rejects(notify.sendAlertOrThrow({ ...base, discord: async () => ({ sent: false, reason: 'discord-post exited 3' }) }), { code: 'ENOTSENT' });
+  assert.deepEqual(lines, [NOT_SENT_LINE, MAYBE_LINE, NOT_SENT_LINE]);
+  // With no key, no key is let go.
+  assert.deepEqual([...notSent], ['tunnel:loopback:cf-ray']);
+  await notify.sendAlertOrThrow({ ...base, logKey: null, discord: async () => ({ sent: false, reason: 'discord-post exited 3', maybe: true }) });
+  assert.deepEqual([...notSent], ['tunnel:loopback:cf-ray']);
+});

@@ -68,3 +68,47 @@ test('a claim after a failure answers held while in flight, so a second caller w
   assert.equal(s.wait('k', 30 * MIN), 'retry', 'retries: 1 used up: a day on');
   assert.equal(s.wait('k', 15 * MIN + DAY), null);
 });
+
+// Ultron's 12-15 low 5 on §108 (board 96a87bdb): the tunnel alert's wake-up needs a key's
+// own next time, or it polls every 15 minutes while the key waits a day. Fails on 19f20ce.
+test('96a87bdb low 5: nextAt is when a key may be tried next, or null for one never held', async () => {
+  const { createAlertSchedule } = await load();
+  const s = createAlertSchedule({ everyMs: DAY, retryMs: 15 * MIN });
+  assert.equal(s.nextAt('k', 0), null);
+  s.claim('k', 10);
+  assert.equal(s.nextAt('k', 11), 10 + DAY);
+  s.failed('k', 20);
+  assert.equal(s.nextAt('k', 21), 20 + 15 * MIN);
+  for (const t of [30, 40, 50, 60]) s.failed('k', t);
+  assert.equal(s.nextAt('k', 61), 60 + DAY, 'retries used up: the day');
+  assert.equal(s.nextAt('k', 60 + 2 * DAY), 60 + DAY, 'a time gone by is answered as it is');
+  assert.equal(s.nextAt('other', 61), null);
+});
+
+// Ultron's 12-15 low 4 on §108: after the clock steps back, a key kept a wait that now
+// ends further ahead than it was ever set for (a day held for three after a two-day step).
+// A wait is cut to what it was set for, from when the step is seen, and a series that
+// "began" in the future starts again. Fails on 19f20ce.
+test('96a87bdb low 4: a clock stepped back cuts a key\'s wait to what it was set for, and starts its series again', async () => {
+  const { createAlertSchedule } = await load();
+  const s = createAlertSchedule({ everyMs: DAY, retryMs: 15 * MIN });
+  s.claim('day', 0);
+  assert.equal(s.wait('day', -2 * DAY), 'held');
+  assert.equal(s.nextAt('day', -2 * DAY), -DAY, 'a day from when the step was seen');
+  assert.equal(s.wait('day', -DAY - 1), 'held');
+  assert.equal(s.wait('day', -DAY), null);
+  s.claim('r', 0); s.failed('r', 0);
+  assert.equal(s.wait('r', -2 * DAY), 'retry');
+  assert.equal(s.nextAt('r', -2 * DAY), -2 * DAY + 15 * MIN, 'a retry on, not two days and a retry');
+  assert.equal(s.wait('r', -2 * DAY + 15 * MIN), null);
+  // A wait that ends no further ahead than it was set for is left alone.
+  s.claim('ok', 0);
+  assert.equal(s.nextAt('ok', 5), DAY);
+  assert.equal(s.nextAt('ok', 0), DAY);
+  assert.equal(s.nextAt('ok', -1), DAY - 1, 'a step of a millisecond is cut by a millisecond');
+  // Retries used up at 0-60 min; then the clock steps back a day: a failure then is a new series.
+  const u = createAlertSchedule({ everyMs: DAY, retryMs: 15 * MIN });
+  for (let i = 0; i < 5; i++) { u.claim('k', i * 15 * MIN); u.failed('k', i * 15 * MIN); }
+  u.claim('k', -DAY); u.failed('k', -DAY);
+  assert.equal(u.wait('k', -DAY + 15 * MIN), null, 'four retries again, not the day');
+});

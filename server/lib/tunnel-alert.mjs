@@ -92,8 +92,9 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
   // What waits to be told, by header: `{ kind, enforce, held }`. `held`: a loopback header
   // held by the limit since the last loopback alert went (counted into the next one, and
   // its words say so when it is told late); not held: an alert whose send failed, loopback
-  // or Funnel's, which goes again at its retry in its own words and is never counted as
-  // held. `enforce` is its latest request's (for the words). In order: the next to go first.
+  // or Funnel's, which goes again at its retry in its own words and is not counted as held
+  // (unless, loopback, its retry finds the limit full: then it is held, board 96a87bdb).
+  // `enforce` is its latest request's (for the words). In order: the next to go first.
   const waiting = new Map();
   let failedSaid = false;
   let timer = null;           // the armed wake-up ({ handle, at }), or null
@@ -101,18 +102,35 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
 
   const keyOf = (header, w) => `${w.kind}:${header}`;
 
+  // The day's loopback alerts, as of `now`: those of the last day, and none later than now
+  // (Ultron's 12-15 low 4 on §108, board 96a87bdb: after the clock stepped back, times that
+  // now lay ahead were kept and held the limit full until the clock caught up). Then a
+  // loopback alert whose send failed, and whose retry has come with no room, is held
+  // (Ultron's 12-15 low 1 on §108): counted into the next loopback alert that goes and told
+  // late in held words, like any header the limit holds. Before, it waited for the limit's
+  // day and went in its own words, a day late and never counted, and a flood of headers
+  // during an outage (each send failed, so none used the limit) queued one alert each.
+  function settle(now) {
+    taken = taken.filter(t => t <= now && now - t < everyMs);
+    if (taken.length < perDay) return;
+    for (const [h, w] of waiting) if (w.kind === 'loopback' && !w.held && schedule.wait(keyOf(h, w), now) === null) w.held = true;
+  }
+
   function arm() {
     if (waiting.size === 0) return;
     const now = clock();
-    taken = taken.filter(t => now - t < everyMs);
+    settle(now);
+    if (notBefore - now > retryMs) notBefore = now + retryMs; // the clock stepped back (low 4)
     const free = taken.length < perDay ? now : Math.min(...taken) + everyMs;
-    // Each waiting alert's earliest go: Funnel's now, a loopback one's when the limit frees;
-    // one waiting for its own retry or day, a retry on at the soonest.
+    // Each waiting alert's earliest go: no sooner than its own key's next try (a retry, or
+    // the day once its retries are used up: Ultron's 12-15 low 5 on §108, which woke every
+    // 15 minutes then); a held header not before the limit frees as well. A loopback one
+    // that failed and is not held is woken for at its retry whether or not the limit has
+    // room, so it is held then if not (settle).
     let soonest = Infinity;
     for (const [h, w] of waiting) {
-      const ready = schedule.wait(keyOf(h, w), now) === null;
-      const base = w.kind === 'funnel' ? now : free;
-      soonest = Math.min(soonest, ready ? base : Math.max(base, now + retryMs));
+      const at = schedule.nextAt(keyOf(h, w), now) ?? now; // (one gone by is now: ms has a floor)
+      soonest = Math.min(soonest, w.held ? Math.max(free, at) : at);
     }
     const ms = Math.min(TUNNEL_DRAIN_MAX_MS, Math.max(TUNNEL_DRAIN_MIN_MS, Math.max(soonest, notBefore) - now));
     if (timer !== null && timer.at <= now + ms) return;
@@ -127,11 +145,12 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
   // The first waiting alert that may go now goes, as if its request came again: a held
   // header's words say it was held. One whose own key is waiting (its alert failed, and its
   // retry, or after five failed tries the day, has not come: lib/alert-retry.mjs) is passed
-  // over, and so is a loopback one while the limit is full; the wake-up comes again no
-  // sooner than a retry on.
+  // over, and so is a loopback one while the limit is full (and one whose retry has come
+  // then is held: settle); the wake-up comes again at the soonest next time (arm), and no
+  // sooner than a retry after a send that failed.
   async function drain() {
     const now = clock();
-    taken = taken.filter(t => now - t < everyMs);
+    settle(now);
     const room = taken.length < perDay;
     const next = [...waiting].find(([h, w]) => (w.kind === 'funnel' || room) && schedule.wait(keyOf(h, w), now) === null);
     if (next !== undefined) await tell(next[1].kind, next[0], next[1].enforce, next[1].held);
@@ -145,7 +164,7 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
     const loopback = kind === 'loopback';
     let counted = [];
     if (loopback) {
-      taken = taken.filter(t => now - t < everyMs);
+      settle(now);
       if (taken.length >= perDay) { waiting.set(header, { kind, enforce, held: true }); arm(); return { sent: false, reason: 'capped' }; }
       taken.push(now);
     }
@@ -175,7 +194,9 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
       arm();
       return { sent: false, reason: 'failed' };
     }
-    for (const h of counted) waiting.delete(h);
+    // Only those still held (Ultron's 12-15 low 2 on §108): one counted here may have been
+    // told on its own while this send was out, failed, and wait again for its retry.
+    for (const h of counted) if (waiting.get(h)?.held === true) waiting.delete(h);
     failedSaid = false;
     return { sent: true };
   }

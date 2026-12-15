@@ -5626,7 +5626,9 @@ post the poster failed after the request was out (`mayHavePosted`) counts as not
 one `push: an alert's #pepper copy may have posted …` line, so it is not posted again every
 five minutes while ntfy is down too; and `push: the #pepper copy of an alert was not sent
 (…)` is said once for the alert until a send of it works, not at every pass (keyed by the
-alert's keys, in a set of the notifier's own; a key not tried for an hour is let go).
+alert's keys, in a set of the notifier's own; a key not tried for an hour is let go, and
+since board 96a87bdb so is one whose post may have posted, so the alert's next sure
+failure is said).
 
 **ntfy gets a fixed title and fixed words, never an alert's text** (board 704e981b,
 2026-11-21). Anyone who knows the topic can publish to it, so the rule for the phone is:
@@ -5926,7 +5928,12 @@ a wake-up (one unref'd timer, armed only while a header is held) fires when the 
 the day's three is a day old, and the first header still held goes then, with `This was
 held by its limit of 3 headers a day and is told now that the limit has freed.` and the
 others' count; a late alert that fails keeps its header held and first, and nothing held
-is tried again before its retry. **Which header a request is filed under** is the first
+is tried again before its retry. Since board 96a87bdb (Ultron's 12-15 lows on §108) a
+loopback alert whose send failed and whose retry finds the limit full is held the same
+way (counted, then told late), so a flood of headers during an outage ends as three
+alerts and one count; the wake-up comes at the soonest waiting alert's own next try (not
+every 15 minutes while one waits out its day); and a clock stepped back drops alert times
+that lie ahead and cuts each wait to what it was set for. **Which header a request is filed under** is the first
 present in `PROXY_HEADERS`' order, which since board 12141eef (Ultron's 12-15 L1 on
 §106) puts the most specific first: one tunnel's, CDN's or proxy's own (Cloudflare's,
 Fly's, Fastly's, Envoy's, Tailscale's), then the client-address headers several front

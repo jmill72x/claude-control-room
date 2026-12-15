@@ -416,7 +416,9 @@ test('12-15 L2 (§106): a held header whose late alert keeps failing wakes no so
   // Alone: the first try and four retries 15 minutes apart, then a day on (lib/alert-retry.mjs),
   // with no wake-up sooner than a retry while it waits out the day.
   const alone = await drive([]);
-  assert.deepEqual(alone.tries.map(t => (t - T0 - DAY) / MIN), [0, 15, 30, 45, 60, ...[60, 75, 90, 105, 120].map(m => DAY / MIN + m)]);
+  // (Within the three days: since board 96a87bdb low 5 the day's wait is one wake-up, not
+  // 96, so the last one lands past the third day and starts a third series there.)
+  assert.deepEqual(alone.tries.filter(t => t < T0 + 3 * DAY).map(t => (t - T0 - DAY) / MIN), [0, 15, 30, 45, 60, ...[60, 75, 90, 105, 120].map(m => DAY / MIN + m)]);
   assert.deepEqual(alone.sent, []);
   // A second held one, from a request let through in log mode.
   const { tries, sent, timers } = await drive(['cf-visitor']);
@@ -456,7 +458,8 @@ test('8481d564 low 1: an alert told at its request whose send fails waits first 
   assert.deepEqual(timers.armed, [], 'nothing waits');
   assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: false }), { sent: false, reason: 'held' }, 'its day is used');
 
-  // Beside a held header: the failed one goes first when the limit frees, counting the held one.
+  // Beside a held header: its retry finds the limit full, so it is held then (board
+  // 96a87bdb low 1), goes first when the limit frees in held words, counting the other.
   const t2 = fakeTimers();
   const c2 = { t: T0 };
   const s2 = [];
@@ -480,7 +483,7 @@ test('8481d564 low 1: an alert told at its request whose send fails waits first 
   c2.t = T0 + DAY;
   t2.armed.shift().fn();
   await settled();
-  assert.deepEqual(s2.slice(3), [tunnelAlertWords('loopback', 'cf-ray', true, 1, false)], 'the failed one first, the held one counted');
+  assert.deepEqual(s2.slice(3), [tunnelAlertWords('loopback', 'cf-ray', true, 1, true)], 'the failed one first, held since its retry, the other counted');
   assert.deepEqual(t2.armed, []);
 });
 
@@ -555,4 +558,203 @@ test('8481d564 low 5: the wake-up\'s delay is never more than 2^31-1 ms', async 
   timers.armed.shift().fn();
   await settled();
   assert.deepEqual(sent.slice(3), [tunnelAlertWords('loopback', 'cf-ray', true, 0, true)]);
+});
+
+// ---- Ultron's five lows on §108 (board 96a87bdb) ----
+const MIN = 60e3;
+const failing = () => Object.assign(new Error('x'), { code: 'ENOTSENT' });
+// Fires every armed wake-up in turn (a replaced one does nothing), moving the clock to each,
+// until none is armed or `until` is passed. Answers the delays it waited.
+const driveTimers = async (timers, clock, until, max = 400) => {
+  const waits = [];
+  for (let i = 0; i < max && timers.armed.length > 0; i++) {
+    const { fn, ms } = timers.armed.shift();
+    if (clock.t + ms > until) { timers.armed.unshift({ fn, ms }); break; }
+    waits.push(ms);
+    clock.t += ms;
+    fn();
+    await settled();
+  }
+  return waits;
+};
+
+// Low 1: a loopback alert sent at its request whose send failed was not held, so when its
+// retry found the 3-a-day limit full it waited for the limit's day and then went in its own
+// words, a day late and never counted. During an outage the limit never fills (a failed
+// send gives its slot back), so a local flood of headers queued one alert each, told three
+// a day for days. Now one whose retry finds no room is held: counted into the next loopback
+// alert and told late in held words. Fails on 19f20ce (six alerts over three days).
+test('96a87bdb low 1: a failed loopback alert whose retry finds the limit full is held, so a flood during an outage ends as three alerts and one count', async () => {
+  const timers = fakeTimers();
+  const clock = { t: T0 };
+  const sent = [];
+  let fail = true;
+  const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, timers, send: async words => { if (fail) throw failing(); sent.push([clock.t, words]); } });
+  const flood = ['via', 'forwarded', 'x-real-ip', 'cf-ray', 'cf-visitor', 'cdn-loop'];
+  for (const header of flood) { assert.equal((await alert({ kind: 'loopback', header, enforce: true })).reason, 'failed', header); clock.t += 1000; }
+  fail = false;
+  await driveTimers(timers, clock, T0 + 4 * DAY);
+  assert.equal(sent.length, 4, sent.map(([t, w]) => `${(t - T0) / MIN} ${w.slice(70, 140)}`).join('\n'));
+  // The last three to fail go at their retry, in their own words, each counting nothing.
+  const firstRetry = T0 + 5000 + tunnel.TUNNEL_RETRY_MS;
+  assert.deepEqual(sent.slice(0, 3).map(([, w]) => w), ['cdn-loop', 'cf-visitor', 'cf-ray'].map(h => tunnelAlertWords('loopback', h, true, 0, false)));
+  assert.ok(sent[0][0] >= firstRetry && sent[2][0] < firstRetry + 10e3, 'at the retry');
+  // The other three were held at their retry: one goes when the limit frees, in held
+  // words, with the other two counted; nothing is left waiting.
+  assert.equal(sent[3][1], tunnelAlertWords('loopback', 'x-real-ip', true, 2, true));
+  assert.equal(sent[3][0], sent[0][0] + DAY);
+  assert.deepEqual(timers.armed, []);
+});
+
+// Timers that keep each wake-up's due time on the test's clock, and a driver that fires
+// them in due order, moving the clock to each (never back), until `until`.
+const clockTimers = clock => {
+  const armed = [];
+  return { armed, set(fn, ms) { armed.push({ fn, due: clock.t + ms }); return armed.length; } };
+};
+const driveDue = async (timers, clock, until, max = 400) => {
+  for (let i = 0; i < max && timers.armed.length > 0; i++) {
+    timers.armed.sort((a, b) => a.due - b.due);
+    if (timers.armed[0].due > until) break;
+    const { fn, due } = timers.armed.shift();
+    clock.t = Math.max(clock.t, due);
+    fn();
+    await settled();
+  }
+};
+
+// The hold at the retry is the limit's, so loopback only: a Funnel alert held there would
+// be counted into the next loopback alert as one of its headers and dropped. And a failed
+// alert's retry is woken for even when another wake-up came first and the limit has filled
+// since, or it would wait for the limit's day and go then in its own words.
+test('96a87bdb low 1: a Funnel alert is never held, so a loopback alert never counts it; a failed one is woken for at its retry after another wake-up', async () => {
+  const clock = { t: T0 };
+  const timers = clockTimers(clock);
+  const sent = [];
+  let fail = false;
+  const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, timers, send: async words => { if (fail) throw failing(); sent.push([clock.t, words]); } });
+  for (const header of ['via', 'forwarded', 'x-real-ip']) await alert({ kind: 'loopback', header, enforce: true });
+  // Funnel fails twice with the limit full: at its request and at its retry.
+  clock.t = T0 + DAY - 20 * MIN;
+  fail = true;
+  assert.equal((await alert({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true })).reason, 'failed');
+  await driveDue(timers, clock, T0 + DAY - 1);
+  assert.equal(clock.t, T0 + DAY - 5 * MIN, 'its retry came');
+  fail = false;
+  // The limit frees: a loopback alert goes, counting nothing; Funnel's goes at its retry.
+  clock.t = T0 + DAY;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: true });
+  assert.equal(sent.at(-1)[1], tunnelAlertWords('loopback', 'cf-ray', true, 0));
+  await driveDue(timers, clock, T0 + DAY + 30 * MIN);
+  assert.deepEqual(sent.filter(([, w]) => w.includes('Funnel')).map(([t]) => t), [T0 + DAY + 10 * MIN], 'Funnel\'s at its retry');
+
+  // Funnel fails, then a loopback alert fails five minutes on; the limit fills; Funnel's
+  // wake-up comes first and sends it. The loopback one is still woken for at its retry,
+  // found the limit full and held, and goes late when the limit frees.
+  const c2 = { t: T0 };
+  const t2 = clockTimers(c2);
+  const s2 = [];
+  let f2 = false;
+  const a2 = createTunnelAlert({ clock: () => c2.t, log: () => {}, timers: t2, send: async words => { if (f2) throw failing(); s2.push([c2.t, words]); } });
+  await a2({ kind: 'loopback', header: 'via', enforce: true });
+  await a2({ kind: 'loopback', header: 'forwarded', enforce: true });
+  f2 = true;
+  assert.equal((await a2({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true })).reason, 'failed');
+  c2.t = T0 + 5 * MIN;
+  assert.equal((await a2({ kind: 'loopback', header: 'cf-ray', enforce: true })).reason, 'failed');
+  f2 = false;
+  assert.equal((await a2({ kind: 'loopback', header: 'x-real-ip', enforce: true })).sent, true, 'the limit is full now');
+  await driveDue(t2, c2, T0 + 2 * DAY);
+  assert.deepEqual(s2.slice(3).map(([t, w]) => [(t - T0) / MIN, w]), [
+    [15, tunnelAlertWords('funnel', FUNNEL_HEADER, true)],
+    [DAY / MIN, tunnelAlertWords('loopback', 'cf-ray', true, 0, true)]
+  ]);
+});
+
+// Low 2: a header counted into an alert whose send is in flight could be told on its own
+// meanwhile (the limit freed a slot), fail, and wait again for its retry, not held; the
+// first alert's send then deleted it as counted, so its retry never came. Now only entries
+// still held are deleted. Fails on 19f20ce (cf-ray is never told).
+test('96a87bdb low 2: an alert that failed during another alert\'s send stays waiting; that send deletes only what is still held', async () => {
+  const timers = fakeTimers();
+  const clock = { t: T0 };
+  const sent = [];
+  let gate = null;
+  let failKey = null;
+  const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, timers, send: async (words, key) => { if (gate !== null && key === 'loopback:x-forwarded-for') await gate.promise; if (key === failKey) throw failing(); sent.push(words); } });
+  for (const [i, header] of ['via', 'forwarded', 'x-real-ip'].entries()) { clock.t = T0 + i * 1000; await alert({ kind: 'loopback', header, enforce: true }); }
+  clock.t = T0 + 10 * MIN;
+  assert.equal((await alert({ kind: 'loopback', header: 'cf-ray', enforce: true })).reason, 'capped');
+  // via's slot frees: a new header goes, counting cf-ray, and its send is slow.
+  clock.t = T0 + DAY;
+  let open;
+  gate = { promise: new Promise(r => { open = r; }) };
+  const slow = alert({ kind: 'loopback', header: 'x-forwarded-for', enforce: true });
+  await settled();
+  // Meanwhile forwarded's slot frees and cf-ray's own request comes; its send fails.
+  clock.t = T0 + DAY + 1000;
+  failKey = 'loopback:cf-ray';
+  assert.equal((await alert({ kind: 'loopback', header: 'cf-ray', enforce: true })).reason, 'failed');
+  failKey = null;
+  open();
+  assert.deepEqual(await slow, { sent: true });
+  assert.equal(sent.at(-1), tunnelAlertWords('loopback', 'x-forwarded-for', true, 1), 'cf-ray was held when it began');
+  // cf-ray still waits for its retry, and goes then in its own words. (The wake-up armed
+  // for the limit's day is due now: it finds cf-ray waiting for its retry and arms for it.)
+  const before = sent.length;
+  timers.armed.shift().fn();
+  await settled();
+  assert.deepEqual(timers.armed.map(a => a.ms), [tunnel.TUNNEL_RETRY_MS]);
+  await driveTimers(timers, clock, T0 + DAY + 1000 + tunnel.TUNNEL_RETRY_MS + 5000);
+  assert.deepEqual(sent.slice(before), [tunnelAlertWords('loopback', 'cf-ray', true, 0, false)]);
+});
+
+// Low 4: a clock stepped back kept the day's alert times that now lay ahead, and the
+// limit stayed full until the clock caught up (days, for a big step). Times later than now
+// are dropped. The schedule's day for a key and the wake-up's "not before" are cut the same
+// way, to no more than they were set for. Fails on 19f20ce (capped).
+test('96a87bdb low 4: a clock stepped back frees the limit; a key\'s day and the retry wait are kept to what they were set for', async () => {
+  const { clock, sent, alert } = harness();
+  for (const header of ['via', 'forwarded', 'x-real-ip']) await alert({ kind: 'loopback', header, enforce: true });
+  clock.t = T0 - 2 * DAY;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: true }, 'alert times ahead of now are dropped');
+  // via went at T0 (now two days ahead): held for a day from when the step is seen, not three.
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'via', enforce: true }), { sent: false, reason: 'held' });
+  clock.t = T0 - DAY - 1;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'via', enforce: true }), { sent: false, reason: 'held' });
+  clock.t = T0 - DAY;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'via', enforce: true }), { sent: true });
+  assert.equal(sent.length, 5);
+
+  // A failed send's wake-up, armed before the step, comes no later than a retry after it.
+  const timers = fakeTimers();
+  const c2 = { t: T0 };
+  let fail = true;
+  const s2 = [];
+  const a2 = createTunnelAlert({ clock: () => c2.t, log: () => {}, timers, send: async w => { if (fail) throw failing(); s2.push(w); } });
+  assert.equal((await a2({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true })).reason, 'failed');
+  c2.t = T0 - 2 * DAY;
+  timers.armed.shift().fn();
+  await settled();
+  assert.deepEqual(timers.armed.map(a => a.ms), [tunnel.TUNNEL_RETRY_MS], 'armed again a retry on, not two days and a retry');
+  fail = false;
+  c2.t += tunnel.TUNNEL_RETRY_MS;
+  timers.armed.shift().fn();
+  await settled();
+  assert.deepEqual(s2, [tunnelAlertWords('funnel', FUNNEL_HEADER, true)]);
+});
+
+// Low 5: while an alert's retries were used up (it waits a day, lib/alert-retry.mjs), the
+// wake-up came every 15 minutes, found it still waiting, and armed again: 90-odd empty
+// wake-ups a day. Now it is armed for the key's own next time (the schedule's nextAt).
+// Fails on 19f20ce.
+test('96a87bdb low 5: an alert whose retries are used up is woken for at its next try, not every 15 minutes', async () => {
+  const timers = fakeTimers();
+  const clock = { t: T0 };
+  const tries = [];
+  const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, timers, send: async () => { tries.push(clock.t); throw failing(); } });
+  await alert({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true });
+  const waits = await driveTimers(timers, clock, T0 + DAY + 60 * MIN);
+  assert.deepEqual(waits.map(ms => ms / MIN), [15, 15, 15, 15, DAY / MIN]);
+  assert.deepEqual(tries.map(t => (t - T0) / MIN), [0, 15, 30, 45, 60, DAY / MIN + 60]);
 });
