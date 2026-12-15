@@ -32,7 +32,8 @@
 // CHANNEL_CONTENT_MAX from the end. That cut would drop the newest line, so the room
 // here stays under it: a line break is counted as 3 (the channel folds it to " ⏎ "), a
 // `<` as 4 (it may become "&lt;"), and everything the channel strips still counts.
-// The words are the lead's copy (historyMessage, so leadText's late note is counted).
+// The words are the lead's copy (chat-socket leadMessage as of the catch-up's time, so
+// leadText's late note is counted, on a message that waited in the store too).
 
 export const CATCHUP_MAX = 10;              // the channel lists at most 10 (catchUp .slice(0, 10))
 export const CHANNEL_CONTENT_MAX = 8000;    // the channel's cap on the whole catch-up, code points
@@ -80,7 +81,7 @@ function cutText(text, room) {
   return shown + cutNote(count, total);
 }
 
-// `list`: the unanswered messages in the lead's form (historyMessage), oldest first.
+// `list`: the unanswered messages in the lead's form (leadMessage), oldest first.
 // Answers `{ messages, omitted }`: what fits, oldest first, and how many were left out.
 export function fitCatchUp(list, { upTo = Infinity } = {}) {
   const pool = list.filter(m => !(Number.isSafeInteger(m.seq) && m.seq > upTo));

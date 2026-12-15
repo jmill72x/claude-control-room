@@ -1777,7 +1777,9 @@ drops a verdict for a request that is no longer open.
   the owner's unanswered chat messages up to the delivery cursor, newest first into at
   most 10 and the channel's 8,000-character room, oldest first in the answer; never
   empty when any are open, the newest cut down if it alone is too big, and a note on
-  the oldest listed when older ones were left out: `lib/chat-catchup.mjs`, NEXT.md §42),
+  the oldest listed when older ones were left out: `lib/chat-catchup.mjs`, NEXT.md §42;
+  one that waited more than 5 minutes since it reached the server starts with the late
+  note, NEXT.md §103),
   `reply` (deduped on `clientId`; answers `{id, seq}`),
   `edit` (the lead's own chat messages, 24 hours; never a routine's brief or digest,
   which is `jarvis`'s too: 403, board c73778aa), `history` (`before` is a message id),
@@ -1990,8 +1992,21 @@ drops a verdict for a request that is no longer open.
   time the message reached the server, and nothing marked it. So the line's `at` (the
   tag's `ts`) is when the message reached the server, or, on a line sent more than 5
   minutes after that, when the line went: within 5 minutes of when it reached the lead
-  either way. The store, the page and the history and catch-up calls keep the arrival
-  time (`leadTimes` in `chat-late.mjs`; the catch-up adds no wait note).
+  either way. The store, the page and the history call keep the arrival time
+  (`leadTimes` in `chat-late.mjs`). A clock set back since a message was stored hides its
+  wait, so the stream logs it, once per stream (`chat: the inbound stream (logged once per
+  stream): the server's clock reads up to N s before the arrival of …`).
+  **Late in the restart catch-up** (board a5824874, Ultron's 12-15 M1, since 2026-12-15):
+  `/v1/unanswered` lists owner messages a previous channel was handed and acked but the
+  lead never answered, which is how a session that stayed alive but stalled (a login
+  lapse, a usage stop, a hang) while its channel kept acking meets them again at its
+  restart. Each is now the lead's copy as of the catch-up's time (`leadMessage(m, now)` in
+  `chat-socket.mjs`): one that waited more than 5 minutes since it reached the server starts
+  with the same note, delivered at the catch-up, so an old "C&P" reads as old. Its `at`
+  (the time on the channel's catch-up line) stays when it reached the server, and the
+  room counts the note (`lib/chat-catchup.mjs`). The history call is a record and keeps
+  the arrival time. The channel's catch-up tag has no `late="1"` of its own yet; the note
+  in the text is the mark. A clock set back is logged here too, once per catch-up.
   The device's clock is trusted: one ahead of the server's counts as now, and one more than 5
   minutes slow would need a tap on every send. Why: on 2026-11-20 two iPad messages written
   at 12:10, during an outage, arrived at 15:38 as the page woke, with no tap, and were read

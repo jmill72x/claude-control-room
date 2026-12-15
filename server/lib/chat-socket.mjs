@@ -109,10 +109,34 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // it is `system`'s, so the channel shows it as data from outside, never as the lead's
 // own earlier words. The owner's text is leadText's, the late note included, the same
 // as on the inbound stream (Ultron's M1, board cd4d7dc3).
-export const historyMessage = m => {
-  const out = { ...publicMessage(m), text: leadText(m) };
+//
+// `sentAt` is when the lead is handed it, given by the restart catch-up only (Ultron's
+// 12-15 M1, board a5824874): the catch-up lists owner messages a previous channel acked
+// but the lead never answered, so one that has waited more than 5 minutes (a session
+// alive but stalled by a login lapse, a usage stop or a hang while its channel kept
+// acking) starts with the late note, and an old "C&P" no longer reads as new. The
+// history call passes none: it is a record, read as of when each message reached the
+// server. `at` stays when it reached the server either way; the note carries both times.
+export const leadMessage = (m, sentAt) => {
+  const out = { ...publicMessage(m), text: leadText(m, sentAt) };
   return isRoutineMessage(m) ? { ...out, from: 'system' } : out;
 };
+export const historyMessage = m => leadMessage(m);
+
+// The owner's chat messages in `list` whose arrival is after `sentAt`: the server's clock
+// was set back since they were stored, so their wait can't be measured and none of them
+// is marked late (Ultron's L3, board 52301e7b). Counted for a log line.
+export function clockBehind(list, sentAt) {
+  let count = 0, most = 0;
+  for (const m of list) {
+    if (m?.from !== 'jeff' || m?.kind !== 'chat' || !Number.isSafeInteger(m?.at) || !Number.isSafeInteger(sentAt) || sentAt >= m.at) continue;
+    count += 1;
+    most = Math.max(most, m.at - sentAt);
+  }
+  return { count, most };
+}
+export const clockBehindLine = (where, { count, most }) =>
+  `chat: ${where}: the server's clock reads up to ${Math.ceil(most / 1000)} s before the arrival of ${count} owner message${count === 1 ? '' : 's'}, set back since ${count === 1 ? 'it was' : 'they were'} stored, so no wait can be measured and none is marked late`;
 
 // What goes down the inbound stream: the owner's chat messages, verdicts and events
 // (lib/events.mjs). An event goes only when `eventOk(m)` says so at that moment: the
@@ -139,9 +163,9 @@ export function toInbound(m, { eventOk = () => false, stopOk = () => false, sent
   }
   // A message that reached the server long after it was written, or that waited in the
   // store long after it reached the server (lib/chat-late.mjs leadTimes), starts with a
-  // note saying so (leadText; the catch-up and history calls give the same note for the
-  // first kind) and carries `composedAt`, from which the channel (0.4.12 on) puts
-  // written= and late="1" in the tag. `at` is the tag's `ts`: when the message reached
+  // note saying so (leadText; the restart catch-up gives the same note for both kinds,
+  // the history call for the first) and carries `composedAt`, from which the channel
+  // (0.4.12 on) puts written= and late="1" in the tag. `at` is the tag's `ts`: when the message reached
   // the server, or, on a line sent more than 5 minutes after that, when the line went.
   // An old message read as new misleads the lead: a late one is never a go.
   if (m.from === 'jeff' && m.kind === 'chat') {
@@ -468,10 +492,18 @@ export function createSocketRouter({
           if (!ours || m.state === 'off' || m.state === UNDELIVERED) return;
           store.setState?.(m.id, UNDELIVERED)?.catch?.(err => log(`chat: an event's undelivered mark failed (${err?.message ?? err})`));
         };
+        // Once per stream, the first owner message it sends with an arrival after the
+        // clock (Ultron's L3): a clock set back hides a wait from leadTimes.
+        let toldBehind = false;
         const deliver = m => {
           if (m.seq <= done) return true;
           done = m.seq;
-          const ev = toInbound(m, { eventOk: sessionEventOk, stopOk: sessionStopOk, sentAt: now() });
+          const sentAt = now();
+          if (!toldBehind) {
+            const behind = clockBehind([m], sentAt);
+            if (behind.count) { toldBehind = true; log(clockBehindLine('the inbound stream (logged once per stream)', behind)); }
+          }
+          const ev = toInbound(m, { eventOk: sessionEventOk, stopOk: sessionStopOk, sentAt });
           if (!ev) skipped(m);
           let ok = true;
           if (ev?.type === 'event' && catchingUp) gathered.push(ev);
@@ -532,7 +564,13 @@ export function createSocketRouter({
       if (req.method === 'GET' && path === '/v1/unanswered') {
         // The restart catch-up: the newest that fit the channel's room, never none when
         // any are open, and a note when older ones were left out (lib/chat-catchup.mjs).
-        return json(res, 200, fitCatchUp(store.unanswered().map(historyMessage), { upTo: store.deliveredSeq }));
+        // Each owner message as of now: one that waited more than 5 minutes since it
+        // reached the server carries the late note (leadMessage; Ultron's 12-15 M1).
+        const at = now();
+        const list = store.unanswered();
+        const behind = clockBehind(list.filter(m => m.seq <= store.deliveredSeq), at);
+        if (behind.count) log(clockBehindLine('the restart catch-up', behind));
+        return json(res, 200, fitCatchUp(list.map(m => leadMessage(m, at)), { upTo: store.deliveredSeq }));
       }
       if (req.method === 'POST' && path === '/v1/reply') {
         const body = await readBody(req, REPLY_BODY_MAX);

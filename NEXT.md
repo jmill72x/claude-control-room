@@ -10335,7 +10335,7 @@ as today (the stale-tab hole stays open until the build); the new page's `?again
 old server is ignored, as today. The alert cap and the landed name need only the restart.
 To go back: revert, restart and build.
 
-## 102. A message that waited in the store goes to the lead marked late (board dacb4f5d, P2, Ultron's 2026-11-30 M1 on channel 0.4.12; staged 2026-12-15 on `pepper/replay-late`, off main 44e76e5; live with the next restart)
+## 102. A message that waited in the store goes to the lead marked late (board dacb4f5d, P2, Ultron's 2026-11-30 M1 on channel 0.4.12; merged as main 7c09ebb, 2026-12-15, built on `pepper/replay-late`; live with the next restart; the catch-up's half and Ultron's lows on it are §103)
 
 **The hole.** A message stored on time while Jarvis's session or its channel was down
 waited in the store, and the replay at the next `hello` sent it down `/v1/inbound` with
@@ -10355,7 +10355,8 @@ before `m.at` for a message stored on time, so `written=` is right to within tha
 `leadText(m, sentAt)` builds the note from the same times ("[Written 1:53 AM EST,
 delivered 5:21 AM EST: 3 h 28 min late. …]", the prefix Jarvis's style keys on).
 `toInbound(m, { sentAt })` uses both, and the stream's `deliver` passes `now()`. Callers
-that pass no `sentAt` (the catch-up and history calls, older tests) get what they got.
+that pass no `sentAt` (the history call, older tests) get what they got; the restart
+catch-up passes its own time since §103.
 So the tag's `ts` is when the message reached the server, or, on a line sent more than
 5 minutes after that, when the line went: within 5 minutes of when it reached the
 session either way, which is what the channel's instruction already says. Proved with
@@ -10371,20 +10372,14 @@ for `ts` and the late check (dedup and acks go by `seq`). Ultron's own option (`
 with `ts` reworded as "when it reached the Control Room") needs a channel release, so it
 is not taken; if the channel's instruction is ever reworded, `ts` is "when it reached
 you", not "when it reached the Control Room". The store, the page and `/v1/history` keep
-`m.at`. The restart catch-up (`/v1/unanswered`) adds no wait note: its messages were
-handed over already, on the stream, and the channel frames the block as catch-up; see the
-open question below.
+`m.at`. The restart catch-up (`/v1/unanswered`) added no wait note here; it does since
+§103.
 
 **Docs elsewhere, not changed (Jarvis's repo, busy):** `docs/jarvis-os-channel-golive.md`
 §9 says the server sends `composedAt` "only for a message stored more than 5 minutes after
 the page's Send tap"; it now also sends it for a message sent down more than 5 minutes
 after it reached the server, with `at` the send time. The channel's comment above
 `lateFields` says the same. Neither changes any behaviour.
-
-**Open question (an idea, not built):** should the restart catch-up mark a message whose
-wait since it reached the server passed 5 minutes? Nearly every catch-up message would
-then carry the note, which is arguably right (each is old by the time it's read), but it
-changes what the catch-up says and costs about 130 characters of its 7,600 each.
 
 **Tests.** `server/test/chat-late.test.mjs`: 2 new. A replay over a real socket of five
 messages (on time at T0 and replayed 3 h 28 min later; stored late and replayed; a
@@ -10406,3 +10401,81 @@ script ran the released channel's tag code, not the process).
 
 **Go-live (after C&P).** One Control Room restart with no agent runs going; no web build
 (no page code changed), no channel release. To go back: revert and restart.
+
+## 103. The restart catch-up marks an owner message that waited (board a5824874, P2, Ultron's 2026-12-15 M1; with L3 and L4 of his lows on §102, board 52301e7b; staged 2026-12-15 on `pepper/catchup-late`, off main 7c09ebb; live with the next restart)
+
+**The hole.** `/v1/unanswered` built the catch-up from `historyMessage`, which called
+`leadText(m)` with no send time. The channel's `catchUp` lists the messages at or under
+its cursor, ones a previous channel was handed and acked, as `[ISO m.at] jeff: text`
+under `catch_up="1"`, with no `late="1"`. The case that got through: Jarvis's session is
+alive but not working (a login lapse, a usage stop, a hung session) while its channel
+stays up and acks; Jeff types "C&P"; Jarvis restarts hours later and the "C&P" comes back
+in the catch-up as something to answer, marked only by the timestamp on its line. §102
+covered only the stream's replay, which carries what was never acked.
+
+**The fix (server only).** `leadMessage(m, sentAt)` in `server/lib/chat-socket.mjs` is
+the lead's copy of a stored message (what `historyMessage` was, plus a send time).
+`/v1/unanswered` passes its own `now()`, so an owner message that has waited more than 5
+minutes since it reached the server starts with the late note, written at its arrival (or
+the late send's tap) and delivered at the catch-up: "[Written 1:53 AM EST, delivered 5:21
+AM EST: 3 h 28 min late. Read it as of when it was written.]". `historyMessage` is
+`leadMessage(m)` and `/v1/history` is unchanged: a record, as of arrival. Each catch-up
+message's `at`, the time on the channel's line, stays the arrival. `fitCatchUp` already
+counts the note as part of the text (about 100 to 130 characters of the 7,600), so the
+notes push the oldest out first, never the newest.
+
+**Ultron's L3 (52301e7b): a clock set back is logged.** `leadTimes` marks nothing when
+the send time is not later than the arrival, so a clock stepped back hides a wait.
+`clockBehind(list, sentAt)` counts the owner's chat messages whose arrival is after the
+send time, and `clockBehindLine` words it: once per inbound stream (the first such
+message it sends) and once per catch-up (only messages the catch-up lists, at or under
+the cursor). Logged, never alerted.
+
+**Ultron's L4 (52301e7b): tests on the channel's own code.** `chat-late.test.mjs` now
+imports the release worktree's channel (`~/Projects/.worktrees/jarvis-release/
+jarvis-local/plugins/jarvis-channel/server.mjs`, which starts nothing on import) in place
+of its copy of `lateFields`, and asks the tag `messageNotification` builds; the checks that
+need it are skipped where the channel isn't on the machine, the server-side ones still
+run.
+
+**Not built: Ultron's L2 (tappedAt).** Keeping the page's tap time on every message and
+judging replay lateness and `written=` from it (the two 5-minute allowances can stack to
+about 10) means a new stored field on every message, a page that tells it apart from
+`meta.composedAt` (which draws the "written" line), and `leadTimes` reading it. Not small;
+left on board 52301e7b.
+
+**Channel side (Jarvis's repo, described, not built).** The catch-up tag could carry its
+own mark at the next channel release: in `catchUp`, when any listed message's `at` is more
+than `LATE_AFTER_MS` before the channel's clock (the same machine's clock as the server's),
+add `late="1"` and `late_ids="<ids>"` to the tag's meta, and a line to `INSTRUCTIONS`
+("a catch-up with late="1" lists messages Jeff wrote long before; never a fresh go"). No
+server field is needed: `at` is already each message's arrival. Ultron's L5 on 52301e7b
+(an instruction line that a message whose ts is more than 5 minutes old is late too) is
+the same release.
+
+**Tests.** `server/test/chat-late.test.mjs`, 4 new: the catch-up over a real socket of
+five acked messages (waited 3 h 28 min; stored late and waited; a millisecond over 5
+minutes; 5 minutes exactly; fresh) against the history call's copies of the same five;
+`leadMessage` units with ten waited messages through `fitCatchUp`; with the channel's own
+code, a stalled session's "C&P" handed over live (no `late`), then caught up 3 h 28 min
+later (the catch-up line built with the channel's `isoOf` and `foldLine` carries the note)
+while a message never handed over replays with `late="1"`, `written=` its arrival and
+`ts` the replay; and the clock-set-back log in the catch-up. `server/test/chat-socket.
+test.mjs`, 2 new: a live message that arrives while a slow replay waits for drain and goes
+6 minutes later is marked late, the backlog's first line not; and the stream's
+clock-set-back log, once. The four catch-up and log tests and the stream log test fail on
+7c09ebb (5 of the 6); the drain test passes there too, since §102 already marks that
+case: it is coverage Ultron asked for, not a regression test.
+
+**Checked (2026-12-15).** Server 2,576 of 2,576 in local time, under `TZ=Asia/Tokyo` and
+under umask 077 (2,570 on 7c09ebb: six new tests); `oxlint` on the touched files: clean
+but the older warning in chat-socket.test (line 78). 8 mutants in a scratch copy, all
+caught: the history call given the send time, the catch-up given none, either log line
+dropped, the catch-up counting messages past the cursor, the stream logging every
+message, `>=` at the clock edge, the owner-chat guard dropped. Web untouched.
+**Not checked:** a real catch-up through the live channel and session after a stall (the
+test imports the released channel's functions; it does not run its process).
+
+**Go-live (after C&P).** One Control Room restart with no agent runs going; it carries
+§102 (7c09ebb) too if that hasn't gone live yet. No web build, no channel release. To go
+back: revert and restart.

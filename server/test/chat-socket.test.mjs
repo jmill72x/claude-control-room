@@ -338,6 +338,53 @@ test('replay waits for drain: a 3 MB backlog to a slow reader stays under a 512 
   } finally { await env.done(); }
 });
 
+// Ultron's L4 on pepper/replay-late (board 52301e7b): a message that arrives live while a
+// slow replay waits for drain, and goes only after the replay has run past 5 minutes,
+// waited as surely as one replayed after a restart: its line is marked late at the time
+// it goes (lib/chat-late.mjs leadTimes), while the backlog sent before then is not.
+test('a live message that arrives while a slow replay waits for drain, and goes more than 5 minutes later, is marked late', async () => {
+  const env = await setup({ router: { inboundBufferMax: 512 * 1024 } });
+  try {
+    const T0 = env.clock.t;
+    for (let i = 1; i <= 100; i++) await env.store.append({ from: 'jeff', text: big(i), state: 'queued' });
+    await env.hello();
+    const s = env.inbound(0, { paused: true });
+    await until(() => s.started(), 'the stream to start');
+    await new Promise(r => setTimeout(r, 150));
+    assert.equal(env.pending, 1, 'the replay is waiting for drain');
+    const live = await env.store.append({ from: 'jeff', text: 'C&P', state: 'queued' });
+    assert.equal(live.at, T0);
+    env.clock.t = T0 + 6 * 60e3;
+    s.resume();
+    await until(() => msgs(s.lines()).some(l => l.id === live.id), 'the live message', 5000);
+    const got = msgs(s.lines());
+    const line = got.find(l => l.id === live.id);
+    assert.deepEqual([line.at, line.composedAt], [T0 + 6 * 60e3, T0], 'sent at 6 min, written (reached the server) at 0');
+    assert.match(line.text, /^\[Written [^\]]+: 6 min late\. Read it as of when it was written\.\]\n\nC&P$/);
+    assert.deepEqual([got[0].at, 'composedAt' in got[0]], [T0, false], 'the first of the backlog went at once, unmarked');
+    assert.equal(got.at(-1).id, live.id, 'after the backlog, in seq order');
+    assert.equal(cutLog(env), undefined);
+  } finally { await env.done(); }
+});
+
+// Ultron's L3 (board 52301e7b): a clock set back since a message was stored hides its
+// wait from leadTimes, so the stream says so in its log, once per stream.
+test('a clock set back since messages were stored is logged once per stream, and nothing is marked', async () => {
+  const env = await setup();
+  try {
+    const T0 = env.clock.t;
+    for (const text of ['one', 'two']) await env.store.append({ from: 'jeff', text, state: 'queued' });
+    env.clock.t = T0 - 3600e3;
+    await env.hello();
+    const s = env.inbound(0);
+    await until(() => msgs(s.lines()).length >= 2, 'both messages');
+    await env.store.append({ from: 'jeff', text: 'three', state: 'queued' });
+    await until(() => msgs(s.lines()).length >= 3, 'the live one');
+    assert.deepEqual(msgs(s.lines()).map(l => [l.text, 'composedAt' in l]), [['one', false], ['two', false], ['three', false]]);
+    assert.deepEqual(env.logs.filter(l => /clock/.test(l)), ['chat: the inbound stream (logged once per stream): the server\'s clock reads up to 3600 s before the arrival of 1 owner message, set back since it was stored, so no wait can be measured and none is marked late']);
+  } finally { await env.done(); }
+});
+
 test('a holder that stops reading is cut once its unsent bytes pass the cap, logged, not alerted; its reconnect from the cursor gets everything', async () => {
   const env = await setup({ router: { inboundBufferMax: 256 * 1024 } });
   try {

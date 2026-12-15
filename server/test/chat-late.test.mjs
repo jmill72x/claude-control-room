@@ -9,9 +9,14 @@ import { makeChatEnv } from './helpers/chat-env.mjs';
 import { request, createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
+import { existsSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { toInbound, historyMessage, createSocketRouter, SESSION_HEADER } from '../lib/chat-socket.mjs';
+// Names added on pepper/catchup-late, read through the namespace so the file loads (and
+// fails by test) on a server without them.
+import * as sock from '../lib/chat-socket.mjs';
 import * as late from '../lib/chat-late.mjs';
 import { STALE_SEND_MS, composedAtOf, staleSend, lateMeta, lateNote, lateBy, when, badTime, lateComposedAt } from '../lib/chat-late.mjs';
 // Read through the namespace so the file loads, and fails by test, before leadText exists.
@@ -367,8 +372,16 @@ test('L3: in a zone with no short English name the offset is the name; under UTC
 // a line late when `at - composedAt` is over 5 minutes (its LATE_AFTER_MS, the same as
 // STALE_SEND_MS), and shows `at` as ts.
 
-// What the channel's lateFields (jarvis-channel server.mjs, 0.4.12) makes of a line.
-const channelMarks = l => Number.isSafeInteger(l.composedAt) && !(Number.isSafeInteger(l.at) && !(l.at - l.composedAt > STALE_SEND_MS));
+// The channel's own code, not a copy (Ultron's L4, board 52301e7b): the release the
+// mini runs (jarvis-release, jarvis-local/plugins/jarvis-channel/server.mjs), imported
+// (it starts nothing unless run as the main module). Where it isn't on the machine, the
+// checks that need it are skipped and the server-side ones still run.
+const CHANNEL_SRC = join(homedir(), 'Projects/.worktrees/jarvis-release/jarvis-local/plugins/jarvis-channel/server.mjs');
+const channel = existsSync(CHANNEL_SRC) ? await import(pathToFileURL(CHANNEL_SRC).href) : null;
+const NO_CHANNEL = channel ? false : 'the jarvis channel source is not on this machine';
+// Whether the channel's tag marks a line late="1" (its lateFields, through the tag it builds).
+const channelMarks = l => (channel ? channel.messageNotification(l).params.meta.late === '1' : NO_CHANNEL);
+const MARKED = channel ? true : NO_CHANNEL, UNMARKED = channel ? false : NO_CHANNEL;
 
 test('M1 (dacb4f5d): a replay sends a message that waited more than 5 minutes with its arrival as composedAt and the send time as at, and the note; on time, and 5 minutes exactly, go as stored', async () => {
   const env = await makeChatEnv();
@@ -396,8 +409,8 @@ test('M1 (dacb4f5d): a replay sends a message that waited more than 5 minutes wi
     const token = JSON.parse((await viaSocket(sockPath, 'POST', '/v1/hello', { pid: 1 })).text).token;
     const lines = await readMessages(sockPath, '/v1/inbound?after=0', token, { want: 5 });
     const got = Object.fromEntries(lines.map(l => [l.id, { at: l.at, composedAt: l.composedAt ?? null, text: l.text, marked: channelMarks(l) }]));
-    const late = (m, written) => ({ at: T1, composedAt: written, text: `${lateNote(written, T1)}\n\n${m.text}`, marked: true });
-    const asStored = m => ({ at: m.at, composedAt: null, text: m.text, marked: false });
+    const late = (m, written) => ({ at: T1, composedAt: written, text: `${lateNote(written, T1)}\n\n${m.text}`, marked: MARKED });
+    const asStored = m => ({ at: m.at, composedAt: null, text: m.text, marked: UNMARKED });
     assert.deepEqual(got, {
       [waited.id]: late(waited, T0),
       [both.id]: late(both, T0 - 2 * HOUR),
@@ -442,4 +455,168 @@ test('M1 (dacb4f5d): leadTimes and toInbound mark by the send time; without one,
   assert.equal(late.leadText({ ...m, from: 'jarvis' }, sent), 'go');
   const verdict = toInbound({ seq: 2, id: 'm_v', at: T, from: 'jeff', kind: 'verdict', meta: { requestId: 'abcde', behavior: 'allow', answeredAt: T } }, { sentAt: sent });
   assert.deepEqual(verdict, { type: 'verdict', seq: 2, requestId: 'abcde', behavior: 'allow', answeredAt: T, device: null });
+});
+
+// ---- Ultron's 12-15 M1 (board a5824874): the restart catch-up (/v1/unanswered) lists the
+// owner's messages a previous channel acked but the lead never answered. Jarvis's session
+// can be alive but not working (a login lapse, a usage stop, a hang) while its channel
+// stays up and acks; the owner types "C&P"; hours later Jarvis restarts and the catch-up
+// listed that "C&P" as something to answer, marked only by the ISO time on its line. Now
+// the catch-up gives each owner message as of the time it answers (chat-socket
+// leadMessage), so one that waited more than 5 minutes starts with the late note. The
+// history call is a record and keeps the time each reached the server.
+
+// A socket router on its own temp socket over a chat env, with its log lines kept.
+async function socketEnv() {
+  const env = await makeChatEnv();
+  const logs = [];
+  const sockDir = await mkdtemp(join(tmpdir().length <= 60 ? tmpdir() : '/tmp', 'catchup-'));
+  const sockPath = join(sockDir, 'c.sock');
+  const router = createSocketRouter({ store: env.store, now: env.now, log: l => logs.push(l), pingMs: 60e3 });
+  const server = createServer((req, res) => router.handler(req, res));
+  await new Promise(r => server.listen(sockPath, r));
+  return {
+    env, logs, sockPath,
+    hello: async pid => JSON.parse((await viaSocket(sockPath, 'POST', '/v1/hello', { pid })).text).token,
+    get: async (path, token) => JSON.parse((await viaSocket(sockPath, 'GET', path, undefined, token)).text),
+    close: async () => {
+      await new Promise(r => server.close(r));
+      await rm(sockDir, { recursive: true, force: true });
+      await env.close();
+    }
+  };
+}
+
+test('12-15 M1 (a5824874): the catch-up marks an owner message that waited more than 5 minutes since it reached the server; 5 minutes exactly, and fresh, go as stored; history keeps the arrival', async () => {
+  const s = await socketEnv();
+  const { env } = s;
+  try {
+    const ipad = await env.pair('ipad');
+    const T0 = env.clock.t;
+    const T1 = T0 + 3 * HOUR + 28 * MIN; // the restart, after the lead's session stalled
+    const at = async (t, body) => { env.clock.t = t; const r = await send(env, ipad.cookie, body); assert.equal(r.status, 200, r.text); return env.store.get(r.json.id); };
+    const waited = await at(T0, { clientId: pageId(T0, 'aaaaaa'), text: 'C&P', composedAt: T0 });
+    const both = await at(T0, { clientId: pageId(T0 - 2 * HOUR, 'bbbbbb'), text: 'written earlier still', composedAt: T0 - 2 * HOUR, confirmed: true });
+    const over = await at(T1 - STALE_SEND_MS - 1, { clientId: 'over', text: 'just over', composedAt: T1 - STALE_SEND_MS - 1 });
+    const edge = await at(T1 - STALE_SEND_MS, { clientId: 'edge', text: 'five minutes', composedAt: T1 - STALE_SEND_MS });
+    const fresh = await at(T1, { clientId: 'fresh', text: 'new now', composedAt: T1 });
+    // The stalled session's channel handed them all over and acked them: the catch-up's list.
+    await env.store.ack(env.store.seq);
+    const token = await s.hello(2);
+    const caught = await s.get('/v1/unanswered', token);
+    const lateText = (m, written) => `${lateNote(written, T1)}\n\n${m.text}`;
+    assert.deepEqual(caught.messages.map(m => [m.id, m.at, m.text]), [
+      [waited.id, T0, lateText(waited, T0)],
+      [both.id, T0, lateText(both, T0 - 2 * HOUR)],
+      [over.id, over.at, lateText(over, T1 - STALE_SEND_MS - 1)],
+      [edge.id, edge.at, 'five minutes'],
+      [fresh.id, T1, 'new now']
+    ], 'the note on what waited; `at` (the channel\'s line time) stays when each reached the server');
+    assert.equal(caught.omitted, 0);
+    assert.ok(caught.messages[0].text.startsWith(`[Written ${hm(T0)}, delivered ${hm(T1)}: 3 h 28 min late. Read it as of when it was written.]\n\nC&P`), caught.messages[0].text);
+    // The history call is unchanged: as of arrival, so only the late send carries a note.
+    const history = await s.get('/v1/history?limit=10', token);
+    assert.deepEqual(history.messages.map(m => [m.id, m.text]), [
+      [waited.id, 'C&P'],
+      [both.id, `${lateNote(T0 - 2 * HOUR, T0)}\n\nwritten earlier still`],
+      [over.id, 'just over'],
+      [edge.id, 'five minutes'],
+      [fresh.id, 'new now']
+    ]);
+    // Nothing changed in the store or for the page.
+    assert.equal(env.store.get(waited.id).text, 'C&P');
+    assert.equal(env.store.get(waited.id).meta, null);
+    assert.deepEqual(s.logs.filter(l => /clock/.test(l)), [], 'no clock line when the clock moved forward');
+  } finally { await s.close(); }
+});
+
+test('12-15 M1 (a5824874): leadMessage puts the note on a waited owner message; ten of them fit the catch-up\'s room with their notes counted; the lead\'s own, and no send time, stay as history', async () => {
+  const T = Date.UTC(2026, 11, 15, 15, 0);
+  const owner = i => ({ seq: i, id: `m_${i}`, at: T + i, from: 'jeff', kind: 'chat', text: 'y'.repeat(600), meta: null, attachments: [] });
+  const sentAt = T + 20 * HOUR;
+  const list = Array.from({ length: 10 }, (_, i) => sock.leadMessage(owner(i + 1), sentAt));
+  assert.ok(list.every(m => m.text.startsWith(lateNote(m.at, sentAt))), 'each starts with the note');
+  const { fitCatchUp, lineFrame, channelCost, CATCHUP_CHARS, HEADER_RESERVE } = await import('../lib/chat-catchup.mjs');
+  const fit = fitCatchUp(list);
+  // Ten notes and 6,000 characters are over the room: the oldest give way, and what is listed
+  // is counted with its note (lib/chat-catchup.mjs).
+  assert.ok(fit.omitted > 0 && fit.messages.length > 0, JSON.stringify({ omitted: fit.omitted }));
+  const used = fit.messages.reduce((n, m) => n + lineFrame(m) + channelCost(m.text), 0);
+  assert.ok(used <= CATCHUP_CHARS - HEADER_RESERVE, `${used} within the room`);
+  assert.ok(fit.messages.at(-1).text.startsWith(lateNote(T + 10, sentAt)), 'the newest keeps its note first');
+  // The lead's own messages and anything not the owner's chat are never rewritten.
+  const lead = sock.leadMessage({ ...owner(11), from: 'jarvis', text: 'done' }, sentAt);
+  assert.equal(lead.text, 'done');
+  // No send time: exactly the history call's copy.
+  assert.deepEqual(sock.leadMessage(owner(1)), historyMessage(owner(1)));
+});
+
+test('12-15 M1 + L4 (a5824874, 52301e7b): with the channel\'s own code, a stalled session\'s "C&P" is late="1" when replayed and carries the note in the catch-up line the channel builds', { skip: NO_CHANNEL }, async () => {
+  assert.equal(channel.LATE_AFTER_MS, STALE_SEND_MS, 'the channel marks late past the same 5 minutes');
+  const s = await socketEnv();
+  const { env } = s;
+  try {
+    const ipad = await env.pair('ipad');
+    const T0 = env.clock.t;
+    const T1 = T0 + 3 * HOUR + 28 * MIN;
+    // The stalled session's channel is up and reading: "C&P" goes down at once, on time.
+    const token1 = await s.hello(1);
+    const stream = readMessages(s.sockPath, '/v1/inbound?after=0', token1, { want: 1 });
+    await new Promise(r => setTimeout(r, 50));
+    const cp = await send(env, ipad.cookie, { clientId: pageId(T0, 'cccccc'), text: 'C&P', composedAt: T0 });
+    assert.equal(cp.status, 200, cp.text);
+    const [live] = await stream;
+    assert.equal(live.id, cp.json.id);
+    const liveTag = channel.messageNotification(live).params.meta;
+    assert.equal(liveTag.late, undefined, 'live and on time: not late');
+    assert.equal(liveTag.ts, channel.isoOf(T0));
+    assert.equal((await viaSocket(s.sockPath, 'POST', '/v1/ack', { seq: live.seq, epoch: env.store.epoch }, token1)).status, 200);
+    // While it stays stalled its channel goes down; a second message waits in the store.
+    const queued = await send(env, ipad.cookie, { clientId: pageId(T0, 'dddddd'), text: 'and push it', composedAt: T0 });
+    assert.equal(queued.status, 200, queued.text);
+    assert.equal(env.store.get(queued.json.id).at, T0);
+
+    // Hours later Jarvis restarts. The new channel says hello, asks for the catch-up (it
+    // lists only what a channel was handed: seq at or under the cursor), then replays.
+    env.clock.t = T1;
+    const token2 = await s.hello(2);
+    const caught = await s.get('/v1/unanswered', token2);
+    assert.deepEqual(caught.messages.map(m => m.id), [cp.json.id], 'the acked one; the queued one comes on the stream');
+    // The catch-up line, as the channel's catchUpContent builds it from its own isoOf and
+    // foldLine (the template's drift is checked in chat-catchup.test.mjs).
+    const m = caught.messages[0];
+    const line = `[${channel.isoOf(m.at)}] jeff: ${channel.foldLine(m.text)} (id: ${m.id})`;
+    assert.equal(line, `[${new Date(T0).toISOString()}] jeff: [Written ${hm(T0)}, delivered ${hm(T1)}: 3 h 28 min late. Read it as of when it was written.] ⏎ C&P (id: ${cp.json.id})`);
+    const replay = await readMessages(s.sockPath, `/v1/inbound?after=${live.seq}`, token2, { want: 1 });
+    assert.deepEqual(replay.map(l => l.id), [queued.json.id]);
+    const tag = channel.messageNotification(replay[0]).params.meta;
+    assert.deepEqual([tag.late, tag.written, tag.ts], ['1', new Date(T0).toISOString(), new Date(T1).toISOString()]);
+    assert.ok(channel.messageNotification(replay[0]).params.content.startsWith('[Written '), 'the replayed line starts with the note too');
+  } finally { await s.close(); }
+});
+
+test('L3 (52301e7b): a clock set back since a message was stored marks nothing and says so, once per catch-up', async () => {
+  const s = await socketEnv();
+  const { env } = s;
+  try {
+    const ipad = await env.pair('ipad');
+    const T0 = env.clock.t;
+    for (const [i, text] of ['one', 'two'].entries()) {
+      const r = await send(env, ipad.cookie, { clientId: `back-${i}`, text, composedAt: T0 });
+      assert.equal(r.status, 200, r.text);
+    }
+    await env.store.ack(env.store.seq);
+    // Not handed over yet: the stream replays it (and logs for itself), so it is not counted here.
+    assert.equal((await send(env, ipad.cookie, { clientId: 'back-2', text: 'three', composedAt: T0 })).status, 200);
+    env.clock.t = T0 - HOUR; // stepped back an hour
+    const token = await s.hello(3);
+    const caught = await s.get('/v1/unanswered', token);
+    assert.deepEqual(caught.messages.map(m => m.text), ['one', 'two'], 'no wait measured, no note');
+    assert.deepEqual(s.logs.filter(l => /clock/.test(l)), ['chat: the restart catch-up: the server\'s clock reads up to 3600 s before the arrival of 2 owner messages, set back since they were stored, so no wait can be measured and none is marked late']);
+    // clockBehind counts only the owner's chat with times it can read.
+    const base = { from: 'jeff', kind: 'chat', at: T0 };
+    assert.deepEqual(sock.clockBehind([base, { ...base, from: 'jarvis' }, { ...base, kind: 'event' }, { ...base, at: String(T0) }, { ...base, at: T0 - 3000 }], T0 - 2000), { count: 1, most: 2000 });
+    assert.deepEqual(sock.clockBehind([base], T0), { count: 0, most: 0 }, 'the same ms is not behind');
+    assert.deepEqual(sock.clockBehind([base], undefined), { count: 0, most: 0 });
+  } finally { await s.close(); }
 });

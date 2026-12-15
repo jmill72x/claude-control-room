@@ -121,11 +121,13 @@ export function lateComposedAt(m) {
 // time (the channel's tag shows it as `ts`), and `composedAt`, when it was written if
 // that was long before `at` (the tag's written= and late="1"), else null.
 //
-// - Handed over within STALE_SEND_MS of reaching the server (the live stream, the
-//   catch-up and history calls, which pass no `sentAt`): `at` is when it reached the
-//   server, and `composedAt` is the late send's own (lateComposedAt), as before.
+// - Handed over within STALE_SEND_MS of reaching the server (the live stream, and the
+//   history call, which passes no `sentAt`): `at` is when it reached the server, and
+//   `composedAt` is the late send's own (lateComposedAt), as before.
 // - Handed over later than that (a replay after the lead's session or channel was down,
-//   Ultron's M1 on channel 0.4.12, board dacb4f5d): `at` is `sentAt`, and `composedAt` is
+//   Ultron's M1 on channel 0.4.12, board dacb4f5d; or the restart catch-up of a message a
+//   stalled session's channel acked hours before, Ultron's 12-15 M1, board a5824874,
+//   chat-socket leadMessage): `at` is `sentAt`, and `composedAt` is
 //   the late send's own, else when it reached the server. A message that waited in the
 //   store read as new before: the line carried only the time it reached the server, and
 //   the channel marks late only what `composedAt` says was written more than 5 minutes
@@ -144,7 +146,8 @@ export function leadTimes(m, sentAt = m?.at) {
 
 // The owner's chat text as the lead reads it, wherever it reads it: the inbound
 // stream (chat-socket toInbound, which passes the time it sends the line), the
-// restart catch-up (/v1/unanswered) and the history call (/v1/history). A late one
+// restart catch-up (/v1/unanswered, which passes the time it answers) and the history
+// call (/v1/history, which passes none: a record as of arrival). A late one
 // (leadTimes) starts with the note; everything else, the lead's own words included,
 // is the stored text unchanged. Ultron's M1 (board cd4d7dc3): only the stream had the
 // note, so a message caught up after a restart read as new. The page gets the stored
