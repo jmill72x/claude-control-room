@@ -658,7 +658,7 @@ const api = createHandler({
   // a day at most, #pepper the words and ntfy its fixed title (lib/ingest-refusal-alert.mjs).
   onIngestRefusal: createIngestRefusalAlert({
     routes: INGEST_ROUTES,
-    send: async words => sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.ingestRefused })
+    send: async words => sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.ingestRefused, logKey: 'ingest-refusal' })
   }),
   // `approvalWaits` in /api/dashboard: the Now tab's approval waits (pageApprovalWaits).
   approvalWaits: now => pageApprovalWaits(now),
@@ -881,7 +881,7 @@ if (chatSettings.on && socketsReady) {
     // A link or a special file among the lead's session folders holds every card for as
     // long as it is there: told once it has stood five minutes, one alert a day at most,
     // #pepper the words and ntfy its fixed title (board d057ed73, Ultron's 12-05 L6).
-    onHeld: createHoldAlert({ send: async words => sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.cardWatch, priority: 'low' }) })
+    onHeld: createHoldAlert({ send: async words => sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.cardWatch, priority: 'low', logKey: 'card-watch-hold' }) })
   }).start();
   approvals.killed();
   // `serverMode` is config and the kill file; `mode` also needs the channel's word, which comes with its hello.
@@ -1156,10 +1156,12 @@ const routes = withHostGuard(async (req, res) => {
   mode: hosts.mode,
   loopback: loopbackHostSet(PORT),
   // A loopback Host through a proxy, or a request through Funnel (board d057ed73, Ultron's
-  // 12-05 L1 and L2): one alert a day for each, #pepper the words and ntfy its fixed title
-  // (lib/tunnel-alert.mjs). Guarded by a source test (test/host-guard.test.mjs).
+  // 12-05 L1 and L2): one alert a day for each header, three loopback headers a day in all,
+  // #pepper the words and ntfy its fixed title (lib/tunnel-alert.mjs). Each kind and header
+  // has its own "not sent" log line (`logKey`). Guarded by a source test
+  // (test/host-guard.test.mjs).
   onProxied: createTunnelAlert({
-    send: async words => sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.tunnel })
+    send: async (words, key) => sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.tunnel, logKey: `tunnel:${key}` })
   })
 });
 

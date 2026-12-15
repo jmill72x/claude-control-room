@@ -1158,7 +1158,7 @@ test('server.mjs: the watch is made with the chat store, reads on from the pass\
   assert.match(passSrc, /answeredElsewhere\?\.pass\(\{ threads: threadsNow, sessions: leadSessions, stopped: ended, readAt, written: new Map\(leadFilesNow\.map\(s => \[s\.sessionId, s\.writtenAt\]\)\) \}\)/);
   assert.ok(passSrc.indexOf('leadFilesNow = leadFiles(') < passSrc.indexOf('answeredElsewhere?.pass('), 'found before the pass is told');
   // And a hold that stands goes to the day-limited alert, #pepper the words and ntfy its fixed title (board d057ed73, L6).
-  assert.match(src, /createCardWatch\(\{\n {4}store: chatStore,\n {4}leads: \(\) => leadFilesNow,\n {4}seedFor: path => seedOf\(transcriptCache\.get\(path\)\),\n {4}known: path => transcriptCache\.has\(path\),\n {4}closeAnswered: ids => answeredElsewhere\.closeAnswered\(ids\),\n {4}onHeld: createHoldAlert\(\{ send: async words => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.cardWatch, priority: 'low' \}\) \}\)\n {2}\}\)\.start\(\);/);
+  assert.match(src, /createCardWatch\(\{\n {4}store: chatStore,\n {4}leads: \(\) => leadFilesNow,\n {4}seedFor: path => seedOf\(transcriptCache\.get\(path\)\),\n {4}known: path => transcriptCache\.has\(path\),\n {4}closeAnswered: ids => answeredElsewhere\.closeAnswered\(ids\),\n {4}onHeld: createHoldAlert\(\{ send: async words => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.cardWatch, priority: 'low', logKey: 'card-watch-hold' \}\) \}\)\n {2}\}\)\.start\(\);/);
   assert.ok(src.indexOf('createCardWatch({') > src.indexOf('answeredElsewhere = createAnsweredElsewhere('), 'after answered-elsewhere is made');
 });
 
@@ -1511,6 +1511,40 @@ test('12-06 low 4: a session folder that can\'t be looked at, or a subagents fol
   } finally { await s.clean(); }
 });
 
+// Ultron's 12-15 low 5 on §105: every error but ENOENT made a standing hold, so a passing
+// one (EMFILE at a busy moment, EIO) could be told as if someone had to fix a folder. Only
+// EACCES, EPERM, ELOOP and ENOTDIR stand now; the rest hold that look's cards and are
+// never told. Fails on 5c7ab1b (EMFILE, ENFILE and EIO were told).
+test('12-15 low 5: only EACCES, EPERM, ELOOP and ENOTDIR make a standing hold; EMFILE, ENFILE, EIO and the like are a plain hold, never told', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const base = join(s.proj, LEAD);
+    const sub = join(base, 'subagents');
+    const failing = (where, code) => where === 'readdir'
+      ? { open, lstat, readdir: async p => { if (p === sub) throw Object.assign(new Error('x'), { code }); return readdir(p); } }
+      : { open, readdir, lstat: async p => { if (p === (where === 'lstat sub' ? sub : base)) throw Object.assign(new Error('x'), { code }); return lstat(p); } };
+    for (const where of ['lstat base', 'lstat sub', 'readdir']) {
+      for (const code of ['EACCES', 'EPERM', 'ELOOP', 'ENOTDIR', 'EMFILE', 'ENFILE', 'EIO', 'EBUSY', 'ETIMEDOUT', undefined]) {
+        const name = `${where} ${code}`;
+        s.logs.length = 0;
+        const w = heldWatch(s, { fs: failing(where, code) });
+        const t0 = s.clock.t;
+        await w.watch.tick();
+        s.clock.t = t0 + HOLD_TELL_MS;
+        await w.watch.tick();
+        // The look is held either way: its line is said.
+        assert.ok(s.logs.some(l => l.startsWith(where === 'readdir' ? 'card-watch: a subagents folder of the lead\'s could not be listed' : 'card-watch: a session folder of the lead\'s could not be looked at')), `${name}: ${s.logs.join('\n')}`);
+        if (['EACCES', 'EPERM', 'ELOOP', 'ENOTDIR'].includes(code)) {
+          assert.deepEqual(w.told, [{ since: t0, at: t0 + HOLD_TELL_MS }], name);
+        } else {
+          assert.deepEqual([w.told, w.watch.held()], [[], null], name);
+        }
+      }
+    }
+  } finally { await s.clean(); }
+});
+
 // Ultron's 12-06 low 2 on §79: an alert that could not go out left the hold told for the
 // rest of the spell, so a standing hold seen while the network was down was told by nobody.
 // Now `failed` and `retry` leave it untold, the next look asks again, and createHoldAlert
@@ -1596,4 +1630,21 @@ test('L6: the alert is fixed words with whole minutes, one a day; a send that fa
   assert.ok(!/[<>`$]|https?:|@|\//.test(sent[0]), 'no path, link or address');
   assert.equal(NTFY.cardWatch, 'Approval cards closing slowly');
   assert.ok(isNtfyTitle(NTFY.cardWatch));
+});
+
+// Ultron's 12-15 low 3 on §105: no cap on the 15-minute retries. Now the first try and
+// four retries, then a day on; `retry` all that day, so the watch keeps the hold untold
+// and the day's try still goes. Fails on 5c7ab1b.
+test('12-15 low 3: a hold alert whose send keeps failing is tried five times 15 minutes apart, then a day on, answered retry meanwhile', async () => {
+  const T0 = Date.parse('2026-12-15T09:00:00Z');
+  const clock = { t: T0 };
+  const tries = [];
+  const reasons = new Set();
+  const alert = createHoldAlert({ clock: () => clock.t, log: () => {}, send: async () => { tries.push(clock.t - T0); throw Object.assign(new Error('x'), { code: 'ENOTSENT' }); } });
+  for (let m = 0; m <= 24 * 60 + 90; m++) {
+    clock.t = T0 + m * 60e3;
+    reasons.add((await alert({ since: T0, at: clock.t })).reason);
+  }
+  assert.deepEqual(tries, [0, 15, 30, 45, 60, 60 + 24 * 60, 60 + 24 * 60 + 15, 60 + 24 * 60 + 30].map(m => m * MIN));
+  assert.deepEqual([...reasons].sort(), ['failed', 'retry']);
 });

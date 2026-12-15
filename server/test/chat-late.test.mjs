@@ -828,3 +828,30 @@ test('L3 (§104): tappedAtOf and leadTimes ignore a tappedAt before 2020, as com
   const floor = { ...m, at: Date.UTC(2020, 0, 1, 0, 1), meta: { tappedAt: Date.UTC(2020, 0, 1) } };
   assert.equal(late.tappedAtOf(floor), Date.UTC(2020, 0, 1));
 });
+
+// Ultron's 12-15 low 2 on §105: lateComposedAt had no 2020 floor, and a composedAt below
+// -8.64e15 (a safe integer, but past what a Date holds) made when() throw a RangeError, so
+// leadText threw for that record. Fails on 5c7ab1b.
+test('12-15 low 2: lateComposedAt ignores a composedAt before 2020, and when() answers fixed words for a moment no Date holds', () => {
+  const T = Date.UTC(2026, 11, 15, 15, 0);
+  const m = { seq: 1, id: 'm_g', at: T, from: 'jeff', kind: 'chat', text: 'go', attachments: [] };
+  for (const old of [-9e15, -Number.MAX_SAFE_INTEGER, 0, 1000, Date.UTC(2019, 11, 31, 23, 59, 59, 999)]) {
+    const b = { ...m, meta: { composedAt: old } };
+    assert.equal(lateComposedAt(b), null, String(old));
+    assert.doesNotThrow(() => late.leadText(b, T + MIN), String(old));
+    assert.equal(late.leadText(b, T + MIN), 'go', String(old));
+    assert.deepEqual(late.leadTimes(b, T + MIN), { at: T, composedAt: null }, String(old));
+  }
+  // The floor itself counts.
+  const floor = { ...m, at: Date.UTC(2020, 0, 1, 0, 10), meta: { composedAt: Date.UTC(2020, 0, 1) } };
+  assert.equal(lateComposedAt(floor), Date.UTC(2020, 0, 1));
+  // when() itself, on either side of what a Date holds: fixed words, never a throw.
+  assert.equal(late.UNKNOWN_TIME, 'an unknown time');
+  for (const bad of [8.64e15 + 1, -8.64e15 - 1, 9e15, NaN, Infinity]) assert.equal(when(bad), 'an unknown time', String(bad));
+  assert.notEqual(when(8.64e15), 'an unknown time', 'the last moment a Date holds is a time');
+  assert.equal(when(T, NaN).includes('an unknown time'), false, 'a bad reference only adds the day');
+  // An arrival past the range (a damaged record) still gives a lead line, with the words.
+  const far = { ...m, at: 9e15, meta: { composedAt: T } };
+  assert.doesNotThrow(() => late.leadText(far, 9e15));
+  assert.match(late.leadText(far, 9e15), /^\[Written .+, delivered an unknown time: \d+ days late\./);
+});

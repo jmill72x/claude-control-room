@@ -76,10 +76,18 @@ const feedOf = feed => (FEEDS.includes(feed) ? feed : 'pepper');
 // exit status, an error code or the poster's path, never the message. One thing the
 // poster refuses is a message that looks like a secret, and a reason quoting it would
 // copy that text into the log.
+//
+// A post that failed with exit 3 is `maybe: true` when the poster's own line says Discord
+// may have it all the same (mayHavePosted), so a caller that retries does not post it
+// twice (Ultron's 12-15 low 3 on §105).
 export async function publishDiscord({ title, message, feed = 'pepper', run = runPoster }) {
   try {
-    const code = await run(DISCORD_POSTER, ['--agent', feedOf(feed), '--title', title], { input: message });
-    return code === 0 ? { sent: true, reason: null } : { sent: false, reason: `discord-post exited ${code}` };
+    let said = '';
+    const code = await run(DISCORD_POSTER, ['--agent', feedOf(feed), '--title', title], { input: message, report: text => { said = String(text ?? ''); } });
+    if (code === 0) return { sent: true, reason: null };
+    const result = { sent: false, reason: `discord-post exited ${code}` };
+    if (code === 3 && mayHavePosted(said)) result.maybe = true;
+    return result;
   } catch (err) {
     // No poster is the normal state wherever Jarvis isn't installed, and this
     // repo is public, so that stays out of the log. A poster that could not run
@@ -90,6 +98,38 @@ export async function publishDiscord({ title, message, feed = 'pepper', run = ru
     console.error(reason);
     return { sent: false, reason };
   }
+}
+
+// Whether a post the poster failed with exit 3 may have reached Discord anyway, from the
+// line it writes then ("[discord] post to #pepper failed on message 1 of 1: <note>"; the
+// note is a status code or an exception's class name, never text: jarvis/discord_post.py
+// _send). Exit 3 is Discord or the network failing, which covers two cases: nothing went
+// (the network was down: a retry should post it), or the request went out and the answer
+// never came (a read that timed out, a reset: Discord may well have posted it, and a retry
+// posts it twice, every 15 minutes while ntfy is down too; Ultron's 12-15 low 3 on §105).
+//
+// Only the "maybe" cases are listed, and anything else is read as nothing went, so the
+// alert is retried (at most four times a day: lib/alert-retry.mjs). Ultron's M1 on §106:
+// the first version listed the "nothing went" cases instead (an HTTP 4xx, a URLError),
+// which failed open: an HTTP 5xx (usually nothing posted), a reworded URLError note, and
+// http.client's InvalidURL or CannotSendRequest (bare in Python 3.9) all read as maybe,
+// and with #pepper the mini's only channel the alert was lost for a day. Maybe is:
+// - a later message of the post failed (the first ones went);
+// - message 1 failed with one of REPLY_STAGE_ERRORS, exactly: what urllib lets through
+//   bare once the request is out and it waits for the answer (a failure while it connects
+//   or sends is wrapped as a URLError). Python 3.9's socket.timeout is named `timeout`;
+//   TimeoutError is the 3.10+ name of the same thing.
+// The poster's wording is pinned by a test that reads jarvis/discord_post.py when it is
+// there (notify.test.mjs).
+export const REPLY_STAGE_ERRORS = Object.freeze(['timeout', 'TimeoutError', 'ConnectionResetError', 'RemoteDisconnected', 'IncompleteRead', 'BadStatusLine', 'LineTooLong', 'SSLError']);
+const POSTER_FAILED = /failed on message (\d+) of \d+: (.*)$/m;
+const REPLY_STAGE = /^network failure \(([A-Za-z]+)\)$/;
+export function mayHavePosted(stderr) {
+  const m = POSTER_FAILED.exec(String(stderr ?? ''));
+  if (!m) return false;
+  if (Number(m[1]) > 1) return true;
+  const bare = REPLY_STAGE.exec(m[2]);
+  return bare !== null && REPLY_STAGE_ERRORS.includes(bare[1]);
 }
 
 // execFile with `input` on stdin, settling with the exit code. It rejects only
@@ -105,13 +145,16 @@ export async function publishDiscord({ title, message, feed = 'pepper', run = ru
 // since 12-13; /usr/bin/python3, xcrun's shim, before), so it gets the short environment the server's other Python programs get
 // (lib/program-check.mjs: HOME, PATH, TMPDIR, USER, LOGNAME, LANG and LC_*, plus
 // xcrun_nocache=1) and nothing else of this service's (board 434c0ddd, 12-03).
-export function runPoster(file, args, { input, env = programEnv() }) {
+// `report(stderr)`, when given, also gets what the poster wrote to stderr (publishDiscord
+// reads its failure line: mayHavePosted).
+export function runPoster(file, args, { input, env = programEnv(), report = null }) {
   return new Promise((resolve, reject) => {
     const child = execFile(file, args, { timeout: 6 * 60 * 1000, env }, (err, stdout, stderr) => {
       // Written as is, apart from the time at the start of each line: the
       // poster's lines keep their own newlines, which console.log would double.
       process.stdout.write(stampLines(stdout));
       process.stderr.write(stampLines(stderr));
+      if (typeof report === 'function') { try { report(String(stderr ?? '')); } catch { /* a reader never fails the post */ } }
       if (err && typeof err.code !== 'number') reject(err);
       else resolve(err ? err.code : 0);
     });
@@ -143,10 +186,14 @@ export function runPoster(file, args, { input, env = programEnv() }) {
 // normal state elsewhere.
 // `feed` is the Discord feed (FEEDS): #pepper unless the alert names #jarvis.
 const POSTER_EXIT_WORDS = Object.freeze({ 2: 'refused: secret-shaped text, or no webhook stored', 3: 'Discord or the network failed' });
-export async function sendAlert({ topic, title, message, ntfyTitle = null, priority = 'default', feed = 'pepper', ntfy = publish, discord = publishDiscord, logError = console.error }) {
+// `logKey` names the alert for its "not sent" line (sendFeedAlert): with one, the line is
+// said once for that key until a send of it works.
+export async function sendAlert({ topic, title, message, ntfyTitle = null, priority = 'default', feed = 'pepper', ntfy = publish, discord = publishDiscord, logError = console.error, logKey = null, notSent = NOT_SENT }) {
   const viaNtfy = await ntfy({ topic, ntfyTitle, priority });
-  const viaDiscord = await sendFeedAlert({ title, message, feed, discord, logError });
-  return { sent: Boolean(viaNtfy.sent || viaDiscord.sent), ntfy: viaNtfy, discord: viaDiscord };
+  const viaDiscord = await sendFeedAlert({ title, message, feed, discord, logError, logKey, notSent });
+  const sent = Boolean(viaNtfy.sent || viaDiscord.sent);
+  if (sent && logKey !== null) notSent.delete(logKey);
+  return { sent, ntfy: viaNtfy, discord: viaDiscord };
 }
 
 // sendAlert for a caller that counts an alert as sent unless its send throws (the tunnel,
@@ -155,20 +202,40 @@ export async function sendAlert({ topic, title, message, ntfyTitle = null, prior
 // #pepper both down it answers `sent: false`, which those took as sent, so the day's one
 // alert went to nobody (Ultron's 12-06 low 2 on §79). This throws then (code ENOTSENT,
 // fixed words), so the caller's failure path runs and it tries again later.
+//
+// Except when the #pepper post may have gone all the same (publishDiscord's `maybe`: the
+// poster failed after the request was out; Ultron's 12-15 low 3 on §105): a retry would
+// post it again every 15 minutes while ntfy is down too. That one counts as sent (the
+// caller uses its day), answers `maybe: true`, and is said in the log.
 export async function sendAlertOrThrow(opts) {
   const result = await sendAlert(opts);
-  if (!result?.sent) throw Object.assign(new Error('the alert reached neither ntfy nor the Discord feed'), { code: 'ENOTSENT' });
-  return result;
+  if (result?.sent) return result;
+  if (result?.discord?.maybe === true) {
+    (opts?.logError ?? console.error)(`push: an alert's #${feedOf(opts?.feed)} copy may have posted (the poster failed after the request was out); it counts as sent, so it is not posted again`);
+    return { ...result, maybe: true };
+  }
+  throw Object.assign(new Error('the alert reached neither ntfy nor the Discord feed'), { code: 'ENOTSENT' });
 }
+
+// The alert keys whose "not sent" line has been said since their last send that worked
+// (sendFeedAlert's `logKey`). Bounded: past NOT_SENT_MAX keys, a new one is said every time.
+export const NOT_SENT_MAX = 64;
+const NOT_SENT = new Set();
 
 // The #pepper (or #jarvis) half of sendAlert alone, with its failure logged the same way:
 // for an alert whose ntfy half goes through a budget of its own (the page's verdicts,
-// lib/chat-events.mjs; board a0c129c9).
-export async function sendFeedAlert({ title, message, feed = 'pepper', discord = publishDiscord, logError = console.error }) {
+// lib/chat-events.mjs; board a0c129c9). With a `logKey` (an alert that is retried: the
+// three sendAlertOrThrow callers), the line is said once for that key until a post of it
+// works (Ultron's 12-15 low 3 on §105: it was said at every retry); without one, every time.
+export async function sendFeedAlert({ title, message, feed = 'pepper', discord = publishDiscord, logError = console.error, logKey = null, notSent = NOT_SENT }) {
   const viaDiscord = await discord({ title, message, feed: feedOf(feed) });
+  if (viaDiscord?.sent && logKey !== null) notSent.delete(logKey);
   // A sent post has no reason, so only a failed one matches.
   const exit = /^discord-post exited (\d+)$/.exec(String(viaDiscord?.reason ?? ''));
-  if (exit) logError(`push: the #${feedOf(feed)} copy of an alert was not sent (discord-post exited ${exit[1]}${Object.hasOwn(POSTER_EXIT_WORDS, exit[1]) ? `: ${POSTER_EXIT_WORDS[exit[1]]}` : ''})`);
+  if (exit && (logKey === null || !notSent.has(logKey))) {
+    logError(`push: the #${feedOf(feed)} copy of an alert was not sent (discord-post exited ${exit[1]}${Object.hasOwn(POSTER_EXIT_WORDS, exit[1]) ? `: ${POSTER_EXIT_WORDS[exit[1]]}` : ''})`);
+    if (logKey !== null && notSent.size < NOT_SENT_MAX) notSent.add(logKey);
+  }
   return viaDiscord;
 }
 

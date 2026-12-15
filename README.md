@@ -761,7 +761,11 @@ is taken out by value wherever it stands, with the rest of its run: the folder i
 path with a space passed whole). Only the first 4,000 characters of an error are cleaned
 and cut, for the page and for the log line alike; the rest is counted into the cut
 ("⋯ N more cut", in UTF-16 units past that point), so a 1 MB error costs what a short
-one does (Ultron's 12-06 low 6). The words around it stay (`ENOENT: no such file or directory, open (a
+one does (Ultron's 12-06 low 6). When anything is cut there, the head ends at its last
+space or closing mark, and the run across the cut is counted with the rest, so a path
+straddling it never leaves a part of the home folder's name that no rule can match
+(Ultron's 12-15 low 1; one run longer than 4,000 shows only the count). The service
+log's line, which keeps paths, is cut plainly at 4,000 instead (`sliceOf`). The words around it stay (`ENOENT: no such file or directory, open (a
 path)`), and so does what is no path: another URL's path, a date, the CLI's own `/usage`.
 The sessions collector's own error is fixed words now (`no transcript root is readable (2
 tried; the service log names them)`). The whole text goes to the service log instead,
@@ -968,7 +972,8 @@ A post to an ingest route on the TCP port now also raises one alert a day at mos
 (`server/lib/ingest-refusal-alert.mjs`, board 01c73164, Ultron's L1): #pepper gets fixed
 words naming the route and whether it came through a proxy, ntfy the title "Ingest post
 refused". One that reached neither is tried again at the next refusal 15 minutes or more
-on (since 2026-12-15, `sendAlertOrThrow`). Every ingest post belongs on the socket, so such a post means a hook or script
+on (since 2026-12-15, `sendAlertOrThrow`), at most four times in a row, then a day on
+(Ultron's 12-15 low 3). Every ingest post belongs on the socket, so such a post means a hook or script
 points at the old place, and what it carries (a Needs-you wait, a PermissionDenied block)
 is lost until it is moved. One way that happens: restoring a `~/.claude/settings.json`
 backup from before 2026-11-12, whose hooks still post to the port. A post through a proxy
@@ -2732,15 +2737,18 @@ mark (Esc at the prompt, or the run stopped).
   linked folder was listed from wherever it pointed, and such a transcript was passed
   over without a word). That kind of hold stands for as long as the link is there, where
   the others end at the next sessions pass, and so does a session or `subagents` folder
-  that can't be looked at or listed (EACCES and the like, any error but ENOENT; since
-  2026-12-15, Ultron's 12-06 low 4), so it is told (board d057ed73, 2026-12-06):
+  that can't be looked at or listed for a reason that lasts (EACCES, EPERM, ELOOP or
+  ENOTDIR; since 2026-12-15, Ultron's 12-06 low 4 and his 12-15 low 5: a passing EMFILE,
+  ENFILE or EIO holds that look's cards and is never told), so it is told (board
+  d057ed73, 2026-12-06):
   seen at two looks five minutes or more apart with no look between that found it gone,
   it is one alert, at most one a day (#pepper the fixed words, `JarvisOS's fast
   close of approval cards is off, first seen N min ago: a link, a special file or a folder
   it may not read sits where one of the lead's session folders or transcripts should be …`;
   ntfy `Approval cards closing slowly`, low priority). An alert that reached neither ntfy
   nor #pepper leaves the hold untold, so a later look asks again, and the send is tried
-  again 15 minutes on (since 2026-12-15, Ultron's 12-06 low 2). A look happens only while a card is open, so "first
+  again 15 minutes on (since 2026-12-15, Ultron's 12-06 low 2), at most four times in a
+  row, then a day on (Ultron's 12-15 low 3). A look happens only while a card is open, so "first
   seen" is the first look that saw it. Cards still close at the minute pass meanwhile.
   With no answered call of the card's tool seen
   in its window, it says nothing; that is the case for a card relayed long after its call
@@ -5886,13 +5894,26 @@ with `"log"`, the line and the page. Funnel is off here and should stay off; thi
 what answers if that ever changes. **And both are told, not only logged**: the first
 such request of a day is one alert (`server/lib/tunnel-alert.mjs`: #pepper the fixed
 words with the header's name, never its value, a `Host` or an address; ntfy `Proxied
-request on the local port`), one a day for each header and one for Funnel's (at most 28;
-since 2026-12-15, Ultron's 12-06 low 3: a day kept for the kind alone let a harmless
-`X-Forwarded-For`, such as the go-live check's, silence a real tunnel's `CF-Ray` that
-day). An alert that reached neither ntfy nor #pepper is tried again for its header 15
-minutes on, not the next day (`sendAlertOrThrow` in `notify.mjs`: `sendAlert` answers
+request on the local port`), one a day for each header and one for Funnel's (27 keys:
+the list's 26 loopback headers and Funnel's; since 2026-12-15, Ultron's 12-06 low 3: a
+day kept for the kind alone let a harmless `X-Forwarded-For`, such as the go-live
+check's, silence a real tunnel's `CF-Ray` that day), and at most three loopback headers
+in any 24 hours in all (Ultron's 12-15 low 4: any local process could make 26 alerts a
+day). A header past that limit is held and counted into the next loopback alert that
+goes (`It also saw N other proxy headers on such requests, held by its limit of 3
+headers a day.`), and is told on its own once the limit frees; Funnel's alert is outside
+the limit. An alert that reached neither ntfy nor #pepper is tried again for its header
+15 minutes on, not the next day (`sendAlertOrThrow` in `notify.mjs`: `sendAlert` answers
 `sent: false` rather than throwing, which this alert, the standing-hold alert and the
-ingest refusal alert read as sent; Ultron's 12-06 low 2). The proxy
+ingest refusal alert read as sent; Ultron's 12-06 low 2), at most four times in a row,
+then a day on (`server/lib/alert-retry.mjs`, Ultron's 12-15 low 3); the log says "not
+sent" once for each header until a send of it works. A #pepper post the poster failed
+with exit 3 after the request was out may have reached Discord, so it counts as sent and
+is not posted again (`mayHavePosted`): only a later message of the post failing, or the
+first failing with one of the errors that come bare while the answer is awaited
+(`network failure (timeout)` and the rest of `REPLY_STAGE_ERRORS`). Anything else, an
+HTTP 5xx included, is retried (Ultron's M1 on §106). A test checks the poster's wording
+when Jarvis's repo is on the machine. The proxy
 lines no longer share the unlisted Hosts' 20-line cap, which 20 made-up Hosts could use
 up before a tunnel's first request: they are keyed by a header's name, so the list is
 their bound. Any client can set any header, so the words say what was seen and what it

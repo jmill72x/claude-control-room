@@ -279,7 +279,8 @@ test('server.mjs gives the guard this port\'s loopback set', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(src, /\}, allowedHostSet\(PORT, hosts\.names\), \{\s*mode: hosts\.mode,\s*loopback: loopbackHostSet\(PORT\),/);
   // And hands each proxied request to the day-limited alert, sent to #pepper with its ntfy
-  // title, through the send that throws when neither got it (Ultron's 12-06 low 2 on §79).
+  // title, through the send that throws when neither got it (Ultron's 12-06 low 2 on §79),
+  // with a "not sent" line of its own for each kind and header (Ultron's 12-15 low 3 on §105).
   const code = src.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
-  assert.match(code, /loopback: loopbackHostSet\(PORT\),\s*onProxied: createTunnelAlert\(\{\s*send: async words => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.tunnel \}\)\s*\}\)\s*\}\);/);
+  assert.match(code, /loopback: loopbackHostSet\(PORT\),\s*onProxied: createTunnelAlert\(\{\s*send: async \(words, key\) => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.tunnel, logKey: `tunnel:\$\{key\}` \}\)\s*\}\)\s*\}\);/);
 });

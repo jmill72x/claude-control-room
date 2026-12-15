@@ -353,3 +353,123 @@ test('sendFeedAlert: the #pepper half alone, its refusal logged as sendAlert log
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(src, /sendPepper: message => sendFeedAlert\(\{ title: 'JarvisOS', message \}\),\s*sendNtfy: push => sendAckNtfy\(push, \{ label: 'chat' \}\)/);
 });
+
+// Ultron's 12-15 low 3 on §105: the alerts retried every 15 minutes said "not sent" at
+// every try. With a logKey the line is said once for that key until a send of it works;
+// without one (the verdicts, the notifier), every time, as before. Fails on 5c7ab1b.
+test('12-15 low 3: the "not sent" line is said once per alert key until a send of it works', async () => {
+  const lines = [];
+  const notSent = new Set();
+  const down = async () => ({ sent: false, reason: 'discord-post exited 3' });
+  const up = async () => ({ sent: true, reason: null });
+  const off = async () => ({ sent: false, reason: 'no topic configured' });
+  const base = { topic: null, title: 'JarvisOS', message: 'm', ntfy: off, logError: l => lines.push(l), notSent };
+  const LINE = 'push: the #pepper copy of an alert was not sent (discord-post exited 3: Discord or the network failed)';
+  for (let i = 0; i < 4; i++) await notify.sendAlert({ ...base, discord: down, logKey: 'tunnel:loopback:cf-ray' });
+  assert.deepEqual(lines, [LINE], 'once for the key');
+  await notify.sendAlert({ ...base, discord: down, logKey: 'card-watch-hold' });
+  assert.equal(lines.length, 2, 'another key has its own line');
+  // A send that works (either channel) ends it: the next failure is said again.
+  await notify.sendAlert({ ...base, ntfy: up, discord: down, logKey: 'tunnel:loopback:cf-ray' });
+  assert.equal(lines.length, 2, 'ntfy carried it; #pepper\'s miss was said already');
+  await notify.sendAlert({ ...base, discord: down, logKey: 'tunnel:loopback:cf-ray' });
+  assert.equal(lines.length, 3, 'said again after the send that worked');
+  await notify.sendAlert({ ...base, discord: up, logKey: 'card-watch-hold' });
+  await notify.sendAlert({ ...base, discord: down, logKey: 'card-watch-hold' });
+  assert.equal(lines.length, 4);
+  // sendFeedAlert alone: a #pepper post that works ends it too.
+  await sendFeedAlert({ title: 'x', message: 'm', discord: down, logError: l => lines.push(l), logKey: 'k', notSent });
+  await sendFeedAlert({ title: 'x', message: 'm', discord: down, logError: l => lines.push(l), logKey: 'k', notSent });
+  await sendFeedAlert({ title: 'x', message: 'm', discord: up, logError: l => lines.push(l), logKey: 'k', notSent });
+  await sendFeedAlert({ title: 'x', message: 'm', discord: down, logError: l => lines.push(l), logKey: 'k', notSent });
+  assert.equal(lines.length, 6);
+  // No key: every time, as before.
+  lines.length = 0;
+  for (let i = 0; i < 3; i++) await notify.sendAlert({ ...base, discord: down });
+  assert.equal(lines.length, 3);
+  // Bounded: past NOT_SENT_MAX keys a new key is said every time, and the set never grows past it.
+  const many = new Set();
+  lines.length = 0;
+  for (let i = 0; i < notify.NOT_SENT_MAX + 5; i++) await sendFeedAlert({ title: 'x', message: 'm', discord: down, logError: l => lines.push(l), logKey: `k${i}`, notSent: many });
+  assert.equal(many.size, notify.NOT_SENT_MAX);
+  await sendFeedAlert({ title: 'x', message: 'm', discord: down, logError: l => lines.push(l), logKey: `k${notify.NOT_SENT_MAX + 1}`, notSent: many });
+  assert.equal(lines.length, notify.NOT_SENT_MAX + 6);
+  assert.equal(notify.NOT_SENT_MAX, 64);
+});
+
+// Ultron's 12-15 low 3 on §105: with ntfy down, a #pepper post that Discord took but whose
+// answer never came (the poster's exit 3) threw ENOTSENT, so the alert was posted again
+// every 15 minutes. The poster's failure line says which case it was (mayHavePosted). Fails
+// on 5c7ab1b.
+test('12-15 low 3: a post that may have reached Discord counts as sent for the retried alerts, said in the log; one that surely did not still throws', async () => {
+  const line = (n, of, note) => `[discord] post to #pepper failed on message ${n} of ${of}: ${note}\n`;
+  const mayHavePosted = s => notify.mayHavePosted(s);
+  // The request was out and the answer never came: Discord may have it. Only these, by
+  // their exact names (Ultron's M1 on §106: the rule lists the maybe cases, not the others).
+  // `timeout` is what the mini's Python 3.9 names socket.timeout.
+  const reply = ['timeout', 'TimeoutError', 'ConnectionResetError', 'RemoteDisconnected', 'IncompleteRead', 'BadStatusLine', 'LineTooLong', 'SSLError'];
+  assert.deepEqual([...notify.REPLY_STAGE_ERRORS], reply);
+  for (const name of reply) assert.equal(mayHavePosted(line(1, 1, `network failure (${name})`)), true, name);
+  // A later message failing: the first ones went.
+  assert.equal(mayHavePosted(line(2, 3, 'network failure (URLError: gaierror)')), true);
+  assert.equal(mayHavePosted(line(10, 10, 'HTTP 400')), true);
+  // Everything else is retried: Discord refused it or failed (a 5xx usually posted
+  // nothing), the request never got out, a URLError note however it is worded, and
+  // http.client errors that come through bare before the request is out.
+  for (const note of ['HTTP 400', 'HTTP 401', 'HTTP 404', 'HTTP 429', 'HTTP 500', 'HTTP 502', 'HTTP 503', 'HTTP 302', 'network failure (URLError: gaierror)', 'network failure (URLError: timeout)', 'network failure (URLError: ConnectionRefusedError)', 'network failure (URLError)',
+    'connect failure (URLError: gaierror)', 'network failure (InvalidURL)', 'network failure (CannotSendRequest)', 'network failure (ValueError)', 'network failure (OSError)', 'network failure (HTTPException)', 'network failure (timeouts)', 'network failure (Timeout)', 'network failure (timeout) after a URLError', 'network failure (URLError: timeout) timeout', 'after a retry, network failure (timeout)']) assert.equal(mayHavePosted(line(1, 1, note)), false, note);
+  // A line not in that shape says nothing: read as nothing went (the retry, never a lost alert).
+  for (const s of ['', '[discord] not posted: x', 'Traceback (most recent call last):', null, undefined, 'failed on message one of 1: network failure (timeout)']) assert.equal(mayHavePosted(s), false, String(s));
+  // Other text around the line (a warning before it) does not hide it.
+  assert.equal(mayHavePosted(`warning: feed log not kept\n${line(1, 1, 'network failure (timeout)')}`), true);
+
+  // publishDiscord reads the poster's stderr through the runner's report, on exit 3 only.
+  const fakeRun = (code, stderr) => async (file, args, opts) => { opts.report?.(stderr); return code; };
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: fakeRun(3, line(1, 1, 'network failure (timeout)')) }), { sent: false, reason: 'discord-post exited 3', maybe: true });
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: fakeRun(3, line(1, 1, 'HTTP 503')) }), { sent: false, reason: 'discord-post exited 3' }, 'a 5xx is retried');
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: fakeRun(3, line(1, 1, 'network failure (URLError: gaierror)')) }), { sent: false, reason: 'discord-post exited 3' });
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: fakeRun(2, line(1, 1, 'network failure (timeout)')) }), { sent: false, reason: 'discord-post exited 2' }, 'exit 2 never posted');
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: fakeRun(0, '') }), { sent: true, reason: null });
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: async () => 3 }), { sent: false, reason: 'discord-post exited 3' }, 'a runner that reports nothing');
+
+  // sendAlertOrThrow: a maybe counts as sent, once said; a sure failure throws as before.
+  const lines = [];
+  const base = { topic: null, title: 'JarvisOS', message: 'm', ntfy: async () => ({ sent: false, reason: 'no topic configured' }), logError: l => lines.push(l), notSent: new Set(), logKey: 'tunnel:loopback:cf-ray' };
+  const maybe = await notify.sendAlertOrThrow({ ...base, discord: async () => ({ sent: false, reason: 'discord-post exited 3', maybe: true }) });
+  assert.equal(maybe.maybe, true);
+  assert.equal(maybe.sent, false);
+  assert.ok(lines.includes('push: an alert\'s #pepper copy may have posted (the poster failed after the request was out); it counts as sent, so it is not posted again'), lines.join('\n'));
+  await assert.rejects(notify.sendAlertOrThrow({ ...base, discord: async () => ({ sent: false, reason: 'discord-post exited 3' }) }), { code: 'ENOTSENT' });
+  await assert.rejects(notify.sendAlertOrThrow({ ...base, discord: async () => ({ sent: false, reason: 'discord-post exited 3', maybe: 'yes' }) }), { code: 'ENOTSENT' }, 'only true');
+  // Through a day-limited alert: told once, not again every 15 minutes.
+  const T0 = Date.parse('2026-12-15T09:00:00Z');
+  const clock = { t: T0 };
+  let posts = 0;
+  const { createTunnelAlert } = await import('../lib/tunnel-alert.mjs');
+  const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, send: async words => notify.sendAlertOrThrow({ ...base, message: words, discord: async () => { posts++; return { sent: false, reason: 'discord-post exited 3', maybe: true }; } }) });
+  for (let m = 0; m < 120; m += 5) { clock.t = T0 + m * 60e3; await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }); }
+  assert.equal(posts, 1);
+});
+
+test('12-15 low 3: the default runner hands the poster\'s stderr to `report`, and still settles with the exit code', async () => {
+  let said = null;
+  const code = await runPoster('/bin/sh', ['-c', 'echo "[discord] post to #pepper failed on message 1 of 1: network failure (timeout)" >&2; exit 3'], { input: 'x', report: s => { said = s; } });
+  assert.equal(code, 3);
+  assert.equal(said, '[discord] post to #pepper failed on message 1 of 1: network failure (timeout)\n');
+  // A report that throws never fails the run.
+  assert.equal(await runPoster('/usr/bin/true', [], { input: 'x', report: () => { throw new Error('x'); } }), 0);
+  // And publishDiscord through the real runner reads it.
+  const viaSh = (file, args, options) => runPoster('/bin/sh', ['-c', 'echo "[discord] post to #pepper failed on message 1 of 1: network failure (RemoteDisconnected)" >&2; exit 3'], options);
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: viaSh }), { sent: false, reason: 'discord-post exited 3', maybe: true });
+});
+
+// Ultron's M1 on §106: mayHavePosted reads the poster's own words, so they are pinned
+// here when the lead's repo is on this machine (read only; skipped elsewhere, as on a
+// clone of this public repo). Fails if jarvis/discord_post.py rewords any of them.
+const POSTER_SOURCE = join(homedir(), 'Projects', 'jarvis', 'jarvis', 'discord_post.py');
+const posterSource = await readFile(POSTER_SOURCE, 'utf8').catch(() => null);
+test('M1 (§106): the poster\'s failure line, its URLError note, its HTTP note and its bare-error note are still worded as mayHavePosted reads them', { skip: posterSource === null ? 'no jarvis checkout here' : false }, () => {
+  for (const words of ['failed on message %d of %d: %s', '"network failure (URLError', '"HTTP %d"', '"network failure (%s)" % type(err).__name__']) {
+    assert.ok(posterSource.includes(words), words);
+  }
+});

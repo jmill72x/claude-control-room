@@ -103,6 +103,21 @@ test('the words hold nothing from a request, and ntfy gets its own fixed title',
 
 test('server.mjs hands every TCP refusal to the day-limited alert, sent to #pepper with that ntfy title', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  // Through the send that throws when neither ntfy nor #pepper got it (Ultron's 12-06 low 2 on §79).
-  assert.match(src, /onIngestRefusal: createIngestRefusalAlert\(\{\s*routes: INGEST_ROUTES,\s*send: async words => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.ingestRefused \}\)/);
+  // Through the send that throws when neither ntfy nor #pepper got it (Ultron's 12-06 low 2
+  // on §79), with a "not sent" line of its own (Ultron's 12-15 low 3 on §105).
+  assert.match(src, /onIngestRefusal: createIngestRefusalAlert\(\{\s*routes: INGEST_ROUTES,\s*send: async words => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.ingestRefused, logKey: 'ingest-refusal' \}\)/);
+});
+
+// Ultron's 12-15 low 3 on §105: no cap on the 15-minute retries. Fails on 5c7ab1b.
+test('12-15 low 3: a refusal alert whose send keeps failing is tried five times 15 minutes apart, then a day on', async () => {
+  const T0 = Date.parse('2026-12-15T09:00:00Z');
+  const clock = { t: T0 };
+  const tries = [];
+  const alert = createIngestRefusalAlert({ routes: new Set(['/api/needs-you']), clock: () => clock.t, send: async () => { tries.push(clock.t - T0); throw Object.assign(new Error('x'), { code: 'ENOTSENT' }); } });
+  for (let m = 0; m <= 24 * 60 + 90; m++) {
+    clock.t = T0 + m * 60e3;
+    await alert({ route: '/api/needs-you', proxied: false }).catch(() => {});
+  }
+  const MIN = 60e3;
+  assert.deepEqual(tries, [0, 15, 30, 45, 60, 60 + 24 * 60, 60 + 24 * 60 + 15, 60 + 24 * 60 + 30].map(m => m * MIN));
 });

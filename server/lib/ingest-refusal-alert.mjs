@@ -13,6 +13,7 @@
 // caller and again here), and "through a proxy" (a header Tailscale Serve or another
 // proxy adds: lib/proxy-headers.mjs) says it came from the tailnet, not this machine.
 // No header value, address or body is ever in the words.
+import { createAlertSchedule } from './alert-retry.mjs';
 
 export const INGEST_REFUSAL_EVERY_MS = 24 * 60 * 60 * 1000;
 // After a send that failed, the next refusal is told again after this long, not a day
@@ -30,17 +31,19 @@ export function ingestRefusalWords(route, proxied) {
 // through sendAlertOrThrow, which throws when neither ntfy nor #pepper got it) is not
 // retried on every post: the next refusal after `retryMs` tries again. It rejects, and
 // the caller logs it (routes.mjs, noteIngestRefusal).
+// At most ALERT_RETRIES_PER_DAY retries in a row, then a day on (lib/alert-retry.mjs;
+// Ultron's 12-15 low 3 on §105).
 export function createIngestRefusalAlert({ send, routes, clock = () => Date.now(), everyMs = INGEST_REFUSAL_EVERY_MS, retryMs = INGEST_REFUSAL_RETRY_MS }) {
-  let nextAt = null;
+  const schedule = createAlertSchedule({ everyMs, retryMs });
   return async function onIngestRefusal({ route, proxied } = {}) {
     if (typeof route !== 'string' || !routes.has(route)) return { sent: false, reason: 'not an ingest route' };
     const now = clock();
-    if (nextAt !== null && now < nextAt) return { sent: false, reason: 'held' };
-    nextAt = now + everyMs;
+    if (schedule.wait('refusal', now) !== null) return { sent: false, reason: 'held' };
+    schedule.claim('refusal', now);
     try {
       await send(ingestRefusalWords(route, proxied === true));
     } catch (err) {
-      nextAt = now + retryMs;
+      schedule.failed('refusal', now);
       throw err;
     }
     return { sent: true };

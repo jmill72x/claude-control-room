@@ -71,7 +71,7 @@ test('the page\'s text: the message with no path, on one line, cut at the cap', 
   const broken = pageErrorText(new Error(`first\nsecond${String.fromCodePoint(0x202e)}third`));
   assert.ok(!broken.includes('\n') && !broken.includes(String.fromCodePoint(0x202e)), broken);
   assert.match(broken, /^first.U\+000A.second.U\+202E.third$/);
-  const long = pageErrorText(new Error('x'.repeat(5000)));
+  const long = pageErrorText(new Error('x'.repeat(3999) + ' ' + 'x'.repeat(1000)));
   assert.ok(long.startsWith('x'.repeat(PAGE_ERROR_MAX)) && !long.startsWith('x'.repeat(PAGE_ERROR_MAX + 1)), 'cut at the cap');
   assert.match(long, / 4700 more cut$/);
   // A path that begins inside the cap and ends past it is gone before the cut, never half shown.
@@ -230,25 +230,28 @@ test('12-06 low 1: a home too short to name an account adds no rule; the - spell
 // does (best of several samples), and the cut still says how many characters went.
 // Fails on 30e3779 (about 80 times).
 test('12-06 low 6: only the head of a huge error is cleaned and cut; the count still covers the whole', () => {
-  const big = `Command failed: /usr/bin/python3 ${HOME}/x ${'y'.repeat(1_000_000)}`;
-  const small = `Command failed: /usr/bin/python3 ${HOME}/x ${'y'.repeat(8000)}`;
+  // Words of four letters, so the head's end falls on a space (the 12-15 low 1 test below
+  // has a run across it).
+  const big = `Command failed: /usr/bin/python3 ${HOME}/x ${'yyy '.repeat(250_000)}`;
+  const small = `Command failed: /usr/bin/python3 ${HOME}/x ${'yyy '.repeat(2000)}`;
   const page = pageErrorText(new Error(big));
   assert.ok(page.startsWith(`Command failed: ${P} ${P} yyy`), page.slice(0, 60));
   const kept = [...page.split(' ⋯ ')[0]].length;
   // The cut counts what the page did not show: the cleaned head past the cap, and the rest as thrown.
-  const cleanedHead = withoutPaths(big.slice(0, CLEAN_MAX));
-  assert.match(page, new RegExp(` ⋯ ${[...cleanedHead].length - kept + big.length - CLEAN_MAX} more cut$`));
+  const { head } = headOf(big);
+  const cleanedHead = withoutPaths(head);
+  assert.match(page, new RegExp(` ⋯ ${[...cleanedHead].length - kept + big.length - head.length} more cut$`));
   assert.equal(kept, PAGE_ERROR_MAX);
-  // A surrogate pair across the head's end is never split.
+  // A surrogate pair across the head's end is never split (it goes with its run).
   const pair = String.fromCodePoint(0x1f600);
-  const split = 'a'.repeat(CLEAN_MAX - 1) + pair + 'b';
-  assert.deepEqual(headOf(split), { head: 'a'.repeat(CLEAN_MAX - 1), rest: 3 });
+  const split = 'a'.repeat(CLEAN_MAX - 2) + ' ' + pair + 'b';
+  assert.deepEqual(headOf(split), { head: 'a'.repeat(CLEAN_MAX - 2) + ' ', rest: 3 });
   assert.deepEqual(headOf('short'), { head: 'short', rest: 0 });
   // A short text over the cap: as before (300 shown, the rest counted).
-  assert.match(pageErrorText(new Error('x'.repeat(5000))), / 4700 more cut$/);
-  // A head that cleans to under the cap (one long path) still says the rest was cut.
-  const pathy = `/a/${'b'.repeat(CLEAN_MAX)} ${'z'.repeat(5000)}`;
-  assert.equal(pageErrorText(new Error(pathy)), `${P} ⋯ ${pathy.length - CLEAN_MAX} more cut`);
+  assert.match(pageErrorText(new Error('x '.repeat(2500))), / 4700 more cut$/);
+  // A head that cleans to under the cap (long paths) still says the rest was cut.
+  const pathy = `/a/${'b'.repeat(CLEAN_MAX / 2)} /c/${'d'.repeat(CLEAN_MAX)} ${'z'.repeat(5000)}`;
+  assert.equal(pageErrorText(new Error(pathy)), `${P}  ⋯ ${pathy.length - CLEAN_MAX / 2 - 4} more cut`);
   // The log line is cut from the head too, and says the whole was longer.
   const line = createHeldErrors()('crons', new Error(big), Date.parse('2026-12-15T12:00:00Z'));
   assert.ok([...line].length < HELD_LINE_MAX + 200, String(line.length));
@@ -266,4 +269,59 @@ test('12-06 low 6: only the head of a huge error is cleaned and cut; the count s
     }
     assert.ok(bestBig < bestSmall * 10, `${what}: ${(bestBig / reps).toFixed(3)} ms for 1 MB vs ${(bestSmall / reps).toFixed(3)} ms for 8 KB`);
   }
+});
+
+// Ultron's 12-15 low 1 on §105: a path across the head's end left its first part in the
+// head (`HD/Users/someo`), which no rule matched, since each needs the whole home name. The
+// head now ends at its last space or closing mark when anything is cut, and the unfinished
+// run is counted with the rest. Fails on 5c7ab1b.
+test('12-15 low 1: a path across the head\'s end goes whole into the cut, so no part of a home name is shown', () => {
+  const home = HOME; // invented: /Users/someone
+  for (const shape of [p => `/Volumes/Macintosh HD${p}/Projects/x`, p => `-C${p}/x`, p => p.replace(/\//g, '-') + '-Projects', p => `~${p.split('/').pop()}/x`]) {
+    const path = shape(home);
+    for (let into = 1; into < path.length; into++) {
+      // The cut falls `into` characters into the path.
+      const text = `${'x '.repeat(Math.ceil(CLEAN_MAX / 2))}`.slice(0, CLEAN_MAX - into) + path + ` ${'tail '.repeat(10)}`;
+      const { head, rest } = headOf(text);
+      assert.equal(head.length + rest, text.length);
+      const clean = withoutPaths(head, home);
+      assert.ok(!/so/.test(clean), `${path} cut ${into} in`);
+    }
+  }
+  // The head ends right after its last space or closing mark; a run is never split.
+  assert.deepEqual(headOf(`${'a'.repeat(CLEAN_MAX - 5)} /Us${'e'.repeat(10)}`), { head: `${'a'.repeat(CLEAN_MAX - 5)} `, rest: 13 });
+  assert.deepEqual(headOf(`${'a'.repeat(CLEAN_MAX - 5)}'/Us${'e'.repeat(10)}`), { head: `${'a'.repeat(CLEAN_MAX - 5)}'`, rest: 13 });
+  assert.deepEqual(headOf(`${'a'.repeat(CLEAN_MAX - 1)}) b`), { head: `${'a'.repeat(CLEAN_MAX - 1)})`, rest: 2 }, 'a closing mark at the end stays');
+  // One run longer than the head: nothing of it is cleaned or shown, all of it is counted.
+  assert.deepEqual(headOf('q'.repeat(CLEAN_MAX + 1)), { head: '', rest: CLEAN_MAX + 1 });
+  assert.equal(pageErrorText(new Error('q'.repeat(CLEAN_MAX + 1))), `⋯ ${CLEAN_MAX + 1} more cut`);
+  assert.equal(pageErrorText(''), '');
+  // This account's own home (built at run time: no name in the repo), through the page's text.
+  const own = homedir();
+  const name = own.split('/').filter(Boolean).pop() ?? '';
+  if (name.length >= 3) {
+    const text = 'x '.repeat(CLEAN_MAX).slice(0, CLEAN_MAX - (own.length - 1)) + `HD${own}/Projects ok`;
+    const page = pageErrorText(new Error(text));
+    assert.ok(!page.includes(name.slice(0, 2) + name.slice(2, name.length - 1)), 'the home name\'s first part is not on the page');
+    assert.match(page, / more cut$/);
+  }
+});
+
+// Ultron's L4 on §106: the service log is the owner's file and gets paths and all, so its
+// cut is a plain one at CLEAN_MAX (sliceOf), not headOf's run drop, which made an error of
+// one long run log as the count alone. Fails on 5c7ab1b (no sliceOf).
+test('L4 (§106): the log line is cut plainly at the head\'s length, never half a surrogate pair; a one-run error still logs its words', () => {
+  const sliceOf = t => pe.sliceOf(t);
+  const one = 'q'.repeat(CLEAN_MAX + 1000);
+  assert.deepEqual(sliceOf(one), { head: 'q'.repeat(CLEAN_MAX), rest: 1000 });
+  assert.deepEqual(sliceOf('short'), { head: 'short', rest: 0 });
+  // Exactly CLEAN_MAX is not cut, whatever its last unit.
+  const exact = 'a'.repeat(CLEAN_MAX - 1) + String.fromCharCode(0xd83d);
+  assert.deepEqual(sliceOf(exact), { head: exact, rest: 0 });
+  const pair = String.fromCodePoint(0x1f600);
+  assert.deepEqual(sliceOf('a'.repeat(CLEAN_MAX - 1) + pair + 'b'), { head: 'a'.repeat(CLEAN_MAX - 1), rest: 3 });
+  assert.deepEqual(sliceOf('a'.repeat(CLEAN_MAX - 2) + pair + 'b'), { head: 'a'.repeat(CLEAN_MAX - 2) + pair, rest: 1 });
+  const line = createHeldErrors()('crons', new Error(`${HOME}/x ${one}`), Date.parse('2026-12-15T12:00:00Z'));
+  assert.ok(line.includes('q'.repeat(100)), 'the run is in the log line');
+  assert.match(line, new RegExp(` ⋯ ${CLEAN_MAX - HELD_LINE_MAX + (HOME.length + 3 + one.length) - CLEAN_MAX} more cut$`));
 });

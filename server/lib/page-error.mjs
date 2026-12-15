@@ -81,8 +81,29 @@ export function withoutPaths(text, home = HOME) {
 // (never half a surrogate pair), and the rest is counted into the cut by its length, with
 // nothing read: a character outside the BMP past the head counts as two there. (Counting
 // code points meant reading every unit, which cost most of what the slice saved.)
+//
+// A run cut at CLEAN_MAX is dropped whole (Ultron's 12-15 low 1 on §105): a path that
+// straddles the cut could leave its first part in the head (`HD/Users/someo`, `-Users-so`,
+// `~so`), which no rule matches, since each needs the home folder's whole name. So when
+// anything is cut, the head ends at its last space or closing mark (RUN's stop
+// characters, the same that end a path for the rules above), and the unfinished run goes
+// into the count with the rest. A head with no such mark is dropped whole. That also never
+// leaves half a surrogate pair: a lone high surrogate is no stop character, so it goes
+// with its run.
 export const CLEAN_MAX = 4000;
+const STOP = /[\s'"`,;()<>[\]{}]/;
 export function headOf(text) {
+  if (text.length <= CLEAN_MAX) return { head: text, rest: 0 };
+  let end = CLEAN_MAX;
+  while (end > 0 && !STOP.test(text[end - 1])) end -= 1;
+  return { head: text.slice(0, end), rest: text.length - end };
+}
+
+// The service log's cut (Ultron's L4 on §106): the log is the owner's file and gets the
+// whole text, paths and all, so nothing there needs a run dropped, and dropping one only
+// loses words (a one-run error would log as the count alone). A plain cut at CLEAN_MAX,
+// never half a surrogate pair.
+export function sliceOf(text) {
   if (text.length <= CLEAN_MAX) return { head: text, rest: 0 };
   let end = CLEAN_MAX;
   const last = text.charCodeAt(end - 1);
@@ -96,6 +117,8 @@ export function headOf(text) {
 // (headOf); past CLEAN_MAX the count is of the text as thrown, paths and all.
 export function pageErrorText(error) {
   const { head, rest } = headOf(String(error?.message ?? error ?? ''));
+  // A head with nothing left (one run longer than CLEAN_MAX) is the count alone.
+  if (head === '') return rest > 0 ? `⋯ ${rest} more cut` : '';
   return oneLine(withoutPaths(head), PAGE_ERROR_MAX, rest);
 }
 
@@ -130,7 +153,7 @@ export function createHeldErrors({ sameMs = HELD_SAME_MS, perHour = HELD_PER_HOU
     const more = s.skipped > 0 ? ` (${s.skipped} more not shown in the last hour)` : '';
     s.text = whole; s.at = now; s.skipped = 0;
     s.lines.push(now);
-    const { head, rest } = headOf(whole);
+    const { head, rest } = sliceOf(whole);
     return `collector: ${oneLine(name, 40)} failed, and the page got its error without the paths; the whole of it: ${oneLine(head, HELD_LINE_MAX, rest)}${more}`;
   };
 }

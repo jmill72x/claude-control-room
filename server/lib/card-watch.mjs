@@ -79,6 +79,7 @@ import { constants } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { INTERRUPTED, isInterruption, OPEN_TOOL_NAME_MAX } from './parse-transcript.mjs';
 import { CARD_NEAR_MS, CARD_SKEW_MS } from './approval-wait.mjs';
+import { createAlertSchedule } from './alert-retry.mjs';
 
 const MIB = 1024 * 1024;
 export const WATCH_EVERY_MS = 2e3;
@@ -95,6 +96,11 @@ export const TRACK_OPEN_MAX = 200;
 export const DONE_MAX = 200;
 // A standing hold (a link or a special file) is told once it has been seen this long.
 export const HOLD_TELL_MS = 5 * 60e3;
+// The errors that make a folder that can't be looked at or listed a standing hold: each
+// lasts until someone changes the folder (its mode, an ACL, a link loop, a file where a
+// folder should be). Any other (EMFILE, ENFILE, EIO, and the like) passes by itself, so it
+// holds the cards for that look only and is never told (Ultron's 12-15 low 5 on §105).
+const STANDING_CODES = new Set(['EACCES', 'EPERM', 'ELOOP', 'ENOTDIR']);
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const AGENT_FILE = /^agent-[^/]+\.jsonl$/;
@@ -303,10 +309,12 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
           if (st === null || !st.isDirectory()) {
             plain = false;
             run.hold = true;
-            // Standing either way (Ultron's 12-06 low 4 on §79): a folder that can't be
-            // looked at (EACCES, ELOOP) holds every card just as long as a link does, and
-            // no pass ends it either.
-            run.standing = true;
+            // Standing (Ultron's 12-06 low 4 on §79): a link or a file, or a folder that
+            // can't be looked at for a reason that lasts (STANDING_CODES: EACCES and the
+            // like), holds every card just as long as a link does, and no pass ends it
+            // either. A passing error (EMFILE, EIO: Ultron's 12-15 low 5 on §105) is a
+            // plain hold, as it was before §105.
+            if (st !== null || STANDING_CODES.has(code)) run.standing = true;
             say(`link:${d}`, st === null
               ? `card-watch: a session folder of the lead's could not be looked at (${code}); open cards wait for the sessions pass`
               : 'card-watch: a session folder of the lead\'s is not a plain folder (a link or a file); open cards wait for the sessions pass');
@@ -316,7 +324,7 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
         if (!plain || !there) continue;
         let names = [];
         try { names = await fs.readdir(dir); } catch (err) {
-          if (err?.code !== 'ENOENT') { run.hold = true; run.standing = true; say(`dir:${dir}`, `card-watch: a subagents folder of the lead's could not be listed (${err?.code ?? 'error'}); open cards wait for the sessions pass`); }
+          if (err?.code !== 'ENOENT') { run.hold = true; if (STANDING_CODES.has(err?.code)) run.standing = true; say(`dir:${dir}`, `card-watch: a subagents folder of the lead's could not be listed (${err?.code ?? 'error'}); open cards wait for the sessions pass`); }
           continue;
         }
         const agents = names.filter(n => typeof n === 'string' && AGENT_FILE.test(n));
@@ -457,18 +465,22 @@ export function holdAlertWords(since, at) {
   const mins = Number.isFinite(since) && Number.isFinite(at) ? Math.min(99999, Math.max(0, Math.floor((at - since) / 60e3))) : 0;
   return `JarvisOS's fast close of approval cards is off, first seen ${mins} min ago: a link, a special file or a folder it may not read sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away, or letting it be read, ends this. Said at most once a day.`;
 }
+// At most ALERT_RETRIES_PER_DAY retries in a row, then a day on (lib/alert-retry.mjs;
+// Ultron's 12-15 low 3 on §105): a hold that stands while ntfy and #pepper are down is
+// still answered `retry` all that day, so the watch keeps it untold and asks again when
+// the day comes.
 export function createHoldAlert({ send, clock = () => Date.now(), everyMs = HOLD_ALERT_EVERY_MS, retryMs = HOLD_ALERT_RETRY_MS, log = console.error }) {
-  let nextAt = null, failedSaid = false, failedLast = false;
+  const schedule = createAlertSchedule({ everyMs, retryMs });
+  let failedSaid = false;
   return async function onHeld({ since, at } = {}) {
     const now = clock();
-    if (nextAt !== null && now < nextAt) return { sent: false, reason: failedLast ? 'retry' : 'held' };
-    nextAt = now + everyMs;
-    failedLast = false;
+    const wait = schedule.wait('hold', now);
+    if (wait !== null) return { sent: false, reason: wait };
+    schedule.claim('hold', now);
     try {
       await send(holdAlertWords(since, at));
     } catch (err) {
-      nextAt = now + retryMs;
-      failedLast = true;
+      schedule.failed('hold', now);
       if (!failedSaid) log(`card-watch: the alert for a standing hold failed (${err?.code ?? err?.name ?? 'error'}); the card-watch: lines are still logged`);
       failedSaid = true;
       return { sent: false, reason: 'failed' };

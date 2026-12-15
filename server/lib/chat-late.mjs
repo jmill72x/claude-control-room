@@ -98,8 +98,14 @@ export function zoneOf(at) {
 // as one clock. The zone makes it unambiguous for the lead, and the 12-hour clock is
 // the page's own (web lib/orbit/page.js clock: "written 12:10 PM" under the bubble), so
 // a time the lead quotes from the note matches what the owner sees.
+//
+// A moment past the range a Date holds (beyond ±8.64e15 ms, Ultron's 12-15 low 2 on §105)
+// is UNKNOWN_TIME, fixed words: Intl throws a RangeError for an invalid date, and a
+// throw here failed the whole lead line of a damaged record.
+export const UNKNOWN_TIME = 'an unknown time';
 export function when(at, ref = at) {
   const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return UNKNOWN_TIME;
   const r = new Date(ref);
   const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
   const hm = `${h}:${pad2(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'} ${zoneOf(at)}`;
@@ -143,10 +149,13 @@ export const lateNote = (composedAt, at) =>
 const LATE_NOTE_START = /^\[Written [^\]\n]{1,40}, delivered [^\]\n]{1,40}: [^\]\n]{1,20} late\. Read it as of when it was written\.\](?:\n\n|$)/;
 export const lateNoteStart = text => (typeof text === 'string' ? LATE_NOTE_START.exec(text)?.[0] ?? '' : '');
 
-// The composedAt of a stored message that arrived late, or null.
+// The composedAt of a stored message that arrived late, or null. The 2020 floor is
+// composedAtOf's (Ultron's 12-15 low 2 on §105): lateMeta only stores one past it, so an
+// earlier one is a damaged or hand-made record, and one below the range a Date holds
+// made when() throw for that record.
 export function lateComposedAt(m) {
   const c = m?.meta?.composedAt;
-  return Number.isSafeInteger(c) && Number.isSafeInteger(m?.at) && m.at - c > STALE_SEND_MS ? c : null;
+  return Number.isSafeInteger(c) && c >= FLOOR && Number.isSafeInteger(m?.at) && m.at - c > STALE_SEND_MS ? c : null;
 }
 
 // The two times the lead's copy of a stored message carries when it is handed over at
