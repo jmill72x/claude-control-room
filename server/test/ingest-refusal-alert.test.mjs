@@ -6,6 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createIngestRefusalAlert, ingestRefusalWords, INGEST_REFUSAL_EVERY_MS } from '../lib/ingest-refusal-alert.mjs';
+// Added on pepper/lows-1215, read through the namespace so the file loads on a server without it.
+import * as refusalAlert from '../lib/ingest-refusal-alert.mjs';
+const INGEST_REFUSAL_RETRY_MS = refusalAlert.INGEST_REFUSAL_RETRY_MS;
 import { INGEST_ROUTES } from '../routes.mjs';
 import { NTFY, isNtfyTitle } from '../lib/ntfy-note.mjs';
 
@@ -67,6 +70,25 @@ test('a send that fails still uses the day: a failing poster is not tried on eve
   assert.equal(tries, 1);
 });
 
+// Ultron's 12-06 low 2 on §79: a failed send used up the whole day. Fails on 30e3779.
+test('12-06 low 2: after a send that failed, the next refusal 15 minutes on tries again; one that works uses the day', async () => {
+  const clock = { t: 0 };
+  let tries = 0, fail = true;
+  const alert = createIngestRefusalAlert({ routes: INGEST_ROUTES, clock: () => clock.t, send: async () => { tries++; if (fail) throw new Error('not sent'); } });
+  await assert.rejects(alert({ route: '/api/ingest/needs-you' }), /not sent/);
+  clock.t = 15 * 60e3 - 1;
+  assert.deepEqual(await alert({ route: '/api/ingest/needs-you' }), { sent: false, reason: 'held' });
+  clock.t += 1;
+  await assert.rejects(alert({ route: '/api/ingest/needs-you' }), /not sent/, 'tried again at 15 minutes');
+  fail = false;
+  clock.t += 15 * 60e3;
+  assert.deepEqual(await alert({ route: '/api/ingest/needs-you' }), { sent: true });
+  clock.t += 23 * 60 * 60e3;
+  assert.deepEqual(await alert({ route: '/api/ingest/needs-you' }), { sent: false, reason: 'held' }, 'a sent one holds the day');
+  assert.equal(tries, 3);
+  assert.equal(INGEST_REFUSAL_RETRY_MS, 15 * 60e3);
+});
+
 test('the words hold nothing from a request, and ntfy gets its own fixed title', () => {
   for (const route of INGEST_ROUTES) {
     for (const proxied of [true, false]) {
@@ -81,5 +103,6 @@ test('the words hold nothing from a request, and ntfy gets its own fixed title',
 
 test('server.mjs hands every TCP refusal to the day-limited alert, sent to #pepper with that ntfy title', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(src, /onIngestRefusal: createIngestRefusalAlert\(\{\s*routes: INGEST_ROUTES,\s*send: async words => sendAlert\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.ingestRefused \}\)/);
+  // Through the send that throws when neither ntfy nor #pepper got it (Ultron's 12-06 low 2 on §79).
+  assert.match(src, /onIngestRefusal: createIngestRefusalAlert\(\{\s*routes: INGEST_ROUTES,\s*send: async words => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.ingestRefused \}\)/);
 });

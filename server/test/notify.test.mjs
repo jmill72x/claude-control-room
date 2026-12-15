@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { getTopic, publish, publishDiscord, runPoster, sendAlert, sendFeedAlert, sendAckPepper, sendAckNtfy, entryAlert, DISCORD_POSTER } from '../notify.mjs';
+import * as notify from '../notify.mjs';
 import { NTFY, NTFY_FALLBACK } from '../lib/ntfy-note.mjs';
 
 // No test here may touch the real network or the real Keychain — `run` and
@@ -279,6 +280,21 @@ test('sendAlert: ntfy gets only the ntfy title and the priority, never the messa
   await sendAlert({ topic: 't', title: 'JarvisOS', message: 'Jarvis is not running. paste cd ~/Projects && x', ntfyTitle: NTFY.leadDown, ntfy, discord: async () => ({ sent: true }) });
   await sendAlert({ topic: 't', title: 'JarvisOS', message: 'https://example.com', ntfy, discord: async () => ({ sent: true }) });
   assert.deepEqual(bodies, ['Jarvis down: details are in JarvisOS.', `${NTFY_FALLBACK}: details are in JarvisOS.`]);
+});
+
+// Ultron's 12-06 low 2 on §79: sendAlert answers sent:false when both channels fail and
+// never throws, and the day-limited alerts counted anything that did not throw as sent.
+// Fails on 30e3779 (no sendAlertOrThrow).
+test('12-06 low 2: sendAlertOrThrow answers as sendAlert when either channel got it, and throws ENOTSENT in fixed words when neither did', async () => {
+  const sendAlertOrThrow = notify.sendAlertOrThrow;
+  assert.equal(typeof sendAlertOrThrow, 'function');
+  const base = { topic: 't', title: 'JarvisOS', message: 'm', ntfyTitle: NTFY.tunnel, logError: () => {} };
+  const up = async () => ({ sent: true }), down = async () => ({ sent: false, reason: 'network' });
+  assert.equal((await sendAlertOrThrow({ ...base, ntfy: up, discord: down })).sent, true);
+  assert.equal((await sendAlertOrThrow({ ...base, ntfy: down, discord: up })).sent, true);
+  await assert.rejects(sendAlertOrThrow({ ...base, ntfy: down, discord: down }), err => err.code === 'ENOTSENT' && err.message === 'the alert reached neither ntfy nor the Discord feed');
+  // No topic (ntfy's normal state elsewhere) and no poster: not sent, so it throws.
+  await assert.rejects(sendAlertOrThrow({ ...base, topic: null, ntfy: async () => ({ sent: false, reason: 'no topic configured' }), discord: down }), { code: 'ENOTSENT' });
 });
 
 test('entryAlert hands each entry\'s ntfy title on, and nothing for one that has none', async () => {

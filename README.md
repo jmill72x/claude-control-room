@@ -554,7 +554,9 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   a forged date can't keep a run "live" (the same rule holds, since board d057ed73,
   2026-12-06, for the three other readers of those times in the pass: a thread's newest
   request, which closes cards and ends permission waits, a subagent's stop, and which of
-  a thread's two files wrote last); past the 20-row cap the lead's session's runs
+  a thread's two files wrote last; and since 2026-12-15, Ultron's 12-06 low 5, for the
+  usage panels' totals and recent sessions, `lib/aggregate.mjs`, and a transcript's
+  `lastTs`, which dates the projects panel's "edited", never past now); past the 20-row cap the lead's session's runs
   and the roster's come before another session's helpers; and the panel lists every
   session's live subagents, wider than Latest runs, on purpose.
   Top-level sessions (the lead's own, `/usage` polls, other terminals) are not
@@ -751,8 +753,15 @@ path under the owner's home on a page every tailnet device can load. So the cach
 every failure's text cleaned (`server/lib/page-error.mjs`, called from `cache.mjs`'s
 `fail`, the one place every collector's error passes): anything that reads as a path
 becomes `(a path)` (a `file://` URL, a quoted run that starts `~/`, `./`, `../`, or `/`
-with a second `/` in it, and a bare run of two or more `/segment`s), on one line, cut at
-300 characters. The words around it stay (`ENOENT: no such file or directory, open (a
+with a second `/` in it, and a bare run of two or more `/segment`s, glued to a `:` or
+not), on one line, cut at 300 characters. After those patterns, the owner's home folder
+is taken out by value wherever it stands, with the rest of its run: the folder itself
+(any case), its `-` spelling (a transcript folder's `-Users-<name>-Projects`) and `~<name>`
+(since 2026-12-15, Ultron's 12-06 low 1: `-C/Users/…`, `//Users/…` and the tail of a
+path with a space passed whole). Only the first 4,000 characters of an error are cleaned
+and cut, for the page and for the log line alike; the rest is counted into the cut
+("⋯ N more cut", in UTF-16 units past that point), so a 1 MB error costs what a short
+one does (Ultron's 12-06 low 6). The words around it stay (`ENOENT: no such file or directory, open (a
 path)`), and so does what is no path: another URL's path, a date, the CLI's own `/usage`.
 The sessions collector's own error is fixed words now (`no transcript root is readable (2
 tried; the service log names them)`). The whole text goes to the service log instead,
@@ -958,7 +967,8 @@ first config edit after that. The one `config:` line a start logs until then is 
 A post to an ingest route on the TCP port now also raises one alert a day at most
 (`server/lib/ingest-refusal-alert.mjs`, board 01c73164, Ultron's L1): #pepper gets fixed
 words naming the route and whether it came through a proxy, ntfy the title "Ingest post
-refused". Every ingest post belongs on the socket, so such a post means a hook or script
+refused". One that reached neither is tried again at the next refusal 15 minutes or more
+on (since 2026-12-15, `sendAlertOrThrow`). Every ingest post belongs on the socket, so such a post means a hook or script
 points at the old place, and what it carries (a Needs-you wait, a PermissionDenied block)
 is lost until it is moved. One way that happens: restoring a `~/.claude/settings.json`
 backup from before 2026-11-12, whose hooks still post to the port. A post through a proxy
@@ -2721,12 +2731,16 @@ mark (Esc at the prompt, or the run stopped).
   and that is no plain file, whatever its age (board 237a2e15, Ultron's 11-27 L3: a
   linked folder was listed from wherever it pointed, and such a transcript was passed
   over without a word). That kind of hold stands for as long as the link is there, where
-  the others end at the next sessions pass, so it is told (board d057ed73, 2026-12-06):
+  the others end at the next sessions pass, and so does a session or `subagents` folder
+  that can't be looked at or listed (EACCES and the like, any error but ENOENT; since
+  2026-12-15, Ultron's 12-06 low 4), so it is told (board d057ed73, 2026-12-06):
   seen at two looks five minutes or more apart with no look between that found it gone,
-  it is one alert, at most one a day (#pepper the fixed words, `The Control Room's fast
-  close of approval cards is off, first seen N min ago: a link or a special file sits
-  where one of the lead's session folders or transcripts should be …`; ntfy `Approval
-  cards closing slowly`, low priority). A look happens only while a card is open, so "first
+  it is one alert, at most one a day (#pepper the fixed words, `JarvisOS's fast
+  close of approval cards is off, first seen N min ago: a link, a special file or a folder
+  it may not read sits where one of the lead's session folders or transcripts should be …`;
+  ntfy `Approval cards closing slowly`, low priority). An alert that reached neither ntfy
+  nor #pepper leaves the hold untold, so a later look asks again, and the send is tried
+  again 15 minutes on (since 2026-12-15, Ultron's 12-06 low 2). A look happens only while a card is open, so "first
   seen" is the first look that saw it. Cards still close at the minute pass meanwhile.
   With no answered call of the card's tool seen
   in its window, it says nothing; that is the case for a card relayed long after its call
@@ -5872,7 +5886,13 @@ with `"log"`, the line and the page. Funnel is off here and should stay off; thi
 what answers if that ever changes. **And both are told, not only logged**: the first
 such request of a day is one alert (`server/lib/tunnel-alert.mjs`: #pepper the fixed
 words with the header's name, never its value, a `Host` or an address; ntfy `Proxied
-request on the local port`), one a day for a tunnel's and one for Funnel's. The proxy
+request on the local port`), one a day for each header and one for Funnel's (at most 28;
+since 2026-12-15, Ultron's 12-06 low 3: a day kept for the kind alone let a harmless
+`X-Forwarded-For`, such as the go-live check's, silence a real tunnel's `CF-Ray` that
+day). An alert that reached neither ntfy nor #pepper is tried again for its header 15
+minutes on, not the next day (`sendAlertOrThrow` in `notify.mjs`: `sendAlert` answers
+`sent: false` rather than throwing, which this alert, the standing-hold alert and the
+ingest refusal alert read as sent; Ultron's 12-06 low 2). The proxy
 lines no longer share the unlisted Hosts' 20-line cap, which 20 made-up Hosts could use
 up before a tunnel's first request: they are keyed by a header's name, so the list is
 their bound. Any client can set any header, so the words say what was seen and what it

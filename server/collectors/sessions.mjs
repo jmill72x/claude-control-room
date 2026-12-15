@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { TRANSCRIPT_ROOTS, parseTranscriptFile, dropCopiedRequests } from '../lib/parse-transcript.mjs';
 import { parseCoworkSession } from '../lib/cowork.mjs';
-import { MISSED_RECENT_MS } from '../lib/live-agents.mjs';
+import { MISSED_RECENT_MS, FUTURE_MAX_MS } from '../lib/live-agents.mjs';
 
 // `failures` collects every directory we could not list. Swallowing these
 // silently is what let an unreadable tree look like an empty one: stat()
@@ -256,9 +256,15 @@ export async function collectSessions({
   // with the parent's launching line) counts once, so this runs over every
   // file read, not per file. lastTs comes after it, from the records kept, and
   // a file left with no request of its own drops out as an empty one does.
+  // lastTs is a time the file was written, so a record dated further ahead than
+  // FUTURE_MAX_MS is not taken and one within it is now (Ultron's 12-06 low 5 on §79):
+  // a single line dated next year made its project "edited" in the future, first on
+  // the list, for as long as it stood ahead of the clock. The records stay as read;
+  // each reader drops the far-ahead ones itself (lib/agent-work.mjs, lib/aggregate.mjs).
+  const until = now + FUTURE_MAX_MS;
   const counted = dropCopiedRequests(transcripts)
     .filter(t => t.records.length > 0)
-    .map(t => ({ ...t, lastTs: t.records.reduce((max, r) => Math.max(max, r.ts), -Infinity) }));
+    .map(t => ({ ...t, lastTs: Math.min(now, t.records.reduce((max, r) => (r.ts <= until ? Math.max(max, r.ts) : max), -Infinity)) }));
   // A partially-read set understates every total, so say so rather than
   // presenting the remainder as complete.
   return { transcripts: counted, coworkSessions, unavailableRoots, unreadablePaths, unreadableRecentPaths: unreadablePaths.filter(p => recentMissed.has(p)), sessionNames, closedSessions };

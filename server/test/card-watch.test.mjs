@@ -1158,7 +1158,7 @@ test('server.mjs: the watch is made with the chat store, reads on from the pass\
   assert.match(passSrc, /answeredElsewhere\?\.pass\(\{ threads: threadsNow, sessions: leadSessions, stopped: ended, readAt, written: new Map\(leadFilesNow\.map\(s => \[s\.sessionId, s\.writtenAt\]\)\) \}\)/);
   assert.ok(passSrc.indexOf('leadFilesNow = leadFiles(') < passSrc.indexOf('answeredElsewhere?.pass('), 'found before the pass is told');
   // And a hold that stands goes to the day-limited alert, #pepper the words and ntfy its fixed title (board d057ed73, L6).
-  assert.match(src, /createCardWatch\(\{\n {4}store: chatStore,\n {4}leads: \(\) => leadFilesNow,\n {4}seedFor: path => seedOf\(transcriptCache\.get\(path\)\),\n {4}known: path => transcriptCache\.has\(path\),\n {4}closeAnswered: ids => answeredElsewhere\.closeAnswered\(ids\),\n {4}onHeld: createHoldAlert\(\{ send: async words => sendAlert\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.cardWatch, priority: 'low' \}\) \}\)\n {2}\}\)\.start\(\);/);
+  assert.match(src, /createCardWatch\(\{\n {4}store: chatStore,\n {4}leads: \(\) => leadFilesNow,\n {4}seedFor: path => seedOf\(transcriptCache\.get\(path\)\),\n {4}known: path => transcriptCache\.has\(path\),\n {4}closeAnswered: ids => answeredElsewhere\.closeAnswered\(ids\),\n {4}onHeld: createHoldAlert\(\{ send: async words => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.cardWatch, priority: 'low' \}\) \}\)\n {2}\}\)\.start\(\);/);
   assert.ok(src.indexOf('createCardWatch({') > src.indexOf('answeredElsewhere = createAnsweredElsewhere('), 'after answered-elsewhere is made');
 });
 
@@ -1463,7 +1463,7 @@ test('L6: each standing kind is told (a folder that is a link or a file, a trans
       assert.deepEqual(told, [{ since: t0, at: t0 + HOLD_TELL_MS }], name);
     } finally { await s.clean(); }
   }
-  // Holds that end by themselves, or that are an error and no link: held, never told.
+  // A hold that ends by itself: held, never told.
   const s = await setup();
   try {
     await s.begin();
@@ -1475,14 +1475,77 @@ test('L6: each standing kind is told (a folder that is a link or a file, a trans
     await watch.tick();
     assert.match(s.logs.join('\n'), /card-watch: a session the sessions pass has not read yet wrote since the channel's hello/);
     assert.deepEqual([told, watch.held()], [[], null]);
-    // A session folder that can't be looked at.
+  } finally { await s.clean(); }
+});
+
+// Ultron's 12-06 low 4 on §79: a session or subagents folder that answers EACCES (or any
+// error but ENOENT) holds every card as long as a link does, and no pass ends it, but it
+// was one log line and never told. Fails on 30e3779.
+test('12-06 low 4: a session folder that can\'t be looked at, or a subagents folder that can\'t be listed, is told like a link; one that is not there holds nothing', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
     const base = join(s.proj, LEAD);
-    const denied = heldWatch(s, { fs: { open, readdir, lstat: async p => { if (p === base) throw Object.assign(new Error('x'), { code: 'EACCES' }); return lstat(p); } } });
-    await denied.watch.tick();
+    const sub = join(base, 'subagents');
+    for (const [name, fs, line] of [
+      ['lstat EACCES', { open, readdir, lstat: async p => { if (p === base) throw Object.assign(new Error('x'), { code: 'EACCES' }); return lstat(p); } }, 'card-watch: a session folder of the lead\'s could not be looked at (EACCES); open cards wait for the sessions pass'],
+      ['lstat ELOOP on subagents', { open, readdir, lstat: async p => { if (p === sub) throw Object.assign(new Error('x'), { code: 'ELOOP' }); return lstat(p); } }, 'card-watch: a session folder of the lead\'s could not be looked at (ELOOP); open cards wait for the sessions pass'],
+      ['readdir EACCES', { open, lstat, readdir: async p => { if (p === sub) throw Object.assign(new Error('x'), { code: 'EACCES' }); return readdir(p); } }, 'card-watch: a subagents folder of the lead\'s could not be listed (EACCES); open cards wait for the sessions pass']
+    ]) {
+      s.logs.length = 0;
+      const denied = heldWatch(s, { fs });
+      const t0 = s.clock.t;
+      await denied.watch.tick();
+      assert.deepEqual(denied.watch.held(), { since: t0, told: false }, name);
+      s.clock.t = t0 + HOLD_TELL_MS;
+      await denied.watch.tick();
+      assert.ok(s.logs.includes(line), `${name}: ${s.logs.join('\n')}`);
+      assert.deepEqual(denied.told, [{ since: t0, at: t0 + HOLD_TELL_MS }], name);
+    }
+    // ENOENT on the subagents folder is no subagents: nothing held.
+    const none = heldWatch(s, { fs: { open, lstat, readdir: async p => { if (p === sub) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return readdir(p); } } });
+    await none.watch.tick();
     s.clock.t += 30 * MIN;
-    await denied.watch.tick();
-    assert.ok(s.logs.includes('card-watch: a session folder of the lead\'s could not be looked at (EACCES); open cards wait for the sessions pass'));
-    assert.deepEqual([denied.told, denied.watch.held()], [[], null]);
+    await none.watch.tick();
+    assert.deepEqual([none.told, none.watch.held()], [[], null]);
+  } finally { await s.clean(); }
+});
+
+// Ultron's 12-06 low 2 on §79: an alert that could not go out left the hold told for the
+// rest of the spell, so a standing hold seen while the network was down was told by nobody.
+// Now `failed` and `retry` leave it untold, the next look asks again, and createHoldAlert
+// tries the send again 15 minutes on. Fails on 30e3779.
+test('12-06 low 2: a hold whose alert failed is asked about again at later looks, and sent when the retry comes; one sent or held for the day stays told', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    await mkdir(join(s.proj, 'odd.jsonl'));
+    let fail = true;
+    const sent = [];
+    const alert = createHoldAlert({ clock: () => s.clock.t, log: () => {}, send: async words => { if (fail) throw Object.assign(new Error('x'), { code: 'ENOTSENT' }); sent.push(words); } });
+    const answers = [];
+    const { watch } = heldWatch(s, { onHeld: async what => { const r = await alert(what); answers.push(r.reason ?? 'sent'); return r; }, holdTellMs: 0 });
+    const settle = () => new Promise(r => setImmediate(r));
+    await watch.tick(); await settle();
+    assert.deepEqual(answers, ['failed']);
+    assert.equal(watch.held().told, false, 'not told: it could not go out');
+    s.clock.t += 2e3;
+    await watch.tick(); await settle();
+    assert.deepEqual(answers, ['failed', 'retry'], 'asked again, inside the retry wait');
+    assert.equal(watch.held().told, false);
+    fail = false;
+    s.clock.t += 15 * MIN;
+    await watch.tick(); await settle();
+    assert.deepEqual(answers, ['failed', 'retry', 'sent']);
+    assert.equal(sent.length, 1);
+    assert.equal(watch.held().told, true);
+    s.clock.t += 2e3;
+    await watch.tick(); await settle();
+    assert.equal(answers.length, 3, 'told: not asked again this spell');
+    // A listener's `held` (the day's alert already went) counts as told.
+    const day = heldWatch(s, { onHeld: async () => ({ sent: false, reason: 'held' }), holdTellMs: 0 });
+    await day.watch.tick(); await settle();
+    assert.equal(day.watch.held().told, true);
   } finally { await s.clean(); }
 });
 
@@ -1510,7 +1573,7 @@ test('L6: the alert is fixed words with whole minutes, one a day; a send that fa
   let fail = false;
   const alert = createHoldAlert({ clock: () => clock.t, log: l => logged.push(l), send: async words => { if (fail) throw Object.assign(new Error('poster down /home/someone/x'), { code: 'EPIPE' }); sent.push(words); } });
   assert.deepEqual(await alert({ since: T - 5 * MIN - 30e3, at: T }), { sent: true });
-  assert.equal(sent[0], "JarvisOS's fast close of approval cards is off, first seen 5 min ago: a link or a special file sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away ends this. Said at most once a day.");
+  assert.equal(sent[0], "JarvisOS's fast close of approval cards is off, first seen 5 min ago: a link, a special file or a folder it may not read sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away, or letting it be read, ends this. Said at most once a day.");
   assert.equal(sent[0], holdAlertWords(T - 5 * MIN - 30e3, T));
   clock.t = T + HOLD_ALERT_EVERY_MS - 1;
   assert.deepEqual(await alert({ since: T, at: clock.t }), { sent: false, reason: 'held' });
@@ -1526,9 +1589,10 @@ test('L6: the alert is fixed words with whole minutes, one a day; a send that fa
   clock.t += HOLD_ALERT_EVERY_MS;
   assert.deepEqual(await alert({ since: T, at: clock.t }), { sent: false, reason: 'failed' });
   clock.t += 1000;
-  assert.deepEqual(await alert({ since: T, at: clock.t }), { sent: false, reason: 'held' });
+  // Inside the retry wait after a failure (12-06 low 2): `retry`, so the watch asks again later.
+  assert.deepEqual(await alert({ since: T, at: clock.t }), { sent: false, reason: 'retry' });
   assert.deepEqual(logged, ['card-watch: the alert for a standing hold failed (EPIPE); the card-watch: lines are still logged']);
-  assert.deepEqual(await alert(), { sent: false, reason: 'held' });
+  assert.deepEqual(await alert(), { sent: false, reason: 'retry' });
   assert.ok(!/[<>`$]|https?:|@|\//.test(sent[0]), 'no path, link or address');
   assert.equal(NTFY.cardWatch, 'Approval cards closing slowly');
   assert.ok(isNtfyTitle(NTFY.cardWatch));

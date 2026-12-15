@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { pathId } from './path-id.mjs';
+import { FUTURE_MAX_MS } from './agent-work.mjs';
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
@@ -36,10 +37,15 @@ function whenLabel(ts, now) {
 
 export function aggregate(sessions, now = Date.now(), opts = {}) {
   const cutoff = now - (opts.windowMs ?? WEEK);
+  // A request dated further ahead than FUTURE_MAX_MS is no request here, as on the agents'
+  // panel (lib/agent-work.mjs) and the live list (Ultron's 12-06 low 5 on §79): one such
+  // line counted its tokens, set a session's "when" and model, and put it first among the
+  // recent sessions for as long as it stood ahead of the clock.
+  const until = now + FUTURE_MAX_MS;
 
   const live = sessions.map(s => ({
     ...s,
-    records: s.records.filter(r => r.ts >= cutoff)
+    records: s.records.filter(r => r.ts >= cutoff && r.ts <= until)
   })).filter(s => s.records.length > 0);
 
   const grandTotal = live.reduce((sum, s) => sum + s.records.reduce((a, r) => a + r.tokens, 0), 0);

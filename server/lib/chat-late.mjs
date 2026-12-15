@@ -132,7 +132,15 @@ export const lateNote = (composedAt, at) =>
 // shape, not rebuilt from times: the catch-up gets the lead-form text only. Text the owner
 // typed in this shape (a late note pasted back) already starts with "[Written ", so the
 // left-out note going after it changes nothing the lead reads.
-const LATE_NOTE_START = /^\[Written [^\]\n]*, delivered [^\]\n]*: [^\]\n]* late\. Read it as of when it was written\.\](?:\n\n|$)/;
+//
+// Each field has a bound (Ultron's L1 on §104, board d057ed73, 2026-12-15): with three
+// open `[^\]\n]*` runs, text the owner typed as "[Written " and then many ", delivered "
+// and many ": " with no "]" could be split three ways at every place, about 1 s of
+// backtracking for 7,250 characters, on every catch-up while it waited. A time lateNote
+// writes is at most about 25 characters ("Nov 19 12:25 PM GMT+13:45", the widest zone
+// name `when` gets from Intl), and a lateness at most about 10 ("26 days", "23 h 59 min",
+// "7300 days"), so 40 and 20 leave room and keep the work under 40 x 40 x 20 tries.
+const LATE_NOTE_START = /^\[Written [^\]\n]{1,40}, delivered [^\]\n]{1,40}: [^\]\n]{1,20} late\. Read it as of when it was written\.\](?:\n\n|$)/;
 export const lateNoteStart = text => (typeof text === 'string' ? LATE_NOTE_START.exec(text)?.[0] ?? '' : '');
 
 // The composedAt of a stored message that arrived late, or null.
@@ -160,9 +168,11 @@ export function lateComposedAt(m) {
 //   `composedAt` says was written more than 5 minutes before `at`.
 //
 // So `at` (the tag's `ts`) is when the message reached the server, except on a line
-// handed over more than 5 minutes after that, where it is when the line went: either way
-// within 5 minutes of when the lead was handed it, which is what the channel's
-// instruction calls ts ("when it arrived"). The page and the store keep `m.at` unchanged.
+// handed over more than 5 minutes after that, or more than 5 minutes after its Send tap
+// (below), where it is when the line went: either way within 5 minutes of when the lead
+// was handed it, which is what the channel's instruction calls ts ("when it arrived").
+// The page and the store keep `m.at` unchanged. (Ultron's L2 on §104: this said only
+// "after that", from before the tap was kept.)
 //
 // Measured from the Send tap when it is known (Ultron's L2 on §102, board 52301e7b): a
 // message stored on time carries `meta.tappedAt` (sendMeta), and one handed over more
@@ -183,11 +193,14 @@ export function leadTimes(m, sentAt = m?.at) {
 }
 
 // When the owner tapped Send on a stored message, as well as the server knows: the meta's
-// tappedAt (a time in ms, not after the arrival), else a late send's composedAt, else the
-// arrival itself. `m.at` must be a time in ms.
+// tappedAt (a time in ms from 2020 on, not after the arrival), else a late send's
+// composedAt, else the arrival itself. `m.at` must be a time in ms. The 2020 floor is
+// composedAtOf's and badTime's (Ultron's L3 on §104): sendMeta only ever stores a time
+// past it, so a tappedAt before it is a damaged or hand-made record, and taking it would
+// mark the message late by decades.
 export function tappedAtOf(m) {
   const t = m?.meta?.tappedAt;
-  if (Number.isSafeInteger(t) && t <= m.at) return t;
+  if (Number.isSafeInteger(t) && t >= FLOOR && t <= m.at) return t;
   return lateComposedAt(m) ?? m.at;
 }
 

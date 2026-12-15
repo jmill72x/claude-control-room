@@ -3,10 +3,16 @@
 // path and name here is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tmpdir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
+import * as pe from '../lib/page-error.mjs';
 import { withoutPaths, pageErrorText, logErrorText, createHeldErrors, PATH_WORDS, PAGE_ERROR_MAX, HELD_SAME_MS, HELD_PER_HOUR, HELD_LINE_MAX } from '../lib/page-error.mjs';
+// Added on pepper/lows-1215, read through the namespace so the file loads (and fails by
+// test) on a server without them.
+const homeRules = h => pe.homeRules(h);
+const headOf = t => pe.headOf(t);
+const CLEAN_MAX = pe.CLEAN_MAX ?? 4000;
 import { createCache } from '../cache.mjs';
 import { createRegistry } from '../collectors/registry.mjs';
 import { collectSessions } from '../collectors/sessions.mjs';
@@ -173,4 +179,91 @@ test('server.mjs makes its registry and its cache the plain way, so every collec
   assert.match(src, /^const registry = createRegistry\(cache\);$/m);
   const reg = await readFile(new URL('../collectors/registry.mjs', import.meta.url), 'utf8');
   assert.match(reg, /cache\.fail\(name, err\);\s*const line = held\(name, err, clock\(\)\);\s*if \(line !== null\) log\(line\);/);
+});
+
+// ---- Ultron's 12-06 lows on §79 (board d057ed73) ----
+
+// Low 1: a path glued to what is before it passed whole. `:` left the bare rule's
+// lookbehind; the rest are caught by value (the home folder, its `-` spelling, `~name`).
+// Fails on 30e3779.
+test('12-06 low 1: a path glued to a colon, a flag, a slash, dots or a word goes; the home folder goes by value wherever it stands; URLs stay', () => {
+  const cases = [
+    [`host:${HOME}/x`, `host:${P}`],
+    [`file:${HOME}/x`, `file:${P}`],
+    [`could not open directory:${HOME}/x/y`, `could not open directory:${P}`],
+    ['could not open directory:/private/var/x', `could not open directory:${P}`], // no home in it: the bare rule's own
+    [`git -C${HOME}/Projects/x status`, `git -C${P} status`],
+    [`/${HOME}/x`, `/${P}`],
+    [`...${HOME}/x`, `...${P}`],
+    ['~someone/x/y', P],
+    ['under ~someone', `under ${P}`],
+    [`/Volumes/Macintosh HD${HOME}/x`, `${P} HD${P}`],
+    ['read -Users-someone-Projects/abc.jsonl', `read ${P}`],
+    [`a word${HOME}/x`, `a word${P}`],
+    [`-C${HOME.toUpperCase()}/X`, `-C${P}`] // the disk is not case-sensitive, so the rule isn't
+  ];
+  for (const [text, want] of cases) {
+    assert.equal(withoutPaths(text, HOME), want, text);
+    assert.ok(!withoutPaths(text, HOME).toLowerCase().includes('someone'), text);
+  }
+  // What names no one stays: URLs (a `/` after `/` or a digit), a port and a path, another
+  // account's `~name`, and the colon cases that are no path.
+  for (const text of ['GET https://api.example.com/v1/usage answered 503', 'ws://h.example/x/y', 'host:8322/a/b', 'http://127.0.0.1:8322/api/todos', '~someoneelse/x', 'node:internal/modules/cjs/loader threw', 'ratio 3:4/5'])
+    assert.equal(withoutPaths(text, HOME), text, text);
+  // The page's text uses this account's own home by default.
+  const real = homedir();
+  const page = pageErrorText(new Error(`spawn failed: -C${real}/Projects/x and ${real.replace(/[^A-Za-z0-9]/g, '-')}-Projects`));
+  assert.ok(!page.includes(real) && !page.includes(real.replace(/[^A-Za-z0-9]/g, '-')), 'no home in the page\'s text');
+  assert.equal(page, `spawn failed: -C${P} and ${P}`);
+});
+
+test('12-06 low 1: a home too short to name an account adds no rule; the - spelling needs two parts', () => {
+  for (const h of ['', '/', '/x', 'relative/home', null, 7]) assert.deepEqual(homeRules(h), [], String(h));
+  assert.equal(homeRules('/root').length, 2, 'the folder and ~root, no -root');
+  assert.equal(withoutPaths('chroot-root --root /root/x -C/root/y', '/root'), `chroot-root --root ${P} -C${P}`);
+  assert.equal(withoutPaths('a/b c', '/'), 'a/b c');
+});
+
+// Low 6: the whole error was cleaned, and spread into code points, before the cut, three
+// times a failure (the page, the compare, the log line), about 1 MB once a minute for a
+// failed command. Now only CLEAN_MAX units are; a 1 MB error costs about what an 8 KB one
+// does (best of several samples), and the cut still says how many characters went.
+// Fails on 30e3779 (about 80 times).
+test('12-06 low 6: only the head of a huge error is cleaned and cut; the count still covers the whole', () => {
+  const big = `Command failed: /usr/bin/python3 ${HOME}/x ${'y'.repeat(1_000_000)}`;
+  const small = `Command failed: /usr/bin/python3 ${HOME}/x ${'y'.repeat(8000)}`;
+  const page = pageErrorText(new Error(big));
+  assert.ok(page.startsWith(`Command failed: ${P} ${P} yyy`), page.slice(0, 60));
+  const kept = [...page.split(' ⋯ ')[0]].length;
+  // The cut counts what the page did not show: the cleaned head past the cap, and the rest as thrown.
+  const cleanedHead = withoutPaths(big.slice(0, CLEAN_MAX));
+  assert.match(page, new RegExp(` ⋯ ${[...cleanedHead].length - kept + big.length - CLEAN_MAX} more cut$`));
+  assert.equal(kept, PAGE_ERROR_MAX);
+  // A surrogate pair across the head's end is never split.
+  const pair = String.fromCodePoint(0x1f600);
+  const split = 'a'.repeat(CLEAN_MAX - 1) + pair + 'b';
+  assert.deepEqual(headOf(split), { head: 'a'.repeat(CLEAN_MAX - 1), rest: 3 });
+  assert.deepEqual(headOf('short'), { head: 'short', rest: 0 });
+  // A short text over the cap: as before (300 shown, the rest counted).
+  assert.match(pageErrorText(new Error('x'.repeat(5000))), / 4700 more cut$/);
+  // A head that cleans to under the cap (one long path) still says the rest was cut.
+  const pathy = `/a/${'b'.repeat(CLEAN_MAX)} ${'z'.repeat(5000)}`;
+  assert.equal(pageErrorText(new Error(pathy)), `${P} ⋯ ${pathy.length - CLEAN_MAX} more cut`);
+  // The log line is cut from the head too, and says the whole was longer.
+  const line = createHeldErrors()('crons', new Error(big), Date.parse('2026-12-15T12:00:00Z'));
+  assert.ok([...line].length < HELD_LINE_MAX + 200, String(line.length));
+  assert.match(line, new RegExp(` ⋯ ${CLEAN_MAX - HELD_LINE_MAX + big.length - CLEAN_MAX} more cut$`));
+  // Bounded work, for the page's text and for the log's line (a fresh memory each time, so
+  // every call builds its line): best of several samples, the two sizes alternating.
+  const timed = fn => { const t0 = performance.now(); fn(); return performance.now() - t0; };
+  const reps = 20;
+  for (const [what, run] of [['page', t => pageErrorText(new Error(t))], ['log', t => createHeldErrors()('crons', new Error(t), 0)]]) {
+    let bestBig = Infinity, bestSmall = Infinity;
+    for (let s = 0; s < 30; s++) {
+      bestSmall = Math.min(bestSmall, timed(() => { for (let r = 0; r < reps; r++) run(small); }));
+      bestBig = Math.min(bestBig, timed(() => { for (let r = 0; r < reps; r++) run(big); }));
+      if (s >= 3 && bestBig < bestSmall * 10) break;
+    }
+    assert.ok(bestBig < bestSmall * 10, `${what}: ${(bestBig / reps).toFixed(3)} ms for 1 MB vs ${(bestSmall / reps).toFixed(3)} ms for 8 KB`);
+  }
 });

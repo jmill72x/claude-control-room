@@ -239,6 +239,35 @@ test('a request copied into a subagent transcript is counted once across the fil
   assert.equal(sub.lastTs, Date.parse(at(20)), 'lastTs comes from the records kept');
 });
 
+// Ultron's 12-06 low 5 on §79: one line dated next year made a file's lastTs next year, so
+// its project read "edited" in the future and sorted first. A line more than FUTURE_MAX_MS
+// ahead is not taken, and one within it is now. The records stay as read. Fails on 30e3779.
+test('12-06 low 5: lastTs never takes a line dated more than 5 minutes ahead, and is never past now', async () => {
+  const root = freshDir();
+  const project = join(root, '-Users-example-Projects-ahead');
+  await mkdir(project, { recursive: true });
+  const now = Date.parse('2026-12-15T12:00:00Z');
+  const line = (id, ts) => JSON.stringify({
+    type: 'assistant', timestamp: new Date(ts).toISOString(), sessionId: `s-${id}`, cwd: '/Users/example/Projects/ahead', requestId: `req_${id}`,
+    message: { id: `msg_${id}`, model: 'claude-opus-5', role: 'assistant', content: [{ type: 'text' }], usage: { input_tokens: 1, output_tokens: 2 } }
+  });
+  await writeFile(join(project, 'next-year.jsonl'), [line('a', now - 3600e3), line('b', now + 365 * 86400e3)].join('\n') + '\n');
+  await writeFile(join(project, 'skew.jsonl'), line('c', now + 4 * 60e3) + '\n');
+  await writeFile(join(project, 'only-ahead.jsonl'), line('d', now + 86400e3) + '\n');
+  // Their mtimes are the real clock's, so the week cut (from `now`) keeps them.
+  const out = await collectSessions({ roots: [{ root, surface: 'Code' }], now });
+  const by = name => out.transcripts.find(t => t.filePath.endsWith(name));
+  assert.equal(by('next-year.jsonl').lastTs, now - 3600e3, 'the far-ahead line is not taken');
+  assert.equal(by('next-year.jsonl').records.length, 2, 'the records stay as read');
+  assert.equal(by('skew.jsonl').lastTs, now, 'within the skew allowance: now, never ahead');
+  assert.equal(by('only-ahead.jsonl')?.lastTs ?? -Infinity, -Infinity, 'only far-ahead lines: no time');
+  // What the projects panel makes of it: the far-ahead line no longer reads "edited 0m ago"
+  // and puts its project above one really edited since.
+  const { buildProjects } = await import('../lib/projects.mjs');
+  const projects = buildProjects({ transcripts: [{ ...by('next-year.jsonl'), cwd: '/Users/example/Projects/ahead' }, { cwd: '/Users/example/Projects/fresh', lastTs: now - 10 * 60e3 }] }, now);
+  assert.deepEqual(projects.map(p => [p.name, p.detail]), [['fresh', 'edited 10m ago'], ['ahead', 'edited 1h ago']]);
+});
+
 // The cache the server keeps between passes: a pass reads only the transcripts
 // that changed since the last one. Synthetic lines and invented ids throughout.
 const usageRecord = (id, seconds, usage) => JSON.stringify({

@@ -149,6 +149,18 @@ export async function sendAlert({ topic, title, message, ntfyTitle = null, prior
   return { sent: Boolean(viaNtfy.sent || viaDiscord.sent), ntfy: viaNtfy, discord: viaDiscord };
 }
 
+// sendAlert for a caller that counts an alert as sent unless its send throws (the tunnel,
+// standing-hold and ingest-refusal alerts: lib/tunnel-alert.mjs, lib/card-watch.mjs
+// createHoldAlert, lib/ingest-refusal-alert.mjs). sendAlert never throws: with ntfy and
+// #pepper both down it answers `sent: false`, which those took as sent, so the day's one
+// alert went to nobody (Ultron's 12-06 low 2 on §79). This throws then (code ENOTSENT,
+// fixed words), so the caller's failure path runs and it tries again later.
+export async function sendAlertOrThrow(opts) {
+  const result = await sendAlert(opts);
+  if (!result?.sent) throw Object.assign(new Error('the alert reached neither ntfy nor the Discord feed'), { code: 'ENOTSENT' });
+  return result;
+}
+
 // The #pepper (or #jarvis) half of sendAlert alone, with its failure logged the same way:
 // for an alert whose ntfy half goes through a budget of its own (the page's verdicts,
 // lib/chat-events.mjs; board a0c129c9).

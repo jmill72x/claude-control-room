@@ -31,7 +31,7 @@ import { vetPrograms } from './lib/program-check.mjs';
 import { collectAccountCredits } from './collectors/account-credits.mjs';
 import { runNotifier, entrySender } from './collectors/notifier.mjs';
 import { createSentStore } from './lib/sent-store.mjs';
-import { getTopic, sendAlert, sendFeedAlert, entryAlert, sendAckPepper, sendAckNtfy } from './notify.mjs';
+import { getTopic, sendAlert, sendAlertOrThrow, sendFeedAlert, entryAlert, sendAckPepper, sendAckNtfy } from './notify.mjs';
 import { createChatEventHandler, CHAT_NTFY_TITLE, oneLine } from './lib/chat-events.mjs';
 import { NTFY } from './lib/ntfy-note.mjs';
 import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
@@ -658,7 +658,7 @@ const api = createHandler({
   // a day at most, #pepper the words and ntfy its fixed title (lib/ingest-refusal-alert.mjs).
   onIngestRefusal: createIngestRefusalAlert({
     routes: INGEST_ROUTES,
-    send: async words => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.ingestRefused })
+    send: async words => sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.ingestRefused })
   }),
   // `approvalWaits` in /api/dashboard: the Now tab's approval waits (pageApprovalWaits).
   approvalWaits: now => pageApprovalWaits(now),
@@ -881,7 +881,7 @@ if (chatSettings.on && socketsReady) {
     // A link or a special file among the lead's session folders holds every card for as
     // long as it is there: told once it has stood five minutes, one alert a day at most,
     // #pepper the words and ntfy its fixed title (board d057ed73, Ultron's 12-05 L6).
-    onHeld: createHoldAlert({ send: async words => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.cardWatch, priority: 'low' }) })
+    onHeld: createHoldAlert({ send: async words => sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.cardWatch, priority: 'low' }) })
   }).start();
   approvals.killed();
   // `serverMode` is config and the kill file; `mode` also needs the channel's word, which comes with its hello.
@@ -1159,7 +1159,7 @@ const routes = withHostGuard(async (req, res) => {
   // 12-05 L1 and L2): one alert a day for each, #pepper the words and ntfy its fixed title
   // (lib/tunnel-alert.mjs). Guarded by a source test (test/host-guard.test.mjs).
   onProxied: createTunnelAlert({
-    send: async words => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.tunnel })
+    send: async words => sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.tunnel })
   })
 });
 

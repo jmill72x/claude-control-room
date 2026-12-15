@@ -764,3 +764,67 @@ test('L2 (52301e7b): sendMeta keeps the tap on every timed send; leadTimes and t
   // The lead's own messages and events carry no note whatever their meta.
   assert.equal(late.leadText({ ...m, from: 'jarvis' }, T + HOUR), 'go');
 });
+
+// ---- Ultron's lows on §104 (board d057ed73, 2026-12-15) ----
+
+// L1: the late-note shape at the start of a catch-up text had three open runs, so text the
+// owner typed as "[Written " and then many ", delivered " and ": " with no "]" backtracked
+// about cubically (about 1 s for 7,250 characters, on every catch-up while it waited). The
+// bounded shape must still know every note lateNote writes, in the widest zones and the
+// longest lateness, and must take about the same time per character on a big crafted text
+// as on ten small ones. Equal work, best of several samples, the two kinds alternating
+// (the markdown parser's linear-time test, web/test/orbit-markdown.test.js): a cubic match
+// scores about 100 here, a bounded one under 1. Fails on 30e3779.
+test('L1 (§104): lateNoteStart still knows the long forms: a two-part offset with a day in front, 26 days, 7305 days, 47 h 59 min, in eight zones', () => {
+  const nov19 = Date.UTC(2026, 10, 19, 6, 40);
+  const cases = [[nov19, nov19 + 26 * 24 * HOUR], [Date.UTC(2020, 0, 1), Date.UTC(2040, 0, 1)], [nov19, nov19 + 47 * HOUR + 59 * MIN], [nov19, nov19 + 6 * MIN]];
+  for (const tz of ['Asia/Kolkata', 'Pacific/Chatham', 'America/St_Johns', 'Asia/Kathmandu', 'Pacific/Marquesas', 'America/Adak', 'America/New_York', 'UTC']) {
+    for (const note of notesIn(tz, cases)) {
+      assert.equal(late.lateNoteStart(note), note, `${tz}: ${note}`);
+      assert.equal(late.lateNoteStart(`${note}\n\nC&P`), `${note}\n\n`, `${tz}: ${note}`);
+    }
+  }
+  const [kolkata] = notesIn('Asia/Kolkata', cases);
+  assert.equal(kolkata, `[Written Nov 19 12:10 PM GMT+5:30, delivered 12:10 PM GMT+5:30: 26 days late. ${TAIL}`);
+});
+
+test('L1 (§104): lateNoteStart takes bounded time on "[Written " with many ", delivered " and ": " and no "]"', () => {
+  const craft = n => `[Written ${', delivered '.repeat(n)}${': '.repeat(n)}`;
+  const big = craft(520);   // 7,289 characters, Ultron's shape
+  const small = craft(52);
+  const timed = fn => { const t0 = performance.now(); fn(); return performance.now() - t0; };
+  const one = () => late.lateNoteStart(big);
+  const ten = () => { for (let k = 0; k < 10; k++) late.lateNoteStart(small); };
+  assert.equal(late.lateNoteStart(big), '');
+  const perChar = (10 * small.length) / big.length; // about 1
+  const reps = Math.max(1, Math.ceil(5 / Math.max(timed(ten), 0.001)));
+  let bestBig = Infinity, bestTen = Infinity, spent = 0, samples = 0;
+  while (samples < 30 && spent < 5000) {
+    const s = timed(() => { for (let r = 0; r < reps; r++) ten(); });
+    const b = timed(() => { for (let r = 0; r < reps; r++) one(); });
+    bestTen = Math.min(bestTen, s); bestBig = Math.min(bestBig, b);
+    spent += s + b; samples++;
+    if (samples >= 3 && bestBig * perChar < bestTen * 4) break;
+  }
+  const ratio = (bestBig * perChar) / bestTen;
+  assert.ok(ratio < 4, `${(bestBig / reps).toFixed(2)} ms for ${big.length} characters vs ${(bestTen / reps).toFixed(2)} ms for ten times ${small.length}: ${ratio.toFixed(1)} times per character, best of ${samples}`);
+  assert.ok(bestBig / reps < 50, `${(bestBig / reps).toFixed(1)} ms for one crafted catch-up text`);
+});
+
+// L3: tappedAtOf took any tappedAt not after the arrival, so a record with one before 2020
+// (damaged or hand-made: sendMeta stores only composedAtOf's, which has the floor) was
+// marked late by decades, "Written Jan 1 …". The floor is composedAtOf's and badTime's.
+// Fails on 30e3779.
+test('L3 (§104): tappedAtOf and leadTimes ignore a tappedAt before 2020, as composedAtOf does', () => {
+  const T = Date.UTC(2026, 11, 15, 15, 0);
+  const m = { seq: 1, id: 'm_f', at: T, from: 'jeff', kind: 'chat', text: 'go', meta: { tappedAt: T - 4 * MIN }, attachments: [] };
+  for (const old of [0, 1000, Date.UTC(2019, 11, 31, 23, 59, 59, 999)]) {
+    const b = { ...m, meta: { tappedAt: old } };
+    assert.equal(late.tappedAtOf(b), T, String(old));
+    assert.deepEqual(late.leadTimes(b, T + MIN + 1), { at: T, composedAt: null }, String(old));
+    assert.equal(late.leadText(b, T + MIN + 1), 'go', String(old));
+  }
+  // The floor itself is a time: 2020-01-01T00:00Z counts.
+  const floor = { ...m, at: Date.UTC(2020, 0, 1, 0, 1), meta: { tappedAt: Date.UTC(2020, 0, 1) } };
+  assert.equal(late.tappedAtOf(floor), Date.UTC(2020, 0, 1));
+});

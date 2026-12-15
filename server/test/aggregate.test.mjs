@@ -24,6 +24,27 @@ test('ignores records outside the week window', () => {
   assert.equal(total, 2000);
 });
 
+// Ultron's 12-06 low 5 on §79: a line dated far ahead of the clock counted its tokens,
+// and its session led the recent list with that line's model, as on the agents' panel
+// before 12-07. Within FUTURE_MAX_MS (clock skew) it still counts. Fails on 30e3779.
+test('12-06 low 5: a request dated more than 5 minutes ahead is not counted, and never makes its session the newest', () => {
+  const ahead = [...sessions, { sessionId: 'f', title: 'From the future', surface: 'Code', cwd: '/Users/example/Projects/future', gitBranch: 'main',
+    records: [{ ts: NOW + 365 * DAY, model: 'claude-haiku-5', tokens: 5000, cacheReadTokens: 0 }, { ts: NOW - 5 * HOUR, model: 'claude-opus-5', tokens: 100, cacheReadTokens: 0 }] }];
+  const { byModel, recentSessions, byProject } = aggregate(ahead, NOW);
+  assert.equal(byModel.reduce((s, m) => s + m.tokens, 0), 2100);
+  assert.ok(!byModel.some(m => m.name === 'Haiku'), JSON.stringify(byModel));
+  assert.equal(recentSessions[0].title, 'Invoice parser');
+  const future = recentSessions.find(r => r.title === 'From the future');
+  assert.equal(future.model, 'Opus');
+  assert.equal(future.tokens, 100);
+  assert.equal(byProject.find(p => p.name === 'future').tokens, 100);
+  // Only far-ahead lines: the session is gone. Within the skew allowance: counted.
+  assert.ok(!aggregate([{ ...ahead[3], records: [ahead[3].records[0]] }], NOW).recentSessions.length);
+  const skew = aggregate([{ ...ahead[3], records: [{ ts: NOW + 5 * 60e3, model: 'claude-haiku-5', tokens: 7, cacheReadTokens: 0 }] }], NOW);
+  assert.equal(skew.recentSessions[0].tokens, 7);
+  assert.equal(aggregate([{ ...ahead[3], records: [{ ts: NOW + 5 * 60e3 + 1, model: 'claude-haiku-5', tokens: 7, cacheReadTokens: 0 }] }], NOW).recentSessions.length, 0);
+});
+
 test('byModel sums per model and sorts descending', () => {
   const { byModel } = aggregate(sessions, NOW);
   assert.equal(byModel[0].name, 'Sonnet');

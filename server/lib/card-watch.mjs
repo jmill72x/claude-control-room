@@ -57,12 +57,14 @@
 //
 // A hold that stands is told (board d057ed73, Ultron's 12-05 L6). Most holds end by
 // themselves at the next sessions pass. One kind does not: a link or a special file where
-// a session folder, a subagents folder or a transcript of the lead's should be holds every
-// card for as long as it is there, and the fast close is then off with one log line a
-// spell of open cards to show for it. So when such a hold is seen at two looks
-// HOLD_TELL_MS or more apart with no look between them that found it gone, `onHeld({ since,
-// at })` is called, once until a look finds it gone (server.mjs makes one alert a day of
-// it: createHoldAlert, below). A look happens only while a card is open, so `since` is
+// a session folder, a subagents folder or a transcript of the lead's should be, or a
+// session or subagents folder that can't be looked at or listed (EACCES and the like,
+// Ultron's 12-06 low 4 on §79), holds every card for as long as it is there, and the
+// fast close is then off with one log line a spell of open cards to show for it. So when
+// such a hold is seen at two looks HOLD_TELL_MS or more apart with no look between them
+// that found it gone, `onHeld({ since, at })` is called, once until a look finds it gone,
+// or again at a later look when its alert could not go out (server.mjs makes one alert a
+// day of it: createHoldAlert, below). A look happens only while a card is open, so `since` is
 // the first look that saw it, not when the link was made. Cards still close at the minute
 // pass all the while; what is lost is the seconds.
 //
@@ -223,15 +225,20 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
   const files = new Map();   // path -> { tail, uses }
   const broken = new Map();  // path -> { ino, at }: a line over lineMax read up to `at`
   let lost = false;          // a file read before and lost since: held until no card is open
-  // The standing hold (a link or a special file): the first look that saw it, and whether
+  // The standing hold (a link, a special file, a folder that can't be read): the first look that saw it, and whether
   // it was told. Kept across spells with no card (nothing is looked at then).
   let heldSince = null, heldTold = false;
+  // An alert that could not go out (`failed`, or `retry` while createHoldAlert waits to try
+  // again) leaves the hold untold, so a later look of the same spell asks again (Ultron's
+  // 12-06 low 2 on §79); `held` (the day's alert went) and anything else count as told.
   const standing = at => {
     if (heldSince === null) heldSince = at;
     if (heldTold || at - heldSince < holdTellMs) return;
     heldTold = true;
     if (typeof onHeld !== 'function') return;
-    try { Promise.resolve(onHeld({ since: heldSince, at })).catch(() => {}); } catch { /* a listener never fails a look */ }
+    const spell = heldSince;
+    const untold = r => { if ((r?.reason === 'failed' || r?.reason === 'retry') && heldSince === spell) heldTold = false; };
+    try { Promise.resolve(onHeld({ since: heldSince, at })).then(untold, () => {}); } catch { /* a listener never fails a look */ }
   };
   const forget = () => { files.clear(); broken.clear(); lost = false; };
   const said = new Set();
@@ -260,7 +267,8 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
     // `hold`: something could not be read as it should, so what it holds is not known (it
     // could be an open call of any age): no card is judged this time. `budget`: the bytes
     // this tick may still read.
-    // `standing`: one of the holds is a link or a special file, which no pass ends.
+    // `standing`: one of the holds is a link, a special file or a session folder that can't
+    // be looked at or listed (not ENOENT), which no pass ends.
     const run = { hold: false, budget: readMax, standing: false };
     const seen = new Set();
 
@@ -295,7 +303,10 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
           if (st === null || !st.isDirectory()) {
             plain = false;
             run.hold = true;
-            if (st !== null) run.standing = true;
+            // Standing either way (Ultron's 12-06 low 4 on §79): a folder that can't be
+            // looked at (EACCES, ELOOP) holds every card just as long as a link does, and
+            // no pass ends it either.
+            run.standing = true;
             say(`link:${d}`, st === null
               ? `card-watch: a session folder of the lead's could not be looked at (${code}); open cards wait for the sessions pass`
               : 'card-watch: a session folder of the lead\'s is not a plain folder (a link or a file); open cards wait for the sessions pass');
@@ -305,7 +316,7 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
         if (!plain || !there) continue;
         let names = [];
         try { names = await fs.readdir(dir); } catch (err) {
-          if (err?.code !== 'ENOENT') { run.hold = true; say(`dir:${dir}`, `card-watch: a subagents folder of the lead's could not be listed (${err?.code ?? 'error'}); open cards wait for the sessions pass`); }
+          if (err?.code !== 'ENOENT') { run.hold = true; run.standing = true; say(`dir:${dir}`, `card-watch: a subagents folder of the lead's could not be listed (${err?.code ?? 'error'}); open cards wait for the sessions pass`); }
           continue;
         }
         const agents = names.filter(n => typeof n === 'string' && AGENT_FILE.test(n));
@@ -437,19 +448,27 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
 // names no path either). `send(words)` sends it; one that throws still uses the day, is
 // said in the log once until one works, and is answered as `failed`.
 export const HOLD_ALERT_EVERY_MS = 24 * 60 * 60 * 1000;
+// After a send that failed (server.mjs sends through sendAlertOrThrow, which throws when
+// neither ntfy nor #pepper got it), the next try is this long after, not a day (Ultron's
+// 12-06 low 2 on §79). The watch asks again at each look while the hold stands (it keeps
+// the hold untold on `failed` and `retry`), so a hold gone by then is never told late.
+export const HOLD_ALERT_RETRY_MS = 15 * 60 * 1000;
 export function holdAlertWords(since, at) {
   const mins = Number.isFinite(since) && Number.isFinite(at) ? Math.min(99999, Math.max(0, Math.floor((at - since) / 60e3))) : 0;
-  return `JarvisOS's fast close of approval cards is off, first seen ${mins} min ago: a link or a special file sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away ends this. Said at most once a day.`;
+  return `JarvisOS's fast close of approval cards is off, first seen ${mins} min ago: a link, a special file or a folder it may not read sits where one of the lead's session folders or transcripts should be, so the watch that closes a card within seconds of its answer reads nothing while it is there. Cards still close at the minute pass, up to a minute late. The service log's card-watch: lines say which kind it is; taking it away, or letting it be read, ends this. Said at most once a day.`;
 }
-export function createHoldAlert({ send, clock = () => Date.now(), everyMs = HOLD_ALERT_EVERY_MS, log = console.error }) {
-  let lastAt = null, failedSaid = false;
+export function createHoldAlert({ send, clock = () => Date.now(), everyMs = HOLD_ALERT_EVERY_MS, retryMs = HOLD_ALERT_RETRY_MS, log = console.error }) {
+  let nextAt = null, failedSaid = false, failedLast = false;
   return async function onHeld({ since, at } = {}) {
     const now = clock();
-    if (lastAt !== null && now - lastAt < everyMs) return { sent: false, reason: 'held' };
-    lastAt = now;
+    if (nextAt !== null && now < nextAt) return { sent: false, reason: failedLast ? 'retry' : 'held' };
+    nextAt = now + everyMs;
+    failedLast = false;
     try {
       await send(holdAlertWords(since, at));
     } catch (err) {
+      nextAt = now + retryMs;
+      failedLast = true;
       if (!failedSaid) log(`card-watch: the alert for a standing hold failed (${err?.code ?? err?.name ?? 'error'}); the card-watch: lines are still logged`);
       failedSaid = true;
       return { sent: false, reason: 'failed' };

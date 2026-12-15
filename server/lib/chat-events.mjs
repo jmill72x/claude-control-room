@@ -30,8 +30,10 @@ export const CHAT_NTFY_TITLE = NTFY.chat;
 // on what the line shows, in code points, markers included (Ultron's 11-12 low: a
 // marker is 8 or 9 of them, so 600 hidden characters made a line of about 5,000). A
 // marker is never split: the cut comes before one that doesn't fit, and says how many
-// of the input's characters were left out.
-export function oneLine(s, max = LINE_MAX) {
+// of the input's characters were left out. `more` is how many the caller cut off before
+// it (lib/page-error.mjs cuts a huge error first): they are counted into the cut, and
+// said even when the rest fits.
+export function oneLine(s, max = LINE_MAX, more = 0) {
   const chars = [...String(s ?? '')];
   let out = '';
   let used = 0;
@@ -39,11 +41,11 @@ export function oneLine(s, max = LINE_MAX) {
     const c = chars[i].codePointAt(0);
     const piece = c === 0x09 ? ' ' : isHiddenCodePoint(c) ? `⟦U+${c.toString(16).toUpperCase().padStart(4, '0')}⟧` : chars[i];
     const size = piece === chars[i] || piece === ' ' ? 1 : [...piece].length;
-    if (used + size > max) return `${out} ⋯ ${chars.length - i} more cut`;
+    if (used + size > max) return `${out} ⋯ ${chars.length - i + more} more cut`;
     out += piece;
     used += size;
   }
-  return out;
+  return more > 0 ? `${out} ⋯ ${more} more cut` : out;
 }
 
 // The kinds that push as well as log.

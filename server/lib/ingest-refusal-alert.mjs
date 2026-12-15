@@ -15,6 +15,9 @@
 // No header value, address or body is ever in the words.
 
 export const INGEST_REFUSAL_EVERY_MS = 24 * 60 * 60 * 1000;
+// After a send that failed, the next refusal is told again after this long, not a day
+// (Ultron's 12-06 low 2 on §79, which named this alert's shape too).
+export const INGEST_REFUSAL_RETRY_MS = 15 * 60 * 1000;
 
 export function ingestRefusalWords(route, proxied) {
   const where = proxied ? 'through a proxy (from the tailnet, not this machine)' : 'from this machine';
@@ -23,16 +26,23 @@ export function ingestRefusalWords(route, proxied) {
 
 // `routes` is the set a route must be in (INGEST_ROUTES); `send(words)` sends the alert
 // (server.mjs: #pepper, and ntfy its fixed title). Resolves with what happened: sent, or
-// held (inside the day, or not an ingest route). A send that throws counts as the day's
-// alert all the same, so a failing poster is not retried on every post.
-export function createIngestRefusalAlert({ send, routes, clock = () => Date.now(), everyMs = INGEST_REFUSAL_EVERY_MS }) {
-  let lastAt = null;
+// held (inside the day, or not an ingest route). A send that throws (server.mjs sends
+// through sendAlertOrThrow, which throws when neither ntfy nor #pepper got it) is not
+// retried on every post: the next refusal after `retryMs` tries again. It rejects, and
+// the caller logs it (routes.mjs, noteIngestRefusal).
+export function createIngestRefusalAlert({ send, routes, clock = () => Date.now(), everyMs = INGEST_REFUSAL_EVERY_MS, retryMs = INGEST_REFUSAL_RETRY_MS }) {
+  let nextAt = null;
   return async function onIngestRefusal({ route, proxied } = {}) {
     if (typeof route !== 'string' || !routes.has(route)) return { sent: false, reason: 'not an ingest route' };
     const now = clock();
-    if (lastAt !== null && now - lastAt < everyMs) return { sent: false, reason: 'held' };
-    lastAt = now;
-    await send(ingestRefusalWords(route, proxied === true));
+    if (nextAt !== null && now < nextAt) return { sent: false, reason: 'held' };
+    nextAt = now + everyMs;
+    try {
+      await send(ingestRefusalWords(route, proxied === true));
+    } catch (err) {
+      nextAt = now + retryMs;
+      throw err;
+    }
     return { sent: true };
   };
 }

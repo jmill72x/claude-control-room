@@ -24,26 +24,79 @@
 // `/`), a date or a fraction (`12/05`, `and/or`), and a single `/word`, quoted or not
 // (the CLI's own `/usage`), which names nothing of this machine. A bare path with a space in it is cut at the
 // space, so its tail stays; the head, with the home folder's name, is what goes.
+//
+// A path glued to what is before it (Ultron's 12-06 low 1 on §79): `host:/Users/…`,
+// `file:/Users/…` and `directory:/Users/…` are paths, so `:` is no longer in the bare
+// rule's lookbehind (a URL's `/` still follows `/` or a digit: `https://…`, `ws://…`,
+// `host:8322/a` stay). Others the patterns can't tell from a URL or a word (`-C/Users/…`,
+// `//Users/…`, `…/Users/…`, the tail of `/Volumes/Macintosh HD/Users/…`, `~someone/x`,
+// a transcript folder's `-Users-someone-Projects`) are caught by value after them: the
+// home folder, its `-` spelling and `~` with its owner's name, each with the rest of its
+// run, are taken out wherever they stand (homeRules).
+import { homedir } from 'node:os';
 import { oneLine } from './chat-events.mjs';
 
 export const PATH_WORDS = '(a path)';
 export const PAGE_ERROR_MAX = 300;
 const FILE_URL = /file:\/\/[^\s'"`,;()<>[\]{}]*/gi;
 const QUOTED = /(['"`])(?:(?:~|\.{1,2})\/[^'"`\n]*|\/[^'"`\n/]+\/[^'"`\n]*)\1/g;
-const BARE = /(?<![\w:/.~-])(?:(?:~|\.{1,2})(?:\/[^\s/'"`,;()<>[\]{}]+)+|(?:\/[^\s/'"`,;()<>[\]{}]+){2,})\/?/g;
+const BARE = /(?<![\w/.~-])(?:(?:~|\.{1,2})(?:\/[^\s/'"`,;()<>[\]{}]+)+|(?:\/[^\s/'"`,;()<>[\]{}]+){2,})\/?/g;
+const RUN = '[^\\s\'"`,;()<>[\\]{}]*';
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const HOME = homedir();
 
-// The text with every path taken out. Not a string: nothing.
-export function withoutPaths(text) {
+// The by-value rules for one home folder: the folder itself (any case: the disk is), its
+// `-` spelling (a Claude Code project folder's name: every character but a letter or a
+// digit made `-`) and `~name`, each with the rest of its run. None for a home too short to
+// name an account (`/`, `/x`), which would take out every path; the `-` spelling only for a
+// home of two parts or more (`-root` alone is too common a run of letters).
+const homeCache = new Map();
+export function homeRules(home) {
+  if (typeof home !== 'string') return [];
+  if (homeCache.has(home)) return homeCache.get(home);
+  const parts = home.split('/').filter(Boolean);
+  const rules = [];
+  if (home.startsWith('/') && parts.length >= 1 && parts.join('/').length >= 2) {
+    rules.push(new RegExp(`${escapeRe(home.replace(/\/+$/, ''))}${RUN}`, 'gi'));
+    if (parts.length >= 2) rules.push(new RegExp(`${escapeRe(home.replace(/\/+$/, '').replace(/[^A-Za-z0-9]/g, '-'))}${RUN}`, 'gi'));
+    const name = parts[parts.length - 1];
+    if (name.length >= 2) rules.push(new RegExp(`~${escapeRe(name)}(?![\\w.-])${RUN}`, 'g'));
+  }
+  if (homeCache.size < 8) homeCache.set(home, rules);
+  return rules;
+}
+
+// The text with every path taken out. Not a string: nothing. `home` is the folder the
+// by-value rules take out (this account's, by default; tests give an invented one).
+export function withoutPaths(text, home = HOME) {
   if (typeof text !== 'string') return '';
-  return text.replace(FILE_URL, PATH_WORDS).replace(QUOTED, PATH_WORDS).replace(BARE, PATH_WORDS);
+  let out = text.replace(FILE_URL, PATH_WORDS).replace(QUOTED, PATH_WORDS).replace(BARE, PATH_WORDS);
+  for (const rule of homeRules(home)) out = out.replace(rule, PATH_WORDS);
+  return out;
+}
+
+// How much of an error is cleaned and shown (Ultron's 12-06 low 6 on §79): a failed
+// command's error can be about 1 MB, once a minute, and the page keeps PAGE_ERROR_MAX of it
+// and the log HELD_LINE_MAX, so only the first CLEAN_MAX UTF-16 units are cleaned and cut
+// (never half a surrogate pair), and the rest is counted into the cut by its length, with
+// nothing read: a character outside the BMP past the head counts as two there. (Counting
+// code points meant reading every unit, which cost most of what the slice saved.)
+export const CLEAN_MAX = 4000;
+export function headOf(text) {
+  if (text.length <= CLEAN_MAX) return { head: text, rest: 0 };
+  let end = CLEAN_MAX;
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  return { head: text.slice(0, end), rest: text.length - end };
 }
 
 // An error (or its text) as the page gets it: its message with no path, on one line
 // (lib/chat-events.mjs, oneLine: a control or hidden character is shown as a marker), cut
-// at PAGE_ERROR_MAX (the cut says how many characters went).
+// at PAGE_ERROR_MAX (the cut says how many characters went). Only its head is cleaned
+// (headOf); past CLEAN_MAX the count is of the text as thrown, paths and all.
 export function pageErrorText(error) {
-  const text = String(error?.message ?? error ?? '');
-  return oneLine(withoutPaths(text), PAGE_ERROR_MAX);
+  const { head, rest } = headOf(String(error?.message ?? error ?? ''));
+  return oneLine(withoutPaths(head), PAGE_ERROR_MAX, rest);
 }
 
 // The whole of an error for the service log: its message, and `logDetail` when the
@@ -77,6 +130,7 @@ export function createHeldErrors({ sameMs = HELD_SAME_MS, perHour = HELD_PER_HOU
     const more = s.skipped > 0 ? ` (${s.skipped} more not shown in the last hour)` : '';
     s.text = whole; s.at = now; s.skipped = 0;
     s.lines.push(now);
-    return `collector: ${oneLine(name, 40)} failed, and the page got its error without the paths; the whole of it: ${oneLine(whole, HELD_LINE_MAX)}${more}`;
+    const { head, rest } = headOf(whole);
+    return `collector: ${oneLine(name, 40)} failed, and the page got its error without the paths; the whole of it: ${oneLine(head, HELD_LINE_MAX, rest)}${more}`;
   };
 }

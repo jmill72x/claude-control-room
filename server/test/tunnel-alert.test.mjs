@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTunnelAlert, tunnelAlertWords, TUNNEL_ALERT_EVERY_MS, TUNNEL_KINDS } from '../lib/tunnel-alert.mjs';
+import * as tunnel from '../lib/tunnel-alert.mjs';
 import { withHostGuard, allowedHostSet, loopbackHostSet } from '../lib/host-guard.mjs';
 import { PROXY_HEADERS, FUNNEL_HEADER } from '../lib/proxy-headers.mjs';
 import { NTFY, isNtfyTitle } from '../lib/ntfy-note.mjs';
@@ -37,25 +38,58 @@ test('a Funnel request has words of its own, and a day of its own', async () => 
   assert.match(tunnelAlertWords('funnel', FUNNEL_HEADER, false), /^JarvisOS saw a request that came through Tailscale Funnel \(the header tailscale-funnel-request\), let through \(hostCheck is "log"\)\. /);
   clock.t += 1000;
   assert.deepEqual(await alert({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true }), { sent: false, reason: 'held' });
-  assert.deepEqual(await alert({ kind: 'loopback', header: 'via', enforce: true }), { sent: false, reason: 'held' }, 'another header is the same kind');
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: false, reason: 'held' }, 'the same header again');
   assert.equal(sent.length, 2);
 });
 
-test('then nothing of that kind until a day has passed, however many requests', async () => {
+test('then nothing for that kind and header until a day has passed, however many requests', async () => {
   const { clock, sent, alert } = harness();
   await alert({ kind: 'loopback', header: 'forwarded', enforce: true });
-  for (const header of PROXY_HEADERS) {
+  for (let i = 0; i < 30; i++) {
     clock.t += 60e3;
-    assert.deepEqual(await alert({ kind: 'loopback', header, enforce: true }), { sent: false, reason: 'held' }, header);
+    assert.deepEqual(await alert({ kind: 'loopback', header: 'forwarded', enforce: true }), { sent: false, reason: 'held' });
   }
   clock.t = T0 + DAY - 1;
   assert.equal((await alert({ kind: 'loopback', header: 'forwarded', enforce: true })).sent, false, 'one millisecond short of the day');
   clock.t += 1;
-  assert.deepEqual(await alert({ kind: 'loopback', header: 'x-real-ip', enforce: true }), { sent: true });
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'forwarded', enforce: true }), { sent: true });
   assert.equal(sent.length, 2);
-  assert.match(sent[1], /\(x-real-ip\)/);
   assert.equal(TUNNEL_ALERT_EVERY_MS, DAY);
   assert.deepEqual([...TUNNEL_KINDS], ['loopback', 'funnel']);
+});
+
+// Ultron's 12-06 low 3 on §79: the day was keyed by kind alone, so a harmless
+// X-Forwarded-For (the go-live check, a local tool) silenced a real tunnel's CF-Ray that
+// day. Each header has its own day now: at most 28 alerts a day. Fails on 30e3779.
+test('12-06 low 3: each proxy header has a day of its own, so a harmless one never silences another; at most one a day for each', async () => {
+  const { clock, sent, alert } = harness();
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'x-forwarded-for', enforce: true }), { sent: true });
+  clock.t += 60e3;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: true }, 'the tunnel\'s own header is told the same day');
+  assert.match(sent[1], /\(cf-ray\)/);
+  for (const header of PROXY_HEADERS) { clock.t += 1000; await alert({ kind: 'loopback', header, enforce: true }); }
+  await alert({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true });
+  assert.equal(sent.length, PROXY_HEADERS.length + 1, 'one for each header and Funnel, no more');
+  for (const header of PROXY_HEADERS) assert.deepEqual(await alert({ kind: 'loopback', header, enforce: true }), { sent: false, reason: 'held' }, header);
+});
+
+// Ultron's 12-06 low 2 on §79: sendAlert answers sent:false rather than throwing when
+// ntfy and #pepper both fail, and server.mjs now sends through sendAlertOrThrow; a failed
+// send is tried again 15 minutes on, not a day. Fails on 30e3779.
+test('12-06 low 2: a failed send is tried again for its header after 15 minutes, not a day', async () => {
+  const clock = { t: T0 };
+  let tries = 0, fail = true;
+  const alert = createTunnelAlert({ clock: () => clock.t, log: () => {}, send: async () => { tries++; if (fail) throw Object.assign(new Error('x'), { code: 'ENOTSENT' }); } });
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: false, reason: 'failed' });
+  clock.t = T0 + 15 * 60e3 - 1;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: false, reason: 'held' });
+  clock.t += 1;
+  fail = false;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: true });
+  clock.t += 15 * 60e3;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'cf-ray', enforce: true }), { sent: false, reason: 'held' }, 'a sent one holds the day');
+  assert.equal(tries, 2);
+  assert.equal(tunnel.TUNNEL_RETRY_MS, 15 * 60e3);
 });
 
 test('a kind or a header that is not the guard\'s own is never put in the words, and does not use up the day', async () => {
@@ -74,7 +108,7 @@ test('a kind or a header that is not the guard\'s own is never put in the words,
   assert.equal((await alert({ kind: 'funnel', header: FUNNEL_HEADER, enforce: true })).sent, true);
 });
 
-test('a send that fails still uses the day, is said in the log once until one works, and never rejects', async () => {
+test('a send that fails is not tried on every request, is said in the log once until one works, and never rejects', async () => {
   const clock = { t: T0 };
   const logged = [];
   let tries = 0, fail = true;
