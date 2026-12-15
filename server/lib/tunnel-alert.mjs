@@ -28,7 +28,7 @@ export const TUNNEL_KINDS = Object.freeze(['loopback', 'funnel']);
 // low 4 on §105): any process on this machine can send a request with every proxy header,
 // one by one, and the day per header let that make 26 alerts a day. Past the limit a
 // header is held and counted into the next loopback alert that goes ("also saw 4 other
-// proxy headers on such requests (cf-ray, via, forwarded and 1 more) …"); its own day is
+// proxy headers on such requests (cf-ray, via, forwarded and x-real-ip) …"); its own day is
 // not used, so it is told on its own once the limit frees. Funnel's alert is outside the limit: it says the server is open to the internet,
 // and a local process spending the limit must not hold that one back.
 export const TUNNEL_HEADERS_PER_DAY = 3;
@@ -55,15 +55,17 @@ export const TUNNEL_TIMERS = Object.freeze({
   now: () => performance.now()
 });
 
-// At most this many of the headers an alert counts are named in its words (Ultron's 12-15
-// low 3 on §109): a bare count let a local process turn a real tunnel's header into "1
-// other" (its send failed, its retry found the limit full, and a junk request counted it).
-export const TUNNEL_NAMED_OTHERS = 3;
+// Every header an alert counts is named in its words (Ultron's 12-15 low 3 on §109: a bare
+// count let a local process turn a real tunnel's header into "1 other"; its send failed, its
+// retry found the limit full, and a junk request counted it). Not only the first three, as
+// §110 had it (board e6ab1867, Ultron's 12-15 low 1 on §110): a burst of junk headers held
+// before the real one made it "and 2 more". At most the list's other 25 loopback headers,
+// each once, so the longest words stay well under Discord's 2,000 characters.
 const LOOPBACK_HEADERS = new Set(PROXY_HEADERS.filter(h => h !== FUNNEL_HEADER));
 
 // `others`: the loopback headers held by the limit since the last loopback alert went, as
-// their names (the first seen first), or as a bare count. Up to TUNNEL_NAMED_OTHERS names
-// on the fixed list are said; any other name is counted, never said.
+// their names (the first seen first), or as a bare count. Each name on the fixed list is
+// said once; any other name is counted, never said.
 // `late`: this header was itself held by the limit, and is told now that the limit freed.
 export function tunnelAlertWords(kind, header, enforce, others = 0, late = false) {
   const did = enforce ? 'refused' : 'let through (hostCheck is "log")';
@@ -73,7 +75,7 @@ export function tunnelAlertWords(kind, header, enforce, others = 0, late = false
   }
   const listed = Array.isArray(others);
   const n = listed ? others.length : Number.isSafeInteger(others) && others > 0 ? others : 0;
-  const names = listed ? others.filter(h => LOOPBACK_HEADERS.has(h)).slice(0, TUNNEL_NAMED_OTHERS) : [];
+  const names = listed ? [...new Set(others.filter(h => LOOPBACK_HEADERS.has(h)))] : [];
   const rest = n - names.length;
   const parts = rest > 0 && names.length > 0 ? [...names, `${rest} more`] : names;
   const named = parts.length === 0 ? '' : ` (${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`})`;
@@ -122,8 +124,11 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
   // as held (unless, loopback, its retry finds the limit full: then it is held, board
   // 96a87bdb). `enforce` is its latest request's (for the words); `seen`, when it first
   // came to wait (the names in a count go first seen first, board 69d185bd low 3). In
-  // order: the next to go first.
+  // order: the next to go first. `seen` is a count that only goes up, not a time (board
+  // e6ab1867, Ultron's 12-15 low 2 on §110: on the wall clock, a header held after the clock
+  // stepped back was named before one held earlier).
   const waiting = new Map();
+  let sightings = 0;
   let failedSaid = false;
   let timer = null;           // the armed wake-up ({ handle, due }, due on the timers' clock), or null
   let notBefore = -Infinity;  // after a send that failed, no wake-up before its retry
@@ -194,7 +199,7 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
     if (schedule.wait(key, now) !== null) return { sent: false, reason: 'held' };
     const loopback = kind === 'loopback';
     const prev = waiting.get(header);
-    const seen = prev?.seen ?? now;
+    const seen = prev?.seen ?? ++sightings;
     let counted = [];
     if (loopback) {
       settle(now);

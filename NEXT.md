@@ -11091,7 +11091,7 @@ log by me). To go back: revert and restart.
 **Not checked:** a real outage with a flood of proxied requests; a real clock step; a real
 poster's exit 3 followed by a sure failure.
 
-## 110. Ultron's four lows on §109: the wake-up on the timer's own clock, delete only the entries counted, the counted headers named, in-flight and tail hygiene (board 69d185bd, P3; staged 2026-12-15 on `pepper/lows5-1215`, off main 0bee6d9; live with the next restart)
+## 110. Ultron's four lows on §109: the wake-up on the timer's own clock, delete only the entries counted, the counted headers named, in-flight and tail hygiene (board 69d185bd, P3; merged as main 4ffe3c2, 2026-12-15, built on `pepper/lows5-1215`; live since the 2026-12-15 18:39 ET restart (per Jarvis's brief); Ultron's three lows on it are §111)
 
 Server only (no page, no mod file, no channel), all in `lib/tunnel-alert.mjs` and its test.
 Every new test fails on 0bee6d9.
@@ -11124,7 +11124,8 @@ request comes again (capped); the wake-up tells `cf-ray` late and its send fails
 slow send, `cf-ray` goes at its retry in held words and `cf-visitor` is never told again
 (on 0bee6d9 `cf-ray` is never told).
 
-**Low 3: the counted headers named** (`tunnelAlertWords`, `TUNNEL_NAMED_OTHERS = 3`). A
+**Low 3: the counted headers named** (`tunnelAlertWords`, `TUNNEL_NAMED_OTHERS = 3`; since
+§111 every counted name is said, the constant is gone, and `seen` is a count, not a time). A
 local process could turn a real tunnel's header into a bare count: its send failed, its
 retry found the limit full and held it, and a junk request when the limit freed counted it
 as "1 other". **Choice: name them (Ultron's second option), not accept.** The words now read
@@ -11162,3 +11163,50 @@ To go back: revert and restart.
 
 **Not checked:** a real wall-clock step on the mini; a real outage with a flood of proxied
 requests.
+
+## 111. Ultron's three lows on §110: every counted header named, first seen as a count, the real timers' wiring pinned (board e6ab1867, P3; staged 2026-12-15 on `pepper/lows6-1215`, off main 4ffe3c2; live with the next restart)
+
+Server only (no page, no mod file, no channel), all in `lib/tunnel-alert.mjs` and its test.
+Every new behaviour test fails on 4ffe3c2.
+
+**Low 1: every counted header is named** (`tunnelAlertWords`). §110 named the first three
+counted headers, first seen first, which keeps a flood that comes *after* a real tunnel's
+header out of the names, but not one that comes before: four junk list headers held first
+and then the tunnel's `cf-ray` read "(true-client-ip, x-client-ip, x-original-host and 2
+more)". **Choice: name every one (Ultron's preferred option), not reword the README to "a
+later flood".** `TUNNEL_NAMED_OTHERS` is gone. The names are deduplicated, so whatever a
+caller passes there are at most the list's other 25 loopback names; the longest words (log
+mode, told late, all 25 counted) are 968 characters, under Discord's 2,000. A name off the
+list is still counted, never said, as "and N more" (the only case "more" is left for).
+Tests: the junk-before-the-tunnel case names `cf-ray`; 25 names in full under 2,000
+characters; a name passed 1,000 times is said once. Three earlier expectations went from "and
+N more" to the full names.
+
+**Low 2: first seen is a count that only goes up** (`tell`: `seen = prev?.seen ??
+++sightings`). It was `clock()`, so a header held after the wall clock stepped back was
+named before one held earlier. Test: `cf-ray` held at +10 min, the clock steps back to +5
+min, `x-client-ip` held; the next alert names `cf-ray` first (on 4ffe3c2, `x-client-ip`).
+
+**Low 3: the real timers' wiring pinned.** §110's test drove fake timers with their own
+`now`, and its check of `TUNNEL_TIMERS` stubbed only `Date.now`, which `performance.now`
+never reads, so nothing failed if `createTunnelAlert` stopped defaulting to `TUNNEL_TIMERS`
+or `arm` stopped reading their clock. Now: a source test (comments left out, as
+host-guard.test does for server.mjs) that the signature ends `timers = TUNNEL_TIMERS })`,
+that `timersNow` reads `timers.now()`, that `arm`'s due time is `timersNow(now) + ms` and is
+the only `due` it keeps, and that server.mjs passes no timers of its own; and the
+`TUNNEL_TIMERS.now` check stubs `performance.now` as well, so a `now` on any other clock fails.
+
+**Checked (2026-12-15).** Server 2,649 of 2,649 under umask 077 in local time and under
+`TZ=Asia/Tokyo` (2,645 on 4ffe3c2: 4 new tests), web 464 of 464 (untouched). On 4ffe3c2 the
+new test file has 6 failing: the 3 new behaviour tests and the 3 changed expectations (the
+source test and the `performance.now` stub pass there, since the wiring was right; they
+guard it). 30 mutants in a scratch copy, 2 baseline rows passing, all 30 caught: among them
+three names, 24 names, no dedupe, `seen` back on the wall clock, a constant or a falling
+count, a new `seen` on a failed send, the default timers without `now` or on `Date.now`,
+the due time on the alert's clock or `Date.now()`, and server.mjs passing its own timers.
+oxlint exit 0 on the touched files; no hidden characters in the diff (only § and …).
+
+**Go-live (after C&P).** One Control Room restart with no agent runs going. No web build.
+To go back: revert and restart.
+
+**Not checked:** a real wall-clock step on the mini; a real flood of proxied requests.

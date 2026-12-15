@@ -3,6 +3,7 @@
 // fixed words. No real send: `send` is a fake throughout.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createTunnelAlert, tunnelAlertWords, TUNNEL_ALERT_EVERY_MS, TUNNEL_KINDS } from '../lib/tunnel-alert.mjs';
 import * as tunnel from '../lib/tunnel-alert.mjs';
 import { withHostGuard, allowedHostSet, loopbackHostSet } from '../lib/host-guard.mjs';
@@ -94,9 +95,11 @@ test('12-15 low 4: three loopback headers a day in all; the rest are counted int
   // other held ones (22 of the 23 held; it is one of them itself).
   clock.t = T0 + DAY + 1000;
   assert.deepEqual(await alert({ kind: 'loopback', header: loop[10], enforce: true }), { sent: true });
-  // (Since board 69d185bd low 3 the first three seen are named: loop[3] again kept its place.)
-  assert.equal(sent[4], tunnelAlertWords('loopback', loop[10], true, loop.slice(3).filter(h => h !== loop[10])));
-  assert.ok(sent[4].includes(`. It also saw 22 other proxy headers on such requests (${loop[3]}, ${loop[4]}, ${loop[5]} and 19 more), held by its limit of 3 headers a day. The service log`), sent[4]);
+  // (Since board 69d185bd low 3 they are named, first seen first: loop[3] again kept its
+  // place; since board e6ab1867 low 1, every one of them, not the first three.)
+  const counted = loop.slice(3).filter(h => h !== loop[10]);
+  assert.equal(sent[4], tunnelAlertWords('loopback', loop[10], true, counted));
+  assert.ok(sent[4].includes(`. It also saw 22 other proxy headers on such requests (${counted.slice(0, -1).join(', ')} and ${counted.at(-1)}), held by its limit of 3 headers a day. The service log`), sent[4]);
   assert.equal(tunnelAlertWords('loopback', 'via', true, 1).includes('It also saw 1 other proxy header on such requests'), true);
   // The count was said: the next one carries only what was held since.
   clock.t = T0 + DAY + 2000;
@@ -821,11 +824,16 @@ test('69d185bd low 1: after the wall clock steps forward, a wake-up armed before
   ]);
   assert.deepEqual(timers.armed, []);
   // The real timers count on performance.now(), which a step of the wall clock leaves alone.
+  // (Board e6ab1867 low 3: a stub of Date.now alone could not fail here, since performance.now
+  // never reads it; performance.now is stubbed too, so a `now` on any other clock fails. That
+  // createTunnelAlert uses these timers, and arm their `now`, is the source test below.)
   const realNow = Date.now;
   try {
     Date.now = () => realNow() + 2 * DAY;
-    assert.ok(Math.abs(tunnel.TUNNEL_TIMERS.now() - performance.now()) < 1000);
-  } finally { Date.now = realNow; }
+    performance.now = () => 1234.5;
+    assert.equal(tunnel.TUNNEL_TIMERS.now(), 1234.5);
+  } finally { Date.now = realNow; delete performance.now; }
+  assert.ok(Math.abs(tunnel.TUNNEL_TIMERS.now() - performance.now()) < 1000);
 });
 
 // Low 2: a held header counted into an alert whose send was out could be told late by the
@@ -876,12 +884,14 @@ test('69d185bd low 2: a late alert from the wake-up that fails during a counting
 // the limit full and holds it, and a junk request when the limit frees counts it. Now up to
 // three counted headers are named, the first seen first (a junk flood that comes later is
 // never named before it), and only names on the fixed PROXY_HEADERS list. Fails on 0bee6d9.
-test('69d185bd low 3: a loopback alert names up to three of the headers it counts, the first seen first, from the fixed list only', () => {
+// Since board e6ab1867 low 1 (Ultron's 12-15 lows on §110) every counted name on the list
+// is said, not three: a flood sent before the real header made it "and N more" (below).
+test('69d185bd low 3: a loopback alert names every header it counts, in the order given, from the fixed list only', () => {
   const also = (others, enforce = true) => tunnelAlertWords('loopback', 'via', enforce, others).replace(/^.* no program on this machine sends one\./, '');
   assert.equal(also(['cf-ray']), ' It also saw 1 other proxy header on such requests (cf-ray), held by its limit of 3 headers a day. The service log has the host: lines; this is said at most once a day.');
   assert.equal(also(['cf-ray', 'cdn-loop']), ' It also saw 2 other proxy headers on such requests (cf-ray and cdn-loop), held by its limit of 3 headers a day. The service log has the host: lines; this is said at most once a day.');
   assert.equal(also(['cf-ray', 'cdn-loop', 'fly-client-ip']), ' It also saw 3 other proxy headers on such requests (cf-ray, cdn-loop and fly-client-ip), held by its limit of 3 headers a day. The service log has the host: lines; this is said at most once a day.');
-  assert.equal(also(['cf-ray', 'cdn-loop', 'fly-client-ip', 'x-real-ip', 'forwarded']), ' It also saw 5 other proxy headers on such requests (cf-ray, cdn-loop, fly-client-ip and 2 more), held by its limit of 3 headers a day. The service log has the host: lines; this is said at most once a day.');
+  assert.equal(also(['cf-ray', 'cdn-loop', 'fly-client-ip', 'x-real-ip', 'forwarded']), ' It also saw 5 other proxy headers on such requests (cf-ray, cdn-loop, fly-client-ip, x-real-ip and forwarded), held by its limit of 3 headers a day. The service log has the host: lines; this is said at most once a day.');
   // A name not on the list, or Funnel's, is counted and never named.
   const odd = also(['Host: evil.example', 'cf-ray', FUNNEL_HEADER, 'CF-RAY', 'x-forwarded-for']);
   assert.ok(odd.startsWith(' It also saw 5 other proxy headers on such requests (cf-ray, x-forwarded-for and 3 more), held'), odd);
@@ -914,7 +924,7 @@ test('69d185bd low 3: a real header whose retry is held is named first when a la
   // The limit frees, and a junk request gets there before the wake-up: it counts all five.
   clock.t = T0 + DAY;
   assert.deepEqual(await alert({ kind: 'loopback', header: 'x-forwarded-proto', enforce: true }), { sent: true });
-  assert.match(sent.at(-1)[1], /\(x-forwarded-proto\)\. .* It also saw 5 other proxy headers on such requests \(cf-ray, true-client-ip, x-client-ip and 2 more\), held by its limit of 3 headers a day\. /);
+  assert.match(sent.at(-1)[1], /\(x-forwarded-proto\)\. .* It also saw 5 other proxy headers on such requests \(cf-ray, true-client-ip, x-client-ip, x-original-host and x-forwarded-host\), held by its limit of 3 headers a day\. /);
   assert.equal(sent.at(-1)[1], tunnelAlertWords('loopback', 'x-forwarded-proto', true, ['cf-ray', ...junk]));
   await driveDue(timers, clock, T0 + 2 * DAY);
   assert.equal(sent.length, 4, 'nothing left: all five were counted');
@@ -960,4 +970,73 @@ test('69d185bd low 3: a held header keeps its first sighting through a failed se
   assert.equal((await a2({ kind: 'loopback', header: 'cf-ray', enforce: false })).reason, 'capped');
   await driveDue(t2, c2, T0 + 2 * DAY);
   assert.deepEqual(s2.slice(3), [tunnelAlertWords('loopback', 'cf-ray', false, [], true)]);
+});
+
+// Board e6ab1867, Ultron's 12-15 lows on §110. Low 1: only the first three counted headers
+// were named, so a burst of junk headers held before a real tunnel's header made it "and 2
+// more": first seen first kept a later flood out of the names, not an earlier one. Now every
+// counted name on the list is said (25 at most, the longest words well under Discord's
+// 2,000 characters). Fails on 4ffe3c2 ("x-original-host and 2 more").
+test('e6ab1867 low 1: a real header held after a burst of junk headers is still named when they are counted', async () => {
+  const { clock, sent, alert } = harness({ timers: fakeTimers() });
+  for (const [i, header] of ['via', 'forwarded', 'x-real-ip'].entries()) { clock.t = T0 + i * 1000; assert.deepEqual(await alert({ kind: 'loopback', header, enforce: true }), { sent: true }); }
+  const junk = ['true-client-ip', 'x-client-ip', 'x-original-host', 'x-forwarded-host'];
+  for (const header of junk) { clock.t += MIN; assert.equal((await alert({ kind: 'loopback', header, enforce: true })).reason, 'capped', header); }
+  clock.t += MIN;
+  assert.equal((await alert({ kind: 'loopback', header: 'cf-ray', enforce: true })).reason, 'capped');
+  // The limit frees, and a junk request gets there before the wake-up: it counts all five.
+  clock.t = T0 + DAY;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'x-forwarded-proto', enforce: true }), { sent: true });
+  assert.equal(sent.at(-1), tunnelAlertWords('loopback', 'x-forwarded-proto', true, [...junk, 'cf-ray']));
+  assert.ok(sent.at(-1).includes(' (true-client-ip, x-client-ip, x-original-host, x-forwarded-host and cf-ray), held by'), sent.at(-1));
+});
+
+test('e6ab1867 low 1: the most an alert can count is named in full, under Discord\'s 2,000 characters; a name is said once', () => {
+  const loop = PROXY_HEADERS.filter(h => h !== FUNNEL_HEADER);
+  // The longest words: log mode, told late, the other 25 counted.
+  const words = tunnelAlertWords('loopback', loop[0], false, loop.slice(1), true);
+  assert.ok(words.includes(` It also saw 25 other proxy headers on such requests (${loop.slice(1, -1).join(', ')} and ${loop.at(-1)}), held`), words);
+  assert.ok(!/ more\)/.test(words), words);
+  assert.ok(words.length < 2000, String(words.length));
+  assert.ok(!('TUNNEL_NAMED_OTHERS' in tunnel), 'no cap on the names');
+  // Whatever a caller passes, each name is said once, so the words stay this short.
+  const twice = tunnelAlertWords('loopback', 'via', true, Array(1000).fill('cf-ray'));
+  assert.ok(twice.includes(' It also saw 1000 other proxy headers on such requests (cf-ray and 999 more), held'), twice);
+  assert.ok(twice.length < 2000, String(twice.length));
+});
+
+// Low 2: "first seen" was the wall clock, so a header held after a step back of the clock
+// was named before one held earlier. Now it is a count that only goes up. Fails on 4ffe3c2
+// (x-client-ip named first).
+test('e6ab1867 low 2: first seen is the order headers came to wait, whatever the wall clock did', async () => {
+  const { clock, sent, alert } = harness({ timers: fakeTimers() });
+  for (const [i, header] of ['via', 'forwarded', 'x-real-ip'].entries()) { clock.t = T0 + i * 1000; await alert({ kind: 'loopback', header, enforce: true }); }
+  clock.t = T0 + 10 * MIN;
+  assert.equal((await alert({ kind: 'loopback', header: 'cf-ray', enforce: true })).reason, 'capped');
+  // The wall clock steps back five minutes (the limit's times are all still behind it).
+  clock.t = T0 + 5 * MIN;
+  assert.equal((await alert({ kind: 'loopback', header: 'x-client-ip', enforce: true })).reason, 'capped');
+  clock.t = T0 + DAY + 1000;
+  assert.deepEqual(await alert({ kind: 'loopback', header: 'x-forwarded-proto', enforce: true }), { sent: true });
+  assert.equal(sent.at(-1), tunnelAlertWords('loopback', 'x-forwarded-proto', true, ['cf-ray', 'x-client-ip']));
+});
+
+// Low 3: the low-1 test of §110 drove fake timers with their own `now`, and its check of
+// TUNNEL_TIMERS stubbed only Date.now, which performance.now never reads; nothing failed if
+// createTunnelAlert stopped defaulting to TUNNEL_TIMERS or arm stopped reading the timers'
+// clock for the real ones. The real timers can't be driven in a test, so the source says it
+// (comments left out), as host-guard.test does for server.mjs.
+test('e6ab1867 low 3: createTunnelAlert defaults to TUNNEL_TIMERS, and arm keeps the due time on their clock', async () => {
+  const src = await readFile(new URL('../lib/tunnel-alert.mjs', import.meta.url), 'utf8');
+  const code = src.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+  assert.match(code, /\nexport function createTunnelAlert\(\{ [^}]*\btimers = TUNNEL_TIMERS \}\) \{\n/);
+  assert.match(code, /\n {2}const timersNow = now => \(typeof timers\.now === 'function' \? timers\.now\(\) : now\);\n/);
+  const arm = code.match(/\n {2}function arm\(\) \{\n([\s\S]*?)\n {2}\}\n/);
+  assert.ok(arm, 'arm is there');
+  assert.match(arm[1], /\n {4}const due = timersNow\(now\) \+ ms;\n {4}if \(timer !== null && timer\.due <= due\) return;\n/);
+  assert.match(arm[1], /\n {4}const mine = \{ handle: null, due \};\n/);
+  assert.equal(arm[1].match(/\bdue\b/g).length, 4, 'due is only the one kept on the timers\' clock');
+  // And server.mjs passes no timers of its own (host-guard.test pins its whole call).
+  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.equal(/createTunnelAlert\(\{[^)]*\btimers\b/.test(server), false);
 });

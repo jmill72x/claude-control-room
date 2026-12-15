@@ -5921,10 +5921,14 @@ day kept for the kind alone let a harmless `X-Forwarded-For`, such as the go-liv
 check's, silence a real tunnel's `CF-Ray` that day), and at most three loopback headers
 in any 24 hours in all (Ultron's 12-15 low 4: any local process could make 26 alerts a
 day). A header past that limit is held and counted into the next loopback alert that
-goes (`It also saw N other proxy headers on such requests (cf-ray, via, forwarded and 2
-more), held by its limit of 3 headers a day.`: since board 69d185bd, Ultron's 12-15 low 3
-on §109, up to three of them are named, the first seen first, and only names on the fixed
-list, so a local flood can't turn a real tunnel's header into a bare count), and is told on
+goes (`It also saw N other proxy headers on such requests (cf-ray, via, forwarded and
+x-real-ip), held by its limit of 3 headers a day.`: since board 69d185bd, Ultron's 12-15 low 3
+on §109, they are named, the first seen first, and only names on the fixed list, so a local
+flood can't turn a real tunnel's header into a bare count; since board e6ab1867, Ultron's
+12-15 lows on §110, every one of them, not only the first three, so a flood sent before the
+real header can't hide it as "and N more" either, and "first seen" is the order they came
+to wait, not a wall-clock time a step of the clock could reorder; at most 25 names, the
+longest words under 1,000 characters), and is told on
 its own once the limit frees; Funnel's alert is outside the limit. Since board 12141eef (Ultron's 12-15 L2 on §106) the limit freeing is enough:
 a wake-up (one unref'd timer, armed only while a header is held) fires when the oldest of
 the day's three is a day old, and the first header still held goes then, with `This was
