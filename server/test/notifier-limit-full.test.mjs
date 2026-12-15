@@ -290,6 +290,8 @@ test('server.mjs passes each entry\'s feed to the alert and the events\' limitRe
   // entryAlert keeps the entry's feed (and its ntfy title: test/notify.test.mjs).
   const seen = [];
   await entryAlert({ topic: 't', send: async a => { seen.push(a); return { sent: true }; } })({ title: 'JarvisOS', message: 'm', feed: 'jarvis' });
-  assert.deepEqual(seen, [{ topic: 't', title: 'JarvisOS', message: 'm', ntfyTitle: null, feed: 'jarvis' }]);
+  assert.equal(seen.length, 1);
+  const { topic, title, message, ntfyTitle, feed } = seen[0];
+  assert.deepEqual({ topic, title, message, ntfyTitle, feed }, { topic: 't', title: 'JarvisOS', message: 'm', ntfyTitle: null, feed: 'jarvis' });
   assert.match(src, /\n {4}limitReset: events && \(\(\) => events\.limitReset\(\)\)\n/);
 });

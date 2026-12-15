@@ -304,7 +304,10 @@ test('entryAlert hands each entry\'s ntfy title on, and nothing for one that has
   await send({ keys: ['k'], title: 'JarvisOS', message: 'm' });
   await send({ keys: ['k'], title: 'JarvisOS', message: 'm', ntfyTitle: 42 });
   assert.deepEqual(seen.map(a => a.ntfyTitle), [NTFY.jobs, null, null]);
-  assert.deepEqual(seen[0], { topic: 't', title: 'JarvisOS', message: 'm', ntfyTitle: NTFY.jobs, feed: 'pepper' });
+  const { logError, notSent, ...rest } = seen[0];
+  assert.deepEqual(rest, { topic: 't', title: 'JarvisOS', message: 'm', ntfyTitle: NTFY.jobs, feed: 'pepper', logKey: 'notifier:k' });
+  assert.equal(typeof logError, 'function');
+  assert.ok(notSent instanceof Set);
 });
 
 test('publish sends ntfy priority: default for an alert, low when asked, default for any unknown word', async () => {

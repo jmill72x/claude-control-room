@@ -2752,8 +2752,12 @@ mark (Esc at the prompt, or the run stopped).
   `subagents` folder, the project folder (any code but ENOENT) or a transcript's read, it
   is the same alert with the code in it (`… every look of the watch … has hit the same
   error (EMFILE) since then …`; a code not shaped like a system error's name reads `an
-  error with no code`). Another code, a clean look or a spell with no card open starts it
-  over. An alert that reached neither ntfy
+  error with no code`). Another code, a clean look, a spell with no card open or a tick with
+  no channel hello starts it over. The project folder's error has its own `card-watch:`
+  line, once a spell, by code (no path); ENOENT there has none. The two kinds keep a day
+  each (board 8481d564, Ultron's 12-15 low 2 on §107: an EMFILE told kept a link the same
+  day from being told), and a hold that turns from one kind to the other is asked about
+  again. An alert that reached neither ntfy
   nor #pepper leaves the hold untold, so a later look asks again, and the send is tried
   again 15 minutes on (since 2026-12-15, Ultron's 12-06 low 2), at most four times in a
   row, then a day on (Ultron's 12-15 low 3). A look happens only while a card is open, so "first
@@ -5615,7 +5619,14 @@ It runs with the short environment of the server's other Python programs (`HOME`
 `PATH`, `TMPDIR`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `xcrun_nocache=1`; see "Every
 program the server starts gets `xcrun_nocache=1`"). Where there is no poster, or no webhook stored for it, the post fails and nothing else
 changes. An alert that lands on either channel counts as notified: a channel that is down
-can't make the next run post it again on the one that worked.
+can't make the next run post it again on the one that worked. One that landed on neither
+is tried again at every five-minute pass for as long as it is raised, and since board
+8481d564 (2026-12-15) those passes read what the day-limited alerts below do: a #pepper
+post the poster failed after the request was out (`mayHavePosted`) counts as notified, with
+one `push: an alert's #pepper copy may have posted …` line, so it is not posted again every
+five minutes while ntfy is down too; and `push: the #pepper copy of an alert was not sent
+(…)` is said once for the alert until a send of it works, not at every pass (keyed by the
+alert's keys, in a set of the notifier's own; a key not tried for an hour is let go).
 
 **ntfy gets a fixed title and fixed words, never an alert's text** (board 704e981b,
 2026-11-21). Anyone who knows the topic can publish to it, so the rule for the phone is:
@@ -5926,7 +5937,11 @@ ends add, then the generic `Via`, `Forwarded` and `X-Forwarded-` family with
 header present, would spend the three a day on one tunnel's request.) The same order
 names the header in the local-alert and ingest refusal lines: a request through Serve now
 reads `tailscale-user-login` there. An alert that reached neither ntfy nor #pepper is tried again for its header
-15 minutes on, not the next day (`sendAlertOrThrow` in `notify.mjs`: `sendAlert` answers
+15 minutes on, not the next day, whether or not its request comes again (since board
+8481d564, Ultron's 12-15 low 1 on §107: one sent at its request and failed waited for a
+later request; it now waits first for the same wake-up, in its own words, and Funnel's
+does too, its sooner wake-up replacing a held header's; a wake-up is never set more than
+2^31-1 ms ahead, past which Node fires at once) (`sendAlertOrThrow` in `notify.mjs`: `sendAlert` answers
 `sent: false` rather than throwing, which this alert, the standing-hold alert and the
 ingest refusal alert read as sent; Ultron's 12-06 low 2), at most four times in a row,
 then a day on (`server/lib/alert-retry.mjs`, Ultron's 12-15 low 3); the log says "not

@@ -952,8 +952,15 @@ test('the watch never runs two reads at once, and a failing read says so once an
     assert.deepEqual(logs, [], 'a leads() that throws is no lead session, not a failure');
     const w2 = createCardWatch({ store: { closablePermissions: () => [{ requestId: 'x', tool: 'Bash', relayedAt: 1 }], permissionSessionAt: 0 }, leads: () => [{ sessionId: LEAD, mains: ['/nowhere/x.jsonl'] }], now: () => 1e6, log: l => logs.push(l), fs: { lstat: async () => { throw new Error('gone'); }, readdir: async () => { throw Object.assign(new Error('secret words'), { code: 'EIO' }); }, open } });
     assert.equal(await w2.tick(), 0);
-    assert.equal(logs.length, 0, 'a main that is gone is no current session');
-    const w3 = createCardWatch({ store: { closablePermissions: () => [{ requestId: 'x', tool: 'Bash', relayedAt: 1 }], get permissionSessionAt() { throw new Error('secret words'); } }, now: () => 1e6, log: l => logs.push(l) });
+    // A main that is gone is no current session (no read of it, no line for it); its project
+    // folder failing to list holds the cards, and since board 8481d564 (Ultron's 12-15 low 3
+    // on §107) has its one line, by code alone. Gone (ENOENT) has none.
+    assert.deepEqual(logs, ["card-watch: the lead's project folder could not be listed (EIO); open cards wait for the sessions pass"]);
+    logs.length = 0;
+    const w2b = createCardWatch({ store: { closablePermissions: () => [{ requestId: 'x', tool: 'Bash', relayedAt: 1 }], permissionSessionAt: 0 }, leads: () => [{ sessionId: LEAD, mains: ['/nowhere/x.jsonl'] }], now: () => 1e6, log: l => logs.push(l), fs: { lstat: async () => { throw new Error('gone'); }, readdir: async () => { throw Object.assign(new Error('secret words'), { code: 'ENOENT' }); }, open } });
+    assert.equal(await w2b.tick(), 0);
+    assert.equal(logs.length, 0, 'a main that is gone, in a folder that is gone: no line');
+    const w3 =createCardWatch({ store: { closablePermissions: () => [{ requestId: 'x', tool: 'Bash', relayedAt: 1 }], get permissionSessionAt() { throw new Error('secret words'); } }, now: () => 1e6, log: l => logs.push(l) });
     assert.equal(await w3.tick(), 0);
     assert.match(logs.join('\n'), /^card-watch: a read failed \(Error\); open cards wait for the sessions pass$/);
     assert.ok(!logs.join('\n').includes('secret'), 'never the error\'s words');
@@ -1765,4 +1772,152 @@ test('12-15 low 3: a hold alert whose send keeps failing is tried five times 15 
   }
   assert.deepEqual(tries, [0, 15, 30, 45, 60, 60 + 24 * 60, 60 + 24 * 60 + 15, 60 + 24 * 60 + 30].map(m => m * MIN));
   assert.deepEqual([...reasons].sort(), ['failed', 'retry']);
+});
+
+// Ultron's 12-15 low 2 on §107 (board 8481d564): a hold that stood because an error kept
+// coming back and one that stood for a link or a folder it may not read shared the alert's
+// one day, and the watch asked once a spell, so an EMFILE told kept a later link from being
+// told. Now the alert keeps a day for each kind, and the watch asks again when the kind
+// changes. Fails on 7bca294.
+test('8481d564 low 2: a hold of the other kind is asked about again, and the alert keeps a day for each kind', async () => {
+  // The alert: one day for a link's kind, one for an error that keeps coming back.
+  const sent = [];
+  const alert = createHoldAlert({ clock: () => BASE, log: () => {}, send: async w => { sent.push(w); } });
+  assert.deepEqual(await alert({ since: BASE - HOLD_TELL_MS, at: BASE, code: 'EMFILE' }), { sent: true });
+  assert.deepEqual(await alert({ since: BASE - HOLD_TELL_MS, at: BASE }), { sent: true }, 'a link the same day is told');
+  assert.deepEqual(await alert({ since: BASE - HOLD_TELL_MS, at: BASE, code: 'EIO' }), { sent: false, reason: 'held' }, 'errors share theirs');
+  assert.deepEqual(await alert({ since: BASE - HOLD_TELL_MS, at: BASE }), { sent: false, reason: 'held' });
+  assert.equal(sent.length, 2);
+  // The watch, through that alert: EMFILE on the project folder at every look; then the
+  // session folder can't be looked at (EACCES, standing) for a while; then it can again.
+  const s = await setup();
+  try {
+    await s.begin();
+    const base = join(s.proj, LEAD);
+    const state = { base: null };
+    const fail = code => Object.assign(new Error('x'), { code });
+    const fs = { open, lstat: async p => { if (p === base && state.base !== null) throw fail(state.base); return lstat(p); }, readdir: async p => { if (p === s.proj) throw fail('EMFILE'); return readdir(p); } };
+    const words = [];
+    const real = createHoldAlert({ clock: () => s.clock.t, log: () => {}, send: async w => { words.push(w); } });
+    const answers = [];
+    const { watch, told } = heldWatch(s, { fs, onHeld: async what => { told.push(what); const r = await real(what); answers.push(r.reason ?? 'sent'); return r; } });
+    const settle = () => new Promise(r => setImmediate(r));
+    const look = async t => { s.clock.t = t; await watch.tick(); await settle(); };
+    const t0 = s.clock.t;
+    for (let k = 0; k <= 5; k++) await look(t0 + k * MIN);
+    assert.deepEqual(told, [{ since: t0, at: t0 + 5 * MIN, code: 'EMFILE' }]);
+    state.base = 'EACCES';
+    await look(t0 + 6 * MIN);
+    assert.deepEqual(watch.held(), { since: t0 + 6 * MIN, told: false }, 'a new hold, from its own first look');
+    await look(t0 + 11 * MIN - 1);
+    assert.equal(told.length, 1, 'its own five minutes');
+    await look(t0 + 11 * MIN);
+    assert.deepEqual(told[1], { since: t0 + 6 * MIN, at: t0 + 11 * MIN });
+    await look(t0 + 12 * MIN);
+    assert.equal(told.length, 2, 'once');
+    // The folder put right, EMFILE still at every look: the other kind again, asked at once
+    // (it has stood since t0), and the alert's day for it holds it.
+    state.base = null;
+    await look(t0 + 13 * MIN);
+    assert.deepEqual(told[2], { since: t0, at: t0 + 13 * MIN, code: 'EMFILE' });
+    assert.deepEqual(answers, ['sent', 'sent', 'held']);
+    assert.equal(words.length, 2);
+    assert.match(words[0], /the same error \(EMFILE\)/);
+    assert.match(words[1], /a link, a special file or a folder it may not read/);
+  } finally { await s.clean(); }
+});
+
+// The answer about the first kind may come after the hold turned to the other: a `failed`
+// then is that alert's, and leaves the new hold told (else the watch asks again at every
+// look until its own answer comes).
+test('8481d564 low 2: a late failed answer for the old kind of hold does not make the new one untold', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const base = join(s.proj, LEAD);
+    const state = { base: null };
+    const fail = code => Object.assign(new Error('x'), { code });
+    const fs = { open, lstat: async p => { if (p === base && state.base !== null) throw fail(state.base); return lstat(p); }, readdir: async p => { if (p === s.proj) throw fail('EMFILE'); return readdir(p); } };
+    let answerFirst = null;
+    const told = [];
+    const { watch } = heldWatch(s, { fs, onHeld: what => { told.push(what); return told.length === 1 ? new Promise(r => { answerFirst = r; }) : { sent: true }; } });
+    const settle = () => new Promise(r => setImmediate(r));
+    const look = async t => { s.clock.t = t; await watch.tick(); await settle(); };
+    const t0 = s.clock.t;
+    for (let k = 0; k <= 5; k++) await look(t0 + k * MIN);
+    assert.equal(told.length, 1);
+    state.base = 'EACCES';
+    await look(t0 + 6 * MIN);
+    await look(t0 + 11 * MIN);
+    assert.equal(told.length, 2);
+    answerFirst({ sent: false, reason: 'failed' });
+    await settle();
+    assert.equal(watch.held().told, true, 'the new hold stays told');
+    await look(t0 + 12 * MIN);
+    assert.equal(told.length, 2, 'not asked again');
+  } finally { await s.clean(); }
+});
+
+// Ultron's 12-15 low 3 on §107: an error listing the project folder could stand and be told
+// with no card-watch: line in the log to say where. Now one line a spell, under one key,
+// with the code and no path; ENOENT (a session that is not current) still has none. Fails
+// on 7bca294.
+test('8481d564 low 3: the project folder that can\'t be listed has one line a spell, by code only; gone has none', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const LINE = code => `card-watch: the lead's project folder could not be listed (${code}); open cards wait for the sessions pass`;
+    const code = { now: 'EIO' };
+    const { watch } = heldWatch(s, { fs: { open, lstat, readdir: async p => { if (p === s.proj) throw Object.assign(new Error(`secret ${s.proj}`), { code: code.now }); return readdir(p); } } });
+    for (let k = 0; k < 4; k++) { s.clock.t += MIN; await watch.tick(); }
+    code.now = 'EMFILE';
+    await watch.tick();
+    assert.deepEqual(s.logs.filter(l => l.includes('project folder')), [LINE('EIO')], 'once a spell, under one key');
+    assert.ok(!s.logs.join('\n').includes(s.proj) && !s.logs.join('\n').includes('secret'));
+    // No code: said as an error.
+    const none = heldWatch(s, { fs: { open, lstat, readdir: async p => { if (p === s.proj) throw new Error('x'); return readdir(p); } } });
+    s.logs.length = 0;
+    await none.watch.tick();
+    assert.deepEqual(s.logs.filter(l => l.includes('project folder')), [LINE('error')]);
+    // Gone: no line.
+    const gone = heldWatch(s, { fs: { open, lstat, readdir: async p => { if (p === s.proj) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return readdir(p); } } });
+    s.logs.length = 0;
+    for (let k = 0; k < 3; k++) { s.clock.t += MIN; await gone.watch.tick(); }
+    assert.deepEqual(s.logs.filter(l => l.includes('project folder')), []);
+  } finally { await s.clean(); }
+});
+
+// Ultron's 12-15 low 4 on §107: a tick with no channel hello is no look, but the passing
+// errors' count was kept across it, so two looks either side of such a gap counted as one
+// error that every look had hit. Fails on 7bca294.
+test('8481d564 low 4: a tick with no hello starts the passing errors\' count over', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const base = join(s.proj, LEAD);
+    const fs = { open, readdir, lstat: async p => { if (p === base) throw Object.assign(new Error('x'), { code: 'EMFILE' }); return lstat(p); } };
+    const gap = { on: false };
+    const told = [];
+    const cards = [{ requestId: 'h1', tool: 'Bash', relayedAt: s.clock.t }];
+    const watch = createCardWatch({
+      store: { closablePermissions: () => cards, get permissionSessionAt() { return gap.on ? null : s.store.permissionSessionAt; } },
+      leads: () => s.leads, seedFor: p => seedOf(s.cache.get(p)), known: p => s.cache.has(p), closeAnswered: () => 0,
+      now: () => s.clock.t, log: l => s.logs.push(l), onHeld: what => { told.push(what); }, fs
+    });
+    const t0 = s.clock.t;
+    await watch.tick();
+    s.clock.t = t0 + 2 * MIN;
+    gap.on = true;
+    await watch.tick();
+    gap.on = false;
+    s.clock.t = t0 + HOLD_TELL_MS;
+    await watch.tick();
+    assert.deepEqual(told, [], 'the look before the gap is not counted');
+    s.clock.t = t0 + 2 * HOLD_TELL_MS - 1;
+    await watch.tick();
+    assert.deepEqual(told, []);
+    s.clock.t = t0 + 2 * HOLD_TELL_MS;
+    await watch.tick();
+    assert.deepEqual(told, [{ since: t0 + HOLD_TELL_MS, at: t0 + 2 * HOLD_TELL_MS, code: 'EMFILE' }], 'from the first look after it');
+  } finally { await s.clean(); }
 });

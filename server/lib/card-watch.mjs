@@ -69,7 +69,10 @@
 // pass all the while; what is lost is the seconds. An error of any other code stands too
 // once every look of a spell of open cards has hit that same code for HOLD_TELL_MS
 // (Ultron's 12-15 L3 on §106: EMFILE from a leak of open files held the cards at every
-// look and was never told); `onHeld` then also gets the `code`.
+// look and was never told); `onHeld` then also gets the `code`. A hold that turns from one
+// kind to the other (a link, then an error that keeps coming back, or the reverse) is a
+// new hold, asked about again (Ultron's 12-15 low 2 on §107), and the alert keeps a day for
+// each kind.
 //
 // Cost: nothing while no card is open (it forgets every file then). With a card open, one
 // readdir per current lead session and an lstat per file each time; only files with new
@@ -240,19 +243,27 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
   let lost = false;          // a file read before and lost since: held until no card is open
   // The standing hold (a link, a special file, a folder that can't be read): the first look that saw it, and whether
   // it was told. Kept across spells with no card (nothing is looked at then).
-  let heldSince = null, heldTold = false;
+  // `heldKind`: 'standing' (a link, a special file, a folder it may not read) or 'code' (an
+  // error that keeps coming back); `heldSpell` counts the holds, so an answer that comes
+  // back late is read only for its own.
+  let heldSince = null, heldTold = false, heldKind = null, heldSpell = 0;
   // An alert that could not go out (`failed`, or `retry` while createHoldAlert waits to try
   // again) leaves the hold untold, so a later look of the same spell asks again (Ultron's
   // 12-06 low 2 on §79); `held` (the day's alert went) and anything else count as told.
   // `since` is the first look that saw it (a recurring error's own first look); `code` is
   // that error's, for one that stands only because it keeps coming back, and goes to onHeld.
+  // A hold of the other kind is a new hold, told again on its own terms (board 8481d564,
+  // Ultron's 12-15 low 2 on §107: an EMFILE told, then a link the same spell, was never
+  // asked about; createHoldAlert keeps a day for each kind).
   const standing = (at, since = at, code = null) => {
-    if (heldSince === null) heldSince = since;
+    const kind = code === null ? 'standing' : 'code';
+    if (heldSince !== null && heldKind !== kind) { heldSince = null; heldTold = false; }
+    if (heldSince === null) { heldSince = since; heldKind = kind; heldSpell += 1; }
     if (heldTold || at - heldSince < holdTellMs) return;
     heldTold = true;
     if (typeof onHeld !== 'function') return;
-    const spell = heldSince;
-    const untold = r => { if ((r?.reason === 'failed' || r?.reason === 'retry') && heldSince === spell) heldTold = false; };
+    const spell = heldSpell;
+    const untold = r => { if ((r?.reason === 'failed' || r?.reason === 'retry') && heldSpell === spell) heldTold = false; };
     try { Promise.resolve(onHeld(code === null ? { since: heldSince, at } : { since: heldSince, at, code })).then(untold, () => {}); } catch { /* a listener never fails a look */ }
   };
   // A passing error that keeps coming back (Ultron's 12-15 L3 on §106): each code with the
@@ -295,7 +306,10 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
     try { cards = store.closablePermissions() ?? []; } catch { cards = []; }
     if (!Array.isArray(cards) || cards.length === 0) { forget(); said.clear(); return 0; }
     const helloAt = store.permissionSessionAt;
-    if (!Number.isFinite(helloAt)) return 0;
+    // No hello: no look, so the passing errors' count starts over (board 8481d564, Ultron's
+    // 12-15 low 4 on §107: two looks either side of such a gap were counted as one error
+    // that every look had hit).
+    if (!Number.isFinite(helloAt)) { passing.clear(); return 0; }
     const live = cards.filter(c => isObject(c) && typeof c.requestId === 'string' && typeof c.tool === 'string' && c.tool !== '' && Number.isFinite(c.relayedAt) && c.relayedAt >= helloAt);
     if (live.length === 0) { forget(); return 0; }
     const readAt = now();
@@ -372,12 +386,17 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
     // since the hello (a new process of the lead's, most likely) it holds every card.
     for (const dir of projects) {
       let names = [];
-      // One that can't be listed holds the cards (no line: a session that is not current
-      // names its folder here too). An error other than ENOENT that every look hits stands
-      // (Ultron's 12-15 L3 on §106); one that is gone ends at the next sessions pass.
+      // One that can't be listed holds the cards. An error other than ENOENT that every look
+      // hits stands (Ultron's 12-15 L3 on §106), so it has a line, once a spell of open cards
+      // under one fixed key, with the code and no path (board 8481d564, Ultron's 12-15 low 3
+      // on §107: the alert came with no line). One that is gone has none (a session that is
+      // not current names its folder here too) and ends at the next sessions pass.
       try { names = await fs.readdir(dir); } catch (err) {
         run.hold = true;
-        if (err?.code !== 'ENOENT') run.codes.add(err?.code ?? 'error');
+        if (err?.code !== 'ENOENT') {
+          run.codes.add(err?.code ?? 'error');
+          say('projects', `card-watch: the lead's project folder could not be listed (${err?.code ?? 'error'}); open cards wait for the sessions pass`);
+        }
         continue;
       }
       for (const n of names) {
@@ -493,7 +512,8 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
 
 // ---- the standing hold's alert (server.mjs) ----
 
-// One alert a day at most (`everyMs`), in fixed words: whole minutes and nothing else of
+// One alert a day at most for each kind of hold (`everyMs`; a link or a folder it may not
+// read, and an error that keeps coming back), in fixed words: whole minutes and nothing else of
 // the hold's (no path: the log's card-watch: line says which kind of thing it is, and
 // names no path either). `send(words)` sends it; one that throws still uses the day, is
 // said in the log once until one works, and is answered as `failed`.
@@ -524,13 +544,17 @@ export function createHoldAlert({ send, clock = () => Date.now(), everyMs = HOLD
   let failedSaid = false;
   return async function onHeld({ since, at, code = null } = {}) {
     const now = clock();
-    const wait = schedule.wait('hold', now);
+    // A day for each kind (board 8481d564, Ultron's 12-15 low 2 on §107): an error that keeps
+    // coming back (EMFILE) used up the one day, and a link the same day was never told. All
+    // such errors share theirs: a second code the same day most often has the first's cause.
+    const key = code === null ? 'hold' : 'hold:code';
+    const wait = schedule.wait(key, now);
     if (wait !== null) return { sent: false, reason: wait };
-    schedule.claim('hold', now);
+    schedule.claim(key, now);
     try {
       await send(holdAlertWords(since, at, code));
     } catch (err) {
-      schedule.failed('hold', now);
+      schedule.failed(key, now);
       if (!failedSaid) log(`card-watch: the alert for a standing hold failed (${err?.code ?? err?.name ?? 'error'}); the card-watch: lines are still logged`);
       failedSaid = true;
       return { sent: false, reason: 'failed' };

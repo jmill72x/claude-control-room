@@ -210,11 +210,17 @@ export async function sendAlert({ topic, title, message, ntfyTitle = null, prior
 export async function sendAlertOrThrow(opts) {
   const result = await sendAlert(opts);
   if (result?.sent) return result;
-  if (result?.discord?.maybe === true) {
-    (opts?.logError ?? console.error)(`push: an alert's #${feedOf(opts?.feed)} copy may have posted (the poster failed after the request was out); it counts as sent, so it is not posted again`);
-    return { ...result, maybe: true };
-  }
+  if (mayHaveGone(result, opts)) return { ...result, maybe: true };
   throw Object.assign(new Error('the alert reached neither ntfy nor the Discord feed'), { code: 'ENOTSENT' });
+}
+
+// Whether a sendAlert answer that was not sent has a #pepper (or #jarvis) post that may have
+// gone all the same (publishDiscord's `maybe`), said in the log when it has: a caller that
+// retries counts it as sent, so it is not posted again (sendAlertOrThrow, entryAlert).
+function mayHaveGone(result, { feed, logError = console.error } = {}) {
+  if (result?.discord?.maybe !== true) return false;
+  logError(`push: an alert's #${feedOf(feed)} copy may have posted (the poster failed after the request was out); it counts as sent, so it is not posted again`);
+  return true;
 }
 
 // The alert keys whose "not sent" line has been said since their last send that worked
@@ -242,8 +248,36 @@ export async function sendFeedAlert({ title, message, feed = 'pepper', discord =
 // The notifier's alert for one entry of lib/push-alerts.mjs's pushableFrom: its title,
 // its message, its ntfy title (`ntfyTitle`, one of lib/ntfy-note.mjs's) and its feed
 // (#jarvis for a limit's full line).
-export const entryAlert = ({ topic, send = sendAlert }) => entry =>
-  send({ topic, title: entry.title, message: entry.message, ntfyTitle: typeof entry.ntfyTitle === 'string' ? entry.ntfyTitle : null, feed: entry.feed });
+//
+// The notifier tries an alert that was not sent again at every pass (five minutes), for
+// as long as the alert is raised. Two things the day-limited alerts learned in §106 hold
+// here too (board 8481d564):
+// - A #pepper post that may have gone (the poster failed after the request was out:
+//   publishDiscord's `maybe`) counts as sent, said in the log once, so it is not posted
+//   again every five minutes while ntfy is down too. Only that case: a sure failure is
+//   answered not sent, and the next pass tries it again.
+// - Its "not sent" line (sendFeedAlert) is said once for the entry until a send of it
+//   works (`logKey`: the entry's alert keys), not at every pass. These keys are the
+//   notifier's own (`notSent`, apart from the three retried alerts' set, so a long outage
+//   of many alerts never fills theirs), and one not tried for NOTIFIER_FORGET_MS is
+//   forgotten: an alert that cleared before any send worked would else hold its place
+//   for good. A pass tries every raised alert that was not sent, so a key not tried for an
+//   hour is one whose alert is gone; if it comes back, its line is said again.
+// `clock` and `tried` (key -> the last try) are for tests.
+export const NOTIFIER_FORGET_MS = 60 * 60 * 1000;
+const NOTIFIER_NOT_SENT = new Set();
+const NOTIFIER_TRIED = new Map();
+const entryLogKey = keys => (Array.isArray(keys) && keys.length > 0 && keys.every(k => typeof k === 'string')
+  ? `notifier:${[...keys].sort().join('\n')}` : null);
+export const entryAlert = ({ topic, send = sendAlert, logError = console.error, clock = () => Date.now(), notSent = NOTIFIER_NOT_SENT, tried = NOTIFIER_TRIED }) => async entry => {
+  const now = clock();
+  for (const [key, at] of tried) if (!(now - at < NOTIFIER_FORGET_MS)) { tried.delete(key); notSent.delete(key); }
+  const logKey = entryLogKey(entry?.keys);
+  if (logKey !== null) tried.set(logKey, now);
+  const result = await send({ topic, title: entry.title, message: entry.message, ntfyTitle: typeof entry.ntfyTitle === 'string' ? entry.ntfyTitle : null, feed: entry.feed, logError, logKey, notSent });
+  if (!result?.sent && mayHaveGone(result, { feed: entry.feed, logError })) return { ...result, sent: true, maybe: true };
+  return result;
+};
 
 // An ack's notice (lib/acks.mjs, ackNotice: `{ message, ntfyTitle, priority }`) goes
 // out in two halves, each through its own limit (lib/ack-notice-limit.mjs): the details

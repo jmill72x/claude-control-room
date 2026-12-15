@@ -39,9 +39,14 @@ export const TUNNEL_HEADERS_PER_DAY = 3;
 // count. Never sooner than this after it is armed, and after a send that failed, not
 // before the retry (TUNNEL_RETRY_MS), so an outage is not a burst of tries.
 export const TUNNEL_DRAIN_MIN_MS = 1000;
+// And never later than this (board 8481d564, Ultron's 12-15 low 5 on §107): Node fires a
+// setTimeout of more than 2^31-1 ms after 1 ms, which would turn a far wake-up into a
+// poll. A wake-up cut to this finds nothing to tell and is armed again.
+export const TUNNEL_DRAIN_MAX_MS = 2 ** 31 - 1;
 
 const realTimers = {
-  set(fn, ms) { const t = setTimeout(fn, ms); t.unref?.(); return t; }
+  set(fn, ms) { const t = setTimeout(fn, ms); t.unref?.(); return t; },
+  clear(t) { clearTimeout(t); }
 };
 
 // `others`: loopback headers held by the limit since the last loopback alert went.
@@ -73,40 +78,63 @@ export function tunnelAlertWords(kind, header, enforce, others = 0, late = false
 // in the log once until a send works again, and answered as `failed` (the guard waits for
 // none of this).
 //
-// A header held by the limit is told when the limit frees (TUNNEL_DRAIN_MIN_MS above):
-// `timers.set(fn, ms)` arms that wake-up (a real, unref'd setTimeout by default; tests
-// pass their own). One is armed at a time, only while a header is held.
+// A header held by the limit is told when the limit frees (TUNNEL_DRAIN_MIN_MS above), and
+// an alert whose send failed goes again at its retry whether or not its request comes again
+// (board 8481d564, Ultron's 12-15 low 1 on §107: one sent at a request and failed was not
+// held, so with no later request it was never tried again; Funnel's too). `timers.set(fn,
+// ms)` arms that wake-up and `timers.clear(handle)`, when there, drops one (a real, unref'd
+// setTimeout by default; tests pass their own). One is armed at a time, only while
+// something waits, and an earlier one replaces it (a Funnel alert that failed while held
+// headers wait for the limit's day goes at its retry, not at the day).
 export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TUNNEL_ALERT_EVERY_MS, retryMs = TUNNEL_RETRY_MS, perDay = TUNNEL_HEADERS_PER_DAY, log = console.error, timers = realTimers }) {
   const schedule = createAlertSchedule({ everyMs, retryMs });
   let taken = [];             // when each loopback alert of the last day was taken (sent, or in flight)
-  // Loopback headers held by the limit since the last loopback alert went, each with the
-  // enforce of its latest request (for the words when it is told late).
+  // What waits to be told, by header: `{ kind, enforce, held }`. `held`: a loopback header
+  // held by the limit since the last loopback alert went (counted into the next one, and
+  // its words say so when it is told late); not held: an alert whose send failed, loopback
+  // or Funnel's, which goes again at its retry in its own words and is never counted as
+  // held. `enforce` is its latest request's (for the words). In order: the next to go first.
   const waiting = new Map();
   let failedSaid = false;
-  let timer = null;           // the armed wake-up, or null
+  let timer = null;           // the armed wake-up ({ handle, at }), or null
   let notBefore = -Infinity;  // after a send that failed, no wake-up before its retry
 
+  const keyOf = (header, w) => `${w.kind}:${header}`;
+
   function arm() {
-    if (timer !== null || waiting.size === 0) return;
+    if (waiting.size === 0) return;
     const now = clock();
     taken = taken.filter(t => now - t < everyMs);
     const free = taken.length < perDay ? now : Math.min(...taken) + everyMs;
-    // None that may be tried now (each waits for its retry, or its day): a retry on.
-    const none = [...waiting.keys()].every(h => schedule.wait(`loopback:${h}`, now) !== null);
-    const at = Math.max(free, notBefore, none ? now + retryMs : now);
+    // Each waiting alert's earliest go: Funnel's now, a loopback one's when the limit frees;
+    // one waiting for its own retry or day, a retry on at the soonest.
+    let soonest = Infinity;
+    for (const [h, w] of waiting) {
+      const ready = schedule.wait(keyOf(h, w), now) === null;
+      const base = w.kind === 'funnel' ? now : free;
+      soonest = Math.min(soonest, ready ? base : Math.max(base, now + retryMs));
+    }
+    const ms = Math.min(TUNNEL_DRAIN_MAX_MS, Math.max(TUNNEL_DRAIN_MIN_MS, Math.max(soonest, notBefore) - now));
+    if (timer !== null && timer.at <= now + ms) return;
+    if (timer !== null) { try { timers.clear?.(timer.handle); } catch { /* it then finds itself replaced */ } }
+    const mine = { handle: null, at: now + ms };
+    timer = mine;
     try {
-      timer = timers.set(() => { timer = null; drain().catch(() => {}); }, Math.max(TUNNEL_DRAIN_MIN_MS, at - now));
+      mine.handle = timers.set(() => { if (timer !== mine) return; timer = null; drain().catch(() => {}); }, ms);
     } catch { timer = null; }
   }
 
-  // The first held header that may be tried goes, as if its request came again, and its
-  // words say it was held. One whose own key is waiting (its late alert failed, and its
-  // retry, or after five failed tries the day, has not come: lib/alert-retry.mjs) is
-  // passed over, and the wake-up comes again no sooner than a retry on.
+  // The first waiting alert that may go now goes, as if its request came again: a held
+  // header's words say it was held. One whose own key is waiting (its alert failed, and its
+  // retry, or after five failed tries the day, has not come: lib/alert-retry.mjs) is passed
+  // over, and so is a loopback one while the limit is full; the wake-up comes again no
+  // sooner than a retry on.
   async function drain() {
     const now = clock();
-    const next = [...waiting].find(([h]) => schedule.wait(`loopback:${h}`, now) === null);
-    if (next !== undefined) await tell('loopback', next[0], next[1], true);
+    taken = taken.filter(t => now - t < everyMs);
+    const room = taken.length < perDay;
+    const next = [...waiting].find(([h, w]) => (w.kind === 'funnel' || room) && schedule.wait(keyOf(h, w), now) === null);
+    if (next !== undefined) await tell(next[1].kind, next[0], next[1].enforce, next[1].held);
     arm();
   }
 
@@ -118,11 +146,11 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
     let counted = [];
     if (loopback) {
       taken = taken.filter(t => now - t < everyMs);
-      if (taken.length >= perDay) { waiting.set(header, enforce); arm(); return { sent: false, reason: 'capped' }; }
+      if (taken.length >= perDay) { waiting.set(header, { kind, enforce, held: true }); arm(); return { sent: false, reason: 'capped' }; }
       taken.push(now);
-      waiting.delete(header);
-      counted = [...waiting.keys()];
     }
+    waiting.delete(header);
+    if (loopback) counted = [...waiting].filter(([, w]) => w.held).map(([h]) => h);
     schedule.claim(key, now);
     try {
       await send(tunnelAlertWords(kind, header, enforce, counted.length, late), key);
@@ -133,19 +161,18 @@ export function createTunnelAlert({ send, clock = () => Date.now(), everyMs = TU
       // not there to give back; Ultron's L4 on §106.)
       const i = loopback ? taken.lastIndexOf(now) : -1;
       if (i >= 0) taken.splice(i, 1);
-      // A held header whose late alert failed is still held, and goes again at its retry;
-      // nothing held is tried again before then. It keeps its place, first.
-      if (late) {
-        const rest = [...waiting];
-        waiting.clear();
-        waiting.set(header, enforce);
-        for (const [h, e] of rest) waiting.set(h, e);
-      }
+      // It waits again, first, and goes at its retry (Ultron's 12-15 low 1 on §107: one
+      // told at its request was dropped here): a held header still held, with its late
+      // words; one told at its request in its own words. Nothing waiting is tried before
+      // then. Map.set keeps an old key's place, so the map is rebuilt.
+      const rest = [...waiting].filter(([h]) => h !== header);
+      waiting.clear();
+      waiting.set(header, { kind, enforce, held: late === true });
+      for (const [h, w] of rest) waiting.set(h, w);
       notBefore = now + retryMs;
       if (!failedSaid) log(`host: a proxied request's alert failed (${err?.code ?? err?.name ?? 'error'}); the host: lines are still logged`);
       failedSaid = true;
-      // (No arm here: while a header is held a wake-up is always armed, by the capped
-      // request that held it or by the drain that tried it.)
+      arm();
       return { sent: false, reason: 'failed' };
     }
     for (const h of counted) waiting.delete(h);
