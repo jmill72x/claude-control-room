@@ -6,30 +6,36 @@
 // It reads the board file (server/todos.json, or --file) and prints counts and sizes
 // only, never an item's text: how many Done items are 14 or more days old by the
 // archive's clock (todos.mjs, archiveClock), how many of those have no doneAt, and
-// the save body before and after against the 1 MiB limit. It writes nothing: the move
+// the save body before and after against the 1 MiB limit, and how many more the size
+// guard would move (board 4a5bcb4d) when the board would otherwise stay over 80% of it.
+// It writes nothing: the move
 // itself runs only inside the server, under the board's lock (config's
 // board.archiveDays).
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pickArchivable, BOARD_MAX_BODY } from './todos.mjs';
+import { pickArchivable, pickUnderPressure, PRESSURE_HIGH_SHARE, BOARD_MAX_BODY } from './todos.mjs';
 import { ARCHIVE_DAYS_MAX } from './lib/board-archive.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-export function preview(list, { days, now = Date.now() }) {
-  const going = pickArchivable(list, { days, now });
-  const ids = new Set(going.map(t => t.id));
-  const stay = list.filter(t => !ids.has(t.id));
+// `early` is what the size guard (todos.mjs, pickUnderPressure; board 4a5bcb4d) would take
+// on top, while what stays is over 80% of the limit: `after` counts it.
+export function preview(list, { days, now = Date.now(), cap = BOARD_MAX_BODY }) {
+  const due = pickArchivable(list, { days, now });
+  const early = pickUnderPressure(list, { now, maxBytes: cap, taken: due });
+  const going = new Set([...due, ...early]);
+  const stay = list.filter(t => !going.has(t));
   const body = l => Buffer.byteLength(JSON.stringify(l));
   return {
     items: list.length,
     done: list.filter(t => t?.lane === 'done').length,
-    moving: going.length,
-    undated: going.filter(t => !t.doneAt).length,
+    moving: due.length,
+    early: early.length,
+    undated: due.filter(t => !t.doneAt).length,
     before: body(list),
     after: body(stay),
-    cap: BOARD_MAX_BODY
+    cap
   };
 }
 
@@ -37,9 +43,11 @@ const pct = (n, cap) => `${Math.round((n / cap) * 100)}%`;
 const kb = n => `${Math.round(n / 1024)} KB`;
 
 export function previewLines(p, days) {
+  const early = Number.isInteger(p.early) ? p.early : 0;
   return [
     `${p.moving} of ${p.done} done items are ${days} or more days old (${p.undated} of them finished before doneAt existed)`,
-    `save body ${kb(p.before)} (${pct(p.before, p.cap)} of the limit) -> ${kb(p.after)} (${pct(p.after, p.cap)}); ${p.items - p.moving} items stay on the board`
+    ...(early > 0 ? [`the size guard would move ${early} more, finished at least a day ago, oldest first: the board would be over ${Math.round(PRESSURE_HIGH_SHARE * 100)}% of the limit without them`] : []),
+    `save body ${kb(p.before)} (${pct(p.before, p.cap)} of the limit) -> ${kb(p.after)} (${pct(p.after, p.cap)}); ${p.items - p.moving - early} items stay on the board`
   ];
 }
 

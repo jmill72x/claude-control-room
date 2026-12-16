@@ -75,7 +75,9 @@ test('a job is named only by its own config entry (M1); a label, an inherited pr
   assert.equal(eventText('launchd', candidatesFromAlerts([cronAlert('constructor')], { jobNames: {} })), 'Job a launchd job failed (exit 1) at 09:14');
 });
 
-test('only launchd crons and services (not the lead\'s session) become candidates; ingest, needs-you, limit, projection, board and credits never do', () => {
+// The board's size steps do become candidates, with typed numbers (test/board-size.test.mjs);
+// a board alert without them, as here, does not.
+test('only launchd crons and services (not the lead\'s session) become candidates; ingest, needs-you, limit, projection, a bare board alert and credits never do', () => {
   const alerts = [
     cronAlert('com.example.backup'),
     { text: `${HOSTILE} cron ${HOSTILE}`, kind: 'cron', key: `cron:ingest:${HOSTILE}`, since: T0, exit: 1 },

@@ -27,6 +27,8 @@ const DISCLOSED_KINDS = new Set(['limit', 'projection', 'credits', 'board']);
 // GATE_WORDS' for the key, never the alert's text, and an alert of this kind with any
 // other key is counted like any other, so no later alert can quote panel text through it.
 const isGateAlert = a => a.kind === GATE_KIND && Object.hasOwn(GATE_WORDS, a.key);
+// The keys an alert says it covers (a board size step's lower steps): text keys only.
+const coversOf = a => (Array.isArray(a?.covers) ? a.covers : []).filter(k => typeof k === 'string' && k);
 
 // How a count of each counted kind is said: "1 job failed", "2 services are
 // down". Any other kind is an item that needs attention. Each kind goes out as
@@ -49,7 +51,10 @@ export function pushableFrom(alerts) {
     // A limit with warning steps of its own (lib/limit-warnings.mjs) is told by
     // those, not by the alert bar's threshold: one limit, one line of messages.
     if (a.kind === 'limit' && a.key.startsWith('limit:') && ruleFor(a.key.slice('limit:'.length))) continue;
-    out.push({ keys: [a.key], title: 'JarvisOS', message: a.text, ntfyTitle: DISCLOSED_NTFY[a.kind] });
+    // The board's size step carries the lower steps it passed that day (lib/alerts.mjs),
+    // so they are recorded as told with it and a fall back to one isn't told again.
+    const covers = a.kind === 'board' ? coversOf(a) : [];
+    out.push({ keys: [a.key, ...covers], title: 'JarvisOS', message: a.text, ntfyTitle: DISCLOSED_NTFY[a.kind] });
   }
 
   for (const a of keyed.filter(isGateAlert)) {
@@ -148,6 +153,8 @@ const ownedBy = (key, prefixes) => {
 // (Ultron's 11-18 low a): a forgotten key can warn again, and the log says why.
 export function prune(alreadySent, alerts, observable, now = null, limits = null, onReset = null) {
   const live = new Set((alerts ?? []).map(a => a?.key));
+  // A board size step's covered keys (the lower steps of its day) live as long as it does.
+  for (const a of alerts ?? []) if (a?.kind === 'board') for (const k of coversOf(a)) live.add(k);
   const prefixes = [...(observable ?? [])];
   const reset = resetLabels(limits);
   const forgot = new Set();

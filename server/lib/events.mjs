@@ -6,7 +6,10 @@
 // What may make one, and what it may say:
 // - The notifier, after acks: only `cron:launchd:*` failures and `service:*` outages,
 //   never the lead's own session (`service:session:*`), never an ingested cron and
-//   never the needs-you, limit, projection, board or credits alerts.
+//   never the needs-you, limit, projection or credits alerts; and the board's size
+//   steps (`board:size:*`, board 4a5bcb4d, type `board-size`, source `board`): three
+//   whole numbers in fixed words (boardSizeText), once a board day per step, the top
+//   step at any hour. Counted toward the 6 an hour and 30 a day like a job failure.
 // - The proactive check (lib/proactive.mjs, `proactive`): its hits' typed fields, said by
 //   lib/proactive-text.mjs; its idle wake-up (`idle`), and the heads-up that the wake-up
 //   has been held a long while by partial sessions reads (`idlePartial`).
@@ -60,6 +63,8 @@ import { clockTime } from './chat-socket.mjs';
 import { KIND as LIMIT_STEP, WARNING_BODY } from './limit-warnings.mjs';
 import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from './proactive-text.mjs';
 import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
+import { BOARD_STEPS } from './alerts.mjs';
+import { PRESSURE_HIGH_SHARE } from '../todos.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
 export const COALESCE_MS = 60e3;
@@ -216,6 +221,8 @@ export function eventText(source, items, { title = null } = {}) {
   // The proactive check's hits (lib/proactive-text.mjs): typed fields only, checked
   // again here, whoever handed them in.
   if (source === PROACTIVE_SOURCE) return proactiveText(items.map(c => c.hit), { now: items[0]?.since ?? Date.now() }) ?? 'Heads up';
+  // The board's size (one alert at a time, so one item): the latest one's numbers.
+  if (source === BOARD_SOURCE) return boardSizeText(items[items.length - 1]);
   if (source === PRESENCE_SOURCE) {
     if (n === 1) return `Presence: ${presencePart(items[0])}`;
     return `${n} presence reports: ${listed(items, presencePart)}`;
@@ -254,6 +261,25 @@ export function boardText(what, { n = 1, since = null, reasons = {}, more = fals
   return `Board write token: ${n}${more === true ? ' more' : ''} write${n === 1 ? '' : 's'} to the board or the acks refused ${when}${parts.length ? ` (${parts.join(', ')})` : ''}. The JarvisOS log names each route.`;
 }
 
+// ---- the board's size (board 4a5bcb4d) ----
+
+// The typed fields of a board size alert (lib/alerts.mjs): its step, whole percent, and
+// the save body and limit in KB, each a whole number in range; null for anything else.
+const wholeIn = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
+export function boardSizeFields(a) {
+  if (!wholeIn(a?.step, 1, 100) || !wholeIn(a?.pct, 0, 1000) || !wholeIn(a?.kb, 0, 1e7) || !wholeIn(a?.capKb, 1, 1e7)) return null;
+  return { step: a.step, pct: a.pct, kb: a.kb, capKb: a.capKb, guard: a.guard === true };
+}
+// Its words: facts with numbers, not an instruction (an event is data to the lead).
+export function boardSizeText(c) {
+  const f = boardSizeFields(c);
+  if (!f) return 'The board is near its save limit.';
+  const why = f.guard
+    ? `The archive moves Done items finished over a day ago once the board passes ${Math.round(PRESSURE_HIGH_SHARE * 100)}%, so most of what is left is open items.`
+    : 'The done-lane archive is off.';
+  return `The board is at ${f.pct}% of its save limit (${f.kb} of ${f.capKb} KB). At the limit every board write is refused, the lead's included. ${why}`;
+}
+
 // ---- the notifier's candidates ----
 
 // The alerts (after acks) that may become events, each with typed fields only.
@@ -277,6 +303,13 @@ export function candidatesFromAlerts(alerts, { jobNames = {}, serviceNames = new
       // full line ("Jarvis is at the session limit…") is not in that shape, so it makes
       // none: the lead is the one at the limit, and the reset's event follows it.
       out.push({ source: 'limit', key, failure: false, words: a.text, until: Number.isFinite(a.resetsAt) ? a.resetsAt : null, since });
+    } else if (a.kind === 'board' && key.startsWith('board:size:') && boardSizeFields(a)) {
+      // The board's size step (lib/alerts.mjs; board 4a5bcb4d): three whole numbers, said
+      // in fixed words (boardSizeText). The top step goes out at any hour (`immediate`):
+      // past the limit every board write fails. `covers` are the lower steps of its day,
+      // recorded with it so a fall back to one is not told again that day.
+      const f = boardSizeFields(a);
+      out.push({ source: BOARD_SOURCE, key, failure: false, immediate: f.step >= BOARD_STEPS[BOARD_STEPS.length - 1], ...f, covers: (Array.isArray(a.covers) ? a.covers : []).filter(k => typeof k === 'string' && k.startsWith('board:size:')), since });
     }
   }
   return out;
@@ -432,6 +465,7 @@ export function createEvents({
     if (source === 'service') return 'service-down';
     if (source === 'limit') return items.every(c => c.reset === true) ? 'limit-reset' : 'limit-warning';
     if (source === PROACTIVE_SOURCE) return 'heads-up';
+    if (source === BOARD_SOURCE) return 'board-size';
     if (source !== PRESENCE_SOURCE) return 'count';
     const whats = new Set(items.map(c => c.what));
     return whats.size === 1 && Object.hasOwn(PRESENCE_EVENTS, items[0].what) ? items[0].what : 'presence';
@@ -523,6 +557,7 @@ export function createEvents({
     // back, and they must not come back here (Ultron's final read, L-b).
     const r = await make(source, p.items);
     for (const c of p.items) if (c.key) ledger.keys[c.key] = { at: clock() };
+    for (const c of p.items) if (Array.isArray(c.covers)) for (const k of c.covers) ledger.keys[k] = { at: clock() };
     await save();
     return r;
   });
@@ -661,6 +696,8 @@ export function createEvents({
       // Dedupe from now on, except what waits out a coalesce window: its keys go in
       // when it is made, so a restart inside the window finds it new again.
       for (const c of fresh) if (!isPending(c.key)) ledger.keys[c.key] = { at };
+      // A board size step's lower steps of the same day count as told with it.
+      for (const c of fresh) if (!isPending(c.key) && Array.isArray(c.covers)) for (const k of c.covers) ledger.keys[k] = { at };
       out.summaries = await release();
       await save();
       return out;

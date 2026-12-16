@@ -8,8 +8,25 @@ export const NO_ALL_MODELS_TEXT = GATE_WORDS[NO_ALL_MODELS_KEY];
 export const NO_SESSION_TEXT = GATE_WORDS[NO_SESSION_KEY];
 
 const DAY = 24 * 3600 * 1000;
-// Three quarters of the board's save cap.
-export const BOARD_WARN_SHARE = 0.75;
+// The board's size steps, as shares of its save cap (board 4a5bcb4d). Above the archive's
+// size guard (todos.mjs, PRESSURE_HIGH_SHARE, 80%), which trims the Done lane by itself:
+// a board at a step is one the guard could not bring down (the open lanes are that big,
+// or the archive is off), so a person has to act. Each step is told once a day while it
+// lasts (boardDay, below), and the top step goes out at any hour (lib/events.mjs).
+export const BOARD_STEPS = Object.freeze([85, 95]);
+// With the archive off there is no guard, so the warning starts at 75%, as before, while
+// there is still room to turn it on.
+export const BOARD_STEPS_ARCHIVE_OFF = Object.freeze([75, 85, 95]);
+export const BOARD_WARN_SHARE = BOARD_STEPS[0] / 100;
+// A board day starts at 07:00 local, when quiet hours end (lib/events.mjs), so a step that
+// lasts is told again each morning, not at midnight.
+export const BOARD_DAY_START_HOUR = 7;
+const pad2 = n => String(n).padStart(2, '0');
+export function boardDay(now) {
+  const d = new Date(now - BOARD_DAY_START_HOUR * 3600 * 1000);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+export const boardSizeKey = (step, now) => `board:size:${step}:${boardDay(now)}`;
 // How long a service must stay down before it raises an alert: long enough
 // that a restart (launchd brings a KeepAlive job back within seconds, and the
 // lead's session has a weekly restart of its own) never does.
@@ -96,17 +113,32 @@ export function buildAlerts(snapshot, config, now = Date.now()) {
   if (gate) alerts.push(gate);
 
   // The board's size against its save cap (routes.mjs, BOARD_MAX_BODY). A PUT
-  // past the cap is refused whole, so this warns while there is room to act,
-  // such as archiving the done lane. Only the percent is said, never an item.
+  // past the cap is refused whole, so this warns while there is room to act.
+  // Only the percent is said, never an item. One alert, for the highest step reached
+  // (BOARD_STEPS), keyed by step and board day so it is told again each day it lasts
+  // (the old single key was told once on 2026-11-28 and then never again while the
+  // board went to 99.9%); `covers` holds the lower steps' keys of the same day, so a
+  // board that falls back from the top step isn't told again that day. `pct`, `kb` and
+  // `capKb` are the numbers the lead's event is built from (lib/events.mjs).
   // Before the credits rules, which return early.
   const board = snapshot.board?.data;
   if (Number.isFinite(board?.bytes) && Number.isFinite(board?.cap) && board.cap > 0) {
     const share = board.bytes / board.cap;
-    if (share >= BOARD_WARN_SHARE) {
+    // The guard runs only while the archive is on; a panel that doesn't say counts as off.
+    const steps = board.archive?.on === true ? BOARD_STEPS : BOARD_STEPS_ARCHIVE_OFF;
+    const reached = steps.filter(s => share * 100 >= s);
+    if (reached.length > 0) {
+      const step = reached[reached.length - 1];
       alerts.push({
-        text: `The board is at ${Math.round(share * 100)}% of its save limit`,
+        text: `The board is at ${Math.floor(share * 100)}% of its save limit`,
         kind: 'board',
-        key: 'board:size'
+        key: boardSizeKey(step, now),
+        step,
+        covers: reached.slice(0, -1).map(s => boardSizeKey(s, now)),
+        pct: Math.floor(share * 100),
+        kb: Math.round(board.bytes / 1024),
+        capKb: Math.round(board.cap / 1024),
+        guard: board.archive?.on === true
       });
     }
   }

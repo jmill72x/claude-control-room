@@ -3774,9 +3774,17 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   is room to stop starting work. The full line at 100% makes none (the lead is the one at
   the limit); **since 2026-11-20 the reset after it makes one instead** (source `limit`,
   type `limit-reset`; see "The full line and the back line" under "Push notifications"),
-  told at any hour. The alert bar's own `limit` line (config's
-  `warnThreshold`), ingested crons, waits, projections, the board and credits still never
-  make events. An acked alert makes none.
+  told at any hour. **Since 2026-12-16 the board's size steps make one too** (source
+  `board`, type `board-size`; board 4a5bcb4d; "The board's size" under "The board's
+  items"): `The board is at 89% of its save limit (912 of 1024 KB). At the limit every
+  board write is refused, the lead's included.` and one fixed sentence on whether the
+  archive's size guard is on, once a board day per step, the 85% step held in quiet hours
+  and the 95% step at any hour, counted toward the 6 an hour and the 30 a day. The
+  board writes are the lead's alone, so he is the one who can act; until then the alert
+  reached only ntfy and `#pepper`, once, on 2026-11-28. The channel names `board-size` from
+  its next release; before that the line reaches the session as `event="unknown"`, words
+  intact. The alert bar's own `limit` line (config's `warnThreshold`), ingested crons,
+  waits, projections and credits still never make events. An acked alert makes none.
 - **What it says.** Fixed templates with typed fields only: `Job <name> failed (exit N) at
   HH:MM`, `Service <name> is down since HH:MM`, `N jobs failed: …` for several at once, and
   `N more job failures held back since HH:MM (limits: …)`. A job is named only by its own
@@ -5446,10 +5454,25 @@ an invisible character can pass for another area ("Vision" and a soft hyphen); n
 the live board held one (checked 2026-11-19). Every field is stored and returned exactly as
 sent, except `doneAt`, `createdAt` and `restoredAt`; other fields an item carries are kept too.
 
-A board PUT may carry up to **1 MiB**, since every write sends every item ever kept, Done
-included; every other write keeps the 256 KB limit. The `board` panel reports the
-board's size against that cap each minute, and from 75% an alert says so
-(`The board is at 78% of its save limit`), in time to archive the done lane (below).
+A board PUT may carry up to **1 MiB**, since every write sends every item still on the
+board; every other write keeps the 256 KB limit. The `board` panel reports the
+board's size against that cap each minute.
+
+**The board's size (board 4a5bcb4d, 2026-12-16).** Past the cap every save from every
+writer fails, so two things keep it off it. The done-lane archive's **size guard** (below)
+moves Done items out early whenever the board passes 80%. And the **size alert** comes in
+steps: 85% and 95% of the cap while the archive is on (under 85% the guard is the
+answer), and 75%, 85% and 95% while it is off. One alert names the highest step reached
+(`The board is at 89% of its save limit`, the percent rounded down), keyed by step and
+*board day* (`board:size:85:2026-12-16`; a board day starts at 07:00 local, when quiet
+hours end), so a step that lasts is told again each morning, and a fall back to a lower
+step the same day is not told (the higher step carries the lower ones' keys, `covers`).
+It goes to ntfy (`Board nearly full`, no number), `#pepper` and, as an event, the lead
+("Events" above). Before this the alert had one key, `board:size`, at 75%: it was told
+once, on 2026-11-28, and never again while the board stayed over 75%, through 99.9% on
+2026-12-03 (588 bytes under the cap when the archive's first move ran) and 97.8% on
+2026-12-06; and the lead never heard of it.
+
 The size is the list's as a writer sends it, compact JSON, which is what the cap
 measures (`bodySize` in `server/todos.mjs`; board d057ed73, 2026-12-06). The file on
 disk is the same list written with indents, some 6% longer, and until then the panel
@@ -5478,15 +5501,17 @@ that is neither an instant nor `null` is a 400. Readers (the morning brief naggi
 old P1s, say) treat `null` and a missing key alike: unknown. The Orbit page shows it on an
 opened card as `Added Wed 11-05`, or `Added before dates were kept`.
 
-### The done-lane archive (board 17924110; built 2026-11-25, off by default)
+### The done-lane archive (board 17924110; built 2026-11-25, off by default; on in the live config since 2026-12-03; size guard 2026-12-16)
 
 Every PUT carries every item, Done included, and Done only grows: on 2026-11-25 the board
 was 632 KB of the 1 MiB save limit (60%), 64% of it Done items, growing about 16 KB a day.
 Past the limit every save from every writer fails with a 413. With the archive on, the
 server moves Done items finished at least N days ago out of `server/todos.json` into
 `server/data/todos-archive.json` (gitignored with the rest of `server/data/`, written
-`0600`), so the save body shrinks and stays small. Nothing is ever deleted: each item is
+`0600`), so the save body shrinks and stays small, and moves more, sooner, while the board
+is over 80% of the limit (the size guard, below). Nothing is ever deleted: each item is
 in exactly one of the two files, an archived item stays readable and can be brought back.
+The Done lane on the page shows its newest eight either way; what changes is its count.
 
 Turn it on in `server/config.json` and restart; it is off without the block, or with
 `null`:
@@ -5506,6 +5531,22 @@ off`.
   finished; its `doneAt` stays absent in the archive. Each move logs one line with counts
   and sizes only (`board: archived 12 done items finished 14 or more days ago (board file
   632 KB -> 498 KB; the archive holds 170)`), and a failure once per failing spell.
+- **The size guard** (board 4a5bcb4d, 2026-12-16). The day rule alone can't keep the board
+  under its cap: Done items carry their outcome text, a busy day closes 50 or more of them
+  (94 KB on 2026-12-16), and 14 days of that plus the open items is close to the whole
+  cap. So each move also measures what would stay, and while that is over **80%** of the
+  cap it moves more Done items, oldest finished first (by the same clock: the later of
+  `doneAt` and `restoredAt`), until the board is at **70%** or under. It never takes an
+  open item, nor a Done item finished or brought back less than a day ago, so today's work
+  stays in Done. It runs only while the archive is on, on the same timer, lock and quiet
+  window. Its move logs one line that says the early items apart:
+  `board: archived 3 done items finished 7 or more days ago, and 40 more finished less than
+  7 days ago, because the board was at 83% of its save limit (now 69%) (board file ...)`,
+  and the panel's last run carries `early`. A bring-back of one item stays possible
+  (the guard keeps the board under 80%; a bring-back needs it under the cap less 128 KB,
+  87.5%), and a brought-back item counts from its return, so the guard takes it again
+  only a day later and only if the board is still over 80%. What the guard can't move is
+  the open lanes: when they alone are past 80%, the size alert (above) tells the lead.
 - **Under the board's lock and revision.** The move runs in the same queue as every PUT,
   restore and bring-back, so it never interleaves with a save, and it is an ordinary
   write of the board: it keeps a copy in `todos-history/` first and changes the `ETag`.
@@ -5547,9 +5588,12 @@ off`.
 - **Instants from the future are refused.** A `createdAt`, `restoredAt` or `doneAt` more
   than 5 minutes ahead of the server's clock is a 400 (one already on the board as it is
   still saves): a far-future `doneAt` would keep an item off the archive for ever.
-- **Before turning it on**, `node server/archive-preview.mjs --days 14` prints what a move
-  would take and the save body before and after, as counts and sizes only, and writes
-  nothing (`--file` reads a copy instead of `server/todos.json`).
+- **Before turning it on or changing its days**, `node server/archive-preview.mjs --days 14`
+  prints what a move would take, what the size guard would add (a line of its own, only
+  when it would act), and the save body before and after, as counts and sizes only, and
+  writes nothing (`--file` reads a copy instead of `server/todos.json`). On the live board
+  of 2026-12-16 (915 KB, 89%): `--days 14` moves 4, and the guard 294 more (to 70%);
+  `--days 7` moves 425 (to 56%), and the guard nothing.
 - **Turning it off and putting everything back.** `archiveDays: null` and a restart stop
   new moves; what is archived stays archived and readable. Then
   `node server/restore-todos.mjs --unarchive-all` merges every archived item into the
@@ -5918,7 +5962,7 @@ quoted:
 | `limit-step` | full text, and to the paired devices too — e.g. `Claude session at 80%, resets 5:30 pm` (see "Limit warnings" below). At 100% the session's and the all-models week's line is `Jarvis is at the session limit until 5:30 pm`, posted to `#jarvis` in place of `#pepper` ("The full line and the back line" below) |
 | `projection` | full text — e.g. `Weekly · all models projected to reach 140% by reset at the last 24 h rate` |
 | `credits` | full text — e.g. `Promotional credit expires in 12 days` |
-| `board` | full text — e.g. `The board is at 78% of its save limit`; it is built from two numbers, never from an item |
+| `board` | full text — e.g. `The board is at 89% of its save limit`; it is built from two numbers, never from an item; one a step and board day (see "The board's size" under "The board's items") |
 | `usage-gate` | said by its key alone, never the alert's own text: `The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read` (`usage:no-all-models-week`) or `The usage panel has no session limit, so the idle wake-up holds until one is read` (`usage:no-session`); an alert of this kind with any other key is only counted (boards 6deb4fa8, 01c73164; `lib/usage-gate.mjs`, `GATE_WORDS`; "The idle wake-up" below). ntfy's title is "Needs attention" |
 | `cron` | **counted, never quoted** — `1 job failed — open the dashboard for detail`. A launchd job's verdict is job-status's when it answers (`crons[]` above) |
 | `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. Never for the NAS, whose watch pages on every change itself, and never for this server |

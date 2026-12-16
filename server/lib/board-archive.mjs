@@ -7,6 +7,8 @@
 //   no "board" block, or null        off: nothing is ever moved (the default)
 //
 // Off by default, so archiving starts only when Jeff picks it over a higher save limit.
+// While it is on, each move also runs the size guard (todos.mjs, pickUnderPressure; board
+// 4a5bcb4d): over 80% of the save limit, Done items go before their day, oldest first.
 
 export const ARCHIVE_DAYS_MAX = 365;
 // The first run waits a little after a start, then one an hour: an item crosses its
@@ -44,9 +46,17 @@ export function readBoardArchiveConfig(config) {
 const kb = n => `${Math.round(n / 1024)} KB`;
 
 // The log line for a move that took something. Counts and sizes only: no item text.
+// A move the size guard added to (todos.mjs, pickUnderPressure) says how many it took
+// before their day and the save body's share of the limit before and after.
 export function archiveLogLine(result, days) {
-  const n = result.moved;
-  return `board: archived ${n} done item${n === 1 ? '' : 's'} finished ${days} or more days ago` +
+  const early = Number.isInteger(result.early) && result.early > 0 ? result.early : 0;
+  const n = result.moved - early;
+  const items = k => `${k} done item${k === 1 ? '' : 's'}`;
+  const dueWords = `${items(n)} finished ${days} or more days ago`;
+  const earlyWords = `${n === 0 ? items(early) : `and ${early} more`} finished less than ${days} days ago,` +
+    ` because the board was at ${result.share?.before ?? '?'}% of its save limit (now ${result.share?.after ?? '?'}%)`;
+  const words = early === 0 ? dueWords : n === 0 ? earlyWords : `${dueWords}, ${earlyWords}`;
+  return `board: archived ${words}` +
     ` (board file ${kb(result.before)} -> ${kb(result.after)}; the archive holds ${result.archived})` +
     (result.first ? '; the board before this first move is kept in todos-history/ as todos-pre-archive-*.json' : '');
 }
@@ -69,7 +79,7 @@ export function createArchiveSweeper({
       const at = now();
       try {
         const result = await store.archiveDone({ days, now: at });
-        last = { at, moved: result.moved, ...(result.held ? { held: result.held } : {}) };
+        last = { at, moved: result.moved, ...(result.early > 0 ? { early: result.early } : {}), ...(result.held ? { held: result.held } : {}) };
         if (result.moved > 0) log(archiveLogLine(result, days));
         // Said on each move past it (Ultron L5): the file is read whole on every move.
         if (result.moved > 0 && result.archiveBytes > ARCHIVE_WARN_BYTES) {

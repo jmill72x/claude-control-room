@@ -368,6 +368,44 @@ export function pickArchivable(list, { days, now = Date.now() }) {
   return (Array.isArray(list) ? list : []).filter(t => t && t.lane === 'done' && archiveClock(t) <= cutoff);
 }
 
+// The size guard on the move (board 4a5bcb4d, 2026-12-16). On 12-03 the board was 588
+// bytes under its save limit when the first move ran, and on 12-16 a busy week of Done
+// items (outcome text appended as each closes) had it at 89% with the 14-day move taking
+// 4 items. So the move also watches the board's size: when what would stay is over
+// PRESSURE_HIGH_SHARE of the save limit, it takes more Done items, oldest finished first,
+// until the board is at PRESSURE_LOW_SHARE or under, but never one whose clock (the later
+// of doneAt and restoredAt) is under PRESSURE_MIN_AGE_MS old: what was finished today
+// stays in Done, and so does what was brought back today. It works only while the
+// archive is on (off is off), and it can't shrink the open lanes: past it, the size alert
+// (lib/alerts.mjs) tells the lead.
+export const PRESSURE_HIGH_SHARE = 0.8;
+export const PRESSURE_LOW_SHARE = 0.7;
+export const PRESSURE_MIN_AGE_MS = DAY_MS;
+
+// The Done items the size guard takes on top of `taken` (the items the day rule picked),
+// oldest clock first; on equal clocks the one earlier on the board first. Empty while
+// what stays is at or under `highShare` of `maxBytes`.
+export function pickUnderPressure(list, { now = Date.now(), maxBytes = BOARD_MAX_BODY, taken = [], highShare = PRESSURE_HIGH_SHARE, lowShare = PRESSURE_LOW_SHARE, minAgeMs = PRESSURE_MIN_AGE_MS } = {}) {
+  const board = Array.isArray(list) ? list : [];
+  const out = new Set(taken);
+  const stay = board.filter(t => !out.has(t));
+  let bytes = bodyBytes(stay);
+  if (bytes <= maxBytes * highShare) return [];
+  const cutoff = now - minAgeMs;
+  const candidates = stay
+    .map((t, i) => ({ t, i }))
+    .filter(({ t }) => t && t.lane === 'done' && archiveClock(t) <= cutoff)
+    .sort((a, b) => archiveClock(a.t) - archiveClock(b.t) || a.i - b.i);
+  const picked = [];
+  for (const { t } of candidates) {
+    if (bytes <= maxBytes * lowShare) break;
+    picked.push(t);
+    // The item and the comma that joined it to the list.
+    bytes -= bodyBytes(t) + 1;
+  }
+  return picked;
+}
+
 // Raised for a request the archive can't carry out. `status` is the HTTP answer.
 //   ARCHIVED     a write brings back an id that is in the archive (409);
 //   NOT_ARCHIVED a restore names an id the archive doesn't hold (404);
@@ -961,7 +999,11 @@ export function createTodoStore(path, {
     // and one not, the move's by-id filter dropped the copy that wasn't due from the
     // board while archiving the other, and what stayed passed.
     validate(board);
-    const going = pickArchivable(board, { days, now });
+    const due = pickArchivable(board, { days, now });
+    // The size guard (pickUnderPressure, above): more Done items, oldest first, only
+    // while what stays would be over the high mark.
+    const early = pickUnderPressure(board, { now, maxBytes, taken: due });
+    const going = [...due, ...early];
     if (going.length === 0) return { moved: 0 };
     const archive = await readArchive();
     const ids = idSet(going);
@@ -979,6 +1021,10 @@ export function createTodoStore(path, {
     const written = await writeUnlocked(stay);
     return {
       moved: moved.length,
+      // Of `moved`, how many the size guard took before their day (0 when it took none),
+      // and the save body before and after as a share of the limit (whole percent).
+      early: early.length,
+      ...(early.length > 0 ? { share: { before: Math.round(bodyBytes(board) / maxBytes * 100), after: Math.round(bodyBytes(written.todos) / maxBytes * 100) } } : {}),
       ids: moved.map(t => t.id),
       first: !archive.exists,
       before: Buffer.byteLength(raw),

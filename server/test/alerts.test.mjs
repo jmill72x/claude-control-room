@@ -236,13 +236,18 @@ test('a promo that has already expired no longer warns that it "expires in 0 day
 });
 
 // The board's size against its save cap (a review, 2026-10-21). The alert says a
-// percent and nothing else: no item's text ever reaches it.
-const boardAt = (share, extra = {}) => ({ board: { status: 'ok', data: { bytes: Math.round(share * 1048576), cap: 1048576 } }, ...extra });
+// percent and nothing else: no item's text ever reaches it. With the archive off there
+// is no size guard, so it starts at 75% (board 4a5bcb4d: steps, test/board-size.test.mjs).
+// Bytes are a whole number of KB, so the percent is exact.
+const boardAt = (share, extra = {}) => ({ board: { status: 'ok', data: { bytes: Math.round(share * 1024) * 1024, cap: 1048576 } }, ...extra });
 
-test('the board past three quarters of its save cap raises an alert carrying the percent', () => {
-  const alerts = buildAlerts(boardAt(0.78), {}, Date.now());
+test('the board past three quarters of its save cap, with the archive off, raises an alert carrying the percent', () => {
+  const alerts = buildAlerts(boardAt(0.78), {}, NOW);
   const board = alerts.filter(a => a.kind === 'board');
-  assert.deepEqual(board, [{ text: 'The board is at 78% of its save limit', kind: 'board', key: 'board:size' }]);
+  assert.deepEqual(board, [{
+    text: 'The board is at 78% of its save limit', kind: 'board', key: 'board:size:75:2026-08-05',
+    step: 75, covers: [], pct: 78, kb: 799, capKb: 1024, guard: false
+  }]);
 });
 
 test('below three quarters there is no board alert, and a missing or odd reading raises none', () => {

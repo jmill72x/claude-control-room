@@ -133,12 +133,17 @@ test('a stale automatic-credits read makes credits unobservable, so a grant key 
 });
 
 test("the board's size alert goes out as it is written: it carries only a percent", () => {
-  const out = pushableFrom([{ text: 'The board is at 78% of its save limit', kind: 'board', key: 'board:size' }]);
-  assert.deepEqual(out, [{ keys: ['board:size'], title: 'JarvisOS', message: 'The board is at 78% of its save limit', ntfyTitle: 'Board nearly full' }]);
+  const out = pushableFrom([{ text: 'The board is at 78% of its save limit', kind: 'board', key: 'board:size:75:2026-12-16' }]);
+  assert.deepEqual(out, [{ keys: ['board:size:75:2026-12-16'], title: 'JarvisOS', message: 'The board is at 78% of its save limit', ntfyTitle: 'Board nearly full' }]);
+  // A step carries the lower steps it passed that day (board 4a5bcb4d), text keys only.
+  const top = pushableFrom([{ text: 'The board is at 96% of its save limit', kind: 'board', key: 'board:size:95:2026-12-16', covers: ['board:size:85:2026-12-16', 7, ''] }]);
+  assert.deepEqual(top[0].keys, ['board:size:95:2026-12-16', 'board:size:85:2026-12-16']);
+  // Only the board's: another disclosed kind with `covers` gets none of them.
+  assert.deepEqual(pushableFrom([{ text: 'x', kind: 'credits', key: 'credits:promo', covers: ['credits:other'] }])[0].keys, ['credits:promo']);
 });
 
 test('the board alert is forgotten only while the board can be read', () => {
-  const sent = { 'board:size': 1 };
+  const sent = { 'board:size:85:2026-12-16': 1 };
   assert.ok(observableSources({ board: { status: 'ok' } }).has('board'));
   assert.ok(!observableSources({ board: { status: 'unavailable' } }).has('board'));
   assert.deepEqual(prune(sent, [], observableSources({ board: { status: 'ok' } })), {}, 'the board shrank: next time it notifies again');
