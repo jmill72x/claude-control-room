@@ -4590,11 +4590,28 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   and unmarking or removing it is taken. Outside this check too, ids are matched as text
   (Ultron's L-c on M-A): the archive's bring-back answers 409 `item 7 is on the board
   already` for an archived `7` beside the board's `"7"`, a save adding `"7"` while the
-  archive holds `7` is the stale-copy 409, and `--unarchive-all` leaves such an archived
-  item where it is (not brought back, not dropped) and counts it as written another
-  way. The hourly archive move checks the whole board first, so a board holding an id
-  twice stops the move, logged once, with both files left as they were (his L-a: it
-  used to archive the copy that was due and drop the other).
+  archive holds `7` is the archive 409 (`ARCHIVED`), and `--unarchive-all` leaves such an
+  archived item where it is (not brought back, not dropped) and counts it as written
+  another way. The hourly archive move checks the whole board first, so a board holding
+  an id twice stops the move, logged once, with both files left as they were (his L-a:
+  it used to archive the copy that was due and drop the other).
+
+  **An id the archive holds twice** (Ultron's 12-16 read of L-a..L-f, board 3f219dfa).
+  Only a hand edit, or a board from before ids were matched as text, can leave the board
+  holding `"7"` while the archive holds `7`. When the move archives that `"7"`, the
+  archived `7` is kept beside it, never dropped: the move replaces only an archived copy
+  with the same id written the same way (a crash's leftover of that very item). The
+  move's log line then adds `; 1 archived item holds the id of a moved item written the
+  other way (7 and "7"), so both are in the archive: change one id by hand`. A bring-back
+  by id of an id the archive holds more than once (`7` and `"7"`, or the same id twice) is
+  refused with a 409 (`ARCHIVED_TWICE`): `item 7 is in the archive more than once (7 and
+  "7"), so nothing was brought back: change one id in the archive by hand, then ask
+  again`. `--unarchive-all` refuses too (one id, two items). A kept copy of the board
+  restored with `restore-todos.mjs` that brings back one of the two takes only the copy
+  written its way out of the archive, and the other stays. To put it right, edit
+  `server/data/todos-archive.json` by hand to give one copy a new id (a hand edit of a
+  board file: Jarvis, with Jeff's OK). The live board and archive held none on 12-16
+  (575 + 918 items, every id text, none shared).
 
   **A board that already holds an id twice** (a hand edit) can be put right only off the
   page: the page has no delete, and the mod's delete removes every copy of the id. Either

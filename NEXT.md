@@ -11476,7 +11476,7 @@ notification path Jeff's devices take.
 - Older sections here and in the README that say limit warnings go "to the devices"
   describe the intent; until step 2's check passes, the log says none arrived.
 
-## 114. Run B: due bundles offered to the lead and claimed against a ledger, built in soak (board 2f194102, P2; built 2026-12-16 on `pepper/runb-1216`, off main 0a50b82; merged as main 05f95b4, then d5ba569 and fd800b0 (M2), all live in soak 12-16 per Jarvis's briefs; Ultron's M-A and lows on M2 merged as main 6dccb2e, live since 15:15 ET 12-16 per Jarvis's brief; his six lows on that (board 8c1485b0) staged on `pepper/dupid-lows-1216`; the mode ships as `soak`: it records and starts nothing, and Jeff decides the switch-on later)
+## 114. Run B: due bundles offered to the lead and claimed against a ledger, built in soak (board 2f194102, P2; built 2026-12-16 on `pepper/runb-1216`, off main 0a50b82; merged as main 05f95b4, then d5ba569 and fd800b0 (M2), all live in soak 12-16 per Jarvis's briefs; Ultron's M-A and lows on M2 merged as main 6dccb2e, live since 15:15 ET 12-16 per Jarvis's brief; his six lows on that (board 8c1485b0) merged as main defeac6, live with §115 since the 17:15 ET 12-16 restart (per Jarvis's brief); his three lows on those are §116; the mode ships as `soak`: it records and starts nothing, and Jeff decides the switch-on later)
 
 Run B of the self-healing work. A board item marked `bundle: true`, with an owner and a
 due date, is offered to the lead when it comes due; the lead may start a run for it only
@@ -11822,8 +11822,8 @@ marker, so nothing live was refused by it then. Re-check before relying on it.
 - **Not verified:** the chip in a browser (same sandbox limit as M2).
 
 **Ultron's 12-16 lows on M-A (board 8c1485b0; built 2026-12-16 on
-`pepper/dupid-lows-1216`, off main 6dccb2e, staged; a server restart makes it live, no
-web rebuild: nothing under `web/` changed)**
+`pepper/dupid-lows-1216`, off main 6dccb2e; merged as main defeac6, live since the 17:15
+ET 12-16 restart with §115, per Jarvis's brief; no web rebuild was needed)**
 
 - **L-a, fixed.** The archive move ran `validate()` only on what stayed, after picking by
   id, so on a hand-edited board with an id twice (one copy due, one not) it archived the
@@ -11844,7 +11844,7 @@ web rebuild: nothing under `web/` changed)**
   move, `unarchive`, `unarchiveAll` and the pinned restore's `lacking` count. So a bring-
   back of an archived `7` beside the board's `"7"` is now the 409 `item 7 is on the board
   already` (was the 400 duplicate), asking for `"7"` finds an archived `7`, and a save
-  adding `"7"` while the archive holds `7` is the stale-copy 409. My pick for
+  adding `"7"` while the archive holds `7` is the archive 409 (`ARCHIVED`). My pick for
   `unarchiveAll`: an archived item whose id the board holds written the other way is
   neither brought back nor dropped; it stays in the archive, counted as `clashing`, and
   `restore-todos.mjs --unarchive-all` says so. Only a leftover with the very same id
@@ -11879,9 +11879,12 @@ web rebuild: nothing under `web/` changed)**
   between the files under either spelling, no item marked; this branch's archive move
   over the copies validated the whole board and took nothing. So nothing live changes
   at the restart; re-check before relying on it later.
-- **Not verified:** the full suites outside the sandbox (Jarvis runs them).
+- **Verified outside the sandbox (Jarvis, 12-16):** `cd server && npm test` on
+  `pepper/dupid-lows-1216`, 2812/2812.
+- **Two holes Ultron found in this block** (the move dropping an archived copy written
+  the other way, and a bring-back by id collapsing `7` and `"7"`) are fixed in §116.
 
-## 115. The board's size: a size guard on the archive move, and a size alert in steps that reaches the lead (board 4a5bcb4d, P1; built 2026-12-16 on `pepper/board-size-1216`, off main defeac6; staged, not committed; live at the next restart, no web build)
+## 115. The board's size: a size guard on the archive move, and a size alert in steps that reaches the lead (board 4a5bcb4d, P1; built 2026-12-16 on `pepper/board-size-1216`, off main defeac6; merged as main e27a41b, live since the 17:15 ET 12-16 restart, whose first move took 295 Done items and left the archive at 918, per Jarvis's brief)
 
 **Why.** Ultron saw it in his 12-16 read: the board's save body was 89% of the 1 MiB
 cap, the 14-day move had taken 4 items that day, and a bring-back (which needs 128 KB
@@ -11998,3 +12001,70 @@ oxlint clean on the changed files but for one warning that was already there.
 **Left open:** the open lanes (310 items, 340 KB, +6 KB a day) are what the guard can't
 move; Jeff's target of under about 150 open is what keeps the board under the steps in
 the long run.
+
+## 116. Ultron's three lows on §114's L-a..L-f block: an archived copy written the other way is never dropped, by the move or a bring-back (board 3f219dfa, P3; built 2026-12-16 on `pepper/dupid-lows2-1216`, off main e27a41b; staged, not committed; live at the next restart, no web build: nothing under `web/` changed)
+
+**Why.** Ultron's 12-16 read of the L-a..L-f change (main defeac6) found two ways the
+promise "an archived item whose id the board holds written the other way stays in the
+archive for a hand fix" did not hold, and a wording slip. Both holes need a hand edit (or
+a board from before ids were matched as text) to arise; the live files held none (below).
+
+- **1, fixed: the move kept it.** The move took every archived copy whose id matched a
+  moving item as text out of the archive before appending the moved items, so with the
+  board's `"7"` moving and an archived `7`, the `7` was dropped. Now the move replaces
+  only a copy with the same id written the same way (a crash's leftover of that very
+  item); a copy written the other way is kept beside the moved one, counted in the
+  answer as `clashing` (the key is there only when it is 1 or more), and the log line
+  adds `; N archived item(s) hold(s) the id of a moved item written the other way (7 and
+  "7"), so both are in the archive: change one id by hand`. My pick of the two ways
+  Ultron offered: keep, not refuse. A refused move would also stop the size guard (§115)
+  until someone edits a file by hand; a kept pair is refused loudly at every way back
+  (the 409 below, and `--unarchive-all`'s one-id-one-item refusal), so nothing is lost
+  or quietly merged.
+- **2, fixed both ways Ultron offered.** A bring-back by id (`POST
+  /api/todos/archive/restore`, the page's Bring back) of an id the archive holds more
+  than once (`7` and `"7"`, or the same id twice) is now a 409 with a new code,
+  `ARCHIVED_TWICE`: `item 7 is in the archive more than once (7 and "7"), so nothing was
+  brought back: change one id in the archive by hand, then ask again` (several such ids
+  are named once each, as first asked: `items 7, 8 are each …`). Nothing is written. And
+  the store's write (`writeUnlocked`) now takes out of the archive only the copies that
+  came back (`archivedCopies`: the same id written the same way, or, when there is none,
+  the one written the other way, so asking for `"7"` still brings back a lone archived
+  `7`), and reads the returning item's createdAt and doneAt from that copy. So a kept
+  board copy restored with `restore-todos.mjs` that holds `"7"` while the archive holds
+  `7` and `"7"` brings back `"7"` and leaves `7` in the archive.
+- **3, done.** README "One id, one item" and §114's L-c line say "the archive 409
+  (`ARCHIVED`)" for a save adding `"7"` while the archive holds `7`, not "the stale-copy
+  409" (that name belongs to the If-Match 409). §114 records Jarvis's outside-sandbox
+  run of `pepper/dupid-lows-1216`: 2812/2812. README has a new paragraph, "An id the
+  archive holds twice", with the words and the hand fix.
+
+**Changed:** `server/todos.mjs` (`archivedCopies`; the move's kept list, `clashing`,
+`archived` count; `writeUnlocked`'s prior copy and archive removal; `unarchive`'s
+`ARCHIVED_TWICE` check; the code's status), `server/lib/board-archive.mjs`
+(`archiveLogLine`'s clash words), `server/test/bundle-board-dup.test.mjs` (two tests),
+README, this §.
+
+**Verified (in the OS sandbox):** `cd server && npm test` ran 2834 (2 new tests): 2762
+pass, 72 fail, all in the same 14 untouched files as §114 and §115 (`EPERM`). The board,
+bundle, todos and routes files (19 files, 369 tests) pass in local time, under
+`TZ=Asia/Tokyo` and under `umask 077`. Mutation check in a scratch copy: 16 single
+changes (the old text filter in the move and in the bring-back, no leftover replacement,
+the `clashing` key's presence, count and absence, the `archived` count, the log words
+both ways, both halves of `archivedCopies`, the createdAt source, the 409 check, its
+dedupe, its text match and its status): all caught. oxlint was not run (no binary in
+this worktree).
+**Dated check, 2026-12-16 after 17:15 ET (read-only, counts only, on scratch copies of
+the live board and archive):** 575 board items and 918 archived, every id text, none
+twice in either file, none shared between them under either spelling. An archive move
+over the copies with main e27a41b's code and with this branch's gave the same files
+(archivedAt aside): with 7 days, 130 moved, archive 1048; with every Done item due, 265
+moved, archive 1183; both times 1493 items before and after, no id lost, none doubled,
+`clashing` 0. So fix 1 can't strand or drop any of the 918; re-check before relying on
+it later.
+**Not verified:** the full suites outside the sandbox (Jarvis runs them); the page's
+Bring back showing the new 409's words (it shows any refusal's `error` as `Not brought
+back: …`, unchanged code).
+**Left open:** the page's archive list keys cards by `archive-${t.id}`, so an archive
+holding `7` and `"7"` gives React two equal keys and one open state for both (a hand-edit
+case only; a web change and rebuild, so not done here).

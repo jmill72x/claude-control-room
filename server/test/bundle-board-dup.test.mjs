@@ -16,6 +16,7 @@ import { guardLivePort } from './helpers/no-live-port.mjs';
 import { createTodoStore, markerRefusal, markerLeaves, markedIntoDone, markerNote, unifyTags, idText, MARKED_SAYS, MARKED_BACK_SAYS } from '../todos.mjs';
 import { createHandler } from '../routes.mjs';
 import { createBoardAuth, BOARD_TOKEN_HEADER } from '../lib/board-token.mjs';
+import { archiveLogLine } from '../lib/board-archive.mjs';
 
 const dirs = [];
 const servers = new Set();
@@ -387,6 +388,97 @@ test('markerLeaves and markerNote: the token leaves nothing, and only known word
   assert.equal(markerNote({ by: 'device', back: LS }).includes(LS), false);
   // The archive's own words are unchanged.
   assert.equal(MARKED_BACK_SAYS, "This item is marked for agents, so only a write with the board's write token can bring it back");
+});
+
+// Ultron's 12-16 read of L-a..L-f (board 3f219dfa): an archived copy whose id the board
+// holds written the other way is never dropped, by the move or by a bring-back.
+test('3f219dfa 1: the move keeps an archived copy whose id the moving item holds written the other way, counts it, and replaces only a same-id leftover', async () => {
+  const long = '2026-01-01T00:00:00.000Z';
+  for (const [onBoard, inArchive] of [['7', 7], [7, '7']]) {
+    const s = await serve({
+      board: [{ id: onBoard, text: 'due on the board', lane: 'done', doneAt: long }, plain(2), plain(3, { lane: 'done', doneAt: long, text: 'the newer copy' })],
+      archive: [{ id: inArchive, text: 'archived by hand', lane: 'done', doneAt: long }, plain(3, { lane: 'done', doneAt: long, text: 'a crash leftover' }), plain(4, { lane: 'done', doneAt: long })]
+    });
+    const r = await s.todos.archiveDone({ days: 14, now: Date.now() + 10 * 60e3 });
+    const name = `board ${JSON.stringify(onBoard)}, archive ${JSON.stringify(inArchive)}`;
+    assert.deepEqual([r.moved, r.archived, r.clashing], [2, 4, 1], name);
+    assert.deepEqual(s.onDisk().map(t => t.id), [ID(2)], name);
+    assert.deepEqual(s.archived(), [inArchive, ID(4), onBoard, ID(3)], `${name}: both copies of the clashing id kept, the leftover replaced`);
+    const kept = JSON.parse(readFileSync(join(s.d, 'data', 'todos-archive.json'), 'utf8'));
+    assert.equal(kept.filter(t => t.id === ID(3)).length, 1, name);
+    assert.equal(kept.find(t => t.id === ID(3)).text, 'the newer copy', `${name}: the board's copy of the leftover won`);
+    assert.equal(kept.find(t => t.id === inArchive).text, 'archived by hand', name);
+    // The archive now holds the id twice: asked for either way, nothing comes back (409).
+    for (const ask of [7, '7']) {
+      const back = await s.restore([ask, ID(4)], s.byToken);
+      assert.equal(back.status, 409, `${name}: asked for ${JSON.stringify(ask)}`);
+      assert.equal(back.body.error, `item ${JSON.stringify(ask)} is in the archive more than once (${JSON.stringify(inArchive)} and ${JSON.stringify(onBoard)}), so nothing was brought back: change one id in the archive by hand, then ask again`);
+      assert.deepEqual(s.onDisk().map(t => t.id), [ID(2)]);
+      assert.deepEqual(s.archived(), [inArchive, ID(4), onBoard, ID(3)]);
+    }
+    // All of them: one id, two items, so the write is refused and both stay.
+    await assert.rejects(() => s.todos.unarchiveAll(), /this id is on more than one item/);
+    assert.deepEqual(s.archived(), [inArchive, ID(4), onBoard, ID(3)]);
+  }
+  // No clash: no `clashing` key, and the log line says nothing of one.
+  const q = await serve({ board: [plain(1, { lane: 'done', doneAt: long })] });
+  const plainMove = await q.todos.archiveDone({ days: 14, now: Date.now() + 10 * 60e3 });
+  assert.equal('clashing' in plainMove, false);
+  const base = { moved: 1, before: 2048, after: 1024, archived: 9, first: false };
+  assert.equal(archiveLogLine(base, 7), archiveLogLine({ ...base, clashing: 0 }, 7));
+  assert.equal(archiveLogLine({ ...base, clashing: 1 }, 7),
+    `${archiveLogLine(base, 7)}; 1 archived item holds the id of a moved item written the other way (7 and "7"), so both are in the archive: change one id by hand`);
+  assert.equal(archiveLogLine({ ...base, clashing: 2 }, 7),
+    `${archiveLogLine(base, 7)}; 2 archived items hold the ids of moved items written the other way (7 and "7"), so both are in the archive: change one id by hand`);
+});
+
+test('3f219dfa 2: a bring-back takes only the copy that came back out of the archive, and one id archived twice is a 409', async () => {
+  const doneAt = '2026-11-01T00:00:00.000Z';
+  const NUM = '2026-10-01T00:00:00.000Z';
+  const STR = '2026-10-02T00:00:00.000Z';
+  const keep = (s, list) => {
+    mkdirSync(join(s.d, 'todos-history'), { recursive: true });
+    const name = 'todos-20261216T120000000Z.json';
+    writeFileSync(join(s.d, 'todos-history', name), JSON.stringify(list));
+    return name;
+  };
+  // A kept copy of the board brings one of two archived copies back: the one written the
+  // same way leaves the archive and lends its createdAt; the other stays. Both ways round.
+  for (const [sent, stays, created] of [['7', 7, STR], [7, '7', NUM]]) {
+    for (const order of [[7, '7'], ['7', 7]]) {
+      const s = await serve({
+        board: [plain(1)],
+        archive: order.map(id => ({ id, text: `archived ${JSON.stringify(id)}`, lane: 'done', doneAt, createdAt: id === 7 ? NUM : STR }))
+      });
+      await s.todos.restore(keep(s, [plain(1), { id: sent, text: 'from the kept copy', lane: 'done', doneAt }]));
+      const name = `sent ${JSON.stringify(sent)}, archive ${JSON.stringify(order)}`;
+      const back = s.onDisk().find(t => t.id === sent);
+      assert.deepEqual([back.createdAt, typeof back.restoredAt], [created, 'string'], name);
+      assert.deepEqual(s.archived(), [stays], `${name}: the other copy stays in the archive`);
+    }
+  }
+  // One copy only, written the other way: it is the one that came back and leaves.
+  const one = await serve({ board: [plain(1)], archive: [{ id: 7, text: 'archived', lane: 'done', doneAt, createdAt: NUM }] });
+  await one.todos.restore(keep(one, [plain(1), { id: '7', text: 'from the kept copy', lane: 'done', doneAt }]));
+  assert.deepEqual([one.onDisk().find(t => t.id === '7').createdAt, one.archived()], [NUM, []]);
+  // By id: one id the archive holds twice (written both ways, or the same way twice by a
+  // hand edit) brings nothing back and names the copies, every id listed once.
+  for (const pair of [[7, '7'], [7, 7], ['7', '7']]) {
+    const s = await serve({ board: [plain(1)], archive: [...pair.map(id => ({ id, text: 'archived', lane: 'done', doneAt })), plain(5, { lane: 'done', doneAt })] });
+    const was = s.fileText();
+    const r = await s.restore([pair[0], String(pair[0]), ID(5)], s.byToken);
+    assert.equal(r.status, 409, JSON.stringify(pair));
+    assert.equal(r.body.error, `item ${JSON.stringify(pair[0])} is in the archive more than once (${pair.map(id => JSON.stringify(id)).join(' and ')}), so nothing was brought back: change one id in the archive by hand, then ask again`);
+    assert.equal(s.fileText(), was);
+    assert.deepEqual(s.archived(), [...pair, ID(5)]);
+    // The other archived item still comes back on its own.
+    assert.equal((await s.restore([ID(5)], s.byToken)).status, 200);
+    assert.deepEqual(s.archived(), pair);
+  }
+  // Two such ids: both named, "are each".
+  const two = await serve({ board: [], archive: [7, '7', 8, '8'].map(id => ({ id, text: 'archived', lane: 'done', doneAt })) });
+  const r2 = await two.restore([7, 8], two.byToken);
+  assert.equal(r2.body.error, 'items 7, 8 are each in the archive more than once (7 and "7"; 8 and "8"), so nothing was brought back: change one id in the archive by hand, then ask again');
 });
 
 guardLivePort(test, assert);

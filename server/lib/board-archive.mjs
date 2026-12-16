@@ -47,7 +47,9 @@ const kb = n => `${Math.round(n / 1024)} KB`;
 
 // The log line for a move that took something. Counts and sizes only: no item text.
 // A move the size guard added to (todos.mjs, pickUnderPressure) says how many it took
-// before their day and the save body's share of the limit before and after.
+// before their day and the save body's share of the limit before and after. One that
+// kept an archived copy beside a moved item with its id written the other way says how
+// many (todos.mjs, `clashing`; board 3f219dfa).
 export function archiveLogLine(result, days) {
   const early = Number.isInteger(result.early) && result.early > 0 ? result.early : 0;
   const n = result.moved - early;
@@ -58,6 +60,9 @@ export function archiveLogLine(result, days) {
   const words = early === 0 ? dueWords : n === 0 ? earlyWords : `${dueWords}, ${earlyWords}`;
   return `board: archived ${words}` +
     ` (board file ${kb(result.before)} -> ${kb(result.after)}; the archive holds ${result.archived})` +
+    (Number.isInteger(result.clashing) && result.clashing > 0
+      ? `; ${result.clashing} archived item${result.clashing === 1 ? ' holds the id of a moved item' : 's hold the ids of moved items'} written the other way (7 and "7"), so both are in the archive: change one id by hand`
+      : '') +
     (result.first ? '; the board before this first move is kept in todos-history/ as todos-pre-archive-*.json' : '');
 }
 

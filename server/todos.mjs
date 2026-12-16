@@ -163,6 +163,18 @@ function byIdText(list) {
   return out;
 }
 const idSet = list => new Set(byIdText(list).keys());
+// The archived copies an item coming back with this id replaces: those holding the id
+// written the same way, or, when there is none, those holding it written the other way
+// (asking for "7" brings back an archived 7). A second copy written the other way is
+// not one of them and stays in the archive for a hand fix (Ultron's 12-16 read of
+// L-a..L-f, board 3f219dfa: matching by text alone dropped it).
+function archivedCopies(list, id) {
+  const items = (Array.isArray(list) ? list : []).filter(t => t && typeof t === 'object' && !Array.isArray(t));
+  const same = items.filter(t => t.id === id);
+  if (same.length > 0) return same;
+  const k = idText(id);
+  return k === null ? [] : items.filter(t => idText(t.id) === k);
+}
 // The board a write replaces, by id as text, and the ids it held more than once (none
 // since the write that refuses them, validate() below; a board edited by hand could still
 // have one).
@@ -410,13 +422,15 @@ export function pickUnderPressure(list, { now = Date.now(), maxBytes = BOARD_MAX
 //   ARCHIVED     a write brings back an id that is in the archive (409);
 //   NOT_ARCHIVED a restore names an id the archive doesn't hold (404);
 //   ON_BOARD     a restore names an id that is on the board already (409);
+//   ARCHIVED_TWICE a restore names an id the archive holds more than once, as 7 and "7"
+//                say (409): which copy comes back is not guessed (board 3f219dfa);
 //   UNREADABLE   the archive file can't be read or parsed (500): nothing is moved.
 export class ArchiveError extends Error {
   constructor(code, message, ids = []) {
     super(message);
     this.code = code;
     this.ids = ids;
-    this.status = { ARCHIVED: 409, NOT_ARCHIVED: 404, ON_BOARD: 409, TOO_BIG: 409, NEEDS_FORCE: 409, UNREADABLE: 500, BOARD_UNREADABLE: 500 }[code] ?? 500;
+    this.status = { ARCHIVED: 409, NOT_ARCHIVED: 404, ON_BOARD: 409, ARCHIVED_TWICE: 409, TOO_BIG: 409, NEEDS_FORCE: 409, UNREADABLE: 500, BOARD_UNREADABLE: 500 }[code] ?? 500;
   }
 }
 //   TOO_BIG          bringing items back would leave a board too big to save (Ultron L4);
@@ -897,11 +911,11 @@ export function createTodoStore(path, {
     const onBoard = idSet(previous);
     const fresh = todos.filter(t => !onBoard.has(idText(t.id))).map(t => t.id);
     let back = [];
-    let archived = new Map();
+    let archived = [];
     if (fresh.length > 0) {
       const ids = await archiveSummary().then(a => a.ids, () => new Set());
       back = fresh.filter(id => ids.has(idText(id)));
-      if (back.length > 0) archived = await readArchive().then(a => byIdText(a.list), () => new Map());
+      if (back.length > 0) archived = await readArchive().then(a => a.list, () => []);
       if (back.length > 0 && !reclaim) {
         throw new ArchiveError('ARCHIVED',
           `${back.length === 1 ? 'item' : 'items'} ${idList(back)} ${back.length === 1 ? 'is' : 'are'} in the archive, so this copy of the board was read before the archive move: re-read the board, or bring ${back.length === 1 ? 'it' : 'them'} back with POST /api/todos/archive/restore`,
@@ -912,8 +926,10 @@ export function createTodoStore(path, {
     const at = new Date(now).toISOString();
     // For an item coming back, the archive's copy is the one it replaces: it keeps the
     // createdAt the archive kept (a copy made before createdAt existed brings none), and
-    // an undated Done item stays undated rather than being stamped as finished now.
-    const prior = returning.size === 0 ? previous : [...previous, ...back.map(id => archived.get(idText(id)))];
+    // an undated Done item stays undated rather than being stamped as finished now. The
+    // copy is the one archivedCopies names, so a second archived copy written the other
+    // way never lends this item its dates.
+    const prior = returning.size === 0 ? previous : [...previous, ...back.map(id => archivedCopies(archived, id).at(-1))];
     const stamped = stampCreated(carryRestored(stampDone(input, prior, now), prior), prior, now, { unknownWhenNew: restoring });
     const unified = returning.size === 0 ? stamped : stamped.map(t => (returning.has(idText(t.id)) ? { ...t, restoredAt: at } : t));
     // A write that brings items back must leave the board savable (Ultron L4).
@@ -965,9 +981,12 @@ export function createTodoStore(path, {
     // The board is written first: a crash here leaves the item in both files, never in
     // neither. The next move or restore tolerates that (it is on the board, so a PUT
     // keeps it, and the archive's copy is replaced when it is moved again).
+    // Only the copies that came back leave the archive (archivedCopies): with 7 and "7"
+    // both archived and "7" brought back by a kept copy of the board, 7 stays there.
     if (returning.size > 0) {
       const { list } = await readArchive();
-      await writeArchive(list.filter(t => !returning.has(idText(t?.id))));
+      const gone = new Set(back.flatMap(id => archivedCopies(list, id)));
+      await writeArchive(list.filter(t => !gone.has(t)));
     }
     return { todos: unified, revision: revisionOf(text), returned: back };
   };
@@ -1016,8 +1035,17 @@ export function createTodoStore(path, {
     const moved = going.map(t => ({ ...t, ...('createdAt' in t ? {} : { createdAt: null }), archivedAt: at }));
     // Archive first, then the board: a crash between leaves an item in both, never
     // lost. One already in the archive (that crash's leftover) is replaced by the copy
-    // on the board, which is the newer.
-    const archiveBytes = await writeArchive([...archive.list.filter(t => !ids.has(idText(t?.id))), ...moved]);
+    // on the board, which is the newer: the same id written the same way. An archived
+    // copy whose id the moving item holds written the other way (an archived 7 while the
+    // board's "7" moves; only a hand edit, or a board from before ids were matched as
+    // text, makes one) is a different item and is kept beside it, counted as `clashing`
+    // and logged, never dropped (Ultron's 12-16 read of L-a..L-f, board 3f219dfa). The
+    // archive then holds the id twice: a restore of it by id answers 409 (ARCHIVED_TWICE)
+    // and --unarchive-all refuses, until one id is changed by hand.
+    const goingRaw = new Set(going.map(t => t.id));
+    const kept = archive.list.filter(t => !goingRaw.has(t?.id));
+    const clashing = kept.filter(t => ids.has(idText(t?.id))).length;
+    const archiveBytes = await writeArchive([...kept, ...moved]);
     const written = await writeUnlocked(stay);
     return {
       moved: moved.length,
@@ -1029,7 +1057,9 @@ export function createTodoStore(path, {
       first: !archive.exists,
       before: Buffer.byteLength(raw),
       after: Buffer.byteLength(JSON.stringify(written.todos, null, 2)),
-      archived: archive.list.filter(t => !ids.has(idText(t?.id))).length + moved.length,
+      archived: kept.length + moved.length,
+      // Archived copies kept beside a moved item whose id they hold written the other way.
+      ...(clashing > 0 ? { clashing } : {}),
       archiveBytes,
       revision: written.revision
     };
@@ -1223,6 +1253,19 @@ export function createTodoStore(path, {
         const onBoard = idSet(board);
         const already = ids.filter(id => onBoard.has(idText(id)));
         if (already.length > 0) throw new ArchiveError('ON_BOARD', `item ${idList(already)} is on the board already`, already);
+        // One id asked for, two archived copies (7 and "7", or the same id twice by a
+        // hand edit): bringing back the last one and then clearing the id from the archive
+        // dropped the other (Ultron's 12-16 read of L-a..L-f, board 3f219dfa). Nothing
+        // comes back until one id is changed by hand.
+        const copiesOf = id => list.filter(t => t && typeof t === 'object' && idText(t.id) === idText(id));
+        // Each such id named once, as first asked for.
+        const twice = ids.filter((id, i) => copiesOf(id).length > 1 && ids.findIndex(o => idText(o) === idText(id)) === i);
+        if (twice.length > 0) {
+          const held = twice.map(id => copiesOf(id).map(t => JSON.stringify(t.id)).join(' and ')).join('; ');
+          throw new ArchiveError('ARCHIVED_TWICE',
+            `${twice.length === 1 ? 'item' : 'items'} ${idList(twice)} ${twice.length === 1 ? 'is' : 'are each'} in the archive more than once (${held}), so nothing was brought back: change one id in the archive by hand, then ask again`,
+            twice);
+        }
         const back = [...new Set(ids.map(idText))].map(k => {
           const { archivedAt: _a, ...item } = byId.get(k);
           return item;
