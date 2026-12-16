@@ -163,7 +163,7 @@ test('the page and the mod never send the marker', async () => {
 test("each of Run B's test files carries the guard against the live port, and names no live address", async () => {
   const dir = join(SERVER, 'test');
   const mine = (await readdir(dir)).filter(f => /^bundle-.*\.test\.mjs$/.test(f));
-  assert.deepEqual(mine.sort(), ['bundle-board.test.mjs', 'bundle-due.test.mjs', 'bundle-events.test.mjs', 'bundle-ledger.test.mjs', 'bundle-proactive.test.mjs', 'bundle-socket.test.mjs', 'bundle-source.test.mjs']);
+  assert.deepEqual(mine.sort(), ['bundle-board-dup.test.mjs', 'bundle-board.test.mjs', 'bundle-due.test.mjs', 'bundle-events.test.mjs', 'bundle-ledger.test.mjs', 'bundle-proactive.test.mjs', 'bundle-socket.test.mjs', 'bundle-source.test.mjs']);
   for (const f of mine) {
     const src = await read(join(dir, f));
     assert.match(src, /import \{ guardLivePort \} from '\.\/helpers\/no-live-port\.mjs';/, f);

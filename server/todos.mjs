@@ -121,15 +121,20 @@ export const MARKER_WRITER = 'token';
 export const MARKED_SAYS = 'This item is marked for agents: unmark it first to edit it';
 export const MARKED_BACK_SAYS = "This item is marked for agents, so only a write with the board's write token can bring it back";
 const MARKED_OWN = new Set(['id', 'bundle', 'lane', 'ask', 'doneAt', 'createdAt', 'restoredAt']);
+// A key's value only when the object holds the key itself (Ultron's L3 on M2, board
+// 767cc0b3): `was.__proto__` would read Object.prototype, which compares equal to a sent
+// `"__proto__": {}`, so a key added under that name passed as unchanged.
+const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined);
 // Two values the board reads as the same: both none (left out, null or ''), or equal all
-// the way down (an ask is an object; its keys' order is not a change).
+// the way down (an ask is an object; its keys' order is not a change). A key whose value
+// is none reads the same as no key at all.
 function sameValue(a, b) {
   if (none(a) && none(b)) return true;
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const k of keys) if (!sameValue(a[k], b[k])) return false;
+  for (const k of keys) if (!sameValue(own(a, k), own(b, k))) return false;
   return true;
 }
 // What a write without the token did to an item that is marked before and after it, as
@@ -139,28 +144,101 @@ function markedChange(t, was) {
   if (!sameValue(t.ask, was.ask) && none(t.ask)) return true;
   if (was.lane === 'done' && t.lane === 'done' && !none(t.doneAt) && t.doneAt !== was.doneAt) return true;
   const keys = new Set([...Object.keys(t), ...Object.keys(was)]);
-  for (const k of keys) if (!MARKED_OWN.has(k) && !sameValue(t[k], was[k])) return true;
+  for (const k of keys) if (!MARKED_OWN.has(k) && !sameValue(own(t, k), own(was, k))) return true;
   return null;
 }
-export function markerRefusal(todos, previous, by) {
-  if (by === MARKER_WRITER) return null;
+// The board a write replaces, by id, and the ids it held more than once (none since the
+// write that refuses them, validate() below; a board edited by hand could still have one).
+function boardById(previous) {
   const before = new Map();
+  const twice = new Set();
   for (const t of Array.isArray(previous) ? previous : []) {
-    if (t && typeof t === 'object' && !Array.isArray(t)) before.set(t.id, t);
+    if (!t || typeof t !== 'object' || Array.isArray(t)) continue;
+    if (before.has(t.id)) twice.add(t.id);
+    before.set(t.id, t);
   }
+  return { before, twice };
+}
+// The check itself, with the item and the kind of refusal for the log (markerNote):
+// { id, kind: 'set' | 'twice' | 'changed', words } or null.
+function markerCheck(todos, previous, by) {
+  if (by === MARKER_WRITER) return null;
+  const { before, twice } = boardById(previous);
   for (const t of Array.isArray(todos) ? todos : []) {
     if (!t || typeof t !== 'object' || t.bundle !== true) continue;
     const was = before.get(t.id);
-    if (was?.bundle !== true) return `item ${JSON.stringify(t.id)}: bundle can be set only by a write that carries the board's write token`;
-    if (markedChange(t, was)) return `${MARKED_SAYS} (item ${JSON.stringify(t.id)})`;
+    const id = JSON.stringify(t.id);
+    // Which of the two it was can't be told, so it may only be unmarked or removed (M-A).
+    if (twice.has(t.id)) return { id: t.id, kind: 'twice', words: `${MARKED_SAYS} (item ${id}, which the board held more than once)` };
+    if (was?.bundle !== true) return { id: t.id, kind: 'set', words: `item ${id}: bundle can be set only by a write that carries the board's write token` };
+    if (markedChange(t, was)) return { id: t.id, kind: 'changed', words: `${MARKED_SAYS} (item ${id})` };
   }
   return null;
 }
+export function markerRefusal(todos, previous, by) {
+  return markerCheck(todos, previous, by)?.words ?? null;
+}
+// What a write without the token did that the rule allows but the log keeps (Ultron's L4
+// on M2): the marked items it unmarked and the ones it removed, by id.
+export function markerLeaves(todos, previous, by) {
+  if (by === MARKER_WRITER) return { unmarked: [], removed: [] };
+  const now = new Map();
+  for (const t of Array.isArray(todos) ? todos : []) if (t && typeof t === 'object') now.set(t.id, t);
+  const unmarked = [];
+  const removed = [];
+  for (const [id, was] of boardById(previous).before) {
+    if (was.bundle !== true) continue;
+    if (!now.has(id)) removed.push(id);
+    else if (now.get(id).bundle !== true) unmarked.push(id);
+  }
+  return { unmarked, removed };
+}
+// A marked item a write without the token moves into Done gets the server's doneAt, never
+// the one sent (Ultron's L1 on M2): a doneAt from long ago would send it to the archive on
+// the next move, out of the board's sight. One already in Done keeps its own (stampDone).
+export function markedIntoDone(todos, previous, by) {
+  if (by === MARKER_WRITER) return todos;
+  const { before } = boardById(previous);
+  return todos.map(t => {
+    const was = before.get(t.id);
+    if (t.bundle !== true || was?.bundle !== true || was.lane === 'done' || t.lane !== 'done' || !Object.hasOwn(t, 'doneAt')) return t;
+    const { doneAt: _sent, ...rest } = t;
+    return rest;
+  });
+}
+// The word for who a write was by, for a log line: the board token's own words, or `none`
+// when the caller had no check. Never anything a writer sent.
+const byWord = by => (typeof by === 'string' && /^[a-z]{1,16}$/.test(by) ? by : by === null || by === undefined ? 'none' : 'unknown');
+// An id as the log shows it: quoted, cut to 64 characters, and anything outside printable
+// ASCII written as \uXXXX, so a writer's id can't break or disguise the line.
+const logId = id => {
+  const s = JSON.stringify(id);
+  const cut = s.length > 66 ? `${s.slice(0, 65)}..."` : s;
+  return cut.replace(/[^\x20-\x7e]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+};
+const logIds = ids => ids.map(logId).join(', ');
+// The one log line a write without the token on a marked item makes (Ultron's L4 on M2):
+// ids, the `by` word and what happened, never an item's words. null when there is none.
+export function markerNote({ by, refused = null, unmarked = [], removed = [], back = null }) {
+  const who = `by ${byWord(by)}`;
+  if (back !== null) return `board: refused bringing back marked item ${logId(back)} from the archive without the token (${who})`;
+  if (refused) {
+    const why = { set: 'it put the marker on', twice: 'the board held its id more than once', changed: 'it changed the item' }[refused.kind];
+    return `board: refused a write without the token (${who}) on marked item ${logId(refused.id)}: ${why}`;
+  }
+  const parts = [];
+  if (unmarked.length > 0) parts.push(`unmarked ${logIds(unmarked)}`);
+  if (removed.length > 0) parts.push(`removed ${logIds(removed)}`);
+  return parts.length > 0 ? `board: a write without the token (${who}) on marked items: ${parts.join('; ')}` : null;
+}
 // The archive's way back (unarchive, below): an item that carries the marker comes back
 // only by a write with the token, like the marker going on. The words, or null.
-export function markedBackRefusal(items, by) {
+function markedBack(items, by) {
   if (by === MARKER_WRITER) return null;
-  const t = (Array.isArray(items) ? items : []).find(i => i && typeof i === 'object' && i.bundle === true);
+  return (Array.isArray(items) ? items : []).find(i => i && typeof i === 'object' && i.bundle === true) ?? null;
+}
+export function markedBackRefusal(items, by) {
+  const t = markedBack(items, by);
   return t ? `${MARKED_BACK_SAYS} (item ${JSON.stringify(t.id)})` : null;
 }
 
@@ -687,6 +765,7 @@ export function createTodoStore(path, {
 
   const validate = todos => {
     if (!Array.isArray(todos)) throw new InvalidBoardError('todos must be an array');
+    const places = new Map();
     for (const [i, t] of todos.entries()) {
       if (t === null || typeof t !== 'object' || Array.isArray(t)) throw new InvalidBoardError('every item must be an object');
       // The fields every reader takes for granted (the page, the mod, the morning
@@ -695,6 +774,16 @@ export function createTodoStore(path, {
       if (!((typeof t.id === 'string' && t.id !== '') || (typeof t.id === 'number' && Number.isFinite(t.id)))) {
         throw new InvalidBoardError(`item ${i + 1}: id must be non-empty text or a number`);
       }
+      // One id, one item, from every writer, the token's included (Ultron's M-A on the
+      // marker rule, board b6bf25ff): with two, the bundle check offers the marked one
+      // and the lead's lookup (board.py find) takes the first, so a run could be briefed
+      // from the other's words. 7 and "7" count as one id: board.py's prefix match reads
+      // ids as text.
+      const key = String(t.id);
+      if (places.has(key)) {
+        throw new InvalidBoardError(`item ${JSON.stringify(t.id)}: this id is on more than one item (places ${places.get(key)} and ${i + 1} in the list); every item needs an id of its own`);
+      }
+      places.set(key, i + 1);
       if (typeof t.text !== 'string') throw new InvalidBoardError(`item ${JSON.stringify(t.id)}: text must be text`);
       if (t.tag !== undefined && typeof t.tag !== 'string') throw new InvalidBoardError(`item ${JSON.stringify(t.id)}: tag must be text, or left out`);
       if (typeof t.tag === 'string' && chars(t.tag.trim()) > TAG_MAX) throw new InvalidBoardError(`item ${JSON.stringify(t.id)}: tag must be at most ${TAG_MAX} characters`);
@@ -721,9 +810,18 @@ export function createTodoStore(path, {
   const writeUnlocked = async (todos, { reclaim = false, restoring = false, markerBy } = {}) => {
     validate(todos);
     const previous = await readPrevious();
+    // The marker's rule reads the list as it will be written, tags unified (Ultron's L2 on
+    // M2): a write whose other items would recase a marked item's tag changes that item.
+    let input = unifyTags(todos);
+    let leaves = null;
     if (markerBy !== undefined) {
-      const refused = markerRefusal(todos, previous, markerBy.by);
-      if (refused) throw new InvalidBoardError(refused);
+      const refused = markerCheck(input, previous, markerBy.by);
+      if (refused) {
+        log(markerNote({ by: markerBy.by, refused }));
+        throw new InvalidBoardError(refused.words);
+      }
+      input = markedIntoDone(input, previous, markerBy.by);
+      leaves = markerLeaves(input, previous, markerBy.by);
     }
     const now = Date.now();
     // Only ids the board doesn't hold can be coming back from the archive, so the
@@ -751,7 +849,7 @@ export function createTodoStore(path, {
     // createdAt the archive kept (a copy made before createdAt existed brings none), and
     // an undated Done item stays undated rather than being stamped as finished now.
     const prior = returning.size === 0 ? previous : [...previous, ...back.map(id => archived.get(id))];
-    const stamped = stampCreated(carryRestored(stampDone(unifyTags(todos), prior, now), prior), prior, now, { unknownWhenNew: restoring });
+    const stamped = stampCreated(carryRestored(stampDone(input, prior, now), prior), prior, now, { unknownWhenNew: restoring });
     const unified = returning.size === 0 ? stamped : stamped.map(t => (returning.has(t.id) ? { ...t, restoredAt: at } : t));
     // A write that brings items back must leave the board savable (Ultron L4).
     if (returning.size > 0 && bodyBytes(unified) > maxBytes - RESTORE_HEADROOM) {
@@ -793,6 +891,8 @@ export function createTodoStore(path, {
       throw err;
     }
     await prune();
+    const note = leaves && markerNote({ by: markerBy.by, ...leaves });
+    if (note) log(note);
     // The board is written first: a crash here leaves the item in both files, never in
     // neither. The next move or restore tolerates that (it is on the board, so a PUT
     // keeps it, and the archive's copy is replaced when it is moved again).
@@ -1045,7 +1145,10 @@ export function createTodoStore(path, {
           return item;
         });
         const refused = markedBackRefusal(back, by);
-        if (refused) throw new InvalidBoardError(refused);
+        if (refused) {
+          log(markerNote({ by, back: markedBack(back, by).id }));
+          throw new InvalidBoardError(refused);
+        }
         return writeUnlocked([...board, ...back], { reclaim: true });
       });
     },

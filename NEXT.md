@@ -11476,7 +11476,7 @@ notification path Jeff's devices take.
 - Older sections here and in the README that say limit warnings go "to the devices"
   describe the intent; until step 2's check passes, the log says none arrived.
 
-## 114. Run B: due bundles offered to the lead and claimed against a ledger, built in soak (board 2f194102, P2; staged 2026-12-16 on `pepper/runb-1216`, off main 0a50b82; the mode ships as `soak`: it records and starts nothing, and Jeff decides the switch-on later)
+## 114. Run B: due bundles offered to the lead and claimed against a ledger, built in soak (board 2f194102, P2; built 2026-12-16 on `pepper/runb-1216`, off main 0a50b82; merged as main 05f95b4, then d5ba569 and fd800b0 (M2), all live in soak 12-16 per Jarvis's briefs; Ultron's M-A and lows on M2 staged on `pepper/dup-id-1216`; the mode ships as `soak`: it records and starts nothing, and Jeff decides the switch-on later)
 
 Run B of the self-healing work. A board item marked `bundle: true`, with an owner and a
 due date, is offered to the lead when it comes due; the lead may start a run for it only
@@ -11646,7 +11646,8 @@ claim, hold and redo answers `stopped` before anything is read, counted or writt
   warning on them.
 - **Not verified.** `server.mjs` can't run in a test: its wiring is held by source tests,
   a syntax check and an import check. The channel tool does not exist yet, so no real
-  claim has crossed a real channel. No real board carries a marker. How the Chat and Feed
+  claim has crossed a real channel, and no real board carried a marker when this was
+  built. How the Chat and Feed
   tabs draw a stored `bundle-due` event is unseen (soak stores none). The page's bundle
   line and rows were checked in headless Chrome only (220 checks on a scratch server
   with an invented `/api/proactive` answer: 360, 390, 440, 820 and 1440 px, light and
@@ -11697,7 +11698,8 @@ claim, hold and redo answers `stopped` before anything is read, counted or writt
   stream (the cut needs a stalled reader; the line is replayed on the next stream).
 
 **M2 of the code read, in Jeff's shape (a) (board 1601ddcd; built 2026-12-16 on
-`pepper/runb-m2-1216`, off main d5ba569, staged)**
+`pepper/runb-m2-1216`, off main d5ba569; merged as main fd800b0, live since about 14:05
+ET on 12-16, per Jarvis's brief; Ultron's read of it is the next block)**
 
 The finding: the marker rule took the token only for the marker going on and an owner
 change, so a paired session (the mini's Chrome included) could rewrite a marked item's
@@ -11756,5 +11758,61 @@ and a run is briefed from the item's text. Jeff picked (a) on 12-16 ("and a").
   `sandbox_extension_issue_file_to_process failed … (Operation not permitted)`), so the
   chip, the note, the Unmark button's layout at phone width and both themes are unseen;
   the scratch kit (`serve.mjs`, `check.mjs`: 5 passes at 390-1440 px, light and dark) is
-  ready to run outside it. Safari on the iPad and iPhone is Jeff's. No real board carries
-  a marker yet.
+  ready to run outside it. Safari on the iPad and iPhone is Jeff's.
+
+**Ultron's 12-16 read of the marker rule: M-A and the cheap lows (boards b6bf25ff and
+767cc0b3; built 2026-12-16 on `pepper/dup-id-1216`, off main fd800b0, staged)**
+
+The finding (M-A): nothing refused two items with one id. The marker check skips
+unmarked items, so a write without the token of `[X' (id X, unmarked, other words), X
+(unchanged, marked)]` was taken; the bundle check reads only marked items, so it would
+offer X, and the lead's lookup (`jarvis/board.py` `find`) takes the first match, so the
+run would be briefed from X' words. Checked read-only before the change: the live board
+(862 items), its archive (617) and the 21 kept copies hold no id twice, as text or
+otherwise, and no item carries the marker, so nothing live is refused by it.
+
+- **M-A, fixed.** `validate()` in `todos.mjs` refuses any write whose list holds an id
+  twice, from every writer (the token's PUT, `restore-todos.mjs`, the archive move and
+  bring-back), with a 400: `item "<id>": this id is on more than one item (places <n>
+  and <m> in the list); every item needs an id of its own`. Ids are compared as text, so
+  `7` and `"7"` are one id (my pick: `board.py`'s prefix match reads ids as text; every
+  live id is text). `markerRefusal` treats an id the previous board held twice strictly:
+  that id may be unmarked or removed, never kept marked, without the token (words end
+  `(item "<id>", which the board held more than once)`). The archive's bring-back,
+  single or `--unarchive-all`, is refused by the same check when it would put a second
+  copy on the board (only possible as `7` beside `"7"`: an id on the board as the same
+  value is the existing 409), and nothing moves in either file.
+- **L1, done.** A marked item a write without the token moves into Done gets the
+  server's `doneAt`; a sent one is dropped (`markedIntoDone`). The token's is kept.
+- **L2, done (run on the unified list).** The marker check reads `unifyTags(todos)`, the
+  list as written. A spaced or recased tag the write turns back is no longer refused;
+  a write whose other items would recase a marked item's tag now is (README says so).
+- **L3, done.** Keys are read only when the item holds them itself (`Object.hasOwn`), in
+  `sameValue` and `markedChange`: a sent `"__proto__": {}` used to compare equal to the
+  missing key's prototype. README says "none-valued".
+- **L4, done.** One log line per write without the token that unmarks, removes or is
+  refused on a marked item, and per refused bring-back: ids, the `by` word (`device`,
+  `open`, `none`; anything else `unknown`), and the outcome, never the words
+  (`markerNote`).
+- **L5, done.** The chip is `o-card-marked`, a dashed pill (`--heading` border and
+  words, tokens only, so dark mode follows); a tag stays `o-card-tag`.
+- **L6, half.** The archive's chip is done (an archived marked card shows `For agents`,
+  so a refused Bring back is foreseen). The Unmark confirm is left: it is a design
+  choice (a confirm sheet on the iPad) for Jeff, not a one-liner.
+- **L7, done.** The live fact "No real board carries a marker yet" is gone from this
+  section.
+- **L8, done.** `server/test/bundle-board-dup.test.mjs` (12 tests and the port guard),
+  added to `bundle-source`'s pinned list; `web/test/orbit-board.test.js` (the chip's
+  class on both cards).
+- **L4's ids in the log** are quoted, cut to 64 characters, and anything outside
+  printable ASCII is written `\uXXXX`, so an id can't break or disguise the line.
+- **Verified (in the OS sandbox):** `cd server && npm test` ran 2807: 2735 pass, 72 fail,
+  all in the same 14 untouched files as before (`EPERM … mkdtemp '/tmp/…'`, `spawn
+  EPERM`); `oxlint` is clean on the touched code files. The board,
+  bundle, todos and routes files (18 files, 342 tests) pass in local time, under
+  `TZ=Asia/Tokyo` and under `umask 077`. `cd web && npm test`: 468 pass. The page built
+  to a scratch `--outDir` (the chip's rule is in the built CSS). Mutation check in a
+  scratch copy: 29 single changes, 28 caught; the one left (L1 without its "entering
+  Done" test) is equivalent, since `stampDone` drops a `doneAt` outside Done anyway.
+- **Not verified:** the chip in a browser (same sandbox limit as M2). Live: a server
+  restart for the server half, a web rebuild for the chip.

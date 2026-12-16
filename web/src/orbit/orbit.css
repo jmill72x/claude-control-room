@@ -785,6 +785,9 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 .o-due-overdue { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
 .o-due-soon { border-color: var(--accent); color: var(--accent-deep); }
 .o-due-done { border-color: var(--rule); color: var(--sub); }
+/* The marker's chip (Run B; Ultron's L5 on M2, board 767cc0b3): a dashed pill of its own,
+   so a tag named "For agents" (plain grey capitals) can't pass for it. */
+.o-card-marked { padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; border: 1px dashed var(--heading); color: var(--heading); }
 .o-card-body { display: flex; flex-direction: column; gap: 12px; padding: 0 14px 14px 58px; }
 .o-card-detail { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
 .o-card-owner { font-size: 12.5px; color: var(--sub); }

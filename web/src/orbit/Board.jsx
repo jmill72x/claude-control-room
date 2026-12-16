@@ -103,7 +103,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
         {!open && detail && <span className="o-card-snippet">{detail}</span>}
         <span className="o-card-meta">
           <span className="o-mono o-card-tag">{item.tag || 'No area'}</span>
-          {marked && <span className="o-mono o-card-tag">For agents</span>}
+          {marked && <span className="o-mono o-card-marked">For agents</span>}
           {due && <span className={`o-mono o-due o-due-${due.tone}`} title={due.title}>{due.label}</span>}
         </span>
       </span>
@@ -199,6 +199,7 @@ function ArchivedCard({ item, roster, open, onToggle, onBringBack }) {
           <span className="o-card-meta">
             <span className="o-mono o-card-tag">{item.tag || 'No area'}</span>
             <span className="o-mono o-card-tag">{archivedLine(item)}</span>
+            {isMarked(item) && <span className="o-mono o-card-marked">For agents</span>}
           </span>
         </span>
       </button>

@@ -2,6 +2,7 @@
 // web/ (node --test, no install). Every item here is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   firstSentence, cardTitle, cardDetail, joinTitleDetail, editFields, applyEdit, newItem, withPriority, withDue,
   areaOptions, ownerOf, agentOf, boardTotals, ownerChips, boardView, priorityFilters, moves, dueLook, showingLine,
@@ -121,6 +122,20 @@ test('a marked item (Run B) reads as marked only for literal true, and Unmark dr
   assert.equal(item.bundle, true, 'the item itself is left alone');
   // The card's note says what the server's refusal says to do (server/todos.mjs MARKED_SAYS).
   assert.match(MARKED_NOTE, /^Marked for agents: unmark it to edit it/);
+});
+
+test('the For agents chip has a class no tag gets, on the board and in the archive (Ultron L5 on M2)', () => {
+  const src = readFileSync(new URL('../src/orbit/Board.jsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/orbit/orbit.css', import.meta.url), 'utf8');
+  const chips = [...src.matchAll(/<span className="([^"]*)">For agents<\/span>/g)].map(m => m[1]);
+  assert.deepEqual(chips, ['o-mono o-card-marked', 'o-mono o-card-marked'], 'the card and the archived card');
+  assert.match(src, /\{marked && <span className="o-mono o-card-marked">/);
+  assert.match(src, /\{isMarked\(item\) && <span className="o-mono o-card-marked">/);
+  // A tag is drawn as o-card-tag, which never says For agents, and the chip's look is not a tag's.
+  assert.doesNotMatch(src, /o-card-tag[^\n]*For agents/);
+  const rule = css.match(/\.o-card-marked \{([^}]*)\}/)?.[1] ?? '';
+  assert.match(rule, /border: 1px dashed var\(--heading\)/);
+  assert.doesNotMatch(rule, /text-transform/);
 });
 
 test('the Area choices are the tags in use, most used first, and keep a rare tag on its item', () => {

@@ -4541,7 +4541,9 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   going on (a new marked item included) is taken only from a write that carried the
   board's write token. Any other write (a paired device's, the mod's, any write while no
   token is set) may, on an item that stays marked, only
-  - **move it to Done** (the server stamps `doneAt` as for any item), or
+  - **move it to Done** (the server stamps `doneAt` with its own time: a `doneAt` sent
+    with the move is dropped, so a date long past can't send the item to the archive on
+    the next move; a write with the token keeps the one it sends), or
   - **set an ask**: put one on, or change the one it has (an item with an ask is never
     offered). Clearing its ask is refused, since that would make it offerable again.
 
@@ -4552,7 +4554,34 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   Taking the marker off is always allowed, with any other change in the same write,
   since the item is no longer marked after it; so is removing the item. The order of the
   list is not a change, and neither are `createdAt` and `restoredAt`, which the server
-  keeps. A write with the token may change anything.
+  keeps. A write with the token may change anything. Keys are compared as the board
+  reads them: a none-valued key (left out, `null` or `''`) is the same as no key, an
+  object is compared all the way down with its keys' order not counted, and only keys
+  the item holds itself count (so a key named `__proto__` is a key like any other, not
+  the object's prototype; Ultron's L3 on this rule, board 767cc0b3). The check reads the
+  list as it will be written, after tags are unified (README "The board's items"): a tag
+  sent only spaced or cased differently from the one the write keeps is no change, and
+  a write whose other items would recase a marked item's tag (more of them in the new
+  casing than in the old) is refused as a change to it.
+
+  **One id, one item** (Ultron's M-A, board b6bf25ff). Every write, the token's included
+  and the machine's own (`restore-todos.mjs`, the archive), is refused with a 400 when its
+  list holds an id twice: `item "<id>": this id is on more than one item (places <n> and
+  <m> in the list); every item needs an id of its own`. `7` and `"7"` are one id. With
+  two, the bundle check would offer the marked one while the lead's lookup
+  (`jarvis/board.py`'s `find`) takes the first, so a run could be briefed from the
+  other's words. A board that already holds an id twice (a hand edit) must be put right
+  before anything else saves; until then that id stays marked only by the token
+  (`… unmark it first to edit it (item "<id>", which the board held more than once)`),
+  and unmarking or removing it is taken. A bring-back from the archive that would put a
+  second copy of an id on the board is refused the same way, and nothing moves.
+
+  Each write without the token that unmarks or removes a marked item, or is refused on
+  one, leaves one line in the server's log (Ultron's L4): the ids, the `by` word
+  (`device`, `open`, or `none` with no check) and what happened, never an item's words.
+  For example `board: refused a write without the token (by device) on marked item
+  "<id>": it changed the item`, or `board: a write without the token (by device) on
+  marked items: unmarked "<id>"; removed "<id>"`. A refused bring-back has its own line.
 
   `POST /api/todos/archive/restore` brings an item that carries the marker back only with
   the token: without it, the whole request is refused (400, `This item is marked for
@@ -4561,7 +4590,9 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   copy, `--unarchive-all`) is not asked: it runs on the machine and puts back what a
   checked write made.
 
-  **On the page**, a marked card shows a `For agents` chip, and opened, the line `Marked
+  **On the page**, a marked card shows a `For agents` chip (a dashed pill with a class of
+  its own, `o-card-marked`, so a tag named "For agents", drawn as plain grey capitals,
+  can't pass for it; an archived marked card shows it too), and opened, the line `Marked
   for agents: unmark it to edit it or reopen it.` with an **Unmark** button (it saves the
   item without the key). The other controls stay, and a refused save shows the server's
   words after `Not saved:` (a refused Bring back after `Not brought back:`), with the
@@ -4601,7 +4632,7 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
 
 Tests: `server/test/bundle-due.test.mjs`, `bundle-ledger.test.mjs`,
 `bundle-events.test.mjs`, `bundle-socket.test.mjs`, `bundle-board.test.mjs`,
-`bundle-proactive.test.mjs`, `bundle-source.test.mjs`, and `web/test/orbit-headsup.test.js`
+`bundle-board-dup.test.mjs` (one id, one item; the 12-16 lows), `bundle-proactive.test.mjs`, `bundle-source.test.mjs`, and `web/test/orbit-headsup.test.js`
 and `orbit-board.test.js` (the marker's page helpers).
 Every one of the server files imports `test/helpers/no-live-port.mjs`, which refuses and
 counts any connect to port 8322 from the test process and fails the file if one was tried.
@@ -5363,7 +5394,7 @@ six, the kill switch, a store that refuses, nobody else's caps),
 
 | Field | Required | Values |
 |---|---|---|
-| `id` | yes | non-empty text or a number, unique on the board (the page makes a UUID) |
+| `id` | yes | non-empty text or a number, unique on the board (the page makes a UUID); a write that holds one twice is refused, and `7` and `"7"` count as one (README "Bundles", "One id, one item") |
 | `text` | yes | free text (it may be empty) |
 | `lane` | yes | `idea`, `doing` or `done` |
 | `tag` | no | text of at most 40 characters once trimmed, with none of the shared hidden characters (below), or left out (not `null`); tags that differ only by case are unified on every write |
