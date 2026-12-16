@@ -169,6 +169,23 @@ export function checkEndpoint(endpoint, { testHosts = null } = {}) {
 // subscription is dead; delete it), `forbidden` (403: the key or the JWT was
 // refused; alert), `failed` (any other answer, a timeout or no network). Never
 // throws, and never puts the endpoint, the payload or the JWT in its answer.
+// An answer that is not 2xx also carries `reason` when the push service gave one
+// (board a75fa56b, Ultron's 12-15 S1: every limit warning had been refused with 400
+// and the log could not say why): Apple answers `{"reason":"BadWebPushTopic"}` and the
+// like. Only a reason in that shape is kept (pushReason): one word of letters and
+// digits; anything else is no reason. The answer's whole body is read first, as it
+// always was (nothing here cuts it short but the send's own limit, SEND_TIMEOUT_MS);
+// REASON_BODY_MAX only says that a body longer than that is given no reason.
+export const REASON_BODY_MAX = 1024;
+const REASON = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
+export function pushReason(bytes) {
+  try {
+    const buf = Buffer.from(bytes);
+    if (buf.length === 0 || buf.length > REASON_BODY_MAX) return null;
+    const reason = JSON.parse(buf.toString('utf8'))?.reason;
+    return typeof reason === 'string' && REASON.test(reason) ? reason : null;
+  } catch { return null; }
+}
 export async function sendPush({ subscription, payload, vapid, urgency = 'normal', topic = null, ttl = PUSH_TTL_S, now = Date.now(), fetchImpl = fetch, testHosts = null }) {
   const where = checkEndpoint(subscription?.endpoint, { testHosts });
   if (!where.ok) return { status: 0, outcome: 'refused' };
@@ -188,12 +205,15 @@ export async function sendPush({ subscription, payload, vapid, urgency = 'normal
   if (topic) headers.Topic = topic;
   try {
     const res = await fetchImpl(where.url, { method: 'POST', headers, body, redirect: 'manual', signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
-    try { await res.arrayBuffer?.(); } catch { /* the body is not ours to read */ }
+    let bytes = null;
+    try { bytes = await res.arrayBuffer?.(); } catch { /* the body is not ours to read */ }
     const status = res.status;
     if (status >= 200 && status < 300) return { status, outcome: 'sent' };
-    if (status === 404 || status === 410) return { status, outcome: 'gone' };
-    if (status === 403) return { status, outcome: 'forbidden' };
-    return { status, outcome: 'failed' };
+    const reason = bytes ? pushReason(bytes) : null;
+    const why = reason ? { reason } : {};
+    if (status === 404 || status === 410) return { status, outcome: 'gone', ...why };
+    if (status === 403) return { status, outcome: 'forbidden', ...why };
+    return { status, outcome: 'failed', ...why };
   } catch {
     return { status: 0, outcome: 'failed' };
   }

@@ -58,6 +58,7 @@ import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeC
 import { createEventSocketRouter } from './lib/event-socket.mjs';
 import { createChannelVerifier, readChannelServer } from './lib/chat-verify.mjs';
 import { createPushService, loadVapid } from './lib/chat-push.mjs';
+import { createRepush, readRepushConfig, acknowledgedBy, REPUSH_EVERY_MS, REPUSH_MAX, REPUSH_KILL_FILE, FILE_MAX_BYTES as REPUSH_FILE_MAX_BYTES } from './lib/repush.mjs';
 import { parityStartLine, createApprovals, readApprovalsConfig } from './lib/approvals.mjs';
 import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
 import { createFeedRoutes, deviceReadGuard } from './lib/feed-routes.mjs';
@@ -586,6 +587,13 @@ const onRoutine = value => routineChat?.post(value) ?? { ok: false, status: 503,
 // file `local-alerts-off` beside the sockets stops every push at once, no restart; the
 // alerts are still shown.
 let localAlertPush = null;
+// Re-sends of pushes nobody opened (lib/repush.mjs; board a75fa56b): off unless config's
+// `repush.enabled` is true. Made once the chat's push is on (below); until then, and with
+// the flag unset, the hooks that would feed it find null and nothing is kept or sent.
+// Guarded by a source test (test/repush.test.mjs).
+let repush = null;
+const repushSettings = readRepushConfig(config);
+for (const problem of repushSettings.problems) console.error(`config: ${problem}`);
 // An alert switch whose file can't be read silences alerts with no one choosing it, so it
 // pages, at high priority, through ntfy and #pepper (sendAlert), the way that needs neither
 // switch (Ultron's 12-07 L5). `what` is what the switch has stopped.
@@ -595,7 +603,8 @@ let localAlertsOff = null;
 const localAlerts = createLocalAlerts({
   push: () => localAlertPush,
   killed: () => (localAlertsOff ??= killSwitch(join(stateDir, LOCAL_ALERTS_KILL_FILE), { name: LOCAL_ALERTS_KILL_FILE, onError: pageSwitch('no local alert is pushed to the devices') }))(),
-  isAcked: async alert => matchingAck(alert, await ackStore.read(Date.now()), Date.now()) !== null
+  isAcked: async alert => matchingAck(alert, await ackStore.read(Date.now()), Date.now()) !== null,
+  onPushed: told => repush?.note({ kind: 'alert', ...told })
 });
 // A clears' count the store still holds (its minute not over) is logged as the process
 // exits (Ultron's 11-28 L2): process.exit (the watchdog, the listener closing) and a
@@ -905,9 +914,41 @@ if (chatSettings.on && socketsReady) {
   const { vapid, problems: pushProblems } = await loadVapid({ config });
   for (const problem of pushProblems) console.error(`push: ${problem}`);
   if (vapid) console.log('push: notifications on');
-  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, onEvent: chatEvents });
+  // An approval or chat push that reached a device starts (or moves) its re-send entry; an
+  // approval reminder only moves one that exists (lib/repush.mjs). Null with the flag off.
+  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
   limitPush = body => push.limitWarning(body);
   localAlertPush = alert => push.localAlert(alert);
+  // The re-sends themselves, only with `repush.enabled` and push on. The ledger is
+  // data/repush.json (0600): read once here (never a link, a FIFO or a file past 64 KB:
+  // lib/sent-store.mjs), so a restart goes on from the counts it had, and nothing restored
+  // is re-sent in the first five minutes. Its pass runs in the approval reminders' own
+  // timer, after their step (below), so a reminder due the same minute moves an entry
+  // before the ledger looks at it. The kill file `repush-off` beside the sockets stops
+  // every re-send at once, no restart.
+  if (repushSettings.on && vapid) {
+    const repushFile = createSentStore(join(HERE, 'data', 'repush.json'), { maxBytes: REPUSH_FILE_MAX_BYTES });
+    const staleRepushTemps = await repushFile.sweep();
+    if (staleRepushTemps > 0) console.log(`repush: removed ${staleRepushTemps} temp file${staleRepushTemps === 1 ? '' : 's'} an interrupted write left`);
+    const ledger = createRepush({
+      store: repushFile,
+      kinds: repushSettings.kinds,
+      send: (kind, opts) => push.resend(kind, opts),
+      quiet: at => isQuiet(at),
+      killed: killSwitch(join(stateDir, REPUSH_KILL_FILE), { name: REPUSH_KILL_FILE }),
+      acknowledged: acknowledgedBy({
+        devices: () => chatDevices.list().filter(d => !d.revokedAt),
+        lastStream: id => chat?.lastStream(id) ?? null,
+        openCards: () => chatStore.openPermissions().length,
+        alertState: key => localAlerts.pushState(key)
+      })
+    });
+    await ledger.load(Date.now());
+    repush = ledger;
+    console.log(`repush: on for ${repushSettings.kinds.join(', ')}: a push no device has opened is sent again every ${REPUSH_EVERY_MS / 60e3} min, at most ${REPUSH_MAX} times`);
+  } else if (repushSettings.on) {
+    console.log('repush: enabled in config, but push is off, so nothing is re-sent');
+  }
   // Approval cards left waiting (lib/approval-wait.mjs; board e7427be1). A wait of the
   // lead's whose hooks name no tool takes the tool of the chat's newest open card relayed
   // in the two minutes before it (a label only). Each minute: a reminder to the paired
@@ -945,6 +986,8 @@ if (chatSettings.on && socketsReady) {
       if (!waitFileSaid) console.error(`approval-wait: the answer watch's file could not be written (${err?.code ?? err?.name ?? 'error'})`);
       waitFileSaid = true;
     }
+    // The re-sends' pass, after the reminders' (lib/repush.mjs; null with the flag off).
+    if (repush) try { await repush.step(now); } catch (err) { console.error(`repush: the step failed (${err?.code ?? err?.name ?? 'error'})`); }
   }, 60e3).unref();
   const shortcutSettings = readShortcutsConfig(config);
   for (const problem of shortcutSettings.problems) console.error(`config: ${problem}`);

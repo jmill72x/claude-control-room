@@ -717,7 +717,7 @@ test('a limit warning pushes its line, urgent, to every device at once, even one
       assert.equal(got.length, 1);
       assert.deepEqual(got[0].notification, { title: 'JarvisOS', body: WARNING, navigate: '/#overview' });
       assert.equal(got[0].headers.Urgency, 'high');
-      assert.equal(got[0].headers.Topic, 'jos-limit');
+      assert.equal(got[0].headers.Topic, 'jos-at-limit');
     }
     assert.ok(t.logs.includes('push: a limit warning went to 2 of 2 devices'));
     // It starts none of the chat's or the approvals' windows: both still push at once.

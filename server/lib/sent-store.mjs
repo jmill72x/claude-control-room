@@ -11,7 +11,18 @@
 // A write cut short between the two (the process killed, the machine switched off)
 // leaves its temp file behind: nothing reads it, and it holds what the real file
 // holds. `sweep` removes those at start.
-import { readFile, writeFile, rename, unlink, mkdir, readdir, lstat } from 'node:fs/promises';
+//
+// A read never waits and never follows a link at the file's own name (board a75fa56b,
+// Ultron's 12-15 L2; the last part of the path only: a link in a folder above it is
+// followed as before):
+// the server reads some of these files before it listens, and a plain read of a FIFO
+// planted under the name waits for a writer for ever, so the server never came up. The
+// file is opened without following a link and without blocking, and read only when it
+// is a regular file of at most `maxBytes`; anything else (a link, a FIFO, a folder, a
+// file past the cap) reads as empty, like a file that can't be parsed. A write replaces
+// the name itself by rename, so the file this module wrote is always a regular one.
+import { open, writeFile, rename, unlink, mkdir, readdir, lstat } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { dirname, basename, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
@@ -21,15 +32,36 @@ import { randomBytes } from 'node:crypto';
 export const SWEEP_MIN_AGE_MS = 60e3;
 // The temp name `write` makes: the process id and 4 random bytes as 8 hex digits.
 const TEMP_TAIL = /^\d+-[0-9a-f]{8}$/;
+// The most a read takes unless the store names its own cap: far more than any of these
+// files holds.
+export const READ_MAX_BYTES = 1024 * 1024;
+
+// The file's bytes as text; null when it is not a regular file or is longer than
+// `maxBytes`; a throw when it is missing or is a link (ELOOP), which `read` takes as
+// empty like any other failure. Never blocks on a FIFO: the open is non-blocking, and
+// only a regular file is read.
+async function readRegular(path, maxBytes) {
+  let fh = null;
+  try {
+    fh = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const st = await fh.stat();
+    if (!st.isFile() || st.size > maxBytes) return null;
+    const buf = Buffer.alloc(st.size);
+    const { bytesRead } = await fh.read(buf, 0, st.size, 0);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } finally { await fh?.close().catch(() => {}); }
+}
 
 // `suffix` names the temp file's random part (tests give their own); `now` is the clock
-// the sweep judges a file's age by.
-export function createSentStore(path, { suffix = () => randomBytes(4).toString('hex'), now = Date.now } = {}) {
+// the sweep judges a file's age by; `maxBytes` the most a read takes.
+export function createSentStore(path, { suffix = () => randomBytes(4).toString('hex'), now = Date.now, maxBytes = READ_MAX_BYTES } = {}) {
   return {
-    // What the file holds; {} when it is missing, unreadable or not an object.
+    // What the file holds; {} when it is missing, unreadable (readRegular) or not an object.
     async read() {
       try {
-        const value = JSON.parse(await readFile(path, 'utf8'));
+        const text = await readRegular(path, maxBytes);
+        if (text === null) return {};
+        const value = JSON.parse(text);
         return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {};
       } catch { return {}; }
     },

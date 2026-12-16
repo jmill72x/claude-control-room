@@ -246,7 +246,11 @@ export const CLEAR_COUNT_NAMES = 5;
 // as the page sees it ({ key, kind, since }). A failure of either reads as "no".
 // `now()` is the wall clock (the times shown and acked); `mono()` a monotonic one in ms,
 // for every window (above). A test that moves one fake clock passes it as both.
-export function createLocalAlerts({ now = () => Date.now(), mono = () => performance.now(), push = () => null, killed = () => false, isAcked = () => false, log = console.log, pushWaitMs = PUSH_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+// `onPushed({ key, urgent, at })` (board a75fa56b) hears of each alert whose push reached a
+// device, for lib/repush.mjs's re-sends: `urgent` for a critical alert or a "jarvis-down"
+// one, `at` the wall time it was posted. Never an info alert or a "jarvis-back" one
+// (notices), and one that throws never fails a post.
+export function createLocalAlerts({ now = () => Date.now(), mono = () => performance.now(), push = () => null, killed = () => false, isAcked = () => false, log = console.log, pushWaitMs = PUSH_WAIT_MS, setTimer = setTimeout, clearTimer = clearTimeout, onPushed = () => {} } = {}) {
   // Every `m`, `seen` and `takenAt` below is on `mono`; `since` and `at` on `now`.
   const kept = new Map(); // key -> { key, id, kind, title, body, severity, since, at, seen, sig, takenAt, last }
   const taken = [];       // { m, kind } for each alert taken in the last hour
@@ -300,7 +304,7 @@ export function createLocalAlerts({ now = () => Date.now(), mono = () => perform
   };
 
   // Sends one alert and settles its `slot` (above) whenever the push answers.
-  async function pushOut(alert, slot) {
+  async function pushOut(alert, slot, told = null) {
     const send = push();
     if (typeof send !== 'function') {
       slot.reached = 0;
@@ -312,7 +316,10 @@ export function createLocalAlerts({ now = () => Date.now(), mono = () => perform
       timer?.unref?.();
     });
     const sending = Promise.resolve().then(() => send(alert));
-    sending.then(r => { slot.reached = r?.off ? 0 : devicesOf(r).reached; }, () => { slot.reached = 0; });
+    sending.then(r => {
+      slot.reached = r?.off ? 0 : devicesOf(r).reached;
+      if (slot.reached > 0 && told !== null) { try { onPushed(told); } catch { /* the hook's own trouble */ } }
+    }, () => { slot.reached = 0; });
     try {
       const r = await Promise.race([sending, late]);
       if (r === 'late') return { push: 'pending', devices: NO_DEVICES };
@@ -393,7 +400,8 @@ export function createLocalAlerts({ now = () => Date.now(), mono = () => perform
       pushed.push(slot);
       // A "jarvis-down" alert's push ends with the line that brings him back (fixed words,
       // never cut: lib/chat-push.mjs, alertPayload's tail; board 98a30b15).
-      out = await pushOut({ title: entry.title, body: entry.body, severity: entry.severity, ...(entry.kind === 'jarvis-down' ? { tail: RECOVER_LINE } : {}) }, slot);
+      const told = entry.severity === 'info' || entry.kind === 'jarvis-back' ? null : { key, urgent: entry.severity === 'critical' || entry.kind === 'jarvis-down', at: t };
+      out = await pushOut({ title: entry.title, body: entry.body, severity: entry.severity, ...(entry.kind === 'jarvis-down' ? { tail: RECOVER_LINE } : {}) }, slot, told);
     }
     // The entry may have been replaced by a newer post while the push went out.
     if (kept.get(key) === entry) entry.last = out;
@@ -418,6 +426,20 @@ export function createLocalAlerts({ now = () => Date.now(), mono = () => perform
   function view(t) {
     prune(t === undefined ? mono() : mono() + (t - now()));
     return [...kept.values()].reverse().map(view1);
+  }
+
+  // Whether a re-send may still go for the alert `key` (lib/repush.mjs, acknowledgedBy's
+  // alertState): 'gone' when it is no longer raised (cleared, resolved, forgotten, or a
+  // restart since) or is an info alert now, 'acked' when an active ack covers it, 'off'
+  // while the kill file is there, else null. A failure of either check reads as "no", as
+  // in post: the re-sends' own cap still ends them.
+  async function pushState(key) {
+    prune(mono());
+    const a = typeof key === 'string' ? kept.get(key) : undefined;
+    if (!a || a.severity === 'info') return 'gone';
+    if (await ask(isAcked, view1(a))) return 'acked';
+    if (await ask(killed)) return 'off';
+    return null;
   }
 
   // Jarvis is back (`why`, fixed words for the log): every "jarvis-down" alert last
@@ -503,5 +525,5 @@ export function createLocalAlerts({ now = () => Date.now(), mono = () => perform
   // (Ultron's 11-28 L2). Synchronous, so it can run in an 'exit' handler (server.mjs).
   const close = () => flushCleared();
 
-  return { post, view, resolveDown, clear, close };
+  return { post, view, resolveDown, clear, close, pushState };
 }

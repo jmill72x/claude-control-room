@@ -2289,7 +2289,9 @@ drops a verdict for a request that is no longer open.
   none), and again only after it has come back. **One push carries numbers: a limit
   warning** (2026-11-17, see "Limit warnings" under "Push notifications"), such as "Claude
   session at 80%, resets 5:30 pm", sent by the notifier to every device at once, urgent
-  (`Urgency: high`, `Topic: jos-limit`), whether or not it is looking and at any hour; a
+  (`Urgency: high`, `Topic: jos-at-limit`; it was `jos-limit` until 2026-12-15, and Apple
+  refused every one with 400, see "Push Topics" under "Push notifications"), whether or
+  not it is looking and at any hour; a
   device it missed is tried again alone up to three times, four minutes apart at least. Its
   body is the usage panel's own figures in one fixed shape (`WARNING_BODY` in
   `server/lib/limit-warnings.mjs`); a body in any other shape is not sent, so no message
@@ -5458,6 +5460,7 @@ and that must not reach every device on the tailnet.
 | `proactive` | object, optional | The proactive check (see "The proactive check"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. `"idle": { "enabled": true, "quietHours": true }` turns the idle wake-up on (off without it); `quietHours: false` lets it go from 22:00 to 07:00 too. The rules' numbers are constants, not config. |
 | `recover` | object, optional | Restart Jarvis from the page (see "Restart Jarvis from the page"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. Only with the chat on. What runs is fixed in code, never config. The file `~/.local/state/jarvis-os/recover-off` turns it off without a restart. |
 | `otel` | object, optional | Usage by agent from OpenTelemetry (see "Usage by agent from OpenTelemetry"): `{ "enabled": true }` opens the receiver on `127.0.0.1`; `port` (default `8323`, 1024 to 65535, not the dashboard's own) moves it. Absent is `unset`; `false` is off. A bad port, or `enabled` that isn't true or false, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `otel: listening on 127.0.0.1:<port> …` or `otel: off …`. |
+| `repush` | object, optional | Re-sends of pushes nobody opened (see "Re-sends of pushes nobody opened"): `{ "enabled": true }` turns them on, only with push on; absent or `false` is off. `kinds` (optional) is a list of `approval`, `chat`, `alert`, all three when left out. `enabled` that isn't true or false, or a bad `kinds`, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `repush: on for …`. |
 | `ingest` | no longer read | It chose whether the TCP port still took `POST /api/ingest/needs-you` during the move to the ingest socket; that route is gone (see "What the ingest endpoints require"). A copy left in config is ignored with one `config:` line at the start, whatever it holds. Keep `{ "tcp": "off" }` until at least 2026-12-18 as a rollback guard (code from before the removal reads no key as `"legacy"`), then delete it (see "What the ingest endpoints require"). |
 | `hostCheck` | `"log"` \| `"enforce"`, default `"log"` | What happens to a request whose `Host` is not on that list: `log` writes one `host:` line per distinct value (the first 20) and serves it; `enforce` refuses it with 421. Run a day on `log`, read the lines, then switch. Any other value is logged as a `config:` problem and **enforces**, so a typo never leaves the check off. |
 | `plan.price` | string, optional | Plan price, shown as free text (e.g. `"$200 / month"`). Hand-entered — no API exposes it. Omit the field and the price line simply doesn't render; it is never invented. |
@@ -5854,6 +5857,82 @@ Pick something long and random — it is the only thing standing between the top
 anyone who guesses or brute-forces it — and don't reuse a topic from another service:
 a leaked topic should cost you one integration, not two. Subscribe to the same topic
 in the ntfy app (iOS/Android) or at `https://ntfy.sh/<your-topic>` to receive pushes.
+
+### Re-sends of pushes nobody opened (board a75fa56b; built 2026-12-15, off by default)
+
+A Web Push to the paired devices goes once, and one that lands on a phone in a pocket
+sits there. With `"repush": { "enabled": true }` in config (and push on), the server keeps
+a short ledger of the pushes that reached a device and that nothing has acknowledged
+(`lib/repush.mjs`), and sends each again every 10 minutes, at most 3 times. Unset, nothing
+is made and every push is as before.
+
+- **What:** the approval card's push, the "New message" push and a local alert's push
+  (never an info alert or a `jarvis-back` one). `"kinds": ["approval", "alert"]` narrows
+  it. Limit warnings and "Jarvis is offline" are not re-sent.
+- **Acknowledged**, from what the server already records: a device that takes pushes had
+  the Chat tab's stream open at or after the item's last push; for a local alert, also a
+  signed-in request from such a device since (`lastSeenAt`, which moves at most once a
+  minute), an ack on the page, its caller's clear, or the kill file `local-alerts-off`;
+  for a card, no card left open on the page. A paired device with no push subscription
+  never counts: it was not told, and a desktop browser that takes no pushes, left on the
+  Chat tab (or a hidden page asking for new messages each minute), would end every
+  re-send unsent. A push that ends
+  before any re-send writes no line; the log has one line a day with their count by kind
+  and reason (`repush: in the last day 14 pushes needed no re-send: approval answered 9,
+  chat opened 5`), so a day where everything "was opened" can be questioned.
+- **What it says:** one of three fixed lines ("An approval card is still waiting", "A
+  message from Jarvis is still unread", "A local alert is still not acknowledged"), never
+  a message's text, a tool's name or an alert's own words.
+- **Quiet hours (22:00 to 07:00):** a re-send due then waits for 07:00 and goes if still
+  unacknowledged. An approval card, a `critical` alert and a `jarvis-down` alert do not wait.
+- **Limits:** one re-send a minute's pass, never two within 2 minutes, 6 an hour and 20 a
+  day over all (2 an hour and 6 a day kept for the urgent ones), 6 a day for one alert key.
+- **A restart:** the ledger is `server/data/repush.json` (0600; kinds, alert keys, counts
+  and times, no text). Nothing restored is re-sent in the first 5 minutes, then one at a
+  time, and the counts go on from the file. It is read only as a regular file of at most
+  64 KB, never through a link and never waiting on a FIFO (below).
+- **At the cap** the log says so and nothing further is sent: there is no Pushover (or
+  other) tier in this code. The approval reminders and the alert strip carry on as before.
+- **The kill file:** `touch ~/.local/state/jarvis-os/repush-off` stops every re-send at
+  once, no restart (read each minute; a file that can't be read counts as there). Pushes
+  are still noted and acknowledged meanwhile, so removing it sends only what is still
+  unopened. The first pushes are never affected.
+
+The log lines start `repush:`. To switch it off for good, remove the key and restart.
+
+### Push Topics, and why a refused push now says why (2026-12-15)
+
+Each Web Push carries a `Topic`, so a newer push replaces an undelivered older one with
+the same Topic: `jos-chat` (a new message, Jarvis offline), `jos-approval` (a card, its
+reminder and its re-send), `jos-at-limit` (limit warnings), `jos-chat-re-send` and
+`jos-re-alert` (re-sends). A local alert has none.
+
+**Every Topic's length is a multiple of 4.** The limit warning's Topic was `jos-limit`, 9
+characters, and Apple's push service answered 400 to every push that carried it (the
+service log said `push: a limit push to <device> failed (400)` for each, and that the
+warning reached no device), while the 8- and 12-character Topics went through. So no
+limit warning reached a device until the Topic was renamed; ntfy and the feed still got
+them. The likely cause
+is that Apple reads the Topic as base64, where a length of 4n+1 is not a length. That is a
+reading of the pattern, not Apple's word: the log kept only the status. A test holds every
+Topic to base64url letters, 32 at most, and a multiple of 4.
+
+So that the next refusal explains itself, a push the service refuses is logged with the
+service's own reason when it gives one: `push: a limit push to <device> failed (400
+BadWebPushTopic)`. Only one word of letters and digits from a small JSON body is kept
+(`pushReason` in `server/lib/webpush.mjs`); any other body adds nothing to the line.
+
+### The small state files are read without following a link or waiting (2026-12-15)
+
+`server/lib/sent-store.mjs` reads `notified.json`, `needs-you.json`, `proactive.json`
+and `repush.json`, some of them before the server listens (it also writes
+`approval-waits.json`, which the server never reads back). A read opens the file
+without following a link at the file's own name (a link in a folder above it is followed
+as before) and without blocking, and takes only a regular
+file within its cap (1 MB; 64 KB for `repush.json`). A link, a FIFO, a folder or an
+oversized file reads as empty, like a file that can't be parsed: a FIFO planted under one
+of those names used to stop the server from ever coming up. Its own writes replace the
+name by rename, so the file it wrote is always a regular one.
 
 ## Security
 

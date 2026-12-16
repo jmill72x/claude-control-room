@@ -30,6 +30,15 @@
 //   The same route carries the full line ("Jarvis is at the session limit until 5:30
 //   pm", FULL_BODY) and the fixed back line ("Jarvis is back under the limit",
 //   BACK_TEXT): isLimitPush is the check, and nothing else passes it.
+// - A re-send (lib/repush.mjs; board a75fa56b; off unless config's `repush.enabled`): one
+//   of three fixed lines (REPUSH_BODIES) for an approval card, a chat message or a local
+//   alert that no device has opened, to every device at once. Never the first push's
+//   words: an alert's re-send is titled "Local alert" and carries none of its text. An
+//   approval's is urgent under the approval's Topic; a chat's is normal and an alert's as
+//   its entry says, each under a Topic of its own (REPUSH_TOPICS: re-sends replace each
+//   other at the push service, never another push). A tap goes where the first push's did. The service tells
+//   `onPushed` of each approval, reminder and chat push that reached a device, which is
+//   what the re-sends are counted from.
 // - A local alert (lib/local-alerts.mjs; the ingest socket's local-alert route calls
 //   localAlert): "Local alert: " and a script's own title, its body, already cleaned and bounded there, to
 //   every device at once, looking or not, at any hour; urgent unless its severity is
@@ -39,7 +48,9 @@
 //
 // `notice`s (the channel's restart line), verdicts, edits and the owner's own
 // messages never push. A subscription the push service calls gone (404 or 410) is
-// deleted; a 403 (the key or the JWT refused) is an alert, at most one per window.
+// deleted; a 403 (the key or the JWT refused) is an alert, at most one per window. A
+// push the service refuses is logged with its status and the service's own reason
+// (`failed (400 BadWebPushTopic)`), when it gave one.
 // At most 4 sends are in flight at once; the rest wait in a queue of at most 16,
 // past which a push is dropped with a log line. A dropped push starts none of the
 // windows above, so the next message or request pushes as if it never happened.
@@ -48,6 +59,7 @@ import { readStoredKey, runSecurity, LOGIN_KEYCHAIN } from './vapid-store.mjs';
 import { isLimitPush } from './limit-warnings.mjs';
 import { RECOVER_LINE } from './recover-command.mjs';
 import { isReminderPush } from './approval-wait.mjs';
+import { REPUSH_BODIES } from './repush.mjs';
 
 export const CHAT_QUIET_MS = 10e3;
 export const CHAT_REPEAT_MS = 60e3;
@@ -71,7 +83,22 @@ export const ALERT_TITLE_PREFIX = 'Local alert: ';
 export const ALERT_FALLBACK_TITLE = 'Local alert';
 export const ALERT_FALLBACK_BODY = 'Open JarvisOS for the details.';
 const ELLIPSIS = String.fromCodePoint(0x2026);
-const TOPICS = { chat: 'jos-chat', approval: 'jos-approval', reminder: 'jos-approval', offline: 'jos-chat', limit: 'jos-limit' };
+// Each push's Topic (RFC 8030: a newer push replaces an undelivered one with the same
+// Topic). Every Topic's length is a multiple of 4 (board a75fa56b, Ultron's 12-15 S1 and
+// L6): the limit warning's was `jos-limit`, 9 characters, and Apple's push service
+// answered 400 to every push that carried it (so no limit warning reached a device until
+// it was renamed), while the 8- and 12-character Topics went through. The suspected
+// cause is that Apple decodes the Topic as base64, where a length of 4n+1 is no length
+// at all. That is a reading of the pattern, not Apple's word: the log kept only the
+// status (a refusal now logs the service's reason too, send below). A multiple of 4 is
+// right under either reading. A test holds every Topic here to that, to the base64url
+// letters and to 32 characters.
+export const TOPICS = Object.freeze({ chat: 'jos-chat', approval: 'jos-approval', reminder: 'jos-approval', offline: 'jos-chat', limit: 'jos-at-limit' });
+// A re-send's Topic, by the item it is for (lib/repush.mjs). The chat's and the alert's
+// are their own (Ultron's 12-15 M2): under `jos-chat` a re-send would have replaced an
+// undelivered "Jarvis is offline", which shares it. An approval's re-send says what the
+// approval push and its reminder say, so it shares theirs.
+export const REPUSH_TOPICS = Object.freeze({ approval: 'jos-approval', chat: 'jos-chat-re-send', alert: 'jos-re-alert' });
 // What a limit warning says when its body is not in the fixed shape (payloadFor is
 // exported; limitWarning refuses such a body before it gets here).
 export const LIMIT_FALLBACK = 'Claude limit warning';
@@ -140,6 +167,13 @@ export function alertPayload(site, alert) {
 export function payloadFor(kind, origin, body = null) {
   const site = typeof origin === 'string' && NAV_ORIGIN.test(origin) ? origin : '';
   if (kind === 'alert') return alertPayload(site, body);
+  // A re-send (lib/repush.mjs): `body` is `{ item }`, and the words are that item's fixed
+  // line alone. An item with no line reads as the chat's (resend refuses one first).
+  if (kind === 'repush') {
+    const item = Object.hasOwn(REPUSH_BODIES, body?.item) ? body.item : 'chat';
+    if (item === 'alert') return { web_push: 8030, notification: { title: ALERT_FALLBACK_TITLE, body: REPUSH_BODIES.alert, navigate: `${site}/#overview` } };
+    return { web_push: 8030, notification: { title: 'Jarvis', body: REPUSH_BODIES[item], navigate: `${site}/#chat`, app_badge: 1 } };
+  }
   // A limit warning: its own title, the Overview on a tap, and no badge (the badge
   // counts unseen chat messages).
   if (kind === 'limit') {
@@ -155,8 +189,13 @@ export function createPushService({
   devices, store, socket, lastStream, vapid = null,
   now = () => Date.now(), fetchImpl = fetch, log = console.log, onEvent = () => {},
   testHosts = null, startedAt = now(), setTimer = setTimeout, clearTimer = clearTimeout,
-  checkMs = OFFLINE_CHECK_MS, sendConcurrency = SEND_CONCURRENCY, sendQueueMax = SEND_QUEUE_MAX
+  checkMs = OFFLINE_CHECK_MS, sendConcurrency = SEND_CONCURRENCY, sendQueueMax = SEND_QUEUE_MAX,
+  onPushed = () => {}
 }) {
+  // An approval, reminder or chat push reached a device (`{ kind: 'approval' | 'reminder'
+  // | 'chat', at }`): what lib/repush.mjs counts its re-sends from. A hook that throws
+  // never fails a push.
+  const pushed = (kind, at) => { try { onPushed({ kind, at }); } catch { /* the hook's own trouble */ } };
   const waiting = new Map();     // device id -> { timer, since }: a chat push held for the quiet window
   const lastChatPush = new Map(); // device id -> when its last "New message" went
   const lastApprovalPush = new Map(); // device id -> when its last approval push went
@@ -166,21 +205,25 @@ export function createPushService({
   let offlinePushed = false;
   const sending = new Set();
 
+  // The push service's own reason for a refusal, when it gave one (lib/webpush.mjs,
+  // pushReason: one checked word), for the log.
+  const said = r => (typeof r?.reason === 'string' ? ` ${r.reason}` : '');
   async function send(target, kind, body = null) {
     if (!vapid) return { outcome: 'off' };
-    const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || (kind === 'alert' && body?.severity !== 'info');
+    const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || (kind === 'alert' && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true);
+    const topic = kind === 'repush' ? REPUSH_TOPICS[body?.item] : TOPICS[kind];
     const r = await sendPush({
       subscription: target.push, payload: payloadFor(kind, target.push.origin, body), vapid,
-      urgency: urgent ? 'high' : 'normal', topic: TOPICS[kind] ?? null, now: now(), fetchImpl, testHosts,
+      urgency: urgent ? 'high' : 'normal', topic: topic ?? null, now: now(), fetchImpl, testHosts,
       ...(kind === 'alert' ? { ttl: ALERT_TTL_S } : {})
     });
     if (r.outcome === 'gone') {
-      if (await devices.dropPush(target.id, target.push.endpoint)) log(`push: ${target.name}'s subscription is gone (${r.status}); removed`);
+      if (await devices.dropPush(target.id, target.push.endpoint)) log(`push: ${target.name}'s subscription is gone (${r.status}${said(r)}); removed`);
     } else if (r.outcome === 'forbidden') {
-      log(`push: the push service refused the key for ${target.name} (403)`);
+      log(`push: the push service refused the key for ${target.name} (403${said(r)})`);
       onEvent({ kind: 'push-forbidden', device: target.name });
     } else if (r.outcome !== 'sent') {
-      log(`push: a ${kind} push to ${target.name} failed (${r.status || 'no answer'})`);
+      log(`push: a ${kind} push to ${target.name} failed (${r.status || 'no answer'}${said(r)})`);
     }
     return r;
   }
@@ -252,6 +295,22 @@ export function createPushService({
     }
     const targets = devices.pushTargets();
     const results = await Promise.all(targets.map(target => enqueue(target, 'reminder', body) ?? { outcome: 'dropped' }));
+    const reached = results.filter(r => r?.outcome === 'sent').length;
+    if (reached > 0) pushed('reminder', now());
+    return { tried: targets.length, reached };
+  }
+
+  // A re-send (lib/repush.mjs) of `item`'s fixed line to every paired device: an approval's
+  // always urgent, an alert's with `urgent`, a chat's never. Resolves to `{ tried, reached }`, zeros for an item
+  // with no fixed line. It tells `onPushed` nothing: a re-send is not a push to count
+  // re-sends from. (server.mjs makes the ledger that calls this only while push is on.)
+  async function resend(item, { urgent = false } = {}) {
+    if (typeof item !== 'string' || !Object.hasOwn(REPUSH_BODIES, item)) {
+      log('push: a re-send for an item with no fixed line was not sent');
+      return { tried: 0, reached: 0 };
+    }
+    const targets = devices.pushTargets();
+    const results = await Promise.all(targets.map(target => enqueue(target, 'repush', { item, urgent: item === 'approval' || (item === 'alert' && urgent === true) }) ?? { outcome: 'dropped' }));
     return { tried: targets.length, reached: results.filter(r => r?.outcome === 'sent').length };
   }
 
@@ -282,7 +341,7 @@ export function createPushService({
       lastApprovalPush.set(target.id, at);
       // Said when it lands (board e7427be1: on 11-26 nothing in the log could say whether
       // a card's push went); a failure has its own line in send().
-      sent.then(r => { if (r?.outcome === 'sent') log(`push: an approval push went to ${target.name}`); });
+      sent.then(r => { if (r?.outcome === 'sent') { log(`push: an approval push went to ${target.name}`); pushed('approval', at); } });
       // A retry still held from a drop is covered by this push.
       const held = heldApproval.get(target.id);
       if (held !== undefined) { clearTimer(held); heldApproval.delete(target.id); }
@@ -312,7 +371,11 @@ export function createPushService({
     }
     const last = lastChatPush.get(target.id);
     if (last !== undefined && at - last < CHAT_REPEAT_MS && !(typeof seen === 'number' && seen > last)) return;
-    if (enqueue(target, 'chat')) lastChatPush.set(target.id, at); // a dropped one starts no minute
+    const sent = enqueue(target, 'chat');
+    if (sent) {
+      lastChatPush.set(target.id, at); // a dropped one starts no minute
+      sent.then(r => { if (r?.outcome === 'sent') pushed('chat', at); });
+    }
   }
 
   function onStoreEvent(event) {
@@ -352,6 +415,7 @@ export function createPushService({
     limitWarning,
     localAlert,
     approvalReminder,
+    resend,
     idle: async () => { while (sending.size) await Promise.allSettled([...sending]); },
     stop: () => { unsubscribe(); clearInterval(offlineTimer); for (const w of waiting.values()) clearTimer(w.timer); waiting.clear(); for (const t of heldApproval.values()) clearTimer(t); heldApproval.clear(); }
   };

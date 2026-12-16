@@ -206,7 +206,7 @@ test('the push carries the full line and the back line as written, titled Jarvis
     assert.deepEqual(await svc.limitWarning('Jarvis is back under the limit, and more'), { tried: 0, reached: 0, missed: [] });
     const opened = sent.map(x => ({ ...JSON.parse(decrypt({ body: x.init.body, uaPrivate: e.getPrivateKey(), authSecret: auth })), headers: x.init.headers }));
     assert.deepEqual(opened.map(p => p.notification.body), ['Jarvis is at the session limit until 5:30 pm', BACK_TEXT]);
-    assert.ok(opened.every(p => p.headers.Urgency === 'high' && p.headers.Topic === 'jos-limit' && p.notification.title === 'JarvisOS'));
+    assert.ok(opened.every(p => p.headers.Urgency === 'high' && p.headers.Topic === 'jos-at-limit' && p.notification.title === 'JarvisOS'));
     assert.ok(logs.includes('push: a limit warning that is not in the fixed shape was not sent'));
   } finally { svc.stop(); }
 });
