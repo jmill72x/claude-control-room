@@ -76,7 +76,7 @@ import { IDLE } from './proactive-text.mjs';
 import { saidId } from './opaque-id.mjs';
 import { readKillFile } from './kill-file.mjs';
 import { isMessageId } from './chat-store.mjs';
-import { isDueDate } from '../todos.mjs';
+import { isDueDate, idText } from '../todos.mjs';
 import {
   BUNDLE_MODE, BUNDLE_MODES, BUNDLE_SOURCE, BUNDLE_EVENT, BUNDLE_ACTIONS, HOLD_WHYS, TRIP_WHYS, OFFER_ID,
   bundleItem, bundleOwner
@@ -125,19 +125,38 @@ export function isBundle(t) {
 }
 const brief = t => ({ id: t.id, due: t.due, owner: t.owner, createdAt: typeof t.createdAt === 'string' ? t.createdAt : '' });
 const byAge = (a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-// Each id once: the first on the board.
-function pickItems(todos, want) {
+// The ids the board holds more than once, as text (7 and "7" are one id, as the board's
+// own check reads them, todos.mjs idText), counting every item, marked or not.
+export function twiceIds(todos) {
   const seen = new Set();
+  const twice = new Set();
+  for (const t of Array.isArray(todos) ? todos : []) {
+    const k = isObject(t) ? idText(t.id) : null;
+    if (k === null) continue;
+    if (seen.has(k)) twice.add(k);
+    seen.add(k);
+  }
+  return twice;
+}
+// A bundle whose id is on the board more than once is never picked (Ultron's L-b on M-A,
+// board 8c1485b0): which copy a run would be briefed from can't be told. The board refuses
+// such a list on every save, so only a hand edit makes one; each such bundle id is added
+// to `skipped` (an array, when given) for the pass's log line.
+function pickItems(todos, want, skipped = null) {
+  const twice = twiceIds(todos);
   const out = [];
   for (const t of Array.isArray(todos) ? todos : []) {
-    if (!isBundle(t) || seen.has(t.id)) continue;
-    seen.add(t.id);
+    if (!isBundle(t)) continue;
+    if (twice.has(idText(t.id))) {
+      if (skipped && !skipped.includes(t.id)) skipped.push(t.id);
+      continue;
+    }
     if (want(t)) out.push(brief(t));
   }
   return out.sort(byAge);
 }
 // The eligible items on `today` (a local day), oldest due first, then createdAt, then id.
-export const eligibleItems = (todos, today) => pickItems(todos, t => t.due <= today);
+export const eligibleItems = (todos, today, skipped = null) => pickItems(todos, t => t.due <= today, skipped);
 // The bundles due on `tomorrow`, for the day-before heads-up.
 export const dueSoonItems = (todos, tomorrow) => pickItems(todos, t => t.due === tomorrow);
 
@@ -198,6 +217,9 @@ export function createBundleDue({
   let lastTrip = null;
   let last = { state: mode === 'off' ? 'off' : 'not checked yet', at: null, eligible: 0 };
   let saidState = null;
+  // The bundle ids last said to be on the board more than once, so the line comes once
+  // per change, not every pass.
+  let saidTwice = '';
   let queue = Promise.resolve();
   const serial = fn => { const run = queue.then(fn, fn); queue = run.catch(() => {}); return run; };
 
@@ -277,7 +299,8 @@ export function createBundleDue({
   async function tidy(todos, now) {
     const today = localDay(now);
     const board = Array.isArray(todos) ? new Map(todos.filter(isObject).map(t => [t.id, t])) : null;
-    const still = l => { const t = board.get(l.item); return isBundle(t) && t.due === l.due && t.due <= today && t.owner === l.owner; };
+    const twice = twiceIds(todos);
+    const still = l => { const t = board.get(l.item); return isBundle(t) && !twice.has(idText(t.id)) && t.due === l.due && t.due <= today && t.owner === l.owner; };
     const gone = l => { const t = board.get(l.item); return !isObject(t) || t.lane === 'done'; };
     const stale = l => l.state === 'offered' && now - l.at >= OFFER_TTL_MS;
     const shut = l => board !== null && hasOffer(l) && (l.state === 'claimed' || l.state === 'held') && !still(l);
@@ -300,7 +323,14 @@ export function createBundleDue({
     const isTripped = tripped();
     if (!Array.isArray(todos)) return note({ state: 'board-unreadable' });
     const today = localDay(now);
-    const due = eligibleItems(todos, today);
+    const skipped = [];
+    const due = eligibleItems(todos, today, skipped);
+    // Said whatever the gates say, once per change: a hand-edited board is put right by hand.
+    const twiceKey = skipped.map(String).sort().join(' ');
+    if (twiceKey !== saidTwice && skipped.length > 0) {
+      log(`bundle: ${skipped.length === 1 ? 'item' : 'items'} ${skipped.map(id => saidId(id)).join(', ')} ${skipped.length === 1 ? 'is' : 'are each'} on the board more than once, so not offered: which copy a run would be briefed from can't be told (one id, one item)`);
+    }
+    saidTwice = twiceKey;
     let token = 'off';
     try { token = await tokenState(); } catch { token = 'broken'; }
     let off = ['unreadable'];

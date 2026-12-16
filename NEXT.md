@@ -11476,7 +11476,7 @@ notification path Jeff's devices take.
 - Older sections here and in the README that say limit warnings go "to the devices"
   describe the intent; until step 2's check passes, the log says none arrived.
 
-## 114. Run B: due bundles offered to the lead and claimed against a ledger, built in soak (board 2f194102, P2; built 2026-12-16 on `pepper/runb-1216`, off main 0a50b82; merged as main 05f95b4, then d5ba569 and fd800b0 (M2), all live in soak 12-16 per Jarvis's briefs; Ultron's M-A and lows on M2 staged on `pepper/dup-id-1216`; the mode ships as `soak`: it records and starts nothing, and Jeff decides the switch-on later)
+## 114. Run B: due bundles offered to the lead and claimed against a ledger, built in soak (board 2f194102, P2; built 2026-12-16 on `pepper/runb-1216`, off main 0a50b82; merged as main 05f95b4, then d5ba569 and fd800b0 (M2), all live in soak 12-16 per Jarvis's briefs; Ultron's M-A and lows on M2 merged as main 6dccb2e, live since 15:15 ET 12-16 per Jarvis's brief; his six lows on that (board 8c1485b0) staged on `pepper/dupid-lows-1216`; the mode ships as `soak`: it records and starts nothing, and Jeff decides the switch-on later)
 
 Run B of the self-healing work. A board item marked `bundle: true`, with an owner and a
 due date, is offered to the lead when it comes due; the lead may start a run for it only
@@ -11761,15 +11761,17 @@ and a run is briefed from the item's text. Jeff picked (a) on 12-16 ("and a").
   ready to run outside it. Safari on the iPad and iPhone is Jeff's.
 
 **Ultron's 12-16 read of the marker rule: M-A and the cheap lows (boards b6bf25ff and
-767cc0b3; built 2026-12-16 on `pepper/dup-id-1216`, off main fd800b0, staged)**
+767cc0b3; built 2026-12-16 on `pepper/dup-id-1216`, off main fd800b0; merged as main
+6dccb2e, live since 15:15 ET 12-16 per Jarvis's brief)**
 
 The finding (M-A): nothing refused two items with one id. The marker check skips
 unmarked items, so a write without the token of `[X' (id X, unmarked, other words), X
 (unchanged, marked)]` was taken; the bundle check reads only marked items, so it would
 offer X, and the lead's lookup (`jarvis/board.py` `find`) takes the first match, so the
-run would be briefed from X' words. Checked read-only before the change: the live board
-(862 items), its archive (617) and the 21 kept copies hold no id twice, as text or
-otherwise, and no item carries the marker, so nothing live is refused by it.
+run would be briefed from X' words. A dated check, read-only, on 2026-12-16 before the
+change (counts as of then, not now): the live board held 862 items, its archive 617 and
+the kept copies 21, none with an id twice, as text or otherwise, and no item carried the
+marker, so nothing live was refused by it then. Re-check before relying on it.
 
 - **M-A, fixed.** `validate()` in `todos.mjs` refuses any write whose list holds an id
   twice, from every writer (the token's PUT, `restore-todos.mjs`, the archive move and
@@ -11785,8 +11787,9 @@ otherwise, and no item carries the marker, so nothing live is refused by it.
 - **L1, done.** A marked item a write without the token moves into Done gets the
   server's `doneAt`; a sent one is dropped (`markedIntoDone`). The token's is kept.
 - **L2, done (run on the unified list).** The marker check reads `unifyTags(todos)`, the
-  list as written. A spaced or recased tag the write turns back is no longer refused;
-  a write whose other items would recase a marked item's tag now is (README says so).
+  list as written. A spaced or recased tag the write turns back is no longer refused.
+  (A write whose other items would recase a marked item's tag was refused here; since
+  L-e below, the marked casing wins and such a write is saved.)
 - **L3, done.** Keys are read only when the item holds them itself (`Object.hasOwn`), in
   `sameValue` and `markedChange`: a sent `"__proto__": {}` used to compare equal to the
   missing key's prototype. README says "none-valued".
@@ -11814,5 +11817,66 @@ otherwise, and no item carries the marker, so nothing live is refused by it.
   to a scratch `--outDir` (the chip's rule is in the built CSS). Mutation check in a
   scratch copy: 29 single changes, 28 caught; the one left (L1 without its "entering
   Done" test) is equivalent, since `stampDone` drops a `doneAt` outside Done anyway.
-- **Not verified:** the chip in a browser (same sandbox limit as M2). Live: a server
-  restart for the server half, a web rebuild for the chip.
+- **Verified outside the sandbox (Jarvis, 12-16):** `cd server && npm test` 2807/2807,
+  `cd web && npm test` 468/468.
+- **Not verified:** the chip in a browser (same sandbox limit as M2).
+
+**Ultron's 12-16 lows on M-A (board 8c1485b0; built 2026-12-16 on
+`pepper/dupid-lows-1216`, off main 6dccb2e, staged; a server restart makes it live, no
+web rebuild: nothing under `web/` changed)**
+
+- **L-a, fixed.** The archive move ran `validate()` only on what stayed, after picking by
+  id, so on a hand-edited board with an id twice (one copy due, one not) it archived the
+  due copy and silently dropped the other from the board. It now validates the whole
+  board before picking anything, so such a board stops the move with the 400's words
+  (`… this id is on more than one item …`), logged once per failing spell by the sweeper,
+  and both files stay as they were. It now refuses even when nothing is due.
+- **L-b, fixed.** `pickItems` (`server/lib/bundle-due.mjs`) skips every bundle whose id
+  the board holds more than once (`twiceIds`: text, every item counted, marked or not),
+  so it is not offered, the claim's re-check answers `changed`, the tidy closes a
+  claimed or held line for it, and no heads-up names it. A pass logs `bundle: item <id>
+  is on the board more than once, so not offered: …` once per change of that set,
+  whatever the gates say. The old "first copy wins" is gone.
+- **L-c, fixed throughout `todos.mjs`.** One helper, `idText` (exported; text for a
+  string or finite number, else null), is how every id is matched: `boardById`,
+  `markerCheck`, `markerLeaves`, `markedIntoDone`, `stampDone`, `stampCreated`,
+  `carryRestored`, `checkClock`, the archive's id summary, the save's archive check, the
+  move, `unarchive`, `unarchiveAll` and the pinned restore's `lacking` count. So a bring-
+  back of an archived `7` beside the board's `"7"` is now the 409 `item 7 is on the board
+  already` (was the 400 duplicate), asking for `"7"` finds an archived `7`, and a save
+  adding `"7"` while the archive holds `7` is the stale-copy 409. My pick for
+  `unarchiveAll`: an archived item whose id the board holds written the other way is
+  neither brought back nor dropped; it stays in the archive, counted as `clashing`, and
+  `restore-todos.mjs --unarchive-all` says so. Only a leftover with the very same id
+  leaves the archive, as before. Two archive copies with `7` and `"7"` both still come
+  back and so refuse the whole write (one id, one item) rather than one being dropped.
+- **L-d, fixed.** `logId` is `String(JSON.stringify(id))`, so an item with no id logs
+  `undefined`; `markerLeaves` now walks the previous board itself, so a hand-edited
+  marked item with no id that a write removes is logged as `removed undefined` (it was
+  the throw's trigger). The log line after the rename sits in a `try`: a failing log can
+  no longer answer 500 for a write that landed.
+- **L-e, done in `unifyTags` (the preferred way).** A tag group that holds a marked item
+  (`bundle: true`) takes the marked items' casing (their majority, ties to the first),
+  so other items join it and a write adding `INFRA` items beside a marked `Infra` one is
+  saved instead of refused with "unmark it first". The marked item's own tag sent in
+  another casing is still refused as a change. A token write that marks an item in a new
+  casing recases its group to it (the token may change anything).
+- **L-f, done.** The M-A block's counts above are a dated check; the outside-sandbox
+  totals are in; README "One id, one item" has the recovery line for a board that
+  already holds an id twice (hand edit, or a kept copy with `restore-todos.mjs`; the
+  page has no delete and the mod's delete removes both copies).
+- **Verified (in the OS sandbox):** `cd server && npm test` ran 2812 (5 new tests): 2740
+  pass, 72 fail, the same 72 in the same 14 untouched files that fail on a `git archive`
+  copy of main 6dccb2e there (`EPERM`, and heal-routes' group-writable temp folder). The
+  board, bundle, todos and routes files (18 files, 347 tests) pass in local time, under
+  `TZ=Asia/Tokyo` and under `umask 077`. `restore-todos.mjs
+  --unarchive-all` run on an invented board in a scratch copy printed the clash words
+  and left the clashing item in the archive. Mutation check in a scratch copy: 29 rows
+  (2 baselines), 26 of 27 mutants caught; the one left (the move's stay filter by raw
+  id) is equivalent once the whole board has passed `validate()`.
+- **Dated check, 2026-12-16 (read-only, on scratch copies of the live board and
+  archive):** 864 board items and 619 archived, every id text, none twice, none shared
+  between the files under either spelling, no item marked; this branch's archive move
+  over the copies validated the whole board and took nothing. So nothing live changes
+  at the restart; re-check before relying on it later.
+- **Not verified:** the full suites outside the sandbox (Jarvis runs them).

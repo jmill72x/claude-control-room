@@ -4444,7 +4444,11 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   shape (a UUID or the mod's); `due` today or earlier; no `ask`; and `owner` one of
   `vision`, `pepper`, `john-madden`, `don-draper`, `jerry-maguire` (a frozen list in code,
   not the roster). A marked item with any other owner is never offered and keeps its
-  plain past-due heads-up.
+  plain past-due heads-up. A marked item whose id is on the board more than once
+  (compared as text, every item counted; only a hand edit can make one, "One id, one
+  item" below) is never offered, claimed or kept claimed, and the pass logs `bundle:
+  item <id> is on the board more than once, so not offered: …` once each time that set
+  of ids changes (Ultron's L-b on M-A, board 8c1485b0).
 - **The gates, in order.** Any that fails means no offer, and no yes to a claim:
   1. the all-stop: any of `events-off`, `proactive-off`, `idle-off`, `heal-off` or
      `autonomy-off` reads as on (below);
@@ -4560,9 +4564,11 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   the item holds itself count (so a key named `__proto__` is a key like any other, not
   the object's prototype; Ultron's L3 on this rule, board 767cc0b3). The check reads the
   list as it will be written, after tags are unified (README "The board's items"): a tag
-  sent only spaced or cased differently from the one the write keeps is no change, and
-  a write whose other items would recase a marked item's tag (more of them in the new
-  casing than in the old) is refused as a change to it.
+  sent only spaced or cased differently from the one the write keeps is no change. Other
+  items never recase a marked item's tag: a tag group that holds a marked item takes the
+  marked casing, however many items use another (Ultron's L-e on M-A), so adding `INFRA`
+  items beside a marked `Infra` one is saved and they become `Infra`. The marked item's
+  own tag sent in another casing is still a change to it, and refused.
 
   **One id, one item** (Ultron's M-A, board b6bf25ff). Every write, the token's included
   and the machine's own (`restore-todos.mjs`, the archive), is refused with a 400 when its
@@ -4573,8 +4579,22 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   other's words. A board that already holds an id twice (a hand edit) must be put right
   before anything else saves; until then that id stays marked only by the token
   (`… unmark it first to edit it (item "<id>", which the board held more than once)`),
-  and unmarking or removing it is taken. A bring-back from the archive that would put a
-  second copy of an id on the board is refused the same way, and nothing moves.
+  and unmarking or removing it is taken. Outside this check too, ids are matched as text
+  (Ultron's L-c on M-A): the archive's bring-back answers 409 `item 7 is on the board
+  already` for an archived `7` beside the board's `"7"`, a save adding `"7"` while the
+  archive holds `7` is the stale-copy 409, and `--unarchive-all` leaves such an archived
+  item where it is (not brought back, not dropped) and counts it as written another
+  way. The hourly archive move checks the whole board first, so a board holding an id
+  twice stops the move, logged once, with both files left as they were (his L-a: it
+  used to archive the copy that was due and drop the other).
+
+  **A board that already holds an id twice** (a hand edit) can be put right only off the
+  page: the page has no delete, and the mod's delete removes every copy of the id. Either
+  edit `server/todos.json` by hand again to give one copy a new id or take it out, then
+  reload the page; or restore a kept copy (`node server/restore-todos.mjs --list`, then
+  `node server/restore-todos.mjs <file>`; a board write, so Jarvis runs it with Jeff's
+  OK). The newest copy is the board before the last save, so it lacks the hand edit and
+  that save; the restore keeps the doubled board in `todos-history/` first.
 
   Each write without the token that unmarks or removes a marked item, or is refused on
   one, leaves one line in the server's log (Ultron's L4): the ids, the `by` word
@@ -5535,7 +5555,9 @@ off`.
   `node server/restore-todos.mjs --unarchive-all` merges every archived item into the
   board as it is now, so nothing added or changed since is lost: each comes back as it
   was, stamped `restoredAt`, at the end of the board, and the archive is left empty (an
-  item already on the board keeps the board's copy). It takes the shared lock, so it is
+  item already on the board keeps the board's copy; one whose id the board holds written
+  another way, `7` beside `"7"`, stays in the archive and the command says so, for a
+  hand fix). It takes the shared lock, so it is
   safe with the server running, and it is refused (writing nothing) if the board would
   then be within 128 KB of the save limit: raise the limit first in that case. Restoring
   the pinned pre-archive copy instead (`--force`) would drop every item added since.

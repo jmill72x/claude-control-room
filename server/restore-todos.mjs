@@ -69,9 +69,10 @@ try {
       console.log(c.error ? `${c.file}  unreadable: ${c.error}${pinned}` : `${c.file}  ${c.items} items${pinned}`);
     }
   } else if (args[0] === '--unarchive-all') {
-    const { returned, alreadyOnBoard, todos } = await store.unarchiveAll();
+    const { returned, alreadyOnBoard, clashing, todos } = await store.unarchiveAll();
     console.log(`brought ${returned.length} item${returned.length === 1 ? '' : 's'} back from the archive; the board has ${todos.length}` +
-      (alreadyOnBoard ? `; ${alreadyOnBoard} archived item${alreadyOnBoard === 1 ? ' was' : 's were'} on the board already, and the board's copy was kept` : ''));
+      (alreadyOnBoard ? `; ${alreadyOnBoard} archived item${alreadyOnBoard === 1 ? ' was' : 's were'} on the board already, and the board's copy was kept` : '') +
+      (clashing ? `; ${clashing} archived item${clashing === 1 ? ' has' : 's have'} the id of a board item written another way (7 and "7"), so ${clashing === 1 ? 'it was' : 'they were'} left in the archive: change one id by hand` : ''));
     const note = await archiveNote();
     if (note && returned.length > 0) console.error(note);
   } else {

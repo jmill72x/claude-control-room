@@ -84,10 +84,68 @@ test('eligibility: the marker exactly true, an open lane, no ask, an owner on th
   // The dated items nobody marked: none is ever eligible.
   const unmarked = Array.from({ length: 16 }, (_, i) => item(100 + i, { bundle: undefined, due: '2026-12-01' }));
   assert.deepEqual(eligibleItems(unmarked, today), []);
-  // Order: oldest due, then createdAt (unknown first), then id; one id counts once.
+  // Order: oldest due, then createdAt (unknown first), then id; an id held twice is not
+  // picked at all (Ultron's L-b on M-A).
   const order = [item(9, { due: '2026-12-10' }), item(5, { due: '2026-12-10', createdAt: '2026-11-01T00:00:00.000Z' }), item(7, { due: '2026-12-09' }), item(6, { due: '2026-12-10' }), item(8, { due: '2026-12-10', createdAt: null }), item(9, { due: '2026-12-01' })];
-  assert.deepEqual(eligibleItems(order, today).map(i => i.id), [ID(7), ID(8), ID(5), ID(6), ID(9)]);
+  assert.deepEqual(eligibleItems(order, today).map(i => i.id), [ID(7), ID(8), ID(5), ID(6)]);
   for (const bad of [null, undefined, 'x', {}, [null, 7, 'x', []]]) assert.deepEqual(eligibleItems(bad, today), []);
+});
+
+test("L-b on M-A: a bundle whose id the board holds more than once, as text, is never picked, offered, claimed or kept", async () => {
+  const today = '2026-12-16';
+  // The other copy unmarked, marked, not due, or in Done: each skips the bundle.
+  for (const other of [item(1, { bundle: undefined }), item(1), item(1, { due: '2027-01-01' }), item(1, { lane: 'done' }), { id: ID(1), text: 'x', lane: 'idea' }]) {
+    const todos = [item(1), item(2), other];
+    const skipped = [];
+    assert.deepEqual(eligibleItems(todos, today, skipped).map(i => i.id), [ID(2)], JSON.stringify(other));
+    assert.deepEqual(skipped, [ID(1)], 'each skipped bundle id once');
+    assert.deepEqual(dueSoonItems([item(1, { due: '2026-12-17' }), other], '2026-12-17'), []);
+  }
+  // Compared as text, every item counted; ids that differ only as text stay two.
+  assert.deepEqual(eligibleItems([item(1), { id: ID(1).toUpperCase(), text: 'x', lane: 'idea' }], today).map(i => i.id), [ID(1)]);
+  assert.deepEqual(eligibleItems([item(1), null, 7, { id: 7 }, { id: '7' }], today).map(i => i.id), [ID(1)], 'other ids held twice do not touch it');
+  const ok = [];
+  assert.deepEqual(eligibleItems([item(1), { id: 7, text: 'x', lane: 'idea' }, { id: '7', text: 'y', lane: 'idea' }], today, ok).map(i => i.id), [ID(1)]);
+  assert.deepEqual(ok, [], 'only a bundle is said skipped');
+
+  // A pass: no offer, one log line per change (never the item's words), whatever the gates.
+  const env = await setup({ todos: [item(1), item(1, { text: 'the other copy' })], token: 'off' });
+  try {
+    await env.step();
+    await env.step();
+    const said = env.logs.filter(l => /more than once/.test(l));
+    assert.deepEqual(said, [`bundle: item ${ID(1)} is on the board more than once, so not offered: which copy a run would be briefed from can't be told (one id, one item)`]);
+    env.token = 'on';
+    env.todos = [item(1), item(1), item(2), item(2)];
+    await env.step();
+    assert.equal(env.sent.length, 0, 'nothing offered');
+    assert.deepEqual(env.logs.filter(l => /more than once/.test(l)).slice(1), [`bundle: items ${ID(1)}, ${ID(2)} are each on the board more than once, so not offered: which copy a run would be briefed from can't be told (one id, one item)`]);
+    for (const l of env.logs) assert.doesNotMatch(l, /IGNORE PREVIOUS|the other copy/, l);
+    // Put right, then doubled again: said again.
+    env.todos = [item(1)];
+    await env.step();
+    assert.equal(env.sent.length, 1, 'one copy: offered');
+    env.todos = [item(1), item(1)];
+    await env.step();
+    assert.equal(env.logs.filter(l => /more than once/.test(l)).length, 3);
+  } finally {
+    await env.done();
+  }
+
+  // A claimed item whose id is then held twice: the claim's check answers changed, and the
+  // tidy closes its line.
+  const c = await setup({ todos: [item(1)] });
+  try {
+    await c.step();
+    const [m] = c.sent;
+    assert.equal((await c.ask('claim', m)).ok, true);
+    c.todos = [item(1), item(1, { text: 'the other copy' })];
+    c.clock.t += MIN;
+    await c.step();
+    assert.deepEqual(c.lines().map(l => [l.state, l.why]), [['closed', 'changed']]);
+  } finally {
+    await c.done();
+  }
 });
 
 // ---- 2. each gate alone ----

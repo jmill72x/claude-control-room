@@ -147,15 +147,34 @@ function markedChange(t, was) {
   for (const k of keys) if (!MARKED_OWN.has(k) && !sameValue(own(t, k), own(was, k))) return true;
   return null;
 }
-// The board a write replaces, by id, and the ids it held more than once (none since the
-// write that refuses them, validate() below; a board edited by hand could still have one).
+// An id as the board matches it: as text, so 7 and "7" are one id everywhere, as in
+// validate() below (Ultron's L-c on M-A, board 8c1485b0: a match by raw value let the
+// archive bring back 7 beside a board's "7"). Anything that is not an id (an archived
+// item with none, say) is null, and the maps below leave it out.
+export const idText = id => (typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id)) ? String(id) : null);
+// The items of a list by id as text, the last copy of an id winning; and a list's ids.
+function byIdText(list) {
+  const out = new Map();
+  for (const t of Array.isArray(list) ? list : []) {
+    if (!t || typeof t !== 'object' || Array.isArray(t)) continue;
+    const k = idText(t.id);
+    if (k !== null) out.set(k, t);
+  }
+  return out;
+}
+const idSet = list => new Set(byIdText(list).keys());
+// The board a write replaces, by id as text, and the ids it held more than once (none
+// since the write that refuses them, validate() below; a board edited by hand could still
+// have one).
 function boardById(previous) {
   const before = new Map();
   const twice = new Set();
   for (const t of Array.isArray(previous) ? previous : []) {
     if (!t || typeof t !== 'object' || Array.isArray(t)) continue;
-    if (before.has(t.id)) twice.add(t.id);
-    before.set(t.id, t);
+    const k = idText(t.id);
+    if (k === null) continue;
+    if (before.has(k)) twice.add(k);
+    before.set(k, t);
   }
   return { before, twice };
 }
@@ -166,10 +185,10 @@ function markerCheck(todos, previous, by) {
   const { before, twice } = boardById(previous);
   for (const t of Array.isArray(todos) ? todos : []) {
     if (!t || typeof t !== 'object' || t.bundle !== true) continue;
-    const was = before.get(t.id);
+    const was = before.get(idText(t.id));
     const id = JSON.stringify(t.id);
     // Which of the two it was can't be told, so it may only be unmarked or removed (M-A).
-    if (twice.has(t.id)) return { id: t.id, kind: 'twice', words: `${MARKED_SAYS} (item ${id}, which the board held more than once)` };
+    if (twice.has(idText(t.id))) return { id: t.id, kind: 'twice', words: `${MARKED_SAYS} (item ${id}, which the board held more than once)` };
     if (was?.bundle !== true) return { id: t.id, kind: 'set', words: `item ${id}: bundle can be set only by a write that carries the board's write token` };
     if (markedChange(t, was)) return { id: t.id, kind: 'changed', words: `${MARKED_SAYS} (item ${id})` };
   }
@@ -182,14 +201,19 @@ export function markerRefusal(todos, previous, by) {
 // on M2): the marked items it unmarked and the ones it removed, by id.
 export function markerLeaves(todos, previous, by) {
   if (by === MARKER_WRITER) return { unmarked: [], removed: [] };
-  const now = new Map();
-  for (const t of Array.isArray(todos) ? todos : []) if (t && typeof t === 'object') now.set(t.id, t);
+  const now = byIdText(todos);
   const unmarked = [];
   const removed = [];
-  for (const [id, was] of boardById(previous).before) {
-    if (was.bundle !== true) continue;
-    if (!now.has(id)) removed.push(id);
-    else if (now.get(id).bundle !== true) unmarked.push(id);
+  const seen = new Set();
+  // Each marked item of the board it replaces, an id once; a hand-edited one with no id
+  // can only have been removed (every item a write keeps has one), and its line says so.
+  for (const was of Array.isArray(previous) ? previous : []) {
+    if (!was || typeof was !== 'object' || was.bundle !== true) continue;
+    const k = idText(was.id);
+    if (k !== null && seen.has(k)) continue;
+    seen.add(k);
+    if (k === null || !now.has(k)) removed.push(was.id);
+    else if (now.get(k).bundle !== true) unmarked.push(was.id);
   }
   return { unmarked, removed };
 }
@@ -200,7 +224,7 @@ export function markedIntoDone(todos, previous, by) {
   if (by === MARKER_WRITER) return todos;
   const { before } = boardById(previous);
   return todos.map(t => {
-    const was = before.get(t.id);
+    const was = before.get(idText(t.id));
     if (t.bundle !== true || was?.bundle !== true || was.lane === 'done' || t.lane !== 'done' || !Object.hasOwn(t, 'doneAt')) return t;
     const { doneAt: _sent, ...rest } = t;
     return rest;
@@ -210,9 +234,11 @@ export function markedIntoDone(todos, previous, by) {
 // when the caller had no check. Never anything a writer sent.
 const byWord = by => (typeof by === 'string' && /^[a-z]{1,16}$/.test(by) ? by : by === null || by === undefined ? 'none' : 'unknown');
 // An id as the log shows it: quoted, cut to 64 characters, and anything outside printable
-// ASCII written as \uXXXX, so a writer's id can't break or disguise the line.
+// ASCII written as \uXXXX, so a writer's id can't break or disguise the line. An item with
+// no id (a hand-edited board) is `undefined`, never a throw (Ultron's L-d on M-A): this
+// runs after the board is written, where a throw would answer 500 for a write that landed.
 const logId = id => {
-  const s = JSON.stringify(id);
+  const s = String(JSON.stringify(id));
   const cut = s.length > 66 ? `${s.slice(0, 65)}..."` : s;
   return cut.replace(/[^\x20-\x7e]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 };
@@ -251,16 +277,13 @@ export function markedBackRefusal(items, by) {
 // A doneAt a writer sends with a Done item is kept as sent. Items finished
 // before this existed have none, and keep having none while they stay in Done.
 export function stampDone(todos, previous, now = Date.now()) {
-  const before = new Map();
-  for (const t of Array.isArray(previous) ? previous : []) {
-    if (t && typeof t === 'object' && !Array.isArray(t)) before.set(t.id, t);
-  }
+  const before = byIdText(previous);
   const at = new Date(now).toISOString();
   return todos.map(t => {
     if (t.lane === 'done' && typeof t.doneAt === 'string' && t.doneAt !== '') return t;
     const { doneAt: _dropped, ...rest } = t;
     if (t.lane !== 'done') return 'doneAt' in t ? rest : t;
-    const old = before.get(t.id);
+    const old = before.get(idText(t.id));
     if (old?.lane !== 'done') return { ...rest, doneAt: at };
     return isInstant(old.doneAt) ? { ...rest, doneAt: old.doneAt } : rest;
   });
@@ -279,14 +302,11 @@ export function stampDone(todos, previous, now = Date.now()) {
 // `unknownWhenNew` (restore-todos.mjs) marks a new item that brings none as unknown
 // rather than as made now: an old copy's items were not made at the restore.
 export function stampCreated(todos, previous, now = Date.now(), { unknownWhenNew = false } = {}) {
-  const before = new Map();
-  for (const t of Array.isArray(previous) ? previous : []) {
-    if (t && typeof t === 'object' && !Array.isArray(t)) before.set(t.id, t);
-  }
+  const before = byIdText(previous);
   const at = new Date(now).toISOString();
   const known = v => v === null || isInstant(v);
   return todos.map(t => {
-    const old = before.get(t.id);
+    const old = before.get(idText(t.id));
     if (old) {
       const kept = known(old.createdAt) ? old.createdAt : null;
       return t.createdAt === kept ? t : { ...t, createdAt: kept };
@@ -300,12 +320,9 @@ export function stampCreated(todos, previous, now = Date.now(), { unknownWhenNew
 // (an item on the board keeps the one it had; a new one keeps what it brings), so the
 // next archive move counts its days from its return, not from its old doneAt.
 function carryRestored(todos, previous) {
-  const before = new Map();
-  for (const t of Array.isArray(previous) ? previous : []) {
-    if (t && typeof t === 'object' && !Array.isArray(t)) before.set(t.id, t);
-  }
+  const before = byIdText(previous);
   return todos.map(t => {
-    const old = before.get(t.id);
+    const old = before.get(idText(t.id));
     if (!old) return t;
     const { restoredAt: _sent, ...rest } = t;
     if (isInstant(old.restoredAt)) return t.restoredAt === old.restoredAt ? t : { ...rest, restoredAt: old.restoredAt };
@@ -402,15 +419,12 @@ export function archiveOrder(list) {
 // that this write brings (one already on the board as it is passes, so a board saved
 // before this check can still be saved).
 function checkClock(todos, previous, now) {
-  const before = new Map();
-  for (const t of Array.isArray(previous) ? previous : []) {
-    if (t && typeof t === 'object' && !Array.isArray(t)) before.set(t.id, t);
-  }
+  const before = byIdText(previous);
   const limit = now + FUTURE_SLACK_MS;
   for (const t of todos) {
     for (const field of ['createdAt', 'restoredAt', 'doneAt']) {
       const v = t[field];
-      if (!isInstant(v) || Date.parse(v) <= limit || before.get(t.id)?.[field] === v) continue;
+      if (!isInstant(v) || Date.parse(v) <= limit || before.get(idText(t.id))?.[field] === v) continue;
       throw new InvalidBoardError(`item ${JSON.stringify(t.id)}: ${field} is more than 5 minutes ahead of the server's clock (got ${v})`);
     }
   }
@@ -571,22 +585,32 @@ const SEED = [
 // the majority (ties to the first seen), so a new item typed in lowercase
 // joins the group it visibly belongs to. Distinct tags are never touched, and
 // an item with no tag stays without one.
+// A group that holds an item marked for agents (`bundle: true`) takes the marked items'
+// casing instead (the majority among them, ties to the first seen), whatever the others
+// say (Ultron's L-e on M-A, board 8c1485b0): a marked item may not be changed without the
+// board's write token, so the other items join its casing rather than recase it, and a
+// write that adds "INFRA" items beside a marked "Infra" one is saved, not refused.
 export function unifyTags(todos) {
   const tally = new Map(); // folded -> Map(casing -> count), insertion-ordered
+  const markedTally = new Map(); // the same, for the marked items alone
+  const count = (map, folded, tag) => {
+    if (!map.has(folded)) map.set(folded, new Map());
+    const casings = map.get(folded);
+    casings.set(tag, (casings.get(tag) ?? 0) + 1);
+  };
   for (const t of todos) {
     if (typeof t.tag !== 'string') continue;
     const tag = t.tag.trim();
     if (!tag) continue;
     const folded = tag.toLowerCase();
-    if (!tally.has(folded)) tally.set(folded, new Map());
-    const casings = tally.get(folded);
-    casings.set(tag, (casings.get(tag) ?? 0) + 1);
+    count(tally, folded, tag);
+    if (t.bundle === true) count(markedTally, folded, tag);
   }
   const canonical = new Map();
-  for (const [folded, casings] of tally) {
+  for (const [folded, all] of tally) {
     let best = null, bestCount = 0;
-    for (const [casing, count] of casings) {
-      if (count > bestCount) { best = casing; bestCount = count; }
+    for (const [casing, n] of markedTally.get(folded) ?? all) {
+      if (n > bestCount) { best = casing; bestCount = n; }
     }
     canonical.set(folded, best);
   }
@@ -759,7 +783,7 @@ export function createTodoStore(path, {
     const key = `${Math.floor(info.mtimeMs)}:${info.size}:${info.ino}`;
     if (summary?.key === key) return summary;
     const { list } = await readArchive();
-    summary = { key, items: list.length, bytes: info.size, ids: new Set(list.map(t => t?.id)) };
+    summary = { key, items: list.length, bytes: info.size, ids: idSet(list) };
     return summary;
   };
 
@@ -811,7 +835,9 @@ export function createTodoStore(path, {
     validate(todos);
     const previous = await readPrevious();
     // The marker's rule reads the list as it will be written, tags unified (Ultron's L2 on
-    // M2): a write whose other items would recase a marked item's tag changes that item.
+    // M2). The other items never recase a marked item's tag (unifyTags gives its group the
+    // marked casing, his L-e on M-A); a marked item's own tag sent in another casing is
+    // still a change to it.
     let input = unifyTags(todos);
     let leaves = null;
     if (markerBy !== undefined) {
@@ -829,28 +855,29 @@ export function createTodoStore(path, {
     // doesn't block the write: a stale copy is caught by its revision first, and a
     // broken archive must never stop the board from saving.
     checkClock(todos, previous, now);
-    const onBoard = new Set(previous.map(t => t?.id));
-    const fresh = todos.filter(t => !onBoard.has(t.id)).map(t => t.id);
+    // Ids are matched as text (idText), so an archived 7 is the board's "7".
+    const onBoard = idSet(previous);
+    const fresh = todos.filter(t => !onBoard.has(idText(t.id))).map(t => t.id);
     let back = [];
     let archived = new Map();
     if (fresh.length > 0) {
       const ids = await archiveSummary().then(a => a.ids, () => new Set());
-      back = fresh.filter(id => ids.has(id));
-      if (back.length > 0) archived = await readArchive().then(a => new Map(a.list.map(t => [t?.id, t])), () => new Map());
+      back = fresh.filter(id => ids.has(idText(id)));
+      if (back.length > 0) archived = await readArchive().then(a => byIdText(a.list), () => new Map());
       if (back.length > 0 && !reclaim) {
         throw new ArchiveError('ARCHIVED',
           `${back.length === 1 ? 'item' : 'items'} ${idList(back)} ${back.length === 1 ? 'is' : 'are'} in the archive, so this copy of the board was read before the archive move: re-read the board, or bring ${back.length === 1 ? 'it' : 'them'} back with POST /api/todos/archive/restore`,
           back);
       }
     }
-    const returning = new Set(back);
+    const returning = new Set(back.map(idText));
     const at = new Date(now).toISOString();
     // For an item coming back, the archive's copy is the one it replaces: it keeps the
     // createdAt the archive kept (a copy made before createdAt existed brings none), and
     // an undated Done item stays undated rather than being stamped as finished now.
-    const prior = returning.size === 0 ? previous : [...previous, ...back.map(id => archived.get(id))];
+    const prior = returning.size === 0 ? previous : [...previous, ...back.map(id => archived.get(idText(id)))];
     const stamped = stampCreated(carryRestored(stampDone(input, prior, now), prior), prior, now, { unknownWhenNew: restoring });
-    const unified = returning.size === 0 ? stamped : stamped.map(t => (returning.has(t.id) ? { ...t, restoredAt: at } : t));
+    const unified = returning.size === 0 ? stamped : stamped.map(t => (returning.has(idText(t.id)) ? { ...t, restoredAt: at } : t));
     // A write that brings items back must leave the board savable (Ultron L4).
     if (returning.size > 0 && bodyBytes(unified) > maxBytes - RESTORE_HEADROOM) {
       throw new ArchiveError('TOO_BIG',
@@ -891,14 +918,18 @@ export function createTodoStore(path, {
       throw err;
     }
     await prune();
-    const note = leaves && markerNote({ by: markerBy.by, ...leaves });
-    if (note) log(note);
+    // The board is written: nothing about its log line may fail the write now (Ultron's
+    // L-d on M-A), or the writer is told 500 for a save that landed and sends it again.
+    try {
+      const note = leaves && markerNote({ by: markerBy.by, ...leaves });
+      if (note) log(note);
+    } catch { /* the line is lost, the write stands */ }
     // The board is written first: a crash here leaves the item in both files, never in
     // neither. The next move or restore tolerates that (it is on the board, so a PUT
     // keeps it, and the archive's copy is replaced when it is moved again).
     if (returning.size > 0) {
       const { list } = await readArchive();
-      await writeArchive(list.filter(t => !returning.has(t?.id)));
+      await writeArchive(list.filter(t => !returning.has(idText(t?.id))));
     }
     return { todos: unified, revision: revisionOf(text), returned: back };
   };
@@ -923,14 +954,18 @@ export function createTodoStore(path, {
     } catch (err) {
       throw new Error(`the board could not be read, so nothing was archived: ${err.message}`);
     }
+    // The whole board is checked before anything is picked, and before either file is
+    // touched, so a board the PUT rules refuse (a hand edit, say) leaves both files
+    // exactly as they were and the move fails out loud. Checking only what stays was not
+    // enough (Ultron's L-a on M-A, board 8c1485b0): with an id held twice, one copy due
+    // and one not, the move's by-id filter dropped the copy that wasn't due from the
+    // board while archiving the other, and what stayed passed.
+    validate(board);
     const going = pickArchivable(board, { days, now });
     if (going.length === 0) return { moved: 0 };
     const archive = await readArchive();
-    const ids = new Set(going.map(t => t.id));
-    const stay = board.filter(t => !ids.has(t.id));
-    // Checked before either file is touched, so a board the PUT rules refuse (a hand
-    // edit, say) leaves both files exactly as they were.
-    validate(stay);
+    const ids = idSet(going);
+    const stay = board.filter(t => !ids.has(idText(t.id)));
     // Before the first move, a copy of the whole board under a name prune() never
     // removes (todos-pre-archive-*.json), so the board as it was before any archive can
     // always be put back with restore-todos.mjs, however many saves come after.
@@ -940,7 +975,7 @@ export function createTodoStore(path, {
     // Archive first, then the board: a crash between leaves an item in both, never
     // lost. One already in the archive (that crash's leftover) is replaced by the copy
     // on the board, which is the newer.
-    const archiveBytes = await writeArchive([...archive.list.filter(t => !ids.has(t?.id)), ...moved]);
+    const archiveBytes = await writeArchive([...archive.list.filter(t => !ids.has(idText(t?.id))), ...moved]);
     const written = await writeUnlocked(stay);
     return {
       moved: moved.length,
@@ -948,7 +983,7 @@ export function createTodoStore(path, {
       first: !archive.exists,
       before: Buffer.byteLength(raw),
       after: Buffer.byteLength(JSON.stringify(written.todos, null, 2)),
-      archived: archive.list.filter(t => !ids.has(t?.id)).length + moved.length,
+      archived: archive.list.filter(t => !ids.has(idText(t?.id))).length + moved.length,
       archiveBytes,
       revision: written.revision
     };
@@ -1133,15 +1168,17 @@ export function createTodoStore(path, {
       if (!Array.isArray(ids) || ids.length === 0) throw new InvalidBoardError('ids must be a list of one or more item ids');
       return serial(async () => {
         const { list } = await readArchive();
-        const byId = new Map(list.map(t => [t?.id, t]));
-        const missing = ids.filter(id => !byId.has(id));
+        // Ids as text (idText): asking for "7" finds an archived 7, and an archived 7
+        // can't come back beside the board's "7".
+        const byId = byIdText(list);
+        const missing = ids.filter(id => !byId.has(idText(id)));
         if (missing.length > 0) throw new ArchiveError('NOT_ARCHIVED', `the archive holds no item ${idList(missing)}`, missing);
         const board = await readBoardStrict();
-        const onBoard = new Set(board.map(t => t?.id));
-        const already = ids.filter(id => onBoard.has(id));
+        const onBoard = idSet(board);
+        const already = ids.filter(id => onBoard.has(idText(id)));
         if (already.length > 0) throw new ArchiveError('ON_BOARD', `item ${idList(already)} is on the board already`, already);
-        const back = [...new Set(ids)].map(id => {
-          const { archivedAt: _a, ...item } = byId.get(id);
+        const back = [...new Set(ids.map(idText))].map(k => {
+          const { archivedAt: _a, ...item } = byId.get(k);
           return item;
         });
         const refused = markedBackRefusal(back, by);
@@ -1159,28 +1196,40 @@ export function createTodoStore(path, {
     // the board; an item on the board already (a crash's leftover in both files) keeps
     // the board's copy, the newer, and leaves the archive. Refused, writing nothing,
     // when the board can't be read or would be too big to save.
+    // An archived item whose id the board holds written the other way (7 and "7", one id
+    // as the board reads it; Ultron's L-c on M-A) is neither brought back nor dropped: it
+    // stays in the archive, counted as `clashing`, for a hand fix. Two archive copies
+    // are told apart by their raw ids, so 7 and "7" both in the archive refuse the whole
+    // write (one id, one item) rather than one of them being dropped.
     async unarchiveAll() {
       return serial(async () => {
         const { list } = await readArchive();
         const board = await readBoardStrict();
-        const onBoard = new Set(board.map(t => t?.id));
+        const onBoard = byIdText(board);
+        // The board's own copy of an archived item: the same id, written the same way.
+        const leftover = t => onBoard.has(idText(t?.id)) && onBoard.get(idText(t?.id)).id === t.id;
         const seen = new Set();
         const back = [];
         let already = 0;
+        let clashing = 0;
         for (const t of list) {
-          if (onBoard.has(t?.id)) { already += 1; continue; }
+          if (onBoard.has(idText(t?.id))) {
+            if (leftover(t)) already += 1;
+            else clashing += 1;
+            continue;
+          }
           if (seen.has(t?.id)) continue;
           seen.add(t?.id);
           const { archivedAt: _a, ...item } = t;
           back.push(item);
         }
-        if (back.length === 0 && already === 0) return { returned: [], alreadyOnBoard: 0, todos: board, revision: null };
+        if (back.length === 0 && already === 0) return { returned: [], alreadyOnBoard: 0, clashing, todos: board, revision: null };
         const written = back.length > 0 ? await writeUnlocked([...board, ...back], { reclaim: true }) : null;
         if (already > 0) {
           const { list: left } = await readArchive();
-          await writeArchive(left.filter(t => !onBoard.has(t?.id)));
+          await writeArchive(left.filter(t => !leftover(t)));
         }
-        return { returned: written?.returned ?? [], alreadyOnBoard: already, todos: written?.todos ?? board, revision: written?.revision ?? null };
+        return { returned: written?.returned ?? [], alreadyOnBoard: already, clashing, todos: written?.todos ?? board, revision: written?.revision ?? null };
       });
     },
 
@@ -1243,9 +1292,9 @@ export function createTodoStore(path, {
         return await serial(async () => {
           let lacking = null;
           if (pinned) {
-            const inCopy = new Set((Array.isArray(list) ? list : []).map(t => t?.id));
+            const inCopy = idSet(list);
             const current = await readPrevious();
-            lacking = current.filter(t => !inCopy.has(t?.id)).length;
+            lacking = current.filter(t => !inCopy.has(idText(t?.id))).length;
             if (!force) {
               throw new ArchiveError('NEEDS_FORCE',
                 `it is the board from before the first archive move, and the board now has ${lacking} item${lacking === 1 ? '' : 's'} it lacks, which would leave the board (kept in todos-history first). To bring archived items back without losing anything, use --unarchive-all; to restore this copy anyway, add --force`);

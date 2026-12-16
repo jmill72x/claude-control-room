@@ -13,7 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { guardLivePort } from './helpers/no-live-port.mjs';
-import { createTodoStore, markerRefusal, markerLeaves, markedIntoDone, markerNote, MARKED_SAYS, MARKED_BACK_SAYS } from '../todos.mjs';
+import { createTodoStore, markerRefusal, markerLeaves, markedIntoDone, markerNote, unifyTags, idText, MARKED_SAYS, MARKED_BACK_SAYS } from '../todos.mjs';
 import { createHandler } from '../routes.mjs';
 import { createBoardAuth, BOARD_TOKEN_HEADER } from '../lib/board-token.mjs';
 
@@ -132,24 +132,103 @@ test('over HTTP: a hand-edited board with an id twice must be put right before a
   assert.equal(t.onDisk()[0].bundle, true);
 });
 
-test('the archive cannot make a second copy: an id on the board as 7 refuses "7", one at a time or all of them, and nothing moves', async () => {
+test('the archive cannot make a second copy: an id on the board as "7" is on the board for an archived 7, one at a time or all of them (L-c)', async () => {
   const doneAt = '2026-11-01T00:00:00.000Z';
   const s = await serve({ board: [{ id: '7', text: 'on the board', lane: 'idea' }], archive: [{ id: 7, text: 'archived', lane: 'done', doneAt }, plain(5, { lane: 'done', doneAt })] });
   const before = s.fileText();
-  for (const ids of [[7], [7, ID(5)]]) {
+  for (const ids of [[7], ['7'], [7, ID(5)]]) {
     const r = await s.restore(ids, s.byToken);
-    assert.equal(r.status, 400, JSON.stringify(ids));
-    assert.match(r.body.error, /^item 7: this id is on more than one item \(places 1 and 2 in the list\)/);
+    assert.equal(r.status, 409, JSON.stringify(ids));
+    assert.match(r.body.error, ids[0] === '7' ? /^item "7" is on the board already/ : /^item 7 is on the board already/);
     assert.equal(s.fileText(), before);
     assert.deepEqual(s.archived(), [7, ID(5)]);
   }
-  await assert.rejects(() => s.todos.unarchiveAll(), /this id is on more than one item/);
-  assert.equal(s.fileText(), before);
-  assert.deepEqual(s.archived(), [7, ID(5)], 'unarchive-all left the archive whole');
-  // The same id asked twice is one item, as before; on the board already is its own 409.
-  assert.equal((await s.restore([ID(5), ID(5)], s.byToken)).status, 200);
+  // All of them: the archived 7 is neither brought back nor dropped; the rest come back.
+  const all = await s.todos.unarchiveAll();
+  assert.deepEqual([all.returned, all.alreadyOnBoard, all.clashing], [[ID(5)], 0, 1]);
   assert.deepEqual(s.onDisk().map(t => t.id), ['7', ID(5)]);
+  assert.deepEqual(s.archived(), [7], 'the clashing copy stays in the archive');
+  // Asked again: nothing to bring back, the clash still counted, nothing written.
+  const was = s.fileText();
+  const again = await s.todos.unarchiveAll();
+  assert.deepEqual([again.returned, again.alreadyOnBoard, again.clashing, again.revision], [[], 0, 1, null]);
+  assert.equal(s.fileText(), was);
   assert.deepEqual(s.archived(), [7]);
+});
+
+test('L-c: ids are matched as text outside validate too: the archive, the stamps, the marker rule', async () => {
+  const doneAt = '2026-11-01T00:00:00.000Z';
+  // A save that adds "7" while the archive holds 7: a copy read before the move (409).
+  const s = await serve({ board: [plain(1)], archive: [{ id: 7, text: 'archived', lane: 'done', doneAt, createdAt: '2026-10-01T00:00:00.000Z' }] });
+  const r = await s.send([plain(1), { id: '7', text: 'stale copy', lane: 'done', doneAt }], s.byDevice);
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /^item "7" is in the archive/);
+  // Asked for as "7", the archived 7 comes back, keeps its createdAt and leaves the archive.
+  assert.equal((await s.restore(['7'], s.byToken)).status, 200);
+  const back = s.onDisk().find(t => String(t.id) === '7');
+  assert.deepEqual([back.id, back.createdAt, typeof back.restoredAt], [7, '2026-10-01T00:00:00.000Z', 'string']);
+  assert.deepEqual(s.archived(), []);
+  // A board item sent back with its id written the other way is the same item: its
+  // createdAt, doneAt and restoredAt are kept, never stamped anew.
+  // Both ways round: 7 sent as "7", then "7" sent as 7.
+  for (const [from, to] of [[7, '7'], ['7', 7]]) {
+    const sent = s.onDisk().map(t => (t.id === from ? { id: to, text: t.text, lane: 'done' } : t));
+    assert.equal((await s.send(sent, s.byDevice)).status, 200);
+    const same = s.onDisk().find(t => t.id === to);
+    assert.deepEqual([same.createdAt, same.doneAt, same.restoredAt], [back.createdAt, back.doneAt, back.restoredAt], `${JSON.stringify(from)} sent as ${JSON.stringify(to)}`);
+  }
+  // The marker rule reads a marked 7 sent as "7" as the same item, either way round.
+  const m7 = { id: 7, text: 'x', lane: 'idea', bundle: true };
+  for (const [was, now] of [[7, '7'], ['7', 7]]) {
+    assert.equal(markerRefusal([{ ...m7, id: now }], [{ ...m7, id: was }], 'device'), null);
+    assert.equal(markerRefusal([{ ...m7, id: now, text: 'y' }], [{ ...m7, id: was }], 'device'), `${MARKED_SAYS} (item ${JSON.stringify(now)})`);
+    assert.deepEqual(markerLeaves([{ ...m7, id: now, bundle: false }], [{ ...m7, id: was }], 'device'), { unmarked: [was], removed: [] });
+    assert.deepEqual(markerLeaves([{ ...m7, id: now }], [{ ...m7, id: was }], 'device'), { unmarked: [], removed: [] }, 'still marked: nothing to say');
+  }
+  assert.equal(markerRefusal([m7], [{ ...m7, id: '7' }, { ...m7, id: 7, text: 'z' }], 'device'), `${MARKED_SAYS} (item 7, which the board held more than once)`);
+  for (const [v, want] of [[7, '7'], ['7', '7'], [-0, '0'], [NaN, null], [undefined, null], [null, null], [{}, null], [[7], null]]) assert.equal(idText(v), want, String(v));
+});
+
+test('L-a: the archive move checks the whole board first, so an id held twice, one copy due, stops it and nothing is lost', async () => {
+  const long = '2026-01-01T00:00:00.000Z';
+  for (const board of [
+    [plain(1, { lane: 'done', doneAt: long }), plain(1, { text: 'the copy not due' }), plain(2)],
+    [plain(1, { text: 'the copy not due' }), plain(2), plain(1, { lane: 'done', doneAt: long })],
+    [{ id: 7, text: 'due', lane: 'done', doneAt: long }, { id: '7', text: 'not due', lane: 'idea' }]
+  ]) {
+    const s = await serve({ board });
+    const before = s.fileText();
+    await assert.rejects(() => s.todos.archiveDone({ days: 14, now: Date.now() + 10 * 60e3 }), /this id is on more than one item/);
+    assert.equal(s.fileText(), before, 'the board as it was');
+    assert.equal(existsSync(join(s.d, 'data', 'todos-archive.json')), false, 'nothing archived');
+    assert.equal(existsSync(join(s.d, 'todos-history')), false, 'no copy kept for a move that did not happen');
+  }
+  // Nothing due, still refused: the move says so every time it runs, not only when one is due.
+  const q = await serve({ board: [plain(1), plain(1, { text: 'again' })] });
+  await assert.rejects(() => q.todos.archiveDone({ days: 14, now: Date.now() + 10 * 60e3 }), /this id is on more than one item/);
+  // Put right: the move goes ahead.
+  const ok = await serve({ board: [plain(1, { lane: 'done', doneAt: long }), plain(2)] });
+  const moved = await ok.todos.archiveDone({ days: 14, now: Date.now() + 10 * 60e3 });
+  assert.deepEqual([moved.moved, moved.ids], [1, [ID(1)]]);
+  assert.deepEqual(ok.onDisk().map(t => t.id), [ID(2)]);
+});
+
+test('L-d: a log line can never fail a write that landed: an item with no id, and a log that throws', async () => {
+  // A hand-edited board whose marked item has no id: removing it lands and says so.
+  const s = await serve({ board: [{ text: 'no id', lane: 'idea', bundle: true }, plain(2)] });
+  const r = await s.send([plain(2)], s.byDevice);
+  assert.equal(r.status, 200);
+  assert.deepEqual(s.onDisk().map(t => t.id), [ID(2)]);
+  assert.deepEqual(s.markerLogs(), ['board: a write without the token (by device) on marked items: removed undefined']);
+  assert.equal(markerNote({ by: 'device', refused: { id: undefined, kind: 'changed' } }), 'board: refused a write without the token (by device) on marked item undefined: it changed the item');
+  // A log that throws after the rename: the write stands and answers.
+  const d = dir();
+  const boardPath = join(d, 'todos.json');
+  writeFileSync(boardPath, JSON.stringify([marked(1), plain(2)]));
+  const store = createTodoStore(boardPath, { archivePath: join(d, 'data', 'a.json'), log: () => { throw new Error('the log is broken'); } });
+  const saved = await store.save([plain(2)], { by: 'device' });
+  assert.deepEqual(saved.todos.map(t => t.id), [ID(2)]);
+  assert.deepEqual(JSON.parse(readFileSync(boardPath, 'utf8')).map(t => t.id), [ID(2)]);
 });
 
 test('a kept copy that holds an id twice is not restored, and says why', async () => {
@@ -211,12 +290,31 @@ test('L2: the rule reads the list as it will be written, tags unified', async ()
   // A tag only spaced or cased differently, which the write itself turns back: taken.
   assert.equal((await s.send([marked(1, { tag: '  Infra ' })], s.byDevice)).status, 200);
   assert.equal(s.onDisk()[0].tag, 'Infra');
-  // Other items that would recase the marked item's tag change it: refused.
+  // Other items in the majority never recase the marked item's tag (L-e on M-A): they join
+  // its casing, and the write is taken.
   const r = await s.send([marked(1), plain(2, { tag: 'INFRA' }), plain(3, { tag: 'INFRA' })], s.byDevice);
-  assert.equal(r.status, 400);
-  assert.equal(r.body.error, said(1));
-  assert.deepEqual(s.onDisk().map(t => t.tag), ['Infra']);
-  assert.equal(markerRefusal([marked(1), plain(2, { tag: 'INFRA' }), plain(3, { tag: 'INFRA' })], [marked(1)], 'device'), null, 'markerRefusal alone reads what it is given');
+  assert.equal(r.status, 200);
+  assert.deepEqual(s.onDisk().map(t => t.tag), ['Infra', 'Infra', 'Infra']);
+  // The marked item's own tag sent in another casing is still a change to it.
+  for (const list of [[marked(1, { tag: 'INFRA' }), plain(2), plain(3)], [marked(1, { tag: 'infra' }), plain(2, { tag: 'Infra' })]]) {
+    const x = await s.send(list, s.byDevice);
+    assert.equal(x.status, 400);
+    assert.equal(x.body.error, said(1));
+  }
+  assert.deepEqual(s.onDisk().map(t => t.tag), ['Infra', 'Infra', 'Infra']);
+  // Unmarked, the majority rules again.
+  assert.equal((await s.send([plain(1), plain(2, { tag: 'INFRA' }), plain(3, { tag: 'INFRA' })], s.byDevice)).status, 200);
+  assert.deepEqual(s.onDisk().map(t => t.tag), ['INFRA', 'INFRA', 'INFRA']);
+});
+
+test('L-e: unifyTags gives a group with a marked item the marked casing, the majority among the marked, ties to the first', () => {
+  const tags = list => unifyTags(list).map(t => t.tag);
+  assert.deepEqual(tags([plain(1, { tag: 'pi' }), plain(2, { tag: 'PI' }), marked(3, { tag: 'Pi' }), plain(4, { tag: 'pi' })]), ['Pi', 'Pi', 'Pi', 'Pi']);
+  assert.deepEqual(tags([marked(1, { tag: 'pi' }), marked(2, { tag: 'Pi' }), marked(3, { tag: 'Pi' }), plain(4, { tag: 'PI' })]), ['Pi', 'Pi', 'Pi', 'Pi']);
+  assert.deepEqual(tags([marked(1, { tag: 'pi' }), marked(2, { tag: 'Pi' }), plain(3, { tag: 'PI' }), plain(4, { tag: 'PI' })]), ['pi', 'pi', 'pi', 'pi']);
+  // Only `bundle: true` counts; other groups and untagged items are untouched.
+  assert.deepEqual(tags([plain(1, { tag: 'pi', bundle: 'true' }), plain(2, { tag: 'PI' }), plain(3, { tag: 'PI' }), marked(4, { tag: 'Usage' }), plain(5, { tag: undefined })]), ['PI', 'PI', 'PI', 'Usage', undefined]);
+  assert.deepEqual(tags([plain(1, { tag: 'pi' }), plain(2, { tag: 'PI' }), plain(3, { tag: 'PI' })]), ['PI', 'PI', 'PI'], 'no marked item: the majority, as before');
 });
 
 test('L3: only keys the item holds itself are compared, so "__proto__" is a key like any other', async () => {
