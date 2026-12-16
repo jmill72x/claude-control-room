@@ -65,7 +65,10 @@ const LOOPBACK_HEADERS = new Set(PROXY_HEADERS.filter(h => h !== FUNNEL_HEADER))
 
 // `others`: the loopback headers held by the limit since the last loopback alert went, as
 // their names (the first seen first), or as a bare count. Each name on the fixed list is
-// said once; any other name is counted, never said.
+// said once; any other name is counted, never said. A name passed more than once, on the
+// list or off it, is counted once too (board 435efb8e, Ultron's 12-15 low 2 on §111: the
+// names were deduplicated and the count was not, so one header passed 1,000 times read
+// "cf-ray and 999 more").
 // `late`: this header was itself held by the limit, and is told now that the limit freed.
 export function tunnelAlertWords(kind, header, enforce, others = 0, late = false) {
   const did = enforce ? 'refused' : 'let through (hostCheck is "log")';
@@ -74,8 +77,9 @@ export function tunnelAlertWords(kind, header, enforce, others = 0, late = false
     return `JarvisOS ${enforce ? 'refused' : 'saw'} a request that came through Tailscale Funnel (the header ${FUNNEL_HEADER})${enforce ? '' : `, ${did}`}. Funnel opens a Serve name to the whole internet, and this server is for the tailnet only: either Funnel is on for a name that reaches its port, or a client set the header itself. ${tail}`;
   }
   const listed = Array.isArray(others);
-  const n = listed ? others.length : Number.isSafeInteger(others) && others > 0 ? others : 0;
-  const names = listed ? [...new Set(others.filter(h => LOOPBACK_HEADERS.has(h)))] : [];
+  const distinct = listed ? [...new Set(others)] : [];
+  const n = listed ? distinct.length : Number.isSafeInteger(others) && others > 0 ? others : 0;
+  const names = distinct.filter(h => LOOPBACK_HEADERS.has(h));
   const rest = n - names.length;
   const parts = rest > 0 && names.length > 0 ? [...names, `${rest} more`] : names;
   const named = parts.length === 0 ? '' : ` (${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`})`;

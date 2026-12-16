@@ -1001,8 +1001,22 @@ test('e6ab1867 low 1: the most an alert can count is named in full, under Discor
   assert.ok(!('TUNNEL_NAMED_OTHERS' in tunnel), 'no cap on the names');
   // Whatever a caller passes, each name is said once, so the words stay this short.
   const twice = tunnelAlertWords('loopback', 'via', true, Array(1000).fill('cf-ray'));
-  assert.ok(twice.includes(' It also saw 1000 other proxy headers on such requests (cf-ray and 999 more), held'), twice);
   assert.ok(twice.length < 2000, String(twice.length));
+});
+
+// Board 435efb8e, Ultron's 12-15 low 2 on §111: the names were deduplicated but the count was
+// not, so one header passed 1,000 times read "1000 other proxy headers (cf-ray and 999
+// more)", a header counted as 999 others. Now the count is of distinct values: each name on
+// the list once, and each name off it once (still never said). Fails on 89d5289.
+test('435efb8e low 2: a header passed many times is counted once, on the list or off it', () => {
+  const also = others => tunnelAlertWords('loopback', 'via', true, others).replace(/^.* no program on this machine sends one\./, '').replace(/, held by .*$/, '');
+  assert.equal(also(Array(1000).fill('cf-ray')), ' It also saw 1 other proxy header on such requests (cf-ray)');
+  assert.equal(also(['cf-ray', 'x-real-ip', 'cf-ray', 'x-real-ip']), ' It also saw 2 other proxy headers on such requests (cf-ray and x-real-ip)');
+  // Off the list: counted once each, never said; 'CF-RAY' is not the list's 'cf-ray'.
+  assert.equal(also(['x-junk', 'cf-ray', 'x-junk', 'CF-RAY', 'x-junk', 'CF-RAY']), ' It also saw 3 other proxy headers on such requests (cf-ray and 2 more)');
+  assert.equal(also(Array(1000).fill('x-junk')), ' It also saw 1 other proxy header on such requests');
+  // Funnel's header, off the loopback list, is counted once however often it comes.
+  assert.equal(also([FUNNEL_HEADER, 'via', FUNNEL_HEADER]), ' It also saw 2 other proxy headers on such requests (via and 1 more)');
 });
 
 // Low 2: "first seen" was the wall clock, so a header held after a step back of the clock
@@ -1036,7 +1050,41 @@ test('e6ab1867 low 3: createTunnelAlert defaults to TUNNEL_TIMERS, and arm keeps
   assert.match(arm[1], /\n {4}const due = timersNow\(now\) \+ ms;\n {4}if \(timer !== null && timer\.due <= due\) return;\n/);
   assert.match(arm[1], /\n {4}const mine = \{ handle: null, due \};\n/);
   assert.equal(arm[1].match(/\bdue\b/g).length, 4, 'due is only the one kept on the timers\' clock');
-  // And server.mjs passes no timers of its own (host-guard.test pins its whole call).
+  // And server.mjs passes no timers of its own (host-guard.test pins its whole call too).
   const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.equal(/createTunnelAlert\(\{[^)]*\btimers\b/.test(server), false);
+  assert.equal(/\btimers\b/.test(tunnelAlertCall(server)), false);
+});
+
+// The text of server.mjs's one createTunnelAlert({ … }) call, comments left out, from its
+// name to the `})` that closes it, brackets counted (board 435efb8e, Ultron's 12-15 low 1 on
+// §111: a `[^)]*` match stopped at the `)` of `(words, key)`, so `timers:` after `send` went
+// unseen).
+function tunnelAlertCall(src) {
+  const code = src.split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+  const calls = [...code.matchAll(/\bcreateTunnelAlert\(\{/g)];
+  assert.equal(calls.length, 1, 'one createTunnelAlert({ call in server.mjs');
+  const start = calls[0].index;
+  let depth = 0;
+  for (let i = start + 'createTunnelAlert'.length; i < code.length; i++) {
+    if ('([{'.includes(code[i])) depth++;
+    else if (')]}'.includes(code[i]) && --depth === 0) return code.slice(start, i + 1);
+  }
+  assert.fail('the call is never closed');
+}
+
+test('435efb8e low 1: the server.mjs check sees the whole createTunnelAlert call, so a timers key anywhere in it fails', async () => {
+  const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
+  const call = tunnelAlertCall(server);
+  assert.match(call, /^createTunnelAlert\(\{\s*send: async \(words, key\) => sendAlertOrThrow\(\{[^]*logKey: `tunnel:\$\{key\}` \}\)\s*\}\)$/, call);
+  // A timers key put after send (where the old `[^)]*` match never reached), before it, or
+  // on a line of its own is in the slice; the call's own text without one is not.
+  const after = server.replace(/(logKey: `tunnel:\$\{key\}` \}\))\n/, '$1,\n    timers: TUNNEL_TIMERS\n');
+  const before = server.replace(/createTunnelAlert\(\{\n/, 'createTunnelAlert({\n    timers: TUNNEL_TIMERS,\n');
+  for (const [name, src] of [['after send', after], ['before send', before]]) {
+    assert.notEqual(src, server, name);
+    assert.equal(/\btimers\b/.test(tunnelAlertCall(src)), true, name);
+  }
+  assert.equal(/createTunnelAlert\(\{[^)]*\btimers\b/.test(after), false, 'the old match missed a timers key after send');
+  // Text after the call is not in it.
+  assert.equal(/\btimers\b/.test(tunnelAlertCall(`${server}\nconst timers = 1;\n`)), false);
 });
