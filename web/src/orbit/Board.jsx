@@ -3,6 +3,7 @@ import { useTick } from '../hooks/useTick.js';
 import { localToday } from '../lib/due.js';
 import {
   PRIORITIES, TITLE_MAX, TAG_MAX, tagProblem, existingTag, cardTitle, cardDetail, editFields, applyEdit, newItem, withPriority, withDue, areaOptions,
+  isMarked, withoutMarker, MARKED_NOTE,
   ownerOf, agentOf, ownerChips, boardView, priorityFilters, moves, dueLook, showingLine,
   archiveView, archivedLine, archiveNote, addedLine, joinArchivePage, ARCHIVE_SHOWN
 } from '../lib/orbit/board.js';
@@ -78,6 +79,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
   const due = dueLook(item, today);
   const pri = PRIORITIES.includes(item.priority) ? item.priority : null;
   const done = item.lane === 'done';
+  const marked = isMarked(item);
   const bodyId = domId(`${where}-body`, item.id);
   const dueId = domId(`${where}-due`, item.id);
 
@@ -101,6 +103,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
         {!open && detail && <span className="o-card-snippet">{detail}</span>}
         <span className="o-card-meta">
           <span className="o-mono o-card-tag">{item.tag || 'No area'}</span>
+          {marked && <span className="o-mono o-card-tag">For agents</span>}
           {due && <span className={`o-mono o-due o-due-${due.tone}`} title={due.title}>{due.label}</span>}
         </span>
       </span>
@@ -116,6 +119,14 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
         <div className="o-card-body" id={bodyId}>
           {detail && <p className="o-card-detail">{detail}</p>}
           <span className="o-card-owner">{agent ? agent.name : 'No owner'} · {item.tag || 'No area'} · {done ? 'Done' : item.lane === 'doing' ? 'Doing' : 'Ideas'}{addedLine(item) ? ` · ${addedLine(item)}` : ''}</span>
+          {/* A marked item (Run B): the server takes only an unmark, a move to Done or an
+              ask from the page, and says "unmark it first" for anything else. */}
+          {marked && (
+            <div className="o-field-row">
+              <span className="o-note">{MARKED_NOTE}</span>
+              <button type="button" className="o-btn o-btn-quiet" onClick={() => update(item.id, t => (isMarked(t) ? withoutMarker(t) : null))}>Unmark</button>
+            </div>
+          )}
           <div role="group" aria-label="Priority" className="o-field-row">
             <span className="o-mono o-field-label">Priority</span>
             {[...PRIORITIES, 'none'].map(p => (

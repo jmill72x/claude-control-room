@@ -1789,10 +1789,13 @@ test('server.mjs: the handler gets boardAuth, made on the default path, with the
 
 test('routes.mjs: both board write routes and both ack write routes ask the token\'s check before any other rule or the body', async () => {
   const src = code(await readFile(new URL('../routes.mjs', import.meta.url), 'utf8'));
-  assert.equal(src.match(/await guardBoardWrite\(req, path\);/g).length, 2);
+  assert.equal(src.match(/const by = await guardBoardWrite\(req, path\);/g).length, 2);
   // The PUT keeps who the write is by, for the bundle marker's rule (todos.mjs, markerRefusal).
   assert.match(src, /if \(req\.method === 'PUT'\) \{\s*const by = await guardBoardWrite\(req, path\);\s*guardWrite\(req\);/);
-  assert.match(src, /if \(path === '\/api\/todos\/archive\/restore' && req\.method === 'POST'\) \{\s*await guardBoardWrite\(req, path\);\s*guardWrite\(req\);/);
+  // So does the archive's way back (board 1601ddcd, M2): a marked item comes back only by the token.
+  assert.match(src, /if \(path === '\/api\/todos\/archive\/restore' && req\.method === 'POST'\) \{\s*const by = await guardBoardWrite\(req, path\);\s*guardWrite\(req\);/);
+  assert.match(src, /const saved = await todos\.unarchive\(ids, \{ by \}\);/);
+  assert.match(src, /todos\.save\(body, \{ ifMatch: [^\n]*, by \}\)/);
   // Every board write the store offers a route is behind it.
   assert.equal(src.match(/todos\.(save|unarchive|write|unarchiveAll)\(/g).length, 2);
   // The acks: the check is the POST's first statement, ahead of its refusal log, the

@@ -99,30 +99,69 @@ function checkFields(t) {
   if (!none(ask.time) && !(typeof ask.time === 'string' && HHMM.test(ask.time))) throw bad('ask.time must be a 24-hour HH:MM time, or empty for none');
 }
 
-// Who may mark a bundle (Run B, board 2f194102; Ultron's 12-16 M5). A marked item with
-// an owner and a due date is what the bundle check offers to the lead, so two changes
-// are taken only from a write that carried the board's write token (`by: 'token'`,
-// lib/board-token.mjs): the marker going on (absent to true, a new marked item
-// included), and the owner of a marked item changing. A paired device's write, or one
-// while no token is set (`device`, `open`, or no word at all), is refused for those two
-// and taken for everything else; taking the marker off is always allowed (it only
-// stops things). `previous` is the board the write replaces. The words for the
-// refusal, or null.
+// Who may mark a bundle, and who may change a marked item (Run B, board 2f194102;
+// Ultron's 12-16 M5, and his code read's M2 in the shape Jeff picked on 12-16, board
+// 1601ddcd). A marked item with an owner and a due date is what the bundle check offers to
+// the lead, and a run for it is briefed from the item's own words, so a marked item is
+// changed only by a write that carried the board's write token (`by: 'token'`,
+// lib/board-token.mjs). Any other write (a paired device's, one while no token is set:
+// `device`, `open`, or no word at all) may, on an item that stays marked, only
+//   - move it to Done,
+//   - set an ask (put one on, or change the one it has; never clear it), or
+//   - leave it as it was.
+// Taking the marker off is always allowed, with any other change in the same write: the
+// item is no longer marked after it (so is removing the item). The marker going on (a new
+// marked item included) needs the token. Anything else on a marked item refuses the whole
+// write. Order in the list is not an item's change. createdAt and restoredAt are the
+// server's own (the stamps below put the old ones back), and so is the doneAt that moving
+// to Done stamps; a different doneAt sent for an item already in Done is a change.
+// `previous` is the board the write replaces. The words for the refusal, or null: the page
+// shows them after "Not saved:", so they start with what Jeff does about it.
 export const MARKER_WRITER = 'token';
+export const MARKED_SAYS = 'This item is marked for agents: unmark it first to edit it';
+export const MARKED_BACK_SAYS = "This item is marked for agents, so only a write with the board's write token can bring it back";
+const MARKED_OWN = new Set(['id', 'bundle', 'lane', 'ask', 'doneAt', 'createdAt', 'restoredAt']);
+// Two values the board reads as the same: both none (left out, null or ''), or equal all
+// the way down (an ask is an object; its keys' order is not a change).
+function sameValue(a, b) {
+  if (none(a) && none(b)) return true;
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) if (!sameValue(a[k], b[k])) return false;
+  return true;
+}
+// What a write without the token did to an item that is marked before and after it, as
+// null (allowed) or true (a change only the token may make).
+function markedChange(t, was) {
+  if (t.lane !== was.lane && t.lane !== 'done') return true;
+  if (!sameValue(t.ask, was.ask) && none(t.ask)) return true;
+  if (was.lane === 'done' && t.lane === 'done' && !none(t.doneAt) && t.doneAt !== was.doneAt) return true;
+  const keys = new Set([...Object.keys(t), ...Object.keys(was)]);
+  for (const k of keys) if (!MARKED_OWN.has(k) && !sameValue(t[k], was[k])) return true;
+  return null;
+}
 export function markerRefusal(todos, previous, by) {
   if (by === MARKER_WRITER) return null;
   const before = new Map();
   for (const t of Array.isArray(previous) ? previous : []) {
     if (t && typeof t === 'object' && !Array.isArray(t)) before.set(t.id, t);
   }
-  const ownerOf = t => (none(t?.owner) ? null : t.owner);
   for (const t of Array.isArray(todos) ? todos : []) {
     if (!t || typeof t !== 'object' || t.bundle !== true) continue;
     const was = before.get(t.id);
     if (was?.bundle !== true) return `item ${JSON.stringify(t.id)}: bundle can be set only by a write that carries the board's write token`;
-    if (ownerOf(was) !== ownerOf(t)) return `item ${JSON.stringify(t.id)}: the owner of a bundle item can be changed only by a write that carries the board's write token`;
+    if (markedChange(t, was)) return `${MARKED_SAYS} (item ${JSON.stringify(t.id)})`;
   }
   return null;
+}
+// The archive's way back (unarchive, below): an item that carries the marker comes back
+// only by a write with the token, like the marker going on. The words, or null.
+export function markedBackRefusal(items, by) {
+  if (by === MARKER_WRITER) return null;
+  const t = (Array.isArray(items) ? items : []).find(i => i && typeof i === 'object' && i.bundle === true);
+  return t ? `${MARKED_BACK_SAYS} (item ${JSON.stringify(t.id)})` : null;
 }
 
 // When each item was finished, kept by the server: the writers never have to.
@@ -987,8 +1026,10 @@ export function createTodoStore(path, {
     // Bring archived items back to the board, as they were (a Done item comes back to
     // Done), stamped restoredAt so the next move counts their days from now. In the
     // queue like a PUT. Every id must be in the archive and none on the board, or
-    // nothing is written.
-    async unarchive(ids) {
+    // nothing is written. `by` is who the write is by, as for save(): an item that
+    // carries the bundle marker comes back only with `token` (markedBackRefusal), and
+    // with no word on who it is by, that is refused too.
+    async unarchive(ids, { by = null } = {}) {
       if (!Array.isArray(ids) || ids.length === 0) throw new InvalidBoardError('ids must be a list of one or more item ids');
       return serial(async () => {
         const { list } = await readArchive();
@@ -1003,6 +1044,8 @@ export function createTodoStore(path, {
           const { archivedAt: _a, ...item } = byId.get(id);
           return item;
         });
+        const refused = markedBackRefusal(back, by);
+        if (refused) throw new InvalidBoardError(refused);
         return writeUnlocked([...board, ...back], { reclaim: true });
       });
     },

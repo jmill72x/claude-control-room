@@ -116,6 +116,19 @@ export function withDue(item, due) {
   return due ? { ...rest, due } : rest;
 }
 
+// The bundle marker (Run B, board 2f194102): an item marked `bundle: true` is one the
+// lead may be offered for a run, briefed from its words. Only the board's write token
+// marks one or changes it; a page write may only unmark it, move it to Done or leave it
+// (server/todos.mjs, markerRefusal; board 1601ddcd, Jeff's pick of 12-16), and the
+// server's refusal says "unmark it first". The page never marks an item.
+export const isMarked = item => item?.bundle === true;
+export const MARKED_NOTE = 'Marked for agents: unmark it to edit it or reopen it.';
+// Unmarking drops the key, the shape of an item that was never marked.
+export function withoutMarker(item) {
+  const { bundle: _old, ...rest } = item;
+  return rest;
+}
+
 // ---- a new tag (the New item form's "Other…" choice, board 14a66582) ----
 //
 // The server's rule for a tag (server/todos.mjs): at most TAG_MAX characters once

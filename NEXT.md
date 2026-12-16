@@ -11655,7 +11655,7 @@ claim, hold and redo answers `stopped` before anything is read, counted or writt
   `board-write` sending `bundle` was not run (the fence refuses it to an agent).
 
 **Ultron's 12-16 code read of the merged branch (board 1601ddcd; fixed 2026-12-16 on
-`pepper/runb-m1-1216`, off main 05f95b4, staged)**
+`pepper/runb-m1-1216`, off main 05f95b4; merged as main d5ba569, live in soak 12-16)**
 
 - **M1, fixed.** A hold's yes was `{ ok: true, item, owner, redo: false }`, the same
   shape as a claim's yes. It is now `{ ok: true, held: true }`, with no item or owner, in
@@ -11663,8 +11663,7 @@ claim, hold and redo answers `stopped` before anything is read, counted or writt
   the module hands back, and passes a claim's or redo's yes only when it names an item
   and an owner as strings. README "Bundles": a run starts only on the `ok: true` answer
   to a `claim` or a `redo`.
-- **M2, not touched: waits on Jeff.** The marker rule (`markerRefusal` in `todos.mjs`,
-  and the archive restore) keeps its shape until he picks one.
+- **M2, built later the same day in Jeff's shape (a), below.** Not in that branch.
 - **L1, fixed.** `sentSeq` also moves past lines a stream passes over unsent (a channel
   without the `events` capability, an event past its life, a stream's `after`). Each
   session now keeps `bundleSent`, the ids of the bundle offer lines its streams wrote
@@ -11696,3 +11695,66 @@ claim, hold and redo answers `stopped` before anything is read, counted or writt
   set's keep and drop rules, the tidy's place, both words, two source pins), all caught.
   Not covered: a line added to `bundleSent` and then lost when a later write cuts the
   stream (the cut needs a stalled reader; the line is replayed on the next stream).
+
+**M2 of the code read, in Jeff's shape (a) (board 1601ddcd; built 2026-12-16 on
+`pepper/runb-m2-1216`, off main d5ba569, staged)**
+
+The finding: the marker rule took the token only for the marker going on and an owner
+change, so a paired session (the mini's Chrome included) could rewrite a marked item's
+text, due date or ask, move it out of Done, or bring a marked item back from the archive,
+and a run is briefed from the item's text. Jeff picked (a) on 12-16 ("and a").
+
+- **The rule now** (`markerRefusal` in `todos.mjs`; README "Bundles", "Who may mark a
+  bundle"): without the token, a write may on an item that stays marked only move it to
+  Done or set an ask (put on or changed, never cleared); taking the marker off is always
+  allowed, with any other change in the same write, and so is removing the item. Every
+  other change, alone or with others, refuses the whole write with a 400 whose words
+  start `This item is marked for agents: unmark it first to edit it`. Keys are compared
+  as the board reads them (left out, null and '' are all none; an object is compared all
+  the way down, its keys' order not counted); `createdAt` and `restoredAt` are the
+  server's and not compared; a `doneAt` is compared only for an item in Done before and
+  after. The owner's own refusal is gone: an owner change is one of "every other change".
+- **The archive restore** (`unarchive(ids, { by })`, the route hands its `by` on): an
+  item that carries the marker comes back only with the token, and a request naming it
+  with plain items is refused as a whole (400, `This item is marked for agents, so only a
+  write with the board's write token can bring it back`). No word on who it is by is the
+  strict side, as for `save()`. `restore-todos.mjs` is still not asked.
+- **The page** (`web/src/orbit/Board.jsx`, `lib/orbit/board.js`: `isMarked`,
+  `withoutMarker`, `MARKED_NOTE`): a marked card shows a `For agents` chip and, opened,
+  `Marked for agents: unmark it to edit it or reopen it.` with an Unmark button. Without
+  that button "unmark it first" would have no way to do it on the page (the page never
+  had a marker control). The other controls stay; a refusal shows after `Not saved:`
+  through the page's existing error line (`useBoard.js`, unchanged), and the board is
+  re-read. **Needs a web rebuild** (`cd web && npm run build`) to reach the page; the
+  server half needs a restart.
+- **Picks of mine, open to Ultron:** removing a marked item without the token is allowed
+  (the item is not marked after the write, as with unmark plus edit; a removal stops
+  things); changing an existing ask's words is allowed (any ask keeps the item from being
+  offered); a marked Done item may be given an ask. The refusal names the first marked
+  item it meets, by id; the page says "This item".
+- **Tests:** `server/test/bundle-board.test.mjs` (11 tests: 27 refused and 17 allowed
+  shapes of `markerRefusal` for eight non-token words and the token; the page's
+  whole-board PUT over HTTP by a paired device with the token on, by anyone with no token
+  file and with no check, each refused kind checked to leave the board as it was; the
+  archive restore alone and mixed, three ways, and by the token; the store's `unarchive`
+  with no word), `board-token.test.mjs` (the route pins: both write routes keep `by`, the
+  restore hands it on), `web/test/orbit-board.test.js` (the marker helpers). There is no
+  per-item write route: the PUT and the restore are the only two board writes.
+- **Verified (in the OS sandbox):** `cd server && npm test` ran 2793: 2721 pass, 72 fail,
+  the same 72 in the same 14 untouched files as the code-read run (`EPERM: operation not
+  permitted, mkdtemp '/tmp/…'`, `spawn EPERM`). The board, bundle, todos and routes files
+  (328 tests) pass in local time, under `TZ=Asia/Tokyo` and under `umask 077`. `cd web &&
+  npm test`: 467 pass. Mutation check in a scratch copy: 26 single changes (each rule
+  dropped or loosened, the three server-kept keys, none and deep equality, the restore's
+  check, its default, the route's hand-off, the page's two helpers), all caught. The
+  page built to a scratch `--outDir`; the page's own requests (its If-Match and Origin)
+  against a scratch server on 8397 with that build: priority, Edit text, Clear due,
+  Start it and Reopen refused with the words, a plain item beside it taken, Unmark taken
+  and the edit after it taken, Bring back refused with the words.
+- **Not verified:** the card itself in a browser. Headless Chrome would not start in the
+  sandbox (`Failed to create a ProcessSingleton for your profile directory`, after
+  `sandbox_extension_issue_file_to_process failed … (Operation not permitted)`), so the
+  chip, the note, the Unmark button's layout at phone width and both themes are unseen;
+  the scratch kit (`serve.mjs`, `check.mjs`: 5 passes at 390-1440 px, light and dark) is
+  ready to run outside it. Safari on the iPad and iPhone is Jeff's. No real board carries
+  a marker yet.

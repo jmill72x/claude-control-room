@@ -4534,14 +4534,41 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   in `server.mjs` only (`lib/kill-file.mjs`, `withShared`), read by `lstat` like the
   rest, and pages like `events-off` when it can't be read. No route and no code creates
   or removes any kill file (`test/bundle-source.test.mjs` scans `server/` and `web/src`).
-- **Who may mark a bundle.** `bundle` is literal `true` or left out; anything else is a
-  400. The marker going on (a new marked item included), and the owner of a marked item
-  changing, are taken only from a write that carried the board's write token. A paired
-  device's write, and any write while no token is set, is refused for those two with a
-  400 naming the item, and taken for everything else; taking the marker off is always
-  allowed. The page and the mod never send the marker; they send items back whole, so a
-  marker already there rides along. `restore-todos.mjs` and the archive are not asked:
-  they put back what a checked write made.
+- **Who may mark a bundle, and change a marked one** (`markerRefusal` in `todos.mjs`;
+  Ultron's code read's M2, board 1601ddcd, in the shape Jeff picked on 2026-12-16). A run
+  for a bundle is briefed from the item's own words, so a marked item is the token's to
+  change. `bundle` is literal `true` or left out; anything else is a 400. The marker
+  going on (a new marked item included) is taken only from a write that carried the
+  board's write token. Any other write (a paired device's, the mod's, any write while no
+  token is set) may, on an item that stays marked, only
+  - **move it to Done** (the server stamps `doneAt` as for any item), or
+  - **set an ask**: put one on, or change the one it has (an item with an ask is never
+    offered). Clearing its ask is refused, since that would make it offerable again.
+
+  Anything else on a marked item (its title, text, tag, priority, due date or owner, any
+  other key added, changed or removed, a move between Ideas and Doing, out of Done, or a
+  different `doneAt` while in Done) refuses the whole write, other items included, with a
+  400: `This item is marked for agents: unmark it first to edit it (item "<id>")`.
+  Taking the marker off is always allowed, with any other change in the same write,
+  since the item is no longer marked after it; so is removing the item. The order of the
+  list is not a change, and neither are `createdAt` and `restoredAt`, which the server
+  keeps. A write with the token may change anything.
+
+  `POST /api/todos/archive/restore` brings an item that carries the marker back only with
+  the token: without it, the whole request is refused (400, `This item is marked for
+  agents, so only a write with the board's write token can bring it back (item "<id>")`)
+  and nothing moves, the plain items asked with it included. `restore-todos.mjs` (a kept
+  copy, `--unarchive-all`) is not asked: it runs on the machine and puts back what a
+  checked write made.
+
+  **On the page**, a marked card shows a `For agents` chip, and opened, the line `Marked
+  for agents: unmark it to edit it or reopen it.` with an **Unmark** button (it saves the
+  item without the key). The other controls stay, and a refused save shows the server's
+  words after `Not saved:` (a refused Bring back after `Not brought back:`), with the
+  board re-read; an Edit text form stays open with what was typed. So Jeff's edit of a
+  bundle is: Unmark, edit, and the lead marks it again with the token. The page never
+  marks an item. The mod sends items back whole, so its edit of a marked item's text is
+  refused the same way and the mod shows the server's words.
 - **Heads-ups** go through the proactive check, once each, as typed fields: `bundle-soon`
   (a bundle due tomorrow: its id, owner and date; in soak and on; it starts nothing) and
   `bundle` (the breaker tripped, an owner mismatch, a stuck item, a claim no run followed,
@@ -4574,7 +4601,8 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
 
 Tests: `server/test/bundle-due.test.mjs`, `bundle-ledger.test.mjs`,
 `bundle-events.test.mjs`, `bundle-socket.test.mjs`, `bundle-board.test.mjs`,
-`bundle-proactive.test.mjs`, `bundle-source.test.mjs`, and `web/test/orbit-headsup.test.js`.
+`bundle-proactive.test.mjs`, `bundle-source.test.mjs`, and `web/test/orbit-headsup.test.js`
+and `orbit-board.test.js` (the marker's page helpers).
 Every one of the server files imports `test/helpers/no-live-port.mjs`, which refuses and
 counts any connect to port 8322 from the test process and fails the file if one was tried.
 

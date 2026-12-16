@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   firstSentence, cardTitle, cardDetail, joinTitleDetail, editFields, applyEdit, newItem, withPriority, withDue,
   areaOptions, ownerOf, agentOf, boardTotals, ownerChips, boardView, priorityFilters, moves, dueLook, showingLine,
-  IDEAS_SHOWN, DONE_SHOWN
+  IDEAS_SHOWN, DONE_SHOWN, isMarked, withoutMarker, MARKED_NOTE
 } from '../src/lib/orbit/board.js';
 
 const ROSTER = {
@@ -109,6 +109,18 @@ test('priority and due are written only when set, and cleared by dropping the ke
   assert.deepEqual(withPriority({ id: 1, priority: 'P2' }, 'none'), { id: 1 });
   assert.deepEqual(withDue({ id: 1, due: '2026-11-02' }, ''), { id: 1 });
   assert.deepEqual(withDue({ id: 1 }, '2026-11-03'), { id: 1, due: '2026-11-03' });
+});
+
+test('a marked item (Run B) reads as marked only for literal true, and Unmark drops the key and nothing else', () => {
+  assert.equal(isMarked({ id: 1, bundle: true }), true);
+  for (const bundle of [undefined, false, 'true', 1, null]) assert.equal(isMarked({ id: 1, bundle }), false, String(bundle));
+  assert.equal(isMarked(null), false);
+  const item = { id: 1, text: 'Renew it', lane: 'doing', bundle: true, owner: 'builder', due: '2026-12-20', ask: null };
+  assert.deepEqual(withoutMarker(item), { id: 1, text: 'Renew it', lane: 'doing', owner: 'builder', due: '2026-12-20', ask: null });
+  assert.equal('bundle' in withoutMarker(item), false);
+  assert.equal(item.bundle, true, 'the item itself is left alone');
+  // The card's note says what the server's refusal says to do (server/todos.mjs MARKED_SAYS).
+  assert.match(MARKED_NOTE, /^Marked for agents: unmark it to edit it/);
 });
 
 test('the Area choices are the tags in use, most used first, and keep a rare tag on its item', () => {

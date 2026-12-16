@@ -767,7 +767,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
         }
       }
       if (path === '/api/todos/archive/restore' && req.method === 'POST') {
-        await guardBoardWrite(req, path);
+        const by = await guardBoardWrite(req, path);
         guardWrite(req);
         if (!todos.unarchive) throw new HttpError(503, 'the archive is not set up on this server');
         const body = await readBody(req);
@@ -777,7 +777,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
           throw new HttpError(400, `the body must be { "ids": [...] } with 1 to ${RESTORE_MAX_IDS} item ids`);
         }
         try {
-          const saved = await todos.unarchive(ids);
+          const saved = await todos.unarchive(ids, { by });
           log(`board: ${saved.returned.length} item${saved.returned.length === 1 ? '' : 's'} brought back from the archive`);
           return json(res, 200, saved.todos, boardHeaders(saved.revision));
         } catch (err) {
