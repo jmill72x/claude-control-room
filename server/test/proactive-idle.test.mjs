@@ -790,7 +790,7 @@ test('a held spell is said once: a run in between does not repeat it; a new reas
 
 test('each reason\'s words, once an hour of passes: numbers and fixed words only', async () => {
   const cases = [
-    ['killed', w => { w.idleKilled = true; }, 'the kill file idle-off is there'],
+    ['killed', w => { w.idleKilled = true; }, 'the kill file idle-off, or the all-stop autonomy-off, is there'],
     ['sessions-not-current', w => { w.sessions = sessions({ status: 'stale' }); }, 'the live agents list was not read this pass'],
     ['sessions-partial', w => { w.sessions = missed(sessions(), { unreadablePaths: ['0123456789abcdef'], unreadableRecent: 1 }); }, 'the sessions read missed a folder or a recent transcript this pass, so a run may be live'],
     ['usage-not-current', w => { w.usage = usage(limits(), 'stale'); }, 'the usage panel was not read this pass, or has no session or all-models weekly percent'],

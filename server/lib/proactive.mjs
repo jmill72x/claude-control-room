@@ -415,7 +415,7 @@ const tenth = v => Math.round(v * 10) / 10;
 // answer, or for the step's own reasons `{ state, nextAt, unanswered, now }`.
 export function heldWords(found) {
   switch (found?.state) {
-    case 'killed': return 'the kill file idle-off is there';
+    case 'killed': return 'the kill file idle-off, or the all-stop autonomy-off, is there';
     case 'sessions-not-current': return 'the live agents list was not read this pass';
     case 'sessions-partial': return 'the sessions read missed a folder or a recent transcript this pass, so a run may be live';
     case 'approval-wait': return `${found.wait ? waitWords(found.wait, found.now) : 'an approval card of the lead\'s'} waits on the owner, and a wake-up can't reach the lead until it is answered`;

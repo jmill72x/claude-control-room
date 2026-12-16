@@ -11499,7 +11499,7 @@ claim, hold and redo answers `stopped` before anything is read, counted or writt
 | Lists and words | `server/lib/bundle-text.mjs` | `BUNDLE_MODE = 'soak'`, the five owners, the actions, the hold reasons, the seven no-words, the trips, the event's words. |
 | The id rule | `server/lib/opaque-id.mjs` | `OPAQUE_ID`, `opaqueId`, `saidId`, moved out of `proactive-text.mjs` (which still exports them) so the bundle words can share them without an import cycle. |
 | The event | `server/lib/events.mjs` | `bundleDue`, handed out once by `takeBundleDue()`; source `bundle`, type `bundle-due`, 30-minute life, counted toward no cap; `bundle` and `bundle-*` refused as socket source names, in config and at the post. |
-| The claim | `server/lib/chat-socket.mjs` | `POST /v1/bundle` behind `requireHolder`; the session's `sentSeq` handed to the check; answers in fixed shapes; a bundle offer never folded into a replay's summary. |
+| The claim | `server/lib/chat-socket.mjs` | `POST /v1/bundle` behind `requireHolder`; whether the session's streams wrote that offer's line (`bundleSent`, since the 12-16 code read) handed to the check; answers in fixed shapes; a bundle offer never folded into a replay's summary. |
 | The marker | `server/todos.mjs`, `server/routes.mjs` | `bundle` is `true` or left out; the marker going on, and a marked item's owner changing, only by a write that carried the write token (`markerRefusal`); the PUT carries who the write is by. |
 | The pass | `server/lib/proactive.mjs`, `lib/proactive-text.mjs` | The bundle step rides each proactive pass; rules `bundle-soon` and `bundle`; the past-due hit asks `skipDue`; the view carries `bundle`. |
 | The all-stop | `server/lib/kill-file.mjs`, `server/server.mjs` | `autonomy-off`, joined to heal-off, events-off, proactive-off and idle-off in `server.mjs` only (`withShared`). |
@@ -11510,7 +11510,8 @@ claim, hold and redo answers `stopped` before anything is read, counted or writt
 
 - **Claim transport (ruling 1).** No HTTP route. The claim is `POST /v1/bundle` on the
   channel's socket, behind `requireHolder`, with a fixed action set and a fixed `why`
-  list; a yes only for an event at or below the session's `sentSeq`. The dashboard port
+  list; a yes only for an offer whose line the session's streams wrote (since the 12-16
+  code read; first it was any event at or below `sentSeq`). The dashboard port
   answers 404 to every bundle path. The tool that calls it belongs to the jarvis-channel
   plugin and is not built here; README "Bundles" ends with its contract.
 - **The fifth kill file (ruling 2)** is `autonomy-off`, OR'd into the four switches in
@@ -11589,8 +11590,10 @@ claim, hold and redo answers `stopped` before anything is read, counted or writt
 - M5 names the marker and the owner. A paired device can still change a marked item's
   `due`, lane or `ask`, which can make it eligible sooner or later. For Ultron: whether
   `due` on a marked item should need the token too (the page edits due dates).
-- A claim whose seq is past `sentSeq` counts as `unknown`. A channel that claimed between
-  its hello and its first stream would count one; two in a day trip.
+- A claim of an offer whose line this session's streams never wrote counts as `unknown`.
+  A channel that claimed between its hello and its first stream would count one, and so
+  would a new channel process, or any claim after a server restart (the set lives in memory), claiming an offer sent before it; two in a day
+  trip.
 - The second `requireHolder` in `/v1/bundle` (after the body is read) has no test: it
   guards a race that needs a hello between two awaits.
 - The bundle check's `state` on the page is from the last pass; while the proactive
@@ -11650,3 +11653,46 @@ claim, hold and redo answers `stopped` before anything is read, counted or writt
   dark; no sideways scroll, no policy violation, no page error); Safari on the iPad and
   iPhone is Jeff's.
   `board-write` sending `bundle` was not run (the fence refuses it to an agent).
+
+**Ultron's 12-16 code read of the merged branch (board 1601ddcd; fixed 2026-12-16 on
+`pepper/runb-m1-1216`, off main 05f95b4, staged)**
+
+- **M1, fixed.** A hold's yes was `{ ok: true, item, owner, redo: false }`, the same
+  shape as a claim's yes. It is now `{ ok: true, held: true }`, with no item or owner, in
+  `bundle-due.mjs`; and the socket route answers a `hold` only in that shape, whatever
+  the module hands back, and passes a claim's or redo's yes only when it names an item
+  and an owner as strings. README "Bundles": a run starts only on the `ok: true` answer
+  to a `claim` or a `redo`.
+- **M2, not touched: waits on Jeff.** The marker rule (`markerRefusal` in `todos.mjs`,
+  and the archive restore) keeps its shape until he picks one.
+- **L1, fixed.** `sentSeq` also moves past lines a stream passes over unsent (a channel
+  without the `events` capability, an event past its life, a stream's `after`). Each
+  session now keeps `bundleSent`, the ids of the bundle offer lines its streams wrote
+  (added only when the write went into the stream and did not cut it), and the module
+  is handed `sent: true` only for one of those; it no longer reads seqs. A hello again
+  from the holder, proven by its token, keeps the set; any other hello starts empty. The
+  set grows by at most the day's six offers, so it has no cap. `sentSeq` still bounds
+  acks, unchanged.
+- **L2, fixed.** The held reasons now say `the kill file idle-off, or the all-stop
+  autonomy-off, is there` and `the kill switch is on (the heal-off file, or autonomy-off,
+  is there)`. The source test that allowed only `proactive.mjs` to name `autonomy-off`
+  in words now allows `heal.mjs` too.
+- **L3, fixed.** In `on`, the pass tidies the ledger (stale offers held, lines closed)
+  only after every gate passes, so a stopped, tripped or held pass writes nothing.
+- **L4, said, not gated (my pick).** `bundle-soon` and `tripped` heads-ups don't wait on
+  the token: README "Bundles" says so. Gating `bundle-soon` would need an async token
+  read inside `hits()`, which the proactive pass calls synchronously, for a heads-up
+  that starts nothing and tells the owner something true.
+- **Verified (in the OS sandbox):** `cd server && npm test` ran 2790 tests: 2718 pass,
+  72 fail, all 72 in 14 files this branch does not touch (pairing files, passkey and
+  machine asks, revokes, the Feed, speech, HEIC, recover, shortcuts, agent stop, two
+  health and heal-route tests), refused by the sandbox (`EPERM: operation not permitted,
+  mkdtemp '/tmp/…'`, `spawn EPERM`); the same tests fail the same way on a copy of main
+  05f95b4. Outside the sandbox, Jarvis ran the full suite on 12-16 (`cd server && npm test`): 2790/2790. The touched areas (`bundle-*`,
+  `chat-socket`, `heal*`, `proactive*`: 481 tests) pass in local time, under
+  `TZ=Asia/Tokyo` and under `umask 077`, but for the same two sandbox refusals. `cd web
+  && npm test`: 466 pass. Mutation check in a scratch copy: 23 single changes (each
+  fix undone or bent, the hold shape at both ends, `sent` strict and defaulted, the
+  set's keep and drop rules, the tidy's place, both words, two source pins), all caught.
+  Not covered: a line added to `bundleSent` and then lost when a later write cuts the
+  stream (the cut needs a stalled reader; the line is replayed on the next stream).

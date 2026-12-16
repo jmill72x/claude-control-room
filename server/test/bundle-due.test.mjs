@@ -53,7 +53,7 @@ async function setup({ mode = 'on', todos = [], token = 'on', stops = [], usage 
   await env.make();
   env.step = () => env.b.step({ todos: env.todos, usage: env.usage, now: env.clock.t });
   env.lines = () => env.ledger.lines();
-  env.ask = (action, m, extra = {}) => env.b.act({ action, event: m.id, sentSeq: 1e9, ...extra });
+  env.ask = (action, m, extra = {}) => env.b.act({ action, event: m.id, sent: true, ...extra });
   env.onFile = async () => JSON.parse(await readFile(env.ledgerPath, 'utf8'));
   env.done = () => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   return env;
@@ -139,6 +139,33 @@ test('a pass offers nothing while any gate fails, and offers once it passes', as
   assert.equal((await e.step()).offered, 1);
   assert.equal(e.sent.length, 1);
   await e.done();
+});
+
+test("a pass whose gates fail writes nothing, not even the tidy; the tidy runs once they pass (Ultron's 12-16 L3)", async () => {
+  const cases = [
+    ['token off', e => { e.token = 'off'; }, () => {}],
+    ['autonomy-off', e => { e.stops = ['autonomy-off']; }, e => { e.stops = []; }],
+    ['night', e => { e.clock.t = at(16, 23); }, e => { e.clock.t = at(17, 7); }],
+    ['usage', e => { e.usage = panel(80, 20); }, e => { e.usage = panel(); }]
+  ];
+  for (const [what, fail, mend] of cases) {
+    // A stale offer, and a claimed line whose item has gone to Done: both wait for the tidy.
+    const e = await setup({ todos: [item(1), item(2)] });
+    await e.step();
+    assert.deepEqual((await e.ask('claim', e.sent[1])).ok, true, what);
+    e.clock.t += OFFER_TTL_MS + MIN;
+    e.todos = [item(1), item(2, { lane: 'done' })];
+    fail(e);
+    const before = await readFile(e.ledgerPath, 'utf8');
+    assert.notEqual((await e.step()).state, 'ok', what);
+    assert.equal(await readFile(e.ledgerPath, 'utf8'), before, `${what}: the ledger is untouched`);
+    assert.deepEqual(e.lines().map(l => l.state), ['offered', 'claimed'], what);
+    e.token = 'on';
+    mend(e);
+    await e.step();
+    assert.deepEqual(e.lines().slice(0, 2).map(l => [l.state, l.why]), [['held', 'unclaimed'], ['closed', 'done']], `${what}: tidied once the gates pass`);
+    await e.done();
+  }
 });
 
 test('the all-stop file reads as on for a switch it is joined to, a dangling link and an unreadable folder included; the own file still works alone', async () => {
@@ -309,7 +336,7 @@ test('soak and off: every claim, hold and redo answers stopped, with nothing rea
     e.store.set(m.id, m);
     const before = await readFile(e.ledgerPath, 'utf8');
     for (const ask of [{ action: 'claim' }, { action: 'redo' }, { action: 'hold', why: 'gate' }, { action: 'claim', event: 'm_999999' }]) {
-      assert.deepEqual(await e.b.act({ event: m.id, sentSeq: 9, ...ask }), { ok: false, why: 'stopped' }, `${mode} ${ask.action}`);
+      assert.deepEqual(await e.b.act({ event: m.id, sent: true, ...ask }), { ok: false, why: 'stopped' }, `${mode} ${ask.action}`);
     }
     assert.equal(await readFile(e.ledgerPath, 'utf8'), before, 'the ledger is untouched');
     assert.equal(e.boardReads, 0, 'the board was not read');
@@ -356,10 +383,15 @@ test('a claim is refused: unknown, expired, changed, gates; every answer is one 
   const e = await setup({ todos: [item(1), item(2), item(3)] });
   await e.step();
   const [a, b, c] = e.sent;
-  // An event this channel session was never sent (its seq is past sentSeq).
-  assert.deepEqual(await e.b.act({ action: 'claim', event: b.id, sentSeq: b.seq - 1 }), { ok: false, why: 'unknown' });
+  // An event whose line this channel session's stream never wrote (Ultron's 12-16 L1):
+  // only `sent: true` lets it through, not a truthy word, and not a sentSeq past its seq.
+  assert.deepEqual(await e.b.act({ action: 'claim', event: b.id, sent: 1, sentSeq: 1e9 }), { ok: false, why: 'unknown' });
   assert.equal(e.lines().find(l => l.event === b.id).state, 'offered', 'nothing changed for it');
-  assert.deepEqual(await e.b.act({ action: 'claim', event: b.id, sentSeq: b.seq }), { ok: true, item: ID(2), owner: 'pepper', redo: false }, 'at its seq it is taken');
+  assert.deepEqual(await e.b.act({ action: 'claim', event: b.id, sent: true }), { ok: true, item: ID(2), owner: 'pepper', redo: false }, 'once written, it is taken');
+  const bare = await setup({ todos: [item(1)] });
+  await bare.step();
+  assert.deepEqual(await bare.b.act({ action: 'claim', event: bare.sent[0].id }), { ok: false, why: 'unknown' }, 'an ask that does not say it was sent is unknown');
+  await bare.done();
   // The owner changed on the board since the offer.
   e.todos = [item(1, { owner: 'vision' }), item(2), item(3)];
   assert.deepEqual(await e.ask('claim', a), { ok: false, why: 'changed' });
@@ -394,7 +426,7 @@ test('a claim is refused: unknown, expired, changed, gates; every answer is one 
   // A hold is no yes either while a kill file stops the path, and an ask that names
   // nothing is answered stopped, not counted toward the breaker.
   assert.deepEqual(await stopped.ask('hold', stopped.sent[0], { why: 'gate' }), { ok: false, why: 'stopped' });
-  for (let i = 0; i < 3; i++) assert.deepEqual(await stopped.b.act({ action: 'claim', event: 'm_999999', sentSeq: 9 }), { ok: false, why: 'stopped' });
+  for (let i = 0; i < 3; i++) assert.deepEqual(await stopped.b.act({ action: 'claim', event: 'm_999999', sent: true }), { ok: false, why: 'stopped' });
   assert.deepEqual(stopped.lines().map(l => l.state), ['offered']);
   assert.equal(await exists(stopped.trippedPath), false);
   for (const odd of [null, 'x', {}]) {
@@ -437,7 +469,9 @@ test('a hold: each reason offers again at its own time; an owner mismatch never,
     const e = await setup({ todos: [item(1)] });
     await e.step();
     e.clock.t = T0 + 5 * MIN;
-    assert.deepEqual(await e.ask('hold', e.sent[0], { why }), { ok: true, item: ID(1), owner: 'pepper', redo: false }, why);
+    // A hold's answer names no item or owner: it can never be read as a claim's yes
+    // (Ultron's 12-16 M1).
+    assert.deepEqual(await e.ask('hold', e.sent[0], { why }), { ok: true, held: true }, why);
     assert.deepEqual({ state: e.lines()[0].state, why: e.lines()[0].why, nextAt: e.lines()[0].nextAt }, { state: 'held', why, nextAt: again[why] }, why);
     assert.deepEqual(await e.ask('claim', e.sent[0]), { ok: false, why: 'expired' }, 'a held offer can no longer be claimed');
     if (again[why] !== null) {
@@ -461,7 +495,7 @@ test('a hold: each reason offers again at its own time; an owner mismatch never,
   const e = await setup({ todos: [item(1)] });
   await e.step();
   for (const ask of [{ action: 'hold', why: 'because' }, { action: 'hold' }, { action: 'claim', why: 'gate' }, { action: 'start' }, {}]) {
-    assert.deepEqual(await e.b.act({ event: e.sent[0].id, sentSeq: 9, ...ask }), { ok: false, why: 'unknown' });
+    assert.deepEqual(await e.b.act({ event: e.sent[0].id, sent: true, ...ask }), { ok: false, why: 'unknown' });
   }
   assert.equal(e.lines().length, 1, 'a malformed ask writes nothing');
   assert.deepEqual(await e.b.act(null), { ok: false, why: 'unknown' });
@@ -570,7 +604,7 @@ test('trip: two asks in a day that name no bundle event; expired and claimed nev
   e.clock.t = at(17, 10);
   assert.deepEqual(await e.ask('claim', fromOwner), { ok: false, why: 'unknown' }, "a message of the owner's is never a bundle event, whatever its meta says");
   assert.equal(await exists(e.trippedPath), false);
-  assert.deepEqual(await e.b.act({ action: 'claim', event: 'm_999999', sentSeq: 9 }), { ok: false, why: 'unknown' });
+  assert.deepEqual(await e.b.act({ action: 'claim', event: 'm_999999', sent: true }), { ok: false, why: 'unknown' });
   assert.equal(JSON.parse(await readFile(e.trippedPath, 'utf8')).why, 'unknown-claims');
   assert.deepEqual(await e.ask('claim', e.sent[0]), { ok: false, why: 'tripped' }, 'tripped: even a good claim is no');
   assert.equal(e.lines().filter(l => l.state === 'refused').length, 3);

@@ -239,7 +239,7 @@ export function createSocketRouter({
   clearTimer = t => clearTimeout(t)
 }) {
   const eventOk = m => Boolean(events?.deliverable(m, now()));
-  // { pid, version, startedAt, helloAt, lastHeartbeatAt, token, sentSeq, streamClosedAt }
+  // { pid, version, startedAt, helloAt, lastHeartbeatAt, token, sentSeq, streamClosedAt, events, stops, bundleSent }
   // sentSeq: how far this session's inbound streams have gone (every seq up to it was
   // written to one, or lay at or below the `after` the channel asked from), the most
   // an ack may move the cursor to. streamClosedAt: when its inbound stream closed by
@@ -347,7 +347,10 @@ export function createSocketRouter({
         // `events` means anything yet. Absent or malformed, it handles none.
         const events = Array.isArray(body.capabilities) && body.capabilities.includes(EVENTS_CAPABILITY);
         const stops = Array.isArray(body.capabilities) && body.capabilities.includes(STOP_CAPABILITY);
-        client = { pid, version: typeof body.version === 'string' ? body.version.slice(0, 40) : null, startedAt: Number.isFinite(body.startedAt) ? body.startedAt : null, helloAt: at, lastHeartbeatAt: at, token: newToken(), sentSeq: store.deliveredSeq, streamClosedAt: null, events, stops };
+        // bundleSent: the ids of the bundle offers this session's streams wrote (Run B,
+        // Ultron's 12-16 L1); a hello again from the holder, proven by its token, keeps them.
+        const bundleSent = holder && client ? client.bundleSent : new Set();
+        client = { pid, version: typeof body.version === 'string' ? body.version.slice(0, 40) : null, startedAt: Number.isFinite(body.startedAt) ? body.startedAt : null, helloAt: at, lastHeartbeatAt: at, token: newToken(), sentSeq: store.deliveredSeq, streamClosedAt: null, events, stops, bundleSent };
         const { token } = client;
         endInbound(holder ? 'superseded' : 'replaced');
         // A new channel process: the requests the old one relayed can't be answered
@@ -466,11 +469,13 @@ export function createSocketRouter({
           res.destroy();
         };
         // false when the buffer is full (wait for 'drain' before more) or the stream is gone.
-        const send = ev => {
+        // `wrote` runs only when the line went into the stream and the stream was not cut.
+        const send = (ev, wrote = null) => {
           if (closed) return false;
           let ok;
           try { ok = res.write(JSON.stringify(ev) + '\n'); } catch { return false; }
           if (res.writableLength > inboundBufferMax) { cut(); return false; }
+          wrote?.();
           return ok;
         };
         const drained = () => new Promise(resolve => {
@@ -521,9 +526,10 @@ export function createSocketRouter({
           // A bundle offer is never folded into a summary (Run B, spec section 3): a
           // summary carries only its last event's id and the name `summary`, and a claim
           // names one offer's own event. It goes as its own line, after whatever was
-          // gathered before it, so seq order holds.
+          // gathered before it, so seq order holds. Only a written offer line can be
+          // claimed (Ultron's 12-16 L1): sentSeq also moves past lines a stream skips.
           if (ev?.type === 'event' && catchingUp && !isBundleLine(ev)) gathered.push(ev);
-          else if (ev) { ok = flushGathered(); ok = send(ev) && ok; }
+          else if (ev) { ok = flushGathered(); ok = send(ev, isBundleLine(ev) ? () => session.bundleSent.add(m.id) : null) && ok; }
           if (done > session.sentSeq) session.sentSeq = done;
           return ok;
         };
@@ -641,9 +647,10 @@ export function createSocketRouter({
       // route here. The body is `{ action, event, why? }` and nothing else: `action` one
       // of BUNDLE_ACTIONS, `event` the message id of a `bundle-due` line this session was
       // sent, `why` one of HOLD_WHYS, with `hold` only. The answer is lib/bundle-due.mjs's
-      // fixed words: `{ ok: true, item, owner, redo }` or `{ ok: false, why }`. A yes is
-      // possible only for an event at or below this session's `sentSeq`, which is handed
-      // over with the ask; the bundle module decides everything else. A body in any other
+      // fixed words: `{ ok: true, item, owner, redo }` to a claim or a redo, `{ ok: true,
+      // held: true }` to a hold, or `{ ok: false, why }`. A yes is possible only for an
+      // event whose line this session's streams wrote (`bundleSent`, handed over as `sent`
+      // with the ask); the bundle module decides everything else. A body in any other
       // shape is a 400 and never reaches it.
       if (req.method === 'POST' && path === '/v1/bundle') {
         const body = await readBody(req, BUNDLE_BODY_MAX);
@@ -655,9 +662,12 @@ export function createSocketRouter({
         // The body's read gave way to other requests: still the holder, or nothing is asked.
         requireHolder(req);
         if (!bundles) return json(res, 200, { ok: false, why: 'stopped' });
-        const answer = await bundles.act({ action: body.action, event: body.event, why: body.action === 'hold' ? body.why : null, sentSeq: client.sentSeq });
-        // Only the fixed shapes leave this process, whatever the module handed back.
-        if (answer?.ok === true) return json(res, 200, { ok: true, item: String(answer.item), owner: String(answer.owner), redo: answer.redo === true });
+        const answer = await bundles.act({ action: body.action, event: body.event, why: body.action === 'hold' ? body.why : null, sent: client.bundleSent.has(body.event) });
+        // Only the fixed shapes leave this process, whatever the module handed back. A
+        // hold's yes names nothing, so no hold answer can be read as a start (Ultron's
+        // 12-16 M1): a run starts only on the yes to a claim or a redo.
+        if (answer?.ok === true && body.action === 'hold') return json(res, 200, { ok: true, held: true });
+        if (answer?.ok === true && typeof answer.item === 'string' && typeof answer.owner === 'string') return json(res, 200, { ok: true, item: answer.item, owner: answer.owner, redo: answer.redo === true });
         return json(res, 200, { ok: false, why: BUNDLE_NOS.includes(answer?.why) ? answer.why : 'stopped' });
       }
       if (req.method === 'POST' && path === '/v1/permission-request') {

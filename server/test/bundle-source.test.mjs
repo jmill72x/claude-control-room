@@ -96,7 +96,10 @@ test('the claim has no TCP route: the dashboard port answers 404, and routes.mjs
   assert.equal(socket.match(/'\/v1\/bundle'/g).length, 1);
   const rest = socket.slice(socket.indexOf('async function rest('));
   assert.ok(rest.indexOf('requireHolder(req);') < rest.indexOf("path === '/v1/bundle'"), 'behind requireHolder');
-  assert.match(socket, /sentSeq: client\.sentSeq \}\);/);
+  // `sent` is the session's own record of the offer lines its streams wrote (Ultron's
+  // 12-16 L1), never a seq and never a field of the body.
+  assert.match(socket, /sent: client\.bundleSent\.has\(body\.event\) \}\);/);
+  assert.match(socket, /send\(ev, isBundleLine\(ev\) \? \(\) => session\.bundleSent\.add\(m\.id\) : null\)/);
   for (const p of await serverFiles()) {
     if (p.endsWith(join('lib', 'chat-socket.mjs'))) continue;
     assert.ok(!/bundles?\.act\(/.test(code(await read(p))), `${short(p)} never asks the bundle module for a claim`);
@@ -128,8 +131,10 @@ test('no code under server/ or web/ writes or removes a kill file; only the owne
     const src = code(await read(p));
     if (p.endsWith('server.mjs') || p.endsWith(join('lib', 'kill-file.mjs'))) continue;
     assert.ok(!/withShared|AUTONOMY_KILL_FILE/.test(src), `${short(p)} does not read the all-stop itself`);
-    // Its name as text is said in words only (the page's reason for a stopped check).
-    assert.ok(!/autonomy-off/.test(src) || p.endsWith(join('lib', 'proactive.mjs')), `${short(p)} does not name the all-stop`);
+    // Its name as text is said in words only: the page's reason for a stopped check, and
+    // the held reasons of the idle wake-up and the heal loops (Ultron's 12-16 L2).
+    const says = ['proactive.mjs', 'heal.mjs'].some(f => p.endsWith(join('lib', f)));
+    assert.ok(!/autonomy-off/.test(src) || says, `${short(p)} does not name the all-stop`);
   }
 });
 

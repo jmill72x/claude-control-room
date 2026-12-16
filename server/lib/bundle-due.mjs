@@ -298,7 +298,6 @@ export function createBundleDue({
     if (mode === 'off') return { state: 'off', mode };
     if (!ledgerOk && !(await loadNow())) return note({ state: 'tripped' });
     const isTripped = tripped();
-    if (mode === 'on') await tidy(todos, now);
     if (!Array.isArray(todos)) return note({ state: 'board-unreadable' });
     const today = localDay(now);
     const due = eligibleItems(todos, today);
@@ -308,6 +307,9 @@ export function createBundleDue({
     try { off = stops(); } catch { off = ['unreadable']; }
     const gate = gateState({ stops: off, tripped: isTripped, token, now, usage: panel });
     if (gate !== 'ok') return note({ state: gate, eligible: due.length });
+    // The ledger is tidied only once every gate passes (Ultron's 12-16 L3): a stopped,
+    // tripped or held pass writes nothing. An ask still holds a stale offer itself.
+    if (mode === 'on') await tidy(todos, now);
     if (due.length === 0) return note({ state: 'none-due', eligible: 0 });
 
     // What counts as an offer in this mode: soak's own lines, or lines with an offer id.
@@ -387,7 +389,9 @@ export function createBundleDue({
   // ---- the channel tool's asks (lib/chat-socket.mjs, POST /v1/bundle) ----
 
   const no = why => ({ ok: false, why });
+  // A run may start only on `yes`, the answer to a claim or a redo.
   const yes = (line, redo) => ({ ok: true, item: line.item, owner: line.owner, redo });
+  const held = () => ({ ok: true, held: true });
 
   // The gates and the board, read afresh for a yes (Ultron's M4: an event made at 21:58
   // can be claimed at 22:10). `null` when all hold; else the no.
@@ -411,7 +415,10 @@ export function createBundleDue({
     return null;
   }
 
-  async function actNow({ action, event, why = null, sentSeq }) {
+  // `sent`: true only when this channel session's inbound stream wrote this very event's
+  // line (lib/chat-socket.mjs keeps the ids; Ultron's 12-16 L1). A seq at or below the
+  // session's sentSeq is not enough: that also covers lines a stream passed over unsent.
+  async function actNow({ action, event, why = null, sent = false }) {
     // Outside `on`, nothing is looked up, counted or written (Ultron's M4).
     if (mode !== 'on') return no('stopped');
     if (!BUNDLE_ACTIONS.includes(action) || (action === 'hold') !== HOLD_WHYS.includes(why)) return no('unknown');
@@ -420,12 +427,12 @@ export function createBundleDue({
     try { off = stops(); } catch { off = ['unreadable']; }
     if (!Array.isArray(off) || off.length > 0) return no('stopped');
     if (tripped() || !ledgerOk) return no('tripped');
-    // Only an event this channel session was sent (Ultron's ruling 1): at or below its
-    // sentSeq. Anything else is `unknown`, and two in a day trip the breaker.
+    // Only an event whose line this channel session's stream wrote (Ultron's ruling 1,
+    // and his 12-16 L1). Anything else is `unknown`, and two in a day trip the breaker.
     let m = null;
     try { m = isMessageId(event) ? findEvent(event) : null; } catch { m = null; }
     const offer = offerOf(m);
-    if (offer === null || !Number.isInteger(m.seq) || !Number.isInteger(sentSeq) || m.seq > sentSeq) {
+    if (offer === null || sent !== true) {
       const today = localDay(now);
       const lines = await write(draft => { draft.push({ state: 'refused', why: 'unknown', at: now }); });
       if (lines.filter(l => l.state === 'refused' && localDay(l.at) === today).length >= UNKNOWN_TRIP) await trip('unknown-claims');
@@ -467,7 +474,9 @@ export function createBundleDue({
       const nextAt = why === 'owner-mismatch' ? null : why === 'gate' ? now + REOFFER_MS : nextMorning(now);
       await edit(l => Object.assign(l, { state: 'held', why, nextAt }));
       log(`bundle: the lead held item ${saidId(line.item)} (${why}); ${nextAt === null ? 'never offered again' : `offered again no sooner than ${new Date(nextAt).toISOString()}`}`);
-      return yes(line, false);
+      // A hold's answer names no item and no owner, so it can never be read as a
+      // claim's yes (Ultron's 12-16 M1).
+      return held();
     }
 
     const refused = await refusal(line, now);

@@ -501,7 +501,7 @@ export const outcomeWords = (action, outcome) =>
   (Object.hasOwn(ACTION_OUTCOME_WORDS, action) && Object.hasOwn(ACTION_OUTCOME_WORDS[action], outcome) ? ACTION_OUTCOME_WORDS[action][outcome] : OUTCOME_WORDS[outcome]);
 export const STATUS_WHY = Object.freeze({
   unset: 'heal.enabled is not true in config.json',
-  killed: 'the kill switch is on (the heal-off file is there)',
+  killed: 'the kill switch is on (the heal-off file, or autonomy-off, is there)',
   catalog: 'the catalog was refused at start',
   ledger: "the heal ledger couldn't be read at start"
 });

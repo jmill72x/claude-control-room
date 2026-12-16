@@ -319,7 +319,7 @@ test('the kill switch: nothing read or marked, the alert stays red and pushes, a
   assert.deepEqual(env.launchctlPrint.calls, []);
   const v = env.runner.view();
   assert.equal(v.status, 'killed');
-  assert.deepEqual(v.held, [{ name: 'NAS mount', why: 'the kill switch is on (the heal-off file is there)' }]);
+  assert.deepEqual(v.held, [{ name: 'NAS mount', why: 'the kill switch is on (the heal-off file, or autonomy-off, is there)' }]);
   assert.equal(env.runner.quietOf(L, SINCE), null);
 });
 

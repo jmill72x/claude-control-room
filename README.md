@@ -4483,8 +4483,11 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   - `closed`: the line's item is no longer a due bundle with that owner and date. `why` is
     `done` (the item is in Done or gone from the board) or `changed`. Nothing more happens
     with it.
-  A `claimed` line whose item is still due on a later day gets one heads-up ("claimed on
-  an earlier day and is still due"), and the plain past-due heads-up comes back for it.
+  In `on`, a pass moves lines to `held` (`unclaimed`) and `closed` only once every gate
+  passes: a pass a gate stops writes nothing to the ledger (an ask still holds a stale
+  offer it names). A `claimed` line whose item is still due on a later day gets one
+  heads-up ("claimed on an earlier day and is still due"), and the plain past-due
+  heads-up comes back for it.
   A file that is there but can't be read as a list of such lines is never written over.
 - **The claim goes over the channel's socket, never TCP.** `POST /v1/bundle` on
   `channel.sock`, behind the holder's session token like every route there; the dashboard
@@ -4493,14 +4496,18 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   - `event`: the message id of a `bundle-due` line this channel session was sent;
   - `why`: with `hold` only, one of `gate`, `staged-branch`, `model`, `owner-mismatch`.
   Any other body is a 400 that never reaches the bundle module. Every answered ask is a
-  200 with one of two shapes: `{ "ok": true, "item", "owner", "redo" }` or `{ "ok": false,
-  "why" }`, where `why` is one of:
+  200 with one of three shapes:
+  - `{ "ok": true, "item", "owner", "redo" }`: the yes to a `claim` or a `redo`, and the
+    only answer a run may start on;
+  - `{ "ok": true, "held": true }`: the yes to a `hold`. It names no item and no owner,
+    so it can never be read as a start;
+  - `{ "ok": false, "why" }`, where `why` is one of:
 
   | `why` | Meaning |
   |---|---|
   | `stopped` | the mode is not `on`, or a kill file stops the bundle path |
   | `tripped` | the breaker is tripped |
-  | `unknown` | the id names no `bundle-due` event this session was sent (its seq is past what the session's streams have sent, or it is another kind of message) |
+  | `unknown` | the id names no `bundle-due` line that this channel session's streams wrote: a line a stream passed over unsent (a channel without the `events` capability, an event past its life) or that lay below the `after` a stream started from is unknown too, and so is any other kind of message. The server keeps the ids of the offer lines each session's streams wrote; a hello again from the holder, proven by its token, keeps them; a new channel starts with none, and a server restart empties them (they live in memory). A channel tool should forward a claim, hold or redo only for an id its own process received as a `bundle-due` line, and answer `unknown` itself otherwise |
   | `expired` | the offer is past its 30 minutes, or was held |
   | `claimed` | it was claimed already (and for a `redo`: the one redo was taken) |
   | `gates` | a gate fails now; they are read again at the claim (an offer made at 21:58 is not claimable at 22:10) |
@@ -4540,7 +4547,10 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   `bundle` (the breaker tripped, an owner mismatch, a stuck item, a claim no run followed,
   the cap two days running). In mode `on` the plain past-due heads-up for a bundle is
   left out only while an offer inside its 30 minutes, or a claim made that same day,
-  stands for it; never in soak.
+  stands for it; never in soak. The heads-ups do not wait on the gates: `bundle-soon` comes
+  while the board's write token is off or broken too, and `tripped` whatever else holds.
+  That is on purpose (Ultron's 12-16 L4): neither starts anything, and a marked item due
+  tomorrow is worth knowing about even when the token would hold its offer.
 - **On the page**, Heads up shows both rules as rows, and one line for the check itself:
   `Bundle check: soak (it records what it would offer and starts nothing)`, with `breaker
   tripped` and `stopped by <kill files>` when they apply. A stop shows that line even when
@@ -4557,8 +4567,10 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   `event` is `bundle-due` (never from a `summary` tag, and never from words in a tag's
   text), and the answer handed back as it came. `bundle-due` must be on the channel's
   list of event names, or the tag arrives as `unknown`. The tool must be denied to
-  subagents. A run starts only on `ok: true`, for the item and owner the answer names; an
-  owner in the answer that differs from the tag's is a `hold` with `owner-mismatch`.
+  subagents. A run starts only on the `ok: true` answer to a `claim` or a `redo`, for the
+  item and owner the answer names; a hold's answer (`held: true`) names neither and starts
+  nothing. An owner in the answer that differs from the tag's is a `hold` with
+  `owner-mismatch`.
 
 Tests: `server/test/bundle-due.test.mjs`, `bundle-ledger.test.mjs`,
 `bundle-events.test.mjs`, `bundle-socket.test.mjs`, `bundle-board.test.mjs`,
