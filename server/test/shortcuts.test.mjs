@@ -2888,7 +2888,7 @@ test('server.mjs: the Shortcut routes exist only when config says so, share the 
   assert.ok(block.length > 0);
   assert.match(block, /if \(shortcutSettings\.on\) \{/);
   const made = /shortcuts = createShortcutRoutes\(\{([^}]*)\}/.exec(block)?.[1] ?? '';
-  for (const part of ['keys: shortcutKeys', 'devices: chatDevices', 'store: chatStore', 'events,', 'socket: socketRouter', 'login: chatSettings.login', 'onEvent: chatEvents', 'killed: shortcutsOff', ', convertHeic ']) assert.ok(made.includes(part), part);
+  for (const part of ['keys: shortcutKeys', 'devices: chatDevices', 'store: chatStore', 'events: eventsFor.shortcuts,', 'socket: socketRouter', 'login: chatSettings.login', 'onEvent: chatEvents', 'killed: shortcutsOff', ', convertHeic ']) assert.ok(made.includes(part), part);
   // A shared HEIC photo is converted by this machine's sips, with the store's own cap,
   // unless config says refuse or sips is not there; and the start says which.
   assert.match(src, /import \{ createHeicConverter, SIPS \} from '\.\/lib\/heic-convert\.mjs';/);

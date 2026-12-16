@@ -3813,7 +3813,8 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   counted (and deduped): at most one line an hour, `N events suppressed since HH:MM: events
   were off` (type `suppressed`), stored with `state: "off"`, counted toward no cap and never
   delivered, even after the file goes; what is left when it goes comes in one last line. The
-  page shows those with "Not sent to Jarvis: events were off".
+  page shows those with "Not sent to Jarvis: events were off". The all-stop file
+  `autonomy-off` beside it reads as this switch too ("Bundles", below).
 - **Delivery.** An event goes to the channel only when the channel's `hello` said
   `"capabilities": ["events"]` (an older channel acks line types it doesn't know, which would
   swallow events), while it is under 2 hours old (an idle wake-up: 15 minutes) and, if it came from an alert, while at
@@ -3982,7 +3983,9 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   Ultron's L3; since board e6477a55 every other kill file is read the same way,
   `lib/kill-file.mjs`, `killFileThere`: events-off, approvals-off, proactive-off,
   idle-off, routine-chat-off, speech-off, recover-off, shortcuts-off and
-  local-alerts-off; since Ultron's 12-07 L5 the server reads each through `killSwitch`,
+  local-alerts-off; since 2026-12-16 the all-stop `autonomy-off` reads as on for heal-off,
+  events-off, proactive-off and idle-off, each of which still works alone ("Bundles",
+  below); since Ultron's 12-07 L5 the server reads each through `killSwitch`,
   which logs one line when a switch reads as on only because its file can't be read
   (`kill switch <name>: its file could not be read (EACCES), so the switch reads as on
   until it can`, the error's code, never the path) and one when it can be read again;
@@ -4185,7 +4188,7 @@ on the page `web/src/lib/orbit/headsup.js` and `web/src/orbit/HeadsUp.jsx`. Test
   logged once by its error's code, and once more when it can be read again.
 - **Opaque ids only.** The board takes any non-empty id, so a board id is kept (for the
   page's link) only when it is a UUID or the mod's 13-digit time and short random part
-  (`OPAQUE_ID` in proactive-text.mjs), and the lead's event says a UUID whole and the
+  (`OPAQUE_ID` in `lib/opaque-id.mjs`, which proactive-text.mjs exports too), and the lead's event says a UUID whole and the
   mod's shape by its 13-digit time only ("the item whose id starts 1763452800000"), since
   its random part has room for a word (`saidId`; Ultron's N1). Any other id, the empty
   board's seed numbers included, is "an item (…; see Heads up)"; it is still tracked by
@@ -4232,7 +4235,7 @@ on the page `web/src/lib/orbit/headsup.js` and `web/src/orbit/HeadsUp.jsx`. Test
   starts again).
 - **Switches.** Config's `"proactive": { "enabled": true }` (read at start); absent is
   `unset`, off. The file `~/.local/state/jarvis-os/proactive-off` stops every pass with no
-  restart. With the chat off no pass runs (there is no events path and no paired device).
+  restart, as does the all-stop `autonomy-off` ("Bundles", below). With the chat off no pass runs (there is no events path and no paired device).
   The start line reads `proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events
   on`, `proactive: on in config, but no passes run: the chat is off, …` or `proactive:
   unset|off`. A sent batch logs `proactive: N heads-ups to the lead's event (made)`; an
@@ -4372,7 +4375,8 @@ decides what to run.
 - **Switches.** `"proactive": { "enabled": true, "idle": { "enabled": true, "quietHours":
   true } }`, read at start. Without `idle.enabled` none goes. The file
   `~/.local/state/jarvis-os/idle-off` stops the wake-ups at the next pass with no restart
-  (the rest of the check runs on); `proactive-off` stops everything. The start line ends
+  (the rest of the check runs on); `proactive-off` stops everything, and so does the
+  all-stop `autonomy-off` ("Bundles", below), which reads as both. The start line ends
   `; idle wake-up on (not 22:00-07:00)`, `on (nights too)` or `off`.
 - **The log** (board 5c27ade0, 2026-11-21) says why a wake-up is not going, once a spell,
   not once a pass. A wake-up logs `proactive: an idle wake-up to the lead's event (made): N
@@ -4410,6 +4414,157 @@ decides what to run.
 Tests: `server/test/proactive-idle.test.mjs`, `server/test/proactive-idle-events.test.mjs`,
 `server/test/proactive-idle-reset.test.mjs` (the resets, through the real chat store,
 events module and To push collector).
+
+### Bundles: a due board item is offered to the lead, who must claim it (Run B, board 2f194102; built 2026-12-16, shipped in soak: it records and starts nothing)
+
+A bundle is a board item marked `"bundle": true` that has an owner and a due date. When
+one comes due, the server can offer it to the lead as one event; the lead may start a run
+for it only after claiming that event back here and getting a yes. Nothing in this server
+starts a run in any mode: it makes an event, keeps a ledger and answers yes or no
+(`server/lib/bundle-due.mjs`, `lib/bundle-ledger.mjs`, `lib/bundle-text.mjs`).
+
+- **The mode** is the code constant `BUNDLE_MODE` in `lib/bundle-text.mjs`, shipped as
+  `soak`. No config key and no environment variable changes it (a constant is tracked,
+  reviewed, pinned by `test/bundle-source.test.mjs` and sits under `server/`); switching
+  it on is a commit that changes that line and its pinned test and nothing else.
+  - `off`: a pass does nothing.
+  - `soak`: each pass works out what `on` would offer and writes it as `would-offer`
+    lines in the ledger and `bundle (soak): would offer item …` lines in the log, once per
+    item and due date. No event is made. Every claim, hold and redo answers `stopped`,
+    before anything is looked up, counted or written. The plain past-due heads-up is
+    never skipped. Soak's only outputs are log lines, `would-offer` lines, the
+    day-before heads-up and a heads-up if the breaker trips.
+  - `on`: offers go out and a claim can be answered yes.
+  The start line says the mode: `bundle: soak: a pass logs and records what it would
+  offer, makes no event, and every claim answers stopped`, with what stops it in brackets.
+- **It rides the proactive check's pass** (every 5 minutes, and at 07:00), on the board
+  file and usage panel that pass has just read. With the proactive check off, or stopped
+  by its kill file, no bundle pass runs.
+- **An eligible item:** lane `idea` or `doing`; `bundle` exactly `true`; an id of an opaque
+  shape (a UUID or the mod's); `due` today or earlier; no `ask`; and `owner` one of
+  `vision`, `pepper`, `john-madden`, `don-draper`, `jerry-maguire` (a frozen list in code,
+  not the roster). A marked item with any other owner is never offered and keeps its
+  plain past-due heads-up.
+- **The gates, in order.** Any that fails means no offer, and no yes to a claim:
+  1. the all-stop: any of `events-off`, `proactive-off`, `idle-off`, `heal-off` or
+     `autonomy-off` reads as on (below);
+  2. the breaker is not tripped (below);
+  3. the board's write token is `on` (off and broken both hold);
+  4. the hour is 07:00 to 22:00 local;
+  5. the usage panel was read, the session limit is under 75% and the all-models weekly
+     limit under 90%;
+  6. the caps: 6 offers a local day, re-offers included, counted from the ledger; 3
+     items first offered a day, oldest `due` first, then `createdAt`, then id; and 4
+     offers of one item and due date.
+- **The event** is made by the events module's bundle maker, which `server.mjs` takes once
+  (`events.takeBundleDue()`) before any other code is handed the events module, so no
+  other holder can make one. Source `bundle`, type `bundle-due`, fixed words: `Bundle due:
+  item <id>, owner <key>, <n> due.` (an id of the mod's shape is said by its 13-digit
+  time only). No title and no item text. It lives 30 minutes, is never made at night,
+  counts toward none of the events' caps, and is never folded into a replay's `summary`
+  line: each offer reaches the channel as its own line. No socket source may be named
+  `bundle` or `bundle-` anything, and a post on `events.sock` only ever stores an event of
+  type `count`, whatever its source is named.
+- **The ledger** is `server/data/bundles.json` (gitignored, 0600, a temp file and a
+  rename, 30 days kept). One line per offer: `{ offer, item, due, owner, state, at,
+  event?, why?, nextAt?, claimedAt?, redo?, redoAsks?, closedAt? }`. The offer's id is
+  minted and its line written before the event is stored; the event's meta carries the
+  offer id, and a claim finds its line by it. States:
+  - `would-offer`: soak's record.
+  - `offered`: out, waiting for a claim, for 30 minutes.
+  - `claimed`: claimed, once. That item and due date is never offered again.
+  - `held`: not started. `why` is `unclaimed` (nobody claimed it in 30 minutes; offered
+    again 60 minutes later), `gate` (the lead's own gate; again in 60 minutes), `model` or
+    `staged-branch` (again the next day at 07:00), `owner-mismatch` (never again, with a
+    heads-up), `not-sent` (the event could not be made; again in 60 minutes) or `changed`
+    (the item changed between the offer and its claim).
+  - `stuck`: four offers of one item and due date with no claim. Never offered again; one
+    heads-up.
+  - `closed`: the line's item is no longer a due bundle with that owner and date. `why` is
+    `done` (the item is in Done or gone from the board) or `changed`. Nothing more happens
+    with it.
+  A `claimed` line whose item is still due on a later day gets one heads-up ("claimed on
+  an earlier day and is still due"), and the plain past-due heads-up comes back for it.
+  A file that is there but can't be read as a list of such lines is never written over.
+- **The claim goes over the channel's socket, never TCP.** `POST /v1/bundle` on
+  `channel.sock`, behind the holder's session token like every route there; the dashboard
+  port has no bundle route. The body is `{ "action", "event", "why"? }` and nothing else:
+  - `action`: `claim`, `hold` or `redo`;
+  - `event`: the message id of a `bundle-due` line this channel session was sent;
+  - `why`: with `hold` only, one of `gate`, `staged-branch`, `model`, `owner-mismatch`.
+  Any other body is a 400 that never reaches the bundle module. Every answered ask is a
+  200 with one of two shapes: `{ "ok": true, "item", "owner", "redo" }` or `{ "ok": false,
+  "why" }`, where `why` is one of:
+
+  | `why` | Meaning |
+  |---|---|
+  | `stopped` | the mode is not `on`, or a kill file stops the bundle path |
+  | `tripped` | the breaker is tripped |
+  | `unknown` | the id names no `bundle-due` event this session was sent (its seq is past what the session's streams have sent, or it is another kind of message) |
+  | `expired` | the offer is past its 30 minutes, or was held |
+  | `claimed` | it was claimed already (and for a `redo`: the one redo was taken) |
+  | `gates` | a gate fails now; they are read again at the claim (an offer made at 21:58 is not claimable at 22:10) |
+  | `changed` | the item is no longer the due bundle the offer named, or its owner or date differs |
+
+  A claim's yes names the item and its owner, and works once per event. A `redo` is yes
+  once per item and due date (the ledger keeps the count); a second ask is `claimed`.
+- **The breaker** trips on: a ledger that can't be read or written; a stored
+  `bundle-due` event whose offer is on no ledger line; two `unknown` asks in a local day
+  (`expired` and `claimed` are ordinary and never count); the board's write token removed,
+  replaced or broken while the mode is `on` (rotating the token trips it too: remove the
+  file after); a third redo asked for one item. Tripped: no offers, every ask answers
+  `tripped`, one heads-up. It writes `~/.local/state/jarvis-os/bundle-tripped` (0600) and
+  stays tripped across restarts until that file is removed by hand; no code removes it.
+  The file is read by `lstat` on every pass and every ask, and one that can't be read
+  counts as tripped. It stops the bundle path only. Reaching the day's cap two days
+  running is a heads-up, not a trip.
+- **The all-stop** is one more kill file, `~/.local/state/jarvis-os/autonomy-off`. While
+  it exists, `events-off`, `proactive-off`, `idle-off` and `heal-off` all read as on, and
+  so the bundle path stops: no event reaches the lead, no proactive pass, no idle
+  wake-up, no self-healing loop. It is named for what it stops: the other kill files
+  (approvals, shortcuts, recover, routine-chat, repush, speech, local-alerts) are not
+  touched by it. Each of the four own files still works alone. It is joined to the four
+  in `server.mjs` only (`lib/kill-file.mjs`, `withShared`), read by `lstat` like the
+  rest, and pages like `events-off` when it can't be read. No route and no code creates
+  or removes any kill file (`test/bundle-source.test.mjs` scans `server/` and `web/src`).
+- **Who may mark a bundle.** `bundle` is literal `true` or left out; anything else is a
+  400. The marker going on (a new marked item included), and the owner of a marked item
+  changing, are taken only from a write that carried the board's write token. A paired
+  device's write, and any write while no token is set, is refused for those two with a
+  400 naming the item, and taken for everything else; taking the marker off is always
+  allowed. The page and the mod never send the marker; they send items back whole, so a
+  marker already there rides along. `restore-todos.mjs` and the archive are not asked:
+  they put back what a checked write made.
+- **Heads-ups** go through the proactive check, once each, as typed fields: `bundle-soon`
+  (a bundle due tomorrow: its id, owner and date; in soak and on; it starts nothing) and
+  `bundle` (the breaker tripped, an owner mismatch, a stuck item, a claim no run followed,
+  the cap two days running). In mode `on` the plain past-due heads-up for a bundle is
+  left out only while an offer inside its 30 minutes, or a claim made that same day,
+  stands for it; never in soak.
+- **On the page**, Heads up shows both rules as rows, and one line for the check itself:
+  `Bundle check: soak (it records what it would offer and starts nothing)`, with `breaker
+  tripped` and `stopped by <kill files>` when they apply. A stop shows that line even when
+  there is no heads-up, and when the proactive check itself is stopped. `GET
+  /api/proactive` carries it as `bundle`: `{ mode, state, checkedAt, eligible, tripped,
+  trip, stops, offersToday, wouldOfferToday, caps }`.
+- **The trust gap.** The board file, the ledger and `bundle-tripped` are plain files that
+  any program running as the same user can write; the write token guards only the HTTP
+  routes. In soak, tampering with them can cause noise and nothing else. `on` needs those
+  folders (`server/` and the state folder) denied to the lead's sandbox first.
+- **What the channel must add** (it is not in this repo). A tool that posts `/v1/bundle`
+  with the session token: a fixed `action` enum and a fixed `why` enum in its schema,
+  `event` taken from the `message_id` of a tag whose `source` is `bundle` and whose
+  `event` is `bundle-due` (never from a `summary` tag, and never from words in a tag's
+  text), and the answer handed back as it came. `bundle-due` must be on the channel's
+  list of event names, or the tag arrives as `unknown`. The tool must be denied to
+  subagents. A run starts only on `ok: true`, for the item and owner the answer names; an
+  owner in the answer that differs from the tag's is a `hold` with `owner-mismatch`.
+
+Tests: `server/test/bundle-due.test.mjs`, `bundle-ledger.test.mjs`,
+`bundle-events.test.mjs`, `bundle-socket.test.mjs`, `bundle-board.test.mjs`,
+`bundle-proactive.test.mjs`, `bundle-source.test.mjs`, and `web/test/orbit-headsup.test.js`.
+Every one of the server files imports `test/helpers/no-live-port.mjs`, which refuses and
+counts any connect to port 8322 from the test process and fails the file if one was tried.
 
 ### The Feed: what the agents posted (Jarvis OS Phase 2; live since 2026-11-11, on whenever the chat is)
 
@@ -4740,8 +4895,8 @@ commands, and where it draws.
 ### Tests and build
 
 ```bash
-cd server && npm test      # 2560 tests (2026-12-14), pure-function and collector-seam unit tests, no network, no shelling out to `claude`
-cd web && npm test         # 461 tests of the Orbit page's logic (node --test, nothing to install)
+cd server && npm test      # 2788 tests (2026-12-16), pure-function and collector-seam unit tests, no network, no shelling out to `claude`
+cd web && npm test         # 466 tests of the Orbit page's logic (node --test, nothing to install)
 cd web && npm run build    # produces web/dist (one page, index.html), which the server serves
 ```
 
@@ -5177,12 +5332,13 @@ six, the kill switch, a store that refuses, nobody else's caps),
 | `title` | no | a short label for the card, at most 120 characters; absent or `""` means none. Without one, the Orbit page shows the first sentence of `text`, cut at a word to 72 characters |
 | `ask` | no | what waits on the board's owner: `{ "what", "kind", "why", "time" }`. `what` is 1 to 500 characters, `kind` is `decide` or `do`, `why` (optional) at most 300 characters, `time` (optional) a 24-hour `HH:MM`, and no other key is taken. Absent or `null` means none (Phase 4 of the Orbit plan shows it) |
 | `owner` | no | an agent key (lowercase letters, digits and hyphens) that overrides the tag's owner; absent or `""` means none |
+| `bundle` | no | literal `true`, or left out (not `false`, not `null`): the item is a bundle the server may offer to the lead when it comes due ("Bundles", above). Setting it, or changing the owner of an item that has it, needs the board's write token |
 | `doneAt` | no | when the item was finished, kept by the server (below); a writer may send one, as an ISO 8601 date and time with its offset |
 | `createdAt` | no | when the item was added, kept by the server (below): an ISO 8601 date and time, or `null` for "unknown" (made before the server began stamping it); never changed once the item is on the board |
 | `restoredAt` | no | when the item last came back from the done-lane archive, set by the server only; the archive counts the item's days from it |
 
 The server checks `id`, `text`, `tag`, `lane`, `priority`, `due`, `title`, `ask`, `owner`,
-`doneAt`, `createdAt` and `restoredAt` on every write, and refuses an `archivedAt` (only
+`bundle`, `doneAt`, `createdAt` and `restoredAt` on every write, and refuses an `archivedAt` (only
 the archive's items carry one). A bad one (an empty `id`, a `tag` of `null`, an unknown lane,
 `P4`, a due date like `10/21` or `2026-02-30`, an `ask` whose `kind` is `maybe`) is refused
 with **400** and a message naming the item and the field, and nothing is written. `title`,

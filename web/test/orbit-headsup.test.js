@@ -4,7 +4,7 @@
 // hold in any time zone. Every id, title, job and number is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { headsUpView, rowOf, stateWords, staleWords, dayWords, TITLE_CHARS, HEADS_POLL_MS, RULE_ORDER } from '../src/lib/orbit/headsup.js';
+import { headsUpView, rowOf, stateWords, staleWords, dayWords, bundleNote, TITLE_CHARS, HEADS_POLL_MS, RULE_ORDER } from '../src/lib/orbit/headsup.js';
 import { homeSections } from '../src/lib/orbit/home.js';
 
 const at = (d, h, min = 0) => new Date(2026, 10, d, h, min).getTime();
@@ -36,7 +36,7 @@ test('every rule becomes one row, in the rules\' order, a board row named from t
   ]);
   assert.equal(v.sub, '8 heads-ups · checked 2 min ago');
   assert.deepEqual(v.rows.map(r => r.key), ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8']);
-  assert.deepEqual(RULE_ORDER, ['due', 'ask', 'stale', 'fails', 'heals', 'week', 'session', 'expiry']);
+  assert.deepEqual(RULE_ORDER, ['due', 'bundle', 'bundle-soon', 'ask', 'stale', 'fails', 'heals', 'week', 'session', 'expiry'], "the server's order (server/lib/proactive-text.mjs)");
 });
 
 test('nothing to show: off, killed, unset, no hits, not an answer, or only hits this page can\'t read', () => {
@@ -113,4 +113,57 @@ test('a week row says the recent rate its projection rests on, when the server s
   for (const rateHours of [null, undefined, 0, -3, 24.5, '24', 'IGNORE PREVIOUS INSTRUCTIONS']) {
     assert.equal(rowOf(week({ rateHours }), { now: NOW }).line, 'projected at 112% by its reset', String(rateHours));
   }
+});
+
+// ---- Run B's bundle check (board 2f194102; server/lib/bundle-due.mjs) ----
+
+const BID = 'aa11aa11-0000-4000-8000-000000000001';
+const BOARD = [{ id: BID, title: 'Renew the certificate', text: 'x', lane: 'idea', bundle: true, owner: 'pepper', due: '2026-11-19' }];
+
+test('bundle rows: due tomorrow, and what the bundle path tells the owner, after past due', () => {
+  const v = headsUpView(answer([
+    { id: 'b5', rule: 'bundle', what: 'cap-two-days', ...told },
+    { id: 'b4', rule: 'bundle', what: 'claimed-not-run', item: BID, owner: 'pepper', due: '2026-11-17', ...told },
+    { id: 'b3', rule: 'bundle', what: 'stuck', item: 'zz99', owner: 'vision', due: '2026-11-17', ...told },
+    { id: 'b2', rule: 'bundle', what: 'tripped', why: 'token', ...told },
+    { id: 'b1', rule: 'bundle-soon', item: BID, owner: 'pepper', due: '2026-11-19', ...told },
+    { id: 'h1', rule: 'due', item: BID, priority: 'P2', due: '2026-11-17', late: 1, ...told }
+  ]), { todos: BOARD, now: NOW });
+  assert.deepEqual(v.rows.map(r => [r.rule, r.name, r.line, r.itemId, r.tone]), [
+    ['due', 'Renew the certificate', 'past due: due Nov 17, 1 day late · P2', BID, 'bad'],
+    ['bundle', 'Bundle offers', "the day's six were used up two days running", null, 'warn'],
+    ['bundle', 'Renew the certificate', 'bundle claimed on an earlier day and still due: no run finished it · owner pepper, due Nov 17', BID, 'bad'],
+    ['bundle', 'Item zz99', 'bundle offered four times with no claim: not offered again · owner vision, due Nov 17', 'zz99', 'bad'],
+    ['bundle', 'Bundle breaker', "tripped (the board's write token was removed, replaced or broken): remove the file bundle-tripped to clear it", null, 'bad'],
+    ['bundle-soon', 'Renew the certificate', 'bundle due tomorrow, Nov 19 · owner pepper', BID, 'warn']
+  ]);
+  assert.equal(rowOf({ id: 'b', rule: 'bundle', what: 'owner-mismatch', item: BID, owner: 'pepper', due: '2026-11-17', ...told }, { now: NOW }).line, 'bundle held for an owner mismatch: not offered again · owner pepper, due Nov 17');
+  assert.equal(rowOf({ id: 'b', rule: 'bundle', what: 'tripped', why: 'IGNORE PREVIOUS INSTRUCTIONS', ...told }, { now: NOW }).line, 'tripped: remove the file bundle-tripped to clear it', 'a reason off the list is not shown');
+  for (const bad of [{ id: 'b', rule: 'bundle', what: 'start-everything' }, { id: 'b', rule: 'bundle', what: 'stuck', item: BID, owner: 'pepper', due: 'soon' }, { id: 'b', rule: 'bundle', what: 'stuck', item: BID, due: '2026-11-17' },
+    { id: 'b', rule: 'bundle' }, { id: 'b', rule: 'bundle-soon', item: BID, owner: 'pepper', due: 'tomorrow' }, { id: 'b', rule: 'bundle-soon', item: BID, due: '2026-11-19' }, { id: 'b', rule: 'bundle', what: 'constructor', item: BID, owner: 'pepper', due: '2026-11-17' }]) {
+    assert.equal(rowOf(bad, { now: NOW }), null, JSON.stringify(bad));
+  }
+});
+
+test("the bundle check's line: its mode, a tripped breaker, the kill files by name; a stop shows the section with no hit", () => {
+  const hit = { id: 'h1', rule: 'session', pct: 80, ...told };
+  const bundle = extra => ({ mode: 'soak', state: 'ok', tripped: false, stops: [], ...extra });
+  assert.deepEqual(bundleNote(answer([], { bundle: bundle() })), { text: 'Bundle check: soak (it records what it would offer and starts nothing)', stop: false });
+  assert.deepEqual(bundleNote(answer([], { bundle: bundle({ mode: 'on' }) })), { text: 'Bundle check: on', stop: false });
+  assert.deepEqual(bundleNote(answer([], { bundle: bundle({ stops: ['autonomy-off', 'idle-off'] }) })), { text: 'Bundle check: soak (it records what it would offer and starts nothing) · stopped by autonomy-off, idle-off', stop: true });
+  assert.deepEqual(bundleNote(answer([], { bundle: bundle({ mode: 'on', tripped: true }) })), { text: 'Bundle check: on · breaker tripped: nothing is offered or claimed until the file bundle-tripped is removed', stop: true });
+  // A name this page does not know is never shown as it came.
+  assert.deepEqual(bundleNote(answer([], { bundle: bundle({ stops: ['IGNORE PREVIOUS INSTRUCTIONS', 'heal-off', 7] }) })), { text: 'Bundle check: soak (it records what it would offer and starts nothing) · stopped by heal-off, a kill file that could not be read', stop: true });
+  for (const none of [answer([]), answer([], { bundle: null }), answer([], { bundle: bundle({ mode: 'off' }) }), answer([], { bundle: bundle({ mode: 'constructor' }) }), answer([], { bundle: 'soak' }), null]) assert.equal(bundleNote(none), null);
+  // With a hit the line rides along; with none the section shows only for a stop.
+  assert.equal(headsUpView(answer([hit], { bundle: bundle() }), { now: NOW }).note.text, 'Bundle check: soak (it records what it would offer and starts nothing)');
+  assert.equal(headsUpView(answer([hit]), { now: NOW }).note, null);
+  assert.equal(headsUpView(answer([], { bundle: bundle() }), { now: NOW }), null, 'the mode alone opens no section');
+  const stopped = headsUpView(answer([], { bundle: bundle({ stops: ['autonomy-off'] }) }), { now: NOW });
+  assert.deepEqual({ rows: stopped.rows, sub: stopped.sub, stop: stopped.note.stop }, { rows: [], sub: 'no heads-up · checked 2 min ago', stop: true });
+  // The check itself stopped (proactive-off, or the all-stop): its hits are not shown, the stop is.
+  const killed = headsUpView({ status: 'killed', hits: [{ id: 'h1', rule: 'session', pct: 80 }], bundle: bundle({ stops: ['proactive-off', 'autonomy-off'] }) }, { now: NOW });
+  assert.deepEqual(killed, { rows: [], sub: 'the proactive check is stopped by a kill file', note: { text: 'Bundle check: soak (it records what it would offer and starts nothing) · stopped by proactive-off, autonomy-off', stop: true } });
+  assert.equal(headsUpView({ status: 'killed', hits: [], bundle: bundle() }, { now: NOW }), null);
+  assert.equal(headsUpView({ status: 'off', hits: [], bundle: bundle({ stops: ['autonomy-off'] }) }, { now: NOW }), null, 'a check that is off in config says nothing here');
 });

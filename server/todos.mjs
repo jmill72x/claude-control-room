@@ -68,6 +68,10 @@ function checkFields(t) {
   if (!none(t.owner) && (typeof t.owner !== 'string' || !AGENT_KEY.test(t.owner))) {
     throw bad('owner must be an agent key (lowercase letters, digits and hyphens), or empty for none');
   }
+  // The bundle marker (Run B, board 2f194102; Ultron's 12-16 ruling 4): literal true, or
+  // left out. Anything else is refused (false, null, "true", 1), so "is it marked" has one
+  // answer everywhere. Who may set it: markerRefusal, below.
+  if (t.bundle !== undefined && t.bundle !== true) throw bad('bundle must be true, or left out');
   if (!none(t.doneAt) && !isInstant(t.doneAt)) {
     throw bad(`doneAt must be an ISO 8601 date and time, such as 2026-10-21T13:05:00.000Z (got ${JSON.stringify(t.doneAt)})`);
   }
@@ -93,6 +97,32 @@ function checkFields(t) {
   if (typeof ask.why === 'string' && UNSAFE_CHARS.test(ask.why)) throw bad(`ask.why ${UNSAFE_SAYS}`);
   if (!ASK_KINDS.has(ask.kind)) throw bad('ask.kind must be "decide" or "do"');
   if (!none(ask.time) && !(typeof ask.time === 'string' && HHMM.test(ask.time))) throw bad('ask.time must be a 24-hour HH:MM time, or empty for none');
+}
+
+// Who may mark a bundle (Run B, board 2f194102; Ultron's 12-16 M5). A marked item with
+// an owner and a due date is what the bundle check offers to the lead, so two changes
+// are taken only from a write that carried the board's write token (`by: 'token'`,
+// lib/board-token.mjs): the marker going on (absent to true, a new marked item
+// included), and the owner of a marked item changing. A paired device's write, or one
+// while no token is set (`device`, `open`, or no word at all), is refused for those two
+// and taken for everything else; taking the marker off is always allowed (it only
+// stops things). `previous` is the board the write replaces. The words for the
+// refusal, or null.
+export const MARKER_WRITER = 'token';
+export function markerRefusal(todos, previous, by) {
+  if (by === MARKER_WRITER) return null;
+  const before = new Map();
+  for (const t of Array.isArray(previous) ? previous : []) {
+    if (t && typeof t === 'object' && !Array.isArray(t)) before.set(t.id, t);
+  }
+  const ownerOf = t => (none(t?.owner) ? null : t.owner);
+  for (const t of Array.isArray(todos) ? todos : []) {
+    if (!t || typeof t !== 'object' || t.bundle !== true) continue;
+    const was = before.get(t.id);
+    if (was?.bundle !== true) return `item ${JSON.stringify(t.id)}: bundle can be set only by a write that carries the board's write token`;
+    if (ownerOf(was) !== ownerOf(t)) return `item ${JSON.stringify(t.id)}: the owner of a bundle item can be changed only by a write that carries the board's write token`;
+  }
+  return null;
 }
 
 // When each item was finished, kept by the server: the writers never have to.
@@ -646,9 +676,16 @@ export function createTodoStore(path, {
   //              written. Without it, such a write is refused (ArchiveError ARCHIVED):
   //              it can only come from a copy of the board read before the move.
   //   restoring  an item new to the board with no createdAt gets null, not now.
-  const writeUnlocked = async (todos, { reclaim = false, restoring = false } = {}) => {
+  //   markerBy   set by save() only: who the write is by (lib/board-token.mjs's `by`),
+  //              for markerRefusal. The other writers (restore-todos.mjs, the archive)
+  //              pass none and are not checked: they put back what a checked write made.
+  const writeUnlocked = async (todos, { reclaim = false, restoring = false, markerBy } = {}) => {
     validate(todos);
     const previous = await readPrevious();
+    if (markerBy !== undefined) {
+      const refused = markerRefusal(todos, previous, markerBy.by);
+      if (refused) throw new InvalidBoardError(refused);
+    }
     const now = Date.now();
     // Only ids the board doesn't hold can be coming back from the archive, so the
     // archive is read only for a write that adds something. One that can't be read
@@ -863,14 +900,17 @@ export function createTodoStore(path, {
     // still at that revision; otherwise StaleRevisionError, and nothing is
     // written. Without it, this is a plain write: that is how curl, Jarvis's
     // GET-modify-PUT and the Claude Code mod write, and they keep working.
-    async save(todos, { ifMatch = null } = {}) {
+    // `by` is who the write is by, as the board token's check said (`token`, `device`,
+    // `open`; null when the caller has no check): the bundle marker's rule reads it
+    // (markerRefusal).
+    async save(todos, { ifMatch = null, by = null } = {}) {
       return serial(async () => {
         if (ifMatch !== null) {
           const wanted = Array.isArray(ifMatch) ? ifMatch : [ifMatch];
           const current = await currentRevision();
           if (!wanted.includes(current)) throw new StaleRevisionError(wanted[0], current);
         }
-        return writeUnlocked(todos);
+        return writeUnlocked(todos, { markerBy: { by } });
       });
     },
 

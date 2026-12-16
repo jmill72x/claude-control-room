@@ -655,7 +655,8 @@ test('the view: typed fields, a key only as its hash, in the rules\' order, and 
   assert.equal(v.checkedAt, T0);
   assert.equal(v.every, 5 * MIN);
   assert.deepEqual(v.delivery, { at: T0, count: 3, status: 'made' });
-  assert.deepEqual(v.sources, { board: 'ok', jobs: 'ok', heals: 'ok', usage: 'not current', keys: 'ok' });
+  assert.deepEqual(v.sources, { board: 'ok', jobs: 'ok', heals: 'ok', usage: 'not current', keys: 'ok', bundles: 'none' });
+  assert.equal(v.bundle, null, 'no bundle check was given');
 });
 
 test('a key\'s hit is forgotten once the keys are gone (shortcuts off)', async () => {

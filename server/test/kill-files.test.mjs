@@ -397,7 +397,10 @@ test('server.mjs reads every kill file through killSwitch, and existsSync only f
   assert.doesNotMatch(src, /killFileThere/);
   for (const [path, fn, name] of [['routineOffPath', 'routineOff', "'routine-chat-off'"], ['speechOffPath', 'speechOff', "'speech-off'"], ['recoverOffPath', 'recoverOff', 'RECOVER_KILL_FILE'], ['shortcutsOffPath', 'shortcutsOff', "'shortcuts-off'"], ['proactiveOffPath', 'proactiveOff', "'proactive-off'"], ['idleOffPath', 'idleOff', "'idle-off'"], ['healOffPath', 'healOff', "'heal-off'"], ['eventsOffPath', 'eventsOff', "'events-off'"]]) {
     const uses = [...src.matchAll(new RegExp(`[^\\n]*\\b${path}\\b[^\\n]*`, 'g'))].map(m => m[0].trim()).filter(l => !l.startsWith(`const ${path} = `));
-    const own = uses.filter(l => l.startsWith(`const ${fn} = killSwitch(${path}, { name: ${name}`));
+    // Four of them are joined with the autonomy all-stop (Run B; withShared, below).
+    const shared = ['proactiveOff', 'idleOff', 'healOff', 'eventsOff'].includes(fn);
+    const own = uses.filter(l => l.startsWith(shared ? `const ${fn} = withShared(killSwitch(${path}, { name: ${name}` : `const ${fn} = killSwitch(${path}, { name: ${name}`));
+    if (shared) assert.ok(own.every(l => l.endsWith('), autonomyOff);')), `${path}: joined with autonomy-off`);
     assert.equal(own.length, 1, `${path}: one killSwitch, named ${name}`);
     // events-off's path also goes to the events module, for its own default (no read there).
     const rest = uses.filter(l => !own.includes(l));
@@ -415,10 +418,17 @@ test('server.mjs reads every kill file through killSwitch, and existsSync only f
   assert.ok(/createRestartLoop\(\{\s*settings: healSettings,\s*ledger: healLedger,\s*status: \(\) => heal\.status\(\),\s*killed: healOff\.read,/.test(src), 'loop 3 is given healOff.read');
   assert.equal([...src.matchAll(/killed: healOff\b/g)].length, 2, 'the runner and loop 3, nothing else');
   assert.match(src, /killed: \(\) => \(localAlertsOff \?\?= killSwitch\(join\(stateDir, LOCAL_ALERTS_KILL_FILE\), \{ name: LOCAL_ALERTS_KILL_FILE, onError: pageSwitch\(/);
-  assert.match(src, /const eventsOff = killSwitch\(eventsOffPath, \{ name: 'events-off', onError: pageSwitch\(/);
+  assert.match(src, /const eventsOff = withShared\(killSwitch\(eventsOffPath, \{ name: 'events-off', onError: pageSwitch\(/);
   assert.match(src, /killPath: join\(stateDir, 'approvals-off'\), exists: killSwitch\(join\(stateDir, 'approvals-off'\), \{ name: 'approvals-off' \}\),/);
   // The page goes through sendAlert at high priority with its own ntfy title.
   assert.match(src, /const pageSwitch = what => async \(name, code\) => sendAlert\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: unreadableSwitchPage\(name, code, what\), ntfyTitle: NTFY\.killSwitch, priority: 'high' \}\);/);
-  // Only the two alert switches page.
+  // Only the two alert switches page, and the autonomy all-stop (it stops events too): its
+  // switch is made before the pager exists, so it pages through `autonomyPage` once set.
   assert.equal([...src.matchAll(/onError: pageSwitch\(/g)].length, 2);
+  assert.match(src, /const autonomyOff = killSwitch\(join\(homedir\(\), '\.local', 'state', 'jarvis-os', AUTONOMY_KILL_FILE\), \{ name: AUTONOMY_KILL_FILE, onError: \(name, code\) => \(autonomyPage \? autonomyPage\(name, code\) : false\) \}\);/);
+  assert.match(src, /\nautonomyPage = pageSwitch\('/);
+  // The all-stop is joined to exactly the four autonomy switches, here and nowhere else
+  // (Ultron's 12-16 ruling 2), and no other code under lib/ reads its file.
+  assert.equal([...src.matchAll(/withShared\(killSwitch\(/g)].length, 4);
+  assert.equal([...src.matchAll(/, autonomyOff\);/g)].length, 4);
 });

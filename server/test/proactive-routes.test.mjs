@@ -97,7 +97,9 @@ test('server.mjs: the board is read from its file, never through the board store
   assert.match(made, /events: \(\) => events,/);
   assert.match(made, /killed: proactiveOff,/);
   assert.match(made, /idleKilled: idleOff,/);
-  assert.match(src, /const proactiveOff = killSwitch\(proactiveOffPath, \{ name: 'proactive-off' \}\);\nconst idleOff = killSwitch\(idleOffPath, \{ name: 'idle-off' \}\);/);
+  assert.match(src, /const proactiveOff = withShared\(killSwitch\(proactiveOffPath, \{ name: 'proactive-off' \}\), autonomyOff\);\nconst idleOff = withShared\(killSwitch\(idleOffPath, \{ name: 'idle-off' \}\), autonomyOff\);/);
+  // Run B's bundle check rides the pass (lib/bundle-due.mjs).
+  assert.match(made, /\n {2}bundle: bundles,\n/);
   assert.match(src, /const idleOffPath = join\(stateDir, 'idle-off'\);/);
   assert.match(made, /store: proactiveStore,/);
   // Only the lead's own runs answer an idle wake-up (board 6221fa3c): his roster name.

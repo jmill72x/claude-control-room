@@ -527,10 +527,12 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
   };
   // How many refused writes are waiting on their bodies now (REFUSED_DRAINS_MAX at most).
   let draining = 0;
+  // Answers who the write is by (`token`, `device` or `open`; null with no check), for
+  // the one rule that reads it: the bundle marker's (todos.mjs, markerRefusal).
   const guardBoardWrite = async (req, path, { error = null } = {}) => {
-    if (!boardAuth) return;
+    if (!boardAuth) return null;
     const verdict = await boardAuth.check(req);
-    if (verdict.ok) return;
+    if (verdict.ok) return typeof verdict.by === 'string' ? verdict.by : null;
     const reason = `${verdict.reason} (${boardCaller(req)})`;
     countBoardRefusal(path, reason, boardRefusalFirstLine(path, reason));
     noteBoardRefusal(verdict.kind);
@@ -706,7 +708,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
           return json(res, 200, list, boardHeaders(revision));
         }
         if (req.method === 'PUT') {
-          await guardBoardWrite(req, path);
+          const by = await guardBoardWrite(req, path);
           guardWrite(req);
           const ifMatch = parseIfMatch(req.headers?.['if-match']);
           // A browser always sends Origin on a PUT; curl, Node's and Bun's
@@ -720,7 +722,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
           }
           const body = await readBody(req, BOARD_MAX_BODY);
           try {
-            const saved = await todos.save(body, { ifMatch: Array.isArray(ifMatch) ? ifMatch : null });
+            const saved = await todos.save(body, { ifMatch: Array.isArray(ifMatch) ? ifMatch : null, by });
             return json(res, 200, saved.todos, boardHeaders(saved.revision));
           } catch (err) {
             // A board that cannot be held (unknown lane, bad priority, a due

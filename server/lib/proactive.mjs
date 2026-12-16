@@ -5,6 +5,10 @@
 // (lib/events.mjs, `proactive`), and shows the current ones on the page's Heads up
 // (GET /api/proactive, lib/proactive-routes.mjs). It never writes the board, never
 // pushes to a device and never starts anything.
+// Each pass also runs Run B's bundle check (lib/bundle-due.mjs; board 2f194102) on the
+// board and usage panel it has just read: that module's own gates, ledger and mode decide
+// what it does (in soak, as shipped, it only records), and its heads-ups (`bundle-soon`,
+// `bundle`) go out with this check's.
 //
 // The rules' numbers and the words are in lib/proactive-text.mjs. What this module adds:
 // - Detectors, each a plain function over one source.
@@ -158,7 +162,11 @@ const askPrint = ask => hash([ask.what, ask.kind ?? null]);
 // The board's hits, and what the check keeps of it for next time. `seen` is a Map of
 // item id to { fp, since, ask, askSince } from the last pass (only open P0/P1 items and
 // open items with an ask are kept). A fingerprint first seen now starts its clock now.
-export function boardHits({ todos, seen = new Map(), now }) {
+// `skipDue(id, due)` says an item's past-due hit is left out this pass: a bundle with a
+// live offer or claim (lib/bundle-due.mjs, skipDue; Run B, Ultron's 12-16 M1: never in
+// soak, and only for an offer inside its 30 minutes or a claim made that same day, so
+// nothing overdue goes silent).
+export function boardHits({ todos, seen = new Map(), now, skipDue = () => false }) {
   const next = new Map();
   const hits = [];
   const today = localDay(now);
@@ -170,7 +178,7 @@ export function boardHits({ todos, seen = new Map(), now }) {
     // stays the id, so the bookkeeping is the same either way.
     const item = opaqueId(key);
     const priority = ['P0', 'P1', 'P2', 'P3'].includes(t.priority) ? t.priority : null;
-    if (isDueDate(t.due) && t.due < today) {
+    if (isDueDate(t.due) && t.due < today && skipDue(key, t.due) !== true) {
       hits.push({ key: `due:${key}`, fp: t.due, rule: 'due', item, priority, due: t.due, late: daysBetween(t.due, today) });
     }
     const prev = seen.get(key);
@@ -443,7 +451,7 @@ export function targetNamer(targets, jobNames = {}) {
 }
 
 // Which source a key belongs to, for "could it be seen this pass".
-const SOURCE_OF = { due: 'board', ask: 'board', stale: 'board', fails: 'jobs', heals: 'heals', week: 'usage', session: 'usage', 'key-expiry': 'keys' };
+const SOURCE_OF = { due: 'board', ask: 'board', stale: 'board', fails: 'jobs', heals: 'heals', week: 'usage', session: 'usage', 'key-expiry': 'keys', 'bundle-soon': 'bundles', bundle: 'bundles' };
 export const sourceOf = key => { const kind = String(key).split(':')[0]; return Object.hasOwn(SOURCE_OF, kind) ? SOURCE_OF[kind] : null; };
 
 // ---- the state file ----
@@ -519,6 +527,10 @@ export function createProactive({
   killed = () => false,
   // The idle wake-up's own kill file (`idle-off`).
   idleKilled = () => false,
+  // Run B's bundle check (lib/bundle-due.mjs; board 2f194102), or null: each pass runs its
+  // `step` on this pass's board and usage panel, takes its heads-ups (`hits`) and asks it
+  // which past-due hits to leave out (`skipDue`).
+  bundle = null,
   // What starts the idle back-off again (board e10a01ed): the times of the first and the
   // last of the owner's chat messages after a time, `{ first, last }` or null
   // (lib/chat-store.mjs, ownerChatAfter), and each repo's branch and commit
@@ -578,10 +590,12 @@ export function createProactive({
   let loaded = false;
   let savedText = null;
   // Each source's hits from the last pass that could read it, for the page while it can't.
-  const lastHits = { board: [], jobs: [], heals: [], usage: [], keys: [] };
-  const sources = { board: 'not read yet', jobs: 'not read yet', heals: 'not read yet', usage: 'not read yet', keys: 'not read yet' };
+  const lastHits = { board: [], jobs: [], heals: [], usage: [], keys: [], bundles: [] };
+  const sources = { board: 'not read yet', jobs: 'not read yet', heals: 'not read yet', usage: 'not read yet', keys: 'not read yet', bundles: bundle ? 'not read yet' : 'none' };
   // When each source was last read, for a row the page shows from an earlier read.
-  const readAt = { board: null, jobs: null, heals: null, usage: null, keys: null };
+  const readAt = { board: null, jobs: null, heals: null, usage: null, keys: null, bundles: null };
+  // The bundle step's failure, said once a spell.
+  let bundleFailSaid = false;
   // Passes in a row the board file could not be read, and whether that was said.
   let boardMisses = 0;
   let boardSaid = false;
@@ -621,8 +635,28 @@ export function createProactive({
       if (Array.isArray(parsed)) todos = parsed;
     } catch (err) { why = err?.code ?? err?.name ?? 'error'; }
     boardNow = todos;
+    const snap = snapshot() ?? {};
+    snapNow = snap;
+    // The bundle check (Run B) before the board's hits, so the past-due hits below see
+    // this pass's offers. Its heads-ups need the board: with none read they stay as they
+    // were. It never throws by its own word; a failure here costs the pass nothing.
+    if (bundle) {
+      try {
+        await bundle.step({ todos, usage: snap.usage, now });
+        if (todos) {
+          lastHits.bundles = bundle.hits({ todos, now });
+          sources.bundles = 'ok';
+        } else sources.bundles = 'not current';
+        bundleFailSaid = false;
+      } catch (err) {
+        sources.bundles = 'not current';
+        if (!bundleFailSaid) log(`proactive: the bundle check failed (${err?.code ?? err?.name ?? 'error'}); tried again each pass`);
+        bundleFailSaid = true;
+      }
+    }
+    const skipDue = (id, due) => { try { return bundle ? bundle.skipDue(id, due, now) === true : false; } catch { return false; } };
     if (todos) {
-      const r = boardHits({ todos, seen: state.board, now });
+      const r = boardHits({ todos, seen: state.board, now, skipDue });
       state.board = r.seen;
       lastHits.board = r.hits;
       sources.board = 'ok';
@@ -639,8 +673,6 @@ export function createProactive({
       }
     }
 
-    const snap = snapshot() ?? {};
-    snapNow = snap;
     const crons = snap.crons;
     if (crons?.status === 'ok' && Array.isArray(crons.data)) {
       const r = jobHits({ crons: crons.data, jobs: state.jobs, now, jobNames, excludeKeys });
@@ -674,8 +706,8 @@ export function createProactive({
     return Object.values(lastHits).flat().filter(h => checkHit(h) !== null);
   }
 
-  // Whether a source was read this pass (none, for the keys, is a reading too).
-  const isCurrent = src => sources[src] === 'ok' || (src === 'keys' && sources.keys === 'none');
+  // Whether a source was read this pass (none, for the keys and the bundles, is a reading too).
+  const isCurrent = src => sources[src] === 'ok' || ((src === 'keys' || src === 'bundles') && sources[src] === 'none');
 
   // The idle rule, after the hits: at most one wake-up, when the board has sat idle
   // with room to work for IDLE.settleMs, whatever the lead's own session is doing (board
@@ -925,6 +957,8 @@ export function createProactive({
     });
   }
 
+  const bundleView = () => { try { return bundle ? bundle.view() : null; } catch { return null; } };
+
   // The read-only view for GET /api/proactive and the page: typed fields only, a key
   // only as its hash.
   function view() {
@@ -932,7 +966,7 @@ export function createProactive({
     const status = !settings.on ? (settings.state ?? 'off') : killed() ? 'killed' : 'on';
     const why = status === 'unset' ? 'config has no proactive block'
       : status === 'off' ? 'config turns the proactive check off'
-      : status === 'killed' ? 'the kill file proactive-off is there'
+      : status === 'killed' ? 'the kill file proactive-off, or the all-stop autonomy-off, is there'
       : null;
     const order = new Map(RULE_ORDER.map((r, i) => [r, i]));
     // A usage hit whose window has ended says nothing true, whatever the last pass found.
@@ -960,6 +994,9 @@ export function createProactive({
       // check, it holds nothing (board 638d21d2; b85ff845).
       idle: { on: idleSettings.on, quietHours: idleSettings.quietHours, ...(status === 'on' ? idleNow : { state: idleSettings.on ? status : 'off' }), lastSentAt: state.idle.sentAt, leadLast: leadLastOf(snapNow.sessions), rules: IDLE },
       delivery: lastDelivery,
+      // Run B's bundle check (lib/bundle-due.mjs, view): its mode, what the last pass
+      // found, whether its breaker is tripped and which kill files stop it. Null with none.
+      bundle: bundleView(),
       hits,
       generatedAt: now
     };

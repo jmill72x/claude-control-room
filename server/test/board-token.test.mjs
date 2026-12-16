@@ -1767,8 +1767,8 @@ test('server.mjs: the handler gets boardAuth, made on the default path, with the
   assert.match(src, /const boardTokenPath = process\.env\.JARVIS_OS_BOARD_TOKEN \|\| defaultBoardTokenPath\(\);/);
   // The marker beside the token file; and a change told before the events exist waits
   // for them (boards be178c63, 01c44f6a), handed on right after they load.
-  assert.match(src, /const boardAuth = createBoardAuth\(\{\s*path: boardTokenPath,\s*marker: defaultBoardMarkerPath\(boardTokenPath\),\s*pairedDevice: req => \{\s*if \(!boardPageWriter\) return false;\s*boardPageWriter\(req\);[^\n]*\s*return true;\s*\},\s*onChange: what => \(events \? events\.board\(what\) : holdBoardTold\(boardTold, what\)\)\s*\}\);/);
-  assert.match(src, /await events\.load\(\);\s*flushBoardTold\(boardTold, what => events\.board\(what\)\);/);
+  assert.match(src, /const boardAuth = createBoardAuth\(\{\s*path: boardTokenPath,\s*marker: defaultBoardMarkerPath\(boardTokenPath\),\s*pairedDevice: req => \{\s*if \(!boardPageWriter\) return false;\s*boardPageWriter\(req\);[^\n]*\s*return true;\s*\},\s*onChange: what => \{\s*bundles\?\.noteToken\(what\)\.catch\(\(\) => \{\}\);\s*return events \? events\.board\(what\) : holdBoardTold\(boardTold, what\);\s*\}\s*\}\);/);
+  assert.match(src, /await events\.load\(\);\s*bundleMaker = events\.takeBundleDue\(\);\s*bundleStore = chatStore;\s*flushBoardTold\(boardTold, what => events\.board\(what\)\);/);
   assert.ok(src.indexOf('const boardTold = [];') > 0 && src.indexOf('const boardTold = [];') < src.indexOf('const boardAuth = createBoardAuth('));
   assert.match(src, /boardPageWriter = deviceReadGuard\(\{ devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);
   const made = src.indexOf('const boardAuth = createBoardAuth(');
@@ -1790,7 +1790,8 @@ test('server.mjs: the handler gets boardAuth, made on the default path, with the
 test('routes.mjs: both board write routes and both ack write routes ask the token\'s check before any other rule or the body', async () => {
   const src = code(await readFile(new URL('../routes.mjs', import.meta.url), 'utf8'));
   assert.equal(src.match(/await guardBoardWrite\(req, path\);/g).length, 2);
-  assert.match(src, /if \(req\.method === 'PUT'\) \{\s*await guardBoardWrite\(req, path\);\s*guardWrite\(req\);/);
+  // The PUT keeps who the write is by, for the bundle marker's rule (todos.mjs, markerRefusal).
+  assert.match(src, /if \(req\.method === 'PUT'\) \{\s*const by = await guardBoardWrite\(req, path\);\s*guardWrite\(req\);/);
   assert.match(src, /if \(path === '\/api\/todos\/archive\/restore' && req\.method === 'POST'\) \{\s*await guardBoardWrite\(req, path\);\s*guardWrite\(req\);/);
   // Every board write the store offers a route is behind it.
   assert.equal(src.match(/todos\.(save|unarchive|write|unarchiveAll)\(/g).length, 2);

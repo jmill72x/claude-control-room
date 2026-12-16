@@ -22,6 +22,10 @@
 //   path. Each event name is told at most once an hour and 6 times a day, later ones
 //   counted into the next, and none counts toward anyone else's caps (boards 3ad5dadb,
 //   e5e837ed, be178c63, 01c44f6a).
+// - Run B's bundle offer (lib/bundle-due.mjs; `bundleDue`, handed out once by
+//   takeBundleDue): an item's opaque id, an owner key on a frozen list and a count, in
+//   fixed words. Source `bundle`, type `bundle-due`, a 30-minute life, counted by the
+//   bundle ledger and toward no cap here (board 2f194102).
 // The words come from fixed templates with typed fields only. A job is named only by
 // config's own `jobs` entry for its label (Ultron's M1, 11-11: a launchd label is a plist
 // file name any same-user program can choose); otherwise "a launchd job". A cron's `last`
@@ -55,6 +59,7 @@ import { prune as pruneKeys } from './push-alerts.mjs';
 import { clockTime } from './chat-socket.mjs';
 import { KIND as LIMIT_STEP, WARNING_BODY } from './limit-warnings.mjs';
 import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from './proactive-text.mjs';
+import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
 export const COALESCE_MS = 60e3;
@@ -84,6 +89,9 @@ export const EVENT_TTL_MS = 2 * HOUR;
 // and the check sends another later while that still holds, so an old one would only
 // tell the lead something that may have stopped being true.
 export const IDLE_EVENT_TTL_MS = 15 * 60e3;
+// A bundle offer's life (Run B, board 2f194102; lib/bundle-due.mjs): past it the offer
+// is held in the bundle ledger and made again later, so an old one is never delivered.
+export const BUNDLE_EVENT_TTL_MS = 30 * 60e3;
 export const QUIET_START_HOUR = 22;
 export const QUIET_END_HOUR = 7;
 export const TRIAGE_PER_DAY = 10;
@@ -133,7 +141,12 @@ export const BOARD_GAP_MS = HOUR;
 export const BOARD_DAILY = 6;
 const BOARD_LEDGERS = new Set(Object.values(BOARD_EVENTS));
 const reservedSource = name => Object.hasOwn(ALERT_SOURCES, name) || name === PRESENCE_SOURCE || name.startsWith(`${PROACTIVE_SOURCE}-`)
-  || name === BOARD_SOURCE || name.startsWith(`${BOARD_SOURCE}-`);
+  || name === BOARD_SOURCE || name.startsWith(`${BOARD_SOURCE}-`)
+  // Run B's (lib/bundle-text.mjs): `bundle-due` is made in this process only, by the one
+  // caller server.mjs hands the maker to (takeBundleDue, below).
+  || name === BUNDLE_SOURCE || name.startsWith(`${BUNDLE_SOURCE}-`);
+// For the socket's post (below) and the tests.
+export const isReservedSource = name => typeof name !== 'string' || reservedSource(name);
 // What a limit warning's event says when its words are not in the fixed shape.
 export const LIMIT_WORDS = 'a limit warning';
 // The "limit reset" event's words: fixed, and a fact, not an instruction (an event is
@@ -281,7 +294,7 @@ export function readEventsConfig(config) {
   if (!isObject(raw)) { problems.push('events is not an object'); return out; }
   if (raw.sources !== undefined && !isObject(raw.sources)) problems.push('events.sources is not an object');
   for (const [name, s] of Object.entries(isObject(raw.sources) ? raw.sources : {})) {
-    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything or presence)`); continue; }
+    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything or presence)`); continue; }
     const title = safeName(s?.title);
     if (!title) { problems.push(`events.sources.${name}: title must be a plain name of at most 60 characters`); continue; }
     out.sources.set(name, { title, failure: s.failure === true });
@@ -390,10 +403,12 @@ export function createEvents({
 
   // One stored event. `counted` events go toward the caps; a summary does not.
   // `countAs` is the name it is counted under in the ledger, when not its source.
-  async function append({ source, type, text, items = [], state = null, counted = true, countAs = source }) {
+  // `offer` is a bundle offer's id (bundleDue, below), kept in the event's meta so a claim
+  // finds its ledger line by it; no other event carries one.
+  async function append({ source, type, text, items = [], state = null, counted = true, countAs = source, offer = null }) {
     const at = clock();
     const keys = items.map(c => c.key).filter(Boolean).map(keyHash);
-    const meta = { event: { v: 1, source, type, count: type === 'count' ? items.reduce((s, c) => s + (c.count ?? 0), 0) : items.length, keys, live: keys.length > 0 } };
+    const meta = { event: { v: 1, source, type, count: type === 'count' ? items.reduce((s, c) => s + (c.count ?? 0), 0) : items.length, keys, live: keys.length > 0, ...(offer === null ? {} : { offer }) } };
     // Live before it is stored: the channel's stream checks liveness as the store
     // announces it, which is now. If the store refuses it, those keys go again, so the
     // next pass tries anew rather than deduping a failure nobody heard of (Ultron's L2).
@@ -652,9 +667,13 @@ export function createEvents({
     });
   }
 
-  // A post on the event socket, already checked (checkEventBody).
+  // A post on the event socket, already checked (checkEventBody). It only ever stores an
+  // event of type `count` (typeFor gives every name outside this process's own that
+  // type), and a name this process keeps for itself is refused here too, whatever the
+  // caller's allowlist says (Ultron's 12-16 L8; pinned in test/bundle-events.test.mjs).
   function post({ source, count, ref = null }) {
     return serial(async () => {
+      if (isReservedSource(source)) return { status: 'refused' };
       const at = clock();
       for (const [k, t] of Object.entries(ledger.refs)) if (at - t >= REF_TTL_MS) delete ledger.refs[k];
       const refKey = ref ? `${source}:${ref}` : null;
@@ -798,13 +817,44 @@ export function createEvents({
     });
   }
 
+  // A bundle offer (Run B, board 2f194102; lib/bundle-due.mjs): one event of fixed words
+  // built from an item's opaque id, an owner key on a frozen list and a whole number
+  // (lib/bundle-text.mjs, checkBundle and bundleText, checked here whoever calls).
+  // Source `bundle`, type `bundle-due`, no alert key, a life of BUNDLE_EVENT_TTL_MS. Its
+  // meta carries the offer's id, minted by the caller before this is asked (Ultron's M3),
+  // and the answer names the stored message, so the caller can note it. Made now or not
+  // at all, and never between 22:00 and 07:00. It counts toward no cap here and takes no
+  // place in anyone's day (Ultron's L4): the bundle ledger counts its own six a day.
+  // Not on the object this module hands out: takeBundleDue gives it once (Ultron's L3).
+  function bundleDue(fields) {
+    return serial(async () => {
+      const at = clock();
+      const checked = checkBundle(fields);
+      if (!checked) return { status: 'refused' };
+      if (killed()) return { status: 'off' };
+      if (isQuiet(at)) return { status: 'quiet' };
+      const m = await append({ source: BUNDLE_SOURCE, type: BUNDLE_EVENT, text: bundleText(checked), items: [{ source: BUNDLE_SOURCE, failure: false, since: at }], counted: false, offer: checked.offer });
+      return { status: 'made', id: m.id, seq: m.seq };
+    });
+  }
+  // The maker, once: server.mjs takes it for lib/bundle-due.mjs before any other holder
+  // gets this module's object; every later call answers null (pinned by a source test).
+  let bundleTaken = false;
+  const takeBundleDue = () => {
+    if (bundleTaken) return null;
+    bundleTaken = true;
+    return bundleDue;
+  };
+
   // Whether a stored event may go to the channel now (chat-socket's toInbound).
   function deliverable(m, at = clock()) {
     if (m?.kind !== 'event' || m.from !== 'system') return false;
     if (m.state === 'off' || m.state === 'undelivered') return false;
     if (killed()) return false;
     const ev = m.meta?.event;
-    const ttl = ev?.source === PROACTIVE_SOURCE && ev.type === 'idle' ? IDLE_EVENT_TTL_MS : EVENT_TTL_MS;
+    const ttl = ev?.source === PROACTIVE_SOURCE && ev.type === 'idle' ? IDLE_EVENT_TTL_MS
+      : ev?.source === BUNDLE_SOURCE && ev.type === BUNDLE_EVENT ? BUNDLE_EVENT_TTL_MS
+      : EVENT_TTL_MS;
     if (!(at - m.at < ttl)) return false;
     if (ev?.live) {
       const live = new Set(Object.keys(ledger.keys).map(keyHash));
@@ -826,7 +876,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, deliverable, takeTriage, killed,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, deliverable, takeTriage, killed, takeBundleDue,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

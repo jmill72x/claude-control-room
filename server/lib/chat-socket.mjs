@@ -59,6 +59,13 @@ import { fitCatchUp } from './chat-catchup.mjs';
 import { secretShapes } from './secret-shape.mjs';
 import { readFile } from 'node:fs/promises';
 import { startMatches } from './chat-verify.mjs';
+import { BUNDLE_SOURCE, BUNDLE_EVENT, BUNDLE_ACTIONS, BUNDLE_NOS, HOLD_WHYS } from './bundle-text.mjs';
+
+// A bundle ask's body is a few dozen bytes (POST /v1/bundle, below).
+export const BUNDLE_BODY_MAX = 1024;
+const BUNDLE_FIELDS = new Set(['action', 'event', 'why']);
+// Whether an inbound line is a bundle offer: never folded into a summary (below).
+export const isBundleLine = ev => ev?.type === 'event' && ev.source === BUNDLE_SOURCE && ev.event === BUNDLE_EVENT;
 
 export const HEARTBEAT_FRESH_MS = 45e3;
 export const INBOUND_PING_MS = 15e3;
@@ -215,10 +222,14 @@ export function signedSeconds(ms) {
 
 // `events` (lib/events.mjs) decides whether a stored event may go now; without it no
 // event is ever delivered.
+// `bundles` is lib/bundle-due.mjs's (Run B, board 2f194102): its `act` answers the
+// holder's claim, hold or redo of a bundle offer (POST /v1/bundle, below). Without one
+// every ask is answered `stopped`.
 export function createSocketRouter({
   store, events = null, now = () => Date.now(), onEvent = () => {}, log = console.log, pingMs = INBOUND_PING_MS, inboundBufferMax = INBOUND_BUFFER_MAX,
   // The approvals gate (lib/approvals.mjs); without one, permission requests are refused.
   approvals = null,
+  bundles = null,
   verifyRestart = async () => ({ ok: false, reason: 'no verifier' }),
   // Check every hello without the current token, not only after a bye (set once
   // config's chat.channelServer is).
@@ -507,7 +518,11 @@ export function createSocketRouter({
           const ev = toInbound(m, { eventOk: sessionEventOk, stopOk: sessionStopOk, sentAt });
           if (!ev) skipped(m);
           let ok = true;
-          if (ev?.type === 'event' && catchingUp) gathered.push(ev);
+          // A bundle offer is never folded into a summary (Run B, spec section 3): a
+          // summary carries only its last event's id and the name `summary`, and a claim
+          // names one offer's own event. It goes as its own line, after whatever was
+          // gathered before it, so seq order holds.
+          if (ev?.type === 'event' && catchingUp && !isBundleLine(ev)) gathered.push(ev);
           else if (ev) { ok = flushGathered(); ok = send(ev) && ok; }
           if (done > session.sentSeq) session.sentSeq = done;
           return ok;
@@ -620,6 +635,30 @@ export function createSocketRouter({
         try { data = await readFile(a.path); } catch { throw new HttpError(410, 'the file is gone'); }
         res.writeHead(200, { 'Content-Type': a.type, 'Content-Length': data.length, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'attachment' });
         return res.end(data);
+      }
+      // A bundle offer's claim, hold or redo (Run B, board 2f194102; Ultron's 12-16
+      // ruling 1: over this socket, never a TCP route). Behind requireHolder like every
+      // route here. The body is `{ action, event, why? }` and nothing else: `action` one
+      // of BUNDLE_ACTIONS, `event` the message id of a `bundle-due` line this session was
+      // sent, `why` one of HOLD_WHYS, with `hold` only. The answer is lib/bundle-due.mjs's
+      // fixed words: `{ ok: true, item, owner, redo }` or `{ ok: false, why }`. A yes is
+      // possible only for an event at or below this session's `sentSeq`, which is handed
+      // over with the ask; the bundle module decides everything else. A body in any other
+      // shape is a 400 and never reaches it.
+      if (req.method === 'POST' && path === '/v1/bundle') {
+        const body = await readBody(req, BUNDLE_BODY_MAX);
+        if (!isObject(body)) throw new HttpError(400, 'the body must be an object');
+        for (const k of Object.keys(body)) if (!BUNDLE_FIELDS.has(k)) throw new HttpError(400, 'the body may hold only action, event and why');
+        if (!BUNDLE_ACTIONS.includes(body.action)) throw new HttpError(400, 'action must be claim, hold or redo');
+        if (!isMessageId(body.event)) throw new HttpError(400, 'event must be a message id');
+        if (body.action === 'hold' ? !HOLD_WHYS.includes(body.why) : body.why !== undefined) throw new HttpError(400, 'why goes with hold only, and must be gate, staged-branch, model or owner-mismatch');
+        // The body's read gave way to other requests: still the holder, or nothing is asked.
+        requireHolder(req);
+        if (!bundles) return json(res, 200, { ok: false, why: 'stopped' });
+        const answer = await bundles.act({ action: body.action, event: body.event, why: body.action === 'hold' ? body.why : null, sentSeq: client.sentSeq });
+        // Only the fixed shapes leave this process, whatever the module handed back.
+        if (answer?.ok === true) return json(res, 200, { ok: true, item: String(answer.item), owner: String(answer.owner), redo: answer.redo === true });
+        return json(res, 200, { ok: false, why: BUNDLE_NOS.includes(answer?.why) ? answer.why : 'stopped' });
       }
       if (req.method === 'POST' && path === '/v1/permission-request') {
         // Approvals off (config, or the kill file): refused, which the channel takes as

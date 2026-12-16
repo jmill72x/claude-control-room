@@ -15,7 +15,9 @@ import { collectSessions } from './collectors/sessions.mjs';
 import { collectCrons } from './collectors/crons.mjs';
 import { createHealth, JOB_STATUS_TIMEOUT_MS, runLaunchctlPrint, untilCached } from './collectors/health.mjs';
 import { readHealConfig, withLoopParts } from './lib/heal.mjs';
-import { killSwitch, unreadableSwitchPage } from './lib/kill-file.mjs';
+import { killSwitch, unreadableSwitchPage, withShared, AUTONOMY_KILL_FILE } from './lib/kill-file.mjs';
+import { createBundleLedger } from './lib/bundle-ledger.mjs';
+import { createBundleDue, bundleStartLine, TRIPPED_FILE } from './lib/bundle-due.mjs';
 import { createHealLedger } from './lib/heal-ledger.mjs';
 import { createHealRunner } from './lib/heal-runner.mjs';
 import { createMissedRunLoops } from './lib/heal-missed.mjs';
@@ -187,7 +189,14 @@ const healOffPath = join(homedir(), '.local', 'state', 'jarvis-os', 'heal-off');
 // Every kill switch is read through killSwitch (lib/kill-file.mjs; Ultron's 12-07 L5): by
 // lstat, a file that can't be read reads as on, and that is said once a spell in the log.
 // The two that silence alerts (local-alerts-off, events-off) also page, below.
-const healOff = killSwitch(healOffPath, { name: 'heal-off' });
+// The autonomy all-stop (lib/kill-file.mjs, withShared; Run B, board 2f194102): the file
+// `autonomy-off` beside the others reads as on for all four of heal-off, events-off,
+// proactive-off and idle-off, and so for the bundle path. One reader, joined to the four
+// here and nowhere else; each own file still works alone. It stops events to the lead,
+// so a file that can't be read pages like events-off (once the pager below exists).
+let autonomyPage = null;
+const autonomyOff = killSwitch(join(homedir(), '.local', 'state', 'jarvis-os', AUTONOMY_KILL_FILE), { name: AUTONOMY_KILL_FILE, onError: (name, code) => (autonomyPage ? autonomyPage(name, code) : false) });
+const healOff = withShared(killSwitch(healOffPath, { name: 'heal-off' }), autonomyOff);
 // One ledger for every loop: the caps count across them.
 const healLedger = createHealLedger({ path: join(HERE, 'data', 'heals.json') });
 const heal = createHealRunner({
@@ -598,6 +607,7 @@ for (const problem of repushSettings.problems) console.error(`config: ${problem}
 // pages, at high priority, through ntfy and #pepper (sendAlert), the way that needs neither
 // switch (Ultron's 12-07 L5). `what` is what the switch has stopped.
 const pageSwitch = what => async (name, code) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message: unreadableSwitchPage(name, code, what), ntfyTitle: NTFY.killSwitch, priority: 'high' });
+autonomyPage = pageSwitch('no event is delivered to Jarvis, and the proactive check, the idle wake-up, the self-healing loops and the bundle check are stopped');
 // Made at its first read: the state folder's path is set further down.
 let localAlertsOff = null;
 const localAlerts = createLocalAlerts({
@@ -646,6 +656,9 @@ const ackNotices = createAckNotices({
 // so what it tells waits in `boardTold` and goes once they do; with the chat off it is
 // dropped there, as every board event is.
 let boardPageWriter = null;
+// Run B's bundle check (made below, once the kill switches exist): in mode on, a token
+// removed, replaced or broken trips its breaker (lib/bundle-due.mjs, noteToken).
+let bundles = null;
 const boardTokenPath = process.env.JARVIS_OS_BOARD_TOKEN || defaultBoardTokenPath();
 const boardTold = [];
 const boardAuth = createBoardAuth({
@@ -656,7 +669,10 @@ const boardAuth = createBoardAuth({
     boardPageWriter(req); // throws for anyone but a paired device (and the owner's login)
     return true;
   },
-  onChange: what => (events ? events.board(what) : holdBoardTold(boardTold, what))
+  onChange: what => {
+    bundles?.noteToken(what).catch(() => {});
+    return events ? events.board(what) : holdBoardTold(boardTold, what);
+  }
 });
 await boardAuth.status();
 const api = createHandler({
@@ -716,7 +732,39 @@ const adminSocketPath = process.env.JARVIS_OS_ADMIN_SOCKET || join(stateDir, 'ad
 // The event socket (lib/event-socket.mjs) and the kill switch (lib/events.mjs).
 const eventSocketPath = process.env.JARVIS_OS_EVENTS_SOCKET || join(stateDir, 'events.sock');
 const eventsOffPath = join(stateDir, 'events-off');
-const eventsOff = killSwitch(eventsOffPath, { name: 'events-off', onError: pageSwitch('no event is delivered to Jarvis') });
+const eventsOff = withShared(killSwitch(eventsOffPath, { name: 'events-off', onError: pageSwitch('no event is delivered to Jarvis') }), autonomyOff);
+// The proactive check's kill file and the idle wake-up's own (their settings are read
+// further down, where the check is made).
+const proactiveOffPath = join(stateDir, 'proactive-off');
+const idleOffPath = join(stateDir, 'idle-off');
+const proactiveOff = withShared(killSwitch(proactiveOffPath, { name: 'proactive-off' }), autonomyOff);
+const idleOff = withShared(killSwitch(idleOffPath, { name: 'idle-off' }), autonomyOff);
+// Run B, the bundle check (lib/bundle-due.mjs; board 2f194102). Its mode is the code
+// constant BUNDLE_MODE, shipped as soak: nothing here sets it. It makes no event in soak
+// and starts nothing in any mode. The stops: any of the four switches (each with
+// autonomy-off joined in) reads as on; the names are for the log and the page.
+const autonomyStops = () => [
+  ['events-off', eventsOff], ['proactive-off', proactiveOff], ['idle-off', idleOff], ['heal-off', healOff], [AUTONOMY_KILL_FILE, autonomyOff]
+].filter(([, sw]) => sw()).map(([name]) => name);
+// Set once the chat has made them: the events module's bundle maker (handed out once),
+// and the chat store's lookups.
+let bundleMaker = null;
+let bundleStore = null;
+bundles = createBundleDue({
+  ledger: createBundleLedger({ path: join(HERE, 'data', 'bundles.json') }),
+  makeEvent: fields => (bundleMaker ? bundleMaker(fields) : { status: 'no-events' }),
+  findEvent: id => bundleStore?.get(id) ?? null,
+  // The newest stored messages, for the check a start owes (an event with no ledger line).
+  recentEvents: () => (bundleStore ? bundleStore.list({ after: Math.max(0, bundleStore.seq - 100), limit: 100 }) : []),
+  readBoard: async () => { const list = JSON.parse(await readFile(TODOS_PATH, 'utf8')); return Array.isArray(list) ? list : null; },
+  usage: () => cache.snapshot(Date.now())?.usage ?? null,
+  stops: autonomyStops,
+  tokenState: () => boardAuth.status(),
+  trippedPath: join(stateDir, TRIPPED_FILE)
+});
+// What the token's first read told (above, before this existed): the file removed or
+// written while the server was down counts for the breaker like any other telling.
+for (const what of boardTold) bundles.noteToken(what).catch(() => {});
 // Who may say hello after a bye (lib/chat-verify.mjs): config's `chat.channelServer` and
 // the lead's launcher's `launch.json`.
 const channelServer = readChannelServer(config);
@@ -854,8 +902,18 @@ if (chatSettings.on && socketsReady) {
   chatDevicesForFeed = chatDevices;
   events = createEvents({ store: chatStore, ledgerPath: join(HERE, 'data', 'events.json'), killSwitchPath: eventsOffPath, killed: eventsOff, sources: eventsSettings.sources, triagePerDay: eventsSettings.triagePerDay });
   await events.load();
+  // The bundle maker, taken here before anything else is handed the events module, so
+  // no other holder can reach it (lib/events.mjs, takeBundleDue; Ultron's 12-16 L3).
+  bundleMaker = events.takeBundleDue();
+  bundleStore = chatStore;
   // What the board token's first read had to tell, from before there were events.
   flushBoardTold(boardTold, what => events.board(what));
+  // Each other holder of the events module gets only the call it uses (Ultron's 12-16 L3).
+  const eventsFor = {
+    channel: { deliverable: (m, at) => events.deliverable(m, at) },
+    shortcuts: { presence: report => events.presence(report) },
+    eventSocket: { post: body => events.post(body) }
+  };
   console.log(`events: on${events.killed() ? ' (the kill switch is on: events are stored, never delivered)' : ''}, ${eventsSettings.sources.size} socket source${eventsSettings.sources.size === 1 ? '' : 's'} allowed`);
   // Blocks count from the lead's session, or from one the sessions panel can't name;
   // another agent's own run (`--agent`) is not the lead's prompt.
@@ -908,7 +966,7 @@ if (chatSettings.on && socketsReady) {
     await chatEvents({ kind: 'approvals-mode', mode: approvals.serverMode(), previous: lastMode, rules: approvals.rules, hidden: approvals.hidden });
   }
   if (lastMode !== approvals.configured) await writeFile(modePath, JSON.stringify({ mode: approvals.configured }), { mode: 0o600 }).catch(err => console.error(`chat: could not note the approvals mode (${err?.code ?? err})`));
-  const socketRouter = createSocketRouter({ store: chatStore, events, approvals, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path) });
+  const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path) });
   // Web Push (lib/chat-push.mjs): on with config's `push.subject` and the VAPID key
   // in the Keychain; otherwise a `push:` line says why and the chat runs without it.
   const { vapid, problems: pushProblems } = await loadVapid({ config });
@@ -1068,7 +1126,7 @@ if (chatSettings.on && socketsReady) {
       // Compatible) unless config's `chat.shortcutHeic` is "convert" and sips is there:
       // then it is made a JPEG with macOS's own sips (lib/heic-convert.mjs).
       const convertHeic = shortcutSettings.heic === 'convert' && existsSync(SIPS) ? createHeicConverter({ maxBytes: ATTACHMENT_MAX_BYTES }) : null;
-      shortcuts = createShortcutRoutes({ keys: shortcutKeys, devices: chatDevices, store: chatStore, events, socket: socketRouter, login: chatSettings.login, onEvent: chatEvents, killed: shortcutsOff, convertHeic });
+      shortcuts = createShortcutRoutes({ keys: shortcutKeys, devices: chatDevices, store: chatStore, events: eventsFor.shortcuts, socket: socketRouter, login: chatSettings.login, onEvent: chatEvents, killed: shortcutsOff, convertHeic });
       const shortcutAdmin = createShortcutAdminRouter({ keys: shortcutKeys, killed: shortcutsOff, asks: machineAsks, onEvent: chatEvents });
       adminHandler = (req, res) => (shortcutAdmin.owns(new URL(req.url, 'http://unix').pathname) ? shortcutAdmin.handler(req, res) : adminRouter(req, res));
       // A device revoke whose own write failed (lib/chat-devices.mjs, revoke) still takes
@@ -1089,7 +1147,7 @@ if (chatSettings.on && socketsReady) {
   const eventPrep = await prepareSocketPath(eventSocketPath);
   for (const problem of eventPrep.problems) console.error(`events: ${problem}; the event socket stays off`);
   if (eventPrep.ok) {
-    await listenUnix(eventSocketPath, createEventSocketRouter({ events, sources: eventsSettings.sources }), 'event')
+    await listenUnix(eventSocketPath, createEventSocketRouter({ events: eventsFor.eventSocket, sources: eventsSettings.sources }), 'event')
       .catch(err => console.error(`events: the event socket did not start (${err?.code ?? err?.message ?? err})`));
   }
 }
@@ -1124,12 +1182,12 @@ boardPageWriter = deviceReadGuard({ devices: chatDevicesForFeed, login: chatSett
 // a source test (test/proactive-routes.test.mjs).
 const proactiveSettings = readProactiveConfig(config);
 for (const problem of proactiveSettings.problems) console.error(`config: ${problem}`);
-const proactiveOffPath = join(stateDir, 'proactive-off');
-// The idle wake-up's own kill file (docs/design/2026-11-19-dynamic-projection-idle-wake.md):
-// config's `proactive.idle` turns the wake-up on; while this file exists none goes.
-const idleOffPath = join(stateDir, 'idle-off');
-const proactiveOff = killSwitch(proactiveOffPath, { name: 'proactive-off' });
-const idleOff = killSwitch(idleOffPath, { name: 'idle-off' });
+// The kill files `proactive-off` and, for the idle wake-up alone, `idle-off`
+// (docs/design/2026-11-19-dynamic-projection-idle-wake.md) are read through the switches
+// made above, beside events-off.
+// The bundle check reads its ledger before the first pass; a file it can't read trips
+// its breaker, never the start.
+await bundles.load().catch(err => console.error(`bundle: the ledger's load failed (${err?.code ?? err?.name ?? 'error'})`));
 const proactiveStore = createSentStore(join(HERE, 'data', 'proactive.json'));
 const proactive = createProactive({
   settings: proactiveSettings,
@@ -1144,6 +1202,7 @@ const proactive = createProactive({
   excludeKeys: eventsSettings.excludeKeys,
   killed: proactiveOff,
   idleKilled: idleOff,
+  bundle: bundles,
   ownerChat: after => ownerChatForProactive?.(after) ?? null,
   repoHeads: () => toPush.heads(),
   // The lead's approval cards: one on his own thread holds the wake-up, a subagent's is
@@ -1176,6 +1235,7 @@ if (proactiveStarted.run) {
   });
 }
 console.log(proactiveStarted.line);
+console.log(bundleStartLine({ mode: bundles.mode, stops: autonomyStops(), tripped: bundles.tripped(), proactive: proactiveStarted.run, events: Boolean(events) }));
 const serveStatic = createStaticHandler(WEB_DIR);
 const serveAvatar = createAvatarHandler({ dir: roster.avatarDir, keys: roster.agents.map(a => a.key) });
 

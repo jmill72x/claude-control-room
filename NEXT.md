@@ -11253,7 +11253,7 @@ going). No web build. To go back: revert and restart.
 
 **Not checked:** nothing live; no real caller passes duplicates.
 
-## 113. Re-sends of pushes nobody opened (board a75fa56b, P2, Shuri's 11-26 idea; staged 2026-12-15 on `pepper/repush-1215`, off main bd127b8; off by default behind `repush.enabled`: Jeff decides at C&P whether it is switched on; Ultron's 12-15 review, 2 mediums, 7 lows and a side finding, folded in the same day; his second read that night: GO, both switch-on holds lifted, two wording lows folded; the side finding's fix is not behind the flag)
+## 113. Re-sends of pushes nobody opened (board a75fa56b, P2, Shuri's 11-26 idea; merged as main 0a50b82 (seen 2026-12-16), built on `pepper/repush-1215`; off by default behind `repush.enabled`: Jeff decides whether it is switched on; Ultron's 12-15 review, 2 mediums, 7 lows and a side finding, folded in the same day; his second read that night: GO, both switch-on holds lifted, two wording lows folded; the side finding's fix is not behind the flag)
 
 A Web Push went once. A phone in a pocket and it sat until Jeff happened to look, which is
 what his real-time rule (11-12) is against. Now, with config's `repush.enabled` true, the
@@ -11475,3 +11475,178 @@ notification path Jeff's devices take.
   message can replace an undelivered offline push. Not asked for here; raised for Ultron.
 - Older sections here and in the README that say limit warnings go "to the devices"
   describe the intent; until step 2's check passes, the log says none arrived.
+
+## 114. Run B: due bundles offered to the lead and claimed against a ledger, built in soak (board 2f194102, P2; staged 2026-12-16 on `pepper/runb-1216`, off main 0a50b82; the mode ships as `soak`: it records and starts nothing, and Jeff decides the switch-on later)
+
+Run B of the self-healing work. A board item marked `bundle: true`, with an owner and a
+due date, is offered to the lead when it comes due; the lead may start a run for it only
+after claiming the offer back against a ledger here and getting a yes. Built to the spec
+(`~/.local/state/jarvis/designs/2026-12-16-run-b-spec.md`) as changed by Ultron's 12-16
+rulings (`~/.local/state/jarvis/reports/ultron-run-b-spec-2026-12-16.md`), which win
+wherever the two differ. README "Bundles" has the contract; this section has what was
+built, what was chosen, and what is left.
+
+**It never starts anything.** In every mode the server only makes an event, keeps a
+ledger and answers yes or no. In soak, as shipped, it makes no event either, and every
+claim, hold and redo answers `stopped` before anything is read, counted or written.
+
+**What was built**
+
+| Piece | Where | What |
+|---|---|---|
+| The check | `server/lib/bundle-due.mjs` | Eligibility, the gates, the pass (offers, the backlog guard, the caps), the asks (claim, hold, redo), the breaker, the heads-ups' hits, the past-due skip, the view and the start line. |
+| The ledger | `server/lib/bundle-ledger.mjs` | `data/bundles.json`, 0600, temp file and rename, 30 days, every line checked; a file it can't read is never written over. |
+| Lists and words | `server/lib/bundle-text.mjs` | `BUNDLE_MODE = 'soak'`, the five owners, the actions, the hold reasons, the seven no-words, the trips, the event's words. |
+| The id rule | `server/lib/opaque-id.mjs` | `OPAQUE_ID`, `opaqueId`, `saidId`, moved out of `proactive-text.mjs` (which still exports them) so the bundle words can share them without an import cycle. |
+| The event | `server/lib/events.mjs` | `bundleDue`, handed out once by `takeBundleDue()`; source `bundle`, type `bundle-due`, 30-minute life, counted toward no cap; `bundle` and `bundle-*` refused as socket source names, in config and at the post. |
+| The claim | `server/lib/chat-socket.mjs` | `POST /v1/bundle` behind `requireHolder`; the session's `sentSeq` handed to the check; answers in fixed shapes; a bundle offer never folded into a replay's summary. |
+| The marker | `server/todos.mjs`, `server/routes.mjs` | `bundle` is `true` or left out; the marker going on, and a marked item's owner changing, only by a write that carried the write token (`markerRefusal`); the PUT carries who the write is by. |
+| The pass | `server/lib/proactive.mjs`, `lib/proactive-text.mjs` | The bundle step rides each proactive pass; rules `bundle-soon` and `bundle`; the past-due hit asks `skipDue`; the view carries `bundle`. |
+| The all-stop | `server/lib/kill-file.mjs`, `server/server.mjs` | `autonomy-off`, joined to heal-off, events-off, proactive-off and idle-off in `server.mjs` only (`withShared`). |
+| The wiring | `server/server.mjs` | The check made with no mode passed; the maker taken right after the events load; each holder of the events module handed only the call it uses; the start line. |
+| The page | `web/src/lib/orbit/headsup.js`, `web/src/orbit/HeadsUp.jsx`, `orbit.css` | Rows for the two rules; one line with the mode, a tripped breaker and the kill files that are there, shown for a stop even with no heads-up. |
+
+**Ultron's rulings, as built**
+
+- **Claim transport (ruling 1).** No HTTP route. The claim is `POST /v1/bundle` on the
+  channel's socket, behind `requireHolder`, with a fixed action set and a fixed `why`
+  list; a yes only for an event at or below the session's `sentSeq`. The dashboard port
+  answers 404 to every bundle path. The tool that calls it belongs to the jarvis-channel
+  plugin and is not built here; README "Bundles" ends with its contract.
+- **The fifth kill file (ruling 2)** is `autonomy-off`, OR'd into the four switches in
+  `server.mjs` only. One reader. Loop 3's `.read()` gets a real file of either before an
+  error of the other, so the all-stop reads as the owner's file. It pages like
+  `events-off` when it can't be read, since it stops events too.
+- **`BUNDLE_MODE` (ruling 3)** is a code constant, `soak`, with no environment or config
+  override. `server.mjs` passes the check no mode; only tests pass one. The start line
+  and the page say the mode. The switch-on commit changes the constant and its pin in
+  `test/bundle-source.test.mjs` and `test/bundle-events.test.mjs`, and the start line's
+  expectation in `test/bundle-due.test.mjs`: three test lines, not one.
+- **The marker (ruling 4)** is `bundle: true`, strict. Eligibility tests `=== true`. The
+  page and the mod never send it.
+- **M1.** The past-due heads-up is never skipped in soak. In `on` it is skipped only
+  while an offer inside its 30 minutes, or a claim made that same local day, stands for
+  that item and due date: tighter than Ultron's 24 hours, because a claim is never older
+  than its day and an offer never older than 30 minutes, so the 24-hour test was dead code.
+- **M2 (trips 3, 6, 7).** Only `unknown` asks count, and two in a local day trip.
+  `expired` and `claimed` never count. A second redo ask just gets `claimed`; the third
+  trips. The cap reached two days running is a heads-up. Four offers of one item and due
+  date with no claim make it `stuck`, never offered again, one heads-up. A `model` or
+  `staged-branch` hold is offered again the next day at 07:00, not hourly.
+- **M3.** The offer id is minted and its line written before the event is stored; the
+  event's meta carries the id, and the claim finds the line by it. Offers and asks run
+  through one queue. At a start, the newest 100 stored messages are checked for a bundle
+  event whose offer is on no line (a trip).
+- **M4.** Outside `on` every ask is `stopped`, first. In `on`, the stops, the breaker,
+  the token, the hour and usage are read again at each claim and each first redo, and the
+  board is re-read.
+- **M5.** `markerRefusal` in `todos.mjs`, applied by `save()` (the PUT's path). With no
+  token set, or no check at all, nobody can mark a bundle, which agrees with gate 3.
+- **M6.** A claimed line still due on a later local day gets one heads-up, and its
+  past-due heads-up comes back. `closed` is defined (the item is no longer a due bundle
+  with that owner and date; `done` or `changed`). A claimed item and due date is never
+  offered again, closed or not.
+- **L1** marker validated in `todos.mjs` (the `board.py` half is the jarvis repo's).
+  **L2** the file is named for its scope. **L3** `takeBundleDue` once, the maker off the
+  shared object, each holder handed one call, a source test. **L4** stored uncounted.
+  **L5** `OPAQUE_ID`, both shapes. **L6** an unclaimed offer is `held`, why `unclaimed`,
+  with a re-offer time. **L7** `bundle-tripped` by `lstat` on each pass and each ask,
+  unreadable counts as tripped. **L8** pinned in `test/bundle-events.test.mjs`. **L9** is
+  Jarvis's (the style keys on the tag's `source` and `event`); the server's half is that
+  a bundle offer is never inside a summary.
+
+**Choices to defend**
+
+- **Trip 4 is gone** (no token on a socket ask), and **trip 5 reads the token's own
+  tellings** (`token-changed`, `token-off`, `token-broken`, and the two found at a start)
+  rather than polling the token: `server.mjs` hands each to `bundles.noteToken`.
+- **Gate 3 holds in soak too**, so soak records nothing while the write token is off.
+  That is today's state: the token is dormant and no item is marked. Soak's log then
+  says `bundle (soak): N due, held (token-off)` once a spell, which is what `on` would do.
+- **Soak writes one `would-offer` line per item and due date**, under the 3-a-day and
+  6-a-day guards, and never re-offers, holds or marks an item stuck: those would need
+  heads-ups that soak may not send.
+- **A redo on an event that was never claimed is `expired`**, and a claim of a line that
+  was claimed and later closed is `claimed`. Neither counts toward a trip.
+- **A claim refused as `changed` ends that offer** (`held`, why `changed`); the next pass
+  offers the item anew if it is still a due bundle, and that counts toward its four.
+- **An offer whose event could not be made** is `held`, why `not-sent`, and the pass
+  stops there; it counts toward the day's six.
+- **`restore-todos.mjs` and the archive are not asked for the token** when they put a
+  marked item back: they are file-level writers inside the trust gap already, and a
+  restore that refused marked items would be a restore that fails.
+- **The page shows the stop even when the proactive check itself is stopped** (status
+  `killed`), with no rows: before this the section vanished, so the all-stop was invisible.
+- **The tripped file's contents are for a person** (`{"why","at"}`); the server never
+  reads them back, only whether the file is there, so after a restart the heads-up says
+  "tripped" without the reason. Reading it back would mean trusting a same-user file.
+
+**Known lows, not fixed here**
+
+- In `on`, an item re-offered after its offer went unclaimed has its past-due heads-up
+  skipped and then told again each time (up to four offers a due date), because a
+  skipped hit is forgotten by the proactive check. Bounded by the heads-ups' 8 a day.
+- M5 names the marker and the owner. A paired device can still change a marked item's
+  `due`, lane or `ask`, which can make it eligible sooner or later. For Ultron: whether
+  `due` on a marked item should need the token too (the page edits due dates).
+- A claim whose seq is past `sentSeq` counts as `unknown`. A channel that claimed between
+  its hello and its first stream would count one; two in a day trip.
+- The second `requireHolder` in `/v1/bundle` (after the body is read) has no test: it
+  guards a race that needs a hello between two awaits.
+- The bundle check's `state` on the page is from the last pass; while the proactive
+  check is stopped it goes stale (the stops and the breaker are read live).
+
+**What is left, and whose**
+
+1. **The channel tool** (jarvis repo, Jarvis's release; Ultron re-vets): the tool that
+   posts `/v1/bundle`, `bundle-due` in `EVENT_NAMES`, denied to subagents with a test,
+   place 1 of the style. Contract: README "Bundles", last bullet.
+2. **`board.py` and `board-write`** (jarvis repo, Vision): accept `bundle: true` strictly
+   and `owner` in a changes file (Ultron's L1).
+3. **The board token on** (aa514741, 1313b257, 8067672f), then Jeff makes the file.
+4. **Sandbox trial rows** for `server/todos.json`, `server/data/bundles.json`,
+   `bundle-tripped` and `autonomy-off` (write, rename-over, unlink all refused): 8067672f.
+5. **Check the live board for stray `bundle` keys** before switch-on (none on 12-16:
+   no item carried `bundle` or `owner`, per Ultron's read).
+6. **Markers, owners and dates on the board** (Jarvis, with Jeff), soak days, then Jeff's
+   switch-on commit, which Ultron reads.
+7. **Go-live of this branch:** one Control Room restart (Jeff, at a gap) and one web
+   build. Either order: an older page drops the two new rules' rows, and an older server
+   sends no `bundle`.
+
+**After the restart, check**
+
+- The log has `bundle: soak: a pass logs and records what it would offer, makes no event,
+  and every claim answers stopped`.
+- No `bundle:` line says tripped, and `~/.local/state/jarvis-os/bundle-tripped` is absent.
+- `GET /api/proactive` (a paired device) carries `bundle` with `mode: "soak"`.
+- `server/data/bundles.json` does not exist until a marked item is due with the token on.
+
+**Verified (2026-12-16)**
+
+- `cd server && npm test`: 2788 pass, 0 fail (2707 before this branch; 81 new tests in
+  seven `test/bundle-*.test.mjs` files, and changed pins in nine older files), in the
+  local time zone, under `TZ=Asia/Tokyo` and under `umask 077`.
+- `cd web && npm test`: 466 pass, 0 fail (464 before), in both time zones. The page
+  built to a scratch folder; the live `web/dist` was not touched.
+- Mutation check, in a scratch copy: 236 single changes to the new code and its wiring
+  (eligibility, each gate, the caps, each ask, each trip, the ledger's line checks and
+  file handling, the event's maker and names, the socket route's checks, the marker rule,
+  the pass, `server.mjs`'s wiring, the page's line). 234 were caught. Two survive, each
+  because a second check does the same job: taking `sentSeq` from the body (the body's
+  field check refuses a `sentSeq` field first), and letting `/v1/bundle` past the first
+  holder check (the second one, after the body is read, still answers 409).
+- The guard: each `test/bundle-*.test.mjs` imports `test/helpers/no-live-port.mjs`, which
+  refuses and counts any connect to port 8322 and fails the file if one was tried; its
+  own test proves it catches `net.connect` and `fetch`.
+- No hidden or direction characters in the touched files (a scan); `oxlint` adds no
+  warning on them.
+- **Not verified.** `server.mjs` can't run in a test: its wiring is held by source tests,
+  a syntax check and an import check. The channel tool does not exist yet, so no real
+  claim has crossed a real channel. No real board carries a marker. How the Chat and Feed
+  tabs draw a stored `bundle-due` event is unseen (soak stores none). The page's bundle
+  line and rows were checked in headless Chrome only (220 checks on a scratch server
+  with an invented `/api/proactive` answer: 360, 390, 440, 820 and 1440 px, light and
+  dark; no sideways scroll, no policy violation, no page error); Safari on the iPad and
+  iPhone is Jeff's.
+  `board-write` sending `bundle` was not run (the fence refuses it to an agent).

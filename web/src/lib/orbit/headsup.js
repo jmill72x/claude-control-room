@@ -8,7 +8,8 @@ import { ago } from './page.js';
 import { cardTitle } from './board.js';
 
 export const HEADS_POLL_MS = 60_000;
-export const RULE_ORDER = ['due', 'ask', 'stale', 'fails', 'heals', 'week', 'session', 'expiry'];
+// `bundle` and `bundle-soon` are Run B's (board 2f194102; server/lib/bundle-due.mjs).
+export const RULE_ORDER = ['due', 'bundle', 'bundle-soon', 'ask', 'stale', 'fails', 'heals', 'week', 'session', 'expiry'];
 // A board title longer than this is cut on the row (the board has the rest).
 export const TITLE_CHARS = 90;
 
@@ -56,6 +57,38 @@ export function staleWords(h, now) {
   return Number.isFinite(h.readAt) ? `as of ${ago(now - h.readAt)}, not read since` : 'not current';
 }
 
+// Run B's bundle check (server/lib/bundle-due.mjs, view; `bundle` in the answer): its
+// mode, whether its breaker is tripped, and which kill files stop it, as one line under
+// the section's head. Null with no check or with the mode off. `stop` is true when the
+// breaker is tripped or a kill file is there: the section then shows even with no hit,
+// so a stop is never invisible. Only names this page knows are shown.
+const BUNDLE_MODES = { soak: 'soak (it records what it would offer and starts nothing)', on: 'on' };
+const STOP_FILES = ['events-off', 'proactive-off', 'idle-off', 'heal-off', 'autonomy-off'];
+export function bundleNote(answer) {
+  const b = isObject(answer) ? answer.bundle : null;
+  if (!isObject(b) || !Object.hasOwn(BUNDLE_MODES, b.mode)) return null;
+  const stops = Array.isArray(b.stops) ? b.stops.filter(n => STOP_FILES.includes(n)) : [];
+  const unread = Array.isArray(b.stops) && b.stops.length > stops.length;
+  const parts = [`Bundle check: ${BUNDLE_MODES[b.mode]}`];
+  if (b.tripped === true) parts.push('breaker tripped: nothing is offered or claimed until the file bundle-tripped is removed');
+  if (stops.length > 0 || unread) parts.push(`stopped by ${[...stops, ...(unread ? ['a kill file that could not be read'] : [])].join(', ')}`);
+  return { text: parts.join(' · '), stop: b.tripped === true || stops.length > 0 || unread };
+}
+
+// What a bundle hit is about, in the page's words.
+const BUNDLE_LINES = {
+  'owner-mismatch': 'bundle held for an owner mismatch: not offered again',
+  stuck: 'bundle offered four times with no claim: not offered again',
+  'claimed-not-run': 'bundle claimed on an earlier day and still due: no run finished it'
+};
+const TRIP_LINES = {
+  ledger: 'its ledger could not be read or written',
+  'event-without-offer': 'a stored bundle event matches no line of its ledger',
+  'unknown-claims': 'two claims in a day named no bundle event',
+  token: "the board's write token was removed, replaced or broken",
+  redo: 'a third redo was asked for one item'
+};
+
 // One row, or null for a hit this page doesn't know or can't read.
 export function rowOf(h, { byId = new Map(), rules = DEFAULT_RULES, now }) {
   // An unknown rule falls to the switch's default (null).
@@ -91,24 +124,45 @@ export function rowOf(h, { byId = new Map(), rules = DEFAULT_RULES, now }) {
     case 'expiry':
       if (!whole(h.days)) return null;
       return { ...base, mark: '◔', tone: 'warn', name: `Shortcut key ${text(h.name) ?? '(unnamed)'}`, line: `stops working in ${plural(h.days, 'day')} unless used` };
+    case 'bundle-soon': {
+      const day = dayWords(h.due);
+      if (!day || !text(h.owner)) return null;
+      return { ...base, mark: '◷', tone: 'warn', itemId: item, name: itemName(item, byId), line: `bundle due tomorrow, ${day} · owner ${text(h.owner)}` };
+    }
+    case 'bundle': {
+      if (h.what === 'tripped') return { ...base, mark: '!', tone: 'bad', name: 'Bundle breaker', line: `tripped${Object.hasOwn(TRIP_LINES, h.why ?? '') ? ` (${TRIP_LINES[h.why]})` : ''}: remove the file bundle-tripped to clear it` };
+      if (h.what === 'cap-two-days') return { ...base, mark: '~', tone: 'warn', name: 'Bundle offers', line: "the day's six were used up two days running" };
+      const day = dayWords(h.due);
+      if (!Object.hasOwn(BUNDLE_LINES, h.what ?? '') || !day || !text(h.owner)) return null;
+      return { ...base, mark: '!', tone: 'bad', itemId: item, name: itemName(item, byId), line: `${BUNDLE_LINES[h.what]} · owner ${text(h.owner)}, due ${day}` };
+    }
     default:
       return null;
   }
 }
 
 // The section, or null when there is nothing to show: the check off, killed or unset,
-// no hits, or an answer that isn't one. Rows in the rules' order, as the server sent.
+// no hits (and no bundle stop to say, bundleNote), or an answer that isn't one. Rows in the rules' order, as the server sent.
 export function headsUpView(answer, { todos = [], now }) {
-  if (!isObject(answer) || answer.status !== 'on' || !Array.isArray(answer.hits)) return null;
+  if (!isObject(answer)) return null;
+  // The check stopped by its kill file (proactive-off, or the all-stop autonomy-off): no
+  // hits are sent, but the stop itself is shown, by the bundle check's line.
+  if (answer.status === 'killed') {
+    const stopped = bundleNote(answer);
+    return stopped?.stop === true ? { rows: [], sub: 'the proactive check is stopped by a kill file', note: stopped } : null;
+  }
+  if (answer.status !== 'on' || !Array.isArray(answer.hits)) return null;
   const byId = new Map((Array.isArray(todos) ? todos : []).filter(isObject).map(t => [String(t.id), t]));
   const rules = rulesOf(answer);
   const order = new Map(RULE_ORDER.map((r, i) => [r, i]));
   const rows = answer.hits.map(h => rowOf(h, { byId, rules, now })).filter(Boolean)
     .sort((a, b) => order.get(a.rule) - order.get(b.rule));
-  if (rows.length === 0) return null;
-  const parts = [plural(rows.length, 'heads-up')];
+  // The bundle check's line: with no hit, the section shows only for a stop.
+  const note = bundleNote(answer);
+  if (rows.length === 0 && note?.stop !== true) return null;
+  const parts = [rows.length === 0 ? 'no heads-up' : plural(rows.length, 'heads-up')];
   if (Number.isFinite(answer.checkedAt)) parts.push(`checked ${ago(now - answer.checkedAt)}`);
   if (answer.quiet?.now === true) parts.push('quiet hours: new ones wait for 07:00');
   if (answer.events === false) parts.push('Jarvis is not told while the chat is off');
-  return { rows, sub: parts.join(' · ') };
+  return { rows, sub: parts.join(' · '), note };
 }

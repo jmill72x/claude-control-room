@@ -135,6 +135,33 @@ export function killSwitch(path, { name, log = console.error, onError = null, ls
   return sw;
 }
 
+// The autonomy all-stop (Run B, board 2f194102; Ultron's 12-16 ruling 2): one more kill
+// file, `autonomy-off`, that stops everything that acts unasked: the events to the lead,
+// the proactive check, the idle wake-up, the self-healing loops, and with them the bundle
+// path. It is named for what it stops: the other kill files (approvals, shortcuts,
+// recover, routine-chat, repush, speech, local-alerts) are not autonomy and stay as they
+// are. `withShared(own, shared)` is one of the four switches with the shared one OR'd in:
+// on when either file is there or can't be read. Each own file still works alone. Its
+// `.read()` answers readKillFile's shape for whichever is on: a file that is there, of
+// either, before one that only reads as on because it can't be read, so a reader that
+// tells the owner's file from an error (loop 3) treats `autonomy-off` as the owner's
+// file. server.mjs is the only place that joins them.
+export const AUTONOMY_KILL_FILE = 'autonomy-off';
+export function withShared(own, shared) {
+  // Both are read every time, so each keeps its own log of a file that can't be read.
+  // The all-stop as a real file is the answer before the own file's error; else the own
+  // file's reading when it is on; else the all-stop's (on by an error, or not there).
+  const read = () => {
+    const mine = own.read();
+    const all = shared.read();
+    if (all.there && all.why === 'file') return all;
+    return mine.there ? mine : all;
+  };
+  const sw = () => read().there;
+  sw.read = read;
+  return sw;
+}
+
 // The page for an alert switch that reads as on only because its file can't be read
 // (killSwitch's onError): fixed words, the switch's name and the error's code, no path.
 // `what` is what the switch has stopped.

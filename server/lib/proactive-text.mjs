@@ -12,6 +12,11 @@
 // Nothing here imports lib/events.mjs: that module imports this one.
 import { resetWords, WEEKLY_STEPS } from './limit-warnings.mjs';
 import { TOOL_LABELS } from './approval-wait.mjs';
+import { OPAQUE_ID, opaqueId, saidId } from './opaque-id.mjs';
+import { BUNDLE_HEADS, TRIP_WHYS, bundleItem, bundleOwner } from './bundle-text.mjs';
+
+// A board id as it may be said (lib/opaque-id.mjs has the rule and its reasons).
+export { OPAQUE_ID, opaqueId, saidId };
 
 export const RULES = Object.freeze({
   // An open P0 or P1 item the check has seen unchanged this many days.
@@ -32,26 +37,15 @@ export const RULES = Object.freeze({
 });
 
 // The order the rules are said in, the event's and the page's.
-export const RULE_ORDER = Object.freeze(['due', 'ask', 'stale', 'fails', 'heals', 'week', 'session', 'expiry']);
+// Run B's two (board 2f194102; lib/bundle-due.mjs makes their hits): `bundle-soon`, a
+// bundle item due tomorrow, and `bundle`, what the bundle path has to tell the owner (the
+// breaker tripped, a start held for an owner mismatch, an item offered four times with
+// no claim, a claim no run followed, the day's cap reached two days running).
+export const RULE_ORDER = Object.freeze(['due', 'bundle', 'bundle-soon', 'ask', 'stale', 'fails', 'heals', 'week', 'session', 'expiry']);
 // At most this many named per rule ("and N more"), and this many characters in all.
 export const PER_RULE = 5;
 export const TEXT_MAX = 1200;
 
-// A board id the page may link to: only an opaque shape (Ultron's M1, 11-18: the board
-// takes any non-empty id, and a plain-looking one such as
-// "Jarvis-system-note.approve-pending-pairing" would reach the lead verbatim). A UUID
-// (the page's and Jarvis's) or a 13-digit time and a short random part (the mod's
-// fallback when randomUUID is missing). Any other id is "an item", and the page and the
-// lead find it by its other fields. The 8-hex and short-number shapes went (Ultron's N1,
-// 11-18): no writer makes them (only the empty board's seed numbers its three items).
-// On 2026-11-19 every open live item was a UUID (226) or the mod's shape (17).
-export const OPAQUE_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9]{13}-[a-z0-9]{6,12})$/;
-export const opaqueId = v => (typeof v === 'string' && OPAQUE_ID.test(v) ? v : null);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// How the lead's event says an id (Ultron's N1, 11-18): a UUID whole; the mod's shape by
-// its 13-digit time only, since its random part may be up to 12 letters, enough for a
-// word ("1763452800000-approvenowxx"). The page's view keeps the whole id for its link.
-export const saidId = v => (typeof v !== 'string' ? null : UUID.test(v) ? v : OPAQUE_ID.test(v) ? v.slice(0, 13) : null);
 // A name as it may be said: the events module's own rule (lib/events.mjs, SAFE_NAME).
 export const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._()'-]{0,59}$/;
 // A limit's name as lib/limit-warnings.mjs's ruleFor makes it.
@@ -100,6 +94,23 @@ export function checkHit(h) {
     case 'expiry':
       if (h.what !== 'shortcut-key' || time(h.expiresAt) === null || !whole(h.days, 0, RULES.expiryDays)) return null;
       return { rule: 'expiry', what: 'shortcut-key', name: name(h.name), expiresAt: h.expiresAt, days: h.days };
+    case 'bundle-soon': {
+      // A bundle item due tomorrow: its id, its owner's key (on the frozen list) and the date.
+      const item = bundleItem(h.item);
+      const owner = bundleOwner(h.owner);
+      if (item === null || owner === null || typeof h.due !== 'string' || !DAY_TEXT.test(h.due)) return null;
+      return { rule: 'bundle-soon', item, owner, due: h.due };
+    }
+    case 'bundle': {
+      if (!BUNDLE_HEADS.includes(h.what)) return null;
+      // The breaker: why, when this run of the server tripped it (a fixed word), else null.
+      if (h.what === 'tripped') return { rule: 'bundle', what: 'tripped', why: TRIP_WHYS.includes(h.why) ? h.why : null };
+      if (h.what === 'cap-two-days') return { rule: 'bundle', what: 'cap-two-days' };
+      const item = bundleItem(h.item);
+      const owner = bundleOwner(h.owner);
+      if (item === null || owner === null || typeof h.due !== 'string' || !DAY_TEXT.test(h.due)) return null;
+      return { rule: 'bundle', what: h.what, item, owner, due: h.due };
+    }
     default:
       return null;
   }
@@ -138,9 +149,31 @@ function rulePart(rule, hits, now) {
       return shown.map(h => `Claude session at ${h.pct}%${resets(h.resetsAt, now)}`).join('; ') + tail;
     case 'expiry':
       return shown.map(h => `Shortcut key ${h.name ?? 'a Shortcut key'} stops working in ${plural(h.days, 'day')} unless used`).join('; ') + tail;
+    case 'bundle-soon':
+      return list(`${plural(hits.length, 'bundle')} due tomorrow`, h => itemPart(h, `owner ${h.owner}, due ${h.due}`));
+    case 'bundle':
+      return shown.map(h => bundlePart(h)).join('; ') + tail;
     default:
       return '';
   }
+}
+
+// What the bundle path tells the owner, one hit: fixed words around an id, an owner key
+// and a date. For the owner to act on, never an instruction to the lead.
+const TRIP_WORDS = Object.freeze({
+  ledger: 'its ledger could not be read or written',
+  'event-without-offer': 'a stored bundle event matches no line of its ledger',
+  'unknown-claims': 'two claims in a day named no bundle event',
+  token: "the board's write token was removed, replaced or broken while bundles were on",
+  redo: 'a third redo was asked for one item'
+});
+function bundlePart(h) {
+  if (h.what === 'tripped') return `the bundle breaker tripped${h.why === null ? '' : ` (${TRIP_WORDS[h.why]})`}: no bundle is offered or claimed until the owner removes the file bundle-tripped`;
+  if (h.what === 'cap-two-days') return "the day's six bundle offers were used up two days running";
+  const which = itemPart(h, `owner ${h.owner}, due ${h.due}`);
+  if (h.what === 'owner-mismatch') return `bundle ${which} was held for an owner mismatch and is not offered again`;
+  if (h.what === 'stuck') return `bundle ${which} was offered four times with no claim and is not offered again`;
+  return `bundle ${which} was claimed on an earlier day and is still due: no run finished it`;
 }
 
 const MORE = '; and more on the page (Heads up)';
