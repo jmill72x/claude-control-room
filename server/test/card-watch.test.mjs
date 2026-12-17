@@ -27,8 +27,11 @@ const iso = t => new Date(t).toISOString();
 // The fake clock runs from 10 minutes ago, so every real file write is "since" its times.
 const BASE = Math.floor(Date.now() / 1000) * 1000 - 10 * MIN;
 
-// Transcript lines, one block a line, as Claude Code writes them.
-const asst = (sid, ts, msg, uses, stop = 'tool_use') => JSON.stringify({ type: 'assistant', timestamp: iso(ts), sessionId: sid, requestId: `req-${msg}`, message: { id: msg, role: 'assistant', stop_reason: uses.length ? stop : 'end_turn', content: uses.length ? uses.map(([id, name]) => ({ type: 'tool_use', id, name, input: {} })) : [{ type: 'text', text: 'ok' }], usage: USAGE } });
+// Transcript lines, one block a line, as Claude Code writes them. Every Bash call here runs
+// the same command, and every Bash card asks for it, so any Bash call can be a card's (as
+// before board 71bdc8ad); test/card-match.test.mjs gives calls their own commands.
+const CMD = 'make test';
+const asst = (sid, ts, msg, uses, stop = 'tool_use') => JSON.stringify({ type: 'assistant', timestamp: iso(ts), sessionId: sid, requestId: `req-${msg}`, message: { id: msg, role: 'assistant', stop_reason: uses.length ? stop : 'end_turn', content: uses.length ? uses.map(([id, name]) => ({ type: 'tool_use', id, name, input: name === 'Bash' ? { command: CMD } : {} })) : [{ type: 'text', text: 'ok' }], usage: USAGE } });
 const result = (sid, ts, id, { denied = false } = {}) => JSON.stringify({ type: 'user', timestamp: iso(ts), sessionId: sid, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: denied ? 'Permission for this tool use was denied.' : 'ok', ...(denied ? { is_error: true } : {}) }] } });
 const prompt = (sid, ts) => JSON.stringify({ type: 'user', timestamp: iso(ts), sessionId: sid, message: { role: 'user', content: 'go on' } });
 const interrupted = (sid, ts) => JSON.stringify({ type: 'user', timestamp: iso(ts), sessionId: sid, message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
@@ -69,7 +72,7 @@ async function setup({ hello = true } = {}) {
     s.leads = leadFiles(cache, s.leadIds);
     return s.ae.pass({ threads: threadTimes(r.transcripts, clock.t), sessions: s.leadIds, readAt: clock.t, written: new Map(s.leads.map(l => [l.sessionId, l.writtenAt])) });
   };
-  s.card = (requestId, tool = 'Bash') => store.openPermission({ requestId, tool, description: 'd', inputPreview: '{}', relayedAt: clock.t });
+  s.card = (requestId, tool = 'Bash') => store.openPermission({ requestId, tool, description: 'd', inputPreview: tool === 'Bash' ? JSON.stringify({ command: CMD }) : '{}', relayedAt: clock.t });
   s.state = id => store.permission(id).state;
   s.tick = () => s.watch.tick();
   // Past the card's window and the settle time: a card relayed at `at` can be judged.
@@ -1165,7 +1168,7 @@ test('server.mjs: the watch is made with the chat store, reads on from the pass\
   assert.match(passSrc, /answeredElsewhere\?\.pass\(\{ threads: threadsNow, sessions: leadSessions, stopped: ended, readAt, written: new Map\(leadFilesNow\.map\(s => \[s\.sessionId, s\.writtenAt\]\)\) \}\)/);
   assert.ok(passSrc.indexOf('leadFilesNow = leadFiles(') < passSrc.indexOf('answeredElsewhere?.pass('), 'found before the pass is told');
   // And a hold that stands goes to the day-limited alert, #pepper the words and ntfy its fixed title (board d057ed73, L6).
-  assert.match(src, /createCardWatch\(\{\n {4}store: chatStore,\n {4}leads: \(\) => leadFilesNow,\n {4}seedFor: path => seedOf\(transcriptCache\.get\(path\)\),\n {4}known: path => transcriptCache\.has\(path\),\n {4}closeAnswered: ids => answeredElsewhere\.closeAnswered\(ids\),\n {4}onHeld: createHoldAlert\(\{ send: async words => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.cardWatch, priority: 'low', logKey: 'card-watch-hold' \}\) \}\)\n {2}\}\)\.start\(\);/);
+  assert.match(src, /createCardWatch\(\{\n {4}store: chatStore,\n {4}leads: \(\) => leadFilesNow,\n {4}seedFor: path => seedOf\(transcriptCache\.get\(path\)\),\n {4}known: path => transcriptCache\.has\(path\),\n {4}closeAnswered: ids => answeredElsewhere\.closeAnswered\(ids\),\n {4}asking: c => needsYou\.asksBetween\(c\.tool, \.\.\.askWindow\(c\)\),\n {4}onHeld: createHoldAlert\(\{ send: async words => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message: words, ntfyTitle: NTFY\.cardWatch, priority: 'low', logKey: 'card-watch-hold' \}\) \}\)\n {2}\}\)\.start\(\);/);
   assert.ok(src.indexOf('createCardWatch({') > src.indexOf('answeredElsewhere = createAnsweredElsewhere('), 'after answered-elsewhere is made');
 });
 

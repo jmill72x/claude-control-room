@@ -2729,6 +2729,38 @@ that one finished. A card is answered once every one of those calls is: its resu
 (allowed and run, or denied), the thread wrote a new response after it, or an interruption
 mark (Esc at the prompt, or the run stopped).
 
+A call can be a Bash card's only when it runs the card's own command (board 71bdc8ad,
+`server/lib/call-match.mjs`). Each Bash call carries a key: a hash of its command under the
+relay's whitespace fold (`foldWhitespace`, the one the exact-command match uses); the
+card's key is that of the exact-command report's text when the card has one, else of the
+preview's `command`, and is "not known" for a card cut here, a preview with no command, or
+one whose command is elided, masked or cut (`closablePermissions` gives it as `match`).
+The watch counts only a call with the card's key as its answer (any open call of the tool
+still holds it, as before; a card whose command is not known never closes in seconds, and
+says so once: `card-watch: card <id>'s command is not known in full …`), and the sessions
+pass never takes an open call of another command for the card's thread. A Bash card no
+call of its own command is found for is not judged by a pass for its first 90 s
+(`LATE_WRITE_GRACE_MS`, the late line's grace; a turn of the lead's defers it, as for a
+card no pass has judged); after that, if a call of its tool by name and time would be
+found, the pass takes that one instead and says so once (`chat: card <id>: no call in the
+lead's threads has its command 90 s on, so its thread is taken by tool and time …`), so a
+preview whose command differs from the transcript's falls back to the old rule rather than
+closing a subagent's card at the lead's turn or dropping the lead's card from the waits
+(Ultron's 12-17 M1 and L1).
+Other tools keep the name-and-time rule: their previews were never checked against the
+transcript's input. Why: on 2026-12-17 Claude Code wrote the lead's call line (a call asked
+by a settings ask rule) to his transcript about 25 s after the prompt opened, and a
+subagent's Bash of another command, answered in that gap, closed the card in 7 s while the
+prompt still waited (card uhwpj, board e7427be1; NEXT.md §123). The watch says so once a
+card (`card-watch: a Bash call answered near card <id> is not its own call (another
+command); it stays open for the sessions pass`). And when the needs-you hooks name the
+thread that asked (a `PermissionRequest` ask of the card's tool from 2 s before to 5 s after
+the relay, of one of the lead's sessions), the watch also waits until that thread shows a
+call of its own (open, or written in the card's window): `card-watch: card <id> stays
+open: the thread that asked shows no <tool> call of its own yet`, or `the session that asked
+is not read here`. That needs the needs-you matching hooks (NEXT.md §28's script); with the
+2026-11-12 entries no ask is ever known and this check passes.
+
 - **Within seconds (the card watch).** While any card is open, every 2 s the watch reads
   only the bytes the lead's transcripts gained: each file from where the last sessions
   pass's read of it ended (that read's `endOffset` and the calls open there), or from its

@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createReadStream } from 'node:fs';
 import { constants as bufferConstants } from 'node:buffer';
+import { callKey } from './call-match.mjs';
 
 export const TRANSCRIPT_ROOTS = [
   { root: join(homedir(), '.claude', 'projects'), surface: 'Code' },
@@ -274,7 +275,10 @@ export function createTranscriptParser(surface) {
     for (const c of message.content) {
       if (c?.type !== 'tool_use' || typeof c.id !== 'string' || typeof c.name !== 'string' || c.name === '') continue;
       openUses.delete(c.id);
-      openUses.set(c.id, { name: c.name.slice(0, OPEN_TOOL_NAME_MAX), at: lineTs });
+      // A Bash call also keeps its command's key (lib/call-match.mjs), so a card can be
+      // told from another thread's call of the same tool (board 71bdc8ad).
+      const key = callKey(c.name, c.input);
+      openUses.set(c.id, { name: c.name.slice(0, OPEN_TOOL_NAME_MAX), at: lineTs, ...(key !== null ? { key } : {}) });
       while (openUses.size > OPEN_TOOLS_MAX) { openUses.delete(openUses.keys().next().value); openCut = true; }
     }
   }

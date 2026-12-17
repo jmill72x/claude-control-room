@@ -555,6 +555,20 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
         hint: typeof w.hint === 'string' ? w.hint : null
       };
     },
+    // The threads that asked for `tool` (PermissionRequest, by its own name) from `from` to
+    // `to`, both in, and still wait on it: [{ sessionId, agent }] (agent: the thread's hash,
+    // null for a session's own), for the card watch's asking-thread check (lib/card-watch.mjs,
+    // board 71bdc8ad). Empty while the hooks send no PermissionRequest here.
+    asksBetween: (tool, from, to) => {
+      const out = [];
+      if (typeof tool !== 'string' || !Number.isFinite(from) || !Number.isFinite(to)) return out;
+      for (const [sessionId, mine] of asks) {
+        for (const a of Array.isArray(mine) ? mine : []) {
+          if (isObject(a) && a.tool === tool && a.at >= from && a.at <= to) out.push({ sessionId, agent: typeof a.agent === 'string' ? a.agent : null });
+        }
+      }
+      return out;
+    },
     size: (now = Date.now()) => activeWaits(list, now).length
   };
 }

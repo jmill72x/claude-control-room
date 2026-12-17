@@ -19,7 +19,8 @@
 import { open, readFile, writeFile, mkdir, readdir, rename, stat, unlink, chmod } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { capField, parsePreview, shownHash, isWhyLine, TOOL_MAX, LATE_AFTER_MS } from './approvals.mjs';
+import { capField, parsePreview, shownHash, isWhyLine, markerReasons, TOOL_MAX, LATE_AFTER_MS } from './approvals.mjs';
+import { MATCH_TOOL, commandKey } from './call-match.mjs';
 import { secretShapes } from './secret-shape.mjs';
 import { isRoutineMessage, ROUTINE_ID_PREFIX } from './routine-chat.mjs';
 
@@ -692,12 +693,32 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   }
 
   const findPermission = id => { const uid = latest.get(id); return uid === undefined ? null : permissions.get(uid) ?? null; };
+  // A card's `match` (lib/call-match.mjs, callIsCards): undefined for a tool not matched by
+  // input; for Bash, the key of its command: the exact-command report's text when the card
+  // has one, else the relayed preview's command, or null when that is not known in full
+  // (a card cut here, a preview that is no JSON object, has no command, or shows only part
+  // of it: elided, masked, cut; or one dropped after PREVIEW_TTL_MS).
+  const cardMatch = p => {
+    if (p.tool !== MATCH_TOOL) return undefined;
+    if (typeof p.exact === 'string') return commandKey(p.exact);
+    if (p.cut) return null;
+    const cmd = parsePreview(p.inputPreview)?.raw?.command;
+    if (typeof cmd !== 'string' || markerReasons(cmd).length > 0) return null;
+    return commandKey(cmd);
+  };
   // What answered-elsewhere may close: an open request, or one that timed out here
   // unanswered (it may still wait in Claude Code).
   const closable = p => p.state === 'open' || (p.state === 'expired' && p.timedOut === true);
   // Those requests, for lib/answered-elsewhere.mjs to say whose each is: { requestId, tool,
-  // relayedAt } copies (it closes them only through closePermissionsElsewhere).
-  const closablePermissions = () => { prunePermissions(); return [...permissions.values()].filter(closable).map(p => ({ requestId: p.requestId, tool: p.tool, relayedAt: p.relayedAt })); };
+  // relayedAt } copies (it closes them only through closePermissionsElsewhere), and for a
+  // Bash card `match` too, the key its call must have (lib/call-match.mjs; board 71bdc8ad).
+  const closablePermissions = () => {
+    prunePermissions();
+    return [...permissions.values()].filter(closable).map(p => {
+      const match = cardMatch(p);
+      return { requestId: p.requestId, tool: p.tool, relayedAt: p.relayedAt, ...(match !== undefined ? { match } : {}) };
+    });
+  };
 
   // The lead's session moved on (lib/answered-elsewhere.mjs): every request the channel
   // relayed before `upTo` that is still open here, or timed out here unanswered, was

@@ -13,8 +13,9 @@ import { join } from 'node:path';
 import { parseTranscript, OPEN_TOOLS_MAX, OPEN_TOOL_NAME_MAX } from '../lib/parse-transcript.mjs';
 import { threadTimes, cardThreads, threadPast, CARD_NEAR_MS, CARD_SKEW_MS } from '../lib/approval-wait.mjs';
 import { agentKey } from '../lib/needs-you.mjs';
-import { createAnsweredElsewhere, PASS_FRESH_MS } from '../lib/answered-elsewhere.mjs';
+import { createAnsweredElsewhere, PASS_FRESH_MS, LATE_WRITE_GRACE_MS } from '../lib/answered-elsewhere.mjs';
 import { createChatStore } from '../lib/chat-store.mjs';
+import { commandKey } from '../lib/call-match.mjs';
 
 const MIN = 60e3;
 const T0 = 1794380000000;
@@ -312,7 +313,8 @@ test('the pass: no transcripts or no session of the lead\'s is no pass; another 
   const s = await setup();
   try {
     await s.open('abcde');
-    s.clock.t += 30e3;
+    // (Past the late-write grace: a Bash card no call is found for is judged only then; board 71bdc8ad.)
+    s.clock.t += LATE_WRITE_GRACE_MS;
     const threads = view({ sid: OTHER, agentOpen: [{ name: 'Bash', at: T0 - 1e3 }] });
     assert.equal(s.ae.pass({ threads: null, sessions: [LEAD] }), 0);
     assert.equal(s.ae.pass({ threads, sessions: [] }), 0);
@@ -361,7 +363,8 @@ test('store: closablePermissions lists the open and timed-out requests as copies
     await s.open('kmnop');
     await s.store.answerPermission('kmnop', 'deny', 'phone');
     const list = s.store.closablePermissions();
-    assert.deepEqual(list, [{ requestId: 'abcde', tool: 'Bash', relayedAt: T0 }, { requestId: 'fghij', tool: 'Bash', relayedAt: T0 }]);
+    // (`match`: the key of the card's command, '{"command":"ls"}'; board 71bdc8ad.)
+    assert.deepEqual(list, [{ requestId: 'abcde', tool: 'Bash', relayedAt: T0, match: commandKey('ls') }, { requestId: 'fghij', tool: 'Bash', relayedAt: T0, match: commandKey('ls') }]);
     list[0].relayedAt = 0;
     assert.equal(s.store.permission('abcde').relayedAt, T0, 'a copy');
     s.clock.t += 1;
@@ -424,7 +427,7 @@ test('board 7d284b3a: a card relayed 5 minutes after its call (the call before i
     // however recent, is not a card's at any age (only in the window, as before).
     s.clock.t += MIN;
     await s.open('oldpr');
-    s.clock.t += 30e3;
+    s.clock.t += LATE_WRITE_GRACE_MS;
     const stale = view({ main: helloAt - 5 * MIN, mainOpen: [], agent: helloAt - 3 * MIN, agentOpen: [{ name: 'Bash', at: helloAt - 3 * MIN }] });
     assert.equal(pass(s, stale, { written: new Map([[LEAD, helloAt - 1]]) }), 0);
     assert.equal(s.ae.note({ event: 'Stop', sessionId: LEAD, at: s.clock.t }), 1, 'no thread at it: closed at his turn, as before');
@@ -434,7 +437,7 @@ test('board 7d284b3a: a card relayed 5 minutes after its call (the call before i
     try {
       s2.clock.t = T0;
       await s2.open('nohel');
-      s2.clock.t += 30e3;
+      s2.clock.t += LATE_WRITE_GRACE_MS;
       assert.equal(pass(s2, waiting, { written }), 0);
       assert.equal(s2.ae.note({ event: 'Stop', sessionId: LEAD, at: s2.clock.t }), 1);
     } finally { await s2.clean(); }
@@ -453,7 +456,7 @@ test('a card no thread was found for is asked again at the next pass: a session 
     const callAt = helloAt - 3 * MIN;
     s.clock.t = T0;
     await s.open('againc');
-    s.clock.t += 30e3;
+    s.clock.t += LATE_WRITE_GRACE_MS;
     const waiting = view({ main: helloAt - 5 * MIN, mainOpen: [], agent: callAt - 1e3, agentOpen: [{ name: 'Bash', at: callAt }] });
     assert.equal(pass(s, waiting, { written: new Map([[LEAD, helloAt - 1]]) }), 0);
     assert.deepEqual(s.ae.threadsOf('againc'), [], 'the first pass: no thread (the session is not current, the call out of the window)');

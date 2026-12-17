@@ -128,7 +128,14 @@ export const CARD_SKEW_MS = 5e3;
 // right one still waited. The card is answered only once every one of them is past it
 // (threadPast). An open tool use alone never says a prompt waits (a running tool looks
 // the same).
-export function cardThreads(threads, sessions, tool, at, current = null) {
+//
+// `match` (board 71bdc8ad): a Bash card's command key (lib/call-match.mjs). An open call
+// whose own key differs is another command, so never the card's: on 2026-12-17 the lead's
+// call line reached his transcript about 25 s after the prompt opened, and until then a
+// subagent's open Bash was the only call of the tool a pass could have found. A call with
+// no key (no command to compare), and every call for a card whose command is not known,
+// count as before.
+export function cardThreads(threads, sessions, tool, at, current = null, match = undefined) {
   if (typeof tool !== 'string' || tool === '' || !Number.isFinite(at) || !(threads instanceof Map)) return [];
   const anyAge = current instanceof Set ? current : new Set();
   const out = [];
@@ -137,6 +144,7 @@ export function cardThreads(threads, sessions, tool, at, current = null) {
     let best = null;
     for (const u of open) {
       if (u.name !== tool || u.at > at + CARD_SKEW_MS) continue;
+      if (typeof match === 'string' && typeof u.key === 'string' && u.key !== match) continue;
       if (u.at < at - CARD_NEAR_MS && !anyAge.has(sessionId)) continue;
       // The thread wrote no request after its tool use (it is the newest response's).
       if (Number.isFinite(newest) && newest > u.at) continue;

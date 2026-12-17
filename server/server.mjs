@@ -37,7 +37,7 @@ import { getTopic, lookupTopic, publish, sendAlert, sendAlertOrThrow, sendFeedAl
 import { createChatEventHandler, CHAT_NTFY_TITLE, oneLine } from './lib/chat-events.mjs';
 import { NTFY } from './lib/ntfy-note.mjs';
 import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
-import { createCardWatch, createHoldAlert, seedOf, leadFiles } from './lib/card-watch.mjs';
+import { createCardWatch, createHoldAlert, seedOf, leadFiles, askWindow } from './lib/card-watch.mjs';
 import { createAckNotices } from './lib/ack-notice-limit.mjs';
 import { createTodoStore } from './todos.mjs';
 import { createAckStore } from './acks.mjs';
@@ -981,6 +981,11 @@ if (chatSettings.on && socketsReady) {
     seedFor: path => seedOf(transcriptCache.get(path)),
     known: path => transcriptCache.has(path),
     closeAnswered: ids => answeredElsewhere.closeAnswered(ids),
+    // The threads the PermissionRequest hook says asked for a card's tool as it opened: a
+    // card closes only once each shows a call of its own (board 71bdc8ad). None while the
+    // live hooks post no PermissionRequest to needs-you (deploy/add-needs-you-matching.py
+    // --apply, NEXT.md §28, not run yet).
+    asking: c => needsYou.asksBetween(c.tool, ...askWindow(c)),
     // A link or a special file among the lead's session folders holds every card for as
     // long as it is there: told once it has stood five minutes, one alert a day at most,
     // #pepper the words and ntfy its fixed title (board d057ed73, Ultron's 12-05 L6).

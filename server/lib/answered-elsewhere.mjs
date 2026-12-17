@@ -77,6 +77,10 @@ export const REFS_MAX = 200;
 // card whose thread is not known closes at the lead's turn as before, and one whose close
 // was waiting for a pass closes at the next hook event.
 export const PASS_FRESH_MS = 3 * 60e3;
+// How long a Bash card whose command matches no call waits before the pass takes its
+// threads by tool and time (board 71bdc8ad, Ultron's M1 and L1): a call line can reach the
+// transcript well after its prompt opens (25 s on 2026-12-17).
+export const LATE_WRITE_GRACE_MS = 90e3;
 
 // `store` is the chat store. `note({ event, sessionId, at })` takes a needs-you event as
 // lib/needs-you.mjs checked it and answers how many cards it closed; `pass({ threads,
@@ -177,7 +181,27 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
         if (!(p.relayedAt < before)) continue;
         current ??= currentSessions(written);
         let found = [];
-        try { found = cardThreads(threads, sessions, p.tool, p.relayedAt, current); } catch { found = []; }
+        // (`p.match`: a Bash card's command key, so another command's open call is never
+        // taken for its own; board 71bdc8ad.)
+        try { found = cardThreads(threads, sessions, p.tool, p.relayedAt, current, p.match); } catch { found = []; }
+        if (!(Array.isArray(found) && found.length > 0) && typeof p.match === 'string') {
+          // No call of the card's own command (board 71bdc8ad, Ultron's L1 and M1). Its line
+          // may not be written yet (25 s late on 2026-12-17): under LATE_WRITE_GRACE_MS the
+          // card is not judged at this pass, as before its first one (a turn of the lead's
+          // defers it). Past the grace, a key that matches nothing is more likely a preview
+          // whose command differs from the transcript's than a line still unwritten, so the
+          // card takes its threads by tool and time, as before the key, and says so once:
+          // otherwise a subagent's card would close at the lead's turn and the lead's own
+          // card would drop out of the waits and their reminders.
+          if (!(before - p.relayedAt >= LATE_WRITE_GRACE_MS)) continue;
+          let byName = [];
+          try { byName = cardThreads(threads, sessions, p.tool, p.relayedAt, current); } catch { byName = []; }
+          // (Said once a card: threads once found are kept, so it is never searched again.)
+          if (Array.isArray(byName) && byName.length > 0) {
+            found = byName;
+            log(`chat: card ${p.requestId}: no call in the lead's threads has its command ${Math.round(LATE_WRITE_GRACE_MS / 1e3)} s on, so its thread is taken by tool and time (the preview's command may differ from the transcript's)`);
+          }
+        }
         ref = Array.isArray(found) && found.length > 0 ? found : NONE;
         refs.set(p.requestId, ref);
         while (refs.size > REFS_MAX) refs.delete(refs.keys().next().value);

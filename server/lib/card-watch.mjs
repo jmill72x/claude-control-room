@@ -32,6 +32,14 @@
 // a subagent's Bash waits at its prompt) never closes it. No answered call seen: no word
 // (the sessions pass decides, as before).
 //
+// The answered call must also be one that can be the card's (board 71bdc8ad, after card
+// uhwpj on 2026-12-17, board e7427be1): for a Bash card, a call of the card's own command
+// (lib/call-match.mjs). A call's line can reach the transcript long after the prompt opens
+// (Claude Code wrote the lead's call that day about 25 s after its own time), and until it
+// does an open call is no evidence of anything; a subagent's Bash answered in that gap
+// closed the card. And when the hooks say which thread asked (`asking`), that thread must
+// show a call of its own first (askerMissing, below).
+//
 // It never closes early, so it would rather say nothing:
 // - A card is judged only once the transcripts were read from SETTLE_MS after the end of
 //   its window: every call that could be the card's was written by then.
@@ -85,6 +93,8 @@ import { constants } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { INTERRUPTED, isInterruption, OPEN_TOOL_NAME_MAX } from './parse-transcript.mjs';
 import { CARD_NEAR_MS, CARD_SKEW_MS } from './approval-wait.mjs';
+import { callKey, callIsCards } from './call-match.mjs';
+import { agentKey } from './needs-you.mjs';
 import { createAlertSchedule } from './alert-retry.mjs';
 
 const MIB = 1024 * 1024;
@@ -96,6 +106,12 @@ export const TICK_READ_MAX = 32 * MIB;
 export const LINE_MAX = 64 * MIB;
 export const READ_CHUNK = MIB;
 export const SUBAGENT_FILES_MAX = 500;
+// An ask (the PermissionRequest hook, which runs as the prompt opens) is a card's when it
+// came from ASK_BEFORE_MS before the card was relayed to ASK_AFTER_MS after (the slack is
+// for clocks and the hooks' async posts): `askWindow(card)` answers [from, to].
+export const ASK_BEFORE_MS = 2e3;
+export const ASK_AFTER_MS = 5e3;
+export const askWindow = c => [c.relayedAt - ASK_BEFORE_MS, c.relayedAt + ASK_AFTER_MS];
 // More open calls than this in one thread: something is off, and the thread is not judged.
 export const TRACK_OPEN_MAX = 200;
 // Answered calls kept a thread, newest first (only the ones in an open card's window are kept).
@@ -133,7 +149,7 @@ export function createThreadUses({ open = [], response = null, cut = false } = {
   let unsure = cut === true;
   for (const u of Array.isArray(open) ? open : []) {
     if (!isObject(u) || typeof u.id !== 'string' || typeof u.name !== 'string' || u.name === '' || !Number.isFinite(u.at)) continue;
-    uses.set(u.id, { name: u.name.slice(0, OPEN_TOOL_NAME_MAX), at: u.at, done: false, doneAt: NaN });
+    uses.set(u.id, { name: u.name.slice(0, OPEN_TOOL_NAME_MAX), at: u.at, done: false, doneAt: NaN, key: typeof u.key === 'string' ? u.key : null });
   }
   const end = (u, ts) => { if (!u.done) { u.done = true; u.doneAt = ts; } };
   const endAll = ts => { for (const u of uses.values()) end(u, ts); unsure = false; };
@@ -150,7 +166,7 @@ export function createThreadUses({ open = [], response = null, cut = false } = {
       for (const c of m.content) {
         if (c?.type !== 'tool_use' || typeof c.id !== 'string' || typeof c.name !== 'string' || c.name === '') continue;
         uses.delete(c.id);
-        uses.set(c.id, { name: c.name.slice(0, OPEN_TOOL_NAME_MAX), at: ts, done: false, doneAt: NaN });
+        uses.set(c.id, { name: c.name.slice(0, OPEN_TOOL_NAME_MAX), at: ts, done: false, doneAt: NaN, key: callKey(c.name, c.input) });
       }
       if (openCount() > TRACK_OPEN_MAX) unsure = true;
     } else if (d.type === 'user' && d.message && typeof d.message === 'object') {
@@ -176,8 +192,9 @@ export function createThreadUses({ open = [], response = null, cut = false } = {
       for (const [id] of done.slice(0, done.length - DONE_MAX)) uses.delete(id);
     }
   }
-  // The calls of `tool` written from `from` to `to`, both ends in: [{ at, done, doneAt }].
-  const calls = (tool, from, to) => [...uses.values()].filter(u => u.name === tool && u.at >= from && u.at <= to).map(u => ({ at: u.at, done: u.done, doneAt: u.doneAt }));
+  // The calls of `tool` written from `from` to `to`, both ends in: [{ at, done, doneAt }],
+  // and `key` for a call that has one (a Bash call's command key, lib/call-match.mjs).
+  const calls = (tool, from, to) => [...uses.values()].filter(u => u.name === tool && u.at >= from && u.at <= to).map(u => ({ at: u.at, done: u.done, doneAt: u.doneAt, ...(u.key !== null ? { key: u.key } : {}) }));
   return { line, prune, calls, get unsure() { return unsure; }, get size() { return uses.size; } };
 }
 
@@ -235,9 +252,11 @@ export const mayMatter = line => line.includes('"assistant"') || line.includes('
 // files then }]. `seedFor(path)` answers where that pass's read of a file ended: { ino,
 // offset, open, response, cut } (the parser's endOffset, openTools, openResponse, openCut)
 // or null; `known(path)` whether that pass read a file at all. `closeAnswered(ids)` closes
-// the cards (answered-elsewhere's). `readMax` and `lineMax` are TICK_READ_MAX and LINE_MAX
+// the cards (answered-elsewhere's). `asking(card)` answers the threads the hooks say asked
+// for it ([{ sessionId, agent }], agent null for a session's own thread), or null when they
+// don't say. `readMax` and `lineMax` are TICK_READ_MAX and LINE_MAX
 // (smaller in tests). Answers { tick, start, stop, size, calls }.
-export function createCardWatch({ store, leads = () => [], seedFor = () => null, known = () => false, closeAnswered = () => 0, now = () => Date.now(), log = console.log, fs = realFs, everyMs = WATCH_EVERY_MS, readMax = TICK_READ_MAX, lineMax = LINE_MAX, onHeld = null, holdTellMs = HOLD_TELL_MS } = {}) {
+export function createCardWatch({ store, leads = () => [], seedFor = () => null, known = () => false, closeAnswered = () => 0, asking = () => null, now = () => Date.now(), log = console.log, fs = realFs, everyMs = WATCH_EVERY_MS, readMax = TICK_READ_MAX, lineMax = LINE_MAX, onHeld = null, holdTellMs = HOLD_TELL_MS } = {}) {
   const files = new Map();   // path -> { tail, uses }
   const broken = new Map();  // path -> { ino, at }: a line over lineMax read up to `at`
   let lost = false;          // a file read before and lost since: held until no card is open
@@ -322,6 +341,10 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
     // `codes`: the passing errors (not STANDING_CODES) this look hit, for `recur`.
     const run = { hold: false, budget: readMax, standing: false, codes: new Set() };
     const seen = new Set();
+    // Each file's thread ({ sessionId, agent: null for the session's own }) and the lead's
+    // sessions read this time (current ones), for the asking thread's check below.
+    const threadOf = new Map();
+    const watched = new Set(), leadIds = new Set();
 
     let sessions = [];
     try { sessions = leads() ?? []; } catch { sessions = []; }
@@ -329,6 +352,7 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
     for (const s of Array.isArray(sessions) ? sessions : []) {
       if (!isObject(s) || typeof s.sessionId !== 'string' || s.sessionId === '' || !Array.isArray(s.mains)) continue;
       const mains = s.mains.filter(p => typeof p === 'string');
+      leadIds.add(s.sessionId);
       let current = Number.isFinite(s.writtenAt) && s.writtenAt >= helloAt;
       for (const p of mains) {
         leadMains.add(p);
@@ -376,8 +400,15 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
         }
         const agents = names.filter(n => typeof n === 'string' && AGENT_FILE.test(n));
         if (agents.length > SUBAGENT_FILES_MAX) { run.hold = true; say(`many:${dir}`, `card-watch: more than ${SUBAGENT_FILES_MAX} subagent transcripts in one of the lead's sessions; open cards wait for the sessions pass`); continue; }
-        for (const n of agents) paths.push(join(dir, n));
+        for (const n of agents) {
+          const p = join(dir, n);
+          paths.push(p);
+          // The thread, as the hooks name it (lib/needs-you.mjs, agentKey of agent_id).
+          threadOf.set(p, { sessionId: s.sessionId, agent: agentKey(n.slice('agent-'.length, -'.jsonl'.length)) });
+        }
       }
+      for (const p of mains) threadOf.set(p, { sessionId: s.sessionId, agent: null });
+      watched.add(s.sessionId);
       for (const p of paths) await visit(p, run, seen);
     }
     for (const p of files.keys()) if (!seen.has(p)) { files.delete(p); lost = true; }
@@ -421,19 +452,66 @@ export function createCardWatch({ store, leads = () => [], seedFor = () => null,
     else if (recurring !== null) standing(readAt, recurring.since, recurring.code);
     else { heldSince = null; heldTold = false; }
 
+    // The thread that asked (board 71bdc8ad): when the hooks named it (`asking(card)`:
+    // [{ sessionId, agent }], lib/needs-you.mjs's asks of the card's tool around its relay),
+    // the card closes only once each such thread of the lead's shows a call that can be the
+    // card's: open, or written in its window. One that shows none has not written its call
+    // yet (a call line can land well after the prompt: 25 s on 2026-12-17), or is not read
+    // here (a session not current), so an answered call seen elsewhere is not its answer.
+    // Answers why it holds, or null. Asks from other sessions are not this channel's cards.
+    const askerMissing = (c, lo, hi) => {
+      let askers = null;
+      try { askers = asking(c); } catch { askers = null; }
+      if (!Array.isArray(askers)) return null;
+      for (const a of askers) {
+        if (!isObject(a) || typeof a.sessionId !== 'string' || !leadIds.has(a.sessionId)) continue;
+        const agent = typeof a.agent === 'string' ? a.agent : null;
+        if (!watched.has(a.sessionId)) return 'the session that asked is not read here';
+        let shows = false;
+        for (const [path, f] of files) {
+          const t = threadOf.get(path);
+          if (!t || t.sessionId !== a.sessionId || t.agent !== agent) continue;
+          if (f.uses.calls(c.tool, -Infinity, hi).some(u => callIsCards(c.match, u.key) && (!u.done || u.at >= lo))) { shows = true; break; }
+        }
+        if (!shows) return `the thread that asked shows no ${c.tool} call of its own yet`;
+      }
+      return null;
+    };
+
     const answered = new Set();
     if (!run.hold) {
       for (const c of live) {
         if (c.relayedAt + CARD_SKEW_MS + SETTLE_MS > readAt) continue;
         const lo = c.relayedAt - CARD_NEAR_MS, hi = c.relayedAt + CARD_SKEW_MS;
-        let n = 0, open = 0;
+        // `n`: answered calls that can be the card's (for Bash, its own command: board
+        // 71bdc8ad); `other`: answered calls of its tool that can't. Any open call of the
+        // tool still holds it, the card's or not, as before.
+        let n = 0, other = 0, open = 0;
         for (const f of files.values()) {
           for (const u of f.uses.calls(c.tool, -Infinity, hi)) {
             if (!u.done) open++;
-            else if (u.at >= lo && u.doneAt > c.relayedAt) n++;
+            else if (u.at >= lo && u.doneAt > c.relayedAt) {
+              if (callIsCards(c.match, u.key)) n++; else other++;
+            }
           }
         }
-        if (n > 0 && open === 0) answered.add(c.requestId);
+        if (open > 0) continue;
+        if (n === 0) {
+          // What closed uhwpj on 2026-12-17 (board e7427be1): only another thread's call of
+          // the tool answered, while the card's own call line was not written yet. Said
+          // once a spell of open cards for each card, never with the command.
+          // A card whose command is not known (match null) takes no call at all: its own
+          // words, not "another command" (Ultron's L2 on board 71bdc8ad).
+          if (other > 0 && c.match === null) say(`unknown:${c.requestId}`, `card-watch: card ${c.requestId}'s command is not known in full (its preview is elided, masked or cut), so no call can be shown to be its own; it stays open for the sessions pass`);
+          else if (other > 0) say(`other:${c.requestId}`, `card-watch: a ${c.tool} call answered near card ${c.requestId} is not its own call (another command); it stays open for the sessions pass`);
+          continue;
+        }
+        const missing = askerMissing(c, lo, hi);
+        if (missing !== null) {
+          say(`asker:${c.requestId}`, `card-watch: card ${c.requestId} stays open: ${missing}`);
+          continue;
+        }
+        answered.add(c.requestId);
       }
     }
     for (const f of files.values()) f.uses.prune(from);
