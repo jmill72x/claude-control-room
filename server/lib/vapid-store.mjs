@@ -11,6 +11,8 @@
 // the owner's OK. So the path is spelled out and checked, and tests must only ever
 // call `security` through the injected fake `run`, never the real one.
 import { spawn } from './child-process.mjs';
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { newVapidKeys, vapidKeys } from './webpush.mjs';
@@ -18,8 +20,38 @@ import { newVapidKeys, vapidKeys } from './webpush.mjs';
 export const KEYCHAIN_SERVICE = 'claude-control-room';
 export const KEYCHAIN_ACCOUNT = 'vapid-private-key';
 export const LOGIN_KEYCHAIN = join(homedir(), 'Library', 'Keychains', 'login.keychain-db');
-// security's errSecItemNotFound: the one exit that means "no such item".
+// security's errSecItemNotFound: the one exit that means "no such item", and only when
+// the keychain it was given is there to search (keychainReadable, below).
 export const NOT_FOUND = 44;
+
+// Whether `path` is a regular file this process can open for reading. `security` exits 44
+// for an item that is not there, but also when the keychain file it was named is missing
+// or can't be read (Ultron's 12-17 B2 on board 53607d86), and that must not pass for "no
+// item": a caller would then make a new key over one it could not see, or take a
+// Keychain it can't read for one with no ntfy topic. So exit 44 means "no item" only
+// when this answers true, and is a failure otherwise. The file is opened without
+// following a FIFO's wait (O_NONBLOCK) and only stat'ed through the open handle, never
+// read. Any failure is false.
+export async function keychainReadable(path, { openFile = open } = {}) {
+  let handle;
+  try {
+    handle = await openFile(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  } catch {
+    return false;
+  }
+  try {
+    return (await handle.stat()).isFile();
+  } catch {
+    return false;
+  } finally {
+    await handle.close().catch(() => {});
+  }
+}
+// Whether an exit 44 from `security` named with `keychain` means "no item": `readable`
+// is keychainReadable (tests pass a fake), and one that throws is a no.
+export async function missingMeansNone(keychain, readable = keychainReadable) {
+  try { return (await readable(keychain)) === true; } catch { return false; }
+}
 const SECURITY = '/usr/bin/security';
 // An absolute path `security -i` reads as one word: no space, quote or backslash.
 const KEYCHAIN_PATH = /^\/[^\s"'\\]+$/;
@@ -46,23 +78,34 @@ const checkPath = keychain => {
   if (typeof keychain !== 'string' || !KEYCHAIN_PATH.test(keychain)) throw new Error('the keychain path must be absolute, with no spaces or quotes');
 };
 
+// The words for an exit 44 with a keychain file that is missing or can't be read.
+const NO_KEYCHAIN = 'the keychain file is missing or can\'t be read';
+
 // Whether the item exists (metadata only: no -w, so no key is read). Only exit 44
-// means absent; any other failure throws, so a locked or unreadable Keychain is
-// never taken for an empty one (and a key never silently made over it).
-export async function keyExists({ run = runSecurity, keychain = LOGIN_KEYCHAIN } = {}) {
+// means absent, and only with the keychain file there to read (keychainReadable); any
+// other failure throws, so a locked or unreadable Keychain is never taken for an empty
+// one (and a key never silently made over it).
+export async function keyExists({ run = runSecurity, keychain = LOGIN_KEYCHAIN, readable = keychainReadable } = {}) {
   checkPath(keychain);
   const r = await run(['find-generic-password', ...ITEM, keychain]);
   if (r.code === 0) return true;
-  if (r.code === NOT_FOUND) return false;
+  if (r.code === NOT_FOUND) {
+    if (await missingMeansNone(keychain, readable)) return false;
+    throw new Error(`security could not look for the key (exit ${r.code}: ${NO_KEYCHAIN})`);
+  }
   throw new Error(`security could not look for the key (exit ${r.code})`);
 }
 
 // The stored private key, read with -w into memory; null when the item is absent
-// (exit 44), an error on any other failure. Never logged.
-export async function readStoredKey({ run = runSecurity, keychain = LOGIN_KEYCHAIN } = {}) {
+// (exit 44, with the keychain file there to read), an error on any other failure.
+// Never logged.
+export async function readStoredKey({ run = runSecurity, keychain = LOGIN_KEYCHAIN, readable = keychainReadable } = {}) {
   checkPath(keychain);
   const r = await run(['find-generic-password', ...ITEM, '-w', keychain], null, { capture: true });
-  if (r.code === NOT_FOUND) return null;
+  if (r.code === NOT_FOUND) {
+    if (await missingMeansNone(keychain, readable)) return null;
+    throw new Error(`security could not read the key (exit ${r.code}: ${NO_KEYCHAIN})`);
+  }
   if (r.code !== 0) throw new Error(`security could not read the key (exit ${r.code})`);
   const v = String(r.stdout ?? '').trim();
   return v || null;
@@ -74,9 +117,9 @@ export async function readStoredKey({ run = runSecurity, keychain = LOGIN_KEYCHA
 // one, so what the server will read is proven to be the key whose public half is
 // shown. Answers { ok, publicKey } or { ok: false, error }; the error never holds
 // the key.
-export async function storeNewKey({ replace = false, run = runSecurity, make = newVapidKeys, keychain = LOGIN_KEYCHAIN } = {}) {
+export async function storeNewKey({ replace = false, run = runSecurity, make = newVapidKeys, keychain = LOGIN_KEYCHAIN, readable = keychainReadable } = {}) {
   let exists;
-  try { exists = await keyExists({ run, keychain }); } catch (err) { return { ok: false, error: `${err.message}; nothing was stored` }; }
+  try { exists = await keyExists({ run, keychain, readable }); } catch (err) { return { ok: false, error: `${err.message}; nothing was stored` }; }
   if (exists && !replace) {
     return { ok: false, exists: true, error: 'a VAPID key is already in the Keychain; run again with --replace to make a new one (each device then turns notifications on again)' };
   }
@@ -87,7 +130,7 @@ export async function storeNewKey({ replace = false, run = runSecurity, make = n
   const r = await run(['-i'], line);
   if (r.code !== 0) return { ok: false, error: `security could not store the key (exit ${r.code})` };
   let back;
-  try { back = await readStoredKey({ run, keychain }); } catch (err) { return { ok: false, error: `the key was stored, but ${err.message.replace(/^security/, 'security then')}; check the Keychain item and run again with --replace` }; }
+  try { back = await readStoredKey({ run, keychain, readable }); } catch (err) { return { ok: false, error: `the key was stored, but ${err.message.replace(/^security/, 'security then')}; check the Keychain item and run again with --replace` }; }
   if (!back) return { ok: false, error: 'the key was not found in the Keychain after storing it' };
   let backPublic = null;
   try { backPublic = vapidKeys(back).publicKey; } catch { backPublic = null; }

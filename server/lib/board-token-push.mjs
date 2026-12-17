@@ -46,13 +46,20 @@
 // half has done (`save`, written before each try, so a try that a crash or a restart cut
 // off still counts). A start that finds that marker with the file still gone resumes the
 // spell (`resume`): a half already done is not sent again, and a half keeps the tries it
-// had. So a server that restarts over and over (a crash loop) sends each half at most
-// BOARD_OFF_TRIES times in all, and once every half is done the marker goes
-// (`settled`). Not covered: a state folder that can't be written. Then the marker can be
-// neither rewritten nor removed, and each start finds it as it was and pushes again (each
-// start also logs that the marker could not be kept). A change's push is kept in memory
-// only: the marker is rewritten for the new file in the same look, so a restart before it
-// settles loses it (the lead's event and the log line are there either way).
+// had. Once every half is done the marker goes (`settled`). A marker found with nothing
+// left to try (the last run stopped after the last tries, before the look that removes
+// it; Ultron's 12-17 B1) is not taken back: the start tells the removal anew and pushes it
+// whole, marked `again` on the marker, and a second such marker is told but not pushed.
+// So a server that restarts over and over (a crash loop) sends each half at most
+// BOARD_OFF_TRIES times in all, or twice that when its restarts land between a spell's
+// last tries and the marker's removal. Not covered: a state folder that can't be written.
+// Then the marker can be neither rewritten nor removed, and each start finds it as it was
+// and pushes again (each start also logs that the marker could not be kept). A change's
+// push is kept in memory only: the marker is rewritten for the new file in the same look,
+// so a restart before it settles loses it (the lead's event and the log line are there
+// either way). With a state folder that can't be written, a change's push repeats at each
+// start too (B4): the marker still holds the old file, so each start tells
+// `token-written-down` again.
 //
 // The day's cap: at most BOARD_OFF_DAILY spells of each kind are pushed in any 24 hours,
 // so a file that flaps can't flood the phone (the log says each one not pushed). It is
@@ -92,6 +99,7 @@ export const boardPushCappedLine = (kind, daily) => `board: a ${WHAT_WENT[kind] 
 export const boardOffCappedLine = daily => boardPushCappedLine('off', daily);
 export const boardPushedLine = (kind, said) => `board: the write token's ${WHAT_WENT[kind] ?? 'removal'} was pushed: ${said.join(', ')}`;
 export const BOARD_OFF_RESUMED_LINE = "board: a removal's push of the write token was still owed when the last run stopped: the halves not yet done go now";
+export const BOARD_OFF_SPENT_LINE = 'board: a removal of the write token was not pushed again: its tries were used up before a restart, twice';
 
 // A removal's halves as the marker holds them: `{ ntfy: { done, tries }, devices: {...},
 // feed: {...} }`, each `done` a boolean and `tries` a whole number from 0 to `tries`.
@@ -114,11 +122,13 @@ export function carriedHalves(record, tries = BOARD_OFF_TRIES) {
 // 'changed', the only thing a half is given. `save(record)` keeps a removal's halves on
 // the marker (above; it may fail: the push goes on), and `settled()` is told when a
 // removal's spell is over, so the marker can go. `note(what)` resolves to `{ status }`:
-// 'owed' (a new spell), 'joined' (one of its kind is still owed), 'capped', or 'ignored'
-// (not one of the four words). It takes the spell at once, before it resolves, so
-// `owed()` is true as soon as it returns. `resume(record)` takes a removal's spell back
-// from the marker at a start: true when the record is one of ours and no removal is owed
-// already.
+// 'owed' (a new spell), 'joined' (one of its kind is still owed), 'capped', 'spent' (a
+// removal told anew whose push already went again: above), or 'ignored' (not one of the
+// four words). It takes the spell at once, before it resolves, so `owed()` is true as soon
+// as it returns. `resume(record)` takes a removal's spell back from the marker at a start:
+// true when the record is one of ours, a half in it is left to try, and no removal is owed
+// already. The record is `{ ntfy, devices, feed }` (carriedHalves), with `again: true` on
+// a spell pushed anew.
 export function createBoardOffPush({
   ntfy, feed, clock = () => Date.now(), log = console.log,
   daily = BOARD_OFF_DAILY, retryMs = BOARD_OFF_RETRY_MS, tries = BOARD_OFF_TRIES,
@@ -127,6 +137,10 @@ export function createBoardOffPush({
   let devices; // undefined until ready(): the devices' half waits for it
   // kind -> null, or { halves: { name: { done, said, tries, nextAt } } }
   const spells = { off: null, changed: null };
+  // Set by resume() when it turns down a marker's spent record, for the removal the start
+  // then tells: 'again' (push it whole, marked `again`) or 'spent' (it was already pushed
+  // again: not pushed). The next removal heard takes it.
+  let renewal = null;
   const pushed = { off: [], changed: [] }; // when each spell of the last 24 hours was taken
   let queue = Promise.resolve();
   const serial = fn => {
@@ -157,7 +171,10 @@ export function createBoardOffPush({
   const failedSaid = name => (name === 'devices' ? 'devices failed' : SAID[name].gaveUp);
 
   // A removal's halves to the marker. Its failure is board-token.mjs's to log.
-  const record = spell => Object.fromEntries(HALVES.map(name => [name, { done: spell.halves[name].done, tries: spell.halves[name].tries }]));
+  const record = spell => ({
+    ...Object.fromEntries(HALVES.map(name => [name, { done: spell.halves[name].done, tries: spell.halves[name].tries }])),
+    ...(spell.again === true ? { again: true } : {})
+  });
   async function keep(kind, spell) {
     if (kind !== 'off' || typeof save !== 'function') return;
     try { await save(record(spell)); } catch { /* the push goes on */ }
@@ -206,6 +223,15 @@ export function createBoardOffPush({
     const kind = typeof what === 'string' ? KIND_OF.get(what) : undefined;
     if (kind === undefined) return Promise.resolve({ status: 'ignored' });
     if (spells[kind] !== null) return Promise.resolve({ status: 'joined' });
+    // A removal told anew after resume() turned down a spent record: pushed whole once
+    // (marked `again` on the marker), and not a second time, so a crash loop still
+    // sends each half at most twice BOARD_OFF_TRIES times in all.
+    const renewed = kind === 'off' ? renewal : null;
+    if (kind === 'off') renewal = null;
+    if (renewed === 'spent') {
+      log(BOARD_OFF_SPENT_LINE);
+      return Promise.resolve({ status: 'spent' });
+    }
     const now = clock();
     // Only spells within the last day count: older ones go, and so do any ahead of the
     // clock (it stepped back), since their place in the day can't be known.
@@ -217,6 +243,7 @@ export function createBoardOffPush({
     }
     list.push(now);
     spells[kind] = fresh(now);
+    if (renewed === 'again') spells[kind].again = true;
     pass().catch(() => {});
     return Promise.resolve({ status: 'owed' });
   }
@@ -224,9 +251,24 @@ export function createBoardOffPush({
   function resume(carried) {
     const halves = carriedHalves(carried, tries);
     if (halves === null || spells.off !== null) return false;
+    // Nothing left to try (every half done, or its tries used): the last run stopped
+    // between the spell's last tries and the look that removes the marker. Taking it would
+    // log a push that may never have landed and tell the lead nothing, so it is not taken:
+    // the start tells the removal anew, pushed whole, once (Ultron's 12-17 B1).
+    if (HALVES.every(name => halves[name].done || halves[name].tries >= tries)) {
+      renewal = carried.again === true ? 'spent' : 'again';
+      return false;
+    }
     const now = clock();
-    // A half whose tries were all used is given up; one done before is not tried again.
-    spells.off = { halves: Object.fromEntries(HALVES.map(name => [name, { done: halves[name].done || halves[name].tries >= tries, said: null, tries: halves[name].tries, nextAt: now }])) };
+    // A half whose tries were all used is given up, and said so; one done before is not
+    // tried again.
+    const carry = name => {
+      const h = halves[name];
+      const spent = !h.done && h.tries >= tries;
+      return { done: h.done || spent, said: spent ? failedSaid(name) : null, tries: h.tries, nextAt: now };
+    };
+    spells.off = { halves: Object.fromEntries(HALVES.map(name => [name, carry(name)])) };
+    if (carried.again === true) spells.off.again = true;
     log(BOARD_OFF_RESUMED_LINE);
     pass().catch(() => {});
     return true;

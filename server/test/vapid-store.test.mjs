@@ -5,14 +5,21 @@
 // touched here: every `security` call goes through the injected `run`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { storeNewKey, keyExists, readStoredKey, KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, LOGIN_KEYCHAIN, NOT_FOUND } from '../lib/vapid-store.mjs';
+import { storeNewKey, keyExists, readStoredKey, keychainReadable, missingMeansNone, KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, LOGIN_KEYCHAIN, NOT_FOUND } from '../lib/vapid-store.mjs';
 import { vapidKeys, newVapidKeys } from '../lib/webpush.mjs';
 
-const KC = '/Users/someone/Library/Keychains/login.keychain-db';
+// A keychain file that is there to read (an empty stand-in: only `security`'s fake reads
+// it, and only keychainReadable opens it), so an exit 44 means "no item" (Ultron's 12-17
+// B2). KC_GONE names one that is not there.
+const KC_DIR = mkdtempSync(join(tmpdir(), 'ccr-kc-'));
+const KC = join(KC_DIR, 'login.keychain-db');
+writeFileSync(KC, '', { mode: 0o600 });
+const KC_GONE = join(KC_DIR, 'gone.keychain-db');
 
 // A fake `security`: `find` answers `findCode` (or 0/44 by whether it holds a key),
 // a `-w` read prints what it holds (or `readBack`), `-i` stores the key from the line.
@@ -72,9 +79,61 @@ test('a new key goes to security on stdin with the service, account and keychain
 
 test('the default keychain is the login Keychain file', async () => {
   const f = fakeSecurity();
-  assert.equal((await storeNewKey({ run: f.run })).ok, true);
+  // The file check is faked here too: the real login Keychain is never opened by a test.
+  const checked = [];
+  assert.equal((await storeNewKey({ run: f.run, readable: async path => { checked.push(path); return true; } })).ok, true);
   assert.ok(f.calls.filter(c => c.args[0] === 'find-generic-password').every(c => c.args.at(-1) === LOGIN_KEYCHAIN));
   assert.ok(f.calls.find(c => c.args[0] === '-i').input.endsWith(` ${LOGIN_KEYCHAIN}\n`));
+  assert.deepEqual(checked, [LOGIN_KEYCHAIN], 'the exit 44 of the first look is checked against the same file');
+});
+
+// ---- exit 44 with no keychain file to search (Ultron's 12-17 B2) ----
+
+test('keychainReadable: true only for a regular file this process can open; a missing file, a folder, a FIFO or an unreadable file is false, and nothing hangs', async () => {
+  assert.equal(await keychainReadable(KC), true);
+  assert.equal(await keychainReadable(KC_GONE), false);
+  const dir = join(KC_DIR, 'a-folder.keychain-db');
+  mkdirSync(dir);
+  assert.equal(await keychainReadable(dir), false);
+  if (existsSync('/usr/bin/mkfifo')) {
+    const fifo = join(KC_DIR, 'fifo.keychain-db');
+    execFileSync('/usr/bin/mkfifo', ['-m', '600', fifo]);
+    assert.equal(await keychainReadable(fifo), false, 'opened without waiting for a writer, and not a file');
+  }
+  if (process.getuid?.() !== 0) {
+    const shut = join(KC_DIR, 'shut.keychain-db');
+    writeFileSync(shut, '');
+    chmodSync(shut, 0o000);
+    assert.equal(await keychainReadable(shut), false);
+  }
+  // A failing open, or a stat that fails: false, and the handle is closed.
+  assert.equal(await keychainReadable(KC, { openFile: async () => { throw Object.assign(new Error('x'), { code: 'EPERM' }); } }), false);
+  let closed = 0;
+  assert.equal(await keychainReadable(KC, { openFile: async () => ({ stat: async () => { throw new Error('x'); }, close: async () => { closed++; } }) }), false);
+  assert.equal(closed, 1);
+  // missingMeansNone: only a true answer; a check that throws or answers anything else is a no.
+  assert.equal(await missingMeansNone(KC), true);
+  assert.equal(await missingMeansNone(KC_GONE), false);
+  assert.equal(await missingMeansNone(KC, async () => { throw new Error('x'); }), false);
+  assert.equal(await missingMeansNone(KC, async () => 'yes'), false);
+});
+
+test('exit 44 with the keychain file missing or unreadable is a failure, not "no key": nothing is made or stored', async () => {
+  for (const [keychain, readable] of [[KC_GONE, undefined], [KC, async () => false]]) {
+    const opts = readable ? { readable } : {};
+    await assert.rejects(keyExists({ run: fakeSecurity().run, keychain, ...opts }), /^Error: security could not look for the key \(exit 44: the keychain file is missing or can't be read\)$/);
+    await assert.rejects(readStoredKey({ run: fakeSecurity().run, keychain, ...opts }), /^Error: security could not read the key \(exit 44: the keychain file is missing or can't be read\)$/);
+    const f = fakeSecurity();
+    let made = 0;
+    const r = await storeNewKey({ run: f.run, keychain, ...opts, make: () => { made++; return newVapidKeys(); } });
+    assert.deepEqual(r, { ok: false, error: 'security could not look for the key (exit 44: the keychain file is missing or can\'t be read); nothing was stored' });
+    assert.equal(made, 0);
+    assert.equal(f.calls.filter(c => c.args[0] === '-i').length, 0);
+  }
+  // The file is checked only after an exit 44: a found key never waits on it.
+  let asked = 0;
+  assert.equal(await keyExists({ run: fakeSecurity({ exists: true }).run, keychain: KC_GONE, readable: async () => { asked++; return false; } }), true);
+  assert.equal(asked, 0);
 });
 
 test('a keychain path security -i could split, or a relative one, is refused before any call', async () => {

@@ -154,7 +154,8 @@ export async function readBoardToken(path, { uid = process.getuid?.(), openFile 
 // or its file is another, removed when the file is gone (told then as `token-off`, as
 // before). Since board 53607d86 (Ultron's 12-17 L3) a gone file's marker stays while its
 // removal's push to the phone is owed (`holdOff`; lib/board-token-push.mjs), and holds
-// what that push has done so far (`keepOff`: `{ ..., push: { ntfy, devices, feed } }`),
+// what that push has done so far (`keepOff`: `{ ..., push: { ntfy, devices, feed } }`,
+// with `again: true` in `push` for a removal pushed anew: Ultron's 12-17 B1),
 // so a restart before the push is over goes on with it rather than losing it. The marker
 // goes at the first look after the push is over. It is advice for a start's one
 // comparison and that push, never a rule: a write is checked
@@ -314,7 +315,8 @@ const sameDigest = (a, b) => isDigest(a) && isDigest(b) && timingSafeEqual(a, b)
 // done into the marker, while the file is gone and a marker is there; it resolves to
 // whether it did. `onOffOwed(record)` hears, at a start, a marker that holds such a push
 // with the file still gone, and answers true when it takes the push back; then the start
-// tells no `token-off-down` (the last run told the removal), else it does.
+// tells no `token-off-down` (the last run told the removal), else it does (as for a push
+// with nothing left to try in it).
 export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice = () => false, log = console.log, read = readBoardToken, home = homedir(), onChange = null, marker = null, markerIo = { read: readBoardMarker, write: writeBoardMarker, remove: removeBoardMarker }, holdOff = null, onOffOwed = null } = {}) {
   const shown = path.startsWith(`${home}/`) ? `~/${path.slice(home.length + 1)}` : path;
   let last = null;
@@ -353,7 +355,8 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
       if (marked !== null && now.state !== 'off') wasOn = true;
       if (marked !== null && now.state === 'off') {
         // The last run told this removal and stopped before its push was over: the push
-        // goes on, and nothing is told twice. A push its reader won't take is told anew.
+        // goes on, and nothing is told twice. A push its reader won't take (not one of its
+        // records, or one with nothing left to try: Ultron's 12-17 B1) is told anew.
         if (marked.push === null || !asks(onOffOwed, marked.push)) {
           log(boardTokenDownLine('token-off-down', shown));
           tell('token-off-down');

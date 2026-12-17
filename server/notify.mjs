@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { stampLines } from './lib/log-stamp.mjs';
 import { programEnv } from './lib/program-check.mjs';
 import { ntfyNote, NTFY_HEADER_TITLE } from './lib/ntfy-note.mjs';
-import { LOGIN_KEYCHAIN } from './lib/vapid-store.mjs';
+import { LOGIN_KEYCHAIN, keychainReadable, missingMeansNone } from './lib/vapid-store.mjs';
 
 const exec = promisify(execFile);
 
@@ -19,22 +19,38 @@ const exec = promisify(execFile);
 // ahead of the login one could answer first with a topic of its own.
 const SECURITY = '/usr/bin/security';
 export const TOPIC_ARGS = Object.freeze(['find-generic-password', '-a', 'claude-control-room', '-s', 'ntfy-topic', '-w']);
-const readTopic = async (file, args) => (await exec(file, args)).stdout;
-// `security`'s exit status for an item that is not there (errSecItemNotFound).
+// A lookup that has not finished in TOPIC_TIMEOUT_MS is ended (SIGKILL) and is a failed
+// one (Ultron's 12-17 B3): a `security` that hangs (a Keychain waiting on a prompt no one
+// sees) can't hold up what waits on it, the board token's push included.
+export const TOPIC_TIMEOUT_MS = 20 * 1000;
+// `security`'s stdout. `exec` and `timeoutMs` are for a test (a fake, or a stand-in
+// program that sleeps); the server passes neither.
+export const readTopic = async (file, args, { exec: run = exec, timeoutMs = TOPIC_TIMEOUT_MS } = {}) => (await run(file, args, { timeout: timeoutMs, killSignal: 'SIGKILL' })).stdout;
+// `security`'s exit status for an item that is not there (errSecItemNotFound), and also
+// for a keychain file that is missing or can't be read (Ultron's 12-17 B2).
 export const TOPIC_NOT_FOUND_EXIT = 44;
-// The topic, or null when the Keychain has none (`security` exits 44). Any other failure
-// (a locked Keychain, `security` killed or missing) throws, with code ETOPIC and fixed
-// words, never `security`'s own: a caller that retries (the board token's pushes,
-// lib/board-token-push.mjs; board 53607d86, Ultron's 12-17 L5) can tell "no topic", which
-// is nothing to try, from a lookup that failed this time.
-// `run(file, args)` is `security`'s stdout (tests pass a fake: never the real one).
-export async function lookupTopic({ run = readTopic, keychain = LOGIN_KEYCHAIN } = {}) {
+const topicFailed = () => Object.assign(new Error('the ntfy topic could not be read from the Keychain'), { code: 'ETOPIC' });
+// The topic, or null when the Keychain has none: `security` exits 44 and the keychain
+// file it was named is a regular file this process can read (lib/vapid-store.mjs,
+// keychainReadable). Any other failure (a locked Keychain, exit 44 with no keychain file
+// to read, `security` killed, missing or past TOPIC_TIMEOUT_MS) throws, with code ETOPIC
+// and fixed words, never `security`'s own: a caller that retries (the board token's
+// pushes, lib/board-token-push.mjs; board 53607d86, Ultron's 12-17 L5) can tell "no
+// topic", which is nothing to try, from a lookup that failed this time.
+// `run(file, args)` is `security`'s stdout and `readable(path)` the keychain file's check
+// (tests pass fakes: never the real `security`).
+export async function lookupTopic({ run = readTopic, keychain = LOGIN_KEYCHAIN, readable = keychainReadable } = {}) {
   let out;
+  let none = false;
   try {
     out = await run(SECURITY, [...TOPIC_ARGS, keychain]);
   } catch (err) {
-    if (err?.code === TOPIC_NOT_FOUND_EXIT) return null;
-    throw Object.assign(new Error('the ntfy topic could not be read from the Keychain'), { code: 'ETOPIC' });
+    none = err?.code === TOPIC_NOT_FOUND_EXIT;
+    if (!none) throw topicFailed();
+  }
+  if (none) {
+    if (await missingMeansNone(keychain, readable)) return null;
+    throw topicFailed();
   }
   return String(out ?? '').trim() || null;
 }
@@ -58,7 +74,8 @@ const NTFY_PRIORITIES = new Set(['min', 'low', 'default', 'high', 'urgent']);
 // so no push can carry a command, a path, a link or a button (board 704e981b).
 // A post that has no answer in NTFY_TIMEOUT_MS is given up ('request failed'), so ntfy
 // hanging can't hold up what waits on it (the notifier's run, the board token's pushes;
-// board 53607d86, Ultron's 12-17 L4).
+// board 53607d86, Ultron's 12-17 L4). A post ntfy takes but answers after that counts as
+// failed, so a caller that retries may put it on the phone twice (B5).
 export const NTFY_TIMEOUT_MS = 20 * 1000;
 export async function publish({ topic, ntfyTitle = null, priority = 'default', fetchImpl = fetch, timeoutMs = NTFY_TIMEOUT_MS }) {
   if (!topic) return { sent: false, reason: 'no topic configured' };

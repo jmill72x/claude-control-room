@@ -14,11 +14,11 @@ import { guardLivePort } from './helpers/no-live-port.mjs';
 import {
   createBoardOffPush, boardOffCappedLine, boardPushCappedLine, carriedHalves, BOARD_OFF_WHATS, BOARD_OFF_WORDS, BOARD_OFF_NTFY_TITLE, BOARD_OFF_PRIORITY,
   BOARD_OFF_DAILY, BOARD_OFF_RETRY_MS, BOARD_OFF_TRIES, BOARD_CHANGED_WHATS, BOARD_CHANGED_WORDS, BOARD_CHANGED_NTFY_TITLE, BOARD_PUSH,
-  BOARD_OFF_RESUMED_LINE
+  BOARD_OFF_RESUMED_LINE, BOARD_OFF_SPENT_LINE
 } from '../lib/board-token-push.mjs';
 import { BOARD_TOKEN_CHANGES, MARKER_VERSION, createBoardAuth, defaultBoardMarkerPath, readBoardMarker } from '../lib/board-token.mjs';
 import { NTFY, isNtfyTitle, ntfyNote } from '../lib/ntfy-note.mjs';
-import { publish, lookupTopic, getTopic, NTFY_TIMEOUT_MS, TOPIC_NOT_FOUND_EXIT, TOPIC_ARGS } from '../notify.mjs';
+import { publish, lookupTopic, getTopic, readTopic, NTFY_TIMEOUT_MS, TOPIC_NOT_FOUND_EXIT, TOPIC_ARGS, TOPIC_TIMEOUT_MS } from '../notify.mjs';
 
 const MIN = 60e3;
 const HOUR = 60 * MIN;
@@ -400,19 +400,66 @@ test('ntfy\'s post gives up after its timeout: a request with no answer is "requ
 test('lookupTopic: none is null, a failed lookup throws with fixed words; getTopic reads both as null', async () => {
   const exitWith = code => async () => { throw Object.assign(new Error('security said something with the topic in it'), { code }); };
   assert.equal(TOPIC_NOT_FOUND_EXIT, 44);
-  assert.equal(await lookupTopic({ run: exitWith(44) }), null);
+  // (Exit 44 is "none" only with the keychain file there to read: faked here, B2 below.)
+  const there = async () => true;
+  assert.equal(await lookupTopic({ run: exitWith(44), readable: there }), null);
   assert.equal(await lookupTopic({ run: async () => '  a-topic\n' }), 'a-topic');
   assert.equal(await lookupTopic({ run: async () => '\n' }), null);
   for (const code of [1, 36, 51, 'ENOENT', 'EACCES', undefined]) {
     await assert.rejects(lookupTopic({ run: exitWith(code) }), err => err.code === 'ETOPIC' && err.message === 'the ntfy topic could not be read from the Keychain', String(code));
     assert.equal(await getTopic({ run: exitWith(code) }), null, String(code));
   }
-  assert.equal(await getTopic({ run: exitWith(44) }), null);
+  assert.equal(await getTopic({ run: exitWith(44), readable: there }), null);
   assert.equal(await getTopic({ run: async () => 'a-topic' }), 'a-topic');
   // Both name the login Keychain's file, last.
   const seen = [];
   await lookupTopic({ run: async (file, args) => { seen.push([file, args]); return 'x'; }, keychain: '/k/login.keychain-db' });
   assert.deepEqual(seen, [['/usr/bin/security', [...TOPIC_ARGS, '/k/login.keychain-db']]]);
+});
+
+test('B2: exit 44 is "no topic" only when the keychain file is a regular file this process can read; otherwise ETOPIC', async () => {
+  const exit44 = async () => { throw Object.assign(new Error('x'), { code: 44 }); };
+  const d = mkdtempSync(join(tmpdir(), 'ccr-topic-kc-'));
+  const kc = join(d, 'login.keychain-db');
+  writeFileSync(kc, '');
+  // The real check, over a real file and a missing one.
+  assert.equal(await lookupTopic({ run: exit44, keychain: kc }), null);
+  const failed = err => err.code === 'ETOPIC' && err.message === 'the ntfy topic could not be read from the Keychain';
+  await assert.rejects(lookupTopic({ run: exit44, keychain: join(d, 'gone.keychain-db') }), failed);
+  // The check is asked about the file the lookup named, and only after an exit 44.
+  const asked = [];
+  await assert.rejects(lookupTopic({ run: exit44, keychain: '/k/login.keychain-db', readable: async p => { asked.push(p); return false; } }), failed);
+  await assert.rejects(lookupTopic({ run: exit44, readable: async () => { throw new Error('x'); } }), failed);
+  assert.equal(await lookupTopic({ run: async () => 'a-topic', readable: async p => { asked.push(p); return false; } }), 'a-topic');
+  await assert.rejects(lookupTopic({ run: async () => { throw Object.assign(new Error('x'), { code: 36 }); }, readable: async p => { asked.push(p); return true; } }), failed);
+  assert.deepEqual(asked, ['/k/login.keychain-db']);
+  // The push's ntfy half: a missing keychain is a failed try, tried again, not "not set up".
+  const h = harness({ ntfy: async () => publish({ topic: await lookupTopic({ run: exit44, readable: async () => false }) }) });
+  await h.p.ready(null);
+  await h.p.note('token-off');
+  await h.p.pass();
+  assert.equal(h.p.owed(), true);
+  assert.deepEqual(h.logs, []);
+  // getTopic, for the other alerts, reads it as none, as before.
+  assert.equal(await getTopic({ run: exit44, readable: async () => false }), null);
+});
+
+test('B3: the lookup runs with a 20 s limit ended by SIGKILL; one past its limit throws ETOPIC', async () => {
+  assert.equal(TOPIC_TIMEOUT_MS, 20 * 1000);
+  const seen = [];
+  assert.equal(await readTopic('/usr/bin/security', ['x'], { exec: async (...args) => { seen.push(args); return { stdout: 'out' }; } }), 'out');
+  assert.deepEqual(seen, [['/usr/bin/security', ['x'], { timeout: TOPIC_TIMEOUT_MS, killSignal: 'SIGKILL' }]]);
+  // The server's lookup takes readTopic with its own limit, and the default exec is
+  // lib/child-process.mjs's.
+  const src = code(await readFile(new URL('../notify.mjs', import.meta.url), 'utf8'));
+  assert.match(src, /export async function lookupTopic\(\{ run = readTopic, keychain = LOGIN_KEYCHAIN, readable = keychainReadable \} = \{\}\)/);
+  assert.match(src, /export const readTopic = async \(file, args, \{ exec: run = exec, timeoutMs = TOPIC_TIMEOUT_MS \} = \{\}\) => \(await run\(file, args, \{ timeout: timeoutMs, killSignal: 'SIGKILL' \}\)\)\.stdout;/);
+  assert.match(src, /import \{ execFile \} from '\.\/lib\/child-process\.mjs';/);
+  assert.match(src, /const exec = promisify\(execFile\);/);
+  // A real program past a short limit: ended, and a failed lookup.
+  const started = Date.now();
+  await assert.rejects(lookupTopic({ run: () => readTopic('/bin/sleep', ['30'], { timeoutMs: 200 }) }), err => err.code === 'ETOPIC');
+  assert.ok(Date.now() - started < 10_000, 'ended at its limit, not when the program finished');
 });
 
 test('a failed lookup is a failed try of the ntfy half, tried again; no topic is nothing to try', async () => {
@@ -439,7 +486,7 @@ test('a failed lookup is a failed try of the ntfy half, tried again; no topic is
   assert.deepEqual(posts, ['https://ntfy.sh/a-topic']);
   assert.deepEqual(h.logs, ["board: the write token's removal was pushed: ntfy sent, push off, #pepper sent"]);
   // No topic (exit 44): done at once, as before.
-  const none = harness({ ntfy: async () => publish({ topic: await lookupTopic({ run: async () => { throw Object.assign(new Error('x'), { code: 44 }); } }) }) });
+  const none = harness({ ntfy: async () => publish({ topic: await lookupTopic({ run: async () => { throw Object.assign(new Error('x'), { code: 44 }); }, readable: async () => true }) }) });
   await none.p.ready(null);
   await none.p.note('token-off');
   await none.p.pass();
@@ -546,15 +593,37 @@ test('resume: a half done before a restart is not sent again; one owed goes with
   assert.equal(last.calls.feed.length, 1);
   assert.equal(last.p.owed(), false);
   assert.equal(last.logs.at(-1), "board: the write token's removal was pushed: ntfy settled before a restart, devices settled before a restart, #pepper not sent");
-  // All tries used: given up untried, and the spell is over at once.
+  // One half's tries all used, another still owed: the spent half is given up untried and
+  // said as not sent (not "settled"), the other goes.
+  const part = harness({ ntfy: () => ({ sent: false }) });
+  await part.p.ready(null);
+  assert.equal(part.p.resume({ ntfy: { done: false, tries: BOARD_OFF_TRIES }, devices: { done: true, tries: 1 }, feed: { done: false, tries: 2 } }), true);
+  await part.p.pass();
+  assert.deepEqual(part.counts(), [0, 0, 1]);
+  assert.equal(part.logs.at(-1), "board: the write token's removal was pushed: ntfy not sent, devices settled before a restart, #pepper sent");
+  const partDevices = harness({ devices: () => { throw new Error('x'); } });
+  await partDevices.p.ready(partDevices.devicesFn);
+  partDevices.p.resume({ ntfy: { done: false, tries: 0 }, devices: { done: false, tries: BOARD_OFF_TRIES }, feed: { done: true, tries: 1 } });
+  await partDevices.p.pass();
+  assert.deepEqual(partDevices.counts(), [1, 0, 0]);
+  assert.equal(partDevices.logs.at(-1), "board: the write token's removal was pushed: ntfy sent, devices failed, #pepper settled before a restart");
+  // Nothing left to try (B1): not taken, nothing logged and nothing settled; the removal
+  // the start then tells is a new spell, below.
   let settled = 0;
   const used = harness({ settled: () => { settled++; } });
   await used.p.ready(null);
-  used.p.resume({ ntfy: { done: false, tries: BOARD_OFF_TRIES }, devices: { done: false, tries: BOARD_OFF_TRIES }, feed: { done: false, tries: BOARD_OFF_TRIES } });
-  await used.p.pass();
-  assert.deepEqual(used.counts(), [0, 0, 0]);
-  assert.equal(used.p.owed(), false);
-  assert.equal(settled, 1);
+  for (const spent of [
+    { ntfy: { done: false, tries: BOARD_OFF_TRIES }, devices: { done: false, tries: BOARD_OFF_TRIES }, feed: { done: false, tries: BOARD_OFF_TRIES } },
+    { ntfy: { done: true, tries: 1 }, devices: { done: true, tries: 2 }, feed: { done: false, tries: BOARD_OFF_TRIES } },
+    { ntfy: { done: true, tries: 1 }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 } }
+  ]) {
+    assert.equal(used.p.resume(spent), false, JSON.stringify(spent));
+    await used.p.pass();
+    assert.deepEqual(used.counts(), [0, 0, 0]);
+    assert.equal(used.p.owed(), false);
+    assert.deepEqual(used.logs, []);
+  }
+  assert.equal(settled, 0);
   // A record not ours, or a removal already owed: not taken.
   const no = harness();
   assert.equal(no.p.resume({ ntfy: 'sent' }), false);
@@ -562,6 +631,53 @@ test('resume: a half done before a restart is not sent again; one owed goes with
   assert.equal(no.p.owed(), false);
   void no.p.note('token-off');
   assert.equal(no.p.resume({ ntfy: { done: false, tries: 0 }, devices: { done: false, tries: 0 }, feed: { done: false, tries: 0 } }), false);
+});
+
+test('B1: a removal told anew after a spent record is pushed whole once, marked `again`; told anew after an `again` one, it is not pushed', async () => {
+  const SPENT = { ntfy: { done: false, tries: BOARD_OFF_TRIES }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 } };
+  const saved = [];
+  const h = harness({ ntfy: () => ({ sent: false }), save: async r => { saved.push(r); } });
+  await h.p.ready(h.devicesFn);
+  assert.equal(h.p.resume(SPENT), false);
+  assert.deepEqual(await h.p.note('token-off-down'), { status: 'owed' });
+  await h.p.pass();
+  assert.deepEqual(h.counts(), [1, 1, 1], 'pushed whole');
+  assert.equal(h.p.owed(), true);
+  assert.ok(saved.length > 0 && saved.every(r => r.again === true), 'the marker says it was pushed anew');
+  assert.deepEqual(saved.at(-1), { ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 }, again: true });
+  assert.ok(!h.logs.includes(BOARD_OFF_RESUMED_LINE));
+  // Taken back mid-way after a restart, it stays marked.
+  const back = [];
+  const k = harness({ ntfy: () => ({ sent: false }), save: async r => { back.push(r); } });
+  await k.p.ready(null);
+  assert.equal(k.p.resume(saved.at(-1)), true);
+  await k.p.pass();
+  assert.ok(back.length > 0 && back.every(r => r.again === true));
+  // An `again` record with nothing left: told, not pushed, said so; the next removal is pushed as usual.
+  const s = harness();
+  await s.p.ready(s.devicesFn);
+  assert.equal(s.p.resume({ ...SPENT, again: true }), false);
+  assert.deepEqual(await s.p.note('token-off-down'), { status: 'spent' });
+  await s.p.pass();
+  assert.deepEqual(s.counts(), [0, 0, 0]);
+  assert.equal(s.p.owed(), false);
+  assert.deepEqual(s.logs, [BOARD_OFF_SPENT_LINE]);
+  assert.equal(BOARD_OFF_SPENT_LINE, 'board: a removal of the write token was not pushed again: its tries were used up before a restart, twice');
+  assert.deepEqual(await s.p.note('token-off'), { status: 'owed' });
+  await s.p.pass();
+  assert.deepEqual(s.counts(), [1, 1, 1]);
+  // A change heard in between does not take the removal's renewal.
+  const c = harness();
+  await c.p.ready(null);
+  c.p.resume({ ...SPENT, again: true });
+  assert.deepEqual(await c.p.note('token-written-down'), { status: 'owed' });
+  assert.deepEqual(await c.p.note('token-off-down'), { status: 'spent' });
+  // The renewal counts against the day like any new spell.
+  const d = harness({ daily: 0 });
+  await d.p.ready(null);
+  d.p.resume(SPENT);
+  assert.deepEqual(await d.p.note('token-off-down'), { status: 'capped' });
+  assert.equal(d.p.owed(), false);
 });
 
 // The two modules together, wired as server.mjs wires them, over a real token file and its
@@ -731,6 +847,43 @@ test('a marker holding a push the reader won\'t take: the start tells "token-off
   assert.deepEqual(b.told, ['token-off-down']);
   assert.deepEqual(b.calls, { ntfy: 1, feed: 1, devices: 0 });
   assert.equal(existsSync(b.marker), false);
+});
+
+test('B1: a start that finds a marker with nothing left to try tells the removal anew and pushes it whole; a second such start tells it without a push', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'ccr-offpush-'));
+  const path = join(d, 'board-token');
+  const marker = defaultBoardMarkerPath(path);
+  const SPENT = { ntfy: { done: false, tries: BOARD_OFF_TRIES }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 2 } };
+  // As a run leaves it when it stops between its last tries and the look that removes the marker.
+  writeFileSync(marker, JSON.stringify({ v: MARKER_VERSION, ino: 1, mtimeMs: 2, ctimeMs: 3, push: SPENT }));
+  chmodSync(marker, 0o600);
+  const clock = { t: 1_000_000 };
+  const b = serverRun(d, { ntfy: () => ({ sent: false }), clock: () => clock.t });
+  assert.equal(await b.auth.status(), 'off');
+  await b.ready();
+  await b.quiet();
+  assert.deepEqual(b.told, ['token-off-down'], 'told anew: the lead hears it');
+  assert.ok(b.lines.some(l => l.includes('was removed while this server was down')));
+  assert.ok(!b.lines.includes(BOARD_OFF_RESUMED_LINE));
+  assert.ok(!b.lines.some(l => l.includes('was pushed')), 'no line says a push went that may not have');
+  assert.deepEqual(b.calls, { ntfy: 1, feed: 1, devices: 0 }, 'pushed whole');
+  const held = await readBoardMarker(marker);
+  assert.deepEqual(held.push, { ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 }, again: true });
+  // That run stops the same way, its ntfy tries used: the next start tells it, pushes nothing, and lets the marker go.
+  writeFileSync(marker, JSON.stringify({ v: MARKER_VERSION, ino: 1, mtimeMs: 2, ctimeMs: 3, push: { ...SPENT, again: true } }));
+  const c = serverRun(d, { clock: () => clock.t });
+  assert.equal(await c.auth.status(), 'off');
+  await c.ready();
+  await c.quiet();
+  assert.deepEqual(c.told, ['token-off-down']);
+  assert.ok(c.lines.includes(BOARD_OFF_SPENT_LINE));
+  assert.deepEqual(c.calls, { ntfy: 0, feed: 0, devices: 0 });
+  assert.equal(existsSync(marker), false);
+  // And the start after: nothing.
+  const e = serverRun(d, { clock: () => clock.t });
+  assert.equal(await e.auth.status(), 'off');
+  await e.quiet();
+  assert.deepEqual([e.told, e.calls], [[], { ntfy: 0, feed: 0, devices: 0 }]);
 });
 
 test('server.mjs: the token\'s auth holds the marker for the push and hands an owed one back', async () => {

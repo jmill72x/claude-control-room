@@ -61,7 +61,7 @@
 // past which a push is dropped with a log line. A dropped push starts none of the
 // windows above, so the next message or request pushes as if it never happened.
 import { sendPush, vapidKeys } from './webpush.mjs';
-import { readStoredKey, runSecurity, LOGIN_KEYCHAIN } from './vapid-store.mjs';
+import { readStoredKey, runSecurity, keychainReadable, LOGIN_KEYCHAIN } from './vapid-store.mjs';
 import { isLimitPush } from './limit-warnings.mjs';
 import { RECOVER_LINE } from './recover-command.mjs';
 import { isReminderPush } from './approval-wait.mjs';
@@ -129,11 +129,11 @@ export function readPushConfig(config) {
 // The VAPID private key from the login Keychain (service claude-control-room,
 // account vapid-private-key; bin/vapid-keygen puts it there), named by its file
 // and read into memory by lib/vapid-store.mjs under the service's own user. Null
-// when the item is missing (security's exit 44); any other failure throws, so the
-// log says the Keychain could not be read rather than that no key exists. Never
-// logged.
-export async function readVapidKey({ run = runSecurity, keychain = LOGIN_KEYCHAIN } = {}) {
-  return readStoredKey({ run, keychain });
+// when the item is missing (security's exit 44, with the keychain file there to read:
+// keychainReadable); any other failure throws, so the log says the Keychain could not
+// be read rather than that no key exists. Never logged.
+export async function readVapidKey({ run = runSecurity, keychain = LOGIN_KEYCHAIN, readable = keychainReadable } = {}) {
+  return readStoredKey({ run, keychain, readable });
 }
 
 // The VAPID keys and subject push sends with, or null with the reason to log.

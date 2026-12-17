@@ -2266,14 +2266,17 @@ drops a verdict for a request that is no longer open.
   `security find-generic-password -s claude-control-room -a vapid-private-key -w
   ~/Library/Keychains/login.keychain-db` into memory); otherwise a `push:` line at start
   says which is missing and the chat runs without them. Only `security`'s exit 44 (no such
-  item) reads as "no key"; any other failure is logged as "the Keychain could not be read".
+  item) reads as "no key", and only while the login Keychain's file is a regular file the
+  server can open, since `security` also exits 44 for a keychain that is missing
+  (Ultron's 12-17 B2); any other failure is logged as "the Keychain could not be read".
   Every `security` call names the login Keychain's file, since given none it searches the
   user's list, and given a path that doesn't exist it has been seen to write to the login
   Keychain anyway. `bin/vapid-keygen` makes the key (P-256) and stores it, the private half
   sent to `security -i` on stdin so it is never on a command line, printed or written to a
   file; it refuses to replace a key unless given `--replace`, since a new key strands every
   subscription until each device turns notifications on again, and it stops (nothing made
-  or stored) when the lookup fails with anything but exit 44. After storing it reads the
+  or stored) when the lookup fails with anything but exit 44, or with exit 44 and no
+  keychain file it can read. After storing it reads the
   item back into memory, derives its public key and compares it with the new one; a
   mismatch, or a failed read, is an error that starts `MISMATCH` or says the read failed,
   exit 1. The public key is derived
@@ -5501,8 +5504,11 @@ while the server runs, or one the marker shows at a start), in fixed words, with
 from a request, the file or the marker:
 
 - ntfy: `Board write token removed: details are in JarvisOS.`, at high priority (no topic
-  in the Keychain: nothing to try; a Keychain read that failed, `security` exiting other
-  than 44, is a failed try, tried again: board 53607d86, L5);
+  in the Keychain: nothing to try; a Keychain read that failed is a failed try, tried
+  again: board 53607d86, L5). A read failed when `security` exits other than 44, takes
+  more than 20 s (then it is ended), or exits 44 while the login Keychain's file is not a
+  regular file the server can open: `security` says 44 for a missing keychain too, so
+  that is not taken for "no topic" (Ultron's 12-17 B2, B3);
 - the paired devices' Web Push, urgent, titled `JarvisOS`: `Board write token removed:
   board writes are open to any program on this machine until a token file is put back.
   Details are in JarvisOS.` (a tap opens the Overview, whose `Board token` chip reads
@@ -5519,7 +5525,9 @@ removal are spells of their own: neither joins nor caps the other.
 
 Each of the three halves is tracked on its own, and a pass tries every half that is due
 at the same time, so a slow ntfy or `#pepper` never holds up the devices (L4; an ntfy post
-with no answer in 20 s is given up as `request failed`, for every ntfy caller). One that
+with no answer in 20 s is given up as `request failed`, for every ntfy caller. A post that
+ntfy takes but answers after 20 s therefore counts as failed, and its retry may put it on
+the phone twice: B5). One that
 failed is tried again 15 minutes on, five tries in all, and one that went is never sent
 again. Then one line, `board: the write token's removal was pushed: ntfy sent, 2 of 2
 devices, #pepper sent` (`change` for a change; or `not set up`, `push off`, `not sent`,
@@ -5535,13 +5543,22 @@ could make one.
 what each half has done, written before each try (`"push": {"ntfy": {"done": false,
 "tries": 1}, …}`, nothing else). A start that finds it with the file still gone goes on
 with the push instead of telling the removal again: a half that went is not sent again,
-and each keeps its tries. So a server that restarts over and over (a crash loop) sends
-each half at most five times in all, then the marker goes. Not covered: a state folder
-that can't be written, where the marker can be neither rewritten nor removed, so each
-start pushes the removal again (and logs that the marker could not be kept). A change's
-push is kept in memory only (the marker is rewritten for the new file at once), so a
-restart before it is over loses it; the lead's event and the log line are there either
-way.
+and each keeps its tries (a half whose five are used says `not sent` or `devices
+failed`). A marker with nothing left to try in it (the last run stopped after the last
+tries but before the look that removes it) is not taken back, since that would log a
+push that may never have landed: the start tells the removal anew (`token-off-down`)
+and pushes it whole, marked `"again": true` in the marker; a second such marker, one
+marked `again`, is told but not pushed (`board: a removal of the write token was not
+pushed again: its tries were used up before a restart, twice`), and the marker goes
+(Ultron's 12-17 B1). So a server that restarts over and over (a crash loop) sends each
+half at most five times in all, or ten when its restarts land between a spell's last
+tries and the marker's removal. Not covered: a state folder that can't be written, where
+the marker can be neither rewritten nor removed, so each start pushes the removal again
+(and logs that the marker could not be kept). A change's push is kept in memory only (the
+marker is rewritten for the new file at once), so a restart before it is over loses it;
+the lead's event and the log line are there either way. With a state folder that can't
+be written, a change's push repeats at each start too: the marker still holds the old
+file, so each start tells `token-written-down` again (B4).
 
 What the token does not do:
 
@@ -5568,8 +5585,10 @@ aside under this server's own launchd job and the stop for any other (in a child
 too), and the wiring in `server.mjs` and `routes.mjs`),
 `server/test/board-token-push.test.mjs` (the removal's and the change's push: the words,
 one push a spell, each half once and the halves at once, the retries and their end,
-nothing to try, a failed Keychain read, ntfy's timeout, the day's six, the marker's record
-and a restart or a crash loop over a real temp marker, the wiring),
+nothing to try, a failed Keychain read, exit 44 with no keychain file, the lookup's and
+ntfy's timeouts, the day's six, the marker's record and a restart or a crash loop over a
+real temp marker, a marker with nothing left to try, the wiring),
+`server/test/vapid-store.test.mjs` (the keychain file check),
 `server/test/chat-push.test.mjs` (its Web Push: words, urgency, TTL, no Topic, counts),
 `server/test/board-events.test.mjs` (the three events: words, the hour and the day's
 six, the kill switch, a store that refuses, nobody else's caps),

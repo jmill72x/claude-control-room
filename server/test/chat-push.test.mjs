@@ -682,7 +682,12 @@ test('the VAPID key: read from the Keychain item, derived, and each missing piec
   assert.equal(await readVapidKey({ run: fake(0, ` ${priv}\n`), keychain: '/k/login.keychain-db' }), priv);
   assert.deepEqual(calls[0].args, ['find-generic-password', '-s', 'claude-control-room', '-a', 'vapid-private-key', '-w', '/k/login.keychain-db']);
   assert.equal(calls[0].opts.capture, true);
-  assert.equal(await readVapidKey({ run: fake(44), keychain: '/k/login.keychain-db' }), null);
+  // Exit 44 is "no key" only with the keychain file there to read (Ultron's 12-17 B2).
+  assert.equal(await readVapidKey({ run: fake(44), keychain: '/k/login.keychain-db', readable: async () => true }), null);
+  await assert.rejects(readVapidKey({ run: fake(44), keychain: '/k/login.keychain-db' }), /exit 44: the keychain file is missing or can't be read/);
+  const gone = await loadVapid({ config: { push: { subject: 'mailto:owner@example.com' } }, read: () => readVapidKey({ run: fake(44), keychain: '/k/login.keychain-db', readable: async () => false }) });
+  assert.equal(gone.vapid, null);
+  assert.match(gone.problems[0], /^the Keychain could not be read \(security could not read the key \(exit 44: the keychain file is missing or can't be read\)\)/);
   assert.equal(await readVapidKey({ run: fake(0, '\n'), keychain: '/k/login.keychain-db' }), null);
   await assert.rejects(readVapidKey({ run: fake(36), keychain: '/k/login.keychain-db' }), /exit 36/);
   const locked = await loadVapid({ config: { push: { subject: 'mailto:owner@example.com' } }, read: () => readVapidKey({ run: fake(36), keychain: '/k/login.keychain-db' }) });
