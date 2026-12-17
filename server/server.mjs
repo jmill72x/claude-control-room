@@ -64,7 +64,7 @@ import { createRepush, readRepushConfig, acknowledgedBy, REPUSH_EVERY_MS, REPUSH
 import { parityStartLine, createApprovals, readApprovalsConfig } from './lib/approvals.mjs';
 import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
 import { createFeedRoutes, deviceReadGuard } from './lib/feed-routes.mjs';
-import { createBoardAuth, defaultBoardTokenPath, defaultBoardMarkerPath } from './lib/board-token.mjs';
+import { createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, defaultBoardMarkerPath } from './lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from './lib/board-told.mjs';
 import { createProactive, createSoonPass, readProactiveConfig, proactiveStart, targetNamer, nextQuietEnd, CHECK_EVERY_MS as PROACTIVE_EVERY_MS } from './lib/proactive.mjs';
 import { IDLE } from './lib/proactive-text.mjs';
@@ -636,9 +636,9 @@ const ackNotices = createAckNotices({
   onError: err => console.error('ack: the notice failed', err?.code ?? err?.name ?? 'error')
 });
 // The board's write token (lib/board-token.mjs; board aa307679): dormant until its file
-// exists, beside the sockets (or where JARVIS_OS_BOARD_TOKEN says, for a scratch
-// server). With the file there, a board write needs its token in X-Board-Token, or to
-// be the page's on a paired device: the chat's read rule (deviceReadGuard: the cookie,
+// exists, beside the sockets (or where JARVIS_OS_BOARD_TOKEN says, for a scratch server
+// that launchd did not start). With the file there, a board write needs its token in
+// X-Board-Token, or to be the page's on a paired device: the chat's read rule (deviceReadGuard: the cookie,
 // and the owner's login when one is set), known only once the chat has loaded its
 // devices, so it is set below, beside the Feed's. With the chat off no device is paired
 // and only the token writes. The first line it logs says which mode the server started
@@ -659,7 +659,11 @@ let boardPageWriter = null;
 // Run B's bundle check (made below, once the kill switches exist): in mode on, a token
 // removed, replaced or broken trips its breaker (lib/bundle-due.mjs, noteToken).
 let bundles = null;
-const boardTokenPath = process.env.JARVIS_OS_BOARD_TOKEN || defaultBoardTokenPath();
+// JARVIS_OS_BOARD_TOKEN is a scratch server's alone: under launchd it is ignored, with one
+// line, so a variable launchd hands down can never switch the token off (Ultron's 12-15 M2).
+const boardTokenWhere = boardTokenPathFor();
+if (boardTokenWhere.ignored) console.error(BOARD_TOKEN_ENV_IGNORED_LINE);
+const boardTokenPath = boardTokenWhere.path;
 const boardTold = [];
 const boardAuth = createBoardAuth({
   path: boardTokenPath,

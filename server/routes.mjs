@@ -39,6 +39,28 @@ export const json = (res, code, body, headers = {}) => {
   res.end(JSON.stringify(body));
 };
 
+// How the board's write check took a write (board-token.mjs, check: `token`, `device` or
+// `open`), on every answer to a write it took: the 200, a 409, a 400 and a 500 alike,
+// since each is written through res.writeHead (json and answerError). A refused write
+// carries none, and neither does a server with no check. The value is one of the three
+// words, never anything the request sent. Through writeHead rather than setHeader, so a
+// test's bare response (writeHead and end) carries it too.
+export const BOARD_WRITE_BY_HEADER = 'X-Board-Write-By';
+export const BOARD_WRITE_BY = Object.freeze(['token', 'device', 'open']);
+export const stampWriteBy = (res, by) => {
+  if (!BOARD_WRITE_BY.includes(by) || typeof res?.writeHead !== 'function') return;
+  const writeHead = res.writeHead;
+  // writeHead(status[, message][, headers]): the headers are the object after the status
+  // and the optional message (json and answerError pass an object; a flat array is
+  // Node's raw form).
+  res.writeHead = function writeHeadWithWriteBy(status, ...rest) {
+    const at = typeof rest[0] === 'string' ? 1 : 0;
+    const headers = rest[at];
+    rest[at] = Array.isArray(headers) ? [...headers, BOARD_WRITE_BY_HEADER, by] : { ...headers, [BOARD_WRITE_BY_HEADER]: by };
+    return writeHead.call(this, status, ...rest);
+  };
+};
+
 export class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -528,11 +550,18 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
   // How many refused writes are waiting on their bodies now (REFUSED_DRAINS_MAX at most).
   let draining = 0;
   // Answers who the write is by (`token`, `device` or `open`; null with no check), for
-  // the one rule that reads it: the bundle marker's (todos.mjs, markerRefusal).
-  const guardBoardWrite = async (req, path, { error = null } = {}) => {
+  // the one rule that reads it: the bundle marker's (todos.mjs, markerRefusal). A write
+  // the check took also says so on every answer to it, in X-Board-Write-By (stampWriteBy,
+  // above; Ultron's 12-15 pre-review of board 1313b257), so a writer that sent the token
+  // can tell a write taken by it from one taken because the token is off.
+  const guardBoardWrite = async (req, res, path, { error = null } = {}) => {
     if (!boardAuth) return null;
     const verdict = await boardAuth.check(req);
-    if (verdict.ok) return typeof verdict.by === 'string' ? verdict.by : null;
+    if (verdict.ok) {
+      const by = typeof verdict.by === 'string' ? verdict.by : null;
+      stampWriteBy(res, by);
+      return by;
+    }
     const reason = `${verdict.reason} (${boardCaller(req)})`;
     countBoardRefusal(path, reason, boardRefusalFirstLine(path, reason));
     noteBoardRefusal(verdict.kind);
@@ -662,7 +691,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
       // alert raised NOW, so nothing can be acked in advance.
       if (path === '/api/acks') {
         if (req.method === 'GET') return json(res, 200, await acks.read(Date.now()));
-        if (req.method === 'POST') await guardBoardWrite(req, path, { error: ACK_NO_TOKEN_ERROR });
+        if (req.method === 'POST') await guardBoardWrite(req, res, path, { error: ACK_NO_TOKEN_ERROR });
         // Past the token: a refusal from here on is the ack's own, with its own line.
         if (req.method === 'POST') return await withAckRefusalLog(async () => {
           guardWrite(req);
@@ -691,7 +720,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
       }
       const unack = path.match(/^\/api\/acks\/(.+)$/);
       if (unack && req.method === 'DELETE') {
-        await guardBoardWrite(req, UNACK_ROUTE, { error: ACK_NO_TOKEN_ERROR });
+        await guardBoardWrite(req, res, UNACK_ROUTE, { error: ACK_NO_TOKEN_ERROR });
         guardDelete(req);
         if (!acks.remove) throw new HttpError(503, 'acknowledgements are not set up on this server');
         let key;
@@ -708,7 +737,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
           return json(res, 200, list, boardHeaders(revision));
         }
         if (req.method === 'PUT') {
-          const by = await guardBoardWrite(req, path);
+          const by = await guardBoardWrite(req, res, path);
           guardWrite(req);
           const ifMatch = parseIfMatch(req.headers?.['if-match']);
           // A browser always sends Origin on a PUT; curl, Node's and Bun's
@@ -767,7 +796,7 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
         }
       }
       if (path === '/api/todos/archive/restore' && req.method === 'POST') {
-        const by = await guardBoardWrite(req, path);
+        const by = await guardBoardWrite(req, res, path);
         guardWrite(req);
         if (!todos.unarchive) throw new HttpError(503, 'the archive is not set up on this server');
         const body = await readBody(req);

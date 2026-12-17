@@ -47,6 +47,28 @@ const TOKEN_SHAPE = new RegExp(`^[!-~]{${BOARD_TOKEN_MIN},${BOARD_TOKEN_MAX}}$`)
 // Beside the server's sockets, in the owner's 0700 state folder.
 export const defaultBoardTokenPath = (home = homedir()) => join(home, '.local', 'state', 'jarvis-os', 'board-token');
 
+// Another path, for a scratch server only (Ultron's 12-15 M2 on board 1313b257). A
+// variable that names a path with no file in it switches the token off, and under launchd
+// a variable can come from outside the plist (`launchctl setenv` sets one for every job
+// the user's launchd starts after it): so a server launchd started ignores the variable,
+// says so in one line of fixed words (never its value), and reads the token's own path.
+// Launchd's is a process whose parent is launchd itself (the plist's wrapper execs node,
+// so the pid stays launchd's child), or one that carries a job's XPC_SERVICE_NAME (a
+// shell in Terminal carries '0'), so a wrapper that someday doesn't exec is still caught.
+// Tests that want another path pass it to createBoardAuth.
+export const BOARD_TOKEN_ENV = 'JARVIS_OS_BOARD_TOKEN';
+export const startedByLaunchd = ({ env = process.env, ppid = process.ppid } = {}) => ppid === 1
+  || (typeof env?.XPC_SERVICE_NAME === 'string' && env.XPC_SERVICE_NAME !== '' && env.XPC_SERVICE_NAME !== '0');
+export const BOARD_TOKEN_ENV_IGNORED_LINE = `board: ${BOARD_TOKEN_ENV} is set, and ignored because launchd started this server: the write token is read from its own path`;
+// { path, ignored }: `ignored` is true when the variable was set and launchd's rule set it aside.
+export function boardTokenPathFor({ env = process.env, ppid = process.ppid, home = homedir() } = {}) {
+  const asked = env?.[BOARD_TOKEN_ENV];
+  const own = defaultBoardTokenPath(home);
+  if (typeof asked !== 'string' || asked === '') return { path: own, ignored: false };
+  if (startedByLaunchd({ env, ppid })) return { path: own, ignored: true };
+  return { path: asked, ignored: false };
+}
+
 const sha256 = v => createHash('sha256').update(v).digest();
 const broken = why => ({ state: 'broken', why });
 

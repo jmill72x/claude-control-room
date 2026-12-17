@@ -7363,7 +7363,7 @@ README "The board's write token" has the full account.
   one grep (`board: refused`) finds every write the token turned away.
 
 **What it changes for people.** While the token is on, a browser that is not a paired
-device (the mini's own Chrome, a tailnet device never paired) can't acknowledge or un-ack:
+device (a tailnet device never paired; the mini's own Chrome is paired, Ultron's 12-15 L5, §120) can't acknowledge or un-ack:
 the form says why. The paired iPhone and iPad ack as before. Every ack in the live log to
 date was `by jeff`, from the page; no script acks.
 
@@ -12244,7 +12244,7 @@ running service serves `web/dist` from disk); no server change, no restart. If �
 build has not run yet, this one build covers both.
 
 **Ultron's two 12-16 lows on this § (board 33a807a5, P3; built 2026-12-16 on
-`pepper/page-ids-lows`, off main 57ed24c; staged, not committed; a web rebuild, no restart).**
+`pepper/page-ids-lows`, off main 57ed24c; merged as main ecc4964 (seen 2026-12-17); a web rebuild, no restart).**
 - **L1, done in code, not just the comment.** `typedId`'s comment said no two ids share a
   key, which held only for text and number ids: an object gave `object:[object Object]`,
   and `[1,2]` and `["1","2"]` both gave `object:1,2`. The board takes only text and number
@@ -12282,3 +12282,99 @@ not move.
 **Not verified:** a headless look at the built page (Chrome does not start in the OS
 sandbox; no markup changed); Safari/WebKit as always.
 **To go live:** `cd web && npm run build` in the live checkout after the merge; no restart.
+
+## 120. The server's part before the board write token is switched on: the variable ignored under launchd, and X-Board-Write-By on every answer (board aa514741, from Ultron's 12-15 pre-review of board 1313b257; built 2026-12-17 on `pepper/board-token-prep`, off main ecc4964; staged, not committed; a restart takes it live, no web build)
+
+**Why.** Ultron's GO on board-write sending the token (spec:
+`~/.local/state/jarvis/reports/ultron-board-token-prereview-2026-12-15.md`) put three
+server pieces before the switch-on: his M2, an answer header saying how a write was
+taken, and his L5 README fix. M3 (an HMAC proof) is a later layer and is left out, as the
+brief said.
+
+**M2: `JARVIS_OS_BOARD_TOKEN` is ignored under launchd.** server.mjs read the token's
+path from the variable whenever it was set, so a variable launchd handed down (from
+`launchctl setenv`, which sets one for every job started after it, or a plist entry)
+naming a path with no file there would switch the token off: no `board-token-off` event,
+no marker, only the start's `no write token file` line with another path in it. Now
+`boardTokenPathFor` (`server/lib/board-token.mjs`) decides: no variable or an empty one is
+the own path; a start launchd made sets the variable aside, the server logs `board:
+JARVIS_OS_BOARD_TOKEN is set, and ignored because launchd started this server: the
+write token is read from its own path` (fixed words, never the value), and reads
+`~/.local/state/jarvis-os/board-token`; any other start takes the variable, for a scratch
+server. Launchd's start is `process.ppid === 1` (what heal-restart's `self.launchd`
+already uses; the live plist runs `launchd-exec`, which execs node, so node's parent is
+launchd) or an `XPC_SERVICE_NAME` that is set and not `0` (launchd gives a job its label
+there; a Terminal shell carries `0`), so a wrapper that someday doesn't exec is still
+caught. Choices to defend:
+- **Ignore, not an event.** Ultron offered either. Ignoring means the variable can't
+  switch anything off, so there is nothing to tell the lead; the log line is for whoever
+  wonders why a launchd start didn't take it. An event would need a new name the channel
+  doesn't know (§72's `event="unknown"` problem).
+- **No new command-line argument.** Ultron's "(tests pass the path as an argument)" is
+  already true: the tests and my scratch kits pass the path to `createBoardAuth`; nothing
+  in the repo set the variable. An argument would be one more thing a plist could carry.
+- **A false "launchd" reading is the safe side.** A scratch server started by hand from
+  an app that sets its own `XPC_SERVICE_NAME` (iTerm's, or a shell under a launchd job)
+  would ignore the variable and read the real path, read-only, saying so in its log;
+  the guard can never switch the live token off that way.
+
+**X-Board-Write-By: `token`, `device` or `open`.** The check already said who a write was
+by (`check().by`), but only the PUT and the archive's bring-back kept it, for the bundle
+marker's rule, and no answer carried it. Now `guardBoardWrite(req, res, path)` stamps it
+on the response once the check takes a write (`stampWriteBy` in `server/routes.mjs`),
+so every answer to that write carries it: the 200, and a later rule's 409, 400, 415, 413
+or cross-origin 403. The token's own 403/503 and every read carry none; a server with no
+check (`boardAuth` null) sends none; the value is always one of the three words, never
+anything from the request. All four guarded routes (PUT /api/todos, POST
+/api/todos/archive/restore, POST /api/acks, DELETE /api/acks/<key>). The point
+(spec, "Server side before switch-on" 2): board-write warns when it sent a token and got
+`open` back, which means the server's token is off although the writer read one.
+- **Through `writeHead`, not `setHeader`.** Node merges `setHeader` into `writeHead`, but
+  half the test files' bare responses have no `setHeader`, and the 413 path answers with
+  its own `writeHead`. `stampWriteBy` wraps the response's `writeHead` once, adding the
+  one header to the object (or Node's flat-array form, or after a status message).
+- **Dormant now answers `open`.** The dormant test compares status, body, ETag, cache and
+  type with a no-check server, and still passes; the one new difference with no file is
+  this header.
+
+**L5: the README said the mini's browser isn't paired.** It is (board aa307679, 12-02,
+per Ultron; I can't read the device store from the sandbox, but §114's M2 block above
+already says "the mini's Chrome included"). The README line now says so, and §72's line
+too.
+
+**L7, sticky-off on file removal: not built.** The finding is one line ("removing the
+file reopens writes (optional fix)") with no rule for when "sticky" ends, and removing the
+file is the documented way to switch the token off (README, and the spec's own rollback
+step 9). Any sticky-off makes that rollback need a restart or a second file. Today a
+removal is told at once as `board-token-off` (and at the next start as
+`board-token-off-down` when it happened while down). Left for Jeff's call; options in the
+report to Jarvis (2026-12-17).
+
+**Changed:** `server/lib/board-token.mjs` (`BOARD_TOKEN_ENV`, `startedByLaunchd`,
+`BOARD_TOKEN_ENV_IGNORED_LINE`, `boardTokenPathFor`), `server/server.mjs` (the path from
+`boardTokenPathFor`, the line when ignored), `server/routes.mjs` (`BOARD_WRITE_BY_HEADER`,
+`BOARD_WRITE_BY`, `stampWriteBy`, `guardBoardWrite` takes `res`),
+`server/test/board-token.test.mjs` (8 new tests, the source pins updated), README "The
+board's write token" (the variable, the header, the mini's browser, the tests line), this
+§, §72's line and §119's last block header (merged as main ecc4964).
+
+**Verified (in the OS sandbox):** `node --test test/board-token.test.mjs` 79/79; that file
+with routes, acks, bundle-board, host-guard, board-events and todos under `TZ=Asia/Tokyo`
+223/223. The full server suite: 2847 tests, 2775 pass, 72 fail, and the same 72 fail on a
+clean `git archive` of ecc4964 run the same way (the sandbox: `mkdtemp` under `/tmp`,
+spawn EPERM, the feed's folder checks; the base copy fails 3 more for lacking
+`.gitignore` and `NEXT.md`), so none is new. `cd web && npm test` 472/472. Mutation check
+in a scratch copy, 21 single changes plus a no-op BASELINE (passed), all caught: launchd
+by ppid, by XPC (dropped, `0` counted, empty counted), never ignoring, the flag, an empty
+variable taken, the defaults (env, ppid), server.mjs's line dropped and the variable read
+back in; the stamp dropped, any word stamped, no response guard, a status message read as
+headers, the array form, headers replaced, no return value, stamped before the check, a
+fixed `token`, and `open` stamped with no check.
+**Not verified:** the full suite outside the sandbox (Jarvis); the live log line (needs
+a launchd start with the variable set, which nobody should do).
+**To go live:** a Control Room restart at a gap (Jeff or Vision; launchctl is not mine).
+No web build. Dormant either way until the token file exists.
+**Not mine, still owed for the switch-on:** board-write per the spec (Vision, jarvis
+repo), the sandbox read-denies and fence entry (Vision), the channel's `EVENT_NAMES`
+for the `board-*` events (L6), and Jeff's two questions (bearer now, proof later; switch
+on before the sandbox).

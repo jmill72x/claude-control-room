@@ -16,13 +16,14 @@ import { PassThrough, Readable } from 'node:stream';
 import { createTodoStore, ARCHIVE_QUIET_MS } from '../todos.mjs';
 import { createAckStore } from '../acks.mjs';
 import { createCache } from '../cache.mjs';
-import { createHandler, dropBody, REFUSED_DRAIN_MS, REFUSED_DRAINS_MAX } from '../routes.mjs';
+import { createHandler, dropBody, REFUSED_DRAIN_MS, REFUSED_DRAINS_MAX, stampWriteBy, BOARD_WRITE_BY_HEADER, BOARD_WRITE_BY } from '../routes.mjs';
 import { createDeviceStore, COOKIE_NAME } from '../lib/chat-devices.mjs';
 import { deviceReadGuard } from '../lib/feed-routes.mjs';
 import {
   BOARD_TOKEN_HEADER, BOARD_TOKEN_MIN, BOARD_TOKEN_MAX, BOARD_REFUSALS, BOARD_REFUSAL_WORDS, ACK_NO_TOKEN_ERROR, BOARD_TOKEN_CHANGES,
   defaultBoardTokenPath, readBoardToken, tokenMatches, boardCaller, boardTokenLine, boardTokenChangedLine, createBoardAuth,
-  defaultBoardMarkerPath, readBoardMarker, writeBoardMarker, removeBoardMarker, MARKER_VERSION, boardTokenDownLine, boardMarkerFailedLine
+  defaultBoardMarkerPath, readBoardMarker, writeBoardMarker, removeBoardMarker, MARKER_VERSION, boardTokenDownLine, boardMarkerFailedLine,
+  BOARD_TOKEN_ENV, BOARD_TOKEN_ENV_IGNORED_LINE, boardTokenPathFor, startedByLaunchd
 } from '../lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from '../lib/board-told.mjs';
 
@@ -1756,6 +1757,187 @@ test('with the chat off there is no device to pair, so only the token writes', a
   assert.equal((await s.send(B, { 'X-Board-Token': token })).status, 200);
 });
 
+// ---- X-Board-Write-By: how a write was taken (Ultron's 12-15 pre-review of board 1313b257) ----
+
+const writeBy = res => res.headers.get('x-board-write-by');
+
+test('stampWriteBy adds the one header to whatever writeHead is given, and only for the three words', () => {
+  assert.equal(BOARD_WRITE_BY_HEADER, 'X-Board-Write-By');
+  assert.deepEqual([...BOARD_WRITE_BY], ['token', 'device', 'open']);
+  const bare = () => {
+    const res = { calls: [] };
+    res.writeHead = function (...args) { this.calls.push(args); return this; };
+    return res;
+  };
+  let res = bare();
+  stampWriteBy(res, 'token');
+  assert.equal(res.writeHead(200, { ETag: '"r"' }), res, 'writeHead still answers the response, as Node\'s does');
+  assert.deepEqual(res.calls, [[200, { ETag: '"r"', 'X-Board-Write-By': 'token' }]]);
+  res = bare();
+  stampWriteBy(res, 'device');
+  res.writeHead(409, 'Conflict', { A: '1' });
+  res.writeHead(200);
+  res.writeHead(200, 'OK');
+  res.writeHead(200, ['A', '1']);
+  assert.deepEqual(res.calls, [
+    [409, 'Conflict', { A: '1', 'X-Board-Write-By': 'device' }],
+    [200, { 'X-Board-Write-By': 'device' }],
+    [200, 'OK', { 'X-Board-Write-By': 'device' }],
+    [200, ['A', '1', 'X-Board-Write-By', 'device']]
+  ]);
+  // Anything else, a server with no check (null) included, leaves the response as it was.
+  for (const by of [null, undefined, '', 'Token', 'tokens', 'constructor', 0, ['token'], { by: 'token' }]) {
+    const plain = bare();
+    const was = plain.writeHead;
+    stampWriteBy(plain, by);
+    assert.equal(plain.writeHead, was, String(by));
+  }
+  // A response with no writeHead is left alone rather than thrown at.
+  assert.doesNotThrow(() => stampWriteBy({}, 'open'));
+  assert.doesNotThrow(() => stampWriteBy(null, 'open'));
+});
+
+test('dormant: every answer to a write the check took says open; a server with no check says nothing', async () => {
+  const plain = await serve({ auth: false });
+  const dormant = await serve();
+  for (const s of [plain, dormant]) {
+    const want = s === dormant ? 'open' : null;
+    assert.equal(writeBy(await s.send(B)), want);
+    assert.equal(writeBy(await s.send(A, { 'If-Match': '"0000"' })), want, 'a 409');
+    assert.equal(writeBy(await s.send(A, { Origin: 'http://elsewhere.example' })), want, 'a later rule\'s 403');
+    assert.equal(writeBy(await fetch(s.base, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{not json' })), want, 'a 400');
+    assert.equal(writeBy(await fetch(s.base)), null, 'a read is not a write');
+  }
+  // What a request says of itself is never echoed: the value is the check's.
+  assert.equal(writeBy(await dormant.send(B, { 'X-Board-Write-By': 'token' })), 'open');
+  assert.equal(writeBy(await dormant.send(B, { 'X-Board-Token': newToken() })), 'open', 'a token sent to a dormant server is taken as open, which is what the writer must hear');
+});
+
+test('on: the token\'s write says token, the page\'s says device, and a refused one says nothing', async () => {
+  const d = dir();
+  const { devices, cookie } = await pairedStore(d);
+  const token = newToken();
+  const s = await serve({ token, pairedDevice: pageRule(deviceReadGuard({ devices, login: null })) });
+  const t = { 'X-Board-Token': token };
+  assert.equal(writeBy(await s.send(B, t)), 'token');
+  assert.equal(writeBy(await s.send(A, { 'If-Match': '"0000"', ...t })), 'token', 'a 409');
+  assert.equal(writeBy(await fetch(s.base, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...t }, body: '{not json' })), 'token', 'a 400');
+  const tag = (await fetch(s.base)).headers.get('etag');
+  const mine = await s.send(A, { Origin: s.origin, 'If-Match': tag, Cookie: cookie });
+  assert.equal(mine.status, 200);
+  assert.equal(writeBy(mine), 'device');
+  for (const res of [await s.send(B), await s.send(B, { 'X-Board-Token': newToken() }), await s.send(B, { Origin: s.origin, 'If-Match': '*' }), await s.send(B, { 'X-Board-Write-By': 'token' })]) {
+    assert.equal(res.status, 403);
+    assert.equal(writeBy(res), null);
+  }
+  rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});
+
+test('a body over the cap, answered with Connection: close (answerError\'s other way out), says token too', async () => {
+  // A bare response and a request stream, so the 413 is read whole however the
+  // connection would have ended.
+  const d = dir();
+  writeFileSync(join(d, 'todos.json'), JSON.stringify(A));
+  const token = newToken();
+  put(join(d, 'board-token'), token);
+  const handler = createHandler({ cache: null, todos: createTodoStore(join(d, 'todos.json')), config: {}, log: () => {}, boardAuth: createBoardAuth({ path: join(d, 'board-token'), home: d, log: () => {} }) });
+  const req = Readable.from([Buffer.from('['), Buffer.alloc(1024 * 1024 + 16, 0x30)]);
+  Object.assign(req, { method: 'PUT', url: '/api/todos', headers: { host: '127.0.0.1', 'content-type': 'application/json', 'x-board-token': token } });
+  const res = { status: null, headers: null, body: '', writeHead(code, h) { this.status = code; this.headers = h; return this; }, end(b) { this.body = b ?? ''; } };
+  await handler(req, res);
+  assert.equal(res.status, 413);
+  assert.equal(res.headers.Connection, 'close');
+  assert.equal(res.headers['X-Board-Write-By'], 'token');
+  assert.deepEqual(JSON.parse(readFileSync(join(d, 'todos.json'), 'utf8')), A);
+  rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});
+
+test('a broken token file: the refused write says nothing, a paired device\'s says device', async () => {
+  const token = newToken();
+  const s = await serve({ token, mode: 0o644, pairedDevice: () => true });
+  const named = await s.send(B, { 'X-Board-Token': token });
+  assert.equal(named.status, 503);
+  assert.equal(writeBy(named), null);
+  const page = await s.send(B);
+  assert.equal(page.status, 200);
+  assert.equal(writeBy(page), 'device');
+});
+
+test('the archive\'s bring-back and the acks say how they were taken too', async () => {
+  const token = newToken();
+  const now = Date.now() + ARCHIVE_QUIET_MS + 60_000;
+  const old = { id: 'old', text: 'finished long ago', lane: 'done', tag: 'Ops', doneAt: new Date(now - 20 * 86400e3).toISOString(), createdAt: MADE };
+  const s = await serve({ token, board: [...A, old] });
+  await s.todos.archiveDone({ days: 14, now });
+  const restore = headers => fetch(`${s.base}/archive/restore`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ ids: ['old'] }) });
+  assert.equal(writeBy(await restore({})), null);
+  const back = await restore({ 'X-Board-Token': token });
+  assert.equal(back.status, 200);
+  assert.equal(writeBy(back), 'token');
+  const acks = await serveAcks({ token });
+  const refused = await acks.ack();
+  assert.equal(refused.status, 403);
+  assert.equal(writeBy(refused), null);
+  const acked = await acks.ack({ 'X-Board-Token': token });
+  assert.equal(acked.status, 200);
+  assert.equal(writeBy(acked), 'token');
+  const unacked = await acks.unack({ 'X-Board-Token': token });
+  assert.equal(unacked.status, 200);
+  assert.equal(writeBy(unacked), 'token');
+  assert.equal(writeBy(await acks.unack()), null);
+  const open = await serveAcks();
+  assert.equal(writeBy(await open.ack()), 'open');
+  assert.equal(writeBy(await open.unack()), 'open');
+  assert.equal(writeBy(await fetch(`${open.origin}/api/acks`)), null, 'the list is a read');
+});
+
+// ---- JARVIS_OS_BOARD_TOKEN under launchd (Ultron's 12-15 M2) ----
+
+test('JARVIS_OS_BOARD_TOKEN: a scratch server\'s other path; a server launchd started ignores it and reads the token\'s own path', () => {
+  assert.equal(BOARD_TOKEN_ENV, 'JARVIS_OS_BOARD_TOKEN');
+  const home = '/Users/someone';
+  const own = defaultBoardTokenPath(home);
+  const at = (env, ppid) => boardTokenPathFor({ env, ppid, home });
+  // Not set (or empty, as `||` read it before): the own path, nothing set aside.
+  for (const ppid of [1, 4242]) {
+    assert.deepEqual(at({}, ppid), { path: own, ignored: false });
+    assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '' }, ppid), { path: own, ignored: false });
+    assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: undefined, XPC_SERVICE_NAME: 'net.example.job' }, ppid), { path: own, ignored: false });
+  }
+  // A shell's start (Terminal carries XPC_SERVICE_NAME=0, many carry none): taken.
+  assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '/tmp/scratch/board-token' }, 4242), { path: '/tmp/scratch/board-token', ignored: false });
+  assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '/tmp/scratch/board-token', XPC_SERVICE_NAME: '0' }, 4242), { path: '/tmp/scratch/board-token', ignored: false });
+  assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '/tmp/scratch/board-token', XPC_SERVICE_NAME: '' }, 4242), { path: '/tmp/scratch/board-token', ignored: false });
+  // Launchd's start: launchd is the parent (the plist's wrapper execs node), or the job's
+  // label is in XPC_SERVICE_NAME (a wrapper that doesn't exec). Either sets it aside.
+  for (const [env, ppid] of [
+    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token' }, 1],
+    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token', XPC_SERVICE_NAME: '0' }, 1],
+    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token', XPC_SERVICE_NAME: 'net.example.control-room' }, 4242]
+  ]) {
+    assert.deepEqual(at(env, ppid), { path: own, ignored: true }, JSON.stringify([env, ppid]));
+  }
+  assert.equal(startedByLaunchd({ env: {}, ppid: 1 }), true);
+  assert.equal(startedByLaunchd({ env: { XPC_SERVICE_NAME: 'net.example.job' }, ppid: 4242 }), true);
+  for (const env of [{}, { XPC_SERVICE_NAME: '0' }, { XPC_SERVICE_NAME: '' }, null]) assert.equal(startedByLaunchd({ env, ppid: 4242 }), false, JSON.stringify(env));
+  // Fixed words: never the variable's value, which whoever set it chose.
+  assert.equal(BOARD_TOKEN_ENV_IGNORED_LINE, 'board: JARVIS_OS_BOARD_TOKEN is set, and ignored because launchd started this server: the write token is read from its own path');
+});
+
+test('boardTokenPathFor reads the process\'s own environment and parent by default', () => {
+  const d = dir();
+  const mod = new URL('../lib/board-token.mjs', import.meta.url).href;
+  const script = `const m = await import(${JSON.stringify(mod)}); process.stdout.write(JSON.stringify(m.boardTokenPathFor()));`;
+  // A child of this test, so its parent is never launchd; HOME is the temp folder, so
+  // the own path it falls back to is never the real one.
+  const run = env => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env: { HOME: d, ...env }, encoding: 'utf8', timeout: 20_000 }));
+  const scratch = join(d, 'scratch-token');
+  assert.deepEqual(run({ JARVIS_OS_BOARD_TOKEN: scratch, XPC_SERVICE_NAME: '0' }), { path: scratch, ignored: false });
+  assert.deepEqual(run({ JARVIS_OS_BOARD_TOKEN: scratch, XPC_SERVICE_NAME: 'net.example.control-room' }), { path: join(d, '.local', 'state', 'jarvis-os', 'board-token'), ignored: true });
+  assert.deepEqual(run({ XPC_SERVICE_NAME: '0' }), { path: join(d, '.local', 'state', 'jarvis-os', 'board-token'), ignored: false });
+  rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});
+
 // ---- the wiring and the notes ----
 
 // server.mjs starts collectors and `claude -p` and can't run in a test.
@@ -1763,8 +1945,12 @@ const code = src => src.split('\n').filter(line => !line.trim().startsWith('//')
 
 test('server.mjs: the handler gets boardAuth, made on the default path, with the chat\'s read rule for the page', async () => {
   const src = code(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'));
-  assert.match(src, /import \{ createBoardAuth, defaultBoardTokenPath, defaultBoardMarkerPath \} from '\.\/lib\/board-token\.mjs';/);
-  assert.match(src, /const boardTokenPath = process\.env\.JARVIS_OS_BOARD_TOKEN \|\| defaultBoardTokenPath\(\);/);
+  assert.match(src, /import \{ createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, defaultBoardMarkerPath \} from '\.\/lib\/board-token\.mjs';/);
+  // The path is boardTokenPathFor's alone (Ultron's 12-15 M2): under launchd the variable
+  // is set aside with one line, and nothing else in server.mjs reads the variable.
+  assert.match(src, /const boardTokenWhere = boardTokenPathFor\(\);\s*if \(boardTokenWhere\.ignored\) console\.error\(BOARD_TOKEN_ENV_IGNORED_LINE\);\s*const boardTokenPath = boardTokenWhere\.path;/);
+  assert.ok(!src.includes('JARVIS_OS_BOARD_TOKEN'), 'server.mjs reads the variable only through boardTokenPathFor');
+  assert.equal(src.match(/boardTokenPathFor\(/g).length, 1);
   // The marker beside the token file; and a change told before the events exist waits
   // for them (boards be178c63, 01c44f6a), handed on right after they load.
   assert.match(src, /const boardAuth = createBoardAuth\(\{\s*path: boardTokenPath,\s*marker: defaultBoardMarkerPath\(boardTokenPath\),\s*pairedDevice: req => \{\s*if \(!boardPageWriter\) return false;\s*boardPageWriter\(req\);[^\n]*\s*return true;\s*\},\s*onChange: what => \{\s*bundles\?\.noteToken\(what\)\.catch\(\(\) => \{\}\);\s*return events \? events\.board\(what\) : holdBoardTold\(boardTold, what\);\s*\}\s*\}\);/);
@@ -1789,11 +1975,15 @@ test('server.mjs: the handler gets boardAuth, made on the default path, with the
 
 test('routes.mjs: both board write routes and both ack write routes ask the token\'s check before any other rule or the body', async () => {
   const src = code(await readFile(new URL('../routes.mjs', import.meta.url), 'utf8'));
-  assert.equal(src.match(/const by = await guardBoardWrite\(req, path\);/g).length, 2);
+  assert.equal(src.match(/const by = await guardBoardWrite\(req, res, path\);/g).length, 2);
   // The PUT keeps who the write is by, for the bundle marker's rule (todos.mjs, markerRefusal).
-  assert.match(src, /if \(req\.method === 'PUT'\) \{\s*const by = await guardBoardWrite\(req, path\);\s*guardWrite\(req\);/);
+  assert.match(src, /if \(req\.method === 'PUT'\) \{\s*const by = await guardBoardWrite\(req, res, path\);\s*guardWrite\(req\);/);
   // So does the archive's way back (board 1601ddcd, M2): a marked item comes back only by the token.
-  assert.match(src, /if \(path === '\/api\/todos\/archive\/restore' && req\.method === 'POST'\) \{\s*const by = await guardBoardWrite\(req, path\);\s*guardWrite\(req\);/);
+  assert.match(src, /if \(path === '\/api\/todos\/archive\/restore' && req\.method === 'POST'\) \{\s*const by = await guardBoardWrite\(req, res, path\);\s*guardWrite\(req\);/);
+  // A write the check took says how on its answer (X-Board-Write-By): stamped once, in
+  // the guard, right where the verdict is ok, and nowhere else.
+  assert.match(src, /if \(verdict\.ok\) \{\s*const by = typeof verdict\.by === 'string' \? verdict\.by : null;\s*stampWriteBy\(res, by\);\s*return by;\s*\}/);
+  assert.equal(src.match(/stampWriteBy\(res, /g).length, 1);
   assert.match(src, /const saved = await todos\.unarchive\(ids, \{ by \}\);/);
   assert.match(src, /todos\.save\(body, \{ ifMatch: [^\n]*, by \}\)/);
   // Every board write the store offers a route is behind it.
@@ -1801,8 +1991,8 @@ test('routes.mjs: both board write routes and both ack write routes ask the toke
   // The acks: the check is the POST's first statement, ahead of its refusal log, the
   // origin rule and the limit; and the DELETE's, under a route name that is not the key.
   assert.equal(src.match(/await guardBoardWrite\(/g).length, 4);
-  assert.match(src, /if \(req\.method === 'GET'\) return json\(res, 200, await acks\.read\(Date\.now\(\)\)\);\s*if \(req\.method === 'POST'\) await guardBoardWrite\(req, path, \{ error: ACK_NO_TOKEN_ERROR \}\);\s*if \(req\.method === 'POST'\) return await withAckRefusalLog\(async \(\) => \{\s*guardWrite\(req\);/);
-  assert.match(src, /if \(unack && req\.method === 'DELETE'\) \{\s*await guardBoardWrite\(req, UNACK_ROUTE, \{ error: ACK_NO_TOKEN_ERROR \}\);\s*guardDelete\(req\);/);
+  assert.match(src, /if \(req\.method === 'GET'\) return json\(res, 200, await acks\.read\(Date\.now\(\)\)\);\s*if \(req\.method === 'POST'\) await guardBoardWrite\(req, res, path, \{ error: ACK_NO_TOKEN_ERROR \}\);\s*if \(req\.method === 'POST'\) return await withAckRefusalLog\(async \(\) => \{\s*guardWrite\(req\);/);
+  assert.match(src, /if \(unack && req\.method === 'DELETE'\) \{\s*await guardBoardWrite\(req, res, UNACK_ROUTE, \{ error: ACK_NO_TOKEN_ERROR \}\);\s*guardDelete\(req\);/);
   assert.match(src, /const UNACK_ROUTE = '\/api\/acks\/<key>';/);
   // Every ack write the store offers a route is behind it too.
   assert.equal(src.match(/acks\.(add|remove)\(/g).length, 2);

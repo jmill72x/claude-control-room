@@ -5254,8 +5254,17 @@ and a sandboxed command still reaches loopback. The write token closes that. It 
 **dormant by default**: with no token file, every write is taken exactly as before, and
 nothing below applies.
 
-The file is `~/.local/state/jarvis-os/board-token`, beside the server's sockets (the
-environment variable `JARVIS_OS_BOARD_TOKEN` names another path, for a scratch server).
+The file is `~/.local/state/jarvis-os/board-token`, beside the server's sockets. The
+environment variable `JARVIS_OS_BOARD_TOKEN` names another path, for a scratch server
+started from a shell only. **A server launchd started ignores it** (Ultron's 12-15 M2 on
+board 1313b257; `boardTokenPathFor` in `server/lib/board-token.mjs`): a variable naming a
+path with no file there would switch the token off with no sign, and under launchd a
+variable can come from outside the plist (`launchctl setenv` sets one for every job
+started after it). Such a start logs `board: JARVIS_OS_BOARD_TOKEN is set, and ignored
+because launchd started this server: the write token is read from its own path` (never
+the value) and reads the file above. Launchd's start is a process whose parent is
+launchd (the plist's `launchd-exec` wrapper execs node) or one carrying a job's
+`XPC_SERVICE_NAME` (a Terminal shell carries `0`).
 While it exists, the two board write routes, `PUT /api/todos` and
 `POST /api/todos/archive/restore`, take a write only
 
@@ -5273,6 +5282,17 @@ alone, so a cookie never rescues a wrong one. Reads stay open: `GET /api/todos`,
 `GET /api/todos/archive` and `/api/dashboard` need no token. The check comes before the
 origin, content-type and revision rules, and with the token those rules hold as before
 (415, 428, 409).
+
+**Every answer to a write the check took says how, in `X-Board-Write-By`** (Ultron's
+12-15 pre-review of board 1313b257): `token` (the right token was sent), `device` (the
+page on a paired device, no header) or `open` (no token file, so the write was taken as
+before). It is on the 200 and on every later refusal of the same write (a 409, a 400, a
+415, a 413, a cross-origin 403), on all four guarded routes (the two board routes and the
+two ack routes); the token's own refusals (its 403 and 503) and a read carry none, and the value is the
+check's own word, never anything the request sent. A writer that sent the token and got
+`open` back knows the token is off on the server (no file, or the file somewhere else)
+although it read one: the lead's write tool is to warn on that. A server from before
+this change sends no header at all.
 
 **Acknowledgements stand behind the same check** (board 3ad5dadb, Ultron's M2 on the
 token). An ack quiets a live alert's push, so it is no more any local program's to make
@@ -5430,10 +5450,12 @@ To switch it off, remove the file. What the token does not do:
   must not write the board, and never copy the file beside itself as a backup.
 - The Claude Code mod sends no token and has no cookie, so while the token is on its
   board edits answer `Not saved: HTTP 403`; it still reads the board.
-- A browser that is not a paired device (the mini's own, a tailnet device never paired)
-  can no longer acknowledge or un-ack while the token is on: the form says `Couldn't
+- A browser that is not a paired device (a tailnet device never paired) can no longer
+  write the board, acknowledge or un-ack while the token is on: the form says `Couldn't
   save: an acknowledgement is taken only with the board's write token or from a paired
-  device`. The owner's paired iPhone and iPad ack as before.
+  device`. The owner's paired iPhone and iPad ack as before, and so does the mini's own
+  browser, which has been a paired device since 2026-12-02 (board aa307679; Ultron's
+  12-15 L5 corrected the line that said it wasn't).
 - The local alerts' ingest (its Unix socket), the pairing start and the OpenTelemetry
   receiver are not covered: none of them writes the board or quiets an alert.
 
@@ -5441,7 +5463,9 @@ Tests: `server/test/board-token.test.mjs` (the file's rules, a hard link include
 comparison, both board routes and both ack routes over a real server with a temp board,
 a temp ack store and a temp token file, the page's rule with the chat's own device
 store, the log lines, a replaced and a removed token, a refused 800 KB board that still
-reads its 403, and the wiring in `server.mjs` and `routes.mjs`),
+reads its 403, `X-Board-Write-By` on each route and answer, `JARVIS_OS_BOARD_TOKEN` set
+aside under launchd (in a child process too), and the wiring in `server.mjs` and
+`routes.mjs`),
 `server/test/board-events.test.mjs` (the three events: words, the hour and the day's
 six, the kill switch, a store that refuses, nobody else's caps),
 `server/test/health-collector.test.mjs` (the mode in the panel) and
