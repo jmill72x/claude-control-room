@@ -5,7 +5,7 @@ import {
   PRIORITIES, TITLE_MAX, TAG_MAX, tagProblem, existingTag, cardTitle, cardDetail, editFields, applyEdit, newItem, withPriority, withDue, areaOptions,
   isMarked, withoutMarker, MARKED_NOTE,
   ownerOf, agentOf, ownerChips, boardView, priorityFilters, moves, dueLook, showingLine,
-  archiveView, archivedLine, archiveNote, addedLine, joinArchivePage, ARCHIVE_SHOWN
+  archiveView, archiveKeys, archivedLine, archiveNote, addedLine, joinArchivePage, ARCHIVE_SHOWN
 } from '../lib/orbit/board.js';
 import { agentColors } from '../lib/orbit/page.js';
 import { Avatar } from './Avatar.jsx';
@@ -179,12 +179,11 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
 
 // ---- an archived item (board 17924110): read-only, with Bring back ----
 
-function ArchivedCard({ item, roster, open, onToggle, onBringBack }) {
+function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack }) {
   const [busy, setBusy] = useState(false);
   const title = cardTitle(item);
   const detail = cardDetail(item);
   const agent = agentOf(ownerOf(item, roster), roster);
-  const bodyId = domId('archive-body', item.id);
   const back = async () => {
     setBusy(true);
     await onBringBack(item.id);
@@ -244,6 +243,8 @@ function ArchivePanel({ board, roster, onClose, onBack }) {
   };
   useEffect(() => { load(); }, []);
   const view = archiveView(state.items, { total: state.total });
+  // Per copy, not per id (board 2362078d): see archiveKeys.
+  const keys = archiveKeys(view.shown);
   const bringBack = async id => {
     const ok = await board.bringBack([id]);
     if (ok) {
@@ -266,9 +267,10 @@ function ArchivePanel({ board, roster, onClose, onBack }) {
           ? <span className="o-lane-empty" role="alert">{state.error}</span>
           : <span className="o-lane-note">{archiveNote(state.days, view.total)}</span>}
       {note && <span className="o-lane-note" role="status">{note}</span>}
-      {view.shown.map(t => (
-        <ArchivedCard key={`archive-${t.id}`} item={t} roster={roster} open={openId === String(t.id)}
-          onToggle={() => setOpenId(id => (id === String(t.id) ? null : String(t.id)))} onBringBack={bringBack} />
+      {view.shown.map((t, i) => (
+        // The body's DOM id goes by position: an id cleaned for the DOM can clash ("a b", "a_b").
+        <ArchivedCard key={keys[i]} item={t} bodyId={`archive-body-${i}`} roster={roster} open={openId === keys[i]}
+          onToggle={() => setOpenId(k => (k === keys[i] ? null : keys[i]))} onBringBack={bringBack} />
       ))}
       {view.more && (
         <button type="button" className="o-btn o-btn-quiet o-more" onClick={more}>

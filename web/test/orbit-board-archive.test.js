@@ -2,7 +2,8 @@
 // in src/lib/orbit/board.js. All items are invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { archiveView, archivedLine, archiveNote, addedLine, shortDate, joinArchivePage, ARCHIVE_SHOWN } from '../src/lib/orbit/board.js';
+import { readFileSync } from 'node:fs';
+import { archiveView, archiveKeys, archivedLine, archiveNote, addedLine, shortDate, joinArchivePage, ARCHIVE_SHOWN } from '../src/lib/orbit/board.js';
 
 const NOW = new Date('2026-11-25T17:00:00.000Z');
 
@@ -62,5 +63,31 @@ test('joinArchivePage: a changed total reloads from the start; otherwise the pag
   const joined = joinArchivePage(loaded, { total: 4, items: [{ id: 'b' }, { id: 'c' }, { id: 1 }] }, 4);
   assert.equal(joined.reload, false);
   assert.deepEqual(joined.items.map(t => t.id), ['a', 'b', 'c', 1], 'b is not shown twice');
-  assert.deepEqual(joinArchivePage([{ id: 1 }], { total: 2, items: [{ id: '1' }, { id: 2 }] }, 2).items.map(t => t.id), [1, 2], 'ids compared as text, as the page does');
+  assert.deepEqual(joinArchivePage([{ id: 1 }], { total: 2, items: [{ id: '1' }, { id: 2 }] }, 2).items.map(t => t.id), [1, 2], 'ids compared as text (left open in NEXT §117: this hides a copy written the other way)');
+});
+
+test('archiveKeys: one key per archived copy, by type and count, so 7 and "7" (or one id twice) never share a key (board 2362078d)', () => {
+  const items = [{ id: 7 }, { id: '7' }, { id: 'a' }, { id: '7' }, { id: 'a b' }, { id: 'a_b' }, {}, { id: null }, { id: 'null' }];
+  const keys = archiveKeys(items);
+  assert.deepEqual(keys, ['1:number:7', '1:string:7', '1:string:a', '2:string:7', '1:string:a b', '1:string:a_b',
+    '1:undefined:undefined', '1:object:null', '1:string:null']);
+  assert.equal(new Set(keys).size, items.length, 'no two copies share a key');
+  // A repeat's count can't be read as part of another id: with the count as a suffix,
+  // "7" twice and the id "7:2" would share "string:7:2".
+  const tricky = archiveKeys([{ id: '7' }, { id: '7' }, { id: '7:2' }]);
+  assert.equal(new Set(tricky).size, 3);
+  // A key stays put when an item before it goes (a Bring back): no list index in it.
+  assert.deepEqual(archiveKeys([{ id: 'x' }, { id: 'y' }]).slice(1), archiveKeys([{ id: 'y' }]));
+  assert.deepEqual(archiveKeys(null), []);
+});
+
+test('the archive panel keys, opens and labels each card by archiveKeys, never by the bare id (board 2362078d)', () => {
+  const jsx = readFileSync(new URL('../src/orbit/Board.jsx', import.meta.url), 'utf8');
+  assert.match(jsx, /const keys = archiveKeys\(view\.shown\)/);
+  assert.match(jsx, /<ArchivedCard key=\{keys\[i\]\}/);
+  assert.match(jsx, /open=\{openId === keys\[i\]\}/);
+  assert.match(jsx, /setOpenId\(k => \(k === keys\[i\] \? null : keys\[i\]\)\)/);
+  assert.match(jsx, /bodyId=\{`archive-body-\$\{i\}`\}/);
+  assert.doesNotMatch(jsx, /archive-\$\{t\.id\}/, 'the old per-id key');
+  assert.doesNotMatch(jsx, /domId\('archive-body'/, 'a body id from the cleaned id can clash');
 });

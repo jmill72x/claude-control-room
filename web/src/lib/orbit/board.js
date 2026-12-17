@@ -344,6 +344,24 @@ export function joinArchivePage(loaded, page, loadedTotal) {
   return { reload: false, items: [...(loaded ?? []), ...(page.items ?? []).filter(t => !have.has(String(t.id)))] };
 }
 
+// One key per archived copy, unique in the list, for the card's React key and its open
+// state (board 2362078d). The archive can hold 7 and "7" (a pair kept for a hand fix,
+// §116) or, after a hand edit, one id twice, so the id alone would give two cards one
+// key and one open state. The key is the copy's count among copies of the same id
+// written the same way, the id's type, then the id: "1:number:7", "1:string:7",
+// "2:string:7". The count and the type hold no colon, so no two copies share a key, and
+// a key does not move when other items come or go (a list index would).
+export function archiveKeys(items) {
+  const seen = new Map();
+  return (Array.isArray(items) ? items : []).map(t => {
+    const id = t?.id;
+    const same = `${typeof id}:${String(id)}`;
+    const n = (seen.get(same) ?? 0) + 1;
+    seen.set(same, n);
+    return `${n}:${same}`;
+  });
+}
+
 // The line under an archived item's title: when it was finished (or that the date is
 // unknown, for items finished before the board kept one) and when it was archived.
 export function archivedLine(item, now = new Date()) {
