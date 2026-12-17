@@ -31,7 +31,10 @@ export const NOT_FOUND = 44;
 // Keychain it can't read for one with no ntfy topic. So exit 44 means "no item" only
 // when this answers true, and is a failure otherwise. The file is opened without
 // following a FIFO's wait (O_NONBLOCK) and only stat'ed through the open handle, never
-// read. Any failure is false.
+// read. Any failure is false. The open has no time limit of its own (Ultron's 12-17 low
+// 3 on board 95bd0117): the file is taken to be on local disk (the login keychain in the
+// owner's Library), where an open of a regular file returns at once; one on a network
+// mount that stopped answering could hold it, and that is not a setup this server has.
 export async function keychainReadable(path, { openFile = open } = {}) {
   let handle;
   try {

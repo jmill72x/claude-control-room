@@ -702,9 +702,12 @@ const boardAuth = createBoardAuth({
     boardPageWriter(req); // throws for anyone but a paired device (and the owner's login)
     return true;
   },
+  // Each listener on its own (Ultron's 12-17 low 4 on board 95bd0117): one that throws
+  // never keeps the next from hearing. The phone's push first: its spell is taken, or its
+  // `again` mark dropped, in the same look that told the word.
   onChange: what => {
-    bundles?.noteToken(what).catch(() => {});
-    boardOffPush.note(what).catch(() => {});
+    try { boardOffPush.note(what).catch(() => {}); } catch { /* the push's own trouble */ }
+    try { bundles?.noteToken(what).catch(() => {}); } catch { /* the bundles' own trouble */ }
     return events ? events.board(what) : holdBoardTold(boardTold, what);
   },
   holdOff: () => boardOffPush.owed('off'),

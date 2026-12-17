@@ -155,7 +155,8 @@ export async function readBoardToken(path, { uid = process.getuid?.(), openFile 
 // before). Since board 53607d86 (Ultron's 12-17 L3) a gone file's marker stays while its
 // removal's push to the phone is owed (`holdOff`; lib/board-token-push.mjs), and holds
 // what that push has done so far (`keepOff`: `{ ..., push: { ntfy, devices, feed } }`,
-// with `again: true` in `push` for a removal pushed anew: Ultron's 12-17 B1),
+// each half's `end` once it is done, and `again: true` in `push` for a removal pushed
+// anew: Ultron's 12-17 B1 and his lows on it),
 // so a restart before the push is over goes on with it rather than losing it. The marker
 // goes at the first look after the push is over. It is advice for a start's one
 // comparison and that push, never a rule: a write is checked
@@ -355,8 +356,10 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
       if (marked !== null && now.state !== 'off') wasOn = true;
       if (marked !== null && now.state === 'off') {
         // The last run told this removal and stopped before its push was over: the push
-        // goes on, and nothing is told twice. A push its reader won't take (not one of its
-        // records, or one with nothing left to try: Ultron's 12-17 B1) is told anew.
+        // goes on, and nothing is told twice (a push that was over, with how each half
+        // ended kept, is taken too, and nothing is sent). A push its reader won't take (not
+        // one of its records, or one with nothing left to try and some half's end not
+        // known: Ultron's 12-17 B1) is told anew.
         if (marked.push === null || !asks(onOffOwed, marked.push)) {
           log(boardTokenDownLine('token-off-down', shown));
           tell('token-off-down');
@@ -421,7 +424,10 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
   // A removal's push, written into the marker of the gone file (in the same queue as the
   // reads, so it never lands between a look's read and its marker). Only while the last
   // look found no file and a marker is there: with the token back, the marker is the new
-  // file's. A write that fails is said as any marker that can't be kept.
+  // file's. A write that fails is said as any marker that can't be kept. The record is the
+  // one handed over, as it was when handed: one that waited here behind a look can be
+  // older than the push's state by then, and the push's next save (it saves at once when
+  // a later removal joins its spell) is queued after it, so the marker ends current.
   const keepOff = record => {
     const next = queue.then(async () => {
       if (typeof marker !== 'string' || last !== 'off' || !marked) return false;

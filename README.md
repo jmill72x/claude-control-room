@@ -5540,19 +5540,34 @@ start. No quiet hours, and no kill switch: the switches (`events-off`,
 could make one.
 
 **Across a restart** (L2, L3). A removal's marker stays until its push is over, and holds
-what each half has done, written before each try (`"push": {"ntfy": {"done": false,
-"tries": 1}, …}`, nothing else). A start that finds it with the file still gone goes on
-with the push instead of telling the removal again: a half that went is not sent again,
-and each keeps its tries (a half whose five are used says `not sent` or `devices
-failed`). A marker with nothing left to try in it (the last run stopped after the last
-tries but before the look that removes it) is not taken back, since that would log a
-push that may never have landed: the start tells the removal anew (`token-off-down`)
-and pushes it whole, marked `"again": true` in the marker; a second such marker, one
-marked `again`, is told but not pushed (`board: a removal of the write token was not
-pushed again: its tries were used up before a restart, twice`), and the marker goes
-(Ultron's 12-17 B1). So a server that restarts over and over (a crash loop) sends each
-half at most five times in all, or ten when its restarts land between a spell's last
-tries and the marker's removal. Not covered: a state folder that can't be written, where
+what each half has done, written before each try and after each pass that tried one, the
+pass that settles the push included (`"push": {"ntfy": {"done": true, "tries": 1, "end":
+"sent"}, …}`, nothing else). `end` says how a finished half ended: `sent`, `none`
+(nothing to send to: no ntfy topic, the chat's push off or no device), `gave-up` (every
+try failed) or `cut-off` (its tries used up, the last one cut off by a stop before its
+answer was kept). A start that finds the marker with the file still gone goes on with
+the push instead of telling the removal again: a half that went is not sent again, and
+each keeps its tries (a half whose five are used reads `last try cut off by a stop`, and
+a half done before says how it ended, `ntfy sent before a restart`). A marker whose
+halves are all over, each with its end, is a push that was over (the last run stopped
+before the look that removes the marker): the start logs `board: a removal's push of the
+write token was over when the last run stopped, before its marker went (ntfy sent, no
+device to push to, #pepper sent): nothing is sent again`, tells nothing, and the marker
+goes. A marker with nothing left to try but some half's end not known (the last run
+stopped after the last tries, before their answers were kept, or a marker from before
+`end`) is not taken back, since that would log a push that may never have landed: the
+start tells the removal anew (`token-off-down`) and pushes it whole, marked `"again":
+true` in the marker; a second such marker, one marked `again`, is told but not pushed,
+in a line that says how each half of that last push ended (`board: a removal of the
+write token was not pushed again: its tries were used up before a restart, twice. How
+its last push ended: ntfy last try cut off by a stop (whether it went is not known); no
+device to push to; #pepper sent`), and the marker goes (Ultron's 12-17 B1, and his lows
+on it, board 419102e4). The `again` mark belongs to the removal it was set for: a token
+put back and removed again while the push is owed joins that push and takes the mark
+off, saved at once, so the later removal can be pushed anew once in its turn. So a
+server that restarts over and over (a crash loop) sends each half at most five times in
+all, or ten when its restarts land between a spell's last tries and the marker's
+removal. Not covered: a state folder that can't be written, where
 the marker can be neither rewritten nor removed, so each start pushes the removal again
 (and logs that the marker could not be kept). A change's push is kept in memory only (the
 marker is rewritten for the new file at once), so a restart before it is over loses it;
