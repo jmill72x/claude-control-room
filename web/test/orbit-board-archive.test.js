@@ -97,6 +97,25 @@ test('archiveKeys: one key per archived copy, by type and count, so 7 and "7" (o
   assert.deepEqual(archiveKeys(null), []);
 });
 
+// Ultron's 12-16 L1 on §119: the board takes only text and number ids, but a hand edit of
+// the archive file can leave any JSON value as an id, and their text alone collides
+// ([1,2] and ["1","2"] are both "1,2"; every object is "[object Object]").
+test('archiveKeys and joinArchivePage: object and list ids hand-edited into the archive keep apart (Ultron L1 on §119)', () => {
+  const items = [{ id: [1, 2] }, { id: ['1', '2'] }, { id: { a: 1 } }, { id: { a: 2 } }, { id: '1,2' }, { id: null }, { id: true }, { id: 'true' }];
+  const keys = archiveKeys(items);
+  assert.deepEqual(keys, ['1:object:[1,2]', '1:object:["1","2"]', '1:object:{"a":1}', '1:object:{"a":2}',
+    '1:string:1,2', '1:object:null', '1:boolean:true', '1:string:true']);
+  assert.equal(new Set(keys).size, items.length, 'no two copies share a key');
+  // The same object id twice is one id written twice, counted like any other.
+  assert.deepEqual(archiveKeys([{ id: { a: 1 } }, { id: { a: 1 } }]), ['1:object:{"a":1}', '2:object:{"a":1}']);
+  // Show more: a list id on a later page is added beside a loaded list with the same text.
+  const ids = r => r.items.map(t => t.id);
+  assert.deepEqual(ids(joinArchivePage([{ id: [1, 2] }, { id: { a: 1 } }], { total: 4, items: [{ id: ['1', '2'] }, { id: { a: 2 } }] }, 4)),
+    [[1, 2], { a: 1 }, ['1', '2'], { a: 2 }]);
+  // The same one again (a page that shifted) is still left out.
+  assert.deepEqual(ids(joinArchivePage([{ id: [1, 2] }], { total: 2, items: [{ id: [1, 2] }, { id: 3 }] }, 2)), [[1, 2], 3]);
+});
+
 test('the archive panel keys, opens and labels each card by archiveKeys, never by the bare id (board 2362078d)', () => {
   const jsx = readFileSync(new URL('../src/orbit/Board.jsx', import.meta.url), 'utf8');
   assert.match(jsx, /const keys = archiveKeys\(view\.shown\)/);

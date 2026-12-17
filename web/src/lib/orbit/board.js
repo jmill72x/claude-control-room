@@ -349,9 +349,14 @@ export function joinArchivePage(loaded, page, loadedTotal) {
 }
 
 // An id with its type, "number:7" or "string:7": what joinArchivePage matches on and what
-// archiveKeys counts copies of. The type holds no colon, so no two ids share one.
+// archiveKeys counts copies of. The type holds no colon, so no two ids share one. The
+// board takes only text and number ids, but the archive file is read as it is, so a hand
+// edit can leave any JSON value there; an object or a list is written out as JSON
+// ("object:[1,2]", "object:[\"1\",\"2\"]"), since its text alone ("1,2", "[object
+// Object]") would give different ids one key (Ultron's 12-16 L1 on §119). null is
+// "object:null" either way.
 function typedId(id) {
-  return `${typeof id}:${String(id)}`;
+  return `${typeof id}:${typeof id === 'object' ? JSON.stringify(id) : String(id)}`;
 }
 
 // One key per archived copy, unique in the list, for the card's React key and its open

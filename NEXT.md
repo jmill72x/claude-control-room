@@ -12192,7 +12192,7 @@ sandbox before and after, in the same 14 files: no new failure.
   `repo_visibility.py` hands `gh` `xcrun_nocache=1`: wherever those reach a shim with the
   variable set, each run appends.
 
-## 119. Show more adds an archived copy written the other way: ids matched by type and text (board 0e290542, P3, my 12-16 find in §117; built 2026-12-16 on `pepper/archive-page-ids`, off main 80b42bc; staged, not committed; a web rebuild, no restart)
+## 119. Show more adds an archived copy written the other way: ids matched by type and text (board 0e290542, P3, my 12-16 find in §117; built 2026-12-16 on `pepper/archive-page-ids`, off main 80b42bc; merged as main 57ed24c (per Jarvis's brief); a web rebuild, no restart; Ultron's two lows on it, board 33a807a5, in the last block)
 
 **Why.** When the archive view's Show more loaded a further page, `joinArchivePage`
 (`web/src/lib/orbit/board.js`) left out any item whose id was already loaded, comparing
@@ -12242,3 +12242,43 @@ the OS sandbox; nothing in the page's markup changed); the full suites outside t
 **To go live:** `cd web && npm run build` in the live checkout after the merge (the
 running service serves `web/dist` from disk); no server change, no restart. If §117's
 build has not run yet, this one build covers both.
+
+**Ultron's two 12-16 lows on this § (board 33a807a5, P3; built 2026-12-16 on
+`pepper/page-ids-lows`, off main 57ed24c; staged, not committed; a web rebuild, no restart).**
+- **L1, done in code, not just the comment.** `typedId`'s comment said no two ids share a
+  key, which held only for text and number ids: an object gave `object:[object Object]`,
+  and `[1,2]` and `["1","2"]` both gave `object:1,2`. The board takes only text and number
+  ids (`validate()`), but the archive file is read as it is (`readArchive` checks only that
+  it is a list), and a hand edit of that file is exactly the case §116, §117 and this §
+  exist for. So `typedId` now writes an object or list id as JSON (`object:[1,2]`,
+  `object:["1","2"]`, `object:{"a":1}`); every other id keeps its old key (`null` is
+  `object:null` both ways), so no key on the live page moves. Two equal objects with their
+  keys in a different order get two keys, which can only show a hand-edited copy as two
+  cards, never hide one. The comment now says all this.
+- **L2, the display-only case.** A type-only hand edit of an archived id (7 rewritten
+  `"7"`) plus a page shift that leaves the total unchanged can show that copy twice, as a
+  stale `7` card and a fresh `"7"` one, until the next reload. Nothing is written twice:
+  each card's Bring back sends its own id, the server matches it as text against the one
+  archived copy, so the first press (on either card) brings back that one item as the
+  archive holds it, and the second press gets 404 (no longer archived), or 409 if the
+  board or a second archive copy already holds the id. (The brief said the stale card's
+  press gets 404 or 409; on a throwaway store it gets 200 when pressed first, bringing
+  back the right item.)
+
+**Changed:** `web/src/lib/orbit/board.js` (`typedId` and its comment),
+`web/test/orbit-board-archive.test.js` (one new test: object, list, boolean and `null` ids
+keyed apart, the same object id twice counted 1 and 2, Show more adding a list id beside a
+loaded one with the same text and leaving out the same list again), and this block.
+**Verified (in the OS sandbox):** `cd web && npm test` 472/472, also under
+`TZ=Asia/Tokyo`; oxlint on the two files, exit 0; the server's two tests that read
+`web/src` (board-new-tag, bundle-source) 14/14. Mutation check in a scratch copy, 11 single
+changes plus a BASELINE: 10 caught (the L1 change undone, JSON for every id, and the 8
+earlier rows); one survived, a `null` guard on the object branch, which is equivalent
+(`JSON.stringify(null)` is `"null"`, as `String(null)` is). L2's two orders on a throwaway
+store (`createTodoStore` in a temp dir, invented items): stale first 200 then 404, fresh
+first 200 then 404, archive empty after both. `vite build` to a scratch `--outDir` built
+(through a node_modules link, removed after), and the live `web/dist/index.html` mtime did
+not move.
+**Not verified:** a headless look at the built page (Chrome does not start in the OS
+sandbox; no markup changed); Safari/WebKit as always.
+**To go live:** `cd web && npm run build` in the live checkout after the merge; no restart.
