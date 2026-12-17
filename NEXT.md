@@ -12069,7 +12069,7 @@ back: …`, unchanged code).
 archive holding `7` and `"7"` gave React two equal keys and one open state for both; fixed
 in §117.
 
-## 117. The archive list keys and opens each archived copy on its own (board 2362078d, P3; built 2026-12-16 on `pepper/archive-key-1216`, off main 3354a2c (§116, live per Jarvis's brief); staged, not committed; a web rebuild, no restart)
+## 117. The archive list keys and opens each archived copy on its own (board 2362078d, P3; built 2026-12-16 on `pepper/archive-key-1216`, off main 3354a2c (§116, live per Jarvis's brief); merged as main a547e8a (seen 2026-12-16); a web rebuild, no restart; whether that build ran is not known to me; Show more's id match is §119)
 
 **Why.** My 12-16 find in §116: the Done lane's archive view keyed each card by
 `archive-${t.id}`, opened cards by `String(t.id)`, and named each card's body
@@ -12088,12 +12088,10 @@ such pair on 12-16 (§116's dated check).
   can clash: `a b` and `a_b`). What the page shows is unchanged: the same cards, words,
   order and Bring back (which still sends the bare id; the server's `ARCHIVED_TWICE` 409
   answers a doubled one).
-- **Left as is, on purpose: `joinArchivePage` still matches ids as text** when it adds a
-  further page (Show more), so a `7` on one page hides a `"7"` on a later one. Its
-  "ids compared as text" test was pinned in §114's L-a..L-f round; flipping it is a
-  behaviour change for Ultron's read, not part of this key fix. Follow-up asked for on
-  the board. (A second copy written the same way on a later page stays hidden either
-  way: it can't be told from a page that shifted.)
+- **Left as is here, then done in §119: `joinArchivePage` matched ids as text** when it
+  added a further page (Show more), so a `7` on one page hid a `"7"` on a later one. Its
+  "ids compared as text" test was pinned in §114's L-a..L-f round; flipping it was a
+  behaviour change for Ultron's read, so it went to the board (0e290542) and §119.
 - **Ultron's L6 leftover (Unmark confirm): not built,** Jeff's call on 429b807f. No hook
   is needed: the Unmark button in `ItemCard` (`Board.jsx`) calls `update(item.id, …)`
   straight from its `onClick`, so a confirm wraps that one handler.
@@ -12119,7 +12117,7 @@ Safari/WebKit as always.
 **To go live:** `cd web && npm run build` in the live checkout after the merge (the
 running service serves `web/dist` from disk); no server change, no restart.
 
-## 118. The tests go through no xcrun shim either (board 26f83e22, P2, Vision 2026-12-16; built 2026-12-16 on `pepper/xcrun-tests-1216`, off main a547e8a; staged, not committed; tests and docs only: no restart, no web build)
+## 118. The tests go through no xcrun shim either (board 26f83e22, P2, Vision 2026-12-16; built 2026-12-16 on `pepper/xcrun-tests-1216`, off main a547e8a; merged as main 80b42bc (seen 2026-12-16); tests and docs only: no restart, no web build)
 
 Vision found on 2026-12-16 that `heal-restart.test.mjs` and `heal-restart-paths.test.mjs`
 ran `/usr/bin/git` (xcrun's shim) dozens of times a run with `xcrun_nocache=1`, so each
@@ -12193,3 +12191,54 @@ sandbox before and after, in the same 14 files: no new failure.
   runs `git` by name, `jarvis/load_scan.py`'s `#!` is `/usr/bin/python3`, and
   `repo_visibility.py` hands `gh` `xcrun_nocache=1`: wherever those reach a shim with the
   variable set, each run appends.
+
+## 119. Show more adds an archived copy written the other way: ids matched by type and text (board 0e290542, P3, my 12-16 find in §117; built 2026-12-16 on `pepper/archive-page-ids`, off main 80b42bc; staged, not committed; a web rebuild, no restart)
+
+**Why.** When the archive view's Show more loaded a further page, `joinArchivePage`
+(`web/src/lib/orbit/board.js`) left out any item whose id was already loaded, comparing
+ids as text. The archive can hold `7` and `"7"` as two copies (§116 keeps such a pair for
+a hand fix rather than drop one), and since §117 the page keys and opens them apart. But
+if the `7` was on the first page and the `"7"` on a later one, the join hid the `"7"`: the
+list showed one card fewer than the archive held, with no sign of it. Only a hand edit of
+the archive can make such a pair; the live archive held none on 12-16 (§116's dated check;
+not re-read in this run).
+
+**Changed: the join matches by type and text, the same identity `archiveKeys` counts.**
+A new private helper `typedId(id)` (`"number:7"`, `"string:7"`) is what both use, so the
+join and the keys can't drift apart. A loaded `7` no longer hides a `"7"` on a later page,
+or the other way round. A copy already loaded, written the same way, is still left out:
+that is the case the join exists for (a page that shifted under an unchanged total, Ultron's
+re-read L-C), and it can't be told apart from a second copy written the same way (a hand
+edit that writes one id twice), which therefore stays hidden as before. No id, `null` and
+the strings `"undefined"` and `"null"` are four different ids now (they were two).
+
+**The flipped test, and why it was flipped.** §114's L-a..L-f round pinned the old
+behaviour in `web/test/orbit-board-archive.test.js` ("ids compared as text": a loaded `1`
+plus a page of `"1"` and `2` gave `[1, 2]`). That pin recorded the behaviour as it was so
+a change would be a visible decision, not a fix it asked for; §117 then made the archive
+show `7` and `"7"` as two cards, so text matching in the join became the one place on the
+page that still treated them as one item. The assertion is gone from the join test and a
+new test states the reverse: `[1]` plus a page of `"1"`, `2` gives `[1, "1", 2]`, and `["1"]`
+plus `1`, `2` gives `["1", 1, 2]`; a page repeating both copies adds neither; no id, `null`
+and their words stay four; and the joined copies get the keys `1:number:7`, `1:string:7`.
+For Ultron's read: the server already treats `7` and `"7"` as one id on the board (M-A's
+`validate()`) but keeps both archive copies apart when it moves, clears or brings back
+(§116's raw-first rule). The page now follows the archive's rule, not the board's.
+
+**Changed:** `web/src/lib/orbit/board.js` (`joinArchivePage`, new `typedId`,
+`archiveKeys` uses it), `web/test/orbit-board-archive.test.js` (the pin removed, one new
+test), this §, and §117's and §118's headers (merged as main a547e8a and 80b42bc).
+
+**Verified (in the OS sandbox):** `cd web && npm test` 471/471, also under
+`TZ=Asia/Tokyo`; oxlint clean on `web/src` and `web/test`; `npx vite build` to a scratch
+`--outDir` built, and the live `web/dist/index.html` mtime did not move. The server's two
+test files that read `web/src` (board-new-tag, bundle-source): 14/14. Mutation check in a
+scratch copy, 8 single changes, all caught: the old text match, `typedId` without the type,
+no dedupe at all, each side of the match by text alone, `typedId` by `JSON.stringify`,
+`archiveKeys` by text alone, the total check gone; the no-op BASELINE passed.
+**Not verified:** a headless look at Show more on the built page (Chrome does not start in
+the OS sandbox; nothing in the page's markup changed); the full suites outside the sandbox
+(Jarvis). Safari/WebKit as always.
+**To go live:** `cd web && npm run build` in the live checkout after the merge (the
+running service serves `web/dist` from disk); no server change, no restart. If §117's
+build has not run yet, this one build covers both.

@@ -63,7 +63,23 @@ test('joinArchivePage: a changed total reloads from the start; otherwise the pag
   const joined = joinArchivePage(loaded, { total: 4, items: [{ id: 'b' }, { id: 'c' }, { id: 1 }] }, 4);
   assert.equal(joined.reload, false);
   assert.deepEqual(joined.items.map(t => t.id), ['a', 'b', 'c', 1], 'b is not shown twice');
-  assert.deepEqual(joinArchivePage([{ id: 1 }], { total: 2, items: [{ id: '1' }, { id: 2 }] }, 2).items.map(t => t.id), [1, 2], 'ids compared as text (left open in NEXT §117: this hides a copy written the other way)');
+});
+
+// Flipped from the L-a..L-f round's pin ("ids compared as text"), board 0e290542: the
+// archive can hold 7 and "7" as two copies (§116), and archiveKeys keys them apart, so
+// Show more must not hide one behind the other. See NEXT §119.
+test('joinArchivePage: ids matched by type and text, as archiveKeys keys them, so a copy written the other way is added (board 0e290542)', () => {
+  const ids = r => r.items.map(t => t.id);
+  assert.deepEqual(ids(joinArchivePage([{ id: 1 }], { total: 3, items: [{ id: '1' }, { id: 2 }] }, 3)), [1, '1', 2], 'a "1" on a later page beside a loaded 1');
+  assert.deepEqual(ids(joinArchivePage([{ id: '1' }], { total: 3, items: [{ id: 1 }, { id: 2 }] }, 3)), ['1', 1, 2], 'and the other way round');
+  // The same copy again (a page that shifted) is still left out, written either way.
+  assert.deepEqual(ids(joinArchivePage([{ id: 1 }, { id: '1' }], { total: 3, items: [{ id: '1' }, { id: 1 }, { id: 2 }] }, 3)), [1, '1', 2]);
+  // An id's text is not its type: no id, null, and the words for them are four ids.
+  const odd = joinArchivePage([{}, { id: null }], { total: 4, items: [{ id: 'undefined' }, { id: 'null' }, {}, { id: null }] }, 4);
+  assert.deepEqual(ids(odd), [undefined, null, 'undefined', 'null']);
+  // The join's ids and archiveKeys' agree: each joined copy gets its own key.
+  const joined = joinArchivePage([{ id: 7 }], { total: 2, items: [{ id: '7' }] }, 2).items;
+  assert.deepEqual(archiveKeys(joined), ['1:number:7', '1:string:7']);
 });
 
 test('archiveKeys: one key per archived copy, by type and count, so 7 and "7" (or one id twice) never share a key (board 2362078d)', () => {

@@ -337,11 +337,21 @@ export function archiveView(items, { total = null } = {}) {
 // the archive's total changed since what is loaded was read (a move or a Bring back in
 // between), offsets no longer line up, so the answer is to reload from the start
 // ({ reload: true }); otherwise the page is added, less any id already loaded, so an
-// item never shows twice.
+// item never shows twice. An id is matched by its type and text, as archiveKeys keys it
+// (board 0e290542): 7 and "7" are two copies the archive can hold (a pair §116 keeps for
+// a hand fix), so a "7" on a later page is added beside a loaded 7, never hidden by it.
+// A second copy written the same way on a later page is still left out: it can't be told
+// from the same copy on a page that shifted.
 export function joinArchivePage(loaded, page, loadedTotal) {
   if (!Number.isInteger(page?.total) || page.total !== loadedTotal) return { reload: true };
-  const have = new Set((loaded ?? []).map(t => String(t.id)));
-  return { reload: false, items: [...(loaded ?? []), ...(page.items ?? []).filter(t => !have.has(String(t.id)))] };
+  const have = new Set((loaded ?? []).map(t => typedId(t?.id)));
+  return { reload: false, items: [...(loaded ?? []), ...(page.items ?? []).filter(t => !have.has(typedId(t?.id)))] };
+}
+
+// An id with its type, "number:7" or "string:7": what joinArchivePage matches on and what
+// archiveKeys counts copies of. The type holds no colon, so no two ids share one.
+function typedId(id) {
+  return `${typeof id}:${String(id)}`;
 }
 
 // One key per archived copy, unique in the list, for the card's React key and its open
@@ -354,8 +364,7 @@ export function joinArchivePage(loaded, page, loadedTotal) {
 export function archiveKeys(items) {
   const seen = new Map();
   return (Array.isArray(items) ? items : []).map(t => {
-    const id = t?.id;
-    const same = `${typeof id}:${String(id)}`;
+    const same = typedId(t?.id);
     const n = (seen.get(same) ?? 0) + 1;
     seen.set(same, n);
     return `${n}:${same}`;
