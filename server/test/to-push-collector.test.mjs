@@ -16,7 +16,7 @@ import { programEnv, PYTHON } from '../lib/program-check.mjs';
 const fresh = () => mkdtempSync(join(tmpdir(), 'ccr-topush-'));
 const script = (dir, lines, name = 'git-read') => {
   const path = join(dir, name);
-  writeFileSync(path, ['#!/usr/bin/python3', ...lines].join('\n') + '\n');
+  writeFileSync(path, [`#!${PYTHON}`, ...lines].join('\n') + '\n');
   chmodSync(path, 0o644);
   return path;
 };

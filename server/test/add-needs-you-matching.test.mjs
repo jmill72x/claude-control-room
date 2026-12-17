@@ -1,8 +1,10 @@
 // deploy/add-needs-you-matching.py (board 9fb32c4d, Ultron's M2): gives the needs-you
 // hooks the fields and events the server matches a permission wait on, appending only, and
 // keeps the exact-command hook's synchronous Bash entry first and unchanged. Run for real
-// with /usr/bin/python3 -I on fixture copies in a scratch folder: never the real settings
-// file. Every value here is invented.
+// with python3 -I on fixture copies in a scratch folder: never the real settings file.
+// The python3 is the Command Line Tools' own, the one /usr/bin/python3 hands over to:
+// that shim writes to the per-user xcrun cache on each run (board 26f83e22). Every
+// value here is invented.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -11,9 +13,9 @@ import { mkdtemp, chmod, rm, readFile, writeFile, readdir, stat, symlink } from 
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SOCKET_HOOKS } from './helpers/needs-you-hooks-1112.mjs';
+import { PYTHON as PY } from './helpers/clt.mjs';
 
 const SCRIPT = new URL('../../deploy/add-needs-you-matching.py', import.meta.url).pathname;
-const PY = '/usr/bin/python3';
 const MARKER = 'invented-token-marker-9f3a';
 
 const readme = async () => readFile(new URL('../../README.md', import.meta.url), 'utf8');
@@ -46,7 +48,7 @@ const run = (s, ...flags) => {
   const r = spawnSync(PY, ['-I', SCRIPT, '--settings', s.settings, ...flags], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
-const skip = t => { if (!existsSync(PY)) { t.skip('needs /usr/bin/python3'); return true; } return false; };
+const skip = t => { if (!existsSync(PY)) { t.skip('needs the Command Line Tools\' python3'); return true; } return false; };
 const backups = async s => (await readdir(s.dir)).filter(n => n.startsWith('settings.json.bak-'));
 
 test('--apply: the hooks become README\'s entry, PermissionRequest merged with the Bash entry first and unchanged; everything else stays; a 0600 backup first', async t => {
@@ -171,7 +173,7 @@ test('the script\'s new entries are README\'s, and its default target is the rea
 });
 
 // Ultron's L2 on §28: the two race windows, driven by loading the script as a module in
-// /usr/bin/python3 -I and making the "other session" act at the exact step: a symlink
+// python3 -I and making the "other session" act at the exact step: a symlink
 // swapped in after the lstat check, and a save landing after the backup, just before
 // the rename (a new text, or the same text in a new file).
 const HARNESS = String.raw`

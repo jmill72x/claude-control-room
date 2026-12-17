@@ -28,6 +28,7 @@ import {
   RESTARTS_PER_DAY, PER_DAY, WHY_WORDS, outcomeWords, shortCommit
 } from '../lib/heal.mjs';
 import { createRegistry } from '../collectors/registry.mjs';
+import { GIT } from './helpers/clt.mjs';
 import { createCache } from '../cache.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -261,11 +262,16 @@ test("createCheckoutReader: git-read's rev-list and diff on server/ only, full h
   await assert.rejects(c.changed(START, H2), err => err.code === 'not-a-count');
 });
 
-test('the checkout reader on a scratch repo: merges of web/ or docs/ only change nothing under server/', { skip: !existsSync('/usr/bin/git') }, async t => {
+test('the checkout reader on a scratch repo: merges of web/ or docs/ only change nothing under server/', { skip: existsSync(GIT) ? false : 'needs the Command Line Tools\' git' }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'heal-restart-git-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
-  const env = { PATH: '/usr/bin:/bin', HOME: dir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Example', GIT_AUTHOR_EMAIL: 'example@example.test', GIT_COMMITTER_NAME: 'Example', GIT_COMMITTER_EMAIL: 'example@example.test', xcrun_nocache: '1' };
-  const git = (...args) => execFileSync('/usr/bin/git', ['-C', dir, ...args], { env, encoding: 'utf8' });
+  // The Command Line Tools' git, never /usr/bin/git: that shim writes to the per-user
+  // xcrun cache (board 26f83e22). xcrun_db aims any shim run at a scratch file instead,
+  // and the last check says none happened.
+  const cache = await mkdtemp(join(tmpdir(), 'heal-restart-xcrun-'));
+  t.after(() => rm(cache, { recursive: true, force: true }));
+  const env = { PATH: '/usr/bin:/bin', HOME: dir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Example', GIT_AUTHOR_EMAIL: 'example@example.test', GIT_COMMITTER_NAME: 'Example', GIT_COMMITTER_EMAIL: 'example@example.test', xcrun_db: join(cache, 'xcrun_db') };
+  const git = (...args) => execFileSync(GIT, ['-C', dir, ...args], { env, encoding: 'utf8' });
   const commitOn = async (branch, path, text) => {
     git('checkout', '-q', '-b', branch, 'main');
     await mkdir(join(dir, dirname(path)), { recursive: true });
@@ -285,7 +291,7 @@ test('the checkout reader on a scratch repo: merges of web/ or docs/ only change
   git('commit', '-q', '-m', 'start');
   const start = git('rev-parse', 'HEAD').trim();
   // The reader as the server builds it, with a runner that is plain git in place of git-read.
-  const reader = createCheckoutReader({ gitRead: 'git-read', repo: dir, run: async (_, repo, { args }) => execFileSync('/usr/bin/git', ['-C', repo, ...args], { env, encoding: 'utf8' }) });
+  const reader = createCheckoutReader({ gitRead: 'git-read', repo: dir, run: async (_, repo, { args }) => execFileSync(GIT, ['-C', repo, ...args], { env, encoding: 'utf8' }) });
   assert.equal(await reader.head(), start);
   const web = await commitOn('jos/web', 'web/index.html', 'two\n');
   const docs = await commitOn('jos/docs', 'docs/a.md', 'two\n');
@@ -336,6 +342,7 @@ test('the checkout reader on a scratch repo: merges of web/ or docs/ only change
   // A reset to an older commit: the running commit is no longer an ancestor.
   git('reset', '-q', '--hard', web);
   assert.deepEqual(await reader.checkout(right), { head: web, why: 'not-ancestor' });
+  assert.ok(!existsSync(env.xcrun_db), 'git went through xcrun\'s shim');
 });
 
 test('parseCheckoutStatus and checkout(): the fields, the order of the reasons, and full hashes only', async () => {

@@ -210,7 +210,7 @@ test('ps failing makes the lead unknown, and a session gone makes it down, count
 // job-status is a Python script, so the stand-ins below are too.
 const pyScript = (dir, lines, name = 'job-status') => {
   const path = join(dir, name);
-  writeFileSync(path, ['#!/usr/bin/python3', ...lines].join('\n') + '\n');
+  writeFileSync(path, [`#!${PYTHON}`, ...lines].join('\n') + '\n');
   chmodSync(path, 0o644);
   return path;
 };

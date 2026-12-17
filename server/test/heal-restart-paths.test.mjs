@@ -13,6 +13,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname, normalize, isAbsolute } from 'node:path';
 import { SERVER_PATHS, filesArgs, mergesArgs, createCheckoutReader } from '../lib/heal-programs.mjs';
+import { GIT } from './helpers/clt.mjs';
 
 const H1 = 'a'.repeat(40), H2 = 'b'.repeat(40);
 
@@ -30,11 +31,16 @@ test('SERVER_PATHS: server/ and the two page files, each a fixed path git can on
   assert.deepEqual(mergesArgs(H1, H2), ['rev-list', '--first-parent', '--count', `${H1}..${H2}`, '--', ...SERVER_PATHS]);
 });
 
-test('the checkout reader on a scratch repo: a merge of speech.js or markdown.js is due a restart, the rest of web/ is not', { skip: !existsSync('/usr/bin/git') }, async t => {
+test('the checkout reader on a scratch repo: a merge of speech.js or markdown.js is due a restart, the rest of web/ is not', { skip: existsSync(GIT) ? false : 'needs the Command Line Tools\' git' }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'heal-paths-git-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
-  const env = { PATH: '/usr/bin:/bin', HOME: dir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Example', GIT_AUTHOR_EMAIL: 'example@example.test', GIT_COMMITTER_NAME: 'Example', GIT_COMMITTER_EMAIL: 'example@example.test', xcrun_nocache: '1' };
-  const git = (...args) => execFileSync('/usr/bin/git', ['-C', dir, ...args], { env, encoding: 'utf8' });
+  // The Command Line Tools' git, never /usr/bin/git: that shim writes to the per-user
+  // xcrun cache (board 26f83e22). xcrun_db aims any shim run at a scratch file instead,
+  // and the last check says none happened.
+  const cache = await mkdtemp(join(tmpdir(), 'heal-paths-xcrun-'));
+  t.after(() => rm(cache, { recursive: true, force: true }));
+  const env = { PATH: '/usr/bin:/bin', HOME: dir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Example', GIT_AUTHOR_EMAIL: 'example@example.test', GIT_COMMITTER_NAME: 'Example', GIT_COMMITTER_EMAIL: 'example@example.test', xcrun_db: join(cache, 'xcrun_db') };
+  const git = (...args) => execFileSync(GIT, ['-C', dir, ...args], { env, encoding: 'utf8' });
   const commitOn = async (branch, path, text) => {
     git('checkout', '-q', '-b', branch, 'main');
     await mkdir(join(dir, dirname(path)), { recursive: true });
@@ -54,7 +60,7 @@ test('the checkout reader on a scratch repo: a merge of speech.js or markdown.js
   git('add', '.');
   git('commit', '-q', '-m', 'start');
   const start = git('rev-parse', 'HEAD').trim();
-  const reader = createCheckoutReader({ gitRead: 'git-read', repo: dir, run: async (_, repo, { args }) => execFileSync('/usr/bin/git', ['-C', repo, ...args], { env, encoding: 'utf8' }) });
+  const reader = createCheckoutReader({ gitRead: 'git-read', repo: dir, run: async (_, repo, { args }) => execFileSync(GIT, ['-C', repo, ...args], { env, encoding: 'utf8' }) });
 
   // Page files the server never loads: their neighbours, a look-alike name, a new file
   // beside them, a folder spelled like one of them in another place.
@@ -80,4 +86,5 @@ test('the checkout reader on a scratch repo: a merge of speech.js or markdown.js
   const back = await commitOn('jos/back', 'web/src/lib/orbit/speech.js', 'one\n');
   assert.deepEqual(await reader.changed(page, back), { files: 2, merges: 5 }, 'markdown.js gone and server.mjs changed, by five commits; speech.js back as it was');
   assert.equal((await reader.changed(speech, back)).files, 3, 'from the speech merge, speech.js has changed back');
+  assert.ok(!existsSync(env.xcrun_db), 'git went through xcrun\'s shim');
 });

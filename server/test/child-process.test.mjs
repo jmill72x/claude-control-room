@@ -25,6 +25,7 @@ import { spawn, execFile, noCacheEnv, checkProgram, BY_NAME, XCRUN_NOCACHE } fro
 import { runPoster } from '../notify.mjs';
 import { runUsageCli } from '../collectors/usage.mjs';
 import { runPlanCli } from '../collectors/plan.mjs';
+import { xcrunShims } from './helpers/clt.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 // Prints its environment, one NAME=value a line. Not one of xcrun's shims.
@@ -397,6 +398,17 @@ test('every program a file names at a call site is an absolute path, or exactly 
   assert.ok(has('server/collectors/usage.mjs', 'claude') && has('server/collectors/plan.mjs', 'claude'), 'the two claude launches');
   assert.ok(has('server/collectors/health.mjs', '/bin/ps') && has('server/collectors/health.mjs', '/Library/Developer/CommandLineTools/usr/bin/python3'), 'health.mjs\'s ps and python3');
   assert.ok(has('server/lib/vapid-store.mjs', '/usr/bin/security'), 'vapid-store\'s security');
+});
+
+// None of them is one of xcrun's /usr/bin shims (board 26f83e22, 12-16): with
+// xcrun_nocache=1 a shim skips its cache read but still writes to the per-user cache,
+// about 250 bytes on every run, so a shim started on a timer grows it without end.
+test('no program a file names at a call site is one of xcrun\'s /usr/bin shims', () => {
+  const shims = new Set(xcrunShims().map(name => `/usr/bin/${name}`));
+  const named = programNames();
+  assert.deepEqual(named.filter(n => shims.has(n.value)).map(n => `${n.rel}: ${n.callee}(${JSON.stringify(n.value)}, …)`), [],
+    'name the Command Line Tools\' binary (lib/program-check.mjs PYTHON, lib/claude-env.mjs CLT_BIN)');
+  for (const name of ['git', 'python3']) assert.ok(shims.has(`/usr/bin/${name}`), name);
 });
 
 test('the scan for bare names catches one, quoted or through a constant', () => {

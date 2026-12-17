@@ -168,7 +168,7 @@ test('a standalone script passes the ownership rule with no package beside it; a
   t.after(() => rm(dir, { recursive: true, force: true }));
   await chmod(dir, 0o700);
   const script = join(dir, 'missed-runs');
-  await writeFile(script, '#!/usr/bin/python3\n', { mode: 0o700 });
+  await writeFile(script, '#!/Library/Developer/CommandLineTools/usr/bin/python3 -I\n', { mode: 0o700 });
   await chmod(script, 0o700);
   assert.deepEqual(await checkScript(script), { real: script.replace(/^\/var\//, '/private/var/'), problem: null });
   const settings = { missedRuns: script };

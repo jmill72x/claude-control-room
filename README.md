@@ -813,7 +813,7 @@ resolved in` it), and trusts the file as it stands. Anything running as this use
 write that file, an agent included, so a forged entry would choose which binary the shim
 starts. With `xcrun_nocache=1` in its environment the shim ignores the cache and looks
 the tool up afresh (checked on 2026-12-03: with the variable set, the `lookup resolved
-in` line is gone). The variable is inherited, so it also covers what a child starts
+in` line is gone). It still writes to the cache on every run (see "No xcrun shim"). The variable is inherited, so it also covers what a child starts
 itself: the `git` that `claude` or git-read runs, the python3 behind a script's
 `#!/usr/bin/python3` line.
 
@@ -872,8 +872,12 @@ only the plist could set; the short environment drops those for the Python progr
 
 `xcrun_nocache=1` keeps a shim from trusting its cache, but every shim run still costs a
 lookup, and Vision found on 2026-12-13 that this server accounted for about half the
-growth of the per-user `xcrun_db`. So the server no longer goes through the shims at
-all. `<CLT>` below is `/Library/Developer/CommandLineTools/usr/bin`, where the binaries
+growth of the per-user `xcrun_db`. With the variable set, the shim skips the cache read
+yet still writes its answer to the cache, about 250 bytes on every run; without it, the
+answer is written once per tool and environment and read back after (measured
+2026-12-16 with `xcrun_db` aimed at a scratch file). The variable stops a forged entry
+from choosing the binary, but makes each shim run add to the file. So the server no
+longer goes through the shims at all. `<CLT>` below is `/Library/Developer/CommandLineTools/usr/bin`, where the binaries
 the shims start live:
 
 - **The timed Python programs** (job-status, git-read, missed-runs) run as
@@ -896,8 +900,22 @@ How to tell a shim ran: it hands the program it starts `SDKROOT`, `CPATH`,
 job-status and git-read see none of them, and `server/test/claude-env.test.mjs` that a
 bare `git` and `python3` on claude's `PATH` are `<CLT>`'s. This needs the Command Line
 Tools installed (`xcode-select --install`), which `/usr/bin/python3` needed anyway.
-Still through a shim, and not the server's: the tests' own `/usr/bin/git` scratch repos
-(`gitignore`, `heal-restart*` tests) and `deploy/add-needs-you-matching.py`, run by hand.
+`server/test/child-process.test.mjs` also fails if any file that starts programs names a
+`/usr/bin` shim at a call site (by path, or through a `const NAME = '...'`).
+
+**The tests go through no shim either** (board 26f83e22, 2026-12-16). The suite is run
+outside the sandbox before each release, and its scratch git repos (`gitignore`,
+`heal-restart*` tests) ran `/usr/bin/git` dozens of times with `xcrun_nocache=1`, each run
+adding to the real cache. A test that runs git or python3 takes `GIT` or `PYTHON` from
+`server/test/helpers/clt.mjs` (the `<CLT>` binaries; on a host without the Command Line
+Tools those tests skip). The two `heal-restart*` scratch-repo tests also aim `xcrun_db` at
+a scratch file and fail if it appears. `server/test/no-shim-in-tests.test.mjs` reads
+`server/test`, `web/test` and `mod/tests` and fails on a shim's path as a whole string, a
+shim named first in a call that starts a program, or a shim in a fixture's `#!` line; its
+list of shim names (`XCRUN_SHIMS`) is joined at run time by every `/usr/bin` file the size
+of `/usr/bin/git` (the shims are one program). Still through a shim, and not the server's:
+`deploy/add-needs-you-matching.py` (its `#!` line and usage name `/usr/bin/python3`), run
+by hand, and the by-hand token line further down.
 
 ### What the ingest endpoints require
 

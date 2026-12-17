@@ -8,9 +8,11 @@ import { existsSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+// The Command Line Tools' git: /usr/bin/git is xcrun's shim, which writes to the
+// per-user xcrun cache on each run (board 26f83e22).
+import { GIT } from './helpers/clt.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const GIT = '/usr/bin/git';
 const git = args => new Promise(resolve => execFile(GIT, args, { cwd: REPO }, (err, stdout) => resolve({ code: err ? err.code : 0, out: stdout })));
 
 test('.gitignore names the config and its dated copies', async () => {
