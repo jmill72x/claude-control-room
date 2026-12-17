@@ -1,75 +1,133 @@
-// The board write token's removal, pushed to the owner's phone (board a56680f6; Ultron's
-// 12-17 M1 on §120, which replaces his 12-15 L7).
+// The board write token's removal, and its change, pushed to the owner's phone (board
+// a56680f6, Ultron's 12-17 M1 on §120, which replaces his 12-15 L7; the change since board
+// 53607d86, his 12-17 L6 on §121).
 //
 // Removing the token file is how the token is switched off (README, "The board's write
-// token"), and it stays that: nothing here keeps writes closed, and nothing is kept on
-// disk. But a removal used to be told only to the lead, as the `board-token-off` event
-// (lib/events.mjs), and the lead and the agents under him are who the token guards
-// against. So each spell of the token being off also goes to the owner's phone, once, in
-// fixed words. Only the owner removes the file, so every such push is either his own
-// rollback or an alarm.
+// token"), and it stays that: nothing here keeps writes closed. But a removal used to be
+// told only to the lead, as the `board-token-off` event (lib/events.mjs), and the lead and
+// the agents under him are who the token guards against. So each spell of the token being
+// off also goes to the owner's phone, once, in fixed words. Only the owner removes the
+// file, so every such push is either his own rollback or an alarm. The same holds for a
+// token file replaced or written (L6): whoever wrote it can write the board, and only the
+// owner should; so a change is a push of its own, in its own fixed words.
 //
-// A spell starts with one of lib/board-token.mjs's two words for it: `token-off` (a token
-// was on, and its file is now gone) or `token-off-down` (a start found the marker with no
-// file: removed while the server was down). board-token.mjs says each once a spell
-// (`token-off` again only after a token was on again; `token-off-down` only at a start,
-// and never with `token-off` for the same spell), so one word heard is one push owed. A
-// word heard while the last spell's push is still owed adds nothing; and at most
-// BOARD_OFF_DAILY spells are pushed in any 24 hours, so a file that flaps, or a start
-// that keeps finding a marker it can't remove, can't flood the phone (the log says each
-// one not pushed).
+// Two kinds of spell, each from lib/board-token.mjs's words for it:
+// - `off`: `token-off` (a token was on, and its file is now gone) or `token-off-down` (a
+//   start found the marker with no file: removed while the server was down).
+// - `changed`: `token-changed` (a usable token other than the last one read) or
+//   `token-written-down` (a start found another file, or the same one written, where the
+//   marker's was).
+// board-token.mjs says each once a spell, so one word heard is one push owed. A word heard
+// while its kind's last push is still owed adds nothing (`joined`).
 //
-// The push has three halves, each sent once and tracked on its own, so a retry never
-// sends one that already went:
-// - ntfy: the fixed title NTFY.boardTokenOff (lib/ntfy-note.mjs), so ntfy shows "Board
-//   write token removed: details are in JarvisOS.", at high priority. No ntfy topic set is
-//   nothing to try.
-// - the paired devices' Web Push (lib/chat-push.mjs, boardTokenOff): BOARD_OFF_WORDS,
-//   urgent. Tried once server.mjs has set the chat's push up (`ready`); with the chat or
-//   push off, nothing to try. One device that takes it is the phone reached.
-// - #pepper: BOARD_OFF_WORDS, titled like every alert. Not a way to the phone; it keeps
+// The push has three halves, each tracked on its own, so a retry never sends one that
+// already went:
+// - ntfy: the fixed title (lib/ntfy-note.mjs: NTFY.boardTokenOff, NTFY.boardTokenChanged),
+//   so ntfy shows "Board write token removed: details are in JarvisOS.", at high priority.
+//   No ntfy topic in the Keychain is nothing to try; a Keychain lookup that failed is a
+//   failed try (notify.mjs, lookupTopic; Ultron's 12-17 L5).
+// - the paired devices' Web Push (lib/chat-push.mjs, boardTokenOff, boardTokenChanged):
+//   the kind's words, urgent. Tried once server.mjs has set the chat's push up (`ready`);
+//   with the chat or push off, nothing to try. One device that takes it is the phone
+//   reached.
+// - #pepper: the kind's words, titled like every alert. Not a way to the phone; it keeps
 //   the feed's record whole, as for every other alert.
-// Nothing in them comes from a request, the file or the marker: the words are constants.
-// No quiet hours, and no kill switch: the folder that holds the token also holds the
-// alert switches (events-off, local-alerts-off), so whoever could remove the file could
-// make one of those too.
+// A pass tries every half that is due at the same time (L4): a hung ntfy post or a slow
+// #pepper poster never holds up the devices' half. Nothing in them comes from a request,
+// the file or the marker: the words are constants. No quiet hours, and no kill switch: the
+// folder that holds the token also holds the alert switches (events-off, local-alerts-off),
+// so whoever could remove the file could make one of those too.
 //
 // A half that fails is tried again BOARD_OFF_RETRY_MS on, BOARD_OFF_TRIES times in all,
-// then given up with the spell's one log line. What is owed lives in memory: a restart
-// loses it (the run that saw the removal also removed the marker, so the next start has
-// nothing to tell; the lead's event and the log line are there either way).
+// then given up with the spell's one log line.
+//
+// Across a restart (Ultron's 12-17 L2 and L3). A removal's push survives one: the token's
+// marker stays while its push is owed (board-token.mjs, `holdOff`), and holds what each
+// half has done (`save`, written before each try, so a try that a crash or a restart cut
+// off still counts). A start that finds that marker with the file still gone resumes the
+// spell (`resume`): a half already done is not sent again, and a half keeps the tries it
+// had. So a server that restarts over and over (a crash loop) sends each half at most
+// BOARD_OFF_TRIES times in all, and once every half is done the marker goes
+// (`settled`). Not covered: a state folder that can't be written. Then the marker can be
+// neither rewritten nor removed, and each start finds it as it was and pushes again (each
+// start also logs that the marker could not be kept). A change's push is kept in memory
+// only: the marker is rewritten for the new file in the same look, so a restart before it
+// settles loses it (the lead's event and the log line are there either way).
+//
+// The day's cap: at most BOARD_OFF_DAILY spells of each kind are pushed in any 24 hours,
+// so a file that flaps can't flood the phone (the log says each one not pushed). It is
+// kept in memory, so it holds within one run and starts again at each start; across starts
+// it is the marker's count of tries above that bounds a removal's pushes.
 import { NTFY } from './ntfy-note.mjs';
 
 export const BOARD_OFF_WHATS = Object.freeze(['token-off', 'token-off-down']);
+export const BOARD_CHANGED_WHATS = Object.freeze(['token-changed', 'token-written-down']);
 export const BOARD_OFF_WORDS = 'Board write token removed: board writes are open to any program on this machine until a token file is put back. Details are in JarvisOS.';
+export const BOARD_CHANGED_WORDS = 'Board write token changed: its file was replaced or written, and whoever wrote it can write the board. Details are in JarvisOS.';
 export const BOARD_OFF_NTFY_TITLE = NTFY.boardTokenOff;
+export const BOARD_CHANGED_NTFY_TITLE = NTFY.boardTokenChanged;
+// Each kind's fixed words and ntfy title, for server.mjs's halves.
+export const BOARD_PUSH = Object.freeze({
+  off: Object.freeze({ words: BOARD_OFF_WORDS, ntfyTitle: BOARD_OFF_NTFY_TITLE }),
+  changed: Object.freeze({ words: BOARD_CHANGED_WORDS, ntfyTitle: BOARD_CHANGED_NTFY_TITLE })
+});
 export const BOARD_OFF_PRIORITY = 'high';
 export const BOARD_OFF_DAILY = 6;
 export const BOARD_OFF_RETRY_MS = 15 * 60 * 1000;
 export const BOARD_OFF_TRIES = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const HALVES = Object.freeze(['ntfy', 'devices', 'feed']);
+const KINDS = Object.freeze(['off', 'changed']);
+const KIND_OF = new Map([...BOARD_OFF_WHATS.map(w => [w, 'off']), ...BOARD_CHANGED_WHATS.map(w => [w, 'changed'])]);
+export const BOARD_PUSH_HALVES = Object.freeze(['ntfy', 'devices', 'feed']);
+const HALVES = BOARD_PUSH_HALVES;
 
 // What each half's outcome says in the spell's log line.
 const SAID = Object.freeze({
   ntfy: { sent: 'ntfy sent', none: 'ntfy not set up', gaveUp: 'ntfy not sent' },
   feed: { sent: '#pepper sent', none: '#pepper not set up', gaveUp: '#pepper not sent' }
 });
-export const boardOffCappedLine = daily => `board: a removal of the write token was not pushed to the phone: ${daily} went in the last 24 hours`;
+const EARLIER = name => `${name === 'feed' ? '#pepper' : name} settled before a restart`;
+const WHAT_WENT = Object.freeze({ off: 'removal', changed: 'change' });
+export const boardPushCappedLine = (kind, daily) => `board: a ${WHAT_WENT[kind] ?? 'removal'} of the write token was not pushed to the phone: ${daily} went in the last 24 hours`;
+export const boardOffCappedLine = daily => boardPushCappedLine('off', daily);
+export const boardPushedLine = (kind, said) => `board: the write token's ${WHAT_WENT[kind] ?? 'removal'} was pushed: ${said.join(', ')}`;
+export const BOARD_OFF_RESUMED_LINE = "board: a removal's push of the write token was still owed when the last run stopped: the halves not yet done go now";
 
-// `ntfy()` posts the ntfy half and resolves to publish's `{ sent, reason }`; `feed()` the
-// #pepper half (sendFeedAlert's `{ sent, maybe }`). `ready(devices)` hands over the
-// devices' half: a function resolving to `{ tried, reached }`, or null when the chat or
-// its push is off. Any of them may throw: that is a failed try. `note(what)` resolves to
-// `{ status }`: 'owed' (a new spell), 'joined' (one is still owed), 'capped', or
-// 'ignored' (not one of BOARD_OFF_WHATS).
+// A removal's halves as the marker holds them: `{ ntfy: { done, tries }, devices: {...},
+// feed: {...} }`, each `done` a boolean and `tries` a whole number from 0 to `tries`.
+// Anything else is null (not one of ours: the removal is then pushed whole, as new).
+export function carriedHalves(record, tries = BOARD_OFF_TRIES) {
+  if (record === null || typeof record !== 'object' || Array.isArray(record)) return null;
+  const out = {};
+  for (const name of HALVES) {
+    const h = record[name];
+    if (h === null || typeof h !== 'object' || typeof h.done !== 'boolean' || !Number.isInteger(h.tries) || h.tries < 0 || h.tries > tries) return null;
+    out[name] = { done: h.done, tries: h.tries };
+  }
+  return out;
+}
+
+// `ntfy(kind)` posts the ntfy half and resolves to publish's `{ sent, reason }`; `feed(kind)`
+// the #pepper half (sendFeedAlert's `{ sent, maybe }`). `ready(devices)` hands over the
+// devices' half: a function of the kind resolving to `{ tried, reached }`, or null when the
+// chat or its push is off. Any of them may throw: that is a failed try. `kind` is 'off' or
+// 'changed', the only thing a half is given. `save(record)` keeps a removal's halves on
+// the marker (above; it may fail: the push goes on), and `settled()` is told when a
+// removal's spell is over, so the marker can go. `note(what)` resolves to `{ status }`:
+// 'owed' (a new spell), 'joined' (one of its kind is still owed), 'capped', or 'ignored'
+// (not one of the four words). It takes the spell at once, before it resolves, so
+// `owed()` is true as soon as it returns. `resume(record)` takes a removal's spell back
+// from the marker at a start: true when the record is one of ours and no removal is owed
+// already.
 export function createBoardOffPush({
   ntfy, feed, clock = () => Date.now(), log = console.log,
-  daily = BOARD_OFF_DAILY, retryMs = BOARD_OFF_RETRY_MS, tries = BOARD_OFF_TRIES
+  daily = BOARD_OFF_DAILY, retryMs = BOARD_OFF_RETRY_MS, tries = BOARD_OFF_TRIES,
+  save = null, settled = null
 }) {
   let devices; // undefined until ready(): the devices' half waits for it
-  let spell = null; // { halves: { name: { done, said, tries, nextAt } } }
-  const pushed = []; // when each spell of the last 24 hours was taken
+  // kind -> null, or { halves: { name: { done, said, tries, nextAt } } }
+  const spells = { off: null, changed: null };
+  const pushed = { off: [], changed: [] }; // when each spell of the last 24 hours was taken
   let queue = Promise.resolve();
   const serial = fn => {
     const next = queue.then(fn);
@@ -78,68 +136,100 @@ export function createBoardOffPush({
   };
 
   const devicesSaid = r => (r === null ? 'push off' : `${r.reached} of ${r.tried} device${r.tried === 1 ? '' : 's'}`);
-  async function tryHalf(name) {
+  async function tryHalf(kind, name) {
     if (name === 'ntfy') {
-      const r = await ntfy();
+      const r = await ntfy(kind);
       if (r?.sent === true) return { done: true, said: SAID.ntfy.sent };
       if (r?.reason === 'no topic configured') return { done: true, said: SAID.ntfy.none };
       return { done: false, said: SAID.ntfy.gaveUp };
     }
     if (name === 'feed') {
-      const r = await feed();
+      const r = await feed(kind);
       if (r?.sent === true || r?.maybe === true) return { done: true, said: SAID.feed.sent };
       return { done: false, said: SAID.feed.gaveUp };
     }
     if (devices === null) return { done: true, said: devicesSaid(null) };
-    const r = await devices();
+    const r = await devices(kind);
     const tried = Number.isInteger(r?.tried) ? r.tried : 0;
     const reached = Number.isInteger(r?.reached) ? r.reached : 0;
     return { done: tried === 0 || reached > 0, said: devicesSaid({ tried, reached }) };
   }
+  const failedSaid = name => (name === 'devices' ? 'devices failed' : SAID[name].gaveUp);
 
-  // One look at what is owed: each half that is due is tried. Once every half is done
-  // (sent, nothing to try, or its tries used up), the spell's one line is logged.
-  function pass() {
-    return serial(async () => {
-      if (spell === null) return;
-      const now = clock();
-      for (const name of HALVES) {
-        const h = spell.halves[name];
-        if (h.done || now < h.nextAt || (name === 'devices' && devices === undefined)) continue;
-        let r;
-        try { r = await tryHalf(name); } catch { r = { done: false, said: name === 'devices' ? 'devices failed' : SAID[name].gaveUp }; }
-        h.tries += 1;
-        h.said = r.said;
-        if (r.done || h.tries >= tries) h.done = true;
-        else h.nextAt = now + retryMs;
-      }
-      if (HALVES.every(name => spell.halves[name].done)) {
-        log(`board: the write token's removal was pushed: ${HALVES.map(name => spell.halves[name].said).join(', ')}`);
-        spell = null;
-      }
-    });
+  // A removal's halves to the marker. Its failure is board-token.mjs's to log.
+  const record = spell => Object.fromEntries(HALVES.map(name => [name, { done: spell.halves[name].done, tries: spell.halves[name].tries }]));
+  async function keep(kind, spell) {
+    if (kind !== 'off' || typeof save !== 'function') return;
+    try { await save(record(spell)); } catch { /* the push goes on */ }
   }
+  const tellSettled = () => {
+    try { Promise.resolve(typeof settled === 'function' ? settled() : null).catch(() => {}); } catch { /* the marker's own trouble */ }
+  };
+
+  // One look at one kind's spell: every half that is due is tried, at the same time. Once
+  // every half is done (sent, nothing to try, or its tries used up), the spell's one line
+  // is logged.
+  async function passKind(kind) {
+    const spell = spells[kind];
+    if (spell === null) return;
+    const now = clock();
+    const due = HALVES.filter(name => {
+      const h = spell.halves[name];
+      return !h.done && now >= h.nextAt && !(name === 'devices' && devices === undefined);
+    });
+    if (due.length > 0) {
+      // A try counts once it is started, and is on the marker before it is made.
+      for (const name of due) spell.halves[name].tries += 1;
+      await keep(kind, spell);
+      const results = await Promise.all(due.map(name => tryHalf(kind, name).catch(() => ({ done: false, said: failedSaid(name) }))));
+      due.forEach((name, i) => {
+        const h = spell.halves[name];
+        h.said = results[i].said;
+        if (results[i].done || h.tries >= tries) h.done = true;
+        else h.nextAt = now + retryMs;
+      });
+    }
+    if (HALVES.every(name => spell.halves[name].done)) {
+      log(boardPushedLine(kind, HALVES.map(name => spell.halves[name].said ?? EARLIER(name))));
+      spells[kind] = null;
+      if (kind === 'off') tellSettled();
+    } else if (due.length > 0) {
+      await keep(kind, spell);
+    }
+  }
+  const pass = () => serial(() => Promise.all(KINDS.map(passKind)).then(() => {}));
+
+  const fresh = now => ({ halves: Object.fromEntries(HALVES.map(name => [name, { done: false, said: null, tries: 0, nextAt: now }])) });
 
   function note(what) {
-    // (includes is strict: an object that prints as a word is not one.)
-    if (!BOARD_OFF_WHATS.includes(what)) return Promise.resolve({ status: 'ignored' });
-    return serial(async () => {
-      const now = clock();
-      if (spell !== null) return { status: 'joined' };
-      // Only spells within the last day count: older ones go, and so do any ahead of the
-      // clock (it stepped back), since their place in the day can't be known.
-      while (pushed.length > 0 && !(now - pushed[0] < DAY_MS && pushed[0] <= now)) pushed.shift();
-      if (pushed.length >= daily) {
-        log(boardOffCappedLine(daily));
-        return { status: 'capped' };
-      }
-      pushed.push(now);
-      spell = { halves: Object.fromEntries(HALVES.map(name => [name, { done: false, said: null, tries: 0, nextAt: now }])) };
-      return { status: 'owed' };
-    }).then(r => {
-      if (r.status === 'owed') pass().catch(() => {});
-      return r;
-    });
+    // (a Map's own match: an object that prints as a word is not one.)
+    const kind = typeof what === 'string' ? KIND_OF.get(what) : undefined;
+    if (kind === undefined) return Promise.resolve({ status: 'ignored' });
+    if (spells[kind] !== null) return Promise.resolve({ status: 'joined' });
+    const now = clock();
+    // Only spells within the last day count: older ones go, and so do any ahead of the
+    // clock (it stepped back), since their place in the day can't be known.
+    const list = pushed[kind];
+    while (list.length > 0 && !(now - list[0] < DAY_MS && list[0] <= now)) list.shift();
+    if (list.length >= daily) {
+      log(boardPushCappedLine(kind, daily));
+      return Promise.resolve({ status: 'capped' });
+    }
+    list.push(now);
+    spells[kind] = fresh(now);
+    pass().catch(() => {});
+    return Promise.resolve({ status: 'owed' });
+  }
+
+  function resume(carried) {
+    const halves = carriedHalves(carried, tries);
+    if (halves === null || spells.off !== null) return false;
+    const now = clock();
+    // A half whose tries were all used is given up; one done before is not tried again.
+    spells.off = { halves: Object.fromEntries(HALVES.map(name => [name, { done: halves[name].done || halves[name].tries >= tries, said: null, tries: halves[name].tries, nextAt: now }])) };
+    log(BOARD_OFF_RESUMED_LINE);
+    pass().catch(() => {});
+    return true;
   }
 
   // The devices' half, once server.mjs knows whether the chat's push is on.
@@ -148,5 +238,5 @@ export function createBoardOffPush({
     return pass();
   }
 
-  return { note, pass, ready, owed: () => spell !== null };
+  return { note, resume, pass, ready, owed: (kind = 'off') => spells[kind] != null };
 }

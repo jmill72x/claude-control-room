@@ -45,6 +45,9 @@ export const NTFY = Object.freeze({
   // The board's write token file removed (lib/board-token-push.mjs; board a56680f6): its
   // writes are open again. Either the owner's own rollback or an alarm.
   boardTokenOff: 'Board write token removed',
+  // Its file replaced or written (board 53607d86, Ultron's 12-17 L6): whoever wrote it can
+  // write the board. The owner's own rotation or an alarm.
+  boardTokenChanged: 'Board write token changed',
   ack: 'Alert acknowledged',
   renew: 'Acknowledgement renewed',
   ackPaused: 'Ack notices paused until tomorrow',

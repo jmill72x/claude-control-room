@@ -6,32 +6,38 @@ import './helpers/no-live-port.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { guardLivePort } from './helpers/no-live-port.mjs';
 import {
-  createBoardOffPush, boardOffCappedLine, BOARD_OFF_WHATS, BOARD_OFF_WORDS, BOARD_OFF_NTFY_TITLE, BOARD_OFF_PRIORITY,
-  BOARD_OFF_DAILY, BOARD_OFF_RETRY_MS, BOARD_OFF_TRIES
+  createBoardOffPush, boardOffCappedLine, boardPushCappedLine, carriedHalves, BOARD_OFF_WHATS, BOARD_OFF_WORDS, BOARD_OFF_NTFY_TITLE, BOARD_OFF_PRIORITY,
+  BOARD_OFF_DAILY, BOARD_OFF_RETRY_MS, BOARD_OFF_TRIES, BOARD_CHANGED_WHATS, BOARD_CHANGED_WORDS, BOARD_CHANGED_NTFY_TITLE, BOARD_PUSH,
+  BOARD_OFF_RESUMED_LINE
 } from '../lib/board-token-push.mjs';
-import { BOARD_TOKEN_CHANGES } from '../lib/board-token.mjs';
+import { BOARD_TOKEN_CHANGES, MARKER_VERSION, createBoardAuth, defaultBoardMarkerPath, readBoardMarker } from '../lib/board-token.mjs';
 import { NTFY, isNtfyTitle, ntfyNote } from '../lib/ntfy-note.mjs';
-import { publish } from '../notify.mjs';
+import { publish, lookupTopic, getTopic, NTFY_TIMEOUT_MS, TOPIC_NOT_FOUND_EXIT, TOPIC_ARGS } from '../notify.mjs';
 
 const MIN = 60e3;
 const HOUR = 60 * MIN;
 
 // A push with fake halves: each records its calls (and how many arguments it was given)
 // and answers what the test set. `devicesFn` is handed over with ready() by the test.
+// Each call's arguments are kept: a half is given its spell's kind and nothing else.
 function harness({ ntfy = () => ({ sent: true, reason: null }), feed = () => ({ sent: true }), devices = () => ({ tried: 2, reached: 2 }), ...opts } = {}) {
   const clock = { t: 1_000_000 };
   const calls = { ntfy: [], feed: [], devices: [] };
   const logs = [];
   const p = createBoardOffPush({
-    ntfy: (...args) => { calls.ntfy.push(args.length); return ntfy(calls.ntfy.length); },
-    feed: (...args) => { calls.feed.push(args.length); return feed(calls.feed.length); },
+    ntfy: (...args) => { calls.ntfy.push(args); return ntfy(calls.ntfy.length, ...args); },
+    feed: (...args) => { calls.feed.push(args); return feed(calls.feed.length, ...args); },
     clock: () => clock.t,
     log: l => logs.push(l),
     ...opts
   });
-  const devicesFn = (...args) => { calls.devices.push(args.length); return devices(calls.devices.length); };
+  const devicesFn = (...args) => { calls.devices.push(args); return devices(calls.devices.length, ...args); };
   const counts = () => [calls.ntfy.length, calls.devices.length, calls.feed.length];
   return { p, clock, calls, logs, devicesFn, counts };
 }
@@ -70,7 +76,7 @@ test('a removal: each half once, with no argument of the caller\'s, then one log
   assert.deepEqual(h.counts(), [1, 1, 1]);
   await h.p.pass();
   assert.deepEqual(h.counts(), [1, 1, 1]);
-  assert.deepEqual([...h.calls.ntfy, ...h.calls.devices, ...h.calls.feed], [0, 0, 0], 'nothing of the caller\'s reaches a half');
+  assert.deepEqual([...h.calls.ntfy, ...h.calls.devices, ...h.calls.feed], [['off'], ['off'], ['off']], 'nothing of the caller\'s reaches a half: the kind alone');
   assert.deepEqual(h.logs, ["board: the write token's removal was pushed: ntfy sent, 2 of 2 devices, #pepper sent"]);
   assert.equal(h.p.owed(), false);
   // Later passes send nothing more.
@@ -84,10 +90,10 @@ test('a removal: each half once, with no argument of the caller\'s, then one log
   assert.equal(h.logs.length, 2);
 });
 
-test('only the two removal words push; every other word, and anything not a word, is ignored', async () => {
+test('only the two removal words and the two change words push; every other word, and anything not a word, is ignored', async () => {
   const h = harness();
   await h.p.ready(h.devicesFn);
-  for (const what of ['token-changed', 'token-broken', 'token-written-down', 'marker-failed', 'write-refused', 'Token-off', 'token-off ', ['token-off'], { toString: () => 'token-off' }, undefined, null, 7]) {
+  for (const what of ['token-broken', 'marker-failed', 'write-refused', 'Token-off', 'token-off ', 'off', 'changed', 'constructor', '__proto__', 'toString', ['token-off'], { toString: () => 'token-off' }, { toString: () => 'token-changed' }, undefined, null, 7]) {
     assert.deepEqual(await h.p.note(what), { status: 'ignored' }, String(what));
   }
   await h.p.pass();
@@ -273,31 +279,465 @@ const code = src => src.split('\n').filter(line => !line.trim().startsWith('//')
 
 test('server.mjs: a removal goes to the phone from the token\'s own listener, ntfy and #pepper at once, the devices once the chat\'s push is set up', async () => {
   const src = code(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'));
-  assert.match(src, /import \{ createBoardOffPush, BOARD_OFF_WORDS, BOARD_OFF_NTFY_TITLE, BOARD_OFF_PRIORITY \} from '\.\/lib\/board-token-push\.mjs';/);
-  assert.match(src, /const boardOffPush = createBoardOffPush\(\{\s*ntfy: async \(\) => publish\(\{ topic: await getTopic\(\), ntfyTitle: BOARD_OFF_NTFY_TITLE, priority: BOARD_OFF_PRIORITY \}\),\s*feed: \(\) => sendFeedAlert\(\{ title: 'JarvisOS', message: BOARD_OFF_WORDS, logKey: 'board-token-off' \}\)\s*\}\);/);
+  assert.match(src, /import \{ createBoardOffPush, BOARD_PUSH, BOARD_OFF_PRIORITY \} from '\.\/lib\/board-token-push\.mjs';/);
+  // The topic through lookupTopic, which throws on a failed Keychain read (L5); the words
+  // and title by kind; the marker kept through boardAuth (L2, L3).
+  assert.match(src, /const boardOffPush = createBoardOffPush\(\{\s*ntfy: async kind => publish\(\{ topic: await lookupTopic\(\), ntfyTitle: BOARD_PUSH\[kind\]\.ntfyTitle, priority: BOARD_OFF_PRIORITY \}\),\s*feed: kind => sendFeedAlert\(\{ title: 'JarvisOS', message: BOARD_PUSH\[kind\]\.words, logKey: `board-token-\$\{kind\}` \}\),\s*save: record => boardAuth\.keepOff\(record\),\s*settled: \(\) => boardAuth\.status\(\)\s*\}\);/);
+  assert.match(src, /import \{ getTopic, lookupTopic, publish,/);
   const made = src.indexOf('const boardOffPush = createBoardOffPush(');
   const auth = src.indexOf('const boardAuth = createBoardAuth(');
   assert.ok(made > 0 && made < auth, 'made before the token\'s first read, which can tell a removal at once');
   // Heard on every change, before the events (which may not exist yet), never through them.
   assert.equal(src.match(/boardOffPush\.note\(/g).length, 1);
   assert.ok(src.slice(auth, src.indexOf('await boardAuth.status();')).includes('boardOffPush.note(what).catch(() => {});'));
-  // The devices' half: the chat's push service, set inside the chat's block.
-  assert.match(src, /\n {2}boardOffDevices = \(\) => push\.boardTokenOff\(\);/);
-  assert.ok(src.indexOf('let boardOffDevices = null;') < src.indexOf('boardOffDevices = () => push.boardTokenOff();'));
+  // The devices' half: the chat's push service, set inside the chat's block, by kind.
+  const setLine = "boardOffDevices = kind => (kind === 'changed' ? push.boardTokenChanged() : push.boardTokenOff());";
+  assert.ok(src.includes(`\n  ${setLine}`));
+  assert.ok(src.indexOf('let boardOffDevices = null;') < src.indexOf(setLine));
   // Handed over after that block, whether or not the chat is on (top level, not indented),
   // and a pass each minute for the retries.
   const ready = src.indexOf('\nboardOffPush.ready(boardOffDevices).catch(() => {});');
-  assert.ok(ready > src.indexOf('boardOffDevices = () => push.boardTokenOff();'));
+  assert.ok(ready > src.indexOf(setLine));
   assert.ok(ready > src.indexOf('if (chatSettings.on && socketsReady) {'));
   assert.match(src, /\nsetInterval\(\(\) => \{ boardOffPush\.pass\(\)\.catch\(\(\) => \{\}\); \}, 60 \* 1000\)\.unref\(\);/);
   assert.equal(src.match(/boardOffPush\.ready\(/g).length, 1);
 });
 
-test('chat-push: the removal\'s push takes its words from board-token-push.mjs and nothing else', async () => {
+test('chat-push: the removal\'s and the change\'s pushes take their words from board-token-push.mjs and nothing else', async () => {
   const src = code(await readFile(new URL('../lib/chat-push.mjs', import.meta.url), 'utf8'));
-  assert.match(src, /import \{ BOARD_OFF_WORDS \} from '\.\/board-token-push\.mjs';/);
+  assert.match(src, /import \{ BOARD_OFF_WORDS, BOARD_CHANGED_WORDS \} from '\.\/board-token-push\.mjs';/);
   assert.match(src, /if \(kind === 'token-off'\) return \{ web_push: 8030, notification: \{ title: 'JarvisOS', body: BOARD_OFF_WORDS, navigate: `\$\{site\}\/#overview` \} \};/);
-  assert.match(src, /enqueue\(target, 'token-off'\) \?\? \{ outcome: 'dropped' \}/);
+  assert.match(src, /if \(kind === 'token-changed'\) return \{ web_push: 8030, notification: \{ title: 'JarvisOS', body: BOARD_CHANGED_WORDS, navigate: `\$\{site\}\/#overview` \} \};/);
+  assert.match(src, /enqueue\(target, kind\) \?\? \{ outcome: 'dropped' \}/);
+  assert.match(src, /const boardTokenOff = \(\) => boardToken\('token-off', 'removal'\);/);
+  assert.match(src, /const boardTokenChanged = \(\) => boardToken\('token-changed', 'change'\);/);
+});
+
+// ---- the change (board 53607d86, Ultron's 12-17 L6) ----
+
+test('a change: its own fixed words and ntfy title, each half once with the kind "changed", its own line', async () => {
+  assert.deepEqual(BOARD_CHANGED_WHATS, ['token-changed', 'token-written-down']);
+  for (const what of BOARD_CHANGED_WHATS) assert.ok(BOARD_TOKEN_CHANGES.includes(what), what);
+  assert.equal(BOARD_CHANGED_WORDS, 'Board write token changed: its file was replaced or written, and whoever wrote it can write the board. Details are in JarvisOS.');
+  assert.ok(!/[/~`$]|https?:|\brun\b/i.test(BOARD_CHANGED_WORDS), 'no path, link or command');
+  assert.equal(BOARD_CHANGED_NTFY_TITLE, NTFY.boardTokenChanged);
+  assert.equal(NTFY.boardTokenChanged, 'Board write token changed');
+  assert.equal(ntfyNote(BOARD_CHANGED_NTFY_TITLE), 'Board write token changed: details are in JarvisOS.');
+  assert.deepEqual(BOARD_PUSH, { off: { words: BOARD_OFF_WORDS, ntfyTitle: BOARD_OFF_NTFY_TITLE }, changed: { words: BOARD_CHANGED_WORDS, ntfyTitle: BOARD_CHANGED_NTFY_TITLE } });
+  assert.ok(Object.isFrozen(BOARD_PUSH) && Object.isFrozen(BOARD_PUSH.off) && Object.isFrozen(BOARD_PUSH.changed));
+  for (const what of BOARD_CHANGED_WHATS) {
+    const h = harness();
+    await h.p.ready(h.devicesFn);
+    assert.deepEqual(await h.p.note(what), { status: 'owed' }, what);
+    await h.p.pass();
+    assert.deepEqual([...h.calls.ntfy, ...h.calls.devices, ...h.calls.feed], [['changed'], ['changed'], ['changed']], what);
+    assert.deepEqual(h.logs, ["board: the write token's change was pushed: ntfy sent, 2 of 2 devices, #pepper sent"]);
+    assert.equal(h.p.owed('changed'), false);
+    assert.equal(h.p.owed(), false);
+  }
+});
+
+test('a change and a removal are spells of their own: neither joins nor caps the other', async () => {
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const h = harness({ feed: async () => { await gate; return { sent: true }; } });
+  await h.p.ready(h.devicesFn);
+  assert.deepEqual(await h.p.note('token-changed'), { status: 'owed' });
+  assert.deepEqual(await h.p.note('token-off'), { status: 'owed' });
+  assert.deepEqual(await h.p.note('token-written-down'), { status: 'joined' });
+  assert.deepEqual(await h.p.note('token-off-down'), { status: 'joined' });
+  assert.equal(h.p.owed('off'), true);
+  assert.equal(h.p.owed('changed'), true);
+  release();
+  await h.p.pass();
+  assert.deepEqual(h.logs.sort(), ["board: the write token's change was pushed: ntfy sent, 2 of 2 devices, #pepper sent", "board: the write token's removal was pushed: ntfy sent, 2 of 2 devices, #pepper sent"]);
+  // Each kind its own day: six changes leave a removal free.
+  const c = harness({ daily: 2 });
+  await c.p.ready(null);
+  for (let i = 0; i < 2; i++) { assert.equal((await c.p.note('token-changed')).status, 'owed'); await c.p.pass(); }
+  assert.deepEqual(await c.p.note('token-changed'), { status: 'capped' });
+  assert.equal(c.logs.at(-1), 'board: a change of the write token was not pushed to the phone: 2 went in the last 24 hours');
+  assert.equal(boardPushCappedLine('changed', 2), 'board: a change of the write token was not pushed to the phone: 2 went in the last 24 hours');
+  assert.deepEqual(await c.p.note('token-off'), { status: 'owed' });
+});
+
+// ---- the halves at the same time (Ultron's 12-17 L4) ----
+
+test('a pass tries every due half at the same time: a hung ntfy post holds up neither the devices nor #pepper', async () => {
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const h = harness({ ntfy: async () => { await gate; return { sent: true }; } });
+  await h.p.ready(h.devicesFn);
+  await h.p.note('token-off');
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  assert.deepEqual(h.counts(), [1, 1, 1], 'all three started while ntfy hangs');
+  assert.equal(h.p.owed(), true);
+  release();
+  await h.p.pass();
+  assert.equal(h.p.owed(), false);
+  assert.deepEqual(h.logs, ["board: the write token's removal was pushed: ntfy sent, 2 of 2 devices, #pepper sent"]);
+});
+
+test('ntfy\'s post gives up after its timeout: a request with no answer is "request failed" (notify.mjs, publish)', async () => {
+  assert.equal(NTFY_TIMEOUT_MS, 20e3);
+  let signal;
+  const started = Date.now();
+  const r = await publish({
+    topic: 'a-test-topic', ntfyTitle: BOARD_OFF_NTFY_TITLE, timeoutMs: 50,
+    fetchImpl: (url, init) => { signal = init.signal; return new Promise((_, reject) => { init.signal.addEventListener('abort', () => reject(init.signal.reason)); }); }
+  });
+  assert.deepEqual(r, { sent: false, reason: 'request failed' });
+  assert.ok(signal instanceof AbortSignal && signal.aborted);
+  assert.ok(Date.now() - started < 5e3);
+  // The default: every post carries a signal, not yet aborted when it is sent.
+  let seen;
+  await publish({ topic: 'a-test-topic', fetchImpl: async (url, init) => { seen = init.signal; return { ok: true, status: 200 }; } });
+  assert.ok(seen instanceof AbortSignal && !seen.aborted);
+});
+
+// ---- a failed Keychain lookup (Ultron's 12-17 L5) ----
+
+test('lookupTopic: none is null, a failed lookup throws with fixed words; getTopic reads both as null', async () => {
+  const exitWith = code => async () => { throw Object.assign(new Error('security said something with the topic in it'), { code }); };
+  assert.equal(TOPIC_NOT_FOUND_EXIT, 44);
+  assert.equal(await lookupTopic({ run: exitWith(44) }), null);
+  assert.equal(await lookupTopic({ run: async () => '  a-topic\n' }), 'a-topic');
+  assert.equal(await lookupTopic({ run: async () => '\n' }), null);
+  for (const code of [1, 36, 51, 'ENOENT', 'EACCES', undefined]) {
+    await assert.rejects(lookupTopic({ run: exitWith(code) }), err => err.code === 'ETOPIC' && err.message === 'the ntfy topic could not be read from the Keychain', String(code));
+    assert.equal(await getTopic({ run: exitWith(code) }), null, String(code));
+  }
+  assert.equal(await getTopic({ run: exitWith(44) }), null);
+  assert.equal(await getTopic({ run: async () => 'a-topic' }), 'a-topic');
+  // Both name the login Keychain's file, last.
+  const seen = [];
+  await lookupTopic({ run: async (file, args) => { seen.push([file, args]); return 'x'; }, keychain: '/k/login.keychain-db' });
+  assert.deepEqual(seen, [['/usr/bin/security', [...TOPIC_ARGS, '/k/login.keychain-db']]]);
+});
+
+test('a failed lookup is a failed try of the ntfy half, tried again; no topic is nothing to try', async () => {
+  // As server.mjs wires it: the topic through lookupTopic, then publish.
+  let lookups = 0;
+  const posts = [];
+  const answers = [Object.assign(new Error('x'), { code: 36 }), Object.assign(new Error('x'), { code: 36 }), null];
+  const h = harness({
+    ntfy: async () => publish({
+      topic: await lookupTopic({ run: async () => { const a = answers[lookups++]; if (a instanceof Error) throw a; return 'a-topic'; } }),
+      ntfyTitle: BOARD_OFF_NTFY_TITLE, priority: BOARD_OFF_PRIORITY,
+      fetchImpl: async url => { posts.push(url); return { ok: true, status: 200 }; }
+    })
+  });
+  await h.p.ready(null);
+  await h.p.note('token-off');
+  await h.p.pass();
+  assert.equal(h.p.owed(), true, 'a failed lookup is not "no topic"');
+  h.clock.t += BOARD_OFF_RETRY_MS;
+  await h.p.pass();
+  h.clock.t += BOARD_OFF_RETRY_MS;
+  await h.p.pass();
+  assert.equal(lookups, 3);
+  assert.deepEqual(posts, ['https://ntfy.sh/a-topic']);
+  assert.deepEqual(h.logs, ["board: the write token's removal was pushed: ntfy sent, push off, #pepper sent"]);
+  // No topic (exit 44): done at once, as before.
+  const none = harness({ ntfy: async () => publish({ topic: await lookupTopic({ run: async () => { throw Object.assign(new Error('x'), { code: 44 }); } }) }) });
+  await none.p.ready(null);
+  await none.p.note('token-off');
+  await none.p.pass();
+  assert.equal(none.p.owed(), false);
+  assert.deepEqual(none.logs, ["board: the write token's removal was pushed: ntfy not set up, push off, #pepper sent"]);
+});
+
+// ---- across a restart (Ultron's 12-17 L2 and L3) ----
+
+test('save: a removal\'s halves are kept before each try is made, counted, and again after; a change\'s never', async () => {
+  const saved = [];
+  let ntfyAt = -1;
+  const h = harness({
+    ntfy: n => { ntfyAt = saved.length; return n < 2 ? { sent: false } : { sent: true }; },
+    save: r => { saved.push(JSON.parse(JSON.stringify(r))); }
+  });
+  await h.p.ready(h.devicesFn);
+  await h.p.note('token-off');
+  await h.p.pass();
+  assert.equal(ntfyAt, 1, 'the first try is on the marker before it is made');
+  assert.deepEqual(saved, [
+    { ntfy: { done: false, tries: 1 }, devices: { done: false, tries: 1 }, feed: { done: false, tries: 1 } },
+    { ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 } }
+  ]);
+  h.clock.t += BOARD_OFF_RETRY_MS;
+  await h.p.pass();
+  assert.deepEqual(saved.at(-1), { ntfy: { done: false, tries: 2 }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 } }, 'the last save is before the try that settles it');
+  assert.equal(saved.length, 3);
+  // A change: never saved. A save that throws or rejects never stops the push.
+  for (const save of [() => { throw new Error('disk'); }, () => Promise.reject(new Error('disk'))]) {
+    const c = harness({ save });
+    await c.p.ready(null);
+    await c.p.note('token-off');
+    await c.p.pass();
+    assert.equal(c.p.owed(), false);
+  }
+  const ch = harness({ save: r => { saved.push(r); } });
+  const before = saved.length;
+  await ch.p.ready(null);
+  await ch.p.note('token-changed');
+  await ch.p.pass();
+  assert.equal(saved.length, before);
+});
+
+test('settled: told once when a removal\'s spell is over, never for a change; a throw or a rejection never breaks a pass', async () => {
+  let n = 0;
+  const h = harness({ settled: () => { n++; }, ntfy: k => (k === 1 ? { sent: false } : { sent: true }) });
+  await h.p.ready(null);
+  await h.p.note('token-off');
+  await h.p.pass();
+  assert.equal(n, 0, 'not while a half is owed');
+  h.clock.t += BOARD_OFF_RETRY_MS;
+  await h.p.pass();
+  assert.equal(n, 1);
+  await h.p.note('token-changed');
+  await h.p.pass();
+  assert.equal(n, 1);
+  for (const settled of [() => { throw new Error('x'); }, () => Promise.reject(new Error('x'))]) {
+    const t = harness({ settled });
+    await t.p.ready(null);
+    await t.p.note('token-off');
+    await t.p.pass();
+    assert.equal(t.p.owed(), false);
+  }
+});
+
+test('note takes the spell before it resolves: owed() is true as soon as note returns', () => {
+  const h = harness();
+  void h.p.note('token-off');
+  assert.equal(h.p.owed(), true);
+  assert.equal(h.p.owed('changed'), false);
+  void h.p.note('token-written-down');
+  assert.equal(h.p.owed('changed'), true);
+});
+
+test('carriedHalves: only the three halves, each with a boolean and a whole count of tries within the limit', () => {
+  const ok = { ntfy: { done: true, tries: 1 }, devices: { done: false, tries: 0 }, feed: { done: false, tries: 5 } };
+  assert.deepEqual(carriedHalves(ok), ok);
+  assert.deepEqual(carriedHalves({ ...ok, extra: 1, ntfy: { done: true, tries: 1, said: 'x' } }), ok, 'extra fields are dropped');
+  for (const bad of [null, undefined, [], 'x', 3, {}, { ...ok, feed: undefined }, { ...ok, feed: null }, { ...ok, feed: { done: 'no', tries: 0 } },
+    { ...ok, feed: { done: false, tries: 6 } }, { ...ok, feed: { done: false, tries: -1 } }, { ...ok, feed: { done: false, tries: 1.5 } }, { ...ok, feed: { done: false, tries: '1' } }, { ...ok, feed: { done: false } }]) {
+    assert.equal(carriedHalves(bad), null, JSON.stringify(bad));
+  }
+  assert.equal(carriedHalves({ ...ok, feed: { done: false, tries: 6 } }, 6) !== null, true, 'its own limit');
+});
+
+test('resume: a half done before a restart is not sent again; one owed goes with the tries it had; the spell is not counted against the day', async () => {
+  const h = harness({ daily: 1 });
+  await h.p.ready(h.devicesFn);
+  assert.equal(h.p.resume({ ntfy: { done: true, tries: 1 }, devices: { done: false, tries: 1 }, feed: { done: false, tries: 4 } }), true);
+  assert.deepEqual(h.logs, [BOARD_OFF_RESUMED_LINE]);
+  assert.equal(h.p.owed(), true);
+  assert.deepEqual(await h.p.note('token-off'), { status: 'joined' });
+  await h.p.pass();
+  assert.deepEqual(h.counts(), [0, 1, 1]);
+  assert.deepEqual(h.logs.at(-1), "board: the write token's removal was pushed: ntfy settled before a restart, 2 of 2 devices, #pepper sent");
+  // Not counted: the day's one spell is still free.
+  assert.deepEqual(await h.p.note('token-off'), { status: 'owed' });
+  // The tries carried: a half at its last try gets one more, then is given up.
+  const last = harness({ feed: () => ({ sent: false }) });
+  await last.p.ready(null);
+  last.p.resume({ ntfy: { done: true, tries: 1 }, devices: { done: true, tries: 1 }, feed: { done: false, tries: BOARD_OFF_TRIES - 1 } });
+  await last.p.pass();
+  assert.equal(last.calls.feed.length, 1);
+  assert.equal(last.p.owed(), false);
+  assert.equal(last.logs.at(-1), "board: the write token's removal was pushed: ntfy settled before a restart, devices settled before a restart, #pepper not sent");
+  // All tries used: given up untried, and the spell is over at once.
+  let settled = 0;
+  const used = harness({ settled: () => { settled++; } });
+  await used.p.ready(null);
+  used.p.resume({ ntfy: { done: false, tries: BOARD_OFF_TRIES }, devices: { done: false, tries: BOARD_OFF_TRIES }, feed: { done: false, tries: BOARD_OFF_TRIES } });
+  await used.p.pass();
+  assert.deepEqual(used.counts(), [0, 0, 0]);
+  assert.equal(used.p.owed(), false);
+  assert.equal(settled, 1);
+  // A record not ours, or a removal already owed: not taken.
+  const no = harness();
+  assert.equal(no.p.resume({ ntfy: 'sent' }), false);
+  assert.equal(no.p.resume(null), false);
+  assert.equal(no.p.owed(), false);
+  void no.p.note('token-off');
+  assert.equal(no.p.resume({ ntfy: { done: false, tries: 0 }, devices: { done: false, tries: 0 }, feed: { done: false, tries: 0 } }), false);
+});
+
+// The two modules together, wired as server.mjs wires them, over a real token file and its
+// marker in a temp folder: each "run" is a new createBoardAuth and createBoardOffPush.
+function serverRun(d, { ntfy = () => ({ sent: true }), feed = () => ({ sent: true }), devices = null, clock } = {}) {
+  const path = join(d, 'board-token');
+  const lines = [];
+  const told = [];
+  const calls = { ntfy: 0, feed: 0, devices: 0 };
+  let auth = null;
+  const push = createBoardOffPush({
+    ntfy: async kind => { calls.ntfy++; return ntfy(kind); },
+    feed: async kind => { calls.feed++; return feed(kind); },
+    clock, log: l => lines.push(l),
+    save: record => auth.keepOff(record),
+    settled: () => auth.status()
+  });
+  auth = createBoardAuth({
+    path, marker: defaultBoardMarkerPath(path), home: d, log: l => lines.push(l),
+    onChange: what => { told.push(what); push.note(what).catch(() => {}); },
+    holdOff: () => push.owed('off'),
+    onOffOwed: record => push.resume(record)
+  });
+  const ready = () => push.ready(devices === null ? null : async kind => { calls.devices++; return devices(kind); });
+  const quiet = async () => { for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r)); await push.pass(); for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r)); };
+  return { auth, push, lines, told, calls, ready, quiet, path, marker: defaultBoardMarkerPath(path) };
+}
+const tokenIn = path => { writeFileSync(path, randomBytes(32).toString('base64url')); chmodSync(path, 0o600); };
+
+test('L3: a removal\'s marker stays until its push is over, holding what each half did, then goes at the look that follows', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'ccr-offpush-'));
+  const clock = { t: 1_000_000 };
+  const a = serverRun(d, { ntfy: () => ({ sent: false }), clock: () => clock.t });
+  tokenIn(a.path);
+  assert.equal(await a.auth.status(), 'on');
+  await a.ready();
+  rmSync(a.path);
+  assert.equal(await a.auth.status(), 'off');
+  await a.quiet();
+  assert.deepEqual(a.told, ['token-off']);
+  assert.equal(existsSync(a.marker), true, 'kept while ntfy is owed');
+  const held = await readBoardMarker(a.marker);
+  assert.deepEqual(held.push, { ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 } });
+  assert.ok(held.file !== null, 'the gone file\'s facts stay too');
+  assert.equal(statSync(a.marker).mode & 0o777, 0o600);
+  // Its tries used up: given up, the spell over, and the marker gone.
+  for (let i = 1; i < BOARD_OFF_TRIES; i++) { clock.t += BOARD_OFF_RETRY_MS; await a.quiet(); }
+  assert.equal(a.calls.ntfy, BOARD_OFF_TRIES);
+  assert.equal(a.push.owed(), false);
+  assert.equal(existsSync(a.marker), false);
+  assert.deepEqual(readdirSync(d), [], 'no temp file is left');
+  // The next start: nothing to tell, nothing to push.
+  const b = serverRun(d, { clock: () => clock.t });
+  assert.equal(await b.auth.status(), 'off');
+  await b.ready();
+  await b.quiet();
+  assert.deepEqual([b.told, b.calls], [[], { ntfy: 0, feed: 0, devices: 0 }]);
+});
+
+test('L3: a push that settles at once removes its marker in the next look, as before', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'ccr-offpush-'));
+  const a = serverRun(d);
+  tokenIn(a.path);
+  await a.auth.status();
+  await a.ready();
+  rmSync(a.path);
+  await a.auth.status();
+  await a.quiet();
+  assert.equal(a.push.owed(), false);
+  assert.equal(existsSync(a.marker), false);
+  assert.deepEqual(a.calls, { ntfy: 1, feed: 1, devices: 0 });
+});
+
+test('L3: a restart before the push is over goes on with it: the halves that went are not sent again, and nothing is told twice', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'ccr-offpush-'));
+  const clock = { t: 1_000_000 };
+  const a = serverRun(d, { ntfy: () => ({ sent: false }), clock: () => clock.t });
+  tokenIn(a.path);
+  await a.auth.status();
+  await a.ready();
+  rmSync(a.path);
+  await a.auth.status();
+  await a.quiet();
+  assert.deepEqual(a.calls, { ntfy: 1, feed: 1, devices: 0 });
+  // The server stops (nothing of `a` runs again) and starts: ntfy works now.
+  const b = serverRun(d, { clock: () => clock.t, devices: () => ({ tried: 1, reached: 1 }) });
+  assert.equal(await b.auth.status(), 'off');
+  await b.ready();
+  await b.quiet();
+  assert.deepEqual(b.told, [], 'the last run told the removal; no "token-off-down"');
+  assert.ok(b.lines.includes(BOARD_OFF_RESUMED_LINE));
+  assert.ok(!b.lines.some(l => l.includes('was removed while this server was down')));
+  assert.deepEqual(b.calls, { ntfy: 1, feed: 0, devices: 0 }, 'only ntfy was owed; the devices\' half was done (push off) in the last run');
+  assert.ok(b.lines.includes("board: the write token's removal was pushed: ntfy sent, devices settled before a restart, #pepper settled before a restart"));
+  assert.equal(existsSync(b.marker), false);
+});
+
+test('L2: a server that restarts over and over sends each owed half at most BOARD_OFF_TRIES times in all, then lets the marker go', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'ccr-offpush-'));
+  const clock = { t: 1_000_000 };
+  const first = serverRun(d, { feed: () => ({ sent: false }), clock: () => clock.t });
+  tokenIn(first.path);
+  await first.auth.status();
+  await first.ready();
+  rmSync(first.path);
+  await first.auth.status();
+  await first.quiet();
+  let feeds = first.calls.feed;
+  let starts = 0;
+  while (existsSync(first.marker) && starts < 20) {
+    starts++;
+    const again = serverRun(d, { feed: () => ({ sent: false }), clock: () => clock.t });
+    await again.auth.status();
+    await again.ready();
+    await again.quiet();
+    feeds += again.calls.feed;
+    assert.equal(again.calls.ntfy, 0, `start ${starts}: ntfy went in the first run`);
+    assert.deepEqual(again.told, [], `start ${starts}`);
+  }
+  assert.equal(feeds, BOARD_OFF_TRIES);
+  assert.equal(starts, BOARD_OFF_TRIES - 1);
+  assert.equal(existsSync(first.marker), false);
+});
+
+test('a token put back before the push is over: the marker is the new file\'s, with no push in it, and is never removed for the old spell', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'ccr-offpush-'));
+  const clock = { t: 1_000_000 };
+  let ntfyOk = false;
+  const a = serverRun(d, { ntfy: () => ({ sent: ntfyOk }), clock: () => clock.t });
+  tokenIn(a.path);
+  await a.auth.status();
+  await a.ready();
+  rmSync(a.path);
+  await a.auth.status();
+  await a.quiet();
+  assert.ok((await readBoardMarker(a.marker)).push !== null);
+  tokenIn(a.path);
+  assert.equal(await a.auth.status(), 'on');
+  const m = await readBoardMarker(a.marker);
+  assert.equal(m.push, null);
+  assert.equal(m.file.ino, statSync(a.path).ino);
+  // The old spell ends: keepOff writes nothing with the token on, and the look it asks for keeps the marker.
+  assert.equal(await a.auth.keepOff({ ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 } }), false);
+  ntfyOk = true;
+  clock.t += BOARD_OFF_RETRY_MS;
+  await a.quiet();
+  assert.equal(a.push.owed(), false);
+  assert.equal(existsSync(a.marker), true);
+  assert.equal((await readBoardMarker(a.marker)).push, null);
+  // A start then: the token is on and is the marked file, so nothing is told.
+  const b = serverRun(d, { clock: () => clock.t });
+  assert.equal(await b.auth.status(), 'on');
+  await b.ready();
+  await b.quiet();
+  assert.deepEqual(b.told, []);
+});
+
+test('a marker holding a push the reader won\'t take: the start tells "token-off-down" as for any removal, and pushes it whole', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'ccr-offpush-'));
+  const path = join(d, 'board-token');
+  writeFileSync(defaultBoardMarkerPath(path), JSON.stringify({ v: MARKER_VERSION, ino: 1, mtimeMs: 2, ctimeMs: 3, push: { ntfy: 'sent' } }));
+  chmodSync(defaultBoardMarkerPath(path), 0o600);
+  const b = serverRun(d);
+  assert.equal(await b.auth.status(), 'off');
+  await b.ready();
+  await b.quiet();
+  assert.deepEqual(b.told, ['token-off-down']);
+  assert.deepEqual(b.calls, { ntfy: 1, feed: 1, devices: 0 });
+  assert.equal(existsSync(b.marker), false);
+});
+
+test('server.mjs: the token\'s auth holds the marker for the push and hands an owed one back', async () => {
+  const src = code(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'));
+  assert.match(src, /holdOff: \(\) => boardOffPush\.owed\('off'\),\s*onOffOwed: record => boardOffPush\.resume\(record\)/);
+  assert.equal(src.match(/boardOffPush\.resume\(/g).length, 1);
+  assert.equal(src.match(/boardAuth\.keepOff\(/g).length, 1);
 });
 
 guardLivePort(test, assert);

@@ -135,7 +135,11 @@ export async function readBoardToken(path, { uid = process.getuid?.(), openFile 
 // facts `ls -li` prints, nothing of the token, not its length. At a start:
 //
 //   marker there, no token file           the file was removed while the server was down
-//                                         (`token-off-down`); the marker goes
+//                                         (`token-off-down`); the marker goes once the
+//                                         removal's push is over (below)
+//   marker there with a removal's push    the last run saw the removal and stopped before
+//   still owed, no token file             its push was over: the push goes on (`onOffOwed`),
+//                                         and nothing is told again
 //   marker there, a usable token whose    the file was written, or another put in its
 //   file is not the one marked            place, while the server was down
 //                                         (`token-written-down`). Whether the token in
@@ -148,7 +152,12 @@ export async function readBoardToken(path, { uid = process.getuid?.(), openFile 
 //
 // While running, the marker follows the file: written when a usable token is first seen
 // or its file is another, removed when the file is gone (told then as `token-off`, as
-// before). It is advice for a start's one comparison, never a rule: a write is checked
+// before). Since board 53607d86 (Ultron's 12-17 L3) a gone file's marker stays while its
+// removal's push to the phone is owed (`holdOff`; lib/board-token-push.mjs), and holds
+// what that push has done so far (`keepOff`: `{ ..., push: { ntfy, devices, feed } }`),
+// so a restart before the push is over goes on with it rather than losing it. The marker
+// goes at the first look after the push is over. It is advice for a start's one
+// comparison and that push, never a rule: a write is checked
 // against the token file alone. Whoever can write the folder can remove the marker with
 // the token, and then nothing is told; the folder is the owner's (0700), the same trust
 // the token file rests on.
@@ -162,8 +171,10 @@ const fileFacts = v => (v !== null && typeof v === 'object' && Number.isFinite(v
 const sameFile = (a, b) => (a === null && b === null) || (a !== null && b !== null && a.ino === b.ino && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs);
 
 // The marker as it is: { there: false } with none (or with something at its path that is
-// not this user's own plain file: never followed, never trusted), { there: true, file }
-// with one, `file` null when it doesn't hold the facts in the shape written here.
+// not this user's own plain file: never followed, never trusted), { there: true, file,
+// push } with one, `file` null when it doesn't hold the facts in the shape written here,
+// `push` the removal's push it holds (a plain object, checked by its reader,
+// lib/board-token-push.mjs carriedHalves), else null.
 export async function readBoardMarker(path, { uid = process.getuid?.(), openFile = open } = {}) {
   let handle;
   try {
@@ -175,10 +186,12 @@ export async function readBoardMarker(path, { uid = process.getuid?.(), openFile
     const st = await handle.stat();
     if (!st.isFile() || (uid !== undefined && st.uid !== uid) || (st.mode & 0o022)) return { there: false };
     const { bytesRead, buffer } = await handle.read(Buffer.alloc(MARKER_MAX + 1), 0, MARKER_MAX + 1, 0);
-    if (bytesRead > MARKER_MAX) return { there: true, file: null };
+    if (bytesRead > MARKER_MAX) return { there: true, file: null, push: null };
     let held = null;
     try { held = JSON.parse(buffer.subarray(0, bytesRead).toString('utf8')); } catch { held = null; }
-    return { there: true, file: held?.v === MARKER_VERSION ? fileFacts(held) : null };
+    const ours = held?.v === MARKER_VERSION;
+    const push = ours && held.push !== null && typeof held.push === 'object' && !Array.isArray(held.push) ? held.push : null;
+    return { there: true, file: ours ? fileFacts(held) : null, push };
   } catch {
     return { there: false };
   } finally {
@@ -187,11 +200,14 @@ export async function readBoardMarker(path, { uid = process.getuid?.(), openFile
 }
 
 // Written through a new file of its own name and a rename, so a link left at the
-// marker's path is replaced, never written through.
-export async function writeBoardMarker(path, file) {
+// marker's path is replaced, never written through. `push`, when given, is a removal's
+// push still owed (above).
+export async function writeBoardMarker(path, file, push = null) {
   const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
+  const body = `${JSON.stringify({ v: MARKER_VERSION, ...fileFacts(file), ...(push !== null && typeof push === 'object' ? { push } : {}) })}\n`;
+  if (Buffer.byteLength(body) > MARKER_MAX) throw Object.assign(new Error('the marker would be too long'), { code: 'E2BIG' });
   try {
-    await writeFile(tmp, `${JSON.stringify({ v: MARKER_VERSION, ...fileFacts(file) })}\n`, { mode: 0o600, flag: 'wx' });
+    await writeFile(tmp, body, { mode: 0o600, flag: 'wx' });
     await rename(tmp, path);
   } catch (err) {
     await unlink(tmp).catch(() => {});
@@ -291,7 +307,15 @@ const sameDigest = (a, b) => isDigest(a) && isDigest(b) && timingSafeEqual(a, b)
 // path (server.mjs passes defaultBoardMarkerPath; with none, as in most tests, nothing
 // is kept and a start tells only a file that can't be used). `markerIo` is the marker's
 // three file calls, for a test.
-export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice = () => false, log = console.log, read = readBoardToken, home = homedir(), onChange = null, marker = null, markerIo = { read: readBoardMarker, write: writeBoardMarker, remove: removeBoardMarker } } = {}) {
+// The removal's push (lib/board-token-push.mjs; board 53607d86, Ultron's 12-17 L3):
+// `holdOff()` answers true while a removal's push is owed, and the marker of a gone file
+// stays until it answers false (a look after that removes it; it is asked during the look
+// that tells `token-off`, after the telling). `keepOff(record)` writes what that push has
+// done into the marker, while the file is gone and a marker is there; it resolves to
+// whether it did. `onOffOwed(record)` hears, at a start, a marker that holds such a push
+// with the file still gone, and answers true when it takes the push back; then the start
+// tells no `token-off-down` (the last run told the removal), else it does.
+export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice = () => false, log = console.log, read = readBoardToken, home = homedir(), onChange = null, marker = null, markerIo = { read: readBoardMarker, write: writeBoardMarker, remove: removeBoardMarker }, holdOff = null, onOffOwed = null } = {}) {
   const shown = path.startsWith(`${home}/`) ? `~/${path.slice(home.length + 1)}` : path;
   let last = null;
   // The last usable token's SHA-256, kept while this server runs (through a spell with
@@ -300,7 +324,8 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
   // Whether a token has been on since the last time the file was gone.
   let wasOn = false;
   // The marker as this run knows it: undefined before its one read, null for none,
-  // else { file } (the token file's facts it holds, or null).
+  // else { file, push } (the token file's facts it holds, or null; a removal's push it
+  // holds, or null).
   let marked;
   let markerFailed = false;
   // Whether this spell of the marker failing was told as an event (only while a token is on).
@@ -309,6 +334,10 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
   const tell = what => {
     try { Promise.resolve(onChange(what)).catch(() => {}); } catch { /* a listener never fails a check */ }
   };
+  // A hook that throws, or answers anything but true, is a no.
+  const asks = (fn, ...args) => {
+    try { return typeof fn === 'function' && fn(...args) === true; } catch { return false; }
+  };
   // The marker's part of a look. It can't fail a check: a marker that can't be read is
   // none, and one that can't be written or removed is said once until it can.
   async function mark(now) {
@@ -316,25 +345,31 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
     if (marked === undefined) {
       let was = { there: false };
       try { was = await markerIo.read(marker); } catch { was = { there: false }; }
-      marked = was?.there === true ? { file: fileFacts(was.file) } : null;
+      marked = was?.there === true ? { file: fileFacts(was.file), push: was.push ?? null } : null;
       // A token was on when the last run last looked, and its file is still there (usable
       // or not): if it goes while this run watches, that is a token gone, told as
       // `token-off`, though this run never read it as on (a file found unusable at the
       // start and then removed would otherwise go without a word).
       if (marked !== null && now.state !== 'off') wasOn = true;
       if (marked !== null && now.state === 'off') {
-        log(boardTokenDownLine('token-off-down', shown));
-        tell('token-off-down');
+        // The last run told this removal and stopped before its push was over: the push
+        // goes on, and nothing is told twice. A push its reader won't take is told anew.
+        if (marked.push === null || !asks(onOffOwed, marked.push)) {
+          log(boardTokenDownLine('token-off-down', shown));
+          tell('token-off-down');
+        }
       } else if (marked !== null && now.state === 'on' && marked.file !== null && seen !== null && !sameFile(marked.file, seen)) {
         log(boardTokenDownLine('token-written-down', shown));
         tell('token-written-down');
       }
     }
     try {
+      // (A marker that holds a push is always another file's: a removed file can't come
+      // back with its inode number and both times the same.)
       if (now.state === 'on' && (marked === null || !sameFile(marked.file, seen))) {
         await markerIo.write(marker, seen);
-        marked = { file: seen };
-      } else if (now.state === 'off' && marked !== null) {
+        marked = { file: seen, push: null };
+      } else if (now.state === 'off' && marked !== null && !asks(holdOff)) {
         await markerIo.remove(marker);
         marked = null;
       }
@@ -380,6 +415,26 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
     queue = next.catch(() => {});
     return next;
   };
+  // A removal's push, written into the marker of the gone file (in the same queue as the
+  // reads, so it never lands between a look's read and its marker). Only while the last
+  // look found no file and a marker is there: with the token back, the marker is the new
+  // file's. A write that fails is said as any marker that can't be kept.
+  const keepOff = record => {
+    const next = queue.then(async () => {
+      if (typeof marker !== 'string' || last !== 'off' || !marked) return false;
+      try {
+        await markerIo.write(marker, marked.file, record);
+        marked = { file: marked.file, push: record };
+        return true;
+      } catch (err) {
+        if (!markerFailed) log(boardMarkerFailedLine(err?.code ?? 'error'));
+        markerFailed = true;
+        return false;
+      }
+    });
+    queue = next.catch(() => {});
+    return next;
+  };
   const paired = req => {
     try { return pairedDevice(req) === true; } catch { return false; }
   };
@@ -400,5 +455,5 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
     if (now.state === 'on' || now.state === 'off') return { state: now.state };
     return { state: 'broken', why: String(now.why) };
   };
-  return { check, status, view, path, shown };
+  return { check, status, view, keepOff, path, shown };
 }

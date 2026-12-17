@@ -5134,12 +5134,18 @@ cp "deploy/$LABEL.plist" ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/"$LABEL".plist
 ```
 
-The template's `EnvironmentVariables` are `HOME`, `PATH` and, since 2026-12-03,
-`xcrun_nocache=1` (see "Every program the server starts gets `xcrun_nocache=1`"). The
-server adds that variable to every program it starts whether the plist has it or not,
-so a plist installed earlier still works; to add it there as well, put
+The template's `EnvironmentVariables` are `HOME`, `PATH`, since 2026-12-03
+`xcrun_nocache=1` (see "Every program the server starts gets `xcrun_nocache=1`") and,
+since 2026-12-17, `NODE_OPTIONS` set to an empty string (board 8eade32a). The server adds
+`xcrun_nocache` to every program it starts whether the plist has it or not, so a plist
+installed earlier still works; to add it there as well, put
 `<key>xcrun_nocache</key><string>1</string>` in its `EnvironmentVariables` and load the
-job again.
+job again. The empty `NODE_OPTIONS` is there because `launchctl setenv NODE_OPTIONS …` (a
+preload `--require`, say) reaches every job launchd starts after it, and launchd applies a
+plist's own values over the domain's, so the empty one keeps such a value from node. A
+plist installed earlier needs `<key>NODE_OPTIONS</key><string></string>` added the same
+way, and the job loaded again. `server/test/child-process.test.mjs` checks the template's
+four keys.
 
 Give it a minute or two — the `usage` collector shells out to `claude` and that call
 alone can take up to 90 seconds — then check:
@@ -5391,14 +5397,15 @@ times: what `ls -li` prints, never the token, a hash of it or its length. At a s
 
 | The marker | The token file | What is told |
 |---|---|---|
-| there | gone | `Board write token: its file was removed while the Control Room was down, seen at HH:MM. …` (type `board-token-off`); the marker goes |
+| there | gone | `Board write token: its file was removed while the Control Room was down, seen at HH:MM. …` (type `board-token-off`); the marker goes once the removal's push to the phone is over (below) |
+| there, holding a removal's push still owed | gone | nothing: the last run told the removal and stopped before its push was over, so the push goes on (the log says `board: a removal's push of the write token was still owed when the last run stopped: …`) |
 | there | usable, but not the file the marker names (another file, or written since) | `Board write token: its file was written while the Control Room was down, seen at HH:MM. If the token in it changed, a write that sends the earlier one is refused.` (type `board-token-changed`); whether the token changed can't be known, and the words say so |
 | there | can't be used | the `board-token-broken` event above; the marker stays, and if the file then goes while this server runs, that is told as `board-token-off`, though this run never read the token as on |
 | none | anything | nothing: no token was on when the last run last looked |
 
 While the server runs, the marker follows the file with no word of its own (written when
-a token is first on or its file is another; removed with the file, which is told as
-`board-token-off`, as before). The start's read comes before the events exist, so what it
+a token is first on or its file is another; removed after the file, which is told as
+`board-token-off`, as before, once the removal's push is over). The start's read comes before the events exist, so what it
 has to tell waits and goes once they do (`server/lib/board-told.mjs`). The marker is
 advice for that one comparison, never a rule: a write is checked against the token file
 alone, and a marker that is a link, another user's, writable by others or not in its own
@@ -5462,23 +5469,47 @@ while the server runs, or one the marker shows at a start), in fixed words, with
 from a request, the file or the marker:
 
 - ntfy: `Board write token removed: details are in JarvisOS.`, at high priority (no topic
-  set: nothing to try);
+  in the Keychain: nothing to try; a Keychain read that failed, `security` exiting other
+  than 44, is a failed try, tried again: board 53607d86, L5);
 - the paired devices' Web Push, urgent, titled `JarvisOS`: `Board write token removed:
   board writes are open to any program on this machine until a token file is put back.
   Details are in JarvisOS.` (a tap opens the Overview, whose `Board token` chip reads
   `off`); with the chat or its push off, nothing to try;
 - `#pepper`: the same words, as for every alert.
 
-Each of the three is sent once and tracked on its own: one that failed is tried again 15
-minutes on, five tries in all, and one that went is never sent again. Then one line,
-`board: the write token's removal was pushed: ntfy sent, 2 of 2 devices, #pepper sent`
-(or `not set up`, `push off`, `not sent`). A removal heard while the last one's push is
-still owed adds nothing, and at most six are pushed in any 24 hours (a seventh logs
+**A changed token goes the same way** (board 53607d86, Ultron's 12-17 L6): a token other
+than the last one read (`board-token-changed`), or a file written or replaced while the
+server was down (the marker's `token-written-down`), because whoever wrote the file can
+write the board. ntfy says `Board write token changed: details are in JarvisOS.`; the
+devices and `#pepper` say `Board write token changed: its file was replaced or written,
+and whoever wrote it can write the board. Details are in JarvisOS.` A change and a
+removal are spells of their own: neither joins nor caps the other.
+
+Each of the three halves is tracked on its own, and a pass tries every half that is due
+at the same time, so a slow ntfy or `#pepper` never holds up the devices (L4; an ntfy post
+with no answer in 20 s is given up as `request failed`, for every ntfy caller). One that
+failed is tried again 15 minutes on, five tries in all, and one that went is never sent
+again. Then one line, `board: the write token's removal was pushed: ntfy sent, 2 of 2
+devices, #pepper sent` (`change` for a change; or `not set up`, `push off`, `not sent`,
+`settled before a restart`). A word heard while the last push of its kind is still owed
+adds nothing, and at most six of each kind are pushed in any 24 hours (a seventh logs
 `board: a removal of the write token was not pushed to the phone: 6 went in the last 24
-hours`). No quiet hours, and no kill switch: the switches (`events-off`,
+hours`). That cap is kept in memory: it holds within one run and starts again at each
+start. No quiet hours, and no kill switch: the switches (`events-off`,
 `local-alerts-off`) sit in the same folder as the token, so whoever could remove the file
-could make one. What is owed lives in memory, so a restart inside a failed half's retries
-loses it; the lead's event and the log line are there either way.
+could make one.
+
+**Across a restart** (L2, L3). A removal's marker stays until its push is over, and holds
+what each half has done, written before each try (`"push": {"ntfy": {"done": false,
+"tries": 1}, …}`, nothing else). A start that finds it with the file still gone goes on
+with the push instead of telling the removal again: a half that went is not sent again,
+and each keeps its tries. So a server that restarts over and over (a crash loop) sends
+each half at most five times in all, then the marker goes. Not covered: a state folder
+that can't be written, where the marker can be neither rewritten nor removed, so each
+start pushes the removal again (and logs that the marker could not be kept). A change's
+push is kept in memory only (the marker is rewritten for the new file at once), so a
+restart before it is over loses it; the lead's event and the log line are there either
+way.
 
 What the token does not do:
 
@@ -5503,8 +5534,10 @@ store, the log lines, a replaced and a removed token, a refused 800 KB board tha
 reads its 403, `X-Board-Write-By` on each route and answer, `JARVIS_OS_BOARD_TOKEN` set
 aside under this server's own launchd job and the stop for any other (in a child process
 too), and the wiring in `server.mjs` and `routes.mjs`),
-`server/test/board-token-push.test.mjs` (the removal's push: the words, one push a spell,
-each half once, the retries and their end, nothing to try, the day's six, the wiring),
+`server/test/board-token-push.test.mjs` (the removal's and the change's push: the words,
+one push a spell, each half once and the halves at once, the retries and their end,
+nothing to try, a failed Keychain read, ntfy's timeout, the day's six, the marker's record
+and a restart or a crash loop over a real temp marker, the wiring),
 `server/test/chat-push.test.mjs` (its Web Push: words, urgency, TTL, no Topic, counts),
 `server/test/board-events.test.mjs` (the three events: words, the hour and the day's
 six, the kill switch, a store that refuses, nobody else's caps),
@@ -6037,7 +6070,7 @@ limit`, `Claude credits`, `Board nearly full`, `Jarvis down`, `Job failure`, `Se
 `Waiting on you`, `Needs attention`, `Missed runs`, `Missed-run heal needs a look`, `Server
 restart waiting`, `Server restart needs a look`, `Server not restarted`, `Ingest socket off`, `Ingest post
 refused`, `Proxied request on the local port`, `Approval cards closing slowly`, `Chat
-security event`, `Alert switch unreadable`, `Board write token removed`, `Alert acknowledged`, `Acknowledgement
+security event`, `Alert switch unreadable`, `Board write token removed`, `Board write token changed`, `Alert acknowledged`, `Acknowledgement
 renewed`, `Ack notices paused until tomorrow`. A title not on the list goes as `JarvisOS alert`. No number or
 label goes either: a limit's percent, a credit grant's label, a count. `publish` in
 `server/notify.mjs` is the only code that posts to ntfy and takes no text at all

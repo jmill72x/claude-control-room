@@ -33,7 +33,7 @@ import { vetPrograms } from './lib/program-check.mjs';
 import { collectAccountCredits } from './collectors/account-credits.mjs';
 import { runNotifier, entrySender } from './collectors/notifier.mjs';
 import { createSentStore } from './lib/sent-store.mjs';
-import { getTopic, publish, sendAlert, sendAlertOrThrow, sendFeedAlert, entryAlert, sendAckPepper, sendAckNtfy } from './notify.mjs';
+import { getTopic, lookupTopic, publish, sendAlert, sendAlertOrThrow, sendFeedAlert, entryAlert, sendAckPepper, sendAckNtfy } from './notify.mjs';
 import { createChatEventHandler, CHAT_NTFY_TITLE, oneLine } from './lib/chat-events.mjs';
 import { NTFY } from './lib/ntfy-note.mjs';
 import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
@@ -66,7 +66,7 @@ import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
 import { createFeedRoutes, deviceReadGuard } from './lib/feed-routes.mjs';
 import { createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, defaultBoardMarkerPath } from './lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from './lib/board-told.mjs';
-import { createBoardOffPush, BOARD_OFF_WORDS, BOARD_OFF_NTFY_TITLE, BOARD_OFF_PRIORITY } from './lib/board-token-push.mjs';
+import { createBoardOffPush, BOARD_PUSH, BOARD_OFF_PRIORITY } from './lib/board-token-push.mjs';
 import { createProactive, createSoonPass, readProactiveConfig, proactiveStart, targetNamer, nextQuietEnd, CHECK_EVERY_MS as PROACTIVE_EVERY_MS } from './lib/proactive.mjs';
 import { IDLE } from './lib/proactive-text.mjs';
 import { createProactiveRoutes } from './lib/proactive-routes.mjs';
@@ -681,9 +681,17 @@ let bundles = null;
 // M1): the lead's event alone told only whom the token guards against. ntfy's fixed title
 // and #pepper go at once; the paired devices' half waits for the chat's push (`ready`,
 // below). Fixed words, no quiet hours, no kill switch; the rollback stays the file's removal.
+// A replaced or rewritten token file goes the same way, in its own words (board 53607d86,
+// Ultron's 12-17 L6). A Keychain lookup that fails is a failed try, not "no topic" (L5:
+// lookupTopic). A removal's push is kept on the token's marker until it is over (L2, L3):
+// `save` writes what it has done, `settled` asks for the look that then removes the marker,
+// and a start that finds one still owed takes it back (`onOffOwed`, below). Both are called
+// only after a pass, which only a word from boardAuth (below) starts.
 const boardOffPush = createBoardOffPush({
-  ntfy: async () => publish({ topic: await getTopic(), ntfyTitle: BOARD_OFF_NTFY_TITLE, priority: BOARD_OFF_PRIORITY }),
-  feed: () => sendFeedAlert({ title: 'JarvisOS', message: BOARD_OFF_WORDS, logKey: 'board-token-off' })
+  ntfy: async kind => publish({ topic: await lookupTopic(), ntfyTitle: BOARD_PUSH[kind].ntfyTitle, priority: BOARD_OFF_PRIORITY }),
+  feed: kind => sendFeedAlert({ title: 'JarvisOS', message: BOARD_PUSH[kind].words, logKey: `board-token-${kind}` }),
+  save: record => boardAuth.keepOff(record),
+  settled: () => boardAuth.status()
 });
 const boardTold = [];
 const boardAuth = createBoardAuth({
@@ -698,7 +706,9 @@ const boardAuth = createBoardAuth({
     bundles?.noteToken(what).catch(() => {});
     boardOffPush.note(what).catch(() => {});
     return events ? events.board(what) : holdBoardTold(boardTold, what);
-  }
+  },
+  holdOff: () => boardOffPush.owed('off'),
+  onOffOwed: record => boardOffPush.resume(record)
 });
 await boardAuth.status();
 const api = createHandler({
@@ -1003,7 +1013,7 @@ if (chatSettings.on && socketsReady) {
   const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
   limitPush = body => push.limitWarning(body);
   localAlertPush = alert => push.localAlert(alert);
-  boardOffDevices = () => push.boardTokenOff();
+  boardOffDevices = kind => (kind === 'changed' ? push.boardTokenChanged() : push.boardTokenOff());
   // The re-sends themselves, only with `repush.enabled` and push on. The ledger is
   // data/repush.json (0600): read once here (never a link, a FIFO or a file past 64 KB:
   // lib/sent-store.mjs), so a restart goes on from the counts it had, and nothing restored

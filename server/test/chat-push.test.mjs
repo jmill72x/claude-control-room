@@ -12,7 +12,7 @@ import { createECDH, randomBytes } from 'node:crypto';
 import { makeChatEnv, openStream } from './helpers/chat-env.mjs';
 import { RECOVER_LINE } from '../lib/recover-command.mjs';
 import { createPushService, readPushConfig, payloadFor, BODIES, LIMIT_FALLBACK, CHAT_QUIET_MS, CHAT_REPEAT_MS, OFFLINE_AFTER_MS, APPROVAL_REPEAT_MS, SEND_CONCURRENCY, SEND_QUEUE_MAX, ALERT_TTL_S } from '../lib/chat-push.mjs';
-import { BOARD_OFF_WORDS } from '../lib/board-token-push.mjs';
+import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from '../lib/board-token-push.mjs';
 import { notificationOrigin } from '../lib/chat-routes.mjs';
 import { vapidKeys, newVapidKeys, decrypt, verifyVapidJwt, b64u } from '../lib/webpush.mjs';
 
@@ -846,6 +846,33 @@ test('the board token\'s removal pushes its fixed words alone, urgent, with no T
     for (const l of t.logs) assert.ok(!l.includes('secret'));
     await s.close();
   } finally { await t.close(); }
+});
+
+test('the board token\'s change (board 53607d86, L6) pushes its own fixed words alone, urgent, with no Topic and an alert\'s TTL; push off tries none', async () => {
+  assert.deepEqual(payloadFor('token-changed', ORIGIN), { web_push: 8030, notification: { title: 'JarvisOS', body: BOARD_CHANGED_WORDS, navigate: `${ORIGIN}/#overview` } });
+  for (const body of ['rm -rf the secret folder', { title: 'x', body: 'secret' }, WARNING]) {
+    assert.deepEqual(payloadFor('token-changed', ORIGIN, body).notification.body, BOARD_CHANGED_WORDS);
+  }
+  const t = await pushEnv();
+  try {
+    const phone = await t.device('phone');
+    const pad = await t.device('pad');
+    assert.deepEqual(await t.svc.boardTokenChanged('rm -rf the secret folder'), { tried: 2, reached: 2 });
+    for (const d of [phone, pad]) {
+      const got = t.opened(d);
+      assert.equal(got.length, 1);
+      assert.deepEqual(got[0].notification, { title: 'JarvisOS', body: BOARD_CHANGED_WORDS, navigate: '/#overview' });
+      assert.equal(got[0].headers.Urgency, 'high');
+      assert.equal(got[0].headers.Topic, undefined);
+      assert.equal(got[0].headers.TTL, String(ALERT_TTL_S));
+    }
+    assert.ok(t.logs.includes("push: the board token's change went to 2 of 2 devices"));
+  } finally { await t.close(); }
+  const off = await pushEnv({ vapid: false });
+  try {
+    assert.deepEqual(await off.svc.boardTokenChanged(), { tried: 0, reached: 0 });
+    assert.equal(off.sent.length, 0);
+  } finally { await off.close(); }
 });
 
 test('the board token\'s removal counts only the devices the push service took it for; with none, or push off, it tries none', async () => {

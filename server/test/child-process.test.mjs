@@ -420,9 +420,16 @@ test('the scan for bare names catches one, quoted or through a constant', () => 
   assert.ok(!isAbsolute('plutil') && isAbsolute('/usr/bin/plutil'));
 });
 
-test('the launchd template sets xcrun_nocache=1 for the server itself, beside HOME and PATH', async () => {
+// NODE_OPTIONS pinned empty (board 8eade32a, after machine-setup's f1b9c37c): a `launchctl
+// setenv NODE_OPTIONS` (a preload `--require`, say) reaches every job launchd starts after
+// it, and launchd applies the plist's own values over the domain's, so an empty one here
+// keeps it from node. The installed copy (machine-setup) pins it the same way.
+test('the launchd template sets xcrun_nocache=1 for the server itself and pins NODE_OPTIONS empty, beside HOME and PATH', async () => {
   const { stdout } = await promisify(nodeExecFile)('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(REPO, 'deploy', 'control-room.plist.example')], { env: {} });
-  const env = JSON.parse(stdout).EnvironmentVariables;
-  assert.deepEqual(Object.keys(env).sort(), ['HOME', 'PATH', 'xcrun_nocache']);
+  const job = JSON.parse(stdout);
+  const env = job.EnvironmentVariables;
+  assert.deepEqual(Object.keys(env).sort(), ['HOME', 'NODE_OPTIONS', 'PATH', 'xcrun_nocache']);
   assert.equal(env.xcrun_nocache, '1');
+  assert.equal(env.NODE_OPTIONS, '');
+  assert.equal(job.ProgramArguments[0], '/opt/homebrew/bin/node', 'the job runs node, so the pin is the one that matters');
 });

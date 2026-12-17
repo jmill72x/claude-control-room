@@ -20,11 +20,29 @@ const exec = promisify(execFile);
 const SECURITY = '/usr/bin/security';
 export const TOPIC_ARGS = Object.freeze(['find-generic-password', '-a', 'claude-control-room', '-s', 'ntfy-topic', '-w']);
 const readTopic = async (file, args) => (await exec(file, args)).stdout;
+// `security`'s exit status for an item that is not there (errSecItemNotFound).
+export const TOPIC_NOT_FOUND_EXIT = 44;
+// The topic, or null when the Keychain has none (`security` exits 44). Any other failure
+// (a locked Keychain, `security` killed or missing) throws, with code ETOPIC and fixed
+// words, never `security`'s own: a caller that retries (the board token's pushes,
+// lib/board-token-push.mjs; board 53607d86, Ultron's 12-17 L5) can tell "no topic", which
+// is nothing to try, from a lookup that failed this time.
 // `run(file, args)` is `security`'s stdout (tests pass a fake: never the real one).
-export async function getTopic({ run = readTopic, keychain = LOGIN_KEYCHAIN } = {}) {
+export async function lookupTopic({ run = readTopic, keychain = LOGIN_KEYCHAIN } = {}) {
+  let out;
   try {
-    const topic = (await run(SECURITY, [...TOPIC_ARGS, keychain])).trim();
-    return topic || null;
+    out = await run(SECURITY, [...TOPIC_ARGS, keychain]);
+  } catch (err) {
+    if (err?.code === TOPIC_NOT_FOUND_EXIT) return null;
+    throw Object.assign(new Error('the ntfy topic could not be read from the Keychain'), { code: 'ETOPIC' });
+  }
+  return String(out ?? '').trim() || null;
+}
+// The topic, or null for none and for a lookup that failed: for the alerts that are sent
+// again anyway (the notifier's next pass) or not at all.
+export async function getTopic(opts = {}) {
+  try {
+    return await lookupTopic(opts);
   } catch {
     return null; // not configured is a normal state, not an error
   }
@@ -38,7 +56,11 @@ const NTFY_PRIORITIES = new Set(['min', 'low', 'default', 'high', 'urgent']);
 // fixed words for `ntfyTitle` (one of its known titles, else the fallback), and the
 // headers are a fixed Title and the priority, never Click, Actions, Attach or any other,
 // so no push can carry a command, a path, a link or a button (board 704e981b).
-export async function publish({ topic, ntfyTitle = null, priority = 'default', fetchImpl = fetch }) {
+// A post that has no answer in NTFY_TIMEOUT_MS is given up ('request failed'), so ntfy
+// hanging can't hold up what waits on it (the notifier's run, the board token's pushes;
+// board 53607d86, Ultron's 12-17 L4).
+export const NTFY_TIMEOUT_MS = 20 * 1000;
+export async function publish({ topic, ntfyTitle = null, priority = 'default', fetchImpl = fetch, timeoutMs = NTFY_TIMEOUT_MS }) {
   if (!topic) return { sent: false, reason: 'no topic configured' };
   try {
     // Encoded: an unencoded topic containing `/` or whitespace rewrites the
@@ -46,7 +68,8 @@ export async function publish({ topic, ntfyTitle = null, priority = 'default', f
     const res = await fetchImpl(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
       method: 'POST',
       headers: { Title: NTFY_HEADER_TITLE, Priority: NTFY_PRIORITIES.has(priority) ? priority : 'default' },
-      body: ntfyNote(ntfyTitle)
+      body: ntfyNote(ntfyTitle),
+      signal: AbortSignal.timeout(timeoutMs)
     });
     return { sent: res.ok, reason: res.ok ? null : `HTTP ${res.status}` };
   } catch {

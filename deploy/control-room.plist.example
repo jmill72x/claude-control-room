@@ -16,6 +16,9 @@
     <key>HOME</key><string>__HOME__</string>
     <key>PATH</key><string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>xcrun_nocache</key><string>1</string>
+    <!-- Empty on purpose: a launchctl setenv value (a preload require, say)
+         must never reach node here (board f1b9c37c; README, launchd). -->
+    <key>NODE_OPTIONS</key><string></string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

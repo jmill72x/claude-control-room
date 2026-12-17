@@ -263,7 +263,8 @@ test('the module compares digests with timingSafeEqual and never the token as te
   // else, and what a listener or the health strip is handed is a fixed word or the mode.
   assert.deepEqual(src.match(/\blog\([^\n]*/g), [
     "log(boardTokenDownLine('token-off-down', shown));", "log(boardTokenDownLine('token-written-down', shown));", "log(boardMarkerFailedLine(err?.code ?? 'error'));",
-    'log(boardTokenLine(now, shown, { first: last === null }));', 'log(boardTokenChangedLine(shown));'
+    'log(boardTokenLine(now, shown, { first: last === null }));', 'log(boardTokenChangedLine(shown));',
+    "log(boardMarkerFailedLine(err?.code ?? 'error'));"
   ]);
   assert.deepEqual(src.match(/\btell\('[^']*'\)/g), ["tell('token-off-down')", "tell('token-written-down')", "tell('marker-failed')", "tell('token-broken')", "tell('token-changed')", "tell('token-off')"]);
   // The marker holds the file's facts and a version: the digest is nowhere near it.
@@ -272,7 +273,7 @@ test('the module compares digests with timingSafeEqual and never the token as te
   const mark = src.slice(src.indexOf('async function mark(now)'), src.indexOf('async function look()'));
   assert.ok(mark.length > 0 && !/digest/i.test(mark), 'the marker\'s step reads a digest');
   assert.match(src, /try \{ Promise\.resolve\(onChange\(what\)\)\.catch\(\(\) => \{\}\); \} catch \{/);
-  const view = src.slice(src.indexOf('const view = async'), src.indexOf('return { check, status, view, path, shown };'));
+  const view = src.slice(src.indexOf('const view = async'), src.indexOf('return { check, status, view, keepOff, path, shown };'));
   assert.ok(view.length > 0 && !/digest|path/i.test(view), 'the view holds more than the mode');
 });
 
@@ -536,7 +537,7 @@ test('the marker sits beside the token file and holds which file was on: no toke
   assert.equal(statSync(markerOf(d)).ino, before);
   await a.settle();
   assert.deepEqual(a.told, []);
-  assert.deepEqual(await readBoardMarker(markerOf(d)), { there: true, file: { ino: st.ino, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs } });
+  assert.deepEqual(await readBoardMarker(markerOf(d)), { there: true, file: { ino: st.ino, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs }, push: null });
 });
 
 test('removed while the server was down: the next start tells "token-off-down" once, and the marker goes', async () => {
@@ -579,6 +580,114 @@ test('removed while the server runs is "token-off" as before, and the marker goe
   await b.auth.status();
   await b.settle();
   assert.deepEqual(b.told, []);
+});
+
+// The removal's push (board 53607d86, Ultron's 12-17 L3; lib/board-token-push.mjs, whose
+// tests run the two together).
+test('holdOff keeps a gone file\'s marker only while it answers true; a hook that throws or answers anything else is a no', async () => {
+  for (const [holdOff, kept] of [[() => true, true], [() => 'yes', false], [() => 1, false], [() => { throw new Error('x'); }, false], ['true', false], [null, false]]) {
+    const d = dir();
+    const a = run(d);
+    put(a.path, newToken());
+    await a.auth.status();
+    const b = watched(d, { marker: markerOf(d), holdOff });
+    await b.auth.status();
+    rmSync(b.path);
+    await b.auth.status();
+    assert.equal(existsSync(markerOf(d)), kept, String(holdOff));
+  }
+  // Asked after `token-off` is told, in the same look: a listener that takes the push then is heard.
+  const d = dir();
+  let owed = false;
+  const a = watched(d, { marker: markerOf(d), holdOff: () => owed, onChange: what => { if (what === 'token-off') owed = true; } });
+  put(a.path, newToken());
+  await a.auth.status();
+  rmSync(a.path);
+  await a.auth.status();
+  assert.equal(existsSync(markerOf(d)), true);
+  // Released: the next look removes it.
+  owed = false;
+  await a.auth.status();
+  assert.equal(existsSync(markerOf(d)), false);
+});
+
+test('keepOff writes the push into the marker only while the file is gone and a marker is there; a failure is said once', async () => {
+  const record = { ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 } };
+  // No marker path: nothing.
+  const bare = authIn(dir());
+  assert.equal(await bare.auth.keepOff(record), false);
+  // The token on: nothing.
+  const d = dir();
+  const a = watched(d, { marker: markerOf(d), holdOff: () => true });
+  put(a.path, newToken());
+  await a.auth.status();
+  assert.equal(await a.auth.keepOff(record), false);
+  assert.equal((await readBoardMarker(markerOf(d))).push, null);
+  // Gone, marker held: written, and the facts of the gone file kept.
+  const facts = (await readBoardMarker(markerOf(d))).file;
+  rmSync(a.path);
+  await a.auth.status();
+  assert.equal(await a.auth.keepOff(record), true);
+  assert.deepEqual(await readBoardMarker(markerOf(d)), { there: true, file: facts, push: record });
+  assert.equal(statSync(markerOf(d)).mode & 0o777, 0o600);
+  // No marker any more (removed by hand): nothing is made.
+  const e = dir();
+  const none = watched(e, { marker: markerOf(e), holdOff: () => true });
+  await none.auth.status();
+  assert.equal(await none.auth.keepOff(record), false);
+  assert.equal(existsSync(markerOf(e)), false);
+  assert.deepEqual(none.lines.filter(l => l.includes('could not be kept')), [], 'nothing was tried');
+  // A write that fails: false, the marker's failure line once.
+  const f = dir();
+  let fail = false;
+  const io = { read: readBoardMarker, write: async (...args) => { if (fail) throw Object.assign(new Error('x'), { code: 'EROFS' }); return writeBoardMarker(...args); }, remove: async () => {} };
+  const w = watched(f, { marker: markerOf(f), markerIo: io, holdOff: () => true });
+  put(w.path, newToken());
+  await w.auth.status();
+  rmSync(w.path);
+  await w.auth.status();
+  fail = true;
+  assert.equal(await w.auth.keepOff(record), false);
+  assert.equal(await w.auth.keepOff(record), false);
+  assert.equal(w.lines.filter(l => l.includes("marker could not be kept (EROFS)")).length, 1);
+  // A record too long for the marker is refused, never written cut.
+  fail = false;
+  await assert.rejects(writeBoardMarker(join(f, 'long'), null, { pad: 'x'.repeat(600) }), err => err.code === 'E2BIG');
+  assert.equal(existsSync(join(f, 'long')), false);
+});
+
+test('onOffOwed: a start with the push in the marker and no file tells nothing when the push is taken; told as removed otherwise', async () => {
+  const record = { ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 } };
+  for (const [hook, told] of [[() => true, []], [() => false, [['token-off-down']]], [() => { throw new Error('x'); }, [['token-off-down']]], [() => 'yes', [['token-off-down']]], [null, [['token-off-down']]]]) {
+    const d = dir();
+    put(markerOf(d), JSON.stringify({ v: MARKER_VERSION, ino: 1, mtimeMs: 2, ctimeMs: 3, push: record }));
+    const heard = [];
+    const b = watched(d, { marker: markerOf(d), onOffOwed: (...args) => { heard.push(args); return typeof hook === 'function' ? hook() : hook; } });
+    assert.equal(await b.auth.status(), 'off');
+    await b.settle();
+    assert.deepEqual(b.told, told, String(hook));
+    assert.deepEqual(heard, [[record]], 'heard once, with the record alone');
+    assert.equal(b.lines.some(l => l.includes('was removed while this server was down')), told.length > 0);
+  }
+  // A marker with no push: the hook is never asked.
+  const d = dir();
+  put(markerOf(d), JSON.stringify({ v: MARKER_VERSION, ino: 1, mtimeMs: 2, ctimeMs: 3 }));
+  let asked = 0;
+  const b = watched(d, { marker: markerOf(d), onOffOwed: () => { asked++; return true; } });
+  await b.auth.status();
+  await b.settle();
+  assert.equal(asked, 0);
+  assert.deepEqual(b.told, [['token-off-down']]);
+  // The file back at the start: the push is dropped, and the marker is the new file's.
+  const e = dir();
+  put(markerOf(e), JSON.stringify({ v: MARKER_VERSION, ino: 1, mtimeMs: 2, ctimeMs: 3, push: record }));
+  const c = watched(e, { marker: markerOf(e), onOffOwed: () => { asked++; return true; } });
+  put(c.path, newToken());
+  assert.equal(await c.auth.status(), 'on');
+  await c.settle();
+  assert.equal(asked, 0);
+  assert.deepEqual(c.told, [['token-written-down']]);
+  assert.equal((await readBoardMarker(markerOf(e))).push, null);
 });
 
 test('written or replaced while the server was down: the next start tells "token-written-down" once; the same file untouched tells nothing', async () => {
@@ -708,7 +817,7 @@ test('the marker is advice, never trusted and never followed: a link, another us
   chmodSync(at, 0o602);
   assert.deepEqual(await readBoardMarker(at), { there: false });
   chmodSync(at, 0o644);
-  assert.deepEqual(await readBoardMarker(at), { there: true, file: { ino: 1, mtimeMs: 2, ctimeMs: 3 } }, 'readable by others is fine: it holds no secret');
+  assert.deepEqual(await readBoardMarker(at), { there: true, file: { ino: 1, mtimeMs: 2, ctimeMs: 3 }, push: null }, 'readable by others is fine: it holds no secret');
   chmodSync(at, 0o600);
   // Another user's.
   assert.deepEqual(await readBoardMarker(at, { uid: (process.getuid?.() ?? 0) + 1 }), { there: false });
@@ -720,11 +829,22 @@ test('the marker is advice, never trusted and never followed: a link, another us
   // Junk, another version, missing or odd facts, too long: there, with no facts.
   for (const text of ['', 'not json', '[]', 'null', JSON.stringify({ v: MARKER_VERSION + 1, ino: 1, mtimeMs: 2, ctimeMs: 3 }), JSON.stringify({ v: MARKER_VERSION, ino: 1, mtimeMs: 2 }), JSON.stringify({ v: MARKER_VERSION, ino: '1', mtimeMs: 2, ctimeMs: 3 }), `{"v":${MARKER_VERSION},"pad":"${'x'.repeat(600)}"}`]) {
     put(at, text);
-    assert.deepEqual(await readBoardMarker(at), { there: true, file: null }, text.slice(0, 30));
+    assert.deepEqual(await readBoardMarker(at), { there: true, file: null, push: null }, text.slice(0, 30));
   }
   // Extra fields are dropped: only the three facts come back.
   put(at, JSON.stringify({ v: MARKER_VERSION, ino: 1, mtimeMs: 2, ctimeMs: 3, digest: 'x', size: 43 }));
-  assert.deepEqual(await readBoardMarker(at), { there: true, file: { ino: 1, mtimeMs: 2, ctimeMs: 3 } });
+  assert.deepEqual(await readBoardMarker(at), { there: true, file: { ino: 1, mtimeMs: 2, ctimeMs: 3 }, push: null });
+  // A removal's push (board 53607d86): an object comes back as it is, for its reader to
+  // check (lib/board-token-push.mjs, carriedHalves); anything else, or another version's, is none.
+  const owed = { ntfy: { done: true, tries: 1 }, devices: { done: false, tries: 2 }, feed: { done: false, tries: 0 } };
+  put(at, JSON.stringify({ v: MARKER_VERSION, ino: 1, mtimeMs: 2, ctimeMs: 3, push: owed }));
+  assert.deepEqual(await readBoardMarker(at), { there: true, file: { ino: 1, mtimeMs: 2, ctimeMs: 3 }, push: owed });
+  for (const push of [null, [], 'owed', 3, true]) {
+    put(at, JSON.stringify({ v: MARKER_VERSION, ino: 1, mtimeMs: 2, ctimeMs: 3, push }));
+    assert.deepEqual((await readBoardMarker(at)).push, null, JSON.stringify(push));
+  }
+  put(at, JSON.stringify({ v: MARKER_VERSION + 1, push: owed }));
+  assert.deepEqual(await readBoardMarker(at), { there: true, file: null, push: null });
   // A marker with no facts still says a token was on: a removed file is told; a present one is not called written.
   put(at, 'junk');
   const off = run(d);
@@ -1984,8 +2104,9 @@ test('server.mjs: the handler gets boardAuth, made on the default path, with the
   }
   // The marker beside the token file; and a change told before the events exist waits
   // for them (boards be178c63, 01c44f6a), handed on right after they load. A removal also
-  // goes to the owner's phone (board a56680f6), whether or not the events exist.
-  assert.match(src, /const boardAuth = createBoardAuth\(\{\s*path: boardTokenPath,\s*marker: defaultBoardMarkerPath\(boardTokenPath\),\s*pairedDevice: req => \{\s*if \(!boardPageWriter\) return false;\s*boardPageWriter\(req\);[^\n]*\s*return true;\s*\},\s*onChange: what => \{\s*bundles\?\.noteToken\(what\)\.catch\(\(\) => \{\}\);\s*boardOffPush\.note\(what\)\.catch\(\(\) => \{\}\);\s*return events \? events\.board\(what\) : holdBoardTold\(boardTold, what\);\s*\}\s*\}\);/);
+  // goes to the owner's phone (board a56680f6), whether or not the events exist; its
+  // marker stays while that push is owed, and a start takes an owed one back (53607d86).
+  assert.match(src, /const boardAuth = createBoardAuth\(\{\s*path: boardTokenPath,\s*marker: defaultBoardMarkerPath\(boardTokenPath\),\s*pairedDevice: req => \{\s*if \(!boardPageWriter\) return false;\s*boardPageWriter\(req\);[^\n]*\s*return true;\s*\},\s*onChange: what => \{\s*bundles\?\.noteToken\(what\)\.catch\(\(\) => \{\}\);\s*boardOffPush\.note\(what\)\.catch\(\(\) => \{\}\);\s*return events \? events\.board\(what\) : holdBoardTold\(boardTold, what\);\s*\},\s*holdOff: \(\) => boardOffPush\.owed\('off'\),\s*onOffOwed: record => boardOffPush\.resume\(record\)\s*\}\);/);
   assert.match(src, /await events\.load\(\);\s*bundleMaker = events\.takeBundleDue\(\);\s*bundleStore = chatStore;\s*flushBoardTold\(boardTold, what => events\.board\(what\)\);/);
   assert.ok(src.indexOf('const boardTold = [];') > 0 && src.indexOf('const boardTold = [];') < src.indexOf('const boardAuth = createBoardAuth('));
   assert.match(src, /boardPageWriter = deviceReadGuard\(\{ devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);
