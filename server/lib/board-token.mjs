@@ -56,17 +56,31 @@ export const defaultBoardTokenPath = (home = homedir()) => join(home, '.local', 
 // so the pid stays launchd's child), or one that carries a job's XPC_SERVICE_NAME (a
 // shell in Terminal carries '0'), so a wrapper that someday doesn't exec is still caught.
 // Tests that want another path pass it to createBoardAuth.
+//
+// Set aside only for this server's own job (board a56680f6, Ultron's 12-17 L1): its
+// XPC_SERVICE_NAME must be `ownLabel`, the label of config's heal `self` target (the one
+// heal-restart already checks). A start that looks like launchd's by the rule above but
+// carries another label, or none, is not this job: a scratch server started from an app
+// that sets its own XPC_SERVICE_NAME (iTerm's, a shell under some launchd job) or orphaned
+// to launchd. Reading the live path there would read the live token and write or remove
+// its live marker, so the server stops instead (`stop`), with one line of fixed words.
 export const BOARD_TOKEN_ENV = 'JARVIS_OS_BOARD_TOKEN';
 export const startedByLaunchd = ({ env = process.env, ppid = process.ppid } = {}) => ppid === 1
   || (typeof env?.XPC_SERVICE_NAME === 'string' && env.XPC_SERVICE_NAME !== '' && env.XPC_SERVICE_NAME !== '0');
 export const BOARD_TOKEN_ENV_IGNORED_LINE = `board: ${BOARD_TOKEN_ENV} is set, and ignored because launchd started this server: the write token is read from its own path`;
-// { path, ignored }: `ignored` is true when the variable was set and launchd's rule set it aside.
-export function boardTokenPathFor({ env = process.env, ppid = process.ppid, home = homedir() } = {}) {
+export const BOARD_TOKEN_ENV_STOP_LINE = `board: ${BOARD_TOKEN_ENV} is set and this start looks like launchd's, but not like this server's own job (its XPC_SERVICE_NAME is not the label of config's heal self target, or there is none): the server stops rather than read the live write token file and its marker`;
+// The exit status of that stop: EX_CONFIG.
+export const BOARD_TOKEN_ENV_STOP_EXIT = 78;
+// { path, ignored, stop }: `ignored` when the variable was set and this job's launchd
+// start set it aside; `stop` (and no path) when a start that looks like launchd's is not
+// this job's.
+export function boardTokenPathFor({ env = process.env, ppid = process.ppid, home = homedir(), ownLabel = null } = {}) {
   const asked = env?.[BOARD_TOKEN_ENV];
   const own = defaultBoardTokenPath(home);
-  if (typeof asked !== 'string' || asked === '') return { path: own, ignored: false };
-  if (startedByLaunchd({ env, ppid })) return { path: own, ignored: true };
-  return { path: asked, ignored: false };
+  if (typeof asked !== 'string' || asked === '') return { path: own, ignored: false, stop: false };
+  if (!startedByLaunchd({ env, ppid })) return { path: asked, ignored: false, stop: false };
+  if (typeof ownLabel === 'string' && ownLabel !== '' && env.XPC_SERVICE_NAME === ownLabel) return { path: own, ignored: true, stop: false };
+  return { path: null, ignored: false, stop: true };
 }
 
 const sha256 = v => createHash('sha256').update(v).digest();

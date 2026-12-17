@@ -5264,7 +5264,19 @@ started after it). Such a start logs `board: JARVIS_OS_BOARD_TOKEN is set, and i
 because launchd started this server: the write token is read from its own path` (never
 the value) and reads the file above. Launchd's start is a process whose parent is
 launchd (the plist's `launchd-exec` wrapper execs node) or one carrying a job's
-`XPC_SERVICE_NAME` (a Terminal shell carries `0`).
+`XPC_SERVICE_NAME` (a Terminal shell carries `0`). The variable is set aside only for
+**this server's own job** (board a56680f6, Ultron's 12-17 L1): its `XPC_SERVICE_NAME`
+must be the label of config's heal `self` target (`heal.targets`, the one listing
+`restart-control-room`; the same label loop 3 checks). A start that looks like launchd's
+but carries another label or none (a scratch server started from an app that sets its
+own `XPC_SERVICE_NAME`, a shell under some other launchd job, or one orphaned to launchd)
+would otherwise read the live token and write or remove its live marker, so with the
+variable set it **stops** at once, before it listens or touches anything else, with
+`board: JARVIS_OS_BOARD_TOKEN is set and this start looks like launchd's, but not like
+this server's own job (…): the server stops rather than read the live write token file
+and its marker` and exit status 78. With no `self` target in config, a launchd start
+with the variable set stops too (launchd's KeepAlive then starts it again and again, each
+time with that line): either unset the variable or add the target.
 While it exists, the two board write routes, `PUT /api/todos` and
 `POST /api/todos/archive/restore`, take a write only
 
@@ -5441,7 +5453,34 @@ Switching it on changes who can write from that moment, so do it in this order:
 3. The log's next `board:` line says `writes need the write token`. A plain
    `curl -X PUT` now answers 403.
 
-To switch it off, remove the file. What the token does not do:
+To switch it off, remove the file. That stays the rollback: nothing keeps writes closed
+after a removal, and no restart is needed. **A removal also goes to the owner's phone**
+(board a56680f6, Ultron's 12-17 M1; `server/lib/board-token-push.mjs`), because the
+`board-token-off` event above reaches only the lead, and the lead and the agents under him
+are who the token guards against. Once a spell of the token being off (a removal seen
+while the server runs, or one the marker shows at a start), in fixed words, with nothing
+from a request, the file or the marker:
+
+- ntfy: `Board write token removed: details are in JarvisOS.`, at high priority (no topic
+  set: nothing to try);
+- the paired devices' Web Push, urgent, titled `JarvisOS`: `Board write token removed:
+  board writes are open to any program on this machine until a token file is put back.
+  Details are in JarvisOS.` (a tap opens the Overview, whose `Board token` chip reads
+  `off`); with the chat or its push off, nothing to try;
+- `#pepper`: the same words, as for every alert.
+
+Each of the three is sent once and tracked on its own: one that failed is tried again 15
+minutes on, five tries in all, and one that went is never sent again. Then one line,
+`board: the write token's removal was pushed: ntfy sent, 2 of 2 devices, #pepper sent`
+(or `not set up`, `push off`, `not sent`). A removal heard while the last one's push is
+still owed adds nothing, and at most six are pushed in any 24 hours (a seventh logs
+`board: a removal of the write token was not pushed to the phone: 6 went in the last 24
+hours`). No quiet hours, and no kill switch: the switches (`events-off`,
+`local-alerts-off`) sit in the same folder as the token, so whoever could remove the file
+could make one. What is owed lives in memory, so a restart inside a failed half's retries
+loses it; the lead's event and the log line are there either way.
+
+What the token does not do:
 
 - It guards the HTTP routes, not the files. `server/todos.json` and
   `node server/restore-todos.mjs` write the board directly, so whatever keeps agents off
@@ -5453,9 +5492,7 @@ To switch it off, remove the file. What the token does not do:
 - A browser that is not a paired device (a tailnet device never paired) can no longer
   write the board, acknowledge or un-ack while the token is on: the form says `Couldn't
   save: an acknowledgement is taken only with the board's write token or from a paired
-  device`. The owner's paired iPhone and iPad ack as before, and so does the mini's own
-  browser, which has been a paired device since 2026-12-02 (board aa307679; Ultron's
-  12-15 L5 corrected the line that said it wasn't).
+  device`. A paired device's browser acks as before.
 - The local alerts' ingest (its Unix socket), the pairing start and the OpenTelemetry
   receiver are not covered: none of them writes the board or quiets an alert.
 
@@ -5464,8 +5501,11 @@ comparison, both board routes and both ack routes over a real server with a temp
 a temp ack store and a temp token file, the page's rule with the chat's own device
 store, the log lines, a replaced and a removed token, a refused 800 KB board that still
 reads its 403, `X-Board-Write-By` on each route and answer, `JARVIS_OS_BOARD_TOKEN` set
-aside under launchd (in a child process too), and the wiring in `server.mjs` and
-`routes.mjs`),
+aside under this server's own launchd job and the stop for any other (in a child process
+too), and the wiring in `server.mjs` and `routes.mjs`),
+`server/test/board-token-push.test.mjs` (the removal's push: the words, one push a spell,
+each half once, the retries and their end, nothing to try, the day's six, the wiring),
+`server/test/chat-push.test.mjs` (its Web Push: words, urgency, TTL, no Topic, counts),
 `server/test/board-events.test.mjs` (the three events: words, the hour and the day's
 six, the kill switch, a store that refuses, nobody else's caps),
 `server/test/health-collector.test.mjs` (the mode in the panel) and
@@ -5997,7 +6037,7 @@ limit`, `Claude credits`, `Board nearly full`, `Jarvis down`, `Job failure`, `Se
 `Waiting on you`, `Needs attention`, `Missed runs`, `Missed-run heal needs a look`, `Server
 restart waiting`, `Server restart needs a look`, `Server not restarted`, `Ingest socket off`, `Ingest post
 refused`, `Proxied request on the local port`, `Approval cards closing slowly`, `Chat
-security event`, `Alert switch unreadable`, `Alert acknowledged`, `Acknowledgement
+security event`, `Alert switch unreadable`, `Board write token removed`, `Alert acknowledged`, `Acknowledgement
 renewed`, `Ack notices paused until tomorrow`. A title not on the list goes as `JarvisOS alert`. No number or
 label goes either: a limit's percent, a credit grant's label, a count. `publish` in
 `server/notify.mjs` is the only code that posts to ntfy and takes no text at all

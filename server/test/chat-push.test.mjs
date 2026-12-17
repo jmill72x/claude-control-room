@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { createECDH, randomBytes } from 'node:crypto';
 import { makeChatEnv, openStream } from './helpers/chat-env.mjs';
 import { RECOVER_LINE } from '../lib/recover-command.mjs';
-import { createPushService, readPushConfig, payloadFor, BODIES, LIMIT_FALLBACK, CHAT_QUIET_MS, CHAT_REPEAT_MS, OFFLINE_AFTER_MS, APPROVAL_REPEAT_MS, SEND_CONCURRENCY, SEND_QUEUE_MAX } from '../lib/chat-push.mjs';
+import { createPushService, readPushConfig, payloadFor, BODIES, LIMIT_FALLBACK, CHAT_QUIET_MS, CHAT_REPEAT_MS, OFFLINE_AFTER_MS, APPROVAL_REPEAT_MS, SEND_CONCURRENCY, SEND_QUEUE_MAX, ALERT_TTL_S } from '../lib/chat-push.mjs';
+import { BOARD_OFF_WORDS } from '../lib/board-token-push.mjs';
 import { notificationOrigin } from '../lib/chat-routes.mjs';
 import { vapidKeys, newVapidKeys, decrypt, verifyVapidJwt, b64u } from '../lib/webpush.mjs';
 
@@ -817,4 +818,55 @@ test('a limit warning counts only the devices the push service took it for: a go
     assert.equal(slow.logs.filter(l => /a limit push to \S+ was dropped/.test(l)).length, 1);
     assert.ok(slow.logs.includes('push: a limit warning went to 2 of 3 devices'));
   } finally { await slow.close(); }
+});
+
+// ---- the board write token's removal (lib/board-token-push.mjs; board a56680f6) ----
+
+test('the board token\'s removal pushes its fixed words alone, urgent, with no Topic and an alert\'s TTL, to every device, looking or not', async () => {
+  assert.deepEqual(payloadFor('token-off', ORIGIN), { web_push: 8030, notification: { title: 'JarvisOS', body: BOARD_OFF_WORDS, navigate: `${ORIGIN}/#overview` } });
+  // Nothing a caller passes reaches the words.
+  for (const body of ['rm -rf the secret folder', { title: 'x', body: 'secret' }, WARNING]) {
+    assert.deepEqual(payloadFor('token-off', ORIGIN, body).notification.body, BOARD_OFF_WORDS);
+  }
+  const t = await pushEnv();
+  try {
+    const phone = await t.device('phone');
+    const pad = await t.device('pad');
+    const s = await openStream({ port: t.env.port, headers: { cookie: phone.cookie } });
+    assert.deepEqual(await t.svc.boardTokenOff('rm -rf the secret folder'), { tried: 2, reached: 2 });
+    for (const d of [phone, pad]) {
+      const got = t.opened(d);
+      assert.equal(got.length, 1);
+      assert.deepEqual(got[0].notification, { title: 'JarvisOS', body: BOARD_OFF_WORDS, navigate: '/#overview' });
+      assert.equal(got[0].headers.Urgency, 'high');
+      assert.equal(got[0].headers.Topic, undefined);
+      assert.equal(got[0].headers.TTL, String(ALERT_TTL_S));
+    }
+    assert.ok(t.logs.includes("push: the board token's removal went to 2 of 2 devices"));
+    for (const l of t.logs) assert.ok(!l.includes('secret'));
+    await s.close();
+  } finally { await t.close(); }
+});
+
+test('the board token\'s removal counts only the devices the push service took it for; with none, or push off, it tries none', async () => {
+  const codes = new Map();
+  const t = await pushEnv({ status: url => codes.get(url) ?? 201 });
+  try {
+    assert.deepEqual(await t.svc.boardTokenOff(), { tried: 0, reached: 0 }, 'no device yet');
+    assert.ok(t.logs.includes("push: the board token's removal went to 0 of 0 devices"));
+    const a = await t.device('phone');
+    const b = await t.device('pad');
+    codes.set(a.r.sub.endpoint, 500);
+    assert.deepEqual(await t.svc.boardTokenOff(), { tried: 2, reached: 1 });
+    assert.ok(t.logs.includes("push: the board token's removal went to 1 of 2 devices"));
+    codes.set(b.r.sub.endpoint, 403);
+    assert.deepEqual(await t.svc.boardTokenOff(), { tried: 2, reached: 0 });
+  } finally { await t.close(); }
+  const off = await pushEnv({ vapid: false });
+  try {
+    // (No device can subscribe while push is off: the route answers 503.)
+    assert.deepEqual(await off.svc.boardTokenOff(), { tried: 0, reached: 0 });
+    assert.equal(off.sent.length, 0);
+    assert.deepEqual(off.logs.filter(l => l.includes('board token')), []);
+  } finally { await off.close(); }
 });

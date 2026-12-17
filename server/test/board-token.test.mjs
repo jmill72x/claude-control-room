@@ -23,7 +23,7 @@ import {
   BOARD_TOKEN_HEADER, BOARD_TOKEN_MIN, BOARD_TOKEN_MAX, BOARD_REFUSALS, BOARD_REFUSAL_WORDS, ACK_NO_TOKEN_ERROR, BOARD_TOKEN_CHANGES,
   defaultBoardTokenPath, readBoardToken, tokenMatches, boardCaller, boardTokenLine, boardTokenChangedLine, createBoardAuth,
   defaultBoardMarkerPath, readBoardMarker, writeBoardMarker, removeBoardMarker, MARKER_VERSION, boardTokenDownLine, boardMarkerFailedLine,
-  BOARD_TOKEN_ENV, BOARD_TOKEN_ENV_IGNORED_LINE, boardTokenPathFor, startedByLaunchd
+  BOARD_TOKEN_ENV, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, boardTokenPathFor, startedByLaunchd
 } from '../lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from '../lib/board-told.mjs';
 
@@ -1893,48 +1893,70 @@ test('the archive\'s bring-back and the acks say how they were taken too', async
 
 // ---- JARVIS_OS_BOARD_TOKEN under launchd (Ultron's 12-15 M2) ----
 
-test('JARVIS_OS_BOARD_TOKEN: a scratch server\'s other path; a server launchd started ignores it and reads the token\'s own path', () => {
+test('JARVIS_OS_BOARD_TOKEN: a scratch server\'s other path; this server\'s own launchd job ignores it and reads the token\'s own path', () => {
   assert.equal(BOARD_TOKEN_ENV, 'JARVIS_OS_BOARD_TOKEN');
   const home = '/Users/someone';
   const own = defaultBoardTokenPath(home);
-  const at = (env, ppid) => boardTokenPathFor({ env, ppid, home });
-  // Not set (or empty, as `||` read it before): the own path, nothing set aside.
+  const label = 'net.example.control-room';
+  const at = (env, ppid, ownLabel = label) => boardTokenPathFor({ env, ppid, home, ownLabel });
+  const taken = path => ({ path, ignored: false, stop: false });
+  // Not set (or empty, as `||` read it before): the own path, nothing set aside, whatever
+  // the start looks like and whether or not a label is known.
   for (const ppid of [1, 4242]) {
-    assert.deepEqual(at({}, ppid), { path: own, ignored: false });
-    assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '' }, ppid), { path: own, ignored: false });
-    assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: undefined, XPC_SERVICE_NAME: 'net.example.job' }, ppid), { path: own, ignored: false });
+    for (const ownLabel of [label, null]) {
+      assert.deepEqual(at({}, ppid, ownLabel), taken(own));
+      assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '' }, ppid, ownLabel), taken(own));
+      assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: undefined, XPC_SERVICE_NAME: 'net.example.job' }, ppid, ownLabel), taken(own));
+    }
   }
   // A shell's start (Terminal carries XPC_SERVICE_NAME=0, many carry none): taken.
-  assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '/tmp/scratch/board-token' }, 4242), { path: '/tmp/scratch/board-token', ignored: false });
-  assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '/tmp/scratch/board-token', XPC_SERVICE_NAME: '0' }, 4242), { path: '/tmp/scratch/board-token', ignored: false });
-  assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '/tmp/scratch/board-token', XPC_SERVICE_NAME: '' }, 4242), { path: '/tmp/scratch/board-token', ignored: false });
-  // Launchd's start: launchd is the parent (the plist's wrapper execs node), or the job's
-  // label is in XPC_SERVICE_NAME (a wrapper that doesn't exec). Either sets it aside.
-  for (const [env, ppid] of [
-    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token' }, 1],
-    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token', XPC_SERVICE_NAME: '0' }, 1],
-    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token', XPC_SERVICE_NAME: 'net.example.control-room' }, 4242]
+  for (const ownLabel of [label, null]) {
+    assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '/tmp/scratch/board-token' }, 4242, ownLabel), taken('/tmp/scratch/board-token'));
+    assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '/tmp/scratch/board-token', XPC_SERVICE_NAME: '0' }, 4242, ownLabel), taken('/tmp/scratch/board-token'));
+    assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '/tmp/scratch/board-token', XPC_SERVICE_NAME: '' }, 4242, ownLabel), taken('/tmp/scratch/board-token'));
+  }
+  // This server's own job (Ultron's 12-17 L1): its label in XPC_SERVICE_NAME, with launchd
+  // as the parent (the plist's wrapper execs node) or not (a wrapper that doesn't exec).
+  for (const ppid of [1, 4242]) {
+    assert.deepEqual(at({ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token', XPC_SERVICE_NAME: label }, ppid), { path: own, ignored: true, stop: false }, String(ppid));
+  }
+  // Looks like launchd's, but not this job's: launchd the parent with no label or another
+  // (an orphaned scratch server), another job's label (iTerm's, a shell under some launchd
+  // job), a label that only starts like it, or no own label known at all. It stops: no path.
+  for (const [env, ppid, ownLabel] of [
+    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token' }, 1, label],
+    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token', XPC_SERVICE_NAME: '0' }, 1, label],
+    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token', XPC_SERVICE_NAME: 'application.com.example.term.1' }, 4242, label],
+    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token', XPC_SERVICE_NAME: `${label}.scratch` }, 1, label],
+    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token', XPC_SERVICE_NAME: label }, 1, null],
+    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token', XPC_SERVICE_NAME: label }, 4242, ''],
+    [{ JARVIS_OS_BOARD_TOKEN: '/nowhere/board-token', XPC_SERVICE_NAME: '' }, 1, '']
   ]) {
-    assert.deepEqual(at(env, ppid), { path: own, ignored: true }, JSON.stringify([env, ppid]));
+    assert.deepEqual(at(env, ppid, ownLabel), { path: null, ignored: false, stop: true }, JSON.stringify([env, ppid, ownLabel]));
   }
   assert.equal(startedByLaunchd({ env: {}, ppid: 1 }), true);
   assert.equal(startedByLaunchd({ env: { XPC_SERVICE_NAME: 'net.example.job' }, ppid: 4242 }), true);
   for (const env of [{}, { XPC_SERVICE_NAME: '0' }, { XPC_SERVICE_NAME: '' }, null]) assert.equal(startedByLaunchd({ env, ppid: 4242 }), false, JSON.stringify(env));
-  // Fixed words: never the variable's value, which whoever set it chose.
+  // Fixed words: never the variable's value, nor the label, which whoever set them chose.
   assert.equal(BOARD_TOKEN_ENV_IGNORED_LINE, 'board: JARVIS_OS_BOARD_TOKEN is set, and ignored because launchd started this server: the write token is read from its own path');
+  assert.equal(BOARD_TOKEN_ENV_STOP_LINE, "board: JARVIS_OS_BOARD_TOKEN is set and this start looks like launchd's, but not like this server's own job (its XPC_SERVICE_NAME is not the label of config's heal self target, or there is none): the server stops rather than read the live write token file and its marker");
+  assert.equal(BOARD_TOKEN_ENV_STOP_EXIT, 78);
 });
 
-test('boardTokenPathFor reads the process\'s own environment and parent by default', () => {
+test('boardTokenPathFor reads the process\'s own environment and parent by default, with no own label', () => {
   const d = dir();
   const mod = new URL('../lib/board-token.mjs', import.meta.url).href;
-  const script = `const m = await import(${JSON.stringify(mod)}); process.stdout.write(JSON.stringify(m.boardTokenPathFor()));`;
+  const script = `const m = await import(${JSON.stringify(mod)}); process.stdout.write(JSON.stringify([m.boardTokenPathFor(), m.boardTokenPathFor({ ownLabel: 'net.example.control-room' })]));`;
   // A child of this test, so its parent is never launchd; HOME is the temp folder, so
   // the own path it falls back to is never the real one.
   const run = env => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env: { HOME: d, ...env }, encoding: 'utf8', timeout: 20_000 }));
   const scratch = join(d, 'scratch-token');
-  assert.deepEqual(run({ JARVIS_OS_BOARD_TOKEN: scratch, XPC_SERVICE_NAME: '0' }), { path: scratch, ignored: false });
-  assert.deepEqual(run({ JARVIS_OS_BOARD_TOKEN: scratch, XPC_SERVICE_NAME: 'net.example.control-room' }), { path: join(d, '.local', 'state', 'jarvis-os', 'board-token'), ignored: true });
-  assert.deepEqual(run({ XPC_SERVICE_NAME: '0' }), { path: join(d, '.local', 'state', 'jarvis-os', 'board-token'), ignored: false });
+  const own = join(d, '.local', 'state', 'jarvis-os', 'board-token');
+  const taken = { path: scratch, ignored: false, stop: false };
+  assert.deepEqual(run({ JARVIS_OS_BOARD_TOKEN: scratch, XPC_SERVICE_NAME: '0' }), [taken, taken]);
+  // The job's label with no own label given is not known to be this job: it stops.
+  assert.deepEqual(run({ JARVIS_OS_BOARD_TOKEN: scratch, XPC_SERVICE_NAME: 'net.example.control-room' }), [{ path: null, ignored: false, stop: true }, { path: own, ignored: true, stop: false }]);
+  assert.deepEqual(run({ XPC_SERVICE_NAME: '0' }), [{ path: own, ignored: false, stop: false }, { path: own, ignored: false, stop: false }]);
   rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
@@ -1945,15 +1967,25 @@ const code = src => src.split('\n').filter(line => !line.trim().startsWith('//')
 
 test('server.mjs: the handler gets boardAuth, made on the default path, with the chat\'s read rule for the page', async () => {
   const src = code(await readFile(new URL('../server.mjs', import.meta.url), 'utf8'));
-  assert.match(src, /import \{ createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, defaultBoardMarkerPath \} from '\.\/lib\/board-token\.mjs';/);
-  // The path is boardTokenPathFor's alone (Ultron's 12-15 M2): under launchd the variable
-  // is set aside with one line, and nothing else in server.mjs reads the variable.
-  assert.match(src, /const boardTokenWhere = boardTokenPathFor\(\);\s*if \(boardTokenWhere\.ignored\) console\.error\(BOARD_TOKEN_ENV_IGNORED_LINE\);\s*const boardTokenPath = boardTokenWhere\.path;/);
+  assert.match(src, /import \{ createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, defaultBoardMarkerPath \} from '\.\/lib\/board-token\.mjs';/);
+  // The path is boardTokenPathFor's alone (Ultron's 12-15 M2): under this server's own
+  // launchd job the variable is set aside with one line, and nothing else in server.mjs
+  // reads the variable. The job is known by the label of config's heal self target, and a
+  // start that looks like launchd's but is not that job stops (his 12-17 L1).
+  assert.match(src, /const boardTokenWhere = boardTokenPathFor\(\{ ownLabel: \[\.\.\.healSettings\.targets\.values\(\)\]\.find\(t => t\.kind === 'self'\)\?\.label \?\? null \}\);\s*if \(boardTokenWhere\.stop\) \{\s*console\.error\(BOARD_TOKEN_ENV_STOP_LINE\);\s*process\.exit\(BOARD_TOKEN_ENV_STOP_EXIT\);\s*\}\s*if \(boardTokenWhere\.ignored\) console\.error\(BOARD_TOKEN_ENV_IGNORED_LINE\);\s*const boardTokenPath = boardTokenWhere\.path;/);
   assert.ok(!src.includes('JARVIS_OS_BOARD_TOKEN'), 'server.mjs reads the variable only through boardTokenPathFor');
   assert.equal(src.match(/boardTokenPathFor\(/g).length, 1);
+  // Decided right after the heal settings it reads, before anything listens or the heal
+  // ledger, the OpenTelemetry receiver or the sockets are touched.
+  const decided = src.indexOf('const boardTokenWhere = boardTokenPathFor(');
+  assert.ok(decided > src.indexOf('const healSettings = readHealConfig(config);'));
+  for (const later of ['await heal.load();', 'otelServer.listen(', 'const stateDir = ', 'server.listen(PORT', 'registry.startAll()']) {
+    assert.ok(src.indexOf(later) > decided, later);
+  }
   // The marker beside the token file; and a change told before the events exist waits
-  // for them (boards be178c63, 01c44f6a), handed on right after they load.
-  assert.match(src, /const boardAuth = createBoardAuth\(\{\s*path: boardTokenPath,\s*marker: defaultBoardMarkerPath\(boardTokenPath\),\s*pairedDevice: req => \{\s*if \(!boardPageWriter\) return false;\s*boardPageWriter\(req\);[^\n]*\s*return true;\s*\},\s*onChange: what => \{\s*bundles\?\.noteToken\(what\)\.catch\(\(\) => \{\}\);\s*return events \? events\.board\(what\) : holdBoardTold\(boardTold, what\);\s*\}\s*\}\);/);
+  // for them (boards be178c63, 01c44f6a), handed on right after they load. A removal also
+  // goes to the owner's phone (board a56680f6), whether or not the events exist.
+  assert.match(src, /const boardAuth = createBoardAuth\(\{\s*path: boardTokenPath,\s*marker: defaultBoardMarkerPath\(boardTokenPath\),\s*pairedDevice: req => \{\s*if \(!boardPageWriter\) return false;\s*boardPageWriter\(req\);[^\n]*\s*return true;\s*\},\s*onChange: what => \{\s*bundles\?\.noteToken\(what\)\.catch\(\(\) => \{\}\);\s*boardOffPush\.note\(what\)\.catch\(\(\) => \{\}\);\s*return events \? events\.board\(what\) : holdBoardTold\(boardTold, what\);\s*\}\s*\}\);/);
   assert.match(src, /await events\.load\(\);\s*bundleMaker = events\.takeBundleDue\(\);\s*bundleStore = chatStore;\s*flushBoardTold\(boardTold, what => events\.board\(what\)\);/);
   assert.ok(src.indexOf('const boardTold = [];') > 0 && src.indexOf('const boardTold = [];') < src.indexOf('const boardAuth = createBoardAuth('));
   assert.match(src, /boardPageWriter = deviceReadGuard\(\{ devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);

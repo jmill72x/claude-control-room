@@ -33,7 +33,7 @@ import { vetPrograms } from './lib/program-check.mjs';
 import { collectAccountCredits } from './collectors/account-credits.mjs';
 import { runNotifier, entrySender } from './collectors/notifier.mjs';
 import { createSentStore } from './lib/sent-store.mjs';
-import { getTopic, sendAlert, sendAlertOrThrow, sendFeedAlert, entryAlert, sendAckPepper, sendAckNtfy } from './notify.mjs';
+import { getTopic, publish, sendAlert, sendAlertOrThrow, sendFeedAlert, entryAlert, sendAckPepper, sendAckNtfy } from './notify.mjs';
 import { createChatEventHandler, CHAT_NTFY_TITLE, oneLine } from './lib/chat-events.mjs';
 import { NTFY } from './lib/ntfy-note.mjs';
 import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
@@ -64,8 +64,9 @@ import { createRepush, readRepushConfig, acknowledgedBy, REPUSH_EVERY_MS, REPUSH
 import { parityStartLine, createApprovals, readApprovalsConfig } from './lib/approvals.mjs';
 import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
 import { createFeedRoutes, deviceReadGuard } from './lib/feed-routes.mjs';
-import { createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, defaultBoardMarkerPath } from './lib/board-token.mjs';
+import { createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, defaultBoardMarkerPath } from './lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from './lib/board-told.mjs';
+import { createBoardOffPush, BOARD_OFF_WORDS, BOARD_OFF_NTFY_TITLE, BOARD_OFF_PRIORITY } from './lib/board-token-push.mjs';
 import { createProactive, createSoonPass, readProactiveConfig, proactiveStart, targetNamer, nextQuietEnd, CHECK_EVERY_MS as PROACTIVE_EVERY_MS } from './lib/proactive.mjs';
 import { IDLE } from './lib/proactive-text.mjs';
 import { createProactiveRoutes } from './lib/proactive-routes.mjs';
@@ -182,6 +183,19 @@ registry.register('usage', async () => {
 // Its only launchd call is `launchctl print`, the same read-only call the health strip makes.
 const healSettings = readHealConfig(config);
 for (const problem of healSettings.problems) console.error(`config: ${problem}`);
+// The board write token's path (lib/board-token.mjs; boardAuth is made below), decided
+// this early so a start that must stop does so before it listens or touches anything else.
+// JARVIS_OS_BOARD_TOKEN is a scratch server's alone: under launchd it is ignored, with one
+// line, so a variable launchd hands down can never switch the token off (Ultron's 12-15
+// M2); but only when the start is this server's own job, by the label of config's heal
+// self target, and a start that looks like launchd's but isn't that job stops (his 12-17 L1).
+const boardTokenWhere = boardTokenPathFor({ ownLabel: [...healSettings.targets.values()].find(t => t.kind === 'self')?.label ?? null });
+if (boardTokenWhere.stop) {
+  console.error(BOARD_TOKEN_ENV_STOP_LINE);
+  process.exit(BOARD_TOKEN_ENV_STOP_EXIT);
+}
+if (boardTokenWhere.ignored) console.error(BOARD_TOKEN_ENV_IGNORED_LINE);
+const boardTokenPath = boardTokenWhere.path;
 // Loop 2's detector, the machine's read-only missed-runs, runs on a timer like job-status, so
 // it must pass the same ownership rule (a script with no package beside it).
 for (const problem of await vetPrograms([['heal.missedRuns', healSettings, 'missedRuns', { standalone: true }]])) console.error(`config: ${problem}`);
@@ -596,6 +610,9 @@ const onRoutine = value => routineChat?.post(value) ?? { ok: false, status: 503,
 // file `local-alerts-off` beside the sockets stops every push at once, no restart; the
 // alerts are still shown.
 let localAlertPush = null;
+// The board write token's removal to the paired devices (lib/chat-push.mjs, boardTokenOff):
+// set once the chat's push is made (below), and handed to boardOffPush after the chat's block.
+let boardOffDevices = null;
 // Re-sends of pushes nobody opened (lib/repush.mjs; board a75fa56b): off unless config's
 // `repush.enabled` is true. Made once the chat's push is on (below); until then, and with
 // the flag unset, the hooks that would feed it find null and nothing is kept or sent.
@@ -659,11 +676,15 @@ let boardPageWriter = null;
 // Run B's bundle check (made below, once the kill switches exist): in mode on, a token
 // removed, replaced or broken trips its breaker (lib/bundle-due.mjs, noteToken).
 let bundles = null;
-// JARVIS_OS_BOARD_TOKEN is a scratch server's alone: under launchd it is ignored, with one
-// line, so a variable launchd hands down can never switch the token off (Ultron's 12-15 M2).
-const boardTokenWhere = boardTokenPathFor();
-if (boardTokenWhere.ignored) console.error(BOARD_TOKEN_ENV_IGNORED_LINE);
-const boardTokenPath = boardTokenWhere.path;
+// A removed token file (a token was on, or the marker says one was) also goes to the
+// owner's phone, once a spell (lib/board-token-push.mjs; board a56680f6, Ultron's 12-17
+// M1): the lead's event alone told only whom the token guards against. ntfy's fixed title
+// and #pepper go at once; the paired devices' half waits for the chat's push (`ready`,
+// below). Fixed words, no quiet hours, no kill switch; the rollback stays the file's removal.
+const boardOffPush = createBoardOffPush({
+  ntfy: async () => publish({ topic: await getTopic(), ntfyTitle: BOARD_OFF_NTFY_TITLE, priority: BOARD_OFF_PRIORITY }),
+  feed: () => sendFeedAlert({ title: 'JarvisOS', message: BOARD_OFF_WORDS, logKey: 'board-token-off' })
+});
 const boardTold = [];
 const boardAuth = createBoardAuth({
   path: boardTokenPath,
@@ -675,6 +696,7 @@ const boardAuth = createBoardAuth({
   },
   onChange: what => {
     bundles?.noteToken(what).catch(() => {});
+    boardOffPush.note(what).catch(() => {});
     return events ? events.board(what) : holdBoardTold(boardTold, what);
   }
 });
@@ -981,6 +1003,7 @@ if (chatSettings.on && socketsReady) {
   const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
   limitPush = body => push.limitWarning(body);
   localAlertPush = alert => push.localAlert(alert);
+  boardOffDevices = () => push.boardTokenOff();
   // The re-sends themselves, only with `repush.enabled` and push on. The ledger is
   // data/repush.json (0600): read once here (never a link, a FIFO or a file past 64 KB:
   // lib/sent-store.mjs), so a restart goes on from the counts it had, and nothing restored
@@ -1175,6 +1198,10 @@ const feedRoutes = createFeedRoutes({
 });
 // The page's board writes while the write token is on (boardAuth, above): the same rule.
 boardPageWriter = deviceReadGuard({ devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// The chat's push is set up now, or is off (null): a token removal's devices half may go
+// (lib/board-token-push.mjs), and a half that failed is tried again on this minute's pass.
+boardOffPush.ready(boardOffDevices).catch(() => {});
+setInterval(() => { boardOffPush.pass().catch(() => {}); }, 60 * 1000).unref();
 // The proactive check (lib/proactive.mjs; docs/design/2026-11-18-proactive-check.md):
 // every 5 minutes, no model and no network, over the board file, the crons and usage
 // panels, the heal ledger and the Shortcut keys. A new hit wakes the lead with one event

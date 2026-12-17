@@ -45,6 +45,10 @@
 //   "info". No Topic, so two alerts never replace each other at the push service, and
 //   kept there ALERT_TTL_S for a phone that is away. The body is cut to fit one record
 //   (ALERT_PAYLOAD_MAX). A tap opens the Overview, where the strip and Needs you hold it.
+// - The board write token's removal (lib/board-token-push.mjs; board a56680f6; it calls
+//   boardTokenOff): its fixed words alone (BOARD_OFF_WORDS), to every device at once,
+//   urgent, looking or not, at any hour, titled "JarvisOS". No Topic, and kept there
+//   ALERT_TTL_S like a local alert. A tap opens the Overview (the strip's Board token chip).
 //
 // `notice`s (the channel's restart line), verdicts, edits and the owner's own
 // messages never push. A subscription the push service calls gone (404 or 410) is
@@ -60,6 +64,7 @@ import { isLimitPush } from './limit-warnings.mjs';
 import { RECOVER_LINE } from './recover-command.mjs';
 import { isReminderPush } from './approval-wait.mjs';
 import { REPUSH_BODIES } from './repush.mjs';
+import { BOARD_OFF_WORDS } from './board-token-push.mjs';
 
 export const CHAT_QUIET_MS = 10e3;
 export const CHAT_REPEAT_MS = 60e3;
@@ -179,6 +184,8 @@ export function payloadFor(kind, origin, body = null) {
   if (kind === 'limit') {
     return { web_push: 8030, notification: { title: 'JarvisOS', body: isLimitPush(body) ? body : LIMIT_FALLBACK, navigate: `${site}/#overview` } };
   }
+  // The board write token's removal: its fixed words, whatever `body` holds.
+  if (kind === 'token-off') return { web_push: 8030, notification: { title: 'JarvisOS', body: BOARD_OFF_WORDS, navigate: `${site}/#overview` } };
   const navigate = `${site}/#chat`;
   // An approval reminder: its body only in the fixed shape, else the approval's line.
   if (kind === 'reminder') return { web_push: 8030, notification: { title: 'Jarvis', body: isReminderPush(body) ? body : BODIES.approval, navigate, app_badge: 1 } };
@@ -210,12 +217,12 @@ export function createPushService({
   const said = r => (typeof r?.reason === 'string' ? ` ${r.reason}` : '');
   async function send(target, kind, body = null) {
     if (!vapid) return { outcome: 'off' };
-    const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || (kind === 'alert' && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true);
+    const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || kind === 'token-off' || (kind === 'alert' && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true);
     const topic = kind === 'repush' ? REPUSH_TOPICS[body?.item] : TOPICS[kind];
     const r = await sendPush({
       subscription: target.push, payload: payloadFor(kind, target.push.origin, body), vapid,
       urgency: urgent ? 'high' : 'normal', topic: topic ?? null, now: now(), fetchImpl, testHosts,
-      ...(kind === 'alert' ? { ttl: ALERT_TTL_S } : {})
+      ...(kind === 'alert' || kind === 'token-off' ? { ttl: ALERT_TTL_S } : {})
     });
     if (r.outcome === 'gone') {
       if (await devices.dropPush(target.id, target.push.endpoint)) log(`push: ${target.name}'s subscription is gone (${r.status}${said(r)}); removed`);
@@ -282,6 +289,18 @@ export function createPushService({
     const results = await Promise.all(targets.map(target => enqueue(target, 'alert', alert) ?? { outcome: 'dropped' }));
     const reached = results.filter(r => r?.outcome === 'sent').length;
     log(`push: a local alert went to ${reached} of ${targets.length} device${targets.length === 1 ? '' : 's'}`);
+    return { tried: targets.length, reached };
+  }
+
+  // The board write token's removal (lib/board-token-push.mjs) to every paired device: no
+  // body of the caller's, the words are payloadFor's. Resolves to `{ tried, reached }`,
+  // zeros while push is off (tried 0 is "nothing to try" to the caller).
+  async function boardTokenOff() {
+    if (!vapid) return { tried: 0, reached: 0 };
+    const targets = devices.pushTargets();
+    const results = await Promise.all(targets.map(target => enqueue(target, 'token-off') ?? { outcome: 'dropped' }));
+    const reached = results.filter(r => r?.outcome === 'sent').length;
+    log(`push: the board token's removal went to ${reached} of ${targets.length} device${targets.length === 1 ? '' : 's'}`);
     return { tried: targets.length, reached };
   }
 
@@ -414,6 +433,7 @@ export function createPushService({
     checkOffline,
     limitWarning,
     localAlert,
+    boardTokenOff,
     approvalReminder,
     resend,
     idle: async () => { while (sending.size) await Promise.allSettled([...sending]); },
