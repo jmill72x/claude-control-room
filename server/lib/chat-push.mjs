@@ -51,6 +51,14 @@
 //   ALERT_TTL_S like a local alert. A tap opens the Overview (the strip's Board token chip).
 //   Its file replaced or written (board 53607d86, L6; boardTokenChanged) goes the same
 //   way, with BOARD_CHANGED_WORDS.
+// - An alert's device copy (board e5157761, Retire Discord Phase 1, Ultron's 12-15 M5;
+//   notify.mjs, sendAlert's device leg, which calls alertCopy): when the Discord switch is
+//   on (lib/discord-switch.mjs) or the poster kept a post in the feed instead of sending
+//   it, the server's own alert goes to every device at once, looking or not, at any hour,
+//   in the fixed words ntfy gets (lib/ntfy-note.mjs, ntfyNote: its known title, then
+//   "details are in JarvisOS."), never the alert's own text, titled "JarvisOS". Urgent
+//   unless its ntfy priority is low or min. No Topic, kept ALERT_TTL_S, like a local
+//   alert. A tap opens the Feed tab, where the poster kept the whole text.
 //
 // `notice`s (the channel's restart line), verdicts, edits and the owner's own
 // messages never push. A subscription the push service calls gone (404 or 410) is
@@ -67,6 +75,7 @@ import { RECOVER_LINE } from './recover-command.mjs';
 import { isReminderPush } from './approval-wait.mjs';
 import { REPUSH_BODIES } from './repush.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from './board-token-push.mjs';
+import { ntfyNote, NTFY_HEADER_TITLE } from './ntfy-note.mjs';
 
 export const CHAT_QUIET_MS = 10e3;
 export const CHAT_REPEAT_MS = 60e3;
@@ -189,6 +198,9 @@ export function payloadFor(kind, origin, body = null) {
   // The board write token's removal: its fixed words, whatever `body` holds.
   if (kind === 'token-off') return { web_push: 8030, notification: { title: 'JarvisOS', body: BOARD_OFF_WORDS, navigate: `${site}/#overview` } };
   if (kind === 'token-changed') return { web_push: 8030, notification: { title: 'JarvisOS', body: BOARD_CHANGED_WORDS, navigate: `${site}/#overview` } };
+  // An alert's device copy: ntfy's fixed words for its title (an unknown one gets the
+  // fallback's), whatever else `body` holds.
+  if (kind === 'alert-copy') return { web_push: 8030, notification: { title: NTFY_HEADER_TITLE, body: ntfyNote(body?.ntfyTitle), navigate: `${site}/#feed` } };
   const navigate = `${site}/#chat`;
   // An approval reminder: its body only in the fixed shape, else the approval's line.
   if (kind === 'reminder') return { web_push: 8030, notification: { title: 'Jarvis', body: isReminderPush(body) ? body : BODIES.approval, navigate, app_badge: 1 } };
@@ -221,12 +233,12 @@ export function createPushService({
   async function send(target, kind, body = null) {
     if (!vapid) return { outcome: 'off' };
     const tokenKind = kind === 'token-off' || kind === 'token-changed';
-    const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || tokenKind || (kind === 'alert' && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true);
+    const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || tokenKind || (kind === 'alert' && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true) || (kind === 'alert-copy' && body?.urgent === true);
     const topic = kind === 'repush' ? REPUSH_TOPICS[body?.item] : TOPICS[kind];
     const r = await sendPush({
       subscription: target.push, payload: payloadFor(kind, target.push.origin, body), vapid,
       urgency: urgent ? 'high' : 'normal', topic: topic ?? null, now: now(), fetchImpl, testHosts,
-      ...(kind === 'alert' || tokenKind ? { ttl: ALERT_TTL_S } : {})
+      ...(kind === 'alert' || kind === 'alert-copy' || tokenKind ? { ttl: ALERT_TTL_S } : {})
     });
     if (r.outcome === 'gone') {
       if (await devices.dropPush(target.id, target.push.endpoint)) log(`push: ${target.name}'s subscription is gone (${r.status}${said(r)}); removed`);
@@ -308,6 +320,21 @@ export function createPushService({
     log(`push: the board token's ${what} went to ${reached} of ${targets.length} device${targets.length === 1 ? '' : 's'}`);
     return { tried: targets.length, reached };
   }
+  // An alert's device copy (notify.mjs, sendAlert's device leg) to every paired device: the
+  // fixed words for `ntfyTitle` (payloadFor), urgent unless `priority` is ntfy's low or min.
+  // Resolves to `{ tried, reached }`, or `{ off: true }` with zeros while push is off.
+  // `reached` counts the devices whose push service took it (a 2xx): a 429 or any other
+  // refusal, a send the queue dropped and one still going are not reached.
+  async function alertCopy(ntfyTitle, { priority = 'default' } = {}) {
+    if (!vapid) return { tried: 0, reached: 0, off: true };
+    const targets = devices.pushTargets();
+    const body = { ntfyTitle, urgent: priority !== 'low' && priority !== 'min' };
+    const results = await Promise.all(targets.map(target => enqueue(target, 'alert-copy', body) ?? { outcome: 'dropped' }));
+    const reached = results.filter(r => r?.outcome === 'sent').length;
+    log(`push: an alert's device copy went to ${reached} of ${targets.length} device${targets.length === 1 ? '' : 's'}`);
+    return { tried: targets.length, reached };
+  }
+
   const boardTokenOff = () => boardToken('token-off', 'removal');
   const boardTokenChanged = () => boardToken('token-changed', 'change');
 
@@ -440,6 +467,7 @@ export function createPushService({
     checkOffline,
     limitWarning,
     localAlert,
+    alertCopy,
     boardTokenOff,
     boardTokenChanged,
     approvalReminder,

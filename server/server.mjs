@@ -33,7 +33,10 @@ import { vetPrograms } from './lib/program-check.mjs';
 import { collectAccountCredits } from './collectors/account-credits.mjs';
 import { runNotifier, entrySender } from './collectors/notifier.mjs';
 import { createSentStore } from './lib/sent-store.mjs';
-import { getTopic, lookupTopic, publish, sendAlert, sendAlertOrThrow, sendFeedAlert, sendFeedAlertOnce, entryAlert, sendAckPepper, sendAckNtfy } from './notify.mjs';
+import { getTopic, lookupTopic, publish, sendAlert, sendAlertOrThrow, sendFeedAlert, sendFeedAlertOnce, entryAlert, sendAckPepper, sendAckNtfy, setAlertDeviceLeg } from './notify.mjs';
+import { discordSwitch, DISCORD_SWITCH_PATH, DISCORD_SWITCH_NAME } from './lib/discord-switch.mjs';
+import { createAlertDeviceLeg } from './lib/alert-devices.mjs';
+import { createSwitchWatch, SWITCH_STATE_FILE, SWITCH_WORDS, SWITCH_WATCH_MS } from './lib/discord-switch-watch.mjs';
 import { createChatEventHandler, CHAT_NTFY_TITLE, oneLine } from './lib/chat-events.mjs';
 import { NTFY } from './lib/ntfy-note.mjs';
 import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
@@ -610,6 +613,18 @@ const onRoutine = value => routineChat?.post(value) ?? { ok: false, status: 503,
 // file `local-alerts-off` beside the sockets stops every push at once, no restart; the
 // alerts are still shown.
 let localAlertPush = null;
+// The Discord switch and sendAlert's device leg (board e5157761, Retire Discord Phase 1,
+// Ultron's 12-15 M5 and M6): while `discord-feeds-off` in the JarvisOS state folder is a
+// plain file of this user's (lib/discord-switch.mjs, read at each alert; anything odd
+// there reads as off, said in the log), or the poster says it kept a post in the feed
+// instead of sending it, every sendAlert also goes to the paired devices in ntfy's fixed
+// words (lib/alert-devices.mjs, the push service's alertCopy, set below once the chat's
+// push is made; until then, and with push off, the leg delivers nothing). Guarded by a
+// source test (test/alert-devices.test.mjs).
+let alertCopyPush = null;
+const discordFeedsOff = discordSwitch(DISCORD_SWITCH_PATH);
+setAlertDeviceLeg({ devices: createAlertDeviceLeg({ push: () => alertCopyPush }), switchedOff: discordFeedsOff });
+console.log(`discord: the switch (${DISCORD_SWITCH_NAME}) reads ${discordFeedsOff() ? 'on: Discord is switched off, and alerts go to the paired devices in its place' : 'off: alerts post to Discord'}`);
 // The board write token's removal to the paired devices (lib/chat-push.mjs, boardTokenOff):
 // set once the chat's push is made (below), and handed to boardOffPush after the chat's block.
 let boardOffDevices = null;
@@ -1023,6 +1038,7 @@ if (chatSettings.on && socketsReady) {
   const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
   limitPush = body => push.limitWarning(body);
   localAlertPush = alert => push.localAlert(alert);
+  alertCopyPush = (ntfyTitle, opts) => push.alertCopy(ntfyTitle, opts);
   boardOffDevices = kind => (kind === 'changed' ? push.boardTokenChanged() : push.boardTokenOff());
   // The re-sends themselves, only with `repush.enabled` and push on. The ledger is
   // data/repush.json (0600): read once here (never a link, a FIFO or a file past 64 KB:
@@ -1222,6 +1238,19 @@ boardPageWriter = deviceReadGuard({ devices: chatDevicesForFeed, login: chatSett
 // (lib/board-token-push.mjs), and a half that failed is tried again on this minute's pass.
 boardOffPush.ready(boardOffDevices).catch(() => {});
 setInterval(() => { boardOffPush.pass().catch(() => {}); }, 60 * 1000).unref();
+// The Discord switch's watch (lib/discord-switch-watch.mjs; board e5157761, Ultron's 12-15
+// M7): started now that the chat's push is set up (or off), so a change told at start can
+// reach the devices. Each change is told through sendAlertOrThrow (ntfy, the Discord feed,
+// and the devices while the switch is on); the record is data/discord-switch.json.
+// Guarded by a source test (test/discord-switch-watch.test.mjs).
+const switchWatch = createSwitchWatch({
+  read: discordFeedsOff.read,
+  store: createSentStore(join(HERE, 'data', SWITCH_STATE_FILE)),
+  alert: async kind => { await sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: SWITCH_WORDS[kind], ntfyTitle: kind === 'off' ? NTFY.discordOn : NTFY.discordOff, priority: 'high', logKey: 'discord-switch' }); return true; }
+});
+switchWatch.start()
+  .catch(err => console.error(`discord switch: the watch's start failed (${err?.code ?? err?.name ?? 'error'})`))
+  .finally(() => { setInterval(() => { switchWatch.pass().catch(() => {}); }, SWITCH_WATCH_MS).unref(); });
 // The proactive check (lib/proactive.mjs; docs/design/2026-11-18-proactive-check.md):
 // every 5 minutes, no model and no network, over the board file, the crons and usage
 // panels, the heal ledger and the Shortcut keys. A new hit wakes the lead with one event

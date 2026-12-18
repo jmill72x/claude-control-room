@@ -1635,8 +1635,9 @@ test('README: a caller\'s body carries fixed words and a log path only, and reac
   assert.ok(flat.includes('local-alerts-off'), 'the kill file');
 });
 
-test('README and NEXT.md: the ntfy reasoning is general, never a claim about the live machine\'s Keychain', async () => {
-  const next = await readFile(new URL('../../NEXT.md', import.meta.url), 'utf8');
+test('README and NEXT §20: the ntfy reasoning is general, never a claim about the live machine\'s Keychain', async () => {
+  // §1-§100 moved to docs/NEXT-archive-1.md on 2026-12-18, numbers unchanged.
+  const next = await readFile(new URL('../../docs/NEXT-archive-1.md', import.meta.url), 'utf8');
   const parts = [section(await readme(), "### A local script's alert", '### A session waiting on you'), section(next, '## 20. ', '\n## 21. ')];
   for (const s of parts) {
     const flat = s.replace(/\s+/g, ' ');

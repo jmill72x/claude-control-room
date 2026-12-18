@@ -27,6 +27,11 @@ file layout, one person's home directory, and CLI output that Anthropic does not
 document or version. See [Adapting it](#adapting-it) before assuming it will run
 anywhere else unmodified.
 
+**The open items are in `NEXT.md`.** Its §1–§100 moved to
+[docs/NEXT-archive-1.md](docs/NEXT-archive-1.md) on 2026-12-18 with their text and
+numbers unchanged, so a "NEXT §n" or "NEXT.md §n" with n up to 100, here or in the code,
+means that file's §n.
+
 ## What it shows, and where the numbers come from
 
 Every panel is wrapped in a status of `ok`, `stale`, or `unavailable`. A `stale` panel
@@ -6166,7 +6171,12 @@ configured, nothing goes to ntfy and the rest of the dashboard is completely
 unaffected — the notifier reports `configured: false` rather than erroring.
 
 Each alert is also posted to the `#pepper` Discord feed through the Jarvis toolkit's
-poster (`~/Projects/jarvis/bin/discord-post`), topic or no topic. The poster reads the
+poster, topic or no topic: the pinned release copy,
+`~/Projects/.worktrees/jarvis-release/bin/discord-post` (since board e5157761, 2026-12-18;
+the development checkout's before), so a branch checked out there never decides how
+alerts leave. A post counts as sent only when the poster prints its `[discord] posted N
+message(s) to #<feed>` line (exit 0 alone does not), and one it kept in the feed with
+Discord switched off is not sent ("The Discord switch" below). The poster reads the
 feed's webhook URL from Keychain itself, so that URL never passes through this repo.
 It runs with the short environment of the server's other Python programs (`HOME`,
 `PATH`, `TMPDIR`, `USER`, `LOGNAME`, `LANG`, `LC_*` and `xcrun_nocache=1`; see "Every
@@ -6195,7 +6205,7 @@ limit`, `Claude credits`, `Board nearly full`, `Jarvis down`, `Job failure`, `Se
 `Waiting on you`, `Needs attention`, `Missed runs`, `Missed-run heal needs a look`, `Server
 restart waiting`, `Server restart needs a look`, `Server not restarted`, `Ingest socket off`, `Ingest post
 refused`, `Proxied request on the local port`, `Approval cards closing slowly`, `Chat
-security event`, `Alert switch unreadable`, `Board write token removed`, `Board write token changed`, `Alert acknowledged`, `Acknowledgement
+security event`, `Alert switch unreadable`, `Board write token removed`, `Board write token changed`, `Discord switched off`, `Discord switched back on`, `Alert acknowledged`, `Acknowledgement
 renewed`, `Ack notices paused until tomorrow`. A title not on the list goes as `JarvisOS alert`. No number or
 label goes either: a limit's percent, a credit grant's label, a count. `publish` in
 `server/notify.mjs` is the only code that posts to ntfy and takes no text at all
@@ -6247,6 +6257,48 @@ source was readable that run. Launchd crons, ingested crons, usage, the board's 
 health panel's services and the ingested credits feed are tracked as separate sources, so a poster gap or a cold start where
 one feed is absent or stale keeps that feed's keys rather than re-pushing them when it
 comes back.
+
+### The Discord switch: alerts to the devices when Discord is off (board e5157761; built 2026-12-18, inert until the file exists)
+
+Retiring Discord, Phase 1 (spec `~/.local/state/jarvis/designs/2026-12-15-retire-discord-phase1-spec.md`
+on the mini, with the reviewer's rulings). One file switches the Discord leg off for
+everything that posts through `discord-post`: `discord-feeds-off` in the JarvisOS state
+folder (`~/.local/state/jarvis-os/`, which the agent fence guards whole; the owner makes or
+removes it by hand, never an agent). While it is on, the poster keeps each post in the
+feed log (the Feed tab) and sends nothing to Discord.
+
+- **The read rule** (`server/lib/discord-switch.mjs`), the same in the lead's Python: the
+  switch is on only when `lstat` works and the path is a regular file owned by this
+  user. Nothing there is off, quietly. A link (even to a good file), a folder, a FIFO, a
+  socket, another user's file or an `lstat` error is off too, with one loud
+  `discord switch …` line a spell: anything in doubt keeps Discord posting. This is the
+  opposite of the kill switches (`lib/kill-file.mjs`), where a file that can't be read
+  reads as on. Both sides run one table of cases,
+  `server/test/fixtures/discord-switch-cases.json`.
+- **The device leg** (`notify.mjs` `sendAlert`, `lib/alert-devices.mjs`, the push
+  service's `alertCopy`): when the switch reads on at an alert, or the poster says it
+  kept the post (`[discord] kept in the feed; Discord is switched off` on stderr), every
+  alert that goes through `sendAlert` also goes to the paired devices, after the Discord
+  half: ntfy's fixed words for its title (`Job failure: details are in JarvisOS.`),
+  titled `JarvisOS`, urgent unless its ntfy priority is low or min, no Topic, kept 6 h for
+  a phone that is away, a tap opening the Feed tab. Never the alert's own text. It counts
+  as delivered only when a push service took it for at least one device; a 429 or other
+  refusal, a push still going after 15 s, push off or no device paired are not, and a
+  kept post is never a sent one. So with ntfy down and the leg not delivered, the
+  notifier and the retried alerts try again as they do for a Discord failure.
+- **The watch** (`lib/discord-switch-watch.mjs`): the switch is read at start and every
+  minute, and its state is kept with the time this server first saw it in
+  `server/data/discord-switch.json` (never the file's mtime, which whoever made it can
+  set). A change is told through `sendAlertOrThrow` at high priority, in fixed words
+  (ntfy titles `Discord switched off`, `Discord switched back on`); so is a start that
+  finds the switch on with no record. One not told is tried again at most every 15
+  minutes until it goes. The start line says `discord: the switch (discord-feeds-off)
+  reads off: …` or `… on: …`.
+- **Not built yet** (NEXT §131): the event to the lead, the Feed tab's banner ("Discord
+  leg off since …") and unread mark, the feed lines' own `discord` field (folded outcome
+  lines, the worst of conflicts, pending as unknown after about 7 minutes) and the check
+  that it agrees with this read, and the brief's line. The lead's poster, routines and
+  pin land after this; the switch is not to be made before all three are live.
 
 ### Limit warnings: a push before a limit runs out (2026-11-17)
 

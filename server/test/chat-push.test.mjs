@@ -13,6 +13,7 @@ import { makeChatEnv, openStream } from './helpers/chat-env.mjs';
 import { RECOVER_LINE } from '../lib/recover-command.mjs';
 import { createPushService, readPushConfig, payloadFor, BODIES, LIMIT_FALLBACK, CHAT_QUIET_MS, CHAT_REPEAT_MS, OFFLINE_AFTER_MS, APPROVAL_REPEAT_MS, SEND_CONCURRENCY, SEND_QUEUE_MAX, ALERT_TTL_S } from '../lib/chat-push.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from '../lib/board-token-push.mjs';
+import { NTFY, ntfyNote } from '../lib/ntfy-note.mjs';
 import { notificationOrigin } from '../lib/chat-routes.mjs';
 import { vapidKeys, newVapidKeys, decrypt, verifyVapidJwt, b64u } from '../lib/webpush.mjs';
 
@@ -876,6 +877,59 @@ test('the board token\'s change (board 53607d86, L6) pushes its own fixed words 
   const off = await pushEnv({ vapid: false });
   try {
     assert.deepEqual(await off.svc.boardTokenChanged(), { tried: 0, reached: 0 });
+    assert.equal(off.sent.length, 0);
+  } finally { await off.close(); }
+});
+
+// ---- an alert's device copy (notify.mjs sendAlert's device leg; board e5157761, M5) ----
+
+test('M5: an alert\'s device copy is ntfy\'s fixed words for its title alone, titled JarvisOS, to the Feed tab; nothing a caller passes reaches the words', () => {
+  assert.deepEqual(payloadFor('alert-copy', ORIGIN, { ntfyTitle: NTFY.jobs }), { web_push: 8030, notification: { title: 'JarvisOS', body: ntfyNote(NTFY.jobs), navigate: `${ORIGIN}/#feed` } });
+  assert.equal(ntfyNote(NTFY.jobs), 'Job failure: details are in JarvisOS.');
+  for (const body of [null, 'rm -rf the secret folder', { ntfyTitle: 'run rm -rf now' }, { ntfyTitle: NTFY.jobs, message: 'secret', body: 'secret' }, { ntfyTitle: { toString: () => NTFY.jobs } }]) {
+    const n = payloadFor('alert-copy', ORIGIN, body).notification;
+    assert.ok(!JSON.stringify(n).includes('secret') && !JSON.stringify(n).includes('rm -rf'), JSON.stringify(body));
+    assert.ok(n.body === ntfyNote(NTFY.jobs) || n.body === ntfyNote(null), n.body);
+  }
+  assert.equal(payloadFor('alert-copy', ORIGIN, { ntfyTitle: 'not a known title' }).notification.body, ntfyNote(null));
+  assert.equal(payloadFor('alert-copy', 'javascript:alert(1)', { ntfyTitle: NTFY.jobs }).notification.navigate, '/#feed');
+});
+
+test('M5: alertCopy goes to every device, looking or not, urgent unless low or min, with no Topic and an alert\'s TTL; counts only the devices a push service took it for', async () => {
+  const codes = new Map();
+  const t = await pushEnv({ status: url => codes.get(url) ?? 201 });
+  try {
+    assert.deepEqual(await t.svc.alertCopy(NTFY.jobs), { tried: 0, reached: 0 }, 'no device yet');
+    const phone = await t.device('phone');
+    const pad = await t.device('pad');
+    const s = await openStream({ port: t.env.port, headers: { cookie: phone.cookie } });
+    assert.deepEqual(await t.svc.alertCopy(NTFY.services, { priority: 'high' }), { tried: 2, reached: 2 });
+    for (const d of [phone, pad]) {
+      const got = t.opened(d);
+      assert.equal(got.length, 1);
+      assert.deepEqual(got[0].notification, { title: 'JarvisOS', body: 'Service down: details are in JarvisOS.', navigate: '/#feed' });
+      assert.equal(got[0].headers.Urgency, 'high');
+      assert.equal(got[0].headers.Topic, undefined);
+      assert.equal(got[0].headers.TTL, String(ALERT_TTL_S));
+    }
+    assert.ok(t.logs.includes("push: an alert's device copy went to 2 of 2 devices"));
+    await t.svc.alertCopy(NTFY.jobs);
+    assert.equal(t.opened(phone)[1].headers.Urgency, 'high', 'default is urgent');
+    for (const priority of ['low', 'min']) {
+      await t.svc.alertCopy(NTFY.jobs, { priority });
+      assert.equal(t.opened(phone).at(-1).headers.Urgency, 'normal', priority);
+    }
+    // A 429 (or any refusal) is not reached.
+    codes.set(phone.r.sub.endpoint, 429);
+    assert.deepEqual(await t.svc.alertCopy(NTFY.jobs), { tried: 2, reached: 1 });
+    codes.set(pad.r.sub.endpoint, 500);
+    assert.deepEqual(await t.svc.alertCopy(NTFY.jobs), { tried: 2, reached: 0 });
+    assert.ok(t.logs.includes("push: an alert's device copy went to 0 of 2 devices"));
+    await s.close();
+  } finally { await t.close(); }
+  const off = await pushEnv({ vapid: false });
+  try {
+    assert.deepEqual(await off.svc.alertCopy(NTFY.jobs), { tried: 0, reached: 0, off: true });
     assert.equal(off.sent.length, 0);
   } finally { await off.close(); }
 });

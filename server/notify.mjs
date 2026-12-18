@@ -101,9 +101,19 @@ export async function publish({ topic, ntfyTitle = null, priority = 'default', f
 // Every alert also goes to Pepper's Discord feed, #pepper, through the Jarvis
 // toolkit's poster. The poster reads the feed's webhook URL from the Keychain
 // itself, so that secret never passes through this public repo. It exits 0
-// when it posted, 2 on a usage or configuration problem (no webhook stored, a
-// message that looks like a secret) and 3 when Discord or the network failed.
-export const DISCORD_POSTER = join(homedir(), 'Projects', 'jarvis', 'bin', 'discord-post');
+// when it posted (and says so: POSTED_LINE) or kept the post in the feed with Discord
+// switched off (SWITCHED_OFF_LINE), 2 on a usage or configuration problem (no webhook
+// stored, a message that looks like a secret) and 3 when Discord or the network failed.
+// The poster is the pinned release copy (board e5157761, Ultron's 12-15 M9), the one the
+// lead's routines and outside callers run, not the development checkout: a branch checked
+// out there (or a half-made change) must not decide how the server's alerts leave, and the
+// switch's words this server reads are the release's.
+export const DISCORD_POSTER = join(homedir(), 'Projects', '.worktrees', 'jarvis-release', 'bin', 'discord-post');
+// The poster's own lines (jarvis/discord_post.py; pinned by notify.test.mjs against the
+// release's source). A post counts as sent only with POSTED_LINE on stdout (Ultron's 12-15
+// M1: exit 0 alone fails closed), and as kept-not-sent with SWITCHED_OFF_LINE on stderr.
+export const POSTED_LINE = /^\[discord\] posted [1-9][0-9]* message\(s\) to #[a-z0-9-]+$/m;
+export const SWITCHED_OFF_LINE = '[discord] kept in the feed; Discord is switched off';
 
 // The feeds an alert may be posted to: #pepper, every alert's, and #jarvis, where
 // the lead's own routines post and where the limit's full line goes
@@ -120,11 +130,25 @@ const feedOf = feed => (FEEDS.includes(feed) ? feed : 'pepper');
 // A post that failed with exit 3 is `maybe: true` when the poster's own line says Discord
 // may have it all the same (mayHavePosted), so a caller that retries does not post it
 // twice (Ultron's 12-15 low 3 on §105).
+//
+// Exit 0 (board e5157761, Ultron's 12-15 M1) is read from the poster's words, failing
+// closed: `{ sent: true }` only with its "posted N message(s)" line on stdout; with its
+// switched-off line on stderr, `{ sent: false, skipped: true, kept: true }` (the post is in
+// the feed log, not on Discord: sendAlert's device leg then carries the alert), and that
+// line wins over a "posted" line beside it; with neither, not sent, said in the log (a
+// poster that exits 0 and says nothing is not one this server knows).
+export const UNSAID_REASON = 'discord-post exited 0 without saying it posted';
 export async function publishDiscord({ title, message, feed = 'pepper', run = runPoster }) {
   try {
     let said = '';
-    const code = await run(DISCORD_POSTER, ['--agent', feedOf(feed), '--title', title], { input: message, report: text => { said = String(text ?? ''); } });
-    if (code === 0) return { sent: true, reason: null };
+    let told = '';
+    const code = await run(DISCORD_POSTER, ['--agent', feedOf(feed), '--title', title], { input: message, report: (text, out) => { said = String(text ?? ''); told = String(out ?? ''); } });
+    if (code === 0) {
+      if (said.split('\n').includes(SWITCHED_OFF_LINE)) return { sent: false, skipped: true, kept: true, reason: null };
+      if (POSTED_LINE.test(told)) return { sent: true, reason: null };
+      console.error(`${UNSAID_REASON}; counted as not sent`);
+      return { sent: false, reason: UNSAID_REASON };
+    }
     const result = { sent: false, reason: `discord-post exited ${code}` };
     if (code === 3 && mayHavePosted(said)) result.maybe = true;
     return result;
@@ -185,8 +209,8 @@ export function mayHavePosted(stderr) {
 // since 12-13; /usr/bin/python3, xcrun's shim, before), so it gets the short environment the server's other Python programs get
 // (lib/program-check.mjs: HOME, PATH, TMPDIR, USER, LOGNAME, LANG and LC_*, plus
 // xcrun_nocache=1) and nothing else of this service's (board 434c0ddd, 12-03).
-// `report(stderr)`, when given, also gets what the poster wrote to stderr (publishDiscord
-// reads its failure line: mayHavePosted).
+// `report(stderr, stdout)`, when given, also gets what the poster wrote (publishDiscord
+// reads its failure line, mayHavePosted, and its posted and switched-off lines).
 export function runPoster(file, args, { input, env = programEnv(), report = null }) {
   return new Promise((resolve, reject) => {
     const child = execFile(file, args, { timeout: 6 * 60 * 1000, env }, (err, stdout, stderr) => {
@@ -194,7 +218,7 @@ export function runPoster(file, args, { input, env = programEnv(), report = null
       // poster's lines keep their own newlines, which console.log would double.
       process.stdout.write(stampLines(stdout));
       process.stderr.write(stampLines(stderr));
-      if (typeof report === 'function') { try { report(String(stderr ?? '')); } catch { /* a reader never fails the post */ } }
+      if (typeof report === 'function') { try { report(String(stderr ?? ''), String(stdout ?? '')); } catch { /* a reader never fails the post */ } }
       if (err && typeof err.code !== 'number') reject(err);
       else resolve(err ? err.code : 0);
     });
@@ -207,7 +231,8 @@ export function runPoster(file, args, { input, env = programEnv(), report = null
 }
 
 // The notifier's `send`: one alert to both channels, ntfy first, and neither
-// one's failure skips the other. Landing on either counts as sent: the notifier
+// one's failure skips the other (and to the devices when Discord is switched off: the
+// device leg, below). Landing on either counts as sent: the notifier
 // stops retrying an alert once it is sent, so requiring both would let a
 // channel that is down make every five-minute run post it again on the one
 // that works. Each channel's own result is attached for callers; runNotifier
@@ -228,12 +253,40 @@ export function runPoster(file, args, { input, env = programEnv(), report = null
 const POSTER_EXIT_WORDS = Object.freeze({ 2: 'refused: secret-shaped text, or no webhook stored', 3: 'Discord or the network failed' });
 // `logKey` names the alert for its "not sent" line (sendFeedAlert): with one, the line is
 // said once for that key until a send of it works.
-export async function sendAlert({ topic, title, message, ntfyTitle = null, priority = 'default', feed = 'pepper', ntfy = publish, discord = publishDiscord, logError = console.error, logKey = null, notSent = NOT_SENT }) {
+//
+// The device leg (board e5157761, Retire Discord Phase 1, Ultron's 12-15 M5): when the
+// Discord switch reads on (lib/discord-switch.mjs) or the poster kept the post in the feed
+// instead of sending it (publishDiscord's `skipped`), the alert also goes to the paired
+// devices in ntfy's fixed words (lib/alert-devices.mjs, lib/chat-push.mjs alertCopy), after
+// the Discord half, so a post the poster skipped is known. A kept post is not sent: only
+// ntfy taking it, Discord posting it, or the device leg delivering it (a push service took
+// it for a device; a 429, a pending push, push off and no device are not) counts. The
+// answer has `devices` only when the leg was tried. `devices` and `switchedOff` are the
+// leg and the switch (setAlertDeviceLeg; tests pass their own): with neither set, as in a
+// test that sets none and before the server sets them, there is no leg and the switch
+// reads off, so nothing here reads the real switch file or the real devices.
+// (Taken as given: sendAlert itself reads a leg that is no function as none, and a switch
+// that throws, or answers anything but true, as off.)
+let deviceLeg = null;
+let discordSwitchedOff = () => false;
+export function setAlertDeviceLeg({ devices = null, switchedOff = () => false } = {}) {
+  deviceLeg = devices;
+  discordSwitchedOff = switchedOff;
+}
+const NO_LEG = Object.freeze({ delivered: false, push: 'off', tried: 0, reached: 0 });
+export async function sendAlert({ topic, title, message, ntfyTitle = null, priority = 'default', feed = 'pepper', ntfy = publish, discord = publishDiscord, logError = console.error, logKey = null, notSent = NOT_SENT, devices = deviceLeg, switchedOff = discordSwitchedOff }) {
   const viaNtfy = await ntfy({ topic, ntfyTitle, priority });
   const viaDiscord = await sendFeedAlert({ title, message, feed, discord, logError, logKey, notSent });
-  const sent = Boolean(viaNtfy.sent || viaDiscord.sent);
+  let off = viaDiscord?.skipped === true;
+  if (!off) { try { off = switchedOff() === true; } catch { off = false; } }
+  let viaDevices = null;
+  if (off) {
+    try { viaDevices = typeof devices === 'function' ? await devices({ ntfyTitle, priority }) : NO_LEG; } catch { viaDevices = { ...NO_LEG, push: 'failed' }; }
+    if (viaDevices === null || typeof viaDevices !== 'object') viaDevices = NO_LEG;
+  }
+  const sent = Boolean(viaNtfy.sent || viaDiscord.sent || viaDevices?.delivered === true);
   if (sent && logKey !== null) notSent.delete(logKey);
-  return { sent, ntfy: viaNtfy, discord: viaDiscord };
+  return { sent, ntfy: viaNtfy, discord: viaDiscord, ...(viaDevices ? { devices: viaDevices } : {}) };
 }
 
 // sendAlert for a caller that counts an alert as sent unless its send throws (the tunnel,
@@ -344,7 +397,7 @@ export const entryAlert = ({ topic, send = sendAlert, logError = console.error, 
 // ntfy with no topic is a normal state (getTopic), so that one is not logged.
 export async function sendAckPepper(notice, { discord = publishDiscord, logError = console.error } = {}) {
   const result = await discord({ title: 'JarvisOS', message: notice.message });
-  if (!result.sent) logError(`ack: the #pepper notice was not sent (${result.reason ?? 'unknown'})`);
+  if (!result.sent) logError(`ack: the #pepper notice was not sent (${result.skipped === true ? 'Discord is switched off; it is kept in the feed' : result.reason ?? 'unknown'})`);
   return result;
 }
 

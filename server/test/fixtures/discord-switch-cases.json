@@ -1,0 +1,17 @@
+{
+  "about": "The Discord switch's read rule (Retire Discord Phase 1, Ultron's 12-15 M6): one table for the Control Room (server/lib/discord-switch.mjs, test/discord-switch.test.mjs) and the lead's discord-post. Each case makes `make` at the switch's path in a fresh folder, reads it, and expects `on` and `why`. `why` is the reader's own word: file, missing, link, folder, fifo, not-a-file, not-mine, or the lstat error's code. Makes: nothing; file (a regular file with text, this user's); empty-file; link-to-file and link-to-folder (a symbolic link to one beside it); dangling-link; folder; fifo; socket (a Unix socket bound there); file-of-another-user (a regular file, read as if this process ran as uid + 1); under-a-file (the switch's parent is a regular file); in-unreadable-folder (the parent folder is mode 000; skipped where the reader can still search it, as root can).",
+  "cases": [
+    { "make": "nothing", "on": false, "why": "missing" },
+    { "make": "file", "on": true, "why": "file" },
+    { "make": "empty-file", "on": true, "why": "file" },
+    { "make": "link-to-file", "on": false, "why": "link" },
+    { "make": "link-to-folder", "on": false, "why": "link" },
+    { "make": "dangling-link", "on": false, "why": "link" },
+    { "make": "folder", "on": false, "why": "folder" },
+    { "make": "fifo", "on": false, "why": "fifo" },
+    { "make": "socket", "on": false, "why": "not-a-file" },
+    { "make": "file-of-another-user", "on": false, "why": "not-mine" },
+    { "make": "under-a-file", "on": false, "why": "ENOTDIR" },
+    { "make": "in-unreadable-folder", "on": false, "why": "EACCES" }
+  ]
+}
