@@ -145,8 +145,28 @@ export const BOARD_REASONS = Object.freeze({ none: 'with no token', wrong: 'with
 export const BOARD_GAP_MS = HOUR;
 export const BOARD_DAILY = 6;
 const BOARD_LEDGERS = new Set(Object.values(BOARD_EVENTS));
+// The Discord switch (lib/discord-switch-watch.mjs; board bd50bcd2, Retire Discord Phase
+// 1, Ultron's 12-15 M7): an in-process source. Each flip the watch sees (either way, and
+// a start that finds it on with no record) is one `discord-switch` event; feed lines
+// that disagree with the switch's read are one `discord-feed-disagrees`. Fixed words
+// with a time and a whole number, never a path or a post's text. Each name is told at
+// once, at most DISCORD_HOURLY an hour and DISCORD_DAILY a day, counted under its own
+// name; past that the newest is held (one in memory per name, a later one taking its
+// place) and told at a later pass, so the lead always hears where the switch stands now.
+export const DISCORD_SOURCE = 'discord';
+export const DISCORD_EVENTS = Object.freeze({
+  on: 'discord-switch',
+  off: 'discord-switch',
+  'start-on': 'discord-switch',
+  'disagree-posting': 'discord-feed-disagrees',
+  'disagree-skipping': 'discord-feed-disagrees'
+});
+export const DISCORD_HOURLY = 6;
+export const DISCORD_DAILY = 24;
+const DISCORD_LEDGERS = new Set(Object.values(DISCORD_EVENTS));
 const reservedSource = name => Object.hasOwn(ALERT_SOURCES, name) || name === PRESENCE_SOURCE || name.startsWith(`${PROACTIVE_SOURCE}-`)
   || name === BOARD_SOURCE || name.startsWith(`${BOARD_SOURCE}-`)
+  || name === DISCORD_SOURCE || name.startsWith(`${DISCORD_SOURCE}-`)
   // Run B's (lib/bundle-text.mjs): `bundle-due` is made in this process only, by the one
   // caller server.mjs hands the maker to (takeBundleDue, below).
   || name === BUNDLE_SOURCE || name.startsWith(`${BUNDLE_SOURCE}-`);
@@ -266,6 +286,34 @@ export function boardText(what, { n = 1, since = null, reasons = {}, more = fals
 // The typed fields of a board size alert (lib/alerts.mjs): its step, whole percent, and
 // the save body and limit in KB, each a whole number in range; null for anything else.
 const wholeIn = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
+// The Discord switch's fields as an event may carry them: `since` (when this server first
+// saw the switch in its state, ms) always; `n` (how many feed posts disagree, a whole
+// number of at least 1) for the two disagree kinds only. Null for anything else.
+export function checkDiscord(what, fields) {
+  if (!Object.hasOwn(DISCORD_EVENTS, what) || !isObject(fields) || !Number.isFinite(fields.since)) return null;
+  const disagree = DISCORD_EVENTS[what] === DISCORD_EVENTS['disagree-posting'];
+  if (!disagree) return { since: fields.since };
+  if (!Number.isInteger(fields.n) || fields.n < 1) return null;
+  return { since: fields.since, n: Math.min(fields.n, COUNT_MAX) };
+}
+
+// The words of a Discord switch event: facts in fixed words, not an instruction (an
+// event is data to the lead). `changes` counts the flips folded into one held event,
+// the first of them at `firstAt`. Null for anything checkDiscord refuses.
+export function discordText(what, fields, { changes = 1, firstAt = null } = {}) {
+  const f = checkDiscord(what, fields);
+  if (f === null) return null;
+  const t = clockTime(f.since);
+  const posts = n => `${n} feed post${n === 1 ? '' : 's'}`;
+  if (what === 'disagree-posting') return `Discord switch: Discord reads switched off since ${t} (the discord-feeds-off file), but ${posts(f.n)} since then went to Discord all the same; the poster may not be reading the switch. The JarvisOS log has the line.`;
+  if (what === 'disagree-skipping') return `Discord switch: Discord reads on since ${t} (no discord-feeds-off file), but ${posts(f.n)} since then were kept from Discord as if it were switched off. The JarvisOS log has the line.`;
+  const folded = Number.isInteger(changes) && changes > 1 && Number.isFinite(firstAt)
+    ? ` It changed ${changes} times since ${clockTime(firstAt)}; this is where it stands now.` : '';
+  if (what === 'on') return `Discord switch: Discord is switched off (the discord-feeds-off file is in the JarvisOS state folder), first seen by the JarvisOS server at ${t}. Posts stay in the Feed tab, and the server's alerts go to the paired devices.${folded}`;
+  if (what === 'off') return `Discord switch: Discord is switched back on (the discord-feeds-off file is gone), first seen by the JarvisOS server at ${t}. Posts and alerts go to Discord again.${folded}`;
+  return `Discord switch: the JarvisOS server started at ${t} with Discord switched off (the discord-feeds-off file is in the JarvisOS state folder) and no record of when that began. Posts stay in the Feed tab.${folded}`;
+}
+
 export function boardSizeFields(a) {
   if (!wholeIn(a?.step, 1, 100) || !wholeIn(a?.pct, 0, 1000) || !wholeIn(a?.kb, 0, 1e7) || !wholeIn(a?.capKb, 1, 1e7)) return null;
   return { step: a.step, pct: a.pct, kb: a.kb, capKb: a.capKb, guard: a.guard === true };
@@ -327,7 +375,7 @@ export function readEventsConfig(config) {
   if (!isObject(raw)) { problems.push('events is not an object'); return out; }
   if (raw.sources !== undefined && !isObject(raw.sources)) problems.push('events.sources is not an object');
   for (const [name, s] of Object.entries(isObject(raw.sources) ? raw.sources : {})) {
-    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything or presence)`); continue; }
+    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, discord, discord-anything or presence)`); continue; }
     const title = safeName(s?.title);
     if (!title) { problems.push(`events.sources.${name}: title must be a plain name of at most 60 characters`); continue; }
     out.sources.set(name, { title, failure: s.failure === true });
@@ -428,7 +476,7 @@ export function createEvents({
     const own = source === PROACTIVE_SOURCE;
     // The idle wake-ups, the partial-read heads-ups (every `proactive-` name) and the
     // board's are counted under names of their own.
-    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && (e.source === PROACTIVE_SOURCE) === own).length;
+    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -608,6 +656,17 @@ export function createEvents({
       }
       try { await boardFlush(what, at); } catch (err) { log(`events: a board event failed (${err?.code ?? err?.name ?? 'error'})`); }
     }
+    // The Discord switch's held ones (below), likewise.
+    for (const name of [...discordHeld.keys()]) {
+      if (killed()) {
+        const h = discordHeld.get(name);
+        discordHeld.delete(name);
+        ledger.suppressed.n += h.changes;
+        ledger.suppressed.since ??= h.firstAt;
+        continue;
+      }
+      try { await discordFlush(name, at); } catch (err) { log(`events: a discord switch event failed (${err?.code ?? err?.name ?? 'error'})`); }
+    }
     await flushSuppressed();
     return summaries;
   }
@@ -665,6 +724,62 @@ export function createEvents({
         boardHeld.get(what).more = true;
         return { status: 'held' };
       }
+      await save();
+      return { status: 'made' };
+    });
+  }
+
+  // ---- the Discord switch (lib/discord-switch-watch.mjs) ----
+
+  // What waits to be told, in memory only: name -> { what, fields, changes, firstAt }.
+  // One a name: a later one takes its place (the switch's newest state, the newest
+  // count), and a switch event remembers how many flips it stands for.
+  const discordHeld = new Map();
+  const discordHold = (what, fields) => {
+    const name = DISCORD_EVENTS[what];
+    const h = discordHeld.get(name);
+    discordHeld.set(name, { what, fields, changes: (h?.changes ?? 0) + 1, firstAt: h?.firstAt ?? fields.since });
+    return name;
+  };
+  // One event for what waits under `name`, when fewer than DISCORD_HOURLY of its name
+  // were made in the last hour and fewer than DISCORD_DAILY in the last day.
+  async function discordFlush(name, at) {
+    const h = discordHeld.get(name);
+    if (!h) return false;
+    trimMade(at);
+    const made = ledger.made.filter(e => e.source === name);
+    if (made.length >= DISCORD_DAILY || made.filter(e => at - e.at < HOUR).length >= DISCORD_HOURLY) return false;
+    discordHeld.delete(name);
+    try {
+      await append({ source: DISCORD_SOURCE, type: name, text: discordText(h.what, h.fields, h), items: [{ source: DISCORD_SOURCE, failure: false, since: h.fields.since }], countAs: name });
+    } catch (err) {
+      // Not told: it waits again for the next pass. Every caller is on the serial queue,
+      // so no newer one can have come meanwhile.
+      discordHeld.set(name, h);
+      throw err;
+    }
+    return true;
+  }
+
+  // One thing the Discord switch's watch has to tell (DISCORD_EVENTS), with its fields
+  // (checkDiscord). No alert key, so only the 2-hour life is checked at delivery. Told at
+  // any hour: the lead is told, not the owner's phone. `made` when its event went out
+  // now; `held` when its name's caps are reached, or the store refused it (logged), and
+  // it waits for a later pass; `off` while the kill switch is on, counted as suppressed
+  // at the next pass; `refused` for a name or fields that are not one of these.
+  function discord(what, fields) {
+    return serial(async () => {
+      const checked = checkDiscord(what, fields);
+      if (checked === null) return { status: 'refused' };
+      const at = clock();
+      const name = discordHold(what, checked);
+      if (killed()) return { status: 'off' };
+      let made;
+      try { made = await discordFlush(name, at); } catch (err) {
+        log(`events: a discord switch event failed (${err?.code ?? err?.name ?? 'error'}); it is tried again at the next pass`);
+        return { status: 'held' };
+      }
+      if (!made) return { status: 'held' };
       await save();
       return { status: 'made' };
     });
@@ -913,7 +1028,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, deliverable, takeTriage, killed, takeBundleDue,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, deliverable, takeTriage, killed, takeBundleDue,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

@@ -446,11 +446,29 @@ export function createIngestHandler(deps) {
 // ('none', 'wrong' or 'broken') and nothing of the request (server.mjs makes a
 // rate-limited Control Room event of them); it is not awaited, and a failure is logged
 // once until it works again.
+// `discordSwitch()` is the Discord switch's watch's view (lib/discord-switch-watch.mjs):
+// `discordSwitch` in /api/dashboard, `{ on, since }` and nothing else (whether Discord is
+// switched off, and since when this server has seen it so), for the page's banner. Null,
+// a view that isn't that shape, or one that throws (logged once until it works) leaves
+// the key out, and the page shows no banner.
 // `onIngestRefusal({ route, proxied })` hears each ingest post this port refused (the
 // route, and whether a proxy header came with it; nothing of the request else): server.mjs
 // turns it into one alert a day (lib/ingest-refusal-alert.mjs). Same contract as
 // `onBoardRefusal`: not awaited, a failure logged once until it works again.
-export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, clock = () => Date.now(), setTimer = undefined }) {
+export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, discordSwitch = null, clock = () => Date.now(), setTimer = undefined }) {
+  let switchFailed = false;
+  const discordSwitchView = () => {
+    if (typeof discordSwitch !== 'function') return null;
+    try {
+      const v = discordSwitch();
+      switchFailed = false;
+      return v !== null && typeof v === 'object' && typeof v.on === 'boolean' && Number.isFinite(v.since) ? { on: v.on, since: v.since } : null;
+    } catch (err) {
+      if (!switchFailed) log(`discord switch: the page's view failed (${err?.code ?? err?.name ?? 'error'}); the dashboard goes on without it`);
+      switchFailed = true;
+      return null;
+    }
+  };
   const emptyLoops = (status, why) => ({ status, why, open: [], quiet: [], held: [], recent: [], weeks: [], generatedAt: Date.now() });
   // A view that throws must not take /api/dashboard down with it (Ultron's L5, 11-13): the
   // panel says the view failed, and the log says so once until it works again.
@@ -668,6 +686,8 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
         payload.loops = loopsView();
         const waits = approvalWaitsView(now);
         if (waits !== null) payload.approvalWaits = waits;
+        const sw = discordSwitchView();
+        if (sw !== null) payload.discordSwitch = sw;
         payload.serverTime = now;
         return json(res, 200, payload);
       }

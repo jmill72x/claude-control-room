@@ -260,6 +260,13 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 .o-recover-result-label { font-size: 17px; font-weight: 700; }
 .o-recover-result-ok .o-recover-result-label { color: var(--c-ok); }
 .o-recover-result-bad .o-recover-result-label { color: var(--c-bad); }
+/* "Discord is off since …" (DiscordBanner.jsx, board bd50bcd2): a quiet band under the
+   strip on the Overview and the Feed tab, in paper tokens only (dark below, with .o-recover). */
+.o-discord-off { background: var(--chip-soft); color: var(--ink); border-bottom: 1px solid var(--rule-strong); }
+.o-discord-off-inner { padding-top: 10px; padding-bottom: 10px; }
+.o-discord-off-text { margin: 0; font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; }
+.o-discord-off-text strong { color: var(--heading); }
+.o-discord-off-text a { color: var(--heading); text-decoration: underline; }
 .o-health-runbook { margin: 0; padding-top: 4px; border-top: 1px solid rgba(248, 247, 243, 0.08); font-size: 13px; color: var(--night-sub); }
 .o-ack-save { background: #FFFFFF; border-color: #FFFFFF; color: var(--accent-ink); }
 .o-ack-form {
@@ -832,7 +839,7 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 @media (prefers-color-scheme: dark) {
   .o-duo { --o-tone: var(--o-night); }
   body { background: var(--c-bg); }
-  .o-main, .o-recover {
+  .o-main, .o-recover, .o-discord-off {
     color-scheme: dark;
     --card: var(--c-theirs);
     --lane: var(--c-card);

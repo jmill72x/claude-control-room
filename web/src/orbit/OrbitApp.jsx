@@ -17,6 +17,7 @@ import { useBoardFilters } from './useBoardFilters.js';
 import { ChatTab } from './Chat.jsx';
 import { useChat } from './useChat.js';
 import { FeedTab } from './Feed.jsx';
+import { DiscordBanner } from './DiscordBanner.jsx';
 import { useFeed } from './useFeed.js';
 import { useHeadsUp } from './useHeadsUp.js';
 import { useUnseen } from './useUnseen.js';
@@ -176,6 +177,7 @@ export function OrbitApp() {
 
       <AlertStrip alerts={alerts} now={now} onChanged={refresh} services={services} leadName={lead?.name ?? null} />
       <RecoverCard now={now} />
+      {(isOverview || isFeed) && <DiscordBanner sw={payload?.discordSwitch ?? null} now={now} onFeed={isFeed} />}
 
       {isChat && <ChatTab chat={chat} now={now} lead={lead} />}
       {isFeed && <FeedTab feed={feed} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter} />}

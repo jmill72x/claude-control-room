@@ -3855,6 +3855,10 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   source `board`, types `board-token-changed`, `board-token-off` and
   `board-write-refused`, each at most once an hour and 6 a day, counted toward nobody
   else's caps and told at any hour (see "The board's write token").
+- **The Discord switch is a fifth kind** (2026-12-18; board bd50bcd2): source `discord`,
+  types `discord-switch` (each change) and `discord-feed-disagrees` (feed lines that
+  went the other way), each at most 6 an hour and 24 a day, the newest held past that,
+  counted toward nobody else's caps and told at any hour (see "The Discord switch").
 - **Presence is a second kind** (2026-11-12): a paired Shortcut's `arrived-home` report
   (see "Shortcut keys") is an event of source `presence`, made at once at any hour, with
   the same caps, staleness rule and kill switch.
@@ -6340,11 +6344,40 @@ feed log (the Feed tab) and sends nothing to Discord.
   finds the switch on with no record. One not told is tried again at most every 15
   minutes until it goes. The start line says `discord: the switch (discord-feeds-off)
   reads off: …` or `… on: …`.
-- **Not built yet** (NEXT §131): the event to the lead, the Feed tab's banner ("Discord
-  leg off since …") and unread mark, the feed lines' own `discord` field (folded outcome
-  lines, the worst of conflicts, pending as unknown after about 7 minutes) and the check
-  that it agrees with this read, and the brief's line. The lead's poster, routines and
-  pin land after this; the switch is not to be made before all three are live.
+- **The lead's event** (board bd50bcd2; `lib/events.mjs`, `discord`): each change the
+  watch tells (either way, a change while the server was down, a start with it on and no
+  record) is also one event to the lead, source `discord`, type `discord-switch`, data
+  only, in fixed words with the time this server first saw it (`Discord switch: Discord
+  is switched off (…), first seen by the JarvisOS server at 14:05. …`). Told at any
+  hour, at most six an hour and 24 a day, counted toward nobody else's caps; past that
+  the newest is held and told at a later pass, saying how many changes it stands for.
+  The events kill switch holds it like any event. With the chat off there are no events,
+  and the log says so once. No socket source may be named `discord` or `discord-…`.
+- **The feed check** (Ultron's 12-15 M7; `feedDisagrees` in the watch): each minute's
+  pass with no change reads the Feed (the Feed tab's own reader, `lib/feed.mjs`, so the
+  same cache) and counts the posts stamped more than 2 minutes after the switch's
+  first-seen time that went the other way: sent toward Discord (`pending`, `ok`,
+  `partial` or `failed`) while it reads on, or `skipped` while it reads off. `unknown`
+  and a post with no state say nothing. A disagreement is one log line a switch spell
+  (`discord switch: it reads on (Discord switched off) since …, but N feed posts since
+  then went to Discord all the same; …`) and one event, type `discord-feed-disagrees`,
+  with the count, for posts newer than the last told, at most one in 6 hours. The newest
+  told post's time is kept in the record as `feedToldUpTo`, so a restart does not tell
+  the same posts again; a change of the switch starts afresh.
+- **The banner** (`web/src/orbit/DiscordBanner.jsx`, `discordBanner` in
+  `web/src/lib/orbit/feed.js`): `/api/dashboard` carries the watch's view as
+  `discordSwitch: { on, since }` (only those two; left out before the watch's first read).
+  While it reads on, a band under the alert strip on the Overview and the Feed tab says
+  `Discord is off since 2:05 PM; feeds go to the Feed tab.` ("yesterday 2:05 PM", or
+  "Tue 12-15, 2:05 PM" further back), with the link off the Feed tab. Paper tokens only,
+  dark with `.o-recover`'s values. An older server sends no key, and the page shows no
+  band.
+- **Not built yet:** the Feed tab's unread mark, L9's collapse of retry duplicates, and
+  the brief's line (the lead's routine). The released channel names only the event types
+  it lists, so until a channel release adds `discord-switch` and
+  `discord-feed-disagrees`, the lead sees these as `event="unknown"` with the words
+  intact. The lead's poster, routines and pin land after this; the switch is not to be
+  made before all three are live.
 
 ### Limit warnings: a push before a limit runs out (2026-11-17)
 

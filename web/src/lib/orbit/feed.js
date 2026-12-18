@@ -99,6 +99,25 @@ export function cutWords(post) {
   return mark === null || mark.tone === 'ok' ? 'Cut short in the feed log; the full text is in Discord.' : 'Cut short in the feed log.';
 }
 
+// The banner while Discord is switched off (board bd50bcd2): /api/dashboard's
+// `discordSwitch`, `{ on, since }`, where `since` is when the server first saw the
+// switch on (never the file's own time). Null unless it reads plainly on with a time:
+// an older server sends no key, and anything odd shows no banner rather than a wrong one.
+// The time: "2:05 PM" today, "yesterday 2:05 PM", else "Mon 12-15, 2:05 PM".
+export function discordOffSince(since, now) {
+  const day = dayLabel(since, now);
+  if (day === '') return null;
+  if (day === 'Today') return clock(since);
+  if (day === 'Yesterday') return `yesterday ${clock(since)}`;
+  return `${day}, ${clock(since)}`;
+}
+export function discordBanner(sw, now) {
+  if (sw === null || typeof sw !== 'object' || sw.on !== true || !Number.isFinite(sw.since)) return null;
+  const when = discordOffSince(sw.since, now);
+  if (when === null) return null;
+  return { lead: `Discord is off since ${when}`, rest: 'feeds go to the Feed tab' };
+}
+
 // Under the list when the server left older posts out to keep the answer small.
 export const droppedWords = n => (Number.isInteger(n) && n > 0 ? `${n} older post${n === 1 ? '' : 's'} left out to keep this page light.` : null);
 

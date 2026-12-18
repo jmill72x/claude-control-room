@@ -625,6 +625,10 @@ let alertCopyPush = null;
 const discordFeedsOff = discordSwitch(DISCORD_SWITCH_PATH);
 setAlertDeviceLeg({ devices: createAlertDeviceLeg({ push: () => alertCopyPush }), switchedOff: discordFeedsOff });
 console.log(`discord: the switch (${DISCORD_SWITCH_NAME}) reads ${discordFeedsOff() ? 'on: Discord is switched off, and alerts go to the paired devices in its place' : 'off: alerts post to Discord'}`);
+// The switch as the watch (below) last saw it, `{ on, since }`, for /api/dashboard's
+// `discordSwitch` (the page's "Discord is off since …" banner; board bd50bcd2): null
+// until the watch has made its start's read.
+let discordSwitchView = () => null;
 // The board write token's removal to the paired devices (lib/chat-push.mjs, boardTokenOff):
 // set once the chat's push is made (below), and handed to boardOffPush after the chat's block.
 let boardOffDevices = null;
@@ -753,7 +757,9 @@ const api = createHandler({
   // GET /api/loops and the dashboard's `loops` (lib/heal-runner.mjs and lib/heal-missed.mjs, view).
   loops: () => withLoopParts(heal.view(), [missed.view(), restartLoop.view()]),
   // GET /api/todos/archive says the archive's setting (null: off).
-  archiveDays: archiveSettings.days
+  archiveDays: archiveSettings.days,
+  // `discordSwitch` in /api/dashboard: the Discord switch's watch's view (below).
+  discordSwitch: () => discordSwitchView()
 });
 
 // The chat (jarvis-os-chat-spec.md): on only when config has a `chat` block with the
@@ -1233,8 +1239,11 @@ if (speech === null) {
 // a paired device may read it (the chat's rule), so with the chat off nobody can.
 const feedSettings = readFeedConfig(config);
 for (const problem of feedSettings.problems) console.error(`config: ${problem}`);
+// The same reader serves the Discord switch's feed check (below), so the two share its
+// file cache and its 5 s spacing.
+const feedReader = createFeedReader({ dir: feedSettings.dir, agents: roster.agents.map(a => a.key), lead: roster.agents[0]?.key ?? null });
 const feedRoutes = createFeedRoutes({
-  feed: createFeedReader({ dir: feedSettings.dir, agents: roster.agents.map(a => a.key), lead: roster.agents[0]?.key ?? null }),
+  feed: feedReader,
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
@@ -1248,12 +1257,19 @@ setInterval(() => { boardOffPush.pass().catch(() => {}); }, 60 * 1000).unref();
 // M7): started now that the chat's push is set up (or off), so a change told at start can
 // reach the devices. Each change is told through sendAlertOrThrow (ntfy, the Discord feed,
 // and the devices while the switch is on); the record is data/discord-switch.json.
+// Since board bd50bcd2 each change is also one event to the lead (lib/events.mjs,
+// `discord`, the only call of the events module the watch gets; none with the chat off),
+// each pass checks the Feed's lines against the read (feedDisagrees), and the watch's
+// view is the dashboard's `discordSwitch`.
 // Guarded by a source test (test/discord-switch-watch.test.mjs).
 const switchWatch = createSwitchWatch({
   read: discordFeedsOff.read,
   store: createSentStore(join(HERE, 'data', SWITCH_STATE_FILE)),
-  alert: async kind => { await sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: SWITCH_WORDS[kind], ntfyTitle: kind === 'off' ? NTFY.discordOn : NTFY.discordOff, priority: 'high', logKey: 'discord-switch' }); return true; }
+  alert: async kind => { await sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message: SWITCH_WORDS[kind], ntfyTitle: kind === 'off' ? NTFY.discordOn : NTFY.discordOff, priority: 'high', logKey: 'discord-switch' }); return true; },
+  event: (kind, fields) => (events ? events.discord(kind, fields) : { status: 'the events are off with the chat' }),
+  feed: feedReader
 });
+discordSwitchView = () => switchWatch.view();
 switchWatch.start()
   .catch(err => console.error(`discord switch: the watch's start failed (${err?.code ?? err?.name ?? 'error'})`))
   .finally(() => { setInterval(() => { switchWatch.pass().catch(() => {}); }, SWITCH_WATCH_MS).unref(); });
