@@ -17,7 +17,8 @@
 // ask made before the mark is over either way.
 //
 // What the page gets is read-only, and of each run it says no more than the Latest runs
-// panel does: the agent's type, the brief's one-line description (never the prompt), when
+// panel does: the agent's type and its kind (a build, a review or other; kindOf, below),
+// the brief's one-line description (never the prompt), when
 // the run started and last wrote, its model family, its new tokens, and the name of
 // the session that started it. No path, session id or prompt text. Which runs is wider
 // than Latest runs (board 5057beb8, Ultron's 11-13 L3; kept as built): that panel lists
@@ -104,8 +105,23 @@ function lastOf(records, t, until) {
 // its SHA-256), which the lead recomputes to find a run: never change it.
 const idOf = pathId;
 
+// What a live run is, for the idle wake-up's count (board 1defcada; lib/proactive.mjs,
+// idleCheck): `build`, a subagent run of a roster agent that is neither the lead nor one of
+// the roster's `reviewers` (lib/roster.mjs); `review`, a run of one of the reviewers, a
+// subagent or a `--agent` run; `other`, anything else: a helper not on the roster (Explore,
+// Plan, general-purpose, web-fetch and the like, read-only research), a run of the lead's
+// own type, and a `--agent` run of a non-reviewer (a routine's, not a build started on the
+// board). The lead starts builds as subagents of the roster's agents, so only those count.
+export const RUN_KINDS = Object.freeze(['build', 'review', 'other']);
+function kindOf({ agent, direct }, lead, reviewers) {
+  if (agent !== null && reviewers.has(agent.key)) return 'review';
+  if (direct || agent === null || agent === lead) return 'other';
+  return 'build';
+}
+
 export function buildLiveAgents({ transcripts, sessionNames, closedSessions = null, roster, now = Date.now() }) {
   const agents = Array.isArray(roster?.agents) ? roster.agents : [];
+  const reviewers = new Set(Array.isArray(roster?.reviewers) ? roster.reviewers : []);
   const byWord = new Map();
   for (const a of agents) {
     byWord.set(fold(a.key), a);
@@ -147,12 +163,12 @@ export function buildLiveAgents({ transcripts, sessionNames, closedSessions = nu
       const agent = rosterAgent(t.meta.agentType);
       const inLead = isLeadName(sessionNames?.get?.(t.sessionId));
       const stoppable = agent !== null && agent !== lead && t.meta.requestShape === 'background' && inLead;
-      row = { agent: agent?.key ?? null, type: label(t.meta.agentType), direct: false, task: taskLine(t.meta.description), session: sessionOf(t.sessionId), stoppable };
+      row = { agent: agent?.key ?? null, type: label(t.meta.agentType), kind: kindOf({ agent, direct: false }, lead, reviewers), direct: false, task: taskLine(t.meta.description), session: sessionOf(t.sessionId), stoppable };
       ours = inLead || agent !== null;
     } else {
       const agent = typeof t.agentSetting === 'string' ? agents.find(a => a.key === t.agentSetting) : null;
       if (!agent) continue;
-      row = { agent: agent.key, type: agent.key, direct: true, task: null, session: null, stoppable: false };
+      row = { agent: agent.key, type: agent.key, kind: kindOf({ agent, direct: true }, lead, reviewers), direct: true, task: null, session: null, stoppable: false };
       ours = true;
     }
 

@@ -208,11 +208,15 @@ export function proactiveText(hits, { now = Date.now() } = {}) {
 // ---- the idle wake-up (docs/design/2026-11-19-dynamic-projection-idle-wake.md) ----
 
 const MIN_MS = 60e3;
-// Its numbers: constants, like RULES. A wake-up goes when no agent run is live, the
+// Its numbers: constants, like RULES. A wake-up goes when fewer than `builds` build runs
+// are live (board 1defcada, Jeff 12-17: two builds at all times while the gates pass; a
+// review or a research helper is no build, lib/live-agents.mjs, kindOf), the
 // session limit is under `sessionPct`, the all-models weekly limit is under `weekPct`
 // now, the board holds an open item with no ask, and all of that has held for
 // `settleMs`. A model's own weekly limit holds nothing (Jeff, 2026-12-03): at `weekPct`
 // or over it is said in the wake-up, so the lead starts runs on another model.
+// Before 12-17 only "no agent run live at all" woke the lead, so hours went by with one
+// review running and no build, and no wake-up came.
 // Whatever the lead's own session is doing (board 638d21d2, 11-20): a lead busy talking
 // still gets the cue to start the next run.
 //
@@ -226,6 +230,7 @@ const MIN_MS = 60e3;
 // come once the board is idle again), `everyMs` after one no run followed, the wait
 // doubling after each further one up to `backoffMax` times `everyMs`.
 export const IDLE = Object.freeze({
+  builds: 2,
   sessionPct: RULES.sessionPct,
   weekPct: WEEKLY_STEPS[0],
   settleMs: 5 * MIN_MS,
@@ -244,7 +249,10 @@ const MODEL_PCT_MAX = 1000;
 // lane, the `session` percent, the all-models weekly percent `week` (a wake-up always
 // has one: with no all-models weekly limit read there is none; Ultron's L1, 11-19; said
 // rounded, so up to the step itself),
-// and `unanswered`, the wake-ups made since a run was last seen. No id, no word from
+// `unanswered`, the wake-ups made since a run was last seen, and the live runs by kind
+// (board 1defcada): `builds` (under IDLE.builds, or there is no wake-up), `reviews` and
+// `others` (lib/live-agents.mjs, kindOf; a run whose kind can't be told, one with no meta
+// file, is an other). No id, no word from
 // the board. Two more when the back-off started again since the last wake-up (board
 // e10a01ed), each kept only when it passes and left out otherwise (the wake-up still
 // goes): `ownerAt`, the time of the owner's last chat message since then, and `moved`,
@@ -252,7 +260,8 @@ const MODEL_PCT_MAX = 1000;
 // lead's waits on an approval card (board e7427be1; lib/approval-wait.mjs): `waitWho`,
 // the session's roster name, `waitRun` the subagent's, `waitTool` a fixed tool label and
 // `waitMin` the whole minutes it has waited; the card is kept with the first and the
-// last, and a run or a tool that fails its check is left out, and then the wake-up says the card, not "no agent run is live".
+// last, and a run or a tool that fails its check is left out; the wake-up then says the
+// card after the build count.
 // And `models` (Jeff, 12-03), the models whose own weekly limit is at
 // IDLE.weekPct or over: `[{ name, pct }]`, the name ruleFor's (`week (Fable)`), the
 // percent whole. Each is kept only when it passes, the first IDLE_MODELS_MAX of them,
@@ -262,7 +271,8 @@ export function checkIdle(f) {
   for (const k of ['p0', 'p1', 'doing']) if (!whole(f[k], 0, f.workable)) return null;
   if (!whole(f.session, 0, IDLE.sessionPct - 1) || !whole(f.unanswered, 0, 100000)) return null;
   if (!whole(f.week, 0, IDLE.weekPct)) return null;
-  const out = { workable: f.workable, p0: f.p0, p1: f.p1, doing: f.doing, session: f.session, week: f.week, unanswered: f.unanswered };
+  if (!whole(f.builds, 0, IDLE.builds - 1) || !whole(f.reviews, 0, 100000) || !whole(f.others, 0, 100000)) return null;
+  const out = { workable: f.workable, p0: f.p0, p1: f.p1, doing: f.doing, session: f.session, week: f.week, unanswered: f.unanswered, builds: f.builds, reviews: f.reviews, others: f.others };
   if (time(f.ownerAt) !== null) out.ownerAt = f.ownerAt;
   if (whole(f.moved, 1, 1000)) out.moved = f.moved;
   const isName = v => typeof v === 'string' && SAFE_NAME.test(v);
@@ -325,12 +335,17 @@ function modelWords(f) {
   return ` ${f.models.map(m => `${who(m)} weekly at ${m.pct}%`).join(', ')}: runs on other models only.`;
 }
 
-// The wake-up's first sentence: idle, or the card a subagent of the lead's waits on.
+// The wake-up's first sentence (board 1defcada): how many build runs are live, under
+// IDLE.builds, with the reviews and other runs beside them ("Builds below 2: 0 build runs
+// live (1 review)."); then, when a subagent of the lead's waits on an approval card, that
+// card.
 function waitLead(f) {
-  if (f.waitWho === undefined) return 'Idle: no agent run is live.';
+  const beside = [f.reviews > 0 ? plural(f.reviews, 'review') : null, f.others > 0 ? plural(f.others, 'other run') : null].filter(Boolean).join(', ');
+  const builds = `Builds below ${IDLE.builds}: ${plural(f.builds, 'build run')} live${beside ? ` (${beside})` : ''}.`;
+  if (f.waitWho === undefined) return builds;
   const subject = f.waitRun ?? f.waitWho;
   const where = f.waitRun !== undefined ? ` in ${f.waitWho}'s session` : '';
-  return `Waiting on an approval card: ${subject}'s card${f.waitTool !== undefined ? ` (${f.waitTool})` : ''}${where} has waited ${plural(f.waitMin, 'minute')} unanswered, and no other agent run is live.`;
+  return `${builds} Waiting on an approval card: ${subject}'s card${f.waitTool !== undefined ? ` (${f.waitTool})` : ''}${where} has waited ${plural(f.waitMin, 'minute')} unanswered.`;
 }
 
 // What started the back-off again, as the wake-up says it: " Since the last wake-up: the

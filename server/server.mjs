@@ -1267,7 +1267,7 @@ const proactiveRoutes = createProactiveRoutes({
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
-const proactiveStarted = proactiveStart({ settings: proactiveSettings, events: Boolean(events), devices: Boolean(chatDevicesForFeed), killFile: proactiveOff() });
+const proactiveStarted = proactiveStart({ settings: proactiveSettings, events: Boolean(events), devices: Boolean(chatDevicesForFeed), killFile: proactiveOff(), reviewers: roster.reviewers });
 if (proactiveStarted.run) {
   const stale = await proactiveStore.sweep();
   if (stale > 0) console.log(`proactive: removed ${stale} temp file${stale === 1 ? '' : 's'} an interrupted write left`);

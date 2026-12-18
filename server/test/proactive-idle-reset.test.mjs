@@ -29,7 +29,9 @@ const BOARD = [item(1), item(2)];
 const LIMITS = [{ label: 'Current session', pct: 12, resetsAt: null }, { label: 'Weekly · all models', pct: 40, resetsAt: null }];
 // A run of the lead's own session (board 6221fa3c: only those answer a wake-up).
 const LEAD = 'Invented Lead';
-const leadRun = start => ({ id: 'aaaa', agent: 'forge', direct: false, session: LEAD, start });
+const leadRun = start => ({ id: 'aaaa', agent: 'forge', kind: 'build', direct: false, session: LEAD, start });
+// Two of the lead's builds: enough to hold the wake-up (IDLE.builds; board 1defcada).
+const leadRuns = start => [leadRun(start), { ...leadRun(start), id: 'bbbb' }];
 const sessions = (runs = []) => ({ status: 'ok', data: { liveAgents: { runs, more: 0, unplaced: 0 }, unavailableRoots: [], unreadablePaths: [], unreadableRecent: 0 } });
 const oid = n => String(n).repeat(40).slice(0, 40);
 const status = (branch, commit) => `# branch.oid ${commit}\n# branch.head ${branch}\n# branch.upstream origin/${branch}\n# branch.ab +0 -0\n`;
@@ -181,7 +183,7 @@ test('a run that follows the message ends the reset unsaid; the next wake-up is 
   await say(s);
   await s.until(wrote + 2 * MIN);
   assert.equal(s.p.state.wake.reset?.at, wrote, 'the 14:25 pass started it');
-  s.world.sessions = sessions([leadRun(wrote + MIN)]);
+  s.world.sessions = sessions(leadRuns(wrote + MIN));
   await s.until(wrote + 20 * MIN);
   assert.equal(s.wakeUps().length, 2, 'nothing while the run is live');
   assert.equal(s.p.state.wake.reset, null);
@@ -304,7 +306,7 @@ test('no move: a repo first seen, a switch to another branch, a detached head, a
 test('a merge while a run is live is not a reset, and counts nothing after the run', async t => {
   const s = await setup(t);
   await s.backedOff();
-  s.world.sessions = sessions([leadRun(SECOND + MIN)]);
+  s.world.sessions = sessions(leadRuns(SECOND + MIN));
   await s.until(SECOND + 10 * MIN);
   s.repos.tools = status('main', oid(9));
   await s.until(SECOND + 15 * MIN); // the pass that sees it, the run still live
@@ -408,8 +410,8 @@ test('createSoonPass: the earliest only, never a past time or one more than 20 m
 });
 
 test('the words: what changed, fixed and counted; a field that fails is left out and the wake-up still goes', () => {
-  const F = { workable: 2, p0: 0, p1: 0, doing: 0, session: 12, week: 40, unanswered: 0 };
-  const base = 'Idle: no agent run is live. 2 open board items have no ask. Session at 12%; weekly (all models) at 40%.';
+  const F = { workable: 2, p0: 0, p1: 0, doing: 0, session: 12, week: 40, unanswered: 0, builds: 0, reviews: 0, others: 0 };
+  const base = 'Builds below 2: 0 build runs live. 2 open board items have no ask. Session at 12%; weekly (all models) at 40%.';
   assert.equal(idleText(F), base);
   const t1 = at(24, 21, 4);
   assert.equal(idleText({ ...F, ownerAt: t1 }), `${base} Since the last wake-up: the owner wrote in the chat (last at ${clockWords(t1)}).`);

@@ -59,7 +59,7 @@ const sessionsPanel = out => ({ status: 'ok', data: { liveAgents: out, unavailab
 const usagePanel = { status: 'ok', data: { limits: [{ label: 'Current session', pct: 12, resetsAt: null }, { label: 'Weekly · all models', pct: 40, resetsAt: null }] } };
 const BOARD = [{ id: 'aa11aa11-0000-4000-8000-000000000001', text: 'Invented item', lane: 'idea', priority: 'P2' }];
 
-test('12-01 replay: the run counts as live while its suite runs in the background, and the 11:06 wake-up holds', () => {
+test('12-01 replay: the run counts as live while its suite runs in the background, and the 11:06 wake-up counts it as a build', () => {
   const lines = fenceRun();
   const cut = T('16:06:09.471'); // the idle wake-up that went out
   const t = asOf(lines, cut);
@@ -68,11 +68,18 @@ test('12-01 replay: the run counts as live while its suite runs in the backgroun
   const out = live(t, cut);
   assert.equal(out.runs.length, 1);
   assert.deepEqual([out.runs[0].agent, out.runs[0].background, out.runs[0].last], ['forge', 1, T('15:57:10.919')]);
-  assert.equal(idleCheck({ sessions: sessionsPanel(out), usage: usagePanel, todos: BOARD, now: cut }).state, 'running');
-  // Without the child it would have been idle, as on 12-01.
+  // One build live is below the two the wake-up wants (board 1defcada, 12-17), so it goes,
+  // counting this run as the one build.
+  const found = idleCheck({ sessions: sessionsPanel(out), usage: usagePanel, todos: BOARD, now: cut });
+  assert.deepEqual([found.state, found.fields.builds], ['idle', 1]);
+  // Two such runs hold it.
+  const two = live(t, cut, { transcripts: [t, { ...t, filePath: '/home/someone/.claude/projects/p/s-lead/subagents/agent-a2.jsonl' }] });
+  assert.equal(idleCheck({ sessions: sessionsPanel(two), usage: usagePanel, todos: BOARD, now: cut }).state, 'running');
+  // Without the child it would have been counted as no build, as on 12-01.
   const without = live({ ...t, background: [] }, cut);
   assert.deepEqual(without.runs, []);
-  assert.equal(idleCheck({ sessions: sessionsPanel(without), usage: usagePanel, todos: BOARD, now: cut }).state, 'idle');
+  const none = idleCheck({ sessions: sessionsPanel(without), usage: usagePanel, todos: BOARD, now: cut });
+  assert.deepEqual([none.state, none.fields.builds], ['idle', 0]);
 });
 
 test('12-01 replay: live through the whole wait, and past the 15-minute window', () => {

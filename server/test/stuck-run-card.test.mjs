@@ -217,12 +217,12 @@ test('board 3af59c93 replayed: the hooks lose the wait in seconds, the card keep
     assert.equal(s.ae.note({ event: 'UserPromptSubmit', sessionId: SID, at: s.clock.t }), 0);
     s.ae.pass({ threads: threads(s.clock.t - 5e3), sessions: [SID], readAt: s.clock.t });
     assert.equal(s.store.permission('ozbmq').state, 'open');
-    // 00:55 the wake-up: the card, not "no agent run is live".
+    // 00:55 the wake-up: the build count, then the card (board 1defcada).
     s.clock.t = T0 + 109 * MIN + 25e3;
     const found = idleCheck({ sessions: sessions(), usage: usage(0), todos: BOARD, now: s.clock.t, approvals: s.waitsNow(s.clock.t) });
     assert.equal(found.state, 'idle');
     const words = idleText({ ...found.fields, unanswered: 0 });
-    assert.match(words, /^Waiting on an approval card: Inventrun's card \(Bash\) in Inventlead's session has waited 109 minutes unanswered, and no other agent run is live\. /);
+    assert.match(words, /^Builds below 2: 0 build runs live\. Waiting on an approval card: Inventrun's card \(Bash\) in Inventlead's session has waited 109 minutes unanswered\. /);
     assert.ok(!words.includes('IGNORE'), 'nothing from the board');
     // The answer watch's file says it too (not own: its alert stays the lead's own).
     assert.deepEqual(fileView(s.waitsNow(s.clock.t), s.clock.t).waits, [{ who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, own: false, card: false }]);

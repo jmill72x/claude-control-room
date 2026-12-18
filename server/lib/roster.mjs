@@ -15,7 +15,8 @@ const text = (v, max) => (typeof v === 'string' && v.trim() !== '' && v.length <
 //   "roster": {
 //     "avatarDir": "/absolute/path/to/a/folder/of/<key>.png",
 //     "agents": [{ "key": "lead", "name": "The Lead" }, …],
-//     "tagOwners": { "Infra": "builder", … }
+//     "tagOwners": { "Infra": "builder", … },
+//     "reviewers": ["reviewer", …]
 //   },
 //   "jobs": { "<launchd label>": { "name": "Morning brief", "owner": "lead" }, … }
 //
@@ -44,6 +45,19 @@ export function readRoster(config) {
     else problems.push(`roster.tagOwners: ${JSON.stringify(tag)} names ${JSON.stringify(key)}, which is not on the roster`);
   }
 
+  // `reviewers`: the keys of the roster's review agents (board 1defcada). A live run of one
+  // is a review, never a build, for the idle wake-up's count (lib/live-agents.mjs, `kind`;
+  // lib/proactive.mjs, idleCheck). A key must be on the roster and not the lead's (the
+  // first agent's); anything else is left out with a reason. Absent: no agent reviews, and
+  // every run of a roster agent but the lead's counts as a build.
+  const reviewers = [];
+  if (raw.reviewers !== undefined && !Array.isArray(raw.reviewers)) problems.push('roster.reviewers is not a list of agent keys');
+  for (const key of Array.isArray(raw.reviewers) ? raw.reviewers : []) {
+    if (typeof key !== 'string' || !seen.has(key)) problems.push(`roster.reviewers: ${JSON.stringify(key)} is not on the roster`);
+    else if (key === agents[0].key) problems.push(`roster.reviewers: ${key} is the lead, whose runs are never counted`);
+    else if (!reviewers.includes(key)) reviewers.push(key);
+  }
+
   // Only an absolute path: a relative one would depend on the directory the
   // service happens to start in.
   let avatarDir = null;
@@ -61,5 +75,5 @@ export function readRoster(config) {
     jobs[label] = owner ? { name, owner } : { name };
   }
 
-  return { agents, tagOwners, avatarDir, jobs, problems };
+  return { agents, tagOwners, reviewers, avatarDir, jobs, problems };
 }

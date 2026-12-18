@@ -29,7 +29,7 @@ import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE, IDLE
 import { REPO_NAME } from './to-push.mjs';
 import { waitWords } from './approval-wait.mjs';
 import { readGate } from './usage-gate.mjs';
-import { sessionsMayHideRun } from './live-agents.mjs';
+import { sessionsMayHideRun, RUN_KINDS } from './live-agents.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const CHECK_EVERY_MS = 5 * MIN;
@@ -144,12 +144,16 @@ function readIdleConfig(raw, problems) {
 // server makes both only with the chat on, so with neither there is nobody to tell and
 // no pass runs, rather than a page nobody can read.
 const hh = h => `${String(h).padStart(2, '0')}:00`;
-export function proactiveStart({ settings, events = false, devices = false, killFile = false }) {
+// `reviewers`: the roster's review agents' keys (lib/roster.mjs), whose runs never count as
+// builds (board 1defcada); the line says them, or that none is set, since with none every
+// roster agent's run but the lead's counts as one, a review too.
+export function proactiveStart({ settings, events = false, devices = false, killFile = false, reviewers = null }) {
   if (!settings?.on) return { run: false, line: `proactive: ${settings?.state ?? 'off'}` };
   if (!events && !devices) return { run: false, line: 'proactive: on in config, but no passes run: the chat is off, so there is no events path and no paired device to read the hits' };
   const where = events ? 'events on' : "events off: hits show only on a paired device's Heads up";
   const kill = killFile ? ' (the kill file is there: no passes)' : '';
-  const idle = !settings.idle?.on ? 'idle wake-up off' : `idle wake-up on (${settings.idle.quietHours ? `not ${hh(QUIET_START_HOUR)}-${hh(QUIET_END_HOUR)}` : 'nights too'})`;
+  const reviews = !Array.isArray(reviewers) ? '' : reviewers.length > 0 ? `, reviews by ${reviewers.join(', ')} are no builds` : ', no roster.reviewers in config: every roster agent\'s run but the lead\'s is a build';
+  const idle = !settings.idle?.on ? 'idle wake-up off' : `idle wake-up on (${settings.idle.quietHours ? `not ${hh(QUIET_START_HOUR)}-${hh(QUIET_END_HOUR)}` : 'nights too'}; below ${IDLE.builds} builds${reviews})`;
   return { run: true, line: `proactive: on, every ${CHECK_EVERY_MS / MIN} min, quiet ${hh(QUIET_START_HOUR)}-${hh(QUIET_END_HOUR)} held to ${hh(QUIET_END_HOUR)}; ${where}; ${idle}${kill}` };
 }
 
@@ -309,10 +313,13 @@ export function expiryHits({ keys, now }) {
 // or null when it could not be read. The answer is `{ state }`, the first of these that
 // holds, and with `idle` the wake-up's `fields` (lib/proactive-text.mjs, checkIdle):
 //   sessions-not-current  the live agents list was not read this pass
-//   running               an agent run is live (lib/live-agents.mjs), with the list's
-//                         `runs` (the idle step counts only the lead's as an answer), or
-//                         a live subagent the list could not show (`unplaced` with no
-//                         row: one with no .meta.json)
+//   running               IDLE.builds build runs or more are live (lib/live-agents.mjs,
+//                         each row's `kind`; board 1defcada), counting as one a row of no
+//                         known kind and a live subagent the list could not show
+//                         (`unplaced` with no row: one with no .meta.json), or the list
+//                         was cut at MAX_LIVE (`more`); with the list's `runs`. Reviews
+//                         and research helpers never hold the wake-up: with fewer builds
+//                         it goes on (the rest of this list) and says the counts
 //   sessions-partial      the pass that made the list missed a root, a folder, or a
 //                         transcript or meta file written in the last ~2 hours, or the
 //                         panel can't show that it didn't (no `unplaced` count, no list
@@ -344,16 +351,29 @@ export function expiryHits({ keys, now }) {
 // (board 638d21d2, 11-20): a lead talking with the owner still gets the cue, since the
 // runs it starts are what burn the board down. A card a subagent of his waits on goes
 // in the wake-up's fields (`waitWho`, `waitRun`, `waitTool`, `waitMin`: the oldest), so
-// it says the card and not "no agent run is live"; `approvals` is approvalWaits' list.
+// it says the card after the build count; `approvals` is approvalWaits' list. The live
+// runs by kind go in the fields too (`builds`, `reviews`, `others`).
 export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   const live = sessions?.status === 'ok' ? sessions.data?.liveAgents : null;
   if (!isObject(live) || !Array.isArray(live.runs)) return { state: 'sessions-not-current' };
-  if (live.runs.length > 0) return { state: 'running', runs: live.runs };
-  // Nothing listed is "no run is live" only when the read missed nothing that could hold a
+  // Builds below IDLE.builds (board 1defcada, Jeff 12-17): a review or a research helper
+  // live no longer holds the wake-up; only IDLE.builds runs that are, or may be, builds do.
+  // A row with no kind the list knows may be one, and so may a live subagent with no meta
+  // file (`unplaced` past the listed rows in no named session); a list cut at MAX_LIVE
+  // (`more`) holds, since its unlisted rows can't be counted.
+  const runs = live.runs;
+  if (Number.isInteger(live.more) && live.more > 0) return { state: 'running', runs };
+  const count = kind => runs.filter(r => r?.kind === kind).length;
+  const builds = count('build');
+  const unknown = runs.filter(r => !RUN_KINDS.includes(r?.kind)).length;
+  if (builds + unknown >= IDLE.builds) return { state: 'running', runs };
+  // Fewer listed is "builds below" only when the read missed nothing that could hold a
   // live run (board ee36c2b0; Ultron's 12-07 L1: a path that never reads, a week-old
   // transcript, a broken meta file, held the wake-up for days).
   if (!Number.isInteger(live.unplaced) || sessionsMayHideRun(sessions.data)) return { state: 'sessions-partial' };
-  if (live.unplaced > 0) return { state: 'running', runs: [] };
+  const bare = Math.max(0, live.unplaced - runs.filter(r => r?.direct !== true && r?.session === null).length);
+  if (builds + unknown + bare >= IDLE.builds) return { state: 'running', runs };
+  const kinds = { builds, reviews: count('review'), others: count('other') + unknown + bare };
   const waits = (Array.isArray(approvals) ? approvals : []).filter(w => isObject(w) && finite(w.since) && typeof w.who === 'string');
   const own = waits.find(w => w.own === true);
   if (own) return { state: 'approval-wait', wait: own, now };
@@ -371,7 +391,7 @@ export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   if (all.pct >= IDLE.weekPct) return { state: 'week-high', limit: all };
 
   if (!Array.isArray(todos)) return { state: 'board-unreadable' };
-  const fields = { workable: 0, p0: 0, p1: 0, doing: 0, session: Math.round(session.pct), week: Math.round(all.pct) };
+  const fields = { workable: 0, p0: 0, p1: 0, doing: 0, session: Math.round(session.pct), week: Math.round(all.pct), ...kinds };
   if (models.length > 0) fields.models = models.sort((a, b) => b.pct - a.pct).slice(0, IDLE_MODELS_MAX);
   if (sub) Object.assign(fields, { waitWho: sub.who, waitMin: Math.max(0, Math.floor((now - sub.since) / MIN)), ...(sub.run ? { waitRun: sub.run } : {}), ...(sub.tool ? { waitTool: sub.tool } : {}) });
   for (const t of todos) {
@@ -398,6 +418,12 @@ export function answersWakeUp(runs, leadName, sentAt) {
   return (Array.isArray(runs) ? runs : []).some(r => isObject(r) && r.direct !== true && r.session === leadName
     && finite(r.start) && (!finite(sentAt) || r.start >= sentAt));
 }
+
+// The live runs a sessions panel read this pass lists ([] when it was not read), and
+// whether a row is, or may be, a build (lib/live-agents.mjs, kindOf: a row of no known kind
+// may be one).
+const listedRuns = s => (s?.status === 'ok' && Array.isArray(s.data?.liveAgents?.runs) ? s.data.liveAgents.runs : []);
+const mayBuild = r => isObject(r) && (r.kind === 'build' || !RUN_KINDS.includes(r.kind));
 
 // The lead's last request from a sessions panel read this pass, or null (for the view).
 const leadLastOf = s => (s?.status === 'ok' && finite(s.data?.agentWork?.leadLast) ? s.data.agentWork.leadLast : null);
@@ -714,8 +740,9 @@ export function createProactive({
   // 638d21d2). Not at night unless config says so, and never held for the morning: the
   // 07:00 pass decides afresh. After a wake-up a run followed, the next waits IDLE.gapMs;
   // after one no run followed, IDLE.everyMs, doubling (to IDLE.backoffMax times) with
-  // each further one. A run of the lead's own session started since the last one, seen
-  // live, sets the count back to none (answersWakeUp); any other live run only holds.
+  // each further one. A build run of the lead's own session started since the last one,
+  // seen live, sets the count back to none (answersWakeUp); IDLE.builds build runs live
+  // hold it, whoever's, and a review or a helper does neither (board 1defcada).
   async function idleStep(now) {
     if (!idleSettings.on) return { state: 'off' };
     const r = await idleRule(now);
@@ -730,7 +757,7 @@ export function createProactive({
 
   // A folder that can never be listed holds the wake-up as `sessions-partial` for good, and
   // only the service log said so (Ultron's 12-07 re-read of L1; Jarvis picked his (a)).
-  // Once it has held PARTIAL_TELL_MS with no run live, the lead gets one heads-up event
+  // Once it has held PARTIAL_TELL_MS with builds below IDLE.builds, the lead gets one heads-up event
   // (lib/events.mjs, idlePartial), on a pass that finds it again. The count starts at the
   // later of the spell's start (`held`, holdFor: from when the reason was first seen; a
   // one-pass flip between does not end it) and `partialFrom`, the first sessions-partial
@@ -839,7 +866,11 @@ export function createProactive({
     let approvals = [];
     try { approvals = approvalWaits() ?? []; } catch { approvals = []; }
     const found = idleCheck({ sessions: snapNow.sessions, usage: snapNow.usage, todos: boardNow, now, approvals });
-    if (found.state === 'running' && answersWakeUp(found.runs, leadName, idle.sentAt)) idle.unanswered = 0;
+    // A build of the lead's started since the last wake-up answers it, whether or not
+    // IDLE.builds are live now (board 1defcada): one build started on a wake-up, with the
+    // second still missing, brings the next after IDLE.gapMs, not the back-off. A review
+    // or a helper answers nothing.
+    if (answersWakeUp(listedRuns(snapNow.sessions).filter(mayBuild), leadName, idle.sentAt)) idle.unanswered = 0;
     noteSignals(now, found.state === 'running');
     // The view gets the state only; the log line its numbers too.
     if (found.state !== 'idle') { idle.since = null; return { state: found.state, found }; }
@@ -877,7 +908,8 @@ export function createProactive({
       const backoff = IDLE.everyMs * Math.min(IDLE.backoffMax, 2 ** (idle.unanswered - 1));
       // A model's own weekly limit that was high and held nothing, by ruleFor's name.
       const models = (found.fields.models ?? []).map(m => `${m.name} at ${m.pct}%`).join(', ');
-      log(`proactive: an idle wake-up to the lead's event (${status}): ${found.fields.workable} open item${found.fields.workable === 1 ? '' : 's'} with no ask${models ? `; ${models} said, not a hold` : ''}; the next no sooner than ${spanWords(IDLE.gapMs)} on if a run follows, else ${spanWords(backoff)}`);
+      const f = found.fields;
+      log(`proactive: an idle wake-up to the lead's event (${status}): ${f.builds} build run${f.builds === 1 ? '' : 's'} live (${f.reviews} review${f.reviews === 1 ? '' : 's'}, ${f.others} other); ${found.fields.workable} open item${found.fields.workable === 1 ? '' : 's'} with no ask${models ? `; ${models} said, not a hold` : ''}; the next no sooner than ${spanWords(IDLE.gapMs)} on if a run follows, else ${spanWords(backoff)}`);
       held = { reason: 'waiting', since: now, said: false };
       return { state: 'sent', ...base, sentAt: now };
     }

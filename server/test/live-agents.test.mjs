@@ -24,7 +24,32 @@ test('a running subagent shows its agent, brief line, start, model, tokens and s
   assert.equal(out.runs.length, 1);
   const { id, ...rest } = out.runs[0];
   assert.match(id, /^[0-9a-f]{16}$/);
-  assert.deepEqual(rest, { agent: 'forge', type: 'forge', direct: false, task: 'Build the widget', session: 'Atlas', stoppable: false, start: NOW - 20 * MIN, last: NOW - MIN, tokens: 1500, model: 'opus' });
+  assert.deepEqual(rest, { agent: 'forge', type: 'forge', kind: 'build', direct: false, task: 'Build the widget', session: 'Atlas', stoppable: false, start: NOW - 20 * MIN, last: NOW - MIN, tokens: 1500, model: 'opus' });
+});
+
+// Board 1defcada: the idle wake-up counts builds, so each row says its kind. A roster
+// agent's subagent run is a build unless the roster lists the agent as a reviewer; the
+// lead's own type, a helper not on the roster, and a --agent run of a non-reviewer (a
+// routine's) are others.
+test('each live run says its kind: build, review (the roster\'s reviewers) or other', () => {
+  const withReviewer = { ...roster, reviewers: ['quill'] };
+  const kinds = (transcripts, r = withReviewer) => buildLiveAgents({ transcripts, sessionNames: names, roster: r, now: NOW }).runs.map(x => [x.type, x.direct, x.kind]);
+  const file = i => ({ filePath: `/home/someone/p/s-lead/subagents/agent-k${i}.jsonl` });
+  const forge = sub({ agentType: 'forge', description: 'a build' }, [rec(MIN, 1)], file(1));
+  const quill = sub({ agentType: 'Quill', description: 'a review, by its name' }, [rec(2 * MIN, 1)], file(2));
+  const lead = sub({ agentType: 'atlas', description: 'the lead\'s type' }, [rec(3 * MIN, 1)], file(3));
+  const explore = sub({ agentType: 'Explore', description: 'research' }, [rec(4 * MIN, 1)], { ...file(4), sessionId: 's-other' });
+  const plan = sub({ agentType: 'Plan', description: 'research' }, [rec(5 * MIN, 1)], file(5));
+  const direct = key => ({ sessionId: `s-${key}`, subagent: false, meta: null, agentSetting: key, agentName: null, records: [rec(6 * MIN, 70)], lastLineTs: NOW - 6 * MIN, ended: false, filePath: `/home/someone/p/s-${key}.jsonl` });
+  assert.deepEqual(kinds([forge, quill, lead, explore, plan, direct('forge'), direct('quill')]), [
+    ['forge', false, 'build'], ['Quill', false, 'review'], ['atlas', false, 'other'], ['Explore', false, 'other'], ['Plan', false, 'other'],
+    ['forge', true, 'other'], ['quill', true, 'review']
+  ]);
+  // With no reviewers in config, a roster agent's run is a build.
+  assert.equal(kinds([quill], roster)[0][2], 'build');
+  assert.equal(kinds([quill], { ...roster, reviewers: 'quill' })[0][2], 'build', 'not a list');
+  // Another session's build is a build: the count is every session's.
+  assert.equal(kinds([sub({ agentType: 'forge', description: 'elsewhere' }, [rec(MIN, 1)], { ...file(6), sessionId: 's-other' })])[0][2], 'build');
 });
 
 test('the page gets no path, session id, cwd or prompt text', () => {
@@ -198,7 +223,7 @@ test('past the cap, the lead\'s session\'s runs and the roster\'s come before an
   assert.deepEqual(tasks.slice(0, MAX_LIVE - 4), Array.from({ length: MAX_LIVE - 4 }, (_, i) => `theirs ${i}`));
   assert.deepEqual(out.runs.map(r => r.start), out.runs.map(r => r.start).sort((a, b) => b - a));
   // No private mark of the choice reaches the page.
-  assert.deepEqual(Object.keys(out.runs.at(-1)).sort(), ['agent', 'direct', 'id', 'last', 'model', 'session', 'start', 'stoppable', 'task', 'tokens', 'type']);
+  assert.deepEqual(Object.keys(out.runs.at(-1)).sort(), ['agent', 'direct', 'id', 'kind', 'last', 'model', 'session', 'start', 'stoppable', 'task', 'tokens', 'type']);
   // More of ours than fit: the newest of ours, none of theirs.
   const manyOurs = Array.from({ length: MAX_LIVE + 1 }, (_, i) => sub({ agentType: 'forge', description: `ours ${i}` }, [rec(5 * MIN + i * 1e3, 1)], { filePath: `/home/someone/p/s-lead/subagents/agent-m${i}.jsonl` }));
   const full = build([...theirs, ...manyOurs]);
