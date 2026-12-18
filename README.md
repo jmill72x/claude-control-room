@@ -4807,9 +4807,18 @@ secret scan), one JSON line in
 ```
 
 `title` may be null; `kind` (`brief` or `digest`, set only by the lead's morning routine,
-in-process: `discord-post` has no flag for it) and `truncated` (text past 16 KB) are
-optional. A dry run or a failed post keeps nothing. The lead's routines that read the web
-are denied the folder.
+in-process: `discord-post` has no flag for it) and `truncated` (text past 20,009
+characters, ten 2,000-unit messages and the newlines between them) are optional. A dry
+run keeps nothing. The lead's routines that read the web are denied the folder.
+
+**Two-line records (Retire Discord Phase 1, spec 2026-12-15, Ultron's M8 and L1; reader
+staged 2026-12-18, NEXT §133).** The Phase 1 poster keeps every post, sent or not. A post
+that goes to Discord is a post line as above plus `"discord": "pending"` and a 16-hex
+`"nonce"`, then, once the sending is over, an outcome line
+`{"ts", "agent", "of": "<nonce>", "discord": "ok" | "failed" | "partial", "sent": n}`
+(`failed`: the first message failed; `partial`: a later one did). With the Discord switch
+on, a post is one line with `"discord": "skipped", "sent": 0`. Lines from before Phase 1
+have no `discord` field and read as they always did.
 
 - **The reader** (`server/lib/feed.mjs`) is read-only and trusts nothing in the folder. The
   folder must pass the program check's folder rule (`checkFolder` in
@@ -4821,10 +4830,24 @@ are denied the folder.
   skipped, and a file is parsed again only when its inode, size or mtime moved. A line must
   be a JSON object whose `agent` is the file's, with an ISO `ts` no more than 24 hours
   ahead and non-empty text, or it is skipped and counted; a line still being written (no newline yet) is skipped. Text is
-  cut to 16,384 characters and titles to 200 (`truncated: true`), and lone surrogates
-  become U+FFFD. It keeps an agent's newest 50, and pins the newest `brief` and `digest`
+  cut to 20,009 characters and titles to 200 (`truncated: true`), and lone surrogates
+  become U+FFFD. The writer's worst line (every character a control escaped as `\u00XX`)
+  is about 121 KB, under the 128 KB line limit; a test builds it. An outcome line (one
+  with an `of` field: the file's agent, an ISO `ts`, a 16-hex `of`) is not a post and not
+  counted as skipped. After both of an agent's files are joined, each pending post takes
+  the worst outcome for its nonce (`ok` < `partial` < `unknown` < `failed`, so it never
+  claims more reached Discord than the least any line says); an outcome for no post line
+  there is ignored, and an outcome never applies to a non-pending line or across agents.
+  A pending post with no outcome is `pending` for 7 minutes after its `ts` (the poster's
+  longest post is about 5), then `unknown` (a poster killed mid-post); that uses the
+  read's clock, so the file cache stays clock-free. A `discord` value off the fixed list,
+  an outcome value other than the three, or a pending line with no well-formed nonce
+  reads as `unknown`. Each post gets `discord` (`ok`, `partial`, `failed`, `skipped`,
+  `pending` or `unknown`; absent on old lines), and the nonce never leaves the server.
+  It keeps an agent's newest 50, and pins the newest `brief` and `digest`
   found in the lead's own files (the roster's first agent), however far back in them; a
-  `kind` in any other file is dropped. Each post's id is a hash of its agent and line.
+  `kind` in any other file is dropped. Each post's id is a hash of its agent and its post
+  line alone, so an outcome arriving never changes it.
   The answer holds about 1 MB of text and titles at most: the pins always, then posts
   newest first until that runs out (`dropped` counts the rest, and the tab says so). A
   read already on its way is shared, and reads within 5 s share one answer. No timer: it
@@ -4850,7 +4873,13 @@ are denied the folder.
   avatar and name from the roster, its time and its title. The bold title `discord-post`
   repeats at the top of the text is left out of the body. Text goes through the chat's
   `Markdown` component (no HTML is ever built from it; a link shows its real host). A post
-  over 700 characters or 12 lines is folded with "Show all". The filter row (All, then
+  over 700 characters or 12 lines is folded with "Show all". A post with a Discord state
+  shows it in its header as a dot and a few words: "Sent to Discord" (ok), "Feed only,
+  Discord off" (skipped, the tone `kept`), "Not sent to Discord" and "Partly sent to
+  Discord" (in the bad colour), "Sending to Discord" (pending) and "Discord: unknown" (in
+  amber; also any value the page doesn't know). Old posts show no mark. A cut post's note
+  says the full text is in Discord only when Discord took it (or it predates Phase 1);
+  otherwise just "Cut short in the feed log." The filter row (All, then
   each agent with posts, with counts) is kept across tab changes and scrolls sideways on a
   phone. Uses the chat's light and dark tokens. A device that isn't paired is sent to the
   Chat tab to pair. No push for feed posts.

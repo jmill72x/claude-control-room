@@ -3,7 +3,7 @@
 // words for each state. Every name, key and text here is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feedView, bodyOf, isLong, dayLabel, phaseForStatus, emptyWords, droppedWords, KIND_LABEL, FEED_POLL_MS, agentFor } from '../src/lib/orbit/feed.js';
+import { feedView, bodyOf, isLong, dayLabel, phaseForStatus, emptyWords, droppedWords, KIND_LABEL, FEED_POLL_MS, agentFor, discordMark, cutWords, DISCORD_MARKS } from '../src/lib/orbit/feed.js';
 
 const ROSTER = { agents: [{ key: 'lead', name: 'The Lead' }, { key: 'builder', name: 'The Builder' }, { key: 'scout', name: 'The Scout' }], tagOwners: {} };
 const T0 = new Date(2026, 10, 11, 9, 0).getTime(); // Wed 11 Nov 2026, 9:00 local
@@ -112,4 +112,36 @@ test('what each answer means for the page', () => {
   assert.match(emptyWords('refused'), /service log/);
   assert.match(emptyWords('off'), /switched off/);
   assert.match(emptyWords('ok'), /No posts/);
+});
+
+test('each post shows its Discord state; a post from before Phase 1 shows none', () => {
+  const tone = d => discordMark(p('x', 'lead', 0, { discord: d }))?.tone;
+  assert.equal(tone('ok'), 'ok');
+  assert.equal(tone('skipped'), 'kept');
+  assert.equal(tone('failed'), 'failed');
+  assert.equal(tone('partial'), 'failed');
+  assert.equal(tone('pending'), 'pending');
+  assert.equal(tone('unknown'), 'unknown');
+  assert.equal(discordMark(p('x', 'lead', 0)), null, 'no field: an old line');
+  assert.equal(discordMark(p('x', 'lead', 0, { discord: undefined })), null);
+  assert.equal(discordMark(null), null);
+  assert.equal(discordMark(DISCORD_MARKS.ok), null, 'a mark is not a post');
+  assert.match(DISCORD_MARKS.ok.words, /^Sent to Discord$/);
+  assert.match(DISCORD_MARKS.skipped.words, /Feed only/);
+  assert.match(DISCORD_MARKS.failed.words, /^Not sent/);
+  assert.match(DISCORD_MARKS.partial.words, /^Partly sent/);
+  assert.equal(new Set(Object.values(DISCORD_MARKS).map(m => m.words)).size, 6, 'each state has its own words');
+});
+
+test('a Discord state the page does not know reads as unknown, never as sent', () => {
+  for (const d of ['sent', 'OK', null, 42, {}, 'toString', '__proto__', 'constructor', 'hasOwnProperty']) {
+    assert.equal(discordMark(p('x', 'lead', 0, { discord: d })), DISCORD_MARKS.unknown, String(d));
+  }
+});
+
+test('a cut post points to Discord for the whole text only when Discord took it', () => {
+  const cut = d => cutWords(p('x', 'lead', 0, d === undefined ? { truncated: true } : { truncated: true, discord: d }));
+  assert.equal(cut(undefined), 'Cut short in the feed log; the full text is in Discord.');
+  assert.equal(cut('ok'), 'Cut short in the feed log; the full text is in Discord.');
+  for (const d of ['skipped', 'failed', 'partial', 'pending', 'unknown', 'bogus']) assert.equal(cut(d), 'Cut short in the feed log.', d);
 });

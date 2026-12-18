@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Avatar } from './Avatar.jsx';
 import Markdown from './Markdown.jsx';
 import { ago } from '../lib/orbit/page.js';
-import { feedView, agentFor, bodyOf, isLong, dayLabel, whenLabel, emptyWords, droppedWords } from '../lib/orbit/feed.js';
+import { feedView, agentFor, bodyOf, isLong, dayLabel, whenLabel, emptyWords, droppedWords, discordMark, cutWords } from '../lib/orbit/feed.js';
 
 function Post({ post, roster, now, open, onToggle, pinned = false }) {
   const agent = agentFor(post.agent, roster);
@@ -15,12 +15,14 @@ function Post({ post, roster, now, open, onToggle, pinned = false }) {
   const long = isLong(body);
   const folded = long && !open;
   const bodyId = `o-feed-body-${post.id}`;
+  const mark = discordMark(post);
   return (
     <article className={`o-feed-card${pinned ? ' o-feed-pin' : ''}`} aria-label={`${pinned ? `${post.label}, ` : ''}${agent.name}, ${whenLabel(post.at, now)}`}>
       <header className="o-feed-head">
         <Avatar agent={agent} size={28} />
         <span className="o-feed-who">{agent.name}</span>
         {pinned && <span className="o-feed-kind">{post.label}</span>}
+        {mark && <span className={`o-feed-discord o-feed-discord-${mark.tone}`}>{mark.words}</span>}
         <time className="o-feed-when" dateTime={new Date(post.at).toISOString()}>{whenLabel(post.at, now)}</time>
       </header>
       {post.title && <h3 className="o-feed-title">{post.title}</h3>}
@@ -32,7 +34,7 @@ function Post({ post, roster, now, open, onToggle, pinned = false }) {
       {(long || post.truncated) && (
         <div className="o-feed-foot">
           {long && <button type="button" className="o-cbtn o-cbtn-small" aria-expanded={!folded} aria-controls={bodyId} onClick={onToggle}>{folded ? 'Show all' : 'Show less'}</button>}
-          {post.truncated && <span className="o-chat-sub">Cut short in the feed log; the full text is in Discord.</span>}
+          {post.truncated && <span className="o-chat-sub">{cutWords(post)}</span>}
         </div>
       )}
     </article>

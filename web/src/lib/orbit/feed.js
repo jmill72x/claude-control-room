@@ -75,6 +75,30 @@ export function dayLabel(at, now) {
 }
 export const whenLabel = (at, now) => `${dayLabel(at, now)} · ${clock(at)}`;
 
+// A post's Discord state (Retire Discord Phase 1), as the server folds it from the
+// post's lines: its tone (ok, kept, failed, pending or unknown) and its words. No
+// state at all is a post from before Phase 1, shown as it always was (null). Any
+// value the page doesn't know reads as unknown, never as sent.
+export const DISCORD_MARKS = {
+  ok: { tone: 'ok', words: 'Sent to Discord' },
+  skipped: { tone: 'kept', words: 'Feed only, Discord off' },
+  partial: { tone: 'failed', words: 'Partly sent to Discord' },
+  failed: { tone: 'failed', words: 'Not sent to Discord' },
+  pending: { tone: 'pending', words: 'Sending to Discord' },
+  unknown: { tone: 'unknown', words: 'Discord: unknown' }
+};
+export function discordMark(post) {
+  if (post === null || typeof post !== 'object' || !Object.hasOwn(post, 'discord') || post.discord === undefined) return null;
+  return Object.hasOwn(DISCORD_MARKS, post.discord) ? DISCORD_MARKS[post.discord] : DISCORD_MARKS.unknown;
+}
+
+// Under a post the feed log cut short: Discord has the whole text only when it took
+// the post (or the post is from before Phase 1, when only a sent post was kept).
+export function cutWords(post) {
+  const mark = discordMark(post);
+  return mark === null || mark.tone === 'ok' ? 'Cut short in the feed log; the full text is in Discord.' : 'Cut short in the feed log.';
+}
+
 // Under the list when the server left older posts out to keep the answer small.
 export const droppedWords = n => (Number.isInteger(n) && n > 0 ? `${n} older post${n === 1 ? '' : 's'} left out to keep this page light.` : null);
 

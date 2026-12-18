@@ -8,7 +8,7 @@ import { mkdtemp, mkdir, writeFile, appendFile, chmod, symlink, rm, readdir } fr
 import { execFileSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFeedReader, readFeedConfig, DEFAULT_FEED_DIR, PER_AGENT, TEXT_MAX, TITLE_MAX, LINE_MAX, READ_MAX, TOTAL_TEXT_MAX, FUTURE_SLACK_MS } from '../lib/feed.mjs';
+import { createFeedReader, readFeedConfig, DEFAULT_FEED_DIR, PER_AGENT, TEXT_MAX, TITLE_MAX, LINE_MAX, READ_MAX, TOTAL_TEXT_MAX, FUTURE_SLACK_MS, PENDING_MAX_MS, DISCORD_WORST } from '../lib/feed.mjs';
 import { link } from 'node:fs/promises';
 import { createFeedRoutes } from '../lib/feed-routes.mjs';
 import { makeChatEnv } from './helpers/chat-env.mjs';
@@ -165,7 +165,7 @@ test('the rolled file, <agent>.1.jsonl, holds the older posts and can hold the p
 test('text, titles and lines are capped; a lone surrogate never breaks the answer', async t => {
   const { dir, cleanup } = await makeDir();
   t.after(cleanup);
-  assert.equal(TEXT_MAX, 16384);
+  assert.equal(TEXT_MAX, 20009, "the writer's FEED_TEXT_MAX: ten 2,000-unit messages and nine newlines");
   assert.equal(TITLE_MAX, 200);
   const lines = [
     line(post('builder', 1, { text: 'x'.repeat(TEXT_MAX + 10) })),
@@ -434,4 +434,151 @@ test('the reader never writes: the folder holds what it held', async t => {
   await writeFile(join(dir, 'builder.jsonl'), line(post('builder', 1)), { mode: 0o600 });
   await reader(dir).read();
   assert.deepEqual(await readdir(dir), ['builder.jsonl']);
+});
+
+// Retire Discord Phase 1 (Ultron's M8 and L1): the two-line records. The nonces are
+// invented; the shapes are discord_post.py's feed_line and outcome_line.
+const NONCE_A = '0123456789abcdef';
+const NONCE_B = 'fedcba9876543210';
+const sentAt = n => T0 + n * 60e3;
+const pending = (agent, n, nonce, extra = {}) => post(agent, n, { discord: 'pending', nonce, ...extra });
+const outcome = (agent, n, of, discord, sent = 1) => ({ ts: iso(sentAt(n) + 5e3), agent, of, discord, sent });
+async function feedOf(lines, opts = {}, file = 'builder.jsonl') {
+  const { dir, cleanup } = await makeDir();
+  await writeFile(join(dir, file), lines.map(line).join(''), { mode: 0o600 });
+  const feed = await reader(dir, { now: () => sentAt(100), ...opts }).read();
+  await cleanup();
+  return feed;
+}
+
+test('a post line and its outcome line are one post, with the outcome as its Discord state', async () => {
+  const lines = [
+    pending('builder', 1, NONCE_A), outcome('builder', 1, NONCE_A, 'ok', 2),
+    pending('builder', 2, NONCE_B), outcome('builder', 2, NONCE_B, 'failed', 0),
+    pending('builder', 3, '00000000000000aa'), outcome('builder', 3, '00000000000000aa', 'partial', 1),
+    post('builder', 4, { discord: 'skipped', sent: 0 }),
+    post('builder', 5) // a line from before Phase 1
+  ];
+  const feed = await feedOf(lines);
+  assert.deepEqual(feed.posts.map(p => [p.text, p.discord]), [
+    ['Post 5 from builder', undefined], ['Post 4 from builder', 'skipped'], ['Post 3 from builder', 'partial'],
+    ['Post 2 from builder', 'failed'], ['Post 1 from builder', 'ok']
+  ]);
+  assert.equal(feed.skipped, 0, 'an outcome line is not garbage');
+  assert.equal(feed.agents.find(a => a.key === 'builder').count, 5, 'an outcome line is not a post');
+  assert.deepEqual(Object.keys(feed.posts[0]).sort(), ['agent', 'at', 'id', 'text', 'title'], 'an old line reads as before');
+  assert.deepEqual(Object.keys(feed.posts[4]).sort(), ['agent', 'at', 'discord', 'id', 'text', 'title']);
+  assert.equal(JSON.stringify(feed).includes(NONCE_A), false, 'the nonce never leaves the server');
+});
+
+test('outcomes that disagree show the worst, whatever their order', async () => {
+  assert.deepEqual(DISCORD_WORST, ['ok', 'partial', 'unknown', 'failed']);
+  const pairs = [['ok', 'failed', 'failed'], ['ok', 'partial', 'partial'], ['partial', 'failed', 'failed'],
+    ['ok', 'bogus', 'unknown'], ['partial', 'skipped', 'unknown'], ['failed', 'bogus', 'failed'], ['ok', 'ok', 'ok']];
+  for (const [a, b, want] of pairs) {
+    for (const [x, y] of [[a, b], [b, a]]) {
+      const feed = await feedOf([pending('builder', 1, NONCE_A), outcome('builder', 1, NONCE_A, x), outcome('builder', 2, NONCE_A, y)]);
+      assert.equal(feed.posts[0].discord, want, `${x} then ${y}`);
+    }
+  }
+});
+
+test('a pending post with no outcome is pending for PENDING_MAX_MS, then unknown, on the reader\'s clock', async t => {
+  assert.equal(PENDING_MAX_MS, 7 * 60e3);
+  const { dir, cleanup } = await makeDir();
+  t.after(cleanup);
+  await writeFile(join(dir, 'builder.jsonl'), line(pending('builder', 1, NONCE_A)), { mode: 0o600 });
+  let clock = sentAt(1) + PENDING_MAX_MS;
+  const r = reader(dir, { now: () => clock });
+  assert.equal((await r.read()).posts[0].discord, 'pending', 'at the limit: still sending');
+  clock += 1;
+  assert.equal((await r.read()).posts[0].discord, 'unknown', 'past it, the same unchanged file reads as unknown');
+  await appendFile(join(dir, 'builder.jsonl'), line(outcome('builder', 1, NONCE_A, 'ok')));
+  assert.equal((await r.read()).posts[0].discord, 'ok', 'a late outcome still settles it');
+});
+
+test('a discord value off the fixed list, or a pending line with no usable nonce, shows unknown', async () => {
+  const lines = [
+    post('builder', 1, { discord: 'sent' }),
+    post('builder', 2, { discord: 42 }),
+    post('builder', 3, { discord: null }),
+    pending('builder', 4, 'ABCDEF0123456789'), outcome('builder', 4, 'abcdef0123456789', 'ok'),
+    pending('builder', 5, '0123456789abcde'),
+    pending('builder', 6, 12345),
+    post('builder', 7, { discord: 'pending' }),
+    pending('builder', 8, NONCE_A), outcome('builder', 8, NONCE_A, 'pending'),
+    pending('builder', 9, NONCE_B), outcome('builder', 9, NONCE_B, 'skipped')
+  ];
+  // The clock right after post 9: a well-formed pending line would still be "pending".
+  const feed = await feedOf(lines, { now: () => sentAt(9) + 1000 });
+  for (const p of feed.posts) assert.equal(p.discord, 'unknown', p.text);
+  assert.equal(feed.posts.length, 9);
+  assert.equal(feed.skipped, 0);
+});
+
+test('an outcome for no post line here is ignored; a misfiled or malformed one is skipped', async () => {
+  const lines = [
+    post('builder', 1),
+    outcome('builder', 2, NONCE_A, 'failed'),        // its post line rolled away: ignored
+    outcome('scout', 3, NONCE_B, 'ok'),              // says scout, in builder's file
+    { ...outcome('builder', 4, NONCE_B, 'ok'), of: 'not-a-nonce' },
+    { ...outcome('builder', 5, NONCE_B, 'ok'), of: null },
+    { ...outcome('builder', 6, NONCE_B, 'ok'), ts: 'later' }
+  ];
+  const feed = await feedOf(lines);
+  assert.deepEqual(feed.posts.map(p => [p.text, p.discord]), [['Post 1 from builder', undefined]]);
+  assert.equal(feed.skipped, 4);
+});
+
+test('an outcome never crosses agents, and only a pending line takes one', async t => {
+  const { dir, cleanup } = await makeDir();
+  t.after(cleanup);
+  // builder's skipped line carries a nonce its own file has an outcome for; scout's
+  // file has an outcome for builder's pending nonce. Neither applies.
+  await writeFile(join(dir, 'builder.jsonl'), line(pending('builder', 1, NONCE_A)) + line(post('builder', 2, { discord: 'skipped', nonce: NONCE_B }))
+    + line(outcome('builder', 2, NONCE_B, 'failed')), { mode: 0o600 });
+  await writeFile(join(dir, 'scout.jsonl'), line(outcome('scout', 1, NONCE_A, 'ok')), { mode: 0o600 });
+  const feed = await reader(dir, { now: () => sentAt(100) }).read();
+  assert.deepEqual(feed.posts.map(p => p.discord), ['skipped', 'unknown']);
+});
+
+test('the fold runs after joining: a post line in the rolled file meets its outcome in the new one', async t => {
+  const { dir, cleanup } = await makeDir();
+  t.after(cleanup);
+  await writeFile(join(dir, 'lead.1.jsonl'), line(pending('lead', 1, NONCE_A, { kind: 'brief', title: 'Morning brief' })), { mode: 0o600 });
+  await writeFile(join(dir, 'lead.jsonl'), line(outcome('lead', 1, NONCE_A, 'ok')), { mode: 0o600 });
+  const feed = await reader(dir, { now: () => sentAt(100) }).read();
+  assert.equal(feed.pinned.brief.title, 'Morning brief', 'a folded post can be a pin');
+  assert.equal(feed.pinned.brief.discord, 'ok');
+  assert.equal(feed.agents.find(a => a.key === 'lead').count, 1);
+});
+
+test('a post\'s id comes from its post line alone: its outcome arriving never changes it', async t => {
+  const { dir, cleanup } = await makeDir();
+  t.after(cleanup);
+  const first = line(pending('builder', 1, NONCE_A));
+  await writeFile(join(dir, 'builder.jsonl'), first, { mode: 0o600 });
+  const r = reader(dir, { now: () => sentAt(1) });
+  const before = (await r.read()).posts[0];
+  await appendFile(join(dir, 'builder.jsonl'), line(outcome('builder', 1, NONCE_A, 'ok')));
+  const after = (await r.read()).posts[0];
+  assert.equal(before.discord, 'pending');
+  assert.equal(after.discord, 'ok');
+  assert.equal(after.id, before.id);
+  const alone = await feedOf([JSON.parse(first)]);
+  assert.equal(alone.posts[0].id, before.id);
+});
+
+test('the writer\'s worst-case line, about 121 KB, is read whole under LINE_MAX', async () => {
+  // discord_post.feed_line with every character a control: Python's json.dumps writes
+  // each as \u00XX, six bytes, as JSON.stringify does here.
+  const record = pending('builder', 1, NONCE_A, { kind: 'brief', title: '\u0001'.repeat(TITLE_MAX), text: '\u0001'.repeat(TEXT_MAX) });
+  const raw = JSON.stringify(record);
+  const bytes = Buffer.byteLength(raw);
+  assert.ok(bytes > 120_000 && bytes < LINE_MAX, `${bytes} bytes`);
+  const feed = await feedOf([record, outcome('builder', 1, NONCE_A, 'ok', 10)]);
+  assert.equal(feed.posts.length, 1);
+  assert.equal(feed.posts[0].text.length, TEXT_MAX);
+  assert.equal(feed.posts[0].truncated, undefined, 'a whole ten-message post is not cut');
+  assert.equal(feed.posts[0].discord, 'ok');
 });

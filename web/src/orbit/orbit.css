@@ -1230,6 +1230,13 @@ ul.o-md-list { list-style-type: disc; }
 .o-feed-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .o-feed-who { font-size: 0.9em; font-weight: 700; color: var(--c-heading); }
 .o-feed-kind { font-size: 0.68em; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--c-bad); }
+/* A post's Discord state: a dot and a few words. Sent and feed-only stay quiet; a post
+   Discord didn't take, or may not have, stands out, since the Feed is then its only copy. */
+.o-feed-discord { display: inline-flex; align-items: center; gap: 5px; font-size: 0.72em; font-weight: 600; color: var(--c-sub); white-space: nowrap; }
+.o-feed-discord::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.o-feed-discord-ok::before { background: var(--c-ok); }
+.o-feed-discord-failed { color: var(--c-bad); }
+.o-feed-discord-unknown { color: var(--c-amber); }
 .o-feed-when { margin-left: auto; font-size: 0.75em; color: var(--c-sub); white-space: nowrap; }
 .o-feed-title { margin: 0; font-size: 1em; font-weight: 700; color: var(--c-heading); overflow-wrap: anywhere; }
 .o-feed-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.95em; }
