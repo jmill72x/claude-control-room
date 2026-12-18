@@ -11,7 +11,8 @@
 // process can forge it. The chat runs only with `chat.login` set and the Host check
 // enforcing (`readChatConfig`, the 2026-11-11 review, 3 and 4).
 import { json, readBody, guardWrite, guardDelete, HttpError } from '../routes.mjs';
-import { publicMessage, isMessageId, isClientId, isAttachmentId, isRequestId, sniffType, MAX_PAGE_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
+import { publicMessage, isMessageId, isClientId, isAttachmentId, isRequestId, sniffType, sniffAudio, AUDIO_TYPE, MAX_PAGE_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
+import { parseRange } from './byte-range.mjs';
 import { COOKIE_NAME, PAIR_COOKIE_NAME, COOKIE_MAX_AGE_S, PAIR_CODE_TTL_MS, cookieHeader, clearCookieHeader, cleanName } from './chat-devices.mjs';
 import { HEARTBEAT_FRESH_MS } from './chat-socket.mjs';
 import { readFile } from 'node:fs/promises';
@@ -108,6 +109,7 @@ const CHAT_ROUTE_SHAPES = [
   [/^\/api\/chat\/attachments\/[^/]+$/, '/api/chat/attachments/:id'],
   [/^\/api\/chat\/permission\/[^/]+$/, '/api/chat/permission/:id'],
   [/^\/api\/chat\/speech\/[^/]+$/, '/api/chat/speech/:id'],
+  [/^\/api\/chat\/voice\/[^/]+$/, '/api/chat/voice/:id'],
   [/^\/api\/agents\/[^/]+\/stop$/, '/api/agents/:run/stop'],
   [/^\/api\/agents\/[^/]+\/stop\/challenge$/, '/api/agents/:run/stop/challenge'],
   [/^\/api\/machine-ask\/[^/]+\/challenge$/, '/api/machine-ask/:ask/challenge'],
@@ -175,7 +177,7 @@ export function notificationOrigin(raw, allowedHosts) {
 // for (lib/machine-asks.mjs): its three routes, the waiting ask in every status, sent to
 // every open stream the moment it opens or ends, and the revoke of the last device that
 // holds a passkey, which is asked there, not done.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null }) {
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -195,6 +197,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     for (const [id, up] of [...pendingUploads]) {
       if (at - up.at <= PENDING_UPLOAD_MS) continue;
       pendingUploads.delete(id);
+      voice?.forget(id);
       if (await store.removeAttachment(id)) gone++;
     }
     return gone;
@@ -438,6 +441,21 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           if (!up || up.deviceId !== device.id) throw new HttpError(400, 'an attachment id is unknown or belongs to another device');
           attachments.push(up.attachment);
         }
+        // A voice note (board 0b4ca0a2): `voice: {id}` names one of this message's own
+        // files, an audio upload of this device whose transcript is done
+        // (lib/chat-voice.mjs take). The server, not the page, says how long it was and
+        // whether the owner changed the text; the lead's copy starts with a note saying
+        // so (lib/chat-late.mjs voiceNote). The audio alone goes without `voice`.
+        let voiceMeta = null;
+        if (body.voice !== undefined && body.voice !== null) {
+          if (!voice) throw new HttpError(400, 'voice notes are off on this server');
+          if (!isObject(body.voice) || !isAttachmentId(body.voice.id) || !ids.includes(body.voice.id)) throw new HttpError(400, 'voice must be { id } of one of this message\'s files');
+          // Only an audio upload has a job (the upload route starts it).
+          const job = voice.take(body.voice.id, device.id);
+          if (!job) throw new HttpError(400, 'that file is not a transcribed voice note of this device');
+          if (body.text.trim() === '') throw new HttpError(400, 'a voice note is sent with its text; the audio alone goes without `voice`');
+          voiceMeta = { seconds: job.seconds, engine: job.engine, edited: body.text.trim() !== job.text.trim() };
+        }
         // A first attempt that took too long to get here waits for the owner's tap
         // (lib/chat-late.mjs); its uploads stay pending for the Send now. The dedup
         // above comes first, so a retry of a message already stored still answers 200.
@@ -449,8 +467,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         }
         // The tap's time is kept on every send (sendMeta: meta.tappedAt), so the lead's copy
         // is judged late from the tap, not the arrival (Ultron's L2, board 52301e7b).
-        const m = await store.append({ from: 'jeff', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, device: device.name, clientId: body.clientId, attachments, state: 'queued', meta: sendMeta(composedAt, at) });
-        for (const id of ids) pendingUploads.delete(id);
+        const m = await store.append({ from: 'jeff', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, device: device.name, clientId: body.clientId, attachments, state: 'queued', meta: voiceMeta ? { ...sendMeta(composedAt, at), voice: voiceMeta } : sendMeta(composedAt, at) });
+        for (const id of ids) { pendingUploads.delete(id); voice?.forget(id); }
         return json(res, 200, { id: m.id, seq: m.seq });
       }
       if (req.method === 'POST' && path === '/api/chat/attachments') {
@@ -462,17 +480,22 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           throw new HttpError(429, `at most ${PENDING_UPLOADS_MAX} files can wait to be sent; send or wait an hour`);
         }
         const type = String(req.headers?.['content-type'] ?? '').split(';')[0].trim().toLowerCase();
-        if (!PAGE_ATTACHMENT_TYPES.has(type)) throw new HttpError(415, 'an upload is a jpeg, png, webp or heic image, or a pdf');
+        // A voice note (audio/mp4) only while voice notes are on and can run: config's
+        // `chat.voice`, no `voice-off`, the helper built (lib/chat-voice.mjs available).
+        const audio = type === AUDIO_TYPE && voice?.available() === true;
+        if (!PAGE_ATTACHMENT_TYPES.has(type) && !audio) throw new HttpError(type === AUDIO_TYPE && voice ? 503 : 415, type === AUDIO_TYPE && voice ? 'voice notes are off on the Mac just now' : 'an upload is a jpeg, png, webp or heic image, or a pdf');
         const data = await readRaw(req, ATTACHMENT_MAX_BYTES);
         // Sniffed before anything is written: the bytes decide, and a photo must
         // say photo and a PDF say PDF (`%PDF-`), never one dressed as the other.
-        const sniffed = sniffType(data);
-        if (!PAGE_ATTACHMENT_TYPES.has(sniffed)) throw new HttpError(415, 'the file is not an image or a pdf');
-        if ((sniffed === 'application/pdf') !== (type === 'application/pdf')) throw new HttpError(415, 'the file is not what its type says');
+        const sniffed = sniffType(data) ?? (audio ? sniffAudio(data) : null);
+        if (!PAGE_ATTACHMENT_TYPES.has(sniffed) && !(audio && sniffed === AUDIO_TYPE)) throw new HttpError(415, audio ? 'the file is not an MP4 audio recording' : 'the file is not an image or a pdf');
+        if ((sniffed === 'application/pdf') !== (type === 'application/pdf') || (sniffed === AUDIO_TYPE) !== audio) throw new HttpError(415, 'the file is not what its type says');
         let a;
-        try { a = await store.putAttachment({ name: url.searchParams.get('name') ?? (sniffed === 'application/pdf' ? 'file.pdf' : 'photo'), type, data }); } catch (err) { throw new HttpError(err.status ?? 400, err.message); }
+        try { a = await store.putAttachment({ name: url.searchParams.get('name') ?? (sniffed === 'application/pdf' ? 'file.pdf' : audio ? 'voice-note.m4a' : 'photo'), type, data, audio }); } catch (err) { throw new HttpError(err.status ?? 400, err.message); }
         pendingUploads.set(a.id, { attachment: a, at: now(), deviceId: device.id });
-        return json(res, 200, { id: a.id, name: a.name, type: a.type, bytes: a.bytes });
+        // Its transcript starts now; the page asks GET /api/chat/voice/<id> for it.
+        if (audio) voice.enqueue({ id: a.id, path: store.attachmentPath(a.id), deviceId: device.id, device: device.name });
+        return json(res, 200, { id: a.id, name: a.name, type: a.type, bytes: a.bytes, ...(audio ? { transcribing: true } : {}) });
       }
       const att = /^\/api\/chat\/attachments\/([a-f0-9]{32})$/.exec(path);
       if (req.method === 'GET' && att) {
@@ -486,10 +509,30 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         if (!a) throw new HttpError(404, 'no such attachment');
         let data;
         try { data = await readFile(store.attachmentPath(att[1])); } catch { throw new HttpError(410, 'the file is gone'); }
+        // A voice note plays in the page's <audio>, which Safari asks for in byte
+        // ranges (`bytes=0-1` first) and won't play without a 206 (lib/byte-range.mjs).
+        if (a.type === AUDIO_TYPE) {
+          const head = { 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline', 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Cross-Origin-Resource-Policy': 'same-origin', 'Accept-Ranges': 'bytes' };
+          const range = parseRange(req.headers?.range, data.length);
+          if (range === 'unsatisfiable') { res.writeHead(416, { ...head, 'Content-Range': `bytes */${data.length}`, 'Content-Length': 0 }); return res.end(); }
+          if (range === null) { res.writeHead(200, { ...head, 'Content-Type': AUDIO_TYPE, 'Content-Length': data.length }); return res.end(data); }
+          const part = data.subarray(range.start, range.end + 1);
+          res.writeHead(206, { ...head, 'Content-Type': AUDIO_TYPE, 'Content-Length': part.length, 'Content-Range': `bytes ${range.start}-${range.end}/${data.length}` });
+          return res.end(part);
+        }
         // no-store, like the rest of the chat: a device that is revoked or lost keeps
         // no copy of a photo in its cache, and a re-read over the tailnet is cheap.
         res.writeHead(200, { 'Content-Type': a.type, 'Content-Length': data.length, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': dispositionFor(a), 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; sandbox" });
         return res.end(data);
+      }
+
+      // ---- a voice note's transcript (lib/chat-voice.mjs): its uploader's alone ----
+      const vn = /^\/api\/chat\/voice\/([a-f0-9]{32})$/.exec(path);
+      if (req.method === 'GET' && vn) {
+        const device = requireDevice(req);
+        const st = voice ? voice.status(vn[1], device.id) : null;
+        if (!st) throw new HttpError(404, 'no such voice note');
+        return json(res, 200, st, NO_STORE);
       }
 
       // ---- the stream (§2.4) ----
@@ -564,7 +607,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         const device = requireDevice(req);
         // `device` is the asking device's own id and name (the Chat tab's settings
         // sheet marks "this device" with it); never another device's.
-        return json(res, 200, { ...state(), seq: store.seq, epoch: store.epoch, streams: streams.size, device: { id: device.id, name: device.name, approver: device.approver === true }, shortcutKeys: shortcutKeys === true }, { 'Cache-Control': 'no-store' });
+        return json(res, 200, { ...state(), seq: store.seq, epoch: store.epoch, streams: streams.size, device: { id: device.id, name: device.name, approver: device.approver === true }, shortcutKeys: shortcutKeys === true, voice: voice?.available() === true }, { 'Cache-Control': 'no-store' });
       }
       return json(res, 404, { error: 'not found' });
     } catch (err) {

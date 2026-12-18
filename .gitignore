@@ -27,6 +27,10 @@ server/data/
 # (board 01c73164, Ultron's 12-03 and 12-04 lows). Nothing under it is tracked.
 .claude/
 
+# The voice-note helper's build (bin/build-voice-helper): a binary made on the Mac
+# from tools/voice-helper/transcribe.swift
+tools/voice-helper/build/
+
 # The real plist carries absolute paths; only the example is tracked
 deploy/*.plist
 !deploy/*.plist.example

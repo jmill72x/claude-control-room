@@ -1154,6 +1154,23 @@ ul.o-md-list { list-style-type: disc; }
 .o-chat-send { flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; }
 .o-chat-send svg { fill: currentColor; }
 .o-chat-attach { color: var(--c-heading); }
+/* Voice notes (board 0b4ca0a2): the microphone, the recording strip and the note's chip. */
+.o-chat-mic { color: var(--c-heading); }
+.o-chat-rec { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 0 4px 4px; }
+.o-chat-rec-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c-bad); flex: none; }
+.o-chat-rec-time { color: var(--c-heading); font-size: 1.05em; }
+.o-chat-rec-warn { color: var(--c-amber); font-size: 0.85em; font-weight: 600; }
+.o-chat-rec-gap { flex: 1 1 auto; }
+.o-chat-voice { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 12px; background: var(--c-quote); font-size: 0.9em; }
+.o-chat-voice .o-chat-sub { margin: 0; }
+.o-chat-voice-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--c-heading); }
+.o-chat-voice-head .o-chat-iconbtn { width: 36px; height: 36px; margin: -6px -6px -6px 0; }
+.o-chat-voice-failed .o-chat-voice-head { color: var(--c-bad); }
+.o-chat-audio { display: block; width: 100%; max-width: 320px; min-height: 44px; }
+.o-chat-voicemark { font-style: italic; }
+@media (prefers-reduced-motion: no-preference) {
+  .o-chat-rec-dot { animation: o-chat-speakpulse 1.2s ease-in-out infinite; }
+}
 .o-chat-replying { display: flex; align-items: center; gap: 10px; padding: 0 0 0 12px; border-left: 3px solid var(--c-mine); font-size: 0.85em; color: var(--c-sub); }
 .o-chat-replying-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o-chat-files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }

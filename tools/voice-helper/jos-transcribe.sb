@@ -1,0 +1,59 @@
+;; The sandbox the Control Room runs the voice-note helper in
+;; (server/lib/chat-voice.mjs, through /usr/bin/sandbox-exec -f <this file>):
+;;   -D WORK=<the job's own temp folder, by its real path>   -D HELPER=<the helper binary>
+;;
+;; The helper parses audio a paired device sent, so a bug in a decoder must not reach
+;; the network, start or reach other programs, write anywhere but its work folder, or
+;; read the owner's files. Everything else (the system's frameworks, the speech
+;; engine's services and its model) is left as macOS gives it, since the engine's own
+;; needs are not documented. Ultron's H1 (12-18) closed what "allow default" left open.
+;; Checked only outside the agent sandbox (sandbox-exec can't nest):
+;; `node bin/voice-probe.mjs --profile-check` (NEXT §135).
+(version 1)
+(allow default)
+
+;; No network of any kind: no sockets out, in or bound, IP or Unix.
+(deny network*)
+
+;; Nothing started by another hand: no launchd job (it would run unsandboxed), no
+;; Launch Services open, no Apple events.
+(deny job-creation)
+(deny lsopen)
+(deny appleevent-send)
+(deny mach-lookup
+  (global-name "com.apple.coreservices.launchservicesd")
+  (global-name "com.apple.pasteboard.1")
+  (global-name "com.apple.nsurlsessiond"))
+
+;; Other processes: no signals, no looking at them.
+(deny signal (target others))
+(deny process-info* (target others))
+
+;; No writes but the work folder (and the null device), preferences included.
+(deny file-write*)
+(deny user-preference-write)
+(allow file-write*
+  (subpath (param "WORK"))
+  (literal "/dev/null"))
+
+;; No file contents under the home folders (by either path to them), the temp folders
+;; or other volumes, but the helper itself and the work folder. Names and sizes stay
+;; readable, which starting a program by its path needs. The data volume is denied
+;; only where it mirrors those places: the speech model and the system's own files
+;; live elsewhere on it.
+(deny file-read-data
+  (subpath "/Users")
+  (subpath "/System/Volumes/Data/Users")
+  (subpath "/private/tmp")
+  (subpath "/System/Volumes/Data/private/tmp")
+  (subpath "/private/var/folders")
+  (subpath "/System/Volumes/Data/private/var/folders")
+  (subpath "/Volumes"))
+(allow file-read-data
+  (literal (param "HELPER"))
+  (subpath (param "WORK")))
+
+;; It starts nothing else.
+(deny process-exec)
+(allow process-exec (literal (param "HELPER")))
+(deny process-fork)

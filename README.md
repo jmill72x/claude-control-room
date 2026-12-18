@@ -2406,6 +2406,89 @@ off. Tests: `server/test/chat.test.mjs`, `chat-listen.test.mjs` and `chat-alert-
 sockets and a loopback port. macOS caps a Unix socket path at 104 bytes; the default paths
 are well under it.
 
+### Voice notes: talk, read, send (board 0b4ca0a2; built 2026-12-18, off by default)
+
+Jeff taps the microphone beside the paperclip on the Chat tab, talks, and taps Stop. The
+Mac turns the note into text with Apple's on-device speech engine, the text fills the
+composer, and he reads it, fixes a misheard word if he wants, and taps Send. Nothing goes
+to a cloud speech service. NEXT §135 has the go-live steps and what is still unverified.
+
+- **The page** (`web/src/orbit/useVoiceNote.js`, `web/src/lib/orbit/voice.js`, the composer
+  in `Chat.jsx`). The microphone shows only where the chat status says `voice: true` and
+  the browser records MP4 audio (`MediaRecorder`, AAC asked for, 32 kbit/s, as Safari
+  does on iPhone and iPad). Tap to start (a red dot, the time, Cancel and Stop), tap Stop
+  to stop. A note stops by itself at 5:00 (with a countdown from 4:30) and when the page
+  is hidden (another app, the lock screen, a call), keeping what it has; the recorder
+  hands over its data each second. The note uploads at once, then the page asks for its
+  transcript each second for up to 90 s. The text joins the box (after what is typed
+  there). The chip plays the server's pending copy, since the page's policy allows no
+  `blob:` URL. A note that wasn't transcribed can still go as the audio alone. One note
+  per message, counted among the four files.
+- **The upload** (`POST /api/chat/attachments`, `audio/mp4`): the photos' route, device
+  check, 10 MB cap, one-hour expiry and 8-per-device limit. Audio is taken only while
+  voice notes can run (else 503 with the module there, 415 without), and only from the
+  page: `sniffAudio` (an MP4 `ftyp` box, brands `M4A `, `mp41`, `mp42`, `isom`, `iso5`,
+  `iso6`) is asked by this route alone, so a Shortcut or the lead can't send audio, and
+  `sniffType` is unchanged. The declared type and the bytes must agree. The real check is
+  the decode on the Mac.
+- **Playback**: `GET /api/chat/attachments/<id>` serves audio with byte ranges (206,
+  `Accept-Ranges`, 416 past the end; `server/lib/byte-range.mjs`, shared with read aloud),
+  `inline`, `nosniff`, no-store and same-origin only. Photos and PDFs are served as before.
+- **The transcript** (`server/lib/chat-voice.mjs`): each audio upload queues one job. One
+  runs at a time, 4 may wait, and past that a note fails as `busy`. A job copies the
+  upload into a new 0700 folder under the temp folder, runs
+  `/usr/bin/sandbox-exec -f tools/voice-helper/jos-transcribe.sb -D WORK=… -D HELPER=…
+  tools/voice-helper/build/jos-transcribe --file <work>/note.m4a --locale en-US --word …`
+  with no shell, an empty environment (but `xcrun_nocache=1`) and a 60 s limit, then
+  removes the folder. `WORK` is the folder's real path. The profile starts from
+  "allow default" (the engine's needs are undocumented) and denies the rest. That means no
+  network; no writes but the work folder, preferences included; no other program, launchd
+  job, Launch Services open or Apple event; no signal or process-info on other processes;
+  no pasteboard, launchservicesd or nsurlsessiond lookup; and no file contents under
+  `/Users`, `/private/tmp`, `/private/var/folders` or `/Volumes` (and the first three's
+  `/System/Volumes/Data` mirrors), but the helper and the work folder. Ultron's H1
+  (12-18) added most of these.
+  The answer is one JSON object (`text`, `seconds`), cleaned of control and format
+  characters and refused past 8,000 characters or 330 s. `GET /api/chat/voice/<upload id>`
+  answers its uploader only: `{state: transcribing|done|failed, text, seconds, reason,
+  problem}`. A failure's reason is one of `timeout`, `no model`, `unreadable`,
+  `too long`, `failed`, `off`, `busy`. A log line names the device, the length and the
+  outcome, never the words. Answers are kept 2 hours, at most 64, and go when the upload
+  is sent or expires.
+- **The helper** (`tools/voice-helper/transcribe.swift`, ~130 lines): `SpeechTranscriber`
+  (en-US, final results only) in a `SpeechAnalyzer` over the file (`AVAudioFile`), with
+  config's words as `AnalysisContext.contextualStrings`. It first reads the container's
+  format (`AudioFileOpenURL`) and refuses anything but AAC-LC with 1 or 2 channels at up
+  to 48 kHz, before any decoder (exit 4; Ultron's M1). It also refuses a model that isn't
+  installed (exit 3; a `--file` run never downloads), audio it can't read (4) and audio
+  over 330 s (5). `--check` prints the model's state and downloads nothing; `--download`
+  asks macOS for the English model and is run by hand, with Jeff's OK. `bin/build-voice-helper`
+  builds it with the Command Line Tools' own `swiftc` (by path, never the `/usr/bin` shim)
+  into `tools/voice-helper/build/` (gitignored), with its module cache beside the build,
+  and embeds `Info.plist` (the speech usage line). `--out DIR` builds elsewhere.
+  `node bin/voice-probe.mjs <file.m4a>` runs one file exactly as the server does, and
+  `node bin/voice-probe.mjs --profile-check` checks the profile itself. It runs two
+  controls that must work, then five probes that must each be refused (a home file by
+  both paths, `kill -0`, `pbpaste`, `launchctl submit`), with a PASS or FAIL line each.
+- **The send** (`POST /api/chat/messages` with `attachmentIds: [id]` and `voice: {id}`): the
+  id must be one of the message's own files, this device's, with its transcript done, and
+  the text must not be empty. The server stores `meta.voice = {seconds, engine: "apple",
+  edited}`, `edited` meaning the text differs from the transcript, and forgets the job.
+  The audio alone goes without `voice`.
+- **What the lead reads** (`server/lib/chat-late.mjs` `voiceNote`, through `leadText` on
+  the stream, the restart catch-up and the history call): `[Voice note from Jeff, 0:42,
+  transcribed on the mini, read and sent by Jeff.]` (`read, edited and sent` when he
+  changed it), after the late note when there is one, then his text. The `.m4a` is an
+  attachment (the released channel saves it as `.bin`, since its inbox knows no audio).
+  The bubble shows a play control and a "voice note" mark.
+- **Off and on**: config's `chat.voice` (see Configuration). The file
+  `~/.local/state/jarvis-os/voice-off` turns it off without a restart, and so does a
+  helper that isn't built: the page then shows no microphone and audio uploads get 503.
+  Sent audio is kept 90 days like every attachment.
+- Tests: `server/test/chat-voice.test.mjs` (a fake helper; the real one needs the model
+  and `sandbox-exec`, which can't run inside the agents' sandbox) and
+  `web/test/orbit-voice.test.js`.
+
 ### Approval cards left waiting (board e7427be1; live since 2026-11-26; across a restart, staged 2026-11-26)
 
 On 2026-11-26 the lead's own prompt for a Bash call (a restart of this service) opened at
@@ -6059,6 +6142,7 @@ and that must not reach every device on the tailnet.
 | `chat.shortcuts` | bool, default `false` | Turns on Shortcut keys (see "Shortcut keys"): the `/api/shortcut/*` routes and the section in the Chat tab's settings. Only with the chat on. Anything but `true` or `false` is a `config:` line, and off. |
 | `chat.shortcutHeic` | `"refuse"` (default) or `"convert"` | What happens to a HEIC photo shared through a Shortcut (see "Shortcut keys"): refused in words that say to share it as Most Compatible (the Shortcut's own Convert Image step is what normally makes a photo a JPEG), or made a JPEG on this machine with `/usr/bin/sips`, which runs an image decoder on outside bytes with no sandbox. Anything else is a `config:` line, and refuses. The start logs which: `shortcuts: a shared HEIC photo is …`. |
 | `chat.speech` | object, optional | Turns on read aloud in the Mac's own voice (see "Read aloud in the Mac's own voice"): `GET /api/chat/speech/<message id>`, rendered here by `/usr/bin/say`. `chat.speech.voice` is the voice's name as `say -v ?` lists it (default `"Evan (Enhanced)"`); `chat.speech.fallback` an optional stand-in while that one is not installed. Only with the chat on. Absent, `null` or `false` is off; anything else that isn't such an object, or a name with characters no voice has, is a `config:` line, and off. Off at a start, the audio cached by an earlier run (`~/.local/state/jarvis-os/speech-cache/`) is removed. The file `~/.local/state/jarvis-os/speech-off` turns it off without a restart (the cache then stays, and ages out). |
+| `chat.voice` | `true` or object, optional | Turns on voice notes (see "Voice notes: talk, read, send"): the page records, the Mac transcribes with `tools/voice-helper/build/jos-transcribe` (built by `bin/build-voice-helper`) under `sandbox-exec`. `true` uses the built-in word list; `{ "words": [...] }` replaces it (at most 50 words or names the engine should expect, 40 characters each, letters, digits, spaces and `& ' . -`). Only with the chat on. Absent, `null` or `false` is off; anything else is a `config:` line, and off. On but with the helper not built, or the file `~/.local/state/jarvis-os/voice-off` there, the page shows no microphone. |
 | `events` | object, optional | Events for the lead (see "Events"), on whenever the chat is: `events.sources` is the event socket's allowlist (`{ "<name>": { "title", "failure" } }`, empty by default, so every post is refused), `events.excludeKeys` lists alert keys never to make an event from, `events.triagePerDay` (0 to 200, default 10) the daily triage budget. A bad entry is a `config:` line and is left out. |
 | `proactive` | object, optional | The proactive check (see "The proactive check"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. `"idle": { "enabled": true, "quietHours": true }` turns the idle wake-up on (off without it); `quietHours: false` lets it go from 22:00 to 07:00 too. The rules' numbers are constants, not config. |
 | `recover` | object, optional | Restart Jarvis from the page (see "Restart Jarvis from the page"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. Only with the chat on. What runs is fixed in code, never config. The file `~/.local/state/jarvis-os/recover-off` turns it off without a restart. |

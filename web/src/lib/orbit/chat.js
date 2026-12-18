@@ -55,7 +55,9 @@ export const STALE_SEND_MS = 5 * 60e3;
 export function sendBody(pending, { confirmed = false } = {}) {
   return {
     clientId: pending.clientId, text: pending.text, replyTo: pending.replyTo ?? null,
-    attachmentIds: pending.attachmentIds ?? [], composedAt: Number.isSafeInteger(pending.at) ? pending.at : null, confirmed: confirmed === true
+    attachmentIds: pending.attachmentIds ?? [], composedAt: Number.isSafeInteger(pending.at) ? pending.at : null, confirmed: confirmed === true,
+    // A transcribed voice note (lib/orbit/voice.js noteForSend): its upload's id.
+    ...(typeof pending.voice?.id === 'string' ? { voice: { id: pending.voice.id } } : {})
   };
 }
 

@@ -55,6 +55,9 @@ export const uploadAttachment = (blob, name) =>
 
 export const attachmentUrl = id => `/api/chat/attachments/${encodeURIComponent(id)}`;
 
+// A voice note's transcript (server/lib/chat-voice.mjs): `{state, text, seconds, problem}`.
+export const voiceStatus = id => get(`/api/chat/voice/${encodeURIComponent(id)}`);
+
 // The stream's address: EventSource sends Last-Event-ID on its own reconnects; a
 // stream the page opens anew (after a sleep) says where to resume with `after`.
 export const streamUrl = after => (Number.isInteger(after) && after > 0 ? `/api/chat/stream?after=${after}` : '/api/chat/stream');

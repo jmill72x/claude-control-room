@@ -317,12 +317,16 @@ export function useChat({ active }) {
     }
   }, [unpaired]);
 
-  const send = useCallback(({ text, replyTo = null, files = [] }) => {
+  // `voice` (lib/orbit/voice.js noteForSend): a voice note already uploaded, first among
+  // the files and so never uploaded again; flagged as a voice note when `transcribed`.
+  const send = useCallback(({ text, replyTo = null, files = [], voice = null }) => {
     const clientId = newClientId();
+    const all = voice ? [{ name: voice.name, blob: voice.blob, kind: 'audio' }, ...files] : files;
     const pending = {
       clientId, id: null, seq: null, at: Date.now(), from: 'jeff', kind: 'chat', text, replyTo,
-      device: device?.name ?? null, attachments: files.map(f => ({ id: null, name: f.name, type: f.blob.type, bytes: f.blob.size })),
-      editedAt: null, state: null, failed: false, error: null, files, attachmentIds: []
+      device: device?.name ?? null, attachments: all.map((f, i) => ({ id: voice && i === 0 ? voice.id : null, name: f.name, type: f.blob.type, bytes: f.blob.size })),
+      editedAt: null, state: null, failed: false, error: null, files: all, attachmentIds: voice ? [voice.id] : [],
+      voice: voice?.transcribed ? { id: voice.id } : null
     };
     setMessages(list => [...list, pending]);
     deliver(pending);

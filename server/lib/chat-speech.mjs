@@ -48,6 +48,7 @@ import { json, HttpError } from '../routes.mjs';
 import { isMessageId } from './chat-store.mjs';
 import { oneLine } from './chat-events.mjs';
 import { SAY, DEFAULT_VOICE, CACHE_FILE, WORK_DIR, isVoiceName } from './chat-speech-config.mjs';
+import { parseRange } from './byte-range.mjs';
 import { speechText, SAMPLE_WORDS } from '../../web/src/lib/orbit/speech.js';
 
 export { SAY, DEFAULT_VOICE, isVoiceName, readSpeechConfig, clearSpeechCache } from './chat-speech-config.mjs';
@@ -146,22 +147,11 @@ export function speakable(words) {
   return words.toWellFormed().normalize('NFKD').replace(/[[\]<>]/g, ' ').normalize('NFC').replace(UNSPEAKABLE, ' ').replace(/\s+/g, ' ').trim();
 }
 
-// A Range header against a body of `size` bytes: null (send it whole: no header, not
+// A Range header against a body of `size` bytes (lib/byte-range.mjs, shared with the
+// chat's voice notes since board 0b4ca0a2): null (send it whole: no header, not
 // bytes, or several ranges), { start, end } inclusive, or 'unsatisfiable'. Safari
 // asks for `bytes=0-1` first and plays only what answers 206.
-export function parseRange(header, size) {
-  if (typeof header !== 'string') return null;
-  const m = /^bytes=(\d{0,15})-(\d{0,15})$/.exec(header.trim());
-  if (!m || (m[1] === '' && m[2] === '')) return null;
-  if (m[1] === '') {
-    const n = Number(m[2]);
-    return n === 0 ? 'unsatisfiable' : { start: Math.max(0, size - n), end: size - 1 };
-  }
-  const start = Number(m[1]);
-  if (start >= size) return 'unsatisfiable';
-  const end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
-  return end < start ? null : { start, end };
-}
+export { parseRange };
 
 const runFile = (file, args, options) => new Promise((resolve, reject) => {
   execFile(file, args, options, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));

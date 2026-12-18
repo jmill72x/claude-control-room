@@ -5,6 +5,8 @@ import { Avatar } from './Avatar.jsx';
 import Markdown from './Markdown.jsx';
 import { attachmentUrl } from './chatApi.js';
 import { prepareFile } from './photo.js';
+import { useVoiceNote } from './useVoiceNote.js';
+import { canRecord, clockText, warnLine, stopWords, mergeTranscript, noteLine, notePending, noteForSend, isAudioType } from '../lib/orbit/voice.js';
 import * as push from './pushApi.js';
 import { holdReload } from './buildWatch.js';
 import { ChatSearch } from './ChatSearch.jsx';
@@ -414,7 +416,10 @@ function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, ca
         {m.attachments?.length > 0 && (
           <div className="o-chat-photos">
             {m.attachments.map((a, i) => (a.id && !pending
-              ? (!isPhotoType(a.type)
+              ? isAudioType(a.type)
+                // A voice note plays here, from the server in byte ranges (Safari asks so).
+                ? <audio key={a.id} className="o-chat-audio" controls preload="none" src={attachmentUrl(a.id)} aria-label={`Voice note, ${fileSize(a.bytes)}`} />
+                : (!isPhotoType(a.type)
                 // A PDF or a text file is a chip that downloads (the server sends
                 // it as an attachment), never rendered in the page.
                 ? <a key={a.id} className="o-chat-file o-chat-pdf" href={attachmentUrl(a.id)} download={a.name} aria-label={`Download ${a.name}, ${fileWord(a.type)}, ${fileSize(a.bytes)}`}>{a.type === PDF_TYPE && <PdfIcon />}<span className="o-chat-pdf-name">{a.name}</span><span className="o-chat-pdf-size">{fileSize(a.bytes)}</span></a>
@@ -428,6 +433,7 @@ function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, ca
           <time className="o-mono" dateTime={new Date(m.at).toISOString()}>{clock(m.at)}</time>
           {m.editedAt && <span className="o-chat-edited">edited</span>}
           {written && <span className="o-chat-via o-chat-written">{written}</span>}
+          {m.meta?.voice && <span className="o-chat-via o-chat-voicemark">voice note{m.meta.voice.edited === true ? ', edited' : ''}</span>}
           {mine && viaWords(m) && <span className="o-chat-via">via {viaWords(m)}</span>}
           {routineWord(m) && <span className="o-chat-via o-chat-routine">{routineWord(m)}</span>}
           {tick && <span className={`o-chat-tick o-chat-tick-${tick}`} role="img" aria-label={TICK_WORDS[tick]}>{TICK_MARKS[tick]}</span>}
@@ -612,10 +618,23 @@ function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState([]);
   const [preparing, setPreparing] = useState(0);
-  const [note, setNote] = useState(null);
+  const [fileNote, setFileNote] = useState(null);
   const areaRef = useRef(null);
   const fileRef = useRef(null);
   const offline = chat.status?.state === 'offline';
+  // A voice note (lib/orbit/voice.js): the microphone shows where the server can
+  // transcribe (the status's `voice`) and this browser can record MP4 audio.
+  const [recordable] = useState(() => canRecord(typeof window === 'undefined' ? null : window));
+  const { note, start: startNote, stop: stopNote, cancel: clearNote } = useVoiceNote();
+  const voiceOn = chat.status?.voice === true && recordable;
+  const noteHeld = Boolean(note.id) && (note.phase === 'ready' || note.phase === 'failed' || note.phase === 'transcribing');
+  // The transcript goes into the box once, when it arrives, for the owner to read and fix.
+  const mergedRef = useRef(null);
+  useEffect(() => {
+    if (note.phase !== 'ready' || !note.id || mergedRef.current === note.id) return;
+    mergedRef.current = note.id;
+    if (note.text) setText(have => mergeTranscript(have, note.text));
+  }, [note.phase, note.id, note.text]);
 
   // The box grows with its lines, up to a third of the screen (a CSSOM size).
   const fit = useCallback(() => {
@@ -626,21 +645,24 @@ function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
   }, []);
   useEffect(fit, [text, fit]);
   // A new build's reload (buildWatch.js) waits while anything here is unsent.
-  const unsent = text !== '' || files.length > 0 || preparing > 0;
+  const unsent = text !== '' || files.length > 0 || preparing > 0 || note.phase !== 'idle';
   useEffect(() => {
     holdReload('composer', unsent);
     return () => holdReload('composer', false);
   }, [unsent]);
 
-  const canSend = (text.trim().length > 0 || files.length > 0) && preparing === 0 && text.length <= MAX_TEXT;
+  const noteSend = noteForSend(note, text);
+  const canSend = (text.trim().length > 0 || files.length > 0 || noteSend !== null) && preparing === 0 && !notePending(note) && text.length <= MAX_TEXT;
   const send = () => {
     if (!canSend) return;
-    chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files });
+    chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend });
     setText('');
     setFiles([]);
+    clearNote();
     onClearReply();
     areaRef.current?.focus();
   };
+  const held = files.length + preparing + (noteHeld ? 1 : 0);
   const onKey = e => {
     // Enter sends where there is a keyboard; on a phone the button does, and
     // Enter makes a new line. Shift+Enter is a new line everywhere.
@@ -650,10 +672,10 @@ function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
   // JPEG, PDFs go as they are, four at most across both (those still being
   // prepared count too), and what was left out is said.
   const heldRef = useRef(0);
-  heldRef.current = files.length + preparing;
+  heldRef.current = held;
   const addFiles = useCallback(async list => {
     const { take, note: left } = intake(list, heldRef.current);
-    setNote(left);
+    setFileNote(left);
     if (take.length === 0) return;
     heldRef.current += take.length;
     setPreparing(n => n + take.length);
@@ -662,7 +684,7 @@ function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
         const ready = await prepareFile(file, kind);
         setFiles(have => (have.length < MAX_FILES ? [...have, ready] : have));
       } catch (err) {
-        setNote(`Couldn't read ${file.name}: ${err?.message ?? err}`);
+        setFileNote(`Couldn't read ${file.name}: ${err?.message ?? err}`);
       } finally {
         setPreparing(n => n - 1);
       }
@@ -707,12 +729,38 @@ function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
           {preparing > 0 && <li className="o-chat-file o-chat-sub">Preparing {preparing} file{preparing > 1 ? 's' : ''}…</li>}
         </ul>
       )}
-      {note && <p className="o-chat-sub" role="alert">{note}</p>}
+      {fileNote && <p className="o-chat-sub" role="alert">{fileNote}</p>}
+      {note.phase === 'recording' && (
+        <div className="o-chat-rec" role="status" aria-live="polite">
+          <span className="o-chat-rec-dot" aria-hidden="true" />
+          <span className="o-mono o-chat-rec-time" aria-label={`Recording, ${clockText(note.ms)}`}>{clockText(note.ms)}</span>
+          {warnLine(note.ms) && <span className="o-chat-rec-warn">{warnLine(note.ms)}</span>}
+          <span className="o-chat-rec-gap" />
+          <button type="button" className="o-cbtn o-cbtn-small" onClick={clearNote}>Cancel</button>
+          <button type="button" className="o-cbtn o-cbtn-small o-cbtn-primary" onClick={() => stopNote('stop')}>Stop</button>
+        </div>
+      )}
+      {note.phase !== 'idle' && note.phase !== 'recording' && (
+        <div className={`o-chat-voice${note.phase === 'failed' ? ' o-chat-voice-failed' : ''}`} role="status" aria-live="polite">
+          <div className="o-chat-voice-head">
+            <span>{noteLine(note)}</span>
+            {note.phase !== 'asking' && <button type="button" className="o-chat-iconbtn" aria-label="Remove the voice note" onClick={clearNote}>×</button>}
+          </div>
+          {stopWords(note.why, note.ms) && <p className="o-chat-sub">{stopWords(note.why, note.ms)}</p>}
+          {note.phase === 'failed' && <p className="o-chat-sub">{note.problem}{note.id ? ' Send the audio alone, record again, or type.' : ''}</p>}
+          {note.id && <audio className="o-chat-audio" controls preload="none" src={attachmentUrl(note.id)} aria-label="Play the voice note" />}
+        </div>
+      )}
       <div className="o-chat-composer-row">
         <input ref={fileRef} type="file" accept={ACCEPT} multiple className="o-chat-filepick" onChange={pick} aria-label="Choose photos or PDFs" tabIndex={-1} />
-        <button type="button" className="o-chat-iconbtn o-chat-attach" aria-label="Attach a photo or PDF" disabled={files.length + preparing >= MAX_FILES} onClick={() => fileRef.current?.click()}>
+        <button type="button" className="o-chat-iconbtn o-chat-attach" aria-label="Attach a photo or PDF" disabled={held >= MAX_FILES} onClick={() => fileRef.current?.click()}>
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.2 12.3 19.4a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.8 1.8 0 0 1-2.5-2.5l7.8-7.8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
+        {voiceOn && (note.phase === 'idle' || (note.phase === 'failed' && !note.id)) && (
+          <button type="button" className="o-chat-iconbtn o-chat-mic" aria-label="Record a voice note" disabled={held >= MAX_FILES} onClick={startNote}>
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
+          </button>
+        )}
         <textarea ref={areaRef} className="o-input o-chat-area" rows={1} value={text} maxLength={MAX_TEXT} placeholder={offline ? 'Message (waits for Jarvis)' : 'Message'}
           aria-label="Message" enterKeyHint={coarse ? 'enter' : 'send'} onChange={e => setText(e.target.value)} onKeyDown={onKey} onPaste={onPaste} />
         <button type="button" className="o-cbtn o-cbtn-primary o-chat-send" disabled={!canSend} onClick={send} aria-label="Send">

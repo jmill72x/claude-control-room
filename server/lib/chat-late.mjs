@@ -221,10 +221,34 @@ export function tappedAtOf(m) {
 // is the stored text unchanged. Ultron's M1 (board cd4d7dc3): only the stream had the
 // note, so a message caught up after a restart read as new. The page gets the stored
 // text and draws its own "written" line.
+//
+// A voice note (board 0b4ca0a2: `meta.voice`, set by the page's send only for the
+// sender's own transcribed upload, lib/chat-routes.mjs) starts with voiceNote, after
+// the late note when there is one: the lead's style reads a late message by its first
+// characters ("[Written "), and the restart catch-up finds that note at the very start
+// (lateNoteStart).
 export function leadText(m, sentAt = m?.at) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
   const { at, composedAt } = leadTimes(m, sentAt);
-  if (composedAt === null) return m.text;
-  const note = lateNote(composedAt, at);
-  return m.text ? `${note}\n\n${m.text}` : note;
+  const notes = [];
+  if (composedAt !== null) notes.push(lateNote(composedAt, at));
+  const voice = voiceNote(m);
+  if (voice) notes.push(voice);
+  if (notes.length === 0) return m.text;
+  return [...notes, ...(m.text ? [m.text] : [])].join('\n\n');
+}
+
+// The line in front of a voice note's text on the lead's side, or null when the message
+// is not one. Server-made words: the text that follows is the owner's (he read it in the
+// composer and tapped Send, as with the keyboard's own dictation), and the audio rides
+// along as an attachment, which the channel marks as data. "edited" says he changed the
+// transcript before sending. The length is the recording's ("0:42"), from the server's
+// own job, never the page.
+const VOICE_SECONDS_MAX = 600;
+export function voiceNote(m) {
+  const v = m?.meta?.voice;
+  if (v === null || typeof v !== 'object' || typeof v.seconds !== 'number' || !Number.isFinite(v.seconds) || v.seconds < 0 || v.seconds > VOICE_SECONDS_MAX) return null;
+  const s = Math.round(v.seconds);
+  const length = `${Math.floor(s / 60)}:${pad2(s % 60)}`;
+  return `[Voice note from Jeff, ${length}, transcribed on the mini, read${v.edited === true ? ', edited' : ''} and sent by Jeff.]`;
 }

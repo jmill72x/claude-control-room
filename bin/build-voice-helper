@@ -1,0 +1,47 @@
+#!/bin/sh
+# Build the voice-note helper (tools/voice-helper/transcribe.swift) with the Command
+# Line Tools' own swiftc, named by path (never the /usr/bin shim), against their macOS
+# SDK. The server runs it from tools/voice-helper/build/jos-transcribe (gitignored),
+# under sandbox-exec (server/lib/chat-voice.mjs). Run by the owner once, and again
+# after a change to the source:
+#
+#   bin/build-voice-helper              build into tools/voice-helper/build/
+#   bin/build-voice-helper --out DIR    build into DIR instead (a scratch build)
+#
+# It downloads nothing: the English speech model is checked (and, with the owner's OK,
+# downloaded) by the helper itself, `jos-transcribe --check|--download --locale en-US`.
+# Exit 0 built, 1 failed, 2 usage.
+set -eu
+
+repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+src="$repo/tools/voice-helper"
+out="$src/build"
+if [ "$#" -eq 2 ] && [ "$1" = "--out" ]; then
+  out=$2
+elif [ "$#" -ne 0 ]; then
+  echo "usage: build-voice-helper [--out DIR]" >&2
+  exit 2
+fi
+
+swiftc=/Library/Developer/CommandLineTools/usr/bin/swiftc
+sdk=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+if [ ! -x "$swiftc" ] || [ ! -d "$sdk" ]; then
+  echo "build-voice-helper: the Command Line Tools' swiftc or SDK is missing (xcode-select --install)" >&2
+  exit 1
+fi
+
+mkdir -p "$out"
+tmp="$out/.jos-transcribe.$$"
+# The compiler's module cache lives beside the build and goes after it, never in the
+# user's cache folder.
+cache="$out/.module-cache.$$"
+trap 'rm -rf "$tmp" "$cache"' EXIT
+# xcrun_nocache=1: any xcrun lookup swiftc makes ignores the per-user cache (server/lib/child-process.mjs says why).
+xcrun_nocache=1 "$swiftc" -O -swift-version 6 -sdk "$sdk" -target arm64-apple-macos26.0 -module-cache-path "$cache" \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$src/Info.plist" \
+  -o "$tmp" "$src/transcribe.swift" || { echo "build-voice-helper: swiftc failed" >&2; exit 1; }
+chmod 0755 "$tmp"
+mv -f "$tmp" "$out/jos-transcribe"
+rm -rf "$cache"
+trap - EXIT
+echo "built $out/jos-transcribe"

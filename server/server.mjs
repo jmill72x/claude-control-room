@@ -77,6 +77,7 @@ import { createShortcutKeys, sweepAtStart } from './lib/shortcut-keys.mjs';
 import { createShortcutRoutes, createShortcutAdminRouter, readShortcutsConfig, SERVER_REQUEST_TIMEOUT_MS } from './lib/shortcut-routes.mjs';
 import { createHeicConverter, SIPS } from './lib/heic-convert.mjs';
 import { readSpeechConfig, clearSpeechCache, SAY } from './lib/chat-speech-config.mjs';
+import { readVoiceConfig, createVoice, HELPER } from './lib/chat-voice.mjs';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { chmod } from 'node:fs/promises';
@@ -1165,7 +1166,18 @@ if (chatSettings.on && socketsReady) {
   const recover = createRecover({ home: homedir(), dir: chatDir, stepUp, enabled: recoverSettings.on, killed: recoverOff, onEvent: chatEvents, health: () => leadHealth(cache.get('health'), leadName), liveAgents: () => cache.get('sessions', Date.now()), roster, approvalWaits: () => pageApprovalWaits(Date.now()) });
   const recoverRuns = await recover.load();
   console.log(`recover: Restart Jarvis from the page is ${recoverSettings.on ? 'on' : recoverSettings.state === 'unset' ? 'off (no recover block in config)' : 'off'}${recoverOff() ? ` (the kill file ${RECOVER_KILL_FILE} is there: every restart is refused)` : ''}; ${recoverRuns} run${recoverRuns === 1 ? '' : 's'} in its ledger`);
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, healTaps, recover });
+  // Voice notes (lib/chat-voice.mjs; board 0b4ca0a2): off unless config has
+  // `chat.voice`. A note the page records is transcribed here by Apple's on-device
+  // engine, through the helper bin/build-voice-helper builds, under sandbox-exec; the
+  // file `voice-off` beside the sockets turns it off with no restart, and so does a
+  // helper that isn't built (the page then shows no microphone).
+  const voiceSettings = readVoiceConfig(config);
+  for (const problem of voiceSettings.problems) console.error(`config: ${problem}`);
+  const voiceOffPath = join(stateDir, 'voice-off');
+  const voiceOff = killSwitch(voiceOffPath, { name: 'voice-off' });
+  const voice = voiceSettings.on ? createVoice({ words: voiceSettings.words, killed: voiceOff, log: line => console.log(oneLine(line)) }) : null;
+  if (voice) console.log(`voice: notes are ${voice.available() ? 'on' : `on in config but can't run now (${voiceOff() ? 'the kill file voice-off is there' : `the helper is not built at ${HELPER}`})`}, ${voiceSettings.words.length} expected word${voiceSettings.words.length === 1 ? '' : 's'}`);
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }
