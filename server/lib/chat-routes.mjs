@@ -246,7 +246,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   // A request as the page gets it: the store's fields plus the gate's view (mode, the
   // reasons it is Deny-only now, whether Allow may be offered).
   const pubPermission = p => (approvals ? { ...store.publicPermission(p), ...approvals.view(p, now()) } : { ...store.publicPermission(p), mode: 'off', canAllow: false });
-  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null });
+  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true });
   // A status to one open page. Each stream keeps the approvals part of the last status it
   // was sent: that is what its page judges a card by (web/src/lib/orbit/chat.js,
   // permissionView), so the Deny-only line below can say what each page shows.
