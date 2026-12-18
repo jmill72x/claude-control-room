@@ -284,8 +284,9 @@ test('server.mjs: a removal goes to the phone from the token\'s own listener, nt
   assert.match(src, /import \{ createBoardOffPush, BOARD_PUSH, BOARD_OFF_PRIORITY \} from '\.\/lib\/board-token-push\.mjs';/);
   // The topic through lookupTopic, which throws on a failed Keychain read (L5); the words
   // and title by kind; the marker kept through boardAuth (L2, L3).
-  assert.match(src, /const boardOffPush = createBoardOffPush\(\{\s*ntfy: async kind => publish\(\{ topic: await lookupTopic\(\), ntfyTitle: BOARD_PUSH\[kind\]\.ntfyTitle, priority: BOARD_OFF_PRIORITY \}\),\s*feed: kind => sendFeedAlert\(\{ title: 'JarvisOS', message: BOARD_PUSH\[kind\]\.words, logKey: `board-token-\$\{kind\}` \}\),\s*save: record => boardAuth\.keepOff\(record\),\s*settled: record => boardAuth\.dropOff\(record\)\s*\}\);/);
+  assert.match(src, /const boardOffPush = createBoardOffPush\(\{\s*ntfy: async kind => publish\(\{ topic: await lookupTopic\(\), ntfyTitle: BOARD_PUSH\[kind\]\.ntfyTitle, priority: BOARD_OFF_PRIORITY \}\),\s*feed: kind => sendFeedAlertOnce\(\{ title: 'JarvisOS', message: BOARD_PUSH\[kind\]\.words, logKey: `board-token-\$\{kind\}` \}\),\s*save: record => boardAuth\.keepOff\(record\),\s*settled: record => boardAuth\.dropOff\(record\)\s*\}\);/);
   assert.match(src, /import \{ getTopic, lookupTopic, publish,/);
+  assert.match(src, /import \{[^}]*\bsendFeedAlertOnce\b[^}]*\} from '\.\/notify\.mjs';/);
   const made = src.indexOf('const boardOffPush = createBoardOffPush(');
   const auth = src.indexOf('const boardAuth = createBoardAuth(');
   assert.ok(made > 0 && made < auth, 'made before the token\'s first read, which can tell a removal at once');
@@ -1148,6 +1149,82 @@ test('a token put back before the push is over: the marker is the new file\'s, w
   await b.ready();
   await b.quiet();
   assert.deepEqual(b.told, []);
+});
+
+test('L1: an unusable file put back while down ends the past removal\'s push: removed again while down, that removal is told and pushed whole', async () => {
+  // Owed (ntfy failing) when the run stops, or over with each end kept (a stop between
+  // dropOff's two file calls): either way, without L1 the start after the second removal
+  // took the old record back, sending only what was left of it, or nothing.
+  const over = { ntfy: { done: true, tries: 1, end: 'sent' }, devices: { done: true, tries: 1, end: 'none' }, feed: { done: true, tries: 1, end: 'sent' } };
+  for (const how of ['owed', 'over']) {
+    const d = mkdtempSync(join(tmpdir(), 'ccr-offpush-'));
+    const clock = { t: 1_000_000 };
+    const a = serverRun(d, { ntfy: () => ({ sent: false }), clock: () => clock.t });
+    tokenIn(a.path);
+    await a.auth.status();
+    await a.ready();
+    rmSync(a.path);
+    await a.auth.status();
+    await a.quiet();
+    if (how === 'over') {
+      const held = await readBoardMarker(a.marker);
+      writeFileSync(a.marker, JSON.stringify({ v: MARKER_VERSION, ...held.file, push: over }));
+      chmodSync(a.marker, 0o600);
+    }
+    assert.ok((await readBoardMarker(a.marker)).push !== null, how);
+    // Down: a file put back that can't be used (readable by others).
+    tokenIn(a.path);
+    chmodSync(a.path, 0o644);
+    const b = serverRun(d, { clock: () => clock.t });
+    assert.equal(await b.auth.status(), 'broken');
+    await b.ready();
+    await b.quiet();
+    assert.deepEqual([b.told, b.calls], [['token-broken'], { ntfy: 0, feed: 0, devices: 0 }], how);
+    assert.equal((await readBoardMarker(b.marker)).push, null, how);
+    // Down again: the file removed.
+    rmSync(a.path);
+    const c = serverRun(d, { clock: () => clock.t });
+    assert.equal(await c.auth.status(), 'off');
+    await c.ready();
+    await c.quiet();
+    assert.deepEqual(c.told, ['token-off-down'], how);
+    assert.deepEqual(c.calls, { ntfy: 1, feed: 1, devices: 0 }, `${how}: pushed whole`);
+    assert.ok(!c.lines.includes(BOARD_OFF_RESUMED_LINE), how);
+    assert.ok(!c.lines.some(l => l.includes('was over when the last run stopped')), how);
+    assert.equal(existsSync(c.marker), false, how);
+  }
+});
+
+test('L1-a: an unusable file put back while the push is owed, in the same run, ends it on the marker: removed while down, that removal is pushed whole', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'ccr-offpush-'));
+  const clock = { t: 1_000_000 };
+  const a = serverRun(d, { ntfy: () => ({ sent: false }), clock: () => clock.t });
+  tokenIn(a.path);
+  await a.auth.status();
+  await a.ready();
+  rmSync(a.path);
+  await a.auth.status();
+  await a.quiet();
+  assert.equal(a.push.owed(), true);
+  assert.ok((await readBoardMarker(a.marker)).push !== null);
+  tokenIn(a.path);
+  chmodSync(a.path, 0o644);
+  assert.equal(await a.auth.status(), 'broken');
+  assert.equal((await readBoardMarker(a.marker)).push, null);
+  // The owed push's next try saves nothing while the file is there.
+  clock.t += BOARD_OFF_RETRY_MS;
+  await a.quiet();
+  assert.equal((await readBoardMarker(a.marker)).push, null);
+  // A stop, and the file removed while down.
+  rmSync(a.path);
+  const c = serverRun(d, { clock: () => clock.t });
+  assert.equal(await c.auth.status(), 'off');
+  await c.ready();
+  await c.quiet();
+  assert.deepEqual(c.told, ['token-off-down']);
+  assert.deepEqual(c.calls, { ntfy: 1, feed: 1, devices: 0 }, 'pushed whole');
+  assert.ok(!c.lines.includes(BOARD_OFF_RESUMED_LINE));
+  assert.equal(existsSync(c.marker), false);
 });
 
 test('a marker holding a push the reader won\'t take: the start tells "token-off-down" as for any removal, and pushes it whole', async () => {

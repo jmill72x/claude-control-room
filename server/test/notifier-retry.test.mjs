@@ -167,3 +167,37 @@ test('96a87bdb low 3: after a maybe, the next sure failure of the same alert is 
   await notify.sendAlertOrThrow({ ...base, logKey: null, discord: async () => ({ sent: false, reason: 'discord-post exited 3', maybe: true }) });
   assert.deepEqual([...notSent], ['tunnel:loopback:cf-ray']);
 });
+
+// Ultron's 12-17 L2 on board d89ab36f: the board token's #pepper half (server.mjs) called
+// sendFeedAlert alone, so a `maybe` left `board-token-off` in the "said" set and the next
+// removal's sure failure logged nothing. sendFeedAlertOnce lets the key go, as mayHaveGone
+// does. Fails on b2af8da (no such export; and server.mjs's feed half used sendFeedAlert).
+test('d89ab36f L2: sendFeedAlertOnce lets a maybe\'s key go and says so; the next sure failure is said again', async () => {
+  const lines = [];
+  const notSent = new Set();
+  const maybePost = async () => ({ sent: false, reason: 'discord-post exited 3', maybe: true });
+  const down = async () => ({ sent: false, reason: 'discord-post exited 3' });
+  const up = async () => ({ sent: true, reason: null });
+  const base = { title: 'JarvisOS', message: 'm', logError: l => lines.push(l), notSent, logKey: 'board-token-off' };
+  const r = await notify.sendFeedAlertOnce({ ...base, discord: maybePost });
+  assert.deepEqual(r, { sent: false, reason: 'discord-post exited 3', maybe: true }, 'sendFeedAlert\'s own answer, maybe and all');
+  assert.deepEqual([...notSent], [], 'the key is let go');
+  await notify.sendFeedAlertOnce({ ...base, discord: down });
+  assert.deepEqual(lines, [NOT_SENT_LINE, MAYBE_LINE, NOT_SENT_LINE]);
+  // A sure failure keeps its key (said once until a send works), as sendFeedAlert does.
+  assert.deepEqual([...notSent], ['board-token-off']);
+  await notify.sendFeedAlertOnce({ ...base, discord: down });
+  assert.equal(lines.length, 3);
+  // A post that went: the key goes, and nothing more is said.
+  assert.deepEqual(await notify.sendFeedAlertOnce({ ...base, discord: up }), { sent: true, reason: null });
+  assert.deepEqual([...notSent], []);
+  assert.equal(lines.length, 3);
+  // With no key: the maybe line, and no key in the set.
+  await notify.sendFeedAlertOnce({ ...base, logKey: null, discord: maybePost });
+  assert.deepEqual(lines.slice(3), [NOT_SENT_LINE, MAYBE_LINE]);
+  assert.deepEqual([...notSent], []);
+  // The other keys in the set are left alone.
+  notSent.add('board-token-changed');
+  await notify.sendFeedAlertOnce({ ...base, discord: maybePost });
+  assert.deepEqual([...notSent], ['board-token-changed']);
+});

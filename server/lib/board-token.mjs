@@ -146,7 +146,12 @@ export async function readBoardToken(path, { uid = process.getuid?.(), openFile 
 //                                         it changed can't be known, and the words say so
 //   marker there, the file can't be used  told as any file that can't be used
 //                                         (`token-broken`); the marker stays
-//   no marker                             nothing to tell: the token was not on when the
+//   marker there with a removal's push,   that removal is over: a file came back after
+//   a file there (usable or not; at a     it. The push is taken off the marker (a usable
+//   start or any later look)              file's facts replace the old ones; an unusable
+//                                         file keeps them), so it is never taken back for
+//                                         a later removal (Ultron's 12-17 L1)
+//   no marker                           nothing to tell: the token was not on when the
 //                                         last run last looked (or this is the first run
 //                                         with a marker at all)
 //
@@ -381,6 +386,20 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
       } else if (now.state === 'off' && marked !== null && !asks(holdOff)) {
         await markerIo.remove(marker);
         marked = null;
+      } else if (now.state !== 'off' && marked !== null && marked.push !== null) {
+        // A removal's push on the marker with a file there now, at any look (a start's, or
+        // one in this run after the file came back unusable while the push was owed): the
+        // file came back after that removal, so the push it holds is a past removal's.
+        // Left there, a start after the file goes again (while the server is down) would
+        // take that old push back for the new removal: resume its halves, or find it over
+        // and push nothing (Ultron's 12-17 L1 on board d89ab36f, and his L1-a on §127: at
+        // every look, not only the first). The marker is rewritten with the same file's
+        // facts and no push (a usable file is another, so the branch above gives it its
+        // own facts, with no push). A write that fails is tried again at the next look. A
+        // push still owed in this run goes on; its saves wait for the file to go again
+        // (keepOff writes only then).
+        await markerIo.write(marker, marked.file);
+        marked = { file: marked.file, push: null };
       }
       markerFailed = false;
       markerTold = false;

@@ -5420,8 +5420,10 @@ fixed or removed; a paired device's still goes through. The Control Room log say
 reason, the first read of a run included; the reason stays in the log line and on the
 strip's chip. **When the reason is a second name (a hard link), rotate the token:**
 removing the second name is not enough, because whatever made it could read the token
-through it, at a path nothing guards. Write a new token to the file (the lead's write tool
-picks it up at its next write, and the old one is refused from then on).
+through it, at a path nothing guards. Remove it and make a new one (step 2 below; the
+lead's write tool picks it up at its next write, and the old one is refused from then
+on), then remove the second name too. Never write a new token into the old file: that
+keeps the inode, and the second name with it.
 
 **A change while the server was down is told at the next start** (boards 01c44f6a and
 be178c63). The digest lives in memory only, so a start has no earlier token to compare
@@ -5436,6 +5438,7 @@ times: what `ls -li` prints, never the token, a hash of it or its length. At a s
 | there, holding a removal's push still owed | gone | nothing: the last run told the removal and stopped before its push was over, so the push goes on (the log says `board: a removal's push of the write token was still owed when the last run stopped: …`) |
 | there | usable, but not the file the marker names (another file, or written since) | `Board write token: its file was written while the Control Room was down, seen at HH:MM. If the token in it changed, a write that sends the earlier one is refused.` (type `board-token-changed`); whether the token changed can't be known, and the words say so |
 | there | can't be used | the `board-token-broken` event above; the marker stays, and if the file then goes while this server runs, that is told as `board-token-off`, though this run never read the token as on |
+| there, holding a removal's push | there (usable or not) | as the rows above for the file; and that removal is over (a file came back after it), so its push is taken off the marker: a usable file's facts replace the old ones, an unusable file's marker keeps them (at a start or at any later look, such as a file put back unusable while the removal's push is still owed; tried again at each look until it is written; Ultron's L1-a on §127). A later removal is then told and pushed as its own, never taken for the old push (Ultron's 12-17 L1 on board d89ab36f) |
 | none | anything | nothing: no token was on when the last run last looked |
 
 While the server runs, the marker follows the file with no word of its own (written when
@@ -5479,18 +5482,26 @@ nothing else: no path, no hash. A page built before the chip ignores the key, an
 server from before it sends none, so the chip appears once both the restart and the web
 build are done, in either order.
 
-Switching it on changes who can write from that moment, so do it in this order:
+Switching it on changes who can write from that moment, so do it in this order (the
+mini's own runbook, with the restart, checks that write nothing and the rollback, is
+NEXT.md §127):
 
 1. Every script that writes the board or acknowledges an alert sends the header first
    (the lead's write tool; no script acks today, 2026-12-02, only the page does).
    While there is no file the server ignores the header, so this is safe to ship early.
 2. Make the file, and never print it. It is written under its own name, with no copy
-   or temp file beside it, so nothing but the one path ever holds the token:
+   or temp file beside it, so nothing but the one path ever holds the token. Python
+   runs isolated (`-I`: no module from the current folder can stand in for `secrets`),
+   and the file is created new, mode 0600, never through a link and never over an
+   existing file (`O_EXCL | O_NOFOLLOW`; a shell `>` would follow a planted link and
+   reuse an existing file's inode). It fails if a file is already there:
 
    ```bash
-   ( umask 077 && /usr/bin/python3 -c 'import secrets; print(secrets.token_urlsafe(32))' \
-       > ~/.local/state/jarvis-os/board-token )
+   /usr/bin/python3 -I -c 'import os,secrets; p=os.path.expanduser("~/.local/state/jarvis-os/board-token"); fd=os.open(p, os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW, 0o600); os.write(fd, (secrets.token_urlsafe(32)+"\n").encode()); os.fsync(fd); os.close(fd)'
    ```
+
+   To rotate, remove the file and run the same command (NEXT.md §127 says which pushes
+   that sends).
 
 3. The log's next `board:` line says `writes need the write token`. A plain
    `curl -X PUT` now answers 403.
@@ -5533,7 +5544,9 @@ again. Then one line, `board: the write token's removal was pushed: ntfy sent, 2
 devices, #pepper sent` (`change` for a change; or `not set up`, `push off`, `not sent`,
 `settled before a restart`, or `#pepper sent (answer not seen)` when the poster failed
 after its request was out: the post may have gone, so it is not tried again, and it is
-kept as its own end, never as sent; Ultron's 12-17 T2). A word heard while the last push of its kind is still owed
+kept as its own end, never as sent; Ultron's 12-17 T2; its `#pepper` "not sent" log line is
+then let go, as for every other alert, so the next sure failure of that kind's post is
+said again: `sendFeedAlertOnce` in `server/notify.mjs`, his 12-17 L2). A word heard while the last push of its kind is still owed
 adds nothing, and at most six of each kind are pushed in any 24 hours (a seventh logs
 `board: a removal of the write token was not pushed to the phone: 6 went in the last 24
 hours`). That cap is kept in memory: it holds within one run and starts again at each

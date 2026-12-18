@@ -33,7 +33,7 @@ import { vetPrograms } from './lib/program-check.mjs';
 import { collectAccountCredits } from './collectors/account-credits.mjs';
 import { runNotifier, entrySender } from './collectors/notifier.mjs';
 import { createSentStore } from './lib/sent-store.mjs';
-import { getTopic, lookupTopic, publish, sendAlert, sendAlertOrThrow, sendFeedAlert, entryAlert, sendAckPepper, sendAckNtfy } from './notify.mjs';
+import { getTopic, lookupTopic, publish, sendAlert, sendAlertOrThrow, sendFeedAlert, sendFeedAlertOnce, entryAlert, sendAckPepper, sendAckNtfy } from './notify.mjs';
 import { createChatEventHandler, CHAT_NTFY_TITLE, oneLine } from './lib/chat-events.mjs';
 import { NTFY } from './lib/ntfy-note.mjs';
 import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
@@ -683,14 +683,15 @@ let bundles = null;
 // below). Fixed words, no quiet hours, no kill switch; the rollback stays the file's removal.
 // A replaced or rewritten token file goes the same way, in its own words (board 53607d86,
 // Ultron's 12-17 L6). A Keychain lookup that fails is a failed try, not "no topic" (L5:
-// lookupTopic). A removal's push is kept on the token's marker until it is over (L2, L3):
+// lookupTopic). A #pepper post that may have gone is done, and its "not sent" log key goes
+// with it (sendFeedAlertOnce; his 12-17 L2 on board d89ab36f). A removal's push is kept on the token's marker until it is over (L2, L3):
 // `save` writes what it has done, `settled` writes its last record and removes the marker
 // in one step of the token's queue (Ultron's 12-17 T1), and a start that finds one still
 // owed takes it back (`onOffOwed`, below). Both are called only after a pass, which only a
 // word from boardAuth (below) starts.
 const boardOffPush = createBoardOffPush({
   ntfy: async kind => publish({ topic: await lookupTopic(), ntfyTitle: BOARD_PUSH[kind].ntfyTitle, priority: BOARD_OFF_PRIORITY }),
-  feed: kind => sendFeedAlert({ title: 'JarvisOS', message: BOARD_PUSH[kind].words, logKey: `board-token-${kind}` }),
+  feed: kind => sendFeedAlertOnce({ title: 'JarvisOS', message: BOARD_PUSH[kind].words, logKey: `board-token-${kind}` }),
   save: record => boardAuth.keepOff(record),
   settled: record => boardAuth.dropOff(record)
 });

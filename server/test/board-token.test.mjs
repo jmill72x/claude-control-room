@@ -904,6 +904,108 @@ test('a file that can\'t be used at a start keeps the marker: told as broken, an
   assert.deepEqual(c.told, [['token-off-down']]);
 });
 
+// Ultron's 12-17 L1 on board d89ab36f: a marker that held a removal's push outlived a run
+// that found the token file there but unusable (mark() rewrote it only for a usable file),
+// so a start after the file went again took that old push back for the new removal.
+test('L1: a start that finds a file there, unusable, takes a past removal\'s push off the marker and keeps its facts; retried until written', async () => {
+  const record = { ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1, end: 'none' }, feed: { done: true, tries: 1, end: 'sent' } };
+  const facts = { ino: 1, mtimeMs: 2, ctimeMs: 3 };
+  const d = dir();
+  put(markerOf(d), JSON.stringify({ v: MARKER_VERSION, ...facts, push: record }));
+  put(join(d, 'board-token'), newToken(), 0o644);
+  let asked = 0;
+  const b = watched(d, { marker: markerOf(d), onOffOwed: () => { asked++; return true; } });
+  assert.equal(await b.auth.status(), 'broken');
+  await b.settle();
+  assert.deepEqual(b.told, [['token-broken']], 'told as any unusable file, and nothing else');
+  assert.equal(asked, 0);
+  assert.deepEqual(await readBoardMarker(markerOf(d)), { there: true, file: facts, push: null });
+  assert.equal(statSync(markerOf(d)).mode & 0o777, 0o600);
+  // So the file removed while down is a removal of its own, told and pushed anew.
+  rmSync(join(d, 'board-token'));
+  const c = watched(d, { marker: markerOf(d), onOffOwed: () => { asked++; return true; } });
+  assert.equal(await c.auth.status(), 'off');
+  await c.settle();
+  assert.deepEqual(c.told, [['token-off-down']]);
+  assert.equal(asked, 0, 'no push on the marker to take back');
+  // A marker with no push and an unusable file: nothing written, as before.
+  const e = dir();
+  put(markerOf(e), JSON.stringify({ v: MARKER_VERSION, ...facts }));
+  put(join(e, 'board-token'), newToken(), 0o644);
+  let quietWrites = 0;
+  const q = watched(e, { marker: markerOf(e), markerIo: { read: readBoardMarker, write: async (...args) => { quietWrites++; return writeBoardMarker(...args); }, remove: removeBoardMarker } });
+  assert.equal(await q.auth.status(), 'broken');
+  assert.equal(await q.auth.status(), 'broken');
+  assert.equal(quietWrites, 0);
+  // A write that fails: said once, tried again at each look while the file is there, and
+  // once written, not again.
+  const f = dir();
+  put(markerOf(f), JSON.stringify({ v: MARKER_VERSION, ...facts, push: record }));
+  put(join(f, 'board-token'), newToken(), 0o644);
+  let fail = true, writes = 0;
+  const io = { read: readBoardMarker, write: async (...args) => { writes++; if (fail) throw Object.assign(new Error('x'), { code: 'EROFS' }); return writeBoardMarker(...args); }, remove: removeBoardMarker };
+  const w = watched(f, { marker: markerOf(f), markerIo: io });
+  assert.equal(await w.auth.status(), 'broken');
+  assert.equal(await w.auth.status(), 'broken');
+  assert.equal(writes, 2);
+  assert.equal(w.lines.filter(l => l.includes('marker could not be kept (EROFS)')).length, 1);
+  assert.deepEqual((await readBoardMarker(markerOf(f))).push, record);
+  await w.settle();
+  assert.deepEqual(w.told, [['token-broken']], 'no marker-failed: no token is on');
+  fail = false;
+  assert.equal(await w.auth.status(), 'broken');
+  assert.deepEqual(await readBoardMarker(markerOf(f)), { there: true, file: facts, push: null });
+  await w.auth.status();
+  assert.equal(writes, 3);
+  // Not yet written when the file goes: this run's own removal has the marker from then
+  // on (its push keeps it: holdOff), and no push-less marker is written for the past one.
+  const g = dir();
+  put(markerOf(g), JSON.stringify({ v: MARKER_VERSION, ...facts, push: record }));
+  put(join(g, 'board-token'), newToken(), 0o644);
+  let gWrites = 0;
+  const gIo = { read: readBoardMarker, write: async () => { gWrites++; throw Object.assign(new Error('x'), { code: 'EROFS' }); }, remove: removeBoardMarker };
+  const gone = watched(g, { marker: markerOf(g), markerIo: gIo, holdOff: () => true });
+  assert.equal(await gone.auth.status(), 'broken');
+  assert.equal(gWrites, 1);
+  rmSync(join(g, 'board-token'));
+  assert.equal(await gone.auth.status(), 'off');
+  assert.equal(await gone.auth.status(), 'off');
+  assert.equal(gWrites, 1, 'nothing written for the past push once the file is gone');
+  await gone.settle();
+  assert.deepEqual(gone.told, [['token-broken'], ['token-off']]);
+});
+
+// Ultron's L1-a on §127: the first build took the push off only at a run's first look. A
+// file that comes back unusable while this run's removal push is owed left the push on the
+// marker, so a stop then, and the file removed while down, took the old push back.
+test('L1-a: at any look, a file there (unusable) and a marker holding a push: the push comes off, the facts stay', async () => {
+  const record = { ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1, end: 'none' }, feed: { done: true, tries: 1, end: 'sent' } };
+  const d = dir();
+  const a = watched(d, { marker: markerOf(d), holdOff: () => true });
+  put(a.path, newToken());
+  assert.equal(await a.auth.status(), 'on');
+  const facts = (await readBoardMarker(markerOf(d))).file;
+  rmSync(a.path);
+  assert.equal(await a.auth.status(), 'off');
+  assert.equal(await a.auth.keepOff(record), true);
+  assert.deepEqual((await readBoardMarker(markerOf(d))).push, record);
+  // Put back unusable while this run watches: not this run's first look.
+  put(a.path, newToken(), 0o644);
+  assert.equal(await a.auth.status(), 'broken');
+  assert.deepEqual(await readBoardMarker(markerOf(d)), { there: true, file: facts, push: null });
+  // The push's saves wait for the file to go again.
+  assert.equal(await a.auth.keepOff(record), false);
+  assert.equal((await readBoardMarker(markerOf(d))).push, null);
+  // A stop now, and the file removed while down: told as a removal of its own.
+  rmSync(a.path);
+  let asked = 0;
+  const b = watched(d, { marker: markerOf(d), onOffOwed: () => { asked++; return true; } });
+  assert.equal(await b.auth.status(), 'off');
+  await b.settle();
+  assert.deepEqual(b.told, [['token-off-down']]);
+  assert.equal(asked, 0);
+});
+
 test('the marker is advice, never trusted and never followed: a link, another user\'s file, a file others can write or junk is no marker or a marker with no facts', async () => {
   const d = dir();
   const at = markerOf(d);

@@ -289,6 +289,19 @@ export async function sendFeedAlert({ title, message, feed = 'pepper', discord =
   return viaDiscord;
 }
 
+// sendFeedAlert for a caller that takes a #pepper post that may have gone (publishDiscord's
+// `maybe`) as done and never posts it again: the board token's push (lib/board-token-push.mjs,
+// its #pepper half; server.mjs). Its `logKey` is let go then, and the line said, as
+// mayHaveGone does for the alerts that go through sendAlert (Ultron's 12-17 L2 on board
+// d89ab36f): sendFeedAlert had put the key in the "not sent" set, so the next sure failure
+// of that alert (the next removal's push, say) logged nothing. Answers sendFeedAlert's own
+// result, `maybe` included.
+export async function sendFeedAlertOnce(opts) {
+  const viaDiscord = await sendFeedAlert(opts);
+  if (viaDiscord?.sent !== true) mayHaveGone({ discord: viaDiscord }, opts);
+  return viaDiscord;
+}
+
 // The notifier's alert for one entry of lib/push-alerts.mjs's pushableFrom: its title,
 // its message, its ntfy title (`ntfyTitle`, one of lib/ntfy-note.mjs's) and its feed
 // (#jarvis for a limit's full line).
