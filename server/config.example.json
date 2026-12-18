@@ -31,7 +31,8 @@
       { "key": "chief", "name": "Chief of Staff" },
       { "key": "builder", "name": "Builder" },
       { "key": "writer", "name": "Writer" },
-      { "key": "ops", "name": "Ops" }
+      { "key": "ops", "name": "Ops" },
+      { "key": "reviewer", "name": "Reviewer" }
     ],
     "tagOwners": {
       "Planning": "chief",
@@ -39,7 +40,8 @@
       "Bug": "builder",
       "Blog": "writer",
       "Infra": "ops"
-    }
+    },
+    "reviewers": ["reviewer"]
   },
   "jobs": {
     "com.example.morning-brief": { "name": "Morning brief", "owner": "chief" },

@@ -2448,11 +2448,11 @@ his subagents'.
   it, as `approval-wait`, one log line a spell (`proactive: the idle wake-up is held
   (approval-wait): Jarvis's approval card (Bash), open 15 min waits on the owner, and a
   wake-up can't reach the lead until it is answered`): an event can't reach a session
-  blocked on a prompt, and would say something stale once it did. A live run still comes
-  first (no wake-up then anyway). A subagent's card alone lets the wake-up go, and it
-  starts "Waiting on an approval card: Vision's card (Edit) in Jarvis's session has waited
-  40 minutes unanswered, and no other agent run is live." in place of "Idle: no agent run is
-  live."
+  blocked on a prompt, and would say something stale once it did. Two live builds still
+  come first (no wake-up then anyway). A subagent's card alone lets the wake-up go, and
+  after the build count it says "Waiting on an approval card: Vision's card (Edit) in
+  Jarvis's session has waited 40 minutes unanswered." (before board 1defcada, 12-17, that
+  sentence replaced "Idle: no agent run is live.")
 - **The answer watch** (the lead's repo, `jarvis/answer_watch.py`) reads
   `server/data/approval-waits.json` (0600, written each minute: `{ version: 1, at, waits:
   [{ who, run, tool, since, own, card }] }`, labels, roster names and times only; `card`,
@@ -4315,16 +4315,24 @@ on the page `web/src/lib/orbit/headsup.js` and `web/src/orbit/HeadsUp.jsx`. Test
   `idle` the lead's tag reads `event="unknown"`; the words still arrive
   (`source="proactive"`).
 
-#### The idle wake-up (board 5ffd0041; live since 2026-11-19, off by default; weekly gate flat at 90% since 2026-11-21, all models only since 2026-12-03)
+#### The idle wake-up (board 5ffd0041; live since 2026-11-19, off by default; weekly gate flat at 90% since 2026-11-21, all models only since 2026-12-03; counts builds since board 1defcada, 2026-12-17)
 
-The lead wakes only on events, so when the last agent run ends nothing starts the next
-one, though the board holds work and the limits have room. The check's pass makes **one
-event for the lead** (`source: proactive`, `type: idle`) when all of this holds, each read
-in that pass:
+The lead wakes only on events, so when a build ends nothing starts the next one, though
+the board holds work and the limits have room. The check's pass makes **one event for the
+lead** (`source: proactive`, `type: idle`) when all of this holds, each read in that pass:
 
-1. **Nothing is running**: the sessions panel is current and its live agents list is
-   empty (`lib/live-agents.mjs`; a run waiting on its own background command counts as
-   running, board 6282899a). Empty counts only when the sessions read missed nothing that
+1. **Fewer than 2 builds are running** (`IDLE.builds`; board 1defcada, Jeff 12-17: two
+   builds at all times while the gates pass). Each row of the live agents list
+   (`lib/live-agents.mjs`; a run waiting on its own background command counts as live,
+   board 6282899a) has a `kind`: `build`, a subagent run of a roster agent that is neither
+   the lead nor one of `roster.reviewers`; `review`, a run of a reviewer; `other`, a helper
+   not on the roster (Explore, Plan, general-purpose, web-fetch: read-only research), a
+   run of the lead's own type, or a routine's `--agent` run. Builds in any session count.
+   Reviews and helpers never hold the wake-up: before 12-17 any live run did, so hours
+   went by with one review running, no build, and no wake-up. A row of no known kind, and
+   a live subagent with no meta file (`unplaced` past the listed rows in no named session),
+   may be a build and counts as one; a list cut at 20 (`more`) holds. Fewer than 2
+   counts only when the sessions read missed nothing that
    could hide a live run (board ee36c2b0; Ultron's 12-07 L1, `sessionsMayHideRun`): a
    root it could not list, a folder, a transcript it could not stat, or a transcript or
    .meta.json it could not read (or read only in part) whose transcript was written in
@@ -4386,9 +4394,11 @@ A source that can't be read this pass means no wake-up. It **starts nothing**: t
 decides what to run.
 
 - **The words** are fixed and built from whole numbers only (`checkIdle`, `idleText` in
-  `lib/proactive-text.mjs`, checked again in `events.idle`): `Idle: no agent run is live.
-  14 open board items have no ask (1 P0, 5 P1; 3 in doing). Session at 12%; weekly (all
-  models) at 61%. 2 idle events since the last run.`
+  `lib/proactive-text.mjs`, checked again in `events.idle`): `Builds below 2: 0 build runs
+  live (1 review). 14 open board items have no ask (1 P0, 5 P1; 3 in doing). Session at
+  12%; weekly (all models) at 61%. 2 idle events since the last run.` The parenthesis
+  names the reviews and the other runs live, when there are any (`(3 reviews, 2 other
+  runs)`); a row of unknown kind or a run with no meta file is an other run there.
   No id, no title. When a model's own weekly limit is at 90% or over, one sentence
   follows the percents: `Fable weekly at 95%: runs on other models only.` (the fields'
   `models`: up to three, the highest first, each a name in the limit warnings' fixed
@@ -4397,12 +4407,15 @@ decides what to run.
 - **The spacing**, kept in the check's state (`proactive.json`'s `idle`, so a restart
   repeats nothing): after a wake-up a run followed, the next may go 15 minutes after it
   (once idle 5 minutes); after one no run followed, an hour, then 2, then 4 (the cap). A
-  run seen live sets the count back to none only when it is the lead's answer: a run in
-  his own session (one named as his on the live list, not a routine's `--agent` run) that
-  started at or after the last wake-up (`answersWakeUp`; board 6221fa3c, Ultron's 11-20
-  L1: when any live run counted, a lead blocked on every repo was woken again at the
-  quarter hour whenever a terminal ran something). Any other live run holds the wake-up
-  but leaves the count. Either reset below also sets it to none. The events
+  run seen live sets the count back to none only when it is the lead's answer: a build
+  (or a row that may be one) in his own session (one named as his on the live list, not a
+  routine's `--agent` run) that started at or after the last wake-up (`answersWakeUp`;
+  board 6221fa3c, Ultron's 11-20 L1: when any live run counted, a lead blocked on every
+  repo was woken again at the quarter hour whenever a terminal ran something). It
+  answers on any pass, with 2 builds live or not (board 1defcada): one build started on a
+  wake-up brings the next 15 minutes after it, saying 1 build is live, and a review he
+  starts answers nothing. Two builds live, whoever's, hold the wake-up; a run that answers
+  nothing leaves the count. Either reset below also sets it to none. The events
   ledger is the floor whoever asks: at most one in 15 minutes and 48 in any 24 hours
   (`held`).
 - **The back-off starts again** (board e10a01ed, 2026-11-24) on what frees work, since a
@@ -4446,10 +4459,13 @@ decides what to run.
   `~/.local/state/jarvis-os/idle-off` stops the wake-ups at the next pass with no restart
   (the rest of the check runs on); `proactive-off` stops everything, and so does the
   all-stop `autonomy-off` ("Bundles", below), which reads as both. The start line ends
-  `; idle wake-up on (not 22:00-07:00)`, `on (nights too)` or `off`.
+  `; idle wake-up on (not 22:00-07:00; below 2 builds, reviews by <keys> are no builds)`,
+  `on (nights too; ...)` or `off`; with no `roster.reviewers` it says so in place of the
+  keys (`no roster.reviewers in config: every roster agent's run but the lead's is a
+  build`), since a review then counts as a build.
 - **The log** (board 5c27ade0, 2026-11-21) says why a wake-up is not going, once a spell,
-  not once a pass. A wake-up logs `proactive: an idle wake-up to the lead's event (made): N
-  open items with no ask; the next no sooner than 15 min on if a run follows, else 1 h`
+  not once a pass. A wake-up logs `proactive: an idle wake-up to the lead's event (made): 0
+  build runs live (1 review, 0 other); N open items with no ask; the next no sooner than 15 min on if a run follows, else 1 h`
   (the back-off it starts; with a model's own limit high, `; week (Fable) at 95% said, not
   a hold` follows the count). When something else holds it, one line names the reason and
   this pass's numbers: `proactive: the idle wake-up is held (week-high): week (all models)
@@ -6001,6 +6017,7 @@ and that must not reach every device on the tailnet.
 |---|---|---|
 | `roster.agents` | list of `{ "key", "name" }` | The agents, in order. A key is lowercase letters, digits and hyphens, at most 40. The first agent is the lead: the header names it, and the Board tab names it as the board's other writer. The order picks each agent's colour. |
 | `roster.tagOwners` | object, tag → key | Whose area each board tag is. Tags match without regard to case, and a key that isn't on the roster is left out. |
+| `roster.reviewers` | list of keys, optional | The review agents (board 1defcada). A live run of one is a review, never a build, for the idle wake-up's count ("The idle wake-up"). Each key must be on the roster and not the lead's; anything else is a `config:` line and left out. Absent or empty: every roster agent's run but the lead's counts as a build, a review too, and the proactive start line says so. Read at start, never sent to the page. |
 | `roster.avatarDir` | absolute path | A folder of `<key>.png` pictures, served at `/avatars/<key>.png`. |
 | `jobs` | object, launchd label → `{ "name", "owner" }` | Names for Next 24 hours and the health strip's Jobs list, and (with `owner`, optional) whose colour the job's dot takes. |
 

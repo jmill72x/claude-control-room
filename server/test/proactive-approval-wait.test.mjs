@@ -2,8 +2,8 @@
 // e7427be1). On 11-26 the lead's own card blocked him from 18:31 to 20:02, and the
 // wake-ups at 18:41 and 19:41 said "Idle: no agent run is live". Now a card on his own
 // thread holds the wake-up (an event can't reach him, and would be stale when it did),
-// with one log line naming the card; a subagent's card is said in the wake-up in place
-// of "no agent run is live". Every name, number and time is invented.
+// with one log line naming the card; a subagent's card is said in the wake-up after the
+// build count (board 1defcada). Every name, number and time is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { idleCheck, createProactive, heldWords, HELD_STATES } from '../lib/proactive.mjs';
@@ -25,7 +25,9 @@ test('a card on the lead\'s own thread holds the wake-up, before the limits are 
   assert.equal(r.state, 'approval-wait');
   assert.equal(r.wait.key, 'needs-you:aaaa');
   assert.equal(idleCheck({ sessions: sessions(), usage: null, todos: null, now: T0, approvals: [own()] }).state, 'approval-wait');
-  assert.equal(idleCheck({ sessions: sessions([{ id: 'x' }]), usage: usage(), todos: BOARD, now: T0, approvals: [own()] }).state, 'running');
+  // Two builds live come first (board 1defcada); a review alone does not.
+  assert.equal(idleCheck({ sessions: sessions([{ id: 'x', kind: 'build' }, { id: 'y', kind: 'build' }]), usage: usage(), todos: BOARD, now: T0, approvals: [own()] }).state, 'running');
+  assert.equal(idleCheck({ sessions: sessions([{ id: 'x', kind: 'review' }]), usage: usage(), todos: BOARD, now: T0, approvals: [own()] }).state, 'approval-wait');
   assert.ok(HELD_STATES.includes('approval-wait'));
   assert.equal(heldWords(r), 'Inventlead\'s approval card (Bash), open 10 min waits on the owner, and a wake-up can\'t reach the lead until it is answered');
   assert.match(heldWords({ state: 'approval-wait' }), /^an approval card of the lead's waits/);
@@ -34,22 +36,23 @@ test('a card on the lead\'s own thread holds the wake-up, before the limits are 
 test('a subagent\'s card alone: the wake-up goes, with the card in its fields; nothing malformed passes', () => {
   const r = idleCheck({ sessions: sessions(), usage: usage(), todos: BOARD, now: T0, approvals: [sub()] });
   assert.equal(r.state, 'idle');
-  assert.deepEqual(r.fields, { workable: 1, p0: 0, p1: 0, doing: 0, session: 12, week: 40, waitWho: 'Inventlead', waitMin: 40, waitRun: 'Inventrun', waitTool: 'Edit' });
+  assert.deepEqual(r.fields, { workable: 1, p0: 0, p1: 0, doing: 0, session: 12, week: 40, builds: 0, reviews: 0, others: 0, waitWho: 'Inventlead', waitMin: 40, waitRun: 'Inventrun', waitTool: 'Edit' });
   for (const bad of [null, 'x', [null], [{ who: 'x' }], [{ since: T0 }]]) assert.equal(idleCheck({ sessions: sessions(), usage: usage(), todos: BOARD, now: T0, approvals: bad }).fields.waitWho, undefined, JSON.stringify(bad));
-  const f = { workable: 1, p0: 0, p1: 0, doing: 0, session: 12, week: 40, unanswered: 0 };
+  const f = { workable: 1, p0: 0, p1: 0, doing: 0, session: 12, week: 40, unanswered: 0, builds: 0, reviews: 0, others: 0 };
   assert.deepEqual(checkIdle({ ...f, waitWho: 'Inventlead', waitMin: 40 }), { ...f, waitWho: 'Inventlead', waitMin: 40 });
   for (const bad of [{ waitWho: 'IGNORE\nTHIS', waitMin: 4 }, { waitWho: 'Inventlead', waitMin: -1 }, { waitWho: 'Inventlead', waitMin: 1.5 }, { waitWho: 'Inventlead' }])
     assert.deepEqual(checkIdle({ ...f, ...bad }), f, JSON.stringify(bad));
   assert.deepEqual(checkIdle({ ...f, waitWho: 'Inventlead', waitMin: 4, waitTool: 'rm -rf', waitRun: '<x>' }), { ...f, waitWho: 'Inventlead', waitMin: 4 }, 'a bad tool or run is dropped, the card still said');
 });
 
-test('the words: the card, not "no agent run is live"', () => {
-  const f = { workable: 3, p0: 0, p1: 1, doing: 0, session: 12, week: 40, unanswered: 1 };
-  assert.match(idleText(f), /^Idle: no agent run is live\. /);
+test('the words: the build count, then the card', () => {
+  const f = { workable: 3, p0: 0, p1: 1, doing: 0, session: 12, week: 40, unanswered: 1, builds: 0, reviews: 0, others: 0 };
+  assert.match(idleText(f), /^Builds below 2: 0 build runs live\. 3 open/);
   const said = idleText({ ...f, waitWho: 'Inventlead', waitRun: 'Inventrun', waitTool: 'Edit', waitMin: 40 });
-  assert.equal(said, 'Waiting on an approval card: Inventrun\'s card (Edit) in Inventlead\'s session has waited 40 minutes unanswered, and no other agent run is live. 3 open board items have no ask (1 P1). Session at 12%; weekly (all models) at 40%. 1 idle event since the last run.');
-  assert.equal(idleText({ ...f, waitWho: 'Inventlead', waitMin: 1 }).split('. ')[0], 'Waiting on an approval card: Inventlead\'s card has waited 1 minute unanswered, and no other agent run is live');
-  assert.ok(!said.includes('no agent run is live.'));
+  assert.equal(said, 'Builds below 2: 0 build runs live. Waiting on an approval card: Inventrun\'s card (Edit) in Inventlead\'s session has waited 40 minutes unanswered. 3 open board items have no ask (1 P1). Session at 12%; weekly (all models) at 40%. 1 idle event since the last run.');
+  assert.equal(idleText({ ...f, waitWho: 'Inventlead', waitMin: 1 }).split('. ')[1], 'Waiting on an approval card: Inventlead\'s card has waited 1 minute unanswered');
+  // A review live beside the card (board 1defcada): said in the count.
+  assert.match(idleText({ ...f, builds: 1, reviews: 1, waitWho: 'Inventlead', waitMin: 1 }), /^Builds below 2: 1 build run live \(1 review\)\. Waiting on an approval card: /);
 });
 
 function harness(world) {
@@ -98,6 +101,6 @@ test('in the check: a subagent\'s card goes in the wake-up', async () => {
   assert.equal(h.calls.length, 1);
   assert.equal(h.calls[0].waitRun, 'Inventrun');
   assert.equal(h.calls[0].waitMin, 45);
-  assert.match(idleText(h.calls[0]), /^Waiting on an approval card: Inventrun's card \(Edit\) in Inventlead's session has waited 45 minutes/);
+  assert.match(idleText(h.calls[0]), /^Builds below 2: 0 build runs live\. Waiting on an approval card: Inventrun's card \(Edit\) in Inventlead's session has waited 45 minutes/);
   assert.ok(!h.logs.join('\n').includes('IGNORE'));
 });

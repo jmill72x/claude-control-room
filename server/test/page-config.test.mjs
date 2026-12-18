@@ -87,5 +87,18 @@ test('the roster keeps good entries, and leaves out bad ones with a reason', () 
     assert.ok(r.problems.some(p => why.test(p)), `missing problem ${why}`);
   }
   assert.equal(readRoster({ roster: { avatarDir: '/abs/folder' } }).avatarDir, '/abs/folder');
-  assert.deepEqual(readRoster(undefined), { agents: [], tagOwners: {}, avatarDir: null, jobs: {}, problems: [] });
+  assert.deepEqual(readRoster(undefined), { agents: [], tagOwners: {}, reviewers: [], avatarDir: null, jobs: {}, problems: [] });
+});
+
+// Board 1defcada: the roster's review agents, whose live runs are reviews and never builds
+// for the idle wake-up's count. Keys on the roster only, never the lead's.
+test('the roster\'s reviewers: keys on the roster, not the lead, each once; anything else said', () => {
+  const agents = [{ key: 'lead', name: 'The Lead' }, { key: 'builder', name: 'Builder' }, { key: 'judge', name: 'Judge' }, { key: 'critic', name: 'Critic' }];
+  const r = readRoster({ roster: { agents, reviewers: ['judge', 'critic', 'judge', 'lead', 'ghost', 7, null] } });
+  assert.deepEqual(r.reviewers, ['judge', 'critic']);
+  for (const why of [/reviewers: lead is the lead/, /reviewers: "ghost" is not on the roster/, /reviewers: 7 is not on the roster/, /reviewers: null is not on the roster/])
+    assert.ok(r.problems.some(p => why.test(p)), `missing problem ${why}`);
+  assert.deepEqual(readRoster({ roster: { agents, reviewers: 'judge' } }).reviewers, []);
+  assert.ok(readRoster({ roster: { agents, reviewers: 'judge' } }).problems.some(p => /roster\.reviewers is not a list/.test(p)));
+  assert.deepEqual(readRoster({ roster: { agents } }), { agents, tagOwners: {}, reviewers: [], avatarDir: null, jobs: {}, problems: [] }, 'none: no problem');
 });

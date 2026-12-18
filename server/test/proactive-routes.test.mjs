@@ -114,7 +114,7 @@ test('server.mjs: the board is read from its file, never through the board store
   assert.match(src, /if \(proactiveRoutes\.owns\(new URL\(req\.url, 'http:\/\/localhost'\)\.pathname\)\) return proactiveRoutes\.handler\(req, res\);/);
   // Passes only when config turns it on and someone can hear or read a hit (L5), after
   // the first collector pass.
-  assert.match(src, /const proactiveStarted = proactiveStart\(\{ settings: proactiveSettings, events: Boolean\(events\), devices: Boolean\(chatDevicesForFeed\), killFile: proactiveOff\(\) \}\);/);
+  assert.match(src, /const proactiveStarted = proactiveStart\(\{ settings: proactiveSettings, events: Boolean\(events\), devices: Boolean\(chatDevicesForFeed\), killFile: proactiveOff\(\), reviewers: roster\.reviewers \}\);/);
   assert.match(src, /console\.log\(proactiveStarted\.line\);/);
   const on = block(src, 'if (proactiveStarted.run) {', '\n}\n');
   assert.match(on, /registry\.whenFirstPass\(\)\.then\(/);
