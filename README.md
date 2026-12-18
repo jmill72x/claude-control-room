@@ -407,7 +407,13 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   working now (an agent with a request in the last 5 minutes, with how long ago), and the
   next calendar job. Tapping it opens the working agents' task lines and tokens, the
   lead's last request, and the next job. A server from before 1b sends no `model` or
-  `leadModel`, and the chip leaves the model out.
+  `leadModel`, and the chip leaves the model out. **Builds and reviews (board 4a8037e0,
+  NEXT §129):** when each live run carries the server's `kind` (board 1defcada, NEXT
+  §128), the chip says what is running right after the lead ("2 builds, 1 review", "no
+  builds"), and its details open on a Running row naming who is building and who is
+  reviewing. A helper or a routine's run (`other`) is left out of the chip. A server
+  that sends no `kind`, or a live list cut at 20, leaves the piece out; the page never
+  works a kind out itself, since which agents review is in config only.
 - **Needs you (Phase 4 as Waiting on you, widened in Jarvis OS 1b),** at the top of the
   Overview: the count, then four tiles, Due soon, Decide or do, To push and Alerts. A
   tile shows only its cards; a second tap shows all of them again. Alerts holds a card
@@ -503,7 +509,9 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   scroll sideways inside the panel, with the names pinned, and open with now in view.
 - **Live agents (war room slice 1, board 83daafe7; the Now tab since the home merge):** the
   agent runs going right now, in the tab the Agents card opens on. Each row: the agent (a
-  roster agent's name and picture, or a subagent's type such as general-purpose), the
+  roster agent's name and picture, or a subagent's type such as general-purpose), a
+  "Build" or "Review" mark beside the name when the row's `kind` says so (NEXT §129; the
+  tab's line then reads "3 running: 2 builds, 1 review"), the
   brief's one-line description (never the prompt), how long it has run, its model family,
   its new tokens so far, and the session that started it (its `claude -n` name, "unnamed
   session", or "direct run" for `claude -p --agent`). A run silent for 2 minutes or more

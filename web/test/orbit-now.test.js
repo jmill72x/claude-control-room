@@ -2,7 +2,7 @@
 // tests hold in any time zone. Every agent, job and run here is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nowChip, nowDetail, nowFromPayload, leadNow, workingNow, nextJob, shortAgo, upFor, WORKING_MS } from '../src/lib/orbit/now.js';
+import { nowChip, nowDetail, nowFromPayload, leadNow, workingNow, nextJob, shortAgo, upFor, runningRow, WORKING_MS } from '../src/lib/orbit/now.js';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const at = (d, h, min = 0) => new Date(2026, 10, d, h, min).getTime(); // November 2026, local
@@ -109,4 +109,53 @@ test('from the whole payload: the sessions panel\'s agentWork, the crons panel, 
   assert.equal(nowFromPayload({ payload, roster, now: NOW }).text, 'Atlas · Fable · up 3 d · 2 working: Atlas 1 m, Forge 4 m · next 4:45 PM Friday alert');
   assert.equal(nowFromPayload({ payload: { health }, roster, now: NOW }).text, 'Atlas · up 3 d · nobody working', 'an older server without agentWork');
   assert.equal(nowFromPayload({ payload: null, roster, now: NOW }).text, 'Atlas · state unknown · nobody working');
+});
+
+// ---- builds and reviews in the band (board 4a8037e0; the kinds are the server's, board 1defcada) ----
+
+const liveRun = extra => ({ id: 'x', agent: 'forge', type: 'forge', direct: false, task: 'Build the widget', session: 'Atlas', start: NOW - 12 * MIN, last: NOW - 10e3, tokens: 1000, model: 'opus', ...extra });
+const live = { runs: [
+  liveRun({ id: 'a', agent: 'forge', kind: 'build', start: NOW - 20 * MIN }),
+  liveRun({ id: 'b', agent: 'quill', kind: 'build', start: NOW - 3 * MIN }),
+  liveRun({ id: 'c', agent: 'judge', kind: 'review', start: NOW - 9 * MIN }),
+  liveRun({ id: 'd', agent: null, type: 'Explore', kind: 'other' })
+], more: 0 };
+
+test('the chip says the builds and reviews running, right after the lead, when the server says each run\'s kind', () => {
+  const chip = nowChip({ health, work, live, crons, jobs, roster, now: NOW });
+  assert.equal(chip.text, 'Atlas · Fable · up 3 d · 2 builds, 1 review · 2 working: Atlas 1 m, Forge 4 m · next 4:45 PM Friday alert');
+  assert.equal(chip.running, '2 builds, 1 review');
+  assert.equal(chip.tone, 'ok');
+  assert.equal(chip.count, 2, 'the count is still who is working');
+  const none = nowChip({ health, work: { ...work, runs: [] }, live: { runs: [], more: 0 }, crons: [], jobs, roster, now: NOW });
+  assert.equal(none.text, 'Atlas · Fable · up 3 d · no builds · nobody working');
+  // An older server (no kind on a row), a cut list and no block at all: the chip as before.
+  const before = 'Atlas · Fable · up 3 d · 2 working: Atlas 1 m, Forge 4 m · next 4:45 PM Friday alert';
+  for (const l of [{ runs: [liveRun({ kind: 'build' }), liveRun()] }, { ...live, more: 1 }, null, undefined, { runs: 'nope' }]) {
+    const c = nowChip({ health, work, live: l, crons, jobs, roster, now: NOW });
+    assert.equal(c.text, before, JSON.stringify(l));
+    assert.equal(c.kinds, null);
+  }
+  assert.equal(nowChip({ health, work, crons, jobs, roster, now: NOW }).text, before, 'no live given');
+});
+
+test('the details open on who is building and who is reviewing; nothing running says so; no kinds, no row', () => {
+  const d = nowDetail(nowChip({ health, work, live, crons, jobs, roster, now: NOW }), NOW);
+  assert.deepEqual(d.rows[0], { name: 'Running', when: 'building: Quill, Forge · reviewing: judge', state: '2 builds, 1 review', tone: 'ok' });
+  assert.deepEqual(d.rows.slice(1).map(r => r.name), ['Atlas', 'Forge', 'Atlas', 'Next'], 'the rest as before');
+  const reviewOnly = nowDetail(nowChip({ health, work, live: { runs: [live.runs[2]] }, crons, jobs, roster, now: NOW }), NOW);
+  assert.deepEqual(reviewOnly.rows[0], { name: 'Running', when: 'reviewing: judge', state: 'no builds, 1 review', tone: 'idle' });
+  const empty = nowDetail(nowChip({ health, work, live: { runs: [] }, crons, jobs, roster, now: NOW }), NOW);
+  assert.deepEqual(empty.rows[0], { name: 'Running', when: 'no build or review is running', state: 'no builds', tone: 'idle' });
+  const old = nowDetail(nowChip({ health, work, live: { runs: [liveRun()] }, crons, jobs, roster, now: NOW }), NOW);
+  assert.equal(old.rows[0].name, 'Atlas', 'an older server: no Running row');
+  assert.equal(runningRow(null), null);
+  assert.equal(runningRow({ kinds: null }), null);
+});
+
+test('from the whole payload, the band reads the sessions panel\'s liveAgents', () => {
+  const payload = { health, sessions: { status: 'ok', data: { agentWork: work, liveAgents: live } }, crons: { status: 'ok', data: crons }, config: { data: { jobs } } };
+  assert.equal(nowFromPayload({ payload, roster, now: NOW }).running, '2 builds, 1 review');
+  const noLive = { ...payload, sessions: { status: 'ok', data: { agentWork: work } } };
+  assert.equal(nowFromPayload({ payload: noLive, roster, now: NOW }).running, null);
 });

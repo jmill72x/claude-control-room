@@ -60,6 +60,55 @@ export function okWords(w, now) {
   return `${w.run ?? w.who ?? 'A session'} is waiting on your OK${w.tool ? ` (${w.tool})` : ''} ${duration(now - w.since)}`;
 }
 
+// ---- builds and reviews (the home screen's "what is running", board 4a8037e0) ----
+
+// What a live run is, as the server's `kind` says it (board 1defcada: server
+// lib/live-agents.mjs, kindOf): a build (a roster agent's subagent run, the lead's and the
+// reviewers' excepted), a review (a run of one of config's `roster.reviewers`), or other (a
+// helper, a routine's run, the lead's own type). The page never works a kind out for
+// itself: which agents review is in config only, so a server from before it, which sends
+// no `kind`, gets null and no mark.
+export const RUN_KINDS = Object.freeze(['build', 'review', 'other']);
+export const runKind = r => (typeof r?.kind === 'string' && RUN_KINDS.includes(r.kind) ? r.kind : null);
+// The row's mark; an `other` run has none (a helper or a routine's run is neither).
+export const KIND_MARKS = Object.freeze({ build: 'Build', review: 'Review' });
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// The live runs counted by kind, with the names of the agents building and reviewing
+// (each once, most recent start first). `known` is false when a row the list draws has no
+// kind (a server from before board 1defcada) or the list is cut (`more`, past the
+// server's 20): a count the page can't finish is never shown as a smaller one. No block
+// at all is null. No run at all is known: nothing is building.
+export function runKinds(live, roster) {
+  if (!live || !Array.isArray(live.runs)) return null;
+  const runs = live.runs.filter(r => Number.isFinite(r?.start)).sort((a, b) => b.start - a.start);
+  const counts = { build: 0, review: 0, other: 0 };
+  const names = { build: [], review: [] };
+  const cut = Number.isFinite(live.more) && live.more > 0;
+  for (const r of runs) {
+    const k = runKind(r);
+    if (k === null) return { known: false, build: 0, review: 0, other: 0, names: { build: [], review: [] } };
+    counts[k] += 1;
+    if (k !== 'other') {
+      const name = (r.agent ? agentOf(r.agent, roster)?.name : null) ?? r.type ?? 'subagent';
+      if (!names[k].includes(name)) names[k].push(name);
+    }
+  }
+  if (cut) return { known: false, build: 0, review: 0, other: 0, names: { build: [], review: [] } };
+  return { known: true, ...counts, names };
+}
+
+// The band's words: "2 builds, 1 review", "1 build", "no builds, 1 review", "no builds".
+// Builds always lead (they are what the lead keeps going); an `other` run is left out
+// here, the Now tab counts it. Null when the kinds are not known.
+export function kindLine(k) {
+  if (!k?.known) return null;
+  const parts = [k.build === 0 ? 'no builds' : plural(k.build, 'build')];
+  if (k.review > 0) parts.push(plural(k.review, 'review'));
+  return parts.join(', ');
+}
+
 // The live rows. With `waits` (okWaits), a row a wait names (`row` is its `id`) is marked
 // "waiting on your OK 12 min", counted from the card, in place of "quiet" or "waiting on a
 // command", and at once: the run is stopped on a prompt, not silent for a while.
@@ -79,6 +128,9 @@ export function liveRows({ live, roster, now, waits = [] }) {
       stoppable: r.stoppable === true && typeof r.id === 'string',
       agent,
       name: agent.name,
+      // "Build" or "Review" beside the name, from the server's kind; null for any other run
+      // and from a server that sends no kind.
+      kind: KIND_MARKS[runKind(r)] ?? null,
       task: r.task ?? (r.direct ? DIRECT_RUN : NO_BRIEF),
       running: duration(now - r.start),
       model: MODELS[r.model] ?? null,
@@ -90,12 +142,18 @@ export function liveRows({ live, roster, now, waits = [] }) {
   });
 }
 
-// The panel's subtitle: how many are running, and how many the list leaves out.
-export function liveSummary(live) {
+// The panel's subtitle: how many are running, and how many the list leaves out. With the
+// kinds known (runKinds), what they are: "3 running: 2 builds, 1 review", every kind with
+// a run, `other` last.
+export function liveSummary(live, roster) {
   const shown = Array.isArray(live?.runs) ? live.runs.length : 0;
   const total = shown + (Number.isFinite(live?.more) ? live.more : 0);
   if (total === 0) return 'none running';
-  return `${total} running${total > shown ? `, ${shown} shown` : ''}`;
+  const k = runKinds(live, roster);
+  const what = k?.known
+    ? [['build', 'build'], ['review', 'review'], ['other', 'other']].filter(([key]) => k[key] > 0).map(([key, word]) => plural(k[key], word)).join(', ')
+    : '';
+  return `${total} running${total > shown ? `, ${shown} shown` : ''}${what ? `: ${what}` : ''}`;
 }
 
 // The Now tab's line for the approval cards no row shows (board e7427be1; board c096fc21):

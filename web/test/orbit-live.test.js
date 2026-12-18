@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { liveRows, liveSummary, duration, quietWords, QUIET_MS, UNNAMED_SESSION } from '../src/lib/orbit/live.js';
+import { liveRows, liveSummary, duration, quietWords, QUIET_MS, UNNAMED_SESSION, RUN_KINDS, KIND_MARKS, runKind, runKinds, kindLine } from '../src/lib/orbit/live.js';
 import { DIRECT_RUN, NO_BRIEF } from '../src/lib/orbit/agents.js';
 
 const MIN = 60e3;
@@ -22,7 +22,7 @@ test('duration reads as seconds, minutes, then hours and minutes', () => {
 test('a roster agent shows its name, brief line, time running, model, tokens and session', () => {
   const [row] = liveRows({ live: { runs: [run()] }, roster, now: NOW });
   assert.deepEqual({ ...row, agent: row.agent.key }, {
-    key: 'abc', id: 'abc', stoppable: false, agent: 'forge', name: 'Forge', task: 'Build the widget', running: '12 min',
+    key: 'abc', id: 'abc', stoppable: false, agent: 'forge', name: 'Forge', kind: null, task: 'Build the widget', running: '12 min',
     model: 'Opus', tokens: '58K tokens', session: 'in Atlas', quiet: null, ok: false
   });
 });
@@ -88,4 +88,85 @@ test('rows without a start time, or a block that is not a list, give nothing', (
   assert.deepEqual(liveRows({ live: { runs: [run({ start: null })] }, roster, now: NOW }), []);
   assert.deepEqual(liveRows({ live: { runs: 'nope' }, roster, now: NOW }), []);
   assert.deepEqual(liveRows({ live: undefined, roster, now: NOW }), []);
+});
+
+// ---- builds and reviews (board 4a8037e0; the kinds are the server's, board 1defcada) ----
+
+const crew = { agents: [{ key: 'atlas', name: 'Atlas' }, { key: 'forge', name: 'Forge' }, { key: 'quill', name: 'Quill' }, { key: 'judge', name: 'Judge' }] };
+const kinded = () => ({ runs: [
+  run({ id: 'f1', agent: 'forge', kind: 'build', start: NOW - 30 * MIN }),
+  run({ id: 'q1', agent: 'quill', kind: 'build', start: NOW - 5 * MIN }),
+  run({ id: 'f2', agent: 'forge', kind: 'build', start: NOW - 50 * MIN }),
+  run({ id: 'j1', agent: 'judge', kind: 'review', start: NOW - 8 * MIN }),
+  run({ id: 'h1', agent: null, type: 'Explore', kind: 'other', start: NOW - 2 * MIN })
+], more: 0 });
+
+test('a run\'s kind is the server\'s word, one of three; anything else is no kind', () => {
+  assert.deepEqual(RUN_KINDS, ['build', 'review', 'other']);
+  for (const k of RUN_KINDS) assert.equal(runKind({ kind: k }), k);
+  for (const v of [undefined, null, '', 'BUILD', 'builds', 1, true, {}, ['build']]) assert.equal(runKind({ kind: v }), null, String(v));
+  assert.equal(runKind(null), null);
+  assert.deepEqual(KIND_MARKS, { build: 'Build', review: 'Review' });
+});
+
+test('the Now tab marks a build and a review beside the name; any other run, and a server with no kinds, gets no mark', () => {
+  const rows = liveRows({ live: { runs: [
+    run({ id: 'b', kind: 'build' }), run({ id: 'r', kind: 'review' }), run({ id: 'o', kind: 'other' }), run({ id: 'n' }), run({ id: 'x', kind: 'Build' })
+  ] }, roster, now: NOW });
+  assert.deepEqual(rows.map(r => r.kind), ['Build', 'Review', null, null, null]);
+});
+
+test('runs counted by kind, with who builds and who reviews, each name once and the newest start first', () => {
+  const k = runKinds(kinded(), crew);
+  assert.deepEqual(k, { known: true, build: 3, review: 1, other: 1, names: { build: ['Quill', 'Forge'], review: ['Judge'] } });
+  // An agent the roster doesn't know goes by its key; a run with no agent by its type.
+  const odd = runKinds({ runs: [run({ agent: 'ghost', kind: 'build' }), run({ agent: null, type: 'Plan', kind: 'review', start: NOW - 60 * MIN })] }, crew);
+  assert.deepEqual(odd.names, { build: ['ghost'], review: ['Plan'] });
+  // A row with no start is not drawn (liveRows), so it is not counted either.
+  assert.equal(runKinds({ runs: [run({ kind: 'build' }), run({ kind: 'build', start: null })] }, crew).build, 1);
+});
+
+test('the kinds are not known while a row has none (an older server) or the list is cut; nothing running is known', () => {
+  assert.equal(runKinds(null, crew), null);
+  assert.equal(runKinds({ runs: 'nope' }, crew), null);
+  const old = runKinds({ runs: [run({ kind: 'build' }), run({ id: 'n' })] }, crew);
+  assert.equal(old.known, false);
+  assert.equal(old.build, 0, 'no partial count');
+  const firstUnknown = runKinds({ runs: [run({ id: 'n', start: NOW - MIN }), run({ kind: 'build' })] }, crew);
+  assert.equal(firstUnknown.known, false, 'whichever row lacks it');
+  const cut = runKinds({ ...kinded(), more: 2 }, crew);
+  assert.equal(cut.known, false);
+  assert.equal(cut.build, 0);
+  assert.equal(runKinds({ ...kinded(), more: 0 }, crew).known, true);
+  assert.equal(runKinds({ ...kinded(), more: 'x' }, crew).known, true, 'a more that is no number cuts nothing');
+  assert.deepEqual(runKinds({ runs: [], more: 0 }, crew), { known: true, build: 0, review: 0, other: 0, names: { build: [], review: [] } });
+});
+
+test('the band\'s words: builds first, reviews when there are any, other runs left to the Now tab', () => {
+  const words = (build, review, other = 0) => kindLine({ known: true, build, review, other, names: { build: [], review: [] } });
+  assert.equal(words(2, 1), '2 builds, 1 review');
+  assert.equal(words(1, 0, 4), '1 build');
+  assert.equal(words(0, 2), 'no builds, 2 reviews');
+  assert.equal(words(0, 0, 3), 'no builds');
+  assert.equal(kindLine({ known: false, build: 0, review: 0, other: 0 }), null);
+  assert.equal(kindLine(null), null);
+  assert.equal(kindLine(runKinds(kinded(), crew)), '3 builds, 1 review');
+});
+
+test('the Now tab\'s subtitle says what the runs are when the server says it', () => {
+  assert.equal(liveSummary(kinded(), crew), '5 running: 3 builds, 1 review, 1 other');
+  assert.equal(liveSummary({ runs: [run({ kind: 'review' })], more: 0 }, crew), '1 running: 1 review');
+  assert.equal(liveSummary({ runs: [run({ kind: 'other' }), run({ kind: 'other' })] }, crew), '2 running: 2 others');
+  assert.equal(liveSummary({ runs: [run({ kind: 'build' }), run()], more: 0 }, crew), '2 running', 'an older server: as before');
+  assert.equal(liveSummary({ ...kinded(), more: 3 }, crew), '8 running, 5 shown', 'a cut list: no kinds');
+  assert.equal(liveSummary({ runs: [], more: 0 }, crew), 'none running');
+});
+
+test('the Now tab draws the mark beside the name, the card passes the roster to the subtitle, and the mark has its style', () => {
+  const live = readFileSync(fileURLToPath(new URL('../src/orbit/Live.jsx', import.meta.url)), 'utf8');
+  assert.ok(live.includes('<b className="o-live-name">{r.name}</b>\n                  {r.kind && <span className="o-live-kind">{r.kind}</span>}'));
+  const agents = readFileSync(fileURLToPath(new URL('../src/orbit/Agents.jsx', import.meta.url)), 'utf8');
+  assert.ok(agents.includes('`${liveSummary(live, roster)} · each minute`'));
+  const css = readFileSync(fileURLToPath(new URL('../src/orbit/orbit.css', import.meta.url)), 'utf8');
+  assert.match(css, /\.o-live-kind \{[^}]*background: var\(--chip-soft\); color: var\(--heading\); \}/);
 });

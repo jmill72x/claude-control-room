@@ -61,6 +61,7 @@ export function LiveList({ payload, now, roster }) {
               <div className="o-live-body">
                 <p className="o-live-top">
                   <b className="o-live-name">{r.name}</b>
+                  {r.kind && <span className="o-live-kind">{r.kind}</span>}
                   {r.model && <span className="o-live-model">{r.model}</span>}
                   <span className="o-mono o-live-for">{r.running}</span>
                 </p>

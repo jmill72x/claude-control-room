@@ -266,7 +266,7 @@ export function AgentsCard({ payload, now, roster, tab: picked, onTab }) {
     tabRefs.current[next]?.focus();
   };
   const sub = tab === 'now'
-    ? (live ? `${liveSummary(live)} · each minute` : null)
+    ? (live ? `${liveSummary(live, roster)} · each minute` : null)
     : tab === 'today'
       ? (day ? `${day.total} run${day.total === 1 ? '' : 's'} · dot size = tokens · now ${day.nowLabel}` : null)
       : tab === 'tokens'
