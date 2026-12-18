@@ -223,7 +223,7 @@ test('L2: the wait kept for a pair changing late never adds a 7th reminder', asy
   // Midway: the count goes on where it was, at the same times.
   const mid = await remindAcross(T0 + 45 * MIN);
   assert.equal(mid.length, REMIND_MAX);
-  assert.match(mid[2], /^Inventrun has waited 71 min /, 'the third at 71 minutes, the subagent\'s name once the card is his');
+  assert.match(mid[2], /^Inventrun has waited 1 h 11 min /, 'the third at 71 minutes, the subagent\'s name once the card is his');
   assert.match(mid[1], /^Inventlead has waited 40 min /);
   assert.ok(REMIND_FIRST_MS + 5 * REMIND_EVERY_MS < 165 * MIN);
 });
@@ -296,8 +296,8 @@ test('L-A: when the pair breaks, the subagent\'s card still gets exactly six rem
       assert.ok(x.keys.includes('card:subcc'), `split at ${split}, ${x.min} min: C in the list`);
       if (x.min >= split) {
         assert.deepEqual(x.keys, ['card:subcc', 'needs-you:hhhh']);
-        assert.match(x.body, /^Inventrun has waited \d+ min on an approval card\. 1 more card is waiting too\./, `split at ${split}, ${x.min} min: both prompts in one push`);
-      } else assert.match(x.body, /^Inventrun has waited \d+ min on an approval card\. Answer/);
+        assert.match(x.body, /^Inventrun has waited (?:\d+ min|\d+ h(?: \d+ min)?) on an approval card\.(?: Stopped since [^.]+\.)? 1 more card is waiting too\./, `split at ${split}, ${x.min} min: both prompts in one push`);
+      } else assert.match(x.body, /^Inventrun has waited (?:\d+ min|\d+ h(?: \d+ min)?) on an approval card\.(?: Stopped since [^.]+\.)? Answer/);
     }
     assert.equal(size, 1, `split at ${split}: one schedule left over the three ids`);
   }
@@ -312,5 +312,5 @@ test('L-A: after the break, either prompt answered leaves the other\'s count whe
   const sub = await remindSplit(T0 + 25 * MIN, { end: 'sub', endAt: T0 + 55 * MIN });
   assert.deepEqual(sub.lists.map(x => x.min), [10, 40, 70, 100, 130, 160]);
   assert.deepEqual(sub.lists.slice(2).map(x => x.keys), Array(4).fill(['needs-you:hhhh']));
-  assert.match(sub.lists[2].body, /^Inventlead has waited 69 min /);
+  assert.match(sub.lists[2].body, /^Inventlead has waited 1 h 9 min /);
 });

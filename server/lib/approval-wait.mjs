@@ -15,9 +15,11 @@
 //   has waited REMIND_FIRST_MS, then every REMIND_EVERY_MS, at most REMIND_MAX times a
 //   card, and never two pushes within REMIND_GAP_MS whatever the cards (one push covers
 //   every card due). Quiet hours are the events module's (22:00-07:00 local): a reminder
-//   due then waits for 07:00, and goes then if the card still waits. The pushed words are
-//   in one fixed shape (reminderBody, isReminderPush): a name from the roster and whole
-//   minutes, never a tool's name (lib/chat-push.mjs says no push names a tool).
+//   due then waits for 07:00, and goes then if the card still waits, unless config's
+//   `approvalReminders.night` says otherwise (below, "at night"). The pushed words are
+//   in one fixed shape (reminderBody, isReminderPush): a name from the roster, how long
+//   and from an hour on since when, never a tool's name (lib/chat-push.mjs says no push
+//   names a tool).
 // - The words other parts say of a card (waitWords), and the file the jarvis repo's
 //   answer watch reads (fileView): labels, names and times only.
 // - A subagent's card the chat keeps open is a wait too, whatever the hooks said
@@ -466,10 +468,25 @@ export const REMINDER_TAIL = 'Answer it in JarvisOS chat, Discord or the termina
 // When no card in the chat can take the answer (its window ended, or a restart of this
 // server didn't bring it back; board ee0bd552), the words leave the chat out.
 export const REMINDER_TAIL_NO_CARD = 'Answer it in Discord or the terminal.';
-const REMINDER_SHAPE = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39} has waited \d{1,4} min on an approval card\.(?: \d{1,2} more cards? (?:is|are) waiting too\.)? Answer it in (?:JarvisOS chat, )?Discord or the terminal\.$/;
+const REMINDER_SHAPE = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39} has waited (?:\d{1,2} min|\d{1,3} h(?: \d{1,2} min)?) on an approval card\.(?: Stopped since (?:[1-9]|1[0-2]):[0-5]\d [ap]m\.)?(?: \d{1,2} more cards? (?:is|are) waiting too\.)? Answer it in (?:JarvisOS chat, )?Discord or the terminal\.$/;
+// A wait's length as the push says it: "42 min" under an hour, then "7 h 55 min" (or
+// "2 h"), so a card left all night reads at a glance (board e7427be1, the 12-18 night:
+// the 07:00 reminder said "475 min").
+export function waitedWords(mins) {
+  if (!(mins >= 60)) return `${mins} min`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+// A time of day in this server's local time, "11:04 pm".
+export function clockOf(ms) {
+  const d = new Date(ms);
+  return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'am' : 'pm'}`;
+}
 // The push's words: the oldest due card's name (the subagent's, else the session's) and
-// whole minutes, how many more cards wait, and where to answer: the chat only with
-// `card` true (a card there is open for it).
+// how long it has waited, from an hour on with the time it opened ("Stopped since 11:04
+// pm.": the morning after a night held by quiet hours says when the freeze began), how
+// many more cards wait, and where to answer: the chat only with `card` true (a card there
+// is open for it). Always " on an approval card." in it: web/public/sw.js tags it by that.
 export function reminderBody(waits, now, { card = false } = {}) {
   const list = (Array.isArray(waits) ? waits : []).filter(w => isObject(w) && Number.isFinite(w.since));
   if (list.length === 0) return null;
@@ -477,7 +494,8 @@ export function reminderBody(waits, now, { card = false } = {}) {
   const name = safeName(first.run) ?? safeName(first.who) ?? 'Jarvis';
   const mins = Math.min(9999, minutesOf(now - first.since));
   const more = Math.min(99, list.length - 1);
-  const body = `${name} has waited ${mins} min on an approval card.${more > 0 ? ` ${more} more card${more === 1 ? ' is' : 's are'} waiting too.` : ''} ${card === true ? REMINDER_TAIL : REMINDER_TAIL_NO_CARD}`;
+  const since = mins >= 60 ? ` Stopped since ${clockOf(first.since)}.` : '';
+  const body = `${name} has waited ${waitedWords(mins)} on an approval card.${since}${more > 0 ? ` ${more} more card${more === 1 ? ' is' : 's are'} waiting too.` : ''} ${card === true ? REMINDER_TAIL : REMINDER_TAIL_NO_CARD}`;
   return isReminderPush(body) ? body : null;
 }
 export const isReminderPush = body => typeof body === 'string' && REMINDER_SHAPE.test(body);
@@ -496,6 +514,79 @@ export function firstSchedule(since, now) {
   return { count: passed - 1, nextAt: now };
 }
 
+// ---- at night (board e7427be1, the 12-18 night) ----
+//
+// On 2026-12-18 the lead's own Bash card opened at 23:04 local, 43 s after the owner's last
+// message, and blocked his session until 08:06. Its one push went at 23:04; the reminder
+// due at 23:14 waited for 07:00 under quiet hours, as built (§54), and the owner answered
+// the third. What quiet hours do to a reminder is the owner's call, so it is a setting,
+// config's `approvalReminders.night`, and the default keeps the old rule:
+//   'hold'    every reminder due in quiet hours waits for 07:00 (the default).
+//   'awake'   one due in quiet hours goes while the owner was using JarvisOS in the last
+//             AWAKE_MS (ownerSeen: a device that takes pushes had its Chat tab open, or
+//             made a signed-in request), else it waits as with 'hold'. On 12-18 the 23:14
+//             reminder would have gone, the 23:44 one waited.
+//   'always'  every reminder goes at its time, as the answer watch's "Jarvis is not
+//             answering" alerts already do.
+// Every other rule (six at most, the 10-minute gap) holds whatever the setting, and the
+// sixth is never sent in quiet hours: it waits for 07:00, so a card left all night gets
+// its morning line under every setting.
+export const NIGHT_POLICIES = Object.freeze(['hold', 'awake', 'always']);
+export const AWAKE_MS = 30 * MIN;
+// The start line's words for each (server.mjs).
+export const NIGHT_WORDS = Object.freeze({
+  hold: 'held to 07:00',
+  awake: `sent while JarvisOS was used in the last ${AWAKE_MS / MIN} min, else held to 07:00`,
+  always: 'sent at their times'
+});
+
+export function readReminderConfig(config) {
+  const problems = [];
+  const out = night => ({ night, problems });
+  const raw = config?.approvalReminders;
+  if (raw === undefined || raw === null) return out('hold');
+  if (!isObject(raw)) { problems.push('approvalReminders is not an object; reminders keep to quiet hours'); return out('hold'); }
+  for (const k of Object.keys(raw)) if (k !== 'night') problems.push(`approvalReminders.${k} is not a setting (only "night"); it is ignored`);
+  if (raw.night === undefined) return out('hold');
+  if (!NIGHT_POLICIES.includes(raw.night)) {
+    problems.push(`approvalReminders.night must be ${NIGHT_POLICIES.join(', ')}; reminders keep to quiet hours`);
+    return out('hold');
+  }
+  return out(raw.night);
+}
+
+// When the owner was last seen using JarvisOS, from the server's parts: `devices()` the
+// paired devices ([{ id, lastSeenAt, push, revokedAt }], lib/chat-devices.mjs, list) and
+// `lastStream(id)` the chat routes' ('open', the time its last stream closed, or null).
+// Only a device that takes pushes counts (lib/repush.mjs's M1 rule: a desktop page that
+// takes none can sit open all night). Answers a time (`now` for an open Chat tab; a time
+// ahead of the clock is read as now) or null. A part that throws counts as no sign.
+export function ownerSeen({ devices = () => [], lastStream = () => null } = {}) {
+  return now => {
+    let list = [];
+    try { list = devices(); } catch { list = []; }
+    let best = null;
+    for (const d of Array.isArray(list) ? list : []) {
+      if (!isObject(d) || d.push !== true || d.revokedAt) continue;
+      let s = null;
+      try { s = lastStream(d.id); } catch { s = null; }
+      if (s === 'open') return now;
+      for (const t of [s, d.lastSeenAt]) if (Number.isFinite(t) && (best === null || Math.min(t, now) > best)) best = Math.min(t, now);
+    }
+    return best;
+  };
+}
+
+// Why a reminder due in quiet hours goes now, or null when it waits for 07:00.
+export function nightThrough(night, seenAt, now) {
+  if (night === 'always') return 'night: always';
+  if (night !== 'awake') return null;
+  let seen = null;
+  try { seen = seenAt(now); } catch { seen = null; }
+  if (!Number.isFinite(seen) || now - seen >= AWAKE_MS) return null;
+  return `night: awake, JarvisOS seen ${minutesOf(now - seen)} min ago`;
+}
+
 // The reminders: `push(body)` sends one to every paired device (lib/chat-push.mjs,
 // approvalReminder) and answers { tried, reached }. `step(waits, now)` runs each minute
 // with approvalWaits' list. `quiet(now)` is the events module's isQuiet (server.mjs passes
@@ -509,7 +600,11 @@ export function firstSchedule(since, now) {
 // A wait mergeCardWaits kept for a pair carries its twin's id too (`twin`): both ids lead to
 // one schedule, so the prompt's count goes on whichever of the two is kept (board 068c7504).
 // When both had a schedule of their own, the one with more pushes sent is kept.
-export function createApprovalReminders({ push, log = console.log, quiet = () => false, hasCard = () => false } = {}) {
+// `night` (readReminderConfig) says what quiet hours do to a due reminder: 'hold' waits for
+// 07:00 (the default, as before), 'always' sends it, 'awake' sends it while `seenAt(now)`
+// (ownerSeen) is under AWAKE_MS old and holds it otherwise. A reminder sent in quiet hours
+// says why in its log line.
+export function createApprovalReminders({ push, log = console.log, quiet = () => false, hasCard = () => false, night = 'hold', seenAt = () => null } = {}) {
   const cards = new Map(); // waitId -> { count, nextAt } (a pair's two ids share one)
   let lastPushAt = null;
   let quietSaid = false;
@@ -529,10 +624,17 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
     }
     const due = list.filter(w => { const c = cards.get(idOf(w)); return c.count < REMIND_MAX && now >= c.nextAt; });
     if (due.length === 0) { quietSaid = false; return { status: 'none' }; }
+    let nightWhy = null;
     if (quiet(now)) {
-      if (!quietSaid) log(`approval-wait: a reminder for ${waitWords(due[0], now)} waits for the end of quiet hours`);
-      quietSaid = true;
-      return { status: 'quiet' };
+      // The last of a card's six is kept for 07:00, so a card left all night always gets
+      // its morning line ("Stopped since ...") whatever the night did.
+      const last = due.some(w => cards.get(idOf(w)).count >= REMIND_MAX - 1);
+      nightWhy = last ? null : nightThrough(night, seenAt, now);
+      if (nightWhy === null) {
+        if (!quietSaid) log(`approval-wait: a reminder for ${waitWords(due[0], now)} waits for the end of quiet hours`);
+        quietSaid = true;
+        return { status: 'quiet' };
+      }
     }
     quietSaid = false;
     if (lastPushAt !== null && now - lastPushAt < REMIND_GAP_MS) return { status: 'gap' };
@@ -563,7 +665,7 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
       c.nextAt = now + REMIND_EVERY_MS;
     }
     const c0 = cards.get(idOf(due[0]));
-    log(`approval-wait: a reminder went to ${reached} of ${tried} device${tried === 1 ? '' : 's'} for ${waitWords(due[0], now)}${due.length > 1 ? ` and ${due.length - 1} more` : ''} (reminder ${c0.count} of ${REMIND_MAX}${c0.count === REMIND_MAX ? ', the last' : ''})`);
+    log(`approval-wait: a reminder went to ${reached} of ${tried} device${tried === 1 ? '' : 's'} for ${waitWords(due[0], now)}${due.length > 1 ? ` and ${due.length - 1} more` : ''} (reminder ${c0.count} of ${REMIND_MAX}${c0.count === REMIND_MAX ? ', the last' : ''})${nightWhy ? `, in quiet hours (${nightWhy})` : ''}`);
     return { status: 'sent', reached, tried };
   }
 

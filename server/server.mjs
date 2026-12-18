@@ -56,7 +56,7 @@ import { createSocketRouter } from './lib/chat-socket.mjs';
 import { createChatRoutes, createAdminRouter, readChatConfig } from './lib/chat-routes.mjs';
 import { prepareSocketPath } from './lib/chat-listen.mjs';
 import { createEvents, readEventsConfig, isQuiet } from './lib/events.mjs';
-import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, pageWaits, createApprovalReminders, fileView, toolLabel, hasCardFor } from './lib/approval-wait.mjs';
+import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, pageWaits, createApprovalReminders, fileView, toolLabel, hasCardFor, readReminderConfig, ownerSeen, NIGHT_WORDS } from './lib/approval-wait.mjs';
 import { createEventSocketRouter } from './lib/event-socket.mjs';
 import { createChannelVerifier, readChannelServer } from './lib/chat-verify.mjs';
 import { createPushService, loadVapid } from './lib/chat-push.mjs';
@@ -1078,7 +1078,13 @@ if (chatSettings.on && socketsReady) {
   // gone (board fab14fd3).
   chatCardWaits = () => cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName, sessionAt: chatStore.permissionSessionAt });
   pageHasCard = hasCard;
-  const approvalReminders = createApprovalReminders({ push: body => push.approvalReminder(body), quiet: at => isQuiet(at), hasCard });
+  // What quiet hours do to a reminder (config's `approvalReminders.night`; the 12-18 night):
+  // 'hold' (the default) waits for 07:00, 'awake' goes while a push-taking device was seen
+  // in the last 30 minutes, 'always' goes.
+  const reminderSettings = readReminderConfig(config);
+  for (const problem of reminderSettings.problems) console.error(`config: ${problem}`);
+  console.log(`approval-wait: reminders in quiet hours: ${NIGHT_WORDS[reminderSettings.night]} (approvalReminders.night: ${reminderSettings.night})`);
+  const approvalReminders = createApprovalReminders({ push: body => push.approvalReminder(body), quiet: at => isQuiet(at), hasCard, night: reminderSettings.night, seenAt: ownerSeen({ devices: () => chatDevices.list(), lastStream: id => chat?.lastStream(id) ?? null }) });
   const approvalWaitsFile = createSentStore(join(HERE, 'data', 'approval-waits.json'));
   const staleWaitTemps = await approvalWaitsFile.sweep();
   if (staleWaitTemps > 0) console.log(`approval-wait: removed ${staleWaitTemps} temp file${staleWaitTemps === 1 ? '' : 's'} an interrupted write left`);

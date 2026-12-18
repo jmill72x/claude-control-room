@@ -124,7 +124,7 @@ test('a card that waits: a reminder at 10 min, then each 30, six in all, then no
   const w = world();
   await minutes(w, [card()], T0, T0 + 6 * HOUR);
   assert.equal(w.pushes.length, REMIND_MAX);
-  assert.deepEqual(w.pushes.map(b => Number(/waited (\d+) min/.exec(b)[1])), [10, 40, 70, 100, 130, 160]);
+  assert.deepEqual(w.pushes.map(b => /waited (.+?) on an approval card/.exec(b)[1]), ['10 min', '40 min', '1 h 10 min', '1 h 40 min', '2 h 10 min', '2 h 40 min']);
   assert.equal(w.logs.length, 6);
   assert.equal(w.logs[0], 'approval-wait: a reminder went to 2 of 2 devices for Inventlead\'s approval card (Bash), open 10 min (reminder 1 of 6)');
   assert.equal(w.logs[5], 'approval-wait: a reminder went to 2 of 2 devices for Inventlead\'s approval card (Bash), open 160 min (reminder 6 of 6, the last)');
@@ -156,7 +156,7 @@ test('quiet hours hold a reminder to 07:00, said once; the 07:00 pass sends it i
   const w = world({ quiet: t => isQuiet(t) });
   await minutes(w, [card({ since: start })], start, at(27, 7, 0));
   assert.equal(w.pushes.length, 1);
-  assert.match(w.pushes[0], /^Inventlead has waited 545 min/);
+  assert.equal(w.pushes[0], `Inventlead has waited 9 h 5 min on an approval card. Stopped since 9:55 pm. ${REMINDER_TAIL}`);
   assert.deepEqual(w.logs.filter(l => l.includes('quiet hours')), ['approval-wait: a reminder for Inventlead\'s approval card (Bash), open 10 min waits for the end of quiet hours']);
   // A card answered in the night is never reminded.
   const v = world({ quiet: t => isQuiet(t) });
@@ -230,7 +230,8 @@ test('server.mjs: the sessions pass confirms the waits, the check reads the card
   assert.ok(sessionsPass.includes('threadsNow = threadTimes(transcripts, now);') && sessionsPass.includes('needsYou.confirm(threadsNow, now)'), 'confirm in the sessions pass');
   assert.match(src, /approvalWaits: \(\) => approvalWaitsNow\(Date\.now\(\)\)/, 'the proactive check gets the cards');
   assert.match(src, /const hasCard = hasCardFor\(\{ waitThread: key => needsYou\.permissionThread\(key, Date\.now\(\)\), openCards: \(\) => chatStore\.openPermissions\(\), canAllow: p => approvals\.view\(p\)\.canAllow, threadsOf: id => answeredElsewhere\?\.threadsOf\(id\) \?\? null \}\);/);
-  assert.match(src, /createApprovalReminders\(\{ push: body => push\.approvalReminder\(body\), quiet: at => isQuiet\(at\), hasCard \}\)/);
+  assert.match(src, /createApprovalReminders\(\{ push: body => push\.approvalReminder\(body\), quiet: at => isQuiet\(at\), hasCard, night: reminderSettings\.night, seenAt: ownerSeen\(\{ devices: \(\) => chatDevices\.list\(\), lastStream: id => chat\?\.lastStream\(id\) \?\? null \}\) \}\)/);
+  assert.match(src, /const reminderSettings = readReminderConfig\(config\);\n\s*for \(const problem of reminderSettings\.problems\) console\.error\(`config: \$\{problem\}`\);/, 'the setting read from config, its problems said');
   assert.match(src, /approvalReminders\.step\(waits, now\)/);
   assert.match(src, /approvalWaitsFile\.write\(fileView\(waits, now, \{ hasCard \}\)\)/);
   assert.match(src, /hintFor: \(sid, now\) => cardToolHint\?\.\(sid, now\)/);

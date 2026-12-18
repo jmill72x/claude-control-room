@@ -27,6 +27,11 @@ file layout, one person's home directory, and CLI output that Anthropic does not
 document or version. See [Adapting it](#adapting-it) before assuming it will run
 anywhere else unmodified.
 
+**The open items are in `NEXT.md`.** Its §1–§100 moved to
+[docs/NEXT-archive-1.md](docs/NEXT-archive-1.md) on 2026-12-18 with their text and
+numbers unchanged, so a "NEXT §n" or "NEXT.md §n" with n up to 100, here or in the code,
+means that file's §n.
+
 ## What it shows, and where the numbers come from
 
 Every panel is wrapped in a status of `ok`, `stale`, or `unavailable`. A `stale` panel
@@ -2430,10 +2435,14 @@ his subagents'.
   minutes), never two pushes within 10 minutes whatever the number of cards (one push
   covers every card due). Quiet hours are the events module's, 22:00-07:00 local: a
   reminder due then waits, said once in the log, and the first pass from 07:00 sends it if
-  the card still waits. A push that reached no device is tried again 5 minutes later and
+  the card still waits, unless config's `approvalReminders.night` says otherwise (next
+  item). A push that reached no device is tried again 5 minutes later and
   counts toward none of the six; with push off or no device, the card's time moves on.
-  The body is one fixed shape (`isReminderPush`): a roster name and whole minutes, never a
-  tool's name, as no push names a tool. Same Topic as the approval push (`jos-approval`),
+  The body is one fixed shape (`isReminderPush`): a roster name and how long, never a
+  tool's name, as no push names a tool. From an hour on it says hours and when the card
+  opened: "Jarvis has waited 7 h 55 min on an approval card. Stopped since 11:04 pm.
+  Answer it in ..." (board e7427be1, the 12-18 night, NEXT §132: the 07:00 reminder had
+  said "475 min"). Same Topic as the approval push (`jos-approval`),
   and `sw.js` gives it the approval's tag with `renotify`, so a newer one takes an older
   one's place and still sounds. A tap opens the Chat. Each push is a line in the log
   (`approval-wait: a reminder went to 2 of 2 devices for Jarvis's approval card (Bash),
@@ -2444,6 +2453,18 @@ his subagents'.
   time. Then every reminder time already passed but the latest counts as sent and the
   latest goes at once ("reminder 2 of 6" for a card open 45 minutes), so a restart sends
   one and the six stay six; a card past all six (190 minutes) gets none.
+- **At night** (`approvalReminders.night` in `server/config.json`, read at start; the start
+  line says which: `approval-wait: reminders in quiet hours: held to 07:00
+  (approvalReminders.night: hold)`). `"hold"`, the default, is the rule above. `"awake"`
+  sends a reminder due in quiet hours while a device that takes pushes was using JarvisOS
+  in the last 30 minutes (its Chat tab open, or a signed-in request; `ownerSeen`), and
+  holds it otherwise. `"always"` sends each at its time, as the answer watch's "Jarvis is
+  not answering" alerts already do. Under every setting the sixth reminder waits for
+  07:00, so a card left all night still gets its morning line, and a reminder sent in
+  quiet hours says why at the end of its log line (`, in quiet hours (night: awake,
+  JarvisOS seen 10 min ago)`). A page left open on a device that takes pushes reads as
+  "seen", so with `"awake"` such a device makes the night `"always"`. Any other value is
+  a `config:` line at start and holds.
 - **The idle wake-up** (below, "The idle wake-up"): a card on the lead's own thread holds
   it, as `approval-wait`, one log line a spell (`proactive: the idle wake-up is held
   (approval-wait): Jarvis's approval card (Bash), open 15 min waits on the owner, and a
@@ -6010,6 +6031,7 @@ and that must not reach every device on the tailnet.
 | `recover` | object, optional | Restart Jarvis from the page (see "Restart Jarvis from the page"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. Only with the chat on. What runs is fixed in code, never config. The file `~/.local/state/jarvis-os/recover-off` turns it off without a restart. |
 | `otel` | object, optional | Usage by agent from OpenTelemetry (see "Usage by agent from OpenTelemetry"): `{ "enabled": true }` opens the receiver on `127.0.0.1`; `port` (default `8323`, 1024 to 65535, not the dashboard's own) moves it. Absent is `unset`; `false` is off. A bad port, or `enabled` that isn't true or false, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `otel: listening on 127.0.0.1:<port> …` or `otel: off …`. |
 | `repush` | object, optional | Re-sends of pushes nobody opened (see "Re-sends of pushes nobody opened"): `{ "enabled": true }` turns them on, only with push on; absent or `false` is off. `kinds` (optional) is a list of `approval`, `chat`, `alert`, all three when left out. `enabled` that isn't true or false, or a bad `kinds`, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `repush: on for …`. |
+| `approvalReminders` | object, optional | What quiet hours do to an approval card's reminder (see "Approval cards left waiting", "At night"): `{ "night": "hold" }` (the default, also when absent) holds it to 07:00, `"awake"` sends it while a device that takes pushes used JarvisOS in the last 30 minutes, `"always"` sends it at its time; the sixth always waits for 07:00. Any other value, or a non-object, is a `config:` line and `hold`; another key is a `config:` line and ignored. The start logs `approval-wait: reminders in quiet hours: …`. |
 | `ingest` | no longer read | It chose whether the TCP port still took `POST /api/ingest/needs-you` during the move to the ingest socket; that route is gone (see "What the ingest endpoints require"). A copy left in config is ignored with one `config:` line at the start, whatever it holds. Keep `{ "tcp": "off" }` until at least 2026-12-18 as a rollback guard (code from before the removal reads no key as `"legacy"`), then delete it (see "What the ingest endpoints require"). |
 | `hostCheck` | `"log"` \| `"enforce"`, default `"log"` | What happens to a request whose `Host` is not on that list: `log` writes one `host:` line per distinct value (the first 20) and serves it; `enforce` refuses it with 421. Run a day on `log`, read the lines, then switch. Any other value is logged as a `config:` problem and **enforces**, so a typo never leaves the check off. |
 | `plan.price` | string, optional | Plan price, shown as free text (e.g. `"$200 / month"`). Hand-entered — no API exposes it. Omit the field and the price line simply doesn't render; it is never invented. |

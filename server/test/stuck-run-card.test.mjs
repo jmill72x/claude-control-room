@@ -248,7 +248,9 @@ test('the reminders over the card wait: held in quiet hours, sent at 07:00 namin
     s.clock.t = dec1(7, 0);
     assert.equal((await r.step(s.waitsNow(s.clock.t), s.clock.t)).status, 'sent');
     assert.equal(bodies.length, 1);
-    assert.equal(bodies[0], `Inventrun has waited 473 min on an approval card. ${REMINDER_TAIL}`);
+    // From an hour on the words say hours and when the card opened (board e7427be1, 12-18).
+    assert.match(bodies[0], /^Inventrun has waited 7 h 53 min on an approval card\. Stopped since 11:0[67] pm\. /);
+    assert.ok(bodies[0].endsWith(` ${REMINDER_TAIL}`));
     // The page's card ends at its window (12 h 3 min): the wait stays, the words leave the chat out.
     s.clock.t = T0 + 12 * HOUR + 3 * MIN + 1;
     s.store.openPermissions();
