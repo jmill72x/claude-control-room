@@ -820,7 +820,9 @@ test('a permission request from the channel reaches the page as an event; the ve
   const ev = env.events.find(e => e.kind === 'verdict');
   assert.deepEqual(ev, { kind: 'verdict', requestId: 'ABCDE', behavior: 'allowed', device: 'ipad', tool: 'Read' });
   const page = sse((await live).text);
-  assert.deepEqual(page.filter(e => e.event === 'permission').map(e => e.data.requestId), ['ABCDE']);
+  // Twice: as it opened, Deny only (the channel had not said it delivers Allow), and again
+  // at once when the heartbeat said allow (board 135a8fd5), now with Allow.
+  assert.deepEqual(page.filter(e => e.event === 'permission').map(e => [e.data.requestId, e.data.canAllow]), [['ABCDE', false], ['ABCDE', true]]);
   assert.deepEqual(page.filter(e => e.event === 'permission-closed').map(e => e.data.state), ['allowed']);
   assert.deepEqual(page.filter(e => e.event === 'message').map(e => e.data.kind), ['permission', 'verdict']);
   const sock = ndjson((await inbound).text);

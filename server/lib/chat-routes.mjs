@@ -23,6 +23,7 @@ import { searchAnswer } from './chat-search.mjs';
 import { composedAtOf, badTime, staleSend, sendMeta, lateBy, when } from './chat-late.mjs';
 import { createRefusalCounts } from './refusal-counts.mjs';
 import { askFields } from './machine-asks.mjs';
+import { denyOnlyGroups, denyOnlyLine } from './deny-only-log.mjs';
 
 export const SSE_PING_MS = 20e3;
 export const SLOW_AFTER_MS = 10 * 60e3;
@@ -243,8 +244,24 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   // reasons it is Deny-only now, whether Allow may be offered).
   const pubPermission = p => (approvals ? { ...store.publicPermission(p), ...approvals.view(p, now()) } : { ...store.publicPermission(p), mode: 'off', canAllow: false });
   const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null });
+  // A status to one open page. Each stream keeps the approvals part of the last status it
+  // was sent: that is what its page judges a card by (web/src/lib/orbit/chat.js,
+  // permissionView), so the Deny-only line below can say what each page shows.
+  const sendStatus = (entry, s) => { writeEvent(entry.res, 'status', null, s); entry.approvals = s?.approvals ?? null; };
   // An ask that opens or ends reaches every open page at once, not at its next ping.
-  machineAsks?.subscribe(() => { const s = state(); for (const entry of streams) writeEvent(entry.res, 'status', null, s); });
+  machineAsks?.subscribe(() => { const s = state(); for (const entry of streams) sendStatus(entry, s); });
+  // Every time a card goes out Deny only on a page, the log says on which and why, in
+  // fixed words (lib/deny-only-log.mjs; board 135a8fd5). `entries` are the streams it
+  // went to; none means no page had the chat open.
+  const logDenyOnly = (requestId, pub, entries, how) => {
+    if (!approvals) return;
+    try {
+      const rows = devices.list?.() ?? [];
+      const pages = entries.map(e => { const d = rows.find(r => r.id === e.deviceId); return { name: d?.name ?? 'a device', approver: d?.approver === true && !d?.revokedAt, status: e.approvals ?? null }; });
+      const groups = denyOnlyGroups(pub, pages, now());
+      if (groups.length) log(denyOnlyLine(requestId, how, groups));
+    } catch { /* a line that can't be made never stops a card */ }
+  };
   // Each request, as it opens: which paired devices had the chat open to draw its card
   // (board: "this approval never went to Jarvis OS", 2026-11-12, when nothing said
   // whether a page was there to show it). Names only; the push rule is chat-push.mjs's.
@@ -254,9 +271,35 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     // A redraw is the same card changed (an exact text came, or a mark): no new push goes.
     if (event.redraw === true) {
       log(`chat: request ${event.request.requestId} changed (its card drawn again) with ${names.length ? `the chat open on ${names.join(', ')}` : 'no page open on the chat (no new push for a change)'}`);
-      return;
+    } else {
+      log(`chat: request ${event.request.requestId} opened with ${names.length ? `the chat open on ${names.join(', ')}` : 'no page open on the chat (a push goes to each device that takes one)'}`);
     }
-    log(`chat: request ${event.request.requestId} opened with ${names.length ? `the chat open on ${names.join(', ')}` : 'no page open on the chat (a push goes to each device that takes one)'}`);
+    logDenyOnly(event.request.requestId, pubPermission(event.request), [...streams], event.redraw === true ? 'changed' : 'opened');
+  });
+  // When the channel's word changes what a page may offer (its first hello after this
+  // server starts, above all), every open page gets the status and the open cards again
+  // at once (board 135a8fd5): a page whose stream opened before the hello holds a "deny"
+  // status, and a card opened before it was sent Deny only. Changes made in one go (a
+  // hello's relay and test switch) are sent once, after it.
+  let resendQueued = false;
+  const resendAll = () => {
+    resendQueued = false;
+    const s = state();
+    // Not a card whose message the store is still writing: no page has it yet, and its
+    // first send goes out as it is then (as for a redraw, lib/chat-store.mjs).
+    const open = store.openPermissions().filter(p => p.messageId !== null);
+    for (const entry of streams) sendStatus(entry, s);
+    for (const p of open) {
+      const pub = pubPermission(p);
+      for (const entry of streams) writeEvent(entry.res, 'permission', null, pub);
+      logDenyOnly(p.requestId, pub, [...streams], 'resent');
+    }
+    log(`chat: the approvals changed (${s.approvals?.mode ?? 'off'}, relay ${s.approvals?.relay ?? 'unknown'}): the status${open.length ? ` and ${open.length === 1 ? '1 open card' : `${open.length} open cards`}` : ''} went again to ${streams.size === 1 ? '1 open page' : `${streams.size} open pages`}`);
+  };
+  approvals?.onChange?.(() => {
+    if (resendQueued) return;
+    resendQueued = true;
+    queueMicrotask(() => { try { resendAll(); } catch { resendQueued = false; } });
   });
   const writeEvent = (res, name, id, data) => { try { res.write(`event: ${name}\n${id !== null ? `id: ${id}\n` : ''}data: ${JSON.stringify(data)}\n\n`); } catch { /* gone */ } };
   const eventFor = event => {
@@ -455,20 +498,25 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         const lastId = Number.parseInt(req.headers?.['last-event-id'] ?? url.searchParams.get('after') ?? '', 10);
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no', 'X-Content-Type-Options': 'nosniff' });
         res.write(`retry: 3000\n\n`);
-        writeEvent(res, 'status', null, state());
+        // (`approvals`: what the last status sent here said, sendStatus.)
+        const entry = { res, deviceId: device.id, approvals: null, stop: () => { clearInterval(timer); unsubscribe(); } };
+        sendStatus(entry, state());
         if (Number.isInteger(lastId)) {
           for (const m of store.list({ after: lastId, limit: 100 })) writeEvent(res, 'message', m.seq, publicMessage(m));
         }
         // The open requests, and those that timed out here unanswered in the last hour.
-        for (const p of (store.cardPermissions ?? store.openPermissions)()) writeEvent(res, 'permission', null, pubPermission(p));
+        for (const p of (store.cardPermissions ?? store.openPermissions)()) {
+          const pub = pubPermission(p);
+          writeEvent(res, 'permission', null, pub);
+          logDenyOnly(p.requestId, pub, [entry], 'replayed');
+        }
         const unsubscribe = store.subscribe(event => { const e = eventFor(event); if (e) writeEvent(res, ...e); });
-        const entry = { res, deviceId: device.id, stop: () => { clearInterval(timer); unsubscribe(); } };
         // Each ping re-checks the device: a revoke from any path ends the stream
         // within one ping, even when the revoke route's own close missed it.
         const timer = setInterval(() => {
           if (!devices.isActive(device.id)) { closeStreams(device.id, 'revoked'); return; }
           try { res.write(': ping\n\n'); } catch { /* gone */ }
-          writeEvent(res, 'status', null, state());
+          sendStatus(entry, state());
         }, pingMs);
         streams.add(entry);
         req.on('close', () => { streams.delete(entry); entry.stop(); streamClosedAt.set(device.id, now()); });

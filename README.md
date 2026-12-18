@@ -2871,7 +2871,20 @@ had the chat open when it opened: `chat: request <id> opened with the chat open 
 <names>`, or `… with no page open on the chat (a push goes to each device that takes
 one)`. A card the gate draws again (its exact text came after it opened, or a mark) is
 sent to the open pages with no second approval push, and logs `chat: request <id> changed
-(its card drawn again) with …` (Ultron's N3). A page that gets a `changed` 409 draws the
+(its card drawn again) with …` (Ultron's N3). Each time a card goes out (it opens, is
+drawn again, is sent again, or a page's stream opens on it) and some open page will show
+it Deny only, the log says on which page and why, in fixed words from
+`server/lib/deny-only-log.mjs` (never the request's text), worked out the way the page
+does it: the gate's reasons, the approvals part of the last status that page got, and the
+device's approver mark. For example `chat: request <id> goes out Deny only (as it opened)
+on <name>: the device has no approver mark`, or `… on any page (none had the chat open):
+the channel delivers Deny only` (board 135a8fd5). When the channel's word changes what a
+page may offer (its first hello after a start, a relay change in a heartbeat, its test
+switch), every open page gets the status and then the open cards again at once, not at
+its next ping 20 s later, and the log says `chat: the approvals changed (<mode>, relay
+<relay>): the status and N open cards went again to M open pages`. Before this, a page
+whose stream reconnected between a restart and the channel's hello kept the start's
+"deny" status for up to 20 s, and a card that opened then showed Deny only. A page that gets a `changed` 409 draws the
 card it carries only while its own copy is still open, so a close that came meanwhile
 stays (N1). An open card asked 30 minutes ago or more says "Asked N min ago: check it
 still applies." above its buttons (a label, never a gate; A-L2).

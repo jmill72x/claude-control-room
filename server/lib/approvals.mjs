@@ -253,6 +253,19 @@ function anyHidden(v) {
   return false;
 }
 const HIDDEN_REASON = 'it carries invisible or direction characters';
+// The reasons a card gets from config or from the moment rather than from what it asks,
+// one string each, so the log's fixed words (lib/deny-only-log.mjs) name them exactly.
+export const MOMENT_REASONS = Object.freeze({
+  pattern: 'it matches a Deny-only pattern in config',
+  hidden: HIDDEN_REASON,
+  relayDeny: 'the channel delivers Deny only',
+  relayUnsaid: 'the channel has not said it can deliver Allow',
+  test: 'the channel runs in test mode',
+  block: 'auto mode blocked something in the last 15 minutes',
+  flood: 'too many requests at once',
+  conflict: 'two different exact copies of this command were reported (answer at the terminal or in Discord)',
+  evicted: 'so many exact-command reports came in two minutes that some were dropped unread (answer at the terminal or in Discord)'
+});
 
 // One relayed field, hidden characters made visible, kept whole up to `max` code
 // points; a longer one keeps its start and gets the marker, and says it was cut.
@@ -597,7 +610,7 @@ export function denyOnlyReasons(req, {
   // "parity" keeps the rules below.
   if (rules === 'parity') {
     const text = `${req?.description ?? ''}\n${req?.inputPreview ?? ''}`;
-    for (const p of patterns) if (text.toLowerCase().includes(p)) add('it matches a Deny-only pattern in config');
+    for (const p of patterns) if (text.toLowerCase().includes(p)) add(MOMENT_REASONS.pattern);
     // The tool's name too (Ultron's parity L2, 11-12): the store marks a hidden
     // character in it as it does in the other fields.
     if (hidden !== 'allow' && (HIDDEN_MARK.test(`${req?.tool ?? ''}\n${text}`) || parsePreview(req?.inputPreview)?.hidden === true)) add(HIDDEN_REASON);
@@ -607,7 +620,7 @@ export function denyOnlyReasons(req, {
   if (req?.cut) add('it was cut short');
   for (const field of [req?.tool, req?.description, req?.inputPreview]) for (const r of markerReasons(field)) add(r);
   const lowered = `${req?.description ?? ''}\n${req?.inputPreview ?? ''}`.toLowerCase();
-  for (const p of patterns) if (lowered.includes(p)) add('it matches a Deny-only pattern in config');
+  for (const p of patterns) if (lowered.includes(p)) add(MOMENT_REASONS.pattern);
   const parsed = parsePreview(req?.inputPreview);
   if (!parsed) { add('its arguments could not be read'); return reasons; }
   if (parsed.hidden) add(HIDDEN_REASON);
@@ -842,8 +855,8 @@ export function createApprovals({
   // The hook's reports of exact Bash commands: memory only, two minutes, the lead's.
   const exactReports = createExactCommands({ now });
   const previewCommand = p => { const c = parsePreview(p?.inputPreview)?.raw?.command; return typeof c === 'string' ? c : null; };
-  const EXACT_CONFLICT = 'two different exact copies of this command were reported (answer at the terminal or in Discord)';
-  const EXACT_EVICTED = 'so many exact-command reports came in two minutes that some were dropped unread (answer at the terminal or in Discord)';
+  const EXACT_CONFLICT = MOMENT_REASONS.conflict;
+  const EXACT_EVICTED = MOMENT_REASONS.evicted;
   // In parity a conflict is a mark, never a gate (the owner's pick of 2026-11-13): the
   // card loses its exact text, falls back to the relayed preview, and says why.
   const EXACT_NOTE = 'A different command with the same look was reported, so this card cannot show the exact command: its spacing may differ from what is shown. Check the terminal before allowing.';
@@ -871,6 +884,20 @@ export function createApprovals({
   let burstAlertedAt = 0;
   let driftAlertedAt = null;
 
+  // Who hears that the channel's word changed what a page may offer (board 135a8fd5):
+  // chat-routes.mjs sends every open page the status and the open cards again at once.
+  // Before, a page whose stream opened between this server's start and the channel's
+  // first hello kept the start's "deny" status until its next ping (20 s), so a card
+  // that opened in that time showed Deny only although the server would take an Allow.
+  const changeListeners = new Set();
+  const offered = () => `${current()}|${channelRelay ?? 'unknown'}|${testCapped()}`;
+  const tellIfChanged = before => {
+    if (offered() === before) return;
+    const change = { mode: current(), relay: channelRelay ?? 'unknown', test: testCapped() };
+    for (const listener of [...changeListeners]) {
+      try { listener(change); } catch { /* one listener's failure never stops the others */ }
+    }
+  };
   const killed = () => {
     let k = false;
     try { k = Boolean(killPath) && exists(killPath); } catch { k = true; }
@@ -939,8 +966,8 @@ export function createApprovals({
       }
     }
     if (p.exactConflict) out.push(p.exactConflict === 'evicted' ? EXACT_EVICTED : EXACT_CONFLICT);
-    if (channelRelay !== 'allow') out.push(channelRelay === 'deny' ? 'the channel delivers Deny only' : 'the channel has not said it can deliver Allow');
-    if (testCapped()) out.push('the channel runs in test mode');
+    if (channelRelay !== 'allow') out.push(channelRelay === 'deny' ? MOMENT_REASONS.relayDeny : MOMENT_REASONS.relayUnsaid);
+    if (testCapped()) out.push(MOMENT_REASONS.test);
     // Parity: the relay's word is all that the moment adds. No block window, no flood
     // window, and no ingest check (it guards only the block window).
     if (parity) return out;
@@ -951,8 +978,8 @@ export function createApprovals({
     let ingestUp = false;
     try { ingestUp = ingestOk() === true; } catch { ingestUp = false; }
     if (!ingestUp) out.push(INGEST_OFF);
-    if (at < blockUntil) out.push('auto mode blocked something in the last 15 minutes');
-    if (at < floodUntil) out.push('too many requests at once');
+    if (at < blockUntil) out.push(MOMENT_REASONS.block);
+    if (at < floodUntil) out.push(MOMENT_REASONS.flood);
     return out;
   }
 
@@ -966,16 +993,28 @@ export function createApprovals({
     noteChannelRelay(value) {
       const next = ['off', 'deny', 'allow'].includes(value) ? value : 'unknown';
       if (channelRelay !== null && next !== channelRelay) onEvent({ kind: 'approvals-relay', relay: next, previous: channelRelay });
+      const before = offered();
       channelRelay = next;
+      tellIfChanged(before);
       return next;
+    },
+    // Hear each change in what a page may offer: the mode, the relay or the test cap, as
+    // { mode, relay, test }, once per change (a heartbeat that repeats the relay tells
+    // nothing). Answers the function that stops it.
+    onChange(listener) {
+      if (typeof listener !== 'function') return () => {};
+      changeListeners.add(listener);
+      return () => { changeListeners.delete(listener); };
     },
     get channelRelay() { return channelRelay ?? 'unknown'; },
     // What a hello says of the channel's test switch: `false`, or no word at all
     // (a channel before 0.4.6), is not test mode; anything else is. Every hello
     // that says test mode is an event, whatever the server's own mode.
     noteChannelTest(value) {
+      const before = offered();
       channelTest = value !== undefined && value !== false;
       if (testCapped()) onEvent({ kind: 'approvals-test-channel' });
+      tellIfChanged(before);
       return channelTest;
     },
     // At open: the request's own reasons and why it is asking, if a block explains it.

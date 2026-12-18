@@ -1961,7 +1961,8 @@ test('each request logs which paired devices had the chat open when it opened, o
     const second = pageStream(env, env.ipad, 250);
     await Promise.all([live.opened, second.opened]);
     await env.open('fghij');
-    assert.equal(env.routeLogs.at(-1), 'chat: request fghij opened with the chat open on ipad', 'a device with two streams is named once');
+    // The opening line, then the Deny-only line (board 135a8fd5): ipad has no approver mark.
+    assert.deepEqual(env.routeLogs.slice(-2), ['chat: request fghij opened with the chat open on ipad', 'chat: request fghij goes out Deny only (as it opened) on ipad: the device has no approver mark'], 'a device with two streams is named once');
     await Promise.all([live, second]);
     // A late one opens no card to answer, so it is not counted as shown.
     const before = env.routeLogs.length;
