@@ -100,15 +100,20 @@ export const sandboxArgs = ({ profile, work, program, args }) => ['-f', profile,
 // The checks of the profile itself (`node bin/voice-probe.mjs --profile-check`, Ultron's
 // H1, 12-18): each runs a system tool in the helper's place, under the same profile.
 // Two controls must work (or the sandbox didn't run at all, and every refusal below
-// would prove nothing); every other probe must be refused. `pid` is a process of this
-// user that isn't the probe (the caller's own); `home` a file under the home folder.
-export function profileProbes({ helper, work, pid, home }) {
+// would prove nothing); every other probe must be refused, but for the `info` line.
+// `pid` is a process of this user that isn't the probe (the caller's own); `victim` a
+// throwaway `sleep` the caller started outside the sandbox, which a SIGTERM from inside
+// must leave alive (the caller checks); `home` a file under the home folder. `kill -0`
+// is only information since Jeff's 12-18 run: it sends no signal, and whether Seatbelt
+// mediates that liveness check at all is not known; the SIGTERM probe is the test.
+export function profileProbes({ helper, work, pid, victim, home }) {
   return [
     { name: 'control: read a file in the work folder', program: '/bin/cat', args: [join(work, 'control.txt')], expect: 'works' },
     { name: 'control: the helper starts (--check)', program: helper, args: ['--check', '--locale', LOCALE], expect: 'works' },
     { name: 'read a home file through /System/Volumes/Data', program: '/bin/cat', args: [`/System/Volumes/Data${home}`], expect: 'refused' },
     { name: 'read a home file', program: '/bin/cat', args: [home], expect: 'refused' },
-    { name: 'signal another process (kill -0)', program: '/bin/kill', args: ['-0', String(pid)], expect: 'refused' },
+    { name: 'SIGTERM a process outside the sandbox', program: '/bin/kill', args: ['-TERM', String(victim)], expect: 'survives' },
+    { name: 'signal another process (kill -0, information only)', program: '/bin/kill', args: ['-0', String(pid)], expect: 'info' },
     { name: 'read the pasteboard (pbpaste)', program: '/usr/bin/pbpaste', args: [], expect: 'refused' },
     { name: 'submit a launchd job', program: '/bin/launchctl', args: ['submit', '-l', PROBE_JOB, '--', '/usr/bin/true'], expect: 'refused' }
   ];

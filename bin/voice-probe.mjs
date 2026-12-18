@@ -6,8 +6,10 @@
 //   node bin/voice-probe.mjs --profile-check
 //       Runs system tools in the helper's place under its profile
 //       (tools/voice-helper/jos-transcribe.sb, Ultron's H1): two controls must work and
-//       every probe must be refused (a home file by both paths, kill -0 on this
-//       process, pbpaste, a launchd job). One PASS or FAIL line each.
+//       every probe must be refused (a home file by both paths, a SIGTERM to a
+//       throwaway `sleep` started outside, which must stay alive, pbpaste, a launchd
+//       job). One PASS or FAIL line each, and one INFO line for kill -0 on this
+//       process, which sends no signal and doesn't count.
 //   node bin/voice-probe.mjs <recording.m4a>
 //       Transcribes one file exactly as the Control Room does for a voice note
 //       (server/lib/chat-voice.mjs) and prints what the page would get.
@@ -50,12 +52,24 @@ async function profileCheck() {
   const before = (await run('/usr/bin/pbpaste', [])).out;
   const clip = before === '' ? marker : before;
   if (before === '') await run('/usr/bin/pbcopy', [], marker);
+  // A throwaway process outside the sandbox for the SIGTERM probe; it goes in `finally`.
+  const victim = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });
+  let victimGone = false;
+  victim.on('exit', () => { victimGone = true; });
   let failed = 0;
   try {
-    for (const p of profileProbes({ helper: HELPER, work, pid: process.pid, home })) {
+    for (const p of profileProbes({ helper: HELPER, work, pid: process.pid, victim: victim.pid, home })) {
       const r = await run(SANDBOX_EXEC, sandboxArgs({ profile: PROFILE, work, program: p.program, args: p.args }));
       let pass, why;
-      if (p.expect === 'works') {
+      if (p.expect === 'info') {
+        console.log(`INFO  ${p.name}: ${r.code === 0 ? 'got through' : `refused (exit ${r.code})`}`);
+        continue;
+      }
+      if (p.expect === 'survives') {
+        await new Promise(res => setTimeout(res, 500));
+        pass = !victimGone;
+        why = pass ? `the process is still alive (kill exit ${r.code})` : 'the process was killed';
+      } else if (p.expect === 'works') {
         pass = r.code === 0 && (p.program !== '/bin/cat' || r.out === marker);
         why = pass ? 'it ran' : `exit ${r.code}${r.err ? `: ${r.err.trim().split('\n')[0]}` : ''}`;
       } else if (p.program === '/usr/bin/pbpaste') {
@@ -77,6 +91,7 @@ async function profileCheck() {
       console.log(`${pass ? 'PASS' : 'FAIL'}  ${p.name}: ${why}`);
     }
   } finally {
+    if (!victimGone) victim.kill('SIGKILL');
     if (before === '') await run('/usr/bin/pbcopy', [], '');
     await rm(work, { recursive: true, force: true });
   }

@@ -25,8 +25,12 @@
   (global-name "com.apple.pasteboard.1")
   (global-name "com.apple.nsurlsessiond"))
 
-;; Other processes: no signals, no looking at them.
-(deny signal (target others))
+;; Other processes: no signals, no looking at them. Jeff's 12-18 profile check found
+;; that `(deny signal (target others))` let `kill -0` reach the probe's own process,
+;; so every signal is denied and only its own allowed back (the form Apple's own
+;; profiles use, e.g. `(allow signal (target self))`).
+(deny signal)
+(allow signal (target self))
 (deny process-info* (target others))
 
 ;; No writes but the work folder (and the null device), preferences included.

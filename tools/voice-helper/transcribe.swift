@@ -75,7 +75,13 @@ let status = await AssetInventory.status(forModules: [transcriber])
 if mode == "check" {
     let installed = await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == localeId }
     let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) != nil
-    emit(["locale": localeId, "status": statusWord(status), "available": SpeechTranscriber.isAvailable, "supportedLocale": supported, "installedLocale": installed])
+    // `ready` is the one answer that matters: a --file run goes ahead only when the
+    // engine says this transcriber's assets are `installed`. `installedLocale` can be
+    // true while `status` is still `supported` (Jeff's mini, 12-18): the locale is on
+    // the Mac, but not installed for this transcriber, so --file would exit 3.
+    let ready = status == .installed
+    let next = ready ? "none" : status == .unsupported ? "unsupported on this Mac" : status == .downloading ? "wait, then --check again" : "--download (with Jeff's OK)"
+    emit(["locale": localeId, "status": statusWord(status), "ready": ready, "next": next, "available": SpeechTranscriber.isAvailable, "supportedLocale": supported, "installedLocale": installed])
     exit(0)
 }
 if mode == "download" {

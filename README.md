@@ -2443,7 +2443,9 @@ to a cloud speech service. NEXT §135 has the go-live steps and what is still un
   removes the folder. `WORK` is the folder's real path. The profile starts from
   "allow default" (the engine's needs are undocumented) and denies the rest. That means no
   network; no writes but the work folder, preferences included; no other program, launchd
-  job, Launch Services open or Apple event; no signal or process-info on other processes;
+  job, Launch Services open or Apple event; no signal but to itself (`(deny signal)` then
+  `(allow signal (target self))`; `(target others)` let `kill -0` through on 12-18) and no
+  process-info on other processes;
   no pasteboard, launchservicesd or nsurlsessiond lookup; and no file contents under
   `/Users`, `/private/tmp`, `/private/var/folders` or `/Volumes` (and the first three's
   `/System/Volumes/Data` mirrors), but the helper and the work folder. Ultron's H1
@@ -2469,7 +2471,10 @@ to a cloud speech service. NEXT §135 has the go-live steps and what is still un
   `node bin/voice-probe.mjs <file.m4a>` runs one file exactly as the server does, and
   `node bin/voice-probe.mjs --profile-check` checks the profile itself. It runs two
   controls that must work, then five probes that must each be refused (a home file by
-  both paths, `kill -0`, `pbpaste`, `launchctl submit`), with a PASS or FAIL line each.
+  both paths, a SIGTERM to a throwaway `sleep` outside the sandbox that must survive,
+  `pbpaste`, `launchctl submit`), with a PASS or FAIL line each. `kill -0` is printed as
+  an INFO line only. The helper's `--check` prints `ready` (true only when the status is
+  `installed`) and `next`.
 - **The send** (`POST /api/chat/messages` with `attachmentIds: [id]` and `voice: {id}`): the
   id must be one of the message's own files, this device's, with its transcript done, and
   the text must not be empty. The server stores `meta.voice = {seconds, engine: "apple",

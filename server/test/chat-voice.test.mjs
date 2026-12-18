@@ -392,7 +392,7 @@ test('the sandbox profile denies the network, writes outside the work folder, ho
   const sb = (await readFile(new URL('tools/voice-helper/jos-transcribe.sb', REPO), 'utf8')).replace(/;;.*$/gm, '');
   for (const rule of ['(deny network*)', '(deny file-write*)', '(subpath (param "WORK"))', '(literal (param "HELPER"))', '(deny process-exec)', '(allow process-exec (literal (param "HELPER")))', '(deny process-fork)',
     // Ultron's H1 (12-18): what "allow default" left open.
-    '(deny job-creation)', '(deny lsopen)', '(deny appleevent-send)', '(deny signal (target others))', '(deny process-info* (target others))', '(deny user-preference-write)',
+    '(deny job-creation)', '(deny lsopen)', '(deny appleevent-send)', '(deny process-info* (target others))', '(deny user-preference-write)',
     '(global-name "com.apple.coreservices.launchservicesd")', '(global-name "com.apple.pasteboard.1")', '(global-name "com.apple.nsurlsessiond")']) {
     assert.ok(sb.includes(rule), rule);
   }
@@ -405,17 +405,27 @@ test('the sandbox profile denies the network, writes outside the work folder, ho
   // Later rules win in a profile: each allow comes after its deny.
   assert.ok(sb.indexOf('(allow file-write*') > sb.indexOf('(deny file-write*)'));
   assert.ok(sb.indexOf('(allow process-exec') > sb.indexOf('(deny process-exec)'));
+  // Signals (Jeff's 12-18 profile check: `(target others)` let kill -0 through): all
+  // denied, only its own allowed back, and nothing else allows one.
+  assert.match(sb, /\n\(deny signal\)\n\(allow signal \(target self\)\)\n/);
+  assert.equal([...sb.matchAll(/\(allow signal/g)].length, 1);
+  // --check says plainly whether a --file run can go (Jeff's mini: `supported` with the locale installed).
+  const swift = await readFile(new URL('tools/voice-helper/transcribe.swift', REPO), 'utf8');
+  assert.match(swift, /let ready = status == \.installed\n/);
+  assert.match(swift, /"ready": ready, "next": next,/);
+  assert.match(swift, /: "--download \(with Jeff's OK\)"/);
   assert.doesNotMatch(sb, /allow network/);
 });
 
 test('the profile check: two controls that must work, then every probe Ultron named, each one refused', () => {
-  const probes = profileProbes({ helper: '/opt/h', work: '/w', pid: 4242, home: '/Users/owner/x.md' });
+  const probes = profileProbes({ helper: '/opt/h', work: '/w', pid: 4242, victim: 5151, home: '/Users/owner/x.md' });
   assert.deepEqual(probes.map(p => [p.program, p.args, p.expect]), [
     ['/bin/cat', ['/w/control.txt'], 'works'],
     ['/opt/h', ['--check', '--locale', 'en-US'], 'works'],
     ['/bin/cat', ['/System/Volumes/Data/Users/owner/x.md'], 'refused'],
     ['/bin/cat', ['/Users/owner/x.md'], 'refused'],
-    ['/bin/kill', ['-0', '4242'], 'refused'],
+    ['/bin/kill', ['-TERM', '5151'], 'survives'],
+    ['/bin/kill', ['-0', '4242'], 'info'],
     ['/usr/bin/pbpaste', [], 'refused'],
     ['/bin/launchctl', ['submit', '-l', PROBE_JOB, '--', '/usr/bin/true'], 'refused']
   ]);
@@ -426,7 +436,12 @@ test('the profile check: two controls that must work, then every probe Ultron na
 test('bin/voice-probe.mjs --profile-check: the real profile, a PASS or FAIL line per probe, a job that got through removed', async () => {
   const src = await readFile(new URL('bin/voice-probe.mjs', REPO), 'utf8');
   assert.match(src, /args\[0\] === '--profile-check' \? await profileCheck\(\)/);
-  assert.match(src, /profileProbes\(\{ helper: HELPER, work, pid: process\.pid, home \}\)/, 'kill -0 aims at the probe itself, a process of this user');
+  assert.match(src, /profileProbes\(\{ helper: HELPER, work, pid: process\.pid, victim: victim\.pid, home \}\)/, 'kill -0 aims at the probe itself, SIGTERM at the throwaway sleep');
+  // The SIGTERM probe (Jeff's 12-18 run): a `sleep` outside the sandbox, which must still be alive after it.
+  assert.match(src, /const victim = spawn\('\/bin\/sleep', \['30'\], \{ stdio: 'ignore' \}\);/);
+  assert.match(src, /if \(p\.expect === 'survives'\) \{\s*await new Promise\(res => setTimeout\(res, 500\)\);\s*pass = !victimGone;/);
+  assert.match(src, /if \(p\.expect === 'info'\) \{\s*console\.log\(`INFO  [^\n]*\n\s*continue;/, 'kill -0 is printed and never counted');
+  assert.match(src, /\} finally \{\s*if \(!victimGone\) victim\.kill\('SIGKILL'\);/, 'the sleep never outlives the check');
   assert.match(src, /run\(SANDBOX_EXEC, sandboxArgs\(\{ profile: PROFILE, work, program: p\.program, args: p\.args \}\)\)/);
   assert.match(src, /const work = await realpath\(await mkdtemp\(/);
   assert.match(src, /if \(\(await run\('\/bin\/launchctl', \['list', PROBE_JOB\]\)\)\.code === 0\) \{\s*pass = false;\s*why = 'the job was made';\s*await run\('\/bin\/launchctl', \['remove', PROBE_JOB\]\);/);

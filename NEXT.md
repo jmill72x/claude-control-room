@@ -3565,10 +3565,17 @@ audio kept 90 days, English only. README "Voice notes: talk, read, send" has the
 step 3's profile check is the proof; each step is Jeff's, in a terminal on the mini):
 1. **Build the helper:** `cd ~/Projects/claude-control-room && bin/build-voice-helper`.
 2. **Check the model:**
-   `tools/voice-helper/build/jos-transcribe --check --locale en-US`. If `status` isn't
-   `installed`, download it, with Jeff's OK:
+   `tools/voice-helper/build/jos-transcribe --check --locale en-US`. Go by `ready`: only
+   `true` means a voice note can be transcribed. `next` says what to do otherwise. If it
+   says `--download (with Jeff's OK)`, run
    `tools/voice-helper/build/jos-transcribe --download --locale en-US`
-   (Apple's English model, through macOS), then run `--check` again.
+   (Apple's English model, through macOS), then `--check` again until `ready` is `true`.
+   **On Jeff's mini (12-18 14:01, before `ready` existed):** `status: supported` with
+   `installedLocale: true`. That is **not** ready. A `--file` run goes ahead only on
+   `status: installed`, so it would have exited 3 (no model), and step 2's download is
+   needed. My best reading is that the English files are on the Mac (installed for
+   something else, such as dictation), but not installed or reserved for this
+   transcriber. The download then probably finishes quickly, though that is unverified.
 3. **Probe the profile, then one real note.** First run
    `node bin/voice-probe.mjs --profile-check`. Every line must be PASS, including both
    controls. This is the proof Ultron's H1 asked for, and a FAIL holds switch-on. Then
@@ -3594,3 +3601,29 @@ step 3's profile check is the proof; each step is Jeff's, in a terminal on the m
 if Jarvis should ever open the audio; transcribing again from the chip; a 10-note
 accuracy check of our names against whisper.cpp (the design's fallback), if Apple misses
 them.
+
+**Jeff's 12-18 go-live run: a signal hole, and `--check`'s wording** (built 2026-12-18 on
+`pepper/voice-signal`, off main 2749da4, where voice notes landed; staged, not committed;
+no restart or web build needed, since only the helper's profile, its `--check` output and
+the probe change):
+- **What he saw.** The helper built. `--check` printed `status: supported` with
+  `installedLocale: true`. `--profile-check` passed every line except
+  `signal another process (kill -0): it got through`.
+- **The profile.** `(deny signal (target others))` is replaced by `(deny signal)` and
+  `(allow signal (target self))`, the forms Apple's own profiles use (I grepped
+  `/System/Library/Sandbox/Profiles`). It compiles here (exit 71 at the apply step). I
+  don't know why `(target others)` let `kill -0` through. Signal 0 sends nothing, and an
+  Apple profile allows `(signal (signal-number 0))` separately "for kill(pid, 0) liveness
+  checks", which suggests it is mediated. The probe below settles what matters.
+- **The probe.** It now starts a throwaway `/bin/sleep 30` outside the sandbox, sends it
+  SIGTERM from inside, waits 0.5 s, and passes only if the sleep is still alive. The
+  sleep is killed in `finally`. `kill -0` on the probe's own process stays as an `INFO`
+  line (got through or refused), which is never counted.
+- **`--check`** now prints `ready` (true only on `installed`) and `next` (`none`,
+  `--download (with Jeff's OK)`, `wait, then --check again` or
+  `unsupported on this Mac`). Step 2 above goes by `ready`.
+- **Verified.** 9 single changes plus a baseline, all 9 caught: the signal rules, the
+  probe's SIGTERM, its wait and its cleanup, the info line, and `ready` on `supported`.
+  Suites against base 2749da4: server 3061 tests with the same 82 failures, name for name; web 495, none failing. Not verified: the profile on the mini. Jeff reruns step 1's
+  build (the helper changed), step 2, then step 3's `--profile-check`, which must show
+  the SIGTERM line PASS.
