@@ -5,6 +5,7 @@
 import { ago, clock, compactTokens, agentColors } from './page.js';
 import { FAMILY_NAMES } from './overview.js';
 import { agentOf } from './board.js';
+import { runKinds, kindLine } from './live.js';
 import { envelopeOf } from '../format.js';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -86,37 +87,62 @@ export function nextJob({ crons, jobs, now }) {
   return { ...best, at, text: `next ${at} ${best.name}` };
 }
 
-// The chip's line: "Jarvis · Fable · up 3 d · 2 working: Pepper 4 m, Vision 18 m ·
-// next 4:45 PM Friday alert". Null when there is no roster (nothing to say).
-export function nowChip({ health, work, crons, jobs, roster, now }) {
+// The chip's line: "Jarvis · Fable · up 3 d · 2 builds, 1 review · 2 working: Pepper
+// 4 m, Vision 18 m · next 4:45 PM Friday alert". The builds and reviews come from the
+// live runs (`live`, the sessions panel's liveAgents) and only when the server says
+// each run's kind (board 1defcada); without that the piece is left out, never guessed.
+// Null when there is no roster (nothing to say).
+export function nowChip({ health, work, live = null, crons, jobs, roster, now }) {
   const lead = leadNow({ health, work, roster, now });
   if (!lead) return null;
   const working = workingNow({ work, roster, now });
   const next = nextJob({ crons, jobs, now });
+  const kinds = runKinds(live, roster);
+  const running = kindLine(kinds);
   const parts = [lead.text];
+  if (running) parts.push(running);
   if (working.length > 0) parts.push(`${working.length} working: ${working.map(w => `${w.name} ${w.since}`).join(', ')}`);
   else parts.push('nobody working');
   if (next) parts.push(next.text);
   const tone = lead.state === 'down' ? 'bad' : working.length > 0 ? 'ok' : 'idle';
-  return { lead, working, next, text: parts.join(' · '), tone, count: working.length };
+  return { lead, working, next, kinds: kinds?.known ? kinds : null, running, text: parts.join(' · '), tone, count: working.length };
 }
 
 // The chip from the whole payload: the health panel, the sessions panel's
-// agentWork, the crons panel and config's job names.
+// agentWork and liveAgents, the crons panel and config's job names.
 export function nowFromPayload({ payload, roster, now }) {
   const sessions = envelopeOf(payload?.sessions);
   const crons = envelopeOf(payload?.crons);
-  return nowChip({ health: payload?.health, work: sessions.data?.agentWork ?? null, crons: crons.data, jobs: payload?.config?.data?.jobs ?? {}, roster, now });
+  return nowChip({ health: payload?.health, work: sessions.data?.agentWork ?? null, live: sessions.data?.liveAgents ?? null, crons: crons.data, jobs: payload?.config?.data?.jobs ?? {}, roster, now });
 }
 
-// What the chip opens: one row per working agent with its task and tokens, then
-// the lead's model and last request, then the next job.
+// The details' row for the builds and reviews: who is building and who is reviewing,
+// named. Null when the kinds are not known.
+export function runningRow(chip) {
+  const k = chip?.kinds;
+  if (!k) return null;
+  const who = [];
+  if (k.names.build.length > 0) who.push(`building: ${k.names.build.join(', ')}`);
+  if (k.names.review.length > 0) who.push(`reviewing: ${k.names.review.join(', ')}`);
+  return {
+    name: 'Running',
+    when: who.length > 0 ? who.join(' · ') : 'no build or review is running',
+    state: chip.running,
+    tone: k.build > 0 ? 'ok' : 'idle'
+  };
+}
+
+// What the chip opens: the builds and reviews running (when known), one row per
+// working agent with its task and tokens, then the lead's model and last request,
+// then the next job.
 export function nowDetail(chip, now) {
   if (!chip) return null;
   const rows = chip.working.map(w => ({
     name: w.name, when: w.task, state: `${w.since} ago · ${w.tokens} tokens${w.model ? ` · ${w.model}` : ''}`, tone: 'ok', color: w.color
   }));
   if (rows.length === 0) rows.push({ name: 'Working', when: 'no agent has made a request in the last 5 minutes', state: 'nobody', tone: 'idle' });
+  const running = runningRow(chip);
+  if (running) rows.unshift(running);
   const lastReq = Number.isFinite(chip.lead.lastRequest) ? `last request ${ago(now - chip.lead.lastRequest)}` : 'no request on record this week';
   rows.push({ name: chip.lead.name, when: lastReq, state: chip.lead.model ? `on ${chip.lead.model}` : 'model unknown', tone: chip.lead.state === 'down' ? 'bad' : 'idle' });
   if (chip.next) rows.push({ name: 'Next', when: chip.next.name, state: chip.next.at, tone: 'idle' });
