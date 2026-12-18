@@ -114,14 +114,15 @@ test('publish returns an opaque reason that does not contain the topic when fetc
   assert.equal(result.reason, 'request failed');
 });
 
-// Stands in for the poster's runner: records each call and settles with `code`.
-const fakeRun = (code = 0) => {
+// Stands in for the poster's runner: records each call, reports what a poster would have
+// written (a posted line for exit 0, as the poster prints), and settles with `code`.
+const fakeRun = (code = 0, { stdout = code === 0 ? '[discord] posted 1 message(s) to #pepper\n' : '', stderr = '' } = {}) => {
   const calls = [];
-  const run = async (file, args, { input }) => { calls.push({ file, args, input }); return code; };
+  const run = async (file, args, { input, report }) => { calls.push({ file, args, input }); report?.(stderr, stdout); return code; };
   return { run, calls };
 };
 
-test('publishDiscord passes pepper and the title', async () => {
+test('publishDiscord passes pepper and the title, to the pinned release copy of the poster (Ultron\'s 12-15 M9)', async () => {
   const { run, calls } = fakeRun(0);
   const result = await publishDiscord({ title: 'JarvisOS', message: 'Weekly · all models at 88%', run });
   assert.deepEqual(result, { sent: true, reason: null });
@@ -131,7 +132,32 @@ test('publishDiscord passes pepper and the title', async () => {
     args: ['--agent', 'pepper', '--title', 'JarvisOS'],
     input: 'Weekly · all models at 88%'
   }]);
-  assert.equal(DISCORD_POSTER, join(homedir(), 'Projects', 'jarvis', 'bin', 'discord-post'));
+  assert.equal(DISCORD_POSTER, join(homedir(), 'Projects', '.worktrees', 'jarvis-release', 'bin', 'discord-post'));
+});
+
+// Ultron's 12-15 M1 (board e5157761): exit 0 is read from the poster's words, failing closed.
+test('M1: exit 0 is sent only with the poster\'s posted line; its switched-off line is kept-not-sent and wins; neither is not sent, said in the log', async t => {
+  const error = t.mock.method(console, 'error', () => {});
+  const post = (out, err) => publishDiscord({ title: 'JarvisOS', message: 'm', run: fakeRun(0, { stdout: out, stderr: err }).run });
+  assert.deepEqual(await post('[discord] posted 1 message(s) to #pepper\n', ''), { sent: true, reason: null });
+  assert.deepEqual(await post('[discord] posted 10 message(s) to #jarvis\n', '[discord] posted, but not kept in the feed log (OSError)\n'), { sent: true, reason: null });
+  assert.equal(error.mock.callCount(), 0);
+  const kept = { sent: false, skipped: true, kept: true, reason: null };
+  assert.deepEqual(await post('', `${notify.SWITCHED_OFF_LINE}\n`), kept);
+  assert.deepEqual(await post('', `warning: something\n${notify.SWITCHED_OFF_LINE}\n`), kept, 'a line among others');
+  assert.deepEqual(await post('[discord] posted 1 message(s) to #pepper\n', `${notify.SWITCHED_OFF_LINE}\n`), kept, 'the switched-off line wins: fail closed');
+  assert.equal(error.mock.callCount(), 0, 'a kept post is the switch working, not a fault');
+  const unsaid = { sent: false, reason: notify.UNSAID_REASON };
+  // Nothing said; a dry run's line; a posted line on stderr instead of stdout; a count of
+  // none; a posted line inside other text on its line; the switched-off words inside a line.
+  for (const [out, err] of [['', ''], ['[discord] dry run: 1 message(s)\n', ''], ['', '[discord] posted 1 message(s) to #pepper\n'], ['[discord] posted 0 message(s) to #pepper\n', ''],
+    ['x [discord] posted 1 message(s) to #pepper\n', ''], ['', `x ${notify.SWITCHED_OFF_LINE}\n`]]) {
+    assert.deepEqual(await post(out, err), unsaid, JSON.stringify([out, err]));
+  }
+  assert.equal(error.mock.callCount(), 6);
+  assert.deepEqual(error.mock.calls[0].arguments, ['discord-post exited 0 without saying it posted; counted as not sent']);
+  // A runner that reports nothing at all (the old one-argument report): not sent.
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: async () => 0 }), unsaid);
 });
 
 test('publishDiscord failure is reported not thrown', async t => {
@@ -328,6 +354,9 @@ test('sendAckPepper: the details go to #pepper only, titled like an alert; a fai
   assert.deepEqual(errors, []);
   await sendAckPepper(notice, { discord: async () => ({ sent: false, reason: 'discord-post exited 3' }), logError: e => errors.push(e) });
   assert.deepEqual(errors, ['ack: the #pepper notice was not sent (discord-post exited 3)']);
+  // Discord switched off (board e5157761): said as kept, not as a fault with no reason.
+  await sendAckPepper(notice, { discord: async () => ({ sent: false, skipped: true, kept: true, reason: null }), logError: e => errors.push(e) });
+  assert.equal(errors[1], 'ack: the #pepper notice was not sent (Discord is switched off; it is kept in the feed)');
 });
 
 test('sendAckNtfy: the notice\'s ntfy title, never its message, goes to ntfy at its priority with the topic; no topic is quiet, a failure is logged without the topic', async () => {
@@ -432,7 +461,7 @@ test('12-15 low 3: a post that may have reached Discord counts as sent for the r
   assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: fakeRun(3, line(1, 1, 'HTTP 503')) }), { sent: false, reason: 'discord-post exited 3' }, 'a 5xx is retried');
   assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: fakeRun(3, line(1, 1, 'network failure (URLError: gaierror)')) }), { sent: false, reason: 'discord-post exited 3' });
   assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: fakeRun(2, line(1, 1, 'network failure (timeout)')) }), { sent: false, reason: 'discord-post exited 2' }, 'exit 2 never posted');
-  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: fakeRun(0, '') }), { sent: true, reason: null });
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: async (file, args, opts) => { opts.report?.('', '[discord] posted 1 message(s) to #pepper\n'); return 0; } }), { sent: true, reason: null });
   assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: async () => 3 }), { sent: false, reason: 'discord-post exited 3' }, 'a runner that reports nothing');
 
   // sendAlertOrThrow: a maybe counts as sent, once said; a sure failure throws as before.
@@ -466,13 +495,49 @@ test('12-15 low 3: the default runner hands the poster\'s stderr to `report`, an
   assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: viaSh }), { sent: false, reason: 'discord-post exited 3', maybe: true });
 });
 
+// Board e5157761 (Ultron's 12-15 M1): the real runner hands stdout to `report` too, so the
+// posted line and the switched-off line are read through it as a real poster prints them.
+test('M1: through the real runner, a posted line on stdout is sent and the switched-off line on stderr is kept-not-sent', async () => {
+  let seen = null;
+  assert.equal(await runPoster('/bin/sh', ['-c', 'echo out; echo err >&2'], { input: 'x', report: (err, out) => { seen = [err, out]; } }), 0);
+  assert.deepEqual(seen, ['err\n', 'out\n']);
+  const via = script => (file, args, options) => runPoster('/bin/sh', ['-c', script], options);
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: via('cat >/dev/null; echo "[discord] posted 2 message(s) to #pepper"') }), { sent: true, reason: null });
+  assert.deepEqual(await publishDiscord({ title: 'JarvisOS', message: 'm', run: via('cat >/dev/null; echo "[discord] kept in the feed; Discord is switched off" >&2') }), { sent: false, skipped: true, kept: true, reason: null });
+});
+
 // Ultron's M1 on §106: mayHavePosted reads the poster's own words, so they are pinned
 // here when the lead's repo is on this machine (read only; skipped elsewhere, as on a
 // clone of this public repo). Fails if jarvis/discord_post.py rewords any of them.
-const POSTER_SOURCE = join(homedir(), 'Projects', 'jarvis', 'jarvis', 'discord_post.py');
+// Read from the pinned release copy (board e5157761, Ultron's 12-15 M9): the one the
+// server runs (DISCORD_POSTER), not the development checkout.
+const RELEASE = join(homedir(), 'Projects', '.worktrees', 'jarvis-release');
+const POSTER_SOURCE = join(RELEASE, 'jarvis', 'discord_post.py');
 const posterSource = await readFile(POSTER_SOURCE, 'utf8').catch(() => null);
-test('M1 (§106): the poster\'s failure line, its URLError note, its HTTP note and its bare-error note are still worded as mayHavePosted reads them', { skip: posterSource === null ? 'no jarvis checkout here' : false }, () => {
+const noRelease = posterSource === null ? 'no pinned jarvis release here' : false;
+test('M1 (§106): the poster\'s failure line, its URLError note, its HTTP note and its bare-error note are still worded as mayHavePosted reads them', { skip: noRelease }, () => {
   for (const words of ['failed on message %d of %d: %s', '"network failure (URLError', '"HTTP %d"', '"network failure (%s)" % type(err).__name__']) {
     assert.ok(posterSource.includes(words), words);
   }
+});
+
+test('M9: the source pinned here is the one the server runs: DISCORD_POSTER is the release\'s bin/discord-post, beside that discord_post.py', { skip: noRelease }, async () => {
+  assert.equal(DISCORD_POSTER, join(RELEASE, 'bin', 'discord-post'));
+  const bin = await readFile(DISCORD_POSTER, 'utf8');
+  // The wrapper loads the package beside it, from its own top: the source read above.
+  assert.ok(bin.includes('os.path.join(TOP, "jarvis", "__init__.py")'), 'loads the jarvis package from its own checkout');
+  assert.ok(bin.includes('from jarvis import discord_post'));
+});
+
+test('M1 (12-15): the posted line is printed to stdout in the shape POSTED_LINE reads', { skip: noRelease }, () => {
+  assert.ok(posterSource.includes('print("[discord] posted %d message(s) to #%s" % (sent, args.agent), file=stdout)'));
+  assert.match('[discord] posted 3 message(s) to #john-madden', notify.POSTED_LINE);
+});
+
+// The switched-off line lands with the lead's half of Phase 1; until the pin moves past it
+// the pinned source has no switch, and this says so as a skip.
+const posterHasSwitch = posterSource !== null && posterSource.includes('discord-feeds-off');
+test('M1 (12-15): the poster\'s switched-off line is worded as SWITCHED_OFF_LINE reads it', { skip: noRelease || (posterHasSwitch ? false : 'the pinned poster has no Discord switch yet') }, () => {
+  assert.ok(posterSource.includes(JSON.stringify(notify.SWITCHED_OFF_LINE)), notify.SWITCHED_OFF_LINE);
+  assert.ok(posterSource.includes('jarvis-os'), 'the switch in the JarvisOS state folder (Ultron\'s H1)');
 });

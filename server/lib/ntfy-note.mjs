@@ -48,6 +48,10 @@ export const NTFY = Object.freeze({
   // Its file replaced or written (board 53607d86, Ultron's 12-17 L6): whoever wrote it can
   // write the board. The owner's own rotation or an alarm.
   boardTokenChanged: 'Board write token changed',
+  // The Discord switch (lib/discord-switch-watch.mjs; board e5157761): turned on (Discord
+  // off, alerts to the devices) or off again. Either the owner's own flip or an alarm.
+  discordOff: 'Discord switched off',
+  discordOn: 'Discord switched back on',
   ack: 'Alert acknowledged',
   renew: 'Acknowledgement renewed',
   ackPaused: 'Ack notices paused until tomorrow',
