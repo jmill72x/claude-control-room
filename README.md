@@ -5531,7 +5531,9 @@ the phone twice: B5). One that
 failed is tried again 15 minutes on, five tries in all, and one that went is never sent
 again. Then one line, `board: the write token's removal was pushed: ntfy sent, 2 of 2
 devices, #pepper sent` (`change` for a change; or `not set up`, `push off`, `not sent`,
-`settled before a restart`). A word heard while the last push of its kind is still owed
+`settled before a restart`, or `#pepper sent (answer not seen)` when the poster failed
+after its request was out: the post may have gone, so it is not tried again, and it is
+kept as its own end, never as sent; Ultron's 12-17 T2). A word heard while the last push of its kind is still owed
 adds nothing, and at most six of each kind are pushed in any 24 hours (a seventh logs
 `board: a removal of the write token was not pushed to the phone: 6 went in the last 24
 hours`). That cap is kept in memory: it holds within one run and starts again at each
@@ -5540,17 +5542,21 @@ start. No quiet hours, and no kill switch: the switches (`events-off`,
 could make one.
 
 **Across a restart** (L2, L3). A removal's marker stays until its push is over, and holds
-what each half has done, written before each try and after each pass that tried one, the
-pass that settles the push included (`"push": {"ntfy": {"done": true, "tries": 1, "end":
-"sent"}, …}`, nothing else). `end` says how a finished half ended: `sent`, `none`
-(nothing to send to: no ntfy topic, the chat's push off or no device), `gave-up` (every
-try failed) or `cut-off` (its tries used up, the last one cut off by a stop before its
-answer was kept). A start that finds the marker with the file still gone goes on with
+what each half has done, written before each try and after each pass that tried one
+(`"push": {"ntfy": {"done": true, "tries": 1, "end": "sent"}, …}`, nothing else). The
+pass that settles the push writes its last record and removes the marker in one step of
+the token's queue (`dropOff`; Ultron's 12-17 T1), so no look comes between the two.
+`end` says how a finished half ended: `sent`, `maybe` (`#pepper` only: its poster
+failed after the request was out), `none` (nothing to send to: no ntfy topic, the chat's
+push off or no device), `gave-up` (every try failed) or `cut-off` (its tries used up,
+the last one cut off by a stop before its answer was kept). A server from before `maybe`
+reads a marker holding it as not one of its records, and pushes that removal whole. A start that finds the marker with the file still gone goes on with
 the push instead of telling the removal again: a half that went is not sent again, and
 each keeps its tries (a half whose five are used reads `last try cut off by a stop`, and
 a half done before says how it ended, `ntfy sent before a restart`). A marker whose
 halves are all over, each with its end, is a push that was over (the last run stopped
-before the look that removes the marker): the start logs `board: a removal's push of the
+between that step's write and its removal, the removal failed, or the run was older
+than T1 and stopped before the look that then removed the marker): the start logs `board: a removal's push of the
 write token was over when the last run stopped, before its marker went (ntfy sent, no
 device to push to, #pepper sent): nothing is sent again`, tells nothing, and the marker
 goes. A marker with nothing left to try but some half's end not known (the last run
@@ -5565,9 +5571,10 @@ device to push to; #pepper sent`), and the marker goes (Ultron's 12-17 B1, and h
 on it, board 419102e4). The `again` mark belongs to the removal it was set for: a token
 put back and removed again while the push is owed joins that push and takes the mark
 off, saved at once, so the later removal can be pushed anew once in its turn. So a
-server that restarts over and over (a crash loop) sends each half at most five times in
-all, or ten when its restarts land between a spell's last tries and the marker's
-removal. Not covered: a state folder that can't be written, where
+server that restarts over and over (a crash loop) sends each half of a removal's push at
+most five times in all, or ten when its restarts land between a spell's last tries and
+the marker's removal. That bound is per removal, not per file: a token put back and
+removed again is another removal, with five (or ten) of its own. Not covered: a state folder that can't be written, where
 the marker can be neither rewritten nor removed, so each start pushes the removal again
 (and logs that the marker could not be kept). A change's push is kept in memory only (the
 marker is rewritten for the new file at once), so a restart before it is over loses it;
@@ -5602,7 +5609,8 @@ too), and the wiring in `server.mjs` and `routes.mjs`),
 one push a spell, each half once and the halves at once, the retries and their end,
 nothing to try, a failed Keychain read, exit 44 with no keychain file, the lookup's and
 ntfy's timeouts, the day's six, the marker's record and a restart or a crash loop over a
-real temp marker, a marker with nothing left to try, the wiring),
+real temp marker, a marker with nothing left to try, the settling step that removes the
+marker, `#pepper`'s `maybe`, the wiring),
 `server/test/vapid-store.test.mjs` (the keychain file check),
 `server/test/chat-push.test.mjs` (its Web Push: words, urgency, TTL, no Topic, counts),
 `server/test/board-events.test.mjs` (the three events: words, the hour and the day's

@@ -158,7 +158,8 @@ export async function readBoardToken(path, { uid = process.getuid?.(), openFile 
 // each half's `end` once it is done, and `again: true` in `push` for a removal pushed
 // anew: Ultron's 12-17 B1 and his lows on it),
 // so a restart before the push is over goes on with it rather than losing it. The marker
-// goes at the first look after the push is over. It is advice for a start's one
+// goes with the push's last record, in one step (`dropOff`; Ultron's 12-17 T1), or else at
+// the first look after the push is over. It is advice for a start's one
 // comparison and that push, never a rule: a write is checked
 // against the token file alone. Whoever can write the folder can remove the marker with
 // the token, and then nothing is told; the folder is the owner's (0700), the same trust
@@ -314,7 +315,9 @@ const sameDigest = (a, b) => isDigest(a) && isDigest(b) && timingSafeEqual(a, b)
 // stays until it answers false (a look after that removes it; it is asked during the look
 // that tells `token-off`, after the telling). `keepOff(record)` writes what that push has
 // done into the marker, while the file is gone and a marker is there; it resolves to
-// whether it did. `onOffOwed(record)` hears, at a start, a marker that holds such a push
+// whether it did. `dropOff(record)` writes the last record of a push that is over and
+// removes the marker in the same step (Ultron's 12-17 T1), unless a removal's push is
+// owed again by then; it resolves to whether the marker went. `onOffOwed(record)` hears, at a start, a marker that holds such a push
 // with the file still gone, and answers true when it takes the push back; then the start
 // tells no `token-off-down` (the last run told the removal), else it does (as for a push
 // with nothing left to try in it).
@@ -444,6 +447,39 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
     queue = next.catch(() => {});
     return next;
   };
+  // A removal's push that is over: its last record written into the marker and the marker
+  // removed, in one step of the same queue (Ultron's 12-17 T1 on board 419102e4). Before
+  // board d89ab36f the record was one step and the removal came with the look after it, so a stop
+  // between the two left a marker that told the next start the push was over, whatever
+  // happened to the file in between. Now no look, and no other step, can come between
+  // them; only a stop between the two file calls leaves that marker. The record goes first
+  // so a removal that fails (said as any marker that can't be kept, and tried again by the
+  // next look that finds the file gone) still leaves how the push ended for the next
+  // start. Only while the last look found no file, a marker is there, and no removal's
+  // push is owed: a later removal's spell, taken before this step ran, keeps the marker
+  // for its own push. Resolves to whether the marker went.
+  const dropOff = record => {
+    const next = queue.then(async () => {
+      if (typeof marker !== 'string' || last !== 'off' || !marked || asks(holdOff)) return false;
+      try {
+        await markerIo.write(marker, marked.file, record);
+        marked = { file: marked.file, push: record };
+      } catch { /* the removal below is what counts */ }
+      try {
+        await markerIo.remove(marker);
+        marked = null;
+        markerFailed = false;
+        markerTold = false;
+        return true;
+      } catch (err) {
+        if (!markerFailed) log(boardMarkerFailedLine(err?.code ?? 'error'));
+        markerFailed = true;
+        return false;
+      }
+    });
+    queue = next.catch(() => {});
+    return next;
+  };
   const paired = req => {
     try { return pairedDevice(req) === true; } catch { return false; }
   };
@@ -464,5 +500,5 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
     if (now.state === 'on' || now.state === 'off') return { state: now.state };
     return { state: 'broken', why: String(now.why) };
   };
-  return { check, status, view, keepOff, path, shown };
+  return { check, status, view, keepOff, dropOff, path, shown };
 }

@@ -264,7 +264,7 @@ test('the module compares digests with timingSafeEqual and never the token as te
   assert.deepEqual(src.match(/\blog\([^\n]*/g), [
     "log(boardTokenDownLine('token-off-down', shown));", "log(boardTokenDownLine('token-written-down', shown));", "log(boardMarkerFailedLine(err?.code ?? 'error'));",
     'log(boardTokenLine(now, shown, { first: last === null }));', 'log(boardTokenChangedLine(shown));',
-    "log(boardMarkerFailedLine(err?.code ?? 'error'));"
+    "log(boardMarkerFailedLine(err?.code ?? 'error'));", "log(boardMarkerFailedLine(err?.code ?? 'error'));"
   ]);
   assert.deepEqual(src.match(/\btell\('[^']*'\)/g), ["tell('token-off-down')", "tell('token-written-down')", "tell('marker-failed')", "tell('token-broken')", "tell('token-changed')", "tell('token-off')"]);
   // The marker holds the file's facts and a version: the digest is nowhere near it.
@@ -273,7 +273,7 @@ test('the module compares digests with timingSafeEqual and never the token as te
   const mark = src.slice(src.indexOf('async function mark(now)'), src.indexOf('async function look()'));
   assert.ok(mark.length > 0 && !/digest/i.test(mark), 'the marker\'s step reads a digest');
   assert.match(src, /try \{ Promise\.resolve\(onChange\(what\)\)\.catch\(\(\) => \{\}\); \} catch \{/);
-  const view = src.slice(src.indexOf('const view = async'), src.indexOf('return { check, status, view, keepOff, path, shown };'));
+  const view = src.slice(src.indexOf('const view = async'), src.indexOf('return { check, status, view, keepOff, dropOff, path, shown };'));
   assert.ok(view.length > 0 && !/digest|path/i.test(view), 'the view holds more than the mode');
 });
 
@@ -654,6 +654,107 @@ test('keepOff writes the push into the marker only while the file is gone and a 
   fail = false;
   await assert.rejects(writeBoardMarker(join(f, 'long'), null, { pad: 'x'.repeat(600) }), err => err.code === 'E2BIG');
   assert.equal(existsSync(join(f, 'long')), false);
+});
+
+test('dropOff (T1): the last record and the marker\'s removal in one step, only while the file is gone, a marker is there and no push is owed', async () => {
+  const record = { ntfy: { done: true, tries: 1, end: 'sent' }, devices: { done: true, tries: 1, end: 'none' }, feed: { done: true, tries: 1, end: 'maybe' } };
+  // No marker path, or the token on: nothing, and the marker kept.
+  assert.equal(await authIn(dir()).auth.dropOff(record), false);
+  const d = dir();
+  let owed = true;
+  const ops = [];
+  const io = {
+    read: readBoardMarker,
+    write: async (...args) => { ops.push(['write', args[2] ?? null]); return writeBoardMarker(...args); },
+    remove: async p => { ops.push(['remove']); return removeBoardMarker(p); }
+  };
+  let reads = 0;
+  const a = watched(d, { marker: markerOf(d), markerIo: io, holdOff: () => owed, read: p => { reads++; return readBoardToken(p); } });
+  put(a.path, newToken());
+  await a.auth.status();
+  assert.equal(await a.auth.dropOff(record), false);
+  assert.equal((await readBoardMarker(markerOf(d))).push, null, 'the token\'s own marker');
+  // Gone, the push owed: nothing (a later removal's spell keeps the marker for its push).
+  rmSync(a.path);
+  await a.auth.status();
+  ops.length = 0;
+  assert.equal(await a.auth.dropOff(record), false);
+  assert.deepEqual(ops, []);
+  assert.equal(existsSync(markerOf(d)), true);
+  // Nothing owed: the record, then the removal, with no read of the token between them.
+  owed = false;
+  const before = reads;
+  assert.equal(await a.auth.dropOff(record), true);
+  assert.deepEqual(ops, [['write', record], ['remove']]);
+  assert.equal(reads, before, 'one step: no look between the record and the removal');
+  assert.equal(existsSync(markerOf(d)), false);
+  assert.deepEqual(readdirSync(d), [], 'no temp file is left');
+  // The marker already gone: nothing.
+  ops.length = 0;
+  assert.equal(await a.auth.dropOff(record), false);
+  assert.deepEqual(ops, []);
+  // In the reads' queue: a dropOff asked while a look waits on its read comes after that
+  // look, so it never lands between the look's read and its marker. Here the look finds
+  // the token put back, so the marker is the new file's and the step leaves it.
+  const q = dir();
+  let gate = null;
+  let owedQ = true;
+  const b = watched(q, { marker: markerOf(q), holdOff: () => owedQ, read: p => (gate ? gate.then(() => readBoardToken(p)) : readBoardToken(p)) });
+  put(b.path, newToken());
+  await b.auth.status();
+  rmSync(b.path);
+  await b.auth.status();
+  assert.equal(existsSync(markerOf(q)), true, 'held for the push');
+  // The push settles just as the token is put back and a look starts reading it.
+  owedQ = false;
+  put(b.path, newToken());
+  let open;
+  gate = new Promise(ok => { open = ok; });
+  let stepDone = false;
+  const look = b.auth.status();
+  const step = b.auth.dropOff(record).then(r => { stepDone = true; return r; });
+  for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+  assert.equal(stepDone, false, 'the step waits for the look');
+  gate = null;
+  open();
+  assert.equal(await look, 'on');
+  assert.equal(await step, false, 'the marker is the new file\'s by then: left as it is');
+  assert.deepEqual(await readBoardMarker(markerOf(q)), { there: true, file: (await readBoardMarker(markerOf(q))).file, push: null });
+  assert.equal((await readBoardMarker(markerOf(q))).file.ino, statSync(b.path).ino);
+  rmSync(q, { recursive: true });
+  // A removal that fails: false, said once, the record left on the marker for the next
+  // start, and the next look that finds the file gone removes it.
+  const f = dir();
+  let fail = true;
+  const failing = { ...io, remove: async p => { if (fail) throw Object.assign(new Error('x'), { code: 'EPERM' }); return removeBoardMarker(p); } };
+  const w = watched(f, { marker: markerOf(f), markerIo: failing, holdOff: () => false });
+  put(w.path, newToken());
+  await w.auth.status();
+  rmSync(w.path);
+  // (The look that saw it gone could not remove it either.)
+  await w.auth.status();
+  assert.equal(await w.auth.dropOff(record), false);
+  assert.deepEqual((await readBoardMarker(markerOf(f))).push, record);
+  assert.equal(w.lines.filter(l => l.includes('marker could not be kept (EPERM)')).length, 1);
+  fail = false;
+  await w.auth.status();
+  assert.equal(existsSync(markerOf(f)), false);
+  // A record that can't be written: the marker still goes.
+  const g = dir();
+  let owedG = true;
+  const noWrite = { ...io, write: async (...args) => { if (args[2] !== undefined) throw Object.assign(new Error('x'), { code: 'EIO' }); return writeBoardMarker(...args); } };
+  const n = watched(g, { marker: markerOf(g), markerIo: noWrite, holdOff: () => owedG });
+  put(n.path, newToken());
+  await n.auth.status();
+  rmSync(n.path);
+  await n.auth.status();
+  assert.equal(existsSync(markerOf(g)), true);
+  owedG = false;
+  assert.equal(await n.auth.dropOff(record), true);
+  assert.equal(existsSync(markerOf(g)), false);
+  rmSync(d, { recursive: true });
+  rmSync(f, { recursive: true });
+  rmSync(g, { recursive: true });
 });
 
 test('onOffOwed: a start with the push in the marker and no file tells nothing when the push is taken; told as removed otherwise', async () => {

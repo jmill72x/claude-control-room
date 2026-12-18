@@ -14,9 +14,9 @@ import { guardLivePort } from './helpers/no-live-port.mjs';
 import {
   createBoardOffPush, boardOffCappedLine, boardPushCappedLine, carriedHalves, BOARD_OFF_WHATS, BOARD_OFF_WORDS, BOARD_OFF_NTFY_TITLE, BOARD_OFF_PRIORITY,
   BOARD_OFF_DAILY, BOARD_OFF_RETRY_MS, BOARD_OFF_TRIES, BOARD_CHANGED_WHATS, BOARD_CHANGED_WORDS, BOARD_CHANGED_NTFY_TITLE, BOARD_PUSH,
-  BOARD_OFF_RESUMED_LINE, boardOffSpentLine, BOARD_PUSH_ENDS
+  BOARD_OFF_RESUMED_LINE, boardOffSpentLine, BOARD_PUSH_ENDS, BOARD_PUSH_HALF_ENDS
 } from '../lib/board-token-push.mjs';
-import { BOARD_TOKEN_CHANGES, MARKER_VERSION, createBoardAuth, defaultBoardMarkerPath, readBoardMarker, writeBoardMarker } from '../lib/board-token.mjs';
+import { BOARD_TOKEN_CHANGES, MARKER_VERSION, createBoardAuth, defaultBoardMarkerPath, readBoardMarker, readBoardToken, writeBoardMarker } from '../lib/board-token.mjs';
 import { NTFY, isNtfyTitle, ntfyNote } from '../lib/ntfy-note.mjs';
 import { publish, lookupTopic, getTopic, readTopic, NTFY_TIMEOUT_MS, TOPIC_NOT_FOUND_EXIT, TOPIC_ARGS, TOPIC_TIMEOUT_MS } from '../notify.mjs';
 
@@ -170,13 +170,15 @@ test('each half has its tries: after the last, given up, and the line says which
   assert.equal(two.calls.ntfy.length, 2);
 });
 
-test('nothing to try is done at once: no ntfy topic, no paired device; #pepper\'s "may have posted" counts as sent', async () => {
+test('nothing to try is done at once: no ntfy topic, no paired device; #pepper\'s "may have posted" is done, said as its own (T2)', async () => {
   const h = harness({ ntfy: () => ({ sent: false, reason: 'no topic configured' }), feed: () => ({ sent: false, maybe: true }), devices: () => ({ tried: 0, reached: 0 }) });
   await h.p.ready(h.devicesFn);
   await h.p.note('token-off');
   await h.p.pass();
-  assert.deepEqual(h.counts(), [1, 1, 1]);
-  assert.deepEqual(h.logs, ["board: the write token's removal was pushed: ntfy not set up, 0 of 0 devices, #pepper sent"]);
+  h.clock.t += BOARD_OFF_RETRY_MS;
+  await h.p.pass();
+  assert.deepEqual(h.counts(), [1, 1, 1], 'not tried again: a retry could post it twice');
+  assert.deepEqual(h.logs, ["board: the write token's removal was pushed: ntfy not set up, 0 of 0 devices, #pepper sent (answer not seen)"]);
   assert.equal(h.p.owed(), false);
 });
 
@@ -282,7 +284,7 @@ test('server.mjs: a removal goes to the phone from the token\'s own listener, nt
   assert.match(src, /import \{ createBoardOffPush, BOARD_PUSH, BOARD_OFF_PRIORITY \} from '\.\/lib\/board-token-push\.mjs';/);
   // The topic through lookupTopic, which throws on a failed Keychain read (L5); the words
   // and title by kind; the marker kept through boardAuth (L2, L3).
-  assert.match(src, /const boardOffPush = createBoardOffPush\(\{\s*ntfy: async kind => publish\(\{ topic: await lookupTopic\(\), ntfyTitle: BOARD_PUSH\[kind\]\.ntfyTitle, priority: BOARD_OFF_PRIORITY \}\),\s*feed: kind => sendFeedAlert\(\{ title: 'JarvisOS', message: BOARD_PUSH\[kind\]\.words, logKey: `board-token-\$\{kind\}` \}\),\s*save: record => boardAuth\.keepOff\(record\),\s*settled: \(\) => boardAuth\.status\(\)\s*\}\);/);
+  assert.match(src, /const boardOffPush = createBoardOffPush\(\{\s*ntfy: async kind => publish\(\{ topic: await lookupTopic\(\), ntfyTitle: BOARD_PUSH\[kind\]\.ntfyTitle, priority: BOARD_OFF_PRIORITY \}\),\s*feed: kind => sendFeedAlert\(\{ title: 'JarvisOS', message: BOARD_PUSH\[kind\]\.words, logKey: `board-token-\$\{kind\}` \}\),\s*save: record => boardAuth\.keepOff\(record\),\s*settled: record => boardAuth\.dropOff\(record\)\s*\}\);/);
   assert.match(src, /import \{ getTopic, lookupTopic, publish,/);
   const made = src.indexOf('const boardOffPush = createBoardOffPush(');
   const auth = src.indexOf('const boardAuth = createBoardAuth(');
@@ -498,10 +500,12 @@ test('a failed lookup is a failed try of the ntfy half, tried again; no topic is
 
 test('save: a removal\'s halves are kept before each try is made, counted, and again after; a change\'s never', async () => {
   const saved = [];
+  const last = [];
   let ntfyAt = -1;
   const h = harness({
     ntfy: n => { ntfyAt = saved.length; return n < 2 ? { sent: false } : { sent: true }; },
-    save: r => { saved.push(JSON.parse(JSON.stringify(r))); }
+    save: r => { saved.push(JSON.parse(JSON.stringify(r))); },
+    settled: r => { last.push(JSON.parse(JSON.stringify(r))); }
   });
   await h.p.ready(h.devicesFn);
   await h.p.note('token-off');
@@ -513,10 +517,11 @@ test('save: a removal\'s halves are kept before each try is made, counted, and a
   ]);
   h.clock.t += BOARD_OFF_RETRY_MS;
   await h.p.pass();
-  assert.deepEqual(saved.at(-2), { ntfy: { done: false, tries: 2 }, devices: { done: true, tries: 1, end: 'sent' }, feed: { done: true, tries: 1, end: 'sent' } }, 'before the try that settles it');
-  // And after it (low 2): what the tries came to, for a start that finds the marker still there.
-  assert.deepEqual(saved.at(-1), { ntfy: { done: true, tries: 2, end: 'sent' }, devices: { done: true, tries: 1, end: 'sent' }, feed: { done: true, tries: 1, end: 'sent' } });
-  assert.equal(saved.length, 4);
+  assert.deepEqual(saved.at(-1), { ntfy: { done: false, tries: 2 }, devices: { done: true, tries: 1, end: 'sent' }, feed: { done: true, tries: 1, end: 'sent' } }, 'before the try that settles it');
+  // And after it (low 2): what the tries came to, handed to `settled`, not saved, so the
+  // marker keeps it and goes in one step (T1).
+  assert.equal(saved.length, 3);
+  assert.deepEqual(last, [{ ntfy: { done: true, tries: 2, end: 'sent' }, devices: { done: true, tries: 1, end: 'sent' }, feed: { done: true, tries: 1, end: 'sent' } }]);
   // A change: never saved. A save that throws or rejects never stops the push.
   for (const save of [() => { throw new Error('disk'); }, () => Promise.reject(new Error('disk'))]) {
     const c = harness({ save });
@@ -533,16 +538,25 @@ test('save: a removal\'s halves are kept before each try is made, counted, and a
   assert.equal(saved.length, before);
 });
 
-test('settled: told once when a removal\'s spell is over, never for a change; a throw or a rejection never breaks a pass', async () => {
+test('settled: told once when a removal\'s spell is over, with its last record, and waited for; never for a change; a throw or a rejection never breaks a pass', async () => {
   let n = 0;
-  const h = harness({ settled: () => { n++; }, ntfy: k => (k === 1 ? { sent: false } : { sent: true }) });
+  let got;
+  let release;
+  const h = harness({ settled: r => { n++; got = r; return new Promise(ok => { release = ok; }); }, ntfy: k => (k === 1 ? { sent: false } : { sent: true }) });
   await h.p.ready(null);
   await h.p.note('token-off');
   await h.p.pass();
   assert.equal(n, 0, 'not while a half is owed');
   h.clock.t += BOARD_OFF_RETRY_MS;
-  await h.p.pass();
+  let passed = false;
+  const settling = h.p.pass().then(() => { passed = true; });
+  for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
   assert.equal(n, 1);
+  assert.deepEqual(got, { ntfy: { done: true, tries: 2, end: 'sent' }, devices: { done: true, tries: 1, end: 'none' }, feed: { done: true, tries: 1, end: 'sent' } });
+  assert.equal(passed, false, 'the pass waits for the marker\'s step');
+  release();
+  await settling;
+  assert.equal(passed, true);
   await h.p.note('token-changed');
   await h.p.pass();
   assert.equal(n, 1);
@@ -728,20 +742,29 @@ test('low 1: a later removal that joins a spell marked `again` takes the mark of
 });
 
 test('low 2: each done half keeps how it ended on the marker: sent, nothing to try, or given up', async () => {
-  assert.deepEqual(BOARD_PUSH_ENDS, ['sent', 'none', 'gave-up', 'cut-off']);
+  assert.deepEqual(BOARD_PUSH_ENDS, ['sent', 'none', 'gave-up', 'cut-off', 'maybe']);
+  assert.deepEqual(BOARD_PUSH_HALF_ENDS, { ntfy: ['sent', 'none', 'gave-up', 'cut-off'], devices: ['sent', 'none', 'gave-up', 'cut-off'], feed: ['sent', 'maybe', 'none', 'gave-up', 'cut-off'] });
+  // Each record the marker is handed: saved while owed, and the last one with its removal (T1).
   const rec = async (opts, devices) => {
     const saved = [];
-    const h = harness({ ...opts, save: async r => { saved.push(JSON.parse(JSON.stringify(r))); } });
+    const keep = async r => { saved.push(JSON.parse(JSON.stringify(r))); };
+    const h = harness({ ...opts, save: keep, settled: keep });
     await h.p.ready(devices === undefined ? h.devicesFn : devices);
     await h.p.note('token-off');
     await h.p.pass();
     for (let i = 1; i < BOARD_OFF_TRIES && h.p.owed(); i++) { h.clock.t += BOARD_OFF_RETRY_MS; await h.p.pass(); }
     return saved;
   };
-  // Sent: ntfy and #pepper took it, one device did. Saved after the pass that settles it.
-  let s = await rec({ devices: () => ({ tried: 2, reached: 1 }), feed: () => ({ sent: false, maybe: true }) });
+  // Sent: ntfy and #pepper took it, one device did. Kept after the pass that settles it.
+  let s = await rec({ devices: () => ({ tried: 2, reached: 1 }) });
   assert.equal(s.length, 2);
   assert.deepEqual(s.at(-1), { ntfy: { done: true, tries: 1, end: 'sent' }, devices: { done: true, tries: 1, end: 'sent' }, feed: { done: true, tries: 1, end: 'sent' } });
+  // #pepper's poster failed after the request was out: 'maybe', never 'sent' (T2).
+  s = await rec({ feed: () => ({ sent: false, maybe: true }) });
+  assert.deepEqual(s.at(-1).feed, { done: true, tries: 1, end: 'maybe' });
+  // Both at once: a sure send wins.
+  s = await rec({ feed: () => ({ sent: true, maybe: true }) });
+  assert.equal(s.at(-1).feed.end, 'sent');
   // Nothing to try: no ntfy topic, no device to push to (none paired, or the push off).
   s = await rec({ ntfy: () => ({ sent: false, reason: 'no topic configured' }), devices: () => ({ tried: 0, reached: 0 }) });
   assert.deepEqual([s.at(-1).ntfy.end, s.at(-1).devices.end], ['none', 'none']);
@@ -764,10 +787,18 @@ test('low 2: each done half keeps how it ended on the marker: sent, nothing to t
   assert.deepEqual(owed.at(-1), { ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1, end: 'none' }, feed: { done: true, tries: BOARD_OFF_TRIES, end: 'gave-up' } });
 });
 
-test('low 2: carriedHalves takes an `end` only on a done half, and only one of the four', () => {
+test('low 2: carriedHalves takes an `end` only on a done half, and only one of its half\'s own ends (T2: `maybe` is #pepper\'s alone)', () => {
   const ok = { ntfy: { done: true, tries: 1, end: 'sent' }, devices: { done: true, tries: 5, end: 'gave-up' }, feed: { done: false, tries: 2 } };
   assert.deepEqual(carriedHalves(ok), ok);
-  for (const end of BOARD_PUSH_ENDS) assert.equal(carriedHalves({ ...ok, ntfy: { done: true, tries: 1, end } }).ntfy.end, end);
+  for (const end of BOARD_PUSH_HALF_ENDS.ntfy) assert.equal(carriedHalves({ ...ok, ntfy: { done: true, tries: 1, end } }).ntfy.end, end);
+  for (const end of BOARD_PUSH_HALF_ENDS.devices) assert.equal(carriedHalves({ ...ok, devices: { done: true, tries: 1, end } }).devices.end, end);
+  for (const end of BOARD_PUSH_HALF_ENDS.feed) assert.equal(carriedHalves({ ...ok, feed: { done: true, tries: 1, end } }).feed.end, end);
+  assert.equal(carriedHalves({ ...ok, ntfy: { done: true, tries: 1, end: 'maybe' } }), null, 'ntfy has no maybe');
+  assert.equal(carriedHalves({ ...ok, devices: { done: true, tries: 1, end: 'maybe' } }), null, 'nor the devices');
+  assert.equal(carriedHalves({ ...ok, feed: { done: false, tries: 1, end: 'maybe' } }), null, 'only on a done half');
+  for (const end of ['Maybe', 'may', 'answer not seen', { toString: () => 'maybe' }, ['maybe']]) {
+    assert.equal(carriedHalves({ ...ok, feed: { done: true, tries: 1, end } }), null, JSON.stringify(end));
+  }
   assert.deepEqual(carriedHalves({ ...ok, ntfy: { done: true, tries: 1 } }).ntfy, { done: true, tries: 1 }, 'a marker from before `end`: still ours');
   for (const end of ['Sent', 'gave up', '', null, 1, true, ['sent'], { toString: () => 'sent' }, 'constructor']) {
     assert.equal(carriedHalves({ ...ok, ntfy: { done: true, tries: 1, end } }), null, JSON.stringify(end));
@@ -827,6 +858,112 @@ test('low 2: a record with every half over and each end kept is a push that was 
   const b = harness();
   assert.equal(b.p.resume({ ...OVER, feed: { done: true, tries: 1 } }), false);
   assert.deepEqual(b.logs, []);
+  // T2: #pepper's `maybe` is an end kept: over, said in its own words.
+  const m = harness();
+  assert.equal(m.p.resume({ ...OVER, feed: { done: true, tries: 1, end: 'maybe' } }), true);
+  assert.deepEqual(m.logs, ["board: a removal's push of the write token was over when the last run stopped, before its marker went (ntfy sent, devices not reached (tries used up), #pepper sent (answer not seen)): nothing is sent again"]);
+  // A marker from before T2, whose #pepper `maybe` was kept as 'sent', reads as it did;
+  // one from before `end` with every half done still takes the B1 path, pushed whole anew.
+  const old = harness();
+  assert.equal(old.p.resume({ ...OVER, feed: { done: true, tries: 1, end: 'sent' } }), true);
+  assert.match(old.logs[0], /, #pepper sent\): nothing is sent again$/);
+  const pre = harness();
+  await pre.p.ready(null);
+  assert.equal(pre.p.resume({ ntfy: { done: true, tries: 1 }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 } }), false);
+  assert.deepEqual(await pre.p.note('token-off-down'), { status: 'owed' });
+  await pre.p.pass();
+  assert.deepEqual(pre.counts(), [1, 0, 1]);
+});
+
+test('T2: the resumed and the spent lines say #pepper\'s `maybe` in its own words', async () => {
+  const h = harness();
+  await h.p.ready(null);
+  assert.equal(h.p.resume({ ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1, end: 'none' }, feed: { done: true, tries: 1, end: 'maybe' } }), true);
+  await h.p.pass();
+  assert.equal(h.logs.at(-1), "board: the write token's removal was pushed: ntfy sent, no device to push to before a restart, #pepper sent (answer not seen) before a restart");
+  assert.equal(h.calls.feed.length, 0, 'not posted again');
+  assert.match(boardOffSpentLine({ ntfy: { done: true, tries: 1, end: 'sent' }, devices: { done: true, tries: 1, end: 'none' }, feed: { done: true, tries: 1, end: 'maybe' } }), /; #pepper sent \(answer not seen\)$/);
+});
+
+test('T1: the pass that settles a removal ends with its marker gone: a stop after it, before any other look, leaves no marker that says the push was over', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'ccr-offpush-'));
+  // The token's reads: from `hang` on, a read never answers, as in a run stopped right
+  // after the settling pass (before board d89ab36f the marker went only at a look after it).
+  let hang = false;
+  const a = serverRun(d, { read: p => (hang ? new Promise(() => {}) : readBoardToken(p)) });
+  tokenIn(a.path);
+  assert.equal(await a.auth.status(), 'on');
+  await a.ready();
+  rmSync(a.path);
+  assert.equal(await a.auth.status(), 'off');
+  hang = true;
+  await a.push.pass();
+  assert.equal(a.push.owed(), false);
+  assert.ok(a.lines.includes("board: the write token's removal was pushed: ntfy sent, push off, #pepper sent"), a.lines.join('\n'));
+  assert.equal(existsSync(a.marker), false, 'gone with the settling pass, with no look after it');
+  assert.deepEqual(readdirSync(d), [], 'no temp file is left');
+  // The next start (the file still gone): no marker, so no "over" line and nothing sent.
+  const b = serverRun(d);
+  assert.equal(await b.auth.status(), 'off');
+  await b.ready();
+  await b.quiet();
+  assert.deepEqual([b.told, b.calls], [[], { ntfy: 0, feed: 0, devices: 0 }]);
+  assert.ok(!b.lines.some(l => l.includes('was over when the last run stopped')), b.lines.join('\n'));
+  rmSync(d, { recursive: true });
+});
+
+test('T1: a removal heard while the settled push\'s marker step waits keeps the marker for its own push', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'ccr-offpush-'));
+  const clock = { t: 1_000_000 };
+  const ticks = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+  // ntfy: the first try fails, the second (which settles the first removal) waits for the
+  // test, the third (the later removal's) fails, so that push stays owed.
+  let n = 0;
+  let sendSecond;
+  let readGate = null;
+  const a = serverRun(d, {
+    clock: () => clock.t,
+    ntfy: () => { n++; return n === 2 ? new Promise(ok => { sendSecond = () => ok({ sent: true }); }) : { sent: false }; },
+    read: p => (readGate ? readGate.then(() => readBoardToken(p)) : readBoardToken(p))
+  });
+  // The same token each time it is put back, so no change is told (and pushed) beside it.
+  const tok = randomBytes(32).toString('base64url');
+  const putBack = () => { writeFileSync(a.path, tok); chmodSync(a.path, 0o600); };
+  putBack();
+  await a.auth.status();
+  await a.ready();
+  rmSync(a.path);
+  await a.auth.status();
+  await a.quiet();
+  assert.equal(a.push.owed(), true);
+  // The token is put back and seen; the push's next try is in flight.
+  putBack();
+  assert.equal(await a.auth.status(), 'on');
+  clock.t += BOARD_OFF_RETRY_MS;
+  const settling = a.push.pass();
+  await ticks();
+  assert.equal(n, 2);
+  // It is removed again; the look that will see that waits on its read.
+  rmSync(a.path);
+  let openRead;
+  readGate = new Promise(ok => { openRead = ok; });
+  const off = a.auth.status();
+  // The try lands: the first removal's push is over, and its marker step queues behind that look.
+  sendSecond();
+  await ticks();
+  assert.equal(a.push.owed(), false);
+  readGate = null;
+  openRead();
+  assert.equal(await off, 'off');
+  await settling;
+  await a.quiet();
+  assert.deepEqual(a.told, ['token-off', 'token-off']);
+  // The later removal is a spell of its own, owed, and its marker is kept and holds it.
+  assert.equal(a.push.owed(), true);
+  assert.equal(n, 3);
+  assert.equal(existsSync(a.marker), true, 'the settled push\'s step left the marker to the later removal');
+  assert.deepEqual((await readBoardMarker(a.marker)).push, { ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1, end: 'none' }, feed: { done: true, tries: 1, end: 'sent' } });
+  rmSync(d, { recursive: true });
 });
 
 test('low 2: a start that finds the marker of a push that was over removes it and tells and sends nothing', async () => {
@@ -859,7 +996,7 @@ test('low 2: the largest marker the push can write still fits its limit', async 
 
 // The two modules together, wired as server.mjs wires them, over a real token file and its
 // marker in a temp folder: each "run" is a new createBoardAuth and createBoardOffPush.
-function serverRun(d, { ntfy = () => ({ sent: true }), feed = () => ({ sent: true }), devices = null, clock } = {}) {
+function serverRun(d, { ntfy = () => ({ sent: true }), feed = () => ({ sent: true }), devices = null, clock, read } = {}) {
   const path = join(d, 'board-token');
   const lines = [];
   const told = [];
@@ -870,10 +1007,10 @@ function serverRun(d, { ntfy = () => ({ sent: true }), feed = () => ({ sent: tru
     feed: async kind => { calls.feed++; return feed(kind); },
     clock, log: l => lines.push(l),
     save: record => auth.keepOff(record),
-    settled: () => auth.status()
+    settled: record => auth.dropOff(record)
   });
   auth = createBoardAuth({
-    path, marker: defaultBoardMarkerPath(path), home: d, log: l => lines.push(l),
+    path, marker: defaultBoardMarkerPath(path), home: d, log: l => lines.push(l), ...(read ? { read } : {}),
     onChange: what => { told.push(what); push.note(what).catch(() => {}); },
     holdOff: () => push.owed('off'),
     onOffOwed: record => push.resume(record)
@@ -996,7 +1133,8 @@ test('a token put back before the push is over: the marker is the new file\'s, w
   const m = await readBoardMarker(a.marker);
   assert.equal(m.push, null);
   assert.equal(m.file.ino, statSync(a.path).ino);
-  // The old spell ends: keepOff writes nothing with the token on, and the look it asks for keeps the marker.
+  // The old spell ends: keepOff writes nothing with the token on, and neither does its
+  // last step (dropOff), so the marker stays the new file's.
   assert.equal(await a.auth.keepOff({ ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1 }, feed: { done: true, tries: 1 } }), false);
   ntfyOk = true;
   clock.t += BOARD_OFF_RETRY_MS;
