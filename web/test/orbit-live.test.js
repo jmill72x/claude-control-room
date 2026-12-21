@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { liveRows, liveSummary, duration, quietWords, QUIET_MS, UNNAMED_SESSION, RUN_KINDS, KIND_MARKS, runKind, runKinds, kindLine } from '../src/lib/orbit/live.js';
+import { liveRows, liveSummary, duration, quietWords, QUIET_MS, UNNAMED_SESSION, RUN_KINDS, KIND_MARKS, runKind, runKinds, kindLine, heldWords } from '../src/lib/orbit/live.js';
 import { DIRECT_RUN, NO_BRIEF } from '../src/lib/orbit/agents.js';
 
 const MIN = 60e3;
@@ -93,6 +93,8 @@ test('rows without a start time, or a block that is not a list, give nothing', (
 // ---- builds and reviews (board 4a8037e0; the kinds are the server's, board 1defcada) ----
 
 const crew = { agents: [{ key: 'atlas', name: 'Atlas' }, { key: 'forge', name: 'Forge' }, { key: 'quill', name: 'Quill' }, { key: 'judge', name: 'Judge' }] };
+// Nothing stopped on a card (the 12-21 slice's `held`).
+const NO_HELD = { build: 0, review: 0, since: null, names: { build: [], review: [] } };
 const kinded = () => ({ runs: [
   run({ id: 'f1', agent: 'forge', kind: 'build', start: NOW - 30 * MIN }),
   run({ id: 'q1', agent: 'quill', kind: 'build', start: NOW - 5 * MIN }),
@@ -118,7 +120,7 @@ test('the Now tab marks a build and a review beside the name; any other run, and
 
 test('runs counted by kind, with who builds and who reviews, each name once and the newest start first', () => {
   const k = runKinds(kinded(), crew);
-  assert.deepEqual(k, { known: true, build: 3, review: 1, other: 1, names: { build: ['Quill', 'Forge'], review: ['Judge'] } });
+  assert.deepEqual(k, { known: true, build: 3, review: 1, other: 1, names: { build: ['Quill', 'Forge'], review: ['Judge'] }, held: NO_HELD });
   // An agent the roster doesn't know goes by its key; a run with no agent by its type.
   const odd = runKinds({ runs: [run({ agent: 'ghost', kind: 'build' }), run({ agent: null, type: 'Plan', kind: 'review', start: NOW - 60 * MIN })] }, crew);
   assert.deepEqual(odd.names, { build: ['ghost'], review: ['Plan'] });
@@ -139,7 +141,60 @@ test('the kinds are not known while a row has none (an older server) or the list
   assert.equal(cut.build, 0);
   assert.equal(runKinds({ ...kinded(), more: 0 }, crew).known, true);
   assert.equal(runKinds({ ...kinded(), more: 'x' }, crew).known, true, 'a more that is no number cuts nothing');
-  assert.deepEqual(runKinds({ runs: [], more: 0 }, crew), { known: true, build: 0, review: 0, other: 0, names: { build: [], review: [] } });
+  assert.deepEqual(runKinds({ runs: [], more: 0 }, crew), { known: true, build: 0, review: 0, other: 0, names: { build: [], review: [] }, held: NO_HELD });
+  assert.deepEqual(old.held, NO_HELD, 'not known holds nothing');
+});
+
+// ---- a build or review stopped on an approval card (board 4a8037e0, the 12-21 slice) ----
+
+const wait =(row, ago) => ({ who: 'Atlas', run: null, tool: 'Bash', since: NOW - ago, row, chat: true });
+
+test('runs stopped on a card are counted by kind, the oldest card kept, per agent and in all', () => {
+  const k = runKinds(kinded(), crew, [wait('f2', 40 * MIN), wait('f1', 10 * MIN), wait('f1', 25 * MIN), wait('j1', 5 * MIN), wait('h1', 90 * MIN), wait(null, 120 * MIN), wait('gone', 200 * MIN)]);
+  assert.equal(k.held.build, 2, 'two of Forge\'s runs; the helper, the lead\'s own card and a run that left are not counted');
+  assert.equal(k.held.review, 1);
+  assert.equal(k.held.since, NOW - 40 * MIN, 'the oldest card of a build or review, not the helper\'s');
+  assert.deepEqual(k.held.names, { build: [{ name: 'Forge', since: NOW - 40 * MIN }], review: [{ name: 'Judge', since: NOW - 5 * MIN }] });
+  // Order of the waits does not matter; the oldest still wins per run and per agent.
+  const flipped = runKinds(kinded(), crew, [wait('f1', 10 * MIN), wait('f2', 40 * MIN), wait('f1', 25 * MIN)]);
+  assert.deepEqual(flipped.held.names.build, [{ name: 'Forge', since: NOW - 40 * MIN }]);
+  assert.equal(flipped.held.since, NOW - 40 * MIN);
+  // No waits, waits that are no list, and waits with no row or no time hold nothing.
+  for (const w of [undefined, [], 'nope', [wait('', MIN)], [{ row: 'f1', since: 'x' }], [null]]) assert.deepEqual(runKinds(kinded(), crew, w).held, NO_HELD, JSON.stringify(w));
+  // A run with no id is matched by no card, not even one whose row is null (the lead's own).
+  assert.deepEqual(runKinds({ runs: [run({ id: null, kind: 'build' }), run({ id: undefined, kind: 'build' })] }, crew, [wait(null, MIN), { since: NOW - MIN }]).held, NO_HELD);
+  // One run with two cards: the older one counts, whichever comes last.
+  for (const w of [[wait('q1', 30 * MIN), wait('q1', 2 * MIN)], [wait('q1', 2 * MIN), wait('q1', 30 * MIN)]]) {
+    assert.deepEqual(runKinds(kinded(), crew, w).held.names.build, [{ name: 'Quill', since: NOW - 30 * MIN }]);
+  }
+  // A cut list is not known: nothing is said held either.
+  assert.deepEqual(runKinds({ ...kinded(), more: 1 }, crew, [wait('f1', MIN)]).held, NO_HELD);
+});
+
+test('the band says a build or review is waiting on your OK, how long from the oldest card', () => {
+  const one = { runs: [run({ id: 'b1', kind: 'build' })] };
+  assert.equal(kindLine(runKinds(one, crew, [wait('b1', 40 * MIN)]), NOW), '1 build, waiting on your OK 40 min');
+  const two = { runs: [run({ id: 'b1', kind: 'build' }), run({ id: 'b2', agent: 'quill', kind: 'build' })] };
+  assert.equal(kindLine(runKinds(two, crew, [wait('b1', 40 * MIN), wait('b2', 3 * MIN)]), NOW), '2 builds, both waiting on your OK 40 min');
+  assert.equal(kindLine(runKinds(two, crew, [wait('b2', 65 * MIN)]), NOW), '2 builds, 1 waiting on your OK 1 h 05 min');
+  assert.equal(kindLine(runKinds(kinded(), crew, [wait('f1', 12 * MIN), wait('q1', MIN), wait('f2', MIN), wait('j1', 2 * MIN)]), NOW), '3 builds, 1 review, all waiting on your OK 12 min');
+  assert.equal(kindLine(runKinds(kinded(), crew, [wait('j1', 2 * MIN)]), NOW), '3 builds, 1 review, 1 waiting on your OK 2 min');
+  assert.equal(kindLine(runKinds(kinded(), crew, [wait('h1', 2 * MIN)]), NOW), '3 builds, 1 review', 'a helper on a card is not a build');
+  assert.equal(kindLine(runKinds(one, crew, [wait('b1', 40 * MIN)])), '1 build', 'no clock, no wait words');
+  assert.equal(heldWords(runKinds(one, crew, [wait('b1', 40 * MIN)]), NOW), 'waiting on your OK 40 min');
+  assert.equal(heldWords(runKinds(one, crew), NOW), null);
+  assert.equal(heldWords(null, NOW), null);
+  assert.equal(heldWords({ known: false, held: { build: 1, review: 0, since: NOW } }, NOW), null);
+  // The Now tab's subtitle counts as before: the rows themselves say which waits.
+  assert.equal(liveSummary(one, crew), '1 running: 1 build');
+});
+
+test('the band draws a held build amber: the chip\'s dot and the Running row\'s dot and words', () => {
+  const css = readFileSync(fileURLToPath(new URL('../src/orbit/orbit.css', import.meta.url)), 'utf8');
+  assert.match(css, /\n\.o-tone-warn \.o-hchip-dot \{ background: var\(--amber\); \}/);
+  assert.match(css, /\n\.o-health-row\.o-tone-warn \.o-health-state \{ color: var\(--amber\); \}/);
+  const band = readFileSync(fileURLToPath(new URL('../src/orbit/Now.jsx', import.meta.url)), 'utf8');
+  assert.ok(band.includes('o-now-chip o-tone-${chip.tone}') && band.includes('o-health-row o-tone-${r.tone}'), 'both take the tone as a class');
 });
 
 test('the band\'s words: builds first, reviews when there are any, other runs left to the Now tab', () => {

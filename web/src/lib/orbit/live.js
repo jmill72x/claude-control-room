@@ -75,37 +75,78 @@ export const KIND_MARKS = Object.freeze({ build: 'Build', review: 'Review' });
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+const noHeld = () => ({ build: 0, review: 0, since: null, names: { build: [], review: [] } });
+const unknownKinds = () => ({ known: false, build: 0, review: 0, other: 0, names: { build: [], review: [] }, held: noHeld() });
+
+// When the oldest approval card (okWaits) that names this run (`row` is its `id`) opened;
+// null when none does. The Now tab's rows match a wait to a run the same way (liveRows).
+const heldSince = (id, waits) => {
+  if (typeof id !== 'string' || !Array.isArray(waits)) return null;
+  let since = null;
+  for (const w of waits) if (w?.row === id && Number.isFinite(w.since) && (since === null || w.since < since)) since = w.since;
+  return since;
+};
+
 // The live runs counted by kind, with the names of the agents building and reviewing
 // (each once, most recent start first). `known` is false when a row the list draws has no
 // kind (a server from before board 1defcada) or the list is cut (`more`, past the
 // server's 20): a count the page can't finish is never shown as a smaller one. No block
 // at all is null. No run at all is known: nothing is building.
-export function runKinds(live, roster) {
+// With `waits` (okWaits), `held` counts the builds and reviews stopped on an approval card
+// (board 4a8037e0, the 12-21 slice): how many of each, the oldest card's time (`since`),
+// and per agent the oldest card of its runs ({ name, since }). A server that sends no
+// `approvalWaits`, or none with a `row`, holds nothing: the band reads as before.
+export function runKinds(live, roster, waits = []) {
   if (!live || !Array.isArray(live.runs)) return null;
   const runs = live.runs.filter(r => Number.isFinite(r?.start)).sort((a, b) => b.start - a.start);
   const counts = { build: 0, review: 0, other: 0 };
   const names = { build: [], review: [] };
+  const held = noHeld();
   const cut = Number.isFinite(live.more) && live.more > 0;
   for (const r of runs) {
     const k = runKind(r);
-    if (k === null) return { known: false, build: 0, review: 0, other: 0, names: { build: [], review: [] } };
+    if (k === null) return unknownKinds();
     counts[k] += 1;
     if (k !== 'other') {
       const name = (r.agent ? agentOf(r.agent, roster)?.name : null) ?? r.type ?? 'subagent';
       if (!names[k].includes(name)) names[k].push(name);
+      const since = heldSince(r.id, waits);
+      if (since !== null) {
+        held[k] += 1;
+        if (held.since === null || since < held.since) held.since = since;
+        const have = held.names[k].find(h => h.name === name);
+        if (!have) held.names[k].push({ name, since });
+        else if (since < have.since) have.since = since;
+      }
     }
   }
-  if (cut) return { known: false, build: 0, review: 0, other: 0, names: { build: [], review: [] } };
-  return { known: true, ...counts, names };
+  if (cut) return unknownKinds();
+  return { known: true, ...counts, names, held };
+}
+
+// The band's words for the builds and reviews stopped on a card, oldest card first:
+// "waiting on your OK 40 min" when the one run is, "both"/"all waiting on your OK 40 min"
+// when every one is, else "1 waiting on your OK 40 min". Null when none is, the kinds are
+// not known, or no clock is given.
+export function heldWords(k, now) {
+  const h = k?.known ? k.held : null;
+  const n = h ? h.build + h.review : 0;
+  if (!(n > 0) || !Number.isFinite(h.since) || !Number.isFinite(now)) return null;
+  const total = k.build + k.review;
+  const who = n < total ? `${n} ` : total === 1 ? '' : total === 2 ? 'both ' : 'all ';
+  return `${who}waiting on your OK ${duration(now - h.since)}`;
 }
 
 // The band's words: "2 builds, 1 review", "1 build", "no builds, 1 review", "no builds".
 // Builds always lead (they are what the lead keeps going); an `other` run is left out
-// here, the Now tab counts it. Null when the kinds are not known.
-export function kindLine(k) {
+// here, the Now tab counts it. With the clock, a build or review stopped on a card adds
+// heldWords: "1 build, waiting on your OK 40 min". Null when the kinds are not known.
+export function kindLine(k, now) {
   if (!k?.known) return null;
   const parts = [k.build === 0 ? 'no builds' : plural(k.build, 'build')];
   if (k.review > 0) parts.push(plural(k.review, 'review'));
+  const held = heldWords(k, now);
+  if (held) parts.push(held);
   return parts.join(', ');
 }
 

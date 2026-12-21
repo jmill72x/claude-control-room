@@ -5,7 +5,7 @@
 import { ago, clock, compactTokens, agentColors } from './page.js';
 import { FAMILY_NAMES } from './overview.js';
 import { agentOf } from './board.js';
-import { runKinds, kindLine } from './live.js';
+import { runKinds, kindLine, okWaits, duration } from './live.js';
 import { envelopeOf } from '../format.js';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -92,43 +92,54 @@ export function nextJob({ crons, jobs, now }) {
 // live runs (`live`, the sessions panel's liveAgents) and only when the server says
 // each run's kind (board 1defcada); without that the piece is left out, never guessed.
 // Null when there is no roster (nothing to say).
-export function nowChip({ health, work, live = null, crons, jobs, roster, now }) {
+// With `waits` (okWaits), a build or review stopped on an approval card says so: "1 build,
+// waiting on your OK 40 min", and the chip turns amber (`warn`) unless the lead is down
+// (board 4a8037e0; on 12-13 and 12-18 a build sat on a card all night under "1 build").
+export function nowChip({ health, work, live = null, waits = [], crons, jobs, roster, now }) {
   const lead = leadNow({ health, work, roster, now });
   if (!lead) return null;
   const working = workingNow({ work, roster, now });
   const next = nextJob({ crons, jobs, now });
-  const kinds = runKinds(live, roster);
-  const running = kindLine(kinds);
+  const kinds = runKinds(live, roster, waits);
+  const running = kindLine(kinds, now);
+  const held = kinds?.known ? kinds.held.build + kinds.held.review : 0;
   const parts = [lead.text];
   if (running) parts.push(running);
   if (working.length > 0) parts.push(`${working.length} working: ${working.map(w => `${w.name} ${w.since}`).join(', ')}`);
   else parts.push('nobody working');
   if (next) parts.push(next.text);
-  const tone = lead.state === 'down' ? 'bad' : working.length > 0 ? 'ok' : 'idle';
+  const tone = lead.state === 'down' ? 'bad' : held > 0 ? 'warn' : working.length > 0 ? 'ok' : 'idle';
   return { lead, working, next, kinds: kinds?.known ? kinds : null, running, text: parts.join(' · '), tone, count: working.length };
 }
 
 // The chip from the whole payload: the health panel, the sessions panel's
-// agentWork and liveAgents, the crons panel and config's job names.
+// agentWork and liveAgents, the approval waits (okWaits, as the Now tab reads them), the
+// crons panel and config's job names.
 export function nowFromPayload({ payload, roster, now }) {
   const sessions = envelopeOf(payload?.sessions);
   const crons = envelopeOf(payload?.crons);
-  return nowChip({ health: payload?.health, work: sessions.data?.agentWork ?? null, live: sessions.data?.liveAgents ?? null, crons: crons.data, jobs: payload?.config?.data?.jobs ?? {}, roster, now });
+  return nowChip({ health: payload?.health, work: sessions.data?.agentWork ?? null, live: sessions.data?.liveAgents ?? null, waits: okWaits(payload), crons: crons.data, jobs: payload?.config?.data?.jobs ?? {}, roster, now });
 }
 
 // The details' row for the builds and reviews: who is building and who is reviewing,
-// named. Null when the kinds are not known.
-export function runningRow(chip) {
+// named, each one stopped on a card with how long ("Quill (waiting on your OK 40 min)"),
+// amber then. Null when the kinds are not known.
+export function runningRow(chip, now) {
   const k = chip?.kinds;
   if (!k) return null;
+  const named = kind => k.names[kind].map(name => {
+    const h = Number.isFinite(now) ? k.held?.names?.[kind]?.find(x => x.name === name) : null;
+    return h ? `${name} (waiting on your OK ${duration(now - h.since)})` : name;
+  }).join(', ');
   const who = [];
-  if (k.names.build.length > 0) who.push(`building: ${k.names.build.join(', ')}`);
-  if (k.names.review.length > 0) who.push(`reviewing: ${k.names.review.join(', ')}`);
+  if (k.names.build.length > 0) who.push(`building: ${named('build')}`);
+  if (k.names.review.length > 0) who.push(`reviewing: ${named('review')}`);
+  const held = (k.held?.build ?? 0) + (k.held?.review ?? 0);
   return {
     name: 'Running',
     when: who.length > 0 ? who.join(' · ') : 'no build or review is running',
     state: chip.running,
-    tone: k.build > 0 ? 'ok' : 'idle'
+    tone: held > 0 ? 'warn' : k.build > 0 ? 'ok' : 'idle'
   };
 }
 
@@ -141,7 +152,7 @@ export function nowDetail(chip, now) {
     name: w.name, when: w.task, state: `${w.since} ago · ${w.tokens} tokens${w.model ? ` · ${w.model}` : ''}`, tone: 'ok', color: w.color
   }));
   if (rows.length === 0) rows.push({ name: 'Working', when: 'no agent has made a request in the last 5 minutes', state: 'nobody', tone: 'idle' });
-  const running = runningRow(chip);
+  const running = runningRow(chip, now);
   if (running) rows.unshift(running);
   const lastReq = Number.isFinite(chip.lead.lastRequest) ? `last request ${ago(now - chip.lead.lastRequest)}` : 'no request on record this week';
   rows.push({ name: chip.lead.name, when: lastReq, state: chip.lead.model ? `on ${chip.lead.model}` : 'model unknown', tone: chip.lead.state === 'down' ? 'bad' : 'idle' });

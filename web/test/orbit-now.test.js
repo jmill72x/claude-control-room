@@ -159,3 +159,49 @@ test('from the whole payload, the band reads the sessions panel\'s liveAgents', 
   const noLive = { ...payload, sessions: { status: 'ok', data: { agentWork: work } } };
   assert.equal(nowFromPayload({ payload: noLive, roster, now: NOW }).running, null);
 });
+
+// ---- a build or review stopped on an approval card (board 4a8037e0, the 12-21 slice) ----
+
+const card = (row, ago) => ({ who: 'Atlas', run: 'Forge', tool: 'Bash', since: NOW - ago, row, chat: true });
+
+test('a build stopped on a card says so in the chip, from the oldest card, and the chip turns amber', () => {
+  const chip = nowChip({ health, work, live, waits: [card('a', 40 * MIN)], crons, jobs, roster, now: NOW });
+  assert.equal(chip.running, '2 builds, 1 review, 1 waiting on your OK 40 min');
+  assert.equal(chip.text, 'Atlas · Fable · up 3 d · 2 builds, 1 review, 1 waiting on your OK 40 min · 2 working: Atlas 1 m, Forge 4 m · next 4:45 PM Friday alert');
+  assert.equal(chip.tone, 'warn');
+  const lone = nowChip({ health, work: { ...work, runs: [] }, live: { runs: [live.runs[0]] }, waits: [card('a', 40 * MIN)], crons, jobs, roster, now: NOW });
+  assert.equal(lone.running, '1 build, waiting on your OK 40 min');
+  assert.equal(lone.tone, 'warn', 'amber even with nobody working');
+  // The lead down still reads red; a card on a helper or on no row leaves the chip as before.
+  const down = { status: 'ok', data: { services: [{ kind: 'session', name: 'Atlas', state: 'down' }] } };
+  assert.equal(nowChip({ health: down, work, live, waits: [card('a', MIN)], crons, jobs, roster, now: NOW }).tone, 'bad');
+  for (const waits of [[card('d', MIN)], [card(null, MIN)], [], undefined]) {
+    const c = nowChip({ health, work, live, waits, crons, jobs, roster, now: NOW });
+    assert.equal(c.running, '2 builds, 1 review', JSON.stringify(waits));
+    assert.equal(c.tone, 'ok');
+  }
+  // An older server (no kinds): the waits change nothing; Needs you and the Now tab have them.
+  assert.equal(nowChip({ health, work, live: { runs: [liveRun({ id: 'a' })] }, waits: [card('a', MIN)], crons, jobs, roster, now: NOW }).tone, 'ok');
+});
+
+test('the details name the agent on a card with how long, amber; the rest of the row as before', () => {
+  const d = nowDetail(nowChip({ health, work, live, waits: [card('b', 65 * MIN), card('c', 2 * MIN)], crons, jobs, roster, now: NOW }), NOW);
+  assert.deepEqual(d.rows[0], {
+    name: 'Running',
+    when: 'building: Quill (waiting on your OK 1 h 05 min), Forge · reviewing: judge (waiting on your OK 2 min)',
+    state: '2 builds, 1 review, 2 waiting on your OK 1 h 05 min',
+    tone: 'warn'
+  });
+  const chip = nowChip({ health, work, live, waits: [card('b', 65 * MIN)], crons, jobs, roster, now: NOW });
+  assert.equal(runningRow(chip).when, 'building: Quill, Forge · reviewing: judge', 'no clock, names only');
+  assert.equal(runningRow(chip, NOW).tone, 'warn');
+});
+
+test('from the whole payload, the band reads the approval waits as the Now tab does', () => {
+  const sessions = { status: 'ok', data: { agentWork: work, liveAgents: live } };
+  const payload = { health, sessions, crons: { status: 'ok', data: crons }, config: { data: { jobs } }, approvalWaits: [card('a', 40 * MIN)] };
+  assert.equal(nowFromPayload({ payload, roster, now: NOW }).running, '2 builds, 1 review, 1 waiting on your OK 40 min');
+  // A server from before approvalWaits: its needsYou permission waits have no row, so nothing is held.
+  const older = { health, sessions, crons: { status: 'ok', data: crons }, config: { data: { jobs } }, needsYou: [{ kind: 'permission', since: NOW - 40 * MIN, row: 'a' }] };
+  assert.equal(nowFromPayload({ payload: older, roster, now: NOW }).running, '2 builds, 1 review');
+});
