@@ -61,6 +61,26 @@ test('a limit with no reset clause yields null, not a guess', () => {
   assert.equal(limits[2].resetsAt, null);
 });
 
+// The session line is the one 2.1.354 printed on 2026-12-21; its weekly lines weren't
+// seen, so theirs are the same shape in days.
+test('reads limit lines that say how far the window has run (Claude Code 2.1.354)', () => {
+  const { limits } = parseUsage(`Current session: 6% used · 1h 35m of 5h · resets Aug 5 at 8:50pm (${HOST_ZONE})
+Current week (all models): 93% used · 6d 22h of 7d · resets Aug 10 at 7pm (${HOST_ZONE})
+Current week (Fable): 0% used · 6 days of 7 days
+`, NOW);
+  assert.deepEqual(limits, [
+    { label: 'Current session', pct: 6, resetsAt: new Date(2026, 7, 5, 20, 50).toISOString() },
+    { label: 'Weekly · all models', pct: 93, resetsAt: new Date(2026, 7, 10, 19, 0).toISOString() },
+    { label: 'Weekly · Fable', pct: 0, resetsAt: null }
+  ]);
+});
+
+test('any other new part of a limit line still throws', () => {
+  for (const part of ['paused', '5h left', 'of 5h', '1h 35m of 5h · paused']) {
+    assert.throws(() => parseUsage(`Current session: 6% used · ${part} · resets Aug 5 at 8:50pm (${HOST_ZONE})\n`, NOW), UsageParseError, part);
+  }
+});
+
 test('extracts request and session counts', () => {
   const { requests, sessions } = parseUsage(SAMPLE, NOW);
   assert.equal(requests.last24h, 1349);

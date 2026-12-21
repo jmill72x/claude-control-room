@@ -5,7 +5,11 @@ export class UsageParseError extends Error {
   }
 }
 
-const LIMIT_RE = /^(Current session|Current week \(([^)]+)\)):\s*(\d+)%\s*used(?:\s*·\s*resets\s+(.+?))?\s*$/;
+// Claude Code 2.1.354 put how far the window has run between the percentage and the
+// reset ("6% used · 1h 35m of 5h · resets …"). That part is optional, for older
+// versions, and is skipped: the pace is computed from the reset. It must read as
+// "<some time> of <some time>", so any other new part still throws below.
+const LIMIT_RE = /^(Current session|Current week \(([^)]+)\)):\s*(\d+)%\s*used(?:\s*·\s*\d[\w ]* of \d[\w ]*)?(?:\s*·\s*resets\s+(.+?))?\s*$/;
 // Any line that opens like a limit line, whether or not it goes on to match
 // LIMIT_RE in full. Used to catch a limit line whose format has drifted —
 // e.g. a changed suffix — so it is never silently dropped.
