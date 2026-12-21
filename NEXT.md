@@ -2903,7 +2903,7 @@ as a reviewer, bare runs not net of placed rows).
 **Not verified:** a real restart, a real wake-up reaching Jarvis with the new words, and
 the live start line with the real reviewers.
 
-## 129. The home screen says what is running: builds and reviews in the Now chip and on the Now tab (board 4a8037e0, JarvisOS 1, the home screen; built 2026-12-17 on `pepper/home-next`, off main 21bbfea; staged, not committed; page only: a web build takes it live, no restart)
+## 129. The home screen says what is running: builds and reviews in the Now chip and on the Now tab (board 4a8037e0, JarvisOS 1, the home screen; built 2026-12-17 on `pepper/home-next`, off main 21bbfea; merged as main 56b42cf, web built 2026-12-18, live)
 
 **Why this slice.** The design's phases are all on main: 1a acks, 1b the home layout (Now
 chip, Needs you, Today's routines, the manifest), the 11-to-5 home merge (800b70a),
@@ -2951,6 +2951,11 @@ show as "Review" on the Now tab, once Jarvis has put `roster.reviewers` in confi
 
 **Open:** whether the chip should say the rule's target ("1 of 2 builds") belongs with
 Jeff and Jarvis: the 2 is the lead's style, not anything the page or the server reads.
+
+**Next slice (picked 2026-12-21, parked unbuilt for §136):** a build or review stopped
+on an approval card says so in the chip and the Running row ("1 build, waiting on your
+OK 40 min"), from `okWaits`' `row` matched to the live run's `id`, page only. Today the
+chip reads "1 build" while that build sits on a card (the 12-13 and 12-18 nights).
 
 ## 130. A card opened just after a restart showed Deny only: the page kept the start's "deny" status until its next ping; now the change goes to every open page at once, and every Deny-only card is logged with its reason (board 135a8fd5, card phcxd of 2026-12-18; built 2026-12-18 on `pepper/denyonly-card`, off main e9d15bb; staged, not committed; a restart takes it live, no web build)
 
@@ -3627,3 +3632,61 @@ the probe change):
   Suites against base 2749da4: server 3061 tests with the same 82 failures, name for name; web 495, none failing. Not verified: the profile on the mini. Jeff reruns step 1's
   build (the helper changed), step 2, then step 3's `--profile-check`, which must show
   the SIGTERM line PASS.
+
+## 136. Jeff's first voice note said "no model" though his Terminal's check said ready: a note's run now reserves the English model for itself, and the log says Apple's state (board 0b4ca0a2; built 2026-12-21 off main 36a32c0 as a patch, branch `pepper/voice-nomodel-1221` to be made by Jarvis; a helper rebuild takes the fix live, a restart the log lines, no web build)
+
+**What happened.** 2026-12-21 21:01:39Z the log said `voice: a note from Jeff's iPhone could
+not be transcribed (no model)`: the helper's exit 3, `status` not `installed`. The page then
+sent the raw `.m4a`. On 12-18 Jeff's `--download` and `--check` in Terminal had said ready;
+no note had run through the server before today.
+
+**What I found (read on the mini, no engine run: the agent sandbox can't run sandbox-exec
+or the speech service).**
+- The model was not purged: the English ASR asset is still in
+  `/System/Library/AssetsV2/com_apple_MobileAsset_UAF_Speech_AutomaticSpeechRecognition/`.
+- macOS keeps reservations per app:
+  `~/Library/Preferences/com.apple.speech.localspeechrecognition.plist` holds
+  `AssetInventoryAllocatedLocales/<app>` lists, one for `com.apple.AppStore` and one for
+  `local.jarvisos.jos-transcribe` (written 12-18 15:28, by Jeff's `--download`). That is why
+  12-18's first `--check` said `supported` with the locale on the Mac: installed for
+  another app, not reserved for this one.
+- The app name is the Info.plist's bundle id, not the code signature's (the linker's
+  ad-hoc identifier is the build's temp name, `.jos-transcribe.<pid>`). So how the
+  speech service names its caller decides whether it sees that reservation.
+- **Most likely cause:** run as the server runs it (sandbox-exec, the profile, an empty
+  environment, under launchd), the service does not name the helper
+  `local.jarvisos.jos-transcribe`, so it finds no reservation and answers `supported`.
+  The profile denies the Launch Services lookup (`com.apple.coreservices.launchservicesd`),
+  one way a framework learns the app's bundle id. **Not proven:** the status word was not
+  logged, and I could not run the helper the server's way.
+
+**The fix (server + helper, no page change).**
+- `transcribe.swift`: a `--file` run that finds `supported` with the English files on the
+  Mac reserves the locale (`AssetInventory.reserve`, which downloads nothing) and asks
+  again, so the reservation is made under whatever name this launch has. Exit 3 now writes
+  one fixed stderr line: `no model: status=… onMac=… reserved=… reserveNow=no|yes|refused`.
+  `--check` also prints `reserved`.
+- `chat-voice.mjs`: a failure keeps the helper's stderr; on `no model` the log line adds
+  that line in words (`modelWords`, which reads only the exact fixed line). New `check()`
+  runs `--check` exactly as a note runs; `parseCheck`, `checkLine`.
+- `server.mjs`: at each start with voice notes on, one line says whether the model is
+  ready for the helper under its sandbox.
+- `bin/voice-probe.mjs --check`: the bare check beside the server-style check.
+
+**Checked.** `chat-voice.test.mjs` 23/23 (2 new tests, 3 widened); server suite 3063
+tests, 82 failing, the same sandbox-only classes as 12-18's base (sips, say, passkey and
+pairing files, feed owner checks, real ps), none in voice. The helper compiles with the
+Tools' `swiftc` to a scratch folder (so `AssetInventory.reservedLocales` exists); its
+`--check` in the agent sandbox says `unsupported`, as expected there. **Not checked:** a
+real note, and whether a reservation from inside the profile is allowed. If it is
+refused, the log now says `reserving them was refused`, and the next step is to allow the
+Launch Services lookup in the profile (Ultron reads that first).
+
+**Go-live (after C&P).** The reservation is in the helper, which the server starts fresh
+for each note, so the rebuild alone puts it live; the log words and the start's line wait
+for the next restart.
+1. Jeff, at the mini: `cd ~/Projects/claude-control-room && bin/build-voice-helper`
+2. Optional, reads only: `node bin/voice-probe.mjs --check` (both checks side by side).
+3. One voice note from the phone. The log should say `transcribed`; until a restart a
+   failure still reads only `(no model)`.
+4. At the next restart: read the start's `voice: the speech model …` line.

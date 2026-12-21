@@ -145,14 +145,54 @@ export function failReason(err) {
   return EXIT_REASONS[err?.code] ?? 'failed';
 }
 
+// The model's state, from the helper's one fixed stderr line on exit 3
+// (transcribe.swift: `jos-transcribe: no model: status=… onMac=… reserved=… reserveNow=…`),
+// as plain words for the log, or null when the line is not exactly that. Jeff's first note
+// (2026-12-21) logged only "no model", while `--check` in his Terminal said installed; this
+// says which of Apple's states the Control Room's own run saw.
+const MODEL_LINE = /^jos-transcribe: no model: status=(installed|supported|downloading|unsupported|unknown) onMac=(true|false) reserved=(true|false) reserveNow=(no|yes|refused)$/;
+export function modelWords(stderr) {
+  const last = String(stderr ?? '').trim().split('\n').at(-1) ?? '';
+  const m = MODEL_LINE.exec(last);
+  if (!m) return null;
+  const [, status, onMac, reserved, now] = m;
+  const parts = [`Apple says ${status}`, onMac === 'true' ? 'the English files are on the Mac' : 'the English files are not on the Mac', reserved === 'true' ? 'reserved for the helper' : 'not reserved for the helper'];
+  if (now === 'yes') parts.push('it reserved them just now');
+  else if (now === 'refused') parts.push('reserving them was refused');
+  return parts.join(', ');
+}
+
+// What `--check` says, from its JSON (transcribe.swift), kept to the fields that are
+// Apple's state, or null when it is not that object.
+export function parseCheck(out) {
+  let v;
+  try { v = JSON.parse(String(out ?? '')); } catch { return null; }
+  if (!isObject(v) || !['installed', 'supported', 'downloading', 'unsupported', 'unknown'].includes(v.status) || typeof v.ready !== 'boolean') return null;
+  const flag = k => (typeof v[k] === 'boolean' ? v[k] : null);
+  return { status: v.status, ready: v.ready, onMac: flag('installedLocale'), reserved: flag('reserved') };
+}
+
+// The start's line for the helper's own check, run as a note's run is (the profile, an
+// empty environment, this service's launch): the context `--check` in a Terminal is not.
+export function checkLine(check) {
+  if (!check) return 'voice: the helper\'s check under its sandbox gave no answer';
+  if (check.ready) return 'voice: the speech model is ready for the helper (checked under its sandbox)';
+  const bits = [`status ${check.status}`];
+  if (check.onMac !== null) bits.push(check.onMac ? 'the English files are on the Mac' : 'the English files are not on the Mac');
+  if (check.reserved !== null) bits.push(check.reserved ? 'reserved for the helper' : 'not reserved for the helper');
+  const next = check.status === 'supported' && check.onMac === true ? '; a note will reserve them first' : '';
+  return `voice: the speech model is not ready for the helper under its sandbox (${bits.join(', ')})${next}`;
+}
+
 // "0:42", "4:59": the note's length as the lead's note and the page say it.
 export function clockOf(seconds) {
   const s = Math.max(0, Math.round(Number(seconds) || 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
+// A failure carries what the helper wrote on stderr (its one fixed line; never the words).
 const runFile = (file, args, options) => new Promise((resolve, reject) => {
-  execFile(file, args, options, (err, stdout) => (err ? reject(err) : resolve(String(stdout))));
+  execFile(file, args, options, (err, stdout, stderr) => (err ? reject(Object.assign(err, { stderr: String(stderr ?? '') })) : resolve(String(stdout))));
 });
 const fileThere = path => { try { return statSync(path).isFile(); } catch { return false; } };
 
@@ -192,7 +232,10 @@ export function createVoice({
       await chmod(folder, 0o700);
       await copyFile(path, join(folder, 'note.m4a'));
       let out;
-      try { out = await run(sandboxExec, helperArgs({ profile, helper, work: folder, words }), options); } catch (err) { throw Object.assign(new Error('helper'), { reason: failReason(err) }); }
+      try { out = await run(sandboxExec, helperArgs({ profile, helper, work: folder, words }), options); } catch (err) {
+        const reason = failReason(err);
+        throw Object.assign(new Error('helper'), { reason, detail: reason === 'no model' ? modelWords(err?.stderr) : null });
+      }
       const got = parseHelperOutput(out);
       if (!got) throw Object.assign(new Error('output'), { reason: 'failed' });
       Object.assign(job, { state: 'done', text: got.text, seconds: got.seconds });
@@ -200,7 +243,7 @@ export function createVoice({
     } catch (err) {
       const reason = REASONS.includes(err?.reason) ? err.reason : 'failed';
       Object.assign(job, { state: 'failed', reason });
-      log(`voice: a note from ${job.device} could not be transcribed (${reason})`);
+      log(`voice: a note from ${job.device} could not be transcribed (${reason}${typeof err?.detail === 'string' ? `: ${err.detail}` : ''})`);
     } finally {
       if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
     }
@@ -244,8 +287,26 @@ export function createVoice({
     return job && job.deviceId === deviceId && job.state === 'done' ? { text: job.text, seconds: job.seconds, engine: ENGINE } : null;
   }
 
+  // The helper's `--check`, run as a note's run is (sandbox-exec, the profile, a new 0700
+  // work folder, the empty environment, the limit), so the start's log says what this
+  // service's own runs will see (lib/chat-voice.mjs checkLine). It reads Apple's state
+  // and changes nothing. parseCheck's answer, or null on any failure.
+  async function check() {
+    if (!available()) return null;
+    let folder = null;
+    try {
+      folder = await realpath(await mkdtemp(join(dir, 'jos-voice-')));
+      await chmod(folder, 0o700);
+      return parseCheck(await run(sandboxExec, sandboxArgs({ profile, work: folder, program: helper, args: ['--check', '--locale', LOCALE] }), options));
+    } catch {
+      return null;
+    } finally {
+      if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    }
+  }
+
   return {
-    available, enqueue, status, take,
+    available, enqueue, status, take, check,
     forget: id => jobs.delete(id),
     // Every job queued so far has finished (tests, and a clean stop).
     idle: () => chain,

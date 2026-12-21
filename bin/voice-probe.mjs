@@ -10,6 +10,12 @@
 //       throwaway `sleep` started outside, which must stay alive, pbpaste, a launchd
 //       job). One PASS or FAIL line each, and one INFO line for kill -0 on this
 //       process, which sends no signal and doesn't count.
+//   node bin/voice-probe.mjs --check
+//       The helper's --check twice: as this terminal runs it (bare, this shell's
+//       environment), then as the Control Room runs it (the profile, an empty
+//       environment). Different answers mean the sandbox or the environment is the
+//       difference; the same "ready" here while the service logs "no model" means the
+//       launch itself is (Jeff's first note, 2026-12-21).
 //   node bin/voice-probe.mjs <recording.m4a>
 //       Transcribes one file exactly as the Control Room does for a voice note
 //       (server/lib/chat-voice.mjs) and prints what the page would get.
@@ -23,11 +29,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from '../server/lib/child-process.mjs';
-import { createVoice, sandboxArgs, profileProbes, HELPER, PROFILE, SANDBOX_EXEC, PROBE_JOB } from '../server/lib/chat-voice.mjs';
+import { createVoice, sandboxArgs, profileProbes, parseCheck, checkLine, HELPER, PROFILE, SANDBOX_EXEC, PROBE_JOB, LOCALE } from '../server/lib/chat-voice.mjs';
 
 const args = process.argv.slice(2);
 if (args.length !== 1) {
-  console.error('usage: voice-probe.mjs --profile-check | <recording.m4a>');
+  console.error('usage: voice-probe.mjs --profile-check | --check | <recording.m4a>');
   process.exit(2);
 }
 
@@ -112,5 +118,16 @@ async function transcribe(file) {
   return st?.state === 'done';
 }
 
-const ok = args[0] === '--profile-check' ? await profileCheck() : await transcribe(args[0]);
+async function checkBoth() {
+  const bare = await run(HELPER, ['--check', '--locale', LOCALE]);
+  const terminal = bare.code === 0 ? parseCheck(bare.out) : null;
+  const served = await createVoice({ log: () => {} }).check();
+  const say = c => (c ? `ready ${c.ready}, status ${c.status}, files on the Mac ${c.onMac ?? 'not said'}, reserved ${c.reserved ?? 'not said'}` : 'no answer');
+  console.log(`this terminal:              ${say(terminal)}`);
+  console.log(`as the Control Room runs it: ${say(served)}`);
+  console.log(checkLine(served));
+  return served?.ready === true;
+}
+
+const ok = args[0] === '--profile-check' ? await profileCheck() : args[0] === '--check' ? await checkBoth() : await transcribe(args[0]);
 process.exit(ok ? 0 : 1);

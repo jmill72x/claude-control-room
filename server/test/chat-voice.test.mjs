@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   readVoiceConfig, createVoice, helperArgs, sandboxArgs, profileProbes, PROBE_JOB, parseHelperOutput, failReason, cleanText, clockOf,
+  modelWords, parseCheck, checkLine,
   DEFAULT_WORDS, REASON_WORDS, TRANSCRIBE_TIMEOUT_MS, SANDBOX_EXEC, LOCALE, WAITING_MAX
 } from '../lib/chat-voice.mjs';
 import { sniffType, sniffAudio, createChatStore, MAX_PAGE_TEXT } from '../lib/chat-store.mjs';
@@ -211,6 +212,63 @@ test('each failure is a fixed reason: timeout, no model, unreadable, too long, b
   assert.equal(missing.available(), false, 'a helper not built: not available');
 });
 
+// Jeff's first note (2026-12-21): his Terminal's --check said installed, the run here
+// logged only "no model". The helper's one fixed stderr line now says which state it saw.
+test('a no-model failure logs Apple\'s state from the helper\'s fixed line, and only that line', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'voice-model-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const src = join(dir, 'upload');
+  await writeFile(src, M4A);
+  const line = 'jos-transcribe: no model: status=supported onMac=true reserved=false reserveNow=refused';
+  assert.equal(modelWords(`${line}\n`), 'Apple says supported, the English files are on the Mac, not reserved for the helper, reserving them was refused');
+  assert.equal(modelWords('jos-transcribe: no model: status=unsupported onMac=false reserved=false reserveNow=no'), 'Apple says unsupported, the English files are not on the Mac, not reserved for the helper');
+  assert.equal(modelWords('jos-transcribe: no model: status=supported onMac=true reserved=true reserveNow=yes'), 'Apple says supported, the English files are on the Mac, reserved for the helper, it reserved them just now');
+  assert.equal(modelWords(`noise\n${line}`), modelWords(line), 'the last line is the one read');
+  for (const bad of [null, '', 'jos-transcribe: the speech model for en-US is not installed (supported)', `${line} /Users/x`, line.replace('supported', 'secret'), `${line}\nmore`]) {
+    assert.equal(modelWords(bad), null, String(bad));
+  }
+  const results = [
+    { err: Object.assign(new Error('x'), { code: 3, stderr: `${line}\n` }) },
+    { err: Object.assign(new Error('x'), { code: 3, stderr: 'jos-transcribe: hello Jarvis /Users/x\n' }) },
+    { err: Object.assign(new Error('x'), { code: 4, stderr: `${line}\n` }) }
+  ];
+  const { voice, lines } = voiceWith({ results, voice: { dir, waitingMax: 10 } });
+  ['a', 'b', 'c'].forEach(c => voice.enqueue({ id: c.repeat(32), path: src, deviceId: 'd1', device: 'phone' }));
+  await voice.idle();
+  assert.deepEqual(lines, [
+    'voice: a note from phone could not be transcribed (no model: Apple says supported, the English files are on the Mac, not reserved for the helper, reserving them was refused)',
+    'voice: a note from phone could not be transcribed (no model)',
+    'voice: a note from phone could not be transcribed (unreadable)'
+  ]);
+  assert.equal(voice.status('a'.repeat(32), 'd1').problem, REASON_WORDS['no model'], 'the page\'s words are unchanged');
+});
+
+test('the start\'s check runs --check exactly as a note runs, reads only Apple\'s state, and says it in one line', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'voice-check-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const answer = { locale: 'en-US', status: 'supported', ready: false, next: 'x', available: true, supportedLocale: true, installedLocale: true, reserved: false };
+  const { voice, fake } = voiceWith({ results: [{ out: JSON.stringify(answer) }, { out: 'nope' }, { err: Object.assign(new Error('x'), { code: 6 }) }], voice: { dir } });
+  assert.deepEqual(await voice.check(), { status: 'supported', ready: false, onMac: true, reserved: false });
+  const [call] = fake.calls;
+  assert.equal(call.file, SANDBOX_EXEC);
+  assert.deepEqual(call.args, sandboxArgs({ profile: '/opt/fake/jos-transcribe.sb', work: call.work, program: '/opt/fake/jos-transcribe', args: ['--check', '--locale', 'en-US'] }));
+  assert.deepEqual(call.options, { env: {}, timeout: TRANSCRIBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 256 * 1024 });
+  assert.ok(call.work.startsWith(join(await realpath(dir), 'jos-voice-')));
+  assert.equal(await voice.check(), null, 'not its JSON');
+  assert.equal(await voice.check(), null, 'a failed run');
+  assert.deepEqual(await readdir(dir), [], 'every work folder is gone');
+  const off = voiceWith({ voice: { dir, killed: () => true } });
+  assert.equal(await off.voice.check(), null);
+  assert.equal(off.fake.calls.length, 0, 'off: nothing runs');
+
+  assert.equal(parseCheck(JSON.stringify({ status: 'installed', ready: true })).onMac, null, 'an older helper without the flags');
+  for (const bad of ['', '[]', '{"status":"maybe","ready":true}', '{"status":"installed","ready":"yes"}']) assert.equal(parseCheck(bad), null, bad);
+  assert.equal(checkLine(null), 'voice: the helper\'s check under its sandbox gave no answer');
+  assert.equal(checkLine({ status: 'installed', ready: true, onMac: true, reserved: true }), 'voice: the speech model is ready for the helper (checked under its sandbox)');
+  assert.equal(checkLine({ status: 'supported', ready: false, onMac: true, reserved: false }), 'voice: the speech model is not ready for the helper under its sandbox (status supported, the English files are on the Mac, not reserved for the helper); a note will reserve them first');
+  assert.equal(checkLine({ status: 'unsupported', ready: false, onMac: null, reserved: null }), 'voice: the speech model is not ready for the helper under its sandbox (status unsupported)');
+});
+
 test('a job forgotten while it waits never runs; answers are pruned after two hours', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'voice-prune-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -386,6 +444,7 @@ test('server.mjs: voice notes only with chat.voice, the voice-off switch, handed
   assert.match(src, /const voiceOffPath = join\(stateDir, 'voice-off'\);/);
   assert.match(src, /const voice = voiceSettings\.on \? createVoice\(\{ words: voiceSettings\.words, killed: voiceOff,/);
   assert.match(src, /createChatRoutes\(\{[^}]*\bspeech, voice, healTaps, recover \}\);/);
+  assert.match(src, /if \(voice\?\.available\(\)\) voice\.check\(\)\.then\(c => console\.log\(checkLine\(c\)\), \(\) => \{\}\);/, 'the start logs the model as its own runs see it');
 });
 
 test('the sandbox profile denies the network, writes outside the work folder, home reads and other programs', async () => {
@@ -447,6 +506,10 @@ test('bin/voice-probe.mjs --profile-check: the real profile, a PASS or FAIL line
   assert.match(src, /if \(\(await run\('\/bin\/launchctl', \['list', PROBE_JOB\]\)\)\.code === 0\) \{\s*pass = false;\s*why = 'the job was made';\s*await run\('\/bin\/launchctl', \['remove', PROBE_JOB\]\);/);
   assert.match(src, /console\.log\(`\$\{pass \? 'PASS' : 'FAIL'\}  \$\{p\.name\}: \$\{why\}`\);/);
   assert.match(src, /process\.exit\(ok \? 0 : 1\);/);
+  // --check (12-21): the bare check beside the one the service runs (createVoice's check).
+  assert.match(src, /args\[0\] === '--check' \? await checkBoth\(\)/);
+  assert.match(src, /const bare = await run\(HELPER, \['--check', '--locale', LOCALE\]\);/);
+  assert.match(src, /const served = await createVoice\(\{ log: \(\) => \{\} \}\)\.check\(\);/);
 });
 
 test('the helper downloads only on --download, takes en-US only, and the build uses the Tools\' own swiftc', async () => {
@@ -454,7 +517,14 @@ test('the helper downloads only on --download, takes en-US only, and the build u
   assert.equal(swift.match(/downloadAndInstall\(\)/g).length, 1);
   assert.match(swift, /if mode == "download" \{[^]*?downloadAndInstall\(\)[^]*?exit\(0\)\n\}/);
   assert.match(swift, /let locales: Set<String> = \["en-US"\]/);
-  assert.match(swift, /guard status == \.installed else \{ fail\(3,/);
+  assert.match(swift, /guard status == \.installed else \{\n[^\n]*\n\s*fail\(3, "no model: status=\\\(statusWord\(status\)\) onMac=\\\(onMac\) reserved=\\\(reserved\) reserveNow=\\\(reservedNow\)"\)\n\}/);
+  // Jeff's first note (12-21): with the files on the Mac but not reserved for this app, a
+  // --file run reserves the locale (a reservation downloads nothing) and asks again; only
+  // from `supported`, and before the model's guard.
+  assert.match(swift, /if status == \.supported, await onTheMac\(\) \{\n\s*let got = \(try\? await AssetInventory\.reserve\(locale: locale\)\) \?\? false\n[^\n]*\n\s*status = await AssetInventory\.status\(forModules: \[transcriber\]\)\n\}/);
+  assert.ok(swift.indexOf('AssetInventory.reserve(locale: locale)) ?? false') < swift.indexOf('guard status == .installed'));
+  assert.equal(swift.match(/AssetInventory\.reserve\(/g).length, 2, 'only --download and that one');
+  assert.equal(swift.match(/assetInstallationRequest/g).length, 1, 'only --download asks for an install');
   // Ultron's M1: the container's format is read first, and only AAC-LC, 1-2 channels, ≤48 kHz pass.
   assert.match(swift, /AudioFileOpenURL\([^]*?kAudioFilePropertyDataFormat/);
   assert.match(swift, /return format\.mFormatID == kAudioFormatMPEG4AAC\s+&& \(1\.\.\.2\)\.contains\(format\.mChannelsPerFrame\)\s+&& format\.mSampleRate > 0 && format\.mSampleRate <= 48000/);

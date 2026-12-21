@@ -12,7 +12,8 @@
 //       Asks macOS to download and install the English speech model (Jeff's OK first).
 //
 // Exit codes: 0 done; 2 usage; 3 the model is not installed (nothing is downloaded on
-// a --file run); 4 the audio could not be read; 5 the audio is longer than the cap;
+// a --file run; when the files are on the Mac it reserves the locale for itself first,
+// and stderr's one line says Apple's state); 4 the audio could not be read; 5 the audio is longer than the cap;
 // 6 the engine failed. Nothing but the one JSON object is written to stdout, and
 // stderr never holds the words.
 import AudioToolbox
@@ -70,10 +71,19 @@ func statusWord(_ s: AssetInventory.Status) -> String {
 
 // Final results only: the note is a finished file, so nothing volatile is wanted.
 let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
-let status = await AssetInventory.status(forModules: [transcriber])
+var status = await AssetInventory.status(forModules: [transcriber])
+
+// Whether the English files are on this Mac (for any app), and whether this locale is
+// reserved for the app macOS takes this process to be. macOS keeps one list of
+// reserved locales per app (com.apple.speech.localspeechrecognition's
+// AssetInventoryAllocatedLocales/<app>), and `status` says `installed` only for an app
+// that holds a reservation; another app's reservation leaves it at `supported`.
+func onTheMac() async -> Bool { await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == localeId } }
+func reservedHere() async -> Bool { await AssetInventory.reservedLocales.contains { $0.identifier(.bcp47) == localeId } }
 
 if mode == "check" {
-    let installed = await SpeechTranscriber.installedLocales.contains { $0.identifier(.bcp47) == localeId }
+    let installed = await onTheMac()
+    let reserved = await reservedHere()
     let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) != nil
     // `ready` is the one answer that matters: a --file run goes ahead only when the
     // engine says this transcriber's assets are `installed`. `installedLocale` can be
@@ -81,7 +91,7 @@ if mode == "check" {
     // the Mac, but not installed for this transcriber, so --file would exit 3.
     let ready = status == .installed
     let next = ready ? "none" : status == .unsupported ? "unsupported on this Mac" : status == .downloading ? "wait, then --check again" : "--download (with Jeff's OK)"
-    emit(["locale": localeId, "status": statusWord(status), "ready": ready, "next": next, "available": SpeechTranscriber.isAvailable, "supportedLocale": supported, "installedLocale": installed])
+    emit(["locale": localeId, "status": statusWord(status), "ready": ready, "next": next, "available": SpeechTranscriber.isAvailable, "supportedLocale": supported, "installedLocale": installed, "reserved": reserved])
     exit(0)
 }
 if mode == "download" {
@@ -100,7 +110,23 @@ if mode == "download" {
 
 guard let file else { fail(2, "--file is required") }
 guard checkFormat(file) else { fail(4, "the audio is not AAC-LC, mono or stereo, at most 48 kHz") }
-guard status == .installed else { fail(3, "the speech model for \(localeId) is not installed (\(statusWord(status)))") }
+// The English files on the Mac but not reserved for this app (Jeff's first note,
+// 2026-12-21: `--check` in Terminal said installed, the Control Room's run said no
+// model): reserve the locale and ask again. A reservation downloads nothing; with the
+// files not on the Mac, `status` stays `supported` and this still exits 3.
+var reservedNow = "no"
+if status == .supported, await onTheMac() {
+    let got = (try? await AssetInventory.reserve(locale: locale)) ?? false
+    reservedNow = got ? "yes" : "refused"
+    status = await AssetInventory.status(forModules: [transcriber])
+}
+// One fixed line the Control Room logs (server/lib/chat-voice.mjs, modelLine): which of
+// Apple's states it was, whether the files are on the Mac, whether it is reserved for
+// this app, and what a reservation just now did. Never a path, never the words.
+guard status == .installed else {
+    let onMac = await onTheMac(), reserved = await reservedHere()
+    fail(3, "no model: status=\(statusWord(status)) onMac=\(onMac) reserved=\(reserved) reserveNow=\(reservedNow)")
+}
 
 // The container's own description of the audio, read before any decoder sees it
 // (Ultron's M1, 12-18): only AAC-LC (what Safari's recorder writes), at most two

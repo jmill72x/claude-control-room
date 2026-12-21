@@ -2474,7 +2474,17 @@ to a cloud speech service. NEXT §135 has the go-live steps and what is still un
   both paths, a SIGTERM to a throwaway `sleep` outside the sandbox that must survive,
   `pbpaste`, `launchctl submit`), with a PASS or FAIL line each. `kill -0` is printed as
   an INFO line only. The helper's `--check` prints `ready` (true only when the status is
-  `installed`) and `next`.
+  `installed`), `next` and `reserved`.
+- **Reservations (2026-12-21).** macOS answers `installed` only to an app that holds a
+  reservation for the locale; it keeps one list per app, under the helper's bundle id
+  `local.jarvisos.jos-transcribe`, in `com.apple.speech.localspeechrecognition`'s
+  preferences. So a `--file` run that finds the English files on the Mac but the status
+  at `supported` reserves the locale and asks again (a reservation downloads nothing).
+  Exit 3 writes one fixed stderr line (`status=`, `onMac=`, `reserved=`, `reserveNow=`),
+  and the log's "no model" line carries it in words. At each start, with voice notes on,
+  the server runs `--check` the way a note runs (the profile, an empty environment) and
+  logs whether the model is ready for the helper. `node bin/voice-probe.mjs --check`
+  prints that check beside the bare one in a terminal.
 - **The send** (`POST /api/chat/messages` with `attachmentIds: [id]` and `voice: {id}`): the
   id must be one of the message's own files, this device's, with its transcript done, and
   the text must not be empty. The server stores `meta.voice = {seconds, engine: "apple",

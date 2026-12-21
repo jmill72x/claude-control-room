@@ -77,7 +77,7 @@ import { createShortcutKeys, sweepAtStart } from './lib/shortcut-keys.mjs';
 import { createShortcutRoutes, createShortcutAdminRouter, readShortcutsConfig, SERVER_REQUEST_TIMEOUT_MS } from './lib/shortcut-routes.mjs';
 import { createHeicConverter, SIPS } from './lib/heic-convert.mjs';
 import { readSpeechConfig, clearSpeechCache, SAY } from './lib/chat-speech-config.mjs';
-import { readVoiceConfig, createVoice, HELPER } from './lib/chat-voice.mjs';
+import { readVoiceConfig, createVoice, checkLine, HELPER } from './lib/chat-voice.mjs';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { chmod } from 'node:fs/promises';
@@ -1177,6 +1177,9 @@ if (chatSettings.on && socketsReady) {
   const voiceOff = killSwitch(voiceOffPath, { name: 'voice-off' });
   const voice = voiceSettings.on ? createVoice({ words: voiceSettings.words, killed: voiceOff, log: line => console.log(oneLine(line)) }) : null;
   if (voice) console.log(`voice: notes are ${voice.available() ? 'on' : `on in config but can't run now (${voiceOff() ? 'the kill file voice-off is there' : `the helper is not built at ${HELPER}`})`}, ${voiceSettings.words.length} expected word${voiceSettings.words.length === 1 ? '' : 's'}`);
+  // The model as this service's own runs see it (Jeff's first note, 2026-12-21: his
+  // Terminal said installed, the run here said no model). Not awaited; it changes nothing.
+  if (voice?.available()) voice.check().then(c => console.log(checkLine(c)), () => {});
   chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
