@@ -454,6 +454,92 @@ test('a send that did not go is marked, for the closed card and the list; words 
   assert.deepEqual(unsentItems(undefined), []);
 });
 
+test('a send that did not go, and the question turns out to be answered: no longer "Not sent", what was lost still named', async () => {
+  const shown = await sha256Hex(questionText(plain()));
+  const theirs = (over = {}) => ({ id: 'm_other001', item: A, shown, at: NOW + 2000, choice: 'no', text: null, state: 'delivered', device: 'A tablet', again: false, ...over });
+  const run = async ({ err = new TypeError('Load failed'), draft = null, how = { choice: 'yes' }, answer = theirs(), later = null }) => {
+    const e = make({ items: [plain(), task()] });
+    await e.desk.load();
+    if (draft) e.desk.setDraft(A, draft, 'Order the shelf');
+    e.server.next = err;
+    await e.desk.send(answerFor(plain()), how);
+    await settle();
+    assert.deepEqual(unsentItems(e.desk.state), [A]);
+    if (later) e.desk.setDraft(A, later);
+    e.server.answers = [answer];
+    await e.desk.load();
+    return e;
+  };
+  // Every way it did not go, with or without something to try again.
+  for (const err of [new TypeError('Load failed'), refusal(500, {}), refusal(401, {}), refusal(400, {}), refusal(409, { stale: true, composedAt: NOW }), refusal(409, { changed: true })]) {
+    const e = await run({ err });
+    const v = e.view(plain());
+    assert.deepEqual([unsentItems(e.desk.state), v.mode, v.tap, v.lost, v.kept], [[], 'answered', 'No', 'Your Yes was not sent.', null], String(err.status));
+  }
+  // His words stay on the card; with no button there is none to name.
+  let e = await run({ draft: 'In oak.', how: {} });
+  let v = e.view(plain());
+  assert.deepEqual([v.lost, v.kept, e.desk.state.notes], [null, { text: 'In oak.', note: 'This was answered before these words were sent:' }, {}]);
+  v = (await run({ draft: 'In oak.' })).view(plain());
+  assert.deepEqual([v.lost, v.kept.text], ['Your Yes was not sent.', 'In oak.']);
+  // Another wording later does not bring it back.
+  e = await run({});
+  e.desk.setQuestions(questionsOf([reworded, task()]));
+  await settle();
+  assert.deepEqual(unsentItems(e.desk.state), []);
+  // That very send, which landed while the server's word on it was lost: nothing was lost.
+  e = await run({ draft: 'In oak. ', answer: theirs({ choice: 'yes', text: 'In oak.' }) });
+  assert.deepEqual([e.view(plain()).lost, e.view(plain()).kept, e.desk.state.notes, e.desk.state.titles], [null, null, {}, {}]);
+  e.desk.setQuestions(questionsOf([reworded, task()]));
+  await settle();
+  assert.equal(answerView(e.desk.state, answerFor(reworded), NOW).reworded, QUESTION_CHANGED, 'and no Yes is called lost later');
+  e = await run({ draft: 'In oak.', later: 'In oak, please.', answer: theirs({ choice: 'yes', text: 'In oak.' }) });
+  assert.equal(e.view(plain()).kept.text, 'In oak, please.', 'typed since');
+  for (const answer of [theirs({ choice: 'yes', text: 'In pine.' }), theirs({ choice: null, text: 'In oak.' })]) assert.equal((await run({ draft: 'In oak.', answer })).view(plain()).lost, 'Your Yes was not sent.');
+  // What the retry held is gone with it: Answer again starts a new message.
+  e = await run({});
+  e.desk.again(A);
+  e.pass(QUESTION_HOLD_MS);
+  await e.desk.send(answerFor(plain()), { choice: 'yes' });
+  assert.deepEqual(e.server.sent.map(b => b.clientId), ['c_1', 'c_2']);
+  // An answer to an older wording answers nothing: still not sent.
+  e = await run({ answer: theirs({ shown: 'e'.repeat(64) }) });
+  assert.deepEqual([unsentItems(e.desk.state), e.view(plain()).mode, e.view(plain()).note.action], [[A], 'ask', 'Try again']);
+  // Nor does the answer that an Answer again was to replace; another one does.
+  e = make({ items: [plain()], answers: [theirs()] });
+  await e.desk.load();
+  await settle();
+  e.desk.again(A);
+  e.pass(QUESTION_HOLD_MS);
+  e.server.next = new TypeError('Load failed');
+  await e.desk.send(answerFor(plain()), { choice: 'yes' });
+  await e.desk.load();
+  assert.deepEqual([unsentItems(e.desk.state), e.view(plain()).mode], [[A], 'ask']);
+  e.server.answers = [theirs({ id: 'm_other002', choice: 'yes', again: true })];
+  await e.desk.load();
+  assert.deepEqual([unsentItems(e.desk.state), e.view(plain()).mode, e.view(plain()).lost], [[], 'answered', null]);
+  // The read that brings the answer comes back before that send does.
+  e = make({ items: [plain()] });
+  await e.desk.load();
+  let land;
+  e.server.hold = new Promise(ok => { land = ok; });
+  e.server.next = new TypeError('Load failed');
+  const flying = e.desk.send(answerFor(plain()), { choice: 'yes' });
+  await settle();
+  e.server.answers = [theirs()];
+  await e.desk.load();
+  land();
+  await flying;
+  await settle();
+  assert.deepEqual([unsentItems(e.desk.state), e.view(plain()).lost], [[], 'Your Yes was not sent.']);
+  // A device that can't read answers draws no box: no card is kept in place for one.
+  e = await run({ answer: theirs({ item: B }) });
+  assert.deepEqual(unsentItems(e.desk.state), [A]);
+  e.server.listFail = refusal(403);
+  await e.desk.load();
+  assert.deepEqual(unsentItems(e.desk.state), []);
+});
+
 test('the question changes while a send is on its way: the send keeps its own question, and the card says what became of it', async () => {
   // The server took it before the change: it answered the earlier words, and he is told.
   const { desk, server, pass, t } = make({ items: [plain()] });
@@ -928,7 +1014,10 @@ test('the box is text only, a button sends its token and never its label, and th
   const waiting = read('Waiting.jsx');
   assert.match(waiting, /\{card\.answer && answers && <AnswerBox card=\{card\} answers=\{answers\} now=\{now\} onShowWords=\{\(\) => showWords\(question\)\} \/>\}/);
   assert.match(waiting, /const opened = open && !wasOpen\.current;\s*wasOpen\.current = open;\s*if \(!opened \|\| \(rewordedItem === null && rewordedKey === null\)\) return;\s*if \(rewordedItem !== null\) holdItem\(rewordedItem\);\s*if \(rewordedKey !== null\) holdKey\(rewordedKey\);/, 'opening a closed card shows its words; one drawn open again does not');
-  assert.match(waiting, /\{!open && answered\?\.unsent && <span className="o-wcard-sub o-wcard-answered">Not sent<\/span>\}/);
+  assert.match(waiting, /\{!open && \(answered\?\.unsent \|\| found\?\.unsent\) && <span className="o-wcard-sub o-wcard-answered">Not sent<\/span>\}/);
+  // Discard is on every note of a send that did not go, whether or not it can be tried again.
+  assert.match(box, /\{view\.unsent && <button type="button" className="o-btn o-answer-plain" disabled=\{view\.busy\} onClick=\{\(\) => answers\.discard\(item\)\}>Discard<\/button>\}/);
+  assert.match(read('Finding.jsx'), /\{view\.unsent && <button type="button" className="o-btn o-answer-plain" disabled=\{view\.busy\} onClick=\{\(\) => findings\.discard\(alertKey\)\}>Discard<\/button>\}/);
   assert.match(waiting, /waitingView\(cards, \{ filter: state\.filter, all: state\.all, unsent: unsentItems\(answers\?\.state\) \}\)/);
   assert.match(waiting, /\{answered\?\.mode === 'answered' && <span className="o-wcard-sub o-wcard-answered">\{answered\.line\}<\/span>\}/);
   assert.match(waiting, /<KeptAnswers kept=\{kept\} onDiscard=\{item => answers\.discard\(item\)\} \/>/);

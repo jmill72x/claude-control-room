@@ -3925,7 +3925,13 @@ lead gets says so, and so does the card.
   words on the same item, with its card open, is the same change. (`reworded` in `answers.js`;
   `hold(item)` is what clears it.)
 - **An answer that did not go is said on the closed card,** "Not sent", until it is sent or
-  discarded, and that card is always on the list, not behind "Show all".
+  discarded, and that card is always on the list, not behind "Show all". The open card has
+  Discard under every such note, also where there is nothing to try again (a refusal, or a tap
+  lost to a rewording, once the new words have been shown); it drops the typed words too. Both
+  end by themselves when the question turns out to have its answer: another device's, or this
+  very send, which landed while the server's word on it was lost. A tap that lost to another
+  answer is then named on the open card ("Your Yes was not sent."), and words that did not go
+  stay there. (`settleAnswered` in `answers.js`.)
 - **What the lead receives.** The message's `meta.about` makes the lead's copy
   (`lib/chat-late.mjs`, `leadText`) start with a line this server writes, then a blank line,
   then the owner's words if he typed any:
@@ -4188,6 +4194,13 @@ in `/api/dashboard`, and the page draws it as text with every character that sho
 marker (`⟦U+202E⟧`). Words typed, or a Go ahead not sent, for a failure that has since recovered stay
 above the list until discarded.
 
+A send that did not go is said on the closed card too, "Not sent", above its usual line, and the open
+card has Discard for it, with or without something to try again. A failure's card is never behind "Show
+all" or a picked place, so it needs no place of its own. The mark ends when it goes, when it is discarded,
+or when the card turns out to have it: a Go ahead or a Look again from another device, or that very send,
+which landed while the server's word on it was lost. Words typed with a Go ahead that lost to another one
+are kept: "Go ahead was already given, so these words were not sent." (`settle` in `findings.js`.)
+
 **What changed is shown before it can be answered,** as on an answer card. When something a tap would act
 on changes while the card is open, a framed line stands right above its buttons, and Go ahead, Go ahead
 if it still fits, Look again and Send are off until **Show what changed** is tapped. That tap brings the
@@ -4197,13 +4210,17 @@ Typed words stay. Opening a closed card needs no extra tap. The line says one of
 - "What Jarvis found changed. Read it again.": another reply, or other words in it. A tap that was held for
   a retry is dropped and named ("Your Go ahead was not sent.").
 - "Jarvis has answered. Read it first.": his first reply came while the card was open.
-- "This failure changed. Read it again.": another run or outage, "earlier" or "maybe" where it was not
-  before, another event, a run that can no longer be read, another exit code, or a reply that turns out to
-  answer several failures.
+- "This failure changed. Read it again.": the finding is now (or may be) about an earlier run or outage,
+  another event, a run that can no longer be read, another exit code, or a reply that turns out to answer
+  several failures.
 
 Compared with what he was last shown (`findingChange` in the page's `findings.js`), so small steps add up
 and a change that is taken back leaves nothing to read. Not a change: time passing, a time that moves by
-under a minute, or, once a finding is "maybe" about an earlier run, another line in the shared log.
+under a minute, or, once a finding is (or may be) about an earlier run, one more failure that ended alike
+(board 1e666903). A job that fails every minute would otherwise keep the buttons off for good. No tap on such a
+card acts on when the newest failure was: there is no plain Go ahead, Look again is sent for the failure the
+server reads as the newest at the tap, and Go ahead if it still fits has the lead look at that one first; the server
+refuses it when that one has another exit code.
 "Acknowledge" is not held: it answers nothing the card says, and opens a form first.
 
 **Look again** (board d6cc41df, 2026-12-22). A job that fails every few minutes would never keep a

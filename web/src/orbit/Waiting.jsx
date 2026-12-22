@@ -168,7 +168,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
         {card.sub && <span className="o-wcard-sub">{card.sub}</span>}
         {card.placeLine && card.place !== placed && <span className="o-wcard-sub o-wcard-place">{card.placeLine}</span>}
         {answered?.mode === 'answered' && <span className="o-wcard-sub o-wcard-answered">{answered.line}</span>}
-        {!open && answered?.unsent && <span className="o-wcard-sub o-wcard-answered">Not sent</span>}
+        {!open && (answered?.unsent || found?.unsent) && <span className="o-wcard-sub o-wcard-answered">Not sent</span>}
         {found && <span className="o-wcard-sub o-wcard-answered">{found.line}</span>}
       </button>
       {open && (

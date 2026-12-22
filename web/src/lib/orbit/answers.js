@@ -179,6 +179,11 @@ const offered = (card, choice) => (choice === 'yes' || choice === 'no' ? card.ye
 // What a tap that did not go is called: "Your Yes was not sent.", or null for no tap.
 export const lostTap = choice => (tapWord(choice) ? `Your ${tapWord(choice)} was not sent.` : null);
 
+// Whether `a`, an item's newest answer or null, is one to the question this page shows, whose
+// hash is `print` (undefined while it can't be made: the server's word stands then).
+const answersIt = (a, print) => a !== null && (print === undefined || a.shown === print);
+export const ANSWERED_BEFORE = 'This was answered before these words were sent:';
+
 // What a card draws: null for no box; `answered` with its line, the tap and his words; or
 // `ask` with the draft, the buttons and what the last send came back with. An answer counts
 // only for the question this page shows (its hash); one for an older wording does not.
@@ -193,7 +198,7 @@ export function answerView(state, card, now) {
   const draft = state.drafts[card.item] ?? '';
   const note = state.notes[card.item] ?? null;
   const hidden = state.hidden?.[card.item] ?? 0;
-  const answered = a !== null && (print === undefined || a.shown === print);
+  const answered = answersIt(a, print);
   const replacing = answered && a.id !== null && state.again?.[card.item] === a.id;
   if (answered && !replacing) {
     return {
@@ -202,7 +207,7 @@ export function answerView(state, card, now) {
       // A tap made here that did not go, because another answer was there first.
       lost: note?.kind === 'answered' ? note.tap ?? null : null,
       // Words typed here that did not go, because another device answered first.
-      kept: draft.trim() !== '' ? { text: draft, note: note?.kind === 'answered' ? note.text : 'This was answered before these words were sent:' } : null
+      kept: draft.trim() !== '' ? { text: draft, note: note?.kind === 'answered' ? note.text : ANSWERED_BEFORE } : null
     };
   }
   const busy = state.busy[card.item] === true;
@@ -220,7 +225,8 @@ export function answerView(state, card, now) {
 }
 
 // The items whose last send did not go: their cards never wait behind "Show all" (waitingView).
-export const unsentItems = state => Object.keys(state?.notes ?? {}).filter(item => state.notes[item].unsent === true);
+// None where no card draws a box to say so in.
+export const unsentItems = state => (state?.can !== true ? [] : Object.keys(state.notes).filter(item => state.notes[item].unsent === true));
 
 // Words typed for a card that is no longer on the list (its item was finished, removed or
 // asks nothing now): shown above the list until he discards them, so nothing typed is lost.
@@ -259,8 +265,8 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
   const holds = new Map();     // item -> the number of its newest hold, while its buttons wait
   let holdCount = 0;
   const set = patch => { state = { ...state, ...patch }; onState(state); };
-  // `unsent`: something he sent did not go, not only words he had typed.
-  const changedNote = (choice, unsent = true) => ({ kind: 'changed', text: lostTap(choice) ? `${QUESTION_CHANGED} ${lostTap(choice)}` : QUESTION_CHANGED, unsent });
+  // `unsent`: something he sent did not go, not only words he had typed. `tap` names a button's.
+  const changedNote = (choice, unsent = true) => ({ kind: 'changed', text: lostTap(choice) ? `${QUESTION_CHANGED} ${lostTap(choice)}` : QUESTION_CHANGED, unsent, tap: lostTap(choice) });
 
   // The wait before an item's buttons take a tap, started (or started again) now; the
   // caller puts the item in `held`, and the timer of its newest wait takes it out. Told by a
@@ -298,6 +304,26 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
     return true;
   }
 
+  // A send that did not go, on a card whose question has its answer now: another device's, or
+  // that very send, which landed while the server's word on it was lost. Nothing waits to be
+  // sent then, so the "Not sent" goes, with the card's kept place and what a retry held. A tap
+  // that lost to another answer is still named on the open card, and his words stay there,
+  // unless they are the answer. Not while Answer again is open on it: that send is still his.
+  function settleAnswered() {
+    for (const item of unsentItems(state)) {
+      const a = state.answers[item] ?? null;
+      if (!answersIt(a, state.prints[questions[item]]) || (a.id !== null && state.again[item] === a.id)) continue;
+      const had = pending.get(item) ?? null;
+      const tap = state.notes[item].tap;
+      const went = had !== null && had.choice === a.choice && had.text.trim() === (a.text ?? '').trim();
+      pending.delete(item);
+      set({
+        notes: went || tap === null ? without(state.notes, item) : { ...state.notes, [item]: { kind: 'answered', tap, text: ANSWERED_BEFORE } },
+        ...(went && state.drafts[item] === had.text ? { drafts: without(state.drafts, item), titles: without(state.titles, item) } : {})
+      });
+    }
+  }
+
   // The hash of each answered item's question as this page shows it, so the card knows
   // whether the answer is to what it shows.
   async function wanted() {
@@ -306,6 +332,7 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
       if (typeof q !== 'string' || q in state.prints) continue;
       try { const p = await hash(q); set({ prints: { ...state.prints, [q]: p } }); } catch { /* no secure context: the server's word stands */ }
     }
+    settleAnswered();
   }
 
   // One read at a time. A read that began before a send went through may not hold that
@@ -445,18 +472,19 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
         set({ again: without(state.again, item) });
         load();
       } else if (isStaleRefusal(err)) {
-        note = { kind: 'stale', text: `Written ${writtenAt(p.at, clock())}, not sent.`, action: 'Send now', unsent: true };
+        note = { kind: 'stale', text: `Written ${writtenAt(p.at, clock())}, not sent.`, action: 'Send now', unsent: true, tap: lostTap(p.choice) };
       } else if (err?.status === 401) {
         pending.delete(item);
-        note = { kind: 'failed', text: 'Not sent: this device is not paired any more.', unsent: true };
+        note = { kind: 'failed', text: 'Not sent: this device is not paired any more.', unsent: true, tap: lostTap(p.choice) };
       } else if (Number.isInteger(err?.status) && err.status >= 400 && err.status < 500) {
         pending.delete(item);
-        note = { kind: 'failed', text: `Not sent: ${err.message}.`, unsent: true };
+        note = { kind: 'failed', text: `Not sent: ${err.message}.`, unsent: true, tap: lostTap(p.choice) };
       } else {
-        note = { kind: 'failed', text: 'Not sent: the server did not answer.', action: 'Try again', unsent: true };
+        note = { kind: 'failed', text: 'Not sent: the server did not answer.', action: 'Try again', unsent: true, tap: lostTap(p.choice) };
       }
     }
     set({ busy: without(state.busy, item), notes: { ...state.notes, [item]: note } });
+    wanted(); // a read may have brought the answer while this was on its way
   }
 
   return { load, send, setDraft, discard, setQuestions, hold, again, keepAnswer, get state() { return state; } };

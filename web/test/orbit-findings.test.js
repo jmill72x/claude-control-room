@@ -442,7 +442,6 @@ test('what a tap would act on has changed: said, and off until shown; the clock 
     ['the job ran again', told({ reply: reply() }), earlier({ reply: reply() }), CHANGED_WORDS.run],
     ['it may have', told({ reply: reply() }), earlier({ maybe: true, reply: reply() }), CHANGED_WORDS.run],
     ['maybe, then for sure', late({ maybe: true }), late(), CHANGED_WORDS.run],
-    ['a newer failure than the newer one', late(), late({ since: SINCE + 5 * MIN }), CHANGED_WORDS.run],
     ['the newest one ended otherwise', late(), late({ check: 'code' }), CHANGED_WORDS.run],
     ['and alike again', late({ check: 'code' }), late(), CHANGED_WORDS.run],
     ['which run can\'t be read', told({ reply: reply() }), told({ unread: true, reply: reply() }), CHANGED_WORDS.run],
@@ -473,6 +472,9 @@ test('what a tap would act on has changed: said, and off until shown; the clock 
     ['a rounded time', told({ reply: reply() }), told({ since: SINCE + 36e3, reply: reply() })],
     ['his Go ahead, given elsewhere', told({ reply: reply() }), told({ reply: reply(), go: { at: NOW, text: null, state: 'delivered' } })],
     ['only the shared log moved again', late({ maybe: true }), late({ maybe: true, since: SINCE + 20 * MIN })],
+    ['a newer failure than the newer one', late(), late({ since: SINCE + 5 * MIN })],
+    ['the same, on his first reply', earlier({ reply: reply() }), earlier({ since: SINCE + 5 * MIN, reply: reply() })],
+    ['the same, and when is not known now', late(), late({ since: null })],
     ['a day passed', late(), late({ check: 'old' })],
     ['the exact time he was told', told({ exact: false, reply: reply() }), told({ exact: true, at: NOW - 5 * MIN, reply: reply() })],
     ['he was told, and has not answered', { key: KEY, since: SINCE, state: 'soon' }, told()],
@@ -504,7 +506,7 @@ test('what a tap would act on has changed: said, and off until shown; the clock 
   f.server.next = new Error('offline');
   await f.desk.send(KEY, { kind: 'check' });
   assert.equal(f.server.sent.length, 1);
-  f.server.findings = [late({ since: SINCE + 5 * MIN })];
+  f.server.findings = [late({ failedAt: SINCE - 90 * MIN })];
   await f.desk.load();
   assert.equal(f.desk.state.notes[KEY].text, `${FINDING_CHANGED} Your Go ahead was not sent.`);
   f.reread();
@@ -518,7 +520,7 @@ test('what a tap would act on has changed: said, and off until shown; the clock 
   g.server.next = new Error('offline');
   const flying = g.desk.send(KEY, { kind: 'check' });
   await settle();
-  g.server.findings = [late({ since: SINCE + 5 * MIN })];
+  g.server.findings = [late({ failedAt: SINCE - 90 * MIN })];
   await g.desk.load();
   g.server.hold = null; land();
   await flying;
@@ -527,6 +529,154 @@ test('what a tap would act on has changed: said, and off until shown; the clock 
   await g.desk.send(KEY, { confirmed: true });
   assert.deepEqual([g.server.sent.length, g.desk.state.notes[KEY].text], [1, `${FINDING_CHANGED} Your Go ahead was not sent.`]);
   assert.equal(findingChange(null, null), null);
+});
+
+test('a job that fails every minute or so: the card asks for one look when it turns earlier, and no more', async () => {
+  const e = make({ findings: [told({ failedAt: SINCE, looks: true, look: null, reply: reply() })] });
+  await e.desk.load();
+  const again = n => earlier({ failedAt: SINCE, since: SINCE + n * 90e3, look: null, reply: reply() });
+  e.server.findings = [again(1)];
+  await e.desk.load();
+  assert.equal(e.view({ ...alert, since: SINCE + 90e3 }).reworded, CHANGED_WORDS.run);
+  e.reread();
+  for (let n = 2; n < 12; n++) {
+    e.t.now += 90e3;
+    e.server.findings = [again(n)];
+    await e.desk.load();
+    const v = e.view({ ...alert, since: SINCE + n * 90e3 });
+    assert.deepEqual([v.reworded, v.hold, v.offer, v.again], [null, false, false, true], String(n));
+  }
+  // A Look again that did not go is still his to send; it names no failure of the page's.
+  e.server.next = new Error('offline');
+  await e.desk.send(KEY, { kind: 'look' });
+  e.server.findings = [again(12)];
+  await e.desk.load();
+  await e.desk.send(KEY, { confirmed: true });
+  assert.deepEqual(e.server.sent.map(b => [b.clientId, Object.keys(b.finding).sort().join()]), [['c_1', 'again,key,shown'], ['c_1', 'again,key,shown']]);
+  // Another exit code on the newest one is a change all the same: it decides what he can tap.
+  const f = make({ findings: [earlier({ asked: 'm_look00001', check: 'ok', reply: reply() })] });
+  await f.desk.load();
+  f.server.findings = [earlier({ asked: 'm_look00001', check: 'code', since: SINCE + 90e3, reply: reply() })];
+  await f.desk.load();
+  assert.equal(f.desk.state.reworded[KEY], 'run');
+});
+
+test('a send that did not go is marked for the closed card until it goes or is discarded; what is settled is not', async () => {
+  const wait = earlier({ asked: 'm_look00001', check: 'ok', look: { at: NOW - 60 * MIN, state: 'delivered', answered: true, next: NOW - MIN }, reply: reply() });
+  for (const kind of ['go', 'words', 'look', 'check']) for (const err of [new Error('offline'), refusal(500), refusal(401), refusal(400, { error: 'no' }), refusal(409, { stale: true, composedAt: NOW }), refusal(409, { changed: true }), refusal(409, { over: true })]) {
+    const e = make({ findings: [kind === 'look' || kind === 'check' ? wait : told({ reply: reply() })] });
+    await e.desk.load();
+    assert.equal(e.view().unsent, false);
+    if (kind === 'words') e.desk.setDraft(KEY, 'Why?');
+    assert.equal(e.view().unsent, false, 'typed is not sent');
+    e.server.next = err;
+    await e.desk.send(KEY, { kind });
+    await settle();
+    const name = `${kind} ${err.status} ${Object.keys(err.body ?? {})}`;
+    assert.deepEqual([e.server.sent.length, e.view().unsent], [1, true], name);
+    await e.desk.load();
+    assert.equal(e.view().unsent, true, name);
+    if (kind === 'words') assert.equal(e.view().draft, 'Why?', name);
+    e.desk.discard(KEY);
+    assert.deepEqual([e.view().unsent, e.view().note, e.view().draft], [false, null, ''], name);
+  }
+  // The change is said above the buttons then, and the closed card says Not sent all the same.
+  const e = make();
+  await e.desk.load();
+  e.server.next = new Error('offline');
+  await e.desk.send(KEY, { kind: 'go' });
+  e.server.findings = [earlier({ reply: reply() })];
+  await e.desk.load();
+  assert.deepEqual([e.view().note, e.view().unsent], [null, true]);
+  // One the server does not show as told keeps it too.
+  e.server.findings = [{ key: KEY, since: SINCE, state: 'waiting' }];
+  await e.desk.load();
+  assert.deepEqual([e.view().told, e.view().unsent], [false, true]);
+  // It goes at last.
+  const f = make();
+  await f.desk.load();
+  f.server.next = new Error('offline');
+  await f.desk.send(KEY, { kind: 'go' });
+  await f.desk.send(KEY, { confirmed: true });
+  assert.equal(f.view().unsent, false);
+  // Settled: asked or given already. Words typed with that Go ahead did not go.
+  for (const [kind, body, draft, want] of [['look', { asked: true }, '', false], ['go', { answered: true }, '', false], ['go', { answered: true }, 'And tell me.', true]]) {
+    const g = make({ findings: [kind === 'look' ? wait : told({ reply: reply() })] });
+    await g.desk.load();
+    if (draft) g.desk.setDraft(KEY, draft);
+    g.server.next = refusal(409, body);
+    await g.desk.send(KEY, { kind });
+    await settle();
+    assert.deepEqual([g.server.sent.length, g.view().unsent, g.view().draft], [1, want, draft], `${kind} ${draft}`);
+  }
+});
+
+test('it turns out to be there after all, from this send or another device: no longer "Not sent"', async () => {
+  const old = { at: NOW - 60 * MIN, state: 'delivered', answered: true, next: NOW - MIN };
+  const wait = (over = {}) => earlier({ asked: 'm_look00001', check: 'ok', look: old, reply: reply(), ...over });
+  const mine = (text, at = NOW + 2000) => ({ at, text, state: 'delivered' });
+  const run = async ({ from, kind, draft = '', to, err = new Error('offline'), later = null }) => {
+    const e = make({ findings: [from] });
+    await e.desk.load();
+    if (draft) e.desk.setDraft(KEY, draft, 'Nightly backup failed');
+    e.server.next = err;
+    await e.desk.send(KEY, { kind });
+    if (later !== null) e.desk.setDraft(KEY, later);
+    e.server.findings = [to];
+    await e.desk.load();
+    const got = [e.view().unsent, e.view().note?.text ?? null, e.view().draft];
+    if (to.reply && !got[0]) {
+      await e.desk.send(KEY, { confirmed: true });
+      assert.equal(e.server.sent.length, 1, 'a retry has nothing to send');
+    }
+    return got;
+  };
+  const said = 'Go ahead was already given, so these words were not sent.';
+  const first = told({ reply: reply() });
+  // This very one landed, its answer lost: his words went with it.
+  assert.deepEqual(await run({ from: first, kind: 'go', to: told({ reply: reply(), go: mine(null) }) }), [false, null, '']);
+  assert.deepEqual(await run({ from: first, kind: 'go', draft: 'Do it. ', to: told({ reply: reply(), go: mine('Do it. ') }) }), [false, null, '']);
+  assert.deepEqual(await run({ from: first, kind: 'go', draft: '  ', to: told({ reply: reply(), go: mine(null) }) }), [false, null, '']);
+  assert.deepEqual(await run({ from: first, kind: 'words', draft: 'Why?', to: told({ reply: reply(), said: mine('Why?') }) }), [false, null, '']);
+  assert.deepEqual(await run({ from: first, kind: 'words', draft: 'Why?', later: 'Why? And when?', to: told({ reply: reply(), said: mine('Why?') }) }), [false, null, 'Why? And when?'], 'typed since');
+  assert.deepEqual(await run({ from: wait(), kind: 'look', draft: 'Mine.', to: wait({ look: { at: NOW + 2000, state: 'delivered', answered: false, next: NOW + 60 * MIN } }) }), [false, null, 'Mine.']);
+  assert.deepEqual(await run({ from: wait(), kind: 'check', to: wait({ go: mine(null) }) }), [false, null, '']);
+  // The finding turned earlier in the same read: a Go ahead that did go is not said to be lost.
+  assert.deepEqual(await run({ from: first, kind: 'go', to: earlier({ reply: reply(), go: mine(null) }) }), [false, null, '']);
+  // Another device's, also after a refusal that holds nothing to try again.
+  assert.deepEqual(await run({ from: first, kind: 'go', err: refusal(400, { error: 'no' }), to: told({ reply: reply(), go: mine('From the tablet.') }) }), [false, null, '']);
+  assert.deepEqual(await run({ from: first, kind: 'go', draft: 'Do it.', to: told({ reply: reply(), go: mine('From the tablet.') }) }), [true, said, 'Do it.'], 'his words did not go');
+  assert.deepEqual(await run({ from: first, kind: 'go', draft: 'Do it.', err: refusal(400, { error: 'no' }), to: told({ reply: reply(), go: mine('Do it.') }) }), [true, said, 'Do it.'], 'refused, so not his');
+  // Not there: other words, the same ones from before, a Look again he knew of, another button's.
+  const kept = async o => (await run({ ...o, err: refusal(400, { error: 'no' }) }))[0];
+  assert.equal(await kept({ from: first, kind: 'words', draft: 'Why?', to: told({ reply: reply(), said: mine('Other.') }) }), true);
+  assert.deepEqual(await run({ from: first, kind: 'words', draft: 'Why?', err: refusal(400, { error: 'no' }), to: told({ reply: reply(), go: mine(null) }) }), [true, 'Not sent: no.', 'Why?']);
+  assert.equal(await kept({ from: wait(), kind: 'words', draft: 'Why?', to: wait({ look: { ...old, at: NOW + 2000 } }) }), true);
+  assert.equal(await kept({ from: wait(), kind: 'look', to: wait() }), true);
+  assert.equal(await kept({ from: wait(), kind: 'look', to: wait({ look: null }) }), true);
+  for (const [was, now] of [[mine('Why?', NOW - MIN), mine('Why?', NOW - MIN)], [null, mine('Other.')]]) {
+    const e = make({ findings: [told({ reply: reply(), said: was })] });
+    await e.desk.load();
+    e.desk.setDraft(KEY, 'Why?');
+    e.server.next = new Error('offline');
+    await e.desk.send(KEY);
+    e.server.findings = [told({ reply: reply(), said: now })];
+    await e.desk.load();
+    assert.deepEqual([e.view().unsent, e.view().note.action, e.view().draft], [true, 'Try again', 'Why?']);
+  }
+  // The read that brings it comes back before that send does.
+  const e = make();
+  await e.desk.load();
+  let land;
+  e.server.hold = new Promise(ok => { land = ok; });
+  e.server.next = new Error('offline');
+  const flying = e.desk.send(KEY, { kind: 'go' });
+  await settle();
+  e.server.findings = [told({ reply: reply(), go: mine(null) })];
+  await e.desk.load();
+  land();
+  await flying;
+  assert.deepEqual([e.view().unsent, e.view().note, e.view().went !== null], [false, null, true]);
 });
 
 test('its start was known when he was told and is not now: no Go ahead until it is', async () => {
@@ -668,7 +818,7 @@ test('a Look again that did not go: too soon, changed, no answer and over are sa
   let e = await open();
   e.server.next = refusal(409, { asked: true, error: 'x' });
   await e.desk.send(KEY, { kind: 'look' });
-  assert.deepEqual(e.view(newer).note, { text: 'Jarvis was asked to look again a moment ago, so nothing was sent.', settled: true });
+  assert.deepEqual(e.view(newer).note, { text: 'Jarvis was asked to look again a moment ago, so nothing was sent.' });
   e = await open();
   e.server.next = refusal(409, { changed: true, error: 'x' });
   await e.desk.send(KEY, { kind: 'look' });

@@ -62,7 +62,7 @@ export function Finding({ view, alertKey, title, findings, top, onShowWords }) {
         <div className="o-answer-kept" role="alert">
           <span className="o-answer-note o-answer-note-bad">{view.note.text}</span>
           {view.note.action && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => findings.send(alertKey, { confirmed: true, title })}>{view.note.action}</button>}
-          {view.note.action && <button type="button" className="o-btn o-answer-plain" disabled={view.busy} onClick={() => findings.discard(alertKey)}>Discard</button>}
+          {view.unsent && <button type="button" className="o-btn o-answer-plain" disabled={view.busy} onClick={() => findings.discard(alertKey)}>Discard</button>}
         </div>
       )}
       {view.offer && !view.note && <p className="o-answer-note">Go ahead covers only what he would do, above, and sends at once with anything you typed. {STILL_ASKS}</p>}

@@ -112,6 +112,17 @@ test('nor an alert, a session waiting, a second approval wait, a heal card or a 
   assert.equal(waitingView(heals).shown.filter(c => c.group === 'posts').length, 10, 'and none of them waits behind Show all');
 });
 
+test('a failure\'s card has the place a question gets once its answer did not go, whatever became of its own send', () => {
+  const p0s = Array.from({ length: 12 }, (_, i) => item(`p${i}`, 'mini', { priority: 'P0' }));
+  const cards = cardsOf([...p0s, item('q', 'pi')], { alerts: [{ key: 'cron:launchd:com.example.backup', kind: 'cron', severity: 'red', text: 'Nightly backup failed', since: NOW - 60e3 }] });
+  const all = waitingView(cards, { all: true }).shown;
+  const failure = all.find(c => c.alert), rest = waitingView(cards).shown;
+  assert.ok(all.indexOf(failure) >= WAIT_SHOWN);
+  assert.ok(rest.includes(failure), 'after the first nine, and never behind Show all');
+  assert.deepEqual([ids(rest).includes('q'), ids(waitingView(cards, { unsent: ['q'] }).shown).includes('q')], [false, true]);
+  assert.ok(at(cards, 'mini').elsewhere.includes(failure), 'nor behind a picked place');
+});
+
 test('approvals first, then the P0s, then the usual order: no number of alerts puts one down the page', () => {
   const many = Array.from({ length: 30 }, (_, i) => ({ ...alert, key: `service:launchd:S${i}` }));
   const ok = since => ({ who: 'Juniper Vale', run: null, tool: 'Bash', since, cardSince: since, row: null, chat: true });

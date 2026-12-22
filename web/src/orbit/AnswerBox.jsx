@@ -92,7 +92,7 @@ export function AnswerBox({ card, answers, now, onShowWords = null }) {
         <div className="o-answer-kept" role="alert">
           <span className="o-answer-note o-answer-note-bad">{note.text}</span>
           {note.action && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => answers.send(card.answer, { confirmed: true })}>{note.action}</button>}
-          {note.action && <button type="button" className="o-btn o-answer-plain" disabled={view.busy} onClick={() => answers.discard(item)}>Discard</button>}
+          {view.unsent && <button type="button" className="o-btn o-answer-plain" disabled={view.busy} onClick={() => answers.discard(item)}>Discard</button>}
         </div>
       )}
       {!note && (view.yesNo || view.choices.length > 0) && <p className="o-answer-note">A button sends at once, with anything you typed. Jarvis gets it as a chat message. {STILL_ASKS}</p>}

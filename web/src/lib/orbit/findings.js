@@ -52,9 +52,12 @@ const wasTold = f => f.state === 'told' || (f.state === 'earlier' && f.event !==
 // What is different, for a tap on `f`, from the finding `was` he was shown: 'reply' (another one,
 // or other words), 'first' (there was none), 'run' (which failure it is about, how sure that is,
 // how many it answered, or whether the newest one ended alike), or null. Not how long ago
-// anything was, a time that moved by less than a run's (a job's is rounded), or, while only a
-// shared log says there may be a newer one, that log's time. Nothing he could tap acts on a
-// first finding with no reply, or on one he was not told of.
+// anything was, or a time that moved by less than a run's (a job's is rounded). Nor, once the
+// card says that the finding is about an earlier failure, when the newest one was: a job that
+// fails every minute would keep its buttons off for good, and no tap there acts on that time
+// (board 1e666903). There is no plain Go ahead, Look again is sent for the failure the server
+// reads as the newest at the tap, and Go ahead if it still fits has him look at that one first.
+// Nothing he could tap acts on a first finding with no reply, or on one he was not told of.
 const endedAlike = f => (f.check === 'old' ? 'ok' : f.check);
 export function findingChange(was, f) {
   if (!f || !wasTold(f)) return null;
@@ -62,7 +65,7 @@ export function findingChange(was, f) {
   if (was.reply && f.reply && (was.reply.id !== f.reply.id || was.reply.text !== f.reply.text)) return 'reply';
   if (!was.reply && f.reply) return 'first';
   const same = was.event === f.event && was.state === f.state && was.maybe === f.maybe && was.asked === f.asked && was.others === f.others && was.unread === f.unread
-    && (was.reply === null) === (f.reply === null) && endedAlike(was) === endedAlike(f) && sameFailure(was.failedAt, f.failedAt) && (f.maybe || sameFailure(was.since, f.since));
+    && (was.reply === null) === (f.reply === null) && endedAlike(was) === endedAlike(f) && sameFailure(was.failedAt, f.failedAt) && (f.state === 'earlier' || sameFailure(was.since, f.since));
   return same ? null : 'run';
 }
 
@@ -244,7 +247,8 @@ function lookLine(f, now, online) {
 // of an earlier failure, and which; it takes words and no Go ahead, and stays on the card when
 // the job fails once more before the next read, since it is no less about an earlier one. Such
 // a card offers Look again (`again`; `asking` is the one that waits, `nextLook` says when the
-// next can go), and a reply to one that a newer failure overtook offers `check`.
+// next can go), and a reply to one that a newer failure overtook offers `check`. `unsent`: his
+// last send from this card did not go, which the closed card says too.
 export function findingView(state, alert, now) {
   const f = state?.can === true && alert ? state.findings[alert.key] ?? null : null;
   if (!f) return null;
@@ -252,9 +256,11 @@ export function findingView(state, alert, now) {
   if (!sameFailure(f.since, alert.since) && !(old && Number.isFinite(alert.since))) return null;
   const online = state.online;
   const draft = state.drafts[f.key] ?? '';
-  const note = state.notes[f.key] ?? null;
+  const said = state.notes[f.key] ?? null;
+  const unsent = said?.unsent === true;
+  const note = said && { text: said.text, ...(said.action ? { action: said.action } : {}) };
   const stale = state.failed === true;
-  if (!wasTold(f)) return { told: false, stale, box: false, offer: false, draft, note, chat: f.state !== 'waiting' && f.state !== 'soon', ...notTold(f, now, online) };
+  if (!wasTold(f)) return { told: false, stale, box: false, offer: false, draft, note, unsent, chat: f.state !== 'waiting' && f.state !== 'soon', ...notTold(f, now, online) };
   const before = old ? earlierWords(f, alert.since, now) : null;
   const told = before?.told ?? `${f.asked ? 'Asked Jarvis to look again' : 'Told Jarvis'} ${f.exact ? '' : 'after '}${writtenAt(f.at, now)}`;
   const asking = old ? lookLine(f, now, online) : null;
@@ -280,8 +286,8 @@ export function findingView(state, alert, now) {
     said: f.said ? sentLine('You wrote', f.said, now, online) : null, saidWords: f.said?.text ?? null,
     offer: lines !== null && f.go === null && !old && ended === null, box: true, draft, busy, hold, canSend: !busy && !hold && draft.trim() !== '',
     // Said right above the buttons, once, with a tap that was lost to the change named.
-    reworded: changed === null ? null : note?.changed === true ? note.text : CHANGED_WORDS[changed],
-    note: changed !== null && note?.changed === true ? null : note
+    reworded: changed === null ? null : said?.changed === true ? said.text : CHANGED_WORDS[changed],
+    note: changed !== null && said?.changed === true ? null : note, unsent
   };
 }
 
@@ -320,7 +326,33 @@ export function createFindingsDesk({ api, hash = sha256Hex, clock = () => Date.n
   let holdCount = 0;
   const set = patch => { state = { ...state, ...patch }; onState(state); };
   const lost = kind => `Your ${kind === 'words' ? 'words were' : kind === 'look' ? 'Look again was' : 'Go ahead was'} not sent.`;
-  const changedNote = kind => ({ text: `${FINDING_CHANGED} ${lost(kind)}`, changed: true });
+  // What a send `p` that did not go leaves on its card: which button it was, and the newest Look
+  // again the card knew then, for settle() to tell when nothing waits to be sent any more.
+  const unsentNote = (p, text, more = {}) => ({ text, ...more, unsent: true, kind: p.kind, look: p.finding.look?.at ?? null });
+  const changedNote = p => unsentNote(p, `${FINDING_CHANGED} ${lost(p.kind)}`, { changed: true });
+  const ALREADY = 'Go ahead was already given, so these words were not sent.';
+
+  // A send that did not go, on a card that has it now: a Go ahead or a Look again from another
+  // device, or that very send, which landed while the server's word on it was lost. The "Not
+  // sent" goes then, with what a retry held. Words typed with a Go ahead that lost to another
+  // one still did not go, and the card says so. `f` is the finding as it was just read.
+  function settle(key, f) {
+    const n = state.notes[key];
+    if (!n) return;
+    const p = pending.get(key) ?? null;
+    const draft = state.drafts[key] ?? '';
+    const same = sent => p?.text.trim() === (sent.text ?? '').trim();
+    const go = (n.kind === 'go' || n.kind === 'check') && f.go !== null;
+    const look = n.kind === 'look' && f.look !== null && f.look.at !== n.look;
+    const words = n.kind === 'words' && f.said !== null && f.said.at !== p?.finding.said?.at && same(f.said);
+    if (!go && !look && !words) return;
+    const went = words || (go && same(f.go));
+    pending.delete(key);
+    set({
+      notes: go && !went && draft.trim() !== '' ? { ...state.notes, [key]: { text: ALREADY, settled: true, unsent: true } } : without(state.notes, key),
+      ...(went && draft === p.text ? { drafts: without(state.drafts, key), titles: without(state.titles, key) } : {})
+    });
+  }
 
   // By a number and not by the time, as on the answer cards (answers.js, startHold).
   function startHold(key) {
@@ -351,6 +383,7 @@ export function createFindingsDesk({ api, hash = sha256Hex, clock = () => Date.n
         for (const raw of Array.isArray(body?.findings) ? body.findings : []) { const f = cleanFinding(raw); if (f) findings[f.key] = f; }
         const was = state.findings;
         const known = state.can === true;
+        for (const [key, f] of Object.entries(findings)) settle(key, f);
         const notes = { ...state.notes };
         const reworded = {};
         const moved = [];
@@ -365,7 +398,7 @@ export function createFindingsDesk({ api, hash = sha256Hex, clock = () => Date.n
           moved.push(key);
           // One held for a retry was for the finding he read; it is dropped, and said.
           const had = state.busy[key] ? null : pending.get(key) ?? null;
-          if (had) { pending.delete(key); notes[key] = changedNote(had.kind); }
+          if (had) { pending.delete(key); notes[key] = changedNote(had); }
         }
         set({ can: true, failed: false, online: body?.online !== false, findings, notes, reworded });
         moved.forEach(startHold);
@@ -401,7 +434,7 @@ export function createFindingsDesk({ api, hash = sha256Hex, clock = () => Date.n
     // The finding changed while that attempt was on its way: it was for the one he read.
     if (confirmed && findingChange(had.finding, f) !== null) {
       pending.delete(key);
-      set({ notes: { ...state.notes, [key]: changedNote(had.kind) } });
+      set({ notes: { ...state.notes, [key]: changedNote(had) } });
       return;
     }
     const kind = confirmed ? had.kind : tapped;
@@ -437,11 +470,11 @@ export function createFindingsDesk({ api, hash = sha256Hex, clock = () => Date.n
       const body = err?.body;
       if (err?.status === 409 && body?.over === true) {
         pending.delete(key);
-        note = { text: FINDING_OVER };
+        note = unsentNote(p, FINDING_OVER);
         try { onChanged(); } catch { /* the page's own */ }
       } else if (err?.status === 409 && body?.changed === true) {
         pending.delete(key);
-        note = changedNote(kind);
+        note = changedNote(p);
         load();
       } else if (err?.status === 409 && body?.asked === true) {
         pending.delete(key);
@@ -450,22 +483,24 @@ export function createFindingsDesk({ api, hash = sha256Hex, clock = () => Date.n
         load();
       } else if (err?.status === 409 && body?.answered === true) {
         pending.delete(key);
-        note = { text: p.text.trim() ? 'Go ahead was already given, so these words were not sent.' : 'Go ahead was already given on another device.', settled: true };
+        note = p.text.trim() ? { text: ALREADY, settled: true, unsent: true } : { text: 'Go ahead was already given on another device.', settled: true };
         sends += 1; // a read already on its way may be older than that one
         load();
       } else if (isStaleRefusal(err)) {
-        note = { text: `Written ${writtenAt(p.at, clock())}, not sent.`, action: 'Send now' };
+        note = unsentNote(p, `Written ${writtenAt(p.at, clock())}, not sent.`, { action: 'Send now' });
       } else if (err?.status === 401) {
         pending.delete(key);
-        note = { text: 'Not sent: this device is not paired any more.' };
+        note = unsentNote(p, 'Not sent: this device is not paired any more.');
       } else if (Number.isInteger(err?.status) && err.status >= 400 && err.status < 500) {
         pending.delete(key);
-        note = { text: `Not sent: ${err.message}.` };
+        note = unsentNote(p, `Not sent: ${err.message}.`);
       } else {
-        note = { text: 'Not sent: the server did not answer.', action: 'Try again' };
+        note = unsentNote(p, 'Not sent: the server did not answer.', { action: 'Try again' });
       }
     }
     set({ busy: without(state.busy, key), notes: { ...state.notes, [key]: note } });
+    // A read may have brought it to the card while this was on its way.
+    if (state.findings[key]) settle(key, state.findings[key]);
   }
 
   return { load, send, setDraft, discard, hold, get state() { return state; } };
