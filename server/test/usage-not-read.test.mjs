@@ -12,6 +12,7 @@ import { buildAlerts } from '../lib/alerts.mjs';
 import { pushableFrom, prune, observableSources } from '../lib/push-alerts.mjs';
 import { staleAlert, gateAlert, readGate, GATE_KIND, GATE_WORDS, NOT_READ_KEY } from '../lib/usage-gate.mjs';
 import { NOT_READ_TEXT, NOT_READ_GAP_MS, NOT_READ_DAILY, mayTellNotRead, isLimitPush, WARNING_BODY, FULL_BODY, DAY_MS, DEVICE_RETRIES, DEVICE_RETRY_GAP_MS } from '../lib/limit-warnings.mjs';
+import { BESIDE_MS, RUNS_MAX } from '../lib/let-finish.mjs';
 import { NTFY } from '../lib/ntfy-note.mjs';
 import { ACKABLE_KINDS } from '../lib/acks.mjs';
 import { realPanel } from './helpers/real-panel.mjs';
@@ -55,7 +56,8 @@ test('the alert is raised from the second failed run, with old numbers or none, 
   assert.equal(staleAlert(env('ok', 2)), null);
   for (const none of [null, undefined, {}]) assert.equal(staleAlert(none), null);
   assert.equal(NOT_READ_KEY, 'usage:not-read');
-  assert.equal(NOT_READ_TEXT, "Claude usage readings have stopped, so the usage numbers can't be trusted until they return");
+  assert.equal(NOT_READ_TEXT, "Claude usage readings have stopped, so the usage numbers can't be trusted until they return. If the usage panel says a claude is still running, one more is tried after 30 minutes; if that hangs too, restart the JarvisOS server. Never end a hung claude: that can sign every claude out");
+  assert.deepEqual([BESIDE_MS, RUNS_MAX], [30 * MIN, 2], 'what the line says of a hung poll is what the reader does');
   assert.equal(GATE_WORDS[NOT_READ_KEY], NOT_READ_TEXT);
   // The idle gate reads the panel as before, and its alerts are not this one.
   assert.deepEqual([readGate(env('stale', 2)), gateAlert(env('stale', 2))], [{ state: 'not-read' }, null]);

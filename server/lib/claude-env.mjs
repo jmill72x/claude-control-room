@@ -5,7 +5,6 @@
 // claude this repo starts gets the variable itself, through this module:
 //
 //   - collectors/usage.mjs, the five-minute `claude -p /usage` poll;
-//   - collectors/plan.mjs, the daily `claude auth status --json`;
 //   - lib/jarvis-recover.mjs, Restart Jarvis, whose script starts the lead's claude
 //     (its environment is built from scratch, so the variable is added there);
 //   - bin/exact-hook-check.mjs, the console test's scratch settings (`env`), which

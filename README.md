@@ -48,7 +48,7 @@ the week's heat map) or the mod (`mod/README.md`).
 | Panel | Shown | Source | Reality |
 |---|---|---|---|
 | Session reset countdown | Page (inside the Usage rings), mod | `claude -p "/usage"` reset timestamp | Real |
-| Plan — tier | Page (a chip in Usage), mod | `claude auth status --json` (`subscriptionType`) | Real, but coarse and can lag a plan change by days — see below |
+| Plan — tier | Page (a chip in Usage), mod | Claude Code's account record in `~/.claude.json` (`oauthAccount.organizationType`) | Real, but coarse and can lag a plan change by days — see below |
 | Plan — price, renews, seats | Page: days left to the renewal only; mod: all three | `config.json` | Static — no API exposes pricing, renewal date, or seat count |
 | Credits (included, promotional and cloud-session grants; usage-credit balance) | Page (the grants, as chips in Usage), mod | The CLI's cached usage response in `~/.claude.json` (`cachedUsageUtilization`), refreshed by every `/usage` poll; falls back to the `/api/ingest/credits` feed, then `config.json`, only when that cache cannot be read | Real, read automatically every minute. Undocumented cache with codenamed buckets — see below |
 | Three limits (session, weekly all-models, weekly per-model) | Page (rings), mod (bars) | `claude -p "/usage"` | Real |
@@ -277,20 +277,19 @@ bars, which still parse strictly and throw on drift.
 usage/cost endpoints and the Admin API exist for Console organizations only; this
 account is a Max subscription with no Console org behind it. The only place this
 machine's actual usage percentages and reset timestamps exist is the text that
-`claude -p "/usage"` prints to a terminal, and the only place the plan tier exists at
-all — even a lagging, coarse version of it — is `claude auth status --json`.
+`claude -p "/usage"` prints to a terminal.
 
-So the server runs those commands non-interactively on a timer, parses the output, and
+So the server runs that command non-interactively on a timer, parses the output, and
 caches the result. This is deliberate and is the documented reason it works this way —
 **do not "fix" this into an API call.** If Anthropic ships a usage API for consumer
 accounts, that would be a real improvement; until then, shelling out to the CLI the
 user is already authenticated with is the only source that exists, and it is exactly
-why `usage` and `plan` are the collectors that can go `unavailable` if
+why `usage` is the collector that can go `unavailable` if
 `claude` isn't on the service's `PATH` (see [Running it](#running-it)).
 
 ### How often the server starts `claude`
 
-Each of those commands starts a short-lived `claude` that loads the machine's one
+Each run of that command starts a short-lived `claude` that loads the machine's one
 shared sign-in. Open Claude Code bugs (anthropics/claude-code#102265, #88583) show that
 a short-lived `claude` which exits in the middle of a token renewal, or loses a renewal
 race, can blank that sign-in for every Claude process on the machine; the 2026-10-21
@@ -301,8 +300,28 @@ as few as it can:
 |---|---|---|
 | `claude agents --json` | every 30 s (120 an hour) | never: the poll is gone |
 | `claude -p "/usage"` | every 5 min (12 an hour) | unchanged: every 5 min (12 an hour) |
-| `claude auth status --json` | hourly (1 an hour) | daily, and once at start |
-| **All** | **about 133 an hour** | **about 12 an hour**, plus one a day |
+| `claude auth status --json` | hourly (1 an hour) | daily, and once at start; never since 2026-12-22 (the plan's tier is read from a file) |
+| **All** | **about 133 an hour** | **12 an hour** |
+
+**And it never cuts one off** (`server/lib/let-finish.mjs`, board 20d5f287, 2026-12-22). A
+`claude` ended in the middle of a renewal can sign every `claude` on the machine out, and
+SIGTERM is no safe way to end it: by the reports on #102265, claude's own exit waits about
+two seconds for a renewal whose request may take 30. So a `/usage` poll still going after
+two minutes is a failed poll, and the run is left to finish by itself, with no signal. No
+other poll starts for half an hour, or until it has ended; each one refused is a failed poll
+too, so a run that hangs shows as "Claude usage readings have stopped" (below) with its pid
+in the panel's reason. After the half hour one more poll starts beside it. If that one
+answers, the readings are back, every five minutes as before, whatever the first one does. If
+it hangs too, the two are the most that are left behind: no other starts until one ends, the
+panel's reason names both, and a restart of this server is what tries again. Never end a hung
+`claude` by hand. The run
+has a process group of its own and writes to a nameless file, not a pipe, so a restart of the
+server neither waits for it nor ends it; before, launchd ended a poll that was in flight with
+the server. The new server doesn't know of runs left by the old one, and starts its own
+beside them. Nobody could see a nameless file fill the disk, so it is checked every five
+seconds and emptied once it is over the poll's limit (4 MB), and that poll is a failed one; a
+run left by a server that was restarted is no longer checked. A new command of this kind goes through the same function
+(`server/test/no-autoupdate.test.mjs` holds that).
 
 The agents poll fed only the first dashboard's Projects column (removed 2026-11-18) and
 the mod's Projects tab, which now lists projects with their last activity and no
@@ -803,7 +822,7 @@ the home folder's name, is what goes.
 | `usage` | `claude -p "/usage"` | 5 min |
 | `sessions` | Claude Code and Cowork transcript roots (`~/.claude/projects` and the Cowork session directory), each file streamed a line at a time and read again only when its size, mtime or inode changes | 60 s |
 | `crons` | `~/Library/LaunchAgents/*.plist` + `launchctl list` | 60 s |
-| `plan` | `claude auth status --json` (tier only — see [Configuration](#configuration)) | 24 h |
+| `plan` | `~/.claude.json` (tier only — see [Configuration](#configuration)) | 1 h |
 | `ingest` | inbound `POST` to `/api/ingest/{crons,projects,credits}` on the ingest socket, no timer | — |
 | `otel` | OTLP metrics posted to the OpenTelemetry receiver's own loopback port (off by default), summed against the transcripts' hours | 60 s |
 
@@ -819,8 +838,7 @@ default mode. The third stops the poll saving a transcript every five minutes: 2
 of them in the week to 2026-10-20.
 
 Every `claude` the server starts runs with `DISABLE_AUTOUPDATER=1` in its environment
-(`server/lib/claude-env.mjs`, since 2026-11-21): the `/usage` poll, `claude auth status`,
-and Restart Jarvis's recovery script, whose environment is built from scratch. Claude
+(`server/lib/claude-env.mjs`, since 2026-11-21): the `/usage` poll and Restart Jarvis's recovery script, whose environment is built from scratch. Claude
 Code's self-update is turned off in the user settings' `env`, but a process the server
 starts can't count on that, and a `--setting-sources project` session (the console test,
 `bin/exact-hook-check.mjs`) never reads it, so that kit's scratch settings carry the
@@ -870,8 +888,8 @@ launches, `security`, `ps`, `launchctl`, `plutil`, `say` and `sips` ran without 
   the other Python programs get (`HOME`, `PATH`, `TMPDIR`, `USER`, `LOGNAME`, `LANG`,
   `LC_*` and the variable), no longer the whole of this service's: discord-post is a
   Python script (its first line names the Command Line Tools' python3 since 2026-12-13).
-- **The two `claude` launches** (the `/usage` poll and `claude auth status`) keep the
-  server's environment, which `claude` needs, and say the variable themselves
+- **The one `claude` launch** (the `/usage` poll) keeps the
+  server's environment, which `claude` needs, and says the variable itself
   (`noCacheEnv(claudeEnv(env))`; since board 792b32ca `claudeEnv` sets it too).
 - **The launchd template** (`deploy/control-room.plist.example`) sets it for the server
   itself. That is a second layer, not what the rule rests on: a plist installed before
@@ -907,7 +925,7 @@ the shims start live:
   `<CLT>/python3 -I <path> …` (`PYTHON` in `server/lib/program-check.mjs`), the same
   binary `/usr/bin/python3` ends up starting (Python 3.9.6 on 2026-12-14). Their short
   environment is unchanged.
-- **Every `claude` the server starts** (the `/usage` poll, `claude auth status`) gets,
+- **Every `claude` the server starts** (the `/usage` poll) gets,
   from `claudeEnv` in `server/lib/claude-env.mjs`: `<CLT>` just before the first
   `/usr/bin` on `PATH` (left as it is when it is already ahead of `/usr/bin`; at the end
   when there is no `/usr/bin`; launchd's `/usr/bin:/bin:/usr/sbin:/sbin` when `PATH` is
@@ -7096,19 +7114,23 @@ remaining plan field, is either typed in by hand or pushed in via
 `POST /api/ingest/credits` on the ingest socket. There is no browser automation or scraping step that keeps
 it current; that's a deliberate scope cut (see spec §12), not an oversight.
 
-**The plan tier is no longer a config field — it's read from `claude auth status
---json`'s `subscriptionType`, on a daily timer (the `plan` collector,
-`server/collectors/plan.mjs`).** That command's output also carries the signed-in
-email, org id, and org name; only `subscriptionType` is extracted; the rest is
-discarded at the parse boundary and never cached, logged, or returned by the API.
+**The plan tier is no longer a config field — it's read from Claude Code's account
+record, `oauthAccount.organizationType` in `~/.claude.json` (`claude_max`, `claude_pro`,
+…), once an hour (the `plan` collector, `server/collectors/plan.mjs`).** The sign-in is not
+kept there but in the Keychain, and the credits already come from this file. The record also carries the
+signed-in email, org id, and org name; only the plan's word is taken; the rest is
+discarded at the parse boundary and never cached, logged, or returned by the API, and an
+error names nothing from the file. Until 2026-12-22 it came from `claude auth status
+--json`, whose `subscriptionType` is the same word without `claude_`: see [How often the
+server starts `claude`](#how-often-the-server-starts-claude) for why no `claude` is
+started for it any more.
 
-This is a real value, but a coarse and laggy one: `subscriptionType` is reported at
-the account level and does not distinguish between all tiers precisely (a Max
-subscription can read `"max_5x"`/`"max_20x"`, but has been observed to lag an actual
-plan change by at least a couple of days). The deliberate choice here is to show that
+This is a real value, but a coarse and laggy one: it is reported at
+the account level, does not tell the Max tiers apart, and has been observed to lag an actual
+plan change by at least a couple of days. The deliberate choice here is to show that
 lagging real value rather than a hand-typed guess — "Pro" that was true until
 recently is still more honest than a tier that was never true. If the `plan` panel is
-`unavailable` (`claude` unreachable, or a response with no `subscriptionType`), the
+`unavailable` (the file can't be read, or its account record names no plan), the
 page leaves its tier chip out and the mod's plan line says the plan is unavailable;
 neither falls back to a config value, and there isn't one to fall back to.
 
@@ -7199,7 +7221,7 @@ quoted:
 | `projection` | full text — e.g. `Weekly · all models projected to reach 140% by reset at the last 24 h rate` |
 | `credits` | full text — e.g. `Promotional credit expires in 12 days` |
 | `board` | full text — e.g. `The board is at 89% of its save limit`; it is built from two numbers, never from an item; one a step and board day (see "The board's size" under "The board's items") |
-| `usage-gate` | said by its key alone, never the alert's own text: `The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read` (`usage:no-all-models-week`) or `The usage panel has no session limit, so the idle wake-up holds until one is read` (`usage:no-session`); and, to the paired devices too, `Claude usage readings have stopped, so the usage numbers can't be trusted until they return` (`usage:not-read`; "The usage readings have stopped" below); an alert of this kind with any other key is only counted (boards 6deb4fa8, 01c73164; `lib/usage-gate.mjs`, `GATE_WORDS`; "The idle wake-up" below). ntfy's title is "Needs attention" |
+| `usage-gate` | said by its key alone, never the alert's own text: `The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read` (`usage:no-all-models-week`) or `The usage panel has no session limit, so the idle wake-up holds until one is read` (`usage:no-session`); and, to the paired devices too, `Claude usage readings have stopped, …` and what to do about a poll that hangs (`usage:not-read`; "The usage readings have stopped" below); an alert of this kind with any other key is only counted (boards 6deb4fa8, 01c73164; `lib/usage-gate.mjs`, `GATE_WORDS`; "The idle wake-up" below). ntfy's title is "Needs attention" |
 | `cron` | **counted, never quoted** — `1 job failed — open the dashboard for detail`. A launchd job's verdict is job-status's when it answers (`crons[]` above) |
 | `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. Never for the NAS, whose watch pages on every change itself, and never for this server |
 | heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart waits for your tap: Needs you in JarvisOS.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
@@ -7492,13 +7514,16 @@ failing is an alert of its own.
   the failures since the server started (`server/cache.mjs`; the envelope carries
   `failedRuns` from 2 on), `staleAlert` (`server/lib/usage-gate.mjs`) raises the alert, and
   the usage poll's `thenAfterFailure` (`server/collectors/registry.mjs`) runs a notifier
-  pass right after a failed poll, as `then` does after a good one. A reader that hangs is
-  told to stop after two minutes (SIGTERM), ended with SIGKILL one minute later if it
-  hasn't, and counts as a failed poll (`server/collectors/usage.mjs`): never SIGKILL first,
-  which could cut off a renewal of the machine's Claude sign-in; so with a hanging one the alert comes a few minutes later.
+  pass right after a failed poll, as `then` does after a good one. A reader that hangs
+  counts as a failed poll after two minutes, and so does each poll refused while it still
+  runs (`server/collectors/usage.mjs`). One more is tried beside it after half an hour. It is never ended, which could cut off a renewal of
+  the machine's Claude sign-in ([How often the server starts
+  `claude`](#how-often-the-server-starts-claude)).
 - **What.** Fixed words, no figure and no error text: "Claude usage readings have stopped,
-  so the usage numbers can't be trusted until they return" (`NOT_READ_TEXT`, key
-  `usage:not-read`, kind `usage-gate`). On the page's alert strip, as a **Usage** card in
+  so the usage numbers can't be trusted until they return. If the usage panel says a claude
+  is still running, one more is tried after 30 minutes; if that hangs too, restart the
+  JarvisOS server. Never end a hung claude: that can sign every claude out" (`NOT_READ_TEXT`,
+  key `usage:not-read`, kind `usage-gate`). On the page's alert strip, as a **Usage** card in
   Needs you, and pushed once to the paired devices, ntfy ("Needs attention") and `#pepper`.
   It can't be acknowledged. No push says the readings are back: the page does.
 - **Once an outage, under a cap.** The key is kept while the panel can't be read, across a
@@ -7737,8 +7762,7 @@ violations before it ships.
 
 What it runs, as the service's own user: `claude -p /usage` every 5 minutes (with
 `--strict-mcp-config`, `--permission-mode manual` and `--no-session-persistence`; see
-[How often the server starts `claude`](#how-often-the-server-starts-claude)),
-`claude auth status --json` daily, `launchctl
+[How often the server starts `claude`](#how-often-the-server-starts-claude)), `launchctl
 list` and `plutil` on each LaunchAgent every minute, and for the health strip,
 `<CLT>/python3 -I <health.jobStatus> --json --only jobs` (20 s, then SIGKILL) and `ps`
 every minute and `launchctl print` for its own job once, and for To push, `<CLT>/python3
@@ -7754,7 +7778,7 @@ What it listens on besides this port: the ingest's Unix socket, the chat's socke
 chat is on, and, only with `otel.enabled`, the OpenTelemetry receiver on `127.0.0.1` at
 `otel.port` (metrics only; see "Usage by agent from OpenTelemetry").
 
-What it reads besides the transcripts: `~/.claude.json` (the cached usage response),
+What it reads besides the transcripts: `~/.claude.json` (the cached usage response and the plan's name),
 the LaunchAgent plists, the avatar folder, the NAS watch's state file (a token) and the
 modification time of its log.
 
@@ -7767,8 +7791,8 @@ on:
   position** so a reordering doesn't silently swap two numbers — but a genuinely
   reworded or restructured output can still break the parser. A parse failure marks the
   `usage` panel `stale` rather than fabricating zeros, but it will still need a fix.
-- the JSON shape of `claude auth status --json`, specifically that `subscriptionType`
-  keeps existing and keeps meaning the plan tier
+- the account record in `~/.claude.json`, specifically that `oauthAccount.organizationType`
+  keeps existing and keeps meaning the plan tier (`claude_` and the plan's name)
 - the on-disk layout of Claude Code and Cowork transcripts under `~/.claude/projects`
   and the Cowork session directory — none of which is a documented, versioned format.
   The per-request count needs every line of a response to carry its `requestId` and

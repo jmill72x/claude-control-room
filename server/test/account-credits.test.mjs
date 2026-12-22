@@ -73,6 +73,12 @@ test('a missing cache is an error, never an empty set of grants', () => {
   assert.throws(() => parseAccountCredits(null, NOW), /no cached usage/);
 });
 
+test('a state file that is not JSON is said in fixed words, with nothing of it in the error', async () => {
+  for (const text of ['private-words', '{"emailAddress": "someone@example.com" private-words', '']) {
+    await assert.rejects(collectAccountCredits({ read: async () => text, now: () => NOW }), /^Error: Claude Code's account file is not valid JSON$/);
+  }
+});
+
 test('the collector reads the state file through its seam and returns the parsed credits', async () => {
   const out = await collectAccountCredits({ read: async () => JSON.stringify(state()), now: () => NOW });
   assert.equal(out.grants[0].label, 'Cloud session credits');

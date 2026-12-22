@@ -333,10 +333,8 @@ registry.register('toPush', () => toPush.collect(), 5 * 60 * 1000);
 // own `/usage` poll refreshes every five minutes. Reading a local file is cheap,
 // so poll it every minute; the parser refuses a cache older than 30 minutes.
 registry.register('accountCredits', () => collectAccountCredits(), 60 * 1000);
-// The subscription tier changes rarely, and the CLI itself lags a plan change by
-// days, so once a day (and once at start) is plenty. Each run is a short-lived
-// `claude` that loads the shared sign-in (README, "How often the server starts
-// claude"); nothing else reads this panel on a clock.
+// The subscription tier, from the same file: no `claude` is started for it (README, "How
+// often the server starts claude").
 registry.register('plan', () => collectPlan(), PLAN_INTERVAL_MS);
 // Kept from pass to pass, so each minute reads only the transcripts that changed.
 const transcriptCache = new Map();

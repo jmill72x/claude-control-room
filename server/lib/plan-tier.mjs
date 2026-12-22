@@ -1,4 +1,4 @@
-// `subscriptionType` from `claude auth status --json` is a coarse machine
+// The plan in Claude Code's account record (collectors/plan.mjs) is a coarse machine
 // string, not the typography the design uses. Map the values known to exist
 // today; anything unrecognised passes through unaltered rather than being
 // guessed at or hidden — a future tier name is still worth showing raw.

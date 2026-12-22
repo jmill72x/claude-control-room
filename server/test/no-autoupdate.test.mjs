@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { NO_AUTOUPDATE, claudeEnv } from '../lib/claude-env.mjs';
 import { runUsageCli } from '../collectors/usage.mjs';
-import { runPlanCli } from '../collectors/plan.mjs';
 import { recoverEnv } from '../lib/jarvis-recover.mjs';
 import { setup } from '../../bin/exact-hook-check.mjs';
 
@@ -46,17 +45,6 @@ test('the /usage poll starts claude with updates off, and its own PATH kept with
   assert.equal(opts.timeout, 120000, 'the other options as before');
 });
 
-test('the plan check (claude auth status) starts claude with updates off', async () => {
-  const calls = [];
-  await runPlanCli({ env: BASE, exec: async (file, args, opts) => { calls.push({ file, args, opts }); return { stdout: '{}' }; } });
-  const [{ file, args, opts }] = calls;
-  assert.equal(file, 'claude');
-  assert.deepEqual(args, ['auth', 'status', '--json']);
-  assert.equal(opts.env.DISABLE_AUTOUPDATER, '1');
-  assert.equal(opts.env.HOME, BASE.HOME);
-  assert.equal(opts.env.PATH, CLT_FIRST, 'the Command Line Tools ahead of /usr/bin, as for the /usage poll');
-});
-
 test('Restart Jarvis: the recovery script, and the claude it starts, get updates off', () => {
   assert.equal(recoverEnv('/Users/someone', {}).DISABLE_AUTOUPDATER, '1');
   assert.equal(recoverEnv('/Users/someone', { DISABLE_AUTOUPDATER: '0' }).DISABLE_AUTOUPDATER, '1', 'never taken from this server');
@@ -75,7 +63,8 @@ test('the console test\'s scratch settings turn updates off (its session skips t
 
 // The guard for launch sites still to come: a call whose first argument is `claude`
 // (or a path ending in /claude), in any source file outside the tests, must sit in a
-// file that imports lib/claude-env.mjs. Today that is the two collectors.
+// file that imports lib/claude-env.mjs, and must hand the run to lib/let-finish.mjs, which
+// never cuts one off (board 20d5f287). Today that is the usage collector alone.
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'test', 'tests', '.git', 'design_handoff_claude_control_room', 'todos-history', 'data']);
 const SOURCE = /\.(mjs|cjs|js|ts)$/;
 const STARTS_CLAUDE = /\b\w+\(\s*['"`](?:[^'"`\s]*\/)?claude['"`]\s*,/;
@@ -99,7 +88,9 @@ test('every file that starts claude imports claude-env (and the scan still sees 
       if (!STARTS_CLAUDE.test(text)) continue;
       found.push(relative(REPO, path));
       assert.match(text, IMPORTS_ENV, `${relative(REPO, path)} starts claude without lib/claude-env.mjs`);
+      assert.match(text, /from\s+['"][./]+(?:server\/)?lib\/let-finish\.mjs['"]/, `${relative(REPO, path)} starts claude without lib/let-finish.mjs`);
+      assert.doesNotMatch(text, /\b(?:execFile|spawn)\b|\.kill\(/, `${relative(REPO, path)} starts or ends a program itself`);
     }
   }
-  assert.deepEqual(found.sort(), ['server/collectors/plan.mjs', 'server/collectors/usage.mjs'], 'a new launch site is fine once it passes the variable; add it here');
+  assert.deepEqual(found, ['server/collectors/usage.mjs'], 'a new launch site is fine once it passes the variable and is never cut off; add it here');
 });

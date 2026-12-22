@@ -53,8 +53,9 @@ export const FULL_BODY = /^Jarvis is at the (?:session|weekly) limit(?: until (?
 export const BACK_TEXT = 'Jarvis is back under the limit';
 // The usage reader has stopped (lib/usage-gate.mjs, staleAlert; board 4a8037e0): one fixed
 // line, here so the push can check a body against it. No reading's figure is in it, since
-// none can be trusted, and no error text.
-export const NOT_READ_TEXT = "Claude usage readings have stopped, so the usage numbers can't be trusted until they return";
+// none can be trusted, and no error text. Its last part is what to do about a poll that
+// hangs, which the server never ends (lib/let-finish.mjs, BESIDE_MS and RUNS_MAX).
+export const NOT_READ_TEXT = "Claude usage readings have stopped, so the usage numbers can't be trusted until they return. If the usage panel says a claude is still running, one more is tried after 30 minutes; if that hangs too, restart the JarvisOS server. Never end a hung claude: that can sign every claude out";
 // What the devices' push may carry as a limit line: nothing else is sent.
 export const isLimitPush = body => typeof body === 'string' && (WARNING_BODY.test(body) || FULL_BODY.test(body) || body === BACK_TEXT || body === NOT_READ_TEXT);
 

@@ -24,7 +24,6 @@ import { fileURLToPath } from 'node:url';
 import { spawn, execFile, noCacheEnv, checkProgram, BY_NAME, XCRUN_NOCACHE } from '../lib/child-process.mjs';
 import { runPoster } from '../notify.mjs';
 import { runUsageCli } from '../collectors/usage.mjs';
-import { runPlanCli } from '../collectors/plan.mjs';
 import { xcrunShims } from './helpers/clt.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -140,12 +139,11 @@ test('execFile, promisified: { stdout, stderr } as node gives them, and the vari
   await assert.rejects(run('/no/such/program', []), { code: 'ENOENT' });
 });
 
-test('the /usage poll and the plan check start claude with xcrun_nocache=1, updates still off', async () => {
+test('the /usage poll starts claude with xcrun_nocache=1, updates still off', async () => {
   const base = { PATH: '/usr/bin:/bin', HOME: '/Users/someone', xcrun_nocache: '0', DISABLE_AUTOUPDATER: '0' };
   const calls = [];
   await runUsageCli({ env: base, exec: async (file, args, opts) => { calls.push({ file, opts }); return { stdout: '' }; } });
-  await runPlanCli({ env: base, exec: async (file, args, opts) => { calls.push({ file, opts }); return { stdout: '{}' }; } });
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 1);
   for (const { file, opts } of calls) {
     assert.equal(file, 'claude');
     assert.deepEqual(opts.env, {
@@ -355,7 +353,7 @@ test('only lib/child-process.mjs names node:child_process; everything else start
   // (deploy/ holds Python and a plist today: scanned, nothing to read.)
   for (const root of ['server/', 'bin/', 'mod/', 'web/src/']) assert.ok([...seen].some(p => p.startsWith(root)), `nothing read under ${root}`);
   assert.ok(![...seen].some(p => p.startsWith('server/test/') || p.startsWith('mod/tests/')), 'the tests are skipped');
-  for (const known of ['server/notify.mjs', 'server/collectors/usage.mjs', 'server/collectors/plan.mjs', 'server/collectors/crons.mjs', 'server/collectors/health.mjs', 'server/collectors/to-push.mjs', 'server/lib/heal-programs.mjs', 'server/lib/jarvis-recover.mjs', 'server/lib/vapid-store.mjs', 'server/lib/chat-verify.mjs', 'server/lib/chat-speech.mjs', 'server/lib/heic-convert.mjs']) {
+  for (const known of ['server/notify.mjs', 'server/collectors/usage.mjs', 'server/lib/let-finish.mjs', 'server/collectors/crons.mjs', 'server/collectors/health.mjs', 'server/collectors/to-push.mjs', 'server/lib/heal-programs.mjs', 'server/lib/jarvis-recover.mjs', 'server/lib/vapid-store.mjs', 'server/lib/chat-verify.mjs', 'server/lib/chat-speech.mjs', 'server/lib/heic-convert.mjs']) {
     assert.ok(through.includes(known), `${known} no longer starts its programs through lib/child-process.mjs, or the scan missed it`);
   }
 });
@@ -390,12 +388,12 @@ test('every program a file names at a call site is an absolute path, or exactly 
   assert.deepEqual(bare.map(n => `${n.rel}: ${n.callee}(${n.how === 'quoted' ? JSON.stringify(n.value) : `${n.how} = ${JSON.stringify(n.value)}`}, …)`), [],
     'name the program by its absolute path (the PATH starts with folders this user can write)');
   // The scan sees the call sites it is for: the three of board 6deb4fa8, by constant
-  // now, the two claude launches, and ones named in place.
+  // now, the one claude launch, and ones named in place.
   const has = (rel, value) => named.some(n => n.rel === rel && n.value === value);
   assert.ok(has('server/notify.mjs', '/usr/bin/security'), 'notify.mjs\'s Keychain read');
   assert.ok(has('server/collectors/crons.mjs', '/bin/launchctl'), 'crons.mjs\'s launchctl list');
   assert.ok(has('server/collectors/crons.mjs', '/usr/bin/plutil'), 'crons.mjs\'s plutil');
-  assert.ok(has('server/collectors/usage.mjs', 'claude') && has('server/collectors/plan.mjs', 'claude'), 'the two claude launches');
+  assert.ok(has('server/collectors/usage.mjs', 'claude'), 'the claude launch');
   assert.ok(has('server/collectors/health.mjs', '/bin/ps') && has('server/collectors/health.mjs', '/Library/Developer/CommandLineTools/usr/bin/python3'), 'health.mjs\'s ps and python3');
   assert.ok(has('server/lib/vapid-store.mjs', '/usr/bin/security'), 'vapid-store\'s security');
 });
