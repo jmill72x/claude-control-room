@@ -9,8 +9,8 @@
 //                             outcome isn't known); only whether it is there is read
 //
 // Off unless config has a `reviewQueue` block. Read-only, and nothing here trusts the files:
-// the pending folder must pass the program check's folder rule, and each file the Feed's file
-// rule (lib/feed.mjs): opened without following a symlink and without blocking, and read only
+// the pending folder must pass the program check's folder rule, and each file the shared
+// rule (lib/own-file.mjs): opened without following a symlink and without blocking, and read only
 // if it is a regular file of this user's, with one link, that nobody else can write. A draft
 // is refused when its id isn't the file's own name, so an id can never be a path.
 //
@@ -22,12 +22,12 @@
 //
 // GET /api/review-queue serves it (lib/review-queue-routes.mjs) to a paired device only; it
 // is never part of /api/dashboard, which any tailnet device can read.
-import { open, lstat, readdir } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { lstat, readdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { checkFolder } from './program-check.mjs';
+import { readOwnFile } from './own-file.mjs';
 import { AGENT_KEY } from './roster.mjs';
-import { stripHiddenChars } from './hidden-chars.mjs';
+import { hiddenIn } from './hidden-chars.mjs';
 import { oneLine } from './chat-events.mjs';
 
 export const FILE_MAX = 64 * 1024;  // bytes a draft file
@@ -35,7 +35,6 @@ export const FILES_MAX = 20;        // draft files read; the rest are counted
 export const TITLE_MAX = 200;       // code points
 // The other project's own rule for a draft's id: no dots or slashes.
 export const DRAFT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const OFF = Object.freeze({ dir: null, reviewUrl: null, owner: null });
 
@@ -84,13 +83,6 @@ const timeOf = v => {
 // What the attached file is, never its name: an image, a video, or something.
 const mediaOf = v => (v === undefined || v === null ? null : v?.kind === 'image' || v?.kind === 'video' ? v.kind : 'file');
 
-// How many characters of a draft show as nothing (lib/hidden-chars.mjs), so the card can say
-// so (Ultron's 12-21 L4): the text itself goes out as it is. Line ends and tabs are not
-// hidden, and neither are the joiners and selectors inside an emoji, which most posts have.
-const EMOJI = /\p{RGI_Emoji}\ufe0f?/gv;
-const SHOWN = new Set([0x09, 0x0a, 0x0d]);
-export const hiddenIn = text => stripHiddenChars(text.replace(EMOJI, ' '), { keep: SHOWN }).removed;
-
 // One file's bytes as a draft, or null. `id` is the file's name without `.json`.
 export function draftOf(raw, id) {
   let o;
@@ -102,7 +94,7 @@ export function draftOf(raw, id) {
     id,
     title: cleanTitle(o.topicTitle),
     text,
-    hidden: hiddenIn(text),
+    hidden: hiddenIn(text), // said on the card (Ultron's 12-21 L4); the text goes out as it is
     created: timeOf(o.created),
     editedAt: timeOf(o.editedAt),
     dryRun: o.dryRun === true,
@@ -118,24 +110,8 @@ export function createReviewQueue({ dir, reviewUrl = null, owner = null, folder 
   // A file's text, 'gone' (approved or rejected since the folder was listed), or null for
   // one that is not to be read.
   async function readDraftFile(path) {
-    let fh;
-    try { fh = await open(path, OPEN_FLAGS); } catch (err) { return err?.code === 'ENOENT' ? 'gone' : null; }
-    try {
-      const st = await fh.stat();
-      if (!st.isFile() || st.uid !== uid || st.nlink !== 1 || (st.mode & 0o022) || st.size > FILE_MAX) return null;
-      const buf = Buffer.alloc(FILE_MAX + 1);
-      let got = 0;
-      while (got < buf.length) {
-        const { bytesRead } = await fh.read(buf, got, buf.length - got, got);
-        if (bytesRead === 0) break;
-        got += bytesRead;
-      }
-      return got > FILE_MAX ? null : { raw: buf.toString('utf8', 0, got) };
-    } catch {
-      return null;
-    } finally {
-      await fh.close().catch(() => {});
-    }
+    const file = await readOwnFile(path, { uid, max: FILE_MAX });
+    return file === 'missing' ? 'gone' : typeof file === 'string' ? null : file;
   }
 
   // Whether the review page holds this draft. Only "no such file" is a no: a marker that

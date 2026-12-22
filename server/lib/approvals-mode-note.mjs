@@ -5,7 +5,8 @@
 // hash of the page's own allowlist (`lists`). A start that would say exactly the same again is
 // `unchanged`: with Discord switched off its notice stays in the Feed, and any other goes to
 // the devices too. A file from before `told` or one of its fields, one that can't be read, or
-// any difference is a change, and `told` moves on only once a notice was sent, so one that
+// any difference is a change (one from before `lists` keeps the rest, so what was last told
+// still counts: Ultron's 12-21 L3 on §142), and `told` moves on only once a notice was sent, so one that
 // reached nobody is news again at the next start.
 import { createHash } from 'node:crypto';
 
@@ -29,9 +30,10 @@ export function readModeNote(raw) {
   let o = null;
   try { o = JSON.parse(raw); } catch { o = null; }
   const told = o?.told;
+  const has = f => typeof told[f] === 'string';
   return {
     mode: o?.mode ?? null,
-    told: told !== null && typeof told === 'object' && FIELDS.every(f => typeof told[f] === 'string') ? Object.fromEntries(FIELDS.map(f => [f, told[f]])) : null
+    told: told !== null && typeof told === 'object' && FIELDS.every(f => has(f) || f === 'lists') ? Object.fromEntries(FIELDS.map(f => [f, has(f) ? told[f] : null])) : null
   };
 }
 
@@ -53,7 +55,7 @@ export async function tellApprovalsMode({ approvals, settings, read, write, tell
       const unchanged = modeUnchanged(told, says);
       const notice = await tell({
         kind: 'approvals-mode', unchanged, mode: says.server, previous: lastMode === says.mode && told !== null ? told.mode : lastMode, rules: says.rules, hidden: says.hidden,
-        lists: told !== null && says.rules !== 'parity' && told.rules === says.rules && told.lists !== says.lists
+        lists: told !== null && says.rules !== 'parity' && told.rules === says.rules && told.lists !== null && told.lists !== says.lists
       });
       if (notice?.sent === true && !unchanged) said = says;
     }

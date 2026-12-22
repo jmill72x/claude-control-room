@@ -71,6 +71,8 @@ import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
 import { createFeedRoutes, deviceReadGuard } from './lib/feed-routes.mjs';
 import { createReviewQueue, readReviewQueueConfig } from './lib/review-queue.mjs';
 import { createReviewQueueRoutes } from './lib/review-queue-routes.mjs';
+import { createPapers, readPapersConfig } from './lib/papers.mjs';
+import { createPapersRoutes } from './lib/papers-routes.mjs';
 import { createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, defaultBoardMarkerPath } from './lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from './lib/board-told.mjs';
 import { createBoardOffPush, BOARD_PUSH, BOARD_OFF_PRIORITY } from './lib/board-token-push.mjs';
@@ -1048,7 +1050,8 @@ if (chatSettings.on && socketsReady) {
   const { vapid, problems: pushProblems } = await loadVapid({ config });
   for (const problem of pushProblems) console.error(`push: ${problem}`);
   if (vapid) console.log('push: notifications on');
-  // The devices that count as the owner's phone and iPad (config's `push.countedDevices`).
+  // The device that counts as reaching the owner: his phone's id alone, never the iPad's, which
+  // at home would hold back the phone's ntfy (config's `push.countedDevices`). "1 of 2" is right.
   const counted = readCountedDevices(config);
   for (const problem of counted.problems) console.error(`config: ${problem}`);
   if (vapid) {
@@ -1306,6 +1309,17 @@ const reviewQueueRoutes = createReviewQueueRoutes({
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
+// The plans, reports and notes the agents keep as files (lib/papers.mjs; board 7584596d), for
+// the Feed tab's Files: only the folders config's `papers` block names, to a paired device
+// only, and never in /api/dashboard. Guarded by a source test (test/papers.test.mjs).
+const papersSettings = readPapersConfig(config);
+for (const problem of papersSettings.problems) console.error(`config: ${problem}`);
+console.log(`papers: ${papersSettings.folders.length ? `on: ${papersSettings.folders.map(f => f.name).join(', ')}, on paired devices only` : 'off'}`);
+const papersRoutes = createPapersRoutes({
+  papers: createPapers({ folders: papersSettings.folders }),
+  devices: chatDevicesForFeed,
+  login: chatSettings.on ? chatSettings.login : null
+});
 // The page's board writes while the write token is on (boardAuth, above): the same rule.
 boardPageWriter = deviceReadGuard({ devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The chat's push is set up now, or is off (null): a token removal's devices half may go
@@ -1413,6 +1427,7 @@ const routes = withHostGuard(async (req, res) => {
   if (chat && chat.owns(new URL(req.url, 'http://localhost').pathname)) return chat.handler(req, res);
   if (feedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return feedRoutes.handler(req, res);
   if (reviewQueueRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return reviewQueueRoutes.handler(req, res);
+  if (papersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return papersRoutes.handler(req, res);
   if (proactiveRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return proactiveRoutes.handler(req, res);
   if (req.url.startsWith('/api/')) return api(req, res);
   if (req.url.startsWith('/avatars/')) return serveAvatar(req, res);

@@ -144,7 +144,8 @@ test('a change while its alert is still going: the newer one is owed and goes on
   await watch.start();
   r.state.on = true;
   const first = watch.pass();
-  for (let i = 0; i < 100 && told.length === 0; i++) await new Promise(res => setImmediate(res));
+  // The alert starts after a write to disk, so this waits by the clock, not a count of turns.
+  for (const end = Date.now() + 10e3; Date.now() < end && told.length === 0;) await new Promise(res => setTimeout(res, 2));
   assert.deepEqual(told, ['on'], 'the first alert is under way');
   r.state.on = false;
   await watch.pass(); // held: one alert at a time

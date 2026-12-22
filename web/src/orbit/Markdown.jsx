@@ -5,7 +5,7 @@
 import { useMemo } from 'react';
 import { parseMarkdown } from '../lib/orbit/markdown.js';
 
-function Inline({ nodes }) {
+export function Inline({ nodes }) {
   return nodes.map((n, i) => {
     switch (n.type) {
       case 'text': return n.text;

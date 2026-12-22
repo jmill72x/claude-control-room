@@ -3899,7 +3899,7 @@ a real push to a phone, and the whole thing with the switch really on.
 approvals notice only if the switch is already on. **Next:** retire Discord's step 2, the channel
 release.
 
-## 142. The Control Room's side of moving every alert into JarvisOS: a push route for other projects' alerts, `pushed` on the approval waits, approval and limit pushes kept 6 hours, and Ultron's four lows on §141 (boards 9d5a7f83, d7138927, 6e5e7858, 30c7d80c; built 2026-12-21 on `pepper/alert-route-1221`, off main 7c22d6f; not staged; a restart and a web build take it live, and `push.countedDevices` in config turns the counting on)
+## 142. The Control Room's side of moving every alert into JarvisOS: a push route for other projects' alerts, `pushed` on the approval waits, approval and limit pushes kept 6 hours, and Ultron's four lows on §141 (boards 9d5a7f83, d7138927, 6e5e7858, 30c7d80c; built 2026-12-21 on `pepper/alert-route-1221`, off main 7c22d6f; merged as main f2b5be4, live since 22:20 ET on 2026-12-21; the counting waits for the iPhone's id in config, `push.countedDevices`)
 
 The contract is the jarvis repo's `docs/job-alerts.md`, "The Control Room's side". How it works:
 README, "Project alerts", and `pushed` under the answer watch.
@@ -3925,11 +3925,19 @@ README, "Project alerts", and `pushed` under the answer watch.
   a hash of the words alone: two agents with the same words would have replaced each other. It has
   the shape the contract gives.
 
-**The device ids** (once, and again after either device is paired again). The owner runs
-`bin/chat-pair --devices` in a terminal and puts the phone's and the iPad's ids in
-`server/config.json`: `"push": { "subject": "…", "countedDevices": ["<id>", "<id>"] }`. After the
-restart the log says `push: 2 of 2 devices with notifications on are counted`. Until then every
-count is 0 and ntfy always goes, which is the safe side.
+**The device id: the iPhone's only, never the iPad's** (once, and again after the iPhone is paired
+again). One counted device is enough to say he was reached, so with the iPad listed too, an iPad
+at home would hold back ntfy while the phone in his pocket got nothing (Ultron's 12-21 M1; this
+section first said both). The owner runs `bin/chat-pair --devices` in a terminal and puts the
+iPhone's id in `server/config.json`: `"push": { "subject": "…", "countedDevices": ["<id>"] }`.
+After the restart the log says `push: 1 of 2 devices with notifications on are counted`, which is
+right. Until then it says 0 of 2, every count is 0 and ntfy always goes, which is the safe side.
+
+**Ultron's read (GO, 0H/1M/3L), fixed with §143.** M1 is above. **L1:** a push that hangs held its
+slot for a day; after 2 minutes without an answer it stops counting against the limits, and counts
+again if a device took it after all. **L3:** a note on file from before `lists` read as if nobody
+had ever been told anything, so approvals switched off with a notice that reached nobody were not
+told again; now only `lists` is unknown, which is a change.
 
 **Expect once:** the first start with this code sends the approvals notice as a change, since the
 last one told has no `lists` field.
@@ -3941,5 +3949,86 @@ the page. **Not checked:** a real push to a phone or iPad (the tag, the tap to t
 away), the live socket, the real `bin/job-alert` and `prompt-wait` against it, and `server.mjs`
 itself, whose wiring is held by tests that read its source.
 
-**Go-live:** C&P, a web build, the two ids in config, one restart. Then the jarvis half, then
-Discord's switch. **Next:** retire ntfy after its two weeks alongside.
+**Left to do:** the iPhone's id in config and a restart. Then the jarvis half, then Discord's
+switch. **Next:** retire ntfy after its two weeks alongside.
+
+## 143. Files in the Feed tab: the agents' plans, reports and notes, read from a phone or an iPad (board 7584596d, "single pane" 2; built 2026-12-21, now on `pepper/papers-1221b` off main f2b5be4; off until config has `papers`; a restart and a web build take it live)
+
+How it works: README, "Files in the Feed tab". The plan was "Build 2" of the 12-21 single-pane
+design.
+
+**Choices, and where it departs from the plan.**
+- **256 KB a file, not 64.** A long report is the kind most worth reading away from the desk, and
+  the page draws one that size without trouble.
+- **One list, newest first over all folders,** with buttons to pick one, as the Posts have for the
+  agents. By folder first, the newest report could sit under a hundred plans.
+- **Each file has an address** (`#feed/files/<id>`), so the system's Back works, and a link to a
+  plan can be sent in the chat.
+- **The file rule is one module now** (`own-file.mjs`). The Feed and the review queue use it too;
+  their tests pass unchanged.
+- **Headings, rules and quotes are drawn too, not only tables.** The chat's parser shows a heading
+  as a bold line and a quote as its marks, which is hard to follow in a long report. The parser
+  itself is untouched.
+- **The age is when the file last changed,** so a plan that is touched again comes back to the top.
+
+**Ultron's read (GO, 0H/1M/2L), fixed the same day.**
+- **M1:** a table's short rows were padded to the header's width with no limit, so 5 KB could ask
+  for a million cells. Past 40 columns or 5,000 cells a table is now its own text. Two more limits
+  he didn't ask for close the same hole: 20,000 cells over a whole file (460 tables just under
+  the limit fit in 256 KB), and the header's words times the rows (a phone's cards say the header
+  again in every row).
+- **L1:** files are checked for every shape `jarvis/secrets.py` knows. Only files: in the chat a
+  false alarm would refuse a reply. A Discord bot token must start with M, N or O, which every
+  real one does, so a dotted file name isn't taken for one.
+- **L2:** an opened file with hidden characters says how many under its title, counted as a post
+  draft's are (`hiddenIn`, now in `hidden-chars.mjs`).
+
+**Known, and left.** A password in plain words would be shown, and a file that quotes an ntfy
+address with a made-up topic is withheld. A swipe or a tap on the Feed tab goes back to Posts, not to the open file. There
+is no unread mark, no search, and nothing under a folder's top level.
+
+**Checked.** Server 3140 tests, 81 failing, the same 81 by name as main 7c22d6f (3125 tests; the
+sandbox-only failures). With the temp folder at one that passes the folder rule, the Feed's, the
+review queue's and the Files' own 72 all pass. Web 562/562 in local time and in
+`TZ=Asia/Tokyo` (7c22d6f: 548). Mutants: 72 of 75 caught; the three left only remove a second check
+of the same thing. Headless Chrome over the real reader and route with invented folders, at 320,
+390 and 820 px, light and dark, with a long report and a wide table: 137 checks. **Not checked:** a
+real iPhone or iPad (Safari's own Back swipe most of all), the real folders, and `server.mjs`
+itself, whose wiring is held by a test that reads its source.
+
+**Go-live:** C&P, the `papers` block in config, a web build and one restart.
+
+## 144. This morning on the Overview (board 5afa1e99, "single pane" 3; built 2026-12-21, now on `pepper/papers-1221b` on top of §143; page only, a web build takes it live)
+
+How it works: README, "This morning". The plan was "Build 3" of the 12-21 single-pane design.
+
+**Where it departs from the plan, and why.**
+- **New means first listed in this brief, not "within a day".** An item listed yesterday was in
+  yesterday's brief, so he has read it. On a digest it means since last week's digest: that is what
+  the routine compares with, so a Monday calls some items new that Friday's brief already had.
+- **The updates share one line.** They stay for weeks, and as three lines they would take three of
+  the five every day.
+- **A digest's first line must sit under "Week ahead".** The leftover progress text above it never
+  stands in for it.
+
+**Known, and left.** It reads the routine's wording. All 28 briefs and digests in the feed log
+(11-12 to 12-21) parse. In the reader a brief is titled "Morning brief, Mon Dec 21" (§143's
+names, for any file whose name ends in a day). Read is kept per device, so the iPad shows a brief that was read on the phone. A device
+many time zones away can have another date than the mini, and then shows no new items.
+
+**Checked, with §143's fixes.** Server 3143 tests, 81 failing, the same 81 by name as main
+7c22d6f (3125 tests; the sandbox-only failures); with a temp folder that passes the folder rule,
+the Files', the Feed's and the review queue's 75 all pass. Web 579/579 in local time and in
+`TZ=Asia/Tokyo` (7c22d6f: 548). Mutants: 63 of 63 caught. Headless Chrome at 320, 390 and 820 px,
+light and dark: 102 checks for the card and the big table, and §143's 137 again. **Not checked:** a
+real iPhone or iPad, and the wider secret check on the real folders.
+
+**Checked again on main f2b5be4,** with §142's M1, L1 and L3 and the reader's L2 and titles. Server
+3173 tests, 81 failing, the same 81 by name as f2b5be4 (3152 tests); the Files', the Feed's and the
+review queue's 77 all pass with a temp folder that passes the folder rule. Web 582/582 in local
+time and in `TZ=Asia/Tokyo` (f2b5be4: 550). Mutants: 17 of 17 new ones caught. Headless: 109 checks
+and 137. One old test (`discord-switch-watch`, "a change while its alert is still going") failed once
+in a full run: it waited 100 turns for a write to disk. It waits by the clock now.
+
+**Go-live:** with §143: C&P, the `papers` block, one web build, one restart (§143 needs it, this
+doesn't).

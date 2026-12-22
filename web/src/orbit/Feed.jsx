@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Avatar } from './Avatar.jsx';
 import Markdown from './Markdown.jsx';
 import { ago } from '../lib/orbit/page.js';
+import { FeedSwitch, Papers } from './Papers.jsx';
 import { feedView, agentFor, bodyOf, isLong, dayLabel, whenLabel, emptyWords, droppedWords, discordMark, cutWords } from '../lib/orbit/feed.js';
 
 function Post({ post, roster, now, open, onToggle, pinned = false }) {
@@ -41,7 +42,13 @@ function Post({ post, roster, now, open, onToggle, pinned = false }) {
   );
 }
 
-export function FeedTab({ feed, now, roster, filter, setFilter }) {
+// Posts, or the Files (Papers.jsx) at #feed/files: `files` and `paper` (an open file's id)
+// are the address's.
+export function FeedTab({ files, paper, papers, folder, setFolder, ...posts }) {
+  return files ? <Papers papers={papers} id={paper} now={posts.now} folder={folder} setFolder={setFolder} /> : <Posts papers={papers} {...posts} />;
+}
+
+function Posts({ feed, papers, now, roster, filter, setFilter }) {
   const [open, setOpen] = useState(() => new Set());
   const toggle = id => setOpen(was => { const next = new Set(was); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
@@ -74,6 +81,7 @@ export function FeedTab({ feed, now, roster, filter, setFilter }) {
           <span className="o-chat-sub" role="status">
             {feed.phase === 'error' ? `Not updated: ${feed.problem ?? 'unknown problem'}` : feed.loadedAt ? `Updated ${ago(now - feed.loadedAt)}` : ''}
           </span>
+          <FeedSwitch files={false} papers={papers} />
         </div>
         <div className="o-feed-filters" role="group" aria-label="Show posts from">
           {view.filters.map(f => (

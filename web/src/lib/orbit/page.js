@@ -33,13 +33,16 @@ export function compactTokens(n) {
   return String(Math.round(n));
 }
 
-// ---- the tab in the address: #overview, #board, #board/<id>, #chat, #feed ----
+// ---- the tab in the address: #overview, #board, #board/<id>, #chat, #feed, and the Feed's
+// Files, #feed/files and #feed/files/<a paper's id> (lib/orbit/papers.js) ----
 
 export function parseRoute(hash) {
   const raw = String(hash ?? '').replace(/^#/, '');
   if (raw === 'board') return { tab: 'board', item: null };
   if (raw === 'chat') return { tab: 'chat', item: null };
   if (raw === 'feed') return { tab: 'feed', item: null };
+  // Anything after files/ that isn't an id is the list.
+  if (raw === 'feed/files' || raw.startsWith('feed/files/')) return { tab: 'feed', item: /^feed\/files\/([0-9a-f]{16})$/.exec(raw)?.[1] ?? null, files: true };
   if (raw.startsWith('board/')) {
     let item = null;
     try { item = decodeURIComponent(raw.slice('board/'.length)) || null; } catch { item = null; }

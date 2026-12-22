@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDashboard } from '../hooks/useDashboard.js';
 import { useTick } from '../hooks/useTick.js';
 import { useBoard } from './useBoard.js';
@@ -19,6 +19,8 @@ import { useChat } from './useChat.js';
 import { FeedTab } from './Feed.jsx';
 import { DiscordBanner } from './DiscordBanner.jsx';
 import { useFeed } from './useFeed.js';
+import { usePapers } from './usePapers.js';
+import { morningView, fullLink } from '../lib/orbit/morning.js';
 import { useHeadsUp } from './useHeadsUp.js';
 import { useUnseen } from './useUnseen.js';
 import { useHomeCard } from './useHomeCard.js';
@@ -29,7 +31,7 @@ import { badgeText, chatTabLabel } from '../lib/orbit/unseen.js';
 
 const EMPTY_ROSTER = { agents: [], tagOwners: {} };
 
-// The tab lives in the address (#overview, #board, #board/<id>, #chat, #feed), so Back
+// The tab lives in the address (#overview, #board, #board/<id>, #chat, #feed, #feed/files), so Back
 // works and a link can open the board on one item.
 function useRoute() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
@@ -80,9 +82,16 @@ export function OrbitApp() {
   const chat = useChat({ active: route.tab === 'chat' });
   // The badge on the Chat tab: the lead's messages this device hasn't shown yet.
   const unseen = useUnseen({ onChat: route.tab === 'chat', messages: chat.messages });
-  // The Feed reads while its tab is open; its filter is kept here across tab changes.
-  const feed = useFeed({ active: route.tab === 'feed' });
+  // The Feed reads while its tab is open; its filter is kept here across tab changes. The
+  // Overview reads it now and then, for This morning.
+  const feed = useFeed({ active: route.tab === 'feed', glance: route.tab === 'overview' });
   const [feedFilter, setFeedFilter] = useState(null);
+  // This morning on the Overview: today's brief, read again only for a new answer or a new day.
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const morning = useMemo(() => (route.tab === 'overview' ? morningView({ feed: feed.feed, phase: feed.phase }, today) : null), [route.tab, feed.feed, feed.phase, today]);
+  // The Feed's Files: the list, and the folder picked there.
+  const papers = usePapers({ active: route.tab === 'feed', listing: route.files === true && route.item === null, wanted: morning?.name ?? null });
+  const [papersFolder, setPapersFolder] = useState(null);
   useSwipeTabs({ tab: route.tab, go });
   const [navSlot, stuckNav] = useStuckNav();
   const navIsStuck = stuckNav !== null;
@@ -187,12 +196,13 @@ export function OrbitApp() {
       {(isOverview || isFeed) && <DiscordBanner sw={payload?.discordSwitch ?? null} now={now} onFeed={isFeed} />}
 
       {isChat && <ChatTab chat={chat} now={now} lead={lead} />}
-      {isFeed && <FeedTab feed={feed} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter} />}
+      {isFeed && <FeedTab feed={feed} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
+            files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy}
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} />}
       {isOverview && <Overview payload={payload} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
-            headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} home={home} posts={posts} />}
+            headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningHref={fullLink(morning?.name ?? null, papers.papers)} home={home} posts={posts} />}
     </div>
     </RecoverProvider>
   );

@@ -1386,17 +1386,21 @@ sends its own ntfy unless `devices.reached` is 1 or more, so every doubt here an
   "devices": { "tried", "reached" } }`. `push` is `on` (it went; `reached` may be 0),
   `pending` (still going), `capped`, `killed`, `off` or `failed`; all but `on` count 0.
 - **Counted devices.** The push goes to every paired device, but `tried` and `reached` count
-  only those listed in config's `push.countedDevices` (the owner's phone and iPad). Nothing
+  only those listed in config's `push.countedDevices`. **List the owner's phone and nothing else,
+  never his iPad:** one counted device is enough for `reached`, so an iPad at home would hold
+  back the ntfy while the phone got nothing. Nothing
   on file says what kind of device a row is, so **with no list the count is always 0** and
   the caller's ntfy always goes too. A device paired again has a new id: change the list.
   `bin/chat-pair --devices` shows the ids, which open nothing. The start line says how many
-  match: `push: 2 of 2 devices with notifications on are counted (push.countedDevices)`.
+  match, and with the phone alone listed it reads
+  `push: 1 of 2 devices with notifications on are counted (push.countedDevices)`.
 - **Duplicates,** by source and ref, for 10 minutes from the push: `"duplicate": true` with
   that push's own answer and no second push; `pending` while it is still going. A push no
   device took is no duplicate and is tried again.
 - **Limits** of its own, in memory, in rolling windows: 6 an hour and 15 a day for a source, 10
   and 30 for all of them. The last 2, 4, 3 and 6 of those are kept for `critical`, which may
-  use every slot. Only a push still going, or one a device took, uses a slot. The checks run
+  use every slot. Only a push still going, or one a device took, uses a slot; one with
+  no answer after 2 minutes has hung and uses none, unless a device took it after all. The checks run
   in this order: the kill file, a duplicate, the limits.
 - **The push:** `<agent's name>: <title>`, then `Details are in the Feed tab in JarvisOS.` or
   `Its details are not all in the Feed. Ask Jarvis for the rest.` Urgent unless `info`, at any
@@ -3763,8 +3767,8 @@ draft; this server only reads its folder.
   and buttons that wait before they work; a second way to publish would be a way around all
   three. There is no write route, and the page's one request is a GET.
 - **What is read** (`server/lib/review-queue.mjs`): `<dir>/pending/*.json`, by the Feed's file
-  rule (no links, no pipes, this user's own, nobody else can write it, 64 KB at most, 20
-  files), in a folder that passes the program check's folder rule. A file whose `id` isn't
+  rule (`server/lib/own-file.mjs`: no links, no pipes, this user's own, nobody else can
+  write it; 64 KB at most, 20 files), in a folder that passes the program check's folder rule. A file whose `id` isn't
   its own name, or whose `state` isn't `pending`, is no draft.
 - **What is sent.** Each draft is built from nine fields: id, title, text, the count of hidden characters, created, last
   edited, dry run, the kind of media, and held. Never the nonce, the published post's id, the
@@ -5147,6 +5151,82 @@ symlinks included, and the route over a loopback port with the chat's device sto
 `web/test/orbit-feed.test.js`. The writer's tests are in the lead's repo
 (`tests/test_discord_post.py`).
 
+### Files in the Feed tab: the plans and reports the agents keep (board 7584596d; built 2026-12-21, off until config names a folder)
+
+The agents write their plans, reports and notes as Markdown files on this machine. **Posts |
+Files** at the top of the Feed tab lists them, newest first, and opens one in the page, so they
+can be read from a phone or an iPad. Read-only: nothing here edits, moves or deletes one.
+
+- **Config:** `"papers": { "folders": [{ "name": "Plans", "dir": "/absolute/path" }, …] }`, at
+  most 8. Without the block there is no switch and nothing is read. **Leave a folder out and
+  none of it is read or listed.** The name (1 to 24 letters, digits and spaces) is what the page
+  shows. A bad entry costs only itself, with a `config:` line that never quotes it. Read at
+  start, which logs `papers: on: Plans, Reports, on paired devices only` or `papers: off`.
+- **What is read** (`server/lib/papers.mjs`): the `.md` files at the top of each folder, never one
+  in a folder inside it. The folder must pass the program check's folder rule, and each file the
+  rule the Feed and the review queue use, now in one place, `server/lib/own-file.mjs`: no links,
+  no pipes, this user's own, nobody else can write it. The newest 100 of a folder are listed.
+  Files that couldn't be read, and older ones not listed, are counted under the list.
+- **The list** has a title, the folder and the age (when the file last changed). The title is the
+  heading the file opens with, or else its name in words ("2026-05-04-garden-plan.md" is "Garden
+  plan", and "brief-2026-05-04.md" is "Morning brief, Mon May 4"). A row of buttons picks one folder.
+- **Listed but not opened:** a file with text shaped like a key or password
+  (`server/lib/secret-shape.mjs`), under its file name and never its heading, and one over 256 KB.
+  Both are checked again as a file is opened. The check for files (`fileSecretShapes`) knows
+  every shape the lead's own scan does (Cloudflare, Discord, ntfy, npm, Google, Stripe and
+  GitLab among them); the chat keeps the shorter list. It knows shapes, not every secret: a
+  password in plain words would show.
+- **Hidden characters:** an opened file with characters that show as nothing (zero-width ones,
+  ones that turn the reading order) says so under its title: "has 3 hidden characters". The text
+  is not changed.
+- **The routes** (`server/lib/papers-routes.mjs`): `GET /api/papers` is the list, with no text and
+  no path; `GET /api/papers/<id>` is one file. The id is a hash of the folder's name and the
+  file's, and is only looked up in the list, so no request can name a path. The Feed's rule
+  exactly: a paired device's cookie and the owner's tailnet login, uncached. **Never in
+  `/api/dashboard`,** which any tailnet device can read: a report can describe a weakness that is
+  still open. The log never says a title, a name or a path.
+- **The text is data,** some of it written by runs that read the web. No HTML is built from it,
+  a link must be a plain `http`, `https` or `mailto` one and shows its real host, and a picture is
+  only its words, so opening a file fetches nothing but the file.
+- **What a file may use:** the chat's Markdown, which is unchanged, and four things
+  `web/src/lib/orbit/papers.js` cuts out before it: headings, rules, quotes and **tables**. A table
+  too wide for a phone is drawn there as one card a row, the first cell as its heading and each
+  other cell under its column's name; on an iPad it is a table, which scrolls in its own box if
+  it must. A table over 40 columns or 5,000 cells (every short row counts as a full one), or past
+  20,000 cells in the whole file, or whose header said again on every row comes to over 200,000
+  characters, is shown as its own text: a few KB can otherwise ask for a million cells and freeze
+  the page. Lines an editor wrapped (60 characters or more) flow together; shorter ones stay.
+- **Getting back:** the bar with "‹ Files" stays under the tabs however long the file is, and
+  goes to the same place in the list, as the system's own Back does. A file has its own address,
+  `#feed/files/<id>`, which stays the same when the file is edited.
+- **When it is read:** the list as the Feed tab opens, then every minute while it shows; a file
+  once, when it is opened, so the text doesn't move while you read. A failed read keeps the last
+  list and says so.
+- Code on the page: `web/src/orbit/Papers.jsx`, `usePapers.js`, `papersApi.js`. Tests:
+  `server/test/papers.test.mjs` and `web/test/orbit-papers.test.js`.
+
+### This morning: the brief at a glance on the Overview (board 5afa1e99; built 2026-12-21, page only)
+
+Under Needs you (and Heads up, when it shows), only on a day the lead has posted a morning brief
+or, on a Monday, the weekly digest: did everything run, up to five lines, how many more there
+are, and **Open the full brief**. Opening it, or **Mark read**, folds the card to one line on that
+device until the next brief.
+
+- **Where it comes from:** the post the Feed tab pins (`GET /api/feed`), so only a paired device
+  sees it. The Overview reads it when it opens, then at most every 15 minutes.
+- **The lines,** in this order: what the brief says needs fixing; one line for all the updates that
+  wait (macOS, Homebrew, the Pi); then the board items **first listed in this brief**. An item
+  listed yesterday was in yesterday's brief, so it isn't new. A digest's items are new since last
+  week's digest, because the routine compares it with that one. Everything else is counted.
+- **When it can't follow the text,** only the link shows, never a guess. It looks for the line that
+  says how many jobs ran clean: above the first heading in a brief, under "Week ahead" in a
+  digest. Words left above that line are passed over. The wording is the routine's (the lead's
+  repo, `prompts/brief.md` and `digest.md`), so a change there can turn the card into the link.
+- **The link** opens the file in Files when a folder there lists `brief-<date>.md` (or
+  `digest-<date>.md`); else the Feed, where the same post is pinned at the top.
+- Code: `web/src/lib/orbit/morning.js`, `web/src/orbit/Morning.jsx`; `useFeed.js` (`glance`) and
+  `usePapers.js` (`wanted`) do the reading. Tests: `web/test/orbit-morning.test.js`.
+
 ### Usage by agent from OpenTelemetry (Orbit Phase 6, board 1e46584d; built 2026-11-25, off by default)
 
 A second, independent count of each agent's tokens, from Claude Code's own OpenTelemetry
@@ -6308,7 +6388,7 @@ and that must not reach every device on the tailnet.
 | `warnThreshold` | number, default `85` | Percent at which any limit bar, and credits spend, turn accent-colored and produce an alert-bar line. Also drives the "70% of threshold" mid heat tier. It does not move the limit warnings' steps (80% and 95% of the session, 90% of a week), which are what is pushed for those limits. |
 | `showAlertBanner` | bool, default `true` | Whether the alert bar renders at all. Alerts themselves are always computed; this only controls whether they're shown. |
 | `allowedHosts` | list of strings, optional | The host names this server answers to besides `127.0.0.1:<port>` and `localhost:<port>`: the Tailscale Serve name (`<mini-hostname>.<tailnet>.ts.net`, which the proxy passes through as the request's `Host`). A name without a port also matches its `:80` and `:443` spellings. See "The Host check" under Security. |
-| `push` | object, optional | `push.subject`: the `mailto:` address the chat's Web Push names in its VAPID JWT (see "The chat with the lead agent", Notifications). Without it, or without the VAPID key in the Keychain (`bin/vapid-keygen`), a `push:` line at start and no notifications. `push.countedDevices`, optional: the ids of the owner's phone and iPad (`bin/chat-pair --devices`), the only devices counted when another program asks whether he was reached (see "Project alerts"). Absent, none is counted. An entry that isn't an id is left out with a `config:` line. Read at start. |
+| `push` | object, optional | `push.subject`: the `mailto:` address the chat's Web Push names in its VAPID JWT (see "The chat with the lead agent", Notifications). Without it, or without the VAPID key in the Keychain (`bin/vapid-keygen`), a `push:` line at start and no notifications. `push.countedDevices`, optional: the id of the owner's phone alone, never the iPad's (`bin/chat-pair --devices`), the only device counted when another program asks whether he was reached (see "Project alerts"). Absent, none is counted. An entry that isn't an id is left out with a `config:` line. Read at start. |
 | `chat` | object, optional | Turns the chat on (see "The chat with the lead agent"), only with `chat.login` set and `hostCheck` `"enforce"`; otherwise a `config:` line and the chat stays off. `chat.login` is the owner's tailnet login, which every chat request's `Tailscale-User-Login` header (the pairing routes' too) must match. `chat.channelServer` is the absolute path of the released channel's `server.mjs` (`…/jarvis-local/plugins/jarvis-channel/server.mjs`), for the restart check; unset, a `config:` line, and every hello after a bye is refused. The approvals keys (`approvals`, `approvalsRules` `"guarded"` or `"parity"`, `approvalsHidden` `"deny"` or `"allow"`, `approvalsBash`, `approvalsBashCommands`, `approvalsWriteFolders`, `approvalsWriteProtected`, `approvalsDenyOnly`) are in "Approvals as buttons". |
 | `chat.shortcuts` | bool, default `false` | Turns on Shortcut keys (see "Shortcut keys"): the `/api/shortcut/*` routes and the section in the Chat tab's settings. Only with the chat on. Anything but `true` or `false` is a `config:` line, and off. |
 | `chat.shortcutHeic` | `"refuse"` (default) or `"convert"` | What happens to a HEIC photo shared through a Shortcut (see "Shortcut keys"): refused in words that say to share it as Most Compatible (the Shortcut's own Convert Image step is what normally makes a photo a JPEG), or made a JPEG on this machine with `/usr/bin/sips`, which runs an image decoder on outside bytes with no sandbox. Anything else is a `config:` line, and refuses. The start logs which: `shortcuts: a shared HEIC photo is …`. |
@@ -6319,6 +6399,7 @@ and that must not reach every device on the tailnet.
 | `recover` | object, optional | Restart Jarvis from the page (see "Restart Jarvis from the page"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. Only with the chat on. What runs is fixed in code, never config. The file `~/.local/state/jarvis-os/recover-off` turns it off without a restart. |
 | `otel` | object, optional | Usage by agent from OpenTelemetry (see "Usage by agent from OpenTelemetry"): `{ "enabled": true }` opens the receiver on `127.0.0.1`; `port` (default `8323`, 1024 to 65535, not the dashboard's own) moves it. Absent is `unset`; `false` is off. A bad port, or `enabled` that isn't true or false, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `otel: listening on 127.0.0.1:<port> …` or `otel: off …`. |
 | `reviewQueue` | object, optional | Post drafts in Needs you (see "Post drafts in Needs you"): `{ "dir", "reviewUrl", "owner" }`. `dir` is the absolute path of the drafts folder, the one that holds `pending/` and `held/`; `reviewUrl` the review page's `https` address, with no user, password, query or fragment; `owner`, optional, the roster key whose avatar the cards show. Absent is off. A bad `dir` or `reviewUrl` is a `config:` line (which quotes neither) and off; a bad `owner` costs only the owner. Read at start, and the address reaches only a paired device. The start logs `review queue: on …` or `review queue: off`. |
+| `papers` | object, optional | The Files in the Feed tab (see "Files in the Feed tab"): `{ "folders": [{ "name", "dir" }] }`, at most 8. Only the folders named here are read, `.md` files at their top level only, for a paired device only. Absent is off. A bad entry is a `config:` line (which quotes nothing) and left out. Read at start. |
 | `repush` | object, optional | Re-sends of pushes nobody opened (see "Re-sends of pushes nobody opened"): `{ "enabled": true }` turns them on, only with push on; absent or `false` is off. `kinds` (optional) is a list of `approval`, `chat`, `alert`, all three when left out. `enabled` that isn't true or false, or a bad `kinds`, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `repush: on for …`. |
 | `approvalReminders` | object, optional | What quiet hours do to an approval card's reminder (see "Approval cards left waiting", "At night"): `{ "night": "hold" }` (the default, also when absent) holds it to 07:00, `"awake"` sends it while a device that takes pushes used JarvisOS in the last 30 minutes, `"always"` sends it at its time; the sixth always waits for 07:00. Any other value, or a non-object, is a `config:` line and `hold`; another key is a `config:` line and ignored. The start logs `approval-wait: reminders in quiet hours: …`. |
 | `ingest` | no longer read | It chose whether the TCP port still took `POST /api/ingest/needs-you` during the move to the ingest socket; that route is gone (see "What the ingest endpoints require"). A copy left in config is ignored with one `config:` line at the start, whatever it holds. Keep `{ "tcp": "off" }` until at least 2026-12-18 as a rollback guard (code from before the removal reads no key as `"legacy"`), then delete it (see "What the ingest endpoints require"). |

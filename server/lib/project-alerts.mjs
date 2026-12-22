@@ -4,7 +4,7 @@
 // (`POST /api/ingest/project-alert`, routes.mjs, on the ingest socket alone) for the push
 // that says to look. The contract is that repo's docs/job-alerts.md, "The Control Room's
 // side"; the caller reads `devices.reached` and sends its own ntfy unless it is 1 or more, so
-// every doubt here answers 0. `devices` counts the owner's phone and iPad alone (config's
+// every doubt here answers 0. `devices` counts the owner's phone alone (config's
 // `push.countedDevices`: lib/chat-push.mjs).
 //
 // A request names an agent on the roster, a title in plain letters, a severity, `ref` (a
@@ -23,6 +23,10 @@ export const PROJECT_SEVERITIES = Object.freeze(['info', 'warning', 'critical'])
 // The caller gives up at 20 s.
 export const PROJECT_WAIT_MS = 15e3;
 export const PROJECT_DEDUPE_MS = 10 * 60e3;
+// A push with no answer for this long has hung, and stops counting against the limits: a few of
+// them would otherwise use up the day (Ultron's 12-21 L1). It counts again if a device took it
+// after all, and until it answers the same alert is still not pushed twice.
+export const PROJECT_STALL_MS = 2 * 60e3;
 const HOUR_MS = 3600e3;
 const DAY_MS = 24 * HOUR_MS;
 // The most pushes in a rolling hour and day, for one source and for all of them together;
@@ -76,7 +80,7 @@ export function createProjectAlerts({ push = () => null, killed = () => false, m
   const saidAt = new Map(); // "<source> <severity> <word>" -> when it was last logged
 
   const fits = (mine, limits, critical, m) => limits.every(({ ms, max, critical: kept }) => {
-    const inWindow = mine.filter(s => m - s.m < ms);
+    const inWindow = mine.filter(s => m - s.m < (s.devices === null ? Math.min(ms, PROJECT_STALL_MS) : ms));
     return inWindow.length < max && (critical || inWindow.filter(s => !s.critical).length < max - kept);
   });
 

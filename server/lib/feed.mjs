@@ -35,12 +35,12 @@
 // posts dropped first and the pins always kept, and never a path. GET /api/feed serves
 // it (lib/feed-routes.mjs) to a paired device only; it is never part of /api/dashboard,
 // which any tailnet device can read.
-import { open, lstat } from 'node:fs/promises';
-import { constants } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { checkFolder } from './program-check.mjs';
+import { openOwnFile } from './own-file.mjs';
 
 export const DEFAULT_FEED_DIR = join(homedir(), '.local', 'state', 'jarvis', 'feed');
 export const PER_AGENT = 50;         // posts an agent, its newest
@@ -69,7 +69,6 @@ const NONCE = /^[0-9a-f]{16}$/;
 const KINDS = new Set(['brief', 'digest']);
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/;
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
-const OPEN_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
 // config.json's optional `feed` block: `{ "dir": "/absolute/folder" }` moves the
 // folder, `{ "off": true }` turns the feed off. No block means the default folder.
@@ -143,11 +142,10 @@ export function createFeedReader({ dir, agents = [], lead = null, perAgent = PER
 
   // A file's posts in file order, or 'missing', or 'unreadable'.
   async function readFile(path, key) {
-    let fh;
-    try { fh = await open(path, OPEN_FLAGS); } catch (err) { return err?.code === 'ENOENT' ? 'missing' : 'unreadable'; }
+    const file = await openOwnFile(path, { uid });
+    if (typeof file === 'string') return file;
+    const { fh, st } = file;
     try {
-      const st = await fh.stat();
-      if (!st.isFile() || st.uid !== uid || st.nlink !== 1 || (st.mode & 0o022)) return 'unreadable';
       const stamp = `${st.dev}:${st.ino}:${st.size}:${st.mtimeMs}`;
       const known = files.get(path);
       if (known?.stamp === stamp) return known;

@@ -83,3 +83,10 @@ export function hasHiddenChars(s, { keep = null, card = false } = {}) {
   for (const m of text.matchAll(set.each)) if (!keep.has(m[0].codePointAt(0))) return true;
   return false;
 }
+
+// How many characters of a text show as nothing, for a page that shows the text as it is and
+// says so beside it (a post draft, lib/review-queue.mjs; a file, lib/papers.mjs). Line ends and
+// tabs are not hidden, and neither are the joiners and selectors inside an emoji.
+const EMOJI = /\p{RGI_Emoji}\ufe0f?/gv;
+const SHOWN = new Set([0x09, 0x0a, 0x0d]);
+export const hiddenIn = text => stripHiddenChars(text.replace(EMOJI, ' '), { keep: SHOWN }).removed;

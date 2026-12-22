@@ -265,16 +265,22 @@ test('the notice is unchanged only when the last one said exactly the same', () 
   assert.equal(modeUnchanged(note.told, now), true);
   for (const change of [{ configured: 'deny' }, { serverMode: () => 'off' }, { rules: 'guarded' }, { hidden: 'deny' }]) assert.equal(modeUnchanged(note.told, modeNow({ ...GATE, ...change }, LISTS)), false, JSON.stringify(Object.keys(change)));
   // From before `told`, torn, missing, or short of a field: a change.
-  for (const raw of [null, '', '{', 'null', '[]', '7', JSON.stringify({ mode: 'on' }), JSON.stringify({ mode: 'on', told: null }), JSON.stringify({ mode: 'on', told: { mode: 'on', server: 'on', rules: 'parity' } }), JSON.stringify({ mode: 'on', told: { mode: 'on', server: 'on', rules: 'parity', hidden: 'allow' } }), JSON.stringify({ mode: 'on', told: 'on' })]) {
+  for (const raw of [null, '', '{', 'null', '[]', '7', JSON.stringify({ mode: 'on' }), JSON.stringify({ mode: 'on', told: null }), JSON.stringify({ mode: 'on', told: { mode: 'on', server: 'on', rules: 'parity' } }), JSON.stringify({ mode: 'on', told: { mode: 'on', server: 'on', rules: 'parity', lists: 'parity' } }), JSON.stringify({ mode: 'on', told: 'on' })]) {
     assert.equal(readModeNote(raw).told, null, String(raw));
     assert.equal(modeUnchanged(readModeNote(raw).told, now), false, String(raw));
   }
   assert.equal(readModeNote(JSON.stringify({ mode: 'on' })).mode, 'on', 'the last mode is still read');
+  // From before `lists`: the rest of what was told is kept, and it is still a change.
+  const { lists, ...old } = now;
+  assert.equal(lists, 'parity');
+  for (const told of [old, { ...old, lists: null }, { ...old, lists: 7 }]) {
+    assert.deepEqual(readModeNote(JSON.stringify({ mode: 'on', told })).told, { ...old, lists: null });
+    assert.equal(modeUnchanged(readModeNote(JSON.stringify({ mode: 'on', told })).told, now), false);
+  }
 });
 
 // One start after another over one file, with the notice's sends answered by the test.
-const starts = () => {
-  let file = null;
+const starts = (file = null) => {
   const told = [];
   const start = async ({ gate = GATE, settings = LISTS, sent = true } = {}) => {
     const n = told.length;
@@ -296,6 +302,19 @@ test('L1: approvals switched off with a notice that reached nobody are told agai
   assert.equal(chatEventLine(again[0]), 'chat approvals are off at this start (were on)');
   assert.deepEqual(await s.start({ gate: off }), [], 'told once: off says nothing more');
   assert.deepEqual(await starts().start({ gate: off }), [], 'never on: nothing to say');
+});
+
+test('a note from before `lists` still says who was last told what: approvals off that reached nobody are told again, and no change of the lists is claimed', async () => {
+  const off = { configured: 'off', serverMode: () => 'off', rules: 'parity', hidden: 'allow' };
+  const old = { mode: 'on', server: 'on', rules: 'parity', hidden: 'allow' };
+  const s = starts(JSON.stringify({ mode: 'off', told: old }));
+  assert.deepEqual((await s.start({ gate: off, sent: false })).map(e => [e.mode, e.previous, e.unchanged]), [['off', 'on', false]]);
+  assert.deepEqual((await s.start({ gate: off })).map(e => [e.mode, e.previous, e.unchanged]), [['off', 'on', false]]);
+  assert.deepEqual(await s.start({ gate: off }), []);
+  const guarded = starts(JSON.stringify({ mode: 'on', told: { ...old, rules: 'guarded', hidden: 'deny' } }));
+  const gate = { ...GATE, rules: 'guarded', hidden: 'deny' };
+  assert.deepEqual((await guarded.start({ gate })).map(e => [e.unchanged, e.lists]), [[false, false]], 'a change, but nobody knows of the lists');
+  assert.deepEqual((await guarded.start({ gate })).map(e => [e.unchanged, e.lists]), [[true, false]]);
 });
 
 test('L3: under the guarded rules a changed allowlist is a change, and the line says so; in parity it is not applied and says nothing', async () => {

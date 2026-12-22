@@ -13,6 +13,7 @@ import { Waiting } from './Waiting.jsx';
 import { RoutinesList } from './Routines.jsx';
 import { Loops, LoopsFold } from './Loops.jsx';
 import { HeadsUp } from './HeadsUp.jsx';
+import { Morning } from './Morning.jsx';
 import { headsUpView } from '../lib/orbit/headsup.js';
 import { youEvents } from '../lib/orbit/waiting.js';
 import { useFold } from './useFold.js';
@@ -277,12 +278,13 @@ function HeatMap({ payload }) {
 // Usage and Today's schedule share a row, as Usage limits and Today's routines did.
 // Nothing folds by width any more: the tabs and the two folds keep a phone's first
 // screens short, and each fold remembers its state per viewer.
-export function Overview({ payload, now, roster, board, waiting, setWaiting, onOpenItem, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null }) {
+export function Overview({ payload, now, roster, board, waiting, setWaiting, onOpenItem, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningHref = '#feed' }) {
   // Heads up (the proactive check): its answer comes from its own read (useHeadsUp).
   const heads = headsUpView(headsUp, { todos: board.todos, now });
   const parts = {
     headsup: <HeadsUp key="headsup" view={heads} onOpenItem={onOpenLinked} />,
     waiting: <Waiting key="waiting" board={board} payload={payload} roster={roster} now={now} state={waiting} setState={setWaiting} onOpenItem={onOpenItem} onChanged={onChanged} home={home} posts={posts} />,
+    morning: <Morning key="morning" view={morning} href={morningHref} />,
     agents: <AgentsCard key="agents" payload={payload} now={now} roster={roster} tab={agentsTab} onTab={setAgentsTab} />,
     usage: (
       <div key="usage" className="o-row">
@@ -296,7 +298,7 @@ export function Overview({ payload, now, roster, board, waiting, setWaiting, onO
   // The run sheet's link closes the page (board 52ee3f17): always there, never in the way.
   return (
     <main className="o-wrap o-main">
-      {homeSections(payload?.loops, heads !== null).map(k => parts[k])}
+      {homeSections(payload?.loops, heads !== null, morning !== null).map(k => parts[k])}
       <RunbookFoot />
     </main>
   );

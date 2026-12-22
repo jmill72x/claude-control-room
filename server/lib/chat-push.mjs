@@ -163,8 +163,9 @@ export function readPushConfig(config) {
   return { subject, problems: [] };
 }
 
-// Config's `push.countedDevices` (board 9d5a7f83): the ids of the devices that are the
-// owner's phone and iPad, as `bin/chat-pair --devices` lists them. Every paired device gets
+// Config's `push.countedDevices` (board 9d5a7f83): the id of the owner's phone, as
+// `bin/chat-pair --devices` lists it, and never his iPad's: any one counted device is enough,
+// so an iPad at home would hold back the ntfy meant for the phone. Every paired device gets
 // every push; these alone count where another program asks whether the owner was reached (a
 // project alert's answer, and `pushed` in data/approval-waits.json). Nothing on file says
 // what kind of device a row is, so with no list none counts, and neither does a device paired

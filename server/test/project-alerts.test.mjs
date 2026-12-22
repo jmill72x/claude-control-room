@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { checkProjectAlert, createProjectAlerts, PROJECT_ALERT_ROUTE, PROJECT_ALERT_BODY_MAX, PROJECT_DEDUPE_MS, PROJECT_WAIT_MS } from '../lib/project-alerts.mjs';
+import { checkProjectAlert, createProjectAlerts, PROJECT_ALERT_ROUTE, PROJECT_ALERT_BODY_MAX, PROJECT_DEDUPE_MS, PROJECT_STALL_MS, PROJECT_WAIT_MS } from '../lib/project-alerts.mjs';
 import { payloadFor, PROJECT_BODIES, PROJECT_TAG, ALERT_TTL_S } from '../lib/chat-push.mjs';
 import { createIngestHandler } from '../routes.mjs';
 import { makePushEnv } from './helpers/push-env.mjs';
@@ -220,6 +220,33 @@ test('a slot is taken before the push starts and held while it goes; a push nobo
   for (let i = 1; i <= 4; i++) await dup.post({ ref: ref(i) });
   for (let i = 0; i < 20; i++) assert.equal((await dup.post({ ref: ref(1) })).duplicate, true, 'never capped');
   assert.equal((await dup.post({ ref: ref(9) })).push, 'capped');
+});
+
+test('L1: a push with no answer for 2 minutes stops counting against the limits; one a device took after all counts again; it is still not pushed twice', async () => {
+  const lands = [];
+  const m = make({ push: () => new Promise(r => lands.push(r)) });
+  const settled = () => new Promise(r => setImmediate(r));
+  const post = i => { const p = m.post({ ref: ref(i) }); m.timers.forEach(t => t.fn()); return p; };
+  for (let i = 1; i <= 4; i++) assert.equal((await post(i)).push, 'pending');
+  m.clock.t += PROJECT_STALL_MS - 1;
+  assert.equal((await post(5)).push, 'capped', 'four still going');
+  m.clock.t += 1;
+  assert.equal((await post(1)).push, 'pending', 'the same alert while its first try hangs');
+  assert.equal(m.sent.length, 4, 'and it was not pushed again');
+  assert.equal((await post(5)).push, 'pending', 'the four hung ones no longer count');
+  assert.equal(m.sent.length, 5);
+  // Three of the four land after all, and take their slots back; the fourth reached nobody.
+  for (const i of [0, 1, 2]) lands[i](TOOK);
+  lands[3]({ tried: 2, reached: 0, took: 0 });
+  await settled();
+  assert.equal((await post(6)).push, 'capped', 'three that landed and one still going');
+  // The day's limit too: a day of hung pushes uses none of it up.
+  const day = make({ push: () => new Promise(() => {}) });
+  for (let i = 1; i <= 40; i++) {
+    const p = day.post({ ref: ref(i) }); day.timers.forEach(t => t.fn());
+    assert.equal((await p).push, 'pending', String(i));
+    day.clock.t += PROJECT_STALL_MS;
+  }
 });
 
 test('what sends nothing is logged once a minute for each source, severity and word', async () => {
