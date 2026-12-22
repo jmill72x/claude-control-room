@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { shownPieces, WORDS_MAX, LOOK_AGAIN, GO_IF_FITS } from '../lib/orbit/findings.js';
+import { shownPieces, WORDS_MAX, LOOK_AGAIN, GO_IF_FITS, SHOW_CHANGE } from '../lib/orbit/findings.js';
 import { STILL_ASKS } from '../lib/orbit/answers.js';
 
 // What Jarvis found, in the open card of a failed job or a service that is down
@@ -7,16 +7,19 @@ import { STILL_ASKS } from '../lib/orbit/answers.js';
 // reply, as text only, each character that shows as nothing drawn as its marker; Go ahead,
 // only for a reply in its three lines; and a box for words, once he was told. A finding about
 // an earlier failure offers Look again instead, and once his new reply is overtaken as well, a
-// Go ahead that has him check first (board d6cc41df).
+// Go ahead that has him check first (board d6cc41df). When any of that changes while the card
+// is open, a line right above the buttons says so (view.reworded) and none of them sends until
+// he taps "Show what changed", as on an answer card (AnswerBox.jsx); `onShowWords` puts the
+// finding, `top`, before him.
 const Shown = ({ text }) => shownPieces(text).map((p, i) => (p.hidden ? <mark key={i} className="o-find-hidden">{p.text}</mark> : <span key={i}>{p.text}</span>));
 
 const LABELS = [['broke', 'What broke'], ['checked', 'What he checked'], ['would', 'What he would do']];
 
-export function Finding({ view, alertKey, title, findings }) {
+export function Finding({ view, alertKey, title, findings, top, onShowWords }) {
   const boxId = useId();
   const off = view.busy || view.hold;
   return (
-    <div className="o-answer o-find">
+    <div className="o-answer o-find" ref={top} tabIndex={-1}>
       <p className="o-answer-line" role="status">{view.told ? view.toldLine : view.line}</p>
       {view.more && <p className="o-answer-note">{view.more}</p>}
       {view.stale && <p className="o-answer-note o-answer-note-bad">The last read failed, so this may be out of date.</p>}
@@ -41,6 +44,12 @@ export function Finding({ view, alertKey, title, findings }) {
           <textarea id={boxId} className="o-answer-text" rows={2} maxLength={WORDS_MAX} dir="auto" autoCapitalize="sentences"
             placeholder="Type, or dictate with the keyboard's mic" value={view.draft} disabled={view.busy}
             onChange={e => findings.setDraft(alertKey, e.target.value, title)} />
+          {view.reworded && (
+            <div className="o-answer-kept o-answer-new" role="alert">
+              <span className="o-answer-note o-answer-note-bad">{view.reworded}</span>
+              <button type="button" className="o-btn o-answer-plain" onClick={() => { findings.hold(alertKey); onShowWords(); }}>{SHOW_CHANGE}</button>
+            </div>
+          )}
           <div className="o-answer-buttons" role="group" aria-label="Answer Jarvis">
             {view.offer && <button type="button" className="o-btn o-btn-accent" disabled={off} onClick={() => findings.send(alertKey, { kind: 'go', title })}>Go ahead</button>}
             {view.again && <button type="button" className="o-btn o-btn-accent" disabled={off} onClick={() => findings.send(alertKey, { kind: 'look', title })}>{LOOK_AGAIN}</button>}

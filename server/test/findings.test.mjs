@@ -287,7 +287,7 @@ test('a repeat failure keeps his last finding, marked as about an earlier run: w
   e.clock.t += HOUR;
   await env.pass([cron(BACKUP, e.clock.t - MIN)]);
   let f = await env.of(BACKUP);
-  assert.deepEqual(f, { key: BACKUP, since: e.clock.t - MIN, event: line.id, ...early, name: 'Nightly backup', others: 0, reply: { ...old.reply }, noLook: true, look: null, go: null, said: null });
+  assert.deepEqual(f, { key: BACKUP, since: e.clock.t - MIN, event: line.id, ...early, name: 'Nightly backup', others: 0, reply: { ...old.reply }, noLook: true, noNumber: true, look: null, go: null, said: null });
   assert.equal(e.store.newest(99).filter(m => m.kind === 'event').length, 1, 'and he was told once');
   // What a card from before it failed again sends is refused, words too; so is a Go ahead
   // made for this one, by its own hash.
@@ -1205,7 +1205,7 @@ test('Look again: the server\'s line names the newest failure, and his reply to 
   const m = e.store.get(r.json.id);
   assert.deepEqual([m.kind, m.text, m.meta.finding], ['chat', '', {
     job: keyHash(BACKUP), name: 'Nightly backup', event: line.id, reply: f.reply.id, shown: findingPrint(f), go: false, failures: 1, earlier: true, again: true,
-    was: { since: e.clock.t - 3 * MIN, exit: 1, failedRun: 8 }
+    was: { since: e.clock.t - 3 * MIN, exit: 1, failedRun: 8, lastExit: 1 }
   }]);
   // It waits for him: no second one.
   assert.deepEqual((await env.of(BACKUP)).look, { at: e.clock.t, queued: true, answered: false, next: null });
@@ -1439,7 +1439,7 @@ test('one failed reading of launchd: an earlier card reads that it can\'t be tol
   // Another exit code proves another failure, but there is no number to name its run by.
   env.raised.list = raisedFrom({ last_exit: 2, log_age_hours: 0.05 }, e.clock.t);
   const g = await env.of(BACKUP);
-  assert.deepEqual([g.state, g.noLook], ['earlier', true]);
+  assert.deepEqual([g.state, g.noLook, g.noNumber], ['earlier', true, undefined]);
   const size = e.store.size;
   assert.deepEqual([(await look(env, g)).json.error, e.store.size], ['which run failed can\'t be read right now, so Jarvis can\'t be asked to look again yet', size]);
   env.raised.list = before;
@@ -1480,6 +1480,51 @@ test('Go ahead if it still fits: not when that look was over 24 hours ago, nor w
   assert.equal((await overtaken(t)).f.check, undefined, 'nothing of it on a finding no Look again asked for');
 });
 
+// Both read as "no exit code" on the alert, which drops a 0 (board 09a94313).
+test('Go ahead if it still fits: a clean run and one a signal ended are not the same ending, by launchd\'s own last exit code', async t => {
+  const SIGNAL = { last_exit: null, reason: 'last run ended by a signal' };
+  for (const [what, asked, newest, want] of [
+    ['clean, then a signal', OVERDUE, SIGNAL, 'code'], ['a signal, then clean', SIGNAL, OVERDUE, 'code'],
+    ['clean twice', OVERDUE, OVERDUE, 'ok'], ['a signal twice', SIGNAL, SIGNAL, 'ok']
+  ]) {
+    const { env, c } = await overtaken(t);
+    const { e } = env;
+    env.raised.list = raisedFrom({ ...asked, runs: 8 }, e.clock.t);
+    const at = env.raised.list[0];
+    assert.deepEqual([at.exit, at.lastExit], [null, asked.last_exit], what);
+    const id = (await look(env, await env.of(BACKUP))).json.id;
+    assert.equal(findingOf(e.store.get(id)).was.lastExit, asked.last_exit, what);
+    await c.take(2);
+    await c.reply(NEW, id);
+    e.clock.t += HOUR;
+    env.raised.list = raisedFrom({ ...newest, runs: 9 }, e.clock.t);
+    const g = await env.of(BACKUP);
+    assert.deepEqual([g.state, g.check], ['earlier', want], what);
+    assert.equal((await check(env, g)).status, want === 'ok' ? 200 : 400, what);
+    await c.close();
+  }
+  assert.equal('lastExit' in buildAlerts({ crons: { status: 'ok', data: [{ label: FULL.label, name: 'Backup', ok: false, exit: 1 }] } }, {}, T0)[0], false, 'not where job-status did not read it');
+});
+
+test('a job with no run number at all: no Look again, and the refusal does not say "yet"', async t => {
+  const env = await make(t);
+  const { e } = env;
+  await env.pass(raisedFrom({}, T0));
+  const c = await env.connect();
+  const [line] = await c.take(1);
+  await c.reply(FOUND, line.id);
+  e.clock.t += HOUR;
+  env.raised.list = raisedFrom({ last_exit: 2, log_age_hours: 0.05 }, e.clock.t);
+  const f = await env.of(BACKUP);
+  assert.deepEqual([f.state, f.noLook, f.noNumber], ['earlier', true, true]);
+  const r = await look(env, f);
+  assert.deepEqual([r.status, r.json.error], [400, 'JarvisOS has no run number for this job, so Jarvis can\'t be asked to look again. Type to him instead']);
+  // A number that can be read now is all it takes.
+  env.raised.list = raisedFrom({ last_exit: 2, log_age_hours: 0.05, runs: 8 }, e.clock.t);
+  const g = await env.of(BACKUP);
+  assert.deepEqual([g.noLook, g.noNumber, (await look(env, g)).status], [undefined, undefined, 200]);
+});
+
 test('which failure the line names, for each thing that is not known', () => {
   const line = was => findingNote({ id: 'm_look000001', from: 'jeff', kind: 'chat', text: '', at: T0, meta: { finding: { job: 'a'.repeat(16), name: null, event: 'm_event0001', reply: null, shown: 'b'.repeat(64), go: false, failures: 1, earlier: true, maybe: true, again: true, was } } }, null, { when: () => '9:00 AM' }).match(/At his tap that was (.*?)\. Look/)[1];
   assert.equal(line({ since: T0, exit: null, failedRun: 0 }), 'a job loaded again, with no run ended since, its log last written at 9:00 AM');
@@ -1507,7 +1552,7 @@ test('his reply to a Look again, overtaken too: Go ahead if it still fits asks h
   const r = await check(env, g, { text: 'Go.' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   const m = e.store.get(r.json.id);
-  assert.deepEqual(m.meta.finding, { job: keyHash(BACKUP), name: 'Nightly backup', event: line.id, reply: g.reply.id, shown: findingPrint(g), go: true, failures: 1, earlier: true, check: true, asked: id, was: { since: g.since, exit: 1, failedRun: 9 } });
+  assert.deepEqual(m.meta.finding, { job: keyHash(BACKUP), name: 'Nightly backup', event: line.id, reply: g.reply.id, shown: findingPrint(g), go: true, failures: 1, earlier: true, check: true, asked: id, was: { since: g.since, exit: 1, failedRun: 9, lastExit: 1 } });
   const text = (over = '') => `[Go ahead if it still fits, tapped on the failure card for event ${line.id} (Nightly backup), on your reply ${g.reply.id}, finding print ${findingPrint(g)}. Jeff tapped it, and his words follow. The job has run again since the run that reply is about, and the card said so to him.${over} So check first, without changing anything: look at the newest failure. Only if it has the same cause as your reply gives, and the proposal in that reply still fits as it stands, do that proposal and nothing more. If the cause or the proposal differs, if the failure is over, or if you can't tell, do nothing and tell him what you saw. ${NOT_AN_OK} If the proposal needs any of those, ask him for that step separately.]\n\nGo.`;
   await c.lines(3);
   assert.equal(c.got[2].text, text());

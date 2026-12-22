@@ -7,15 +7,17 @@ import { answerView, hiddenWords, ANSWER_MAX, STILL_ASKS } from '../lib/orbit/an
 // typed. Once answered the card says so, with what was sent, until the lead clears the ask;
 // Answer again brings the box back, and the next send says which answer it replaces.
 // Everything here is drawn as text: the choices' labels are the board's words, shown and
-// never sent. When the question changes while the card is open, and when Answer again
-// brings the buttons back, they are off for a moment (view.hold: a double tap on Answer
-// again replaces nothing), and the card says how many of the question's characters show as
-// nothing (view.hidden, the server's count).
+// never sent. When Answer again brings the buttons back they are off for a moment (view.hold:
+// a double tap on it replaces nothing). When the question changes while the card is open they
+// are off until he taps "Show the new words" (view.reworded), which stands right above them:
+// the question may be out of sight above, and the page never scrolls by itself under a finger.
+// `onShowWords` puts the question before him. The card says how many of the question's
+// characters show as nothing (view.hidden, the server's count).
 const Check = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
 );
 
-export function AnswerBox({ card, answers, now }) {
+export function AnswerBox({ card, answers, now, onShowWords = null }) {
   const boxId = useId();
   const view = answerView(answers?.state, card.answer, now);
   if (!view) return null;
@@ -51,6 +53,7 @@ export function AnswerBox({ card, answers, now }) {
   }
 
   const off = view.busy || view.hold;
+  const note = view.note?.text === view.reworded ? null : view.note;
   return (
     <div className="o-answer">
       <label className="o-mono o-wcard-h" htmlFor={boxId}>Your answer</label>
@@ -64,6 +67,12 @@ export function AnswerBox({ card, answers, now }) {
       <textarea id={boxId} className="o-answer-text" rows={2} maxLength={ANSWER_MAX} dir="auto" autoCapitalize="sentences"
         placeholder="Type, or dictate with the keyboard's mic" value={view.draft} disabled={view.busy}
         onChange={e => answers.setDraft(item, e.target.value, card.title)} />
+      {view.reworded && (
+        <div className="o-answer-kept o-answer-new" role="alert">
+          <span className="o-answer-note o-answer-note-bad">{view.reworded}</span>
+          <button type="button" className="o-btn o-answer-plain" onClick={() => { answers.hold(item); onShowWords?.(); }}>Show the new words</button>
+        </div>
+      )}
       {view.choices.length > 0 && (
         <div className="o-answer-choices" role="group" aria-label="Pick a choice">
           {view.choices.map(c => (
@@ -79,15 +88,15 @@ export function AnswerBox({ card, answers, now }) {
         {view.yesNo && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => answers.send(card.answer, { choice: 'no' })}>No</button>}
         <button type="button" className="o-btn o-btn-accent" disabled={!view.canSend} onClick={() => answers.send(card.answer)}>{view.busy ? 'Sending…' : 'Send'}</button>
       </div>
-      {view.note && (
+      {note && (
         <div className="o-answer-kept" role="alert">
-          <span className="o-answer-note o-answer-note-bad">{view.note.text}</span>
-          {view.note.action && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => answers.send(card.answer, { confirmed: true })}>{view.note.action}</button>}
-          {view.note.action && <button type="button" className="o-btn o-answer-plain" disabled={view.busy} onClick={() => answers.discard(item)}>Discard</button>}
+          <span className="o-answer-note o-answer-note-bad">{note.text}</span>
+          {note.action && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => answers.send(card.answer, { confirmed: true })}>{note.action}</button>}
+          {note.action && <button type="button" className="o-btn o-answer-plain" disabled={view.busy} onClick={() => answers.discard(item)}>Discard</button>}
         </div>
       )}
-      {!view.note && (view.yesNo || view.choices.length > 0) && <p className="o-answer-note">A button sends at once, with anything you typed. Jarvis gets it as a chat message. {STILL_ASKS}</p>}
-      {!view.note && !view.yesNo && view.choices.length === 0 && <p className="o-answer-note">Jarvis gets it as a chat message. {STILL_ASKS}</p>}
+      {!note && (view.yesNo || view.choices.length > 0) && <p className="o-answer-note">A button sends at once, with anything you typed. Jarvis gets it as a chat message. {STILL_ASKS}</p>}
+      {!note && !view.yesNo && view.choices.length === 0 && <p className="o-answer-note">Jarvis gets it as a chat message. {STILL_ASKS}</p>}
     </div>
   );
 }

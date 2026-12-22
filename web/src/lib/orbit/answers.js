@@ -164,8 +164,10 @@ export function answerMark(m) {
 // `hidden` how many characters of each question show as nothing (the server's count);
 // `held` the items whose question changed, or whose Answer again was tapped, a moment ago,
 // their buttons off (QUESTION_HOLD_MS);
+// `reworded` the items whose question changed on this page and whose new words he has not
+// been shown yet: their buttons stay off until he has (hold());
 // `again` the answer each "Answer again" is replacing, by item id.
-export const NO_ANSWERS = Object.freeze({ can: null, online: true, failed: false, answers: {}, drafts: {}, titles: {}, notes: {}, busy: {}, prints: {}, hidden: {}, held: {}, again: {} });
+export const NO_ANSWERS = Object.freeze({ can: null, online: true, failed: false, answers: {}, drafts: {}, titles: {}, notes: {}, busy: {}, prints: {}, hidden: {}, held: {}, reworded: {}, again: {} });
 
 // Said on a card whose question changed while an answer to its earlier words was on its
 // way, and went through.
@@ -180,8 +182,10 @@ export const lostTap = choice => (tapWord(choice) ? `Your ${tapWord(choice)} was
 // What a card draws: null for no box; `answered` with its line, the tap and his words; or
 // `ask` with the draft, the buttons and what the last send came back with. An answer counts
 // only for the question this page shows (its hash); one for an older wording does not.
-// `hold`: the question changed a moment ago, so no button takes a tap yet. `replacing`: he
-// tapped Answer again, and the next send says which answer it replaces.
+// `hold`: no button takes a tap yet, for a moment or, with `reworded`, until he has been shown
+// the new words: that is what the card says right above its buttons then. `replacing`: he
+// tapped Answer again, and the next send says which answer it replaces. `unsent`: he sent
+// something and it did not go, which the closed card says too.
 export function answerView(state, card, now) {
   if (!card || state?.can !== true) return null;
   const a = state.answers[card.item] ?? null;
@@ -202,15 +206,21 @@ export function answerView(state, card, now) {
     };
   }
   const busy = state.busy[card.item] === true;
-  const hold = state.held?.[card.item] === true;
+  const changed = state.reworded?.[card.item] === true;
+  const hold = changed || state.held?.[card.item] === true;
   return {
     mode: 'ask', draft, busy, hold, hidden, yesNo: card.yesNo === true, choices: card.choices ?? [],
     canSend: !busy && !hold && draft.trim() !== '',
+    reworded: !changed ? null : note?.kind === 'changed' ? note.text : QUESTION_CHANGED,
+    unsent: note?.unsent === true,
     replacing: replacing ? { line: `Your next answer replaces the one of ${writtenAt(a.at, now)}${tapWord(a.choice) ? ` (${tapWord(a.choice)})` : ''}. Jarvis is told which.` } : null,
     // For a moment before the card turns to the other answer, a lost tap is said as one.
     note: note ? { text: note.kind === 'answered' && note.tap && draft.trim() === '' ? note.tap : note.text, action: note.action ?? null } : null
   };
 }
+
+// The items whose last send did not go: their cards never wait behind "Show all" (waitingView).
+export const unsentItems = state => Object.keys(state?.notes ?? {}).filter(item => state.notes[item].unsent === true);
 
 // Words typed for a card that is no longer on the list (its item was finished, removed or
 // asks nothing now): shown above the list until he discards them, so nothing typed is lost.
@@ -235,24 +245,30 @@ export function keptDrafts(state, items) {
 // held send keeps for Send now and Try again (`pending`) holds its own copy of that
 // question, and the desk remembers the question each card last showed. When a card's
 // question changes: a held tap is dropped and named ("Your Yes was not sent."), typed words
-// stay in the box, and every button of that card is off for QUESTION_HOLD_MS, so a finger
-// already on its way answers nothing. A retry whose question is no longer the card's sends
-// nothing either, whichever of the two noticed first.
+// stay in the box, and nothing of that card sends until he has been shown the new words
+// (hold()), and for QUESTION_HOLD_MS after. A second alone was not enough (12-22): with the
+// question scrolled out of sight, the buttons went off for a moment and came back under words
+// he had never seen. A retry whose question is no longer the card's sends nothing either,
+// whichever of the two noticed first.
 export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now(), newId = newClientId, onState = () => {}, onChanged = () => {}, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
   let state = NO_ANSWERS;
   let questions = {};
   let loading = false;
   let sends = 0;
   const pending = new Map();   // item -> { clientId, at, text, choice, question, replaces }: the last send not yet through
-  const heldUntil = new Map(); // item -> when its buttons take a tap again
+  const holds = new Map();     // item -> the number of its newest hold, while its buttons wait
+  let holdCount = 0;
   const set = patch => { state = { ...state, ...patch }; onState(state); };
-  const changedNote = choice => ({ kind: 'changed', text: lostTap(choice) ? `${QUESTION_CHANGED} ${lostTap(choice)}` : QUESTION_CHANGED });
+  // `unsent`: something he sent did not go, not only words he had typed.
+  const changedNote = (choice, unsent = true) => ({ kind: 'changed', text: lostTap(choice) ? `${QUESTION_CHANGED} ${lostTap(choice)}` : QUESTION_CHANGED, unsent });
 
   // The wait before an item's buttons take a tap, started (or started again) now; the
-  // caller puts the item in `held`, and the timer takes it out once the wait is over.
+  // caller puts the item in `held`, and the timer of its newest wait takes it out. Told by a
+  // number and not by the time: a clock set back meanwhile would leave the buttons off for good.
   function startHold(item) {
-    heldUntil.set(item, clock() + QUESTION_HOLD_MS);
-    setTimer(() => { if (clock() >= (heldUntil.get(item) ?? 0)) { heldUntil.delete(item); set({ held: without(state.held, item) }); } }, QUESTION_HOLD_MS);
+    const mine = (holdCount += 1);
+    holds.set(item, mine);
+    setTimer(() => { if (holds.get(item) === mine) { holds.delete(item); set({ held: without(state.held, item) }); } }, QUESTION_HOLD_MS);
   }
 
   // A card's question is no longer the one this desk knew for it. A send on its way is
@@ -266,9 +282,10 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
     const said = state.notes[item]?.kind === 'changed';
     set({
       held: { ...state.held, [item]: true },
+      reworded: { ...state.reworded, [item]: true },
       again: without(state.again, item),
-      // Said when something of his was held or is in the box; a tap that was held is named.
-      notes: !flying && (had || (typed && !said)) ? { ...state.notes, [item]: changedNote(had?.choice ?? null) } : state.notes
+      // Kept when something of his was held or is in the box; a tap that was held is named.
+      notes: !flying && (had || (typed && !said)) ? { ...state.notes, [item]: changedNote(had?.choice ?? null, state.notes[item]?.unsent === true) } : state.notes
     });
   }
   // Take a card's question as the one it shows now; true when that is a change.
@@ -320,13 +337,22 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
   }
 
   // Every card's question as the page shows it now (questionsOf). One that differs from
-  // what its card showed before has changed under him: moved().
+  // what its card showed before has changed under him: moved(). One that is gone is remembered:
+  // cleared and asked anew on the same item, it comes back on the same card, still open.
   function setQuestions(map) {
     const next = isObject(map) ? map : {};
     const was = questions;
-    questions = next;
+    questions = { ...was, ...next };
     for (const [item, q] of Object.entries(next)) if (typeof was[item] === 'string' && was[item] !== q) moved(item);
     wanted();
+  }
+
+  // The page has just put this card's question before him, from its top: "Show the new words",
+  // a closed card opened, a question that comes up in "Answer one at a time". That settles a
+  // rewording, and the buttons wait the same moment (the second tap of a double tap).
+  function hold(item) {
+    startHold(item);
+    set({ held: { ...state.held, [item]: true }, reworded: without(state.reworded, item) });
   }
 
   // "Answer again" on an answered card: the box comes back, and the next send names the
@@ -357,12 +383,14 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
   // `card` is answerFor's. `choice`: a button's token. `confirmed`: a tap on Send now or
   // Try again, which sends what the earlier attempt held when the words are still the same
   // (the same client id, so one that did land is not doubled, and the time it was written).
+  // Resolves to { choice } once it went through for the question the card still shows, to
+  // nothing otherwise: "Answer one at a time" (question-run.js) goes on to the next then.
   async function send(card, { choice = null, confirmed = false } = {}) {
     const item = card?.item;
     if (typeof item !== 'string' || typeof card.question !== 'string' || state.busy[item] === true) return;
     // The card shows another question than a moment ago: nothing goes, and it is held.
     if (showing(item, card.question)) return;
-    if ((heldUntil.get(item) ?? 0) > clock()) return;
+    if (holds.has(item) || state.reworded[item] === true) return;
     // Only a button this card draws: a letter its ask lists, or Yes and No when it lists none.
     if (choice !== null && !offered(card, choice)) return;
     const text = state.drafts[item] ?? '';
@@ -400,7 +428,7 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
         answers: { ...state.answers, [item]: { id, item, shown, at: p.at, choice: p.choice, text: p.text.trim() ? p.text : null, state: 'queued', device: null, again: p.replaces !== null } }
       });
       load();
-      return;
+      return since ? undefined : { choice: p.choice };
     } catch (err) {
       const body = err?.body;
       if (err?.status === 409 && body?.changed === true) {
@@ -417,19 +445,19 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
         set({ again: without(state.again, item) });
         load();
       } else if (isStaleRefusal(err)) {
-        note = { kind: 'stale', text: `Written ${writtenAt(p.at, clock())}, not sent.`, action: 'Send now' };
+        note = { kind: 'stale', text: `Written ${writtenAt(p.at, clock())}, not sent.`, action: 'Send now', unsent: true };
       } else if (err?.status === 401) {
         pending.delete(item);
-        note = { kind: 'failed', text: 'Not sent: this device is not paired any more.' };
+        note = { kind: 'failed', text: 'Not sent: this device is not paired any more.', unsent: true };
       } else if (Number.isInteger(err?.status) && err.status >= 400 && err.status < 500) {
         pending.delete(item);
-        note = { kind: 'failed', text: `Not sent: ${err.message}.` };
+        note = { kind: 'failed', text: `Not sent: ${err.message}.`, unsent: true };
       } else {
-        note = { kind: 'failed', text: 'Not sent: the server did not answer.', action: 'Try again' };
+        note = { kind: 'failed', text: 'Not sent: the server did not answer.', action: 'Try again', unsent: true };
       }
     }
     set({ busy: without(state.busy, item), notes: { ...state.notes, [item]: note } });
   }
 
-  return { load, send, setDraft, discard, setQuestions, again, keepAnswer, get state() { return state; } };
+  return { load, send, setDraft, discard, setQuestions, hold, again, keepAnswer, get state() { return state; } };
 }

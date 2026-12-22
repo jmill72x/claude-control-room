@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  QUESTION_CHANGED, QUESTION_HOLD_MS, SENT_BEFORE_CHANGE, ANSWERS_POLL_MS, ANSWER_MAX, NO_ANSWERS, KEPT_GONE,
+  QUESTION_CHANGED, QUESTION_HOLD_MS, SENT_BEFORE_CHANGE, ANSWERS_POLL_MS, ANSWER_MAX, NO_ANSWERS, KEPT_GONE, unsentItems,
   questionText, askChoices, answerFor, questionsOf, cleanAnswer, cleanHidden, hiddenWords, lostTap, answerBody, tapWord, answeredLine, answerMark, answerView, keptDrafts, createAnswerDesk
 } from '../src/lib/orbit/answers.js';
 import { sha256Hex, STALE_SEND_MS } from '../src/lib/orbit/chat.js';
@@ -51,7 +51,9 @@ function make({ answers = [], online = true, items = [decide(), task()], hidden 
   });
   desk.setQuestions(questionsOf(items));
   const pass = ms => { t.now += ms; for (const x of timers.splice(0)) { if (x.at <= t.now) x.fn(); else timers.push(x); } };
-  return { desk, server, t, states, timers, pass, changedCount: () => changed, card: item => answerFor(item), view: item => answerView(desk.state, answerFor(item), t.now) };
+  // He taps "Show the new words" and waits out the second after it.
+  const reread = (item = A) => { desk.hold(item); pass(QUESTION_HOLD_MS); };
+  return { desk, server, t, states, timers, pass, reread, changedCount: () => changed, card: item => answerFor(item), view: item => answerView(desk.state, answerFor(item), t.now) };
 }
 
 // ---- what a card can take ----
@@ -112,7 +114,7 @@ test('before the first read, and on a device that can\'t read answers, a card ha
   server.listFail = null;
   await desk.load();
   assert.deepEqual([desk.state.can, desk.state.failed], [true, false]);
-  assert.deepEqual(view(decide()), { mode: 'ask', draft: '', busy: false, hold: false, hidden: 0, yesNo: false, choices: answerFor(decide()).choices, canSend: false, replacing: null, note: null });
+  assert.deepEqual(view(decide()), { mode: 'ask', draft: '', busy: false, hold: false, hidden: 0, yesNo: false, choices: answerFor(decide()).choices, canSend: false, reworded: null, unsent: false, replacing: null, note: null });
   // A read that fails once the box is there leaves the box, and what was read, alone.
   server.listFail = refusal(502);
   await desk.load();
@@ -178,7 +180,7 @@ test('only a button the card draws sends: no Yes or No where choices are listed,
 });
 
 test('the question changed: the fixed words, his typed words kept, the board read again, and the next send carries the new hash', async () => {
-  const { desk, server, view, card, changedCount, pass, t } = make();
+  const { desk, server, view, card, changedCount, reread, t } = make();
   await desk.load();
   desk.setDraft(A, 'Oak, and stain it.', 'Pick the shelf plan');
   server.next = refusal(409, { error: QUESTION_CHANGED, changed: true });
@@ -193,7 +195,7 @@ test('the question changed: the fixed words, his typed words kept, the board rea
   desk.setQuestions(questionsOf([next, task()]));
   const held = answerView(desk.state, answerFor(next), t.now);
   assert.deepEqual([held.draft, held.hold, held.canSend, held.note.text], ['Oak, and stain it.', true, false, QUESTION_CHANGED]);
-  pass(QUESTION_HOLD_MS);
+  reread();
   await desk.send(answerFor(next));
   assert.deepEqual([server.sent[1].about.shown, server.sent[1].text], [await sha256Hex(questionText(next)), 'Oak, and stain it.']);
   assert.notEqual(server.sent[1].clientId, server.sent[0].clientId);
@@ -220,7 +222,7 @@ test('the question changed: the fixed words, his typed words kept, the board rea
 const reworded = plain({ ask: { kind: 'decide', what: 'Order the oak shelf and burn the old one?', why: 'The order closes Friday.' } });
 
 test('retry of a held tap after the question changed: the tap is dropped and named, and nothing is sent', async () => {
-  const { desk, server, view, pass, t } = make({ items: [plain()] });
+  const { desk, server, view, reread, t } = make({ items: [plain()] });
   await desk.load();
   server.next = refusal(409, { stale: true, composedAt: NOW });
   await desk.send(answerFor(plain()), { choice: 'yes' });
@@ -232,7 +234,7 @@ test('retry of a held tap after the question changed: the tap is dropped and nam
   assert.deepEqual([v.hold, v.canSend, v.draft], [true, false, '']);
   // Send now is no longer drawn; a tap that reaches it anyway, now or later, sends nothing.
   await desk.send(answerFor(reworded), { confirmed: true });
-  pass(QUESTION_HOLD_MS);
+  reread();
   await desk.send(answerFor(reworded), { confirmed: true });
   assert.equal(server.sent.length, 1);
   assert.equal(answerView(desk.state, answerFor(reworded), t.now).note.text, 'This question changed. Read it again. Your Yes was not sent.');
@@ -252,16 +254,20 @@ test('retry of a held tap after the question changed: the tap is dropped and nam
   const v2 = answerView(two.desk.state, answerFor(reworded), two.t.now);
   assert.deepEqual([two.server.sent.length, v2.note.text, v2.hold], [1, 'This question changed. Read it again. Your No was not sent.', true]);
 
-  // The item left the list and came back asking something else: the retry is still the old question's.
+  // The item's ask was cleared and it came back asking something else (two saves, his card still
+  // open): a change like any other. The held tap is dropped, and nothing goes unread.
   const three = make({ items: [plain()] });
   await three.desk.load();
   three.server.next = refusal(409, { stale: true, composedAt: NOW });
   await three.desk.send(answerFor(plain()), { choice: 'yes' });
   three.desk.setQuestions({});
   three.desk.setQuestions(questionsOf([reworded]));
-  assert.equal(answerView(three.desk.state, answerFor(reworded), NOW).note.action, 'Send now', 'nothing told the desk it changed');
-  await three.desk.send(answerFor(reworded), { confirmed: true });
+  const back = answerView(three.desk.state, answerFor(reworded), NOW);
+  assert.deepEqual([back.reworded, back.hold], ['This question changed. Read it again. Your Yes was not sent.', true]);
+  three.pass(MIN);
+  for (const how of [{ confirmed: true }, { choice: 'yes' }]) await three.desk.send(answerFor(reworded), how);
   assert.equal(three.server.sent.length, 1);
+  three.reread();
   assert.deepEqual(answerView(three.desk.state, answerFor(reworded), NOW).note, { text: 'This question changed. Read it again. Your Yes was not sent.', action: null });
   await three.desk.send(answerFor(reworded), { confirmed: true });
   assert.equal(three.server.sent.length, 1);
@@ -272,13 +278,25 @@ test('retry of a held tap after the question changed: the tap is dropped and nam
   await five.desk.send(answerFor(plain()), { choice: 'yes' });
   five.desk.setQuestions({});
   five.desk.setQuestions(questionsOf([reworded]));
+  five.reread();
   await five.desk.send(answerFor(reworded), { choice: 'yes' });
   assert.deepEqual(five.server.sent.map(b => [b.clientId, b.about.shown, b.about.choice]), [['c_1', await sha256Hex(questionText(plain())), 'yes'], ['c_2', await sha256Hex(questionText(reworded)), 'yes']]);
+  // Cleared and asked anew in the same words: nothing to read again. And with no tap or words of his.
+  const six = make({ items: [plain()] });
+  await six.desk.load();
+  six.desk.setQuestions({});
+  six.desk.setQuestions(questionsOf([plain()]));
+  assert.deepEqual([six.view(plain()).hold, six.view(plain()).reworded], [false, null]);
+  six.desk.setQuestions({});
+  six.desk.setQuestions(questionsOf([task()]));
+  six.desk.setQuestions(questionsOf([reworded, task()]));
+  assert.equal(answerView(six.desk.state, answerFor(reworded), NOW).reworded, QUESTION_CHANGED);
+  assert.equal(six.view(task()).reworded, null, 'a card seen for the first time is no change');
 });
 
 test('retry of typed words after the question changed: the words stay in the box, nothing is sent until he sends them himself', async () => {
   const next = task({ ask: { kind: 'do', what: 'Read the meter by the gate, not the door.' } });
-  const { desk, server, view, pass, t } = make();
+  const { desk, server, view, reread, t } = make();
   await desk.load();
   desk.setDraft(B, 'It reads 4812.', 'Read the meter');
   server.next = new TypeError('Load failed');
@@ -290,8 +308,8 @@ test('retry of typed words after the question changed: the words stay in the box
   assert.deepEqual(v.note, { text: 'This question changed. Read it again.', action: null }, 'no tap to name');
   await desk.send(answerFor(next), { confirmed: true });
   await desk.send(answerFor(next));
-  assert.equal(server.sent.length, 1, 'held for a moment: not Try again, not Send');
-  pass(QUESTION_HOLD_MS);
+  assert.equal(server.sent.length, 1, 'held: not Try again, not Send');
+  reread(B);
   await desk.send(answerFor(next), { confirmed: true });
   assert.equal(server.sent.length, 1, 'Try again has nothing left to send');
   v = answerView(desk.state, answerFor(next), t.now);
@@ -310,14 +328,14 @@ test('retry of typed words after the question changed: the words stay in the box
   two.desk.setQuestions(questionsOf([reworded]));
   const v2 = answerView(two.desk.state, answerFor(reworded), two.t.now);
   assert.deepEqual([v2.draft, v2.note.text], ['But in pine.', 'This question changed. Read it again. Your Yes was not sent.']);
-  two.pass(QUESTION_HOLD_MS);
+  two.reread();
   await two.desk.send(answerFor(reworded), { confirmed: true });
   assert.equal(two.server.sent.length, 1);
   await two.desk.send(answerFor(reworded));
   assert.deepEqual([two.server.sent[1].text, two.server.sent[1].about.choice], ['But in pine.', undefined], 'his words, and no Yes');
 });
 
-test('a question that changes under the finger holds the card\'s buttons for a second', async () => {
+test('a question that changes on an open card sends nothing until he has been shown the new words, and for a second after', async () => {
   assert.equal(QUESTION_HOLD_MS, 1000);
   const { desk, server, view, pass, t, timers } = make({ items: [plain(), task()] });
   await desk.load();
@@ -325,10 +343,18 @@ test('a question that changes under the finger holds the card\'s buttons for a s
   assert.deepEqual([view(plain()).hold, timers.length], [false, 0], 'the same questions again hold nothing');
   desk.setQuestions(questionsOf([reworded, task()]));
   const v = answerView(desk.state, answerFor(reworded), t.now);
-  assert.deepEqual([v.hold, v.canSend, v.note, view(task()).hold], [true, false, null, false], 'nothing of his was lost, so nothing is said');
+  assert.deepEqual([v.hold, v.canSend, v.note, view(task()).hold], [true, false, null, false], 'nothing of his was lost');
+  assert.deepEqual([v.reworded, v.unsent, view(task()).reworded], ['This question changed. Read it again.', false, null], 'and still the card says so');
   desk.setDraft(A, 'Words typed while held.');
   assert.equal(answerView(desk.state, answerFor(reworded), t.now).canSend, false);
   for (const opts of [{ choice: 'yes' }, { choice: 'no' }, {}]) await desk.send(answerFor(reworded), opts);
+  // Scrolled down at the buttons he may not know: time alone never brings them back.
+  pass(60 * MIN);
+  for (const opts of [{ choice: 'yes' }, {}]) await desk.send(answerFor(reworded), opts);
+  const later = answerView(desk.state, answerFor(reworded), t.now);
+  assert.deepEqual([server.sent.length, later.hold, later.canSend, later.reworded, later.draft], [0, true, false, 'This question changed. Read it again.', 'Words typed while held.']);
+  desk.hold(A);
+  assert.equal(answerView(desk.state, answerFor(reworded), t.now).reworded, null);
   pass(QUESTION_HOLD_MS - 1);
   await desk.send(answerFor(reworded), { choice: 'yes' });
   assert.deepEqual([server.sent.length, answerView(desk.state, answerFor(reworded), t.now).hold], [0, true]);
@@ -337,12 +363,16 @@ test('a question that changes under the finger holds the card\'s buttons for a s
   await desk.send(answerFor(reworded), { choice: 'yes' });
   assert.deepEqual([server.sent.length, server.sent[0].about.shown, server.sent[0].text], [1, await sha256Hex(questionText(reworded)), 'Words typed while held.']);
 
-  // A second change inside the hold starts it again; the first one's timer lifts nothing early.
+  // A second change after he was shown the first asks for him again, and a second showing
+  // starts the wait again: the first one's timer lifts nothing early.
   const two = make({ items: [plain()] });
   await two.desk.load();
   two.desk.setQuestions(questionsOf([reworded]));
+  two.desk.hold(A);
   two.pass(600);
   two.desk.setQuestions(questionsOf([plain()]));
+  assert.notEqual(two.view(plain()).reworded, null);
+  two.desk.hold(A);
   two.pass(600);
   assert.equal(two.view(plain()).hold, true);
   await two.desk.send(answerFor(plain()), { choice: 'yes' });
@@ -355,7 +385,7 @@ test('a question that changes under the finger holds the card\'s buttons for a s
   await three.desk.load();
   await three.desk.send(answerFor(reworded), { choice: 'yes' });
   assert.deepEqual([three.server.sent.length, answerView(three.desk.state, answerFor(reworded), NOW).hold], [0, true]);
-  three.pass(QUESTION_HOLD_MS);
+  three.reread();
   await three.desk.send(answerFor(reworded), { choice: 'yes' });
   assert.equal(three.server.sent.length, 1);
   // A card seen for the first time is held by nothing.
@@ -369,8 +399,59 @@ test('a question that changes under the finger holds the card\'s buttons for a s
   five.desk.setDraft(A, 'Yes, in oak.');
   five.desk.setQuestions(questionsOf([reworded]));
   const v5 = answerView(five.desk.state, answerFor(reworded), five.t.now);
-  assert.deepEqual([v5.draft, v5.note, v5.hold], ['Yes, in oak.', { text: QUESTION_CHANGED, action: null }, true]);
+  assert.deepEqual([v5.draft, v5.note, v5.hold, v5.unsent], ['Yes, in oak.', { text: QUESTION_CHANGED, action: null }, true, false]);
   assert.equal(five.server.sent.length, 0);
+  five.reread();
+  assert.deepEqual([five.desk.state.drafts[A], answerView(five.desk.state, answerFor(reworded), five.t.now).canSend], ['Yes, in oak.', true], 'his words are still there');
+});
+
+test('a clock set back during a hold does not leave the buttons off, and one set forward does not free them early', async () => {
+  for (const jump of [-60 * MIN, 60 * MIN]) {
+    const { desk, server, view, timers, t } = make({ items: [plain()] });
+    await desk.load();
+    desk.hold(A);
+    t.now += jump;
+    await desk.send(answerFor(plain()), { choice: 'yes' });
+    assert.deepEqual([server.sent.length, view(plain()).hold], [0, true], 'the second is not over');
+    for (const x of timers.splice(0)) x.fn();
+    assert.equal(view(plain()).hold, false);
+    await desk.send(answerFor(plain()), { choice: 'yes' });
+    assert.equal(server.sent.length, 1);
+  }
+});
+
+test('a send that did not go is marked, for the closed card and the list; words typed and never sent are not', async () => {
+  const after = async (err, { draft = null, how = { choice: 'yes' } } = {}) => {
+    const e = make({ items: [plain(), task()] });
+    await e.desk.load();
+    if (draft) e.desk.setDraft(A, draft);
+    e.server.next = err;
+    await e.desk.send(answerFor(plain()), how);
+    return e;
+  };
+  for (const err of [new TypeError('Load failed'), refusal(500, {}), refusal(401, {}), refusal(400, {}), refusal(409, { stale: true, composedAt: NOW }), refusal(409, { changed: true })]) {
+    const e = await after(err);
+    assert.deepEqual([e.view(plain()).unsent, unsentItems(e.desk.state)], [true, [A]], String(err.status));
+  }
+  // It goes at last, or he discards it: no longer.
+  const e = await after(new TypeError('Load failed'), { draft: 'In oak.', how: {} });
+  await e.desk.send(answerFor(plain()), { confirmed: true });
+  assert.deepEqual([e.server.sent.length, unsentItems(e.desk.state)], [2, []]);
+  const f = await after(new TypeError('Load failed'));
+  f.desk.discard(A);
+  assert.deepEqual([f.view(plain()).unsent, unsentItems(f.desk.state)], [false, []]);
+  // The question changes on a send held for a retry, and on one already refused: still not sent.
+  for (const err of [new TypeError('Load failed'), refusal(400, {})]) {
+    const g = await after(err, { draft: 'In oak.' });
+    g.desk.setQuestions(questionsOf([reworded, task()]));
+    assert.equal(answerView(g.desk.state, answerFor(reworded), NOW).unsent, true);
+  }
+  const typed = make({ items: [plain()] });
+  await typed.desk.load();
+  typed.desk.setDraft(A, 'In oak.');
+  typed.desk.setQuestions(questionsOf([reworded]));
+  assert.deepEqual([answerView(typed.desk.state, answerFor(reworded), NOW).note.text, unsentItems(typed.desk.state)], [QUESTION_CHANGED, []]);
+  assert.deepEqual(unsentItems(undefined), []);
 });
 
 test('the question changes while a send is on its way: the send keeps its own question, and the card says what became of it', async () => {
@@ -389,7 +470,7 @@ test('the question changes while a send is on its way: the send keeps its own qu
   await settle();
   assert.deepEqual([server.sent[0].about.shown, server.sent[0].text], [await sha256Hex(questionText(plain())), 'In oak.']);
   const v = answerView(desk.state, answerFor(reworded), t.now);
-  assert.deepEqual([v.mode, v.note], ['ask', { text: SENT_BEFORE_CHANGE, action: null }], 'the new question is not shown as answered');
+  assert.deepEqual([v.mode, v.note, v.reworded, v.unsent], ['ask', { text: SENT_BEFORE_CHANGE, action: null }, SENT_BEFORE_CHANGE, false], 'the new question is not shown as answered');
   pass(QUESTION_HOLD_MS);
   // It came back held instead: Send now is for the old question, so it sends nothing.
   const two = make({ items: [plain()] });
@@ -403,7 +484,7 @@ test('the question changes while a send is on its way: the send keeps its own qu
   go2();
   await flying2;
   two.server.hold = null;
-  two.pass(QUESTION_HOLD_MS);
+  two.reread();
   assert.equal(answerView(two.desk.state, answerFor(reworded), two.t.now).note.action, 'Send now');
   await two.desk.send(answerFor(reworded), { confirmed: true });
   assert.equal(two.server.sent.length, 1);
@@ -829,6 +910,10 @@ test('the box is text only, a button sends its token and never its label, and th
   // off while a send is on its way or the question has just changed.
   assert.equal((box.match(/\{view\.yesNo && <button /g) ?? []).length, 2);
   assert.match(box, /const off = view\.busy \|\| view\.hold;/);
+  // The changed question's line and its way to the new words: after his box, before every
+  // button that answers, never off itself, and said once.
+  assert.match(box, /onChange=\{e => answers\.setDraft\([^\n]*\n\s*\{view\.reworded && \(\s*<div className="o-answer-kept o-answer-new" role="alert">\s*<span [^>]*>\{view\.reworded\}<\/span>\s*<button type="button" className="o-btn o-answer-plain" onClick=\{\(\) => \{ answers\.hold\(item\); onShowWords\?\.\(\); \}\}>Show the new words<\/button>\s*<\/div>\s*\)\}\s*\{view\.choices\.length > 0/);
+  assert.match(box, /const note = view\.note\?\.text === view\.reworded \? null : view\.note;/);
   for (const token of ['c.letter', "'yes'", "'no'"]) assert.ok(box.includes(`disabled={off}\n              onClick={() => answers.send(card.answer, { choice: ${token} })}`) || box.includes(`disabled={off} onClick={() => answers.send(card.answer, { choice: ${token} })}`), token);
   assert.match(box, /disabled=\{off\} onClick=\{\(\) => answers\.send\(card\.answer, \{ confirmed: true \}\)\}/);
   // Answer again and its way back; the lost tap and the hidden-character count are drawn.
@@ -841,7 +926,10 @@ test('the box is text only, a button sends its token and never its label, and th
   assert.match(box, /<textarea id=\{boxId\} className="o-answer-text"[^>]*maxLength=\{ANSWER_MAX\}[^>]*dir="auto"/);
   // Drawn only on a card that can take an answer, on a device that can read them.
   const waiting = read('Waiting.jsx');
-  assert.match(waiting, /\{card\.answer && answers && <AnswerBox card=\{card\} answers=\{answers\} now=\{now\} \/>\}/);
+  assert.match(waiting, /\{card\.answer && answers && <AnswerBox card=\{card\} answers=\{answers\} now=\{now\} onShowWords=\{\(\) => showWords\(question\)\} \/>\}/);
+  assert.match(waiting, /const opened = open && !wasOpen\.current;\s*wasOpen\.current = open;\s*if \(!opened \|\| \(rewordedItem === null && rewordedKey === null\)\) return;\s*if \(rewordedItem !== null\) holdItem\(rewordedItem\);\s*if \(rewordedKey !== null\) holdKey\(rewordedKey\);/, 'opening a closed card shows its words; one drawn open again does not');
+  assert.match(waiting, /\{!open && answered\?\.unsent && <span className="o-wcard-sub o-wcard-answered">Not sent<\/span>\}/);
+  assert.match(waiting, /waitingView\(cards, \{ filter: state\.filter, all: state\.all, unsent: unsentItems\(answers\?\.state\) \}\)/);
   assert.match(waiting, /\{answered\?\.mode === 'answered' && <span className="o-wcard-sub o-wcard-answered">\{answered\.line\}<\/span>\}/);
   assert.match(waiting, /<KeptAnswers kept=\{kept\} onDiscard=\{item => answers\.discard\(item\)\} \/>/);
   assert.match(waiting, /Open on the board/, 'the card keeps its way to the board');

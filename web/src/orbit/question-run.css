@@ -1,0 +1,34 @@
+/* Answer one at a time (QuestionRun.jsx; NEXT §155). A file of its own, so it goes with the
+   component. Only the page's tokens and the card's (--w-*), which the dark page points at its
+   own colours. The body alone scrolls: the counter stays at the top, Skip and Close at the
+   bottom, by the thumb. */
+.o-run-start { align-self: flex-start; }
+@media (max-width: 520px) { .o-run-start { align-self: stretch; } }
+dialog.o-run {
+  box-sizing: border-box; position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+  background: var(--card); color: var(--ink); overflow: hidden;
+}
+dialog.o-run[open] { display: flex; flex-direction: column; }
+.o-run-top, .o-run-body > *, .o-run-foot { width: 100%; max-width: 680px; margin: 0 auto; padding-left: var(--gutter); padding-right: var(--gutter); }
+.o-run-top { flex: none; padding-top: 12px; }
+.o-run-at { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; color: var(--heading); }
+.o-run-last { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; font-size: 13px; color: var(--sub); }
+.o-run-last p { min-width: 0; margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.o-run-last b { color: var(--heading); }
+.o-run-last .o-btn { flex: none; }
+.o-run-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--rule); }
+.o-run .o-run-card { gap: 14px; padding-top: 16px; padding-bottom: 20px; border: 0; border-radius: 0; background: transparent; overflow: visible; }
+.o-run-meta { margin: 0; font-size: 13px; color: var(--w-sub); }
+.o-run-title { margin: 0; font-size: 21px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; color: var(--w-ink); overflow-wrap: anywhere; }
+.o-run-title:focus { outline: none; }
+.o-run-words { margin: 0; font-size: 16px; color: var(--w-ink); overflow-wrap: anywhere; }
+.o-run-again { align-self: flex-start; }
+.o-run-foot { flex: none; padding-top: 10px; padding-bottom: max(12px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--rule); background: var(--card); }
+.o-run-ok { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; padding: 8px 8px 8px 14px; border: 2px solid var(--accent); border-radius: 12px; font-weight: 700; line-height: 1.25; color: var(--heading); }
+.o-run-ok-gone { visibility: hidden; }
+.o-run-ok .o-btn { flex: none; }
+.o-run-go { display: flex; gap: 10px; }
+.o-run-go .o-btn { flex: 1 1 0; min-height: 52px; font-size: 16px; }
+.o-run-go .o-btn-solid { flex-grow: 2; }
+.o-run .o-btn-solid:disabled { opacity: 0.55; }

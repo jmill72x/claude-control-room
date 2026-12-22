@@ -81,6 +81,7 @@ export const AGAIN_GAP_MS = 5 * 60e3;
 export const AGAIN_SAME_MS = 60 * 60e3;
 // How long after a Look again his reply to it takes a Go ahead that has him check first.
 export const CHECK_MAX_MS = 24 * 3600e3;
+const NO_NUMBER = 'JarvisOS has no run number for this job, so Jarvis can\'t be asked to look again. Type to him instead';
 const NO_CHECK = {
   old: 'Jarvis was asked to look over 24 hours ago, so there is no Go ahead on his answer',
   code: 'the newest failure has another exit code, or none, so there is no Go ahead on this finding'
@@ -101,6 +102,9 @@ export const UNDATED_GO_MS = 24 * 3600e3;
 const BODY_KEYS = new Set(['key', 'shown', 'go', 'again', 'check']);
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const whole = v => (Number.isSafeInteger(v) ? v : null);
+// How a failure's last run ended: launchd's own code, 0 for a clean one and null for a signal,
+// where it was read, else the exit code alone, which has neither (lib/alerts.mjs, lastExit).
+const codeOf = f => (f.lastExit === undefined ? f.exit : f.lastExit);
 
 // The failure an alert raises now against the one the lead was told of (`was`: { since, exit,
 // failedRun }, each null when not known; `eventAt` when his event was made):
@@ -208,7 +212,7 @@ export function createFindings({ store, events, alerts, names = () => ({}), onli
     return { r: own ?? newestReply.get(line) ?? null, n: Math.max(m.told?.n ?? 1, countOf(m)), failed };
   }
 
-  const failureOf = alert => ({ since: Number.isFinite(alert.since) ? alert.since : null, exit: whole(alert.exit), failedRun: whole(alert.failedRun) });
+  const failureOf = alert => ({ since: Number.isFinite(alert.since) ? alert.since : null, exit: whole(alert.exit), failedRun: whole(alert.failedRun), ...(alert.lastExit === undefined ? {} : { lastExit: whole(alert.lastExit) }) });
 
   // The newest Look again sent from this card, as the card needs it: `next` is when it may
   // offer another, null while this one still waits for the lead's channel.
@@ -253,13 +257,16 @@ export function createFindings({ store, events, alerts, names = () => ({}), onli
     const latest = failureOf(alert);
     // For a reply to a Look again that was overtaken: 'ok', or why it takes no Go ahead with a
     // check (NO_CHECK). Its tie has a run number, so launchd was read, and a code missing on
-    // one side is a run that ended otherwise.
-    const check = !newer || asked === null ? null : at - tie.at > CHECK_MAX_MS ? 'old' : tie.exit !== latest.exit ? 'code' : 'ok';
+    // one side is a run that ended otherwise: a clean run and one a signal ended differ too
+    // (codeOf; board 09a94313).
+    const check = !newer || asked === null ? null : at - tie.at > CHECK_MAX_MS ? 'old' : codeOf(tie) !== codeOf(latest) ? 'code' : 'ok';
     // A Look again names a job's run by its number, or each later silent failure would read as
-    // the one he was asked about: none is offered while the number can't be read.
+    // the one he was asked about: none is offered while the number can't be read. `noNumber`:
+    // there was none for the failure he was told of either, so waiting for one is no use.
     const noLook = newer && alert.kind === 'cron' && latest.failedRun === null;
+    const noNumber = noLook && whole(tie.failedRun) === null;
     return {
-      ...(is === 'unread' ? { unread: true } : {}), ...(check === null ? {} : { check }), ...(noLook ? { noLook } : {}),
+      ...(is === 'unread' ? { unread: true } : {}), ...(check === null ? {} : { check }), ...(noLook ? { noLook } : {}), ...(noNumber ? { noNumber } : {}),
       ...base, ...t, ...(asked === null ? {} : { at: tie.at, exact: true, asked }), state: newer ? 'earlier' : 'told', ...(is === 'moved' && alert.kind === 'cron' ? { maybe: true } : {}), failedAt: tie.since, event: m.id, name: c.subject ?? null, others: n - 1,
       reply: r && typeof r.text === 'string' && r.text.trim() !== '' ? { id: r.id, at: r.at, text: r.text, editedAt: r.editedAt ?? null, files: (r.attachments ?? []).length } : null,
       look: last === null ? null : lookOf(last, alert), tie
@@ -322,6 +329,7 @@ export function createFindings({ store, events, alerts, names = () => ({}), onli
     if (go && own.some(p => sending.has(p) || sent.get(p)?.go)) return { ok: false, status: 409, body: { error: FINDING_GONE_AHEAD, answered: true } };
     if (again) {
       if (v.state !== 'earlier') return bad('what Jarvis found is about this failure, so there is nothing to look at again');
+      if (v.noNumber) return bad(NO_NUMBER);
       if (v.noLook) return bad('which run failed can\'t be read right now, so Jarvis can\'t be asked to look again yet');
       if (sending.has(body.key) || (v.look !== null && (v.look.next === null || at < v.look.next))) return { ok: false, status: 409, body: { error: FINDING_ASKED, asked: true } };
     }

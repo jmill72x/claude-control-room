@@ -65,6 +65,9 @@ export function buildAlerts(snapshot, config, now = Date.now()) {
           since: Number.isFinite(cron.lastRunAt) ? cron.lastRunAt : null,
           // The exit code as a number, for the event's words (lib/events.mjs); never `last`.
           exit: Number.isInteger(cron.exit) ? cron.exit : null,
+          // launchd's own last exit code, a clean 0 kept and null for a run that a signal ended,
+          // which `exit` can't tell apart; only where job-status read it (lib/findings.mjs, codeOf).
+          ...(source === 'launchd' && cron.lastExit !== undefined ? { lastExit: Number.isInteger(cron.lastExit) ? cron.lastExit : null } : {}),
           // Its last run that ended, by launchd's count (lib/health.mjs, failedRunOf), when known.
           ...(source === 'launchd' && Number.isSafeInteger(cron.failedRun) ? { failedRun: cron.failedRun } : {}),
           nextRunAt: Number.isFinite(cron.nextRunAt) ? cron.nextRunAt : null,

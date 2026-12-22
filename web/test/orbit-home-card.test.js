@@ -515,7 +515,7 @@ test('the card is the Chat tab\'s own, in one fixed place, and takes no tap for 
   assert.equal(SETTLE_MS, 1000);
   assert.match(home, /className="o-chat o-wait-ok"/);
   const panel = src('Waiting.jsx');
-  const at = panel.indexOf('{card && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}');
+  const at = panel.indexOf('{card && !running && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}');
   assert.ok(at > panel.indexOf('view.tiles.map') && at < panel.indexOf('{loading ? <p') && at < panel.indexOf('view.shown.map'), 'after the tiles, before the list, board loaded or not');
   assert.match(panel, /besideCard\(payload\?\.approvalWaits \?\? null, card, now\)/);
   assert.match(panel, /approvalWaits: beside\.waits, openCard: beside\.count, stillOpen: stillOpen\(home\?\.state\),/);

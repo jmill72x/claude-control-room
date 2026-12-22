@@ -166,6 +166,11 @@ test('all cards: due soon, then to push, then decide or do; the first 9, then Sh
   assert.equal(all.fewer, true, 'a way back to the first 9');
   assert.equal(all.showing, 'Showing all 12.');
   assert.equal(waitingView(cards, { filter: 'due', all: true }).fewer, false, 'nothing to fold under 9');
+  // An answer that did not go: its card joins the first nine.
+  const last = all.shown.filter(c => c.itemId).at(-1);
+  assert.equal(view.shown.some(c => c.key === last.key), false);
+  const joined = waitingView(cards, { unsent: [last.itemId] });
+  assert.deepEqual([joined.shown.length, joined.shown.at(-1).key], [view.shown.length + 1, last.key]);
 });
 
 test('a tile shows only its cards, and the line says how to get the rest back', () => {

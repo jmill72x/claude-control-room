@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { localToday } from '../lib/due.js';
 import { waitingCards, waitingView } from '../lib/orbit/waiting.js';
 import { tapDone, RESTART_ACTION, RESTART_RELOAD_MS } from '../lib/orbit/loops.js';
@@ -10,9 +10,11 @@ import { approveHeal, declineHeal } from './healApi.js';
 import { homeCard, besideCard, stillOpen } from '../lib/orbit/home-card.js';
 import { HomeCard } from './HomeCard.jsx';
 import { AnswerBox, KeptAnswers } from './AnswerBox.jsx';
-import { answerView, keptDrafts } from '../lib/orbit/answers.js';
+import { answerView, keptDrafts, unsentItems } from '../lib/orbit/answers.js';
 import { Finding, LostFindings } from './Finding.jsx';
 import { findingView, lostFindings } from '../lib/orbit/findings.js';
+import { QuestionRun } from './QuestionRun.jsx';
+import { RUN_MIN, runList, runView, startRun, closeRun, approvalLine } from '../lib/orbit/question-run.js';
 
 // Needs you, at the top of the Overview (Orbit plan, Phase 4 as Waiting on you;
 // Jarvis OS Phase 1b widened it): the count, four tiles that each show only their
@@ -28,12 +30,18 @@ import { findingView, lostFindings } from '../lib/orbit/findings.js';
 // useReviewQueue.js), each read here in full as plain text and answered only there.
 // A board item's card takes its answer in place (`answers`, useAnswers.js; AnswerBox.jsx):
 // the closed card says "Answered 10:42 PM, waiting for Jarvis" once it has one, and words
-// typed for a card that has since left the list stay above the list until discarded.
+// typed for a card that has since left the list stay above the list until discarded. An answer
+// that did not go is said on the closed card too ("Not sent"), and no such card waits behind
+// "Show all". A question, or what Jarvis found, that changed while its card was open takes no
+// answer until he has tapped "Show the new words" ("Show what changed"); one that changed while
+// closed, until the card is opened.
 // The card of a failed job or a service that is down says whether Jarvis was told, shows
 // what he found, and takes a Go ahead or words (`findings`, useFindings.js; Finding.jsx).
 // Once some ask says where it is done, a row of places sits under the tiles (places.js;
 // board 44267fad): a tap shows every ask for that place, with what is urgent elsewhere
 // above it in short cards. The pick is in `state` with the tiles', in memory only.
+// "Answer one at a time" (question-run.js; NEXT §155) shows the listed questions one by one
+// over the whole screen; its place is in `state` too (`run`).
 
 const ICONS = {
   due: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
@@ -124,9 +132,31 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
   // Answered from this card or another device's: said on the closed card too.
   const answered = card.answer ? answerView(answers?.state, card.answer, now) : null;
   const found = card.alert ? findingView(findings?.state, card.alert, now) : null;
+  const head = useRef(null);
+  const question = useRef(null);
+  const finding = useRef(null);
+  // Opened by him just now, not drawn open again on the way back from another tab, where he
+  // may be anywhere on it: its head is brought into sight, so its new words are before him.
+  const wasOpen = useRef(open);
+  const rewordedItem = answered?.mode === 'ask' && answered.reworded !== null ? card.answer.item : null;
+  const rewordedKey = found?.reworded ? card.alert.key : null;
+  const holdItem = answers?.hold;
+  const holdKey = findings?.hold;
+  useLayoutEffect(() => {
+    const opened = open && !wasOpen.current;
+    wasOpen.current = open;
+    if (!opened || (rewordedItem === null && rewordedKey === null)) return;
+    if (rewordedItem !== null) holdItem(rewordedItem);
+    if (rewordedKey !== null) holdKey(rewordedKey);
+    head.current.scrollIntoView({ block: 'nearest' });
+  }, [open, rewordedItem, rewordedKey, holdItem, holdKey]);
+  const showWords = part => {
+    head.current.scrollIntoView({ block: 'start' });
+    part.current.focus({ preventScroll: true });
+  };
   return (
     <div className={`o-wcard o-wcard-${card.look}${open ? ' o-wcard-open' : ''}`}>
-      <button type="button" className="o-wcard-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
+      <button type="button" ref={head} className="o-wcard-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
         <span className="o-wcard-top">
           <span className="o-mono o-wchip">{card.chip}</span>
           <span className="o-wcard-icons">
@@ -138,12 +168,13 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
         {card.sub && <span className="o-wcard-sub">{card.sub}</span>}
         {card.placeLine && card.place !== placed && <span className="o-wcard-sub o-wcard-place">{card.placeLine}</span>}
         {answered?.mode === 'answered' && <span className="o-wcard-sub o-wcard-answered">{answered.line}</span>}
+        {!open && answered?.unsent && <span className="o-wcard-sub o-wcard-answered">Not sent</span>}
         {found && <span className="o-wcard-sub o-wcard-answered">{found.line}</span>}
       </button>
       {open && (
         <div className="o-wcard-body" id={bodyId}>
-          {found && <Finding view={found} alertKey={card.alert.key} title={card.title} findings={findings} />}
-          <div className="o-wcard-cols">
+          {found && <Finding view={found} alertKey={card.alert.key} title={card.title} findings={findings} top={finding} onShowWords={() => showWords(finding)} />}
+          <div className="o-wcard-cols" ref={question} tabIndex={-1}>
             <div className="o-wcard-col">
               <h3 className="o-mono o-wcard-h">What you do</h3>
               <p className={card.preLine ? 'o-wcard-pre' : undefined}>{card.what}</p>
@@ -157,7 +188,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
           </div>
           {card.post && <PostBody post={card.post} />}
           {card.heal && <HealActions heal={card.heal} onChanged={onChanged} />}
-          {card.answer && answers && <AnswerBox card={card} answers={answers} now={now} />}
+          {card.answer && answers && <AnswerBox card={card} answers={answers} now={now} onShowWords={() => showWords(question)} />}
           <div className="o-wcard-foot">
             <span className="o-wcard-who">
               <Avatar agent={card.owner} fallback={card.fallback} size={22} tone={tone} />
@@ -199,9 +230,32 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
     items: board.todos, today: localToday(new Date(now)), roster, toPushEnv: payload?.toPush,
     alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, approvalWaits: beside.waits, openCard: beside.count, stillOpen: stillOpen(home?.state), loops: payload?.loops, posts, now
   });
-  const view = waitingView(cards, { filter: state.filter, all: state.all });
+  const view = waitingView(cards, { filter: state.filter, all: state.all, unsent: unsentItems(answers?.state) });
   const loading = !board.loaded;
-  const pick = id => setState(s => ({ filter: s.filter === id ? null : id, open: null, all: false }));
+  const pick = id => setState(s => ({ ...s, filter: s.filter === id ? null : id, open: null, all: false }));
+  // Answer one at a time. While it is on the screen no card behind it is open, and the
+  // approval card is taken down, so on the way back that one is held anew for its first
+  // second (HomeCard) and no button can be under a finger that was on the run's.
+  const list = answers && !loading ? runList(cards, { filter: state.filter, answers: answers.state, now }) : { open: [], steps: 0 };
+  const run = answers && !loading ? runView(state.run ?? null, cards, { ...list, answers: answers.state, now }) : null;
+  const running = run !== null;
+  const setRun = next => setState(s => ({ ...s, open: null, run: next === 'again' ? startRun(s.run, list.open) : next(s.run) }));
+  const panel = useRef(null);
+  const start = useRef(null);
+  const was = useRef(running);
+  const toApproval = useRef(false);
+  useEffect(() => {
+    if (was.current === running) return;
+    was.current = running;
+    if (running) return;
+    // The focus goes back to the button, or to what he closed it for.
+    const el = toApproval.current ? panel.current.querySelector('.o-wait-ok') ?? panel.current.querySelector('.o-wcard-head') : start.current ?? panel.current.querySelector('h2');
+    toApproval.current = false;
+    if (!el) return;
+    if (el.tagName !== 'BUTTON') el.setAttribute('tabindex', '-1');
+    el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
+  }, [running]);
   // What To push could not count, and why, shows when its tile is picked.
   const notes = [...(state.filter === 'push' ? cards.pushNotes : []), ...view.notes];
   // Words typed for an item whose card is gone (finished, removed, or it asks nothing now).
@@ -215,7 +269,7 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
   );
 
   return (
-    <section aria-labelledby="o-wait" className="o-panel o-wait">
+    <section aria-labelledby="o-wait" className="o-panel o-wait" ref={panel}>
       <div className="o-wait-head">
         <div className="o-wait-count">
           <span className="o-wait-big">{loading ? '—' : view.total}</span>
@@ -235,7 +289,9 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
           ))}
         </div>
       </div>
-      {card && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
+      {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={answers} now={now} place={view.place?.label ?? null} approvals={approvalLine(cards)}
+        onClose={() => setRun(closeRun)} onApprovals={() => { toApproval.current = true; setState(s => ({ filter: null, open: null, all: false, run: closeRun(s.run) })); }} />}
+      {card && !running && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
         <>
           {view.places.length > 0 && (
@@ -246,6 +302,9 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
                 </button>
               ))}
             </div>
+          )}
+          {list.open.length >= RUN_MIN && (
+            <button type="button" ref={start} className="o-btn o-btn-solid o-run-start" onClick={() => setRun('again')}>Answer one at a time · {list.open.length}</button>
           )}
           {view.total > 0 && (
             <div className="o-showing">

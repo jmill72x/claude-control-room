@@ -31,5 +31,5 @@ export function useAnswers({ active, items, onChanged }) {
     return () => { clearInterval(timer); window.removeEventListener('focus', look); window.removeEventListener('online', look); };
   }, [desk, active, visible]);
 
-  return useMemo(() => ({ state, setDraft: desk.setDraft, send: desk.send, discard: desk.discard, again: desk.again, keepAnswer: desk.keepAnswer }), [desk, state]);
+  return useMemo(() => ({ state, setDraft: desk.setDraft, send: desk.send, discard: desk.discard, hold: desk.hold, again: desk.again, keepAnswer: desk.keepAnswer }), [desk, state]);
 }

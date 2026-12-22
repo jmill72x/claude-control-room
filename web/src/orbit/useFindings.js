@@ -26,5 +26,5 @@ export function useFindings({ active, onChanged }) {
     return () => { clearInterval(timer); window.removeEventListener('focus', look); window.removeEventListener('online', look); };
   }, [desk, active, visible]);
 
-  return useMemo(() => ({ state, setDraft: desk.setDraft, send: desk.send, discard: desk.discard }), [desk, state]);
+  return useMemo(() => ({ state, setDraft: desk.setDraft, send: desk.send, discard: desk.discard, hold: desk.hold }), [desk, state]);
 }

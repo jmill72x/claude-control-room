@@ -351,7 +351,8 @@ const inSight = c => c.urgent === true || c.group === 'heals' || c.group === 'al
 // for that place, never cut, so one trip clears them. A card that can't wait (inSight) is
 // never out of sight: the first 9 of any list are joined by those after them (board
 // d6cc41df), and with a place picked `elsewhere` holds the ones that are not on its list.
-export function waitingView(cards, { filter = null, all = false } = {}) {
+// `unsent`, the items whose last answer did not go (answers.js), join the first 9 the same way.
+export function waitingView(cards, { filter = null, all = false, unsent = [] } = {}) {
   const alertsList = cards.alerts ?? [];
   const heals = cards.heals ?? [];
   const posts = cards.posts ?? [];
@@ -369,7 +370,7 @@ export function waitingView(cards, { filter = null, all = false } = {}) {
   const list = place ? asks.filter(c => c.place === place.id) : filter === 'due' ? cards.due : filter === 'decide' ? cards.decide : filter === 'push' ? cards.push
     : filter === 'alerts' ? alertsList : filter === 'heals' ? heals : filter === 'posts' ? posts : everything;
   const elsewhere = place ? everything.filter(c => c.place !== place.id && inSight(c)) : [];
-  const first = list.filter((c, i) => i < WAIT_SHOWN || inSight(c));
+  const first = list.filter((c, i) => i < WAIT_SHOWN || inSight(c) || (typeof c.itemId === 'string' && unsent.includes(c.itemId)));
   const shown = all || place ? list : first;
   const capped = shown.length < list.length;
   // Without a To push reading its count is unknown, never a zero: the tile

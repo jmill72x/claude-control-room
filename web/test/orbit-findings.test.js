@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  FINDING_CHANGED, FINDING_OVER, LOOK_AGAIN, GO_IF_FITS, FINDING_HOLD_MS, FINDINGS_POLL_MS, SAME_RUN_MS, UNDATED_GO_MS, WORDS_MAX, NO_FINDINGS,
+  FINDING_CHANGED, FINDING_OVER, LOOK_AGAIN, GO_IF_FITS, FINDING_HOLD_MS, FINDINGS_POLL_MS, SAME_RUN_MS, UNDATED_GO_MS, WORDS_MAX, NO_FINDINGS, CHANGED_WORDS, SHOW_CHANGE, findingChange,
   findingText, proposalLines, shownPieces, cleanFinding, findingBody, findingMark, findingView, lostFindings, createFindingsDesk
 } from '../src/lib/orbit/findings.js';
 import { sha256Hex } from '../src/lib/orbit/chat.js';
@@ -38,7 +38,9 @@ function make({ findings = [told({ reply: reply() })], online = true } = {}) {
     clock: () => t.now, newId: () => `c_${(ids += 1)}`, onChanged: () => { changed += 1; }, setTimer: (fn, ms) => { timers.push({ fn, at: t.now + ms }); }
   });
   const pass = ms => { t.now += ms; for (const x of timers.splice(0)) { if (x.at <= t.now) x.fn(); else timers.push(x); } };
-  return { desk, server, t, pass, changedCount: () => changed, view: (a = alert) => findingView(desk.state, a, t.now) };
+  // He taps "Show what changed" and waits out the second after it.
+  const reread = () => { desk.hold(KEY); pass(FINDING_HOLD_MS); };
+  return { desk, server, t, timers, pass, reread, changedCount: () => changed, view: (a = alert) => findingView(desk.state, a, t.now) };
 }
 
 test('nothing on the card until a read answers, for an unpaired device, or for a card this does not cover', async () => {
@@ -108,7 +110,7 @@ test('a reply in three lines is drawn in its three parts with Go ahead; any othe
     await e.desk.load();
     v = e.view();
     assert.deepEqual([v.lines, v.text, v.offer, v.box], [null, text, false, true]);
-    e.pass(FINDING_HOLD_MS);
+    e.reread();
     await e.desk.send(KEY, { kind: 'go' });
     assert.equal(e.server.sent.length, 0);
   }
@@ -160,7 +162,7 @@ test('words go without the flag, and a Go ahead takes what is typed with it', as
   assert.equal(e.view().draft.length, WORDS_MAX);
 });
 
-test('two taps send once; a finding that appears or changes holds the buttons for a second', async () => {
+test('two taps send once; a finding that appears or changes sends nothing until he has been shown it, and for a second after', async () => {
   const e = make({ findings: [told()] });
   await e.desk.load();
   assert.equal(e.view().hold, false, 'the first read holds nothing');
@@ -169,6 +171,13 @@ test('two taps send once; a finding that appears or changes holds the buttons fo
   assert.equal(e.view().hold, true);
   await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.server.sent.length, 0);
+  e.pass(60 * MIN);
+  e.desk.setDraft(KEY, 'Typed meanwhile.');
+  for (const kind of ['go', 'words']) await e.desk.send(KEY, { kind });
+  assert.deepEqual([e.server.sent.length, e.view().hold, e.view().canSend, e.view().reworded], [0, true, false, 'Jarvis has answered. Read it first.'], 'time alone frees nothing');
+  e.desk.setDraft(KEY, '');
+  e.desk.hold(KEY);
+  assert.deepEqual([e.view().reworded, e.view().hold], [null, true]);
   e.pass(FINDING_HOLD_MS - 1);
   await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.server.sent.length, 0);
@@ -179,10 +188,38 @@ test('two taps send once; a finding that appears or changes holds the buttons fo
   await settle();
   e.server.findings = [told({ reply: reply({ text: TEXT.replace('clear', 'delete') }) })];
   await e.desk.load();
-  assert.equal(e.view().hold, true, 'an edit is a new finding');
+  assert.deepEqual([e.view().hold, e.view().reworded], [true, FINDING_CHANGED], 'an edit is a new finding');
   e.pass(FINDING_HOLD_MS);
   await e.desk.load();
+  assert.equal(e.view().reworded, FINDING_CHANGED, 'and stays one until he has been shown it');
+  e.reread();
+  await e.desk.load();
   assert.equal(e.view().hold, false, 'the same one read again is not');
+  // Changed again inside the second: it starts again, and the first one's timer frees nothing.
+  e.server.findings = [told({ reply: reply({ text: TEXT.replace('clear', 'move') }) })];
+  await e.desk.load();
+  e.desk.hold(KEY);
+  e.pass(600);
+  e.server.findings = [told({ reply: reply() })];
+  await e.desk.load();
+  e.desk.hold(KEY);
+  e.pass(600);
+  assert.equal(e.view().hold, true);
+  e.pass(400);
+  assert.equal(e.view().hold, false);
+  // The clock set back meanwhile does not leave them off.
+  const f = make({ findings: [told()] });
+  await f.desk.load();
+  f.server.findings = [told({ reply: reply() })];
+  await f.desk.load();
+  f.desk.hold(KEY);
+  f.t.now -= 5000;
+  await f.desk.send(KEY, { kind: 'go' });
+  assert.deepEqual([f.server.sent.length, f.view().hold], [0, true]);
+  for (const x of f.timers.splice(0)) x.fn();
+  assert.equal(f.view().hold, false);
+  await f.desk.send(KEY, { kind: 'go' });
+  assert.equal(f.server.sent.length, 1);
 });
 
 test('refused because it changed, or is over, or was given already: said, words kept, and nothing sent again', async () => {
@@ -235,8 +272,9 @@ test('no answer: Try again sends the same message; once the finding changed it s
   assert.equal(f.view().note.action, 'Send now');
   f.server.findings = [told({ reply: reply({ id: 'm_reply0002' }) })];
   await f.desk.load();
-  assert.deepEqual(f.view().note, { text: `${FINDING_CHANGED} Your Go ahead was not sent.` });
-  f.pass(FINDING_HOLD_MS);
+  assert.deepEqual([f.view().note, f.view().reworded], [null, `${FINDING_CHANGED} Your Go ahead was not sent.`], 'said once, above the buttons');
+  f.reread();
+  assert.equal(f.view().note.text, `${FINDING_CHANGED} Your Go ahead was not sent.`);
   await f.desk.send(KEY, { confirmed: true });
   assert.equal(f.server.sent.length, 1);
   // Or it changed while the send was still on its way.
@@ -251,7 +289,7 @@ test('no answer: Try again sends the same message; once the finding changed it s
   await g.desk.load();
   g.server.hold = null; go();
   await flying;
-  g.pass(FINDING_HOLD_MS);
+  g.reread();
   await g.desk.send(KEY, { confirmed: true });
   assert.equal(g.server.sent.length, 1, 'a Go ahead for the words he read is never one for others');
   assert.equal(g.view().note.text, `${FINDING_CHANGED} Your Go ahead was not sent.`);
@@ -387,10 +425,108 @@ test('it fails again while the card is open: the buttons are held, a Go ahead wa
   e.server.findings = [earlier({ reply: reply() })];
   await e.desk.load();
   const v = e.view();
-  assert.deepEqual([v.hold, v.offer, v.draft, v.note], [true, false, 'Keep one.', { text: `${FINDING_CHANGED} Your Go ahead was not sent.` }]);
-  e.pass(FINDING_HOLD_MS);
+  assert.deepEqual([v.hold, v.offer, v.draft, v.reworded], [true, false, 'Keep one.', `${FINDING_CHANGED} Your Go ahead was not sent.`]);
+  e.reread();
   await e.desk.send(KEY, { confirmed: true });
   assert.equal(e.server.sent.length, 1);
+});
+
+test('what a tap would act on has changed: said, and off until shown; the clock alone, or what changes nothing for a tap, is not', async () => {
+  const late = (over = {}) => earlier({ failedAt: SINCE - 60 * MIN, asked: "m_look00001", check: 'ok', reply: reply(), ...over });
+  const day = 24 * 60 * MIN;
+  for (const [name, from, to, words] of [
+    ['another reply', told({ reply: reply() }), told({ reply: reply({ id: 'm_reply0002' }) }), CHANGED_WORDS.reply],
+    ['its words', told({ reply: reply() }), told({ reply: reply({ text: TEXT.replace('clear', 'delete') }) }), CHANGED_WORDS.reply],
+    ['a first reply', told(), told({ reply: reply() }), CHANGED_WORDS.first],
+    ['a first reply on one he was not told of when the page read it', { key: KEY, since: SINCE, state: 'soon' }, told({ reply: reply() }), CHANGED_WORDS.first],
+    ['the job ran again', told({ reply: reply() }), earlier({ reply: reply() }), CHANGED_WORDS.run],
+    ['it may have', told({ reply: reply() }), earlier({ maybe: true, reply: reply() }), CHANGED_WORDS.run],
+    ['maybe, then for sure', late({ maybe: true }), late(), CHANGED_WORDS.run],
+    ['a newer failure than the newer one', late(), late({ since: SINCE + 5 * MIN }), CHANGED_WORDS.run],
+    ['the newest one ended otherwise', late(), late({ check: 'code' }), CHANGED_WORDS.run],
+    ['and alike again', late({ check: 'code' }), late(), CHANGED_WORDS.run],
+    ['which run can\'t be read', told({ reply: reply() }), told({ unread: true, reply: reply() }), CHANGED_WORDS.run],
+    ['when it failed is not known now', told({ reply: reply() }), told({ since: null, reply: reply() }), CHANGED_WORDS.run],
+    ['the run he was told of', late(), late({ failedAt: SINCE - 90 * MIN }), CHANGED_WORDS.run],
+    ['it answered three at once', told({ reply: reply() }), told({ others: 2, reply: reply() }), CHANGED_WORDS.run],
+    ['it answers a Look again', late({ asked: null }), late(), CHANGED_WORDS.run],
+    ['a new event, not answered yet', told({ reply: reply() }), told({ event: 'm_event0009' }), CHANGED_WORDS.run],
+    ['a new event after one not answered', told(), told({ event: 'm_event0009' }), CHANGED_WORDS.run],
+    ['it ran again, and no time says when', told({ failedAt: SINCE, reply: reply() }), earlier({ failedAt: SINCE, reply: reply() }), CHANGED_WORDS.run]
+  ]) {
+    const e = make({ findings: [from] });
+    await e.desk.load();
+    assert.equal(e.desk.state.reworded[KEY], undefined, name);
+    e.desk.setDraft(KEY, 'Mine.');
+    e.server.findings = [to];
+    await e.desk.load();
+    assert.equal(CHANGED_WORDS[e.desk.state.reworded[KEY]], words, name);
+    e.pass(60 * MIN);
+    for (const kind of ['go', 'check', 'look', 'words']) await e.desk.send(KEY, { kind });
+    assert.deepEqual([e.server.sent.length, e.desk.state.drafts[KEY]], [0, 'Mine.'], name);
+    e.reread();
+    await e.desk.send(KEY);
+    assert.equal(e.server.sent.length, 1, name);
+  }
+  for (const [name, from, to] of [
+    ['nothing', told({ reply: reply() }), told({ reply: reply() })],
+    ['a rounded time', told({ reply: reply() }), told({ since: SINCE + 36e3, reply: reply() })],
+    ['his Go ahead, given elsewhere', told({ reply: reply() }), told({ reply: reply(), go: { at: NOW, text: null, state: 'delivered' } })],
+    ['only the shared log moved again', late({ maybe: true }), late({ maybe: true, since: SINCE + 20 * MIN })],
+    ['a day passed', late(), late({ check: 'old' })],
+    ['the exact time he was told', told({ exact: false, reply: reply() }), told({ exact: true, at: NOW - 5 * MIN, reply: reply() })],
+    ['he was told, and has not answered', { key: KEY, since: SINCE, state: 'soon' }, told()],
+    ['he is not told of this one yet', told({ reply: reply() }), { key: KEY, since: SINCE, state: 'waiting' }]
+  ]) {
+    const e = make({ findings: [from] });
+    await e.desk.load();
+    e.t.now += day;
+    e.server.findings = [to];
+    await e.desk.load();
+    assert.deepEqual(e.desk.state.reworded, {}, name);
+  }
+  // In steps too small to count one by one; taken back; and gone from the list for a read.
+  const e = make();
+  await e.desk.load();
+  for (const [step, want] of [[40e3, undefined], [80e3, 'run'], [40e3, undefined], [0, undefined]]) {
+    e.server.findings = [told({ since: SINCE + step, reply: reply() })];
+    await e.desk.load();
+    assert.equal(e.desk.state.reworded[KEY], want, String(step));
+  }
+  e.server.findings = [];
+  await e.desk.load();
+  e.server.findings = [told({ reply: reply({ id: 'm_reply0002' }) })];
+  await e.desk.load();
+  assert.equal(e.desk.state.reworded[KEY], 'reply');
+  // Held for a retry, and only the run changed: his Go ahead was for the one he read.
+  const f = make({ findings: [late()] });
+  await f.desk.load();
+  f.server.next = new Error('offline');
+  await f.desk.send(KEY, { kind: 'check' });
+  assert.equal(f.server.sent.length, 1);
+  f.server.findings = [late({ since: SINCE + 5 * MIN })];
+  await f.desk.load();
+  assert.equal(f.desk.state.notes[KEY].text, `${FINDING_CHANGED} Your Go ahead was not sent.`);
+  f.reread();
+  await f.desk.send(KEY, { confirmed: true });
+  assert.equal(f.server.sent.length, 1);
+  // The same, with the change seen while that send was still on its way.
+  const g = make({ findings: [late()] });
+  await g.desk.load();
+  let land;
+  g.server.hold = new Promise(ok => { land = ok; });
+  g.server.next = new Error('offline');
+  const flying = g.desk.send(KEY, { kind: 'check' });
+  await settle();
+  g.server.findings = [late({ since: SINCE + 5 * MIN })];
+  await g.desk.load();
+  g.server.hold = null; land();
+  await flying;
+  g.reread();
+  assert.equal(g.desk.state.notes[KEY].action, 'Try again');
+  await g.desk.send(KEY, { confirmed: true });
+  assert.deepEqual([g.server.sent.length, g.desk.state.notes[KEY].text], [1, `${FINDING_CHANGED} Your Go ahead was not sent.`]);
+  assert.equal(findingChange(null, null), null);
 });
 
 test('its start was known when he was told and is not now: no Go ahead until it is', async () => {
@@ -611,6 +747,17 @@ test('which run failed can\'t be read: no Go ahead whatever the log says, and no
   await e.desk.load();
   v = e.view({ ...alert, since: NOW - 2 * MIN });
   assert.deepEqual([v.again, v.nextLook, v.noLook], [false, null, 'JarvisOS can\'t read which run failed right now, so he can\'t be asked to look again yet.']);
+  // No run number at all: it can't be asked later either, so the card doesn't say "yet".
+  for (const [over, no, end] of [
+    [{}, 'JarvisOS can\'t read which run failed right now, so he can\'t be asked to look again yet.', /fails again, or when you ask him to look again\.$/],
+    [{ noNumber: true }, 'JarvisOS has no run number for this job. Type to him instead.', /only after it recovers and fails again\.$/]
+  ]) {
+    e.server.findings = [early({ noLook: true, reply: null, ...over })];
+    await e.desk.load();
+    v = e.view({ ...alert, since: NOW - 2 * MIN });
+    assert.deepEqual([v.again, v.noLook], [false, no]);
+    assert.match(v.earlier, end);
+  }
   e.server.findings = [early({ noLook: true })];
   await e.desk.load();
   assert.equal(e.view({ ...alert, since: NOW - 2 * MIN }).again, false, 'nor a first one');
@@ -625,6 +772,13 @@ test('the buttons on the card: what each sends, and that Look again approves not
     assert.match(jsx, new RegExp(`\\{view\\.${flag} && <button type="button" className="o-btn o-(btn-accent|answer-plain)" disabled=\\{off\\} onClick=\\{\\(\\) => findings\\.send\\(alertKey, \\{ kind: '${kind}', title \\}\\)\\}>${label.replace(/[{}]/g, '\\$&')}</button>\\}`));
   }
   assert.deepEqual([LOOK_AGAIN, GO_IF_FITS], ['Look again', 'Go ahead if it still fits']);
+  // What changed is said after his box and before every button that sends.
+  assert.equal(SHOW_CHANGE, 'Show what changed');
+  assert.match(jsx, /onChange=\{e => findings\.setDraft\([^\n]*\n\s*\{view\.reworded && \(\s*<div className="o-answer-kept o-answer-new" role="alert">\s*<span [^>]*>\{view\.reworded\}<\/span>\s*<button type="button" className="o-btn o-answer-plain" onClick=\{\(\) => \{ findings\.hold\(alertKey\); onShowWords\(\); \}\}>\{SHOW_CHANGE\}<\/button>\s*<\/div>\s*\)\}\s*<div className="o-answer-buttons" role="group" aria-label="Answer Jarvis">/);
+  assert.match(jsx, /const off = view\.busy \|\| view\.hold;/);
+  const panel = readFileSync(new URL('../src/orbit/Waiting.jsx', import.meta.url), 'utf8');
+  assert.match(panel, /<Finding view=\{found\} [^\n]*top=\{finding\} onShowWords=\{\(\) => showWords\(finding\)\} \/>/);
+  assert.match(panel, /const rewordedKey = found\?\.reworded \? card\.alert\.key : null;/);
   for (const k of ['noCheck', 'noLook']) assert.ok(jsx.includes(`{view.${k} && <p className="o-answer-note">{view.${k}}</p>}`), k);
   assert.match(jsx, /\{view\.again && !view\.note && <p className="o-answer-note">Look again asks Jarvis to look at the newest failure and reply here\. It approves nothing, and what you typed stays in the box\.<\/p>\}/);
   const mark = finding => findingMark({ from: 'jeff', kind: 'chat', text: '', meta: { finding } });

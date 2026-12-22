@@ -3894,11 +3894,20 @@ lead gets says so, and so does the card.
 - **A send belongs to the question it was made for.** On the page, what a held or failed
   send keeps for Send now and Try again holds its own copy of the question. When a card's
   question changes while the page is open, a held tap is dropped and the card says "This
-  question changed. Read it again. Your Yes was not sent."; typed words stay in the box; and
-  the card's buttons take no tap for one second (`QUESTION_HOLD_MS`), so a finger already on
-  its way answers nothing. A send already on its way keeps its own question: the server
-  refuses it as changed, or took it first, and then the card says the answer went to the
-  earlier words.
+  question changed. Read it again. Your Yes was not sent."; and typed words stay in the box. A
+  send already on its way keeps its own question: the server refuses it as changed, or took it
+  first, and then the card says the answer went to the earlier words.
+- **New words are shown before they can be answered.** When the question changes on an open
+  card, a framed line stands right above its buttons, "This question changed. Read it again.",
+  with **Show the new words**. Every button that sends is off until that is tapped, however
+  long it takes; the page does not scroll by itself. The tap brings the card's title to the
+  top, puts the focus on the question, and frees the buttons a second later
+  (`QUESTION_HOLD_MS`). Closing the card and opening it again does the same, and a card that was
+  closed when its question changed needs no extra tap. An ask that is cleared and asked anew in other
+  words on the same item, with its card open, is the same change. (`reworded` in `answers.js`;
+  `hold(item)` is what clears it.)
+- **An answer that did not go is said on the closed card,** "Not sent", until it is sent or
+  discarded, and that card is always on the list, not behind "Show all".
 - **What the lead receives.** The message's `meta.about` makes the lead's copy
   (`lib/chat-late.mjs`, `leadText`) start with a line this server writes, then a blank line,
   then the owner's words if he typed any:
@@ -4003,6 +4012,48 @@ save of its own gets through, whatever it changes. The same goes for a server fr
 field. So: this server first, then the other writers, then the labels. To go back, take the
 labels off first, Done items included (one save of every ask without `where`; the same save works right after going
 back too, and until then every other save is refused).
+
+### Answer one at a time (built 2026-12-22, on whenever answers on the cards are; page only)
+
+A way through the open questions in Needs you without scrolling or opening card after card. A button
+under the tiles, "Answer one at a time · 41", shows them one by one over the whole screen: title,
+question, why it matters, the card's own answer box, and Skip and Close at the bottom.
+
+- **Which questions.** The `decide` asks on the list the panel shows (a picked tile or place counts, so
+  with "Answer here" picked it is that place's only), in the panel's order, past its first nine too, that
+  have no answer yet. With fewer than two there is no button. A `do` ask is left out: it is a step to
+  take somewhere, so all it could get here is a skip. The end says how many there are. Approval cards,
+  failures, heal cards and post drafts are never in it.
+- **It is the card's answer, sent the card's way.** The box is `AnswerBox.jsx` over the same desk
+  ("Answer on the card", above), with its holds, its refusals, Try again and Answer again. The run
+  hears that an answer went through and shows the next question; it makes no request of its own.
+  Nothing answers by a key of its own, a swipe or a default.
+- **After an answer** the next one comes by itself, and a line at the top says what was sent, with "See
+  it" back to that card. A send that fails, that another device's answer beat, or whose question
+  changed stays where it is.
+- **A slip answers nothing.** Each question that comes up holds its buttons, Skip included, for a second
+  (`QUESTION_HOLD_MS`), and the focus goes to its title: the second tap of a double tap, or Enter held
+  down, meets nothing. The line about an approval card grows upward from the bottom, over the
+  scrolling part, and moves no button; when that card is gone its room stays until the next
+  question, so nothing slides either.
+- **The board can change meanwhile.** Only the question on the screen is held, by its id; the next is
+  picked from the board as it is then. Reworded under him: it goes back to the top, where the new words
+  are said to be new, with the focus on the title and a second's hold; words he typed stay in the box.
+  Cleared or answered elsewhere: said, with Next. One he has passed comes up again if its words
+  change. "3 of 41" counts what he has passed, this one, and what is left now.
+- **Closed while an answer is on its way,** and it fails: the card in the panel says "Not sent".
+- **With an iPhone's keyboard up** the screen shrinks to the part still in sight
+  (`window.visualViewport`), so the bottom line and Skip stay above it.
+- **Skip** sends nothing and puts the question at the back, for as long as the page is loaded: closing and
+  starting again begins with what is still open, the skipped ones last. The place in it and the skips
+  are in the page's memory alone.
+- **An approval card that waits** is said at the bottom, with "Show it", which closes the run and goes to
+  it. The card is drawn anew then, so it takes no tap for its first second. A new build's reload waits
+  until the run is closed.
+
+Code: `web/src/lib/orbit/question-run.js` (the rules, no React), `web/src/orbit/QuestionRun.jsx` and
+`question-run.css`; in `answers.js`, `hold` and what `send` resolves to. Tests:
+`web/test/orbit-question-run.test.js`.
 
 ### What Jarvis found, on a failure's card (board 72f95f18; built 2026-12-22, on whenever the chat is)
 
@@ -4116,8 +4167,26 @@ shows on the card, but gets no Go ahead there." (marked `maybe`: "That event may
 one the card now shows, and the card said so to Jeff.") A message that only imitates either line is marked for the lead. A
 finding may quote a log, so `GET /api/findings` has the Feed's rule (a paired device), it is never
 in `/api/dashboard`, and the page draws it as text with every character that shows as nothing as its
-marker (`⟦U+202E⟧`). Buttons wait a second after a finding appears or changes. Words typed, or a Go
-ahead not sent, for a failure that has since recovered stay above the list until discarded.
+marker (`⟦U+202E⟧`). Words typed, or a Go ahead not sent, for a failure that has since recovered stay
+above the list until discarded.
+
+**What changed is shown before it can be answered,** as on an answer card. When something a tap would act
+on changes while the card is open, a framed line stands right above its buttons, and Go ahead, Go ahead
+if it still fits, Look again and Send are off until **Show what changed** is tapped. That tap brings the
+card's title to the top, with the focus on the finding, and frees them a second later (`FINDING_HOLD_MS`).
+Typed words stay. Opening a closed card needs no extra tap. The line says one of:
+
+- "What Jarvis found changed. Read it again.": another reply, or other words in it. A tap that was held for
+  a retry is dropped and named ("Your Go ahead was not sent.").
+- "Jarvis has answered. Read it first.": his first reply came while the card was open.
+- "This failure changed. Read it again.": another run or outage, "earlier" or "maybe" where it was not
+  before, another event, a run that can no longer be read, another exit code, or a reply that turns out to
+  answer several failures.
+
+Compared with what he was last shown (`findingChange` in the page's `findings.js`), so small steps add up
+and a change that is taken back leaves nothing to read. Not a change: time passing, a time that moves by
+under a minute, or, once a finding is "maybe" about an earlier run, another line in the shared log.
+"Acknowledge" is not held: it answers nothing the card says, and opens a form first.
 
 **Look again** (board d6cc41df, 2026-12-22). A job that fails every few minutes would never keep a
 Go ahead, since every finding is soon about an earlier run. So a marked card (`earlier` or `maybe`)
@@ -4137,7 +4206,9 @@ stored with the message (`meta.finding.again` and `.was`):
   hour (`AGAIN_SAME_MS`) while the newest failure is still the one he was asked about. The server
   holds to this for every device (409); the card says when the next can go.
 - **Never without a run number.** While a job's count can't be read there is no Look again, and the card
-  says so: tied to a failure with no number, his reply would pass for every later silent one too.
+  says so: tied to a failure with no number, his reply would pass for every later silent one too. When
+  the failure he was told of had none either, it says "JarvisOS has no run number for this job. Type to
+  him instead." (`noNumber`), since waiting won't bring one.
 - **If it waited,** its line says how that failure stands as he is handed it, as for a Go ahead.
 - **Overtaken once more.** A job that fails every 5 minutes can do so before his new reply is read.
   For a reply to a Look again only, the card then offers **Go ahead if it still fits**
@@ -4150,7 +4221,9 @@ stored with the message (`meta.finding.again` and `.was`):
   card has no such button and says why, when that Look again is more than 24 hours old
   (`CHECK_MAX_MS`: "He was asked to look over 24 hours ago, so his answer is too old to go ahead on."),
   or when the newest run's exit code is another one, or none ("The newest failure has another exit code,
-  or none, so there is no Go ahead on this finding."). Look again stays.
+  or none, so there is no Go ahead on this finding."). Compared by launchd's own last exit code
+  (`lastExit` on the alert), which keeps a 0, so a clean run and one that a signal ended are not the same
+  ending. Look again stays.
 
 The lead's side is one line in his output style, in the lead's own repo: answer every failure event
 with a reply to it, in those three lines. Without it the cards show whatever he replies, and only

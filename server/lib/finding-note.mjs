@@ -65,7 +65,7 @@ export function findingOf(m) {
   // The failure a Go ahead or a Look again was for, to compare again when the lead is handed
   // it, and for a Look again also when he has replied; null without.
   const whole = v => (Number.isSafeInteger(v) ? v : null);
-  const was = isObject(f.was) ? { since: Number.isFinite(f.was.since) ? f.was.since : null, exit: whole(f.was.exit), failedRun: whole(f.was.failedRun) } : null;
+  const was = isObject(f.was) ? { since: Number.isFinite(f.was.since) ? f.was.since : null, exit: whole(f.was.exit), failedRun: whole(f.was.failedRun), ...(f.was.lastExit === undefined ? {} : { lastExit: whole(f.was.lastExit) }) } : null;
   return { job: f.job, name: f.name, event: f.event, reply: f.reply, shown: f.shown, go: f.go, failures: f.failures, earlier: f.earlier === true, maybe: f.maybe === true, again: f.again === true, check: f.check === true, service: f.service === true, asked: f.asked ?? null, was };
 }
 
