@@ -45,7 +45,7 @@ import { createAckNotices } from './lib/ack-notice-limit.mjs';
 import { createTodoStore } from './todos.mjs';
 import { createAckStore } from './acks.mjs';
 import { loadConfig } from './lib/config.mjs';
-import { createHandler, createIngestHandler, BOARD_MAX_BODY, INGEST_ROUTES } from './routes.mjs';
+import { createHandler, createIngestHandler, createTokenOnTcpGuard, BOARD_MAX_BODY, INGEST_ROUTES } from './routes.mjs';
 import { createIngestRefusalAlert } from './lib/ingest-refusal-alert.mjs';
 import { createTunnelAlert } from './lib/tunnel-alert.mjs';
 import { startIngestSocket, ingestConfigLeftover } from './lib/ingest-socket.mjs';
@@ -757,6 +757,13 @@ const boardAuth = createBoardAuth({
   onOffOwed: record => boardOffPush.resume(record)
 });
 await boardAuth.status();
+// The TCP port takes no write token (board ed679e56): while the token's file is there, any
+// request on the port that carries the token's header is refused before every route
+// (`routes`, below), its value never compared; the token is taken on the ingest's socket
+// only (createIngestHandler, below). Nothing here reads the socket's state: a socket that
+// is off or lost leaves this port exactly as strict. Guarded by a source test
+// (test/board-socket.test.mjs).
+const tokenOnTcp = createTokenOnTcpGuard({ boardAuth, onBoardRefusal: kind => events?.board('write-refused', { reason: kind }) });
 const api = createHandler({
   cache, todos, config, acks: ackStore, needsYou, localAlerts, boardAuth,
   // Each write the token's check refused, by kind: counted into one event an hour.
@@ -858,6 +865,12 @@ if (chatSettings.on) for (const problem of channelServer.problems) console.error
 const launchPath = join(stateDir, 'launch.json');
 // The ingest's socket (lib/ingest-socket.mjs): every /api/ingest/* route, 0600 in the
 // 0700 state folder, whether or not the chat is on. A problem keeps it off and says why.
+// It is the board's socket too (board ed679e56): the board's read and write, by the
+// token's socket rule (`boardAuth.checkSocket`, which only this handler asks), so the
+// lead's write tool sends the token where no sandboxed command can connect. A refused
+// write there is an event like one on the port. Guarded by a source test
+// (test/board-socket.test.mjs).
+const boardOnSocket = { todos, boardAuth, onBoardRefusal: kind => events?.board('write-refused', { reason: kind }) };
 const ingestSocketPath = process.env.JARVIS_OS_INGEST_SOCKET || join(stateDir, 'ingest.sock');
 await mkdir(stateDir, { recursive: true, mode: 0o700 });
 await chmod(stateDir, 0o700);
@@ -869,7 +882,7 @@ await chmod(stateDir, 0o700);
 // with its own alert words (INGEST_LOST_ALERT), once per run.
 const ingestSocket = startIngestSocket({
   path: ingestSocketPath,
-  handler: createIngestHandler({ cache, needsYou, onBlock, onExact, onMoved, onRoutine, onLocalAlert, onLocalAlertClear, onProjectAlert, projectAgents: roster.agents }),
+  handler: createIngestHandler({ ...boardOnSocket, cache, needsYou, onBlock, onExact, onMoved, onRoutine, onLocalAlert, onLocalAlertClear, onProjectAlert, projectAgents: roster.agents }),
   onOff: async (_, words) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.ingestOff })
 });
 ingestSocket.done.then(s => {
@@ -1437,8 +1450,10 @@ process.on('unhandledRejection', err => {
   console.error('unhandled rejection (ignored, process kept alive)', err);
 });
 
-// The Host check comes first, before any route, API or page alike.
+// The Host check comes first, before any route, API or page alike. Then the write
+// token's: a request that carries one is refused here, whatever it asked for (tokenOnTcp).
 const routes = withHostGuard(async (req, res) => {
+  if (await tokenOnTcp(req, res)) return;
   if (shortcuts && shortcuts.owns(new URL(req.url, 'http://localhost').pathname)) return shortcuts.handler(req, res);
   if (chat && chat.owns(new URL(req.url, 'http://localhost').pathname)) return chat.handler(req, res);
   if (feedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return feedRoutes.handler(req, res);

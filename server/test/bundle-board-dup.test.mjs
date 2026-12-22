@@ -14,8 +14,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { guardLivePort } from './helpers/no-live-port.mjs';
 import { createTodoStore, markerRefusal, markerLeaves, markedIntoDone, markerNote, unifyTags, idText, MARKED_SAYS, MARKED_BACK_SAYS } from '../todos.mjs';
-import { createHandler } from '../routes.mjs';
+import { createHandler, createIngestHandler } from '../routes.mjs';
 import { createBoardAuth, BOARD_TOKEN_HEADER } from '../lib/board-token.mjs';
+import { viaSocket } from './helpers/unix-fetch.mjs';
 import { archiveLogLine } from '../lib/board-archive.mjs';
 
 const dirs = [];
@@ -53,9 +54,17 @@ async function serve({ board = [], token = TOKEN, auth = true, archive = null } 
   servers.add(server);
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}/api/todos`;
+  // The token is taken on the board's socket only (board ed679e56), so a write that
+  // carries it goes there, as the lead's write tool sends it; any other goes to the port.
+  // (A handler made with no check serves no board on its socket at all: the port, then.)
+  const socketPath = join(d, 'b.sock');
+  const socketServer = createServer(createIngestHandler({ cache: null, todos, boardAuth, log: () => {} }));
+  servers.add(socketServer);
+  await new Promise(r => socketServer.listen(socketPath, r));
   // `raw`: a body sent as this text, not as JSON of a list (a key JSON.stringify can't make).
   const send = async (list, headers = {}, raw = null) => {
-    const res = await fetch(base, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: raw ?? JSON.stringify(list) });
+    const put = { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: raw ?? JSON.stringify(list) };
+    const res = boardAuth && Object.hasOwn(headers, BOARD_TOKEN_HEADER) ? await viaSocket(socketPath, put) : await fetch(base, put);
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   const restore = async (ids, headers = {}) => {
@@ -138,7 +147,7 @@ test('the archive cannot make a second copy: an id on the board as "7" is on the
   const s = await serve({ board: [{ id: '7', text: 'on the board', lane: 'idea' }], archive: [{ id: 7, text: 'archived', lane: 'done', doneAt }, plain(5, { lane: 'done', doneAt })] });
   const before = s.fileText();
   for (const ids of [[7], ['7'], [7, ID(5)]]) {
-    const r = await s.restore(ids, s.byToken);
+    const r = await s.restore(ids, s.byDevice);
     assert.equal(r.status, 409, JSON.stringify(ids));
     assert.match(r.body.error, ids[0] === '7' ? /^item "7" is on the board already/ : /^item 7 is on the board already/);
     assert.equal(s.fileText(), before);
@@ -165,7 +174,7 @@ test('L-c: ids are matched as text outside validate too: the archive, the stamps
   assert.equal(r.status, 409);
   assert.match(r.body.error, /^item "7" is in the archive/);
   // Asked for as "7", the archived 7 comes back, keeps its createdAt and leaves the archive.
-  assert.equal((await s.restore(['7'], s.byToken)).status, 200);
+  assert.equal((await s.restore(['7'], s.byDevice)).status, 200);
   const back = s.onDisk().find(t => String(t.id) === '7');
   assert.deepEqual([back.id, back.createdAt, typeof back.restoredAt], [7, '2026-10-01T00:00:00.000Z', 'string']);
   assert.deepEqual(s.archived(), []);
@@ -410,7 +419,7 @@ test('3f219dfa 1: the move keeps an archived copy whose id the moving item holds
     assert.equal(kept.find(t => t.id === inArchive).text, 'archived by hand', name);
     // The archive now holds the id twice: asked for either way, nothing comes back (409).
     for (const ask of [7, '7']) {
-      const back = await s.restore([ask, ID(4)], s.byToken);
+      const back = await s.restore([ask, ID(4)], s.byDevice);
       assert.equal(back.status, 409, `${name}: asked for ${JSON.stringify(ask)}`);
       assert.equal(back.body.error, `item ${JSON.stringify(ask)} is in the archive more than once (${JSON.stringify(inArchive)} and ${JSON.stringify(onBoard)}), so nothing was brought back: change one id in the archive by hand, then ask again`);
       assert.deepEqual(s.onDisk().map(t => t.id), [ID(2)]);
@@ -466,18 +475,18 @@ test('3f219dfa 2: a bring-back takes only the copy that came back out of the arc
   for (const pair of [[7, '7'], [7, 7], ['7', '7']]) {
     const s = await serve({ board: [plain(1)], archive: [...pair.map(id => ({ id, text: 'archived', lane: 'done', doneAt })), plain(5, { lane: 'done', doneAt })] });
     const was = s.fileText();
-    const r = await s.restore([pair[0], String(pair[0]), ID(5)], s.byToken);
+    const r = await s.restore([pair[0], String(pair[0]), ID(5)], s.byDevice);
     assert.equal(r.status, 409, JSON.stringify(pair));
     assert.equal(r.body.error, `item ${JSON.stringify(pair[0])} is in the archive more than once (${pair.map(id => JSON.stringify(id)).join(' and ')}), so nothing was brought back: change one id in the archive by hand, then ask again`);
     assert.equal(s.fileText(), was);
     assert.deepEqual(s.archived(), [...pair, ID(5)]);
     // The other archived item still comes back on its own.
-    assert.equal((await s.restore([ID(5)], s.byToken)).status, 200);
+    assert.equal((await s.restore([ID(5)], s.byDevice)).status, 200);
     assert.deepEqual(s.archived(), pair);
   }
   // Two such ids: both named, "are each".
   const two = await serve({ board: [], archive: [7, '7', 8, '8'].map(id => ({ id, text: 'archived', lane: 'done', doneAt })) });
-  const r2 = await two.restore([7, 8], two.byToken);
+  const r2 = await two.restore([7, 8], two.byDevice);
   assert.equal(r2.body.error, 'items 7, 8 are each in the archive more than once (7 and "7"; 8 and "8"), so nothing was brought back: change one id in the archive by hand, then ask again');
 });
 

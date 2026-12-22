@@ -1,8 +1,10 @@
 // The board's write token (lib/board-token.mjs, routes.mjs; board aa307679): while the
-// token's file exists, a board write needs the token or a paired device; with no file
-// the board takes writes exactly as before. Every test here runs against a throwaway
-// store and a token file in a temp folder, and the HTTP tests against their own server
-// on a random port, never the live board on :8322 or the real token file.
+// token's file exists, a board write needs the token, on the board's socket, or a paired
+// device, on the TCP port (board ed679e56; the whole table is in board-socket.test.mjs);
+// with no file the board takes writes exactly as before. Every test here runs against a
+// throwaway store and a token file in a temp folder, and the HTTP tests against their
+// own server on a random port and their own scratch socket in that folder, never the
+// live board on :8322, the real token file or the real ingest.sock.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
@@ -16,16 +18,18 @@ import { PassThrough, Readable } from 'node:stream';
 import { createTodoStore, ARCHIVE_QUIET_MS } from '../todos.mjs';
 import { createAckStore } from '../acks.mjs';
 import { createCache } from '../cache.mjs';
-import { createHandler, dropBody, REFUSED_DRAIN_MS, REFUSED_DRAINS_MAX, stampWriteBy, BOARD_WRITE_BY_HEADER, BOARD_WRITE_BY } from '../routes.mjs';
+import { createHandler, createIngestHandler, dropBody, REFUSED_DRAIN_MS, REFUSED_DRAINS_MAX, stampWriteBy, BOARD_WRITE_BY_HEADER, BOARD_WRITE_BY } from '../routes.mjs';
 import { createDeviceStore, COOKIE_NAME } from '../lib/chat-devices.mjs';
 import { deviceReadGuard } from '../lib/feed-routes.mjs';
 import {
   BOARD_TOKEN_HEADER, BOARD_TOKEN_MIN, BOARD_TOKEN_MAX, BOARD_REFUSALS, BOARD_REFUSAL_WORDS, ACK_NO_TOKEN_ERROR, BOARD_TOKEN_CHANGES,
+  BOARD_SOCKET_NO_TOKEN, BOARD_TOKEN_ON_TCP, BOARD_SOCKET_CALLER, boardRequestRefusalFirstLine, BOARD_REQUEST_REFUSAL_WORDS,
   defaultBoardTokenPath, readBoardToken, tokenMatches, boardCaller, boardTokenLine, boardTokenChangedLine, createBoardAuth,
   defaultBoardMarkerPath, readBoardMarker, writeBoardMarker, removeBoardMarker, MARKER_VERSION, boardTokenDownLine, boardMarkerFailedLine,
   BOARD_TOKEN_ENV, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, boardTokenPathFor, startedByLaunchd
 } from '../lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from '../lib/board-told.mjs';
+import { viaSocket } from './helpers/unix-fetch.mjs';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'ccr-token-'));
 const newToken = () => randomBytes(32).toString('base64url');
@@ -123,15 +127,18 @@ test('a file with a second name (a hard link) is broken, never read: the token w
   assert.equal(reads, 0);
 });
 
-test('over HTTP a hard-linked token file fails closed: 503 for its own token, and the line says why', async () => {
+test('a hard-linked token file fails closed: on the socket 503 for its own token, on the port 403, and the line says why', async () => {
   const token = newToken();
   const s = await serve({ token });
-  assert.equal((await s.send(B, { 'X-Board-Token': token })).status, 200);
+  assert.equal((await s.sock(B, { 'X-Board-Token': token })).status, 200);
   linkSync(s.tokenPath, join(s.d, 'second-name'));
-  const named = await s.send(A, { 'X-Board-Token': token });
+  const named = await s.sock(A, { 'X-Board-Token': token });
   assert.equal(named.status, 503);
   assert.deepEqual(await named.json(), { error: BOARD_REFUSALS.broken.error });
+  assert.equal((await s.sock(A)).status, 503, 'with no token too: nothing can be checked');
   assert.equal((await s.send(A)).status, 403);
+  const onPort = await s.send(A, { 'X-Board-Token': token });
+  assert.deepEqual([onPort.status, await onPort.json()], [403, { error: BOARD_TOKEN_ON_TCP.error }]);
   assert.deepEqual(s.onDisk(), B);
   assert.ok(s.lines.includes("board: the write token file (~/board-token) can't be used: it has more than one name (a hard link). A write that names a token is refused until the file is fixed or removed; a paired device's still goes through"));
 });
@@ -253,8 +260,18 @@ test('the module compares digests with timingSafeEqual and never the token as te
   assert.match(src, /const sameDigest = \(a, b\) => isDigest\(a\) && isDigest\(b\) && timingSafeEqual\(a, b\);/);
   assert.equal(src.match(/sameDigest\(/g).length, 1, 'its one call');
   assert.match(src, /if \(lastDigest !== null && !sameDigest\(lastDigest, now\.digest\)\) \{/);
-  assert.equal(src.match(/tokenMatches\(/g).length, 2, 'its definition and the check\'s one call');
+  assert.equal(src.match(/tokenMatches\(/g).length, 2, 'its definition and the socket check\'s one call');
   assert.match(src, /return tokenMatches\(header, token\.digest\) \? \{ ok: true, by: 'token' \} : \{ ok: false, \.\.\.BOARD_REFUSALS\.wrong \};/);
+  // The TCP port's rule (board ed679e56) reads no header's value and compares nothing: it
+  // asks whether the token's header is there at all, and then only the device check.
+  const tcp = src.slice(src.indexOf('async function check(req) {'), src.indexOf('async function checkSocket(req) {'));
+  assert.equal(tcp.replace(/\s+/g, ' ').trim(), "async function check(req) { const token = await state(); if (token.state === 'off') return { ok: true, by: 'open' }; if (carriesBoardToken(req)) return { ok: false, ...BOARD_TOKEN_ON_TCP }; return paired(req) ? { ok: true, by: 'device' } : { ok: false, ...BOARD_REFUSALS.none }; }");
+  assert.match(src, /export const carriesBoardToken = req => req\?\.headers\?\.\[BOARD_TOKEN_HEADER\] !== undefined;/);
+  // The socket's rule is the only one that reads the value, and it never asks the device check.
+  const sock = src.slice(src.indexOf('async function checkSocket(req) {'), src.indexOf('const status = async'));
+  assert.equal(sock.replace(/\s+/g, ' ').trim(), "async function checkSocket(req) { const token = await state(); if (token.state === 'off') return { ok: true, by: 'open' }; if (token.state === 'broken') return { ok: false, ...BOARD_REFUSALS.broken }; const header = req?.headers?.[BOARD_TOKEN_HEADER]; if (header === undefined) return { ok: false, ...BOARD_SOCKET_NO_TOKEN }; return tokenMatches(header, token.digest) ? { ok: true, by: 'token' } : { ok: false, ...BOARD_REFUSALS.wrong }; }");
+  assert.equal(src.match(/\[BOARD_TOKEN_HEADER\]/g).length, 2, 'carriesBoardToken and the socket check\'s one read');
+  assert.equal(src.match(/\bpaired\(/g).length, 1, 'the device check is asked in one place, the TCP port\'s rule');
   assert.equal(src.match(/\bheader\b/g).length, 6, 'the header is used somewhere new: read this test before changing the count');
   assert.equal(src.match(/\bdigest\b/g).length, 9, 'the digest is used somewhere new: read this test before changing the count');
   assert.equal(src.match(/\blastDigest\b/g).length, 4, 'the kept digest is used somewhere new: read this test before changing the count');
@@ -273,7 +290,7 @@ test('the module compares digests with timingSafeEqual and never the token as te
   const mark = src.slice(src.indexOf('async function mark(now)'), src.indexOf('async function look()'));
   assert.ok(mark.length > 0 && !/digest/i.test(mark), 'the marker\'s step reads a digest');
   assert.match(src, /try \{ Promise\.resolve\(onChange\(what\)\)\.catch\(\(\) => \{\}\); \} catch \{/);
-  const view = src.slice(src.indexOf('const view = async'), src.indexOf('return { check, status, view, keepOff, dropOff, path, shown };'));
+  const view = src.slice(src.indexOf('const view = async'), src.indexOf('return { check, checkSocket, status, view, keepOff, dropOff, path, shown };'));
   assert.ok(view.length > 0 && !/digest|path/i.test(view), 'the view holds more than the mode');
 });
 
@@ -289,31 +306,65 @@ function authIn(d, opts = {}) {
 test('dormant: with no file every write is taken, whatever it carries, and the first line says so once', async () => {
   const { auth, lines } = authIn(dir());
   assert.equal(await auth.status(), 'off');
-  for (const headers of [{}, { 'X-Board-Token': 'anything' }, { 'X-Board-Token': '' }, { Origin: 'http://elsewhere.example' }]) {
+  let asked = 0;
+  const counted = authIn(dir(), { pairedDevice: () => { asked += 1; return true; } }).auth;
+  for (const headers of [{}, { 'X-Board-Token': 'anything' }, { 'X-Board-Token': '' }, { Origin: 'http://elsewhere.example' }, { Cookie: 'paired' }]) {
     assert.deepEqual(await auth.check(reqOf(headers)), { ok: true, by: 'open' });
+    assert.deepEqual(await auth.checkSocket(reqOf(headers)), { ok: true, by: 'open' });
+    assert.deepEqual(await counted.check(reqOf(headers)), { ok: true, by: 'open' });
   }
+  assert.equal(asked, 0, 'with no file the device check is never asked: open is open');
   assert.deepEqual(lines, ['board: no write token file (~/board-token), so board writes are open, as before']);
 });
 
-test('on: the token writes, a wrong or missing one does not, and a paired device writes with none', async () => {
+test('on, the socket\'s rule: the token writes, a wrong or missing one does not, and a paired device counts for nothing', async () => {
+  const d = dir();
+  const token = newToken();
+  put(join(d, 'board-token'), `${token}\n`);
+  let asked = 0;
+  const { auth, lines } = authIn(d, { pairedDevice: () => { asked += 1; return true; } });
+  assert.deepEqual(await auth.checkSocket(reqOf({ 'X-Board-Token': token })), { ok: true, by: 'token' });
+  assert.deepEqual(await auth.checkSocket(reqOf({})), { ok: false, ...BOARD_SOCKET_NO_TOKEN });
+  assert.deepEqual(await auth.checkSocket(reqOf({ Cookie: 'paired' })), { ok: false, ...BOARD_SOCKET_NO_TOKEN });
+  assert.deepEqual(await auth.checkSocket(undefined), { ok: false, ...BOARD_SOCKET_NO_TOKEN });
+  assert.deepEqual(await auth.checkSocket(reqOf({ 'X-Board-Token': newToken() })), { ok: false, ...BOARD_REFUSALS.wrong });
+  assert.deepEqual(await auth.checkSocket(reqOf({ 'X-Board-Token': '' })), { ok: false, ...BOARD_REFUSALS.wrong });
+  assert.deepEqual(await auth.checkSocket(reqOf({ 'X-Board-Token': `${token}, ${token}` })), { ok: false, ...BOARD_REFUSALS.wrong });
+  // A cookie never rescues a wrong token, and adds nothing to the right one.
+  assert.deepEqual(await auth.checkSocket(reqOf({ Cookie: 'paired', 'X-Board-Token': newToken() })), { ok: false, ...BOARD_REFUSALS.wrong });
+  assert.deepEqual(await auth.checkSocket(reqOf({ Cookie: 'paired', 'X-Board-Token': token })), { ok: true, by: 'token' });
+  assert.equal(asked, 0, 'the socket never asks whether the request is a paired device\'s');
+  assert.deepEqual(lines, ['board: writes need the write token (~/board-token) or a paired device']);
+  assert.deepEqual([BOARD_REFUSALS.none.status, BOARD_REFUSALS.wrong.status, BOARD_REFUSALS.broken.status, BOARD_SOCKET_NO_TOKEN.status, BOARD_TOKEN_ON_TCP.status], [403, 403, 503, 403, 403]);
+});
+
+test('on, the TCP port\'s rule: a paired device writes, nothing else does, and a request that carries a token is refused unread, the right token too', async () => {
   const d = dir();
   const token = newToken();
   put(join(d, 'board-token'), `${token}\n`);
   let paired = false;
-  const { auth, lines } = authIn(d, { pairedDevice: () => paired });
-  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': token })), { ok: true, by: 'token' });
+  let asked = 0;
+  // A read that hands back no digest at all: the port's answer can't depend on one.
+  const { auth } = authIn(d, { pairedDevice: () => { asked += 1; return paired; } });
   assert.deepEqual(await auth.check(reqOf({})), { ok: false, ...BOARD_REFUSALS.none });
-  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': newToken() })), { ok: false, ...BOARD_REFUSALS.wrong });
-  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': '' })), { ok: false, ...BOARD_REFUSALS.wrong });
-  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': `${token}, ${token}` })), { ok: false, ...BOARD_REFUSALS.wrong });
   assert.deepEqual(await auth.check(undefined), { ok: false, ...BOARD_REFUSALS.none });
   paired = true;
   assert.deepEqual(await auth.check(reqOf({})), { ok: true, by: 'device' });
-  // A request that names a token is judged on it alone: the cookie never rescues it.
-  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': newToken() })), { ok: false, ...BOARD_REFUSALS.wrong });
-  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': token })), { ok: true, by: 'token' });
-  assert.deepEqual(lines, ['board: writes need the write token (~/board-token) or a paired device']);
-  assert.deepEqual([BOARD_REFUSALS.none.status, BOARD_REFUSALS.wrong.status, BOARD_REFUSALS.broken.status], [403, 403, 503]);
+  assert.equal(asked, 3);
+  // With the header there, whatever it holds and whoever sent it: the same refusal, and
+  // the device check is not even asked.
+  for (const value of [token, newToken(), '', 'x', `${token}, ${token}`]) {
+    for (const more of [{}, { Cookie: 'paired' }, { Origin: 'http://127.0.0.1:1' }]) {
+      assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': value, ...more })), { ok: false, ...BOARD_TOKEN_ON_TCP });
+    }
+  }
+  assert.equal(asked, 3);
+  // Not compared: an auth whose reads hold no digest answers the right token the same way.
+  const blind = createBoardAuth({ path: join(d, 'board-token'), log: () => {}, home: d, pairedDevice: () => true, read: async () => ({ state: 'on', digest: null, file: null }) });
+  assert.deepEqual(await blind.check(reqOf({ 'X-Board-Token': token })), { ok: false, ...BOARD_TOKEN_ON_TCP });
+  assert.deepEqual(await blind.check(reqOf({})), { ok: true, by: 'device' });
+  assert.deepEqual([BOARD_TOKEN_ON_TCP.kind, BOARD_SOCKET_NO_TOKEN.kind], ['wrong', 'none'], 'each counted for the lead\'s event under one of the three kinds');
+  assert.ok(Object.isFrozen(BOARD_TOKEN_ON_TCP) && Object.isFrozen(BOARD_SOCKET_NO_TOKEN));
 });
 
 test('a device check that throws, or answers anything but true, is not a paired device', async () => {
@@ -334,10 +385,10 @@ test('the file is read on each write: made, changed and removed with no restart,
   assert.equal((await auth.check(reqOf({}))).by, 'open');
   put(path, first);
   assert.deepEqual(await auth.check(reqOf({})), { ok: false, ...BOARD_REFUSALS.none });
-  assert.equal((await auth.check(reqOf({ 'X-Board-Token': first }))).by, 'token');
+  assert.equal((await auth.checkSocket(reqOf({ 'X-Board-Token': first }))).by, 'token');
   put(path, second);
-  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': first })), { ok: false, ...BOARD_REFUSALS.wrong });
-  assert.equal((await auth.check(reqOf({ 'X-Board-Token': second }))).by, 'token');
+  assert.deepEqual(await auth.checkSocket(reqOf({ 'X-Board-Token': first })), { ok: false, ...BOARD_REFUSALS.wrong });
+  assert.equal((await auth.checkSocket(reqOf({ 'X-Board-Token': second }))).by, 'token');
   rmSync(path);
   assert.equal((await auth.check(reqOf({}))).by, 'open');
   assert.equal(await auth.status(), 'off');
@@ -371,7 +422,7 @@ test('a replaced token: one "changed" line and one "token-changed", told once, a
   assert.equal(await auth.status(), 'on');
   rmSync(path);
   put(path, `${first}\n`);
-  assert.equal((await auth.check(reqOf({ 'X-Board-Token': first }))).by, 'token');
+  assert.equal((await auth.checkSocket(reqOf({ 'X-Board-Token': first }))).by, 'token');
   await settle();
   assert.deepEqual(told, []);
   assert.equal(lines.length, 1);
@@ -382,8 +433,8 @@ test('a replaced token: one "changed" line and one "token-changed", told once, a
   assert.deepEqual(told, [['token-changed']]);
   assert.deepEqual(lines.slice(1), ['board: the write token changed (~/board-token): a write with the token it held before is refused from now on']);
   // Read again: the new token is now the one it holds, and nothing more is told.
-  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': first })), { ok: false, ...BOARD_REFUSALS.wrong });
-  assert.equal((await auth.check(reqOf({ 'X-Board-Token': second }))).by, 'token');
+  assert.deepEqual(await auth.checkSocket(reqOf({ 'X-Board-Token': first })), { ok: false, ...BOARD_REFUSALS.wrong });
+  assert.equal((await auth.checkSocket(reqOf({ 'X-Board-Token': second }))).by, 'token');
   await settle();
   assert.equal(told.length, 1);
   assert.equal(lines.length, 2);
@@ -482,7 +533,7 @@ test('a file that can\'t be used: "token-broken" each time it turns unusable or 
   assert.deepEqual(w.told, [['token-broken']]);
   // Read again and again while it stays so (the health strip asks each minute): once.
   for (let i = 0; i < 5; i++) await w.auth.status();
-  await w.auth.check(reqOf({ 'X-Board-Token': token }));
+  await w.auth.checkSocket(reqOf({ 'X-Board-Token': token }));
   await w.settle();
   assert.deepEqual(w.told, [['token-broken']]);
   // Broken for another reason: told again (the log's line changed too).
@@ -1082,7 +1133,7 @@ test('a marker that can\'t be read, written or removed never fails a check, and 
     remove: async path => { removes++; if (fail) throw Object.assign(new Error('x'), { code: 'EPERM' }); await removeBoardMarker(path); }
   };
   const a = watched(d, { marker: markerOf(d), markerIo: io });
-  assert.deepEqual(await a.auth.check(reqOf({ 'X-Board-Token': token })), { ok: true, by: 'token' });
+  assert.deepEqual(await a.auth.checkSocket(reqOf({ 'X-Board-Token': token })), { ok: true, by: 'token' });
   assert.equal(await a.auth.status(), 'on');
   assert.equal(await a.auth.status(), 'on');
   assert.equal(writes, 3, 'tried again at each look');
@@ -1141,7 +1192,7 @@ test('a folder at the marker\'s path: the marker can\'t be kept, said in the log
   mkdirSync(markerOf(d));
   writeFileSync(join(markerOf(d), 'x'), 'x');
   const a = watched(d, { marker: markerOf(d) });
-  assert.deepEqual(await a.auth.check(reqOf({ 'X-Board-Token': token })), { ok: true, by: 'token' });
+  assert.deepEqual(await a.auth.checkSocket(reqOf({ 'X-Board-Token': token })), { ok: true, by: 'token' });
   assert.equal(await a.auth.status(), 'on');
   await a.settle();
   assert.equal(a.lines.filter(l => /marker could not be kept \([A-Z]+\)/.test(l)).length, 1);
@@ -1174,7 +1225,7 @@ test('a listener that throws, rejects or is not a function never fails or holds 
     put(path, next);
     // A check that waited on its listener would never answer for the one that never settles.
     const held = new Promise(r => setTimeout(() => r('held'), 2000).unref());
-    const changed = await Promise.race([auth.check(reqOf({ 'X-Board-Token': next })), held]);
+    const changed = await Promise.race([auth.checkSocket(reqOf({ 'X-Board-Token': next })), held]);
     assert.notEqual(changed, 'held', `the check waited on its listener (${String(onChange)})`);
     assert.equal(changed.by, 'token', String(onChange));
     rmSync(path);
@@ -1227,7 +1278,7 @@ test('a read that answers something odd never throws out of a check, and never r
     const read = async () => ({ state: 'on', digest: n++ === 0 ? sha256('a real one, first') : digest });
     const auth = createBoardAuth({ path: '/nowhere/board-token', home: '/home/x', log: () => {}, read, onChange: what => told.push(what) });
     assert.equal(await auth.status(), 'on');
-    assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': newToken() })), { ok: false, ...BOARD_REFUSALS.wrong });
+    assert.deepEqual(await auth.checkSocket(reqOf({ 'X-Board-Token': newToken() })), { ok: false, ...BOARD_REFUSALS.wrong });
     await new Promise(r => setImmediate(r));
     assert.deepEqual(told, ['token-changed'], String(digest));
   }
@@ -1253,20 +1304,25 @@ test('view: the mode, and for a file that can\'t be used the reason; never the t
   assert.deepEqual(await thrown.view(), { state: 'broken', why: 'it could not be read (error)' });
 });
 
-test('a broken file is never "no file": a named token gets 503, a paired device still writes, and each reason is said once', async () => {
+test('a broken file is never "no file": the socket refuses every write (503), the port stays a paired device\'s alone, and each reason is said once', async () => {
   const d = dir();
   const token = newToken();
   const { auth, lines, path } = authIn(d, { pairedDevice: req => req?.headers?.cookie === 'paired' });
   put(path, token, 0o644);
   assert.equal(await auth.status(), 'broken');
-  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': token })), { ok: false, ...BOARD_REFUSALS.broken });
+  // The socket: nothing can be checked, so nothing is taken, token or no token or cookie.
+  for (const headers of [{ 'X-Board-Token': token }, { 'X-Board-Token': newToken() }, {}, { Cookie: 'paired' }, { Cookie: 'paired', 'X-Board-Token': token }]) {
+    assert.deepEqual(await auth.checkSocket(reqOf(headers)), { ok: false, ...BOARD_REFUSALS.broken });
+  }
+  // The port: exactly as strict as with a usable file, never looser.
   assert.deepEqual(await auth.check(reqOf({})), { ok: false, ...BOARD_REFUSALS.none });
   assert.deepEqual(await auth.check(reqOf({ Cookie: 'paired' })), { ok: true, by: 'device' });
-  assert.deepEqual(await auth.check(reqOf({ Cookie: 'paired', 'X-Board-Token': token })), { ok: false, ...BOARD_REFUSALS.broken });
+  assert.deepEqual(await auth.check(reqOf({ Cookie: 'paired', 'X-Board-Token': token })), { ok: false, ...BOARD_TOKEN_ON_TCP });
+  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': token })), { ok: false, ...BOARD_TOKEN_ON_TCP });
   put(path, 'short');
-  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': 'short' })), { ok: false, ...BOARD_REFUSALS.broken });
+  assert.deepEqual(await auth.checkSocket(reqOf({ 'X-Board-Token': 'short' })), { ok: false, ...BOARD_REFUSALS.broken });
   put(path, token);
-  assert.equal((await auth.check(reqOf({ 'X-Board-Token': token }))).by, 'token');
+  assert.equal((await auth.checkSocket(reqOf({ 'X-Board-Token': token }))).by, 'token');
   assert.equal(lines.length, 3);
   assert.match(lines[0], /^board: the write token file \(~\/board-token\) can't be used: others can read or write it \(its mode must be 0600\)\. A write that names a token is refused until the file is fixed or removed; a paired device's still goes through$/);
   assert.match(lines[1], /can't be used: it must hold one line of 32 to 512 printable characters with no spaces\./);
@@ -1277,8 +1333,10 @@ test('a broken file is never "no file": a named token gets 503, a paired device 
 test('a read that throws is a broken file, and the check still answers', async () => {
   const lines = [];
   const auth = createBoardAuth({ path: '/nowhere/board-token', home: '/home/x', log: l => lines.push(l), read: async () => { throw new Error('boom'); } });
-  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': newToken() })), { ok: false, ...BOARD_REFUSALS.broken });
+  assert.deepEqual(await auth.checkSocket(reqOf({ 'X-Board-Token': newToken() })), { ok: false, ...BOARD_REFUSALS.broken });
+  assert.deepEqual(await auth.checkSocket(reqOf({})), { ok: false, ...BOARD_REFUSALS.broken });
   assert.deepEqual(await auth.check(reqOf({})), { ok: false, ...BOARD_REFUSALS.none });
+  assert.deepEqual(await auth.check(reqOf({ 'X-Board-Token': newToken() })), { ok: false, ...BOARD_TOKEN_ON_TCP });
   assert.equal(lines.length, 1);
   assert.match(lines[0], /^board: the write token file \(\/nowhere\/board-token\) can't be used: it could not be read \(error\)\./);
 });
@@ -1287,9 +1345,17 @@ test('the mode lines and the answers are fixed words', () => {
   assert.equal(boardTokenLine({ state: 'off' }, '~/x', { first: true }), 'board: no write token file (~/x), so board writes are open, as before');
   assert.equal(boardTokenLine({ state: 'off' }, '~/x'), 'board: the write token file (~/x) is gone, so board writes are open again');
   assert.equal(boardTokenLine({ state: 'on', digest: Buffer.alloc(32, 7) }, '~/x'), 'board: writes need the write token (~/x) or a paired device');
-  assert.equal(BOARD_REFUSALS.none.error, 'the board takes writes only with its write token or from a paired device (README, "The board\'s write token")');
+  assert.equal(BOARD_REFUSALS.none.error, 'while the board\'s write token is on, this port takes a board write only from a paired device; the write token itself is taken on the board\'s socket (README, "The board\'s write token")');
   assert.equal(BOARD_REFUSALS.wrong.error, 'the write token is wrong (README, "The board\'s write token")');
   assert.equal(BOARD_REFUSALS.broken.error, "the board's write token file can't be used, so no token can be checked; the server log says why");
+  assert.deepEqual(BOARD_SOCKET_NO_TOKEN, { kind: 'none', status: 403, reason: 'with no write token', error: 'while the board\'s write token is on, the board\'s socket takes a write only with the write token (README, "The board\'s write token")' });
+  assert.deepEqual(BOARD_TOKEN_ON_TCP, { kind: 'wrong', status: 403, reason: 'that carried a write token on the TCP port, where none is taken (it was not compared)', error: 'this port takes no write token, and the one sent was not compared: the write token is taken on the board\'s socket only (README, "The board\'s write token")' });
+  assert.equal(BOARD_SOCKET_CALLER, "on the board's socket");
+  assert.equal(boardRequestRefusalFirstLine('another route', 'x (y)'), 'board: refused a request to another route x (y)');
+  assert.equal(BOARD_REQUEST_REFUSAL_WORDS.count('/api/todos', 'x (y)', 1, 2), 'board: refused 1 more request to /api/todos x (y) since the last such line (2 since the start)');
+  assert.equal(BOARD_REQUEST_REFUSAL_WORDS.count('/api/todos', 'x (y)', 3, 9), 'board: refused 3 more requests to /api/todos x (y) since the last such line (9 since the start)');
+  assert.equal(BOARD_REQUEST_REFUSAL_WORDS.other(1, 1, true, 20), 'board: refused 1 request on other routes and reasons past the first (1 since the start; the log names 20 routes and reasons at most)');
+  assert.equal(BOARD_REQUEST_REFUSAL_WORDS.other(2, 5, false, 20), 'board: refused 2 requests on other routes and reasons since the last such line (5 since the start; the log names 20 routes and reasons at most)');
   assert.equal(BOARD_REFUSAL_WORDS.count('/api/todos', 'with no write token (x)', 1, 2), 'board: refused 1 more write to /api/todos with no write token (x) since the last such line (2 since the start)');
   assert.equal(BOARD_REFUSAL_WORDS.count('/api/todos', 'with no write token (x)', 3, 9), 'board: refused 3 more writes to /api/todos with no write token (x) since the last such line (9 since the start)');
   assert.equal(BOARD_REFUSAL_WORDS.other(1, 1, true, 20), 'board: refused 1 write on other routes and reasons past the first (1 since the start; the log names 20 routes and reasons at most)');
@@ -1321,7 +1387,10 @@ after(async () => {
 });
 
 // `auth: false` serves with no check at all, as every server did before this.
-async function serve({ token, mode = 0o600, pairedDevice, auth = true, clock, setTimer, board = A } = {}) {
+// Two ways in, as the real server has: the TCP port's handler (`send`, `base`) and the
+// ingest socket's (`sock`, `sockGet`), each on a listener of its own in the temp folder,
+// over one store and one token check.
+async function serve({ token, mode = 0o600, pairedDevice, auth = true, clock, setTimer, board = A, onBoardRefusal } = {}) {
   const d = dir();
   const boardPath = join(d, 'todos.json');
   writeFileSync(boardPath, JSON.stringify(board));
@@ -1331,16 +1400,23 @@ async function serve({ token, mode = 0o600, pairedDevice, auth = true, clock, se
   const log = l => lines.push(l);
   const todos = createTodoStore(boardPath);
   const boardAuth = auth ? createBoardAuth({ path: tokenPath, home: d, log, ...(pairedDevice ? { pairedDevice } : {}) }) : null;
-  const handler = createHandler({ cache: null, todos, config: {}, log, boardAuth, ...(clock ? { clock } : {}), ...(setTimer ? { setTimer } : {}) });
+  const timing = { ...(clock ? { clock } : {}), ...(setTimer ? { setTimer } : {}) };
+  const handler = createHandler({ cache: null, todos, config: {}, log, boardAuth, ...(onBoardRefusal ? { onBoardRefusal } : {}), ...timing });
   const server = createServer(handler);
   servers.add(server);
   await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const socketPath = join(d, 'b.sock');
+  const socketServer = createServer(createIngestHandler({ cache: null, todos, boardAuth, log, ...(onBoardRefusal ? { onBoardRefusal } : {}), ...timing }));
+  servers.add(socketServer);
+  await new Promise(r => socketServer.listen(socketPath, r));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const base = `${origin}/api/todos`;
   const send = (list, headers = {}) => fetch(base, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(list) });
+  const sock = (list, headers = {}) => viaSocket(socketPath, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(list) });
+  const sockGet = (headers = {}) => viaSocket(socketPath, { headers });
   const onDisk = () => JSON.parse(readFileSync(boardPath, 'utf8'));
   const copies = () => (existsSync(join(d, 'todos-history')) ? readdirSync(join(d, 'todos-history')).length : 0);
-  return { d, base, origin, send, lines, onDisk, copies, todos, boardPath, tokenPath, port: server.address().port };
+  return { d, base, origin, send, sock, sockGet, socketPath, lines, onDisk, copies, todos, boardPath, tokenPath, port: server.address().port };
 }
 const answer = async res => ({ status: res.status, body: await res.text(), etag: res.headers.get('etag'), cache: res.headers.get('cache-control'), type: res.headers.get('content-type') });
 
@@ -1371,97 +1447,145 @@ test('dormant over HTTP: with no token file each answer is the one a server with
   assert.deepEqual(plain.lines, []);
 });
 
-test('on over HTTP: a PUT with no token or a wrong one gets 403 and writes nothing; the right one lands; a GET stays open', async () => {
+const ON_PORT = 'from this machine, with no page or proxy headers';
+const ON_SOCKET = "on the board's socket";
+
+test('on over HTTP: the port refuses a PUT with no token and one with any token, the right one too; on the socket the right one lands; a GET stays open on both', async () => {
   const token = newToken();
   const s = await serve({ token: `${token}\n` });
   const wrong = newToken();
   const none = await s.send(B);
   assert.equal(none.status, 403);
   assert.deepEqual(await none.json(), { error: BOARD_REFUSALS.none.error });
-  const bad = await s.send(B, { 'X-Board-Token': wrong });
-  assert.equal(bad.status, 403);
-  assert.deepEqual(await bad.json(), { error: BOARD_REFUSALS.wrong.error });
+  // The port compares no token: a wrong one and the right one get the same answer.
+  for (const sent of [wrong, token]) {
+    const res = await s.send(B, { 'X-Board-Token': sent });
+    assert.deepEqual([res.status, await res.json()], [403, { error: BOARD_TOKEN_ON_TCP.error }]);
+  }
+  // The socket: nothing without the token, nothing with a wrong one.
+  const bare = await s.sock(B);
+  assert.deepEqual([bare.status, await bare.json()], [403, { error: BOARD_SOCKET_NO_TOKEN.error }]);
+  const bad = await s.sock(B, { 'X-Board-Token': wrong });
+  assert.deepEqual([bad.status, await bad.json()], [403, { error: BOARD_REFUSALS.wrong.error }]);
   assert.deepEqual(s.onDisk(), A);
   assert.equal(s.copies(), 0, 'a refused write keeps no history copy');
-  // Reads carry no token and stay open.
+  // Reads carry no token and stay open, on the port and on the socket.
   const read = await fetch(s.base);
   assert.equal(read.status, 200);
   assert.deepEqual(await read.json(), A);
   assert.equal((await fetch(`${s.base}/archive`)).status, 200);
-  // The lead's write: GET, then PUT with If-Match and the token, no Origin.
-  const good = await s.send(B, { 'If-Match': read.headers.get('etag'), 'X-Board-Token': token });
+  const sockRead = await s.sockGet();
+  assert.deepEqual([sockRead.status, await sockRead.json(), sockRead.headers.get('etag'), sockRead.headers.get('cache-control')], [200, A, read.headers.get('etag'), 'no-store']);
+  // The lead's write: GET, then PUT with If-Match and the token, no Origin, on the socket.
+  const good = await s.sock(B, { 'If-Match': sockRead.headers.get('etag'), 'X-Board-Token': token });
   assert.equal(good.status, 200);
   assert.deepEqual(await good.json(), B);
   assert.deepEqual(s.onDisk(), B);
+  assert.equal(good.headers.get('etag'), (await fetch(s.base)).headers.get('etag'), 'one board, one revision, whichever way it is read');
   // And the header's name in any case.
-  assert.equal((await s.send(A, { 'x-board-token': token })).status, 200);
-  assert.equal((await s.send(B, { 'X-BOARD-TOKEN': token })).status, 200);
+  assert.equal((await s.sock(A, { 'x-board-token': token })).status, 200);
+  assert.equal((await s.sock(B, { 'X-BOARD-TOKEN': token })).status, 200);
   // No line and no answer ever held either token.
   assert.deepEqual(s.lines, [
     'board: writes need the write token (~/board-token) or a paired device',
-    'board: refused a write to /api/todos with no write token (from this machine, with no page or proxy headers)',
-    'board: refused a write to /api/todos with a wrong write token (from this machine, with no page or proxy headers)'
+    `board: refused a write to /api/todos with no write token (${ON_PORT})`,
+    `board: refused a write to /api/todos that carried a write token on the TCP port, where none is taken (it was not compared) (${ON_PORT})`,
+    `board: refused a write to /api/todos with no write token (${ON_SOCKET})`,
+    `board: refused a write to /api/todos with a wrong write token (${ON_SOCKET})`
   ]);
-  for (const text of [...s.lines, BOARD_REFUSALS.none.error, BOARD_REFUSALS.wrong.error]) assert.ok(!text.includes(token) && !text.includes(wrong));
+  for (const text of [...s.lines, BOARD_REFUSALS.none.error, BOARD_REFUSALS.wrong.error, BOARD_TOKEN_ON_TCP.error, BOARD_SOCKET_NO_TOKEN.error]) assert.ok(!text.includes(token) && !text.includes(wrong));
 });
 
 test('the token comes first: a refused write is the token\'s 403 whatever else is wrong with it, and with the token the other rules still hold', async () => {
   const token = newToken();
   const s = await serve({ token });
-  const refused = [
-    await fetch(s.base, { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: '[]' }),
-    await s.send(B, { Origin: 'http://elsewhere.example' }),
-    await s.send(B, { Origin: s.origin }),
-    await fetch(s.base, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: '{not json' })
-  ];
-  for (const res of refused) {
-    assert.equal(res.status, 403);
-    assert.deepEqual(await res.json(), { error: BOARD_REFUSALS.none.error });
+  const raw = (how, type, body, headers = {}) => (how === 'port'
+    ? fetch(s.base, { method: 'PUT', headers: { 'Content-Type': type, ...headers }, body })
+    : viaSocket(s.socketPath, { method: 'PUT', headers: { 'Content-Type': type, ...headers }, body }));
+  for (const [how, put, error] of [['port', s.send, BOARD_REFUSALS.none.error], ['socket', s.sock, BOARD_SOCKET_NO_TOKEN.error]]) {
+    const refused = [
+      await raw(how, 'text/plain', '[]'),
+      await put(B, { Origin: 'http://elsewhere.example' }),
+      await put(B, { Origin: s.origin }),
+      await raw(how, 'application/json', '{not json')
+    ];
+    for (const res of refused) {
+      assert.equal(res.status, 403);
+      assert.deepEqual(await res.json(), { error });
+    }
   }
+  // With the token, on the socket, the route's own rules answer: the same ones as the port's.
   const t = { 'X-Board-Token': token };
-  assert.equal((await fetch(s.base, { method: 'PUT', headers: { 'Content-Type': 'text/plain', ...t }, body: '[]' })).status, 415);
-  const cross = await s.send(B, { Origin: 'http://elsewhere.example', ...t });
+  assert.equal((await raw('socket', 'text/plain', '[]', t)).status, 415);
+  const cross = await s.sock(B, { Origin: 'http://elsewhere.example', ...t });
   assert.equal(cross.status, 403);
   assert.deepEqual(await cross.json(), { error: 'cross-origin write refused' });
-  assert.equal((await s.send(B, { Origin: s.origin, ...t })).status, 428);
-  assert.equal((await s.send(B, { 'If-Match': '"0000"', ...t })).status, 409);
-  assert.equal((await fetch(s.base, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...t }, body: '{not json' })).status, 400);
+  assert.equal((await s.sock(B, { Origin: 'http://localhost', ...t })).status, 428);
+  assert.equal((await s.sock(B, { 'If-Match': '"0000"', ...t })).status, 409);
+  assert.equal((await raw('socket', 'application/json', '{not json', t)).status, 400);
+  assert.equal((await s.sock([{ id: 1, text: 'a', lane: 'nowhere' }], t)).status, 400);
+  // On the port the token is refused before any of them, whatever else the write is.
+  for (const res of [await raw('port', 'text/plain', '[]', t), await s.send(B, { Origin: 'http://elsewhere.example', ...t }), await s.send(B, { Origin: s.origin, ...t }), await s.send(B, { 'If-Match': '"0000"', ...t }), await raw('port', 'application/json', '{not json', t)]) {
+    assert.deepEqual([res.status, await res.json()], [403, { error: BOARD_TOKEN_ON_TCP.error }]);
+  }
   assert.deepEqual(s.onDisk(), A);
 });
 
-test('the archive\'s bring-back is a board write: 403 without the token, taken with it', async () => {
+test('the archive\'s bring-back is a board write for a paired device alone: 403 on the port with no token or any token, and not served on the socket', async () => {
   const token = newToken();
   const now = Date.now() + ARCHIVE_QUIET_MS + 60_000;
   const old = { id: 'old', text: 'finished long ago', lane: 'done', tag: 'Ops', doneAt: new Date(now - 20 * 86400e3).toISOString(), createdAt: MADE };
-  const s = await serve({ token, board: [...A, old] });
+  let paired = false;
+  const s = await serve({ token, board: [...A, old], pairedDevice: () => paired });
   assert.deepEqual((await s.todos.archiveDone({ days: 14, now })).ids, ['old']);
   const restore = headers => fetch(`${s.base}/archive/restore`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ ids: ['old'] }) });
   const none = await restore({});
   assert.equal(none.status, 403);
   assert.deepEqual(await none.json(), { error: BOARD_REFUSALS.none.error });
-  assert.equal((await restore({ 'X-Board-Token': newToken() })).status, 403);
+  for (const sent of [newToken(), token]) {
+    const res = await restore({ 'X-Board-Token': sent });
+    assert.deepEqual([res.status, await res.json()], [403, { error: BOARD_TOKEN_ON_TCP.error }]);
+  }
+  // The socket serves the board's read and write and nothing else of the board.
+  for (const [method, path] of [['POST', '/api/todos/archive/restore'], ['GET', '/api/todos/archive'], ['POST', '/api/acks'], ['GET', '/api/acks'], ['DELETE', '/api/acks/x'], ['POST', '/api/todos'], ['DELETE', '/api/todos'], ['GET', '/api/todos/'], ['GET', '/api/dashboard'], ['GET', '/api/health']]) {
+    const res = await viaSocket(s.socketPath, { method, path, headers: { 'Content-Type': 'application/json', 'X-Board-Token': token }, ...(method === 'POST' ? { body: JSON.stringify({ ids: ['old'] }) } : {}) });
+    assert.deepEqual([res.status, await res.json()], [404, { error: 'not found' }], `${method} ${path}`);
+  }
   assert.deepEqual(s.onDisk().map(t => t.id), [1]);
-  const good = await restore({ 'X-Board-Token': token });
+  paired = true;
+  const good = await restore({});
   assert.equal(good.status, 200);
   assert.deepEqual(s.onDisk().map(t => t.id), [1, 'old']);
   assert.deepEqual(s.lines.filter(l => l.startsWith('board: refused')), [
-    'board: refused a write to /api/todos/archive/restore with no write token (from this machine, with no page or proxy headers)',
-    'board: refused a write to /api/todos/archive/restore with a wrong write token (from this machine, with no page or proxy headers)'
+    `board: refused a write to /api/todos/archive/restore with no write token (${ON_PORT})`,
+    `board: refused a write to /api/todos/archive/restore that carried a write token on the TCP port, where none is taken (it was not compared) (${ON_PORT})`
   ]);
 });
 
-test('a broken token file over HTTP: 503 for a named token, 403 for none, one line saying why', async () => {
+test('a broken token file over HTTP: the socket answers 503 to every write, the port 403, a read stays open, one line saying why', async () => {
   const token = newToken();
-  const s = await serve({ token, mode: 0o644 });
-  const named = await s.send(B, { 'X-Board-Token': token });
-  assert.equal(named.status, 503);
-  assert.deepEqual(await named.json(), { error: BOARD_REFUSALS.broken.error });
+  const s = await serve({ token, mode: 0o644, pairedDevice: req => req?.headers?.cookie === 'paired' });
+  for (const headers of [{ 'X-Board-Token': token }, { 'X-Board-Token': newToken() }, {}, { Cookie: 'paired' }]) {
+    const named = await s.sock(B, headers);
+    assert.equal(named.status, 503);
+    assert.deepEqual(await named.json(), { error: BOARD_REFUSALS.broken.error });
+    assert.equal(named.headers.get('x-board-write-by'), null);
+  }
+  // The port is never looser for it: no token there, and no write but a paired device's.
   assert.equal((await s.send(B)).status, 403);
+  const onPort = await s.send(B, { 'X-Board-Token': token });
+  assert.deepEqual([onPort.status, await onPort.json()], [403, { error: BOARD_TOKEN_ON_TCP.error }]);
   assert.equal((await fetch(s.base)).status, 200);
+  assert.equal((await s.sockGet()).status, 200);
   assert.deepEqual(s.onDisk(), A);
-  assert.equal(s.lines.length, 3);
+  assert.equal((await s.send(B, { Cookie: 'paired' })).status, 200, 'a paired device\'s still goes through');
+  assert.equal(s.lines.length, 4);
   assert.match(s.lines[0], /can't be used: others can read or write it/);
-  assert.equal(s.lines[1], "board: refused a write to /api/todos while the write token file can't be used (from this machine, with no page or proxy headers)");
+  assert.deepEqual(s.lines.slice(1), [
+    `board: refused a write to /api/todos while the write token file can't be used (${ON_SOCKET})`,
+    `board: refused a write to /api/todos with no write token (${ON_PORT})`,
+    `board: refused a write to /api/todos that carried a write token on the TCP port, where none is taken (it was not compared) (${ON_PORT})`
+  ]);
   for (const line of s.lines) assert.ok(!line.includes(token));
 });
 
@@ -1509,11 +1633,17 @@ test('a large board refused for its token is answered, not cut off: the writer r
   for (let i = 0; i < 3; i++) {
     const res = await rawPut(s.port, big, { 'X-Board-Token': newToken() });
     assert.equal(res.status, 403);
-    assert.deepEqual(JSON.parse(res.text), { error: BOARD_REFUSALS.wrong.error });
+    assert.deepEqual(JSON.parse(res.text), { error: BOARD_TOKEN_ON_TCP.error });
+    const onSocket = await viaSocket(s.socketPath, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Board-Token': newToken() }, body: big });
+    assert.deepEqual([onSocket.status, await onSocket.json()], [403, { error: BOARD_REFUSALS.wrong.error }]);
   }
   assert.deepEqual(s.onDisk(), A);
-  const good = await rawPut(s.port, big, { 'X-Board-Token': token });
+  // The same board with the token, on the socket: the size cap is the route's own, 1 MiB.
+  const good = await viaSocket(s.socketPath, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Board-Token': token }, body: big });
   assert.equal(good.status, 200);
+  assert.equal(s.onDisk().length, 3000);
+  const over = await viaSocket(s.socketPath, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Board-Token': token }, body: `[${' '.repeat(1024 * 1024)}]` }).catch(err => ({ status: err.code }));
+  assert.ok(over.status === 413 || over.status === 'EPIPE' || over.status === 'ECONNRESET', `a body over the cap is refused on the socket too (${over.status})`);
   assert.equal(s.onDisk().length, 3000);
 });
 
@@ -1535,7 +1665,7 @@ test('a refused write is answered like any other refusal on the route: no Connec
     await handler(req, res);
     return { sent, read: req.readableDidRead };
   };
-  for (const [headers, error] of [[{}, BOARD_REFUSALS.none.error], [{ 'x-board-token': newToken() }, BOARD_REFUSALS.wrong.error]]) {
+  for (const [headers, error] of [[{}, BOARD_REFUSALS.none.error], [{ 'x-board-token': newToken() }, BOARD_TOKEN_ON_TCP.error]]) {
     const { sent, read } = await ask(headers);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].status, 403);
@@ -1552,8 +1682,10 @@ test('a refused write is answered like any other refusal on the route: no Connec
 // checked on the handler: no answer before the declared body has ended.
 
 const flush = () => new Promise(r => setImmediate(r));
-const refusedPut = (d, headers) => {
-  const handler = createHandler({ cache: null, todos: createTodoStore(join(d, 'todos.json')), config: {}, log: () => {}, boardAuth: createBoardAuth({ path: join(d, 'board-token'), home: d, log: () => {} }) });
+// `onSocket`: through the ingest socket's handler in place of the TCP port's.
+const refusedPut = (d, headers, onSocket = false) => {
+  const deps = { cache: null, todos: createTodoStore(join(d, 'todos.json')), config: {}, log: () => {}, boardAuth: createBoardAuth({ path: join(d, 'board-token'), home: d, log: () => {} }) };
+  const handler = onSocket ? createIngestHandler(deps) : createHandler(deps);
   const req = Object.assign(new PassThrough(), { method: 'PUT', url: '/api/todos', headers: { host: '127.0.0.1:1', 'content-type': 'application/json', ...headers } });
   const sent = [];
   const res = {
@@ -1569,11 +1701,13 @@ test('a refused write whose length is declared is answered only once the whole b
   writeFileSync(join(d, 'todos.json'), JSON.stringify(A));
   put(join(d, 'board-token'), newToken());
   const body = Buffer.from(JSON.stringify(B));
-  for (const [headers, status, error] of [
-    [{ 'x-board-token': newToken() }, 403, BOARD_REFUSALS.wrong.error],
-    [{}, 403, BOARD_REFUSALS.none.error]
+  for (const [headers, status, error, onSocket = false] of [
+    [{ 'x-board-token': newToken() }, 403, BOARD_TOKEN_ON_TCP.error],
+    [{}, 403, BOARD_REFUSALS.none.error],
+    [{ 'x-board-token': newToken() }, 403, BOARD_REFUSALS.wrong.error, true],
+    [{}, 403, BOARD_SOCKET_NO_TOKEN.error, true]
   ]) {
-    const { req, sent, done } = refusedPut(d, { ...headers, 'content-length': String(body.length) });
+    const { req, sent, done } = refusedPut(d, { ...headers, 'content-length': String(body.length) }, onSocket);
     req.write(body.subarray(0, 10));
     await flush(); await flush();
     assert.equal(sent.length, 0, 'no answer while the writer is still sending');
@@ -1588,9 +1722,9 @@ test('a refused write whose length is declared is answered only once the whole b
     assert.equal(req.readableLength, 0, 'nothing of the body is held');
   }
   assert.deepEqual(JSON.parse(readFileSync(join(d, 'todos.json'), 'utf8')), A, 'and nothing was written');
-  // A broken token file's 503 waits for the body the same way.
+  // A broken token file's 503, the socket's, waits for the body the same way.
   chmodSync(join(d, 'board-token'), 0o644);
-  const broken = refusedPut(d, { 'x-board-token': newToken(), 'content-length': String(body.length) });
+  const broken = refusedPut(d, { 'x-board-token': newToken(), 'content-length': String(body.length) }, true);
   broken.req.write(body);
   await flush(); await flush();
   assert.equal(broken.sent.length, 0);
@@ -1721,33 +1855,30 @@ test('dropBody: a writer that stalls is waited for five seconds and no longer; o
 test('onBoardRefusal hears each refused write\'s kind and nothing of the request; a write that is taken tells nothing', async () => {
   const token = newToken();
   const wrong = newToken();
-  const d = dir();
-  writeFileSync(join(d, 'todos.json'), JSON.stringify(A));
-  put(join(d, 'board-token'), token);
   const heard = [];
-  const lines = [];
-  const handler = createHandler({
-    cache: null, todos: createTodoStore(join(d, 'todos.json')), config: {}, log: l => lines.push(l),
-    boardAuth: createBoardAuth({ path: join(d, 'board-token'), home: d, log: () => {} }),
-    // One argument, a word: anything more (the request, say) is recorded as such.
-    onBoardRefusal: (...args) => { heard.push(args.length === 1 && typeof args[0] === 'string' ? args : ['more than the kind']); }
-  });
-  const server = createServer(handler);
-  servers.add(server);
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${server.address().port}/api/todos`;
-  const send = headers => fetch(base, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(B) });
-  assert.equal((await send({})).status, 403);
-  assert.equal((await send({ 'X-Board-Token': wrong, Cookie: 'a=b', Origin: 'http://elsewhere.example' })).status, 403);
-  assert.equal((await fetch(`${base}/archive/restore`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"ids":["x"]}' })).status, 403);
-  chmodSync(join(d, 'board-token'), 0o644);
-  assert.equal((await send({ 'X-Board-Token': token })).status, 503);
-  chmodSync(join(d, 'board-token'), 0o600);
-  assert.equal((await send({ 'X-Board-Token': token })).status, 200);
-  assert.equal((await fetch(base)).status, 200);
-  await new Promise(r => setImmediate(r));
-  assert.deepEqual(heard, [['none'], ['wrong'], ['none'], ['broken']]);
-  assert.ok(!JSON.stringify(heard).includes(wrong));
+  // One argument, a word: anything more (the request, say) is recorded as such.
+  const s = await serve({ token, onBoardRefusal: (...args) => { heard.push(args.length === 1 && typeof args[0] === 'string' ? args : ['more than the kind']); } });
+  const heardNow = async () => { await new Promise(r => setImmediate(r)); return heard.splice(0); };
+  // The port: no token is 'none'; a token there, never compared, is counted with the wrong ones.
+  assert.equal((await s.send(B)).status, 403);
+  assert.equal((await s.send(B, { 'X-Board-Token': wrong, Cookie: 'a=b', Origin: 'http://elsewhere.example' })).status, 403);
+  assert.equal((await s.send(B, { 'X-Board-Token': token })).status, 403);
+  assert.equal((await fetch(`${s.base}/archive/restore`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"ids":["x"]}' })).status, 403);
+  assert.deepEqual(await heardNow(), [['none'], ['wrong'], ['wrong'], ['none']]);
+  // The socket: none, wrong and broken, each its own.
+  assert.equal((await s.sock(B)).status, 403);
+  assert.equal((await s.sock(B, { 'X-Board-Token': wrong, Cookie: 'a=b' })).status, 403);
+  chmodSync(s.tokenPath, 0o644);
+  assert.equal((await s.sock(B, { 'X-Board-Token': token })).status, 503);
+  assert.equal((await s.sock(B)).status, 503);
+  assert.deepEqual(await heardNow(), [['none'], ['wrong'], ['broken'], ['broken']]);
+  // A write that is taken, and a read, tell nothing.
+  chmodSync(s.tokenPath, 0o600);
+  assert.equal((await s.sock(B, { 'X-Board-Token': token })).status, 200);
+  assert.equal((await fetch(s.base)).status, 200);
+  assert.equal((await s.sockGet()).status, 200);
+  assert.deepEqual(await heardNow(), []);
+  assert.ok(!JSON.stringify(s.lines).includes(wrong) && !JSON.stringify(s.lines).includes(token));
 });
 
 test('a refusal\'s listener that fails never changes the answer, and says so once until it works again', async () => {
@@ -1854,64 +1985,74 @@ test('dormant: with no token file an ack and an un-ack are answered as a server 
   assert.deepEqual(dormant.lines.filter(l => !l.startsWith('board:')).map(strip), plain.lines.map(strip));
 });
 
-test('on: an ack with no token or a wrong one gets 403 and acknowledges nothing; the token acks; the list stays readable', async () => {
+// With the token on an ack is a paired device's alone (board ed679e56): the acks are not
+// served on the socket, and the port takes no token. A stand-in device check: one cookie.
+const isPaired = req => req?.headers?.cookie === 'paired';
+const P = { Cookie: 'paired' };
+
+test('on: an ack with no token, or with any token, gets 403 and acknowledges nothing; a paired device acks; the list stays readable', async () => {
   const token = newToken(), wrong = newToken();
-  const s = await serveAcks({ token });
+  const s = await serveAcks({ token, pairedDevice: isPaired });
   const none = await s.ack();
   assert.equal(none.status, 403);
   assert.deepEqual(await none.json(), { error: ACK_NO_TOKEN_ERROR });
-  assert.equal(ACK_NO_TOKEN_ERROR, 'an acknowledgement is taken only with the board\'s write token or from a paired device (README, "The board\'s write token")');
-  const bad = await s.ack({ 'X-Board-Token': wrong });
-  assert.equal(bad.status, 403);
-  assert.deepEqual(await bad.json(), { error: BOARD_REFUSALS.wrong.error });
+  assert.equal(ACK_NO_TOKEN_ERROR, 'while the board\'s write token is on, an acknowledgement is taken only from a paired device (README, "The board\'s write token")');
+  // The right token and a wrong one, with a paired device's cookie or without: one answer.
+  for (const headers of [{ 'X-Board-Token': wrong }, { 'X-Board-Token': token }, { 'X-Board-Token': token, ...P }]) {
+    const bad = await s.ack(headers);
+    assert.equal(bad.status, 403);
+    assert.deepEqual(await bad.json(), { error: BOARD_TOKEN_ON_TCP.error });
+  }
   // The page's own shape from a browser that is not a paired device: refused the same.
   assert.equal((await s.ack({ Origin: s.origin })).status, 403);
   assert.deepEqual(await s.list(), []);
   assert.deepEqual(s.notices, [], 'a refused ack announces nothing');
-  const good = await s.ack({ 'X-Board-Token': token });
+  const good = await s.ack(P);
   assert.equal(good.status, 200);
   assert.deepEqual((await good.json()).map(a => a.key), [ALERT_KEY]);
   assert.deepEqual(await s.list(), [ALERT_KEY]);
   assert.deepEqual(s.notices, [ALERT_KEY]);
   await new Promise(r => setImmediate(r));
-  assert.deepEqual(s.refusals, ['none', 'wrong', 'none']);
+  assert.deepEqual(s.refusals, ['none', 'wrong', 'wrong', 'wrong', 'none']);
   assert.deepEqual(s.lines.filter(l => l.startsWith('board: refused')), [
     'board: refused a write to /api/acks with no write token (from this machine, with no page or proxy headers)',
-    'board: refused a write to /api/acks with a wrong write token (from this machine, with no page or proxy headers)',
+    'board: refused a write to /api/acks that carried a write token on the TCP port, where none is taken (it was not compared) (from this machine, with no page or proxy headers)',
     "board: refused a write to /api/acks with no write token (it carried a page's Origin)"
   ]);
   assert.ok(!s.lines.some(l => l.startsWith('ack: refused')), 'the token\'s refusal has one line, the board\'s');
   for (const text of s.lines) assert.ok(!text.includes(token) && !text.includes(wrong));
 });
 
-test('on: an un-ack needs the token too, and its refusal never names the key', async () => {
+test('on: an un-ack is a paired device\'s too, and its refusal never names the key', async () => {
   const token = newToken();
-  const s = await serveAcks({ token });
-  assert.equal((await s.ack({ 'X-Board-Token': token })).status, 200);
+  const s = await serveAcks({ token, pairedDevice: isPaired });
+  assert.equal((await s.ack(P)).status, 200);
   const none = await s.unack();
   assert.equal(none.status, 403);
   assert.deepEqual(await none.json(), { error: ACK_NO_TOKEN_ERROR });
-  const bad = await s.unack({ 'X-Board-Token': newToken() });
-  assert.equal(bad.status, 403);
-  assert.deepEqual(await bad.json(), { error: BOARD_REFUSALS.wrong.error });
+  for (const sent of [newToken(), token]) {
+    const bad = await s.unack({ 'X-Board-Token': sent });
+    assert.equal(bad.status, 403);
+    assert.deepEqual(await bad.json(), { error: BOARD_TOKEN_ON_TCP.error });
+  }
   assert.equal((await s.unack({}, '/api/acks/another%20key%20entirely')).status, 403);
   assert.deepEqual(await s.list(), [ALERT_KEY], 'still acknowledged');
   const refusedLines = s.lines.filter(l => l.startsWith('board: refused'));
   assert.deepEqual(refusedLines, [
     'board: refused a write to /api/acks/<key> with no write token (from this machine, with no page or proxy headers)',
-    'board: refused a write to /api/acks/<key> with a wrong write token (from this machine, with no page or proxy headers)'
+    'board: refused a write to /api/acks/<key> that carried a write token on the TCP port, where none is taken (it was not compared) (from this machine, with no page or proxy headers)'
   ]);
   assert.ok(!s.lines.some(l => l.startsWith('un-ack:')));
   for (const line of refusedLines) assert.ok(!line.includes('disk') && !line.includes('another'));
-  const good = await s.unack({ 'X-Board-Token': token });
+  const good = await s.unack(P);
   assert.equal(good.status, 200);
   assert.deepEqual(await good.json(), []);
   assert.deepEqual(await s.list(), []);
 });
 
-test('the token comes first on the acks: a refused one is the token\'s 403 whatever else is wrong, and with the token the other rules hold', async () => {
+test('the token\'s check comes first on the acks: a refused one is its 403 whatever else is wrong, and from a paired device the other rules hold', async () => {
   const token = newToken();
-  const s = await serveAcks({ token });
+  const s = await serveAcks({ token, pairedDevice: isPaired });
   const refused = [
     await s.ack({ 'Content-Type': 'text/plain' }),
     await s.ack({ Origin: 'http://elsewhere.example' }),
@@ -1924,7 +2065,7 @@ test('the token comes first on the acks: a refused one is the token\'s 403 whate
     assert.equal(res.status, 403);
     assert.deepEqual(await res.json(), { error: ACK_NO_TOKEN_ERROR });
   }
-  const t = { 'X-Board-Token': token };
+  const t = P;
   assert.equal((await s.ack({ 'Content-Type': 'text/plain', ...t })).status, 415);
   const cross = await s.ack({ Origin: 'http://elsewhere.example', ...t });
   assert.equal(cross.status, 403);
@@ -1936,38 +2077,40 @@ test('the token comes first on the acks: a refused one is the token\'s 403 whate
   assert.deepEqual(await crossDelete.json(), { error: 'cross-origin write refused' });
   assert.equal((await s.unack(t, '/api/acks/%E0%A4%A')).status, 400);
   assert.deepEqual(await s.list(), []);
-  // Past the token, a refusal is the ack's own and is logged as one.
+  // Past the token's check, a refusal is the ack's own and is logged as one.
   assert.ok(s.lines.some(l => l.startsWith('ack: refused (415:')));
 });
 
-test('refused acks never use up the minute\'s ten: after a flood of them the token still acks', async () => {
+test('refused acks never use up the minute\'s ten: after a flood of them a paired device still acks', async () => {
   const token = newToken();
   let now = 5_000_000;
-  const s = await serveAcks({ token, clock: () => now, setTimer: () => 0 });
+  const s = await serveAcks({ token, pairedDevice: isPaired, clock: () => now, setTimer: () => 0 });
   for (let i = 0; i < 25; i++) assert.equal((await s.ack()).status, 403);
   for (let i = 0; i < 5; i++) assert.equal((await s.ack({ 'X-Board-Token': newToken() })).status, 403);
-  assert.equal((await s.ack({ 'X-Board-Token': token })).status, 200);
-  // The limit itself still stands for acks that pass the token.
+  assert.equal((await s.ack(P)).status, 200);
+  // The limit itself still stands for acks that pass the check.
   const statuses = [];
-  for (let i = 0; i < 10; i++) statuses.push((await s.ack({ 'X-Board-Token': token })).status);
+  for (let i = 0; i < 10; i++) statuses.push((await s.ack(P)).status);
   assert.deepEqual(statuses, [...Array(9).fill(200), 429]);
   // And the flood is two lines, not thirty.
   assert.equal(s.lines.filter(l => l.startsWith('board: refused')).length, 2);
 });
 
-test('a broken token file on the acks: 503 for a named token, 403 for none, nothing acknowledged', async () => {
+test('a broken token file on the acks: 403 for a named token and for none, a paired device still acks, nothing else acknowledged', async () => {
   const token = newToken();
-  const s = await serveAcks({ token, mode: 0o644 });
+  const s = await serveAcks({ token, mode: 0o644, pairedDevice: isPaired });
   const named = await s.ack({ 'X-Board-Token': token });
-  assert.equal(named.status, 503);
-  assert.deepEqual(await named.json(), { error: BOARD_REFUSALS.broken.error });
+  assert.equal(named.status, 403);
+  assert.deepEqual(await named.json(), { error: BOARD_TOKEN_ON_TCP.error });
   const none = await s.ack();
   assert.equal(none.status, 403);
   assert.deepEqual(await none.json(), { error: ACK_NO_TOKEN_ERROR });
-  assert.equal((await s.unack({ 'X-Board-Token': token })).status, 503);
+  assert.equal((await s.unack({ 'X-Board-Token': token })).status, 403);
   assert.deepEqual(await s.list(), []);
   await new Promise(r => setImmediate(r));
-  assert.deepEqual(s.refusals, ['broken', 'none', 'broken']);
+  assert.deepEqual(s.refusals, ['wrong', 'none', 'wrong']);
+  assert.equal((await s.ack(P)).status, 200);
+  assert.deepEqual(await s.list(), [ALERT_KEY]);
 });
 
 test('a refused ack\'s body is never read, and the answer is the route\'s own: no Connection: close', async () => {
@@ -2025,8 +2168,15 @@ test('the page on a paired device writes with no token; any other page, or a rev
   const cross = await s.send(A, { 'If-Match': '*', Origin: 'http://elsewhere.example', Cookie: cookie });
   assert.equal(cross.status, 403);
   assert.deepEqual(await cross.json(), { error: 'cross-origin write refused' });
-  // The cookie never rescues a wrong token.
-  assert.equal((await s.send(A, { 'If-Match': '*', Origin: s.origin, Cookie: cookie, 'X-Board-Token': newToken() })).status, 403);
+  // The cookie never rescues a request that carries a token, the right one included: the
+  // port takes none. And on the socket the same cookie counts for nothing.
+  for (const sent of [newToken(), token]) {
+    const both = await s.send(A, { 'If-Match': '*', Origin: s.origin, Cookie: cookie, 'X-Board-Token': sent });
+    assert.deepEqual([both.status, await both.json()], [403, { error: BOARD_TOKEN_ON_TCP.error }]);
+  }
+  const onSocket = await s.sock(A, { 'If-Match': '*', Cookie: cookie });
+  assert.deepEqual([onSocket.status, await onSocket.json()], [403, { error: BOARD_SOCKET_NO_TOKEN.error }]);
+  assert.deepEqual(s.onDisk(), B);
   await devices.revoke(id, 'the test');
   assert.equal((await s.send(A, { 'If-Match': '*', Origin: s.origin, Cookie: cookie })).status, 403);
   assert.deepEqual(s.onDisk(), B);
@@ -2058,8 +2208,9 @@ test('the page on a paired device acks and un-acks with no token; a stranger\'s 
   const mine = await s.ack({ ...page, Cookie: cookie });
   assert.equal(mine.status, 200);
   assert.deepEqual((await mine.json()).map(a => [a.key, a.by]), [[ALERT_KEY, 'jeff']]);
-  // The cookie never rescues a wrong token, nor a page somewhere else.
+  // The cookie never rescues a request that carries a token (the right one too), nor a page somewhere else.
   assert.equal((await s.unack({ ...page, Cookie: cookie, 'X-Board-Token': newToken() })).status, 403);
+  assert.equal((await s.unack({ ...page, Cookie: cookie, 'X-Board-Token': token })).status, 403);
   const cross = await s.unack({ Origin: 'http://elsewhere.example', Cookie: cookie });
   assert.equal(cross.status, 403);
   assert.deepEqual(await cross.json(), { error: 'cross-origin write refused' });
@@ -2073,11 +2224,14 @@ test('the page on a paired device acks and un-acks with no token; a stranger\'s 
   rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-test('with the chat off there is no device to pair, so only the token writes', async () => {
+test('with the chat off there is no device to pair, so only the token writes, on the socket', async () => {
   const token = newToken();
   const s = await serve({ token, pairedDevice: pageRule(deviceReadGuard({ devices: null, login: null })) });
   assert.equal((await s.send(B, { Origin: s.origin, 'If-Match': '*', Cookie: `${COOKIE_NAME}=${newToken()}` })).status, 403);
-  assert.equal((await s.send(B, { 'X-Board-Token': token })).status, 200);
+  assert.equal((await s.send(B, { 'X-Board-Token': token })).status, 403);
+  assert.deepEqual(s.onDisk(), A);
+  assert.equal((await s.sock(B, { 'X-Board-Token': token })).status, 200);
+  assert.deepEqual(s.onDisk(), B);
 });
 
 // ---- X-Board-Write-By: how a write was taken (Ultron's 12-15 pre-review of board 1313b257) ----
@@ -2134,25 +2288,39 @@ test('dormant: every answer to a write the check took says open; a server with n
   // What a request says of itself is never echoed: the value is the check's.
   assert.equal(writeBy(await dormant.send(B, { 'X-Board-Write-By': 'token' })), 'open');
   assert.equal(writeBy(await dormant.send(B, { 'X-Board-Token': newToken() })), 'open', 'a token sent to a dormant server is taken as open, which is what the writer must hear');
+  // The socket of a dormant server says open too, token sent or not; a read says nothing.
+  assert.equal(writeBy(await dormant.sock(A)), 'open');
+  assert.equal(writeBy(await dormant.sock(B, { 'X-Board-Token': newToken() })), 'open', 'the writer that sent a token hears it was not what took the write');
+  assert.equal(writeBy(await dormant.sock(B, { 'X-Board-Write-By': 'token' })), 'open');
+  assert.equal(writeBy(await dormant.sock(A, { 'If-Match': '"0000"' })), 'open', 'a 409');
+  assert.equal(writeBy(await dormant.sockGet()), null, 'a read is not a write');
+  // A socket handler made with no check has no board route at all, never an unchecked one.
+  for (const res of [await plain.sock(B), await plain.sockGet()]) assert.deepEqual([res.status, writeBy(res)], [404, null]);
 });
 
-test('on: the token\'s write says token, the page\'s says device, and a refused one says nothing', async () => {
+test('on: the token\'s write, on the socket, says token; the page\'s, on the port, says device; and a refused one says nothing', async () => {
   const d = dir();
   const { devices, cookie } = await pairedStore(d);
   const token = newToken();
   const s = await serve({ token, pairedDevice: pageRule(deviceReadGuard({ devices, login: null })) });
   const t = { 'X-Board-Token': token };
-  assert.equal(writeBy(await s.send(B, t)), 'token');
-  assert.equal(writeBy(await s.send(A, { 'If-Match': '"0000"', ...t })), 'token', 'a 409');
-  assert.equal(writeBy(await fetch(s.base, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...t }, body: '{not json' })), 'token', 'a 400');
+  assert.equal(writeBy(await s.sock(B, t)), 'token');
+  assert.equal(writeBy(await s.sock(A, { 'If-Match': '"0000"', ...t })), 'token', 'a 409');
+  assert.equal(writeBy(await viaSocket(s.socketPath, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...t }, body: '{not json' })), 'token', 'a 400');
+  assert.equal(writeBy(await viaSocket(s.socketPath, { method: 'PUT', headers: { 'Content-Type': 'text/plain', ...t }, body: 'x' })), 'token', 'a 415');
   const tag = (await fetch(s.base)).headers.get('etag');
   const mine = await s.send(A, { Origin: s.origin, 'If-Match': tag, Cookie: cookie });
   assert.equal(mine.status, 200);
   assert.equal(writeBy(mine), 'device');
-  for (const res of [await s.send(B), await s.send(B, { 'X-Board-Token': newToken() }), await s.send(B, { Origin: s.origin, 'If-Match': '*' }), await s.send(B, { 'X-Board-Write-By': 'token' })]) {
+  for (const res of [
+    await s.send(B), await s.send(B, { 'X-Board-Token': newToken() }), await s.send(B, t), await s.send(B, { Origin: s.origin, 'If-Match': '*' }), await s.send(B, { 'X-Board-Write-By': 'token' }),
+    await s.sock(B), await s.sock(B, { 'X-Board-Token': newToken() }), await s.sock(B, { Cookie: cookie }), await s.sock(B, { 'X-Board-Write-By': 'token' })
+  ]) {
     assert.equal(res.status, 403);
     assert.equal(writeBy(res), null);
   }
+  // Never `device` on the socket, and never `token` on the port.
+  assert.equal(writeBy(await s.sock(B, { ...t, Cookie: cookie })), 'token');
   rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
@@ -2163,7 +2331,7 @@ test('a body over the cap, answered with Connection: close (answerError\'s other
   writeFileSync(join(d, 'todos.json'), JSON.stringify(A));
   const token = newToken();
   put(join(d, 'board-token'), token);
-  const handler = createHandler({ cache: null, todos: createTodoStore(join(d, 'todos.json')), config: {}, log: () => {}, boardAuth: createBoardAuth({ path: join(d, 'board-token'), home: d, log: () => {} }) });
+  const handler = createIngestHandler({ cache: null, todos: createTodoStore(join(d, 'todos.json')), log: () => {}, boardAuth: createBoardAuth({ path: join(d, 'board-token'), home: d, log: () => {} }) });
   const req = Readable.from([Buffer.from('['), Buffer.alloc(1024 * 1024 + 16, 0x30)]);
   Object.assign(req, { method: 'PUT', url: '/api/todos', headers: { host: '127.0.0.1', 'content-type': 'application/json', 'x-board-token': token } });
   const res = { status: null, headers: null, body: '', writeHead(code, h) { this.status = code; this.headers = h; return this; }, end(b) { this.body = b ?? ''; } };
@@ -2178,9 +2346,11 @@ test('a body over the cap, answered with Connection: close (answerError\'s other
 test('a broken token file: the refused write says nothing, a paired device\'s says device', async () => {
   const token = newToken();
   const s = await serve({ token, mode: 0o644, pairedDevice: () => true });
-  const named = await s.send(B, { 'X-Board-Token': token });
+  const named = await s.sock(B, { 'X-Board-Token': token });
   assert.equal(named.status, 503);
   assert.equal(writeBy(named), null);
+  const onPort = await s.send(B, { 'X-Board-Token': token });
+  assert.deepEqual([onPort.status, writeBy(onPort)], [403, null]);
   const page = await s.send(B);
   assert.equal(page.status, 200);
   assert.equal(writeBy(page), 'device');
@@ -2190,23 +2360,25 @@ test('the archive\'s bring-back and the acks say how they were taken too', async
   const token = newToken();
   const now = Date.now() + ARCHIVE_QUIET_MS + 60_000;
   const old = { id: 'old', text: 'finished long ago', lane: 'done', tag: 'Ops', doneAt: new Date(now - 20 * 86400e3).toISOString(), createdAt: MADE };
-  const s = await serve({ token, board: [...A, old] });
+  const s = await serve({ token, board: [...A, old], pairedDevice: isPaired });
   await s.todos.archiveDone({ days: 14, now });
   const restore = headers => fetch(`${s.base}/archive/restore`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ ids: ['old'] }) });
   assert.equal(writeBy(await restore({})), null);
-  const back = await restore({ 'X-Board-Token': token });
+  assert.equal(writeBy(await restore({ 'X-Board-Token': token })), null);
+  const back = await restore(P);
   assert.equal(back.status, 200);
-  assert.equal(writeBy(back), 'token');
-  const acks = await serveAcks({ token });
-  const refused = await acks.ack();
-  assert.equal(refused.status, 403);
-  assert.equal(writeBy(refused), null);
-  const acked = await acks.ack({ 'X-Board-Token': token });
+  assert.equal(writeBy(back), 'device');
+  const acks = await serveAcks({ token, pairedDevice: isPaired });
+  for (const refused of [await acks.ack(), await acks.ack({ 'X-Board-Token': token })]) {
+    assert.equal(refused.status, 403);
+    assert.equal(writeBy(refused), null);
+  }
+  const acked = await acks.ack(P);
   assert.equal(acked.status, 200);
-  assert.equal(writeBy(acked), 'token');
-  const unacked = await acks.unack({ 'X-Board-Token': token });
+  assert.equal(writeBy(acked), 'device');
+  const unacked = await acks.unack(P);
   assert.equal(unacked.status, 200);
-  assert.equal(writeBy(unacked), 'token');
+  assert.equal(writeBy(unacked), 'device');
   assert.equal(writeBy(await acks.unack()), null);
   const open = await serveAcks();
   assert.equal(writeBy(await open.ack()), 'open');

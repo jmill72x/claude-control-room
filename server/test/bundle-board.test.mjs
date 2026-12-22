@@ -14,8 +14,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { guardLivePort } from './helpers/no-live-port.mjs';
 import { createTodoStore, markerRefusal, markedBackRefusal, MARKER_WRITER, MARKED_SAYS, MARKED_BACK_SAYS } from '../todos.mjs';
-import { createHandler } from '../routes.mjs';
-import { createBoardAuth, BOARD_TOKEN_HEADER } from '../lib/board-token.mjs';
+import { createHandler, createIngestHandler } from '../routes.mjs';
+import { createBoardAuth, BOARD_TOKEN_HEADER, BOARD_TOKEN_ON_TCP } from '../lib/board-token.mjs';
+import { viaSocket } from './helpers/unix-fetch.mjs';
 import { isBundle } from '../lib/bundle-due.mjs';
 
 const dirs = [];
@@ -50,8 +51,16 @@ async function serve({ board = [], token, auth = true, archive = null } = {}) {
   servers.add(server);
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}/api/todos`;
+  // The token is taken on the board's socket only (board ed679e56), so a write that
+  // carries it goes there, as the lead's write tool sends it; any other goes to the port.
+  const socketPath = join(d, 'b.sock');
+  const socketServer = createServer(createIngestHandler({ cache: null, todos, boardAuth, log: () => {} }));
+  servers.add(socketServer);
+  await new Promise(r => socketServer.listen(socketPath, r));
   const send = async (list, headers = {}) => {
-    const res = await fetch(base, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(list) });
+    const put = { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(list) };
+    // (A handler made with no check serves no board on its socket at all: the port, then.)
+    const res = boardAuth && Object.hasOwn(headers, BOARD_TOKEN_HEADER) ? await viaSocket(socketPath, put) : await fetch(base, put);
     return { status: res.status, body: await res.json().catch(() => null) };
   };
   const restore = async (ids, headers = {}) => {
@@ -60,7 +69,7 @@ async function serve({ board = [], token, auth = true, archive = null } = {}) {
   };
   const onDisk = () => JSON.parse(readFileSync(boardPath, 'utf8'));
   const archived = () => (existsSync(archivePath) ? JSON.parse(readFileSync(archivePath, 'utf8')).map(t => t.id) : []);
-  return { send, restore, onDisk, archived, todos, byToken: { [BOARD_TOKEN_HEADER]: TOKEN }, byDevice: { Cookie: 'paired' } };
+  return { send, restore, onDisk, archived, todos, socketPath, byToken: { [BOARD_TOKEN_HEADER]: TOKEN }, byDevice: { Cookie: 'paired' } };
 }
 
 test('the marker is exactly true or left out: anything else is refused, by the store and over HTTP', async () => {
@@ -256,9 +265,18 @@ test('the archive brings a marked item back only by the token, alone or with oth
     assert.deepEqual(s.onDisk().map(t => t.id), [ID(1), ID(5)]);
     assert.deepEqual(s.archived(), [ID(6)]);
   }
+  // The bring-back route is a paired device's alone since board ed679e56: the port takes
+  // no token (403, the token never compared) and the socket does not serve the route. So
+  // over HTTP a marked item stays in the archive; the store's own rule still brings it
+  // back for a write by the token, which no route makes today.
   const s = await serve({ token: TOKEN, board: [plain(1)], archive });
-  const r = await s.restore([ID(6), ID(5)], s.byToken);
-  assert.equal(r.status, 200);
+  const onPort = await s.restore([ID(6), ID(5)], s.byToken);
+  assert.deepEqual([onPort.status, onPort.body], [403, { error: BOARD_TOKEN_ON_TCP.error }]);
+  const onSocket = await viaSocket(s.socketPath, { method: 'POST', path: '/api/todos/archive/restore', headers: { 'Content-Type': 'application/json', ...s.byToken }, body: JSON.stringify({ ids: [ID(6), ID(5)] }) });
+  assert.equal(onSocket.status, 404);
+  assert.deepEqual(s.archived(), [ID(5), ID(6)]);
+  const r = await s.todos.unarchive([ID(6), ID(5)], { by: MARKER_WRITER });
+  assert.deepEqual(r.returned, [ID(6), ID(5)]);
   assert.deepEqual(s.onDisk().map(t => [t.id, t.bundle]), [[ID(1), undefined], [ID(6), true], [ID(5), undefined]]);
   assert.deepEqual(s.archived(), []);
   assert.equal(MARKED_BACK_SAYS, "This item is marked for agents, so only a write with the board's write token can bring it back");

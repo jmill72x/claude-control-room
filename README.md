@@ -745,7 +745,7 @@ claude-control-room/
     collectors/     one module per source, each on its own timer, cache-only reads at request time
     cache.mjs        in-memory: { data, fetchedAt, status, error } per panel
     history.mjs      append-only /usage snapshot store — see "Pace, history, and the usage-drivers panel"
-    routes.mjs        /api/dashboard · /api/todos · /api/acks, and /api/ingest/* for the ingest socket (and server.mjs serves /avatars/<key>.png)
+    routes.mjs        /api/dashboard · /api/todos · /api/acks, and /api/ingest/* plus the board's read and write for the ingest socket (and server.mjs serves /avatars/<key>.png)
     acks.mjs           the acknowledgement file — see "Acknowledging a known miss"
     config.json        user-set values with no API source (gitignored, and so is a dated copy, config.json.bak-* — see config.example.json)
     todos.json          the board (gitignored)
@@ -944,7 +944,9 @@ TCP port is on the tailnet through Tailscale Serve. The loopback guard that came
 (below) tells a local program from the tailnet by the headers Serve adds, which holds
 only while Serve proxies at the HTTP layer: a TCP forward, or any other forwarder on this
 machine, would make a tailnet request look local (the 2026-11-11 security review, M1). The
-socket file needs no such inference. The server starts it whether or not the chat is on:
+socket file needs no such inference. Since 2026-12-22 it is **the board's socket too**
+(board ed679e56): it serves `GET /api/todos` and `PUT /api/todos`, where the board's write
+token is taken ("The board's write token"). The server starts it whether or not the chat is on:
 
 - the folder must be this user's and mode 0700 (the server makes the default folder so at
   every start); a socket file there is removed only when nothing answers on it;
@@ -1017,8 +1019,9 @@ proxy (it carried <header name>; …)`, so a tailnet caller is told apart from o
 machine.
 
 The list of headers a proxy adds (`server/lib/proxy-headers.mjs`) outlived that guard: the
-local-alert and project-alert routes refuse a request carrying any of them, even on the socket, and a board
-write the write token refused is logged as carrying them or not (a hint, not a check). A header counts even empty: `Forwarded`, `Via`,
+local-alert and project-alert routes refuse a request carrying any of them, even on the socket, the board's
+read and write on the socket refuse one the same way, and a board
+write the write token refused on the port is logged as carrying them or not (a hint, not a check). A header counts even empty: `Forwarded`, `Via`,
 `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`,
 `Tailscale-User-Login`, `-Name` and `-Profile-Pic`, `Tailscale-Funnel-Request` and
 `Tailscale-Headers-Info`, and since 2026-12-06 sixteen more that other tunnels and front
@@ -5121,7 +5124,9 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   `POST /api/todos/archive/restore` brings an item that carries the marker back only with
   the token: without it, the whole request is refused (400, `This item is marked for
   agents, so only a write with the board's write token can bring it back (item "<id>")`)
-  and nothing moves, the plain items asked with it included. `restore-todos.mjs` (a kept
+  and nothing moves, the plain items asked with it included. Since board ed679e56 the
+  route is on the port alone, where no token is taken, so while the token is on no HTTP
+  write brings a marked item back ("The board's write token"). `restore-todos.mjs` (a kept
   copy, `--unarchive-all`) is not asked: it runs on the machine and puts back what a
   checked write made.
 
@@ -5570,11 +5575,13 @@ a 4 KB body, and the file `server/data/acks.json` holds at most 50 entries, expi
 pruned on each read and write. Each write goes to a temp file beside it (mode 0600) and
 takes the file's place by rename, so a crash leaves the old list, never half a new one. With no board write token file, anyone who can reach the page can ack: the server binds
 loopback and the tailnet is the owner's own devices. This is not a board write, but
-**while the board's write token is on, an ack and an un-ack need the token or a paired
-device too** ("The board's write token" below; board 3ad5dadb): the check comes first,
-ahead of everything in this section, and a request it refuses is not counted toward the
-10 a minute. A script then adds `-H "X-Board-Token: …"` to the lines below, read from
-the token file and never printed.
+**while the board's write token is on, an ack and an un-ack are taken only from a paired
+device** ("The board's write token" below; boards 3ad5dadb, ed679e56): the check comes
+first, ahead of everything in this section, and a request it refuses is not counted
+toward the 10 a minute. No token makes one: the token is taken on the board's socket,
+which serves the board's read and write and no ack, and a request on this port that
+carries a token is refused unread. So with the token on, the lines below work only from
+the page on a paired device; a script acks nothing.
 
 ```bash
 curl -X POST http://127.0.0.1:8322/api/acks -H 'Content-Type: application/json' \
@@ -5840,13 +5847,15 @@ curl -s -X PUT -H 'Content-Type: application/json' -H "If-Match: $tag" \
 The revision is a hash of the file, so it survives a restart, and a restore or a hand
 edit of `todos.json` changes it like any other write.
 
-### The board's write token (board aa307679; built 2026-12-02, dormant until its file exists; acks, events and the strip's chip added the same day, boards 3ad5dadb and e5e837ed)
+### The board's write token (board aa307679; built 2026-12-02, dormant until its file exists; acks, events and the strip's chip added the same day, boards 3ad5dadb and e5e837ed; the token moved to the board's socket 2026-12-22, board ed679e56)
 
 The revision check stops a writer from undoing another's write. It does not say who may
 write at all: the port is on loopback, so any program on the machine can PUT the board,
-and a sandboxed command still reaches loopback. The write token closes that. It is
-**dormant by default**: with no token file, every write is taken exactly as before, and
-nothing below applies.
+and a sandboxed command still reaches loopback. The write token closes that: while it is
+on, the port takes a write only from the page on a paired device, and the token's writer
+writes on a Unix socket no sandboxed command can connect to. It is
+**dormant by default**: with no token file, every write is taken exactly as before, on
+the port and on the socket, and nothing below applies.
 
 The file is `~/.local/state/jarvis-os/board-token`, beside the server's sockets. The
 environment variable `JARVIS_OS_BOARD_TOKEN` names another path, for a scratch server
@@ -5871,41 +5880,84 @@ this server's own job (…): the server stops rather than read the live write to
 and its marker` and exit status 78. With no `self` target in config, a launchd start
 with the variable set stops too (launchd's KeepAlive then starts it again and again, each
 time with that line): either unset the variable or add the target.
-While it exists, the two board write routes, `PUT /api/todos` and
-`POST /api/todos/archive/restore`, take a write only
+**The board has two ways in, and while the file exists each takes one kind of writer**
+(board ed679e56, built 2026-12-22; `check` and `checkSocket` in
+`server/lib/board-token.mjs`, `createBoardRoute` and `createSocketBoard` in
+`server/routes.mjs`):
 
-- **with the token** in the `X-Board-Token` header, which is how a script on this
-  machine writes: it reads the file and sends the line it holds; or
-- **from the page on a paired device**, with no header at all: the chat's own rule (a
-  paired device's cookie, and the owner's tailnet login when `chat.login` is set), which
-  a tap on the Board tab already carries. With the chat off no device is paired, and
-  only the token writes.
+- **The board's socket takes the token, and only the token.** The socket is the
+  ingest's, `~/.local/state/jarvis-os/ingest.sock` (0600 in a 0700 folder; "What the
+  ingest endpoints require"), and it serves `GET /api/todos` and `PUT /api/todos` beside
+  the ingest routes.
+  A script on this machine (the lead's write tool) sends its write there with the token
+  in the `X-Board-Token` header. A sandboxed command cannot connect to a Unix socket
+  outside its own folders, so the place the token is compared is a place a guess cannot
+  be sent. A cookie counts for nothing there: a write with no token is a 403 whoever it
+  claims to be.
+- **The TCP port takes the page on a paired device, and no token at all.** The chat's own
+  rule (a paired device's cookie, and the owner's tailnet login when `chat.login` is
+  set), which a tap on the Board tab already carries. **Any request on the port that
+  carries `X-Board-Token` is refused, 403, before its route and without the token being
+  compared**: a read, a write, a page, the chat, anything (`createTokenOnTcpGuard`, the
+  first thing `server.mjs` does after the Host check). The right token and a wrong one
+  get the same answer, so the port a sandboxed command can still reach says nothing
+  about a guess. With the chat off no device is paired, and only the token writes, on the
+  socket.
 
-Anything else gets **403** and writes nothing: `the board takes writes only with its
-write token or from a paired device` for a write with neither, `the write token is wrong`
-for a header that doesn't match. A request that names a token is judged on the token
-alone, so a cookie never rescues a wrong one. Reads stay open: `GET /api/todos`,
-`GET /api/todos/archive` and `/api/dashboard` need no token. The check comes before the
-origin, content-type and revision rules, and with the token those rules hold as before
-(415, 428, 409).
+Which rule judges a write is fixed by which listener's handler ran: `createHandler` (the
+port) is made with `check`, `createIngestHandler` (the socket) with `checkSocket`, and no
+header, path, query or body field is asked. Behind the rule both run the same route, so
+the origin and content-type rules, the 1 MiB cap, `If-Match`, the `ETag` and the 409s are
+written once and are the same on both (415, 428, 409, 413).
+
+What each refusal says, all **403** with nothing written: on the port, `while the board's
+write token is on, this port takes a board write only from a paired device; the write
+token itself is taken on the board's socket` for a write with no token and no device,
+and `this port takes no write token, and the one sent was not compared: the write token
+is taken on the board's socket only` for anything that carried one; on the socket,
+`while the board's write token is on, the board's socket takes a write only with the
+write token` for a write with none, and `the write token is wrong` for a header that
+doesn't match. Each ends with where to read more, and each holds the words "write
+token", which is what the Claude Code pane looks for before it stops writing. Reads
+stay open on both: `GET /api/todos` on the socket and the port, `GET /api/todos/archive`
+and `/api/dashboard` on the port, with no token (and on the port, with none sent). The
+check comes before the origin, content-type and revision rules.
+
+**The socket serves the board's read and write and nothing else of the board.**
+`POST /api/todos/archive/restore`, `POST /api/acks` and `DELETE /api/acks/<key>` are on
+the port only (404 on the socket), so while the token is on they are a paired device's
+alone and no token makes one. One thing follows: an archived item that carries the
+bundle marker comes back only by a write with the token ("Bundles"), and no route makes
+such a write now, so with the token on it stays in the archive until the socket serves
+the bring-back too (not built; NEXT §148).
+
+**The socket refuses a request that carries a proxy's header** (`Forwarded`, `Via`,
+`X-Forwarded-For`, a tailnet or tunnel header: the list in `server/lib/proxy-headers.mjs`),
+read or write, 403 with the connection closed, before the token is looked at: nothing
+that came through a proxy is a program on this machine talking to the socket. The log
+names the header, never its value. And **nothing on the port reads the socket's state**:
+a socket that failed to start or was lost leaves the port exactly as strict (the token's
+writer then cannot write until the socket is back; it never falls back to the port
+while the file exists).
 
 **Every answer to a write the check took says how, in `X-Board-Write-By`** (Ultron's
-12-15 pre-review of board 1313b257): `token` (the right token was sent), `device` (the
-page on a paired device, no header) or `open` (no token file, so the write was taken as
-before). It is on the 200 and on every later refusal of the same write (a 409, a 400, a
-415, a 413, a cross-origin 403), on all four guarded routes (the two board routes and the
-two ack routes); the token's own refusals (its 403 and 503) and a read carry none, and the value is the
-check's own word, never anything the request sent. A writer that sent the token and got
-`open` back knows the token is off on the server (no file, or the file somewhere else)
-although it read one: the lead's write tool is to warn on that. A server from before
-this change sends no header at all.
+12-15 pre-review of board 1313b257): `token` (the right token was sent, on the socket),
+`device` (the page on a paired device, on the port) or `open` (no token file, so the
+write was taken as before, on either). Never `device` on the socket, never `token` on
+the port. It is on the 200 and on every later refusal of the same write (a 409, a 400, a
+415, a 413, a cross-origin 403), on the board's write on both listeners and on the
+port's bring-back and ack routes; the token's own refusals (its 403 and 503) and a read
+carry none, and the value is the check's own word, never anything the request sent. A
+writer that sent the token and got `open` back knows the token is off on the server (no
+file, or the file somewhere else) although it read one: the lead's write tool is to warn
+on that. A server from before this change sends no header at all.
 
-**Acknowledgements stand behind the same check** (board 3ad5dadb, Ultron's M2 on the
+**Acknowledgements stand behind the port's check** (board 3ad5dadb, Ultron's M2 on the
 token). An ack quiets a live alert's push, so it is no more any local program's to make
 than a board write. While the file exists, `POST /api/acks` and `DELETE /api/acks/<key>`
-take the token in `X-Board-Token` or the page on a paired device, and anything else gets
-the same 403 (`an acknowledgement is taken only with the board's write token or from a
-paired device`; a wrong token and an unusable file answer in the board's words).
+are taken only from the page on a paired device, and anything else gets a 403 (`while
+the board's write token is on, an acknowledgement is taken only from a paired device`;
+one that carries a token gets the port's answer for any token).
 `GET /api/acks` stays open. The check is the first thing either route does: before the
 origin rule, before the limit of 10 acks a minute counts the request (so refused ones can
 never use up the minute and lock the page out), and before the body is read. With no
@@ -5917,8 +5969,10 @@ bits), with one name (no hard link), holding one line of 32 to 512 printable ASC
 characters with no spaces; a line break at its end is not part of the token. A file that
 is there but breaks one of those rules (a link, a second name, another owner, readable by
 others, empty, too short) is **never read as
-"no file"**: the token was meant to be on, so a write that names a token gets **503**
-(`the board's write token file can't be used`) until the file is fixed or removed, while a
+"no file"**: the token was meant to be on, so **every write on the socket gets 503**
+(`the board's write token file can't be used`), with a token or without, until the file
+is fixed or removed, and the port stays as strict as with the token on: a request that
+carries a token is refused uncompared, and only a
 paired device's write still goes through. A second name counts because a hard link is the
 same token readable at a path nothing guards: the one path is all the sandbox and the
 agent fence keep hands off. The server looks at the file on every board write and every
@@ -5944,7 +5998,14 @@ constant time. What the log gets (`server/lib/board-token.mjs`):
   which kind of header the request carried (a page's `Origin`, a proxy's headers, or
   neither), never a header's value; any caller can send any header, so they are a hint.
   The acks' routes are named `/api/acks` and `/api/acks/<key>` (those words, never the
-  key), under the same `board:` prefix: it is the board token's refusal.
+  key), under the same `board:` prefix: it is the board token's refusal. A write refused
+  on the socket says `(on the board's socket)` in the brackets;
+- for a token sent to the port, `board: refused a request to /api/todos that carried a
+  write token on the TCP port, where none is taken (it was not compared) (from this
+  machine, with no page or proxy headers)`, counted the same way. The route is one of the
+  four write routes' fixed names or `another route`, never the request's own path or
+  query; and for a proxied request on the socket, `board: refused a request to
+  /api/todos through a proxy (it carried x-forwarded-for; on the board's socket)`.
 
 **The lead is told** (boards e5e837ed L1 and L2; `board` in `server/lib/events.mjs`), by a
 Control Room event, of three things: `Board write token: the token in its file changed
@@ -5953,7 +6014,11 @@ at HH:MM. A write that sends an earlier token is refused.` (type `board-token-ch
 this machine can write the board and acknowledge an alert.` (`board-token-off`: a token
 that was on, and whose file is now gone), and `Board write token: 1 write to the board or
 the acks refused at HH:MM (1 with no token). The Control Room log names each route.`
-(`board-write-refused`). Fixed words, whole numbers and a time: never the token, a
+(`board-write-refused`). A refusal on the socket is told like one on the port, and **a
+token sent to the port is counted with the wrong tokens** (board ed679e56: it is a guess
+or a writer sending its token to the wrong place, and both want the same look; the log's
+line says which). A proxied request on the socket is logged and not told. Fixed words,
+whole numbers and a time: never the token, a
 header, a route or a path. Each of the three is told at once the first time, then at most
 once an hour and 6 times a day, with later ones counted into the next event (sent at the
 notifier's first pass after the hour: `3 more writes … refused since HH:MM (2 with no
@@ -6039,9 +6104,10 @@ Switching it on changes who can write from that moment, so do it in this order (
 mini's own runbook, with the restart, checks that write nothing and the rollback, is
 NEXT.md §127):
 
-1. Every script that writes the board or acknowledges an alert sends the header first
-   (the lead's write tool; no script acks today, 2026-12-02, only the page does).
-   While there is no file the server ignores the header, so this is safe to ship early.
+1. Every script that writes the board writes it on the board's socket first, with the
+   header (the lead's write tool; board ed679e56). While there is no file the server
+   ignores the header on the socket and on the port, so this is safe to ship early. No
+   script acks (only the page does), and none can while the token is on.
 2. Make the file, and never print it. It is written under its own name, with no copy
    or temp file beside it, so nothing but the one path ever holds the token. Python
    runs isolated (`-I`: no module from the current folder can stand in for `secrets`),
@@ -6057,7 +6123,9 @@ NEXT.md §127):
    that sends).
 
 3. The log's next `board:` line says `writes need the write token`. A plain
-   `curl -X PUT` now answers 403.
+   `curl -X PUT` to the port now answers 403, and so does one that carries a token. No
+   check sends the token by hand: the write tool's own next write is the proof, and its
+   answer says `X-Board-Write-By: token`.
 
 To switch it off, remove the file. That stays the rollback: nothing keeps writes closed
 after a removal, and no restart is needed. **A removal also goes to the owner's phone**
@@ -6161,13 +6229,30 @@ What the token does not do:
   board edits answer `Not saved: HTTP 403`; it still reads the board.
 - A browser that is not a paired device (a tailnet device never paired) can no longer
   write the board, acknowledge or un-ack while the token is on: the form says `Couldn't
-  save: an acknowledgement is taken only with the board's write token or from a paired
-  device`. A paired device's browser acks as before.
-- The local alerts' ingest (its Unix socket), the pairing start and the OpenTelemetry
-  receiver are not covered: none of them writes the board or quiets an alert.
+  save: while the board's write token is on, an acknowledgement is taken only from a
+  paired device`. A paired device's browser acks as before.
+- The token's holder cannot acknowledge an alert or bring an item back from the archive:
+  those are the page's, on the port. A bundle-marked item in the archive therefore has no
+  way back while the token is on (see above).
+- The socket is as private as its folder: any program that runs as the owner outside a
+  sandbox can connect to it, and such a program could read the token file as well. The
+  token on the socket is what tells the lead's write from one of those that has no
+  token, not a second wall.
+- The local alerts' ingest (the same Unix socket), the pairing start and the
+  OpenTelemetry receiver (its own port, which reads no board header and compares
+  nothing) are not covered: none of them writes the board or quiets an alert.
 
-Tests: `server/test/board-token.test.mjs` (the file's rules, a hard link included, the
-comparison, both board routes and both ack routes over a real server with a temp board,
+Tests: `server/test/board-socket.test.mjs` (board ed679e56: the socket and the port, with
+the token off, on and broken, against the right token, a wrong one, a cookie and nothing,
+24 cells; reads; the same answers on both for the route's own rules; the 1 MiB cap on
+the socket; no ack or bring-back there; a request dressed as the other listener; the
+port's guard on every kind of route, one answer for any header value, its log lines and
+a flood; a rule with no digest that still refuses; a broken file, mended and removed; a
+proxied request on the socket; the port with the socket gone; the wiring in `server.mjs`
+and `routes.mjs`; and no command in these notes that sends the token),
+`server/test/board-token.test.mjs` (the file's rules, a hard link included, the
+comparison, the board's write on both listeners and both ack routes over a real server
+with a temp board,
 a temp ack store and a temp token file, the page's rule with the chat's own device
 store, the log lines, a replaced and a removed token, a refused 800 KB board that still
 reads its 403, `X-Board-Write-By` on each route and answer, `JARVIS_OS_BOARD_TOKEN` set
@@ -7147,7 +7232,8 @@ The server binds `127.0.0.1`, and the tailnet reaches it only through Tailscale 
 The ingest is not on that port: it has a Unix socket of its own, 0600 in the owner's 0700
 folder (see "What the ingest endpoints require"). Writes take JSON only, from the same origin, at most 256 KB (the board 1 MiB, an
 acknowledgement 4 KB; its DELETE has no body and keeps the origin rule). A board write
-can also be held to a token or a paired device (off until its file exists; see "The
+can also be held to a paired device on this port and to a token on the ingest's socket,
+which serves the board's read and write too (off until the token's file exists; see "The
 board's write token"). What
 reaches the page is an allowlist: `pageConfig()` for `config.json`, and the panels built
 field by field (the health strip's and To push's above).

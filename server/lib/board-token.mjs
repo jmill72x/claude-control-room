@@ -5,25 +5,36 @@
 // loopback, so any agent's `curl` could PUT the board. The token closes that: while its
 // file exists, a board write is taken only
 //
-//   - with the file's token in the `X-Board-Token` header (the lead's write tool reads
-//     the file; the sandbox and the agent fence keep every agent's hands off it), or
-//   - from the page on a paired device: the chat's own rule (a paired device's cookie,
-//     with the owner's tailnet login when one is set), which the owner's taps on the
-//     Board tab already carry. A request that names a token is judged on the token
-//     alone; a cookie never rescues a wrong one.
+//   - on the board's socket (the ingest's Unix socket, lib/ingest-socket.mjs; routes.mjs,
+//     createIngestHandler), with the file's token in the `X-Board-Token` header: the
+//     lead's write tool reads the file, and the sandbox and the agent fence keep every
+//     agent's hands off the file and the socket both. The socket takes the token and
+//     nothing else: a device's cookie is never looked at there (`checkSocket`); or
+//   - on the TCP port, from the page on a paired device: the chat's own rule (a paired
+//     device's cookie, with the owner's tailnet login when one is set), which the owner's
+//     taps on the Board tab already carry (`check`).
 //
-// Dormant by default. With no file, every write is taken exactly as before, and the
-// file is looked for on each write (a board write is rare), so making it switches the
-// token on and removing it switches it off again, with no restart.
+// The TCP port takes no token at all (board ed679e56, 2026-12-22). While the file is
+// there, usable or not, a request on that port that carries the header is refused and
+// the header's value is never compared, so the port a sandboxed command can reach answers
+// nothing about a guess, and a token sent there by mistake is refused loudly. Which of
+// the two rules judges a request is fixed by the handler that ran (routes.mjs: the TCP
+// handler calls `check`, the socket's calls `checkSocket`), never by anything the request
+// says.
+//
+// Dormant by default. With no file, every write is taken exactly as before on both, and
+// the file is looked for on each write (a board write is rare), so making it switches
+// the token on and removing it switches it off again, with no restart.
 //
 // A file that is there but can't be used (a link, a second name, another owner, readable
 // by others, empty, too short) never reads as "no file": it means the token was meant to
-// be on, so a write that names a token is refused (503) until the file is fixed or
-// removed.
+// be on, so every write on the socket is refused (503) until the file is fixed or
+// removed, and the TCP port stays as strict as with a usable one.
 //
-// The same check stands on the acknowledgement routes (routes.mjs; board 3ad5dadb): an
-// ack quiets a live alert's push, so it is no more any local program's to make than a
-// board write is.
+// The TCP rule also stands on the acknowledgement routes and the archive's bring-back
+// (routes.mjs; board 3ad5dadb): an ack quiets a live alert's push, so it is no more any
+// local program's to make than a board write is. Neither is served on the socket, so
+// with the token on both are a paired device's alone.
 //
 // The token never reaches a log line, an error, an event or an answer: this module keeps
 // only its SHA-256, in memory (the last one stays, so a replaced token can be told from
@@ -236,14 +247,27 @@ export function tokenMatches(header, digest) {
 
 const WHERE = 'README, "The board\'s write token"';
 // `kind` names the refusal for a count (lib/events.mjs, BOARD_REASONS): a fixed word.
+// `none` is the TCP port's answer to a write that is not a paired device's; `wrong` and
+// `broken` are the socket's.
 export const BOARD_REFUSALS = Object.freeze({
-  none: { kind: 'none', status: 403, reason: 'with no write token', error: `the board takes writes only with its write token or from a paired device (${WHERE})` },
+  none: { kind: 'none', status: 403, reason: 'with no write token', error: `while the board's write token is on, this port takes a board write only from a paired device; the write token itself is taken on the board's socket (${WHERE})` },
   wrong: { kind: 'wrong', status: 403, reason: 'with a wrong write token', error: `the write token is wrong (${WHERE})` },
   broken: { kind: 'broken', status: 503, reason: "while the write token file can't be used", error: "the board's write token file can't be used, so no token can be checked; the server log says why" }
 });
-// An ack or un-ack with neither the token nor a paired device: the same 403, in words
-// that name what was asked. A wrong token and a broken file answer as on the board.
-export const ACK_NO_TOKEN_ERROR = `an acknowledgement is taken only with the board's write token or from a paired device (${WHERE})`;
+// The two refusals that come of where a write arrived (board ed679e56). Each `kind` is
+// one of the three above, because that is the word the lead's event counts under
+// (lib/events.mjs, BOARD_REASONS); the log's reason and the answer say which it was.
+//   - on the socket, with the token on and no header: the socket takes the token only.
+//   - on the TCP port, with the header there: never taken, never compared. Counted for
+//     the event with the wrong tokens: a token where none is taken is either a guess or
+//     a writer sending its token to the wrong place, and both want the same look.
+export const BOARD_SOCKET_NO_TOKEN = Object.freeze({ kind: 'none', status: 403, reason: 'with no write token', error: `while the board's write token is on, the board's socket takes a write only with the write token (${WHERE})` });
+export const BOARD_TOKEN_ON_TCP = Object.freeze({ kind: 'wrong', status: 403, reason: 'that carried a write token on the TCP port, where none is taken (it was not compared)', error: `this port takes no write token, and the one sent was not compared: the write token is taken on the board's socket only (${WHERE})` });
+// Whether a request carries the token's header at all, whatever it holds.
+export const carriesBoardToken = req => req?.headers?.[BOARD_TOKEN_HEADER] !== undefined;
+// An ack or un-ack that is not a paired device's: the same 403, in words that name what
+// was asked. (The acks are not served on the socket, so no token ever makes one.)
+export const ACK_NO_TOKEN_ERROR = `while the board's write token is on, an acknowledgement is taken only from a paired device (${WHERE})`;
 
 // What a refused write looked like, for its log line: fixed words that say which
 // headers it carried, never what they held. Any caller can send any header, so this
@@ -263,6 +287,19 @@ export const BOARD_REFUSAL_WORDS = Object.freeze({
   count: (path, reason, count, total) => `board: refused ${count} more ${count === 1 ? 'write' : 'writes'} to ${path} ${reason} since the last such line (${total} since the start)`,
   other: (count, total, first, maxKeys) => `board: refused ${writes(count)} on other routes and reasons ${first ? 'past the first' : 'since the last such line'} (${total} since the start; the log names ${maxKeys} routes and reasons at most)`
 });
+// The same for a refusal that need not be a write, so the lines say "request": one the
+// TCP port refused for the token's header alone, before any route (routes.mjs,
+// createTokenOnTcpGuard; `path` there is one of a few fixed names, never the request's own
+// path), and a read or write the socket refused for a proxy's header (createSocketBoard).
+const requests = n => `${n} ${n === 1 ? 'request' : 'requests'}`;
+export const boardRequestRefusalFirstLine = (path, reason) => `board: refused a request to ${path} ${reason}`;
+export const BOARD_REQUEST_REFUSAL_WORDS = Object.freeze({
+  count: (path, reason, count, total) => `board: refused ${count} more ${count === 1 ? 'request' : 'requests'} to ${path} ${reason} since the last such line (${total} since the start)`,
+  other: (count, total, first, maxKeys) => `board: refused ${requests(count)} on other routes and reasons ${first ? 'past the first' : 'since the last such line'} (${total} since the start; the log names ${maxKeys} routes and reasons at most)`
+});
+// What a refused write on the socket looked like, for its log line: it came by the
+// socket, which only the handler that ran can say (routes.mjs).
+export const BOARD_SOCKET_CALLER = "on the board's socket";
 
 // The board's modes, as log lines. `shown` is the file's path as a person writes it.
 export function boardTokenLine(read, shown, { first = false } = {}) {
@@ -305,8 +342,9 @@ const sameDigest = (a, b) => isDigest(a) && isDigest(b) && timingSafeEqual(a, b)
 
 // `pairedDevice(req)` says whether the request is the page's on a paired device
 // (server.mjs passes the chat's read rule); without one, only the token writes.
-// `check(req)` resolves to { ok: true, by: 'open' | 'token' | 'device' } or
-// { ok: false, kind, status, reason, error }; it never throws. Each change of mode is one
+// `check(req)` (the TCP port's) resolves to { ok: true, by: 'open' | 'device' } and
+// `checkSocket(req)` (the socket's) to { ok: true, by: 'open' | 'token' }, or either to
+// { ok: false, kind, status, reason, error }; neither ever throws. Each change of mode is one
 // log line, the first read's included (`status()` at the start makes that read).
 // `onChange(what)` hears one of BOARD_TOKEN_CHANGES and nothing else (server.mjs makes a
 // Control Room event of it); it is not waited for, and what it throws is dropped. The
@@ -502,12 +540,23 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
   const paired = req => {
     try { return pairedDevice(req) === true; } catch { return false; }
   };
+  // The TCP port's rule. With a file there (usable or not) a request that carries the
+  // token's header is refused before anything else, its value never read: this port
+  // compares no token. Then a paired device's write is taken and any other is not.
   async function check(req) {
     const token = await state();
     if (token.state === 'off') return { ok: true, by: 'open' };
-    const header = req?.headers?.[BOARD_TOKEN_HEADER];
-    if (header === undefined) return paired(req) ? { ok: true, by: 'device' } : { ok: false, ...BOARD_REFUSALS.none };
+    if (carriesBoardToken(req)) return { ok: false, ...BOARD_TOKEN_ON_TCP };
+    return paired(req) ? { ok: true, by: 'device' } : { ok: false, ...BOARD_REFUSALS.none };
+  }
+  // The socket's rule: the token and nothing else. The device check is never asked, so a
+  // cookie counts for nothing here; a file that can't be used refuses every write.
+  async function checkSocket(req) {
+    const token = await state();
+    if (token.state === 'off') return { ok: true, by: 'open' };
     if (token.state === 'broken') return { ok: false, ...BOARD_REFUSALS.broken };
+    const header = req?.headers?.[BOARD_TOKEN_HEADER];
+    if (header === undefined) return { ok: false, ...BOARD_SOCKET_NO_TOKEN };
     return tokenMatches(header, token.digest) ? { ok: true, by: 'token' } : { ok: false, ...BOARD_REFUSALS.wrong };
   }
   // The mode now ('off', 'on' or 'broken'), logging it when it changed.
@@ -519,5 +568,5 @@ export function createBoardAuth({ path = defaultBoardTokenPath(), pairedDevice =
     if (now.state === 'on' || now.state === 'off') return { state: now.state };
     return { state: 'broken', why: String(now.why) };
   };
-  return { check, status, view, keepOff, dropOff, path, shown };
+  return { check, checkSocket, status, view, keepOff, dropOff, path, shown };
 }

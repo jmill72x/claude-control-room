@@ -14,7 +14,10 @@ import { createLineCap } from './lib/line-cap.mjs';
 import { checkProjectAlert, PROJECT_ALERT_ROUTE, PROJECT_ALERT_BODY_MAX } from './lib/project-alerts.mjs';
 import { checkLocalAlert, checkLocalAlertClear, proxyHeaderOf, LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, LOCAL_ALERT_BODY_MAX } from './lib/local-alerts.mjs';
 import { createRefusalCounts } from './lib/refusal-counts.mjs';
-import { boardCaller, boardRefusalFirstLine, BOARD_REFUSAL_WORDS, ACK_NO_TOKEN_ERROR } from './lib/board-token.mjs';
+import {
+  boardCaller, boardRefusalFirstLine, BOARD_REFUSAL_WORDS, ACK_NO_TOKEN_ERROR,
+  carriesBoardToken, boardRequestRefusalFirstLine, BOARD_REQUEST_REFUSAL_WORDS, BOARD_SOCKET_CALLER
+} from './lib/board-token.mjs';
 
 // 256 KB is far more than any real feed and small enough that a hostile or
 // buggy client cannot buffer the process to death. Before this, a 20 MB body
@@ -286,6 +289,193 @@ const answerError = (res, path, err) => {
   return json(res, status, { error: String(err?.message ?? err) });
 };
 
+// ---- the board's write guard and its one route, for both ways in (board ed679e56) ----
+//
+// The board is read and written on two listeners: the TCP port (createHandler) and the
+// ingest's Unix socket (createIngestHandler). Both run the same route (createBoardRoute:
+// the origin and content-type rules, the size cap, If-Match and the ETag, the 409s) behind
+// a guard of their own (createBoardWriteGuard), and the only thing that differs is the
+// rule the guard asks: `check`, which each handler is made with and no request can pick.
+const BOARD_ROUTE = '/api/todos';
+const UNACK_ROUTE = '/api/acks/<key>';
+
+// A guard over one rule. `check(req)` is the rule (lib/board-token.mjs: `check` for the
+// TCP port, `checkSocket` for the socket), or null for a server with no check, where
+// every write is taken as before. `caller(req)` gives the fixed words a refused write's
+// log line says of where it came from, never a header's value.
+//
+// `guardBoardWrite(req, res, path, { error })` answers who the write is by (`token`,
+// `device` or `open`; null with no check), for the one rule that reads it: the bundle
+// marker's (todos.mjs, markerRefusal). A write the check took also says so on every
+// answer to it, in X-Board-Write-By (stampWriteBy, above; Ultron's 12-15 pre-review of
+// board 1313b257), so a writer that sent the token can tell a write taken by it from one
+// taken because the token is off. A refused write throws its HttpError: logged (the
+// first of a route and reason at once, later ones counted), handed to `onBoardRefusal`
+// by kind, and answered once its body has arrived. `refuse` is that refusal alone, for a
+// verdict reached another way (createTokenOnTcpGuard). `firstLine` and `words` are the
+// log's lines.
+function createBoardWriteGuard({ check, caller, onBoardRefusal = null, log = console.log, clock, setTimer, firstLine = boardRefusalFirstLine, words = BOARD_REFUSAL_WORDS }) {
+  const countBoardRefusal = createRefusalCounts({ log, ...(clock ? { clock } : {}), ...(setTimer ? { setTimer } : {}), words });
+  let refusalNoticeFailed = false;
+  const noteBoardRefusal = kind => {
+    if (!onBoardRefusal) return;
+    Promise.resolve().then(() => onBoardRefusal(kind)).then(() => { refusalNoticeFailed = false; }, err => {
+      if (!refusalNoticeFailed) log(`board: a refused write's event failed (${err?.code ?? err?.name ?? 'error'}); the refusals are still logged`);
+      refusalNoticeFailed = true;
+    });
+  };
+  // How many refused writes are waiting on their bodies now (REFUSED_DRAINS_MAX at most).
+  let draining = 0;
+  const refuse = async (req, path, verdict, error = null) => {
+    const reason = `${verdict.reason} (${caller(req)})`;
+    countBoardRefusal(path, reason, firstLine(path, reason));
+    noteBoardRefusal(verdict.kind);
+    // The answer waits until the body it refuses has arrived (dropBody, above), unless
+    // REFUSED_DRAINS_MAX refusals are waiting already: then it goes at once.
+    if (draining < REFUSED_DRAINS_MAX) {
+      draining += 1;
+      try { await dropBody(req, BOARD_MAX_BODY); } finally { draining -= 1; }
+    }
+    throw new HttpError(verdict.status, verdict.kind === 'none' && error ? error : verdict.error);
+  };
+  const guardBoardWrite = async (req, res, path, { error = null } = {}) => {
+    if (!check) return null;
+    const verdict = await check(req);
+    if (verdict.ok) {
+      const by = typeof verdict.by === 'string' ? verdict.by : null;
+      stampWriteBy(res, by);
+      return by;
+    }
+    return refuse(req, path, verdict, error);
+  };
+  return { guardBoardWrite, refuse };
+}
+
+// GET and PUT /api/todos. Answers and returns true when the request was one of them;
+// false for anything else, which the caller answers.
+function createBoardRoute({ todos, guardBoardWrite }) {
+  return async function boardRoute(req, res, path) {
+    if (path !== BOARD_ROUTE) return false;
+    if (req.method === 'GET') {
+      const { todos: list, revision } = await todos.readState();
+      json(res, 200, list, boardHeaders(revision));
+      return true;
+    }
+    if (req.method === 'PUT') {
+      const by = await guardBoardWrite(req, res, path);
+      guardWrite(req);
+      const ifMatch = parseIfMatch(req.headers?.['if-match']);
+      // A browser always sends Origin on a PUT; curl, Node's and Bun's
+      // fetch (Jarvis, the Claude Code mod) do not. So a browser write
+      // with no revision is a page built before revisions existed, the
+      // very stale tab that kept reverting Jarvis's edits: refuse it.
+      // Its old code re-reads the board on any failed save, so the tab
+      // shows the current board instead of saving its old one.
+      if (ifMatch === null && req.headers?.origin) {
+        throw new HttpError(428, 'this page is out of date: reload it before editing the board');
+      }
+      const body = await readBody(req, BOARD_MAX_BODY);
+      try {
+        const saved = await todos.save(body, { ifMatch: Array.isArray(ifMatch) ? ifMatch : null, by });
+        json(res, 200, saved.todos, boardHeaders(saved.revision));
+        return true;
+      } catch (err) {
+        // A board that cannot be held (unknown lane, bad priority, a due
+        // date that is not YYYY-MM-DD) is the caller's mistake: say what
+        // is wrong, write nothing.
+        if (err instanceof InvalidBoardError) throw new HttpError(400, err.message);
+        // A copy read before an archive move, sent with no If-Match (one with a
+        // revision gets the 409 below first): it would bring archived items back
+        // as copies. Refused the same way, so every writer re-reads.
+        if (err instanceof ArchiveError && err.code === 'ARCHIVED') {
+          const { revision } = await todos.readState();
+          json(res, 409, { error: err.message, archived: err.ids, revision }, boardHeaders(revision));
+          return true;
+        }
+        if (err?.code === 'BOARD_LOCKED') throw boardLocked(err);
+        if (!(err instanceof StaleRevisionError)) throw err;
+        json(res, 409, { error: 'the board changed since this copy was read', revision: err.current },
+          boardHeaders(err.current));
+        return true;
+      }
+    }
+    return false;
+  };
+}
+
+// The board on the ingest's socket: its read and its write, and nothing else of the
+// board (the acks and the archive's bring-back stay the page's, on the TCP port). Only
+// createIngestHandler makes one, so "this write came by the socket" is a fact of which
+// handler ran: the rule asked is the socket's (`boardAuth.checkSocket`: the token and
+// nothing else while it is on; every write refused, 503, while its file can't be used;
+// open with no file), and no header, path or body field has a say in that. The route
+// behind it is the TCP port's own, so the checks, the 1 MiB cap, If-Match, the ETag and
+// X-Board-Write-By are the same.
+//
+// A request for the board that carries a proxy's header never came from a program on
+// this machine talking to the socket itself: refused unread, whatever its method, before
+// the token is looked at; the line names the header, never its value.
+//
+// Null without both a store and a check (an ingest handler made for the ingest alone, as
+// in most tests): the socket then has no board route at all, never an unchecked one.
+const SOCKET_PROXIED_ERROR = "the board's socket never takes a request that came through a proxy";
+function createSocketBoard({ todos = null, boardAuth = null, onBoardRefusal = null, log = console.log, clock, setTimer }) {
+  if (!todos || !boardAuth) return null;
+  const { guardBoardWrite } = createBoardWriteGuard({ check: req => boardAuth.checkSocket(req), caller: () => BOARD_SOCKET_CALLER, onBoardRefusal, log, clock, setTimer });
+  const boardRoute = createBoardRoute({ todos, guardBoardWrite });
+  const countProxied = createRefusalCounts({ log, ...(clock ? { clock } : {}), ...(setTimer ? { setTimer } : {}), words: BOARD_REQUEST_REFUSAL_WORDS });
+  return async function socketBoard(req, res, path) {
+    if (path !== BOARD_ROUTE) return false;
+    const proxied = proxyHeaderOf(req);
+    if (proxied !== null) {
+      const reason = `through a proxy (it carried ${proxied}; ${BOARD_SOCKET_CALLER})`;
+      countProxied(path, reason, boardRequestRefusalFirstLine(path, reason));
+      const refused = new HttpError(403, SOCKET_PROXIED_ERROR);
+      refused.close = true;
+      throw refused;
+    }
+    return boardRoute(req, res, path);
+  };
+}
+
+// The TCP port takes no write token (board ed679e56). While the token's file is there,
+// usable or not, any request on that port that carries the token's header is refused
+// before any route, whatever it asked for, and the header's value is never read: the
+// port a sandboxed command can reach then answers nothing about a guess, and a writer
+// that sent its token to the wrong place hears so at once. The refusal is logged,
+// counted and handed to `onBoardRefusal` as any refused write is. With no file nothing
+// is refused, as before; and a request with no such header costs nothing here (the file
+// is not looked at).
+//
+// server.mjs calls it first, ahead of every route on the port (the chat's, the Feed's,
+// the pages'). Resolves true when it answered the refusal. `path` in its lines is one of
+// the four write routes' fixed names or "another route", never the request's own path.
+const TOKEN_ROUTE_NAMES = new Set([BOARD_ROUTE, '/api/acks', '/api/todos/archive/restore']);
+const OTHER_ROUTE = 'another route';
+const tokenRouteName = req => {
+  let path = '';
+  try { path = new URL(req.url, 'http://localhost').pathname; } catch { path = ''; }
+  if (TOKEN_ROUTE_NAMES.has(path)) return path;
+  return /^\/api\/acks\/.+$/.test(path) ? UNACK_ROUTE : OTHER_ROUTE;
+};
+export function createTokenOnTcpGuard({ boardAuth = null, onBoardRefusal = null, log = console.log, clock, setTimer } = {}) {
+  const { refuse } = createBoardWriteGuard({ check: null, caller: boardCaller, onBoardRefusal, log, clock, setTimer, firstLine: boardRequestRefusalFirstLine, words: BOARD_REQUEST_REFUSAL_WORDS });
+  return async function tokenOnTcp(req, res) {
+    if (!boardAuth || !carriesBoardToken(req)) return false;
+    const route = tokenRouteName(req);
+    try {
+      // The TCP port's own rule: with the header there it answers "open" (no file) or the
+      // refusal, and never asks the device check.
+      const verdict = await boardAuth.check(req);
+      if (verdict.ok) return false;
+      await refuse(req, route, verdict);
+    } catch (err) {
+      answerError(res, route, err);
+    }
+    return true;
+  };
+}
+
 // The ingest routes themselves, shared by the socket and the TCP route's transition.
 // Answers and returns true for a POST to an ingest route; false for anything else.
 // `onBlock` hears a classifier block from the needs-you ingest (lib/approvals.mjs), and
@@ -430,14 +620,18 @@ function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log,
 }
 
 // The ingest socket's handler (lib/ingest-socket.mjs listens with it): the ingest
-// routes and nothing else. No loopback guard: only a process running as the owner can
-// open the socket, which is the whole check.
+// routes, and the board's read and write when `todos` and `boardAuth` are given
+// (createSocketBoard, above; board ed679e56), and nothing else. No loopback guard: only a
+// process running as the owner can open the socket, which is the whole check for the
+// ingest; the board's write has the token's check on top while the token is on.
 export function createIngestHandler(deps) {
   const ingest = createIngestRoutes(deps);
+  const socketBoard = createSocketBoard(deps);
   return async function ingestHandler(req, res) {
     const path = new URL(req.url, 'http://unix').pathname;
     try {
       if (await ingest(req, res, path)) return;
+      if (socketBoard && await socketBoard(req, res, path)) return;
       return json(res, 404, { error: 'not found' });
     } catch (err) {
       return answerError(res, path, err);
@@ -456,11 +650,12 @@ export function createIngestHandler(deps) {
 // `approvalWaits(now)` is server.mjs's pageApprovalWaits (lib/approval-wait.mjs,
 // pageWaits): `approvalWaits` in /api/dashboard, for the Now tab.
 // `boardAuth` is lib/board-token.mjs's check for the board's write routes (the PUT and
-// the archive's bring-back) and the acks' (POST and DELETE): its `check(req)` says
-// whether a write is taken. Without one (tests, a scratch server) every write is taken
-// as before.
+// the archive's bring-back) and the acks' (POST and DELETE): its `check(req)`, the TCP
+// port's rule, says whether a write is taken. Without one (tests, a scratch server)
+// every write is taken as before.
 // `onBoardRefusal(kind)` hears each write that check refused, with the refusal's kind
-// ('none', 'wrong' or 'broken') and nothing of the request (server.mjs makes a
+// ('none' for a write that is not a paired device's, 'wrong' for one that carried a
+// token, which this port never takes) and nothing of the request (server.mjs makes a
 // rate-limited Control Room event of them); it is not awaited, and a failure is logged
 // once until it works again.
 // `discordSwitch()` is the Discord switch's watch's view (lib/discord-switch-watch.mjs):
@@ -568,47 +763,18 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
   // answer, never a broken pipe.
   //
   // The acks' two write routes stand behind the same check (board 3ad5dadb, Ultron's M2):
-  // an ack quiets a live alert's push, so with the token on it takes the token or a paired
-  // device too, and with no file it is taken as before. `path` is the route as the log
+  // an ack quiets a live alert's push, so with the token on it takes a paired device
+  // only, and with no file it is taken as before. `path` is the route as the log
   // names it, fixed words (an un-ack's is `/api/acks/<key>`, never the key); `error`
-  // replaces the board's words for a write with neither token nor device.
+  // replaces the board's words for a write that is not a paired device's.
   // Each refusal is also handed to `onBoardRefusal` (board e5e837ed, L2), kind only.
-  const countBoardRefusal = createRefusalCounts({ log, clock, ...(setTimer ? { setTimer } : {}), words: BOARD_REFUSAL_WORDS });
-  let refusalNoticeFailed = false;
-  const noteBoardRefusal = kind => {
-    if (!onBoardRefusal) return;
-    Promise.resolve().then(() => onBoardRefusal(kind)).then(() => { refusalNoticeFailed = false; }, err => {
-      if (!refusalNoticeFailed) log(`board: a refused write's event failed (${err?.code ?? err?.name ?? 'error'}); the refusals are still logged`);
-      refusalNoticeFailed = true;
-    });
-  };
-  // How many refused writes are waiting on their bodies now (REFUSED_DRAINS_MAX at most).
-  let draining = 0;
-  // Answers who the write is by (`token`, `device` or `open`; null with no check), for
-  // the one rule that reads it: the bundle marker's (todos.mjs, markerRefusal). A write
-  // the check took also says so on every answer to it, in X-Board-Write-By (stampWriteBy,
-  // above; Ultron's 12-15 pre-review of board 1313b257), so a writer that sent the token
-  // can tell a write taken by it from one taken because the token is off.
-  const guardBoardWrite = async (req, res, path, { error = null } = {}) => {
-    if (!boardAuth) return null;
-    const verdict = await boardAuth.check(req);
-    if (verdict.ok) {
-      const by = typeof verdict.by === 'string' ? verdict.by : null;
-      stampWriteBy(res, by);
-      return by;
-    }
-    const reason = `${verdict.reason} (${boardCaller(req)})`;
-    countBoardRefusal(path, reason, boardRefusalFirstLine(path, reason));
-    noteBoardRefusal(verdict.kind);
-    // The answer waits until the body it refuses has arrived (dropBody, above), unless
-    // REFUSED_DRAINS_MAX refusals are waiting already: then it goes at once.
-    if (draining < REFUSED_DRAINS_MAX) {
-      draining += 1;
-      try { await dropBody(req, BOARD_MAX_BODY); } finally { draining -= 1; }
-    }
-    throw new HttpError(verdict.status, verdict.kind === 'none' && error ? error : verdict.error);
-  };
-  const UNACK_ROUTE = '/api/acks/<key>';
+  //
+  // This is the TCP port's handler, so its writes are judged by the TCP port's rule
+  // (`boardAuth.check`: a paired device, never a token; lib/board-token.mjs) and by no
+  // other. Which rule runs is fixed here, by the handler, and nothing a request sends
+  // can change it; the socket's handler (createIngestHandler) fixes its own.
+  const { guardBoardWrite } = createBoardWriteGuard({ check: boardAuth ? req => boardAuth.check(req) : null, caller: boardCaller, onBoardRefusal, log, clock, setTimer });
+  const boardRoute = createBoardRoute({ todos, guardBoardWrite });
 
   // A plain limit on acks (POST /api/acks), Ultron's 11-12 medium: at most
   // ACK_WRITES_PER_MINUTE in any minute, then a 429 with Retry-After and words the page
@@ -768,47 +934,9 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
         return json(res, 200, list);
       }
 
-      if (path === '/api/todos') {
-        if (req.method === 'GET') {
-          const { todos: list, revision } = await todos.readState();
-          return json(res, 200, list, boardHeaders(revision));
-        }
-        if (req.method === 'PUT') {
-          const by = await guardBoardWrite(req, res, path);
-          guardWrite(req);
-          const ifMatch = parseIfMatch(req.headers?.['if-match']);
-          // A browser always sends Origin on a PUT; curl, Node's and Bun's
-          // fetch (Jarvis, the Claude Code mod) do not. So a browser write
-          // with no revision is a page built before revisions existed, the
-          // very stale tab that kept reverting Jarvis's edits: refuse it.
-          // Its old code re-reads the board on any failed save, so the tab
-          // shows the current board instead of saving its old one.
-          if (ifMatch === null && req.headers?.origin) {
-            throw new HttpError(428, 'this page is out of date: reload it before editing the board');
-          }
-          const body = await readBody(req, BOARD_MAX_BODY);
-          try {
-            const saved = await todos.save(body, { ifMatch: Array.isArray(ifMatch) ? ifMatch : null, by });
-            return json(res, 200, saved.todos, boardHeaders(saved.revision));
-          } catch (err) {
-            // A board that cannot be held (unknown lane, bad priority, a due
-            // date that is not YYYY-MM-DD) is the caller's mistake: say what
-            // is wrong, write nothing.
-            if (err instanceof InvalidBoardError) throw new HttpError(400, err.message);
-            // A copy read before an archive move, sent with no If-Match (one with a
-            // revision gets the 409 below first): it would bring archived items back
-            // as copies. Refused the same way, so every writer re-reads.
-            if (err instanceof ArchiveError && err.code === 'ARCHIVED') {
-              const { revision } = await todos.readState();
-              return json(res, 409, { error: err.message, archived: err.ids, revision }, boardHeaders(revision));
-            }
-            if (err?.code === 'BOARD_LOCKED') throw boardLocked(err);
-            if (!(err instanceof StaleRevisionError)) throw err;
-            return json(res, 409, { error: 'the board changed since this copy was read', revision: err.current },
-              boardHeaders(err.current));
-          }
-        }
-      }
+      // The board's read and write (createBoardRoute, above): the same route the socket
+      // serves, behind this handler's own guard.
+      if (await boardRoute(req, res, path)) return;
 
       // The done-lane archive (board 17924110; todos.mjs). Reading it is open like the
       // board; bringing an item back is a write with the board's guards (the write

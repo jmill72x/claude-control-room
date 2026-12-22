@@ -98,7 +98,7 @@ const BOARD_TOKEN_CHIP = {
 };
 const BOARD_TOKEN_SAYS = {
   off: 'no token file: any program on the server can write the board and acknowledge an alert',
-  on: 'a board write or an acknowledgement needs the token, or the page on a paired device',
+  on: 'a board write needs the token, on the board\'s socket, or the page on a paired device; an acknowledgement needs the page on a paired device',
   unknown: "the server couldn't read the mode"
 };
 // Null from a server that sends no mode (one older than the chip), or a mode this
