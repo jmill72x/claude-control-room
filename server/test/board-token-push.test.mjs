@@ -743,8 +743,8 @@ test('low 1: a later removal that joins a spell marked `again` takes the mark of
 });
 
 test('low 2: each done half keeps how it ended on the marker: sent, nothing to try, or given up', async () => {
-  assert.deepEqual(BOARD_PUSH_ENDS, ['sent', 'none', 'gave-up', 'cut-off', 'maybe']);
-  assert.deepEqual(BOARD_PUSH_HALF_ENDS, { ntfy: ['sent', 'none', 'gave-up', 'cut-off'], devices: ['sent', 'none', 'gave-up', 'cut-off'], feed: ['sent', 'maybe', 'none', 'gave-up', 'cut-off'] });
+  assert.deepEqual(BOARD_PUSH_ENDS, ['sent', 'none', 'gave-up', 'cut-off', 'maybe', 'kept']);
+  assert.deepEqual(BOARD_PUSH_HALF_ENDS, { ntfy: ['sent', 'none', 'gave-up', 'cut-off'], devices: ['sent', 'none', 'gave-up', 'cut-off'], feed: ['sent', 'maybe', 'kept', 'none', 'gave-up', 'cut-off'] });
   // Each record the marker is handed: saved while owed, and the last one with its removal (T1).
   const rec = async (opts, devices) => {
     const saved = [];
@@ -763,6 +763,11 @@ test('low 2: each done half keeps how it ended on the marker: sent, nothing to t
   // #pepper's poster failed after the request was out: 'maybe', never 'sent' (T2).
   s = await rec({ feed: () => ({ sent: false, maybe: true }) });
   assert.deepEqual(s.at(-1).feed, { done: true, tries: 1, end: 'maybe' });
+  // The poster kept it in the feed, Discord being switched off: 'kept', never 'sent' (30c7d80c).
+  s = await rec({ feed: () => ({ sent: false, skipped: true, kept: true }) });
+  assert.deepEqual(s.at(-1).feed, { done: true, tries: 1, end: 'kept' });
+  // Only a plain true: anything else is a failed try.
+  for (const kept of ['yes', 1, undefined]) assert.deepEqual((await rec({ feed: () => ({ sent: false, skipped: true, kept }) })).at(-1).feed.end, 'gave-up', String(kept));
   // Both at once: a sure send wins.
   s = await rec({ feed: () => ({ sent: true, maybe: true }) });
   assert.equal(s.at(-1).feed.end, 'sent');
@@ -786,6 +791,31 @@ test('low 2: each done half keeps how it ended on the marker: sent, nothing to t
   await o.p.pass();
   assert.equal(o.p.owed(), true);
   assert.deepEqual(owed.at(-1), { ntfy: { done: false, tries: 1 }, devices: { done: true, tries: 1, end: 'none' }, feed: { done: true, tries: BOARD_OFF_TRIES, end: 'gave-up' } });
+});
+
+test('30c7d80c: a #pepper post kept in the feed is one try, one Feed post, and stays done across a restart; the phone\'s halves go on', async () => {
+  const saved = [];
+  const kept = () => ({ sent: false, skipped: true, kept: true });
+  const h = harness({ ntfy: () => ({ sent: false }), feed: kept, devices: () => ({ tried: 1, reached: 0 }), save: async r => { saved.push(JSON.parse(JSON.stringify(r))); } });
+  await h.p.ready(h.devicesFn);
+  await h.p.note('token-off');
+  for (let i = 0; i < 2; i++) { await h.p.pass(); h.clock.t += BOARD_OFF_RETRY_MS; }
+  assert.deepEqual(h.counts(), [2, 2, 1], 'the feed once, ntfy and the devices again');
+  assert.equal(h.p.owed(), true, 'a kept post never ends the push: the phone has not been told');
+  // The restart: the marker's record is taken, and the feed is not posted to again.
+  const next = harness({ feed: kept });
+  assert.equal(next.p.resume(saved.at(-1)), true);
+  await next.p.ready(next.devicesFn);
+  await next.p.pass();
+  assert.deepEqual(next.counts(), [1, 1, 0]);
+  assert.equal(next.p.owed(), false);
+  assert.ok(next.logs.some(l => l.includes('#pepper kept in the Feed (Discord is switched off) before a restart')), next.logs.join('\n'));
+  // Over, with its end kept, and spent: each says it in its own words.
+  assert.match(boardOffSpentLine({ ntfy: { done: true, tries: 1, end: 'sent' }, devices: { done: true, tries: 1, end: 'none' }, feed: { done: true, tries: 1, end: 'kept' } }), /; #pepper kept in the Feed \(Discord is switched off\)$/);
+  // #pepper's alone.
+  const done = end => ({ done: true, tries: 1, end });
+  assert.equal(carriedHalves({ ntfy: done('kept'), devices: done('sent'), feed: done('sent') }), null);
+  assert.equal(carriedHalves({ ntfy: done('sent'), devices: done('kept'), feed: done('sent') }), null);
 });
 
 test('low 2: carriedHalves takes an `end` only on a done half, and only one of its half\'s own ends (T2: `maybe` is #pepper\'s alone)', () => {

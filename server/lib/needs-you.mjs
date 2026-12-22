@@ -321,7 +321,8 @@ export function confirmWaits(list, asks, threads, now) {
 }
 
 // The key names the session without saying which: a short hash of its id.
-export const waitKey = sessionId => `needs-you:${createHash('sha256').update(String(sessionId)).digest('hex').slice(0, 12)}`;
+export const WAIT_KEY_PREFIX = 'needs-you:';
+export const waitKey = sessionId => `${WAIT_KEY_PREFIX}${createHash('sha256').update(String(sessionId)).digest('hex').slice(0, 12)}`;
 
 // What the page gets: [{ who, kind, since, key }], oldest first. `whoFor` turns a
 // session id into a roster name, or null when the session is nobody's on the roster.
@@ -552,7 +553,8 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
       return {
         sessionId: w.sessionId,
         asks: (Array.isArray(mine) ? mine : []).filter(a => isObject(a)).map(a => ({ agent: typeof a.agent === 'string' ? a.agent : null, tool: typeof a.tool === 'string' ? a.tool : null })),
-        hint: typeof w.hint === 'string' ? w.hint : null
+        hint: typeof w.hint === 'string' ? w.hint : null,
+        since: w.since
       };
     },
     // The threads that asked for `tool` (PermissionRequest, by its own name) from `from` to

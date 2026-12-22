@@ -267,6 +267,14 @@ const POSTER_EXIT_WORDS = Object.freeze({ 2: 'refused: secret-shaped text, or no
 // reads off, so nothing here reads the real switch file or the real devices.
 // (Taken as given: sendAlert itself reads a leg that is no function as none, and a switch
 // that throws, or answers anything but true, as off.)
+//
+// `covered` (board 30c7d80c) says the device copy would be a second ping: the devices already
+// have this from a push of its own (a limit warning, an approval), or it is no news (the
+// approvals notice at a start that changed nothing). `true`, or a function asked only when
+// the leg would run, given `{ discord }` (the Discord half's answer). Then the leg is left
+// out and the alert counts as sent, or the notifier would try it again every five minutes.
+// Only a plain `true` is covered: anything else, or a throw, sends the ping. It changes
+// nothing while Discord is on, and ntfy and Discord get the alert either way.
 let deviceLeg = null;
 let discordSwitchedOff = () => false;
 export function setAlertDeviceLeg({ devices = null, switchedOff = () => false } = {}) {
@@ -274,19 +282,22 @@ export function setAlertDeviceLeg({ devices = null, switchedOff = () => false } 
   discordSwitchedOff = switchedOff;
 }
 const NO_LEG = Object.freeze({ delivered: false, push: 'off', tried: 0, reached: 0 });
-export async function sendAlert({ topic, title, message, ntfyTitle = null, priority = 'default', feed = 'pepper', ntfy = publish, discord = publishDiscord, logError = console.error, logKey = null, notSent = NOT_SENT, devices = deviceLeg, switchedOff = discordSwitchedOff }) {
+export async function sendAlert({ topic, title, message, ntfyTitle = null, priority = 'default', feed = 'pepper', ntfy = publish, discord = publishDiscord, logError = console.error, logKey = null, notSent = NOT_SENT, devices = deviceLeg, switchedOff = discordSwitchedOff, covered = null, log = console.log }) {
   const viaNtfy = await ntfy({ topic, ntfyTitle, priority });
   const viaDiscord = await sendFeedAlert({ title, message, feed, discord, logError, logKey, notSent });
   let off = viaDiscord?.skipped === true;
   if (!off) { try { off = switchedOff() === true; } catch { off = false; } }
   let viaDevices = null;
-  if (off) {
+  let isCovered = false;
+  if (off) { try { isCovered = (typeof covered === 'function' ? covered({ discord: viaDiscord }) : covered) === true; } catch { isCovered = false; } }
+  if (isCovered) log(`push: an alert's device copy was left out (${ntfyTitle ?? 'no title'}): the devices have it already, or it is no news`);
+  if (off && !isCovered) {
     try { viaDevices = typeof devices === 'function' ? await devices({ ntfyTitle, priority }) : NO_LEG; } catch { viaDevices = { ...NO_LEG, push: 'failed' }; }
     if (viaDevices === null || typeof viaDevices !== 'object') viaDevices = NO_LEG;
   }
-  const sent = Boolean(viaNtfy.sent || viaDiscord.sent || viaDevices?.delivered === true);
+  const sent = Boolean(viaNtfy.sent || viaDiscord.sent || viaDevices?.delivered === true || isCovered);
   if (sent && logKey !== null) notSent.delete(logKey);
-  return { sent, ntfy: viaNtfy, discord: viaDiscord, ...(viaDevices ? { devices: viaDevices } : {}) };
+  return { sent, ntfy: viaNtfy, discord: viaDiscord, ...(viaDevices ? { devices: viaDevices } : {}), ...(isCovered ? { covered: true } : {}) };
 }
 
 // sendAlert for a caller that counts an alert as sent unless its send throws (the tunnel,
@@ -375,17 +386,21 @@ export async function sendFeedAlertOnce(opts) {
 //   for good. A pass tries every raised alert that was not sent, so a key not tried for an
 //   hour is one whose alert is gone; if it comes back, its line is said again.
 // `clock` and `tried` (key -> the last try) are for tests.
+//
+// Its device copy is left out (sendAlert's `covered`) when the entry says its own push
+// reached the devices (`entry.covered`, collectors/notifier.mjs: a limit warning), or when
+// `covered(entry)` does (lib/alert-covered.mjs: sessions waiting on cards already pushed).
 export const NOTIFIER_FORGET_MS = 60 * 60 * 1000;
 const NOTIFIER_NOT_SENT = new Set();
 const NOTIFIER_TRIED = new Map();
 const entryLogKey = keys => (Array.isArray(keys) && keys.length > 0 && keys.every(k => typeof k === 'string')
   ? `notifier:${[...keys].sort().join('\n')}` : null);
-export const entryAlert = ({ topic, send = sendAlert, logError = console.error, clock = () => Date.now(), notSent = NOTIFIER_NOT_SENT, tried = NOTIFIER_TRIED }) => async entry => {
+export const entryAlert = ({ topic, send = sendAlert, logError = console.error, clock = () => Date.now(), notSent = NOTIFIER_NOT_SENT, tried = NOTIFIER_TRIED, covered = () => false }) => async entry => {
   const now = clock();
   for (const [key, at] of tried) if (!(now - at < NOTIFIER_FORGET_MS)) { tried.delete(key); notSent.delete(key); }
   const logKey = entryLogKey(entry?.keys);
   if (logKey !== null) tried.set(logKey, now);
-  const result = await send({ topic, title: entry.title, message: entry.message, ntfyTitle: typeof entry.ntfyTitle === 'string' ? entry.ntfyTitle : null, feed: entry.feed, logError, logKey, notSent });
+  const result = await send({ topic, title: entry.title, message: entry.message, ntfyTitle: typeof entry.ntfyTitle === 'string' ? entry.ntfyTitle : null, feed: entry.feed, logError, logKey, notSent, covered: () => entry.covered === true || covered(entry) === true });
   if (!result?.sent && mayHaveGone(result, { feed: entry.feed, logError, logKey, notSent })) return { ...result, sent: true, maybe: true };
   return result;
 };

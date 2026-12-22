@@ -244,6 +244,11 @@ for (const theme of ['light', 'dark']) {
     check('soon card title', c(soon['--w-ink']), c(soon['--w-bg']));
     check('soon card chip', c(soon['--w-chip-fg']), c(soon['--w-chip-bg']), c(soon['--w-bg']));
     const plain = cardTokens(theme, '.o-wcard');
+    // A post draft's card: its chip, and its words on their own inset.
+    const post = cardTokens(theme, '.o-wcard-post');
+    check('the post chip', c(post['--w-chip-fg']), c(post['--w-chip-bg']), c(post['--w-bg']));
+    check('a post draft', c(post['--w-ink']), c(ruleVal(theme, '.o-wpost-text', 'background')));
+    check("a post draft's facts", c(post['--w-sub']), c(post['--w-bg']));
     check('a waiting card title', c(plain['--w-ink']), c(plain['--w-bg']));
     check('a waiting card sub', c(plain['--w-sub']), c(plain['--w-bg']));
     check('a waiting card chip', c(plain['--w-chip-fg']), c(plain['--w-chip-bg']), c(plain['--w-bg']));
@@ -288,14 +293,14 @@ const CASCADE = { light: TOP, dark: [...TOP, ...DARK] };
 
 // The variants the page draws: o-wtile-<tile id> (waitingView's tiles) and
 // o-wcard-<look> (waitingCards' and loopsCards' looks).
-const TILE_IDS = ['heals', 'due', 'decide', 'push', 'alerts'];
-const CARD_LOOKS = ['hot', 'soon', 'decide', 'push', 'alert'];
+const TILE_IDS = ['heals', 'posts', 'due', 'decide', 'push', 'alerts'];
+const CARD_LOOKS = ['hot', 'soon', 'decide', 'push', 'alert', 'post'];
 
 test("every Needs you tile and card variant's own properties win over the base rule, in both themes", () => {
   const read = f => readFileSync(new URL(`../src/lib/orbit/${f}`, import.meta.url), 'utf8');
   // The lists above are the page's own: each id and look is still in the code.
   for (const id of TILE_IDS) assert.match(read('waiting.js'), new RegExp(`id: '${id}'`), `tile ${id}`);
-  for (const look of CARD_LOOKS) assert.match(read('waiting.js') + read('loops.js'), new RegExp(`'${look}'`), `look ${look}`);
+  for (const look of CARD_LOOKS) assert.match(read('waiting.js') + read('loops.js') + read('review-queue.js'), new RegExp(`'${look}'`), `look ${look}`);
   const lost = [];
   let seen = 0;
   for (const [base, variants] of [['o-wtile', TILE_IDS], ['o-wcard', CARD_LOOKS]]) {
@@ -340,6 +345,14 @@ for (const theme of ['light', 'dark']) {
     check('the alert card sub', 4.5, c(card('--w-sub')), c(card('--w-bg')));
     check('the red border on the card', 3, c(card('--w-border')), c(card('--w-bg')));
     assert.deepEqual(fails, []);
+  });
+}
+
+for (const theme of ['light', 'dark']) {
+  test(`${theme}: the Posts tile's glyph clears its disc, and the disc its tile`, () => {
+    const tile = p => col(theme, cascade(CASCADE[theme], ['o-wtile', 'o-wtile-posts'], p).v);
+    assert.ok(ratio(tile('--t-icon-fg'), tile('--t-icon')) >= 3);
+    assert.ok(ratio(tile('--t-icon'), tile('--t-bg')) >= 3);
   });
 }
 

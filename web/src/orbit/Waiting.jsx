@@ -20,13 +20,16 @@ import { HomeCard } from './HomeCard.jsx';
 // while any wait. The chat's open approval card (`home`, useHomeCard.js) sits between the
 // tiles and the list, whichever tile is picked and whether or not the board has loaded,
 // so it is always in one place, with the Chat tab's Allow and Deny (HomeCard.jsx).
+// A sixth tile, Posts, holds the post drafts that wait on the review page (`posts`,
+// useReviewQueue.js), each read here in full as plain text and answered only there.
 
 const ICONS = {
   due: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
   decide: <><circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="8" r="2.5" /><path d="M6 8.5v7" /><path d="M18 10.5c0 4-6 3.5-11 5.5" /></>,
   push: <><path d="M12 19V5" /><path d="m5 12 7-7 7 7" /></>,
   alerts: <><path d="M12 3 2 20h20L12 3z" /><path d="M12 10v4" /><path d="M12 17.5v.5" /></>,
-  heals: <><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 4v5h-5" /></>
+  heals: <><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 4v5h-5" /></>,
+  posts: <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6" /><path d="M8 13h8M8 17h5" /></>
 };
 
 const domId = key => `o-wait-${String(key).replace(/[^A-Za-z0-9_-]/g, '_')}`;
@@ -84,6 +87,23 @@ function HealActions({ heal, onChanged }) {
   );
 }
 
+// A draft in its open card: the facts, then its words, exactly as the file has them (text,
+// so markup in them is only characters), then the way to the page that answers it.
+function PostBody({ post }) {
+  return (
+    <div className="o-wpost">
+      {post.facts && <p className="o-wpost-facts">{post.facts}</p>}
+      {post.text !== null && <div className="o-wpost-text" dir="auto">{post.text}</div>}
+      {post.href && (
+        <a className="o-btn o-btn-accent" href={post.href} target="_blank" rel="noopener noreferrer">
+          Open the review page
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 17 17 7" /><path d="M8 7h9v9" /></svg>
+        </a>
+      )}
+    </div>
+  );
+}
+
 // `services` and `leadName` pick out "<lead> is not running", whose card also offers
 // "Bring Jarvis Back" (lib/orbit/runbook.js).
 function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, leadName }) {
@@ -100,6 +120,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
           </span>
         </span>
         <span className="o-wcard-title">{card.title}</span>
+        {card.sub && <span className="o-wcard-sub">{card.sub}</span>}
       </button>
       {open && (
         <div className="o-wcard-body" id={bodyId}>
@@ -115,11 +136,12 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
               </div>
             )}
           </div>
+          {card.post && <PostBody post={card.post} />}
           {card.heal && <HealActions heal={card.heal} onChanged={onChanged} />}
           <div className="o-wcard-foot">
             <span className="o-wcard-who">
               <Avatar agent={card.owner} fallback={card.fallback} size={22} tone={tone} />
-              <b>{card.owner?.name ?? (card.group === 'alerts' || card.group === 'heals' ? 'JarvisOS' : 'No owner')}</b>
+              <b>{card.owner?.name ?? (card.group === 'alerts' || card.group === 'heals' || card.group === 'posts' ? 'JarvisOS' : 'No owner')}</b>
               <span>{card.meta}</span>
             </span>
             {card.alert && isLeadDownAlert(card.alert, services, leadName) && <RunbookLink className="o-btn o-btn-accent o-runbook-btn" />}
@@ -149,19 +171,19 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
   );
 }
 
-export function Waiting({ board, payload, roster, now, state, setState, onOpenItem, onChanged, home = null }) {
+export function Waiting({ board, payload, roster, now, state, setState, onOpenItem, onChanged, home = null, posts = null }) {
   // The open approval card, and the list without the wait it stands for.
   const card = homeCard(home?.state, now);
   const beside = besideCard(payload?.approvalWaits ?? null, card, now);
   const cards = waitingCards({
     items: board.todos, today: localToday(new Date(now)), roster, toPushEnv: payload?.toPush,
-    alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, approvalWaits: beside.waits, openCard: beside.count, stillOpen: stillOpen(home?.state), loops: payload?.loops, now
+    alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, approvalWaits: beside.waits, openCard: beside.count, stillOpen: stillOpen(home?.state), loops: payload?.loops, posts, now
   });
   const view = waitingView(cards, { filter: state.filter, all: state.all });
   const loading = !board.loaded;
   const pick = id => setState(s => ({ filter: s.filter === id ? null : id, open: null, all: false }));
   // What To push could not count, and why, shows when its tile is picked.
-  const notes = state.filter === 'push' ? cards.pushNotes : [];
+  const notes = [...(state.filter === 'push' ? cards.pushNotes : []), ...view.notes];
 
   return (
     <section aria-labelledby="o-wait" className="o-panel o-wait">

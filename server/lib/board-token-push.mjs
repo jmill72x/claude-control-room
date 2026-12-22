@@ -31,7 +31,9 @@
 //   with the chat or push off, nothing to try. One device that takes it is the phone
 //   reached.
 // - #pepper: the kind's words, titled like every alert. Not a way to the phone; it keeps
-//   the feed's record whole, as for every other alert.
+//   the feed's record whole, as for every other alert. A post the poster kept in the feed
+//   because Discord is switched off has done just that, so it ends the half (`kept`, board
+//   30c7d80c); tried again, each try would put one more copy in the Feed.
 // A pass tries every half that is due at the same time (L4): a hung ntfy post or a slow
 // #pepper poster never holds up the devices' half. Nothing in them comes from a request,
 // the file or the marker: the words are constants. No quiet hours, and no kill switch: the
@@ -67,11 +69,12 @@
 // the marker's removal by the pass that settles the spell as well; low 2): 'sent' (ntfy
 // or #pepper took it, or one device did), 'maybe' (#pepper only: its poster failed after
 // the request was out, so the post may have gone and is not sent again; Ultron's 12-17 T2),
+// 'kept' (#pepper only: the post is in the Feed, and Discord is switched off),
 // 'none' (nothing to try: no ntfy topic, the chat's push off or no device to push to),
 // 'gave-up' (every try failed) or 'cut-off' (its tries used up, the last one cut off by a
 // stop before its answer was kept, so whether it went is not known). A server from before
-// 'maybe' reads a marker that holds it as not one of its records, and pushes that removal
-// whole, as new (carriedHalves turns down an end it does not know). A marker
+// 'maybe' (or 'kept') reads a marker that holds it as not one of its records, and pushes that
+// removal whole, as new (carriedHalves turns down an end it does not know). A marker
 // written before `end` existed is still read; its done halves' ends are then not known,
 // and the lines say so. Not covered: a state folder that can't be written.
 // Then the marker can be neither rewritten nor removed, and each start finds it as it was
@@ -112,17 +115,17 @@ const HALVES = BOARD_PUSH_HALVES;
 // What each half's outcome says in the spell's log line.
 const SAID = Object.freeze({
   ntfy: { sent: 'ntfy sent', none: 'ntfy not set up', gaveUp: 'ntfy not sent' },
-  feed: { sent: '#pepper sent', maybe: '#pepper sent (answer not seen)', none: '#pepper not set up', gaveUp: '#pepper not sent' }
+  feed: { sent: '#pepper sent', maybe: '#pepper sent (answer not seen)', kept: '#pepper kept in the Feed (Discord is switched off)', none: '#pepper not set up', gaveUp: '#pepper not sent' }
 });
 // How a done half ended (above, and the marker's `end`), in a line's words. Every half
-// has the first four; 'maybe' is #pepper's alone (BOARD_PUSH_HALF_ENDS).
-export const BOARD_PUSH_ENDS = Object.freeze(['sent', 'none', 'gave-up', 'cut-off', 'maybe']);
+// has the first four; 'maybe' and 'kept' are #pepper's alone (BOARD_PUSH_HALF_ENDS).
+export const BOARD_PUSH_ENDS = Object.freeze(['sent', 'none', 'gave-up', 'cut-off', 'maybe', 'kept']);
 const LABEL = Object.freeze({ ntfy: 'ntfy', devices: 'devices', feed: '#pepper' });
 const CUT_OFF = name => `${LABEL[name]} last try cut off by a stop (whether it went is not known)`;
 const ENDED = Object.freeze({
   ntfy: Object.freeze({ sent: 'ntfy sent', none: 'ntfy not set up', 'gave-up': 'ntfy not sent (tries used up)', 'cut-off': CUT_OFF('ntfy') }),
   devices: Object.freeze({ sent: 'devices reached', none: 'no device to push to', 'gave-up': 'devices not reached (tries used up)', 'cut-off': CUT_OFF('devices') }),
-  feed: Object.freeze({ sent: '#pepper sent', maybe: SAID.feed.maybe, none: '#pepper not set up', 'gave-up': '#pepper not sent (tries used up)', 'cut-off': CUT_OFF('feed') })
+  feed: Object.freeze({ sent: '#pepper sent', maybe: SAID.feed.maybe, kept: SAID.feed.kept, none: '#pepper not set up', 'gave-up': '#pepper not sent (tries used up)', 'cut-off': CUT_OFF('feed') })
 });
 export const BOARD_PUSH_HALF_ENDS = Object.freeze(Object.fromEntries(Object.entries(ENDED).map(([name, ends]) => [name, Object.freeze(Object.keys(ends))])));
 // Whether `end` is one this half can have ended with (a string the half's own list holds).
@@ -167,7 +170,7 @@ export function carriedHalves(record, tries = BOARD_OFF_TRIES) {
 }
 
 // `ntfy(kind)` posts the ntfy half and resolves to publish's `{ sent, reason }`; `feed(kind)`
-// the #pepper half (sendFeedAlert's `{ sent, maybe }`). `ready(devices)` hands over the
+// the #pepper half (sendFeedAlert's `{ sent, maybe, kept }`). `ready(devices)` hands over the
 // devices' half: a function of the kind resolving to `{ tried, reached }`, or null when the
 // chat or its push is off. Any of them may throw: that is a failed try. `kind` is 'off' or
 // 'changed', the only thing a half is given. `save(record)` keeps a removal's halves on
@@ -217,6 +220,9 @@ export function createBoardOffPush({
       // The poster failed after its request was out: the post may have gone. Not tried
       // again (a retry could post it twice), and its own end, never 'sent' (T2).
       if (r?.maybe === true) return { done: true, end: 'maybe', said: SAID.feed.maybe };
+      // Switched off, so the poster kept it in the Feed: that is the record, and the half is
+      // over. Its own end, never 'sent': the phone is ntfy's and the devices' to reach.
+      if (r?.kept === true) return { done: true, end: 'kept', said: SAID.feed.kept };
       return { done: false, said: SAID.feed.gaveUp };
     }
     if (devices === null) return { done: true, end: 'none', said: devicesSaid(null) };

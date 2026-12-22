@@ -47,6 +47,11 @@ const deviceLeg = r => ({
 // (`devices: { tried, reached, missed }`, and `failed` when the call itself threw), so
 // runNotifier can try again the devices a warning missed. That later try is an entry
 // with `devicesOnly`: to the devices in `only` (all of them when null), and no alert.
+//
+// When that push reached the devices, the alert goes with `covered: true` (board 30c7d80c), so
+// with Discord switched off sendAlert does not ping them a second time about it. Only when it
+// reached one and missed none (a push that threw reached none): otherwise the alert's own
+// device copy goes too.
 export const entrySender = ({ alert, devices = null, log = console.error }) => async entry => {
   let leg = deviceLeg(null);
   if (entry?.devices && devices) {
@@ -59,7 +64,8 @@ export const entrySender = ({ alert, devices = null, log = console.error }) => a
   }
   if (entry?.devicesOnly) return { sent: leg.reached > 0, devices: leg };
   let result;
-  try { result = await alert(entry); } catch (err) { result = { sent: false, reason: err?.message ?? String(err) }; }
+  const covered = leg.reached > 0 && leg.missed.length === 0;
+  try { result = await alert(covered ? { ...entry, covered: true } : entry); } catch (err) { result = { sent: false, reason: err?.message ?? String(err) }; }
   return entry?.devices ? { ...result, sent: Boolean(result?.sent || leg.reached > 0), devices: leg } : result;
 };
 

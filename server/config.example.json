@@ -10,6 +10,7 @@
   "recover": { "enabled": false },
   "otel": { "enabled": false, "port": 8323 },
   "board": { "archiveDays": null },
+  "reviewQueue": { "dir": "/absolute/path/to/a/drafts/folder", "reviewUrl": "https://review.example.com", "owner": "writer" },
   "plan": {
     "price": "$0 / month",
     "renews": "2026-01-01",

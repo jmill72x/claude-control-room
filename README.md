@@ -428,7 +428,8 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   below), which reads who waits, on what and since when, with an "Answer in Discord" link;
   acknowledged alerts count in the tile's label ("Alerts 4 · 1 acked"), not as cards.
   The chat's open approval card sits between the tiles and the list, with Deny and Allow
-  ("The open approval card on the Overview", below).
+  ("The open approval card on the Overview", below). A fifth tile, Posts, shows while a post
+  draft waits on the review page ("Post drafts in Needs you", below).
 - **Today's schedule (the home merge):** Today's routines, then Next 24 hours, then (while
   no loop is open) one line for the loops, all in one card. Its summary line joins the
   routines' ("2 ran · 2 due") to the timeline's count ("5 in the next 24 h"). The loops'
@@ -2674,7 +2675,8 @@ send Deny or Allow once. Everything here is off until three switches agree:
   While off, `POST /v1/permission-request` and the verdict route both answer 403, which
   the channel reads as final, so the prompt stays in the terminal and Discord. Every start
   with approvals on is alerted, and so is any start whose mode differs from the last one
-  (kept in `data/chat/approvals-mode.json`).
+  (kept in `data/chat/approvals-mode.json`). With Discord switched off, one that repeats the
+  last start's word for word stays in the Feed ("One ping, not two", under The Discord switch).
 - **The kill file** `~/.local/state/jarvis-os/approvals-off`, checked on every request: while
   it exists the server is off, without a restart. Its creation and removal are alerted.
 - **The channel's own mode,** set by `jarvis-start` on claude's exec (Jarvis's repo):
@@ -3686,6 +3688,46 @@ one field, `cardSince` in `approvalWaits`.
 - Code: `web/src/lib/orbit/home-card.js` (the rules and the timing, no React),
   `web/src/orbit/useHomeCard.js`, `web/src/orbit/HomeCard.jsx`. Tests:
   `web/test/orbit-home-card.test.js`.
+
+### Post drafts in Needs you (board 73fbf9a2; built 2026-12-21, off until config names the folder)
+
+The post drafts that wait on the owner's review page show as cards in Needs you, to be read
+in full here and answered there. Another project on the machine writes them, one JSON file a
+draft; this server only reads its folder.
+
+- **The card.** Chip "Post", the draft's title, and its date when its id is one ("Dated Wed
+  12-23", "Dated today", "18 days past its date"), the oldest date first. Open, it has the
+  whole text, its length as the review page counts it, when it was written or last edited,
+  "has an image", "a dry run: approving it posts nothing", and one button, **Open the review
+  page**, in a new tab. A **Posts** tile shows while one waits, and they count in the total.
+- **No Approve here, on purpose.** The review page has its own sign-in, a nonce in its forms
+  and buttons that wait before they work; a second way to publish would be a way around all
+  three. There is no write route, and the page's one request is a GET.
+- **What is read** (`server/lib/review-queue.mjs`): `<dir>/pending/*.json`, by the Feed's file
+  rule (no links, no pipes, this user's own, nobody else can write it, 64 KB at most, 20
+  files), in a folder that passes the program check's folder rule. A file whose `id` isn't
+  its own name, or whose `state` isn't `pending`, is no draft.
+- **What is sent.** Each draft is built from eight fields: id, title, text, created, last
+  edited, dry run, the kind of media, and held. Never the nonce, the published post's id, the
+  drafter's notes, the text before an edit, a file's name or a path. `GET /api/review-queue`
+  (`server/lib/review-queue-routes.mjs`) has exactly the Feed's rule: a paired device's cookie
+  and the owner's tailnet login, uncached. Never in `/api/dashboard`.
+- **The text is data.** Another program wrote it, so it is drawn as plain text: markup in it is
+  only characters, and nothing in it becomes a link.
+- **Held.** While the review page holds a draft (a publish whose outcome isn't known), the
+  card says "The review page is holding this one. Open it before doing anything." A marker
+  that can't be looked at counts as one, as it does there.
+- **Nothing is hidden.** Files that couldn't be read, or are past the first 20, get a card of
+  their own that says how many and opens the review page. When the read itself fails (no
+  answer, or a folder that is missing or refused) the last drafts stay, with "Couldn't check
+  the drafts just now.", and "Nothing is waiting on you" is not said. A device that isn't
+  paired sees no drafts and no line.
+- **When it is read:** as the Overview opens, once a minute while it shows, and when you come
+  back to it, so one answered on the review page is gone when you return.
+- Code on the page: `web/src/lib/orbit/review-queue.js` (the rules, no React),
+  `web/src/orbit/useReviewQueue.js`, `reviewApi.js` and `PostBody` in `Waiting.jsx`. Tests:
+  `server/test/review-queue.test.mjs`, `review-queue-routes.test.mjs`,
+  `web/test/orbit-review-queue.test.js`.
 
 ### Shortcut keys: an iPhone Shortcut sends into the chat (Jarvis OS; live since 2026-11-12, off by default)
 
@@ -5803,9 +5845,11 @@ pass that settles the push writes its last record and removes the marker in one 
 the token's queue (`dropOff`; Ultron's 12-17 T1), so no look comes between the two.
 `end` says how a finished half ended: `sent`, `maybe` (`#pepper` only: its poster
 failed after the request was out), `none` (nothing to send to: no ntfy topic, the chat's
-push off or no device), `gave-up` (every try failed) or `cut-off` (its tries used up,
+push off or no device), `kept` (#pepper only, since board 30c7d80c: Discord is switched off and the post is in the
+Feed, so it is not posted again; the other two halves go on), `gave-up` (every try failed) or
+`cut-off` (its tries used up,
 the last one cut off by a stop before its answer was kept). A server from before `maybe`
-reads a marker holding it as not one of its records, and pushes that removal whole. A start that finds the marker with the file still gone goes on with
+(or `kept`) reads a marker holding it as not one of its records, and pushes that removal whole. A start that finds the marker with the file still gone goes on with
 the push instead of telling the removal again: a half that went is not sent again, and
 each keeps its tries (a half whose five are used reads `last try cut off by a stop`, and
 a half done before says how it ended, `ntfy sent before a restart`). A marker whose
@@ -6215,6 +6259,7 @@ and that must not reach every device on the tailnet.
 | `proactive` | object, optional | The proactive check (see "The proactive check"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. `"idle": { "enabled": true, "quietHours": true }` turns the idle wake-up on (off without it); `quietHours: false` lets it go from 22:00 to 07:00 too. The rules' numbers are constants, not config. |
 | `recover` | object, optional | Restart Jarvis from the page (see "Restart Jarvis from the page"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. Only with the chat on. What runs is fixed in code, never config. The file `~/.local/state/jarvis-os/recover-off` turns it off without a restart. |
 | `otel` | object, optional | Usage by agent from OpenTelemetry (see "Usage by agent from OpenTelemetry"): `{ "enabled": true }` opens the receiver on `127.0.0.1`; `port` (default `8323`, 1024 to 65535, not the dashboard's own) moves it. Absent is `unset`; `false` is off. A bad port, or `enabled` that isn't true or false, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `otel: listening on 127.0.0.1:<port> …` or `otel: off …`. |
+| `reviewQueue` | object, optional | Post drafts in Needs you (see "Post drafts in Needs you"): `{ "dir", "reviewUrl", "owner" }`. `dir` is the absolute path of the drafts folder, the one that holds `pending/` and `held/`; `reviewUrl` the review page's `https` address, with no user, password, query or fragment; `owner`, optional, the roster key whose avatar the cards show. Absent is off. A bad `dir` or `reviewUrl` is a `config:` line (which quotes neither) and off; a bad `owner` costs only the owner. Read at start, and the address reaches only a paired device. The start logs `review queue: on …` or `review queue: off`. |
 | `repush` | object, optional | Re-sends of pushes nobody opened (see "Re-sends of pushes nobody opened"): `{ "enabled": true }` turns them on, only with push on; absent or `false` is off. `kinds` (optional) is a list of `approval`, `chat`, `alert`, all three when left out. `enabled` that isn't true or false, or a bad `kinds`, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `repush: on for …`. |
 | `approvalReminders` | object, optional | What quiet hours do to an approval card's reminder (see "Approval cards left waiting", "At night"): `{ "night": "hold" }` (the default, also when absent) holds it to 07:00, `"awake"` sends it while a device that takes pushes used JarvisOS in the last 30 minutes, `"always"` sends it at its time; the sixth always waits for 07:00. Any other value, or a non-object, is a `config:` line and `hold`; another key is a `config:` line and ignored. The start logs `approval-wait: reminders in quiet hours: …`. |
 | `ingest` | no longer read | It chose whether the TCP port still took `POST /api/ingest/needs-you` during the move to the ingest socket; that route is gone (see "What the ingest endpoints require"). A copy left in config is ignored with one `config:` line at the start, whatever it holds. Keep `{ "tcp": "off" }` until at least 2026-12-18 as a rollback guard (code from before the removal reads no key as `"legacy"`), then delete it (see "What the ingest endpoints require"). |
@@ -6488,6 +6533,26 @@ feed log (the Feed tab) and sends nothing to Discord.
   refusal, a push still going after 15 s, push off or no device paired are not, and a
   kept post is never a sent one. So with ntfy down and the leg not delivered, the
   notifier and the retried alerts try again as they do for a Discord failure.
+- **One ping, not two** (board 30c7d80c, 2026-12-21; `sendAlert`'s `covered`). The device leg
+  is left out when the devices already have the thing from a push of its own; the alert then
+  counts as sent, or the notifier would send it again every five minutes. The Feed and ntfy
+  still get it, and one log line says it (`push: an alert's device copy was left out …`).
+  Asked only while the leg would run, so with Discord on nothing changes. **Any doubt sends
+  the ping:** a missing answer, a throw, or anything but a plain `true`. Three alerts can be
+  covered:
+  - **"N sessions are waiting on you"** (`lib/alert-covered.mjs`): every session in it waits on
+    a permission prompt, every open ask has a chat card of its own that offers Allow, and the
+    push for that card reached every push-taking device (`approvalReached`, kept in memory, so
+    nothing pushed before a restart counts). A question, an idle session, a session outside
+    the chat, a Deny-only card, a failed push or a device paired since: the ping goes. The live
+    hooks name no tool, so such a wait is matched by the label of the card it opened with, and
+    only by a card relayed in the two minutes before it.
+  - **A limit warning, or "the readings have stopped"**: its own push reached a device and
+    missed none.
+  - **The approvals notice at each start**: it says exactly what the last one said (mode, kill
+    file, rules, hidden characters; `told` in `data/chat/approvals-mode.json`,
+    `lib/approvals-mode-note.mjs`) and the Feed has it. Any change pushes, and so does the first
+    start with this code. `told` moves on only once a notice was sent.
 - **The watch** (`lib/discord-switch-watch.mjs`): the switch is read at start and every
   minute, and its state is kept with the time this server first saw it in
   `server/data/discord-switch.json` (never the file's mtime, which whoever made it can

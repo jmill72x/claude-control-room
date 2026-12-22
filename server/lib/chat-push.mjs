@@ -226,6 +226,7 @@ export function createPushService({
   const lastApprovalPush = new Map(); // device id -> when its last approval push went
   const heldApproval = new Map();     // device id -> the timer for an approval held by the 15 s cap
   const queued = [];                  // { target, kind, done } waiting for a free send
+  const approvalLanded = new Map();   // device id -> when the last approval push it took was queued
   let inFlight = 0;
   let offlinePushed = false;
   const sending = new Set();
@@ -370,6 +371,16 @@ export function createPushService({
     return { tried: targets.length, reached: results.filter(r => r?.outcome === 'sent').length };
   }
 
+  // Whether every device that takes pushes was reached by an approval push queued at `since`
+  // or later: whether the owner has been told of a card relayed then (lib/alert-covered.mjs).
+  // Kept in memory, so false for anything pushed before a restart. False with push off, with
+  // no device, for a device whose push failed, and for one paired since.
+  function approvalReached(since) {
+    if (!vapid || !Number.isFinite(since)) return false;
+    const targets = devices.pushTargets();
+    return targets.length > 0 && targets.every(t => (approvalLanded.get(t.id) ?? -Infinity) >= since);
+  }
+
   // An approval held for `ms`: then pushed if the device is still paired and a
   // request is still open. One timer per device.
   function holdApproval(target, ms) {
@@ -397,7 +408,7 @@ export function createPushService({
       lastApprovalPush.set(target.id, at);
       // Said when it lands (board e7427be1: on 11-26 nothing in the log could say whether
       // a card's push went); a failure has its own line in send().
-      sent.then(r => { if (r?.outcome === 'sent') { log(`push: an approval push went to ${target.name}`); pushed('approval', at); } });
+      sent.then(r => { if (r?.outcome === 'sent') { log(`push: an approval push went to ${target.name}`); approvalLanded.set(target.id, Math.max(at, approvalLanded.get(target.id) ?? 0)); pushed('approval', at); } });
       // A retry still held from a drop is covered by this push.
       const held = heldApproval.get(target.id);
       if (held !== undefined) { clearTimer(held); heldApproval.delete(target.id); }
@@ -474,6 +485,7 @@ export function createPushService({
     boardTokenOff,
     boardTokenChanged,
     approvalReminder,
+    approvalReached,
     resend,
     idle: async () => { while (sending.size) await Promise.allSettled([...sending]); },
     stop: () => { unsubscribe(); clearInterval(offlineTimer); for (const w of waiting.values()) clearTimer(w.timer); waiting.clear(); for (const t of heldApproval.values()) clearTimer(t); heldApproval.clear(); }

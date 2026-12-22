@@ -22,6 +22,7 @@ import { useFeed } from './useFeed.js';
 import { useHeadsUp } from './useHeadsUp.js';
 import { useUnseen } from './useUnseen.js';
 import { useHomeCard } from './useHomeCard.js';
+import { useReviewQueue } from './useReviewQueue.js';
 import { useSwipeTabs } from './useSwipeTabs.js';
 import { navStuck } from '../lib/orbit/nav.js';
 import { badgeText, chatTabLabel } from '../lib/orbit/unseen.js';
@@ -125,6 +126,8 @@ export function OrbitApp() {
   // The chat's open approval card, answered in Needs you: read while the Overview shows,
   // never through the chat's stream (lib/orbit/home-card.js).
   const home = useHomeCard({ active: isOverview, waits: payload?.approvalWaits ?? null, onAnswered: refresh });
+  // The post drafts that wait on the review page, for Needs you: read while the Overview shows.
+  const posts = useReviewQueue({ active: isOverview });
 
   useEffect(() => {
     document.title = isBoard ? 'Board · JarvisOS' : isChat ? 'Chat · JarvisOS' : isFeed ? 'Feed · JarvisOS' : 'JarvisOS';
@@ -189,7 +192,7 @@ export function OrbitApp() {
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} />}
       {isOverview && <Overview payload={payload} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
-            headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} home={home} />}
+            headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} home={home} posts={posts} />}
     </div>
     </RecoverProvider>
   );

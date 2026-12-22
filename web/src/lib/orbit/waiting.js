@@ -10,6 +10,7 @@ import { canAck } from './acks.js';
 import { healCards } from './loops.js';
 import { isLocalAlert, localChip, localWhat, localMeta } from './local-alerts.js';
 import { RECOVER_WHAT } from './recover.js';
+import { postsView } from './review-queue.js';
 
 export const WAIT_SHOWN = 9;
 export const DUE_SOON_DAYS = 7;
@@ -296,10 +297,11 @@ function itemCard(t, order, roster, soon) {
 // all), then by the ask's time and priority. Decide or do: by priority, the
 // ones in Doing first. To push: by repo name. Alerts: the sessions waiting, then
 // the alerts raised now. Heals: loop 2's cards (the server's `loops.proposals`),
-// the oldest miss first. `openCard` is 1 while the chat's open approval card shows above
+// the oldest miss first. Posts: the drafts that wait on the review page (`posts`,
+// review-queue.js's state), the oldest date first. `openCard` is 1 while the chat's open approval card shows above
 // the list (home-card.js, besideCard, which took its wait out of `approvalWaits`), and
 // `stillOpen` is true while the chat holds any open one, shown or not.
-export function waitingCards({ items, today, roster, toPushEnv, alerts = [], acked = [], needsYou = [], approvalWaits = null, openCard = 0, stillOpen = false, loops = null, now = Date.now() }) {
+export function waitingCards({ items, today, roster, toPushEnv, alerts = [], acked = [], needsYou = [], approvalWaits = null, openCard = 0, stillOpen = false, loops = null, posts = null, now = Date.now() }) {
   const due = [];
   const decide = [];
   (Array.isArray(items) ? items : []).forEach((t, order) => {
@@ -311,31 +313,35 @@ export function waitingCards({ items, today, roster, toPushEnv, alerts = [], ack
   decide.sort((a, b) => a.sort.rank - b.sort.rank || a.sort.lane - b.sort.lane || a.sort.order - b.sort.order);
   const push = pushView(toPushEnv, roster);
   const a = alertCards({ alerts, acked, needsYou, approvalWaits, now });
-  return { due, decide, push: push.cards, pushKnown: push.known, pushNotes: push.notes, alerts: a.cards, ackedCount: a.acked, heals: healCards(loops, now), openCard: openCard === 1 ? 1 : 0, stillOpen: stillOpen === true };
+  const drafts = postsView(posts, { today, roster });
+  return { posts: drafts.cards, postsNotes: drafts.notes, postsUnsure: drafts.unsure, due, decide, push: push.cards, pushKnown: push.known, pushNotes: push.notes, alerts: a.cards, ackedCount: a.acked, heals: healCards(loops, now), openCard: openCard === 1 ? 1 : 0, stillOpen: stillOpen === true };
 }
 
-const TILE_WORDS = { due: 'due soon', decide: 'to decide or do', push: 'to push', alerts: 'alerts and waits', heals: 'to answer' };
+const TILE_WORDS = { due: 'due soon', decide: 'to decide or do', push: 'to push', alerts: 'alerts and waits', heals: 'to answer', posts: 'to review' };
 
 // What the panel shows: the count, the tiles, and the cards of the picked tile
-// (or all of them: heal cards, due soon, then alerts and waits, then to push, then
-// decide or do), the first 9 unless all are asked for. The Heals tile shows only
-// while a heal card waits (or while it is the picked tile), so the four tiles keep
-// their grid on a phone the rest of the time; a heal card goes first because it
-// expires 2 hours after its push. The open approval card (`openCard`) is drawn above the
+// (or all of them: heal cards, post drafts, due soon, then alerts and waits, then to push,
+// then decide or do), the first 9 unless all are asked for. The Heals and Posts tiles show
+// only while a card of theirs waits (or while picked), so the four tiles keep their grid
+// on a phone the rest of the time; a heal card goes first because it expires 2 hours after
+// its push, and a draft before the board's own asks, which would bury its date. The open approval card (`openCard`) is drawn above the
 // list, whatever the filter: it counts in the total and the Alerts tile, and in the list's
 // own numbers where the list would have held it (all of them, or Alerts). There, an open
 // request that is not shown yet (`stillOpen`: one behind a card just closed) keeps the
-// "Nothing is waiting" words away too.
+// "Nothing is waiting" words away too, as do drafts that could not be read (`postsUnsure`),
+// whose line (`notes`) is said with all of them or with Posts picked.
 export function waitingView(cards, { filter = null, all = false } = {}) {
   const alertsList = cards.alerts ?? [];
   const heals = cards.heals ?? [];
+  const posts = cards.posts ?? [];
+  const holdsPosts = !filter || filter === 'posts';
   const ackedCount = cards.ackedCount ?? 0;
   const ok = cards.openCard ?? 0;
   const holdsCard = !filter || filter === 'alerts';
   const above = holdsCard ? ok : 0;
-  const total = cards.due.length + cards.decide.length + cards.push.length + alertsList.length + heals.length + ok;
+  const total = cards.due.length + cards.decide.length + cards.push.length + alertsList.length + heals.length + posts.length + ok;
   const list = filter === 'due' ? cards.due : filter === 'decide' ? cards.decide : filter === 'push' ? cards.push
-    : filter === 'alerts' ? alertsList : filter === 'heals' ? heals : [...heals, ...cards.due, ...alertsList, ...cards.push, ...cards.decide];
+    : filter === 'alerts' ? alertsList : filter === 'heals' ? heals : filter === 'posts' ? posts : [...heals, ...posts, ...cards.due, ...alertsList, ...cards.push, ...cards.decide];
   const shown = all ? list : list.slice(0, WAIT_SHOWN);
   const capped = shown.length < list.length;
   // Without a To push reading its count is unknown, never a zero: the tile
@@ -349,6 +355,7 @@ export function waitingView(cards, { filter = null, all = false } = {}) {
     total,
     tiles: [
       ...(heals.length > 0 || filter === 'heals' ? [{ id: 'heals', label: 'Heals', n: heals.length }] : []),
+      ...(posts.length > 0 || filter === 'posts' ? [{ id: 'posts', label: 'Posts', n: posts.length }] : []),
       { id: 'due', label: 'Due soon', n: cards.due.length },
       { id: 'decide', label: 'Decide or do', n: cards.decide.length },
       { id: 'push', label: 'To push', n: cards.pushKnown ? cards.push.length : null },
@@ -358,7 +365,8 @@ export function waitingView(cards, { filter = null, all = false } = {}) {
     more: capped ? list.length + above : 0,
     fewer: all && list.length > WAIT_SHOWN,
     showing,
-    empty: shown.length + above > 0 || unknown || (holdsCard && cards.stillOpen === true) ? null : !filter && !cards.pushKnown ? EMPTY.board : EMPTY[filter ?? 'all']
+    notes: holdsPosts ? cards.postsNotes ?? [] : [],
+    empty: shown.length + above > 0 || unknown || (holdsCard && cards.stillOpen === true) || (holdsPosts && cards.postsUnsure === true) ? null : !filter && !cards.pushKnown ? EMPTY.board : EMPTY[filter ?? 'all']
   };
 }
 
@@ -369,7 +377,8 @@ const EMPTY = {
   decide: 'No decision or task is waiting on you.',
   push: 'Nothing is staged to commit, and nothing is waiting to be pushed.',
   alerts: 'No alert is raised, and no session is waiting on you.',
-  heals: 'No heal card is waiting on you.'
+  heals: 'No heal card is waiting on you.',
+  posts: 'No post draft is waiting on you.'
 };
 
 // ---- Next 24 hours ----

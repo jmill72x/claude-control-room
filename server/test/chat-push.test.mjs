@@ -393,6 +393,41 @@ async function droppingEnv() {
   return { t, devs, count, counts, firstInFlight, unstall, droppedOne };
 }
 
+test('approvalReached: every device that takes pushes took an approval push queued since then; anything less is no', async () => {
+  const bad = new Set();
+  const t = await pushEnv({ status: url => (bad.has(url) ? 429 : 201) });
+  try {
+    const from = t.env.clock.t;
+    assert.equal(t.svc.approvalReached(from), false, 'no device');
+    const phone = await t.device('A phone');
+    const pad = await t.device('A pad');
+    assert.equal(t.svc.approvalReached(from), false, 'nothing pushed yet');
+    bad.add(pad.r.sub.endpoint);
+    await t.env.store.openPermission({ requestId: 'abcde', tool: 'Bash', description: 'x', inputPreview: '{}', relayedAt: t.env.clock.t });
+    await t.svc.idle();
+    assert.equal(t.svc.approvalReached(from), false, 'one device refused it');
+    bad.clear();
+    await t.advance(APPROVAL_REPEAT_MS);
+    await t.env.store.openPermission({ requestId: 'fghij', tool: 'Bash', description: 'x', inputPreview: '{}', relayedAt: t.env.clock.t });
+    await t.svc.idle();
+    assert.equal(t.svc.approvalReached(t.env.clock.t), true, 'both took it');
+    assert.equal(t.svc.approvalReached(from), true, 'a later push tells of an older card too');
+    assert.equal(t.svc.approvalReached(t.env.clock.t + 1), false, 'not of a card relayed after it');
+    for (const v of [null, undefined, NaN, Infinity, String(from)]) assert.equal(t.svc.approvalReached(v), false, String(v));
+    // A chat message's push says nothing of an approval.
+    await t.advance(5 * MIN);
+    await t.jarvis('hello');
+    await t.svc.idle();
+    assert.equal(t.svc.approvalReached(t.env.clock.t), false);
+    assert.ok(phone.r);
+    const late = await t.device('A late phone');
+    assert.equal(t.svc.approvalReached(from), false, 'a device paired since was never told');
+    assert.ok(late.r);
+  } finally { await t.close(); }
+  const off = await pushEnv({ vapid: false });
+  try { assert.equal(off.svc.approvalReached(0), false, 'push off'); } finally { await off.close(); }
+});
+
 test('a dropped approval push starts no 15 s window: a new request inside it pushes to that device at once', async () => {
   const d = await droppingEnv();
   try {

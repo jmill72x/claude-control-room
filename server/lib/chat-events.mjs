@@ -238,6 +238,8 @@ export function createChatEventHandler({ send, sendPepper = null, sendNtfy = nul
   const budget = typeof sendPepper === 'function' && typeof sendNtfy === 'function'
     ? createAckNtfyBudget({ send: sendNtfy, dayMax: VERDICT_NTFY_DAY_MAX, lastTitle: NTFY.verdictPaused, onError: err => logError('chat: a verdict push to ntfy failed', err?.message ?? err), ...shared })
     : null;
+  // The Feed has the alert: Discord posted it, or the poster kept it (notify.mjs).
+  const inFeed = via => via?.discord?.sent === true || via?.discord?.kept === true;
   return async event => {
     const line = chatEventLine(event ?? {});
     log(`chat: ${line}`);
@@ -246,6 +248,19 @@ export function createChatEventHandler({ send, sendPepper = null, sendNtfy = nul
       const [pepper, ntfy] = await Promise.allSettled([sendPepper(line), budget.notice({ ntfyTitle: CHAT_NTFY_TITLE, priority: 'default' })]);
       for (const r of [pepper, ntfy]) if (r.status === 'rejected') logError('chat: alert failed', r.reason?.message ?? r.reason);
       return;
+    }
+    // The approvals notice at a start (server.mjs; one a start, so no limiter): one that says
+    // what the last one said (`unchanged`) needs no second channel once the Feed has it, so
+    // with Discord switched off it does not ping the devices (sendAlert's `covered`). Answers
+    // whether it was sent, which decides what the next start compares with.
+    if (event.kind === 'approvals-mode') {
+      try {
+        const r = await send(line, { covered: via => event.unchanged === true && inFeed(via) });
+        return { sent: r?.sent === true };
+      } catch (err) {
+        logError('chat: alert failed', err?.message ?? err);
+        return { sent: false };
+      }
     }
     try {
       const { sent, held } = await alerts.alert(event.kind, line);

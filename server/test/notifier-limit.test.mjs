@@ -192,7 +192,7 @@ test('entrySender: landing on the devices or as an alert counts as sent, and nei
 test('server.mjs sends every notifier entry through entrySender, with the push service\'s limitWarning for the devices', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
   // entryAlert (notify.mjs) sends the entry's title, message, ntfy words and feed: test/jarvis-recover.test.mjs (L1).
-  assert.match(src, /send: entrySender\(\{ alert: entryAlert\(\{ topic \}\), devices: limitPush \}\),/);
+  assert.match(src, /send: entrySender\(\{ alert: entryAlert\(\{ topic, covered: entry => alertCovered\?\.\(entry\) === true \}\), devices: limitPush \}\),/);
   // `only` goes through with it, or a later try would ring the devices that had it.
   assert.match(src, /\n {2}limitPush = \(body, opts\) => push\.limitWarning\(body, opts\);\n/);
   assert.equal(src.match(/limitPush = /g).length, 2, 'null until the chat is on, then set once');

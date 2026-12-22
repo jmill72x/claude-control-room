@@ -60,6 +60,8 @@ import { createChatRoutes, createAdminRouter, readChatConfig } from './lib/chat-
 import { prepareSocketPath } from './lib/chat-listen.mjs';
 import { createEvents, readEventsConfig, isQuiet } from './lib/events.mjs';
 import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, pageWaits, createApprovalReminders, fileView, toolLabel, hasCardFor, readReminderConfig, ownerSeen, NIGHT_WORDS } from './lib/approval-wait.mjs';
+import { waitsCovered } from './lib/alert-covered.mjs';
+import { modeNow, readModeNote, modeUnchanged } from './lib/approvals-mode-note.mjs';
 import { createEventSocketRouter } from './lib/event-socket.mjs';
 import { createChannelVerifier, readChannelServer } from './lib/chat-verify.mjs';
 import { createPushService, loadVapid } from './lib/chat-push.mjs';
@@ -67,6 +69,8 @@ import { createRepush, readRepushConfig, acknowledgedBy, REPUSH_EVERY_MS, REPUSH
 import { parityStartLine, createApprovals, readApprovalsConfig } from './lib/approvals.mjs';
 import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
 import { createFeedRoutes, deviceReadGuard } from './lib/feed-routes.mjs';
+import { createReviewQueue, readReviewQueueConfig } from './lib/review-queue.mjs';
+import { createReviewQueueRoutes } from './lib/review-queue-routes.mjs';
 import { createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, defaultBoardMarkerPath } from './lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from './lib/board-told.mjs';
 import { createBoardOffPush, BOARD_PUSH, BOARD_OFF_PRIORITY } from './lib/board-token-push.mjs';
@@ -561,6 +565,10 @@ let events = null;
 // A limit warning's Web Push to the paired devices (lib/chat-push.mjs, limitWarning):
 // set once the chat is on (below); until then a warning goes to ntfy and #pepper only.
 let limitPush = null;
+// Whether an alert's device copy would be a second ping about cards already pushed
+// (lib/alert-covered.mjs; asked only while Discord is switched off): set once the chat's push
+// is on (below); until then nothing is covered.
+let alertCovered = null;
 const eventsSettings = readEventsConfig(config);
 for (const problem of eventsSettings.problems) console.error(`config: ${problem}`);
 const serviceNames = new Set(healthSettings.services.map(s => s.name));
@@ -582,7 +590,7 @@ registry.register('notifier', async () => {
     // A limit's full line names #jarvis as its feed (lib/limit-warnings.mjs); every
     // other alert goes to #pepper. ntfy gets only the entry's ntfy title, in fixed words
     // (notify.mjs, entryAlert; lib/ntfy-note.mjs): never a command, a link or a label.
-    send: entrySender({ alert: entryAlert({ topic }), devices: limitPush }),
+    send: entrySender({ alert: entryAlert({ topic, covered: entry => alertCovered?.(entry) === true }), devices: limitPush }),
     events: events && ((alerts, info) => events.fromAlerts(alerts, { ...info, jobNames: roster.jobs, serviceNames, excludeKeys: eventsSettings.excludeKeys })),
     // A heal hold skips a key the events ledger has (Ultron's L4, 11-13).
     eventKnown: key => Boolean(events?.knows(key)),
@@ -880,7 +888,7 @@ if (chatSettings.on && socketsReady) {
   // A verdict's two halves go apart: #pepper each time, ntfy through its day budget
   // (lib/chat-events.mjs, VERDICT_NTFY_DAY_MAX; board a0c129c9).
   const chatEvents = createChatEventHandler({
-    send: async message => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle: CHAT_NTFY_TITLE }),
+    send: async (message, { covered = null } = {}) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle: CHAT_NTFY_TITLE, covered }),
     sendPepper: message => sendFeedAlert({ title: 'JarvisOS', message }),
     sendNtfy: push => sendAckNtfy(push, { label: 'chat' })
   });
@@ -1026,15 +1034,6 @@ if (chatSettings.on && socketsReady) {
   if (approvals.rules === 'parity') console.log(parityStartLine(approvals));
   // The accepted write folders, by name, so a start shows what the page may allow writes in.
   if (approvals.configured !== 'off') console.log(`chat: approvals write folders: ${approvalSettings.writeFolders.length ? approvalSettings.writeFolders.join(', ') : 'none'}`);
-  // Alerted at every start with approvals on, and at any start whose mode differs from
-  // the last start's (kept in data/chat/approvals-mode.json), off included.
-  const modePath = join(chatDir, 'approvals-mode.json');
-  let lastMode = null;
-  try { lastMode = JSON.parse(await readFile(modePath, 'utf8'))?.mode ?? null; } catch { lastMode = null; }
-  if (approvals.configured !== 'off' || (lastMode !== null && lastMode !== approvals.configured)) {
-    await chatEvents({ kind: 'approvals-mode', mode: approvals.serverMode(), previous: lastMode, rules: approvals.rules, hidden: approvals.hidden });
-  }
-  if (lastMode !== approvals.configured) await writeFile(modePath, JSON.stringify({ mode: approvals.configured }), { mode: 0o600 }).catch(err => console.error(`chat: could not note the approvals mode (${err?.code ?? err})`));
   const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path) });
   // Web Push (lib/chat-push.mjs): on with config's `push.subject` and the VAPID key
   // in the Keychain; otherwise a `push:` line says why and the chat runs without it.
@@ -1049,6 +1048,21 @@ if (chatSettings.on && socketsReady) {
   localAlertPush = alert => push.localAlert(alert);
   alertCopyPush = (ntfyTitle, opts) => push.alertCopy(ntfyTitle, opts);
   boardOffDevices = kind => (kind === 'changed' ? push.boardTokenChanged() : push.boardTokenOff());
+  // Alerted at every start with approvals on, and at any start whose mode differs from
+  // the last start's (kept in data/chat/approvals-mode.json), off included. After the push
+  // service is made: with Discord switched off, the devices are how a change is told. One that
+  // says what the last start's said stays in the Feed then (lib/approvals-mode-note.mjs).
+  // Guarded by a source test (test/alert-covered.test.mjs).
+  const modePath = join(chatDir, 'approvals-mode.json');
+  const { mode: lastMode, told: modeTold } = readModeNote(await readFile(modePath, 'utf8').catch(() => null));
+  const modeSays = modeNow(approvals);
+  let modeSaid = modeTold;
+  if (approvals.configured !== 'off' || (lastMode !== null && lastMode !== approvals.configured)) {
+    const unchanged = modeUnchanged(modeTold, modeSays);
+    const notice = await chatEvents({ kind: 'approvals-mode', unchanged, mode: approvals.serverMode(), previous: lastMode, rules: approvals.rules, hidden: approvals.hidden });
+    if (notice?.sent === true && !unchanged) modeSaid = modeSays;
+  }
+  if (lastMode !== approvals.configured || modeSaid !== modeTold) await writeFile(modePath, JSON.stringify({ mode: approvals.configured, ...(modeSaid ? { told: modeSaid } : {}) }), { mode: 0o600 }).catch(err => console.error(`chat: could not note the approvals mode (${err?.code ?? err})`));
   // The re-sends themselves, only with `repush.enabled` and push on. The ledger is
   // data/repush.json (0600): read once here (never a link, a FIFO or a file past 64 KB:
   // lib/sent-store.mjs), so a restart goes on from the counts it had, and nothing restored
@@ -1103,6 +1117,7 @@ if (chatSettings.on && socketsReady) {
   // gone (board fab14fd3).
   chatCardWaits = () => cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName, sessionAt: chatStore.permissionSessionAt });
   pageHasCard = hasCard;
+  alertCovered = waitsCovered({ waitThread: key => needsYou.permissionThread(key, Date.now()), openCards: () => chatStore.openPermissions(), canAllow: p => approvals.view(p).canAllow, threadsOf: id => answeredElsewhere?.threadsOf(id) ?? null, reachedSince: at => push.approvalReached(at) });
   // What quiet hours do to a reminder (config's `approvalReminders.night`; the 12-18 night):
   // 'hold' (the default) waits for 07:00, 'awake' goes while a push-taking device was seen
   // in the last 30 minutes, 'always' goes.
@@ -1264,6 +1279,18 @@ const feedRoutes = createFeedRoutes({
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
+// The post drafts that wait on the owner (lib/review-queue.mjs; board 73fbf9a2), read from
+// another project's folder for Needs you: off without config's `reviewQueue` block, to a
+// paired device only (the chat's rule), and never in /api/dashboard. Guarded by a source
+// test (test/review-queue-routes.test.mjs).
+const reviewQueueSettings = readReviewQueueConfig(config, roster.agents);
+for (const problem of reviewQueueSettings.problems) console.error(`config: ${problem}`);
+console.log(`review queue: ${reviewQueueSettings.dir ? 'on: waiting drafts show in Needs you, on paired devices only' : 'off'}`);
+const reviewQueueRoutes = createReviewQueueRoutes({
+  queue: createReviewQueue({ dir: reviewQueueSettings.dir, reviewUrl: reviewQueueSettings.reviewUrl, owner: reviewQueueSettings.owner }),
+  devices: chatDevicesForFeed,
+  login: chatSettings.on ? chatSettings.login : null
+});
 // The page's board writes while the write token is on (boardAuth, above): the same rule.
 boardPageWriter = deviceReadGuard({ devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The chat's push is set up now, or is off (null): a token removal's devices half may go
@@ -1370,6 +1397,7 @@ const routes = withHostGuard(async (req, res) => {
   if (shortcuts && shortcuts.owns(new URL(req.url, 'http://localhost').pathname)) return shortcuts.handler(req, res);
   if (chat && chat.owns(new URL(req.url, 'http://localhost').pathname)) return chat.handler(req, res);
   if (feedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return feedRoutes.handler(req, res);
+  if (reviewQueueRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return reviewQueueRoutes.handler(req, res);
   if (proactiveRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return proactiveRoutes.handler(req, res);
   if (req.url.startsWith('/api/')) return api(req, res);
   if (req.url.startsWith('/avatars/')) return serveAvatar(req, res);

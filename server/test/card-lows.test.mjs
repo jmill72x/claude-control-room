@@ -416,8 +416,8 @@ test('L4 needs-you permissionThread: the wait its key names, with its open asks 
   ny.record({ event: 'Notification', sessionId: LEAD, kind: 'permission', at: at + 1 }, at + 1);
   ny.record({ event: 'Notification', sessionId: OTHER, kind: 'permission', at: at + 2 }, at + 2);
   const t = ny.permissionThread(waitKey(LEAD), at + 3);
-  assert.deepEqual(t, { sessionId: LEAD, asks: [{ agent: null, tool: 'mcp__plugin_x_y__send' }], hint: null });
-  assert.deepEqual(ny.permissionThread(waitKey(OTHER), at + 3), { sessionId: OTHER, asks: [], hint: null });
+  assert.deepEqual(t, { sessionId: LEAD, asks: [{ agent: null, tool: 'mcp__plugin_x_y__send' }], hint: null, since: at + 1 });
+  assert.deepEqual(ny.permissionThread(waitKey(OTHER), at + 3), { sessionId: OTHER, asks: [], hint: null, since: at + 2 });
   assert.equal(ny.permissionThread('needs-you:000000000000', at + 3), null);
   assert.equal(ny.permissionThread(7, at + 3), null);
   // The view still carries no id and no tool's own name.

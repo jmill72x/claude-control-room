@@ -286,7 +286,7 @@ test('a limit kept out more than eight days is dropped with a log line and no ba
 
 test('server.mjs passes each entry\'s feed to the alert and the events\' limitReset to the notifier', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
-  assert.match(src, /alert: entryAlert\(\{ topic \}\)/);
+  assert.match(src, /alert: entryAlert\(\{ topic, covered: entry => alertCovered\?\.\(entry\) === true \}\)/);
   // entryAlert keeps the entry's feed (and its ntfy title: test/notify.test.mjs).
   const seen = [];
   await entryAlert({ topic: 't', send: async a => { seen.push(a); return { sent: true }; } })({ title: 'JarvisOS', message: 'm', feed: 'jarvis' });
