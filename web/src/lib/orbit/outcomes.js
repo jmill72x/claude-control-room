@@ -8,6 +8,7 @@ import { cleanAnswer, tapWord } from './answers.js';
 import { repliedLine, replyView } from './reply.js';
 import { writtenAt } from './chat.js';
 import { cardTitle } from './board.js';
+import { isWord } from './your-word.js';
 
 const STATUS = {
   waiting: 'Waiting for Jarvis',
@@ -31,7 +32,9 @@ export function cleanOutcomes(raw) {
 }
 
 // What a row says when it is open, under his own words.
-function noteOf(o, away) {
+// `word`: the item now waits for his own words in the chat (your-word.js), so no card of it takes an answer.
+function noteOf(o, away, word) {
+  if (word && (o.status === 'new' || o.status === 'waiting')) return `${o.reply ? '' : 'Jarvis wrote no reply to this answer. '}The item now waits for your own words, in Chat.`;
   if (o.status === 'waiting' && away) return `${o.reply ? '' : 'No reply yet. '}You put the question off, so its card comes back that morning.`;
   if (o.status === 'waiting') return o.reply ? 'The question is still on its card in Needs you. If he asks you something, reply in the Chat tab or tap Answer again on the card.' : 'No reply yet. The question is still on its card in Needs you.';
   const none = o.reply ? '' : 'Jarvis wrote no reply to this answer. ';
@@ -61,7 +64,7 @@ export function outcomesView(state, todos, away, now) {
         word: STATUS[o.status === 'waiting' && o.reply ? 'replied' : o.status],
         said: [tap, o.text].filter(Boolean).join(': ') || null, tap, words: o.text,
         when: `Answered ${writtenAt(o.at, now)}${o.reply ? `. ${repliedLine(o.reply, now)}` : ''}`,
-        reply: replyView(o.reply, now), note: noteOf(o, away.includes(o.item)), open: item !== null
+        reply: replyView(o.reply, now), note: noteOf(o, away.includes(o.item), isWord(item) && item.lane !== 'done'), open: item !== null
       };
     })
   };

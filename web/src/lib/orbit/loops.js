@@ -191,6 +191,8 @@ function restartCard(p) {
     meta: `${p.tier ?? 'T2'} · ${meta}`,
     itemId: null,
     alert: null,
+    // It waits on him until he has tapped (your-word.js counts it then).
+    restart: p.state !== 'acting' && p.state !== 'restarting',
     heal: {
       id: p.id,
       name: p.name,

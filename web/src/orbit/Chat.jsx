@@ -10,6 +10,7 @@ import { useVoiceNote } from './useVoiceNote.js';
 import { canRecord, clockText, warnLine, stopWords, mergeTranscript, noteLine, notePending, noteForSend, isAudioType } from '../lib/orbit/voice.js';
 import * as push from './pushApi.js';
 import { holdReload } from './buildWatch.js';
+import { takeBox } from './chatBox.js';
 import { ChatSearch } from './ChatSearch.jsx';
 import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechLoading, useStopSpeechWhenAway, useVoices } from './useSpeaker.js';
 import { langLabel, MINI, SAMPLE_ID } from '../lib/orbit/speech.js';
@@ -672,6 +673,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   const [fileNote, setFileNote] = useState(null);
   const areaRef = useRef(null);
   const fileRef = useRef(null);
+  // Opened from a card that waits on his own words: the cursor in the box, and nothing in it.
+  useEffect(() => { if (takeBox()) areaRef.current?.focus({ preventScroll: true }); }, []);
   const offline = chat.status?.state === 'offline';
   // A voice note (lib/orbit/voice.js): the microphone shows where the server can
   // transcribe (the status's `voice`) and this browser can record MP4 audio.

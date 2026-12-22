@@ -91,6 +91,8 @@ import { createBoardOffPush, BOARD_PUSH, BOARD_OFF_PRIORITY } from './lib/board-
 import { createProactive, createSoonPass, readProactiveConfig, proactiveStart, targetNamer, nextQuietEnd, CHECK_EVERY_MS as PROACTIVE_EVERY_MS } from './lib/proactive.mjs';
 import { IDLE } from './lib/proactive-text.mjs';
 import { createProactiveRoutes } from './lib/proactive-routes.mjs';
+import { buildRoom } from './lib/build-room.mjs';
+import { createNextOrder } from './lib/next-order.mjs';
 import { createShortcutKeys, sweepAtStart } from './lib/shortcut-keys.mjs';
 import { createShortcutRoutes, createShortcutAdminRouter, readShortcutsConfig, SERVER_REQUEST_TIMEOUT_MS } from './lib/shortcut-routes.mjs';
 import { createHeicConverter, SIPS } from './lib/heic-convert.mjs';
@@ -1551,8 +1553,22 @@ const proactive = createProactive({
   // Only a run of the lead's own session answers an idle wake-up (board 6221fa3c).
   leadName: LEAD_NAME
 });
+// Whether another build can start, and when the lead last changed the order of the next ones
+// (lib/build-room.mjs, lib/next-order.mjs; board 93133dbf), for the Now tab. View only: a
+// failure here costs the page this part, never Heads up.
+const nextOrder = createNextOrder({ readBoard: () => readFile(TODOS_PATH, 'utf8'), store: createSentStore(join(HERE, 'data', 'next-order.json')) });
+const buildRoomNow = check => {
+  try {
+    const now = Date.now();
+    const { sessions, usage } = cache.snapshot(now);
+    return buildRoom({ sessions, usage, approvals: approvalWaitsNow(now), idle: check.status === 'on' || check.status === 'killed' ? check.idle : null, stopped: proactiveOff() || idleOff(), orderAt: nextOrder.at(), now });
+  } catch (err) {
+    console.error(`build room: not read (${err?.code ?? err?.name ?? 'error'})`);
+    return null;
+  }
+};
 const proactiveRoutes = createProactiveRoutes({
-  view: () => proactive.view(),
+  view: () => { const check = proactive.view(); return { ...check, builds: buildRoomNow(check) }; },
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
@@ -1571,6 +1587,8 @@ if (proactiveStarted.run) {
     runPass();
     setInterval(runPass, PROACTIVE_EVERY_MS).unref();
     atQuietEnd();
+    nextOrder.pass();
+    setInterval(() => nextOrder.pass(), PROACTIVE_EVERY_MS).unref();
     ownerWroteForProactive = at => soon.at(at + IDLE.settleMs + 1000);
   });
 }

@@ -20,6 +20,8 @@ import { Finding, LostFindings } from './Finding.jsx';
 import { findingView, lostFindings } from '../lib/orbit/findings.js';
 import { QuestionRun } from './QuestionRun.jsx';
 import { placeFilter } from '../lib/orbit/places.js';
+import { wordLine } from '../lib/orbit/your-word.js';
+import { WordLine, WordBody } from './YourWord.jsx';
 import { RUN_MIN, runList, runName, runView, startRun, closeRun, approvalLine } from '../lib/orbit/question-run.js';
 
 // Needs you, at the top of the Overview (Orbit plan, Phase 4 as Waiting on you;
@@ -53,8 +55,12 @@ import { RUN_MIN, runList, runName, runView, startRun, closeRun, approvalLine } 
 // made, so out of the count, the tiles, the places and the run; the folded line at the end has it.
 // Under that one, "Your answers · 6 this week" folds what came of each (Outcomes.jsx; board
 // 0e9c1b7d); which of its rows is open is in `state` (`past`), so Back from the chat finds it.
+// The first line of all says what waits on his own word (your-word.js; board c7492856): the asks
+// the lead recorded as such, the open approval cards and the restart card. A tap goes to the
+// first one. Such an ask's card has no answer box and one button, Open Chat (YourWord.jsx).
 
 const ICONS = {
+  word: <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z" />,
   due: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
   decide: <><circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="8" r="2.5" /><path d="M6 8.5v7" /><path d="M18 10.5c0 4-6 3.5-11 5.5" /></>,
   push: <><path d="M12 19V5" /><path d="m5 12 7-7 7 7" /></>,
@@ -167,7 +173,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
   };
   return (
     <div className={`o-wcard o-wcard-${card.look}${open ? ' o-wcard-open' : ''}`}>
-      <button type="button" ref={head} className="o-wcard-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
+      <button type="button" ref={head} id={`${bodyId}-head`} className="o-wcard-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
         <span className="o-wcard-top">
           <span className="o-mono o-wchip">{card.chip}</span>
           <span className="o-wcard-icons">
@@ -188,18 +194,19 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
           {found && <Finding view={found} alertKey={card.alert.key} title={card.title} findings={findings} top={finding} onShowWords={() => showWords(finding)} />}
           <div className="o-wcard-cols" ref={question} tabIndex={-1}>
             <div className="o-wcard-col">
-              <h3 className="o-mono o-wcard-h">What you do</h3>
+              <h3 className="o-mono o-wcard-h">{card.word ? "What you'd be approving" : 'What you do'}</h3>
               <p className={card.preLine ? 'o-wcard-pre' : undefined}>{card.itemId !== null ? <Linked text={card.what} links={card.links} /> : card.what}</p>
             </div>
             {card.why && (
               <div className="o-wcard-col">
-                <h3 className="o-mono o-wcard-h">Why it matters</h3>
+                <h3 className="o-mono o-wcard-h">{card.word ? 'What happens next' : 'Why it matters'}</h3>
                 <p>{card.itemId !== null ? <Linked text={card.why} links={card.links} /> : card.why}</p>
               </div>
             )}
           </div>
           {card.post && <PostBody post={card.post} />}
           {card.heal && <HealActions heal={card.heal} onChanged={onChanged} />}
+          {card.word && <WordBody hidden={answers?.state?.hidden?.[card.itemId]} />}
           {card.answer && answers && <AnswerBox card={card} answers={answers} now={now} onShowWords={() => showWords(question)} />}
           <div className="o-wcard-foot">
             <span className="o-wcard-who">
@@ -215,7 +222,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
               </a>
             )}
-            {card.itemId !== null && (
+            {card.itemId !== null && !card.word && (
               <button type="button" className="o-btn o-wcard-board" onClick={() => onOpenItem(card.itemId)}>
                 Open on the board
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
@@ -228,7 +235,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
   );
 }
 
-export function Waiting({ board, payload, roster, now, state, setState, onOpenItem, onChanged, home = null, posts = null, answers = null, findings = null }) {
+export function Waiting({ board, payload, payloadAt = null, since = 0, roster, now, state, setState, onOpenItem, onChanged, home = null, posts = null, answers = null, findings = null }) {
   // The open approval card, and the list without the wait it stands for.
   const card = homeCard(home?.state, now);
   const beside = besideCard(payload?.approvalWaits ?? null, card, now);
@@ -272,6 +279,22 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
     if (document.activeElement === document.body) awayLine.current.focus({ preventScroll: true });
   });
   const onCards = answers && { ...answers, notNow: async (...tap) => { const went = await answers.notNow(...tap); if (went) wentAway.current = true; return went; } };
+  // The line at the top: a tap opens the first one it names, whatever is picked, and takes the
+  // focus and the screen there.
+  const line = wordLine(cards, { loaded: board.loaded, known: Boolean(payload), boardAt: board.readAt, knownAt: payloadAt, error: Boolean(board.error), since, now });
+  // State, not a ref: an effect left over from the render before the tap would take a ref's
+  // value while the card is still filtered out, and the tap would go nowhere.
+  const [goTo, setGoTo] = useState(null);
+  useEffect(() => {
+    const to = goTo;
+    if (to === null) return;
+    const el = to.approval ? panel.current.querySelector('.o-wait-ok') : document.getElementById(`${domId(to.key)}-head`);
+    if (!el) return;
+    if (el.tagName !== 'BUTTON') el.setAttribute('tabindex', '-1');
+    el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
+  }, [goTo]);
+  const onWord = to => { setGoTo({ ...to }); setState(s => ({ ...s, filter: null, all: false, open: to.key ?? null })); };
   // What To push could not count, and why, shows when its tile is picked.
   const notes = [...(state.filter === 'push' ? cards.pushNotes : []), ...view.notes];
   // Words typed for an item whose card is gone (finished, removed, or it asks nothing now).
@@ -286,6 +309,7 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
 
   return (
     <section aria-labelledby="o-wait" className="o-panel o-wait" ref={panel}>
+      <WordLine line={line} onGo={onWord} />
       <div className="o-wait-head">
         <div className="o-wait-count">
           <span className="o-wait-big">{loading ? '—' : view.total}</span>

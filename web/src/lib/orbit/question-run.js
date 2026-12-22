@@ -15,7 +15,10 @@
 // - A question passed by is passed under the words he saw: reworded, it comes up again.
 // - With a place picked (places.js; NEXT §161) the run is that place's list and says so. At the
 //   end it offers one other place, and only his tap there goes on to it.
+// - What waits on his own words (your-word.js) has no answer to give here, so it is left out of
+//   the run and of its counts, and the end says how many there are and where they are answered.
 import { waitingView } from './waiting.js';
+import { approvalsUp } from './your-word.js';
 import { answerView, tapWord, SENT_BEFORE_CHANGE } from './answers.js';
 import { shortDay } from './put-off.js';
 import { PLACES, NO_PLACE, pickedPlace, placeFilter } from './places.js';
@@ -45,11 +48,13 @@ function nextPlace(cards, place, answers, now) {
 
 // The run's questions among what the panel lists with this tile or place picked (never cut
 // to the first nine). `answers` is the desk's state. `boxless` counts the asks there that take no
-// answer on this page (an odd id); `place` is the picked one, and `next` the one after it.
+// answer on this page (an odd id), and `words` those that wait on his own words; `place` is the
+// picked one, and `next` the one after it.
 export function runList(cards, { filter = null, answers, now }) {
-  const asks = asksOf(cards, filter);
+  const all = asksOf(cards, filter);
+  const asks = all.filter(c => c.word !== true);
   const place = pickedPlace(filter);
-  return { open: openOf(asks, answers, now), boxless: asks.filter(c => !c.answer).length, place, next: place && nextPlace(cards, place, answers, now) };
+  return { open: openOf(asks, answers, now), boxless: asks.filter(c => !c.answer).length, words: all.length - asks.length, place, next: place && nextPlace(cards, place, answers, now) };
 }
 
 // What the run is called: on the button that starts it, and to a screen reader.
@@ -126,22 +131,23 @@ function didWords(run) {
 }
 
 // What still waits on him where he is: "4 are still open at the mini."
-function stillWords(left, boxless, place) {
+function stillWords(left, boxless, place, words) {
   const n = left + boxless;
-  if (n === 0) return place ? place.empty : 'Nothing is open now.';
+  const own = words === 0 ? '' : `${words} ${n > 0 ? 'more ' : ''}${words === 1 ? 'waits' : 'wait'} on your own words, in Chat.`;
+  if (n === 0) return own || (place ? place.empty : 'Nothing is open now.');
   const odd = boxless === 0 ? '' : ` ${n === 1 ? 'It' : `${boxless} of them`} can't be answered on this page, only opened on the board.`;
-  return `${n} ${n === 1 ? 'is' : 'are'} still open${place ? ` ${place.showing}` : ''}.${odd}`;
+  return `${n} ${n === 1 ? 'is' : 'are'} still open${place ? ` ${place.showing}` : ''}.${odd}${own && ` ${own}`}`;
 }
 
 // What became of a question whose card is gone: put off on another device, finished, removed,
-// or it asks nothing now.
-function goneWords(id, back, answers, now) {
-  if (back) return 'Your answer was sent, and the question is off your list.';
+// it asks nothing now, or (`word`) it waits on his own words now.
+function goneWords(id, back, answers, now, word) {
+  if (back) return word ? 'Your answer was sent. The item now waits on your own words, in Chat.' : 'Your answer was sent, and the question is off your list.';
   const away = answers.away?.items[id] ?? null;
   if (away !== null && now < away.back) return `This question was put off until ${shortDay(away.until)}.${(answers.drafts[id] ?? '').trim() !== '' ? ' What you typed was not sent. It is kept in Needs you.' : ''}`;
   const note = answers.notes[id] ?? null;
   const typed = (answers.drafts[id] ?? '').trim() !== '';
-  return ['This question is no longer waiting on you.',
+  return [word ? 'This item now waits on your own words, in Chat. Its card is in Needs you.' : 'This question is no longer waiting on you.',
     note?.text === SENT_BEFORE_CHANGE ? 'Your answer went to its earlier words.' : note !== null || typed ? 'Your answer to it was not sent.' : null,
     typed ? 'What you typed is kept in Needs you.' : null].filter(Boolean).join(' ');
 }
@@ -155,7 +161,7 @@ function goneWords(id, back, answers, now) {
 // under its title, where the page takes him then. `go` is the bottom button's word, and
 // `question` and `asked` what moveOn takes from it. At the end `did` and `still` are its words,
 // `left` what one more round has, and `next` the place he can go on to.
-export function runView(run, cards, { open, boxless = 0, place = null, next = null, answers, now }) {
+export function runView(run, cards, { open, boxless = 0, words = 0, place = null, next = null, answers, now }) {
   if (!run?.open) return null;
   const rest = unseen(run, open).filter(c => c.itemId !== run.current?.id).length;
   const sent = run.last && !run.back ? { line: `${sentWords(run.last)}${answers.online ? '' : ', queued until Jarvis is back'}`, title: run.last.title } : null;
@@ -164,7 +170,7 @@ export function runView(run, cards, { open, boxless = 0, place = null, next = nu
   const base = { name: runName(place), place, where: place ? `${place.label} · ${spot}` : spot, back: run.back, sent, card: null, gone: null, changed: false, question: null, asked: false };
   if (end) {
     return { ...base, phase: 'end', id: null, title: 'That was the last one', go: null, wait: answers.held[END] === true,
-      left: open.length, did: didWords(run), still: stillWords(open.length, boxless, place), next };
+      left: open.length, did: didWords(run), still: stillWords(open.length, boxless, place, words), next };
   }
   const at = run.back ? run.last : run.current;
   // Among all the asks, not only the picked place's: a new label does not take it away.
@@ -175,7 +181,7 @@ export function runView(run, cards, { open, boxless = 0, place = null, next = nu
   const asked = phase === 'ask' && view.asked !== null;
   return {
     ...base, phase, id: at.id, card, title: card?.title ?? at.title,
-    gone: phase === 'gone' ? goneWords(at.id, run.back, answers, now) : null,
+    gone: phase === 'gone' ? goneWords(at.id, run.back, answers, now, (cards.word ?? []).some(c => c.itemId === at.id)) : null,
     changed: phase === 'ask' && card.answer.question !== (run.back ? run.seen[at.id] : run.current.question),
     // Off while its answer is on its way, and for the moment its buttons are held.
     wait: answers.busy[at.id] === true || answers.held[at.id] === true,
@@ -186,7 +192,7 @@ export function runView(run, cards, { open, boxless = 0, place = null, next = nu
 
 // The approval cards that wait, for the line at the bottom of the screen; null for none.
 export function approvalLine(cards) {
-  const n = Math.max((cards.openCard ?? 0) + (cards.alerts ?? []).filter(c => c.approval === true).length, cards.stillOpen === true ? 1 : 0);
+  const n = approvalsUp(cards);
   return n === 0 ? null : n === 1 ? 'An approval card is waiting.' : `${n} approval cards are waiting.`;
 }
 

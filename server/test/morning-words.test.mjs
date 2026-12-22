@@ -271,7 +271,8 @@ test('all is never said to be well over a card Needs you shows: each kind is nam
     'a post draft': [{ drafts: { status: 'ok', drafts: [{ id: 'd1', title: SECRET, text: SECRET, held: false }], unreadable: 0, more: 0 } }, / 1 post draft waits for your review\. /],
     'a repo to push': [{ panels: { ...PANELS, toPush: okPanel({ configured: true, repos: [repo] }) } }, / 1 repo has work to push\. /],
     'an ask due soon': [{ todos: [ask('Fence', { due: '2026-05-08' })] }, / Coming up on the board: Fence, due Friday\. /],
-    'an ask': [{ todos: [ask('Fence')] }, / waiting on you: Fence\. /]
+    'an ask': [{ todos: [ask('Fence')] }, / waiting on you: Fence\. /],
+    'what waits on his own word': [{ todos: [{ ...ask('Fence'), ask: { what: 'C&P it', kind: 'word' } }] }, / 1 thing is waiting for your word in the chat: Fence\. Nothing else on the board is waiting on you\. /]
   };
   // What the page would draw for the same: a new kind of card there fails here until it is said.
   const drawn = over => {
@@ -289,7 +290,7 @@ test('all is never said to be well over a card Needs you shows: each kind is nam
   }
   // The other way round: every list of cards the page makes has a case above.
   const lists = Object.entries(waitingCards({ items: [], today: '2026-05-06', now: NOW })).filter(([, v]) => Array.isArray(v)).map(([k]) => k).sort();
-  assert.deepEqual(lists, ['alerts', 'decide', 'due', 'heals', 'posts', 'postsNotes', 'push', 'pushNotes']);
+  assert.deepEqual(lists, ['alerts', 'decide', 'due', 'heals', 'posts', 'postsNotes', 'push', 'pushNotes', 'word']);
 });
 
 test('what could not be looked at is said before "That’s it", each by itself', () => {

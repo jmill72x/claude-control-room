@@ -1,0 +1,21 @@
+/* What runs and what comes next, under the live runs (UpNext.jsx; board 93133dbf). Only the
+   page's tokens, which the dark page points at its own colours. */
+.o-upnext { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; min-width: 0; }
+.o-upnext p { margin: 0; overflow-wrap: anywhere; }
+.o-upnext-now { font-size: 14px; line-height: 1.45; color: var(--ink); }
+.o-upnext-now b { font-weight: 600; color: var(--heading); }
+.o-upnext-stop { color: var(--accent-ink); }
+.o-upnext-sub { font-size: 13px; line-height: 1.45; color: var(--sub); }
+.o-upnext-h { margin: 6px 0 0; font-size: 14px; font-weight: 600; color: var(--heading); }
+.o-upnext-list { margin: 0; padding: 0; list-style: none; counter-reset: o-upnext; }
+.o-upnext-list li { counter-increment: o-upnext; border-bottom: 1px solid var(--rule); }
+.o-upnext-list li:last-child { border-bottom: 0; }
+.o-upnext-open {
+  box-sizing: border-box; display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 44px; padding: 11px 0; border: 0; background: none;
+  color: var(--ink); font: inherit; font-size: 14px; line-height: 1.4; text-align: left; cursor: pointer;
+}
+.o-upnext-open::before { content: counter(o-upnext); flex: none; font-weight: 600; color: var(--sub); font-variant-numeric: tabular-nums; }
+.o-upnext-name { min-width: 0; overflow-wrap: anywhere; unicode-bidi: isolate; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+.o-upnext-open:hover .o-upnext-name { text-decoration-color: var(--heading); }
+.o-upnext-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.o-upnext-waits { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12.5px; }

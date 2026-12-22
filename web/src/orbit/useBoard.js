@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { archivedCopies } from '../lib/orbit/board.js';
+import { RETRY_MS } from '../lib/orbit/awake.js';
 
 // The board for the Orbit page: read once for both tabs, and saved with the
 // protections the first dashboard's board had (its Lanes.jsx, removed with that
@@ -19,6 +20,7 @@ const REFRESH_MS = 60 * 1000;
 export const STALE_MESSAGE = 'The board changed elsewhere, so that change was not saved. This is the current board; make it again.';
 
 async function fetchBoard() {
+  const at = Date.now();
   const res = await fetch('/api/todos', { cache: 'no-store' });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
@@ -26,7 +28,7 @@ async function fetchBoard() {
   }
   const body = await res.json();
   if (!Array.isArray(body)) throw new Error('the server did not return a list');
-  return { list: body, etag: res.headers.get('ETag') };
+  return { list: body, etag: res.headers.get('ETag'), at };
 }
 
 // The done-lane archive (board 17924110): a page of it, { days, total, items }, newest
@@ -59,25 +61,38 @@ export function useBoard() {
   const chain = useRef(Promise.resolve());
   const inFlight = useRef(0);
 
+  // When the server last said that this is the board: the time that read, or that save, began.
+  // A re-read that fails leaves it as it was, so its age is what tells an old list.
+  const [readAt, setReadAt] = useState(null);
+  const lastRead = useRef(null);
+  const retry = useRef(null);
+
   const show = list => { latest.current = list; setTodos(list); };
-  const adopt = ({ list, etag: tag }) => {
+  const good = at => { lastRead.current = at; setReadAt(at); };
+  const adopt = ({ list, etag: tag, at }) => {
     etag.current = tag;
     epoch.current += 1;
     show(list);
     setLoaded(true);
+    good(at);
   };
 
   const refresh = async () => {
     if (inFlight.current > 0) return;
+    clearTimeout(retry.current);
     try {
       const board = await fetchBoard();
       if (inFlight.current > 0) return;
-      if (board.etag && board.etag === etag.current) return;
+      // One that began before the last good read or save, and came after it, is older news.
+      if (lastRead.current !== null && board.at < lastRead.current && lastRead.current <= Date.now()) return;
+      if (board.etag && board.etag === etag.current) { good(board.at); return; }
       adopt(board);
       setError(e => (e?.startsWith('Could not load') ? null : e));
     } catch {
-      // A failed background re-read leaves the list as it is; the next save
-      // or the first load says what is wrong.
+      // A failed background re-read leaves the list as it is, and `readAt` with it. It is tried
+      // again soon; the next save or the first load says what is wrong.
+      clearTimeout(retry.current);
+      retry.current = setTimeout(() => { if (document.visibilityState === 'visible') refreshRef.current(); }, RETRY_MS);
     }
   };
   const refreshRef = useRef(refresh);
@@ -104,6 +119,7 @@ export function useBoard() {
       window.removeEventListener('focus', onShow);
       window.removeEventListener('pageshow', onShow);
       clearInterval(timer);
+      clearTimeout(retry.current);
     };
   }, []);
 
@@ -116,6 +132,7 @@ export function useBoard() {
       setError(STALE_MESSAGE);
       return false;
     }
+    const at = Date.now();
     try {
       const res = await fetch('/api/todos', {
         method: 'PUT',
@@ -131,6 +148,7 @@ export function useBoard() {
       if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
       etag.current = res.headers.get('ETag') ?? etag.current;
       if (inFlight.current === 1 && Array.isArray(body)) show(body);
+      good(at);
       setError(null);
       return true;
     } catch (e) {
@@ -163,6 +181,7 @@ export function useBoard() {
   const bringBack = useCallback(ids => {
     inFlight.current += 1;
     const run = chain.current.then(async () => {
+      const at = Date.now();
       try {
         const res = await fetch('/api/todos/archive/restore', {
           method: 'POST',
@@ -171,7 +190,7 @@ export function useBoard() {
         });
         const body = await res.json().catch(() => null);
         if (!res.ok || !Array.isArray(body)) throw new Error(body?.error ?? `HTTP ${res.status}`);
-        adopt({ list: body, etag: res.headers.get('ETag') });
+        adopt({ list: body, etag: res.headers.get('ETag'), at });
         setError(null);
         return true;
       } catch (e) {
@@ -187,5 +206,5 @@ export function useBoard() {
   // Read the board again now (a card's answer was refused because its question changed:
   // useAnswers.js). The same background re-read as the minute timer's.
   const reload = useCallback(() => refreshRef.current(), []);
-  return { todos, loaded, error, save, bringBack, clearError, reload };
+  return { todos, loaded, error, readAt, save, bringBack, clearError, reload };
 }

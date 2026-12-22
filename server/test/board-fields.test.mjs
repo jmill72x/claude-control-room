@@ -57,8 +57,8 @@ const BAD = [
   ['ask', { ask: { what: '', kind: 'do' } }, /ask\.what must be text of 1 to 500 characters/],
   ['ask', { ask: { what: 'x'.repeat(501), kind: 'do' } }, /ask\.what must be text of 1 to 500 characters/],
   ['ask', { ask: { what: 'x', why: 'y'.repeat(301), kind: 'do' } }, /ask\.why must be text of at most 300 characters/],
-  ['ask', { ask: { what: 'x', kind: 'maybe' } }, /ask\.kind must be "decide" or "do"/],
-  ['ask', { ask: { what: 'x' } }, /ask\.kind must be "decide" or "do"/],
+  ['ask', { ask: { what: 'x', kind: 'maybe' } }, /ask\.kind must be "decide", "do" or "word"/],
+  ['ask', { ask: { what: 'x' } }, /ask\.kind must be "decide", "do" or "word"/],
   ['ask', { ask: { what: 'x', kind: 'do', time: '9:30' } }, /ask\.time must be a 24-hour HH:MM time/],
   ['ask', { ask: { what: 'x', kind: 'do', time: '24:00' } }, /ask\.time must be a 24-hour HH:MM time/],
   ['ask', { ask: { what: 'x', kind: 'do', time: '12:60' } }, /ask\.time must be a 24-hour HH:MM time/],
@@ -175,7 +175,7 @@ test('over HTTP: the new fields round-trip, and a bad kind is a 400 that names i
     const before = readFileSync(path, 'utf8');
     const bad = await s.put([{ id: 'q', text: 'q', lane: 'idea', ask: { what: 'x', kind: 'later' } }]);
     assert.equal(bad.status, 400);
-    assert.match((await bad.json()).error, /^item "q": ask\.kind must be "decide" or "do"/);
+    assert.match((await bad.json()).error, /^item "q": ask\.kind must be "decide", "do" or "word"/);
     assert.equal(readFileSync(path, 'utf8'), before);
   } finally { await s.close(); }
 });

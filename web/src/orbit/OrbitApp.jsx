@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDashboard } from '../hooks/useDashboard.js';
-import { useTick } from '../hooks/useTick.js';
+import { useClock } from '../hooks/useTick.js';
 import { useBoard } from './useBoard.js';
 import { parseRoute, routeHash, freshness, headerDate } from '../lib/orbit/page.js';
 import { boardTotals } from '../lib/orbit/board.js';
@@ -83,7 +83,7 @@ function useStuckNav() {
 }
 
 export function OrbitApp() {
-  const { payload, error, receivedAt, refresh } = useDashboard();
+  const { payload, error, receivedAt, readAt, refresh } = useDashboard();
   const board = useBoard();
   const filters = useBoardFilters();
   const [route, go, atMessage] = useRoute();
@@ -91,7 +91,16 @@ export function OrbitApp() {
   // enough for "Updated", and typing stays smooth (the design pauses it there);
   // the Feed's ages are by the minute, so 10 s there too.
   // The Chat's ages and its pairing countdown move by the second too.
-  const now = useTick(route.tab === 'board' || route.tab === 'feed' ? 10_000 : 1000);
+  const { now, since } = useClock(route.tab === 'board' || route.tab === 'feed' ? 10_000 : 1000);
+  // Back from a sleep: read both again now. The browser's own timers stood still with it, so
+  // the next poll could be a minute away.
+  const firstSince = useRef(since);
+  const reloadBoard = board.reload;
+  useEffect(() => {
+    if (since === firstSince.current) return;
+    refresh();
+    reloadBoard();
+  }, [since, refresh, reloadBoard]);
   // The chat's state lives only while its tab is open: the stream closes with it.
   const chat = useChat({ active: route.tab === 'chat' });
   // The badge on the Chat tab: the lead's messages this device hasn't shown yet.
@@ -251,7 +260,7 @@ export function OrbitApp() {
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} />}
-      {isOverview && <Overview payload={payload} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
+      {isOverview && <Overview payload={payload} payloadAt={readAt} since={since} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} findings={findings} answers={answers} home={home} posts={posts} />}
     </div>

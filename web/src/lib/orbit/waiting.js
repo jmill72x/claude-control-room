@@ -14,6 +14,7 @@ import { postsView } from './review-queue.js';
 import { answerFor } from './answers.js';
 import { placeOf, placeLine, placeChips, pickedPlace, placeFilter } from './places.js';
 import { linksFit } from './links.js';
+import { isWord, askedAt, NONE_RECORDED } from './your-word.js';
 import { isSent, unsureWords, noCardWords, AT_THE_MINI } from './live.js';
 
 export const WAIT_SHOWN = 9;
@@ -26,9 +27,10 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const text = v => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
 // An open item waits on Jeff when it carries an ask: what he does, and whether
-// it is a decision or a task. The server checks the shape on every write.
+// it is a decision, a task, or (`word`, your-word.js) an OK that only his own words in the
+// chat give. The server checks the shape on every write.
 export const waits = t => Boolean(t) && t.lane !== 'done' && t.ask !== null && typeof t.ask === 'object'
-  && text(t.ask.what) !== null && (t.ask.kind === 'decide' || t.ask.kind === 'do');
+  && text(t.ask.what) !== null && (t.ask.kind === 'decide' || t.ask.kind === 'do' || isWord(t));
 
 // "10 AM", "4:30 PM" from an ask's 24-hour "HH:MM"; null for none.
 export function askTime(hhmm) {
@@ -310,7 +312,19 @@ function itemCard(t, order, roster, soon) {
   };
 }
 
-// Every card, by tile. Due soon: the soonest first (an overdue item before
+// The card of an ask that waits on his own words: what he would approve, what happens next, and
+// when he was asked. It takes no answer and no Not now, and has no other button than Open Chat
+// (YourWord.jsx), so it has none of the fields those are drawn from.
+function wordCard(t, order, roster, soon, now) {
+  const { answer: _answer, later: _later, ...card } = itemCard(t, order, roster, soon);
+  const at = askedAt(t.ask.asked, now);
+  return {
+    ...card, group: 'word', word: true, look: soon && soon.diff <= 1 ? 'hot' : 'soon', chip: `Your word${soon ? ` · ${soon.chip}` : ''}`,
+    sub: at === null ? null : `Asked ${at}`, asked: at === null ? null : t.ask.asked
+  };
+}
+
+// Every card, by tile. Your word: the longest asked first. Due soon: the soonest first (an overdue item before
 // all), then by the ask's time and priority. Decide or do: by priority, the
 // ones in Doing first. To push: by repo name. Alerts: the sessions waiting, then
 // the alerts raised now. Heals: loop 2's cards (the server's `loops.proposals`),
@@ -321,28 +335,33 @@ function itemCard(t, order, roster, soon) {
 export function waitingCards({ items, today, roster, toPushEnv, alerts = [], acked = [], needsYou = [], approvalWaits = null, openCard = 0, stillOpen = false, loops = null, posts = null, now = Date.now() }) {
   const due = [];
   const decide = [];
+  const word = [];
   (Array.isArray(items) ? items : []).forEach((t, order) => {
     if (!waits(t)) return;
     const soon = dueSoon(t, today);
-    (soon ? due : decide).push(itemCard(t, order, roster, soon));
+    if (isWord(t)) word.push(wordCard(t, order, roster, soon, now));
+    else (soon ? due : decide).push(itemCard(t, order, roster, soon));
   });
   due.sort((a, b) => a.sort.diff - b.sort.diff || a.sort.time.localeCompare(b.sort.time) || a.sort.rank - b.sort.rank || a.sort.order - b.sort.order);
   decide.sort((a, b) => a.sort.rank - b.sort.rank || a.sort.lane - b.sort.lane || a.sort.order - b.sort.order);
+  const askedMs = c => (c.asked === null ? Infinity : Date.parse(c.asked));
+  word.sort((a, b) => (askedMs(a) === askedMs(b) ? a.sort.order - b.sort.order : askedMs(a) - askedMs(b)));
   const push = pushView(toPushEnv, roster);
   const a = alertCards({ alerts, acked, needsYou, approvalWaits, now, leadName: roster?.agents?.[0]?.name ?? null });
   const drafts = postsView(posts, { today, roster });
-  return { posts: drafts.cards, postsNotes: drafts.notes, postsUnsure: drafts.unsure, due, decide, push: push.cards, pushKnown: push.known, pushNotes: push.notes, alerts: a.cards, ackedCount: a.acked, heals: healCards(loops, now), openCard: openCard === 1 ? 1 : 0, stillOpen: stillOpen === true };
+  return { posts: drafts.cards, postsNotes: drafts.notes, postsUnsure: drafts.unsure, word, due, decide, push: push.cards, pushKnown: push.known, pushNotes: push.notes, alerts: a.cards, ackedCount: a.acked, heals: healCards(loops, now), openCard: openCard === 1 ? 1 : 0, stillOpen: stillOpen === true };
 }
 
-const TILE_WORDS = { due: 'due soon', decide: 'to decide or do', push: 'to push', alerts: 'alerts and waits', heals: 'to answer', posts: 'to review' };
+const TILE_WORDS = { word: 'waiting on your word', due: 'due soon', decide: 'to decide or do', push: 'to push', alerts: 'alerts and waits', heals: 'to answer', posts: 'to review' };
 
 // A card that may never wait behind "Show all" or a picked place: an urgent ask or draft
-// (`urgent`: a P0, or dated today or earlier), a heal card, an alert, a session waiting.
-const inSight = c => c.urgent === true || c.group === 'heals' || c.group === 'alerts';
+// (`urgent`: a P0, or dated today or earlier), what waits on his own word, a heal card, an
+// alert, a session waiting.
+const inSight = c => c.urgent === true || c.word === true || c.group === 'heals' || c.group === 'alerts';
 
 // What the panel shows: the count, the tiles, and the cards of the picked tile
-// (or all of them: sessions waiting on an approval, P0 asks, heal cards, post drafts, due soon,
-// then the other alerts and waits, then to push, then decide or do), the first 9 unless all are asked for. The Heals and Posts tiles show
+// (or all of them: sessions waiting on an approval, P0 asks, what waits on his word, heal cards, post drafts, due soon,
+// then the other alerts and waits, then to push, then decide or do), the first 9 unless all are asked for. The Your word, Heals and Posts tiles show
 // only while a card of theirs waits (or while picked), so the four tiles keep their grid
 // on a phone the rest of the time. The approvals and the P0s lead so that no number of alerts,
 // which are never cut, can push one down the page (board d6cc41df); a heal card is next because
@@ -361,19 +380,20 @@ export function waitingView(cards, { filter = null, all = false, unsent = [] } =
   const alertsList = cards.alerts ?? [];
   const heals = cards.heals ?? [];
   const posts = cards.posts ?? [];
+  const word = cards.word ?? [];
   const holdsPosts = !filter || filter === 'posts';
   const ackedCount = cards.ackedCount ?? 0;
   const ok = cards.openCard ?? 0;
   const holdsCard = !filter || filter === 'alerts';
   const above = holdsCard ? ok : 0;
-  const total = cards.due.length + cards.decide.length + cards.push.length + alertsList.length + heals.length + posts.length + ok;
-  const asks = [...cards.due, ...cards.decide];
-  const usual = [...heals, ...posts, ...cards.due, ...alertsList, ...cards.push, ...cards.decide];
+  const total = word.length + cards.due.length + cards.decide.length + cards.push.length + alertsList.length + heals.length + posts.length + ok;
+  const asks = [...word, ...cards.due, ...cards.decide];
+  const usual = [...word, ...heals, ...posts, ...cards.due, ...alertsList, ...cards.push, ...cards.decide];
   const lead = c => (c.approval === true ? 0 : c.p0 === true ? 1 : 2);
   const everything = usual.sort((a, b) => lead(a) - lead(b));
   const place = pickedPlace(filter);
   const list = place ? asks.filter(c => c.place === place.id) : filter === 'due' ? cards.due : filter === 'decide' ? cards.decide : filter === 'push' ? cards.push
-    : filter === 'alerts' ? alertsList : filter === 'heals' ? heals : filter === 'posts' ? posts : everything;
+    : filter === 'word' ? word : filter === 'alerts' ? alertsList : filter === 'heals' ? heals : filter === 'posts' ? posts : everything;
   const elsewhere = place ? everything.filter(c => c.place !== place.id && inSight(c)) : [];
   const first = list.filter((c, i) => i < WAIT_SHOWN || inSight(c) || (typeof c.itemId === 'string' && unsent.includes(c.itemId)));
   const shown = all || place ? list : first;
@@ -389,6 +409,7 @@ export function waitingView(cards, { filter = null, all = false, unsent = [] } =
   return {
     total,
     tiles: [
+      ...(word.length > 0 || filter === 'word' ? [{ id: 'word', label: 'Your word', n: word.length }] : []),
       ...(heals.length > 0 || filter === 'heals' ? [{ id: 'heals', label: 'Heals', n: heals.length }] : []),
       ...(posts.length > 0 || filter === 'posts' ? [{ id: 'posts', label: 'Posts', n: posts.length }] : []),
       { id: 'due', label: 'Due soon', n: cards.due.length },
@@ -409,8 +430,10 @@ export function waitingView(cards, { filter = null, all = false, unsent = [] } =
 }
 
 const EMPTY = {
-  all: 'Nothing is waiting on you.',
-  board: 'Nothing on the board is waiting on you.',
+  // Under the line that says nothing is recorded as waiting on his word: this is the list's.
+  all: 'Your list is empty.',
+  board: 'Nothing on the board is on your list.',
+  word: NONE_RECORDED,
   due: 'Nothing that waits on you is due in the next 7 days.',
   decide: 'No decision or task is waiting on you.',
   push: 'Nothing is staged to commit, and nothing is waiting to be pushed.',

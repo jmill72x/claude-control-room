@@ -1,0 +1,11 @@
+/* The line at the top of Needs you, and the end of a card that waits on the owner's own words
+   (YourWord.jsx; board c7492856). One height for the button and the text, so the panel under it
+   does not move when the first ask comes. The colours are the page's own, light and dark. */
+.o-wordline {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; margin: 0; padding: 10px 16px;
+  border: 2px solid var(--accent); border-radius: 12px; background: var(--card); color: var(--heading);
+  font: inherit; font-size: 16px; font-weight: 700; line-height: 1.3; text-align: left;
+}
+.o-wordline svg { flex: none; }
+.o-wordline-none { border: 1px solid var(--rule); background: transparent; color: var(--sub); font-size: 15px; font-weight: 500; }
+.o-word-body { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }

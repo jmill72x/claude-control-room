@@ -26,7 +26,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { asksOwner, askChoices, questionPrint, hiddenInQuestion, PRINT_SHOWN } from '../server/lib/answers.mjs';
+import { asksOwner, needsWord, askChoices, questionPrint, hiddenInQuestion, PRINT_SHOWN } from '../server/lib/answers.mjs';
 import { OPAQUE_ID } from '../server/lib/opaque-id.mjs';
 import { revealHiddenChars } from '../server/lib/hidden-chars.mjs';
 
@@ -67,6 +67,7 @@ const matches = todos.filter(t => t !== null && typeof t === 'object' && typeof 
 if (matches.length === 0) fail(1, 'no item on the board has that id');
 if (matches.length > 1) fail(1, `${matches.length} items start with those 13 digits: give the whole id`);
 const t = matches[0];
+if (needsWord(t)) fail(1, 'that item waits for his own words in the chat (kind "word"): its card takes no answer, so no answer goes with it');
 if (!asksOwner(t)) fail(1, t.lane === 'done' ? 'that item is finished: it asks nothing now' : 'that item asks nothing now');
 
 const print = questionPrint(t);

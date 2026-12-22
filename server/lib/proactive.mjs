@@ -60,7 +60,7 @@ export const PARTIAL_TELL_MS = 2 * HOUR;
 const OPEN_LANES = new Set(['idea', 'doing']);
 // A launchd job's alert key's prefix (lib/alerts.mjs): `cron:launchd:<label>`.
 const LAUNCHD_KEY = 'cron:launchd:';
-const ASK_KINDS = new Set(['decide', 'do']);
+const ASK_KINDS = new Set(['decide', 'do', 'word']);
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 const hash = v => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);
@@ -161,8 +161,9 @@ export function proactiveStart({ settings, events = false, devices = false, kill
 
 // An item's fingerprint for "unchanged": every field a writer edits, but not the ask's
 // `where`: saying where an ask is done is no progress on it, and labelling the board's
-// asks in one go would start every P0's and P1's clock again (board 44267fad).
-const withoutPlace = ask => { if (!isObject(ask)) return ask ?? null; const { where: _where, ...rest } = ask; return rest; };
+// asks in one go would start every P0's and P1's clock again (board 44267fad). Nor its `asked`
+// (asking him again is no progress), nor the item's `next`, a place in the order of builds.
+const withoutPlace = ask => { if (!isObject(ask)) return ask ?? null; const { where: _where, asked: _asked, ...rest } = ask; return rest; };
 const itemPrint = t => hash([t.text ?? null, t.title ?? null, t.lane ?? null, t.tag ?? null, t.priority ?? null, t.owner ?? null, t.due ?? null, withoutPlace(t.ask)]);
 const askPrint = ask => hash([ask.what, ask.kind ?? null]);
 

@@ -257,7 +257,7 @@ test('"Nothing is waiting on you" is never said while the server counts an open 
   }
   // None open: said, beside a closed card too.
   const last = applyAnswer(applyStatus(NO_CARD, status(card()), NOW), 'aaaaa', { state: 'allowed', answeredAt: NOW }, NOW);
-  for (const s of [last, NO_CARD, null, undefined]) assert.equal(needs([], s ? homeCard(s, NOW) : null, {}, s).v.empty, 'Nothing is waiting on you.');
+  for (const s of [last, NO_CARD, null, undefined]) assert.equal(needs([], s ? homeCard(s, NOW) : null, {}, s).v.empty, 'Your list is empty.');
 });
 
 test('the panel\'s words and numbers with the card above the list', () => {

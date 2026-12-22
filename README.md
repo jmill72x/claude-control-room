@@ -541,7 +541,8 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   today: filled once its log has been written since (it ran), hollow until then, and as
   plain marks when job-status hasn't answered. On a phone the lanes
   scroll sideways inside the panel, with the names pinned, and open with now in view.
-- **Live agents (war room slice 1, board 83daafe7; the Now tab since the home merge):** the
+- **Live agents (war room slice 1, board 83daafe7; the Now tab since the home merge; what
+  comes after them is "Up next", below):** the
   agent runs going right now, in the tab the Agents card opens on. Each row: the agent (a
   roster agent's name and picture, or a subagent's type such as general-purpose), a
   "Build" or "Review" mark beside the name when the row's `kind` says so (NEXT §129; the
@@ -3902,7 +3903,7 @@ one field, `cardSince` in `approvalWaits`.
   nothing leaves the list and nobody is named, so a prompt can count twice for a moment and
   is never left out. An answered card's wait stays out for a minute, and shows again after
   that if it is still there: Claude Code did not take the answer.
-- **"Nothing is waiting on you" is never said while the server counts an open request,** also
+- **"Your list is empty" is never said while the server counts an open request,** also
   in the seconds between one card closing and the next coming up.
 - **Dismiss clears a closed card, not a request.** One the server lists as open again (it
   came back after a restart) shows again; hidden, it would hide every card behind it.
@@ -3945,7 +3946,7 @@ draft; this server only reads its folder.
 - **Nothing is hidden.** Files that couldn't be read, or are past the first 20, get a card of
   their own that says how many and opens the review page. When the read itself fails (no
   answer, or a folder that is missing or refused) the last drafts stay, with "Couldn't check
-  the drafts just now.", and "Nothing is waiting on you" is not said. A device that isn't
+  the drafts just now.", and "Your list is empty" is not said. A device that isn't
   paired sees no drafts and no line.
 - **When it is read:** as the Overview opens, once a minute while it shows, and when you come
   back to it, so one answered on the review page is gone when you return.
@@ -4246,6 +4247,55 @@ save of its own gets through, whatever it changes. The same goes for a server fr
 field. So: this server first, then the other writers, then the labels. To go back, take the
 labels off first, Done items included (one save of every ask without `where`; the same save works right after going
 back too, and until then every other save is refused).
+
+### Waiting on your word (board c7492856; built 2026-12-22, on once the server and the page have it)
+
+Some things go ahead only on the owner's own words in the chat: a commit and push, a restart, a
+release. Put on the board as `decide`, such an ask got a Yes and a No, and neither counts as
+that OK. It has a kind of its own now, `word`, and one line at the top of Needs you says whether
+anything waits on him.
+
+- **The line.** "Waiting on your word: 1 C&P, asked 10:28 AM". It counts the approval cards, the
+  restart card (not once it is tapped) and the `word` asks. A tap opens the first one it names, in
+  that order; among the asks the longest asked is first. It answers nothing.
+- **It never says that nothing waits.** With nothing on it: "Nothing is recorded as waiting on your
+  word." The page knows only what was put on the board. While the board or the dashboard's answer is
+  not there yet it says that it is checking, and when the board can't be read, that. For the same reason the
+  empty list says "Your list is empty." where it said that nothing is waiting.
+- **An old read is said as one.** Once the board, or the dashboard's answer with the approval cards, was last
+  read more than 3 minutes ago, the line gives that time in place of "Nothing is recorded", and beside a count.
+  A failed read is tried again every 5 s while the page shows, and the next good one ends it. A page back in view or
+  from a sleep reads both again and says "Checking what waits on your word…" for up to 30 s first
+  (`web/src/lib/orbit/awake.js`).
+- **What it calls an ask** is the word that its `what`, or else its title, begins with: "C&P",
+  "Release" or "Restart". Anything else is a "go-ahead". Write `what` that way.
+- **The card.** "Your word": what he would be approving (`what`), what happens next (`why`) and when he
+  was asked (`asked`). Its one button is **Open Chat**, which puts the cursor in the message box,
+  empty: no words are made ready for him.
+- **It takes no answer anywhere.** No Yes, No, Done, Send, steps or Not now on the card. The server
+  refuses each of them for a `word` ask on the same routes, with the 409 for a question that
+  changed. `bin/ask-print` exits 1 for one. "Answer one at a
+  time" leaves them out of its list and count, and its end says how many wait in Chat.
+- **Never out of sight.** It is in the first nine whatever its priority, after a P0, and under "Urgent
+  elsewhere" when another place is picked. A question he had put off comes back when it becomes one.
+- **Read aloud:** "1 thing is waiting for your word in the chat: …", after the approval cards.
+
+Code: `web/src/lib/orbit/your-word.js` (the line's words), `web/src/orbit/YourWord.jsx`,
+`chatBox.js`, `wordCard` in `waiting.js`; `needsWord` in `server/lib/answers.mjs`, `tidyNext` in
+`server/todos.mjs`. Tests: `web/test/orbit-your-word.test.js`, `server/test/ask-word.test.mjs`.
+
+**Order of going live, and back.** As for `where`, above: this server first (a restart), with the page's
+build, then the other writers, then the first `word` ask or `next` number. A server from before
+refuses every list that holds a `word` ask or an `asked`. So to go back:
+
+1. The other writers stop making `word` asks, or the next save brings one back.
+2. Save the board with each of those asks removed or made another kind without `asked`, Done items included.
+3. Only then start the older server.
+
+It also refuses a kept copy in `server/todos-history/`, and an archived item, that still holds one. Restore such a copy, or bring
+such an item back, while this server runs, and clear it (step 2) before going back. After that, the copy's or the
+item's own ask has to be cleared by hand first. `next` needs nothing: an older server keeps it as a field it doesn't know. An old page over
+this server shows no card for a `word` ask, so no Yes or No.
 
 ### Answer one at a time (built 2026-12-22, on whenever answers on the cards are; page only)
 
@@ -5477,7 +5527,8 @@ decides what to run.
   ago)` comes before its line. The wait right after a wake-up is not said (the wake-up's
   own line gave it); a wait met any other way is, as after a restart: the spell lives in
   memory, so the second pass after a start says what holds it.
-- **The page** has no row for it. `GET /api/proactive` carries `idle`: the switch, the
+- **The page** says it under the live runs on the Now tab ("Up next", below), from `builds`
+  in the same answer. `GET /api/proactive` also carries `idle`: the switch, the
   last pass's state (`settling`, `quiet-hours`, `waiting`, `sent`, `running`,
   `sessions-partial`, `session-high`, `week-high`, `no-work`, …), its counts, when one
   last went, and `leadLast`, the lead's last request as that pass's sessions panel had it
@@ -5488,6 +5539,30 @@ decides what to run.
 - **The lead's side** is not in this repo: its channel's standing words say an event
   alone never justifies a write, so its own instructions need a line that an `idle` event
   is the cue to pick the next item under the owner's standing ask.
+
+#### Up next: the builds running, and what comes after them (board 93133dbf; built 2026-12-22)
+
+Under the live runs on the Now tab: "1 build running. Below 2, JarvisOS asks Jarvis to start another.", the
+two usage percents with their stops, and "Next" with up to three titles. A tap on a title opens its board item. Nothing
+there starts a build or changes the order.
+
+- **The order is the board's.** The lead marks items `next`: 1, 2 or 3. The page (`web/src/lib/orbit/up-next.js`)
+  leaves out a done item, a value that is none of the three, and both items of a number used twice (it can't know which
+  comes first), and says how many it left out. An item with an ask of kind `word`, `decide` or `do` reads "waits on you".
+  With none marked: "Jarvis hasn't picked the next builds."
+- **The reason is the server's** (`server/lib/build-room.mjs`, `builds` in `GET /api/proactive`), from the idle
+  wake-up's own `idleCheck`, which it asks twice: as it stands, and as if no run were live, since that check stops at
+  "enough builds are live" before it looks at the limits. In order: the lead offline (from the health panel), his own
+  approval card, limits not read, the session or the all-models week at its stop, with the reset. Those are said however many builds run.
+  The wake-up off, stopped by a kill file, in quiet hours (only when config keeps nights quiet), a run list not read in full,
+  and no open item without an ask are said only below 2 builds, since only then would it have asked.
+- **No reason is guessed.** A device that isn't paired, a server from before this, or an answer older than 5 minutes gives the count
+  and the titles alone. A run with no known kind, or a list cut short, gives no count.
+- **"This order last changed Sun at 11:21 AM."** once it is 12 hours old. `server/lib/next-order.mjs` looks at the
+  board's file every 5 minutes and keeps one hash and one time in `server/data/next-order.json`. The first look ever has no time.
+- **Nothing of it is in `/api/dashboard`,** which needs no paired device.
+
+Tests: `server/test/build-room.test.mjs`, `web/test/orbit-up-next.test.js`.
 
 Tests: `server/test/proactive-idle.test.mjs`, `server/test/proactive-idle-events.test.mjs`,
 `server/test/proactive-idle-reset.test.mjs` (the resets, through the real chat store,
@@ -6969,9 +7044,10 @@ six, the kill switch, a store that refuses, nobody else's caps),
 | `priority` | no | `P0` to `P3`; absent or `null` means none |
 | `due` | no | a plain local date `YYYY-MM-DD` (US Eastern, the mini's clock), no time of day; absent, `null` or `""` means none |
 | `title` | no | a short label for the card, at most 120 characters; absent or `""` means none. Without one, the Orbit page shows the first sentence of `text`, cut at a word to 72 characters |
-| `ask` | no | what waits on the board's owner: `{ "what", "kind", "why", "time", "where" }`. `what` is 1 to 500 characters, `kind` is `decide` or `do`, `why` (optional) at most 300 characters, `time` (optional) a 24-hour `HH:MM`, `where` (optional) one of `here`, `mini`, `pi` or `web` ("Needs you by place", above), and no other key is taken. `why`, `time` and `where` may be `null` or `""` for none. Absent or `null` means none (Phase 4 of the Orbit plan shows it) |
+| `ask` | no | what waits on the board's owner: `{ "what", "kind", "why", "time", "where", "asked" }`. `what` is 1 to 500 characters, `kind` is `decide`, `do` or `word` ("Waiting on your word", above), `asked` (optional, only with `word`) when he was asked, an ISO 8601 date and time with its offset, at most a minute ahead, `why` (optional) at most 300 characters, `time` (optional) a 24-hour `HH:MM`, `where` (optional) one of `here`, `mini`, `pi` or `web` ("Needs you by place", above), and no other key is taken. `why`, `time` and `where` may be `null` or `""` for none. Absent or `null` means none (Phase 4 of the Orbit plan shows it) |
 | `owner` | no | an agent key (lowercase letters, digits and hyphens) that overrides the tag's owner; absent or `""` means none |
 | `bundle` | no | literal `true`, or left out (not `false`, not `null`): the item is a bundle the server may offer to the lead when it comes due ("Bundles", above). Setting it, or changing the owner of an item that has it, needs the board's write token |
+| `next` | no | `1`, `2` or `3`: what comes next, each number on one item at most (a list with one twice is refused). `null` clears it, and the server takes it off an item that is or becomes done. The Agents card's Now tab lists them ("Up next", above) |
 | `doneAt` | no | when the item was finished, kept by the server (below); a writer may send one, as an ISO 8601 date and time with its offset |
 | `createdAt` | no | when the item was added, kept by the server (below): an ISO 8601 date and time, or `null` for "unknown" (made before the server began stamping it); never changed once the item is on the board |
 | `restoredAt` | no | when the item last came back from the done-lane archive, set by the server only; the archive counts the item's days from it |
@@ -7908,7 +7984,7 @@ BadWebPushTopic)`. Only one word of letters and digits from a small JSON body is
 ### The small state files are read without following a link or waiting (2026-12-15)
 
 `server/lib/sent-store.mjs` reads `notified.json`, `needs-you.json`, `proactive.json`,
-`put-off.json` and `repush.json`, some of them before the server listens (it also writes
+`put-off.json`, `next-order.json` and `repush.json`, some of them before the server listens (it also writes
 `approval-waits.json`, which the server never reads back). A read opens the file
 without following a link at the file's own name (a link in a folder above it is followed
 as before) and without blocking, and takes only a regular

@@ -5304,3 +5304,89 @@ button takes, a refused, missing, empty or slow clipboard, a draft kept, too lon
 on a card, contrast, names). It found two faults that the unit tests had passed: the block did not wrap, and the card didn't know that a
 reply was cut. Then the cards' checks of before: those that fail there fail by the same names on 132b6cd.
 **Not checked:** a real iPhone, iPad or Safari, so its Paste prompt, its keyboard after a paste, and the way to Termius and back.
+
+## 164. Waiting on your word (board c7492856, "single pane" build 11; built 2026-12-22 on `pepper/your-word-1222`, base 1e7ee9a, not committed; the server and the page, so a restart and a web build)
+
+How it works, and the order of going live and back: README, "Waiting on your word". The board's writer in the lead's repo has the same
+rules (`jarvis/board.py`, its own branch) and must not save a `word` ask before this server runs.
+
+**The way back, in short:** the lead's writer stops making `word` asks. Then one board save that clears every ask of kind `word` (or
+gives it another kind) and every `asked`, Done items included. Then the older server. The other way round, that server refuses every save until it
+is done. It refuses a kept copy in `todos-history/` or an archived item with such an ask as well: each needs the same clearing before it is
+restored (README has the steps).
+
+**Who reads an ask's kind** (each was changed or looked at): `todos.mjs`; `answers.mjs`; `put-off.mjs`, `chat-routes.mjs` and `answers-routes.mjs`
+through it; `proactive.mjs` and `proactive-text.mjs`; `morning-words.mjs`; `bin/ask-print`; on the page `waiting.js`, `answers.js`, `put-off.js`,
+`question-run.js`, `headsup.js`, `Waiting.jsx`. The idle wake-up and the bundles skip any item with an ask, whatever its kind. `find.mjs`, the push
+texts, the counts on the tab and the icon, the Board tab and the mod don't read it.
+
+**Choices**
+
+- **Left out of "Answer one at a time",** not shown there without buttons: a screen with nothing to tap but Skip would be in the way. The
+  counts agree, and the end says how many wait in Chat.
+- **What the line calls an ask comes from its first word** (C&P, Release, Restart), else "go-ahead". Guessing from the middle would call "Nothing to C&P" a C&P.
+- **To push is not in the line.** A staged repo is not a recorded question, and it has its own tile.
+- **"Nothing is waiting on you" is gone from the empty list** ("Your list is empty."): under the new line it would have claimed what
+  the line is careful not to.
+- **The server takes `next` off a done item without a word,** also when the save itself puts it there. The lead's writer refuses that second case on its side. Here a
+  refusal could fail a Done tap from a page with an older list.
+- **An answer to a question that has become a `word` ask** gets the 409 of a changed question; what he typed stays in Needs you.
+
+**Found on the way, fixed:** the tap on the line sometimes opened the card without going to it, on a phone after a scroll. An effect from the
+render before took the target. It is state now (`goTo` in `Waiting.jsx`); only the browser check sees this.
+
+**Ultron's lows, fixed in the merge with §165** (2026-12-22, on `pepper/builds-11-13-1222`)
+
+- **L1, "Nothing is recorded" from an old board.** A failed re-read left `loaded` and `error` as they were. `useBoard` and `useDashboard` now keep when
+  the last good read began (`readAt`; a save the server took counts), and past 3 minutes the line says that time. A page just back says it is checking for
+  up to 30 s, drawn in the event that shows it, so the old words don't get a frame. An answer that began before the last good read is dropped.
+- **L2,** the way back, above and in the README. **L4,** Your answers says of a question that became a `word` ask that it waits for his own words in Chat. **L5,** the
+  notes that no page shows `next`: §165 does.
+
+**Left:** L3, who may write a `word` ask while the board token is off, waits for the token's switch-on. The line does not count asks put on the
+board as `decide` that are really a C&P: they need their kind changed by hand. The rest of Needs you, its count and "Your list is empty." included, does not say that
+the board is old; only the line above it does.
+
+**To take it out:** the way back above, then `WordLine` in `Waiting.jsx` and `wordCard` in `waiting.js`.
+
+**Checked.** Web 803/803 (16 new). Server 3,487 tests (14 new), with the same 81 failing in the sandbox as at 1e7ee9a, by name. 30 deliberate breakages:
+29 caught, one of them after a check was added, and one was a rule with no effect, now gone. Headless Chrome over an invented board and the real routes, at
+390, 820 and 1440 px, light and dark (`check-word.mjs`, new, 149 checks): none, one, several, with a restart card, with an approval
+card, in the run; the message box focused and empty; contrast; long words. The page before this build over this server shows no
+card for such an ask, and this page over the server before it works.
+The lows: web 829/829 on the merged tree. `check-stale.mjs` (new, 50 checks, 390 px, light and dark, the page's clock moved by hand): the board and the dashboard failing after a good
+load and coming back, beside a count, 8 hours asleep in view, 5 hours hidden, a minute away, back with the server gone.
+**Not checked:** a real iPhone or iPad (iOS may not raise the keyboard for a cursor set by the page), and a real `word` ask from the lead's writer.
+
+## 165. Up next: the builds running, why no other starts, and what comes next (board 93133dbf, "single pane" build 13; built 2026-12-22 on `pepper/up-next-1222`, base 1e7ee9a, not committed; server and page, so a restart and a web build)
+
+How it works: README, "Up next: the builds running, and what comes after them". §164 is another build of the same day; it
+brings the server's checks for `next` and the ask kind `word`.
+
+**Choices**
+
+- **Never "room for 1 more".** The only number the server has is the 2 below which the idle wake-up asks. There is no
+  upper limit anywhere, so with 2 running "room for 0 more" would be false, and "room for 1 more" a guess. It says what is true: "Below
+  2, JarvisOS asks Jarvis to start another", and with 2 or more "Jarvis keeps at least 2 going while usage allows, and may start more".
+- **At a limit it says "JarvisOS asks Jarvis for no new build", not "no build starts".** The lead does start one over the line at times:
+  when the owner said to use it all, or with the reset close.
+- **A subagent's card is no reason.** It stops that run ("1 of them waiting on your OK"), not another build. The lead's own does.
+- **The lead's card is dropped as soon as the dashboard's newer read has no such card,** so nothing says it waits after Allow (§162).
+- **Two items with one number are both left out.** Showing the first would be a guess.
+- **The titles come from the board the page has,** so a paired device isn't needed for them, and the server sends none.
+- **The order's time is a look every 5 minutes, not a hook on the board's writes:** that would have touched `todos.mjs`, which §164 changes.
+- **`proactive.mjs` is not changed.** `server.mjs` puts `builds` beside the check's view.
+
+**Left**
+
+- An item marked next that is already being built still shows as next: no run names its board item. The lead clears the mark when he starts it.
+- The channel gone while the session is up is not told apart: "offline" is the health panel's word on the session.
+- A "This one first" button is left out until the list has been used (the planner's word).
+
+**Checked.** Web 807/807 (20 new). Server 3,486 tests (13 new), 81 failing in the sandbox, the same names as at 1e7ee9a there. The new tests
+also in `TZ=Asia/Tokyo`. 47 deliberate breakages, all caught, one of them after a test was added. The real `server.mjs` from a
+scratch copy, on its own port, board and home: the part is in the paired device's answer, 401 without a device, 403 without the login, and
+nothing of it in the dashboard. Headless Chrome over the real stores and routes with an invented board, 16 cases at 390, 820 and 1440 px, light and
+dark (`check-up-next.mjs`, new, 611 checks): three marked, none, two with one number, all wrong, a finished one, each reason, unknown
+kinds, limits not read, an old order, a server from before this, a device that isn't paired; the tap opens the item and sends no write.
+**Not checked:** a real iPhone, iPad or Safari; the live board and its limits; the merge with §164 (its `headsup.js` change is another line).

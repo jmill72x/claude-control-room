@@ -189,13 +189,13 @@ test('a tile shows only its cards, and the line says how to get the rest back', 
 test('with nothing waiting, the panel says so; an unknown To push count is not a zero', () => {
   const known = waitingView(waitingCards({ items: [item('a')], today: TODAY, roster: ROSTER, toPushEnv: env([repo('tools')]) }));
   assert.equal(known.total, 0);
-  assert.equal(known.empty, 'Nothing is waiting on you.');
+  assert.equal(known.empty, 'Your list is empty.');
   assert.equal(known.tiles[2].n, 0);
   // Without a To push reading, only the board's side can be said.
   const cards = waitingCards({ items: [item('a')], today: TODAY, roster: ROSTER, toPushEnv: undefined });
   const view = waitingView(cards);
   assert.equal(view.tiles[2].n, null);
-  assert.equal(view.empty, 'Nothing on the board is waiting on you.');
+  assert.equal(view.empty, 'Nothing on the board is on your list.');
   const push = waitingView(cards, { filter: 'push' });
   assert.equal(push.empty, null, 'no claim that nothing is staged');
   assert.equal(push.showing, 'To push is unknown. Tap the tile again for all 0.');

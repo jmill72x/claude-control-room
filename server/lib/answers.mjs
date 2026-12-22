@@ -84,10 +84,14 @@ const ABOUT_KEYS = new Set(['item', 'shown', 'choice', 'replaces']);
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = v => (typeof v === 'string' ? v : '');
 
-// An open item that asks the owner something, with an id that may be said (opaque-id.mjs):
-// the page's own rule for a card (web/src/lib/orbit/waiting.js, waits) plus the id's shape.
-export const asksOwner = t => isObject(t) && typeof t.id === 'string' && OPAQUE_ID.test(t.id) && t.lane !== 'done'
-  && isObject(t.ask) && typeof t.ask.what === 'string' && t.ask.what.trim() !== '' && (t.ask.kind === 'decide' || t.ask.kind === 'do');
+// An open item that asks the owner something its card can answer, with an id that may be said
+// (opaque-id.mjs): the page's own rule for a card (web/src/lib/orbit/waiting.js, waits) plus the
+// id's shape. An ask of kind `word` is none (needsWord): it waits for his own words in the
+// chat, so no answer, tap, request for steps or Not now is taken for it, by any route.
+const openAsk = t => isObject(t) && typeof t.id === 'string' && OPAQUE_ID.test(t.id) && t.lane !== 'done'
+  && isObject(t.ask) && typeof t.ask.what === 'string' && t.ask.what.trim() !== '';
+export const asksOwner = t => openAsk(t) && (t.ask.kind === 'decide' || t.ask.kind === 'do');
+export const needsWord = t => openAsk(t) && t.ask.kind === 'word';
 
 // The question as its card shows it, as one string: the id, the kind, what to do, why, and
 // the title. An item with no title of its own is titled from its text, so then the text
@@ -323,7 +327,7 @@ export function createAnswers({ store, board, archived = async () => [], online 
     }
     const stands = a => {
       const t = all.get(a.item);
-      if (t) return t.lane === 'done' ? 'done' : !asksOwner(t) ? 'off' : questionPrint(t) === a.shown ? 'waiting' : 'new';
+      if (t) return t.lane === 'done' ? 'done' : needsWord(t) ? 'new' : !asksOwner(t) ? 'off' : questionPrint(t) === a.shown ? 'waiting' : 'new';
       return old.has(a.item) ? 'done' : 'off';
     };
     return {
@@ -356,6 +360,11 @@ export function createAnswers({ store, board, archived = async () => [], online 
       const s = answerTo(t, asked);
       if (s) steps.push(s);
       const n = hiddenInQuestion(t);
+      if (n > 0) hidden[t.id] = n;
+    }
+    // A `word` ask takes no answer, and its card says the same of its words.
+    for (const t of all.values()) {
+      const n = needsWord(t) ? hiddenInQuestion(t) : 0;
       if (n > 0) hidden[t.id] = n;
     }
     return { answers: out, steps, online: online() === true, hidden, outcomes: await outcomes(all) };

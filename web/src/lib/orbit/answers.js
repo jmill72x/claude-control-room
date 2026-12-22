@@ -93,8 +93,10 @@ export function askChoices(what) {
 // gets a button for each choice its ask lists, or Yes and No when it lists none (a Yes to
 // "(a) this or (b) that" says neither, and the server refuses it); a `task` gets Done and Send
 // me the steps. Null for an id the server won't name: that card keeps "Open on the board" only.
+// Null too for any other kind: a `word` ask waits for his own words in the chat (your-word.js).
 export function answerFor(t) {
   if (typeof t?.id !== 'string' || !OPAQUE_ID.test(t.id) || !isObject(t.ask)) return null;
+  if (t.ask.kind !== 'decide' && t.ask.kind !== 'do') return null;
   const decide = t.ask.kind === 'decide';
   const choices = decide ? askChoices(t.ask.what) : [];
   return { item: t.id, question: questionText(t), yesNo: decide && choices.length === 0, choices, task: t.ask.kind === 'do' };

@@ -182,6 +182,19 @@ test('each answer has one status, what he said, and a note that says no more tha
   assert.equal(row({ reply: reply() }).when, 'Answered 10:32 PM. Jarvis replied 10:40 PM');
 });
 
+test('a question that now waits for his own words is not said to be on a card he can answer', () => {
+  const word = plain({ ask: { kind: 'word', what: 'C&P the shelf plan.' } });
+  const note = (over, todos = [word]) => rows([outcome(plain(), over)], { todos })[0].note;
+  assert.equal(note({ status: 'new', reply: reply() }), 'The item now waits for your own words, in Chat.');
+  assert.equal(note({ status: 'new' }), 'Jarvis wrote no reply to this answer. The item now waits for your own words, in Chat.');
+  // The board here can be ahead of the server's last answer, and the ids put off with it.
+  assert.equal(note({ status: 'waiting', reply: reply() }), 'The item now waits for your own words, in Chat.');
+  // Finished or off the list: that is what is said.
+  assert.equal(note({ status: 'done', reply: reply() }), 'The item is finished.');
+  assert.match(note({ status: 'new' }, [{ ...word, lane: 'done' }]), /Its question has new words/);
+  assert.match(note({ status: 'new' }, [plain({ ask: { kind: 'do', what: 'Order it.' } })]), /It is on its card in Needs you\.$/);
+});
+
 test('what he said is on the row: the tap, his words, or both', () => {
   const said = over => { const [r] = rows([outcome(plain(), over)]); return [r.said, r.tap, r.words]; };
   assert.deepEqual(said({}), ['Yes', 'Yes', null]);

@@ -32,7 +32,7 @@ export function dayWords(day) {
 }
 
 // A board item's name on a row: its title from the board, else "Item <id>".
-function itemName(id, byId) {
+export function itemName(id, byId) {
   const item = id !== null ? byId.get(id) : undefined;
   if (item) {
     const t = cardTitle(item).text;
@@ -104,7 +104,7 @@ export function rowOf(h, { byId = new Map(), rules = DEFAULT_RULES, now }) {
     }
     case 'ask':
       if (!whole(h.days)) return null;
-      return { ...base, mark: '?', tone: 'warn', itemId: item, name: itemName(item, byId), line: `an ask${h.kind ? ` (${h.kind})` : ''} waiting ${plural(h.days, 'day')}${h.priority ? ` · ${h.priority}` : ''}` };
+      return { ...base, mark: '?', tone: 'warn', itemId: item, name: itemName(item, byId), line: `an ask${h.kind ? ` (${h.kind === 'word' ? 'your word' : h.kind})` : ''} waiting ${plural(h.days, 'day')}${h.priority ? ` · ${h.priority}` : ''}` };
     case 'stale':
       if (!whole(h.days) || typeof h.priority !== 'string') return null;
       return { ...base, mark: '~', tone: 'warn', itemId: item, name: itemName(item, byId), line: `${h.priority} unchanged for ${plural(h.days, 'day')}${h.lane ? ` · ${h.lane}` : ''}` };

@@ -53,7 +53,7 @@ test('any other place is refused by item and by name, over HTTP too, and nothing
     assert.match((await res.json()).error, /ask\.where must be/);
   } finally { await new Promise(r => server.close(r)); }
   assert.equal(readFileSync(path, 'utf8'), before);
-  await assert.rejects(() => store.write([item(1, { place: 'mini' })]), /ask\.place is not a field ask takes \(what, why, kind, time, where\)/);
+  await assert.rejects(() => store.write([item(1, { place: 'mini' })]), /ask\.place is not a field ask takes \(what, why, kind, time, where, asked\)/);
 });
 
 test("the page's edits and the mod's keep an ask's place, and so does a restore of an older copy", async () => {

@@ -53,7 +53,7 @@ const LIMIT_NAME = /^(?:session|week \([A-Za-z0-9][A-Za-z0-9 .-]{0,23}\))$/;
 const DAY_TEXT = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
 const PRIORITIES = new Set(['P0', 'P1', 'P2', 'P3']);
 const LANES = new Set(['idea', 'doing']);
-const ASK_KINDS = new Set(['decide', 'do']);
+const ASK_KINDS = new Set(['decide', 'do', 'word']);
 const STALE_PRIORITIES = new Set(Object.keys(RULES.staleDays));
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);

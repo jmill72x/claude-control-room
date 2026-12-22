@@ -47,8 +47,17 @@ const chars = s => [...s].length;
 // allows the emoji joiner.
 export const TAG_MAX = 40;
 const none = v => v === undefined || v === null || v === '';
-const ASK_KINDS = new Set(['decide', 'do']);
-const ASK_FIELDS = new Set(['what', 'why', 'kind', 'time', 'where']);
+// An ask's kind: `decide` and `do` take their answer on the card (lib/answers.mjs); `word`
+// (board c7492856) waits for the owner's own words in the chat (a C&P, a release, a restart),
+// which no tap gives. The lead's writer has the same checks (its repo's jarvis/board.py).
+const ASK_KINDS = new Set(['decide', 'do', 'word']);
+const ASK_FIELDS = new Set(['what', 'why', 'kind', 'time', 'where', 'asked']);
+// `ask.asked`, on a `word` ask alone: when he was asked, an instant with its offset, at most
+// this far ahead of the server's clock (checkClock, below).
+export const ASKED_AHEAD_MS = 60 * 1000;
+// `next`: an item's place among the next builds, each number on one item, never on a done one
+// (tidyNext, below). The page lists them under "Up next" (web/src/lib/orbit/up-next.js).
+const NEXT = new Set([1, 2, 3]);
 // Where the owner has to be to do what an ask asks (board 44267fad): `here`, answered on
 // its card or in the chat; `mini`, at the Mac; `pi`, at the Pi; `web`, on a site or an
 // account he signs in to. Optional: absent, null or '' means nobody has said, and nothing
@@ -93,17 +102,42 @@ function checkFields(t) {
   // board was copied from the archive by hand, and bringing one back is the archive's
   // own route (POST /api/todos/archive/restore), which takes it off.
   if (t.archivedAt !== undefined) throw bad('archivedAt is kept only in the archive; bring an item back with POST /api/todos/archive/restore');
+  if (t.next !== undefined && t.next !== null && !NEXT.has(t.next)) throw bad('next must be 1, 2 or 3, or null for none');
   if (t.ask === undefined || t.ask === null) return;
   const ask = t.ask;
-  if (typeof ask !== 'object' || Array.isArray(ask)) throw bad('ask must be an object with what, kind and optionally why, time and where, or null for none');
-  for (const key of Object.keys(ask)) if (!ASK_FIELDS.has(key)) throw bad(`ask.${key} is not a field ask takes (what, why, kind, time, where)`);
+  if (typeof ask !== 'object' || Array.isArray(ask)) throw bad('ask must be an object with what, kind and optionally why, time, where and asked, or null for none');
+  for (const key of Object.keys(ask)) if (!ASK_FIELDS.has(key)) throw bad(`ask.${key} is not a field ask takes (what, why, kind, time, where, asked)`);
   if (typeof ask.what !== 'string' || ask.what.trim() === '' || chars(ask.what) > 500) throw bad('ask.what must be text of 1 to 500 characters');
   if (UNSAFE_CHARS.test(ask.what)) throw bad(`ask.what ${UNSAFE_SAYS}`);
   if (!none(ask.why) && (typeof ask.why !== 'string' || chars(ask.why) > 300)) throw bad('ask.why must be text of at most 300 characters');
   if (typeof ask.why === 'string' && UNSAFE_CHARS.test(ask.why)) throw bad(`ask.why ${UNSAFE_SAYS}`);
-  if (!ASK_KINDS.has(ask.kind)) throw bad('ask.kind must be "decide" or "do"');
+  if (!ASK_KINDS.has(ask.kind)) throw bad('ask.kind must be "decide", "do" or "word"');
   if (!none(ask.time) && !(typeof ask.time === 'string' && HHMM.test(ask.time))) throw bad('ask.time must be a 24-hour HH:MM time, or empty for none');
   if (!none(ask.where) && !ASK_PLACES.includes(ask.where)) throw bad('ask.where must be "here", "mini", "pi" or "web", or empty for none');
+  if (!none(ask.asked)) {
+    if (ask.kind !== 'word') throw bad('ask.asked goes only with kind "word"');
+    if (!isInstant(ask.asked)) throw bad('ask.asked must be an ISO 8601 date and time with its offset, such as 2026-12-22T10:28:00-05:00');
+  }
+}
+
+// `next` as a write is kept: gone from a done item, whoever finished it and however (a Done
+// tap on the page sends the item as it was, and must never fail for it), and gone, not null,
+// where it was cleared. Then one number on two items is refused. Taken off a done item, never
+// refused there: the page's second save in a row can go out before it has read the first one's
+// answer, with the item done by then and its number still on it. (The lead's own writer
+// refuses a number he puts on a done item.)
+function tidyNext(todos) {
+  const held = new Map();
+  return todos.map(t => {
+    if (!Object.hasOwn(t, 'next')) return t;
+    if (t.lane === 'done' || t.next === null || t.next === undefined) {
+      const { next: _gone, ...rest } = t;
+      return rest;
+    }
+    if (held.has(t.next)) throw new InvalidBoardError(`next ${t.next} is on items ${JSON.stringify(held.get(t.next))} and ${JSON.stringify(t.id)}: each number goes on one item`);
+    held.set(t.next, t.id);
+    return t;
+  });
 }
 
 // Who may mark a bundle, and who may change a marked item (Run B, board 2f194102;
@@ -114,7 +148,8 @@ function checkFields(t) {
 // lib/board-token.mjs). Any other write (a paired device's, one while no token is set:
 // `device`, `open`, or no word at all) may, on an item that stays marked, only
 //   - move it to Done,
-//   - set an ask (put one on, or change the one it has; never clear it), or
+//   - set an ask (put one on, or change the one it has; never clear it),
+//   - give it a `next`, change it or clear it (an order of builds, no word of the item's), or
 //   - leave it as it was.
 // Taking the marker off is always allowed, with any other change in the same write: the
 // item is no longer marked after it (so is removing the item). The marker going on (a new
@@ -127,7 +162,7 @@ function checkFields(t) {
 export const MARKER_WRITER = 'token';
 export const MARKED_SAYS = 'This item is marked for agents: unmark it first to edit it';
 export const MARKED_BACK_SAYS = "This item is marked for agents, so only a write with the board's write token can bring it back";
-const MARKED_OWN = new Set(['id', 'bundle', 'lane', 'ask', 'doneAt', 'createdAt', 'restoredAt']);
+const MARKED_OWN = new Set(['id', 'bundle', 'lane', 'ask', 'next', 'doneAt', 'createdAt', 'restoredAt']);
 // A key's value only when the object holds the key itself (Ultron's L3 on M2, board
 // 767cc0b3): `was.__proto__` would read Object.prototype, which compares equal to a sent
 // `"__proto__": {}`, so a key added under that name passed as unchanged.
@@ -485,6 +520,11 @@ function checkClock(todos, previous, now) {
       const v = t[field];
       if (!isInstant(v) || Date.parse(v) <= limit || before.get(idText(t.id))?.[field] === v) continue;
       throw new InvalidBoardError(`item ${JSON.stringify(t.id)}: ${field} is more than 5 minutes ahead of the server's clock (got ${v})`);
+    }
+    // When he was asked, to the second it names, as the lead's writer reads it.
+    const asked = t.ask?.asked;
+    if (isInstant(asked) && Math.floor(Date.parse(asked) / 1000) * 1000 - now > ASKED_AHEAD_MS && before.get(idText(t.id))?.ask?.asked !== asked) {
+      throw new InvalidBoardError(`item ${JSON.stringify(t.id)}: ask.asked is in the future: it is when he was asked (got ${asked})`);
     }
   }
 }
@@ -897,7 +937,7 @@ export function createTodoStore(path, {
     // M2). The other items never recase a marked item's tag (unifyTags gives its group the
     // marked casing, his L-e on M-A); a marked item's own tag sent in another casing is
     // still a change to it.
-    let input = unifyTags(todos);
+    let input = tidyNext(unifyTags(todos));
     let leaves = null;
     if (markerBy !== undefined) {
       const refused = markerCheck(input, previous, markerBy.by);

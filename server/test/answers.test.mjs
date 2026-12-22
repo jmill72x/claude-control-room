@@ -737,7 +737,7 @@ test('bin/ask-print prints the ask as it is now with the print the answer\'s lin
   assert.equal(await readFile(join(dir, 'torn.json'), 'utf8'), '{ "not": "a list" }');
   const src = (await readFile(BIN, 'utf8')).replace(/^\s*\/\/.*$/gm, '');
   assert.equal(/writeFile|appendFile|createTodoStore|todos\.mjs|fetch\(|node:http|node:net|child_process|unlink|rename/.test(src), false);
-  assert.match(src, /import \{ asksOwner, askChoices, questionPrint, hiddenInQuestion, PRINT_SHOWN \} from '\.\.\/server\/lib\/answers\.mjs';/, 'the print is made by the server\'s own code');
+  assert.match(src, /import \{ asksOwner, needsWord, askChoices, questionPrint, hiddenInQuestion, PRINT_SHOWN \} from '\.\.\/server\/lib\/answers\.mjs';/, 'the print is made by the server\'s own code');
   assert.equal(((await stat(BIN)).mode & 0o111) !== 0, true, 'it can be run by its path');
 });
 

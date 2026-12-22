@@ -161,9 +161,11 @@ function titleOf(item) {
 
 // ---- the parts ----
 
-// An open item that waits on the owner: the same rule as Needs you.
-const waits = t => isObject(t) && t.lane !== 'done' && isObject(t.ask) && typeof t.ask.what === 'string' && t.ask.what.trim() !== ''
-  && (t.ask.kind === 'decide' || t.ask.kind === 'do');
+// An open item that waits on the owner: the same rule as Needs you. One of kind `word` waits
+// for his own words in the chat and is said by itself (wordWords), never among the others.
+const asks = t => isObject(t) && t.lane !== 'done' && isObject(t.ask) && typeof t.ask.what === 'string' && t.ask.what.trim() !== '';
+const waits = t => asks(t) && (t.ask.kind === 'decide' || t.ask.kind === 'do');
+const wordAsks = todos => (Array.isArray(todos) ? todos.filter(t => asks(t) && t.ask.kind === 'word') : []);
 
 const putAway = (board, putOff, now) => (Array.isArray(board) && putOff !== null ? board.filter(t => waits(t) && putOff(t, now)) : []);
 
@@ -196,12 +198,24 @@ function listOf(intro, items, today, { run = false } = {}) {
   return [`${intro}.`, ...names.map((n, i) => `${OPENERS[i] ?? 'And, '}${n}.`)];
 }
 
+// What waits for his own words (a C&P, a restart), the longest asked first, after the open
+// approval cards: how many, and their titles. Never which words to say.
+function wordWords(todos, today) {
+  const when = t => { const at = Date.parse(t.ask.asked ?? ''); return Number.isFinite(at) ? at : Infinity; };
+  const list = wordAsks(todos).sort((a, b) => (when(a) === when(b) ? 0 : when(a) - when(b)));
+  if (list.length === 0) return [];
+  const out = listOf(`${plural(list.length, 'thing is', 'things are')} waiting for your word in the chat`, list.slice(0, NAMED_MAX), today);
+  if (list.length > NAMED_MAX) out.push(`And ${list.length - NAMED_MAX} more for your word.`);
+  return out;
+}
+
 // `away` is how many he has put off (lib/put-off.mjs): not in `todos`, and named only where
 // the words would otherwise say that nothing waits.
 function askWords(todos, today, away) {
   if (!Array.isArray(todos)) return ['I couldn’t read the board, so I can’t say what is waiting on you there.'];
   const { today: urgent, soon, rest } = sortAsks(todos, today);
-  if (urgent.length === 0 && rest.length === 0) return [soon.length > 0 ? 'Nothing on the board needs you today.' : `Nothing on the board is waiting on you${away > 0 ? ` but the ${away === 1 ? 'one' : away} you put off` : ''}.`];
+  const nothing = wordAsks(todos).length > 0 ? 'Nothing else' : 'Nothing';
+  if (urgent.length === 0 && rest.length === 0) return [soon.length > 0 ? `${nothing} on the board needs you today.` : `${nothing} on the board is waiting on you${away > 0 ? ` but the ${away === 1 ? 'one' : away} you put off` : ''}.`];
   const out = [];
   if (urgent.length > 0) {
     out.push(...listOf(`On the board, ${plural(urgent.length, 'thing needs', 'things need')} you today`, urgent.slice(0, NAMED_MAX), today));
@@ -362,6 +376,7 @@ export function morningWords({ todos: board = null, putOff = null, feed = null, 
   const parts = [
     `${hello}, it’s ${WEEKDAYS[d.getDay()]}, ${monthDay(d.getMonth() + 1, d.getDate())}${BRIEF_WORDS[brief.state](brief, today)}.`,
     ...waitWords(waits),
+    ...wordWords(todos, today),
     ...askWords(todos, today, away.length),
     ...brokenWords(alerts, panels, jobNames),
     ...otherWords({ heals, panels, drafts }, brief),

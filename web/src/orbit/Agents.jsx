@@ -15,6 +15,7 @@ import { AGENT_TABS, agentTab, agentTabLabels, tabAfterKey } from '../lib/orbit/
 import { Avatar } from './Avatar.jsx';
 import { Note } from './Note.jsx';
 import { LiveList } from './Live.jsx';
+import { UpNext } from './UpNext.jsx';
 import { unavailable, PARTIAL, duoStyle } from '../lib/orbit/page.js';
 import { useReducedMotion } from './useReducedMotion.js';
 
@@ -250,7 +251,7 @@ function AgentTokens({ view }) {
 // Now ask once whether this device may stop, as the Live agents panel did. The chosen
 // tab is kept by the page (OrbitApp), so Back from the board finds it; a new load
 // opens on Now, where the Stop buttons are.
-export function AgentsCard({ payload, now, roster, tab: picked, onTab }) {
+export function AgentsCard({ payload, now, roster, tab: picked, onTab, board = null, answer = null, onOpenItem }) {
   const tab = agentTab(picked);
   const { env, work, partial } = workOf(payload);
   const live = env.data?.liveAgents ?? null;
@@ -290,7 +291,12 @@ export function AgentsCard({ payload, now, roster, tab: picked, onTab }) {
       </div>
       {AGENT_TABS.filter(t => t.key === tab).map(t => (
         <div key={t.key} role="tabpanel" id={`o-apanel-${t.key}`} aria-labelledby={`o-atab-${t.key}`} className="o-apanel">
-          {t.key === 'now' && <LiveList payload={payload} now={now} roster={roster} />}
+          {t.key === 'now' && (
+            <>
+              <LiveList payload={payload} now={now} roster={roster} />
+              <UpNext payload={payload} answer={answer} board={board} roster={roster} now={now} onOpenItem={onOpenItem} />
+            </>
+          )}
           {t.key === 'today' && (
             <>
               <TodayByAgent view={day} env={env} work={work} partial={partial} roster={roster} />
