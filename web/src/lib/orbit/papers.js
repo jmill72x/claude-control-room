@@ -149,12 +149,12 @@ function tooWide(rows, cols) {
 
 // Every short row is padded to the header's width, and in a phone's cards every row says the
 // header again, so a few KB of text can ask for a million cells and freeze the page. A table past
-// any of these is shown as its own text instead (Ultron, 2026-12-21). The last counts over the
+// any of these is shown as its own text instead (Ultron, 2026-12-21). The last two count over the
 // whole paper, or a file of small tables would do what one big one can't.
 export const TABLE_COLS = 40;
 export const TABLE_CELLS = 5000;
-export const TABLE_NAME_CHARS = 200_000; // the header's characters, once for each row
 export const PAPER_CELLS = 20_000;
+export const PAPER_NAME_CHARS = 200_000; // the headers' characters, once for each row
 
 function tableAt(lines, i, left) {
   if (!lines[i].includes('|') || i + 1 >= lines.length) return null;
@@ -165,11 +165,12 @@ function tableAt(lines, i, left) {
   let j = i + 2;
   while (j < lines.length && !isBlank(lines[j]) && lines[j].includes('|')) j++;
   // Counted from the lines alone, before a row is built.
-  const count = head.length * (j - i - 1);
-  if (head.length > TABLE_COLS || count > TABLE_CELLS || count > left.cells || lines[i].length * (j - i - 2) > TABLE_NAME_CHARS) {
+  const count = head.length * (j - i - 1), names = lines[i].length * (j - i - 2);
+  if (head.length > TABLE_COLS || count > TABLE_CELLS || count > left.cells || names > left.names) {
     return { part: { type: 'code', text: lines.slice(i, j).join('\n') }, end: j };
   }
   left.cells -= count;
+  left.names -= names;
   const rows = lines.slice(i + 2, j).map(line => {
     const cells = cellsOf(line);
     // Nothing is dropped: cells past the last column stay in it.
@@ -181,7 +182,7 @@ function tableAt(lines, i, left) {
 // The parts of a paper, in order: { type: 'h', level, text }, { type: 'table', head, rows,
 // sides, wide }, { type: 'rule' }, { type: 'quote', parts }, { type: 'code', text } (front
 // matter, or a table too big to draw) and { type: 'md', text } for everything else.
-export function paperParts(text, depth = 0, left = { cells: PAPER_CELLS }) {
+export function paperParts(text, depth = 0, left = { cells: PAPER_CELLS, names: PAPER_NAME_CHARS }) {
   const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
   const parts = [];
   let buf = [], size = 0;

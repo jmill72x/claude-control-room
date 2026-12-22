@@ -4,7 +4,7 @@
 // (Opening only notes it: the link must still be on the page as the tap follows it, and coming
 // back finds the card folded.)
 import { useLayoutEffect, useRef, useState } from 'react';
-import { readMark, writeMark } from '../lib/orbit/morning.js';
+import { readMark, writeMark, openWords } from '../lib/orbit/morning.js';
 
 const storage = () => { try { return globalThis.localStorage; } catch { return null; } };
 
@@ -49,7 +49,7 @@ export function Morning({ view, href }) {
       )}
       {view.foot && <p className="o-note">{view.foot}</p>}
       <div className="o-morning-acts">
-        <a className="o-btn o-morning-open" href={href} onClick={() => writeMark(storage(), view.id)}>{view.open}</a>
+        <a className="o-btn o-morning-open" href={href} onClick={() => writeMark(storage(), view.id)}>{openWords(view, href)}</a>
         <button type="button" className="o-btn o-btn-quiet" onClick={() => { pressed.current = true; mark(view.id); }}>Mark read</button>
       </div>
     </section>

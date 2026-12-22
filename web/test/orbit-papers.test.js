@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { NO_PAPERS, applyPapers, applyPapersFailure, papersView, cleanOpened, paperProblem, closedWords, hiddenWords, cellsOf, paperParts, bodyParts, TABLE_COLS, TABLE_CELLS, PAPER_CELLS } from '../src/lib/orbit/papers.js';
+import { NO_PAPERS, applyPapers, applyPapersFailure, papersView, cleanOpened, paperProblem, closedWords, hiddenWords, cellsOf, paperParts, bodyParts, TABLE_COLS, TABLE_CELLS, PAPER_CELLS, PAPER_NAME_CHARS } from '../src/lib/orbit/papers.js';
 import { parseMarkdown, MD_MAX_INPUT } from '../src/lib/orbit/markdown.js';
 import { parseRoute, routeHash } from '../src/lib/orbit/page.js';
 
@@ -104,6 +104,15 @@ test('a paper of many small tables, or a long header over many rows, cannot do w
   assert.ok(count(paperParts(quoted)) <= PAPER_CELLS, 'quotes share the one count');
   assert.deepEqual(types(`| ${'long '.repeat(20_000)} | b |\n|---|---|\n${Array(2000).fill('|').join('\n')}`), ['code'], 'a phone says the header again in every row');
   assert.deepEqual(types(`| ${'long '.repeat(20)} | b |\n|---|---|\n${Array(1000).fill('| 1 | 2 |').join('\n')}`), ['table'], 'a real long table is still one');
+  // The headers' characters count over the whole paper, quotes included (Ultron's 12-21 M).
+  const table = `| ${'long '.repeat(400)}| b |\n|---|---|\n${Array(30).fill('| 1 | 2 |').join('\n')}`;
+  const names = parts => parts.reduce((n, p) => n + (p.type === 'table' ? p.rows.length * p.head.join('').length : p.type === 'quote' ? names(p.parts) : 0), 0);
+  for (const many of [Array(80).fill(table).join('\n\n'), Array(80).fill(`> ${table.replaceAll('\n', '\n> ')}`).join('\n\n')]) {
+    assert.ok(many.length < 256 * 1024);
+    const drawn = names(paperParts(many));
+    assert.ok(drawn <= PAPER_NAME_CHARS && drawn > PAPER_NAME_CHARS / 2, String(drawn));
+  }
+  assert.deepEqual(new Set(types(Array(80).fill(table).join('\n\n'))), new Set(['table', 'code']), 'the ones past it are their own text');
 });
 
 test('what only looks like a table stays words', () => {

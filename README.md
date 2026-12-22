@@ -5302,8 +5302,8 @@ can be read from a phone or an iPad. Read-only: nothing here edits, moves or del
   too wide for a phone is drawn there as one card a row, the first cell as its heading and each
   other cell under its column's name; on an iPad it is a table, which scrolls in its own box if
   it must. A table over 40 columns or 5,000 cells (every short row counts as a full one), or past
-  20,000 cells in the whole file, or whose header said again on every row comes to over 200,000
-  characters, is shown as its own text: a few KB can otherwise ask for a million cells and freeze
+  20,000 cells in the whole file, or whose header said again on every row takes the whole file's
+  such characters past 200,000, is shown as its own text: a few KB can otherwise ask for a million cells and freeze
   the page. Lines an editor wrapped (60 characters or more) flow together; shorter ones stay.
 - **Getting back:** the bar with "‹ Files" stays under the tabs however long the file is, and
   goes to the same place in the list, as the system's own Back does. A file has its own address,
@@ -5318,21 +5318,32 @@ can be read from a phone or an iPad. Read-only: nothing here edits, moves or del
 
 Under Needs you (and Heads up, when it shows), only on a day the lead has posted a morning brief
 or, on a Monday, the weekly digest: did everything run, up to five lines, how many more there
-are, and **Open the full brief**. Opening it, or **Mark read**, folds the card to one line on that
+are, and a button to the full brief. Opening it, or **Mark read**, folds the card to one line on that
 device until the next brief.
 
 - **Where it comes from:** the post the Feed tab pins (`GET /api/feed`), so only a paired device
   sees it. The Overview reads it when it opens, then at most every 15 minutes.
 - **The lines,** in this order: what the brief says needs fixing; one line for all the updates that
-  wait (macOS, Homebrew, the Pi); then the board items **first listed in this brief**. An item
-  listed yesterday was in yesterday's brief, so it isn't new. A digest's items are new since last
-  week's digest, because the routine compares it with that one. Everything else is counted.
+  wait (macOS, Homebrew, the Pi); then the board items **first listed in this brief** (the
+  routine keeps the day each was first listed, over briefs and digests alike). An item listed
+  yesterday was in yesterday's brief, so it isn't new. Everything else is counted. Every line
+  under "Needs fixing" is a fix, whatever its words. A digest's rows come from "Week ahead" alone:
+  the news, post ideas and picks below it are words from the web, so they are only counted.
+- **What the post leaves on the board** is said apart: "80 more waiting on you on the board, 1 of
+  them new today", from the post's own last line under "Waiting on you". "Nothing new today" shows
+  only when that line, the rows and the counted lines all say so, and never when the board
+  couldn't be read or the post failed its own check.
+- **A run that failed** is passed on, above the rows and outside the five: "Missing: Claude's news
+  and post ideas are missing today (…)", as the routine says it near the top of the post.
+- **Hidden characters** are taken out before a line is read.
 - **When it can't follow the text,** only the link shows, never a guess. It looks for the line that
-  says how many jobs ran clean: above the first heading in a brief, under "Week ahead" in a
+  says how many jobs ran clean, or that nobody could tell: above the first heading in a brief, under "Week ahead" in a
   digest. Words left above that line are passed over. The wording is the routine's (the lead's
-  repo, `prompts/brief.md` and `digest.md`), so a change there can turn the card into the link.
-- **The link** opens the file in Files when a folder there lists `brief-<date>.md` (or
-  `digest-<date>.md`); else the Feed, where the same post is pinned at the top.
+  repo, `print_report` in `jarvis/routine.py` and `board_brief` in `jarvis/status.py`), so a change
+  there can turn the card into the link, or misread a line: change `morning.js` with it.
+- **The button** says "Open the full brief" and opens the file in Files when a folder there lists
+  `brief-<date>.md` (or `digest-<date>.md`). Else it says "Read it in the Feed", where the same
+  post is pinned at the top.
 - Code: `web/src/lib/orbit/morning.js`, `web/src/orbit/Morning.jsx`; `useFeed.js` (`glance`) and
   `usePapers.js` (`wanted`) do the reading. Tests: `web/test/orbit-morning.test.js`.
 

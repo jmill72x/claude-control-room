@@ -25,7 +25,8 @@ export const PROJECT_WAIT_MS = 15e3;
 export const PROJECT_DEDUPE_MS = 10 * 60e3;
 // A push with no answer for this long has hung, and stops counting against the limits: a few of
 // them would otherwise use up the day (Ultron's 12-21 L1). It counts again if a device took it
-// after all, and until it answers the same alert is still not pushed twice.
+// after all. The same alert is still not pushed twice within PROJECT_DEDUPE_MS, hung or not;
+// after that it may be, whether or not the first has answered.
 export const PROJECT_STALL_MS = 2 * 60e3;
 const HOUR_MS = 3600e3;
 const DAY_MS = 24 * HOUR_MS;
