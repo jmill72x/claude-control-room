@@ -42,11 +42,18 @@
 // - The answered state is read, never stored: the newest answer whose hash still matches the
 //   item's question. When the lead clears the ask, the card goes; when he changes the
 //   question, the card asks again.
+// - What came of an answer is joined here and stored nowhere (board 0e9c1b7d). His reply is
+//   the lead's newest chat message whose `replyTo` names the answer, or the request for the
+//   steps, as lib/findings.mjs does for a failure; never a routine's message, and never one to
+//   the answer an "answer again" replaced. The line asks him to reply that way. Where the
+//   question stands comes from the board and its archive as they are now (`outcomes`): the
+//   board keeps no time for a cleared ask, so none is said.
 // - Only a paired device reads or sends (lib/answers-routes.mjs, and the chat's own rule on
 //   the send). Nothing about answers is in /api/dashboard.
 import { createHash } from 'node:crypto';
 import { OPAQUE_ID, saidId } from './opaque-id.mjs';
 import { hiddenIn } from './hidden-chars.mjs';
+import { isRoutineMessage } from './routine-chat.mjs';
 
 export const ANSWERS_PATH = '/api/answers';
 export const QUESTION_CHANGED = 'This question changed. Read it again.';
@@ -56,6 +63,11 @@ export const ALREADY_ASKED = 'You asked for the steps already.';
 // How much of the question's hash the lead's line carries, and bin/ask-print prints and
 // takes: all 64 characters of the sha256. Never a part of it (see above).
 export const PRINT_SHOWN = 64;
+// How far back "Your answers" goes, how many of them it lists (the count is of all), and how
+// much of a reply a card gets; the rest of one is in the Chat tab.
+export const OUTCOME_DAYS = 7;
+export const OUTCOMES_MAX = 50;
+export const REPLY_MAX = 4000;
 // The letters a choice can have: (a) to (f). Two at least, in order from (a).
 export const CHOICE_LETTERS = 'abcdef';
 // What a button may send: the token, never a label.
@@ -170,7 +182,9 @@ const STEPS_IS = 'That is not an answer: he has not done it, and the question st
 // bin/ask-print prints for the ask as it is now. An answer sent with "Answer again" names
 // the one it replaces: its message id, when it came (`when` words a time; leadText passes
 // the late note's own) and what it was, never its words. The opening words are the same for a
-// request for the steps, so the one imitation check (below) covers both.
+// request for the steps, so the one imitation check (below) covers both. It ends with how to
+// answer him so that his card can show it: a reply that names this message, by its id, since
+// after a restart several messages can reach the lead as one.
 export function answerNote(m, { when = at => new Date(at).toISOString() } = {}) {
   const a = aboutOf(m);
   if (!a) return null;
@@ -187,7 +201,8 @@ export function answerNote(m, { when = at => new Date(at).toISOString() } = {}) 
   const tapped = r ? tapOf(r.choice, 'he') : null;
   const was = !r ? null : tapped ? (r.words ? `${tapped} and typed words` : tapped) : r.words ? 'typed words' : 'no words';
   const again = r ? ` It replaces his earlier answer to this question (message ${r.id}, sent ${when(r.at)}: ${was}), which no longer stands.` : '';
-  return `[Answer on the Needs you card for ${which}, question print ${print}. ${what}.${meant}${again} ${NOT_AN_OK} If acting on it needs any of those, ask him for that step separately. Check the question with bin/ask-print ${said} ${print} ${then}.]`;
+  const back = isMessageId(m.id) ? ` (reply_to ${m.id})` : '';
+  return `[Answer on the Needs you card for ${which}, question print ${print}. ${what}.${meant}${again} ${NOT_AN_OK} If acting on it needs any of those, ask him for that step separately. Check the question with bin/ask-print ${said} ${print} ${then}. When there is a result or a question, reply to this message${back}.]`;
 }
 
 // Whether a text holds the opening words of the line above, however they are spelled:
@@ -222,35 +237,64 @@ export const hiddenInQuestion = t => {
   return hiddenIn([title || str(t?.text), str(t?.ask?.what), str(t?.ask?.why)].join('\n'));
 };
 
-// What a paired device's page gets of an answer: its message id (what "Answer again" names),
-// when, the tap, his own words (the chat's, which that device can read anyway), where the
-// chat's send stands, the hash it answers and whether it replaced an earlier one.
-const publicAnswer = (m, a) => ({
-  id: m.id, item: a.item, shown: a.shown, at: m.at, choice: a.choice, text: typeof m.text === 'string' && m.text.trim() !== '' ? m.text : null,
-  state: m.state === 'queued' ? 'queued' : 'delivered', device: typeof m.device === 'string' ? m.device : null, again: a.replaces !== null
-});
+// What the page gets of the lead's reply to one of his messages: its id and seq (its place in
+// the chat), when, its words as they stand after any edit (Markdown, which the page draws as
+// the chat does), and what the card must say is missing: the end of a long one (`cut`), files,
+// and the earlier ones of `n` replies.
+function publicReply(got) {
+  if (!got) return null;
+  const { last: m, n } = got;
+  const text = str(m.text);
+  // Never half of a character.
+  const end = text.length <= REPLY_MAX ? text.length : REPLY_MAX - (/[\ud800-\udbff]/.test(text[REPLY_MAX - 1]) ? 1 : 0);
+  return {
+    id: m.id, seq: m.seq, at: m.at, text: text.trim() === '' ? null : text.slice(0, end), cut: end < text.length,
+    editedAt: m.editedAt ?? null, files: Array.isArray(m.attachments) ? m.attachments.length : 0, n
+  };
+}
 
-// `store` is the chat store, `board` reads the board ({ todos }), `online` says whether the
-// lead's channel is connected (a queued answer waits for it).
-export function createAnswers({ store, board, online = () => true }) {
+// `store` is the chat store, `board` reads the board ({ todos }), `archived` the items its
+// archive holds, `online` says whether the lead's channel is connected (a queued answer waits
+// for it).
+export function createAnswers({ store, board, archived = async () => [], online = () => true, now = () => Date.now() }) {
   const latest = new Map();   // item id -> its newest stored answer
   const asked = new Map();    // item id -> its newest request for the steps
+  const given = [];           // every stored answer, in order
+  const replaced = new Set(); // the ids of answers an "answer again" replaced
+  const replies = new Map();  // an answer's or a request's id -> { last, n }, the lead's replies to it
   const sending = new Set();  // item ids with a send between its check and its write
   const note = m => {
+    if (m?.from === 'jarvis') {
+      if (m.kind !== 'chat' || !isMessageId(m.replyTo) || isRoutineMessage(m) || !aboutOf(store.get(m.replyTo))) return;
+      replies.set(m.replyTo, { last: m, n: (replies.get(m.replyTo)?.n ?? 0) + 1 });
+      return;
+    }
     const a = aboutOf(m);
-    const kept = a?.choice === STEPS ? asked : latest;
-    if (a && !(kept.get(a.item)?.seq > m.seq)) kept.set(a.item, m);
+    if (!a) return;
+    const kept = a.choice === STEPS ? asked : latest;
+    if (!(kept.get(a.item)?.seq > m.seq)) kept.set(a.item, m);
+    if (a.choice !== STEPS) given.push(m);
+    if (a.replaces) replaced.add(a.replaces.id);
   };
   for (const m of store.newest(store.size)) note(m);
   store.subscribe(e => { if (e?.type === 'message') note(e.message); });
 
-  // The board's open asks now, by id.
-  async function asks() {
+  // What a paired device's page gets of an answer: its message id (what "Answer again" names),
+  // when, the tap, his own words (the chat's, which that device can read anyway), where the
+  // chat's send stands, the hash it answers, whether it replaced an earlier one, and the lead's
+  // reply to it.
+  const publicAnswer = (m, a) => ({
+    id: m.id, item: a.item, shown: a.shown, at: m.at, choice: a.choice, text: typeof m.text === 'string' && m.text.trim() !== '' ? m.text : null,
+    state: m.state === 'queued' ? 'queued' : 'delivered', device: typeof m.device === 'string' ? m.device : null, again: a.replaces !== null,
+    reply: publicReply(replies.get(m.id))
+  });
+
+  // The board's items now, by id, and of those the open asks.
+  async function items() {
     const { todos } = await board();
-    const map = new Map();
-    for (const t of Array.isArray(todos) ? todos : []) if (asksOwner(t)) map.set(t.id, t);
-    return map;
+    return new Map((Array.isArray(todos) ? todos : []).filter(isObject).map(t => [t.id, t]));
   }
+  const asksIn = all => new Map([...all].filter(([, t]) => asksOwner(t)));
   // The newest answer to an item's question as it stands, or with `kept` its newest request
   // for the steps, or null.
   const answerTo = (t, kept = latest) => {
@@ -259,15 +303,54 @@ export function createAnswers({ store, board, online = () => true }) {
     return a && a.shown === questionPrint(t) ? publicAnswer(m, a) : null;
   };
 
+  // The answers of the last OUTCOME_DAYS days, the newest first, each with where its question
+  // stands now:
+  //   'waiting'  the item still asks what he answered;
+  //   'new'      it asks something else, or the same in other words (`since`: and he has
+  //              answered that too);
+  //   'off'      it is open and asks nothing, or is on no list any more (`on` null);
+  //   'done'     it is finished, on the board or in its archive.
+  // An archive that can't be read leaves such an item on no list, which is all that is known.
+  // Its title is the page's own from the board; an archived item's comes along (`was`). An
+  // answer that was replaced no longer stands and is not one of them.
+  async function outcomes(all) {
+    const from = now() - OUTCOME_DAYS * 86400e3;
+    const mine = given.filter(m => m.at > from && !replaced.has(m.id)).reverse();
+    const shown = mine.slice(0, OUTCOMES_MAX);
+    const old = new Map();
+    if (shown.some(m => !all.has(aboutOf(m).item))) {
+      try { for (const t of await archived()) if (isObject(t)) old.set(t.id, t); } catch { /* as above */ }
+    }
+    const stands = a => {
+      const t = all.get(a.item);
+      if (t) return t.lane === 'done' ? 'done' : !asksOwner(t) ? 'off' : questionPrint(t) === a.shown ? 'waiting' : 'new';
+      return old.has(a.item) ? 'done' : 'off';
+    };
+    return {
+      days: OUTCOME_DAYS, count: mine.length,
+      list: shown.map(m => {
+        const a = aboutOf(m), t = old.get(a.item), status = stands(a);
+        const title = str(t?.title).trim();
+        return {
+          ...publicAnswer(m, a), status, on: all.has(a.item) ? 'board' : t ? 'archive' : null,
+          ...(status === 'new' && answerTo(all.get(a.item)) ? { since: true } : {}),
+          ...(t && !all.has(a.item) ? { was: title ? { title: title.slice(0, 300) } : { text: str(t.text).slice(0, 300) } } : {})
+        };
+      })
+    };
+  }
+
   // Every open ask that is answered, for GET /api/answers, each open one he asked the steps
-  // for (`steps`, in the same shape), and for each open ask whose shown words hold characters
-  // that show as nothing, how many (`hidden`, by item id). A page takes `steps` being there at
-  // all as the word that this server knows Done and Send me the steps.
+  // for (`steps`, in the same shape), for each open ask whose shown words hold characters
+  // that show as nothing, how many (`hidden`, by item id), and what came of his answers
+  // (`outcomes`). A page takes `steps` being there at all as the word that this server knows
+  // Done and Send me the steps, and `outcomes` that it knows the lead's replies.
   async function list() {
     const out = [];
     const steps = [];
     const hidden = {};
-    for (const t of (await asks()).values()) {
+    const all = await items();
+    for (const t of asksIn(all).values()) {
       const a = answerTo(t);
       if (a) out.push(a);
       const s = answerTo(t, asked);
@@ -275,7 +358,7 @@ export function createAnswers({ store, board, online = () => true }) {
       const n = hiddenInQuestion(t);
       if (n > 0) hidden[t.id] = n;
     }
-    return { answers: out, steps, online: online() === true, hidden };
+    return { answers: out, steps, online: online() === true, hidden, outcomes: await outcomes(all) };
   }
 
   // A send's `about`, checked against the board as it is now. Refused: `{ ok: false, status,
@@ -303,7 +386,7 @@ export function createAnswers({ store, board, online = () => true }) {
     sending.add(lock);
     let kept = false;
     try {
-      const t = (await asks()).get(about.item);
+      const t = asksIn(await items()).get(about.item);
       if (!t || questionPrint(t) !== about.shown) return changed;
       if (choice !== null && !choiceOffered(t, choice)) return bad('about.choice is not one this question offers');
       const had = answerTo(t);

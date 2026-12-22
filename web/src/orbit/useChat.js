@@ -286,7 +286,7 @@ export function useChat({ active }) {
       before = list[0].id;
     }
     return 'too-far';
-  }, 'busy'), [unpaired]);
+  }, 'busy', givenUp), [unpaired]);
 
   // ---- sending ----
   const setPending = (clientId, patch) => setMessages(list => list.map(m => (m.clientId === clientId && !Number.isInteger(m.seq) ? { ...m, ...patch } : m)));

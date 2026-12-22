@@ -215,9 +215,9 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
   const pick = async (r, watch = null) => {
     setSearching(false);
     setJump({ busy: true });
-    const outcome = await chat.reach({ id: r.id, seq: r.seq }, () => watch?.over === true);
-    // Given up meanwhile (below), and said there.
-    if (watch?.over) return;
+    const outcome = await chat.reach({ id: r.id, seq: r.seq }, () => watch?.off === true);
+    // Given up meanwhile (below), and said there; or this thread is gone.
+    if (watch?.off) return;
     // Refused: an earlier jump is still loading, and its own outcome lands.
     if (outcome === 'busy') return;
     const problem = reachProblem(outcome);
@@ -235,14 +235,15 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
     if (at === null) return undefined;
     const watch = watchJump({ target: window, ended: why => { setJump(why === 'late' ? { problem: reachProblem('late') } : null); onAt?.(); } });
     waiting.current = watch;
-    return watch.stop;
+    // Its "Loading earlier messages" goes with it: the address can change with no touch here.
+    return () => { watch.stop(); setJump(j => (j?.busy ? null : j)); };
   }, [at, onAt]);
   const ready = at !== null && messages.length > 0 && at.seq <= lastSeq(messages);
   useEffect(() => {
     const watch = waiting.current;
     if (!ready || watch.over || followed.current === at) return;
     followed.current = at;
-    pick(at, watch).then(() => { if (!watch.over) onAt?.(); });
+    pick(at, watch).then(() => { if (!watch.off) onAt?.(); });
   });
   useEffect(() => {
     if (!target) return;

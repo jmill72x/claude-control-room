@@ -15,8 +15,14 @@
 // Send me the steps, which asks and answers nothing: it goes alone, whatever is in the box, and
 // the card keeps its Done. Not now (put-off.js) goes through this desk too, so a card has one
 // thing on its way at a time and one place for what came of it; it is no message to anyone.
+//
+// What Jarvis replies to an answer, or to a request for the steps, comes with it (reply.js;
+// board 0e9c1b7d) and shows on the card. It is words to read and no more: it never settles a
+// question, and nothing on the card is sent because of it. What came of the last week's answers
+// is outcomes.js's.
 import { sendBody, isStaleRefusal, newClientId, sha256Hex, writtenAt } from './chat.js';
 import { cleanAway } from './put-off.js';
+import { cleanReply, repliedLine, replyView } from './reply.js';
 
 // The steps no tap or words on a card can settle, on this card and a failure's: the server's
 // SAFETY_STEPS (lib/answers.mjs) in plain words. A server test holds the two lists together.
@@ -121,7 +127,7 @@ export function cleanAnswer(a, steps = false) {
     text: typeof a.text === 'string' && a.text.trim() ? a.text.slice(0, ANSWER_MAX) : null,
     state: a.state === 'queued' ? 'queued' : 'delivered',
     device: typeof a.device === 'string' && a.device.trim() ? a.device.slice(0, 40) : null,
-    again: a.again === true
+    again: a.again === true, reply: cleanReply(a.reply)
   };
 }
 
@@ -149,16 +155,20 @@ const TAPS = { yes: 'Yes', no: 'No', done: 'Done', steps: 'Send me the steps' };
 export const tapWord = choice => (typeof choice !== 'string' || !CHOICE.test(choice) ? null : TAPS[choice] ?? `(${choice})`);
 
 // The card's line once answered. Queued is said only while the lead is offline: a send is
-// "queued" for a moment on its way to him even when he is there.
+// "queued" for a moment on its way to him even when he is there. Once he has replied nothing
+// says who waits for whom: his reply may be the result, or a question.
 export function answeredLine(a, now, { online = true } = {}) {
   const at = writtenAt(a.at, now);
+  if (a.reply) return `Answered ${at}. ${repliedLine(a.reply, now)}`;
   return a.state === 'queued' && !online ? `Answered ${at}, queued until Jarvis is back` : `Answered ${at}, waiting for Jarvis`;
 }
 
-// The card's line once he asked for the steps, which come as a chat message.
-export function askedLine(s, now, { online = true } = {}) {
+// The card's line once he asked for the steps, which come as a chat message, and with a server
+// that joins the replies (`here`) at the end of the card too.
+export function askedLine(s, now, { online = true, here = false } = {}) {
   const at = writtenAt(s.at, now);
-  return s.state === 'queued' && !online ? `You asked for the steps ${at}, queued until Jarvis is back.` : `You asked for the steps ${at}. Jarvis sends them in the Chat tab.`;
+  if (s.reply) return `You asked for the steps ${at}. ${repliedLine(s.reply, now)}, below.`;
+  return s.state === 'queued' && !online ? `You asked for the steps ${at}, queued until Jarvis is back.` : `You asked for the steps ${at}. Jarvis sends them in the Chat tab${here ? ', and they show here' : ''}.`;
 }
 
 // A chat bubble that is an answer from a card (the server's `meta.about` on one of the
@@ -186,8 +196,10 @@ export function answerMark(m) {
 // `again` the answer each "Answer again" is replacing, by item id;
 // `steps` each request for the steps by item id, and `away` what is put off (put-off.js,
 // cleanAway): null, both, with a server from before them, whose cards say so;
-// `awayNote` why a Bring back did not go.
-export const NO_ANSWERS = Object.freeze({ can: null, online: true, failed: false, answers: {}, drafts: {}, titles: {}, notes: {}, busy: {}, prints: {}, hidden: {}, held: {}, reworded: {}, again: {}, steps: null, away: null, awayNote: null });
+// `awayNote` why a Bring back did not go;
+// `outcomes` what came of the last week's answers as the server sent it (outcomes.js checks
+// it), null with a server from before it.
+export const NO_ANSWERS = Object.freeze({ can: null, online: true, failed: false, answers: {}, drafts: {}, titles: {}, notes: {}, busy: {}, prints: {}, hidden: {}, held: {}, reworded: {}, again: {}, steps: null, away: null, awayNote: null, outcomes: null });
 
 // Said on a card whose question changed while an answer to its earlier words was on its
 // way, and went through.
@@ -215,6 +227,7 @@ export const ANSWERED_BEFORE = 'This was answered before these words were sent:'
 // something and it did not go, which the closed card says too. `done` and `steps`: the two
 // buttons of a step to take; `asked`: he asked for the steps, so there is one. `later`: whether
 // Not now takes a tap: with words in the box or a send that did not go it would hide them.
+// `reply`: what Jarvis replied to the answer, or to the request for the steps (replyView).
 export function answerView(state, card, now) {
   if (!card || state?.can !== true) return null;
   const a = state.answers[card.item] ?? null;
@@ -227,7 +240,7 @@ export function answerView(state, card, now) {
   if (answered && !replacing) {
     return {
       mode: 'answered', line: answeredLine(a, now, { online: state.online }), queued: a.state === 'queued' && !state.online,
-      tap: tapWord(a.choice), words: a.text, hidden, again: a.again === true, canAgain: a.id !== null,
+      tap: tapWord(a.choice), words: a.text, hidden, again: a.again === true, canAgain: a.id !== null, reply: replyView(a.reply, now),
       // A tap made here that did not go, because another answer was there first.
       lost: note?.kind === 'answered' ? note.tap ?? null : null,
       // Words typed here that did not go, because another device answered first.
@@ -239,11 +252,11 @@ export function answerView(state, card, now) {
   const hold = changed || state.held?.[card.item] === true;
   const task = card.task === true && Array.isArray(card.choices) && state.steps !== null;
   const s = task ? state.steps[card.item] ?? null : null;
-  const asked = answersIt(s, print) && !replacing ? askedLine(s, now, { online: state.online }) : null;
+  const asked = answersIt(s, print) && !replacing ? askedLine(s, now, { online: state.online, here: isObject(state.outcomes) }) : null;
   return {
     mode: 'ask', draft, busy, hold, hidden, yesNo: card.yesNo === true, choices: card.choices ?? [],
     canSend: !busy && !hold && draft.trim() !== '',
-    done: task, steps: task && asked === null && !replacing, asked,
+    done: task, steps: task && asked === null && !replacing, asked, reply: asked !== null ? replyView(s.reply, now) : null,
     later: !busy && !hold && !replacing && draft.trim() === '' && note?.unsent !== true, typed: draft.trim() !== '' || note?.unsent === true,
     reworded: !changed ? null : note?.kind === 'changed' ? note.text : QUESTION_CHANGED,
     unsent: note?.unsent === true,
@@ -395,12 +408,12 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
         // An Answer again whose answer is no longer the newest (another device answered
         // again) is let go: the card shows the newest.
         const again = Object.fromEntries(Object.entries(state.again).filter(([item, id]) => answers[item]?.id === id));
-        set({ can: true, failed: false, online: body?.online !== false, answers, steps, away: cleanAway(body?.putOff), hidden: cleanHidden(body?.hidden), again });
+        set({ can: true, failed: false, online: body?.online !== false, answers, steps, away: cleanAway(body?.putOff), hidden: cleanHidden(body?.hidden), again, outcomes: isObject(body?.outcomes) ? body.outcomes : null });
         break;
       }
       await wanted();
     } catch (err) {
-      if ([401, 403, 404].includes(err?.status)) set({ can: false, failed: false, answers: {}, hidden: {}, again: {}, steps: null, away: null });
+      if ([401, 403, 404].includes(err?.status)) set({ can: false, failed: false, answers: {}, hidden: {}, again: {}, steps: null, away: null, outcomes: null });
       else set({ failed: true });
     } finally {
       loading = false;
@@ -498,7 +511,7 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
       if (steps) {
         set({
           busy: without(state.busy, item), notes: since ? { ...state.notes, [item]: { kind: 'changed', text: STEPS_BEFORE_CHANGE } } : state.notes,
-          steps: { ...state.steps, [item]: { id, item, shown, at: p.at, choice: STEPS, text: null, state: 'queued', device: null, again: false } }
+          steps: { ...state.steps, [item]: { id, item, shown, at: p.at, choice: STEPS, text: null, state: 'queued', device: null, again: false, reply: null } }
         });
         load();
         return;
@@ -506,7 +519,7 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
       set({
         busy: without(state.busy, item), drafts: without(state.drafts, item), titles: without(state.titles, item), again: without(state.again, item),
         notes: since ? { ...state.notes, [item]: { kind: 'changed', text: SENT_BEFORE_CHANGE } } : state.notes,
-        answers: { ...state.answers, [item]: { id, item, shown, at: p.at, choice: p.choice, text: p.text.trim() ? p.text : null, state: 'queued', device: null, again: p.replaces !== null } }
+        answers: { ...state.answers, [item]: { id, item, shown, at: p.at, choice: p.choice, text: p.text.trim() ? p.text : null, state: 'queued', device: null, again: p.replaces !== null, reply: null } }
       });
       load();
       return since ? undefined : { choice: p.choice };

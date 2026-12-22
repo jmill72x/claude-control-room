@@ -1290,7 +1290,7 @@ if (chatSettings.on && socketsReady) {
   // An answer on a Needs you card (lib/answers.mjs; board 06cc2ce3): a chat message that
   // names a board item, taken only while the question still reads as its card showed it.
   // The board is read as it is at that moment; a queued answer waits for the lead's channel.
-  cardAnswers = createAnswers({ store: chatStore, board: () => todos.readState(), online: () => socketRouter.status().channelConnected === true });
+  cardAnswers = createAnswers({ store: chatStore, board: () => todos.readState(), archived: async () => (await todos.archived()).items, online: () => socketRouter.status().channelConnected === true });
   // What the lead found about a failed job or a service that is down (lib/findings.mjs; board
   // 72f95f18), and Go ahead on it: the alerts as this server would raise them at that moment.
   cardFindings = createFindings({

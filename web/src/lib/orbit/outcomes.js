@@ -1,0 +1,68 @@
+// What came of each answer (board 0e9c1b7d): the folded line under Needs you, "Your answers · 6
+// this week". Once Jarvis takes a question off, its card goes and the answer's trace with it;
+// this keeps the last seven days in sight. The server joins his replies and reads where each
+// question stands from the board as it is now (server/lib/answers.mjs, outcomes); this file
+// words it. Nobody stores when a question was taken off, so the page never says one. Plain
+// functions, checked by web/test/orbit-outcomes.test.js; Outcomes.jsx draws them.
+import { cleanAnswer, tapWord } from './answers.js';
+import { repliedLine, replyView } from './reply.js';
+import { writtenAt } from './chat.js';
+import { cardTitle } from './board.js';
+
+const STATUS = {
+  waiting: 'Waiting for Jarvis',
+  replied: 'Jarvis replied',
+  done: 'Done',
+  off: 'Off your list',
+  new: 'Asks again'
+};
+const ON = new Set(['board', 'archive']);
+
+// GET /api/answers's `outcomes`, checked field by field, or null for a server from before it.
+export function cleanOutcomes(raw) {
+  if (raw === null || typeof raw !== 'object' || !Array.isArray(raw.list) || !Number.isSafeInteger(raw.count) || raw.count < 0) return null;
+  const list = [];
+  for (const o of raw.list) {
+    const a = cleanAnswer(o);
+    if (!a || a.id === null || o.status === 'replied' || !Object.hasOwn(STATUS, o.status)) continue;
+    list.push({ ...a, status: o.status, on: ON.has(o.on) ? o.on : null, since: o.since === true, was: o.was ?? null });
+  }
+  return { count: Math.max(raw.count, list.length), list };
+}
+
+// What a row says when it is open, under his own words.
+function noteOf(o, away) {
+  if (o.status === 'waiting' && away) return `${o.reply ? '' : 'No reply yet. '}You put the question off, so its card comes back that morning.`;
+  if (o.status === 'waiting') return o.reply ? 'The question is still on its card in Needs you. If he asks you something, reply in the Chat tab or tap Answer again on the card.' : 'No reply yet. The question is still on its card in Needs you.';
+  const none = o.reply ? '' : 'Jarvis wrote no reply to this answer. ';
+  if (o.status === 'done') return `${none}${o.on === 'archive' ? 'The item is finished, and in the board\'s archive now.' : 'The item is finished.'}`;
+  if (o.status === 'off') return `${none}${o.on === null ? 'The item is no longer on the board.' : 'The item is still open on the board, and asks you nothing now.'}`;
+  return `${none}Its question has new words, or another took its place. ${o.since ? 'You answered that one too.' : away ? 'You put that one off.' : 'It is on its card in Needs you.'}`;
+}
+
+// The folded line and its rows: null with a server from before this, or with no answers.
+// `state` is the answer desk's, `todos` the board as this page has it (an item's title),
+// `away` the ids put off now.
+export function outcomesView(state, todos, away, now) {
+  const got = state?.can === true ? cleanOutcomes(state.outcomes ?? null) : null;
+  if (got === null || got.count === 0) return null;
+  const byId = new Map((Array.isArray(todos) ? todos : []).filter(Boolean).map(t => [t.id, t]));
+  return {
+    line: `Your answers · ${got.count} this week`,
+    more: got.count > got.list.length ? `The newest ${got.list.length} are listed.` : null,
+    rows: got.list.map(o => {
+      const item = byId.get(o.item) ?? null;
+      const known = item ?? (o.was !== null && typeof o.was === 'object' ? o.was : null);
+      const tap = tapWord(o.choice);
+      return {
+        id: o.id, item: o.item, title: (known && cardTitle(known).text) || 'An item that left the board',
+        // Not "waiting" once he has replied: the reply may be a question.
+        status: o.status === 'waiting' && o.reply ? 'replied' : o.status,
+        word: STATUS[o.status === 'waiting' && o.reply ? 'replied' : o.status],
+        said: [tap, o.text].filter(Boolean).join(': ') || null, tap, words: o.text,
+        when: `Answered ${writtenAt(o.at, now)}${o.reply ? `. ${repliedLine(o.reply, now)}` : ''}`,
+        reply: replyView(o.reply, now), note: noteOf(o, away.includes(o.item)), open: item !== null
+      };
+    })
+  };
+}

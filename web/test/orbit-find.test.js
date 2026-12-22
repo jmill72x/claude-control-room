@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { cleanAnswer, findGroups, findLine, findProblem, canRetry, createFinder, NO_FIND, FIND_DEBOUNCE_MS, FIRST_SHOWN, WORDS_MAX } from '../src/lib/orbit/find.js';
 import { parseRoute, routeHash } from '../src/lib/orbit/page.js';
-import { reachFrom, watchJump, reachProblem, JUMP_WAIT_MS } from '../src/lib/orbit/chat-search.js';
+import { reachFrom, watchJump, reachProblem, singleFlight, JUMP_WAIT_MS } from '../src/lib/orbit/chat-search.js';
 import { archivedCopies, notInArchive } from '../src/lib/orbit/board.js';
 
 const boardRow = (id, x = {}) => ({ id, archived: false, done: false, doing: false, at: 1, area: 'Garden', priority: 'P2', title: `Item ${id}`, titleMarks: [[0, 4]], snippet: 'a kettle here', marks: [[2, 8]], cutStart: false, cutEnd: true, ...x });
@@ -215,7 +215,20 @@ test("the page's own part: the note above the card, the jump given up before it 
   const src = f => readFile(new URL(`../src/orbit/${f}`, import.meta.url), 'utf8');
   assert.match(await src('Board.jsx'), /notInArchive\(\{ error, onBoard: onBoard !== null \}\)[\s\S]{0,80}\{note && <p className="o-note"[^\n]*\n {6}\{onBoard\}/);
   const chat = await src('Chat.jsx');
-  assert.match(chat, /if \(watch\?\.over\) return;[\s\S]{0,320}setTarget\(r\.id\)/);
+  assert.match(chat, /if \(watch\?\.off\) return;[\s\S]{0,320}setTarget\(r\.id\)/);
+  assert.match(chat, /return \(\) => \{ watch\.stop\(\); setJump\(j => \(j\?\.busy \? null : j\)\); \};/, 'an address that changes by itself takes the loading note with it');
+  // A jump given up lets the next one in while its own page is still on the way, and does not free the gate under it.
+  const gate = singleFlight();
+  let gone = false, one, two;
+  const first = gate.run(() => new Promise(ok => { one = ok; }), 'busy', () => gone);
+  assert.deepEqual([gate.busy(), await gate.run(async () => 'ran', 'busy')], [true, 'busy']);
+  gone = true;
+  assert.equal(gate.busy(), false);
+  const second = gate.run(() => new Promise(ok => { two = ok; }), 'busy');
+  one('late'); await first;
+  assert.deepEqual([gate.busy(), await gate.run(async () => 'ran', 'busy')], [true, 'busy']);
+  two('found');
+  assert.deepEqual([await second, gate.busy()], ['found', false]);
   assert.match(chat, /const ready = at !== null && messages\.length > 0 && at\.seq <= lastSeq\(messages\);/);
   assert.match(chat, /if \(!ready \|\| watch\.over \|\| followed\.current === at\) return;/);
   assert.match(chat, /<div className="o-chat-bottom">\s*(\{\/\*.*\*\/\}\s*)?\{jump && \(/, 'the note is in view, and over the cards');

@@ -65,7 +65,8 @@ export const JUMP_WAIT_MS = 10_000;
 const HIS_OWN = ['pointerdown', 'wheel', 'touchmove', 'keydown'];
 
 // Watches `target` (the window) until `stop()`. `ended('his' | 'late')` is told once if the
-// jump is to be given up, and `over` is true from then on.
+// jump is to be given up, and `over` is true from then on. `off` is true then too, and after
+// `stop()`: another address, or the thread gone.
 export function watchJump({ target, ended, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let state = 'on';
   const opts = { capture: true, passive: true };
@@ -74,7 +75,7 @@ export function watchJump({ target, ended, setTimer = setTimeout, clearTimer = c
   const his = () => end('his');
   const timer = setTimer(() => end('late'), JUMP_WAIT_MS);
   for (const type of HIS_OWN) target.addEventListener(type, his, opts);
-  return { stop: () => { if (state === 'on') { state = 'stopped'; off(); } }, get over() { return state === 'over'; } };
+  return { stop: () => { if (state === 'on') { state = 'stopped'; off(); } }, get over() { return state === 'over'; }, get off() { return state !== 'on'; } };
 }
 
 // The message to load older ones from, to reach `target`: the thread's nearest one after it,
@@ -100,15 +101,17 @@ export function reachStep(page, target, asked) {
 // One run at a time (the jump to a search result): `run(fn, refused)` answers
 // `refused` without calling fn while an earlier run is going, else fn's answer. It is
 // busy from the moment run is called, before fn's first await, and free again however
-// fn ends.
+// fn ends, or as soon as `givenUp()` says that nobody waits for that run any more.
 export function singleFlight() {
-  let busy = false;
+  let now = null; // the run that holds it: { givenUp }
+  const busy = () => now !== null && !now.givenUp();
   return {
-    busy: () => busy,
-    async run(fn, refused) {
-      if (busy) return refused;
-      busy = true;
-      try { return await fn(); } finally { busy = false; }
+    busy,
+    async run(fn, refused, givenUp = () => false) {
+      if (busy()) return refused;
+      const mine = { givenUp };
+      now = mine;
+      try { return await fn(); } finally { if (now === mine) now = null; }
     }
   };
 }
@@ -120,7 +123,7 @@ export function reachProblem(outcome) {
     case 'too-far': return `That message is more than ${(REACH_PAGE * REACH_PAGES_MAX).toLocaleString('en-US')} messages back, too far for the page to load. Scroll up to reach it.`;
     case 'passed':
     case 'start': return 'That message is no longer in the chat.';
-    case 'late': return 'That message took too long to reach. Try again from Find.';
+    case 'late': return 'That message took too long to reach. Try again.';
     case 'newer': return 'That message is newer than the thread on this page; reopen the Chat tab and try again.';
     default: return 'Couldn\'t load the earlier messages to reach it. Try again.';
   }

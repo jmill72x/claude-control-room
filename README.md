@@ -3883,7 +3883,8 @@ lead gets says so, and so does the card.
   and a device that isn't paired get the card as it was.
 - **Once sent** the card says "Answered 10:42 PM, waiting for Jarvis" on every paired device,
   closed and open, with what was sent ("You tapped (b)", his words), or "…, queued until
-  Jarvis is back" while the lead's channel is down. It stays, and stays in the count, until
+  Jarvis is back" while the lead's channel is down. Once the lead has replied it says so and
+  shows the reply ("What came of your answers", below). It stays, and stays in the count, until
   the lead clears the item's ask or finishes the item. If the lead rewrites the question, the
   card asks again.
 - **Answer again.** An answered card has an "Answer again" button. The box comes back under
@@ -3939,7 +3940,7 @@ lead gets says so, and so does the card.
 - **What the lead receives.** The message's `meta.about` makes the lead's copy
   (`lib/chat-late.mjs`, `leadText`) start with a line this server writes, then a blank line,
   then the owner's words if he typed any:
-  `[Answer on the Needs you card for board item <id>, question print <print>. Jeff's words follow. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend). If acting on it needs any of those, ask him for that step separately. Check the question with bin/ask-print <id> <print> before you act on it, then clear the item's ask.]`,
+  `[Answer on the Needs you card for board item <id>, question print <print>. Jeff's words follow. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend). If acting on it needs any of those, ask him for that step separately. Check the question with bin/ask-print <id> <print> before you act on it, then clear the item's ask. When there is a result or a question, reply to this message (reply_to <message id>).]`,
   with "Jeff tapped Yes", "Jeff tapped No" or "Jeff tapped choice (b) of the item's ask" for a
   button ("…, and his words follow" when he typed too). `<print>` is the sha256 of the
   question he saw, all 64 characters: part of a hash is no check, because whoever writes an
@@ -3974,8 +3975,8 @@ lead gets says so, and so does the card.
   A real answer whose typed words hold them gets its real line first, then a note that only
   that first line is the server's. A quote of the line in ordinary chat is marked too.
 - **Reading it back.** `GET /api/answers` (`lib/answers-routes.mjs`) gives
-  `{ answers: [{ id, item, shown, at, choice, text, state, device, again }], steps, online, hidden, putOff }`
-  (`steps` and `putOff`: the next section) for the open asks whose newest stored answer matches the question as it stands. `hidden`
+  `{ answers: [{ id, item, shown, at, choice, text, state, device, again, reply }], steps, online, hidden, outcomes, putOff }`
+  (`steps` and `putOff`: the next section; `reply` and `outcomes`: the one after it) for the open asks whose newest stored answer matches the question as it stands. `hidden`
   maps an open ask's id to how many characters of its shown words show as nothing
   (`hiddenIn`; only where there are any), and the card says "This question has 2 hidden
   characters: its words may not be all there is to read." The board store refuses such
@@ -4011,7 +4012,8 @@ buttons that fit it, and any question on the board can be put away until a morni
   before you close the item or clear its ask".
 - **Send me the steps** answers nothing. It goes as a chat message with `about.choice: "steps"` and no
   words (400 with words: they stay in the box), the lead's line says the question stays open, and the card
-  says "You asked for the steps 10:42 PM. Jarvis sends them in the Chat tab." in place of the button. It is kept
+  says "You asked for the steps 10:42 PM. Jarvis sends them in the Chat tab, and they show here." in place of the
+  button; they come at the end of the card's answer box, with Done still there. It is kept
   apart from the answers (`asked` in `answers.mjs`), so Done or typed words still go afterwards. A second
   request for the same question, from any device, is a 409 "You asked for the steps already." and the card
   shows the first. A reworded question can be asked about again.
@@ -4064,6 +4066,51 @@ buttons that fit it, and any question on the board can be put away until a morni
 Code: `server/lib/put-off.mjs`, `put-off-routes.mjs`; on the page `web/src/lib/orbit/put-off.js` and `links.js` (no
 React), `web/src/orbit/PutOff.jsx`, `Linked.jsx`, `put-off.css`. Tests: `server/test/put-off.test.mjs`,
 `answers.test.mjs`, `web/test/orbit-put-off.test.js`, `orbit-links.test.js`, `orbit-answers.test.js`.
+
+### What came of your answers (board 0e9c1b7d; built 2026-12-22, on whenever answers on the cards are)
+
+An answer used to leave its card with the ask: once the lead cleared it, only the Chat tab knew what became of it.
+
+- **On the card.** The lead's reply to the answer shows under it, "Jarvis's reply, 10:50 PM", and the card's line, closed
+  and open, says "Answered 10:42 PM. Jarvis replied 10:50 PM". It no longer says who waits for whom: a reply can be the
+  result or a question. After Send me the steps, the steps show there while the ask stays open, with Done beside them.
+  The reply is the last thing in the answer box, under every button that sends, so none of those moves as it lands.
+- **Which message is a reply.** The lead's newest chat message whose `replyTo` is the answer's (or the request's) message
+  id, the join a failure's card uses. With several, the card shows the newest and says how many there are. A routine's
+  message is never one; nor is a reply to the answer that an Answer again replaced, or the steps once Done is tapped. The
+  line that starts each answer asks the lead to reply that way, last, after every word about what the answer is not an
+  OK for. If he answers without naming the message, the card shows no reply; the Chat tab still has it.
+- **Drawn as in Chat.** A reply can quote text from outside, so the chat's own Markdown draws it: no HTML, no image is
+  fetched, a link says where it goes. It is words to read: whatever they propose, there is no Go ahead here. A card gets
+  the first 4,000 characters; it says so when there is more, and when files came along. "Open it in Chat" goes to
+  `#chat/<seq>/<message id>`.
+- **"Your answers · 6 this week"**, folded, last under the cards (it stays when no card is left): the answers of the last
+  7 days, newest first. The count is of all of them, the list stops at 50. An answer that was replaced and a request for
+  the steps are not among them. A tap on one opens it in place: what was answered, the reply, one sentence on where the
+  question is, and a button to the item while the board has it. Each has one status:
+
+| Status | When |
+|---|---|
+| Waiting for Jarvis | the item still asks what was answered, and he has not replied |
+| Jarvis replied | the same, and he has |
+| Asks again | it asks something else, or the same in other words (a new title counts) |
+| Off your list | it is open and asks nothing, or it was deleted |
+| Done | it is finished, on the board or in its archive |
+
+- **Nothing new is stored.** Replies come from the chat store, the status from the board and its archive as they are at
+  each read (the archive is opened only when a listed item is not on the board). The board keeps no time for a cleared
+  ask, so the page says none. An archive that can't be read makes such an item "Off your list".
+- **`GET /api/answers`** carries it, behind the same guard (a paired device's cookie), not logged, and not in
+  `/api/dashboard`: `reply: { id, seq, at, text, cut, editedAt, files, n }` or null on each answer and request, and
+  `outcomes: { days, count, list }`, whose rows are answers with `status` (`waiting`, `new`, `off`, `done`), `on` (`board`,
+  `archive` or null), `since` (the new question is answered too) and `was` (an archived item's title).
+- **An older page or server.** A page whose server sends no `outcomes` shows no list and no reply, and says the steps come in
+  the Chat tab. An older page ignores the new fields.
+- **Unread stays unread.** Reading a reply on a card does not clear the Chat tab's badge.
+
+Code: `server/lib/answers.mjs` (`publicReply`, `outcomes`, `answerNote`); on the page `web/src/lib/orbit/reply.js` and
+`outcomes.js` (no React), `web/src/orbit/Outcomes.jsx`, `outcomes.css`. Tests: `server/test/outcomes.test.mjs`,
+`answers.test.mjs`, `web/test/orbit-outcomes.test.js`.
 
 ### Needs you by place (board 44267fad; built 2026-12-22, on once an ask names a place)
 

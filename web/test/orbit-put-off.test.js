@@ -84,7 +84,7 @@ const read = f => readFileSync(new URL(`../src/orbit/${f}`, import.meta.url), 'u
 
 test('only a board item\'s card has Not now; its days are off when the card is, and everything that counts takes the list without them', () => {
   const jsx = read('PutOff.jsx'), box = read('AnswerBox.jsx'), panel = read('Waiting.jsx');
-  assert.match(box, /\{!view\.replacing && <NotNow card=\{card\} view=\{view\} answers=\{answers\} \/>\}\n {4}<\/div>\n {2}\);\n\}/, 'on an open question, never an answered one');
+  assert.match(box, /\{!view\.replacing && <NotNow card=\{card\} view=\{view\} answers=\{answers\} \/>\}\n {6}<JarvisReply reply=\{view\.reply\} \/>\n {4}<\/div>\n {2}\);\n\}/, 'on an open question, never an answered one');
   assert.equal((box.match(/<NotNow /g) ?? []).length, 1);
   for (const f of ['HomeCard.jsx', 'Finding.jsx', 'Acks.jsx', 'MachineAsk.jsx', 'Waiting.jsx']) assert.equal(/<NotNow|notNow\(card/.test(read(f)), false, f);
   assert.equal((jsx.match(/onClick=\{\(\) => put\(/g) ?? []).length, 2);
@@ -92,7 +92,9 @@ test('only a board item\'s card has Not now; its days are off when the card is, 
   assert.match(jsx, /disabled=\{!view\.later \|\| !inRange\(day, choices\)\} onClick=\{\(\) => put\(day\)\}/);
   assert.match(jsx, /if \(away === null\) return <p className="o-answer-note">\{card\.answer\.task \? 'Done, Send me the steps and Not now come' : 'Not now comes'\} \{NO_NOT_NOW\}<\/p>;/);
   assert.match(panel, /const \{ here, away \} = splitAway\(board\.todos, answers\?\.state, questionText, now\);\s*const cards = waitingCards\(\{\s*items: here,/);
-  assert.equal((panel.match(/board\.todos/g) ?? []).length, 1);
+  // The whole list once more, for the titles of what he answered (outcomes.js), which counts no card.
+  assert.equal((panel.match(/board\.todos/g) ?? []).length, 2);
+  assert.match(panel, /<Outcomes view=\{answers \? outcomesView\(answers\.state, board\.todos, away\.map\(a => a\.item\), now\) : null\}/);
   assert.match(panel, /\{answers && <PutOffList away=\{away\} answers=\{answers\} line=\{awayLine\} \/>\}/);
   assert.equal(/setTimeout|setInterval|localStorage|sessionStorage|fetch\(/.test(jsx), false, 'kept on the server alone');
 });

@@ -5,7 +5,9 @@
 // `chat.login` is set. An answer holds his own words, so it is never in /api/dashboard,
 // which any tailnet browser reads. With the chat off there are no devices and no answers.
 // The send is the chat's own (POST /api/chat/messages with `about`, lib/chat-routes.mjs).
-// The log never says an id or a word of an answer. The questions he put off (`putOff`,
+// With each answer comes the lead's reply to it, and with them what came of the last week's
+// (`outcomes`): a reply may quote text from outside, so the page draws it as the chat does.
+// The log never says an id or a word of any of it. The questions he put off (`putOff`,
 // lib/put-off.mjs) come with them, so one read tells a card all it needs; a page takes that
 // being there at all as the word that this server knows Not now.
 import { json, HttpError } from '../routes.mjs';

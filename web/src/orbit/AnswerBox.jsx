@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { answerView, hiddenWords, ANSWER_MAX, STILL_ASKS } from '../lib/orbit/answers.js';
 import { NotNow } from './PutOff.jsx';
+import { JarvisReply } from './Outcomes.jsx';
 
 // The answer on a Needs you card (src/lib/orbit/answers.js; board 06cc2ce3): a box to type
 // or dictate in (the keyboard's own mic), Send, and on a decision a button for each choice
@@ -16,6 +17,8 @@ import { NotNow } from './PutOff.jsx';
 // the question may be out of sight above, and the page never scrolls by itself under a finger.
 // `onShowWords` puts the question before him. The card says how many of the question's
 // characters show as nothing (view.hidden, the server's count).
+// What Jarvis replied (view.reply) comes last, under every button of this box: it lands while
+// the card is open, and nothing that sends may move under a finger.
 const Check = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
 );
@@ -51,6 +54,7 @@ export function AnswerBox({ card, answers, now, onShowWords = null }) {
             <button type="button" className="o-btn o-answer-plain" onClick={() => answers.again(item)}>Answer again</button>
           </div>
         )}
+        <JarvisReply reply={view.reply} />
       </div>
     );
   }
@@ -105,6 +109,7 @@ export function AnswerBox({ card, answers, now, onShowWords = null }) {
       {!note && view.done && <p className="o-answer-note">Done tells Jarvis you did this, with anything you typed. He checks before he closes it. {view.steps && 'Send me the steps answers nothing, so Done stays here. '}{STILL_ASKS}</p>}
       {!note && !view.done && !view.yesNo && view.choices.length === 0 && <p className="o-answer-note">Jarvis gets it as a chat message. {STILL_ASKS}</p>}
       {!view.replacing && <NotNow card={card} view={view} answers={answers} />}
+      <JarvisReply reply={view.reply} />
     </div>
   );
 }

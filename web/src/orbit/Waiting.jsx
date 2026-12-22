@@ -13,6 +13,8 @@ import { AnswerBox, KeptAnswers } from './AnswerBox.jsx';
 import { answerView, keptDrafts, unsentItems, questionText } from '../lib/orbit/answers.js';
 import { splitAway } from '../lib/orbit/put-off.js';
 import { PutOffList } from './PutOff.jsx';
+import { Outcomes } from './Outcomes.jsx';
+import { outcomesView } from '../lib/orbit/outcomes.js';
 import { Linked } from './Linked.jsx';
 import { Finding, LostFindings } from './Finding.jsx';
 import { findingView, lostFindings } from '../lib/orbit/findings.js';
@@ -49,6 +51,8 @@ import { RUN_MIN, runList, runName, runView, startRun, closeRun, approvalLine } 
 // place's run, named on the button (NEXT §161).
 // A question he put off (Not now, in AnswerBox.jsx; put-off.js) is taken out before any card is
 // made, so out of the count, the tiles, the places and the run; the folded line at the end has it.
+// Under that one, "Your answers · 6 this week" folds what came of each (Outcomes.jsx; board
+// 0e9c1b7d); which of its rows is open is in `state` (`past`), so Back from the chat finds it.
 
 const ICONS = {
   due: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
@@ -175,6 +179,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
         {card.sub && <span className="o-wcard-sub">{card.sub}</span>}
         {card.placeLine && card.place !== placed && <span className="o-wcard-sub o-wcard-place">{card.placeLine}</span>}
         {answered?.mode === 'answered' && <span className="o-wcard-sub o-wcard-answered">{answered.line}</span>}
+        {!open && answered?.mode === 'ask' && answered.reply && <span className="o-wcard-sub o-wcard-answered">{answered.reply.line}</span>}
         {!open && (answered?.unsent || found?.unsent) && <span className="o-wcard-sub o-wcard-answered">Not sent</span>}
         {found && <span className="o-wcard-sub o-wcard-answered">{found.line}</span>}
       </button>
@@ -354,6 +359,8 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
             </button>
           )}
           {answers && <PutOffList away={away} answers={answers} line={awayLine} />}
+          <Outcomes view={answers ? outcomesView(answers.state, board.todos, away.map(a => a.item), now) : null} past={state.past ?? null}
+            setPast={past => setState(s => ({ ...s, past }))} onOpenItem={onOpenItem} />
           {notes.map(n => <p key={n} className="o-note">{n}</p>)}
         </>
       )}

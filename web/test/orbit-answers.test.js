@@ -128,7 +128,7 @@ test('before the first read, and on a device that can\'t read answers, a card ha
   server.listFail = null;
   await desk.load();
   assert.deepEqual([desk.state.can, desk.state.failed], [true, false]);
-  assert.deepEqual(view(decide()), { mode: 'ask', draft: '', busy: false, hold: false, hidden: 0, yesNo: false, choices: answerFor(decide()).choices, canSend: false, done: false, steps: false, asked: null, later: true, typed: false, reworded: null, unsent: false, replacing: null, note: null });
+  assert.deepEqual(view(decide()), { mode: 'ask', draft: '', busy: false, hold: false, hidden: 0, yesNo: false, choices: answerFor(decide()).choices, canSend: false, done: false, steps: false, asked: null, reply: null, later: true, typed: false, reworded: null, unsent: false, replacing: null, note: null });
   // A read that fails once the box is there leaves the box, and what was read, alone.
   server.listFail = refusal(502);
   await desk.load();
@@ -966,7 +966,7 @@ test('told "answered on another device" while a read is on its way: that read is
 });
 
 test('what the server lists is checked field by field, and a draft is capped at the chat\'s limit', () => {
-  const good = { item: A, shown: 'a'.repeat(64), at: NOW, choice: 'yes', text: 'Words.', state: 'delivered', device: 'A phone' };
+  const good = { item: A, shown: 'a'.repeat(64), at: NOW, choice: 'yes', text: 'Words.', state: 'delivered', device: 'A phone', reply: null };
   assert.deepEqual(cleanAnswer(good), { ...good, id: null, again: false });
   assert.deepEqual(cleanAnswer({ ...good, id: 'm_abcdef12', again: true }), { ...good, id: 'm_abcdef12', again: true });
   // An id of another shape is no id (so no Answer again), and `again` is true or nothing.
