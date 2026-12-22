@@ -22,3 +22,8 @@ test('a failed message says it grew, and the thread goes to its end only while i
   assert.match(jsx, /const onGrow = useCallback\(\(\) => \{ if \(!firstRef\.current && following\.current\) toEnd\(/);
   assert.match(jsx, /window\.addEventListener\('scroll', onScroll, \{ passive: true \}\);/);
 });
+
+test('a jump to a message lets go of the end before it scrolls', () => {
+  const jsx = readFileSync(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  assert.match(jsx, /following\.current = false;\s*el\.scrollIntoView\(\{ block: 'center'/);
+});

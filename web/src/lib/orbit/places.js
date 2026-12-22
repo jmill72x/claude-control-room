@@ -45,14 +45,18 @@ export function settleStart(state, places) {
   return state.filter === filter ? state : { ...state, filter };
 }
 
-// The line over a list the device started on: `shown` of its place's cards are drawn.
-export function startLine(id, places, shown) {
+// The line over a list the device started on: `shown` of its place's cards are drawn. `drafts`
+// is how many posts wait to be read: they have no place, so only this line says they are there.
+export function startLine(id, places, shown, drafts = 0) {
   const n = places.find(p => p.id === id)?.n ?? 0;
   const some = shown < n ? `${shown} of the ${n}` : `the ${n}`;
   if (id === 'mini') return `You're on a Mac: showing ${some} that ${n === 1 ? 'waits' : 'wait'} at the mini.`;
   const rest = PLACES.map(p => ({ ...p, n: places.find(x => x.id === p.id)?.n ?? 0 })).filter(p => p.id !== id && p.n > 0);
-  if (rest.length === 0) return `Showing ${some} ${PLACES.find(p => p.id === id).showing}.`;
-  return `${rest.map((p, i) => `${p.n}${i > 0 ? '' : p.n === 1 ? ' waits' : ' wait'} ${p.showing}`).join(', ')}.`;
+  if (rest.length + drafts === 0) return `Showing ${some} ${PLACES.find(p => p.id === id).showing}.`;
+  const waits = m => (m === 1 ? 'waits' : 'wait');
+  const parts = rest.map((p, i) => `${p.n}${i > 0 ? '' : ` ${waits(p.n)}`} ${p.showing}`);
+  if (drafts > 0) parts.push(`${drafts} draft${drafts === 1 ? '' : 's'}${rest.length > 0 ? '' : ` ${waits(drafts)}`}`);
+  return `${parts.join(', ')}.`;
 }
 
 // The row of places over the board's asks (`asks`: every card made from one). Each place

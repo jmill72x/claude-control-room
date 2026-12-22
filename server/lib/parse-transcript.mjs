@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createReadStream } from 'node:fs';
 import { constants as bufferConstants } from 'node:buffer';
 import { callKey } from './call-match.mjs';
+import { FUTURE_MAX_MS } from './agent-work.mjs';
 
 export const TRANSCRIPT_ROOTS = [
   { root: join(homedir(), '.claude', 'projects'), surface: 'Code' },
@@ -169,7 +170,9 @@ export function createTranscriptParser(surface) {
   let closed = false;
   // The newest answer's model, as written, and the Claude Code version that wrote the line
   // (board c151649b): what the session runs on, for lib/agent-work.mjs. Never a line Claude
-  // Code wrote itself (its model is `<synthetic>`), nor a subagent's.
+  // Code wrote itself (its model is `<synthetic>`), nor a subagent's, nor one dated ahead of
+  // the clock (FUTURE_MAX_MS): that one would stand as the newest for good, and as a time that
+  // has not come it is no answer to lib/agent-work.mjs either, so the page named no model.
   let answeredOn = null;
 
   return {
@@ -188,7 +191,7 @@ export function createTranscriptParser(surface) {
         ended = endsRun(d.message);
         stoppedAt = ended && Number.isFinite(lineTs) ? lineTs : null;
         const model = d.message.model;
-        if (typeof model === 'string' && model !== '' && !model.startsWith('<') && d.isSidechain !== true && Number.isFinite(lineTs) && !(answeredOn?.at > lineTs)) {
+        if (typeof model === 'string' && model !== '' && !model.startsWith('<') && d.isSidechain !== true && Number.isFinite(lineTs) && lineTs <= Date.now() + FUTURE_MAX_MS && !(answeredOn?.at > lineTs)) {
           answeredOn = { model: model.slice(0, OPEN_TOOL_NAME_MAX), version: typeof d.version === 'string' ? d.version.slice(0, OPEN_TOOL_NAME_MAX) : null, at: lineTs };
         }
         if (handsBack(d.message)) background.clear();

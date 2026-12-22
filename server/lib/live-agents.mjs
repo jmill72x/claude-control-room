@@ -207,6 +207,27 @@ export function buildLiveAgents({ transcripts, sessionNames, closedSessions = nu
   return { windowMs: LIVE_WINDOW_MS, more: Math.max(0, live.length - MAX_LIVE), runs: kept, unplaced };
 }
 
+// The builds and reviews that have finished, for the counts since the owner was last here
+// (lib/since.mjs; board f2de89a1): [{ agent (a roster key), kind, at }]. Kept in the server,
+// never on the page's payload. Finished is a final answer with no background child left
+// running, so a run that was stopped, or whose session closed under it, is in neither list. A
+// run with no meta file finished too, but nothing says as what: `kind` and `agent` null.
+export function finishedRuns({ transcripts, closedSessions = null, roster, now = Date.now() }) {
+  const agents = Array.isArray(roster?.agents) ? roster.agents : [];
+  const reviewers = new Set(Array.isArray(roster?.reviewers) ? roster.reviewers : []);
+  const until = now + FUTURE_MAX_MS;
+  const out = [];
+  for (const t of Array.isArray(transcripts) ? transcripts : []) {
+    if (!t?.ended || !Number.isFinite(t.stoppedAt) || t.stoppedAt > until || !(t.records?.length > 0)) continue;
+    if (backgroundLive(t, now, closedSessions) > 0) continue;
+    const word = fold(t.subagent ? t.meta?.agentType : t.agentSetting);
+    const agent = agents.find(a => word !== null && (fold(a.key) === word || fold(a.name) === word)) ?? null;
+    const kind = t.subagent && !t.meta ? null : kindOf({ agent, direct: !t.subagent }, agents[0] ?? null, reviewers);
+    if (kind !== 'other') out.push({ agent: agent?.key ?? null, kind, at: Math.min(t.stoppedAt, now) });
+  }
+  return out;
+}
+
 // Whether a sessions pass missed something (Ultron's M1 on d8f27c49, board 54b191ec): a
 // transcript or .meta.json that could not be read (the panel's `unreadablePaths`), or a
 // root that could not be listed (`unavailableRoots`). Either may hold a live run, and the

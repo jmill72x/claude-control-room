@@ -135,6 +135,10 @@ const monthFile = at => {
 // append that fails takes its own bytes back off, and a file that still ends in the middle of
 // a line (this server or the Mac stopped during a write) gets a line break before the next one.
 // That older half stays in the file as it is; load() steps over it.
+//
+// The month files have one writer: this server, one line at a time through the store's queue.
+// Taking bytes back is only safe because of that. A second process adding lines here (a script,
+// another server on the same folder) could lose one between the size check and the cut.
 async function appendLine(path, line) {
   const handle = await open(path, 'a+', 0o600);
   try {
@@ -207,12 +211,26 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     if (m.seq > seq) seq = m.seq;
   }
 
+  // A message told as "not sent" whose bytes could not be taken back either (takeBack failed
+  // too) is on file twice once he has sent it again, under one client id: append() never writes
+  // a second line for an id it has, so the first of the two is the one nobody was ever shown.
+  // It goes as the second is read. Only a true copy does: any other field differing (all but
+  // its seq, id and time; a state or an edit it got counts), or a reply to the first, keeps both.
+  function dropUnsaid(m, named) {
+    const first = m.clientId ? byClientId.get(m.clientId) : undefined;
+    const body = ({ seq: _seq, id: _id, at: _at, ...rest }) => JSON.stringify(rest);
+    if (!first || named.has(first.id) || body(first) !== body(m)) return;
+    messages.splice(messages.indexOf(first), 1);
+    byId.delete(first.id);
+  }
+
   async function load() {
     // mkdir's mode applies only to a folder it creates; one left looser by an
     // earlier run or by hand is tightened here, every start.
     await mkdir(filesDir, { recursive: true, mode: 0o700 });
     await chmod(dir, 0o700);
     await chmod(filesDir, 0o700);
+    const named = new Set(); // the ids that a reply names
     let names = [];
     try { names = (await readdir(dir)).filter(n => /^messages-\d{4}-\d{2}\.jsonl$/.test(n)).sort(); } catch { names = []; }
     for (const name of names) {
@@ -222,9 +240,11 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
         let rec;
         try { rec = JSON.parse(line); } catch { continue; }
         if (!isObject(rec)) continue;
+        if (rec.replyTo) named.add(rec.replyTo);
         if (rec.op === 'message' && Number.isInteger(rec.seq) && isMessageId(rec.id) && !byId.has(rec.id)) {
           const { op, ...m } = rec;
           void op;
+          dropUnsaid(m, named);
           take(m);
         } else if (rec.op === 'edit' && byId.has(rec.id)) {
           const m = byId.get(rec.id);

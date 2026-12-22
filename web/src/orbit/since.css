@@ -1,0 +1,26 @@
+/* Since you were last here (Since.jsx; board f2de89a1): one line at the top of the Overview.
+   Only the page's tokens, which the dark page points at its own colours. */
+.o-since { min-width: 0; padding: 4px 4px 4px 14px; border: 1px solid var(--rule-strong); border-radius: 14px; background: var(--card); }
+.o-since-head { display: flex; align-items: flex-start; gap: 4px; }
+.o-since-line {
+  box-sizing: border-box; flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; gap: 8px; min-height: 44px; margin: 0; padding: 11px 0; border: 0;
+  background: none; color: var(--heading); font: inherit; font-size: 14.5px; line-height: 1.5; font-weight: 500; text-align: left; overflow-wrap: anywhere;
+}
+.o-since-line svg { flex: none; margin-top: 3px; color: var(--sub); }
+.o-since-line span { min-width: 0; }
+.o-since-turned { transform: rotate(180deg); }
+.o-since-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--sub); }
+.o-since-close:hover { color: var(--heading); }
+.o-since-rows { margin: 0 10px 0 24px; padding: 0; list-style: none; }
+.o-since-rows li { border-top: 1px solid var(--rule); }
+.o-since-row {
+  box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; width: 100%; min-height: 44px; margin: 0; padding: 11px 0; border: 0;
+  background: none; color: var(--ink); font: inherit; font-size: 14px; line-height: 1.45; text-align: left;
+}
+.o-since-what { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.o-since-row:hover .o-since-what { text-decoration-color: var(--heading); }
+.o-since-sub, .o-since-at { font-size: 13px; color: var(--sub); overflow-wrap: anywhere; }
+.o-since-at { margin: 0 10px 0 24px; padding: 8px 0 10px; border-top: 1px solid var(--rule); }
+.o-since-again {
+  min-height: 44px; margin: 0 0 6px; padding: 0 14px; border: 1px solid var(--rule-strong); border-radius: 12px; background: none; color: var(--heading); font: inherit; font-size: 13.5px; font-weight: 600;
+}

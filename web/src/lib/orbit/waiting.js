@@ -403,6 +403,8 @@ export function waitingView(cards, { filter = null, all = false, unsent = [], ag
     : filter === 'word' ? word : filter === 'alerts' ? alertsList : filter === 'heals' ? heals : filter === 'posts' ? posts : everything;
   const notSent = c => typeof c.itemId === 'string' && unsent.includes(c.itemId);
   const started = place !== null && start;
+  // The place a device starts on is not his pick, so a failed read of the drafts is said there too.
+  const notes = holdsPosts || started ? cards.postsNotes ?? [] : [];
   const elsewhere = place ? everything.filter(c => c.place !== place.id && (inSight(c) || (started && notSent(c)))) : [];
   const first = list.filter((c, i) => i < WAIT_SHOWN || inSight(c) || notSent(c));
   const shown = all || (place && !started) ? list : first;
@@ -436,14 +438,14 @@ export function waitingView(cards, { filter = null, all = false, unsent = [], ag
     ].map(t => ({ ...t, n: sureCount(t.n, age, t.id) })),
     places: places.map(p => ({ ...p, filter: placeFilter(p.id) })),
     place,
-    start: started ? { line: startLine(place.id, places, shown.length), all: total - ok > list.length + elsewhere.length ? `Show all ${total}` : null } : null,
+    start: started ? { line: startLine(place.id, places, shown.length, posts.length), all: total - ok > list.length + elsewhere.length ? `Show all ${total}` : null } : null,
     elsewhere,
     listed: list.length,
     shown,
     more: capped ? list.length + above : 0,
     fewer: all && (!place || started) && list.length > first.length,
     showing,
-    notes: holdsPosts ? cards.postsNotes ?? [] : [],
+    notes,
     empty: unsure ?? nothing
   };
 }

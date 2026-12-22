@@ -118,7 +118,10 @@ export function createRestartLoop({
   now = () => Date.now(),
   log = console.error,
   notify = async () => ({ sent: false }),
-  defer = (fn, ms) => setTimeout(fn, ms)
+  defer = (fn, ms) => setTimeout(fn, ms),
+  // Told the commit this process runs once start() has read it, null when it can't
+  // (lib/starts.mjs). Its failure is its own: a restart is checked all the same.
+  onCommit = async () => {}
 }) {
   let catalogProblem = null;
   let entry = null, tools = null;
@@ -347,6 +350,7 @@ export function createRestartLoop({
         }
       }
       started = true;
+      Promise.resolve().then(() => onCommit(startCommit)).catch(err => log(`starts: this start was not noted (${err?.code ?? err?.name ?? 'error'})`));
       try { await resume(); } finally { checked = true; }
       const t = target();
       if (t && settings?.enabled === true && !catalogProblem) {

@@ -14,6 +14,7 @@ import { RoutinesList } from './Routines.jsx';
 import { Loops, LoopsFold } from './Loops.jsx';
 import { HeadsUp } from './HeadsUp.jsx';
 import { Morning } from './Morning.jsx';
+import { Since } from './Since.jsx';
 import { headsUpView } from '../lib/orbit/headsup.js';
 import { youEvents } from '../lib/orbit/waiting.js';
 import { useFold } from './useFold.js';
@@ -278,7 +279,7 @@ function HeatMap({ payload }) {
 // Usage and Today's schedule share a row, as Usage limits and Today's routines did.
 // Nothing folds by width any more: the tabs and the two folds keep a phone's first
 // screens short, and each fold remembers its state per viewer.
-export function Overview({ payload, payloadAt = null, since = 0, now, roster, board, waiting, setWaiting, onOpenItem, onOpenArchived, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningWords = null, morningHref = '#feed', answers = null, findings = null }) {
+export function Overview({ payload, payloadAt = null, since = 0, now, roster, board, waiting, setWaiting, onOpenItem, onOpenArchived, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningWords = null, morningHref = '#feed', answers = null, findings = null, away = null, onGo }) {
   // Heads up (the proactive check): its answer comes from its own read (useHeadsUp).
   const heads = headsUpView(headsUp, { todos: board.todos, now });
   const parts = {
@@ -298,6 +299,7 @@ export function Overview({ payload, payloadAt = null, since = 0, now, roster, bo
   // The run sheet's link closes the page (board 52ee3f17): always there, never in the way.
   return (
     <main className="o-wrap o-main">
+      {away && <Since state={away} now={now} roster={roster} onGo={onGo} />}
       {homeSections(payload?.loops, heads !== null, morning !== null).map(k => parts[k])}
       <RunbookFoot />
     </main>

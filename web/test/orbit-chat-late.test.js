@@ -4,11 +4,25 @@
 // that arrived late says when it was written. Server side: server/test/chat-late.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sendBody, isStaleRefusal, unsentWords, writtenWords, writtenAt, STALE_SEND_MS } from '../src/lib/orbit/chat.js';
+import { readFileSync } from 'node:fs';
+import { sendBody, isStaleRefusal, sendFailure, unsentWords, writtenWords, writtenAt, STALE_SEND_MS } from '../src/lib/orbit/chat.js';
 import { hasUnsent } from '../src/lib/orbit/build.js';
 import { clock } from '../src/lib/orbit/page.js';
 
 const HOUR = 3600e3;
+
+test('a send that never reached the server says so in plain words, never the browser\'s; a refusal keeps the server\'s', () => {
+  const now = Date.now();
+  const said = (err, online) => unsentWords({ at: now, failed: true, error: sendFailure(err, online) }, now).line;
+  for (const words of ['Load failed', 'Failed to fetch']) {
+    assert.equal(said(new TypeError(words), true), "Not sent: can't reach Jarvis");
+    assert.equal(said(new TypeError(words), false), "Not sent: you're offline");
+  }
+  const refusal = Object.assign(new Error('a message is at most 8000 characters'), { status: 400 });
+  for (const online of [true, false]) assert.equal(said(refusal, online), 'Not sent: a message is at most 8000 characters');
+  const hook = readFileSync(new URL('../src/orbit/useChat.js', import.meta.url), 'utf8');
+  assert.match(hook, /setPending\(clientId, \{ failed: true, error: sendFailure\(err, navigator\.onLine\) \}\);/);
+});
 
 test('sendBody: the first attempt says when it was written and is no tap; Retry and Send now say confirmed', () => {
   const pending = { clientId: 'p_x_abcdef', text: 'hi', replyTo: null, at: 1794380000000, attachmentIds: ['a'.repeat(32)], files: [{}], failed: true };

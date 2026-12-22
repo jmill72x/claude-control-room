@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from './chatApi.js';
 import { holdReload } from './buildWatch.js';
 import { hasUnsent } from '../lib/orbit/build.js';
-import { isStaleRefusal, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, intake, PAGE } from '../lib/orbit/chat.js';
+import { isStaleRefusal, sendFailure, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, intake, PAGE } from '../lib/orbit/chat.js';
 import { reachFrom, reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from '../lib/orbit/chat-search.js';
 import { askId, askEnded } from '../lib/orbit/machine-ask.js';
 import { latestReads } from '../lib/orbit/latest.js';
@@ -333,7 +333,7 @@ export function useChat({ active }) {
       if (isStaleRefusal(err)) { setPending(clientId, { failed: true, stale: true, error: null }); return; }
       // A file this page no longer has, or that the server won't take: it is picked again.
       if (err?.lost) { setPending(clientId, { failed: true, error: err.words, lost: err.lost }); return; }
-      setPending(clientId, { failed: true, error: String(err?.message ?? err) });
+      setPending(clientId, { failed: true, error: sendFailure(err, navigator.onLine) });
     } finally {
       sendingRef.current.delete(clientId);
     }

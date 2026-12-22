@@ -779,7 +779,7 @@ claude-control-room/
     config.json        user-set values with no API source (gitignored, and so is a dated copy, config.json.bak-* — see config.example.json)
     todos.json          the board (gitignored)
     todos-history/      the last 20 boards a write replaced (gitignored) — see "Undo a bad board write"
-    data/              usage-history-YYYY-MM.jsonl, append-only, plus notified.json and acks.json; gitignored (runtime data, not source)
+    data/              usage-history-YYYY-MM.jsonl, append-only, plus notified.json, acks.json, starts.json, asks-seen.json and others; gitignored (runtime data, not source)
   web/               React + Vite, one page: index.html (the Orbit page, src/orbit/ with its pure logic in
                      src/lib/orbit/); the server serves the built web/dist bundle
   deploy/            launchd plist template for running the server as a background service
@@ -1796,9 +1796,11 @@ every chat request as below) **and** `hostCheck` is `"enforce"`; anything less i
 three pieces, each with its own router:
 
 - **The store** (`server/lib/chat-store.mjs`): `server/data/chat/messages-YYYY-MM.jsonl`,
-  append-only and fsynced, loaded at start. A write that fails (a full disk) takes its own
-  bytes back off the end, and only those, so a message told as "not sent" is not there after a
-  restart either. Half a line found at the end of a file (the Mac stopped during a write, or
+  append-only and fsynced, loaded at start, with one writer, this server. A write that fails
+  (a full disk) takes its own bytes back off the end, and only those, so a message told as "not
+  sent" is normally not there after a restart either. A whole line that can't be taken back is there
+  after the next restart, as sent; if he sent it again meanwhile, a start keeps only the one that
+  went. Half a line found at the end of a file (the Mac stopped during a write, or
   the bytes could not be taken back) is never cut or mended: a start steps over it, and the
   next message begins on a line of its own. Every message has a `seq` that is never reused
   (the highest on file plus one), and `cursor.json` holds `epoch`, a random id made when the
@@ -2104,7 +2106,9 @@ drops a verdict for a request that is no longer open.
   than 5 minutes after it was written is not stored: 409 `{stale: true, composedAt}`, a log
   line without the text, and the bubble reads "Written 12:10 PM, not sent: it reached the
   server only now" with Send now and Discard (any failed bubble older than 5 minutes asks
-  Send now the same way).
+  Send now the same way). A send that got no answer at all says why in plain words, "Not sent: you're
+  offline" when the browser knows that, else "Not sent: can't reach Jarvis", never the browser's own
+  error (`sendFailure`); a refusal keeps the server's words.
   **A held message's photos** (`web/src/lib/orbit/send-files.js`, board 3076dfea, since
   2026-12-22): the server keeps an upload that no message carries for an hour, and only until
   it restarts. A send that names one it no longer has gets a 400 with `gone`, the list of those
@@ -4255,7 +4259,8 @@ website. An ask can say which, in `where`, so everything for one place is cleare
 - **This device first (board a97c82ef; built 2026-12-22).** Until he picks a tile or a place,
   the panel opens on the place this device can clear. On a Mac that is "At the mini", with
   "You're on a Mac: showing the 8 that wait at the mini."; on an iPhone or iPad "Answer here",
-  with "8 wait at the mini, 4 at the Pi." Beside the line, "Show all 27" shows every card. Any
+  with "8 wait at the mini, 4 at the Pi, 2 drafts." When the drafts couldn't be read, that is said
+  under the start's list as it is under the whole one. Beside the line, "Show all 27" shows every card. Any
   other device opens on the whole list, and so does one whose place has nothing in it. If the
   place empties later, the whole list comes and stays. The start is cut at the first 9 like the
   list it stands in for ("Show all 11 to answer here"), and what is urgent elsewhere is above it as
@@ -6111,6 +6116,49 @@ the words marked. A tap opens the item, the file or the chat at that message; Ba
 - Code on the page: `web/src/orbit/Find.jsx`, `useFind.js`, `findApi.js`, and the rules in
   `web/src/lib/orbit/find.js`. Its classes start with `o-seek`, which nothing else may use (the
   failure cards own `o-find`). Tests: `server/test/find.test.mjs` and `web/test/orbit-find.test.js`.
+
+### Since you were last here (board f2de89a1; built 2026-12-22, on whenever the chat is)
+
+After two hours or more away, one folded line stands at the top of the Overview: "Since 11:40 PM: 4 builds
+and 2 reviews finished, 2 JarvisOS updates went live, 1 job failed, 3 new questions, session peaked at 71%."
+A tap unfolds it, one row a part, and each row opens the place that already shows it. The cross puts it
+away, and it doesn't come back for that stretch. Nothing in it acts.
+
+- **When he was last here is the browser's to know,** one mark per device (`jos.since.here` in its
+  storage). The page sends the one time to count from, in a header, and the server keeps none of it.
+  "Here" is a load, coming back to the page, or a touch, a wheel or a key on it, so a page left open all
+  night counts as away. The times are the server's clock, so a device whose own clock is wrong counts
+  right. A device with no mark shows nothing and sets one, and so does one whose mark lies ahead (the
+  clock was set back). A stretch he didn't close stays until a new one of two hours replaces it.
+- **Where each count comes from,** all of it what the server already holds:
+
+  | Part | Counted | Opens |
+  |---|---|---|
+  | builds, reviews | runs of the roster's agents that ended on a final answer (`finishedRuns`, the sessions pass) | the runs |
+  | went live | starts of this server on another commit than the start before (`data/starts.json`) | What is live |
+  | jobs failed | jobs whose last run, after that time, failed or was missed, and that haven't run clean since | Needs you's Alerts |
+  | new alerts | other alerts raised since and still up (not the limits: the peak says those) | Needs you's Alerts |
+  | new questions | open items that ask him or wait on his word, first seen since (`data/asks-seen.json`), less those he put off | Needs you |
+  | session | the highest reading of the session limit (the usage history) | Usage |
+
+- **What can't be checked is named,** never counted as none: "couldn't check the jobs". A part seen only in
+  part says "at least 3", and a peak with a hole of over half an hour in its readings "71% or more". The page
+  asks again each minute while something is unchecked. Nothing found and all of it checked is no line at
+  all: it never says that all was quiet. A session's peak alone is no line either.
+- **Two small files,** both in `server/data/`, 0600. `starts.json` has the time and commit of each start, for
+  30 days; the commit is read by `toPush.gitRead`, and without that setting the part is left out.
+  `asks-seen.json` has the id and the time of each open question, looked for every five minutes and at each
+  count. The first start and the first look have nothing before them, so on the day this goes live
+  the line may say that it couldn't check what went live, or "at least" for the questions.
+- **The route** (`server/lib/since-routes.mjs`): `GET /api/since`, the time in the `X-Since` header (ms), not
+  in the address, where a proxy could log it. A paired device only, like the Feed. The answer holds counts, roster
+  keys and times: no title, task, path, commit or job name. It goes back 7 days at most ("In the last 7 days").
+- **Not counted:** a run that was stopped or cut off; a run taken up again counts once, at its last end; a job
+  that failed and then ran clean; an alert or a question that came and went; a new page build with no restart;
+  a hand-made alert from before a restart (those are in memory only).
+- Code: `server/lib/since.mjs` (the counts), `starts.mjs`, `ask-log.mjs`; on the page `web/src/orbit/Since.jsx`,
+  `useSince.js`, `sinceApi.js`, and the rules in `web/src/lib/orbit/since.js`. Tests: `server/test/since.test.mjs` and
+  `web/test/orbit-since.test.js`.
 
 ### This morning: the brief at a glance on the Overview (board 5afa1e99; built 2026-12-21, page only)
 

@@ -27,6 +27,8 @@ import { useSpeaking } from './useSpeaker.js';
 import { morningView, noBriefView, keepWhileReading, fullLink } from '../lib/orbit/morning.js';
 import { useHeadsUp } from './useHeadsUp.js';
 import { useUnseen, useVisible } from './useUnseen.js';
+import { useSince } from './useSince.js';
+import { closeRun } from '../lib/orbit/question-run.js';
 import { okWaits, isSent, SENT_POLL_MS } from '../lib/orbit/live.js';
 import { useHomeCard } from './useHomeCard.js';
 import { useReviewQueue } from './useReviewQueue.js';
@@ -172,6 +174,8 @@ export function OrbitApp() {
   // 383b8656): so it is read again as the Overview comes into view, and every few seconds while
   // an answer is on its way.
   const overviewShown = useVisible() && isOverview;
+  // Since he was last here (useSince.js): he is here on any tab; the strip is the Overview's.
+  const away = useSince({ serverTime: payload?.serverTime ?? null, receivedAt });
   const readBefore = receivedAt !== null;
   useEffect(() => { if (overviewShown && readBefore) refresh(); }, [overviewShown]); // not on readBefore: the first read is the hook's own
   const onItsWay = overviewShown && okWaits(payload).some(isSent);
@@ -195,6 +199,19 @@ export function OrbitApp() {
   const openItem = (id, why) => {
     setFocusFrom(why === 'added' || why === 'waiting' || why === 'back' || why === 'archived' ? { id, why } : null);
     go({ tab: 'board', item: id, archived: why === 'archived' });
+  };
+  // A part of the strip opens the place that shows it: set as it needs to be, then in sight.
+  const goSince = to => {
+    if (to === 'runs') setAgentsTab('recent');
+    if (to === 'alerts' || to === 'asks') setWaiting(s => ({ ...s, start: null, filter: to === 'alerts' ? 'alerts' : null, open: null, all: to === 'asks', run: closeRun(s.run) }));
+    const id = { runs: 'o-agents', live: 'o-whatslive', alerts: 'o-wait', asks: 'o-wait', usage: 'o-limits' }[to];
+    requestAnimationFrame(() => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.scrollIntoView({ block: 'start' });
+      el.tabIndex = -1;
+      el.focus({ preventScroll: true });
+    });
   };
   const focusWhy = route.item !== null && route.item === focusFrom?.id ? focusFrom.why : 'link';
   // A result of Find's, opened by its address. One he is on already needs no move: the sheet's
@@ -266,6 +283,7 @@ export function OrbitApp() {
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} />}
       {isOverview && <Overview payload={payload} payloadAt={readAt} since={since} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onOpenArchived={id => openItem(id, 'archived')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
+            away={away} onGo={goSince}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} findings={findings} answers={answers} home={home} posts={posts} />}
     </div>
     </RecoverProvider>

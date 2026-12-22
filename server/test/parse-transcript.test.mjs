@@ -287,3 +287,15 @@ test('answeredOn: the newest answer\'s model and Claude Code version, never a li
   assert.equal(read(line(1, 'claude-opus-5-6'), line(2, 'claude-opus-5-6', { timestamp: 'soon' })).at, at(1));
   assert.deepEqual(read(line(1, 'claude-opus-5-6', { version: undefined })), { model: 'claude-opus-5-6', version: null, at: at(1) });
 });
+
+test('answeredOn: a line dated ahead of the clock never stands in for the newest answer; a minute ahead is two clocks', () => {
+  const line = (at, model) => JSON.stringify({ type: 'assistant', timestamp: new Date(at).toISOString(), version: '2.1.354', message: { id: `m${at}`, model, usage: { output_tokens: 1 } } });
+  const read = (...lines) => parseTranscript(lines.join('\n'), 'Code').answeredOn;
+  const now = Date.now();
+  const real = line(now - 60e3, 'claude-opus-5-6');
+  const ahead = line(now + 365 * 24 * 3600e3, 'claude-fable-5-2');
+  assert.equal(read(real, ahead).model, 'claude-opus-5-6');
+  assert.equal(read(ahead, real).model, 'claude-opus-5-6');
+  assert.equal(read(ahead), null);
+  assert.equal(read(real, line(now + 60e3, 'claude-fable-5-2')).model, 'claude-fable-5-2');
+});

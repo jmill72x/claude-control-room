@@ -102,6 +102,49 @@ test('a half line found at start is left as it is and stepped over; a whole one 
   });
 });
 
+// A message that failed with its whole line on file, bytes and all, and was then sent again.
+const twice = async ({ store, proto, real }, again = {}) => {
+  proto.sync = async function () { proto.sync = real.sync; throw Object.assign(new Error('io'), { code: 'EIO' }); };
+  proto.truncate = async () => { throw Object.assign(new Error('io'), { code: 'EIO' }); };
+  await assert.rejects(store.append({ from: 'jeff', text: 'water the ferns', device: 'Phone', clientId: 'p_1' }), { code: 'EIO' });
+  await store.append({ from: 'jarvis', text: 'in between' });
+  return store.append({ from: 'jeff', text: 'water the ferns', device: 'Phone', clientId: 'p_1', ...again });
+};
+
+test('a failed line that could not be taken back and went the second time is there once after a restart: the one that went', async () => {
+  await withStore(async env => {
+    const went = await twice(env);
+    await env.store.append({ from: 'jarvis', text: 'done', replyTo: went.id });
+    assert.equal((await env.text()).split('water the ferns').length, 3, 'on file twice');
+    const again = await env.make();
+    assert.deepEqual(words(again), ['in between', 'water the ferns', 'done']);
+    assert.equal(again.get(went.id)?.id, went.id);
+    assert.equal(again.byClientId('p_1').id, went.id);
+    assert.equal(again.get(JSON.parse((await env.text()).split('\n')[0]).id) ?? null, null, 'nothing finds the first');
+  });
+});
+
+test('only a true copy goes: another word, another photo, or a first one that something named, and both stay', async () => {
+  await withStore(async env => {
+    await twice(env, { text: 'water the ferns and the moss' });
+    assert.deepEqual(words(await env.make()), ['water the ferns', 'in between', 'water the ferns and the moss']);
+  });
+  await withStore(async env => {
+    await twice(env, { attachments: [PHOTO] });
+    assert.equal(words(await env.make()).length, 3);
+  });
+  for (const op of [id => ({ op: 'state', id, state: 'x' }), id => ({ op: 'message', seq: 9, id: 'm_reply', at: NOW, from: 'jarvis', kind: 'chat', text: 'yes', replyTo: id, clientId: null })]) {
+    await withStore(async env => {
+      await twice(env);
+      const lines = (await env.text()).trimEnd().split('\n');
+      const first = JSON.parse(lines[0]).id;
+      lines.splice(1, 0, JSON.stringify(op(first)));
+      await writeFile(await env.path(), `${lines.join('\n')}\n`);
+      assert.equal(words(await env.make()).filter(w => w === 'water the ferns').length, 2);
+    });
+  }
+});
+
 test('only this write\'s own bytes are ever cut: with anything else after them, the file is left alone', async () => {
   await withStore(async ({ store, make, proto, real, text, path }) => {
     await store.append({ from: 'jeff', text: 'before' });

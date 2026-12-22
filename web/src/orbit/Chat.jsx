@@ -278,6 +278,9 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
     // Smooth only over a short way: a long glide (thousands of rows) takes seconds and
     // shows nothing, and the mark would fade before it landed.
     const far = Math.abs(el.getBoundingClientRect().top - window.innerHeight / 2) > 2 * window.innerHeight;
+    // He is reading there now: a message that grows at the end must not take him back to it.
+    // (The jump's own scroll says so only when it goes up, and only once it has moved.)
+    following.current = false;
     el.scrollIntoView({ block: 'center', behavior: reduced || far ? 'auto' : 'smooth' });
     // A screen reader goes on from the message, not from the top of the page.
     el.tabIndex = -1;

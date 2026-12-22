@@ -210,6 +210,21 @@ test('the line says "on a Mac" and counts; on a phone it counts what waits elsew
   for (const id of ['mini', 'here']) assert.doesNotMatch(startLine(id, waitingView(cardsOf(items)).places, 1), /home|desk|office|you are at/i);
 });
 
+test('the start says when the drafts could not be read, and the phone\'s line counts the ones that wait', () => {
+  const cards = { ...cardsOf([item('h', 'here'), item('m', 'mini')]), postsNotes: ["Couldn't check the drafts just now."] };
+  assert.deepEqual(start(cards, 'here').notes, cards.postsNotes);
+  assert.deepEqual(start(cards, 'mini').notes, cards.postsNotes);
+  assert.deepEqual(at(cards, 'here').notes, [], 'a place he picked is that place alone');
+  const drafts = n => Array.from({ length: n }, (_, i) => ({ key: `post:${i}`, group: 'posts' }));
+  const line = (items, n, id = 'here') => start({ ...cardsOf(items), posts: drafts(n) }, id).start.line;
+  const items = [item('h', 'here'), ...many(8, 'mini'), ...many(4, 'pi')];
+  assert.equal(line(items, 2), '8 wait at the mini, 4 at the Pi, 2 drafts.');
+  assert.equal(line(items, 1), '8 wait at the mini, 4 at the Pi, 1 draft.');
+  assert.equal(line([item('h', 'here')], 2), '2 drafts wait.');
+  assert.equal(line([item('h', 'here')], 1), '1 draft waits.');
+  assert.equal(line(items, 2, 'mini'), "You're on a Mac: showing the 8 that wait at the mini.");
+});
+
 test('the start hides nothing that can\'t wait: approvals, P0s, his word, what is due, heals, alerts, an answer that did not go', () => {
   const ok = { who: 'Juniper Vale', run: null, tool: 'Bash', since: NOW - 60e3, cardSince: NOW - 60e3, row: null, chat: true };
   const items = [...many(3, 'here'), item('p0', 'mini', { priority: 'P0' }), item('today', 'pi', { due: TODAY }), item('late', undefined, { due: '2026-10-19' }), item('word', 'mini', {}, { kind: 'word' }), item('unsent', 'web'), item('rest', 'web')];

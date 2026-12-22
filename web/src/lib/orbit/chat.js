@@ -80,6 +80,11 @@ export function writtenAt(at, ref) {
 // The server's "written too long ago, not stored" answer.
 export const isStaleRefusal = err => err?.status === 409 && err?.body?.stale === true;
 
+// Why a send failed, as its bubble says it: the server's own words, or plain ones when there was
+// no answer at all, which fetch throws as a TypeError in the browser's words (Safari's "Load
+// failed", Chrome's "Failed to fetch"). `online` is the browser's own word (navigator.onLine).
+export const sendFailure = (err, online = true) => (err instanceof TypeError ? (online === false ? "you're offline" : "can't reach Jarvis") : String(err?.message ?? err));
+
 // One the server held as stale, or older than the window.
 export const isOldSend = (m, now = Date.now()) => m?.stale === true || (Number.isFinite(m?.at) && now - m.at > STALE_SEND_MS);
 // What a bubble that didn't go says, and its button: a recent failure offers Retry; an

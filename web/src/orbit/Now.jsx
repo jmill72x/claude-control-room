@@ -28,7 +28,7 @@ export function WhatsLive({ payload, roster, fresh, now }) {
   const v = whatsLiveView({ payload, roster, fresh, mine: MINE, now });
   if (!v) return null;
   return (
-    <p className="o-whatslive">
+    <p className="o-whatslive" id="o-whatslive">
       {v.parts.map(p => <span key={p.key} className={p.waits ? 'o-whatslive-waits' : undefined}><b>{p.label}:</b> {p.text}. </span>)}
       {v.asOf && <span>{v.asOf}</span>}
     </p>

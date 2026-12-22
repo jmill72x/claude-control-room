@@ -85,6 +85,10 @@ import { createFindings, subjectReads } from './lib/findings.mjs';
 import { createFindingsRoutes } from './lib/findings-routes.mjs';
 import { createMorning } from './lib/morning-words.mjs';
 import { createMorningRoutes } from './lib/morning-routes.mjs';
+import { createSince } from './lib/since.mjs';
+import { createSinceRoutes } from './lib/since-routes.mjs';
+import { createStarts } from './lib/starts.mjs';
+import { createAskLog } from './lib/ask-log.mjs';
 import { buildAlerts } from './lib/alerts.mjs';
 import { createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, defaultBoardMarkerPath } from './lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from './lib/board-told.mjs';
@@ -107,7 +111,7 @@ import { aggregate } from './lib/aggregate.mjs';
 import { buildHourly } from './lib/hourly.mjs';
 import { buildAgentWork, agentHours } from './lib/agent-work.mjs';
 import { readOtelConfig, createOtelStore, createOtelReceiver, buildOtelPanel, createCheckLog } from './lib/otel.mjs';
-import { buildLiveAgents, endedThreads, runIds } from './lib/live-agents.mjs';
+import { buildLiveAgents, endedThreads, finishedRuns, runIds, sessionsMissedSome } from './lib/live-agents.mjs';
 import { pathIds, newSalt, unreadLine } from './lib/path-id.mjs';
 import { createStepUp, deviceEvent, passkeyStartLine } from './lib/stepup.mjs';
 import { createMachineAsks, readNamedEnd, writeNamedEnd } from './lib/machine-asks.mjs';
@@ -268,6 +272,9 @@ const missed = createMissedRunLoops({
   }
 });
 if (missed.catalogProblem()) console.error(`heal: loop 2's catalog entries were refused (${missed.catalogProblem()}); no missed-run cards`);
+// Each start is kept with its commit (lib/starts.mjs; board f2de89a1): how the page can say that
+// something went live while the owner was away.
+const starts = createStarts({ on: Boolean(toPushSettings.gitRead), store: createSentStore(join(HERE, 'data', 'starts.json')), startedAt: STARTED_AT });
 // Loop 3 (lib/heal-restart.mjs): a merge that changes server/ gets a Restart card, and only
 // a tap acts: the catalog's `kickstart -k` on config's self target, which must be the job
 // launchd started this process as. The checkout is read through git-read (toPush.gitRead,
@@ -288,6 +295,7 @@ const restartLoop = createRestartLoop({
   firstPass: () => registry.whenFirstPass(),
   failingNow: () => Object.entries(cache.snapshot()).filter(([, v]) => v.error).map(([k]) => k),
   startedAt: STARTED_AT,
+  onCommit: starts.note,
   notify: async (message, { priority = 'default', ntfyTitle = null } = {}) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority })
 });
 if (restartLoop.catalogProblem()) console.error(`heal: loop 3's catalog entry was refused (${restartLoop.catalogProblem()}); no restart cards`);
@@ -439,6 +447,10 @@ let runIdsNow = new Map();
 // The subagent threads that pass saw stopped (lib/live-agents.mjs, endedThreads): a stopped
 // run is not one a waiting card may be.
 let endedNow = new Map();
+// The builds and reviews that pass saw finished, and whether it read every transcript
+// (lib/live-agents.mjs, finishedRuns; board f2de89a1). Null before the first pass. Never sent:
+// a paired device gets counts from it (lib/since.mjs).
+let finishedNow = null;
 // Whether the Chat tab can take a wait's answer now (the reminders' hasCard; set once
 // the chat is on).
 let pageHasCard = () => false;
@@ -497,6 +509,7 @@ registry.register('sessions', async () => {
   threadsNow = threadTimes(transcripts, now);
   runIdsNow = runIds(transcripts, now);
   endedNow = ended;
+  finishedNow = { list: finishedRuns({ transcripts, closedSessions, roster, now }), whole: !sessionsMissedSome({ unreadablePaths, unavailableRoots }) };
   // The first pass puts back the last process's permission waits (board cf9b6496); the
   // confirm below judges them by these same transcripts.
   if (priorWaits !== null) {
@@ -878,6 +891,12 @@ const stalePutOffTemps = await putOffFile.sweep();
 if (stalePutOffTemps > 0) console.log(`put off: removed ${stalePutOffTemps} temp file${stalePutOffTemps === 1 ? '' : 's'} an interrupted write left`);
 const putOff = createPutOff({ store: putOffFile, board: () => todos.readState() });
 await putOff.load();
+// When each question on the board was first seen (lib/ask-log.mjs; board f2de89a1): looked at
+// every few minutes, and whenever a page asks what is new since the owner was last here.
+const askLog = createAskLog({ readBoard: () => readFile(TODOS_PATH, 'utf8'), store: createSentStore(join(HERE, 'data', 'asks-seen.json')), putOff: putOff.holds });
+const lookAtAsks = () => { askLog.pass().catch(err => console.error(`asks seen: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
+lookAtAsks();
+setInterval(lookAtAsks, PROACTIVE_EVERY_MS).unref();
 // The words Listen reads on This morning (lib/morning-words.mjs), made when a page asks, from
 // everything Needs you shows as it is then and whether today's brief came: what this server's
 // other routes answer the page from, so the words never say all is well over a card on the
@@ -1501,6 +1520,21 @@ const morningRoutes = createMorningRoutes({
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
+// What happened since the owner was last here, as counts (lib/since.mjs, lib/since-routes.mjs;
+// board f2de89a1): the same rule, and never in /api/dashboard. Guarded by a source test
+// (test/since.test.mjs).
+const since = createSince({
+  reads: {
+    panels: at => cache.snapshot(at),
+    runs: () => finishedNow,
+    live: starts.since,
+    asks: askLog.since,
+    alerts: async at => applyAcks([...localAlerts.view(at), ...buildAlerts(cache.snapshot(at), config, at)], await ackStore.read(at), at),
+    told: sentStore.read,
+    history: from => ({ ok: history.status().ok, readings: history.recent(from) })
+  }
+});
+const sinceRoutes = createSinceRoutes({ since, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The page's board writes while the write token is on (boardAuth, above): the same rule.
 boardPageWriter = deviceReadGuard({ devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The chat's push is set up now, or is off (null): a token removal's devices half may go
@@ -1633,6 +1667,7 @@ const routes = withHostGuard(async (req, res) => {
   if (putOffRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return putOffRoutes.handler(req, res);
   if (findingsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findingsRoutes.handler(req, res);
   if (morningRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return morningRoutes.handler(req, res);
+  if (sinceRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return sinceRoutes.handler(req, res);
   if (proactiveRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return proactiveRoutes.handler(req, res);
   if (req.url.startsWith('/api/')) return api(req, res);
   if (req.url.startsWith('/avatars/')) return serveAvatar(req, res);
