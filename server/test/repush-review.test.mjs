@@ -130,7 +130,7 @@ test('every Topic is base64url letters, at most 32 of them and a multiple of 4; 
     assert.match(topic, /^[A-Za-z0-9_-]{4,32}$/);
     assert.equal(topic.length % 4, 0, topic);
   }
-  assert.deepEqual(TOPICS, { chat: 'jos-chat', approval: 'jos-approval', reminder: 'jos-approval', offline: 'jos-chat', limit: 'jos-at-limit' });
+  assert.deepEqual(TOPICS, { chat: 'jos-chat', approval: 'jos-approval', reminder: 'jos-approval', offline: 'jos-chat', limit: 'jos-at-limit', 'not-read': 'jos-no-usage' });
   assert.deepEqual(REPUSH_TOPICS, { approval: 'jos-approval', chat: 'jos-chat-re-send', alert: 'jos-re-alert' });
   for (const own of [REPUSH_TOPICS.chat, REPUSH_TOPICS.alert]) assert.ok(!Object.values(TOPICS).includes(own), own);
   assert.notEqual(REPUSH_TOPICS.chat, REPUSH_TOPICS.alert);

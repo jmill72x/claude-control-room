@@ -1086,7 +1086,7 @@ test('runs not seen (the panel stale, missing, or its read throwing): the confir
 
 test('runsAtRisk: a card wait with a row is a run, though it left the live list; a live row it names is marked waiting; a wait with no row adds none', () => {
   const D = 'd4d4d4d4d4d4d4d4';
-  // The page's approval waits (lib/approval-wait.mjs, pageWaits): who, run, tool, since, row, chat.
+  // The page's approval waits (lib/approval-wait.mjs, pageWaits): who, run, tool, since, cardSince, row, chat.
   const wait = (row, over = {}) => ({ who: 'Jarvis', run: 'Ultron', tool: 'Bash', since: 500, row, chat: true, ...over });
   // Stuck for hours: not on the live list, named by its wait.
   assert.deepEqual(runsAtRisk(panel([]), ROSTER, [wait(A)]), { known: true, runs: [{ id: A, name: 'Ultron', last: 500, waiting: 500 }] });

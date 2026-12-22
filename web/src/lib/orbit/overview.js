@@ -1,7 +1,7 @@
 // The Orbit Overview's logic: the usage rings, Next 24 hours, Burn and the
 // week's heat map. Plain functions over the /api/dashboard payload, checked by
 // web/test/orbit-overview.test.js.
-import { clock, compactTokens, agentColors, ACCENT_COLORS } from './page.js';
+import { ago, clock, compactTokens, agentColors, ACCENT_COLORS } from './page.js';
 
 const MIN = 60 * 1000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -52,12 +52,32 @@ export function aheadNote(limit) {
   return `heading for ${Math.round(projected)}%${basis ? ` ${basis}` : ''}`;
 }
 
-export function ringView(limits, now) {
+// What the panel says when its reading is not current (board 4a8037e0), or null while it
+// is: `line` when the last one was, `reason` the reader's own error (the server's words,
+// lib/page-error.mjs). With no reading since the server started and no failure either,
+// there is nothing to say yet (the panel's "no reading yet").
+export function usageNote(env, now) {
+  const why = typeof env?.error === 'string' && env.error.trim() ? env.error.trim().replace(/\.$/, '') : null;
+  const reason = why ? `Reason: ${why}.` : null;
+  if (env?.status === 'stale') {
+    const last = Number.isFinite(env.fetchedAt) ? ` Last reading ${clock(env.fetchedAt)}, ${ago(now - env.fetchedAt)}.` : '';
+    return { line: `Not updating.${last} These numbers may be out of date.`, reason };
+  }
+  return env?.status === 'unavailable' && reason ? { line: 'No usage reading yet. The last check failed.', reason } : null;
+}
+
+// Whether a reading that is not current is from a window that has since reset: its
+// percent then says nothing about now.
+export const resetSinceRead = (limit, stale, now) => stale === true && Date.parse(limit?.resetsAt ?? '') <= now;
+
+// `stale`: the panel's reading is not current, so a limit past its reset shows no figure.
+export function ringView(limits, now, { stale = false } = {}) {
   return (Array.isArray(limits) ? limits : []).slice(0, RINGS.length).map((limit, i) => {
     const { r, color } = RINGS[i];
     const circ = circumference(r);
-    const pct = Number.isFinite(limit?.pct) ? limit.pct : null;
-    const last = Number.isFinite(limit?.lastWindowPct) ? limit.lastWindowPct : null;
+    const past = resetSinceRead(limit, stale, now);
+    const pct = Number.isFinite(limit?.pct) && !past ? limit.pct : null;
+    const last = Number.isFinite(limit?.lastWindowPct) && !past ? limit.lastWindowPct : null;
     const session = limit?.label === 'Current session';
     return {
       key: limit?.label ?? String(i),
@@ -67,22 +87,26 @@ export function ringView(limits, now) {
       pctLabel: pct === null ? '—' : `${Math.round(pct)}%`,
       arc: pct === null ? 0 : (clamp(pct, 0, 100) / 100) * circ,
       ghost: last === null ? null : (clamp(last, 0, 100) / 100) * circ,
-      note: resetNote(limit?.resetsAt, now),
-      ahead: aheadNote(limit),
+      note: past ? 'reset since the last reading' : resetNote(limit?.resetsAt, now),
+      ahead: past ? '' : aheadNote(limit),
       ghostLabel: last === null ? '' : `${session ? 'last window' : 'last week'} ${Math.round(last)}%`
     };
   });
 }
 
-// H:MM:SS until the session resets, or null when no session window is open.
-export function sessionCountdown(limits, now) {
+// H:MM:SS until the session resets, or null when no session window is open (or the one a
+// `stale` reading knew of has reset since).
+export function sessionCountdown(limits, now, { stale = false } = {}) {
   const session = (Array.isArray(limits) ? limits : []).find(l => l?.label === 'Current session');
   const at = Date.parse(session?.resetsAt ?? '');
-  if (!Number.isFinite(at)) return null;
+  if (!Number.isFinite(at) || resetSinceRead(session, stale, now)) return null;
   const total = Math.max(0, Math.floor((at - now) / 1000));
   const p = n => String(n).padStart(2, '0');
   return `${Math.floor(total / 3600)}:${p(Math.floor((total % 3600) / 60))}:${p(total % 60)}`;
 }
+
+// The words under the countdown.
+export const countdownWords = (countdown, stale) => (countdown ? 'until the session resets' : stale ? 'no current reading' : 'no session window open');
 
 // ---- Next 24 hours ----
 

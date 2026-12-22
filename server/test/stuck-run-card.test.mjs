@@ -93,39 +93,42 @@ const cardWait = (extra = {}) => ({ key: 'card:qwert', requestId: 'qwert', who: 
 const ownCard = (extra = {}) => ({ key: 'card:owncd', requestId: 'owncd', who: LEAD, run: null, tool: 'Bash', since: T0 + 1e3, own: true, ...extra });
 const mixedCard = (extra = {}) => ownCard({ key: 'card:mixed', requestId: 'mixed', since: T0 + 2e3, runs: ['Inventrun'], ...extra });
 const bare = ({ runs, ...w }) => { void runs; return w; };
-// The wait kept for a pair, naming the one it stood in for (board 068c7504).
-const paired = (kept, other) => ({ ...bare(kept), twin: waitId(other) });
+// A card with no hooks wait: its own time is the card's (board 4a8037e0).
+const alone = c => ({ ...bare(c), cardSince: c.since });
+// The wait kept for a pair, naming the one it stood in for (board 068c7504), with the
+// card's own time whichever of the two is kept (board 4a8037e0).
+const paired = (kept, other) => ({ ...bare(kept), twin: waitId(other), cardSince: (kept.requestId ? kept : other).since });
 
 test('mergeCardWaits: each prompt once; the hooks\' wait when it names the run, the card\'s when the hooks name no thread', () => {
   // 11-30: the hooks' wait was gone within seconds; the card is the only wait.
-  assert.deepEqual(mergeCardWaits([], [cardWait()]), [cardWait()]);
-  assert.deepEqual(mergeCardWaits([], [cardWait({ runs: ['Inventrun'] })]), [cardWait()], 'runs never leave it');
+  assert.deepEqual(mergeCardWaits([], [cardWait()]), [alone(cardWait())]);
+  assert.deepEqual(mergeCardWaits([], [cardWait({ runs: ['Inventrun'] })]), [alone(cardWait())], 'runs never leave it');
   // Both there (the first seconds): one prompt, said as the card says it.
   assert.deepEqual(mergeCardWaits([hookWait()], [cardWait()]), [paired(cardWait(), hookWait())]);
   // With a card of the lead's own thread near it too, the hooks' wait may be his: it pairs
   // with that one and stays; the subagent's card is a prompt of its own.
-  assert.deepEqual(mergeCardWaits([hookWait()], [cardWait(), ownCard()]), [cardWait(), paired(hookWait(), ownCard())]);
+  assert.deepEqual(mergeCardWaits([hookWait()], [cardWait(), ownCard()]), [alone(cardWait()), paired(hookWait(), ownCard())]);
   // An own card alone is a wait of the lead's (the hooks lost his prompt), and pairs with a hooks wait.
-  assert.deepEqual(mergeCardWaits([], [ownCard()]), [ownCard()]);
+  assert.deepEqual(mergeCardWaits([], [ownCard()]), [alone(ownCard())]);
   assert.deepEqual(mergeCardWaits([hookWait()], [ownCard()]), [paired(hookWait(), ownCard())]);
   // The §28 hooks name the run: their wait stays (its key holds the reminder count).
   const named = hookWait({ run: 'Inventrun', own: false, thread: 'sub' });
   assert.deepEqual(mergeCardWaits([named], [cardWait()]), [paired(named, cardWait())]);
-  assert.deepEqual(mergeCardWaits([named], [cardWait({ run: 'Otherrun' })]), [cardWait({ run: 'Otherrun' }), named], 'another run: two prompts');
+  assert.deepEqual(mergeCardWaits([named], [cardWait({ run: 'Otherrun' })]), [alone(cardWait({ run: 'Otherrun' })), named], 'another run: two prompts');
   assert.deepEqual(mergeCardWaits([hookWait({ run: 'Inventrun', own: false, thread: undefined })], [cardWait()]), [paired(hookWait({ run: 'Inventrun', own: false, thread: undefined }), cardWait())], 'a caller with no thread word: a run is a name');
   // Not near: two prompts.
-  assert.deepEqual(mergeCardWaits([hookWait({ since: T0 + CARD_NEAR_MS + 1 })], [cardWait()]), [cardWait(), hookWait({ since: T0 + CARD_NEAR_MS + 1 })]);
+  assert.deepEqual(mergeCardWaits([hookWait({ since: T0 + CARD_NEAR_MS + 1 })], [cardWait()]), [alone(cardWait()), hookWait({ since: T0 + CARD_NEAR_MS + 1 })]);
   assert.deepEqual(mergeCardWaits([hookWait({ since: T0 + CARD_NEAR_MS })], [cardWait()]), [paired(cardWait(), hookWait({ since: T0 + CARD_NEAR_MS }))], 'the window\'s edge is in it');
   // Another tool: two prompts when the tool is the hooks' own, but one when the hooks name
   // no thread, whose tool is only the newest card's hint (board 068c7504, Ultron's L2).
-  assert.deepEqual(mergeCardWaits([hookWait({ tool: 'Edit', thread: undefined })], [cardWait()]), [cardWait(), hookWait({ tool: 'Edit', thread: undefined })]);
-  assert.deepEqual(mergeCardWaits([hookWait({ tool: 'Edit', thread: 'own' })], [ownCard()]), [ownCard(), hookWait({ tool: 'Edit', thread: 'own' })]);
+  assert.deepEqual(mergeCardWaits([hookWait({ tool: 'Edit', thread: undefined })], [cardWait()]), [alone(cardWait()), hookWait({ tool: 'Edit', thread: undefined })]);
+  assert.deepEqual(mergeCardWaits([hookWait({ tool: 'Edit', thread: 'own' })], [ownCard()]), [alone(ownCard()), hookWait({ tool: 'Edit', thread: 'own' })]);
   assert.deepEqual(mergeCardWaits([hookWait({ tool: null })], [cardWait()]), [paired(cardWait(), hookWait({ tool: null }))], 'a hooks wait with no tool label matches any');
   // Each pairs once: two hooks waits, one card.
   const second = hookWait({ key: 'needs-you:bbbb', since: T0 + 9e3 });
   assert.deepEqual(mergeCardWaits([hookWait(), second], [cardWait()]), [paired(cardWait(), hookWait()), second]);
   // Oldest first, and junk is dropped.
-  assert.deepEqual(mergeCardWaits([null, { since: 'x' }, hookWait({ since: T0 - HOUR })], [cardWait(), null]), [hookWait({ since: T0 - HOUR }), cardWait()]);
+  assert.deepEqual(mergeCardWaits([null, { since: 'x' }, hookWait({ since: T0 - HOUR })], [cardWait(), null]), [hookWait({ since: T0 - HOUR }), alone(cardWait())]);
   assert.deepEqual(mergeCardWaits(null, null), []);
 });
 
@@ -133,12 +136,12 @@ test('Ultron\'s M1: the lead\'s own prompt named by the §28 hooks is never rela
   const mine = hookWait({ thread: 'own' });
   // A subagent's card near it: two prompts; his stays own, so the wake-up stays held.
   const got = mergeCardWaits([mine], [cardWait()]);
-  assert.deepEqual(got, [cardWait(), mine]);
+  assert.deepEqual(got, [alone(cardWait()), mine]);
   assert.equal(idleCheck({ sessions: sessions(), usage: usage(10), todos: BOARD, now: T0 + 20 * MIN, approvals: got }).state, 'approval-wait');
   // The answer watch reads own: true for his card.
   assert.deepEqual(fileView(got, T0).waits.map(w => w.own), [false, true]);
   // With his own card near it too, that one is the twin; the subagent's still stands alone.
-  assert.deepEqual(mergeCardWaits([mine], [cardWait(), ownCard()]), [cardWait(), paired(mine, ownCard())]);
+  assert.deepEqual(mergeCardWaits([mine], [cardWait(), ownCard()]), [alone(cardWait()), paired(mine, ownCard())]);
   // The named pairs go first: an unnamed hooks wait can't take his card from him.
   const unnamed = hookWait({ key: 'needs-you:bbbb', since: T0 + 7e3 });
   assert.deepEqual(mergeCardWaits([unnamed, mine], [cardWait(), ownCard()]), [paired(cardWait(), unnamed), paired(mine, ownCard())], 'the unnamed one is the subagent\'s prompt');
@@ -146,15 +149,15 @@ test('Ultron\'s M1: the lead\'s own prompt named by the §28 hooks is never rela
 
 test('Ultron\'s M1: a mixed card (the lead\'s thread and a subagent\'s) is held as his, and pairs once', () => {
   // Alone (the hooks lost the wait): his, no run; the wake-up is held.
-  const alone = mergeCardWaits([], [mixedCard()]);
-  assert.deepEqual(alone, [bare(mixedCard())]);
-  assert.equal(idleCheck({ sessions: sessions(), usage: usage(10), todos: BOARD, now: T0 + 20 * MIN, approvals: alone }).state, 'approval-wait');
+  const his = mergeCardWaits([], [mixedCard()]);
+  assert.deepEqual(his, [alone(mixedCard())]);
+  assert.equal(idleCheck({ sessions: sessions(), usage: usage(10), todos: BOARD, now: T0 + 20 * MIN, approvals: his }).state, 'approval-wait');
   // An unnamed hooks wait near it: one prompt, the hooks' wait stays (own).
   assert.deepEqual(mergeCardWaits([hookWait()], [mixedCard()]), [paired(hookWait(), mixedCard())]);
   // The §28 hooks say it was the subagent's: one prompt, the hooks' named wait.
   const named = hookWait({ run: 'Inventrun', own: false, thread: 'sub' });
   assert.deepEqual(mergeCardWaits([named], [mixedCard()]), [paired(named, mixedCard())]);
-  assert.deepEqual(mergeCardWaits([hookWait({ run: 'Otherrun', own: false, thread: 'sub' })], [mixedCard()]), [bare(mixedCard()), hookWait({ run: 'Otherrun', own: false, thread: 'sub' })], 'not a run it may be');
+  assert.deepEqual(mergeCardWaits([hookWait({ run: 'Otherrun', own: false, thread: 'sub' })], [mixedCard()]), [alone(mixedCard()), hookWait({ run: 'Otherrun', own: false, thread: 'sub' })], 'not a run it may be');
   // The hooks say it was his: one prompt.
   assert.deepEqual(mergeCardWaits([hookWait({ thread: 'own' })], [mixedCard()]), [paired(hookWait({ thread: 'own' }), mixedCard())]);
 });
@@ -211,7 +214,7 @@ test('board 3af59c93 replayed: the hooks lose the wait in seconds, the card keep
     s.clock.t += 40e3;
     s.ae.pass({ threads: threads(s.clock.t - 2e3), sessions: [SID], readAt: s.clock.t });
     assert.deepEqual(s.ae.threadsOf('ozbmq'), [{ sessionId: SID, agent: KEY }]);
-    assert.deepEqual(s.waitsNow(s.clock.t), [{ key: 'card:ozbmq', requestId: 'ozbmq', who: LEAD, tool: 'Bash', since: T0, run: 'Inventrun', own: false }]);
+    assert.deepEqual(s.waitsNow(s.clock.t), [{ key: 'card:ozbmq', requestId: 'ozbmq', who: LEAD, tool: 'Bash', since: T0, run: 'Inventrun', own: false, cardSince: T0 }]);
     // The lead's turns go on all night; the card stays open and the wait with it.
     s.clock.t = dec1(0, 0);
     assert.equal(s.ae.note({ event: 'UserPromptSubmit', sessionId: SID, at: s.clock.t }), 0);

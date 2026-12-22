@@ -3,7 +3,7 @@ import { envelopeOf } from '../lib/format.js';
 import { compactTokens, unavailable, PARTIAL, duoStyle } from '../lib/orbit/page.js';
 import { agentOf } from '../lib/orbit/board.js';
 import {
-  ringView, sessionCountdown, next24, burnBars, burnShares, heatRows, SHADES, shadeColors, eventColors
+  ringView, sessionCountdown, countdownWords, usageNote, next24, burnBars, burnShares, heatRows, SHADES, shadeColors, eventColors
 } from '../lib/orbit/overview.js';
 import { routinesView } from '../lib/orbit/routines.js';
 import { homeSections, usageFoldLabel, scheduleSub, loopsLine, FOLD_KEYS } from '../lib/orbit/home.js';
@@ -26,8 +26,11 @@ const money = v => (Number.isFinite(v) ? `$${Number.isInteger(v) ? v : v.toFixed
 function Usage({ payload, now }) {
   const env = envelopeOf(payload?.usage);
   const limits = Array.isArray(env.data?.limits) ? env.data.limits : [];
-  const rings = ringView(limits, now);
-  const countdown = sessionCountdown(limits, now);
+  // Not a current reading: said above the rings, which are dimmed (lib/orbit/overview.js).
+  const stale = env.status === 'stale';
+  const old = usageNote(env, now);
+  const rings = ringView(limits, now, { stale });
+  const countdown = sessionCountdown(limits, now, { stale });
   // The rings fill once, after the first paint (and not at all with Reduce
   // Motion, which orbit.css handles).
   const [drawn, setDrawn] = useState(false);
@@ -58,8 +61,14 @@ function Usage({ payload, now }) {
           {tier && <span className="o-chip-night">{tier}{daysLeft !== null ? ` · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left` : ''}</span>}
         </div>
       </div>
-      {env.status === 'unavailable' && limits.length === 0 ? <Note dark>{unavailable(env)}</Note> : (
-        <div className="o-limits-body">
+      {old && (
+        <div className="o-limits-old" role="status">
+          <p className="o-limits-old-line">{old.line}</p>
+          {old.reason && <p className="o-note o-note-dark">{old.reason}</p>}
+        </div>
+      )}
+      {env.status === 'unavailable' && limits.length === 0 ? !old && <Note dark>{unavailable(env)}</Note> : (
+        <div className={`o-limits-body${stale ? ' o-limits-dim' : ''}`}>
           <div className="o-ring-box">
             <svg viewBox="0 0 200 200" role="img" aria-label={`Limits: ${described}. Faint arcs show where the last window ended.`} className="o-rings">
               <g transform="rotate(-90 100 100)">
@@ -76,7 +85,7 @@ function Usage({ payload, now }) {
             </svg>
             <div className="o-ring-center">
               <span className="o-mono o-countdown">{countdown ?? '—'}</span>
-              <span className="o-mono o-eyebrow-night">{countdown ? 'until the session resets' : 'no session window open'}</span>
+              <span className="o-mono o-eyebrow-night">{countdownWords(countdown, stale)}</span>
             </div>
           </div>
           <div className="o-ring-cols">
@@ -90,7 +99,6 @@ function Usage({ payload, now }) {
           </div>
         </div>
       )}
-      {env.status === 'stale' && <Note dark>These figures are from an earlier reading: {env.error ?? 'the last poll failed'}.</Note>}
       <button type="button" className="o-fold-toggle o-fold-night" aria-expanded={more} aria-controls="o-usage-more" onClick={() => setMore(!more)}>
         <svg className={`o-wcard-turn${more ? ' o-turned' : ''}`} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
         <span>{usageFoldLabel(more, hourly)}</span>
@@ -269,12 +277,12 @@ function HeatMap({ payload }) {
 // Usage and Today's schedule share a row, as Usage limits and Today's routines did.
 // Nothing folds by width any more: the tabs and the two folds keep a phone's first
 // screens short, and each fold remembers its state per viewer.
-export function Overview({ payload, now, roster, board, waiting, setWaiting, onOpenItem, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem }) {
+export function Overview({ payload, now, roster, board, waiting, setWaiting, onOpenItem, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null }) {
   // Heads up (the proactive check): its answer comes from its own read (useHeadsUp).
   const heads = headsUpView(headsUp, { todos: board.todos, now });
   const parts = {
     headsup: <HeadsUp key="headsup" view={heads} onOpenItem={onOpenLinked} />,
-    waiting: <Waiting key="waiting" board={board} payload={payload} roster={roster} now={now} state={waiting} setState={setWaiting} onOpenItem={onOpenItem} onChanged={onChanged} />,
+    waiting: <Waiting key="waiting" board={board} payload={payload} roster={roster} now={now} state={waiting} setState={setWaiting} onOpenItem={onOpenItem} onChanged={onChanged} home={home} />,
     agents: <AgentsCard key="agents" payload={payload} now={now} roster={roster} tab={agentsTab} onTab={setAgentsTab} />,
     usage: (
       <div key="usage" className="o-row">

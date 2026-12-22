@@ -423,6 +423,11 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 /* Usage limits: the rings over three columns, or beside them when the panel is wide. */
 .o-limits { gap: 20px; }
 .o-limits-body { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px 40px; }
+/* A reading that is not current: said in amber above the rings, and the rings dimmed (the
+   figures stay readable). The panel is navy in both themes. */
+.o-limits-old { display: flex; flex-direction: column; gap: 4px; }
+.o-limits-old-line { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--amber); }
+.o-limits-dim .o-rings { opacity: 0.4; }
 .o-ring-box { position: relative; flex: 0 0 auto; width: min(340px, 100%); aspect-ratio: 1 / 1; }
 .o-rings { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .o-ring-track { fill: none; stroke: rgba(248, 247, 243, 0.10); stroke-width: 13; }
@@ -525,6 +530,12 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 .o-wtile-n { font-size: 34px; font-weight: 800; line-height: 1; color: var(--t-num); font-variant-numeric: tabular-nums; }
 .o-wtile-label { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--sub); }
 .o-wtile-sub { letter-spacing: 0.04em; text-transform: none; }
+/* The open approval card, between the tiles and the list (HomeCard.jsx). It is .o-chat
+   too, so the card has the Chat tab's colours, light and dark. */
+.o-wait-ok { display: flex; flex-direction: column; gap: 8px; }
+.o-wait-ok-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.o-wait-ok-title { font-weight: 700; color: var(--c-heading); }
+.o-wait-ok-note { margin: 0; font-size: 0.9em; font-weight: 600; color: var(--c-amber); }
 .o-wcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px; }
 .o-wcard {
   --w-bg: var(--paper); --w-border: var(--rule); --w-ink: var(--heading); --w-sub: var(--sub); --w-rule: var(--rule);

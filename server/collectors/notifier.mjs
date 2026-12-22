@@ -1,7 +1,8 @@
 import { buildAlerts } from '../lib/alerts.mjs';
 import { pushableFrom, newKeys, prune, observableSources } from '../lib/push-alerts.mjs';
 import { applyAcks } from '../lib/acks.mjs';
-import { limitWarnings, keyParts, mayTell, ruleFor, backFrom, fullNow, DAY_MS, DEVICE_RETRIES, DEVICE_RETRY_GAP_MS, RESET_BELOW_PCT, FULL_STEP, BACK_TEXT } from '../lib/limit-warnings.mjs';
+import { limitWarnings, keyParts, mayTell, ruleFor, backFrom, fullNow, DAY_MS, DEVICE_RETRIES, DEVICE_RETRY_GAP_MS, RESET_BELOW_PCT, FULL_STEP, BACK_TEXT, mayTellNotRead } from '../lib/limit-warnings.mjs';
+import { NOT_READ_KEY } from '../lib/usage-gate.mjs';
 import { oneLine } from '../lib/chat-events.mjs';
 
 // Only push from panels that are actually current. A `stale` panel still holds
@@ -72,6 +73,9 @@ export const entrySender = ({ alert, devices = null, log = console.error }) => a
 // Since 2026-11-20 also `out`, by label, the limits told full and not yet read reset
 // (`{ win, at }`, lib/limit-warnings.mjs's backFrom), and `back`, what the back line
 // still owes the devices (a debt as in `owed`), or null.
+// And `notRead`, when each "readings have stopped" of the last 24 hours went (for its cap,
+// mayTellNotRead), only while there is one; what it still owes the devices is in `owed`,
+// under its own key.
 export const LIMIT_STATE = 'limit-step-state';
 const readDebt = (debt, now) => (!Number.isInteger(debt?.passes) || debt.passes < 0 || debt.passes >= DEVICE_RETRIES ? null
   : { passes: debt.passes, missed: Array.isArray(debt.missed) ? debt.missed.filter(isDeviceId) : null, at: Number.isFinite(debt.at) && debt.at <= now ? debt.at : 0 });
@@ -82,7 +86,7 @@ export function readLimitState(raw, now) {
   const owed = {};
   // Whatever `owed` is, only an entry under a warning's key with a count is read.
   for (const [key, debt] of Object.entries(raw?.owed ?? {})) {
-    const read = keyParts(key) ? readDebt(debt, now) : null;
+    const read = keyParts(key) || key === NOT_READ_KEY ? readDebt(debt, now) : null;
     if (read) owed[key] = read;
   }
   // Only a limit that has a full line, told at a time that has come, with a window that
@@ -92,7 +96,8 @@ export function readLimitState(raw, now) {
     if (!ruleFor(label)?.full || !Number.isFinite(o?.at) || o.at > now || !(o.win === null || Number.isFinite(o.win))) continue;
     out[label] = { win: o.win, at: o.at };
   }
-  return { told, owed, out, back: readDebt(raw?.back, now) };
+  const notRead = (Array.isArray(raw?.notRead) ? raw.notRead : []).filter(t => Number.isFinite(t) && t <= now && now - t < DAY_MS);
+  return { told, owed, out, back: readDebt(raw?.back, now), ...(notRead.length ? { notRead } : {}) };
 }
 // What a send left owing to the devices: the ids it missed, null for all of them (the
 // call threw), or nothing.
@@ -107,7 +112,7 @@ async function retryDevices(send, entry, debt, now, log) {
   try { again = await send({ ...entry, devicesOnly: true, only: debt.missed }); } catch { again = { devices: { failed: true } }; }
   const still = owedAfter(again);
   if (still && debt.passes + 1 < DEVICE_RETRIES) return { passes: debt.passes + 1, missed: still.missed ?? debt.missed, at: now };
-  if (still) log(`push: a limit warning did not reach every device in ${DEVICE_RETRIES} more tries; no more are made`);
+  if (still) log(`push: a usage push did not reach every device in ${DEVICE_RETRIES} more tries; no more are made`);
   return null;
 }
 
@@ -156,12 +161,14 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
   for (const entry of pushableFrom(told)) {
     // A limit warning (`entry.devices`): its key says which limit and step it is.
     const warning = entry.devices ? keyParts(entry.keys[0]) : null;
+    // Or the line that the readings have stopped: its own cap, the same later tries.
+    const notRead = entry.keys[0] === NOT_READ_KEY;
     // A grouped cron entry carries several keys; it is new if ANY of them is.
     if (!entry.keys.some(k => unsentKeys.has(k))) {
       // Told already. If it missed a device then, that device alone is tried again,
       // with no second alert, up to DEVICE_RETRIES times, each at least
       // DEVICE_RETRY_GAP_MS after the one before: a pass sooner than that leaves it.
-      const debt = warning ? limitState.owed[entry.keys[0]] : null;
+      const debt = warning || notRead ? limitState.owed[entry.keys[0]] : null;
       if (!debt || now - debt.at < DEVICE_RETRY_GAP_MS) { skipped++; continue; }
       const next = await retryDevices(send, entry, debt, now, log);
       retried++;
@@ -171,6 +178,7 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
     }
     // The backstop: over a cap, a warning waits for a pass that has room.
     if (warning && !mayTell(limitState.told, warning, now)) { capped++; continue; }
+    if (notRead && !mayTellNotRead(limitState.notRead, now)) { capped++; continue; }
     let result;
     try {
       result = await send(entry);
@@ -196,6 +204,11 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
           limitState.out[warning.label] = { win: warning.window, at: now };
           limitState.back = null;
         }
+      }
+      if (notRead) {
+        limitState.notRead = [...(limitState.notRead ?? []), now];
+        const owes = owedAfter(result);
+        if (owes) limitState.owed[NOT_READ_KEY] = { passes: 0, missed: owes.missed, at: now };
       }
     }
   }
@@ -235,7 +248,7 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
   }
 
   const keepState = limitState.told.length > 0 || Object.keys(limitState.owed).length > 0
-    || Object.keys(limitState.out).length > 0 || limitState.back !== null;
+    || Object.keys(limitState.out).length > 0 || limitState.back !== null || limitState.notRead !== undefined;
   await writeSent(keepState ? { ...alreadySent, [LIMIT_STATE]: limitState } : alreadySent);
   return {
     alerts: alerts.length, sent, skipped,

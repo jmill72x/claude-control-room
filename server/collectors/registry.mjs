@@ -33,19 +33,21 @@ export function createRegistry(cache, timers = { setInterval, clearInterval }, {
     // collector is already running (its own tick began a moment before, on the old
     // value), the run is not stacked on it and not lost either: one more run follows
     // the one under way, however many asked meanwhile.
+    // With `thenAfterFailure` it also follows a run that failed (the usage poll again, so
+    // an alert about the reader itself goes at the second failure and not a tick later).
     // A `then` that would loop is refused: one that names its own collector, or that
     // leads back to it through the others' (a then b, b then a). Each run would start
     // the next with no timer between them, for good: `claude -p "/usage"` back to
     // back. The collector is still registered and runs on its own interval; only the
     // link is dropped, with one line in the log. (Every loop is caught, whatever the
     // order of the calls: its last link to be registered closes it.)
-    register(name, fn, intervalMs, { then = null } = {}) {
+    register(name, fn, intervalMs, { then = null, thenAfterFailure = false } = {}) {
       const loop = loopThrough(name, then);
       if (loop) {
         log(`registry: ${name} then ${then} would loop (${loop.join(' > ')}); registered without it`);
         then = null;
       }
-      collectors.set(name, { fn, intervalMs, running: false, again: false, then });
+      collectors.set(name, { fn, intervalMs, running: false, again: false, then, thenAfterFailure: thenAfterFailure === true });
       // Tell the cache what this collector's own interval is so its
       // staleness budget can never be shorter than the interval the data is
       // produced on — see cache.mjs's deriveBudgetFromInterval().
@@ -73,7 +75,7 @@ export function createRegistry(cache, timers = { setInterval, clearInterval }, {
           if (firstPending.size === 0) resolveFirst({ failed: [...firstFailed] });
         }
       }
-      if (!failed && c.then) this.runOnce(c.then, { again: true });
+      if (c.then && (!failed || c.thenAfterFailure)) this.runOnce(c.then, { again: true });
       if (c.again) { c.again = false; this.runOnce(name); }
     },
     startAll() {

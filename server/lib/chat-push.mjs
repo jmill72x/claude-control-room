@@ -30,6 +30,9 @@
 //   The same route carries the full line ("Jarvis is at the session limit until 5:30
 //   pm", FULL_BODY) and the fixed back line ("Jarvis is back under the limit",
 //   BACK_TEXT): isLimitPush is the check, and nothing else passes it.
+//   So does the fixed line that the usage readings have stopped (NOT_READ_TEXT; board
+//   4a8037e0), under a Topic of its own: it must not take the place of a limit warning
+//   that a phone has not had yet, nor a warning its.
 // - A re-send (lib/repush.mjs; board a75fa56b; off unless config's `repush.enabled`): one
 //   of three fixed lines (REPUSH_BODIES) for an approval card, a chat message or a local
 //   alert that no device has opened, to every device at once. Never the first push's
@@ -70,7 +73,7 @@
 // windows above, so the next message or request pushes as if it never happened.
 import { sendPush, vapidKeys } from './webpush.mjs';
 import { readStoredKey, runSecurity, keychainReadable, LOGIN_KEYCHAIN } from './vapid-store.mjs';
-import { isLimitPush } from './limit-warnings.mjs';
+import { isLimitPush, NOT_READ_TEXT } from './limit-warnings.mjs';
 import { RECOVER_LINE } from './recover-command.mjs';
 import { isReminderPush } from './approval-wait.mjs';
 import { REPUSH_BODIES } from './repush.mjs';
@@ -109,7 +112,7 @@ const ELLIPSIS = String.fromCodePoint(0x2026);
 // status (a refusal now logs the service's reason too, send below). A multiple of 4 is
 // right under either reading. A test holds every Topic here to that, to the base64url
 // letters and to 32 characters.
-export const TOPICS = Object.freeze({ chat: 'jos-chat', approval: 'jos-approval', reminder: 'jos-approval', offline: 'jos-chat', limit: 'jos-at-limit' });
+export const TOPICS = Object.freeze({ chat: 'jos-chat', approval: 'jos-approval', reminder: 'jos-approval', offline: 'jos-chat', limit: 'jos-at-limit', 'not-read': 'jos-no-usage' });
 // A re-send's Topic, by the item it is for (lib/repush.mjs). The chat's and the alert's
 // are their own (Ultron's 12-15 M2): under `jos-chat` a re-send would have replaced an
 // undelivered "Jarvis is offline", which shares it. An approval's re-send says what the
@@ -234,7 +237,7 @@ export function createPushService({
     if (!vapid) return { outcome: 'off' };
     const tokenKind = kind === 'token-off' || kind === 'token-changed';
     const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || tokenKind || (kind === 'alert' && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true) || (kind === 'alert-copy' && body?.urgent === true);
-    const topic = kind === 'repush' ? REPUSH_TOPICS[body?.item] : TOPICS[kind];
+    const topic = kind === 'repush' ? REPUSH_TOPICS[body?.item] : TOPICS[kind === 'limit' && body === NOT_READ_TEXT ? 'not-read' : kind];
     const r = await sendPush({
       subscription: target.push, payload: payloadFor(kind, target.push.origin, body), vapid,
       urgency: urgent ? 'high' : 'normal', topic: topic ?? null, now: now(), fetchImpl, testHosts,

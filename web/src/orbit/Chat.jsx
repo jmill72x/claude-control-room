@@ -463,7 +463,10 @@ function FieldText({ text }) {
     : <span key={i}>{seg.text}</span>));
 }
 
-function PermissionCard({ p, chat, now }) {
+// Drawn on the Overview too (HomeCard.jsx), with the same checks: `chat` is then
+// useHomeCard's `verdict`, `dismissPermission` and `device`. `hold` keeps both buttons
+// off while a card that has just come up there settles in its place.
+export function PermissionCard({ p, chat, now, hold = false }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   // The card as this render shows it (what a verdict hashes), and the armed Allow as
@@ -579,9 +582,9 @@ function PermissionCard({ p, chat, now }) {
           )}
           {staleAskLine(age) && <p className="o-chat-sub o-chat-card-stale">{staleAskLine(age)}</p>}
           <div className="o-chat-card-actions">
-            <button type="button" className="o-cbtn o-cbtn-deny" disabled={busy !== null} onClick={() => answer('deny', shown)}>{busy === 'deny' ? 'Denying…' : 'Deny'}</button>
+            <button type="button" className="o-cbtn o-cbtn-deny" disabled={hold || busy !== null} onClick={() => answer('deny', shown)}>{busy === 'deny' ? 'Denying…' : 'Deny'}</button>
             {p.canAllow && (
-              <button type="button" className={`o-cbtn o-cbtn-allow${armedNow ? ' o-cbtn-armed' : ''}`} disabled={busy !== null} onClick={onAllow}>
+              <button type="button" className={`o-cbtn o-cbtn-allow${armedNow ? ' o-cbtn-armed' : ''}`} disabled={hold || busy !== null} onClick={onAllow}>
                 {busy === 'allow' ? 'Allowing…' : armedNow ? 'Tap again to allow' : 'Allow once'}
               </button>
             )}

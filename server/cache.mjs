@@ -34,7 +34,7 @@ export function createCache({ budgets = {} } = {}) {
       derivedBudgets[key] = intervalMs * INTERVAL_BUDGET_MULTIPLIER;
     },
     set(key, data, now = Date.now()) {
-      store.set(key, { data, fetchedAt: now, error: null });
+      store.set(key, { data, fetchedAt: now, error: null, failedRuns: 0 });
     },
     // The error's text goes to the page in the panel's envelope, so it is kept with no
     // path in it, on one line, cut short (lib/page-error.mjs; board d057ed73, Ultron's
@@ -45,17 +45,22 @@ export function createCache({ budgets = {} } = {}) {
       store.set(key, {
         data: prev?.data ?? null,
         fetchedAt: prev?.fetchedAt ?? null,
-        error: pageErrorText(error)
+        error: pageErrorText(error),
+        failedRuns: (prev?.failedRuns ?? 0) + 1
       });
     },
+    // `failedRuns`: how many runs in a row have failed, from the second on (one missed
+    // run is absorbed, as above), and only then in the envelope; the next good run ends
+    // it. Counted since this server started (board 4a8037e0; lib/usage-gate.mjs).
     get(key, now = Date.now()) {
       const entry = store.get(key);
+      const failing = entry?.failedRuns >= 2 ? { failedRuns: entry.failedRuns } : {};
       if (!entry || entry.data === null) {
-        return { data: null, fetchedAt: entry?.fetchedAt ?? null, status: 'unavailable', error: entry?.error ?? null };
+        return { data: null, fetchedAt: entry?.fetchedAt ?? null, status: 'unavailable', error: entry?.error ?? null, ...failing };
       }
       const aged = now - entry.fetchedAt > budgetFor(key);
       const status = entry.error || aged ? 'stale' : 'ok';
-      return { data: entry.data, fetchedAt: entry.fetchedAt, status, error: entry.error };
+      return { data: entry.data, fetchedAt: entry.fetchedAt, status, error: entry.error, ...failing };
     },
     snapshot(now = Date.now()) {
       const out = {};

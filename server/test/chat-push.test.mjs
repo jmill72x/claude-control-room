@@ -12,6 +12,7 @@ import { createECDH, randomBytes } from 'node:crypto';
 import { makeChatEnv, openStream } from './helpers/chat-env.mjs';
 import { RECOVER_LINE } from '../lib/recover-command.mjs';
 import { createPushService, readPushConfig, payloadFor, BODIES, LIMIT_FALLBACK, CHAT_QUIET_MS, CHAT_REPEAT_MS, OFFLINE_AFTER_MS, APPROVAL_REPEAT_MS, SEND_CONCURRENCY, SEND_QUEUE_MAX, ALERT_TTL_S } from '../lib/chat-push.mjs';
+import { NOT_READ_TEXT } from '../lib/limit-warnings.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from '../lib/board-token-push.mjs';
 import { NTFY, ntfyNote } from '../lib/ntfy-note.mjs';
 import { notificationOrigin } from '../lib/chat-routes.mjs';
@@ -736,6 +737,24 @@ test('a limit warning pushes its line, urgent, to every device at once, even one
     await t.svc.idle();
     assert.deepEqual(t.opened(pad).map(p => p.notification.body), ['Jarvis needs an approval', 'New message']);
     await s.close();
+  } finally { await t.close(); }
+});
+
+test('the line that the usage readings have stopped goes the same way, urgent, to the devices named, under a Topic of its own', async () => {
+  const t = await pushEnv();
+  try {
+    const phone = await t.device('phone');
+    const pad = await t.device('pad');
+    assert.deepEqual(await t.svc.limitWarning(NOT_READ_TEXT), { tried: 2, reached: 2, missed: [] });
+    const [got] = t.opened(phone);
+    assert.deepEqual(got.notification, { title: 'JarvisOS', body: NOT_READ_TEXT, navigate: '/#overview' });
+    // Not the limit warning's: neither takes the other's place at the push service.
+    assert.deepEqual([got.headers.Urgency, got.headers.Topic], ['high', 'jos-no-usage']);
+    const only = t.env.devices.list().find(d => d.name === 'pad').id;
+    assert.deepEqual(await t.svc.limitWarning(NOT_READ_TEXT, { only: [only] }), { tried: 1, reached: 1, missed: [] });
+    assert.deepEqual([t.opened(phone).length, t.opened(pad).length], [1, 2]);
+    await t.svc.limitWarning(WARNING);
+    assert.equal(t.opened(phone).at(-1).headers.Topic, 'jos-at-limit');
   } finally { await t.close(); }
 });
 

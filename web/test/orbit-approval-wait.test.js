@@ -100,9 +100,19 @@ test('Needs you: with approvalWaits, each prompt is one card (the hooks\' permis
   assert.equal(waitingCards({ items: [], today: '2026-11-26', roster: { agents: [] }, toPushEnv: null, needsYou: [wait()], now: NOW }).alerts[0].key, 'wait:needs-you:aaaaaaaaaaaa', 'left out, the hooks\' waits');
 });
 
-test('the Needs you panel hands the page\'s approvalWaits to its cards', () => {
+test('the Needs you panel hands the page\'s approvalWaits to its cards, less the one the open card stands for', () => {
   const src = readFileSync(new URL('../src/orbit/Waiting.jsx', import.meta.url), 'utf8');
-  assert.match(src, /needsYou: payload\?\.needsYou, approvalWaits: payload\?\.approvalWaits \?\? null, loops: payload\?\.loops, now/);
+  assert.match(src, /const beside = besideCard\(payload\?\.approvalWaits \?\? null, card, now\);/);
+  assert.match(src, /needsYou: payload\?\.needsYou, approvalWaits: beside\.waits, openCard: beside\.count, stillOpen: stillOpen\(home\?\.state\), loops: payload\?\.loops, now/);
+});
+
+test('a wait the Chat tab can answer has a button there, before Discord\'s; any other has Discord\'s alone', () => {
+  assert.equal(okCard(ok(), NOW).chatHref, '#chat');
+  for (const chat of [false, undefined, 'yes']) assert.equal(okCard(ok({ chat }), NOW).chatHref, null, String(chat));
+  assert.equal(waitCard(wait(), NOW).chatHref, null);
+  const src = readFileSync(new URL('../src/orbit/Waiting.jsx', import.meta.url), 'utf8');
+  assert.ok(src.indexOf('href={card.chatHref}') > 0 && src.indexOf('href={card.chatHref}') < src.indexOf('href={card.answerUrl}'));
+  assert.match(src, /\{card\.chatHref && \([^]{0,120}Open the Chat tab/);
 });
 
 test('sw.js: a reminder shares the approval\'s tag, and either sounds when it replaces one; a chat push does not renotify', async () => {

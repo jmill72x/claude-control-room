@@ -117,7 +117,9 @@ export function pushView(env, roster) {
 
 // ---- alerts and the sessions waiting on you ----
 
-const ALERT_CHIPS = { cron: 'Job failed', service: 'Service down', limit: 'Limit', projection: 'Projection', credits: 'Credits', board: 'Board', 'needs-you': 'Waiting' };
+const ALERT_CHIPS = { cron: 'Job failed', service: 'Service down', limit: 'Limit', projection: 'Projection', credits: 'Credits', board: 'Board', 'needs-you': 'Waiting', 'usage-gate': 'Usage' };
+// The usage reader has stopped (server/lib/usage-gate.mjs, NOT_READ_KEY).
+const NOT_READ_KEY = 'usage:not-read';
 const KIND_WORDS = { permission: 'a permission prompt', idle: 'an idle prompt', question: 'a question' };
 
 // What to do about an alert the page can't act on, by kind.
@@ -130,6 +132,7 @@ function alertWhat(alert) {
   if (alert.kind === 'limit') return 'Nothing to tap: the limit resets on its own. Ease off this window, or wait for the reset on the Usage rings.';
   if (alert.kind === 'projection') return 'Nothing to tap: at this pace the window runs out before it resets. Slow down, or let it.';
   if (alert.kind === 'credits') return 'Spend or let lapse: the money leaves on its own at the date shown.';
+  if (alert.kind === 'usage-gate' && alert.key === NOT_READ_KEY) return 'Nothing to tap. The usage reader needs a fix. Don\'t plan around these numbers until it\'s back.';
   if (alert.kind === 'board') return 'Archive the done lane before a save is refused.';
   return 'Open the dashboard\'s panels for the detail.';
 }
@@ -167,7 +170,7 @@ function alertCard(alert, acked = false) {
     why: null,
     owner: null,
     fallback: '!',
-    meta: alert.kind === 'cron' ? 'a scheduled job' : alert.kind === 'service' ? 'an always-on service' : `a ${alert.kind} alert`,
+    meta: alert.kind === 'cron' ? 'a scheduled job' : alert.kind === 'service' ? 'an always-on service' : alert.kind === 'usage-gate' ? 'a usage alert' : `a ${alert.kind} alert`,
     itemId: null,
     alert: canAck(alert) ? alert : null
   };
@@ -207,14 +210,15 @@ export function waitCard(w, now) {
     meta: `since ${clock(w.since)}`,
     itemId: null,
     alert: null,
+    chatHref: null,
     answerUrl: 'https://discord.com/channels/@me'
   };
 }
 
 // An approval card from the server's `approvalWaits` (server lib/approval-wait.mjs,
-// pageWaits: { who, run, tool, since, row, chat }; board 3e5ab5f8): the hooks' waits and
-// the chat's open cards as one list, each prompt once. The Alerts tile read only the
-// hooks' waits (`needsYou`), and the live hooks close a subagent's wait seconds after it
+// pageWaits: { who, run, tool, since, cardSince, row, chat }; board 3e5ab5f8): the hooks'
+// waits and the chat's open cards as one list, each prompt once. The Alerts tile read only
+// the hooks' waits (`needsYou`), and the live hooks close a subagent's wait seconds after it
 // opens, so a run stuck on a card for nine hours (2026-11-30) had no card here. Where to
 // answer is said from `chat`: whether the Chat tab can take the answer now. The key holds
 // no id (the server sends none): the card's time and its plain words, which stay the
@@ -238,6 +242,8 @@ export function okCard(w, now) {
     meta: `since ${clock(w.since)}`,
     itemId: null,
     alert: null,
+    // A button to the Chat tab, before Discord's, when the Chat tab can take the answer.
+    chatHref: w?.chat === true ? '#chat' : null,
     answerUrl: 'https://discord.com/channels/@me'
   };
 }
@@ -290,8 +296,10 @@ function itemCard(t, order, roster, soon) {
 // all), then by the ask's time and priority. Decide or do: by priority, the
 // ones in Doing first. To push: by repo name. Alerts: the sessions waiting, then
 // the alerts raised now. Heals: loop 2's cards (the server's `loops.proposals`),
-// the oldest miss first.
-export function waitingCards({ items, today, roster, toPushEnv, alerts = [], acked = [], needsYou = [], approvalWaits = null, loops = null, now = Date.now() }) {
+// the oldest miss first. `openCard` is 1 while the chat's open approval card shows above
+// the list (home-card.js, besideCard, which took its wait out of `approvalWaits`), and
+// `stillOpen` is true while the chat holds any open one, shown or not.
+export function waitingCards({ items, today, roster, toPushEnv, alerts = [], acked = [], needsYou = [], approvalWaits = null, openCard = 0, stillOpen = false, loops = null, now = Date.now() }) {
   const due = [];
   const decide = [];
   (Array.isArray(items) ? items : []).forEach((t, order) => {
@@ -303,7 +311,7 @@ export function waitingCards({ items, today, roster, toPushEnv, alerts = [], ack
   decide.sort((a, b) => a.sort.rank - b.sort.rank || a.sort.lane - b.sort.lane || a.sort.order - b.sort.order);
   const push = pushView(toPushEnv, roster);
   const a = alertCards({ alerts, acked, needsYou, approvalWaits, now });
-  return { due, decide, push: push.cards, pushKnown: push.known, pushNotes: push.notes, alerts: a.cards, ackedCount: a.acked, heals: healCards(loops, now) };
+  return { due, decide, push: push.cards, pushKnown: push.known, pushNotes: push.notes, alerts: a.cards, ackedCount: a.acked, heals: healCards(loops, now), openCard: openCard === 1 ? 1 : 0, stillOpen: stillOpen === true };
 }
 
 const TILE_WORDS = { due: 'due soon', decide: 'to decide or do', push: 'to push', alerts: 'alerts and waits', heals: 'to answer' };
@@ -313,12 +321,19 @@ const TILE_WORDS = { due: 'due soon', decide: 'to decide or do', push: 'to push'
 // decide or do), the first 9 unless all are asked for. The Heals tile shows only
 // while a heal card waits (or while it is the picked tile), so the four tiles keep
 // their grid on a phone the rest of the time; a heal card goes first because it
-// expires 2 hours after its push.
+// expires 2 hours after its push. The open approval card (`openCard`) is drawn above the
+// list, whatever the filter: it counts in the total and the Alerts tile, and in the list's
+// own numbers where the list would have held it (all of them, or Alerts). There, an open
+// request that is not shown yet (`stillOpen`: one behind a card just closed) keeps the
+// "Nothing is waiting" words away too.
 export function waitingView(cards, { filter = null, all = false } = {}) {
   const alertsList = cards.alerts ?? [];
   const heals = cards.heals ?? [];
   const ackedCount = cards.ackedCount ?? 0;
-  const total = cards.due.length + cards.decide.length + cards.push.length + alertsList.length + heals.length;
+  const ok = cards.openCard ?? 0;
+  const holdsCard = !filter || filter === 'alerts';
+  const above = holdsCard ? ok : 0;
+  const total = cards.due.length + cards.decide.length + cards.push.length + alertsList.length + heals.length + ok;
   const list = filter === 'due' ? cards.due : filter === 'decide' ? cards.decide : filter === 'push' ? cards.push
     : filter === 'alerts' ? alertsList : filter === 'heals' ? heals : [...heals, ...cards.due, ...alertsList, ...cards.push, ...cards.decide];
   const shown = all ? list : list.slice(0, WAIT_SHOWN);
@@ -328,8 +343,8 @@ export function waitingView(cards, { filter = null, all = false } = {}) {
   const unknown = filter === 'push' && !cards.pushKnown;
   let showing;
   if (unknown) showing = `To push is unknown. Tap the tile again for all ${total}.`;
-  else if (filter) showing = `Showing ${shown.length}${capped ? ` of ${list.length}` : ''} ${TILE_WORDS[filter]}. Tap the tile again for all ${total}.`;
-  else showing = capped ? `Showing ${shown.length} of ${total}.` : `Showing all ${total}.`;
+  else if (filter) showing = `Showing ${shown.length + above}${capped ? ` of ${list.length + above}` : ''} ${TILE_WORDS[filter]}. Tap the tile again for all ${total}.`;
+  else showing = capped ? `Showing ${shown.length + above} of ${total}.` : `Showing all ${total}.`;
   return {
     total,
     tiles: [
@@ -337,13 +352,13 @@ export function waitingView(cards, { filter = null, all = false } = {}) {
       { id: 'due', label: 'Due soon', n: cards.due.length },
       { id: 'decide', label: 'Decide or do', n: cards.decide.length },
       { id: 'push', label: 'To push', n: cards.pushKnown ? cards.push.length : null },
-      { id: 'alerts', label: 'Alerts', n: alertsList.length, sub: ackedCount > 0 ? `${ackedCount} acked` : null }
+      { id: 'alerts', label: 'Alerts', n: alertsList.length + ok, sub: ackedCount > 0 ? `${ackedCount} acked` : null }
     ],
     shown,
-    more: capped ? list.length : 0,
+    more: capped ? list.length + above : 0,
     fewer: all && list.length > WAIT_SHOWN,
     showing,
-    empty: shown.length > 0 || unknown ? null : !filter && !cards.pushKnown ? EMPTY.board : EMPTY[filter ?? 'all']
+    empty: shown.length + above > 0 || unknown || (holdsCard && cards.stillOpen === true) ? null : !filter && !cards.pushKnown ? EMPTY.board : EMPTY[filter ?? 'all']
   };
 }
 

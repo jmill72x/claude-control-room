@@ -175,8 +175,9 @@ registry.register('usage', async () => {
     historyStatus: history.status()
   });
   // A notifier pass follows each reading at once (collectors/registry.mjs, `then`): a
-  // limit warning is then as late as the poll, not the poll plus the notifier's tick.
-}, 5 * 60 * 1000, { then: 'notifier' });
+  // limit warning is then as late as the poll, not the poll plus the notifier's tick. And
+  // each failed one: that the readings have stopped is told at the second (lib/usage-gate.mjs).
+}, 5 * 60 * 1000, { then: 'notifier', thenAfterFailure: true });
 // The health strip (collectors/health.mjs): job-status every minute, whose
 // verdicts the crons panel then takes over launchd's own, so the morning brief,
 // the page, the mod and the alerts agree on every job.
@@ -1043,7 +1044,8 @@ if (chatSettings.on && socketsReady) {
   // An approval or chat push that reached a device starts (or moves) its re-send entry; an
   // approval reminder only moves one that exists (lib/repush.mjs). Null with the flag off.
   const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
-  limitPush = body => push.limitWarning(body);
+  // With `only`: a later try goes to the devices the first one missed, not to all again.
+  limitPush = (body, opts) => push.limitWarning(body, opts);
   localAlertPush = alert => push.localAlert(alert);
   alertCopyPush = (ntfyTitle, opts) => push.alertCopy(ntfyTitle, opts);
   boardOffDevices = kind => (kind === 'changed' ? push.boardTokenChanged() : push.boardTokenOff());

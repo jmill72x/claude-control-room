@@ -191,7 +191,7 @@ test('a device the back line missed is tried again alone, spaced, up to three ti
     assert.deepEqual(h.sent.at(-1), backEntry(['ab12']));
   }
   assert.equal(h.store[LIMIT_STATE].back, null, 'three more tries and no more');
-  assert.ok(h.logs.includes(`push: a limit warning did not reach every device in ${DEVICE_RETRIES} more tries; no more are made`));
+  assert.ok(h.logs.includes(`push: a usage push did not reach every device in ${DEVICE_RETRIES} more tries; no more are made`));
   assert.equal(h.resets(), 1, 'the event is not repeated with the devices');
   // A debt, then the limit full again: the full line takes over and the debt is gone.
   const g = harness({ reply: () => replies.shift() ?? { sent: true, devices: { tried: 1, reached: 1, missed: [] } } });

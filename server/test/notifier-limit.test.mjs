@@ -193,7 +193,8 @@ test('server.mjs sends every notifier entry through entrySender, with the push s
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
   // entryAlert (notify.mjs) sends the entry's title, message, ntfy words and feed: test/jarvis-recover.test.mjs (L1).
   assert.match(src, /send: entrySender\(\{ alert: entryAlert\(\{ topic \}\), devices: limitPush \}\),/);
-  assert.match(src, /\n {2}limitPush = body => push\.limitWarning\(body\);\n/);
+  // `only` goes through with it, or a later try would ring the devices that had it.
+  assert.match(src, /\n {2}limitPush = \(body, opts\) => push\.limitWarning\(body, opts\);\n/);
   assert.equal(src.match(/limitPush = /g).length, 2, 'null until the chat is on, then set once');
 });
 
@@ -273,7 +274,7 @@ test('a device that keeps missing is tried on three later passes and no more; th
   assert.deepEqual(logs, []);
   await p.run(81);
   assert.deepEqual(bare(h.store[LIMIT_STATE].owed), {});
-  assert.deepEqual(logs, ['push: a limit warning did not reach every device in 3 more tries; no more are made']);
+  assert.deepEqual(logs, ['push: a usage push did not reach every device in 3 more tries; no more are made']);
   await p.run(81);
   await p.run(81);
   assert.equal(calls.length, 4, 'one telling and three later tries');
@@ -438,8 +439,8 @@ test('a warning with no reset time is kept for five hours once told: a reading t
   assert.equal((await run(84, t0 + NO_RESET_KEEP_MS + 60e3)).sent, 1);
 });
 
-test('server.mjs runs a notifier pass right after each usage poll', async () => {
+test('server.mjs runs a notifier pass right after each usage poll, a failed one too', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
-  assert.match(src, /registry\.register\('usage', async \(\) => \{[^]*?\n\}, 5 \* 60 \* 1000, \{ then: 'notifier' \}\);/);
+  assert.match(src, /registry\.register\('usage', async \(\) => \{[^]*?\n\}, 5 \* 60 \* 1000, \{ then: 'notifier', thenAfterFailure: true \}\);/);
   assert.match(src, /registry\.register\('notifier', async \(\) => \{/);
 });

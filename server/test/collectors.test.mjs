@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { collectUsage, runUsageCli } from '../collectors/usage.mjs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { collectUsage, runUsageCli, USAGE_TIMEOUT_MS, USAGE_GRACE_MS } from '../collectors/usage.mjs';
 import { collectPlan } from '../collectors/plan.mjs';
 import { buildAlerts } from '../lib/alerts.mjs';
 import { realPanel } from './helpers/real-panel.mjs';
@@ -46,6 +48,31 @@ test('usage poll saves no transcript of its own', async () => {
   assert.equal(args[0], '-p', 'the flag works only in print mode, which this is');
   assert.ok(args.includes('--strict-mcp-config'), 'still no plugin servers');
   assert.equal(args[args.indexOf('--permission-mode') + 1], 'manual', 'still the manual mode');
+});
+
+// A reader that hangs and ignores SIGTERM kept its poll open for good, and a poll that
+// never ends is no failed one, so nothing said the readings had stopped (board 4a8037e0,
+// Ultron's L4). SIGKILL comes only after a grace, since a run killed while it renews the
+// shared sign-in can sign every `claude` out (his M1b). The children here are shells.
+const shell = (script, seen) => (file, args, opts) => { seen.opts = opts; return promisify(execFile)('/bin/sh', ['-c', script], opts); };
+test('a usage poll that ignores SIGTERM is ended after the grace, not before', async () => {
+  const seen = {};
+  const t = Date.now();
+  await assert.rejects(runUsageCli({ exec: shell("trap '' TERM; exec /bin/sleep 5", seen), timeoutMs: 300, graceMs: 500 }), err => err.signal === 'SIGKILL');
+  const took = Date.now() - t;
+  assert.ok(took >= 750 && took < 4000, `ended after ${took} ms`);
+  assert.equal(seen.opts.killSignal, undefined, 'the first signal is SIGTERM');
+});
+test('a usage poll told to stop gets to finish what it is doing', async () => {
+  const seen = {};
+  await assert.rejects(runUsageCli({ exec: shell("trap 'sleep 0.3; exit 7' TERM; while :; do sleep 0.05; done", seen), timeoutMs: 300, graceMs: 3000 }), err => err.killed === true && err.signal === null && err.code === 7);
+});
+test('the usage poll waits two minutes, then one more, and ends before the next', async () => {
+  let given = null;
+  await runUsageCli({ exec: async (file, args, opts) => { given = opts; return { stdout: '' }; } });
+  assert.equal(given.timeout, 120_000);
+  assert.equal(USAGE_GRACE_MS, 60_000);
+  assert.ok(USAGE_TIMEOUT_MS + USAGE_GRACE_MS < 5 * 60_000);
 });
 
 // `claude auth status --json` also returns an email, org id, and org name.

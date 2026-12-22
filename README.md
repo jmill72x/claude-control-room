@@ -427,6 +427,8 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   board say what to do instead) and one for every session waiting on a person (`needsYou`,
   below), which reads who waits, on what and since when, with an "Answer in Discord" link;
   acknowledged alerts count in the tile's label ("Alerts 4 · 1 acked"), not as cards.
+  The chat's open approval card sits between the tiles and the list, with Deny and Allow
+  ("The open approval card on the Overview", below).
 - **Today's schedule (the home merge):** Today's routines, then Next 24 hours, then (while
   no loop is open) one line for the loops, all in one card. Its summary line joins the
   routines' ("2 ran · 2 due") to the timeline's count ("5 in the next 24 h"). The loops'
@@ -2633,9 +2635,11 @@ his subagents'.
   left the list after 15 minutes, and the tab said "No agents running." all night.
   `/api/dashboard` now also sends `approvalWaits` (`approval-wait.mjs`, `pageWaits`, over
   server.mjs's `approvalWaitsNow`, plus the other sessions' permission waits from the
-  needs-you view so none the tab showed before is lost): `[{ who, run, tool, since, row,
-  chat }]`, oldest first. `who` and `run` are roster names (or "a subagent") and `tool` a
-  fixed label, each null unless it passes the same checks as above; `chat` is the
+  needs-you view so none the tab showed before is lost): `[{ who, run, tool, since,
+  cardSince, row, chat }]`, oldest first. `who` and `run` are roster names (or "a subagent")
+  and `tool` a fixed label, each null unless it passes the same checks as above; `cardSince`
+  is when the prompt's own card in the chat was relayed, null with no card (`since` may be
+  the hooks' time, seconds later), and the Overview finds its open card's wait by it; `chat` is the
   reminders' `hasCardFor` (the Chat tab can take the answer now). `row` is the live list's
   row id (the transcript path's hash the page already has) of the one subagent run the
   prompt is: a card's threads less those past it, when exactly one subagent thread is
@@ -3635,6 +3639,54 @@ The switch-on runbook (who does what, in which order) is in NEXT.md §10. Tests:
 `server/test/approvals.test.mjs`, `server/test/exact-commands.test.mjs`, plus the
 PermissionDenied ingest in `server/test/needs-you.test.mjs`.
 
+### The open approval card on the Overview (board 4a8037e0, 2026-12-21)
+
+The Overview's Needs you shows the chat's open approval card between the tiles and the
+list, with the Chat tab's Deny and Allow once. It is a second place to tap, not a second
+set of rules: the card is judged by the same `permissionView` (the device's approver mark,
+the server's reasons, the Deny-only window), drawn by the same `PermissionCard` (the second
+tap for Allow within 4 seconds), answered on the same route with the hash of the copy the
+tap was made on, and redrawn on a 409 "changed". No route was added; the server's part is
+one field, `cardSince` in `approvalWaits`.
+
+| State | What the Overview shows |
+|---|---|
+| none open, the device not paired, or the chat off | nothing new |
+| open | "Waiting on your OK", who asks (from `approvalWaits`), the card, its buttons |
+| more than one | the first, with "1 of 3. The next one shows after you answer." |
+| a device that can't allow | Deny only, with the reason |
+| answered here | "Allow sent from … at …" with Dismiss, for up to 10 minutes or until the next card |
+| no longer listed (answered somewhere else, or a server restart) | "The server no longer lists this one. If it is still open, it comes back here." for at most a minute |
+| the check failed | the card stays, with "Couldn't check this card just now. It may already be answered." |
+
+- **It never opens the chat's stream.** An open stream tells the server this device is
+  looking at the chat, and its message pushes stop. The Overview reads
+  `/api/chat/status` instead: every 30 seconds, every 5 while a card is open or the
+  dashboard lists one the chat can answer, at once when that list changes, when the page
+  comes back into view and when the network returns, and not at all while the page is
+  hidden or another tab is up. A device that isn't paired asks `/api/pair/status` only,
+  which answers 200 to anyone. A read with no answer in 15 seconds counts as failed.
+- **An open card is never swapped for another under a finger.** One that stops being the
+  first open card is shown closed, with no Deny or Allow, for at least 3 seconds before the
+  next comes up, and a card that has just come up takes no tap for its first second (the
+  page may have moved). Answers to a read that began before a tap are dropped.
+- **Counted once.** The card counts as one in the total and in the Alerts tile. Its own wait
+  leaves the list and says who asks: the wait whose `cardSince` is the card's own time
+  (`relayedAt`), never the nearest in time, which could be another agent's prompt. With no
+  such wait (the list a poll behind, or a server from before the field), or two of them,
+  nothing leaves the list and nobody is named, so a prompt can count twice for a moment and
+  is never left out. An answered card's wait stays out for a minute, and shows again after
+  that if it is still there: Claude Code did not take the answer.
+- **"Nothing is waiting on you" is never said while the server counts an open request,** also
+  in the seconds between one card closing and the next coming up.
+- **Dismiss clears a closed card, not a request.** One the server lists as open again (it
+  came back after a restart) shows again; hidden, it would hide every card behind it.
+- Every other approval wait the chat can answer has an **Open the Chat tab** button before
+  "Answer in Discord".
+- Code: `web/src/lib/orbit/home-card.js` (the rules and the timing, no React),
+  `web/src/orbit/useHomeCard.js`, `web/src/orbit/HomeCard.jsx`. Tests:
+  `web/test/orbit-home-card.test.js`.
+
 ### Shortcut keys: an iPhone Shortcut sends into the chat (Jarvis OS; live since 2026-11-12, off by default)
 
 Three iPhone Shortcuts reach the chat without the page: one shares a link, text, a photo
@@ -4513,7 +4565,8 @@ lead** (`source: proactive`, `type: idle`) when all of this holds, each read in 
    through one function (`lib/usage-gate.mjs`, `readGate`), so the alert is raised
    exactly when the gate holds on it. Kind `usage-gate`, fixed words; told once while it
    lasts (the page, #pepper, ntfy as "Needs attention"), forgotten when a current reading
-   has the limit again.
+   has the limit again. A panel not read at all, twice in a row, has a third key of that
+   kind (`usage:not-read`; "The usage readings have stopped" under "Push notifications").
 3. **There is work**: the board file holds an open item (`idea` or `doing`) with no `ask`.
 4. **It has lasted 5 minutes** from the first pass that found it, so the moment between
    one run's end and the lead starting the next is not idle.
@@ -6379,7 +6432,7 @@ quoted:
 | `projection` | full text — e.g. `Weekly · all models projected to reach 140% by reset at the last 24 h rate` |
 | `credits` | full text — e.g. `Promotional credit expires in 12 days` |
 | `board` | full text — e.g. `The board is at 89% of its save limit`; it is built from two numbers, never from an item; one a step and board day (see "The board's size" under "The board's items") |
-| `usage-gate` | said by its key alone, never the alert's own text: `The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read` (`usage:no-all-models-week`) or `The usage panel has no session limit, so the idle wake-up holds until one is read` (`usage:no-session`); an alert of this kind with any other key is only counted (boards 6deb4fa8, 01c73164; `lib/usage-gate.mjs`, `GATE_WORDS`; "The idle wake-up" below). ntfy's title is "Needs attention" |
+| `usage-gate` | said by its key alone, never the alert's own text: `The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read` (`usage:no-all-models-week`) or `The usage panel has no session limit, so the idle wake-up holds until one is read` (`usage:no-session`); and, to the paired devices too, `Claude usage readings have stopped, so the usage numbers can't be trusted until they return` (`usage:not-read`; "The usage readings have stopped" below); an alert of this kind with any other key is only counted (boards 6deb4fa8, 01c73164; `lib/usage-gate.mjs`, `GATE_WORDS`; "The idle wake-up" below). ntfy's title is "Needs attention" |
 | `cron` | **counted, never quoted** — `1 job failed — open the dashboard for detail`. A launchd job's verdict is job-status's when it answers (`crons[]` above) |
 | `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. Never for the NAS, whose watch pages on every change itself, and never for this server |
 | heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart waits for your tap: Needs you in JarvisOS.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
@@ -6638,6 +6691,42 @@ anyone who guesses or brute-forces it — and don't reuse a topic from another s
 a leaked topic should cost you one integration, not two. Subscribe to the same topic
 in the ntfy app (iOS/Android) or at `https://ntfy.sh/<your-topic>` to receive pushes.
 
+### The usage readings have stopped (board 4a8037e0, 2026-12-21)
+
+On 2026-12-21 a new Claude Code changed `/usage`'s words, the reader threw on every poll,
+and the page's numbers stood still for 23 minutes with only a grey line under the rings to
+say so. The warnings above are silent then too: they need a current reading. So the reader
+failing is an alert of its own.
+
+- **When.** From the second failed poll in a row, so about ten minutes after the last good
+  reading. One failure says nothing: the next poll is five minutes on. The cache counts
+  the failures since the server started (`server/cache.mjs`; the envelope carries
+  `failedRuns` from 2 on), `staleAlert` (`server/lib/usage-gate.mjs`) raises the alert, and
+  the usage poll's `thenAfterFailure` (`server/collectors/registry.mjs`) runs a notifier
+  pass right after a failed poll, as `then` does after a good one. A reader that hangs is
+  told to stop after two minutes (SIGTERM), ended with SIGKILL one minute later if it
+  hasn't, and counts as a failed poll (`server/collectors/usage.mjs`): never SIGKILL first,
+  which could cut off a renewal of the machine's Claude sign-in; so with a hanging one the alert comes a few minutes later.
+- **What.** Fixed words, no figure and no error text: "Claude usage readings have stopped,
+  so the usage numbers can't be trusted until they return" (`NOT_READ_TEXT`, key
+  `usage:not-read`, kind `usage-gate`). On the page's alert strip, as a **Usage** card in
+  Needs you, and pushed once to the paired devices, ntfy ("Needs attention") and `#pepper`.
+  It can't be acknowledged. No push says the readings are back: the page does.
+- **Once an outage, under a cap.** The key is kept while the panel can't be read, across a
+  restart too, and forgotten at the next good reading. Over a reader that fails and
+  recovers again and again, at most one push in two hours and four in 24
+  (`mayTellNotRead`, `server/lib/limit-warnings.mjs`; the times are kept as `notRead` in
+  `limit-step-state`). One over the cap is put off: it goes when there is room, if the
+  readings are still stopped then. A device it missed is tried again as for a limit
+  warning, until the readings return.
+- **On the Usage panel,** from the first failed poll: "Not updating. Last reading 5:10 PM,
+  25 min ago. These numbers may be out of date." in amber above the rings, the reader's
+  reason under it, and the rings dimmed. A limit whose reset has passed since shows "—" and
+  "reset since the last reading". With no reading since the server started: "No usage
+  reading yet. The last check failed." (`usageNote` in `web/src/lib/orbit/overview.js`).
+- Tests: `server/test/usage-not-read.test.mjs`, `web/test/orbit-overview.test.js`, and for a
+  hung reader `server/test/collectors.test.mjs`.
+
 ### Re-sends of pushes nobody opened (board a75fa56b; built 2026-12-15, off by default)
 
 A Web Push to the paired devices goes once, and one that lands on a phone in a pocket
@@ -6684,7 +6773,8 @@ The log lines start `repush:`. To switch it off for good, remove the key and res
 
 Each Web Push carries a `Topic`, so a newer push replaces an undelivered older one with
 the same Topic: `jos-chat` (a new message, Jarvis offline), `jos-approval` (a card, its
-reminder and its re-send), `jos-at-limit` (limit warnings), `jos-chat-re-send` and
+reminder and its re-send), `jos-at-limit` (limit warnings), `jos-no-usage` (the usage
+readings have stopped), `jos-chat-re-send` and
 `jos-re-alert` (re-sends). A local alert has none.
 
 **Every Topic's length is a multiple of 4.** The limit warning's Topic was `jos-limit`, 9

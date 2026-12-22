@@ -29,7 +29,8 @@
 // the one at the limit); once every limit that was full has reset, one fixed line,
 // BACK_TEXT, goes to the devices and one event asks the lead to look for what came in
 // meanwhile (collectors/notifier.mjs). FULL_BODY is the full line's shape, and
-// isLimitPush what the push lets through: a step's line, a full line or BACK_TEXT.
+// isLimitPush what the push lets through: a step's line, a full line, BACK_TEXT or
+// NOT_READ_TEXT.
 
 export const SESSION_STEPS = Object.freeze([80, 95]);
 export const WEEKLY_STEPS = Object.freeze([90]);
@@ -50,8 +51,12 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const WARNING_BODY = /^Claude (?:session|week \([A-Za-z0-9][A-Za-z0-9 .-]{0,23}\)) at \d{1,4}%(?:, resets (?:(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) )?(?:[1-9]|1[0-2]):[0-5]\d [ap]m)?$/;
 export const FULL_BODY = /^Jarvis is at the (?:session|weekly) limit(?: until (?:(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?:[1-9]|[12]\d|3[01]), )?(?:[1-9]|1[0-2]):[0-5]\d [ap]m)?$/;
 export const BACK_TEXT = 'Jarvis is back under the limit';
+// The usage reader has stopped (lib/usage-gate.mjs, staleAlert; board 4a8037e0): one fixed
+// line, here so the push can check a body against it. No reading's figure is in it, since
+// none can be trusted, and no error text.
+export const NOT_READ_TEXT = "Claude usage readings have stopped, so the usage numbers can't be trusted until they return";
 // What the devices' push may carry as a limit line: nothing else is sent.
-export const isLimitPush = body => typeof body === 'string' && (WARNING_BODY.test(body) || FULL_BODY.test(body) || body === BACK_TEXT);
+export const isLimitPush = body => typeof body === 'string' && (WARNING_BODY.test(body) || FULL_BODY.test(body) || body === BACK_TEXT || body === NOT_READ_TEXT);
 
 // The steps a limit warns at and how it is named, by the label lib/parse-usage.mjs
 // gives it; null for a label with no steps. `full` names the limit as the full line
@@ -136,6 +141,18 @@ export function mayTell(told, { label, step }, now) {
   const mine = (Array.isArray(told) ? told : []).filter(t => t?.label === label && now - t.at < DAY_MS);
   if (mine.length >= dailyMax(label)) return false;
   return !mine.some(t => now - t.at < REPEAT_MS && t.step >= step);
+}
+
+// The same backstop for NOT_READ_TEXT, which has no limit and no step: one telling an
+// outage (its key is kept until a reading comes back), and over a reader that fails and
+// recovers again and again, one in two hours and four in any 24 (`told`: when each went).
+// A telling over a cap is put off: it goes on the first pass with room, if the readings
+// are still stopped then.
+export const NOT_READ_GAP_MS = 2 * 3600e3;
+export const NOT_READ_DAILY = 4;
+export function mayTellNotRead(told, now) {
+  const mine = (Array.isArray(told) ? told : []).filter(t => Number.isFinite(t) && now - t < DAY_MS);
+  return mine.length < NOT_READ_DAILY && !mine.some(t => now - t < NOT_READ_GAP_MS);
 }
 
 const clockOf = d => `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${d.getHours() < 12 ? 'am' : 'pm'}`;

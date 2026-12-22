@@ -30,7 +30,8 @@ const sameSeen = (a, b) => a?.epoch === b?.epoch && a?.seq === b?.seq;
 const isVisible = () => document.visibilityState === 'visible';
 const setIcon = count => applyAppBadge(window.navigator, count);
 
-function useVisible() {
+// Whether the page is in view, as it changes (useHomeCard.js reads by it too).
+export function useVisible() {
   const [visible, setVisible] = useState(isVisible);
   useEffect(() => {
     const on = () => setVisible(isVisible());

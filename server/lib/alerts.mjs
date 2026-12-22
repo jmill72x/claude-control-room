@@ -1,6 +1,6 @@
 import { needsYouAlerts } from './needs-you.mjs';
 import { basisWords } from './pace.mjs';
-import { gateAlert, GATE_WORDS, NO_ALL_MODELS_KEY, NO_SESSION_KEY } from './usage-gate.mjs';
+import { gateAlert, staleAlert, GATE_WORDS, NO_ALL_MODELS_KEY, NO_SESSION_KEY } from './usage-gate.mjs';
 
 // The usage panel read but holding the idle wake-up (buildAlerts; lib/usage-gate.mjs).
 export { NO_ALL_MODELS_KEY, NO_SESSION_KEY };
@@ -111,6 +111,11 @@ export function buildAlerts(snapshot, config, now = Date.now()) {
   // while it lasts, so each is told once; fixed words, no label from the panel.
   const gate = gateAlert(snapshot.usage);
   if (gate) alerts.push(gate);
+  // Or not read at all, two runs in a row (board 4a8037e0). It reads the envelope's
+  // status and count alone, so it is the same on the page and in the notifier, which
+  // blanks a stale panel's data.
+  const stale = staleAlert(snapshot.usage);
+  if (stale) alerts.push(stale);
 
   // The board's size against its save cap (routes.mjs, BOARD_MAX_BODY). A PUT
   // past the cap is refused whole, so this warns while there is room to act.

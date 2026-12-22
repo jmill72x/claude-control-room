@@ -2,7 +2,9 @@
 // local dates, so the tests hold in any time zone. Every figure is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
+  usageNote, countdownWords,
   RINGS, circumference, ringLabel, ringView, resetNote, sessionCountdown, next24, TIMELINE_PX, LABEL_PX, LABEL_GAP_PX, aheadNote, basisNote,
   burnBars, burnShares, shareLabel, shadeLevel, heatRows, SHADES
 } from '../src/lib/orbit/overview.js';
@@ -54,6 +56,53 @@ test('a reset more than a day off reads as its weekday and time', () => {
   assert.equal(resetNote(iso(at(26, 19, 59)), NOW), 'resets Mon 7:59 PM');
   assert.equal(resetNote(iso(at(21, 7, 30)), NOW), 'resets 7:30 AM');
   assert.equal(resetNote(null, NOW), 'no reset reported');
+});
+
+// ---- a reading that is not current (board 4a8037e0) ----
+
+test('the words over the rings when the readings have stopped: when the last one was, and why', () => {
+  const now = at(21, 17, 35);
+  const stale = { status: 'stale', data: { limits: [] }, fetchedAt: at(21, 17, 10), error: 'the usage text was not understood' };
+  assert.deepEqual(usageNote(stale, now), { line: 'Not updating. Last reading 5:10 PM, 25 min ago. These numbers may be out of date.', reason: 'Reason: the usage text was not understood.' });
+  assert.equal(usageNote({ ...stale, error: 'It timed out. ' }, now).reason, 'Reason: It timed out.');
+  // Old without a failure (the poll never came back), and with no time.
+  assert.deepEqual(usageNote({ ...stale, error: null, fetchedAt: null }, now), { line: 'Not updating. These numbers may be out of date.', reason: null });
+  // Never read since the server started: a failure is said, a first poll still running is not.
+  assert.deepEqual(usageNote({ status: 'unavailable', data: null, fetchedAt: null, error: 'claude was not found' }, now), { line: 'No usage reading yet. The last check failed.', reason: 'Reason: claude was not found.' });
+  for (const quiet of [{ status: 'unavailable', data: null, fetchedAt: null, error: null }, { status: 'ok', data: {}, fetchedAt: now, error: null }, null, undefined, {}]) assert.equal(usageNote(quiet, now), null, JSON.stringify(quiet));
+});
+
+test('a limit whose reset has passed since the last reading shows no figure; one still running keeps its own', () => {
+  const limits = [
+    { label: 'Current session', pct: 88, resetsAt: iso(NOW - 1000), lastWindowPct: 60 },
+    { label: 'Weekly · all models', pct: 40, resetsAt: iso(at(26, 20)), lastWindowPct: 7, pace: { projectedPct: 64 } },
+    { label: 'Weekly · Fable', pct: 91, resetsAt: iso(NOW), lastWindowPct: 7, pace: { projectedPct: 99 } }
+  ];
+  const [s, w, f] = ringView(limits, NOW, { stale: true });
+  for (const r of [s, f]) assert.deepEqual([r.pct, r.pctLabel, r.arc, r.ghost, r.ghostLabel, r.ahead, r.note], [null, '—', 0, null, '', '', 'reset since the last reading'], r.label);
+  assert.deepEqual([w.pctLabel, w.note, w.ahead], ['40%', 'resets Mon 8 PM', 'heading for 64%']);
+  // A current reading is never treated so: /usage can print a reset a minute past.
+  assert.equal(ringView(limits, NOW)[0].pctLabel, '88%');
+  assert.equal(ringView([{ label: 'Current session', pct: 5, resetsAt: null }], NOW, { stale: true })[0].pctLabel, '5%', 'no reset known');
+  assert.equal(sessionCountdown(limits, NOW, { stale: true }), null);
+  assert.equal(sessionCountdown(limits, NOW), '0:00:00');
+  assert.equal(sessionCountdown([{ label: 'Current session', resetsAt: iso(NOW + 1000) }], NOW, { stale: true }), '0:00:01');
+  assert.deepEqual([countdownWords('0:00:01', true), countdownWords(null, true), countdownWords(null, false)], ['until the session resets', 'no current reading', 'no session window open']);
+});
+
+test('the Usage panel says it above the rings, once, and dims them', () => {
+  const src = readFileSync(new URL('../src/orbit/Overview.jsx', import.meta.url), 'utf8');
+  const at0 = src.indexOf('{old && (');
+  assert.ok(at0 > 0 && at0 < src.indexOf('className="o-ring-box"'), 'above the rings');
+  assert.match(src, /const old = usageNote\(env, now\);/);
+  assert.match(src, /ringView\(limits, now, \{ stale \}\);\s*const countdown = sessionCountdown\(limits, now, \{ stale \}\);/);
+  assert.match(src, /\{old\.reason && <p/);
+  assert.match(src, /limits\.length === 0 \? !old && <Note dark>\{unavailable\(env\)\}<\/Note>/, 'one of the two, never both');
+  assert.match(src, /o-limits-body\$\{stale \? ' o-limits-dim' : ''\}/);
+  assert.doesNotMatch(src, /These figures are from an earlier reading/);
+  const css = readFileSync(new URL('../src/orbit/orbit.css', import.meta.url), 'utf8');
+  assert.match(css, /\.o-limits-dim \.o-rings \{ opacity: 0\.\d+; \}/);
+  assert.match(css, /\.o-limits-old-line \{[^}]*color: var\(--amber\)/);
 });
 
 // ---- Next 24 hours ----

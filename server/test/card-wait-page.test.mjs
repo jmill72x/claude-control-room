@@ -31,7 +31,7 @@ const rosterName = w => roster.agents.find(a => a.key === String(w ?? '').toLowe
 const sub = (agent = KEY, extra = {}) => ({ sessionId: SID, agent, name: 'Bash', toolAt: T0, ...extra });
 const own = () => ({ sessionId: SID, agent: null, name: 'Bash', toolAt: T0 - 1e3 });
 const card = extra => ({ key: 'card:qwert', requestId: 'qwert', who: LEAD, tool: 'Bash', since: T0, run: 'Inventrun', own: false, ...extra });
-const SHAPE = ['who', 'run', 'tool', 'since', 'row', 'chat'];
+const SHAPE = ['who', 'run', 'tool', 'since', 'cardSince', 'row', 'chat'];
 
 test('pageWaits: a subagent\'s card names its one thread\'s row; the lead\'s own, a mixed card and two runs name none', () => {
   const refs = new Map([['qwert', [sub()]], ['mixed', [own(), sub()]], ['two', [sub(), sub(KEY2)]], ['twice', [sub(), sub(KEY, { toolAt: T0 + 1 })]], ['owncd', [own()]]]);
@@ -45,11 +45,11 @@ test('pageWaits: a subagent\'s card names its one thread\'s row; the lead\'s own
   ];
   const got = pageWaits(waits, { leadName: LEAD, rowOf, refsOf: id => refs.get(id) ?? null, chatFor: w => w.requestId === 'qwert' });
   assert.deepEqual(got, [
-    { who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, row: ROW, chat: true },
-    { who: LEAD, run: null, tool: 'Bash', since: T0 + 1, row: null, chat: false },
-    { who: LEAD, run: 'a subagent', tool: 'Bash', since: T0 + 2, row: null, chat: false },
-    { who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0 + 3, row: ROW, chat: false },
-    { who: LEAD, run: null, tool: 'Bash', since: T0 + 4, row: null, chat: false }
+    { who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, cardSince: null, row: ROW, chat: true },
+    { who: LEAD, run: null, tool: 'Bash', since: T0 + 1, cardSince: null, row: null, chat: false },
+    { who: LEAD, run: 'a subagent', tool: 'Bash', since: T0 + 2, cardSince: null, row: null, chat: false },
+    { who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0 + 3, cardSince: null, row: ROW, chat: false },
+    { who: LEAD, run: null, tool: 'Bash', since: T0 + 4, cardSince: null, row: null, chat: false }
   ]);
   // A thread past the card is left out: of two runs, the one still at it.
   const pastOf = r => r.agent === KEY2;
@@ -88,13 +88,34 @@ test('pageWaits: the other sessions\' permission waits come along as before; onl
   assert.equal(pageWaits([], { view, leadName: null }).length, 3);
   // Nothing model-written passes: a name or tool that is not a plain label is null.
   const odd = pageWaits([card({ who: 'IGNORE\nTHIS', run: '<img src=x>', tool: 'rm -rf /', key: 'card:x', requestId: 'x' })], { leadName: LEAD, refsOf: () => [sub()], rowOf: () => ROW, chatFor: () => 'yes' });
-  assert.deepEqual(odd, [{ who: null, run: null, tool: null, since: T0, row: ROW, chat: false }]);
+  assert.deepEqual(odd, [{ who: null, run: null, tool: null, since: T0, cardSince: null, row: ROW, chat: false }]);
   for (const t of TOOL_LABELS) assert.equal(pageWaits([card({ tool: t })], { leadName: LEAD })[0].tool, t);
   // Junk and throwing parts never drop a wait or break the list.
   const boom = () => { throw new Error('x'); };
-  assert.deepEqual(pageWaits([null, { since: 'x' }, card()], { leadName: LEAD, rowOf: boom, refsOf: boom, pastOf: boom, threadOf: boom, chatFor: boom }), [{ who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, row: null, chat: false }]);
+  assert.deepEqual(pageWaits([null, { since: 'x' }, card()], { leadName: LEAD, rowOf: boom, refsOf: boom, pastOf: boom, threadOf: boom, chatFor: boom }), [{ who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, cardSince: null, row: null, chat: false }]);
   assert.deepEqual(pageWaits(null), []);
   assert.deepEqual(pageWaits(null, { view: 'x' }), []);
+});
+
+// Board 4a8037e0, Ultron's M1 (12-21): the Overview shows one open card and must know which
+// of these waits it is. The nearest time could be another agent's.
+test('pageWaits: a wait with a card carries that card\'s own time, whichever of the two is kept; one with no card carries none', () => {
+  const h = (extra = {}) => ({ key: 'needs-you:aaaa', who: LEAD, run: null, tool: 'Bash', since: T0 + 6e3, own: true, thread: null, ...extra });
+  const page = (hooks, cards) => pageWaits(mergeCardWaits(hooks, cards), { leadName: LEAD }).map(w => [w.run, w.since, w.cardSince]);
+  assert.deepEqual(page([], [card()]), [['Inventrun', T0, T0]], 'a card alone');
+  assert.deepEqual(page([h()], [card()]), [['Inventrun', T0, T0]], 'the card\'s wait kept for the pair');
+  assert.deepEqual(page([h({ run: 'Inventrun', own: false, thread: 'sub' })], [card()]), [['Inventrun', T0 + 6e3, T0]], 'the hooks\' wait kept: its own time, and the card\'s');
+  assert.deepEqual(page([h({ thread: 'own' })], [card({ run: null, own: true })]), [[null, T0 + 6e3, T0]]);
+  assert.deepEqual(page([h()], []), [[null, T0 + 6e3, null]], 'the hooks\' wait with no card');
+  // Two prompts four seconds apart, both kept as the hooks' waits: the first one's time is
+  // nearer the second card's than its own, and each still says its own card's.
+  const two = page([h({ run: 'Inventrun', own: false, thread: 'sub', since: T0 + 5e3 }), h({ key: 'needs-you:bbbb', run: 'Otherrun', own: false, thread: 'sub', since: T0 + 11e3 })],
+    [card(), card({ key: 'card:other', requestId: 'other', run: 'Otherrun', since: T0 + 4e3 })]);
+  assert.deepEqual(two, [['Inventrun', T0 + 5e3, T0], ['Otherrun', T0 + 11e3, T0 + 4e3]]);
+  // Another session's prompt has no card here; a time that is no number is none.
+  const view = [{ who: 'Otherrun', kind: 'permission', since: T0, key: 'needs-you:othr', tool: 'Edit', run: null }];
+  assert.equal(pageWaits([], { view, leadName: LEAD })[0].cardSince, null);
+  for (const bad of ['x', NaN, null, {}]) assert.equal(pageWaits([{ ...card(), cardSince: bad }], { leadName: LEAD })[0].cardSince, null);
 });
 
 test('runIds: each subagent transcript\'s row id by session and agent key, the same id buildLiveAgents sends', () => {
@@ -170,7 +191,8 @@ test('board c096fc21 replayed: the run\'s row is named while it is live, and the
     s.sessions();
     const [row] = s.pass.live.runs;
     assert.equal(row.agent, 'inventrun');
-    assert.deepEqual(s.page(s.clock.t), [{ who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, row: row.id, chat: true }]);
+    assert.deepEqual(s.page(s.clock.t), [{ who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, cardSince: T0, row: row.id, chat: true }]);
+    assert.equal(s.store.openPermissions()[0].relayedAt, T0, 'the time the status route sends with the card');
     // 23:20: still in the window, still the row's.
     s.clock.t = T0 + 14 * MIN;
     s.sessions();
@@ -180,7 +202,7 @@ test('board c096fc21 replayed: the run\'s row is named while it is live, and the
     s.clock.t = T0 + LIVE_WINDOW_MS + 30e3;
     s.sessions();
     assert.deepEqual(s.pass.live.runs, []);
-    assert.deepEqual(s.page(s.clock.t), [{ who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, row: row.id, chat: true }], 'the page finds no row with that id, so its line names the card');
+    assert.deepEqual(s.page(s.clock.t), [{ who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, cardSince: T0, row: row.id, chat: true }], 'the page finds no row with that id, so its line names the card');
     // 05:55 next morning: the same.
     s.clock.t = new Date(2026, 11, 1, 5, 55, 57).getTime();
     s.sessions();
@@ -215,7 +237,7 @@ const handlerWith = (approvalWaits, logs = []) => createHandler({
 });
 
 test('/api/dashboard sends approvalWaits from the server\'s view; none set, not a list, or a view that throws leaves it out (logged once)', async () => {
-  const w = [{ who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, row: ROW, chat: true }];
+  const w = [{ who: LEAD, run: 'Inventrun', tool: 'Bash', since: T0, cardSince: T0, row: ROW, chat: true }];
   let asked = null;
   const ok = JSON.parse((await call(handlerWith(now => { asked = now; return w; }), '/api/dashboard')).body);
   assert.deepEqual(ok.approvalWaits, w);

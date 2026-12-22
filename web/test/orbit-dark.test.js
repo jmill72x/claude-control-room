@@ -247,6 +247,9 @@ for (const theme of ['light', 'dark']) {
     check('a waiting card title', c(plain['--w-ink']), c(plain['--w-bg']));
     check('a waiting card sub', c(plain['--w-sub']), c(plain['--w-bg']));
     check('a waiting card chip', c(plain['--w-chip-fg']), c(plain['--w-chip-bg']), c(plain['--w-bg']));
+    // Usage's navy panel, the same in both themes: that its reading is old, and why.
+    check('the old-reading line on the Usage panel', c(ruleVal(theme, '.o-limits-old-line', 'color')), c(ruleVal(theme, '.o-panel-dark', 'background')));
+    check('its reason', c(ruleVal(theme, '.o-note-dark', 'color')), c(ruleVal(theme, '.o-panel-dark', 'background')));
     // A field: what is typed. A done item on the board.
     check('a field', c('var(--heading)'), c(ruleVal(theme, '.o-input', 'background')));
     check('a done item', c(ruleVal(theme, '.o-card-done .o-card-title', 'color')), c(ruleVal(theme, '.o-card-done', 'background')));

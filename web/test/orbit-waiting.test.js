@@ -252,6 +252,12 @@ test('alert cards: waits first, then each raised alert with what to do; acked on
   assert.equal(cards[1].alert, cronAlert, 'the Acknowledge action needs the alert itself');
   assert.equal(cards[2].itemId, null);
   assert.deepEqual(alertCards({ alerts: null, acked: null, needsYou: null, now: NOW_MS }), { cards: [], acked: 0 });
+  // The usage readings have stopped (board 4a8037e0), beside the usage panel's other alerts.
+  const usage = key => alertCards({ alerts: [{ kind: 'usage-gate', key, text: 'Words' }], acked: [], needsYou: [], now: NOW_MS }).cards[0];
+  const c = usage('usage:not-read');
+  assert.deepEqual([c.chip, c.title, c.meta, c.look, c.alert], ['Usage', 'Words', 'a usage alert', 'alert', null]);
+  assert.equal(c.what, "Nothing to tap. The usage reader needs a fix. Don't plan around these numbers until it's back.");
+  assert.deepEqual([usage('usage:no-session').chip, usage('usage:no-session').what], ['Usage', "Open the dashboard's panels for the detail."]);
 });
 
 test('a waiting session\'s card: who, what kind of wait, since when, and where to answer', () => {

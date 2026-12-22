@@ -17,7 +17,11 @@
 // for each model's own weekly limit, in the panel's order. Names are ruleFor's
 // (lib/limit-warnings.mjs), never a label from the panel. An entry that is not an
 // object, or has no finite percent, is skipped.
-import { ruleFor } from './limit-warnings.mjs';
+//
+// staleAlert(usage) is the third alert of the kind: the panel is not read at all, twice in
+// a row or more (board 4a8037e0). On 2026-12-21 a new Claude Code changed /usage's words,
+// the reader threw for 23 minutes and only the panel said so, on a page nobody had open.
+import { ruleFor, NOT_READ_TEXT } from './limit-warnings.mjs';
 
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 
@@ -49,10 +53,13 @@ export function readGate(usage) {
 export const GATE_KIND = 'usage-gate';
 export const NO_ALL_MODELS_KEY = 'usage:no-all-models-week';
 export const NO_SESSION_KEY = 'usage:no-session';
+export const NOT_READ_KEY = 'usage:not-read';
 export const GATE_WORDS = Object.freeze({
   [NO_ALL_MODELS_KEY]: 'The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read',
-  [NO_SESSION_KEY]: 'The usage panel has no session limit, so the idle wake-up holds until one is read'
+  [NO_SESSION_KEY]: 'The usage panel has no session limit, so the idle wake-up holds until one is read',
+  [NOT_READ_KEY]: NOT_READ_TEXT
 });
+// The states of a panel that was read (NOT_READ_KEY is staleAlert's, below).
 const KEY_OF = { 'no-all-models': NO_ALL_MODELS_KEY, 'no-session': NO_SESSION_KEY };
 
 // The alert for this reading, or null when the gate can read the panel (or the panel
@@ -60,4 +67,14 @@ const KEY_OF = { 'no-all-models': NO_ALL_MODELS_KEY, 'no-session': NO_SESSION_KE
 export function gateAlert(usage) {
   const key = KEY_OF[readGate(usage).state];
   return key ? { text: GATE_WORDS[key], kind: GATE_KIND, key } : null;
+}
+
+// The readings have stopped: the last two runs of the reader failed, or more (cache.mjs,
+// `failedRuns`), so nothing on the panel is about now. One failed run says nothing: the
+// next is five minutes on, and most recover. The key is pushed to the paired devices too
+// (lib/push-alerts.mjs), once an outage, over a cap (lib/limit-warnings.mjs,
+// mayTellNotRead).
+export function staleAlert(usage) {
+  if (usage?.status === 'ok' || !(Number.isInteger(usage?.failedRuns) && usage.failedRuns >= 2)) return null;
+  return { text: GATE_WORDS[NOT_READ_KEY], kind: GATE_KIND, key: NOT_READ_KEY };
 }

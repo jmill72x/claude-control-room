@@ -1,7 +1,7 @@
 import { RECOVER_LINE } from './recover-command.mjs';
 import { KIND as LIMIT_STEP, ruleFor, keyParts, resetLabels, NO_RESET_KEEP_MS } from './limit-warnings.mjs';
 import { NTFY } from './ntfy-note.mjs';
-import { GATE_KIND, GATE_WORDS } from './usage-gate.mjs';
+import { GATE_KIND, GATE_WORDS, NOT_READ_KEY } from './usage-gate.mjs';
 
 // Each entry's ntfy title (lib/ntfy-note.mjs): ntfy gets that title in fixed words and
 // nothing of the message, whatever the kind (board 704e981b). The rules below decide
@@ -57,8 +57,10 @@ export function pushableFrom(alerts) {
     out.push({ keys: [a.key, ...covers], title: 'JarvisOS', message: a.text, ntfyTitle: DISCLOSED_NTFY[a.kind] });
   }
 
+  // That the readings have stopped goes to the paired devices too (board 4a8037e0): the
+  // limit warnings are silent while they do.
   for (const a of keyed.filter(isGateAlert)) {
-    out.push({ keys: [a.key], title: 'JarvisOS', message: GATE_WORDS[a.key], ntfyTitle: NTFY.other });
+    out.push({ keys: [a.key], title: 'JarvisOS', message: GATE_WORDS[a.key], ntfyTitle: NTFY.other, ...(a.key === NOT_READ_KEY ? { devices: true } : {}) });
   }
 
   // A limit warning: its words are the usage panel's own numbers, so they go out as

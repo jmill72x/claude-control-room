@@ -359,6 +359,10 @@ export function cardWaits(cards, { threadsOf, leadName, pastOf = () => false, ty
 // later (createApprovalReminders; Ultron's L2: a mixed card that turned into a subagent's,
 // or a hooks wait that ended beside its card, put a new key in the reminders at, say, 165
 // minutes, and firstSchedule then sent a 7th push).
+// Every wait with a card also carries that card's own time (`cardSince`), whichever of the
+// two is kept: the hooks' `since` is seconds off it, and the page must know which wait is
+// the card it shows (board 4a8037e0; Ultron's M1, 12-21: matched by the nearest time, one
+// agent's name could go on another's card).
 export const waitId = w => `${w.key}:${w.since}`;
 export function mergeCardWaits(hookWaits, cardList) {
   const hooks = (Array.isArray(hookWaits) ? hookWaits : []).filter(w => isObject(w) && Number.isFinite(w.since));
@@ -370,7 +374,7 @@ export function mergeCardWaits(hookWaits, cardList) {
   const mayBe = (c, run) => c.run === run || (Array.isArray(c.runs) && c.runs.includes(run));
   const named = h => h.thread === 'sub' || h.thread === 'own' || (h.thread === undefined && typeof h.run === 'string');
   const out = new Map(); // hooks wait -> the wait kept for it
-  const pair = (h, c, keep) => { used.add(c); out.set(h, { ...keep, twin: waitId(keep === h ? c : h) }); };
+  const pair = (h, c, keep) => { used.add(c); out.set(h, { ...keep, twin: waitId(keep === h ? c : h), cardSince: c.since }); };
   for (const h of hooks.filter(named)) {
     const sub = h.thread === 'sub' || (h.thread === undefined && typeof h.run === 'string');
     const twin = sub ? free(c => near(c, h) && typeof h.run === 'string' && mayBe(c, h.run)) : free(c => near(c, h) && c.own === true);
@@ -386,7 +390,7 @@ export function mergeCardWaits(hookWaits, cardList) {
     else out.set(h, h);
   }
   const strip = ({ runs, ...w }) => { void runs; return w; };
-  const kept = hooks.map(h => out.get(h)).concat(cards.filter(c => !used.has(c)));
+  const kept = hooks.map(h => out.get(h)).concat(cards.filter(c => !used.has(c)).map(c => ({ ...c, cardSince: c.since })));
   return kept.map(strip).sort((a, b) => a.since - b.since);
 }
 
@@ -402,11 +406,13 @@ export function mergeCardWaits(hookWaits, cardList) {
 //
 // `waits` is that merged list (the lead's). `view` is needs-you's view: its permission
 // waits in sessions not the lead's (`leadName`) are added as they are, so the tab loses
-// none it showed before. Each wait goes out as { who, run, tool, since, row, chat }, oldest
-// first, and nothing else: `who` and `run` roster names (or "a subagent") that pass
-// SAFE_NAME, `tool` one of TOOL_LABELS, `row` the live row id of the one subagent run the
-// prompt is (or null), and `chat` whether the Chat tab can take the answer now
-// (`chatFor(wait)`, the reminders' hasCard). Never a key, a request id, a session id or an
+// none it showed before. Each wait goes out as { who, run, tool, since, cardSince, row,
+// chat }, oldest first, and nothing else: `who` and `run` roster names (or "a subagent")
+// that pass SAFE_NAME, `tool` one of TOOL_LABELS, `cardSince` when its card in the chat was
+// relayed (mergeCardWaits; null with no card), which is how the Overview knows the wait its
+// open card is, `row` the live row id of the one subagent run the prompt is (or null), and
+// `chat` whether the Chat tab can take the answer now (`chatFor(wait)`, the reminders'
+// hasCard). Never a key, a request id, a session id or an
 // agent id: the row id is the hash the live list already sends.
 // The row: `rowOf({ sessionId, agent })` (lib/live-agents.mjs, runIds) for
 //   - a card wait (`requestId`) that is a subagent's (`own: false`): its threads
@@ -446,6 +452,7 @@ export function pageWaits(waits, { view = [], leadName = null, rowOf = () => nul
       run: safeName(w.run),
       tool: TOOL_LABELS.includes(w.tool) ? w.tool : null,
       since: w.since,
+      cardSince: Number.isFinite(w.cardSince) ? w.cardSince : null,
       row: ref ? rowFor(ref) : null,
       chat: tryOr(() => chatFor(w), false) === true
     };

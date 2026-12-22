@@ -7,6 +7,8 @@ import { AckForm } from './Acks.jsx';
 import { isLeadDownAlert } from '../lib/orbit/runbook.js';
 import { RunbookLink } from './Runbook.jsx';
 import { approveHeal, declineHeal } from './healApi.js';
+import { homeCard, besideCard, stillOpen } from '../lib/orbit/home-card.js';
+import { HomeCard } from './HomeCard.jsx';
 
 // Needs you, at the top of the Overview (Orbit plan, Phase 4 as Waiting on you;
 // Jarvis OS Phase 1b widened it): the count, four tiles that each show only their
@@ -15,7 +17,9 @@ import { approveHeal, declineHeal } from './healApi.js';
 // `needsYou`. `state` lives in OrbitApp, so Back from the board finds the panel as
 // it was left. Since loop 2 (self-healing), a fifth tile, Heals, holds the cards for
 // runs missed during a restart, and since loop 3 the Restart card, with their buttons,
-// while any wait.
+// while any wait. The chat's open approval card (`home`, useHomeCard.js) sits between the
+// tiles and the list, whichever tile is picked and whether or not the board has loaded,
+// so it is always in one place, with the Chat tab's Allow and Deny (HomeCard.jsx).
 
 const ICONS = {
   due: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
@@ -120,6 +124,12 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
             </span>
             {card.alert && isLeadDownAlert(card.alert, services, leadName) && <RunbookLink className="o-btn o-btn-accent o-runbook-btn" />}
             {card.alert && <AckAction alert={card.alert} now={now} onChanged={onChanged} />}
+            {card.chatHref && (
+              <a className="o-btn o-wcard-board" href={card.chatHref}>
+                Open the Chat tab
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+              </a>
+            )}
             {card.answerUrl && (
               <a className="o-btn o-wcard-board" href={card.answerUrl}>
                 Answer in Discord
@@ -139,10 +149,13 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
   );
 }
 
-export function Waiting({ board, payload, roster, now, state, setState, onOpenItem, onChanged }) {
+export function Waiting({ board, payload, roster, now, state, setState, onOpenItem, onChanged, home = null }) {
+  // The open approval card, and the list without the wait it stands for.
+  const card = homeCard(home?.state, now);
+  const beside = besideCard(payload?.approvalWaits ?? null, card, now);
   const cards = waitingCards({
     items: board.todos, today: localToday(new Date(now)), roster, toPushEnv: payload?.toPush,
-    alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, approvalWaits: payload?.approvalWaits ?? null, loops: payload?.loops, now
+    alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, approvalWaits: beside.waits, openCard: beside.count, stillOpen: stillOpen(home?.state), loops: payload?.loops, now
   });
   const view = waitingView(cards, { filter: state.filter, all: state.all });
   const loading = !board.loaded;
@@ -171,6 +184,7 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
           ))}
         </div>
       </div>
+      {card && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
         <>
           {view.total > 0 && (
