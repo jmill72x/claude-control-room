@@ -12,6 +12,7 @@ import { isLocalAlert, localChip, localWhat, localMeta } from './local-alerts.js
 import { RECOVER_WHAT } from './recover.js';
 import { postsView } from './review-queue.js';
 import { answerFor } from './answers.js';
+import { placeOf, placeLine, placeChips, pickedPlace, placeFilter } from './places.js';
 
 export const WAIT_SHOWN = 9;
 export const DUE_SOON_DAYS = 7;
@@ -292,6 +293,11 @@ function itemCard(t, order, roster, soon) {
     itemId: String(t.id),
     // What the card can take as an answer (answers.js; board 06cc2ce3), or null.
     answer: answerFor(t),
+    // Where he has to be for it (places.js; board 44267fad), and whether it may never be
+    // out of sight: a P0, or one due today or overdue.
+    place: placeOf(t.ask),
+    placeLine: placeLine(placeOf(t.ask)),
+    urgent: pri === 'P0' || (soon !== null && soon.diff <= 0),
     sort: { diff: soon?.diff ?? 0, time: HHMM.test(t.ask.time ?? '') ? t.ask.time : '99:99', rank: rank(pri), lane: t.lane === 'doing' ? 0 : 1, order }
   };
 }
@@ -333,6 +339,11 @@ const TILE_WORDS = { due: 'due soon', decide: 'to decide or do', push: 'to push'
 // request that is not shown yet (`stillOpen`: one behind a card just closed) keeps the
 // "Nothing is waiting" words away too, as do drafts that could not be read (`postsUnsure`),
 // whose line (`notes`) is said with all of them or with Posts picked.
+// The filter can be a place instead ("place:mini", places.js; board 44267fad): every ask
+// for that place, never cut, so one trip clears them. An urgent card is never out of
+// sight for it: the first 9 of any list are joined by the urgent ones after them, and
+// with a place picked `elsewhere` holds what comes above its list, the urgent asks of
+// other places with the heal cards, the alerts and the sessions waiting.
 export function waitingView(cards, { filter = null, all = false } = {}) {
   const alertsList = cards.alerts ?? [];
   const heals = cards.heals ?? [];
@@ -343,15 +354,21 @@ export function waitingView(cards, { filter = null, all = false } = {}) {
   const holdsCard = !filter || filter === 'alerts';
   const above = holdsCard ? ok : 0;
   const total = cards.due.length + cards.decide.length + cards.push.length + alertsList.length + heals.length + posts.length + ok;
-  const list = filter === 'due' ? cards.due : filter === 'decide' ? cards.decide : filter === 'push' ? cards.push
-    : filter === 'alerts' ? alertsList : filter === 'heals' ? heals : filter === 'posts' ? posts : [...heals, ...posts, ...cards.due, ...alertsList, ...cards.push, ...cards.decide];
-  const shown = all ? list : list.slice(0, WAIT_SHOWN);
+  const asks = [...cards.due, ...cards.decide];
+  const everything = [...heals, ...posts, ...cards.due, ...alertsList, ...cards.push, ...cards.decide];
+  const place = pickedPlace(filter);
+  const list = place ? asks.filter(c => c.place === place.id) : filter === 'due' ? cards.due : filter === 'decide' ? cards.decide : filter === 'push' ? cards.push
+    : filter === 'alerts' ? alertsList : filter === 'heals' ? heals : filter === 'posts' ? posts : everything;
+  const elsewhere = place ? everything.filter(c => c.place !== place.id && (c.urgent === true || c.group === 'heals' || c.group === 'alerts')) : [];
+  const first = list.filter((c, i) => i < WAIT_SHOWN || c.urgent === true);
+  const shown = all || place ? list : first;
   const capped = shown.length < list.length;
   // Without a To push reading its count is unknown, never a zero: the tile
   // shows a dash, and its notes (pushView) say why.
   const unknown = filter === 'push' && !cards.pushKnown;
   let showing;
   if (unknown) showing = `To push is unknown. Tap the tile again for all ${total}.`;
+  else if (place) showing = `Showing ${shown.length} ${place.showing}${elsewhere.length > 0 ? `, and ${elsewhere.length} urgent elsewhere` : ''}. Tap "${place.label}" again for all ${total}.`;
   else if (filter) showing = `Showing ${shown.length + above}${capped ? ` of ${list.length + above}` : ''} ${TILE_WORDS[filter]}. Tap the tile again for all ${total}.`;
   else showing = capped ? `Showing ${shown.length + above} of ${total}.` : `Showing all ${total}.`;
   return {
@@ -364,12 +381,15 @@ export function waitingView(cards, { filter = null, all = false } = {}) {
       { id: 'push', label: 'To push', n: cards.pushKnown ? cards.push.length : null },
       { id: 'alerts', label: 'Alerts', n: alertsList.length + ok, sub: ackedCount > 0 ? `${ackedCount} acked` : null }
     ],
+    places: placeChips(asks, place?.id ?? null).map(p => ({ ...p, filter: placeFilter(p.id) })),
+    place,
+    elsewhere,
     shown,
     more: capped ? list.length + above : 0,
-    fewer: all && list.length > WAIT_SHOWN,
+    fewer: all && !place && list.length > first.length,
     showing,
     notes: holdsPosts ? cards.postsNotes ?? [] : [],
-    empty: shown.length + above > 0 || unknown || (holdsCard && cards.stillOpen === true) || (holdsPosts && cards.postsUnsure === true) ? null : !filter && !cards.pushKnown ? EMPTY.board : EMPTY[filter ?? 'all']
+    empty: shown.length + above > 0 || unknown || (holdsCard && cards.stillOpen === true) || (holdsPosts && cards.postsUnsure === true) ? null : place ? place.empty : !filter && !cards.pushKnown ? EMPTY.board : EMPTY[filter ?? 'all']
   };
 }
 

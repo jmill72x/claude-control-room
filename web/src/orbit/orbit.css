@@ -559,6 +559,17 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
   min-width: 0; display: flex; flex-direction: column; border-radius: 12px; background: var(--w-bg); border: 1px solid var(--w-border); overflow: hidden;
 }
 .o-wcard-open { grid-column: 1 / -1; }
+/* Needs you by place (places.js; board 44267fad): the Board's filter chips in plain
+   letters, and short cards for what is urgent elsewhere, so the picked place's own list
+   starts near the top of a phone. An opened one is a whole card again. */
+.o-wplaces { display: flex; flex-wrap: wrap; gap: 8px; }
+.o-wplaces .o-wplace { padding: 0 14px; font-size: 13.5px; letter-spacing: 0; text-transform: none; }
+.o-wplace b { margin-left: 4px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.o-wplace-h { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--heading); }
+.o-wcards-else { gap: 8px; }
+.o-wcards-else .o-wcard:not(.o-wcard-open) .o-wcard-head { min-height: 44px; gap: 4px; padding: 9px 14px; }
+.o-wcards-else .o-wcard:not(.o-wcard-open) .o-avatar { display: none; }
+.o-wcards-else .o-wcard:not(.o-wcard-open) .o-wcard-title { font-size: 15px; }
 .o-wcard-hot {
   --w-bg: var(--navy); --w-border: var(--navy); --w-ink: var(--paper); --w-sub: var(--night-sub); --w-rule: rgba(248, 247, 243, 0.16);
   --w-btn: rgba(248, 247, 243, 0.4); --w-chip-bg: var(--accent-bright); --w-chip-fg: var(--navy);

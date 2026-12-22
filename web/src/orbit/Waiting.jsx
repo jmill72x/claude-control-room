@@ -31,6 +31,9 @@ import { findingView, lostFindings } from '../lib/orbit/findings.js';
 // typed for a card that has since left the list stay above the list until discarded.
 // The card of a failed job or a service that is down says whether Jarvis was told, shows
 // what he found, and takes a Go ahead or words (`findings`, useFindings.js; Finding.jsx).
+// Once some ask says where it is done, a row of places sits under the tiles (places.js;
+// board 44267fad): a tap shows every ask for that place, with what is urgent elsewhere
+// above it in short cards. The pick is in `state` with the tiles', in memory only.
 
 const ICONS = {
   due: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
@@ -115,7 +118,7 @@ function PostBody({ post }) {
 
 // `services` and `leadName` pick out "<lead> is not running", whose card also offers
 // "Bring Jarvis Back" (lib/orbit/runbook.js).
-function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, leadName, answers = null, findings = null }) {
+function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, leadName, answers = null, findings = null, placed = null }) {
   const bodyId = domId(card.key);
   const tone = card.look === 'hot' ? 'night' : 'day';
   // Answered from this card or another device's: said on the closed card too.
@@ -133,6 +136,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
         </span>
         <span className="o-wcard-title">{card.title}</span>
         {card.sub && <span className="o-wcard-sub">{card.sub}</span>}
+        {card.placeLine && card.place !== placed && <span className="o-wcard-sub o-wcard-place">{card.placeLine}</span>}
         {answered?.mode === 'answered' && <span className="o-wcard-sub o-wcard-answered">{answered.line}</span>}
         {found && <span className="o-wcard-sub o-wcard-answered">{found.line}</span>}
       </button>
@@ -204,6 +208,11 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
   const kept = answers && board.loaded ? keptDrafts(answers.state, [...cards.due, ...cards.decide].map(c => c.itemId)) : [];
   // The same for a failure whose card is gone, a Go ahead that did not go included.
   const lost = findings && payload ? lostFindings(findings.state, cards.alerts.filter(c => c.alert).map(c => c.alert.key)) : [];
+  const draw = c => (
+    <WaitCard key={c.key} card={c} open={state.open === c.key} onOpenItem={onOpenItem} now={now} onChanged={onChanged} answers={answers} findings={findings}
+      services={payload?.health?.data?.services ?? null} leadName={roster?.agents?.[0]?.name ?? null} placed={view.place?.id ?? null}
+      onToggle={() => setState(s => ({ ...s, open: s.open === c.key ? null : c.key }))} />
+  );
 
   return (
     <section aria-labelledby="o-wait" className="o-panel o-wait">
@@ -229,6 +238,15 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
       {card && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
         <>
+          {view.places.length > 0 && (
+            <div role="group" aria-label="Show by place" className="o-wplaces">
+              {view.places.map(p => (
+                <button key={p.id} type="button" aria-pressed={state.filter === p.filter} className={`o-chip o-wplace${state.filter === p.filter ? ' o-chip-on' : ''}`} onClick={() => pick(p.filter)}>
+                  {p.label} <b>{p.n}</b>
+                </button>
+              ))}
+            </div>
+          )}
           {view.total > 0 && (
             <div className="o-showing">
               <span>{view.showing}</span>
@@ -237,12 +255,15 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
           )}
           <KeptAnswers kept={kept} onDiscard={item => answers.discard(item)} />
           <LostFindings lost={lost} onDiscard={key => findings.discard(key)} />
+          {view.elsewhere.length > 0 && (
+            <>
+              <h3 className="o-mono o-wplace-h">Urgent elsewhere · {view.elsewhere.length}</h3>
+              <div className="o-wcards o-wcards-else">{view.elsewhere.map(draw)}</div>
+              <h3 className="o-mono o-wplace-h">{view.place.label} · {view.shown.length}</h3>
+            </>
+          )}
           <div className="o-wcards">
-            {view.shown.map(c => (
-              <WaitCard key={c.key} card={c} open={state.open === c.key} onOpenItem={onOpenItem} now={now} onChanged={onChanged} answers={answers} findings={findings}
-                services={payload?.health?.data?.services ?? null} leadName={roster?.agents?.[0]?.name ?? null}
-                onToggle={() => setState(s => ({ ...s, open: s.open === c.key ? null : c.key }))} />
-            ))}
+            {view.shown.map(draw)}
             {view.empty && (
               <div className="o-wempty">
                 <svg className="o-wempty-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
