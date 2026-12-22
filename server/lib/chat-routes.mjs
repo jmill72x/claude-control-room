@@ -706,8 +706,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     if (behavior !== 'allow' && behavior !== 'deny') throw refuse(400, 'behavior must be allow or deny');
     if (!/^[a-f0-9]{64}$/.test(shown ?? '')) throw refuse(400, 'shown must be the hash of what the card showed');
     if (behavior === 'allow') {
-      if (approvals.mode() !== 'on') throw refuse(403, 'approvals are Deny only for now; allow this one at the terminal or in Discord');
-      if (device.approver !== true) throw refuse(403, 'this device may not allow; answer at the terminal or in Discord');
+      if (approvals.mode() !== 'on') throw refuse(403, 'approvals are Deny only for now; allow this one in the terminal at the Mac mini');
+      if (device.approver !== true) throw refuse(403, 'this device may not allow; answer in the terminal at the Mac mini');
     }
     // Before an Allow is checked against what the card showed: let the gate look again,
     // so a parity card whose exact text was just disputed has lost it, and a tap made on
@@ -716,7 +716,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     if (behavior === 'allow') { const cur = store.permission(requestId); if (cur?.state === 'open') approvals.reasonsNow(cur); }
     const r = await store.answerPermission(requestId, behavior, device.name, {
       shown, requireShown: true,
-      allowProblem: p => { const why = approvals.reasonsNow(p); return why.length ? `allow this one at the terminal or in Discord: ${why[0]}` : null; }
+      allowProblem: p => { const why = approvals.reasonsNow(p); return why.length ? `allow this one in the terminal at the Mac mini: ${why[0]}` : null; }
     });
     // A card that changed under the tap (the gate marked it after the page drew it) is
     // no wrong tap: it is not counted toward the lockout, and the answer carries the card

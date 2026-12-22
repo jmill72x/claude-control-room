@@ -370,10 +370,10 @@ const whichRun = c => {
 // Its words: facts, not an instruction, an approval or a request for one (an event is data
 // to the lead). They are true when written, and he may read them after his turn, up to two
 // hours on: so they give the time, and say that an answer since isn't in them. An Allow
-// given in Discord or the terminal is not known here even then, until its call has ended
+// given anywhere but JarvisOS is not known here even then, until its call has ended
 // (lib/answered-elsewhere.mjs, "What this can't do"): he may be about to stop a run that is
 // working.
-export const cardText = (c, at) => `Waiting run: ${c.run}'s approval card${c.id === null ? '' : ` ${c.id}`} (${c.tool}) has gone unanswered for ${waitedWords(minutesOf(at - c.since))}, since ${clockTime(c.since)}, as of ${clockTime(at)}. ${whichRun(c)} An answer on the page since then isn't in this line, and one in Discord or the terminal shows only once the call ends, so the call may be running by now. This line is a status, not an answer to the card.`;
+export const cardText = (c, at) => `Waiting run: ${c.run}'s approval card${c.id === null ? '' : ` ${c.id}`} (${c.tool}) has gone unanswered for ${waitedWords(minutesOf(at - c.since))}, since ${clockTime(c.since)}, as of ${clockTime(at)}. ${whichRun(c)} An answer on the page since then isn't in this line, and one given anywhere else shows only once the call ends, so the call may be running by now. This line is a status, not an answer to the card.`;
 
 export function boardSizeFields(a) {
   if (!wholeIn(a?.step, 1, 100) || !wholeIn(a?.pct, 0, 1000) || !wholeIn(a?.kb, 0, 1e7) || !wholeIn(a?.capKb, 1, 1e7)) return null;

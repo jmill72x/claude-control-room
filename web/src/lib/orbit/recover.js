@@ -7,6 +7,7 @@
 import { clock } from './page.js';
 import { isLeadDownAlert } from './runbook.js';
 import { quietWords, duration } from './live.js';
+import { plain } from './waiting.js';
 
 // The one line, word for word as the server's (server/lib/recover-command.mjs; a server
 // test keeps the two equal), for pasting in a terminal when the button can't be used.
@@ -83,6 +84,10 @@ export function sheetNotes(status) {
   const out = [];
   if (j?.stopped === true) out.push(STOPPED_NOTE);
   if (j?.health === 'up') out.push(LOOKS_UP_NOTE);
+  // His own call that was allowed here and has not ended (the server's `ownCall`, { tool, at };
+  // Ultron's L4 on board 383b8656). It is on no list of runs.
+  const own = status?.usable === true ? status.ownCall : null;
+  if (Number.isFinite(own?.at)) out.push(`Jarvis's own ${own.tool === 'Bash' ? 'command (Bash)' : plain(own.tool) ? `call (${plain(own.tool)})` : 'call'}, allowed at ${clock(own.at)}, is still running.`);
   return out;
 }
 

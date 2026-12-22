@@ -265,7 +265,8 @@ const cloudOld = panels => (panels?.ingestCrons?.data ?? null) !== null && !okPa
 // Who is waiting, first of all, because work stands still until he answers: how many, and
 // never what is asked.
 function waitWords(waits) {
-  const cards = listIn(waits?.approvals).length, sessions = listIn(waits?.sessions).length;
+  // (One just answered in JarvisOS, the answer on its way, asks for nothing.)
+  const cards = listIn(waits?.approvals).filter(w => w?.answer?.state !== 'sent').length, sessions = listIn(waits?.sessions).length;
   return [
     ...(cards > 0 ? [cards === 1 ? 'An approval card is waiting for you.' : `${cards} approval cards are waiting for you.`] : []),
     ...(sessions > 0 ? [sessions === 1 ? 'A session is waiting for an answer from you.' : `${sessions} sessions are waiting for an answer from you.`] : [])

@@ -33,7 +33,7 @@ test('M1: a push that can cover an alert, or replace one that can, is kept at le
     assert.deepEqual(await ttls(() => t.svc.alertCopy(null)), kept);
     assert.deepEqual(await ttls(() => t.card('aaaaa')), kept, 'approval');
     assert.deepEqual(await ttls(() => t.svc.limitWarning('Claude session at 80%, resets 5:30 pm')), kept, 'limit');
-    assert.deepEqual(await ttls(() => t.svc.approvalReminder(`${LEAD} has waited 10 min on an approval card. Answer it in Discord or the terminal.`)), kept, 'reminder');
+    assert.deepEqual(await ttls(() => t.svc.approvalReminder(`${LEAD} has waited 10 min on an approval card. Answer it in the terminal at the Mac mini.`)), kept, 'reminder');
     assert.deepEqual(await ttls(() => t.svc.resend('approval')), kept, 're-send');
   } finally { await t.close(); }
 });

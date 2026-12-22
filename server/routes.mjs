@@ -648,7 +648,8 @@ export function createIngestHandler(deps) {
 // `localAlerts` is lib/local-alerts.mjs's store: its `view(now)` joins the raised alerts
 // (the strip, Needs you and acks); posts reach it on the ingest socket only.
 // `approvalWaits(now)` is server.mjs's pageApprovalWaits (lib/approval-wait.mjs,
-// pageWaits): `approvalWaits` in /api/dashboard, for the Now tab.
+// pageWaits): `approvalWaits` in /api/dashboard, for the Now tab. `approvalsAnswered(now)` is
+// its pageApprovalsAnswered (pageAnswered): the ones answered in JarvisOS whose call goes on.
 // `boardAuth` is lib/board-token.mjs's check for the board's write routes (the PUT and
 // the archive's bring-back) and the acks' (POST and DELETE): its `check(req)`, the TCP
 // port's rule, says whether a write is taken. Without one (tests, a scratch server)
@@ -667,7 +668,7 @@ export function createIngestHandler(deps) {
 // route, and whether a proxy header came with it; nothing of the request else): server.mjs
 // turns it into one alert a day (lib/ingest-refusal-alert.mjs). Same contract as
 // `onBoardRefusal`: not awaited, a failure logged once until it works again.
-export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, discordSwitch = null, clock = () => Date.now(), setTimer = undefined }) {
+export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, approvalsAnswered = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, discordSwitch = null, clock = () => Date.now(), setTimer = undefined }) {
   let switchFailed = false;
   const discordSwitchView = () => {
     if (typeof discordSwitch !== 'function') return null;
@@ -711,6 +712,21 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
     } catch (err) {
       if (!waitsFailed) log(`approval-wait: the page's view failed (${err?.code ?? err?.name ?? 'error'}); the Now tab reads the hooks' waits until it works`);
       waitsFailed = true;
+      return null;
+    }
+  };
+  // The ones answered here (board 383b8656), beside them. One that fails is left out: the page
+  // then says nothing of an answer, and the waits above are right without it.
+  let answeredFailed = false;
+  const approvalsAnsweredView = now => {
+    if (typeof approvalsAnswered !== 'function') return null;
+    try {
+      const list = approvalsAnswered(now);
+      answeredFailed = false;
+      return Array.isArray(list) ? list : null;
+    } catch (err) {
+      if (!answeredFailed) log(`approval-wait: the answered ones could not be read (${err?.code ?? err?.name ?? 'error'}); the page leaves them out until they can`);
+      answeredFailed = true;
       return null;
     }
   };
@@ -869,6 +885,8 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
         payload.loops = loopsView();
         const waits = approvalWaitsView(now);
         if (waits !== null) payload.approvalWaits = waits;
+        const answered = approvalsAnsweredView(now);
+        if (answered !== null) payload.approvalsAnswered = answered;
         const sw = discordSwitchView();
         if (sw !== null) payload.discordSwitch = sw;
         payload.serverTime = now;

@@ -38,15 +38,15 @@ test('permissionView: a card with a 12-hour expiresAt is open after 11 hours and
 });
 
 test('expiredLine: the window it had, in minutes or hours; a channel that ended or a crowd says so instead', () => {
-  assert.equal(expiredLine({ ...P, expiresAt: T0 + 10 * 60e3 }), 'This page could answer it for 10 minutes. If Jarvis is still waiting on it, answer in Claude Code or in Discord.');
-  assert.equal(expiredLine({ ...P, expiresAt: T0 + 12 * HOUR, ended: 'timeout' }), 'This page could answer it for 12 hours. If Jarvis is still waiting on it, answer in Claude Code or in Discord.');
-  assert.equal(expiredLine({ ...P, expiresAt: T0 + 90 * 60e3 }), 'This page could answer it for 90 minutes. If Jarvis is still waiting on it, answer in Claude Code or in Discord.');
-  assert.equal(expiredLine({ ...P, expiresAt: T0 + 60e3 }), 'This page could answer it for 1 minute. If Jarvis is still waiting on it, answer in Claude Code or in Discord.');
-  assert.equal(expiredLine({ ...P }), 'This page could answer it for 10 minutes. If Jarvis is still waiting on it, answer in Claude Code or in Discord.', 'no expiresAt: the old 10 minutes');
-  assert.equal(expiredLine({ ...P, expiresAt: T0 }), 'This page could answer it for 10 minutes. If Jarvis is still waiting on it, answer in Claude Code or in Discord.', 'a zero window is not worded as 0 minutes');
+  assert.equal(expiredLine({ ...P, expiresAt: T0 + 10 * 60e3 }), 'This page could answer it for 10 minutes. If Jarvis is still waiting on it, answer in the terminal at the Mac mini.');
+  assert.equal(expiredLine({ ...P, expiresAt: T0 + 12 * HOUR, ended: 'timeout' }), 'This page could answer it for 12 hours. If Jarvis is still waiting on it, answer in the terminal at the Mac mini.');
+  assert.equal(expiredLine({ ...P, expiresAt: T0 + 90 * 60e3 }), 'This page could answer it for 90 minutes. If Jarvis is still waiting on it, answer in the terminal at the Mac mini.');
+  assert.equal(expiredLine({ ...P, expiresAt: T0 + 60e3 }), 'This page could answer it for 1 minute. If Jarvis is still waiting on it, answer in the terminal at the Mac mini.');
+  assert.equal(expiredLine({ ...P }), 'This page could answer it for 10 minutes. If Jarvis is still waiting on it, answer in the terminal at the Mac mini.', 'no expiresAt: the old 10 minutes');
+  assert.equal(expiredLine({ ...P, expiresAt: T0 }), 'This page could answer it for 10 minutes. If Jarvis is still waiting on it, answer in the terminal at the Mac mini.', 'a zero window is not worded as 0 minutes');
   assert.equal(expiredLine({ ...P, expiresAt: T0 + 12 * HOUR, ended: 'channel' }), 'Jarvis\'s session or its channel ended, so this page can no longer answer it. If a prompt is still open, answer it in Claude Code.');
-  assert.equal(expiredLine({ ...P, ended: 'crowded' }), 'Too many requests were waiting at once, so this page let the oldest go. If Jarvis is still waiting on it, answer in Claude Code or in Discord.');
-  assert.equal(expiredLine(null), 'This page could answer it for 10 minutes. If Jarvis is still waiting on it, answer in Claude Code or in Discord.');
+  assert.equal(expiredLine({ ...P, ended: 'crowded' }), 'Too many requests were waiting at once, so this page let the oldest go. If Jarvis is still waiting on it, answer in the terminal at the Mac mini.');
+  assert.equal(expiredLine(null), 'This page could answer it for 10 minutes. If Jarvis is still waiting on it, answer in the terminal at the Mac mini.');
 });
 
 test('permissionView keeps the server\'s `ended` on an expired card', () => {

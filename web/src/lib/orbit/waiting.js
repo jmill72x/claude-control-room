@@ -14,6 +14,7 @@ import { postsView } from './review-queue.js';
 import { answerFor } from './answers.js';
 import { placeOf, placeLine, placeChips, pickedPlace, placeFilter } from './places.js';
 import { linksFit } from './links.js';
+import { isSent, unsureWords, noCardWords, AT_THE_MINI } from './live.js';
 
 export const WAIT_SHOWN = 9;
 export const DUE_SOON_DAYS = 7;
@@ -195,10 +196,12 @@ export function approvalTitle(w) {
 
 // A session waiting on a person (the server's `needsYou`, from a Claude Code hook):
 // who, what kind of wait, since when, and where to answer. A permission wait is an
-// approval card: named, with its tool, and where it can be answered.
-export function waitCard(w, now) {
+// approval card: named, with its tool, and where it can be answered. An idle session is
+// answered with a message: the lead's (`leadName`) on the Chat tab, any other's in its terminal.
+export function waitCard(w, now, leadName = null) {
   const who = w.who ?? 'A session';
   const card = w.kind === 'permission';
+  const write = w.kind === 'idle' && typeof leadName === 'string' && w.who === leadName;
   return {
     key: `wait:${w.key}`,
     group: 'alerts',
@@ -206,17 +209,14 @@ export function waitCard(w, now) {
     look: 'hot',
     chip: 'Waiting',
     title: card ? approvalTitle(w) : `${who} is waiting on ${KIND_WORDS[w.kind] ?? 'an answer'}`,
-    what: card
-      ? `Answer it on the Chat tab while its card is open, else in Discord or ${who === 'A session' ? 'its' : `${who}'s`} terminal. Waiting ${ago(now - w.since)}.`
-      : `Answer it where the session runs: in Discord for ${who === 'A session' ? 'the lead' : who}, or in its terminal. Waiting ${ago(now - w.since)}.`,
+    what: `${card ? 'Answer it on the Chat tab while its card is open, else in the terminal at the Mac mini.' : write ? `Write to ${who} on the Chat tab.` : 'Answer it in the terminal at the Mac mini.'} Waiting ${ago(now - w.since)}.`,
     why: 'Until you answer, that session sits idle.',
     owner: null,
     fallback: who[0] ?? '?',
     meta: `since ${clock(w.since)}`,
     itemId: null,
     alert: null,
-    chatHref: null,
-    answerUrl: 'https://discord.com/channels/@me'
+    chatHref: write ? '#chat' : null
   };
 }
 
@@ -225,15 +225,16 @@ export function waitCard(w, now) {
 // waits and the chat's open cards as one list, each prompt once. The Alerts tile read only
 // the hooks' waits (`needsYou`), and the live hooks close a subagent's wait seconds after it
 // opens, so a run stuck on a card for nine hours (2026-11-30) had no card here. Where to
-// answer is said from `chat`: whether the Chat tab can take the answer now. The key holds
+// answer is said from `chat`: whether the Chat tab can take the answer now; else it is the
+// terminal at the mini, the one place that always can. One with an `answer` (board 383b8656) was
+// answered in JarvisOS, and it is not known that the answer arrived: it says that. The key holds
 // no id (the server sends none): the card's time and its plain words, which stay the
 // same from poll to poll.
 export function okCard(w, now) {
   const who = plain(w?.who) ?? 'A session';
-  const whose = who === 'A session' ? 'its' : `${who}'s`;
-  const where = w?.chat === true
-    ? `Answer it on the Chat tab, in Discord or ${whose} terminal.`
-    : `Its card on the Chat tab is closed, so answer it in Discord or ${whose} terminal.`;
+  const where = w?.answer
+    ? unsureWords(plain(w?.run) ?? (who === 'A session' ? 'the session' : who), w.answer)
+    : w?.chat === true ? 'Answer it on the Chat tab.' : noCardWords(w?.noCard) ?? `It can't be allowed on this page, so answer it in ${AT_THE_MINI}.`;
   return {
     key: `wait:ok:${w.since}:${plain(w?.who) ?? ''}:${plain(w?.run) ?? ''}:${plain(w?.tool) ?? ''}`,
     group: 'alerts',
@@ -248,9 +249,8 @@ export function okCard(w, now) {
     meta: `since ${clock(w.since)}`,
     itemId: null,
     alert: null,
-    // A button to the Chat tab, before Discord's, when the Chat tab can take the answer.
-    chatHref: w?.chat === true ? '#chat' : null,
-    answerUrl: 'https://discord.com/channels/@me'
+    // A button to the Chat tab, when it can take the answer.
+    chatHref: w?.chat === true ? '#chat' : null
   };
 }
 
@@ -260,19 +260,19 @@ export function okCard(w, now) {
 // cards come from it, oldest first, and `needsYou` gives only the other kinds of wait (a
 // question, an idle prompt): its permission waits are in that list already, the other
 // sessions' too. A server from before it sends none, and every wait is read from
-// `needsYou`, as before.
-export function alertCards({ alerts, acked, needsYou, approvalWaits = null, now }) {
-  const hooks = (Array.isArray(needsYou) ? needsYou : []).filter(w => Number.isFinite(w?.since));
+// `needsYou`, as before. A prompt just answered here, the answer on its way, has no card.
+export function alertCards({ alerts, acked, needsYou, approvalWaits = null, now, leadName = null }) {
+  const hooks = (Array.isArray(needsYou) ? needsYou : []).filter(w => Number.isFinite(w?.since) && !isSent(w));
   const fresh = Array.isArray(approvalWaits);
   const seen = new Map();
-  const oks = (fresh ? approvalWaits : []).filter(w => w && Number.isFinite(w.since)).sort((a, b) => a.since - b.since).map(w => {
+  const oks = (fresh ? approvalWaits : []).filter(w => w && Number.isFinite(w.since) && !isSent(w)).sort((a, b) => a.since - b.since).map(w => {
     const card = okCard(w, now);
     // Two prompts with one time and the same words: a second key, so the list stays a list.
     const n = seen.get(card.key) ?? 0;
     seen.set(card.key, n + 1);
     return n === 0 ? card : { ...card, key: `${card.key}#${n}` };
   });
-  const waits = [...oks, ...(fresh ? hooks.filter(w => w.kind !== 'permission') : hooks).map(w => waitCard(w, now))];
+  const waits = [...oks, ...(fresh ? hooks.filter(w => w.kind !== 'permission') : hooks).map(w => waitCard(w, now, leadName))];
   const raised = (Array.isArray(alerts) ? alerts : []).filter(a => typeof a?.key === 'string' && a.kind !== 'needs-you').map(a => alertCard(a));
   return { cards: [...waits, ...raised], acked: Array.isArray(acked) ? acked.length : 0 };
 }
@@ -329,7 +329,7 @@ export function waitingCards({ items, today, roster, toPushEnv, alerts = [], ack
   due.sort((a, b) => a.sort.diff - b.sort.diff || a.sort.time.localeCompare(b.sort.time) || a.sort.rank - b.sort.rank || a.sort.order - b.sort.order);
   decide.sort((a, b) => a.sort.rank - b.sort.rank || a.sort.lane - b.sort.lane || a.sort.order - b.sort.order);
   const push = pushView(toPushEnv, roster);
-  const a = alertCards({ alerts, acked, needsYou, approvalWaits, now });
+  const a = alertCards({ alerts, acked, needsYou, approvalWaits, now, leadName: roster?.agents?.[0]?.name ?? null });
   const drafts = postsView(posts, { today, roster });
   return { posts: drafts.cards, postsNotes: drafts.notes, postsUnsure: drafts.unsure, due, decide, push: push.cards, pushKnown: push.known, pushNotes: push.notes, alerts: a.cards, ackedCount: a.acked, heals: healCards(loops, now), openCard: openCard === 1 ? 1 : 0, stillOpen: stillOpen === true };
 }

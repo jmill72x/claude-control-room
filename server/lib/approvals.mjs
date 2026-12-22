@@ -263,8 +263,8 @@ export const MOMENT_REASONS = Object.freeze({
   test: 'the channel runs in test mode',
   block: 'auto mode blocked something in the last 15 minutes',
   flood: 'too many requests at once',
-  conflict: 'two different exact copies of this command were reported (answer at the terminal or in Discord)',
-  evicted: 'so many exact-command reports came in two minutes that some were dropped unread (answer at the terminal or in Discord)'
+  conflict: 'two different exact copies of this command were reported (answer in the terminal at the Mac mini)',
+  evicted: 'so many exact-command reports came in two minutes that some were dropped unread (answer in the terminal at the Mac mini)'
 });
 
 // One relayed field, hidden characters made visible, kept whole up to `max` code
@@ -591,11 +591,11 @@ const ENV_ENDINGS = new Set(['env', 'vars', 'production', 'prod', 'local', 'deve
 // null, with `exactProblem` saying why) and `bashCommands` config's listed commands;
 // `isExecutable(path)` says whether an absolute path is a file that can be run, and
 // `isLink(path)` whether its last part is a symbolic link.
-export const INGEST_OFF = 'the ingest socket is off, so a block by auto mode would go unseen (answer at the terminal or in Discord)';
-export const NO_EXACT = 'no exact copy of this command came from the hook (answer at the terminal or in Discord)';
+export const INGEST_OFF = 'the ingest socket is off, so a block by auto mode would go unseen (answer in the terminal at the Mac mini)';
+export const NO_EXACT = 'no exact copy of this command came from the hook (answer in the terminal at the Mac mini)';
 // The same for a card put back after a restart of this server (board 88c1d4ec, Ultron's L6):
 // the hook's copy came, but it was kept in memory only, so the restart lost it.
-export const EXACT_LOST = 'the exact copy of this command from the hook was lost when the JarvisOS server restarted (answer at the terminal or in Discord)';
+export const EXACT_LOST = 'the exact copy of this command from the hook was lost when the JarvisOS server restarted (answer in the terminal at the Mac mini)';
 export function denyOnlyReasons(req, {
   home = homedir(), realpath = safeRealpath, patterns = [], writeFolders = [], writeProtected = [], bash = 'deny', exact = null, exactProblem = null,
   bashCommands = [], repoRoot = OWN_REPO, isExecutable = fileCanRun, isLink = pathIsLink,
@@ -695,7 +695,7 @@ export function denyOnlyReasons(req, {
     // What the rules below read: the preview's command, or in "exact" mode the exact
     // text, which must be the hook's report of this very command.
     let text = cmd;
-    if (bash !== 'exact') add('Bash is answered at the terminal or in Discord (the spacing of a relayed command may differ from what runs)');
+    if (bash !== 'exact') add('Bash is answered in the terminal at the Mac mini (the spacing of a relayed command may differ from what runs)');
     else {
       if (typeof exact !== 'string') { add(typeof exactProblem === 'string' && exactProblem ? exactProblem : NO_EXACT); return reasons; }
       if (!exactTextOk(exact)) { add('the exact command has characters outside plain ASCII, line breaks and tabs'); return reasons; }

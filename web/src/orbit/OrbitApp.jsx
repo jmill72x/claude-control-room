@@ -24,7 +24,8 @@ import { useMorningWords } from './useMorningWords.js';
 import { useSpeaking } from './useSpeaker.js';
 import { morningView, noBriefView, keepWhileReading, fullLink } from '../lib/orbit/morning.js';
 import { useHeadsUp } from './useHeadsUp.js';
-import { useUnseen } from './useUnseen.js';
+import { useUnseen, useVisible } from './useUnseen.js';
+import { okWaits, isSent, SENT_POLL_MS } from '../lib/orbit/live.js';
 import { useHomeCard } from './useHomeCard.js';
 import { useReviewQueue } from './useReviewQueue.js';
 import { useAnswers } from './useAnswers.js';
@@ -154,6 +155,19 @@ export function OrbitApp() {
   // The chat's open approval card, answered in Needs you: read while the Overview shows,
   // never through the chat's stream (lib/orbit/home-card.js).
   const home = useHomeCard({ active: isOverview, waits: payload?.approvalWaits ?? null, onAnswered: refresh });
+  // The dashboard is read each 30 s, on any tab. A card answered on the Chat tab, or on another
+  // device while this one was asleep, was still said to wait until the next read (board
+  // 383b8656): so it is read again as the Overview comes into view, and every few seconds while
+  // an answer is on its way.
+  const overviewShown = useVisible() && isOverview;
+  const readBefore = receivedAt !== null;
+  useEffect(() => { if (overviewShown && readBefore) refresh(); }, [overviewShown]); // not on readBefore: the first read is the hook's own
+  const onItsWay = overviewShown && okWaits(payload).some(isSent);
+  useEffect(() => {
+    if (!onItsWay) return undefined;
+    const id = setTimeout(refresh, SENT_POLL_MS);
+    return () => clearTimeout(id);
+  }, [onItsWay, receivedAt, refresh]);
   // The post drafts that wait on the review page, for Needs you: read while the Overview shows.
   const posts = useReviewQueue({ active: isOverview });
   // Answers typed on the Needs you cards (useAnswers.js): read while the Overview shows; the

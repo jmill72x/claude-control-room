@@ -323,7 +323,7 @@ test('exact mode, tier 2: a command listed in config is allowed character for ch
   assert.ok(has(r('npm test', 'npm run', ['npm test']), /does not match the preview/), 'an exact text for some other preview is refused');
   assert.ok(has(r(`caf${cp(0xe9)}`, `caf${cp(0xe9)}`, [`caf${cp(0xe9)}`]), /outside plain ASCII/));
   assert.deepEqual(r(null, 'npm test', ['npm test']), [NO_EXACT], 'the preview alone never matches the list');
-  assert.ok(has(denyOnlyReasons({ tool: 'Bash', inputPreview: '{"command":"npm test"}' }, { home: HOME, realpath: noReal, exact: 'npm test', bashCommands: ['npm test'] }), /Bash is answered at the terminal/), 'the default mode ignores both');
+  assert.ok(has(denyOnlyReasons({ tool: 'Bash', inputPreview: '{"command":"npm test"}' }, { home: HOME, realpath: noReal, exact: 'npm test', bashCommands: ['npm test'] }), /Bash is answered in the terminal at the Mac mini/), 'the default mode ignores both');
 });
 
 test('a forged report can only tie: two different texts for one preview are Deny-only and alerted, before or after the card opens', () => {

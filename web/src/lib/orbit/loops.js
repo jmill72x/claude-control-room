@@ -34,8 +34,11 @@ const SAID_BY_TAP = new Set(['healed', 'acked', 'declined']);
 
 // An open loop's second line: loop 1's next reading, loop 2's wait for a tap and its
 // check of the run a tap started, or loop 3's restart and the new server's check of it.
+// A tap is known here only when it is made on the loop's own card: a restart the owner allowed on
+// an approval card, or one made in a terminal, shows only once it is done (board 383b8656). So
+// the line says where the loop's card is, never that he is waited on.
 function openWhen(o, now) {
-  if (o.waiting === true) return 'waiting on you (Needs you)';
+  if (o.waiting === true) return 'its card is in Needs you';
   if (o.restarting === true) return 'restarting now';
   if (o.restarted === true && Number.isFinite(o.checkBy)) return `restarted, checked by ${when(o.checkBy, now)}`;
   if (Number.isFinite(o.checkBy)) return `run started, checked by ${when(o.checkBy, now)}`;

@@ -36,10 +36,10 @@ test('the 11-30 night: the row is marked while the run is live, then the empty t
   // 05:55: the run left the list at 23:21, the card still waits (the server's row id
   // names no row now). The tab names it, not "No agents running.".
   const dawn = new Date(2026, 11, 1, 5, 55, 57).getTime();
-  assert.deepEqual(nowTab(payload([], [card()]), dawn), { rows: [], note: 'Inventrun is waiting on your OK (Bash) 6 h 49 min. Answer it on the Chat tab.', under: null });
+  assert.deepEqual(nowTab(payload([], [card()]), dawn), { rows: [], note: 'Inventrun is waiting on your OK (Bash) 6 h 49 min. Answer it in Needs you.', under: null });
   // The page's card had timed out (12 h 3 min): the chat can't take it.
   const later = T0 + 13 * HOUR;
-  assert.deepEqual(nowTab(payload([], [card({ chat: false })]), later).note, 'Inventrun is waiting on your OK (Bash) 13 h 00 min. Answer it in Discord or the terminal.');
+  assert.deepEqual(nowTab(payload([], [card({ chat: false })]), later).note, 'Inventrun is waiting on your OK (Bash) 13 h 00 min. Answer it in the terminal at the Mac mini.');
   // Before: the same night from a server with no approvalWaits (the hooks' wait had closed).
   assert.deepEqual(nowTab(payload([], null), dawn).note, 'No agents running.');
 });
@@ -71,19 +71,19 @@ test('the line under the list: the cards no row shows (the lead\'s own, a run th
   const now = T0 + 20 * MIN;
   const lead = card({ run: null, row: null, since: T0 + 5 * MIN });
   const left = card({ run: 'Otherrun', row: ROW2, since: T0 + 8 * MIN, chat: false });
-  assert.deepEqual(nowTab(payload([run()], [card(), lead]), now), { rows: [['Inventrun', 'waiting on your OK 20 min', true]], note: null, under: 'Inventlead is waiting on your OK (Bash) 15 min. Answer it on the Chat tab.' });
-  assert.deepEqual(nowTab(payload([run()], [left, lead, card()]), now).under, 'Inventlead is waiting on your OK (Bash) 15 min. Answer it on the Chat tab. 1 more card waits too.');
+  assert.deepEqual(nowTab(payload([run()], [card(), lead]), now), { rows: [['Inventrun', 'waiting on your OK 20 min', true]], note: null, under: 'Inventlead is waiting on your OK (Bash) 15 min. Answer it in Needs you.' });
+  assert.deepEqual(nowTab(payload([run()], [left, lead, card()]), now).under, 'Inventlead is waiting on your OK (Bash) 15 min. Answer it in Needs you. 1 more card waits too.');
   assert.deepEqual(nowTab(payload([run()], [card()]), now).under, null);
   // Rows with nothing waiting: nothing under them.
   assert.deepEqual(nowTab(payload([run()], []), now), { rows: [['Inventrun', 'quiet 20 min', false]], note: null, under: null });
   // Only a row that shows the card leaves it out of the line: rows drawn without the waits don't.
   const bare = liveRows({ live: { runs: [run()] }, roster, now });
-  assert.equal(approvalNote([card()], now, bare), 'Inventrun is waiting on your OK (Bash) 20 min. Answer it on the Chat tab.');
+  assert.equal(approvalNote([card()], now, bare), 'Inventrun is waiting on your OK (Bash) 20 min. Answer it in Needs you.');
   // Oldest first, whatever order it is given in.
-  assert.equal(approvalNote([lead, card()], now), 'Inventrun is waiting on your OK (Bash) 20 min. Answer it on the Chat tab. 1 more card waits too.');
+  assert.equal(approvalNote([lead, card()], now), 'Inventrun is waiting on your OK (Bash) 20 min. Answer it in Needs you. 1 more card waits too.');
   // Two cards left on an empty tab.
-  assert.equal(nowTab(payload([], [left, card()]), now).note, 'Inventrun is waiting on your OK (Bash) 20 min. Answer it on the Chat tab. 1 more card waits too.');
-  assert.equal(nowTab(payload([], [left, card(), lead]), now).note, 'Inventrun is waiting on your OK (Bash) 20 min. Answer it on the Chat tab. 2 more cards wait too.');
+  assert.equal(nowTab(payload([], [left, card()]), now).note, 'Inventrun is waiting on your OK (Bash) 20 min. Answer it in Needs you. 1 more card waits too.');
+  assert.equal(nowTab(payload([], [left, card(), lead]), now).note, 'Inventrun is waiting on your OK (Bash) 20 min. Answer it in Needs you. 2 more cards wait too.');
 });
 
 test('okWaits: only plain words reach the page, and the server\'s list wins over needsYou', () => {
@@ -109,7 +109,7 @@ test('okWaits: only plain words reach the page, and the server\'s list wins over
 test('Live.jsx: the cards line stands in for "No agents running." and sits under a list; the marked chip has its own class', () => {
   const jsx = readFileSync(fileURLToPath(new URL('../src/orbit/Live.jsx', import.meta.url)), 'utf8');
   assert.ok(jsx.includes('const waits = okWaits(payload);'));
-  assert.ok(jsx.includes('liveRows({ live, roster, now, waits })'));
+  assert.ok(jsx.includes('liveRows({ live, roster, now, waits, answered })'));
   assert.ok(jsx.includes("else if (rows.length === 0) note = cards ?? 'No agents running.';"));
   assert.ok(jsx.includes('{!note && cards && <Note>{cards}</Note>}'));
   const css = readFileSync(fileURLToPath(new URL('../src/orbit/orbit.css', import.meta.url)), 'utf8');

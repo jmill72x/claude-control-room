@@ -737,17 +737,17 @@ test('socket: the same channel process meets the restarted server, with the toke
 
 test('the reminder names the chat only while a card there is open for the wait', async () => {
   const wait = { key: 'needs-you:aaaa', who: 'Inventlead', run: null, tool: 'Bash', since: T0, own: true };
-  assert.equal(REMINDER_TAIL_NO_CARD, 'Answer it in Discord or the terminal.');
+  assert.equal(REMINDER_TAIL_NO_CARD, 'Answer it in the terminal at the Mac mini.');
   const without = reminderBody([wait], T0 + 10 * MIN);
   assert.equal(without, `Inventlead has waited 10 min on an approval card. ${REMINDER_TAIL_NO_CARD}`, 'with no word of a card, no chat');
   assert.equal(isReminderPush(without), true);
   assert.equal(reminderBody([wait], T0 + 10 * MIN, { card: 'yes' }), without, 'only a plain true names the chat');
   assert.equal(isReminderPush(reminderBody([wait], T0 + 10 * MIN, { card: true })), true);
   assert.ok(reminderBody([wait], T0 + 10 * MIN, { card: true }).endsWith(REMINDER_TAIL));
-  assert.equal(REMINDER_TAIL, 'Answer it in JarvisOS chat, Discord or the terminal.');
+  assert.equal(REMINDER_TAIL, 'Answer it in Needs you in JarvisOS.');
   assert.equal(isReminderPush(`Inventlead has waited 10 min on an approval card. ${REMINDER_TAIL}`), true);
-  assert.equal(isReminderPush(`Inventlead has waited 10 min on an approval card. Answer it in Jarvis OS chat, Discord or the terminal.`), false, 'the old two-word name is not the shape any more (board a2c3dba9)');
-  assert.equal(isReminderPush(`Inventlead has waited 10 min on an approval card. Answer it in JarvisOS chat or the terminal.`), false);
+  assert.equal(isReminderPush(`Inventlead has waited 10 min on an approval card. Answer it in Needs you in Jarvis OS.`), false, 'the old two-word name is not the shape any more (board a2c3dba9)');
+  for (const old of ['Answer it in JarvisOS chat, Discord or the terminal.', 'Answer it in Discord or the terminal.', 'Answer it in JarvisOS chat or the terminal.']) assert.equal(isReminderPush(`Inventlead has waited 10 min on an approval card. ${old}`), false, old);
   assert.equal(isReminderPush(`Inventlead has waited 10 min on an approval card. Answer it in the terminal.`), false);
   for (const [name, hasCard, tail] of [
     ['a card', () => true, REMINDER_TAIL],

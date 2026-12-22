@@ -38,7 +38,7 @@ const T0 = new Date(2026, 11, 22, 2, 44).getTime(); // local, in quiet hours
 const CHANNEL = { pid: 4101, startedAt: T0 - HOUR };
 const SECRET = 'rm -rf /srv/inventproject';
 
-const textOf = which => `Waiting run: Inventrun's approval card rfotz (Bash) has gone unanswered for 10 min, since 02:44, as of 02:54. ${which} An answer on the page since then isn't in this line, and one in Discord or the terminal shows only once the call ends, so the call may be running by now. This line is a status, not an answer to the card.`;
+const textOf = which => `Waiting run: Inventrun's approval card rfotz (Bash) has gone unanswered for 10 min, since 02:44, as of 02:54. ${which} An answer on the page since then isn't in this line, and one given anywhere else shows only once the call ends, so the call may be running by now. This line is a status, not an answer to the card.`;
 const TEXT = textOf(`The transcripts show one run it can be, row ${ROW}.`);
 
 // ---- the server's parts, as server.mjs joins them ----
@@ -474,7 +474,7 @@ test('server.mjs offers the merged waits each minute, before the reminders and w
   assert.match(src, /answeredElsewhere\?\.searchAgain\(now\);\s*const waits = approvalWaitsNow\(now\);/);
   assert.match(src, /const waits = approvalWaitsNow\(now\);\s*events\.cards\(stuckCards\(waits, now, stuckParts\)\)\.catch\([^\n]*\);\s*try \{ await approvalReminders\.step\(waits, now\); \}/);
   assert.equal(src.match(/events\.cards\(/g).length, 1);
-  assert.match(src, /const stuckParts = \{\s*refsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? null,\s*pastOf: r => threadPast\(threadsNow, r, endedNow\.get\(r\.sessionId\)\) === true,\s*rowOf: r => runIdsNow\.get\(r\.sessionId\)\?\.get\(r\.agent\) \?\? null\s*\};/);
+  assert.match(src, /const stuckParts = \{\s*refsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? answeredHere\?\.refsOf\(id\) \?\? null,\s*pastOf: r => threadPast\(threadsNow, r, endedNow\.get\(r\.sessionId\)\) === true,\s*rowOf: r => runIdsNow\.get\(r\.sessionId\)\?\.get\(r\.agent\) \?\? null\s*\};/);
   assert.match(src, /\n {2}runIdsNow = runIds\(transcripts, now\);\n {2}endedNow = ended;\n/);
 });
 

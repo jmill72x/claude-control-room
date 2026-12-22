@@ -118,7 +118,7 @@ test('a re-sent prompt keeps the wait\'s start and its held mark; the hint is ta
   assert.equal(list[0].hint, 'Bash');
   list = [{ ...list[0], heldAt: NOW + 40 * MIN }];
   list = recordNeedsYou(list, { ...post('Notification'), hint: 'Edit' }, NOW + 41 * MIN);
-  assert.deepEqual(list, [{ sessionId: SID, kind: 'permission', since: NOW, heldAt: NOW + 40 * MIN, hint: 'Bash' }]);
+  assert.deepEqual(list, [{ sessionId: SID, kind: 'permission', since: NOW, heldAt: NOW + 40 * MIN, hint: 'Bash', opens: [{ at: NOW, hint: 'Bash' }, { at: NOW + 41 * MIN, hint: 'Edit' }] }], 'each Notification is kept by its own time (board 383b8656)');
   const store = createNeedsYouStore({ hintFor: (sid, now) => (sid === SID && now === NOW ? 'Bash' : null), whoFor: () => 'Inventlead', detailFor: (w, asks) => describeWait(w, asks) });
   store.record(post('Notification'), NOW);
   assert.deepEqual(store.view(NOW), [{ who: 'Inventlead', kind: 'permission', since: NOW, key: waitKey(SID), tool: 'Bash', run: null }]);

@@ -7,7 +7,7 @@
 // lib/agent-stop.mjs). The logic is in src/lib/orbit/live.js and stop.js.
 import { Fragment, useEffect, useState } from 'react';
 import { envelopeOf } from '../lib/format.js';
-import { liveRows, approvalNote, okWaits } from '../lib/orbit/live.js';
+import { liveRows, approvalNote, okWaits, okAnswers } from '../lib/orbit/live.js';
 import { stopQuestion, faceIdError, setupWords, pendingWords, askedWords } from '../lib/orbit/stop.js';
 import { askedNote } from '../lib/orbit/machine-ask.js';
 import { unavailable, PARTIAL } from '../lib/orbit/page.js';
@@ -26,8 +26,10 @@ export function LiveList({ payload, now, roster }) {
   // The approval cards waiting (board c096fc21): a run's row is marked; the rest are named
   // in a line, in place of "No agents running." or under the list.
   const waits = okWaits(payload);
-  const rows = live ? liveRows({ live, roster, now, waits }) : [];
-  const cards = live ? approvalNote(waits, now, rows) : null;
+  // And the ones answered here whose call goes on (board 383b8656).
+  const answered = okAnswers(payload);
+  const rows = live ? liveRows({ live, roster, now, waits, answered }) : [];
+  const cards = live ? approvalNote(waits, now, rows, answered) : null;
   const anyStoppable = rows.some(r => r.stoppable);
   // Whether this device may stop (an approver) and has Face ID set up: asked once,
   // and only when a row could show a Stop.

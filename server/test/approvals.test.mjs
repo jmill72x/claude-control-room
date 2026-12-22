@@ -115,7 +115,7 @@ const cp = n => String.fromCodePoint(n);
 
 test('Bash is Deny-only on the page by default: the spacing of a relayed command may differ from what runs (finding 1)', () => {
   for (const cmd of ['ls', 'pwd', 'git status', `cat ${APP}/notes.txt`, 'cat notes.txt rm -rf ~/Projects']) {
-    assert.ok(has(bash(cmd), /Bash is answered at the terminal or in Discord/), cmd);
+    assert.ok(has(bash(cmd), /Bash is answered in the terminal at the Mac mini/), cmd);
   }
   assert.equal(readApprovalsConfig({}).bash, 'deny', 'the default');
   assert.equal(readApprovalsConfig({ chat: { approvalsBash: 'exact' } }).bash, 'exact');
@@ -803,7 +803,7 @@ test('Allow needs mode on, an approver device, the right Origin, the shown hash 
     await env.open('fghij', { command: 'sudo ls' });
     const risky = await env.tap('fghij', env.phone, 'allow');
     assert.equal(risky.status, 403);
-    assert.match(risky.json.error, /terminal or in Discord/);
+    assert.match(risky.json.error, /in the terminal at the Mac mini/);
     clock(env, MIN);
     const ok = await env.tap('abcde', env.phone, 'allow');
     assert.equal(ok.status, 200, ok.text);
@@ -1818,7 +1818,7 @@ test('with the ingest socket off and no TCP route for needs-you, every request i
   const plain = createApprovals({ mode: 'on', home: HOME, realpath: noReal });
   plain.noteChannelRelay('allow');
   assert.equal(plain.view(p).canAllow, true);
-  assert.match(INGEST_OFF, /answer at the terminal or in Discord/);
+  assert.match(INGEST_OFF, /answer in the terminal at the Mac mini/);
 });
 
 // ---- parity with the relay, and cards answered elsewhere, through the routes ----

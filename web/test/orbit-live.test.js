@@ -23,7 +23,7 @@ test('a roster agent shows its name, brief line, time running, model, tokens and
   const [row] = liveRows({ live: { runs: [run()] }, roster, now: NOW });
   assert.deepEqual({ ...row, agent: row.agent.key }, {
     key: 'abc', id: 'abc', stoppable: false, agent: 'forge', name: 'Forge', kind: null, task: 'Build the widget', running: '12 min',
-    model: 'Opus', tokens: '58K tokens', session: 'in Atlas', quiet: null, ok: false
+    model: 'Opus', tokens: '58K tokens', session: 'in Atlas', quiet: null, ok: false, answered: false
   });
 });
 

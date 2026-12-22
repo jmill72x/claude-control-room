@@ -178,13 +178,13 @@ test('onChange: called when what the file would hold changes, never for the same
   store.record(post('Notification', { at: NOW }), NOW);
   assert.equal(n, 1);
   store.record(post('Notification', { at: NOW + 1e3 }), NOW + 1e3);
-  assert.equal(n, 1, 'the same wait again');
+  assert.equal(n, 2, 'the same wait, a second prompt in it (board 383b8656)');
   store.confirm(threads(NOW - 2e3), NOW + MIN);
-  assert.equal(n, 1, 'held: the file holds no held mark');
+  assert.equal(n, 2, 'held: the file holds no held mark');
   store.endThreads(new Map(), NOW + MIN);
-  assert.equal(n, 1);
+  assert.equal(n, 2);
   store.record(post('Stop', { at: NOW + 2 * MIN }), NOW + 2 * MIN);
-  assert.equal(n, 2, 'over');
+  assert.equal(n, 3, 'over');
   const loud = createNeedsYouStore({ onChange: () => { throw new Error('boom'); } });
   assert.equal(loud.record(post('Notification', { at: NOW }), NOW).open, 1);
   const quiet = createNeedsYouStore({ onChange: 'not a function' });

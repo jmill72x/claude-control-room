@@ -47,6 +47,9 @@ export const EDIT_WINDOW_MS = DAY;
 export const PERMISSION_TTL_MS = 10 * 60e3;
 export const PERMISSION_HOLD_MAX_MS = 12 * HOUR;
 export const PERMISSION_HOLD_MARGIN_MS = 60e3;
+// The channel's VERDICT_MAX_AGE_MS: an answer older than this when it reaches the channel is
+// dropped there (requestStates, below).
+export const VERDICT_FRESH_MS = 120e3;
 export function permissionWindow(holdMs) {
   if (!Number.isSafeInteger(holdMs) || holdMs <= 0) return PERMISSION_TTL_MS;
   return Math.max(0, Math.min(holdMs - PERMISSION_HOLD_MARGIN_MS, PERMISSION_HOLD_MAX_MS));
@@ -161,6 +164,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   const byId = new Map();
   const byClientId = new Map();
   const permissions = new Map(); // uid -> request (see "permissions" below)
+  const fates = new Map();       // a verdict's message id -> { taken, relayedAt } (requestStates)
+  const seenBefore = new Set();  // the ids the channel's process relayed to the server before this one
   const listeners = new Set();
   let seq = 0;
   let epoch = null;
@@ -204,6 +209,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
           m.editedAt = rec.editedAt;
         } else if (rec.op === 'state' && byId.has(rec.id)) {
           byId.get(rec.id).state = rec.state;
+        } else if (rec.op === 'verdict' && byId.get(rec.id)?.kind === 'verdict' && Number.isFinite(rec.relayedAt)) {
+          fates.set(rec.id, { taken: rec.taken === true, relayedAt: rec.relayedAt });
         } else if (rec.op === 'told' && byId.get(rec.id)?.kind === 'event' && Number.isSafeInteger(rec.at) && isMessageId(rec.as)) {
           byId.get(rec.id).told = { at: rec.at, as: rec.as, n: Number.isSafeInteger(rec.n) && rec.n > 0 ? rec.n : 1 };
         }
@@ -343,11 +350,91 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   function ack(n) {
     return serial(async () => {
       if (!Number.isInteger(n) || n < deliveredSeq || n > seq) return deliveredSeq;
+      const from = deliveredSeq;
       deliveredSeq = n;
+      await noteVerdictsTaken(from, n);
       await writeJson(cursorPath, { epoch, deliveredSeq });
       for (const m of messages) if (m.seq <= n && m.from === 'jeff' && m.state === 'queued') await applyState(m, 'delivered');
       return deliveredSeq;
     });
+  }
+
+  // ---- what became of each answer (board 383b8656) ----
+  //
+  // For the parts that say or count what still waits (lib/answered-here.mjs); nothing here
+  // decides who may answer, or changes what goes to the channel. A tap here ends the card at
+  // once, but the prompt in Claude Code ends only when the channel hands the answer on. It
+  // does so for a request it relayed itself and holds, at most VERDICT_FRESH_MS after the
+  // tap, while its relay's mode lets that answer through; any other answer it
+  // drops, and acks all the same. So an answer is `taken` when its ack came within that time
+  // from the process that relayed the request, with the mode it last reported (its hello, each
+  // heartbeat) one that delivers it (Ultron's L1: an Allow while deny only is dropped). A mode not
+  // known is a no. It is `sent` while that can still happen, and
+  // `unsure` after that: the prompt may still wait. Which it was is a `verdict` line in the log
+  // (a server from before it skips the line), so a restart, which the allowed call may itself
+  // make, knows it too. An answer acked with no such line is from an older server: `unsure`,
+  // and not `missed`.
+  const isVerdict = m => m.kind === 'verdict' && m.from === 'jeff' && typeof m.meta?.requestId === 'string' && Number.isFinite(m.meta.answeredAt) && (m.meta.behavior === 'allow' || m.meta.behavior === 'deny');
+  // Whether the channel's process now is the one that relayed this request.
+  const relayedHere = id => seenIds.has(`${permSession}:${id}`) || seenBefore.has(id);
+  let relayMode = () => null; // the mode as lib/approvals.mjs has it (setRelayMode, server.mjs)
+  function relayDelivers(behavior) {
+    let mode = null;
+    try { mode = relayMode(); } catch { mode = null; }
+    return mode === 'allow' || (mode === 'deny' && behavior === 'deny');
+  }
+  async function noteVerdictsTaken(from, to) {
+    const at = now();
+    const fresh = [];
+    for (let i = messages.length - 1; i >= 0 && messages[i].seq > from; i--) {
+      const m = messages[i];
+      if (m.seq > to || !isVerdict(m) || fates.has(m.id)) continue;
+      const p = [...permissions.values()].find(q => q.messageId === m.replyTo);
+      const relayedAt = p?.relayedAt ?? byId.get(m.replyTo)?.at ?? m.meta.answeredAt;
+      const fate = { taken: at - m.meta.answeredAt <= VERDICT_FRESH_MS && relayedHere(m.meta.requestId) && relayDelivers(m.meta.behavior), relayedAt };
+      fates.set(m.id, fate);
+      fresh.push({ m, fate });
+    }
+    if (fresh.length === 0) return;
+    emit({ type: 'verdict-taken' });
+    for (const { m, fate } of fresh) {
+      try { await appendLine(join(dir, monthFile(m.at)), JSON.stringify({ op: 'verdict', id: m.id, at, ...fate })); } catch (err) { log(`chat: whether an answer was taken could not be written (${err?.code ?? err?.name ?? 'error'})`); }
+    }
+  }
+  // The requests of the last PERMISSION_HOLD_MAX_MS as [{ requestId, tool, relayedAt, state }]:
+  // `taken`, `sent` or `unsure` for one answered here (with `answeredAt`, `how`, allow or deny,
+  // `missed`, true once it is known that the channel did not take it in time, and `here`, whether
+  // the channel's process now is the one that relayed it), `open` for one that waits (timed out
+  // here or held back after a restart too), `stray` for one only the terminal can answer (late,
+  // repeated, crowded out, its channel gone), `over` for one closed because its thread moved on
+  // (no prompt waits on it; it only says that a command report had its card). The answered ones come from the chat log, so a restart keeps them.
+  function requestStates() {
+    prunePermissions();
+    const at = now();
+    const byMessage = new Map([...permissions.values()].filter(p => p.messageId !== null).map(p => [p.messageId, p]));
+    const out = [], logged = new Set();
+    for (let i = messages.length - 1; i >= 0 && at - messages[i].at <= PERMISSION_HOLD_MAX_MS; i--) {
+      const m = messages[i];
+      if (!isVerdict(m) || !byId.has(m.replyTo)) continue;
+      logged.add(m.replyTo);
+      const fate = fates.get(m.id) ?? null;
+      const state = fate?.taken === true ? 'taken' : fate === null && m.seq > deliveredSeq && at - m.meta.answeredAt <= VERDICT_FRESH_MS ? 'sent' : 'unsure';
+      const missed = state === 'unsure' && (fate !== null || m.seq > deliveredSeq);
+      out.push({ requestId: m.meta.requestId, tool: m.meta.tool ?? null, missed, here: relayedHere(m.meta.requestId), relayedAt: fate?.relayedAt ?? byMessage.get(m.replyTo)?.relayedAt ?? byId.get(m.replyTo).at, state, answeredAt: m.meta.answeredAt, how: m.meta.behavior });
+    }
+    for (const p of permissions.values()) {
+      const base = { requestId: p.requestId, tool: p.tool, relayedAt: p.relayedAt };
+      if (p.state === 'open' || (p.state === 'expired' && p.timedOut === true)) out.push({ ...base, state: 'open' });
+      else if (p.state === 'late' || p.state === 'repeat' || p.state === 'expired') out.push({ ...base, state: 'stray' });
+      else if (p.state === 'elsewhere') out.push({ ...base, state: 'over' });
+      // Answered, and its line not in the log yet (or never written).
+      else if ((p.state === 'allowed' || p.state === 'denied') && !logged.has(p.messageId) && at - p.answeredAt <= PERMISSION_HOLD_MAX_MS) {
+        const sent = at - p.answeredAt <= VERDICT_FRESH_MS;
+        out.push({ ...base, state: sent ? 'sent' : 'unsure', missed: !sent, here: relayedHere(p.requestId), answeredAt: p.answeredAt, how: p.state === 'allowed' ? 'allow' : 'deny' });
+      }
+    }
+    for (const r of restoring.values()) out.push({ requestId: r.requestId, tool: r.tool, relayedAt: r.relayedAt, state: 'open' });
+    return out;
   }
 
   // ---- permissions ----
@@ -396,6 +483,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // process, the end of its window or the lead's SessionEnd.
   let channelId = null;         // { pid, startedAt } of the process whose session this is
   let pendingSnapshot = null;   // the last process's file, until the first hello
+  let relayedBefore = null;     // the same, kept also when it brings back no card (seenBefore)
   const restoring = new Map();  // requestId -> a request held back until a pass judges it
   let permSaveArmed = false;    // nothing is written before the first hello
   let permSaveQueued = false;
@@ -449,6 +537,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     let info;
     try { info = await stat(permsPath); } catch { return null; }
     const snap = await checkPermissionFile(info);
+    relayedBefore = snap;
     // (A folder or other non-file in its place can't be unlinked, and holds no card.)
     if (snap === null || snap.cards.length === 0) {
       await unlink(permsPath).catch(() => {});
@@ -545,8 +634,10 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     permSession++;
     permSessionAt = now();
     seenIds.clear();
+    seenBefore.clear();
     channelId = null;
     pendingSnapshot = null;
+    relayedBefore = null;
     restoring.clear();
     permSaveArmed = true;
     for (const p of permissions.values()) if (p.state === 'open') endPermission(p, 'channel');
@@ -568,12 +659,15 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // nothing comes back, and nothing of this session is kept for the next start either.
   function channelHello({ pid = null, startedAt = null, unproven = null } = {}) {
     const snap = pendingSnapshot;
+    const before = relayedBefore;
     newPermissionSession();
     const said = Number.isSafeInteger(pid) && pid > 1 && Number.isSafeInteger(startedAt) && startedAt > 0;
     const doubt = said && typeof unproven === 'string' && unproven !== '' ? unproven.slice(0, 120) : null;
     const id = said && doubt === null ? { pid, startedAt } : null;
     channelId = id;
     const out = { session: permSession, restored: 0, dropped: 0, why: null };
+    // (For requestStates alone: an answer the last server took and this one hands on.)
+    if (before && id !== null && before.channel.pid === id.pid && before.channel.startedAt === id.startedAt) for (const s of before.seen) seenBefore.add(s);
     if (snap && snap.cards.length > 0) {
       const same = id !== null && snap.channel.pid === id.pid && snap.channel.startedAt === id.startedAt;
       if (!same) {
@@ -969,6 +1063,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       }
       return first === null ? null : { first, last };
     },
+    requestStates,
+    setRelayMode(fn) { relayMode = fn; },
     openPermission, answerPermission, openPermissions, redrawPermission, publicPermission, newPermissionSession, closePermissionsElsewhere, closablePermissions, cardPermissions,
     setPermissionHold, noteChannelAlive, channelHello, restoringPermissions, settleRestored,
     // The last write of permissions.json done (tests, and a clean stop).

@@ -382,7 +382,8 @@ export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   const waits = (Array.isArray(approvals) ? approvals : []).filter(w => isObject(w) && finite(w.since) && typeof w.who === 'string');
   const own = waits.find(w => w.own === true);
   if (own) return { state: 'approval-wait', wait: own, now };
-  const sub = waits[0] ?? null;
+  // (One just answered in JarvisOS, the answer on its way, is not said to wait.)
+  const sub = waits.find(w => w.answer?.state !== 'sent') ?? null;
 
   // The panel as the gate reads it (lib/usage-gate.mjs, readGate), the same reading the
   // usage-gate alert says when it holds here (lib/alerts.mjs).

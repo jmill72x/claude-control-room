@@ -121,7 +121,7 @@ test('the mod\'s unreachable lines say JarvisOS', async () => {
 
 test('the passkey\'s shown name and the approval reminder say JarvisOS', async () => {
   const { REMINDER_TAIL, reminderBody, isReminderPush } = await import('../lib/approval-wait.mjs');
-  assert.equal(REMINDER_TAIL, 'Answer it in JarvisOS chat, Discord or the terminal.');
+  assert.equal(REMINDER_TAIL, 'Answer it in Needs you in JarvisOS.');
   const body = reminderBody([{ who: 'Jarvis', since: 0 }], 10 * 60_000, { card: true });
   assert.equal(body, `Jarvis has waited 10 min on an approval card. ${REMINDER_TAIL}`);
   assert.ok(isReminderPush(body));

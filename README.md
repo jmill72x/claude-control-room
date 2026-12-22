@@ -446,7 +446,7 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   for every alert raised now (a failed job or a down service gets an **Acknowledge**
   button that opens the same form as the strip; a limit, a projection, credits or the
   board say what to do instead) and one for every session waiting on a person (`needsYou`,
-  below), which reads who waits, on what and since when, with an "Answer in Discord" link;
+  below), which reads who waits, on what and since when, and where to answer it;
   acknowledged alerts count in the tile's label ("Alerts 4 · 1 acked"), not as cards.
   The chat's open approval card sits between the tiles and the list, with Deny and Allow
   ("The open approval card on the Overview", below). A fifth tile, Posts, shows while a post
@@ -556,7 +556,7 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   "waiting on your OK N min" instead, counted from the card, from the first pass that
   matched the card to it (board c096fc21, NEXT §70; "Approval cards left waiting", below).
   When no run is live, the tab names the oldest card in place of "No agents running."
-  ("Ultron is waiting on your OK (Bash) 2 h 05 min. Answer it on the Chat tab."); with
+  ("Ultron is waiting on your OK (Bash) 2 h 05 min. Answer it in Needs you."); with
   runs live, the cards no row shows (the lead's own, a run that has left the list) are
   named in the same words under the list. The server builds it as `liveAgents` in the sessions panel
   (`server/lib/live-agents.mjs`, each minute, from the transcripts it already reads; no
@@ -1548,7 +1548,8 @@ the oldest ask, or, for a lead's wait whose hooks name no tool, from the chat's 
 open card relayed in the two minutes before it opened. Needs you shows such a wait as an
 approval card ("Jarvis is waiting on an approval card (Bash)"). The Agents card's Now tab
 reads the merged approval waits instead, the chat's cards included (`approvalWaits`; see
-"Approval cards left waiting", below).
+"Approval cards left waiting", below). A prompt answered in JarvisOS leaves the wait once the
+answer has arrived, though the call may run on ("Once a card is answered here", below).
 A wait older than 5 minutes is an alert of kind `needs-you` ("Jarvis is waiting on a
 permission"), pushed as a count ("1 session is waiting on you"), never with a name. The
 service log gets one line per event (`needs-you: Notification (permission), 1 open`;
@@ -2645,9 +2646,9 @@ his subagents'.
 
 - **The reminder.** Once a card has waited 10 minutes, a Web Push to every paired device
   (`lib/chat-push.mjs`, `approvalReminder`), urgent, looking or not: "Jarvis has waited 10
-  min on an approval card. Answer it in JarvisOS chat, Discord or the terminal." (the
+  min on an approval card. Answer it in Needs you in JarvisOS." (the
   subagent's roster name in place of Jarvis for one of his, and "N more cards are waiting
-  too" when more do). The chat is named only while a card there can take the answer for
+  too" when more do). Needs you is named only while a card there can take the answer for
   the named wait (`approval-wait.mjs`, `cardTakesWait`; board 88c1d4ec, Ultron's L4): an
   open card that offers Allow (approvals' `canAllow`, as the page draws it), that a sessions
   pass put in the wait's session (`answered-elsewhere.mjs`, `threadsOf`), and that is for
@@ -2655,8 +2656,8 @@ his subagents'.
   `permissionThread`; for a wait whose hooks named no tool, its hint's label, and with no
   hint either, no card: Ultron's L2 on `jos/card-lows`). Otherwise,
   a Deny-only card, a card no pass has judged yet, or the page's card ended (its window,
-  or a restart it didn't come back from), the words are "Answer it in Discord or the
-  terminal." (board ee0bd552). Then every 30 minutes, six at most (10, 40, 70, 100, 130 and 160
+  or a restart it didn't come back from), the words are "Answer it in the terminal at
+  the Mac mini." (boards ee0bd552, 383b8656). Then every 30 minutes, six at most (10, 40, 70, 100, 130 and 160
   minutes), never two pushes within 10 minutes whatever the number of cards (one push
   covers every card due). Quiet hours are the events module's, 22:00-07:00 local: a
   reminder due then waits, said once in the log, and the first pass from 07:00 sends it if
@@ -2724,9 +2725,9 @@ his subagents'.
   come from that list, one card a prompt, oldest first, so a run stuck on a card has a
   card there though the hooks' wait closed seconds in; `needsYou` then gives only the
   other kinds of wait (a question, an idle prompt). The card says where to answer from
-  the wait's `chat`: "Answer it on the Chat tab, in Discord or Jarvis's terminal." while
-  the chat can take it, "Its card on the Chat tab is closed, so answer it in Discord or
-  Jarvis's terminal." when it can't. A server from before `approvalWaits` sends none, and
+  the wait's `chat`: "Answer it on the Chat tab." while the chat can take it, "It can't be
+  allowed on this page, so answer it in the terminal at the Mac mini." when it can't, and for a prompt that
+  never had a card (`noCard`) that it has none, and where. A server from before `approvalWaits` sends none, and
   the tile reads `needsYou` as before.
 - **A subagent's card the chat keeps open is a wait too** (board 3af59c93, 2026-12-01;
   main dda495d, with Ultron's L1 and L2 in 6a9c544; live since the 10:26 ET restart, 2026-12-01; NEXT §67 and §67b). The waits above come from the needs-you hooks, and the live
@@ -2760,7 +2761,7 @@ his subagents'.
   a subagent's, a hooks wait that ends beside its card): never a 7th push for one prompt.
   So the reminder, the answer watch's file and
   the wake-up's "Waiting on an approval card" all see a stuck subagent whatever the hooks
-  did, and the lead's own prompt is never relabeled. The reminder names the chat while that
+  did, and the lead's own prompt is never relabeled. The reminder names Needs you while that
   card is still open there and offers Allow (`hasCardFor`).
 - **The Now tab sees the same waits** (board c096fc21, 2026-12-01, NEXT §70). Until then
   the page read only the hooks' waits (`needsYou`), so on 11-30 Ultron's row read "quiet",
@@ -2820,7 +2821,61 @@ his subagents'.
   name no tool or thread, so with them a wait's tool comes only from the chat's card and
   any tool call in the lead's session ends his wait (a subagent's card still counts, from
   the card itself, since 3af59c93). A prompt answered in Discord or the terminal whose call
-  then runs a long time reads as still waiting until the call ends.
+  then runs a long time reads as still waiting until the call ends; one answered in JarvisOS
+  does not (next).
+
+### Once a card is answered here (board 383b8656, 2026-12-22, NEXT §162)
+
+The chat's card ends at the tap, but the hooks' wait ends only when the call does, so a long
+command that had been allowed went on being "waiting on your OK" everywhere. **One fact now
+decides it, in the needs-you store:** a prompt whose answer from JarvisOS the channel took is
+marked answered (`ans`), and everything that leaves the store leaves it out. The Agents box, a
+run's row, Needs you, counts and alerts, reminders and pushes, the idle wake-up's hold,
+`approval-waits.json`, This morning and Restart Jarvis all read it from there.
+
+- **An answered card is in one of three states** (`requestStates` in `chat-store.mjs`):
+  - `taken`: the channel process the answer was sent to acknowledged it within two minutes of
+    the tap, the time for which it uses an answer, while its relay let that answer through by its
+    last report (`setRelayMode`: Allow in mode `allow`, Deny in `allow` or `deny`; the channel
+    acknowledges an answer it drops, too). A mode not known is a no. No wait any more.
+  - `sent`: on its way, two minutes at most. It rings nothing and counts nowhere. The Agents box
+    says "You allowed Jarvis's call (Bash) at 11:42 AM. The answer is on its way."
+  - `unsure`: not known to have arrived (the channel was down, it came too late, or another
+    process took it). A wait again, in every count and reminder: "You allowed it at 11:42 AM, but
+    it is not known that the answer reached Jarvis. If the prompt is still there, answer it in the
+    terminal at the Mac mini."
+- **Across a restart:** taking an answer adds a line to the message log (`{ op: 'verdict', id, at,
+  taken, relayedAt }`; a server from before this skips it), and a prompt's mark is in
+  `data/needs-you.json`. A mark read back from there counts only when the message log says the
+  same of that card (`markOk`); one that was right is made again from the log.
+- **Which prompt a card is** (`lib/wait-answers.mjs`, pure): the hooks never say, so it goes by
+  time. A prompt counts as answered only when every card it can be was taken, one of them is not
+  already another prompt's and was relayed at most 15 s before the Notification (`CLOSE_MS`), and
+  the Notification came before the answer. In any doubt it waits until its call ends, as before; so
+  does a card that was queued behind another.
+- **A prompt with no card here.** Some prompts are never relayed. A Bash one shows itself: the
+  exact-command hook reports it, and no Bash card was relayed within a second or two of that
+  report (`bareAt`; one card goes with one report). The Notification in the 15 s after it is then
+  never marked, whatever card is answered nearby. Only the reports' times are kept, for 2 minutes
+  (`noteReport`), never the command. Such a wait of the lead's, or one with no card near it and none
+  open, has `noCard` in `approvalWaits`: `discord`, or `terminal` once Discord is switched off. The
+  page then says "It has no card here. Answer it in Discord, or in the terminal at the Mac mini.",
+  or names the terminal alone, and a reminder does the same.
+- **Restart Jarvis** counts a run whose card was allowed as a live run, and for the lead's own call
+  (the status's `ownCall` `{ tool, at }`) says "Jarvis's own command (Bash), allowed at 11:42 AM, is
+  still running."
+- **What the page says of the call:** `/api/dashboard` sends `approvalsAnswered`, the prompts
+  answered here whose call has not ended: `[{ who, run, tool, since, at, how, row }]`, names, labels
+  and times only. "You allowed Jarvis's call (Bash) at 11:42 AM. It is running.", or "you allowed
+  it at 11:42 AM" on the run's row. A wait in `approvalWaits` carries `answer` `{ at, how, state }`
+  when it is `sent` or `unsure`. `lib/answered-here.mjs` keeps an answered card's threads, so that
+  the row is known.
+- **The page reads the dashboard again** as the Overview comes into view, and 3 seconds after each
+  read while an answer is on its way, not only every 30 seconds.
+- **The Loops line** says "its card is in Needs you", not that it waits on him: a loop knows only of
+  a tap on its own card, never that an allowed command is the restart it asks for.
+- Display, counts and reminders only: who may answer, the relay and an approval's own path read
+  none of it. Tests: `server/test/after-allow.test.mjs`, `web/test/orbit-after-allow.test.js`.
 
 ### Approvals as buttons (Jarvis OS; live since 2026-11-11, parity since 2026-11-12, off by default)
 
@@ -2931,7 +2986,7 @@ asking ("Auto mode refused this Read call (Data Exfiltration), so Claude Code is
 you"). Deny is one tap; Allow once is a two-step press ("Tap again to allow", 4 s), armed
 on the card as drawn: a redraw between the taps disarms it, and a verdict carries the hash
 of the copy it was tapped on. A
-Deny-only card shows its reasons and "Allow this one at the terminal or in Discord" in
+Deny-only card shows its reasons and "To allow it, answer in the terminal at the Mac mini." in
 place of Allow. After a tap it reads "Deny sent from <device> at 14:02. Claude Code uses
 it if the prompt was still open": the page never knows more, because there is no
 "closed" signal from Claude Code.
@@ -3851,8 +3906,8 @@ one field, `cardSince` in `approvalWaits`.
   in the seconds between one card closing and the next coming up.
 - **Dismiss clears a closed card, not a request.** One the server lists as open again (it
   came back after a restart) shows again; hidden, it would hide every card behind it.
-- Every other approval wait the chat can answer has an **Open the Chat tab** button before
-  "Answer in Discord".
+- Every other approval wait the chat can answer has an **Open the Chat tab** button.
+  One it can't answer has none, and names the terminal at the Mac mini.
 - Code: `web/src/lib/orbit/home-card.js` (the rules and the timing, no React),
   `web/src/orbit/useHomeCard.js`, `web/src/orbit/HomeCard.jsx`. Tests:
   `web/test/orbit-home-card.test.js`.

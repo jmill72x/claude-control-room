@@ -37,6 +37,10 @@ test('a subagent\'s card alone: the wake-up goes, with the card in its fields; n
   const r = idleCheck({ sessions: sessions(), usage: usage(), todos: BOARD, now: T0, approvals: [sub()] });
   assert.equal(r.state, 'idle');
   assert.deepEqual(r.fields, { workable: 1, p0: 0, p1: 0, doing: 0, session: 12, week: 40, builds: 0, reviews: 0, others: 0, waitWho: 'Inventlead', waitMin: 40, waitRun: 'Inventrun', waitTool: 'Edit' });
+  // One just answered in JarvisOS, the answer on its way, is not said; one whose answer is not known to have arrived is (board 383b8656).
+  const answer = state => ({ answer: { at: T0, how: 'allow', state } });
+  assert.equal(idleCheck({ sessions: sessions(), usage: usage(), todos: BOARD, now: T0, approvals: [sub(answer('sent'))] }).fields.waitWho, undefined);
+  assert.equal(idleCheck({ sessions: sessions(), usage: usage(), todos: BOARD, now: T0, approvals: [sub(answer('unsure'))] }).fields.waitRun, 'Inventrun');
   for (const bad of [null, 'x', [null], [{ who: 'x' }], [{ since: T0 }]]) assert.equal(idleCheck({ sessions: sessions(), usage: usage(), todos: BOARD, now: T0, approvals: bad }).fields.waitWho, undefined, JSON.stringify(bad));
   const f = { workable: 1, p0: 0, p1: 0, doing: 0, session: 12, week: 40, unanswered: 0, builds: 0, reviews: 0, others: 0 };
   assert.deepEqual(checkIdle({ ...f, waitWho: 'Inventlead', waitMin: 40 }), { ...f, waitWho: 'Inventlead', waitMin: 40 });

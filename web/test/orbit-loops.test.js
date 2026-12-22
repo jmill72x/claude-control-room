@@ -98,7 +98,7 @@ test("loop 2's open loops: waiting on Jeff, then the run a tap started", () => {
     { name: 'Token reminder', class: 'missed-run', classLabel: 'missed run', tier: 'T2', step: 'verifying', checkBy: NOW + 9 * MIN, detectedAt: NOW - 5 * MIN }
   ] }), NOW);
   assert.deepEqual(v.open.map(o => [o.name, o.when, o.steps.map(s => s.mark).join(' ')]), [
-    ['Friday alert', 'waiting on you (Needs you)', 'done done now ahead'],
+    ['Friday alert', 'its card is in Needs you', 'done done now ahead'],
     ['Token reminder', 'run started, checked by 11:39 PM', 'done done done now']
   ]);
 });

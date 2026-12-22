@@ -55,7 +55,21 @@
 // held wait lives on past the lapse, up to PERMISSION_MAX_MS, while a pass in the last
 // HELD_FRESH_MS saw it held. A wait whose thread's transcript is not read lapses as before.
 // The asks and the order times of a session with a live permission wait live as long as it.
+//
+// Answered in JarvisOS (board 383b8656, 2026-12-22). The clears above come when the allowed
+// call has ended, not when it is allowed: on 12-22 a call allowed at 11:42 ran for minutes, and
+// until it ended every place that reads a wait said it waited on the owner. So each prompt of a
+// wait (an ask, or with no asks the Notification that said so) is looked up among the chat's
+// cards (lib/wait-answers.mjs, judgeWait; `cardsFor`, server.mjs), and one whose answer the
+// channel took is marked `ans`. The mark stays with it, also across a restart, until a clear
+// ends the ask or the wait. Everything that leaves this store (`view`, `permissionThread`)
+// leaves the marked ones out: a wait with none left is gone from it, and one with some left
+// begins at the oldest of those. `answered` lists the marked ones. The clears themselves work on
+// the whole wait, as before. A Notification whose prompt has no card (`bareFor`, asked as it
+// comes) is kept as `bare` and never marked; a mark read back after a restart stays only if the
+// chat's log says the same (`markOk`), and one that was right is made again from there.
 import { createHash } from 'node:crypto';
+import { judgeWait, checkAnswer } from './wait-answers.mjs';
 
 // At most this many open waits; the oldest go first when there are more.
 export const NEEDS_YOU_MAX = 20;
@@ -73,6 +87,9 @@ export const HELD_FRESH_MS = 3 * 60e3;
 export const NEEDS_YOU_ALERT_MS = 5 * 60e3;
 // At most this many asks a session; the oldest go first.
 export const ASKS_MAX = 10;
+// At most this many Notifications of one wait are kept apart. One past it can't be told from
+// the ones before, so such a wait is never read as answered.
+export const OPENS_MAX = 20;
 // A tool use of the same thread that started this long after an ask ends it: the
 // thread has moved past the prompt. Long enough that a call started beside the asked one
 // (its permission check took longer) is not counted; a denied prompt's thread takes an
@@ -260,6 +277,13 @@ export function recordNeedsYou(list, value, now, ask = { before: 0, after: 0 }, 
     if (same && Number.isFinite(wait.heldAt)) w.heldAt = wait.heldAt;
     const hint = same ? wait.hint : value.hint;
     if (typeof hint === 'string' && hint) w.hint = hint;
+    // Each Notification of a permission wait by its own time: with two prompts in one session
+    // the wait is one, and only this says the second is there.
+    if (value.kind === 'permission') {
+      const opens = [...(same ? opensOf(wait) : []), { at: value.at ?? now, ...(typeof value.hint === 'string' && value.hint ? { hint: value.hint } : {}), ...(value.bare === true ? { bare: true } : {}) }];
+      Object.assign(w, opensField(w, opens.slice(0, OPENS_MAX)));
+      if (opens.length > OPENS_MAX || (same && wait.crowded === true)) w.crowded = true;
+    }
     others.push(w);
     others.sort((a, b) => a.since - b.since);
     return others.slice(Math.max(0, others.length - NEEDS_YOU_MAX));
@@ -267,6 +291,12 @@ export function recordNeedsYou(list, value, now, ask = { before: 0, after: 0 }, 
   if (wait === null) return active;
   return endsWait(wait, value, ask) ? others : active;
 }
+
+// The Notifications of a permission wait, oldest first: [{ at, hint?, bare?, ans? }]. A wait with one,
+// not answered, says it all in its own start and hint, and carries no list (nor does a file of
+// before they were kept).
+const opensField = (w, opens) => (opens.length === 1 && opens[0].at === w.since && opens[0].hint === w.hint && !opens[0].ans && opens[0].bare !== true ? {} : { opens });
+const opensOf = w => (Array.isArray(w.opens) && w.opens.length > 0 ? w.opens : [{ at: w.since, ...(typeof w.hint === 'string' ? { hint: w.hint } : {}) }]);
 
 // A wait lives for NEEDS_YOU_TTL_MS, and a permission wait a pass saw held in the last
 // HELD_FRESH_MS lives on to PERMISSION_MAX_MS (confirmWaits).
@@ -340,6 +370,8 @@ export function needsYouView(list, whoFor, now, detailFor = null, asks = null) {
       out.tool = typeof d?.tool === 'string' ? d.tool : null;
       out.run = typeof d?.run === 'string' ? d.run : null;
     }
+    // Answered here and not taken yet, as far as is known (lib/wait-answers.mjs).
+    if (w.kind === 'permission' && isObject(w.answer)) out.answer = w.answer;
     return out;
   });
 }
@@ -351,7 +383,8 @@ export const waitWords = kind => KIND_WORDS[kind] ?? 'you';
 export function needsYouAlerts(waits, now) {
   const out = [];
   for (const w of Array.isArray(waits) ? waits : []) {
-    if (!Number.isFinite(w?.since) || now - w.since < NEEDS_YOU_ALERT_MS) continue;
+    // (Nor one just answered in JarvisOS, the answer on its way: lib/wait-answers.mjs.)
+    if (!Number.isFinite(w?.since) || now - w.since < NEEDS_YOU_ALERT_MS || w.answer?.state === 'sent') continue;
     out.push({ text: `${w.who ?? 'A session'} is waiting on ${waitWords(w.kind)}`, kind: 'needs-you', key: w.key, since: w.since });
   }
   return out;
@@ -415,12 +448,12 @@ export function snapshotOf(list, asks, now) {
   const kept = {};
   for (const w of waits) {
     const mine = asks instanceof Map ? asks.get(w.sessionId) : undefined;
-    if (Array.isArray(mine) && mine.length > 0) kept[w.sessionId] = mine.map(a => ({ agent: a.agent ?? null, tool: a.tool ?? null, at: a.at }));
+    if (Array.isArray(mine) && mine.length > 0) kept[w.sessionId] = mine.map(a => ({ agent: a.agent ?? null, tool: a.tool ?? null, at: a.at, ...(a.ans ? { ans: a.ans } : {}) }));
   }
   return {
     version: SNAPSHOT_VERSION,
     at: now,
-    waits: waits.map(w => ({ sessionId: w.sessionId, since: w.since, ...(typeof w.hint === 'string' ? { hint: w.hint } : {}) })),
+    waits: waits.map(w => ({ sessionId: w.sessionId, since: w.since, ...(typeof w.hint === 'string' ? { hint: w.hint } : {}), ...opensField(w, opensOf(w)), ...(w.crowded === true ? { crowded: true } : {}) })),
     asks: kept
   };
 }
@@ -428,7 +461,8 @@ export function snapshotOf(list, asks, now) {
 // A snapshot checked whole: { waits, asks } to put back, or null when it is missing, of
 // another version, not written within SNAPSHOT_FRESH_MS before `startAt` (or written after
 // it), or not in its shape. Each field is checked as a hook's would be; a wait or an ask
-// that fails is left out, never the rest.
+// that fails is left out, never the rest. A Notification that fails makes the wait `crowded`:
+// one is then missing, so it is never read as answered; a mark that fails is no mark.
 export function readSnapshot(snap, startAt, now) {
   if (!isObject(snap) || snap.version !== SNAPSHOT_VERSION || !Number.isSafeInteger(snap.at)) return null;
   if (snap.at > startAt + SNAPSHOT_SKEW_MS || startAt - snap.at > SNAPSHOT_FRESH_MS) return null;
@@ -439,13 +473,18 @@ export function readSnapshot(snap, startAt, now) {
     if (!isObject(w) || typeof w.sessionId !== 'string' || !SESSION_ID.test(w.sessionId) || seenIds.has(w.sessionId)) continue;
     if (!Number.isSafeInteger(w.since) || w.since > snap.at || now - w.since >= PERMISSION_MAX_MS) continue;
     seenIds.add(w.sessionId);
-    waits.push({ sessionId: w.sessionId, since: w.since, ...(typeof w.hint === 'string' && HINT.test(w.hint) ? { hint: w.hint } : {}) });
+    const hintOf = x => (typeof x.hint === 'string' && HINT.test(x.hint) ? { hint: x.hint } : {});
+    const ansOf = x => { const ans = checkAnswer(x.ans, snap.at); return ans ? { ans } : {}; };
+    const listed = Array.isArray(w.opens) ? w.opens : null;
+    const opens = (listed ?? []).slice(0, OPENS_MAX).filter(o => isObject(o) && Number.isSafeInteger(o.at) && o.at <= snap.at).map(o => ({ at: o.at, ...hintOf(o), ...(o.bare === true ? { bare: true } : ansOf(o)) }));
+    const crowded = w.crowded === true || (listed !== null && (opens.length < listed.length || opens.length === 0));
+    waits.push({ sessionId: w.sessionId, since: w.since, ...hintOf(w), ...(opens.length > 0 ? { opens } : {}), ...(crowded ? { crowded: true } : {}) });
     const raw = isObject(snap.asks) && Object.hasOwn(snap.asks, w.sessionId) ? snap.asks[w.sessionId] : null;
     const mine = (Array.isArray(raw) ? raw : []).filter(a => isObject(a)
       && (a.agent === null || (typeof a.agent === 'string' && AGENT_KEY.test(a.agent)))
       && (a.tool === null || (typeof a.tool === 'string' && MATCH_TOOL_NAME.test(a.tool)))
       && Number.isSafeInteger(a.at) && a.at <= snap.at).slice(-ASKS_MAX);
-    if (mine.length > 0) asks.set(w.sessionId, mine.map(a => ({ agent: a.agent, tool: a.tool, at: a.at })));
+    if (mine.length > 0) asks.set(w.sessionId, mine.map(a => ({ agent: a.agent, tool: a.tool, at: a.at, ...ansOf(a) })));
   }
   return { waits, asks };
 }
@@ -455,8 +494,17 @@ export function readSnapshot(snap, startAt, now) {
 // the rest straight. `record` answers { open, stale }: a stale event changes no wait, but
 // its tool use still answers an ask, and when that was the session's last ask the
 // permission wait goes and the event is not stale. `onChange()` is called after any change
-// to what snapshotOf would write (server.mjs writes the file then).
-export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hintFor = null, onChange = null } = {}) {
+// to what snapshotOf would write (server.mjs writes the file then). `cardsFor(sessionId, now)`
+// answers the chat's cards that session's prompts may be (lib/answered-here.mjs, `cards`);
+// without one, or when it throws, nothing is read as answered. `onAnswered(ans)` is called once
+// for each prompt marked, for the log. `bareFor(sessionId, at)` says whether the prompt of a
+// Notification has no card (one that throws is a no); `markOk(ans)` whether a mark read back is
+// true (without one, or when it throws, it is dropped).
+export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hintFor = null, onChange = null, cardsFor = null, onAnswered = null, bareFor = null, markOk = null } = {}) {
+  const keepMark = ({ ans, ...p }) => {
+    if (!ans) return p;
+    try { return markOk?.(ans) === true ? { ...p, ans } : p; } catch { return p; }
+  };
   let list = [];
   let seen = new Map();
   let asks = new Map();
@@ -469,6 +517,49 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
     lastKey = key;
     try { onChange(); } catch { /* the file is written again at the next pass */ }
   };
+  // Each permission wait with what is left of it: [{ w, asks, left }]. `w` is the wait as it is
+  // to be shown (from the first prompt not answered, with that one's `answer` and `card`), or
+  // null when every prompt of it is answered; `left` its asks not answered. Marks what is newly
+  // answered.
+  const judged = now => {
+    const out = [];
+    for (const w of activeWaits(list, now)) {
+      if (w.kind !== 'permission') continue;
+      const mine = asks.get(w.sessionId) ?? [];
+      const byAsk = mine.length > 0;
+      let cards = [], known = false; // `known`: the cards were read, so none there means none
+      if (typeof cardsFor === 'function') try { cards = cardsFor(w.sessionId, now) ?? []; known = true; } catch { cards = []; }
+      const j = judgeWait(byAsk ? mine : opensOf(w), cards, { byAsk });
+      if (j.fresh.length > 0) {
+        if (byAsk) asks = new Map(asks).set(w.sessionId, j.prompts);
+        else list = list.map(x => (x.sessionId === w.sessionId && x.kind === 'permission' ? { ...x, opens: j.prompts } : x));
+        for (const ans of j.fresh) try { onAnswered?.(ans); } catch { /* a log line's problem */ }
+      }
+      // (A crowded wait has a prompt that is not in the list, so it is never all answered.)
+      const at = w.crowded === true ? 0 : j.prompts.findIndex(p => !p.ans);
+      const { opens, crowded, ...bare } = w;
+      void opens; void crowded;
+      if (at > 0) {
+        bare.since = j.prompts[at].at;
+        if (!byAsk) { delete bare.hint; if (j.prompts[at].hint) bare.hint = j.prompts[at].hint; }
+      }
+      out.push({
+        whole: w, prompts: j.prompts, left: byAsk ? j.prompts.filter(p => !p.ans) : [],
+        w: at < 0 ? null : { ...bare, ...(j.card ? { card: j.card } : {}), ...(j.answer ? { answer: j.answer } : {}), ...(j.noCard && known ? { noCard: true } : {}) }
+      });
+    }
+    changed(now);
+    return out;
+  };
+  // The waits and asks as everything outside reads them.
+  const open = now => {
+    const js = judged(now);
+    const by = new Map(js.map(j => [j.whole.sessionId, j]));
+    return {
+      list: activeWaits(list, now).map(w => (w.kind === 'permission' ? by.get(w.sessionId)?.w ?? null : w)).filter(w => w !== null).sort((a, b) => a.since - b.since),
+      asks: new Map(js.map(j => [j.whole.sessionId, j.left]))
+    };
+  };
   return {
     record: (value, now = Date.now()) => {
       const stale = isStaleEvent(seen, value);
@@ -478,13 +569,18 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
       if (!stale) seen = noteSeen(seen, value, now, keep);
       // A permission wait about to open: the tool's name from the chat's card, when the
       // session's hooks name none (`hintFor`, server.mjs). Only a label leaves here.
-      if (value.kind === 'permission' && typeof hintFor === 'function') {
+      let bare = false;
+      if (value.kind === 'permission' && typeof bareFor === 'function') try { bare = bareFor(value.sessionId, value.at ?? now) === true; } catch { bare = false; }
+      // (One with no card is a Bash prompt: only those are reported, lib/wait-answers.mjs.)
+      if (bare) value = { ...value, bare, hint: 'Bash' };
+      else if (value.kind === 'permission' && typeof hintFor === 'function') {
         let hint = null;
         try { hint = hintFor(value.sessionId, now); } catch { hint = null; }
         if (typeof hint === 'string' && hint) value = { ...value, hint };
       }
       const had = activeWaits(list, now).length;
       list = recordNeedsYou(list, value, now, ask, stale);
+      judged(now);
       changed(now);
       // Stale and still ending a wait (its tool use answered the last ask): not ignored.
       return { open: list.length, stale: stale && list.length === had };
@@ -526,11 +622,11 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
       for (const w of checked.waits) {
         if (taken.has(w.sessionId)) continue;
         taken.add(w.sessionId);
-        active.push({ sessionId: w.sessionId, kind: 'permission', since: w.since, heldAt: now, ...(w.hint ? { hint: w.hint } : {}) });
+        active.push({ sessionId: w.sessionId, kind: 'permission', since: w.since, heldAt: now, ...(w.hint ? { hint: w.hint } : {}), ...(w.opens ? { opens: w.opens.map(keepMark) } : {}), ...(w.crowded ? { crowded: true } : {}) });
         restored++;
         const mine = checked.asks.get(w.sessionId);
         if (mine && !asks.has(w.sessionId)) {
-          asks.set(w.sessionId, mine.map(a => ({ ...a, receivedAt: now })));
+          asks.set(w.sessionId, mine.map(a => ({ ...keepMark(a), receivedAt: now })));
           n += mine.length;
         }
       }
@@ -540,21 +636,36 @@ export function createNeedsYouStore({ whoFor = () => null, detailFor = null, hin
       changed(now);
       return { restored, asks: n };
     },
-    view: (now = Date.now()) => needsYouView(list, whoFor, now, detailFor, asks),
+    view: (now = Date.now()) => { const o = open(now); return needsYouView(o.list, whoFor, now, detailFor, o.asks); },
+    // The prompts answered in JarvisOS whose wait has not ended yet (the call an Allow let go
+    // runs, or a Deny was just given), oldest answer first: [{ key, who, since, ans }], `ans` as
+    // lib/wait-answers.mjs makes it. For server.mjs only: `ans.card` is no page's.
+    answered: (now = Date.now()) => {
+      const whoOf = sid => { try { return whoFor?.(sid) ?? null; } catch { return null; } };
+      return judged(now).flatMap(j => j.prompts.filter(p => p.ans).map(p => ({ key: waitKey(j.whole.sessionId), who: whoOf(j.whole.sessionId), since: p.at, ans: p.ans }))).sort((a, b) => a.ans.at - b.ans.at);
+    },
+    // An answer was just taken: marked now, not at the next read, so a restart that the
+    // allowed call itself makes finds it on file.
+    settle: (now = Date.now()) => { judged(now); },
     // The permission wait the view's `key` names, for server.mjs's reminder words (board
     // 88c1d4ec, Ultron's L4): { sessionId, asks: [{ agent, tool }] (its open asks, oldest
     // first: the tool's own name and the thread's hash, null for the session's own), hint },
     // or null. Kept in this process: the view never carries an id or a tool's name.
     permissionThread: (key, now = Date.now()) => {
       if (typeof key !== 'string') return null;
-      const w = activeWaits(list, now).find(x => x.kind === 'permission' && waitKey(x.sessionId) === key);
+      const o = open(now);
+      const w = o.list.find(x => x.kind === 'permission' && waitKey(x.sessionId) === key);
       if (!w) return null;
-      const mine = asks.get(w.sessionId);
+      const mine = o.asks.get(w.sessionId);
       return {
         sessionId: w.sessionId,
         asks: (Array.isArray(mine) ? mine : []).filter(a => isObject(a)).map(a => ({ agent: typeof a.agent === 'string' ? a.agent : null, tool: typeof a.tool === 'string' ? a.tool : null })),
         hint: typeof w.hint === 'string' ? w.hint : null,
-        since: w.since
+        since: w.since,
+        // The one card of the chat this prompt can be (cardId), when there is just one.
+        ...(typeof w.card === 'string' ? { card: w.card } : {}),
+        // It has no card in the chat (lib/wait-answers.mjs), so no card there answers it.
+        ...(w.noCard === true ? { noCard: true } : {})
       };
     },
     // The threads that asked for `tool` (PermissionRequest, by its own name) from `from` to

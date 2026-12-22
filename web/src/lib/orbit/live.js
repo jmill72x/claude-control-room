@@ -1,7 +1,7 @@
 // The live agents panel on the Overview (war room slice 1): plain functions over
 // the `liveAgents` block the server builds from the transcripts
 // (server/lib/live-agents.mjs), checked by web/test/orbit-live.test.js.
-import { compactTokens } from './page.js';
+import { compactTokens, clock } from './page.js';
 import { agentOf } from './board.js';
 import { DIRECT_RUN, NO_BRIEF } from './agents.js';
 import { plain } from './waiting.js';
@@ -35,12 +35,21 @@ export function quietWords(background, quietFor) {
 
 const MODELS = { opus: 'Opus', fable: 'Fable', sonnet: 'Sonnet', haiku: 'Haiku' };
 
+const HOWS = { allow: 'allowed', deny: 'denied' };
+const answerOf = a => (Number.isFinite(a?.at) && Object.hasOwn(HOWS, a.how) && (a.state === 'sent' || a.state === 'unsure') ? { at: a.at, how: a.how, state: a.state } : null);
+export const isSent = w => w?.answer?.state === 'sent';
+// How soon the page reads the dashboard again while an answer is on its way (two minutes at most).
+export const SENT_POLL_MS = 3000;
+
 // The approval waits the Now tab reads (board c096fc21): the server's `approvalWaits`
 // (server lib/approval-wait.mjs, pageWaits), the hooks' waits and the chat's open cards as
 // one list, each prompt once, with the live row it is (`row`, a row's `id`, or null) and
 // whether the Chat tab can take the answer (`chat`). A server from before it sends none:
 // then the permission waits in `needsYou`, as the tab read them before, with no row and
 // `chat` not known (null). Oldest first; names and tools only when plain words.
+// `answer` { at, how, state } is on a wait answered in JarvisOS whose answer is on its way
+// ('sent') or did not arrive as far as is known ('unsure'), and on no other (board
+// 383b8656). One whose answer arrived is no wait: okAnswers has it while its call goes on.
 export function okWaits(payload) {
   const fresh = Array.isArray(payload?.approvalWaits);
   const list = fresh ? payload.approvalWaits : (Array.isArray(payload?.needsYou) ? payload.needsYou : []).filter(w => w?.kind === 'permission');
@@ -50,9 +59,30 @@ export function okWaits(payload) {
     tool: plain(w.tool),
     since: w.since,
     row: fresh && typeof w.row === 'string' && w.row !== '' ? w.row : null,
-    chat: fresh ? w.chat === true : null
+    chat: fresh ? w.chat === true : null,
+    ...(fresh && answerOf(w.answer) ? { answer: answerOf(w.answer) } : {}),
+    ...(fresh && noCardWords(w.noCard) ? { noCard: w.noCard } : {})
   })).sort((a, b) => a.since - b.since);
 }
+
+// The prompts answered in JarvisOS whose call has not ended (the server's `approvalsAnswered`,
+// pageAnswered), the last answer first: { who, run, tool, since, at, how, row }. [] from a
+// server that sends none.
+export function okAnswers(payload) {
+  return (Array.isArray(payload?.approvalsAnswered) ? payload.approvalsAnswered : []).filter(a => a && Number.isFinite(a.at) && Object.hasOwn(HOWS, a.how)).map(a => ({
+    who: plain(a.who), run: plain(a.run), tool: plain(a.tool), since: Number.isFinite(a.since) ? a.since : null, at: a.at, how: a.how,
+    row: typeof a.row === 'string' && a.row !== '' ? a.row : null
+  })).sort((a, b) => b.at - a.at);
+}
+
+// "You allowed Jarvis's call (Bash) at 11:42 AM.": `w` names whose, `a` is the answer.
+const answeredWords = (w, a) => `You ${HOWS[a.how]} ${w.run ?? w.who ?? 'a session'}'s call${w.tool ? ` (${w.tool})` : ''} at ${clock(a.at)}.`;
+export const AT_THE_MINI = 'the terminal at the Mac mini';
+// A prompt that has no card in JarvisOS, by the server's `noCard`: 'discord' while Discord still
+// takes an answer, 'terminal' once it is switched off; null for a wait without the field.
+export const noCardWords = at => (at === 'discord' ? `It has no card here. Answer it in Discord, or in ${AT_THE_MINI}.` : at === 'terminal' ? `It has no card here. Answer it in ${AT_THE_MINI}.` : null);
+// What is known of an answer that has not been seen to arrive.
+export const unsureWords = (name, a) => `You ${HOWS[a.how]} it at ${clock(a.at)}, but it is not known that the answer reached ${name}. If the prompt is still there, answer it in ${AT_THE_MINI}.`;
 
 // "Ultron is waiting on your OK (Bash) 2 h 05 min": whose prompt (the subagent's, else the
 // session's), its tool's label, and how long since its card.
@@ -83,7 +113,7 @@ const unknownKinds = () => ({ known: false, build: 0, review: 0, other: 0, names
 const heldSince = (id, waits) => {
   if (typeof id !== 'string' || !Array.isArray(waits)) return null;
   let since = null;
-  for (const w of waits) if (w?.row === id && Number.isFinite(w.since) && (since === null || w.since < since)) since = w.since;
+  for (const w of waits) if (w?.row === id && Number.isFinite(w.since) && !isSent(w) && (since === null || w.since < since)) since = w.since;
   return since;
 };
 
@@ -152,16 +182,20 @@ export function kindLine(k, now) {
 
 // The live rows. With `waits` (okWaits), a row a wait names (`row` is its `id`) is marked
 // "waiting on your OK 12 min", counted from the card, in place of "quiet" or "waiting on a
-// command", and at once: the run is stopped on a prompt, not silent for a while.
-export function liveRows({ live, roster, now, waits = [] }) {
+// command", and at once: the run is stopped on a prompt, not silent for a while. One whose
+// prompt was answered in JarvisOS says that in its place, "you allowed it at 11:42 AM", while
+// the call goes on (`answered`, okAnswers) or the answer is on its way.
+export function liveRows({ live, roster, now, waits = [], answered = [] }) {
   const runs = Array.isArray(live?.runs) ? live.runs.filter(r => Number.isFinite(r?.start)) : [];
-  const okFor = id => (typeof id === 'string' && Array.isArray(waits) ? waits.find(w => w?.row === id && Number.isFinite(w.since)) ?? null : null);
+  const okFor = id => (typeof id === 'string' && Array.isArray(waits) ? waits.find(w => w?.row === id && Number.isFinite(w.since) && !isSent(w)) ?? null : null);
+  const answerFor = id => (typeof id === 'string' ? (Array.isArray(answered) ? answered.find(a => a?.row === id) : null) ?? (Array.isArray(waits) ? waits.find(w => w?.row === id && isSent(w))?.answer : null) ?? null : null);
   return runs.map((r, i) => {
     // A subagent of a type not on the roster goes by its type (general-purpose, Explore).
     const agent = r.agent ? agentOf(r.agent, roster) : { key: null, name: r.type ?? 'subagent', index: -1 };
     const last = Number.isFinite(r.last) ? r.last : r.start;
     const quietFor = now - last;
     const ok = okFor(r.id);
+    const ans = ok ? null : answerFor(r.id);
     return {
       key: r.id ?? `${r.type}-${r.start}-${i}`,
       // A Stop button may show (war room slice 2): the lead's background agent, by the server's mark.
@@ -177,8 +211,9 @@ export function liveRows({ live, roster, now, waits = [] }) {
       model: MODELS[r.model] ?? null,
       tokens: Number.isFinite(r.tokens) ? `${compactTokens(r.tokens)} tokens` : null,
       session: r.direct ? DIRECT_RUN.toLowerCase() : `in ${r.session ?? UNNAMED_SESSION}`,
-      quiet: ok ? `waiting on your OK ${duration(now - ok.since)}` : quietWords(r.background, quietFor),
-      ok: ok !== null
+      quiet: ok ? `waiting on your OK ${duration(now - ok.since)}` : ans ? `you ${HOWS[ans.how]} it at ${clock(ans.at)}` : quietWords(r.background, quietFor),
+      ok: ok !== null,
+      answered: ans !== null
     };
   });
 }
@@ -203,12 +238,24 @@ export function liveSummary(live, roster) {
 // live (on 11-30 a run stuck on a card for nine hours left the list after 15 minutes, and
 // the tab said nothing of it), and sits under the list when some are: the lead's own card,
 // or a run that left. Null when none is left over.
-export function approvalNote(waits, now, rows = []) {
+// An open card the page can answer is in Needs you; one it can't take is answered in the
+// terminal at the mini. With none open, the last prompt answered in JarvisOS whose call goes on
+// (`answered`, okAnswers) and is no row's: "You allowed Jarvis's call (Bash) at 11:42 AM. It is
+// running." Only the session's own call is said to run: a subagent's wait can end before or
+// after its call does.
+export function approvalNote(waits, now, rows = [], answered = []) {
   const marked = new Set((Array.isArray(rows) ? rows : []).filter(r => r?.ok === true && typeof r.id === 'string').map(r => r.id));
-  const left = (Array.isArray(waits) ? waits : []).filter(w => w && Number.isFinite(w.since) && !(typeof w.row === 'string' && marked.has(w.row))).sort((a, b) => a.since - b.since);
-  if (left.length === 0) return null;
+  const said = new Set((Array.isArray(rows) ? rows : []).filter(r => (r?.ok === true || r?.answered === true) && typeof r.id === 'string').map(r => r.id));
+  const left = (Array.isArray(waits) ? waits : []).filter(w => w && !isSent(w) && Number.isFinite(w.since) && !(typeof w.row === 'string' && marked.has(w.row))).sort((a, b) => a.since - b.since);
+  if (left.length === 0) {
+    const free = w => w && !(typeof w.row === 'string' && said.has(w.row));
+    const sent = (Array.isArray(waits) ? waits : []).filter(w => isSent(w) && free(w)).sort((a, b) => b.answer.at - a.answer.at)[0];
+    if (sent) return `${answeredWords(sent, sent.answer)} The answer is on its way.`;
+    const a = (Array.isArray(answered) ? answered : []).find(free);
+    return a ? `${answeredWords(a, a)}${a.how === 'allow' && a.run === null ? ' It is running.' : ''}` : null;
+  }
   const first = left[0];
   const more = left.length - 1;
-  const where = first.chat === true ? 'Answer it on the Chat tab.' : first.chat === false ? 'Answer it in Discord or the terminal.' : 'Needs you has it.';
+  const where = first.answer ? unsureWords(first.run ?? first.who ?? 'the session', first.answer) : first.chat === true ? 'Answer it in Needs you.' : first.noCard ? noCardWords(first.noCard) : first.chat === false ? `Answer it in ${AT_THE_MINI}.` : 'Needs you has it.';
   return `${okWords(first, now)}. ${where}${more > 0 ? ` ${more} more card${more === 1 ? ' waits' : 's wait'} too.` : ''}`;
 }

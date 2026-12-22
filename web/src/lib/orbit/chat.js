@@ -363,7 +363,7 @@ export const armedCopy = (armed, shown, now = Date.now()) =>
 export function sentLine(p) {
   if (p?.state === 'elsewhere') {
     const when = Number.isFinite(p?.closedAt) ? ` at ${hhmm(p.closedAt)}` : '';
-    return `Jarvis moved on${when}: this was answered in Claude Code or Discord, or is no longer asked. Nothing was sent from here.`;
+    return `Jarvis moved on${when}: this was answered somewhere else, or is no longer asked. Nothing was sent from here.`;
   }
   const word = p?.state === 'allowed' ? 'Allow' : 'Deny';
   const from = p?.answeredBy ? ` from ${p.answeredBy}` : '';
@@ -397,7 +397,7 @@ const spanWords = ms => {
 };
 
 // Why an expired card can't be answered here, and where to answer it.
-const ELSEWHERE_HINT = 'If Jarvis is still waiting on it, answer in Claude Code or in Discord.';
+const ELSEWHERE_HINT = 'If Jarvis is still waiting on it, answer in the terminal at the Mac mini.';
 export function expiredLine(p) {
   if (p?.ended === 'channel') return 'Jarvis\'s session or its channel ended, so this page can no longer answer it. If a prompt is still open, answer it in Claude Code.';
   if (p?.ended === 'crowded') return `Too many requests were waiting at once, so this page let the oldest go. ${ELSEWHERE_HINT}`;
@@ -488,7 +488,7 @@ export const revokeAgainStale = err => err?.status === 409 || err?.status === 40
 // What a card that can only be denied here says first: where Allow is. In parity
 // (`rules: "parity"` in the status) the page offers what the relay offers, so a
 // Deny-only card is the exception and its reasons say why.
-export const DENY_ONLY_LEAD = 'This page can only deny this one. To allow it, answer in Claude Code or in Discord.';
+export const DENY_ONLY_LEAD = 'This page can only deny this one. To allow it, answer in the terminal at the Mac mini.';
 
 // The map of requests after a status: when the server counts no open request, a
 // card the page still shows as open missed its close (answered on Discord while

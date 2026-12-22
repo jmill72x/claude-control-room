@@ -40,6 +40,7 @@ import { createSwitchWatch, SWITCH_STATE_FILE, SWITCH_WORDS, SWITCH_WATCH_MS } f
 import { createChatEventHandler, CHAT_NTFY_TITLE, oneLine } from './lib/chat-events.mjs';
 import { NTFY } from './lib/ntfy-note.mjs';
 import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
+import { createAnsweredHere } from './lib/answered-here.mjs';
 import { createCardWatch, createHoldAlert, seedOf, leadFiles, askWindow } from './lib/card-watch.mjs';
 import { createAckNotices } from './lib/ack-notice-limit.mjs';
 import { createTodoStore } from './todos.mjs';
@@ -59,7 +60,7 @@ import { createSocketRouter } from './lib/chat-socket.mjs';
 import { createChatRoutes, createAdminRouter, readChatConfig } from './lib/chat-routes.mjs';
 import { prepareSocketPath } from './lib/chat-listen.mjs';
 import { createEvents, readEventsConfig, isQuiet } from './lib/events.mjs';
-import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, pageWaits, createApprovalReminders, pushedFor, stuckCards, fileView, toolLabel, hasCardFor, readReminderConfig, ownerSeen, NIGHT_WORDS } from './lib/approval-wait.mjs';
+import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, pageWaits, pageAnswered, createApprovalReminders, pushedFor, stuckCards, fileView, toolLabel, hasCardFor, readReminderConfig, ownerSeen, NIGHT_WORDS } from './lib/approval-wait.mjs';
 import { waitsCovered } from './lib/alert-covered.mjs';
 import { tellApprovalsMode } from './lib/approvals-mode-note.mjs';
 import { createEventSocketRouter } from './lib/event-socket.mjs';
@@ -367,6 +368,9 @@ let cardToolHint = null;
 // (test/approvals-parity.test.mjs): a merge must keep `onMoved` on the ingest socket's handler.
 let answeredElsewhere = null;
 const onMoved = value => answeredElsewhere?.note(value) ?? 0;
+// The cards answered in JarvisOS and what became of each answer (lib/answered-here.mjs; board
+// 383b8656). Made once the chat is on.
+let answeredHere = null;
 // The lead's sessions and their own transcripts as the last sessions pass found them, for
 // the card watch (lib/card-watch.mjs; board 48308589), which reads on from where that pass's
 // read of each ended and closes a card within seconds of its call's answer.
@@ -396,7 +400,13 @@ const needsYou = createNeedsYouStore({
   whoFor: id => sessionAgents.get(id) ?? null,
   detailFor: (w, asks) => describeWait(w, asks, { typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName }),
   hintFor: (sid, now) => cardToolHint?.(sid, now) ?? null,
-  onChange: () => { void saveWaits(); }
+  onChange: () => { void saveWaits(); },
+  // The chat's cards a session's prompts may be: a prompt whose card was answered in JarvisOS,
+  // the answer taken by the channel, waits on nobody from then on, wherever a wait is read.
+  cardsFor: sid => answeredHere?.cards(sid) ?? [],
+  bareFor: (sid, at) => answeredHere?.bare(sid, at) ?? false,
+  markOk: ans => answeredHere?.taken(ans) ?? false,
+  onAnswered: a => console.log(oneLine(`needs-you: a permission wait (${a.tool ?? 'no tool known'}${a.run ? `, ${a.run}` : ''}) was answered in JarvisOS (${a.how}); it no longer counts as waiting`))
 });
 // The lead's approval cards now (lib/approval-wait.mjs): for the reminders, the answer
 // watch's file and the idle wake-up. The hooks' waits, and the subagents' cards the chat
@@ -425,10 +435,18 @@ const pageApprovalWaits = now => pageWaits(approvalWaitsNow(now), {
   view: needsYou.view(now),
   leadName: LEAD_NAME,
   rowOf: r => runIdsNow.get(r.sessionId)?.get(r.agent) ?? null,
-  refsOf: id => answeredElsewhere?.refsOf(id) ?? null,
+  refsOf: id => answeredElsewhere?.refsOf(id) ?? answeredHere?.refsOf(id) ?? null,
   pastOf: r => threadPast(threadsNow, r) === true,
   threadOf: key => needsYou.permissionThread(key, now),
-  chatFor: w => pageHasCard(w)
+  chatFor: w => pageHasCard(w),
+  discord: () => !discordFeedsOff()
+});
+// The prompts answered in JarvisOS whose call goes on, for the page (`approvalsAnswered`) and
+// the restart sheet: a run let go an hour ago is one a restart would end.
+const pageApprovalsAnswered = now => pageAnswered(answeredHere?.list(needsYou.answered(now)) ?? [], {
+  rowOf: r => runIdsNow.get(r.sessionId)?.get(r.agent) ?? null,
+  refsOf: id => answeredHere?.refsOf(id) ?? null,
+  pastOf: r => threadPast(threadsNow, r, endedNow.get(r.sessionId)) === true
 });
 // Each roster agent's tokens by the hour from the transcripts, for the OpenTelemetry
 // cross-check (lib/otel.mjs). Kept here, not in the sessions panel, so the page never gets it.
@@ -482,6 +500,7 @@ registry.register('sessions', async () => {
   // there of any age can be a card's; board 7d284b3a).
   leadFilesNow = leadFiles(transcriptCache, leadSessions);
   try { answeredElsewhere?.pass({ threads: threadsNow, sessions: leadSessions, stopped: ended, readAt, written: new Map(leadFilesNow.map(s => [s.sessionId, s.writtenAt])) }); } catch (err) { console.error(`chat: the answered-elsewhere pass failed (${err?.code ?? err?.name ?? 'error'})`); }
+  try { answeredHere?.pass({ read: threadsNow, sessions: leadSessions }); } catch (err) { console.error(`chat: the answered cards' pass failed (${err?.code ?? err?.name ?? 'error'})`); }
   return {
     ...aggregate(transcripts, now),
     // Burn and the week's heat map on the Orbit page (lib/hourly.mjs).
@@ -622,8 +641,12 @@ registry.register('notifier', async () => {
 // ingest. Made once the chat is on; until then a block is only logged.
 let approvals = null;
 const onBlock = value => approvals?.noteBlock(value) ?? false;
-// A Bash command's exact text from the report-only hook (lib/exact-commands.mjs).
-const onExact = value => approvals?.noteExact(value) ?? 'off';
+// A Bash command's exact text from the report-only hook (lib/exact-commands.mjs). Its time alone
+// also says that a prompt was there, card or none (lib/answered-here.mjs, noteReport).
+const onExact = value => {
+  answeredHere?.noteReport(value?.sessionId, Date.now());
+  return approvals?.noteExact(value) ?? 'off';
+};
 // A routine's message for the chat (lib/routine-chat.mjs): the morning brief and the
 // weekly digest, posted to the ingest socket by the routine itself. Made once the chat
 // is on; until then the route answers 503. The kill file is beside the sockets.
@@ -788,6 +811,7 @@ const api = createHandler({
   }),
   // `approvalWaits` in /api/dashboard: the Now tab's approval waits (pageApprovalWaits).
   approvalWaits: now => pageApprovalWaits(now),
+  approvalsAnswered: now => pageApprovalsAnswered(now),
   // Each ack and renewal (lib/acks.mjs, ackNotice; notify.mjs, sendAckPepper and
   // sendAckNtfy): #pepper gets the details, limited per alert key (the first at once,
   // later ones for the key in 10 minutes counted and sent with the next or at the
@@ -1074,8 +1098,20 @@ if (chatSettings.on && socketsReady) {
     // marked card is redrawn (Ultron's M1 and L1, 11-13). Guarded by a source test.
     cards: chatStore
   });
+  // Whether the channel's relay lets an answer through, for what became of it (Ultron's L1 on
+  // board 383b8656).
+  chatStore.setRelayMode(() => approvals.channelRelay);
   // `assess`: a card put back after a restart gets the gate's reasons again (board ee0bd552).
   answeredElsewhere = createAnsweredElsewhere({ store: chatStore, isLeadSession: id => leadName !== null && (sessionAgents.get(id) ?? null) === leadName, assess: q => approvals.assess(q) });
+  // The answers given here (lib/answered-here.mjs; board 383b8656). The wait is marked as the
+  // channel takes the answer, before the call it lets go can restart this server.
+  answeredHere = createAnsweredHere({
+    store: chatStore,
+    refsOf: id => answeredElsewhere.refsOf(id),
+    isLead: id => LEAD_NAME !== null && (sessionAgents.get(id) ?? null) === LEAD_NAME,
+    waitParts: () => ({ leadName: LEAD_NAME, pastOf: r => threadPast(threadsNow, r, endedNow.get(r.sessionId)) === true, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName })
+  });
+  chatStore.subscribe(e => { if (e?.type === 'verdict-taken') needsYou.settle(Date.now()); else answeredHere.note(e); });
   // Every 2 s while a card is open: the new bytes of the lead's transcripts, and a card
   // closes once every call of its tool in its window has its answer there.
   createCardWatch({
@@ -1189,7 +1225,9 @@ if (chatSettings.on && socketsReady) {
   // are found at its first pass, and kept).
   // A card relayed before the current channel session began is no wait: its process is
   // gone (board fab14fd3).
-  chatCardWaits = () => cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName, sessionAt: chatStore.permissionSessionAt });
+  // One answered here is still a wait while its answer has not reached the prompt, as far as
+  // is known (untaken; board 383b8656).
+  chatCardWaits = () => [...cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName, sessionAt: chatStore.permissionSessionAt }), ...answeredHere.untaken()];
   pageHasCard = hasCard;
   alertCovered = waitsCovered({ waitThread: key => needsYou.permissionThread(key, Date.now()), openCards: () => chatStore.openPermissions(), canAllow: p => approvals.view(p).canAllow, threadsOf: id => answeredElsewhere?.threadsOf(id) ?? null, reachedSince: at => push.approvalReached(at) });
   // What quiet hours do to a reminder (config's `approvalReminders.night`; the 12-18 night):
@@ -1198,7 +1236,7 @@ if (chatSettings.on && socketsReady) {
   const reminderSettings = readReminderConfig(config);
   for (const problem of reminderSettings.problems) console.error(`config: ${problem}`);
   console.log(`approval-wait: reminders in quiet hours: ${NIGHT_WORDS[reminderSettings.night]} (approvalReminders.night: ${reminderSettings.night})`);
-  const approvalReminders = createApprovalReminders({ push: body => push.approvalReminder(body), quiet: at => isQuiet(at), hasCard, night: reminderSettings.night, seenAt: ownerSeen({ devices: () => chatDevices.list(), lastStream: id => chat?.lastStream(id) ?? null }) });
+  const approvalReminders = createApprovalReminders({ push: body => push.approvalReminder(body), quiet: at => isQuiet(at), hasCard, night: reminderSettings.night, seenAt: ownerSeen({ devices: () => chatDevices.list(), lastStream: id => chat?.lastStream(id) ?? null }), discord: () => !discordFeedsOff() });
   // Whether a push for a wait's own card reached a counted device, for the file's `pushed`.
   const pushed = pushedFor({ cardLanded: id => push.cardLanded(id), reminded: id => approvalReminders.told(id) });
   const approvalWaitsFile = createSentStore(join(HERE, 'data', 'approval-waits.json'));
@@ -1208,7 +1246,7 @@ if (chatSettings.on && socketsReady) {
   // Which run a stuck card is, for the event to the lead (lib/approval-wait.mjs, stuckCards;
   // board 0f77afb8): the card's threads, less the ones past it or stopped, and the row id.
   const stuckParts = {
-    refsOf: id => answeredElsewhere?.refsOf(id) ?? null,
+    refsOf: id => answeredElsewhere?.refsOf(id) ?? answeredHere?.refsOf(id) ?? null,
     pastOf: r => threadPast(threadsNow, r, endedNow.get(r.sessionId)) === true,
     rowOf: r => runIdsNow.get(r.sessionId)?.get(r.agent) ?? null
   };
@@ -1270,7 +1308,7 @@ if (chatSettings.on && socketsReady) {
   // wake-up read; a restart stops the lead's runs in it, so the page and the POSTs say so
   // first (board d8f27c49).
   const recoverOff = killSwitch(recoverOffPath, { name: RECOVER_KILL_FILE });
-  const recover = createRecover({ home: homedir(), dir: chatDir, stepUp, enabled: recoverSettings.on, killed: recoverOff, onEvent: chatEvents, health: () => leadHealth(cache.get('health'), leadName), liveAgents: () => cache.get('sessions', Date.now()), roster, approvalWaits: () => pageApprovalWaits(Date.now()) });
+  const recover = createRecover({ home: homedir(), dir: chatDir, stepUp, enabled: recoverSettings.on, killed: recoverOff, onEvent: chatEvents, health: () => leadHealth(cache.get('health'), leadName), liveAgents: () => cache.get('sessions', Date.now()), roster, approvalWaits: () => { const at = Date.now(); return [...pageApprovalWaits(at), ...pageApprovalsAnswered(at).map(a => ({ ...a, answered: true }))]; } });
   const recoverRuns = await recover.load();
   console.log(`recover: Restart Jarvis from the page is ${recoverSettings.on ? 'on' : recoverSettings.state === 'unset' ? 'off (no recover block in config)' : 'off'}${recoverOff() ? ` (the kill file ${RECOVER_KILL_FILE} is there: every restart is refused)` : ''}; ${recoverRuns} run${recoverRuns === 1 ? '' : 's'} in its ledger`);
   // Voice notes (lib/chat-voice.mjs; board 0b4ca0a2): off unless config has

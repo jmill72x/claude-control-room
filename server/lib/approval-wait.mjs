@@ -28,6 +28,12 @@
 // - The same merged waits as the page gets them (pageWaits; board c096fc21): the Now tab
 //   marks the waiting run's row, or names the card once the run has left the list.
 // - Which of them the lead is told of, each once (stuckCards; board 8057522c).
+//
+// A prompt answered in JarvisOS is none of these from the moment the channel took the answer
+// (board 383b8656): lib/needs-you.mjs leaves it out of its view, and the chat no longer counts
+// its card as open. While the answer is on its way, or if it did not arrive, the wait stays and
+// carries `answer` { at, how, state: 'sent' | 'unsure' } (lib/wait-answers.mjs,
+// lib/answered-here.mjs), so no words ask for an answer already given.
 import { agentKey } from './needs-you.mjs';
 import { FUTURE_MAX_MS } from './live-agents.mjs';
 
@@ -204,7 +210,7 @@ export function threadPast(threads, ref, stopped = null) {
 // neither ask nor hint, no card (Ultron's L2 on jos/card-lows: any Allow card in the
 // session counted; none is the safer of his two options, since such a wait names no tool
 // and no card was relayed in the two minutes before it, so no card there is known to be
-// its). Anything not known is no card: the words then name Discord and the terminal.
+// its; hasCardFor adds the wait that can be one card only). Anything not known is no card: the words then name the terminal.
 export function cardTakesWait(wait, card, threads) {
   if (!isObject(wait) || !isObject(card) || card.canAllow !== true || typeof card.tool !== 'string') return false;
   if (typeof wait.sessionId !== 'string' || !Array.isArray(threads)) return false;
@@ -220,11 +226,15 @@ export function cardTakesWait(wait, card, threads) {
 // view) and `threadsOf(requestId)` (answered-elsewhere's). A part that throws makes the
 // reminder count no card (createApprovalReminders).
 // A wait from the chat's own card (cardWaits, board 3af59c93) is that card: the page can
-// take the answer while it is still open there and offers Allow.
+// take the answer while it is still open there and offers Allow. So is the hooks' wait whose
+// prompt can be only one of the chat's cards, by time (`card`, lib/wait-answers.mjs; board
+// 383b8656): before a sessions pass has found the card's threads, up to a minute, nothing else
+// ties the two, and the words sent the owner to the terminal for a card on the page.
 export const hasCardFor = ({ waitThread, openCards, canAllow, threadsOf }) => w => {
   if (typeof w?.requestId === 'string') return (openCards() ?? []).some(p => isObject(p) && p.requestId === w.requestId && canAllow(p) === true);
   const wait = waitThread(w?.key);
-  if (!isObject(wait)) return false;
+  if (!isObject(wait) || wait.noCard === true) return false;
+  if (typeof wait.card === 'string' && (openCards() ?? []).some(p => isObject(p) && cardId(p) === wait.card && canAllow(p) === true)) return true;
   return (openCards() ?? []).some(p => isObject(p) && cardTakesWait(wait, { tool: p.tool, canAllow: canAllow(p) === true }, threadsOf(p.requestId) ?? null));
 };
 
@@ -252,18 +262,21 @@ export function describeWait(w, asks, { typeOf = () => null, rosterName = () => 
 // hooks, which name none). `run: null` alone can't tell the lead's own named prompt from
 // an unnamed one, and only an unnamed one may give way to a subagent's card
 // (mergeCardWaits). A threadOf that throws or answers nothing is null.
+// `card` is the one card of the chat the prompt can be, when there is just one, and `noCard` (only
+// when true) says that it has none there (both permissionThread's).
 export function approvalWaits(view, leadName, { threadOf } = {}) {
   if (typeof leadName !== 'string' || leadName === '') return [];
-  const threadWord = key => {
-    let t = null;
-    try { t = threadOf(key); } catch { t = null; }
+  const threadFor = key => { try { return threadOf(key); } catch { return null; } };
+  const cardOf = t => (typeof t?.card === 'string' ? { card: t.card } : t?.noCard === true ? { noCard: true } : {});
+  const threadWord = t => {
     const first = (isObject(t) && Array.isArray(t.asks) ? t.asks : []).find(a => isObject(a));
     if (!first) return null;
     return typeof first.agent === 'string' && first.agent !== '' ? 'sub' : 'own';
   };
   return (Array.isArray(view) ? view : [])
     .filter(w => isObject(w) && w.kind === 'permission' && w.who === leadName && Number.isFinite(w.since))
-    .map(w => ({ key: w.key, who: w.who, run: typeof w.run === 'string' ? w.run : null, tool: TOOL_LABELS.includes(w.tool) ? w.tool : null, since: w.since, own: typeof w.run !== 'string', ...(typeof threadOf === 'function' ? { thread: threadWord(w.key) } : {}) }))
+    .map(w => [w, typeof threadOf === 'function' ? threadFor(w.key) : null])
+    .map(([w, t]) => ({ key: w.key, who: w.who, run: typeof w.run === 'string' ? w.run : null, tool: TOOL_LABELS.includes(w.tool) ? w.tool : null, since: w.since, own: typeof w.run !== 'string', ...(typeof threadOf === 'function' ? { thread: threadWord(t) } : {}), ...cardOf(t), ...answerOf(w) }))
     .sort((a, b) => a.since - b.since);
 }
 
@@ -371,12 +384,23 @@ export function cardWaits(cards, { threadsOf, leadName, pastOf = () => false, ty
 // two is kept: the hooks' `since` is seconds off it, and the page must know which wait is
 // the card it shows (board 4a8037e0; Ultron's M1, 12-21: matched by the nearest time, one
 // agent's name could go on another's card).
+// A hooks wait that says which card it is (`card`: the only one it can be) pairs with that card
+// and no other, before any of the above (board 383b8656): with two cards seconds apart, one of
+// them answered, the nearest was not always the one that is left. One known to have no card
+// (`noCard`) pairs with none: beside a subagent's card it was hidden behind that card.
 export const waitId = w => `${w.key}:${w.since}`;
 // A chat card's own id, from its request (`{ requestId, relayedAt }`): the waitId of the wait
 // cardWaits makes of it, so a hooks wait kept for the pair names it too (`twin`). The time is
 // in it, because a request id can come round again.
 const CARD_KEY = 'card:';
 export const cardId = p => waitId({ key: `${CARD_KEY}${p.requestId}`, since: p.relayedAt });
+// A wait's `answer` as it goes on (the header), checked: nothing for a wait with none.
+const ANSWER_STATES = ['sent', 'unsure'];
+const answerOf = w => {
+  const a = w?.answer;
+  if (!isObject(a) || !Number.isFinite(a.at) || (a.how !== 'allow' && a.how !== 'deny')) return {};
+  return { answer: { at: a.at, how: a.how, ...(ANSWER_STATES.includes(a.state) ? { state: a.state } : {}) } };
+};
 // Every id a wait goes by: its own, and its pair's.
 const idsOf = w => (typeof w.twin === 'string' ? [waitId(w), w.twin] : [waitId(w)]);
 export function mergeCardWaits(hookWaits, cardList) {
@@ -389,14 +413,19 @@ export function mergeCardWaits(hookWaits, cardList) {
   const mayBe = (c, run) => c.run === run || (Array.isArray(c.runs) && c.runs.includes(run));
   const named = h => h.thread === 'sub' || h.thread === 'own' || (h.thread === undefined && typeof h.run === 'string');
   const out = new Map(); // hooks wait -> the wait kept for it
-  const pair = (h, c, keep) => { used.add(c); out.set(h, { ...keep, twin: waitId(keep === h ? c : h), cardSince: c.since }); };
-  for (const h of hooks.filter(named)) {
+  const pair = (h, c, keep) => { used.add(c); out.set(h, { ...keep, twin: waitId(keep === h ? c : h), cardSince: c.since, ...answerOf(c), ...answerOf(h) }); };
+  for (const h of hooks) {
+    if (h.noCard === true) { out.set(h, h); continue; }
+    const c = typeof h.card === 'string' ? free(x => waitId(x) === h.card) : undefined;
+    if (c) pair(h, c, named(h) || c.own === true ? h : c);
+  }
+  for (const h of hooks.filter(x => !out.has(x) && named(x))) {
     const sub = h.thread === 'sub' || (h.thread === undefined && typeof h.run === 'string');
     const twin = sub ? free(c => near(c, h) && typeof h.run === 'string' && mayBe(c, h.run)) : free(c => near(c, h) && c.own === true);
     if (twin) pair(h, twin, h);
     else out.set(h, h);
   }
-  for (const h of hooks.filter(w => !named(w))) {
+  for (const h of hooks.filter(x => !out.has(x) && !named(x))) {
     const close = h.thread === null ? nearInTime : near;
     const subCard = free(c => close(c, h) && c.own !== true);
     const ownCard = free(c => close(c, h) && c.own === true);
@@ -404,7 +433,7 @@ export function mergeCardWaits(hookWaits, cardList) {
     else if (ownCard) pair(h, ownCard, h);
     else out.set(h, h);
   }
-  const strip = ({ runs, ...w }) => { void runs; return w; };
+  const strip = ({ runs, card, ...w }) => { void runs; void card; return w; };
   const kept = hooks.map(h => out.get(h)).concat(cards.filter(c => !used.has(c)).map(c => ({ ...c, cardSince: c.since })));
   return kept.map(strip).sort((a, b) => a.since - b.since);
 }
@@ -438,6 +467,10 @@ export function mergeCardWaits(hookWaits, cardList) {
 //     thread (`threadOf(key)`, needs-you's permissionThread).
 // The lead's own waits, and a card that may be his, have no row: the lead is not a row.
 // Any part that throws gives no row (or no chat), never a dropped wait.
+// `answer` { at, how, state } goes with a wait answered here whose answer is on its way or did
+// not arrive (the header); no other wait has the field. Nor has any but one of the lead's with no
+// card in the chat `noCard`: where it can be answered, 'discord' (there or in the terminal) or,
+// with Discord switched off (`discord()` false), 'terminal'.
 export const ROW_ID = /^[0-9a-f]{16}$/;
 // The threads a card may still be, each once: its refs (refsOf) less the ones past it, as
 // [{ sessionId, agent (null: the session's own thread) }].
@@ -452,7 +485,7 @@ function threadsLeft(refs, pastOf) {
   }
   return [...left.values()];
 }
-export function pageWaits(waits, { view = [], leadName = null, rowOf = () => null, refsOf = () => null, pastOf = () => false, threadOf = () => null, chatFor = () => false } = {}) {
+export function pageWaits(waits, { view = [], leadName = null, rowOf = () => null, refsOf = () => null, pastOf = () => false, threadOf = () => null, chatFor = () => false, discord = () => false } = {}) {
   const tryOr = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
   const rowFor = ref => {
     const id = tryOr(() => rowOf(ref), null);
@@ -480,9 +513,17 @@ export function pageWaits(waits, { view = [], leadName = null, rowOf = () => nul
       since: w.since,
       cardSince: Number.isFinite(w.cardSince) ? w.cardSince : null,
       row: ref ? rowFor(ref) : null,
-      chat: tryOr(() => chatFor(w), false) === true
+      chat: tryOr(() => chatFor(w), false) === true,
+      ...answerOf(w),
+      ...(w.noCard === true ? { noCard: tryOr(() => discord(), false) === true ? 'discord' : 'terminal' } : {})
     };
   }).sort((a, b) => a.since - b.since);
+}
+// The prompts answered in JarvisOS whose call has not ended (lib/answered-here.mjs, `list`), as
+// the page gets them beside the waits (`approvalsAnswered`): [{ who, run, tool, since, at, how,
+// row }], the last answer first. The same rules for what goes out.
+export function pageAnswered(list, { rowOf, refsOf, pastOf } = {}) {
+  return pageWaits(list, { rowOf, refsOf, pastOf }).filter(w => w.answer).map(w => ({ who: w.who, run: w.run, tool: w.tool, since: w.since, at: w.answer.at, how: w.answer.how, row: w.row })).sort((a, b) => b.at - a.at);
 }
 
 export const minutesOf = (ms) => Math.max(0, Math.floor(ms / MIN));
@@ -497,11 +538,14 @@ export function waitWords(w, now) {
 
 // ---- the reminder ----
 
-export const REMINDER_TAIL = 'Answer it in JarvisOS chat, Discord or the terminal.';
+export const REMINDER_TAIL = 'Answer it in Needs you in JarvisOS.';
 // When no card in the chat can take the answer (its window ended, or a restart of this
-// server didn't bring it back; board ee0bd552), the words leave the chat out.
-export const REMINDER_TAIL_NO_CARD = 'Answer it in Discord or the terminal.';
-const REMINDER_SHAPE = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39} has waited (?:\d{1,2} min|\d{1,3} h(?: \d{1,2} min)?) on an approval card\.(?: Stopped since (?:[1-9]|1[0-2]):[0-5]\d [ap]m\.)?(?: \d{1,2} more cards? (?:is|are) waiting too\.)? Answer it in (?:JarvisOS chat, )?Discord or the terminal\.$/;
+// server didn't bring it back; board ee0bd552), the words name the one place left.
+export const REMINDER_TAIL_NO_CARD = 'Answer it in the terminal at the Mac mini.';
+// The same for a prompt that never had a card here (`noCard`), until Discord is switched off: its
+// permission messages still work, and the owner may be out (Ultron's L5 on board 383b8656).
+export const REMINDER_TAIL_DISCORD = 'Answer it in Discord, or in the terminal at the Mac mini.';
+const REMINDER_SHAPE = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39} has waited (?:\d{1,2} min|\d{1,3} h(?: \d{1,2} min)?) on an approval card\.(?: Stopped since (?:[1-9]|1[0-2]):[0-5]\d [ap]m\.)?(?: \d{1,2} more cards? (?:is|are) waiting too\.)? Answer it in (?:Needs you in JarvisOS|the terminal at the Mac mini|Discord, or in the terminal at the Mac mini)\.$/;
 // A wait's length as the push says it: "42 min" under an hour, then "7 h 55 min" (or
 // "2 h"), so a card left all night reads at a glance (board e7427be1, the 12-18 night:
 // the 07:00 reminder said "475 min").
@@ -518,9 +562,9 @@ export function clockOf(ms) {
 // The push's words: the oldest due card's name (the subagent's, else the session's) and
 // how long it has waited, from an hour on with the time it opened ("Stopped since 11:04
 // pm.": the morning after a night held by quiet hours says when the freeze began), how
-// many more cards wait, and where to answer: the chat only with `card` true (a card there
+// many more cards wait, and where to answer: the page only with `card` true (a card there
 // is open for it). Always " on an approval card." in it: web/public/sw.js tags it by that.
-export function reminderBody(waits, now, { card = false } = {}) {
+export function reminderBody(waits, now, { card = false, discord = false } = {}) {
   const list = (Array.isArray(waits) ? waits : []).filter(w => isObject(w) && Number.isFinite(w.since));
   if (list.length === 0) return null;
   const first = list[0];
@@ -528,7 +572,7 @@ export function reminderBody(waits, now, { card = false } = {}) {
   const mins = Math.min(9999, minutesOf(now - first.since));
   const more = Math.min(99, list.length - 1);
   const since = mins >= 60 ? ` Stopped since ${clockOf(first.since)}.` : '';
-  const body = `${name} has waited ${waitedWords(mins)} on an approval card.${since}${more > 0 ? ` ${more} more card${more === 1 ? ' is' : 's are'} waiting too.` : ''} ${card === true ? REMINDER_TAIL : REMINDER_TAIL_NO_CARD}`;
+  const body = `${name} has waited ${waitedWords(mins)} on an approval card.${since}${more > 0 ? ` ${more} more card${more === 1 ? ' is' : 's are'} waiting too.` : ''} ${card === true ? REMINDER_TAIL : discord === true && first.noCard === true ? REMINDER_TAIL_DISCORD : REMINDER_TAIL_NO_CARD}`;
   return isReminderPush(body) ? body : null;
 }
 export const isReminderPush = body => typeof body === 'string' && REMINDER_SHAPE.test(body);
@@ -629,7 +673,7 @@ export function nightThrough(night, seenAt, now) {
 // same session is a new card. `hasCard(w)` says whether the chat has an open card that can
 // take the answer for the wait the push names (server.mjs, with cardTakesWait); one
 // that throws counts as none, and so does none given: the words never send the owner to a card
-// that isn't there.
+// that isn't there. `discord()` says whether Discord still takes an answer (not switched off).
 // A wait mergeCardWaits kept for a pair carries its twin's id too (`twin`): both ids lead to
 // one schedule, so the prompt's count goes on whichever of the two is kept (board 068c7504).
 // When both had a schedule of their own, the one with more pushes sent is kept.
@@ -641,7 +685,7 @@ export function nightThrough(night, seenAt, now) {
 // ones, named or in "and N more") was taken by a counted device (`counted`), until the wait
 // ends. Never read from its count: a restart fills that in with reminders this process knows
 // nothing of (firstSchedule), and a pair's two waits share it whichever card they are.
-export function createApprovalReminders({ push, log = console.log, quiet = () => false, hasCard = () => false, night = 'hold', seenAt = () => null } = {}) {
+export function createApprovalReminders({ push, log = console.log, quiet = () => false, hasCard = () => false, discord = () => false, night = 'hold', seenAt = () => null } = {}) {
   const cards = new Map(); // waitId -> { count, nextAt } (a pair's two ids share one)
   const reminded = new Set(); // the ids of the waits a reminder that reached a counted device covered
   let lastPushAt = null;
@@ -660,7 +704,9 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
       const s = had[0] ?? firstSchedule(w.since, now);
       for (const id of ids) cards.set(id, s);
     }
-    const due = list.filter(w => { const c = cards.get(idOf(w)); return c.count < REMIND_MAX && now >= c.nextAt; });
+    // One just answered here, the answer on its way: asked of nobody until it is known to have
+    // missed (two minutes at most).
+    const due = list.filter(w => { const c = cards.get(idOf(w)); return w.answer?.state !== 'sent' && c.count < REMIND_MAX && now >= c.nextAt; });
     if (due.length === 0) { quietSaid = false; return { status: 'none' }; }
     let nightWhy = null;
     if (quiet(now)) {
@@ -677,9 +723,10 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
     quietSaid = false;
     if (lastPushAt !== null && now - lastPushAt < REMIND_GAP_MS) return { status: 'gap' };
     if (typeof push !== 'function' || sending) return { status: 'off' };
-    let card = false;
+    let card = false, dc = false;
     try { card = hasCard(due[0]) === true; } catch { card = false; }
-    const body = reminderBody(due, now, { card });
+    try { dc = discord() === true; } catch { dc = false; }
+    const body = reminderBody(due, now, { card, discord: dc });
     if (!body) return { status: 'refused' };
     sending = true;
     let r;
@@ -747,7 +794,7 @@ export const STUCK_AFTER_MS = 10 * MIN;
 export function stuckCards(waits, now, { refsOf = () => null, pastOf = () => false, rowOf = () => null } = {}) {
   const out = [];
   for (const w of Array.isArray(waits) ? waits : []) {
-    if (!isObject(w) || w.own !== false || !Number.isFinite(w.cardSince) || !(now - w.cardSince >= STUCK_AFTER_MS)) continue;
+    if (!isObject(w) || w.own !== false || w.answer?.state === 'sent' || !Number.isFinite(w.cardSince) || !(now - w.cardSince >= STUCK_AFTER_MS)) continue;
     const card = idsOf(w).find(i => i.startsWith(CARD_KEY));
     if (card === undefined) continue;
     const id = card.slice(CARD_KEY.length, card.lastIndexOf(':'));
@@ -772,7 +819,8 @@ export function stuckCards(waits, now, { refsOf = () => null, pastOf = () => fal
 // words always named it. True or false, never left out; a test that throws, or none
 // given, is false: the words then send nobody to a card that isn't there. The version
 // stays 1: the reader takes the fields it knows, and one from before this reads the file
-// as it did.
+// as it did. A wait just answered in JarvisOS, the answer on its way, is left out (board
+// 383b8656).
 // `pushed` (board d7138927): whether a counted device was told of that very wait's
 // card, by an approval push or a reminder (`pushed(w)`, pushedFor above). The jarvis
 // repo's prompt-wait leaves its own ping out only for a wait with `card` and `pushed` both
@@ -786,6 +834,6 @@ export function fileView(waits, now, { hasCard = null, pushed = null } = {}) {
   return {
     version: FILE_VERSION,
     at: now,
-    waits: (Array.isArray(waits) ? waits : []).map(w => ({ who: w.who, run: w.run, tool: w.tool, since: w.since, own: w.own, card: yes(hasCard, w), pushed: yes(pushed, w) }))
+    waits: (Array.isArray(waits) ? waits : []).filter(w => w?.answer?.state !== 'sent').map(w => ({ who: w.who, run: w.run, tool: w.tool, since: w.since, own: w.own, card: yes(hasCard, w), pushed: yes(pushed, w) }))
   };
 }

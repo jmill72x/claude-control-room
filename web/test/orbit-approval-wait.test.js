@@ -21,12 +21,14 @@ test('the card\'s title: whose, its tool and session; a word that is not plain i
   assert.equal(approvalTitle(wait({ tool: 'an MCP tool' })), 'Inventlead is waiting on an approval card (an MCP tool)');
 });
 
-test('Needs you: a permission wait is the named card with where to answer; an idle wait keeps its old words', () => {
+test('Needs you: a permission wait is the named card with where to answer; an idle wait of the lead\'s is answered on the Chat tab, any other in the terminal', () => {
   const c = waitCard(wait(), NOW);
   assert.equal(c.title, 'Inventlead is waiting on an approval card (Bash)');
-  assert.equal(c.what, 'Answer it on the Chat tab while its card is open, else in Discord or Inventlead\'s terminal. Waiting 42 min ago.');
+  assert.equal(c.what, 'Answer it on the Chat tab while its card is open, else in the terminal at the Mac mini. Waiting 42 min ago.');
   assert.equal(c.chip, 'Waiting');
-  assert.equal(waitCard(wait({ kind: 'idle' }), NOW).title, 'Inventlead is waiting on an idle prompt');
+  const idle = waitCard(wait({ kind: 'idle' }), NOW, 'Inventlead');
+  assert.deepEqual([idle.title, idle.what, idle.chatHref], ['Inventlead is waiting on an idle prompt', 'Write to Inventlead on the Chat tab. Waiting 42 min ago.', '#chat']);
+  for (const c2 of [waitCard(wait({ kind: 'idle' }), NOW), waitCard(wait({ kind: 'idle', who: 'Other' }), NOW, 'Inventlead'), waitCard(wait({ kind: 'question' }), NOW, 'Inventlead')]) assert.deepEqual([c2.what, c2.chatHref], ['Answer it in the terminal at the Mac mini. Waiting 42 min ago.', null], c2.title);
 });
 
 test('the Now tab, from a server that sends no approvalWaits: the oldest card in needsYou and how long it has waited; none, and the old line stands', () => {
@@ -54,13 +56,13 @@ test('Needs you: a run stuck on a card has an Alerts card from the server\'s app
   assert.equal(cards.length, 1);
   const [c] = cards;
   assert.equal(c.title, 'Inventrun is waiting on an approval card (Bash, in Inventlead\'s session)');
-  assert.equal(c.what, 'Answer it on the Chat tab, in Discord or Inventlead\'s terminal. Waiting 3 h ago.');
+  assert.equal(c.what, 'Answer it on the Chat tab. Waiting 3 h ago.');
   assert.equal(c.why, 'Until you answer, that run sits idle.');
   assert.deepEqual([c.group, c.look, c.chip, c.itemId, c.alert, c.fallback], ['alerts', 'hot', 'Waiting', null, null, 'I']);
   // The same shape a hooks wait's card has, so the panel draws it the same way.
   assert.deepEqual(Object.keys(c).sort(), Object.keys(waitCard(wait(), NOW)).sort());
   // With its card closed on the Chat tab, the words send nobody there.
-  assert.equal(okCard(ok({ chat: false }), NOW).what, 'Its card on the Chat tab is closed, so answer it in Discord or Inventlead\'s terminal. Waiting 3 h ago.');
+  assert.equal(okCard(ok({ chat: false }), NOW).what, 'It can\'t be allowed on this page, so answer it in the terminal at the Mac mini. Waiting 3 h ago.');
   assert.equal(okCard(ok({ chat: undefined }), NOW).what, okCard(ok({ chat: false }), NOW).what, 'not known is not open');
   // The lead's own prompt: his name, and "session".
   const own = okCard(ok({ run: null, row: null }), NOW);
@@ -68,7 +70,7 @@ test('Needs you: a run stuck on a card has an Alerts card from the server\'s app
   // Only plain words are shown, and the key holds no id: none is sent.
   const odd = okCard(ok({ who: '<img src=x>', run: 'a\nb', tool: 'x'.repeat(50) }), NOW);
   assert.equal(odd.title, 'A session is waiting on an approval card');
-  assert.equal(odd.what, 'Answer it on the Chat tab, in Discord or its terminal. Waiting 3 h ago.');
+  assert.equal(odd.what, 'Answer it on the Chat tab. Waiting 3 h ago.');
   assert.equal(c.key, `wait:ok:${NOW - 3 * 60 * MIN}:Inventlead:Inventrun:Bash`);
   assert.ok(!c.key.includes('abcdef0123456789'));
 });
@@ -106,12 +108,12 @@ test('the Needs you panel hands the page\'s approvalWaits to its cards, less the
   assert.match(src, /needsYou: payload\?\.needsYou, approvalWaits: beside\.waits, openCard: beside\.count, stillOpen: stillOpen\(home\?\.state\), loops: payload\?\.loops, posts, now/);
 });
 
-test('a wait the Chat tab can answer has a button there, before Discord\'s; any other has Discord\'s alone', () => {
+test('a wait the Chat tab can answer has a button there; any other has none, and nothing sends him to Discord', () => {
   assert.equal(okCard(ok(), NOW).chatHref, '#chat');
   for (const chat of [false, undefined, 'yes']) assert.equal(okCard(ok({ chat }), NOW).chatHref, null, String(chat));
   assert.equal(waitCard(wait(), NOW).chatHref, null);
   const src = readFileSync(new URL('../src/orbit/Waiting.jsx', import.meta.url), 'utf8');
-  assert.ok(src.indexOf('href={card.chatHref}') > 0 && src.indexOf('href={card.chatHref}') < src.indexOf('href={card.answerUrl}'));
+  assert.doesNotMatch(src, /Discord|answerUrl/);
   assert.match(src, /\{card\.chatHref && \([^]{0,120}Open the Chat tab/);
 });
 
@@ -128,7 +130,7 @@ test('sw.js: a reminder shares the approval\'s tag, and either sounds when it re
   };
   vm.runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), { self, URL, Promise, String, Number, JSON });
   const push = async notification => { const waited = []; for (const fn of listeners.push) fn({ data: { json: () => ({ web_push: 8030, notification }) }, waitUntil: p => waited.push(p) }); await Promise.all(waited); };
-  await push({ title: 'Jarvis', body: 'Inventlead has waited 10 min on an approval card. Answer it in Jarvis OS chat, Discord or the terminal.' });
+  await push({ title: 'Jarvis', body: 'Inventlead has waited 10 min on an approval card. Answer it in Needs you in JarvisOS.' });
   await push({ title: 'Jarvis', body: 'Jarvis needs an approval' });
   await push({ title: 'Jarvis', body: 'New message' });
   await push({ title: 'Local alert: x', body: 'Inventlead has waited 10 min on an approval card.' });

@@ -44,7 +44,7 @@ export const waitsCovered = ({ waitThread, openCards, canAllow, threadsOf, reach
     };
     return keys.every(key => {
       const wait = waitThread(key);
-      if (!isObject(wait) || !Array.isArray(wait.asks)) return false;
+      if (!isObject(wait) || wait.noCard === true || !Array.isArray(wait.asks)) return false;
       if (wait.asks.length > 0) return wait.asks.every(ask => take({ sessionId: wait.sessionId, asks: [ask], hint: null }));
       return take(wait, p => wait.since - p.relayedAt <= HINT_BEFORE_MS && p.relayedAt - wait.since <= HINT_AFTER_MS);
     });

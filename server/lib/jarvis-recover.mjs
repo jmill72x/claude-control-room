@@ -81,6 +81,7 @@ import { secretShapes } from './secret-shape.mjs';
 import { RECOVER_COMMAND, RECOVER_LINE } from './recover-command.mjs';
 import { NO_AUTOUPDATE } from './claude-env.mjs';
 import { sessionsMissedSome } from './live-agents.mjs';
+import { TOOL_LABELS } from './approval-wait.mjs';
 
 // The one line, as the run sheet and every Jarvis-down alert give it (lib/recover-command.mjs).
 export { RECOVER_COMMAND, RECOVER_LINE };
@@ -234,6 +235,8 @@ const missedSome = sessionsMissedSome;
 // wait is not the lead's run and changes nothing. `waits` left out (null) is a caller
 // from before this; one that is no list makes the answer not known, since the stuck runs
 // could then not be seen.
+// One with `answered` true (board 383b8656) is a run let go, or refused, in JarvisOS that is
+// still going: a restart ends it as well, so it is a run like the others, never `waiting`.
 const SAFE_RUN_NAME = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39}$/;
 export function runsAtRisk(panel, roster, waits = null) {
   const live = panel?.data?.liveAgents;
@@ -259,12 +262,23 @@ export function runsAtRisk(panel, roster, waits = null) {
   for (const w of Array.isArray(waits) ? waits : []) {
     if (!isObject(w) || !hasRow(w) || !Number.isFinite(w.since)) continue;
     const on = runs.find(r => r.id === w.row);
+    if (on && w.answered === true) continue;
     // Two waits on one run: the older card's time.
     if (on) { on.waiting = Number.isFinite(on.waiting) ? Math.min(on.waiting, w.since) : w.since; continue; }
     const name = typeof w.run === 'string' && SAFE_RUN_NAME.test(w.run) && w.run !== 'a subagent' ? w.run : 'subagent';
-    runs.push({ id: w.row, name, last: w.since, waiting: w.since });
+    runs.push(w.answered === true ? { id: w.row, name, last: Number.isFinite(w.at) ? w.at : w.since } : { id: w.row, name, last: w.since, waiting: w.since });
   }
   return { known, runs };
+}
+
+// The lead's own command that was allowed in JarvisOS and has not ended (`answered`, no run
+// named): { tool, at }, the last one allowed, or null (Ultron's L4 on board 383b8656). It is no
+// run, so it needs no confirm; the sheet says it beside the runs.
+export function ownCallOf(roster, waits) {
+  const lead = Array.isArray(roster?.agents) ? roster.agents[0]?.name : null;
+  if (typeof lead !== 'string' || lead === '') return null;
+  const w = (Array.isArray(waits) ? waits : []).filter(x => isObject(x) && x.answered === true && x.how === 'allow' && x.who === lead && (x.run ?? null) === null && Number.isFinite(x.at)).sort((a, b) => b.at - a.at)[0];
+  return w ? { tool: TOOL_LABELS.includes(w.tool) ? w.tool : null, at: w.at } : null;
 }
 
 // The confirm a POST must carry for these runs: every run's id, and UNSEEN when the list
@@ -323,6 +337,7 @@ export function createRecover({
   function agentsNow() {
     try { return runsAtRisk(liveAgents(), roster, typeof approvalWaits === 'function' ? approvalWaits() : null); } catch { return { known: false, runs: [] }; }
   }
+  const ownCallNow = () => { try { return ownCallOf(roster, approvalWaits?.()); } catch { return null; } };
   let runs = [];          // oldest first
   let current = null;     // the run going now (starting or running), or null
   const timers = new Set();
@@ -488,7 +503,8 @@ export function createRecover({
   function view(at = now()) {
     const last = [...runs].reverse().find(r => r.finishedAt !== null) ?? null;
     const no = blocked(at);
-    return { on: enabled, running: publicRun(current), last: publicRun(last), blocked: no ? no.why : null, nextAt: no?.nextAt ?? null, command: RECOVER_COMMAND, jarvis: jarvisNow(), agents: agentsNow() };
+    const ownCall = ownCallNow();
+    return { on: enabled, running: publicRun(current), last: publicRun(last), blocked: no ? no.why : null, nextAt: no?.nextAt ?? null, command: RECOVER_COMMAND, jarvis: jarvisNow(), agents: agentsNow(), ...(ownCall ? { ownCall } : {}) };
   }
 
   // ---- the routes (served by the chat's router) ----

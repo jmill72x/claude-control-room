@@ -14,8 +14,8 @@ test('a request the server closed as answered elsewhere is a closed card with no
   assert.equal(v.canAllow, false);
   // Past its 10 minutes it is still "elsewhere", never "expired": the server said what became of it.
   assert.equal(permissionView({ ...P, state: 'elsewhere', closedAt: T0 + 5000 }, T0 + PERMISSION_TTL_MS + 1).view, 'closed');
-  assert.equal(sentLine({ state: 'elsewhere', closedAt: T0 + 5000 }), 'Jarvis moved on at 10:37: this was answered in Claude Code or Discord, or is no longer asked. Nothing was sent from here.');
-  assert.equal(sentLine({ state: 'elsewhere' }), 'Jarvis moved on: this was answered in Claude Code or Discord, or is no longer asked. Nothing was sent from here.');
+  assert.equal(sentLine({ state: 'elsewhere', closedAt: T0 + 5000 }), 'Jarvis moved on at 10:37: this was answered somewhere else, or is no longer asked. Nothing was sent from here.');
+  assert.equal(sentLine({ state: 'elsewhere' }), 'Jarvis moved on: this was answered somewhere else, or is no longer asked. Nothing was sent from here.');
   assert.equal(sentLine({ state: 'denied', answeredBy: 'Mac', answeredAt: T0 }), 'Deny sent from Mac at 10:37. Claude Code uses it if the prompt was still open.', 'an answer from here reads as before');
 });
 
@@ -86,7 +86,7 @@ test('parity: the page offers what the server says; with the status naming parit
   assert.equal(permissionView(P, T0 + 1000, { approver: false, approvals: parity }).canAllow, false, 'still an approver device only');
   const hidden = permissionView({ ...P, canAllow: false, denyOnly: ['it carries invisible or direction characters'] }, T0 + 1000, { approver: true, approvals: parity });
   assert.deepEqual([hidden.canAllow, hidden.denyOnly], [false, ['it carries invisible or direction characters']]);
-  assert.equal(DENY_ONLY_LEAD, 'This page can only deny this one. To allow it, answer in Claude Code or in Discord.');
+  assert.equal(DENY_ONLY_LEAD, 'This page can only deny this one. To allow it, answer in the terminal at the Mac mini.');
 });
 
 test('a card the server would let be allowed, on a device with no approver mark, says so as its reason; a card with reasons of its own keeps only those', async () => {

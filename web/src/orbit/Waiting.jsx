@@ -215,12 +215,6 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
               </a>
             )}
-            {card.answerUrl && (
-              <a className="o-btn o-wcard-board" href={card.answerUrl}>
-                Answer in Discord
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
-              </a>
-            )}
             {card.itemId !== null && (
               <button type="button" className="o-btn o-wcard-board" onClick={() => onOpenItem(card.itemId)}>
                 Open on the board
