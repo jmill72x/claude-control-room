@@ -2724,15 +2724,21 @@ his subagents'.
   that is a subagent's (`own` false) and has waited 10 minutes by its own time
   (`approval-wait.mjs`, `stuckCards`) is one event to him (`events.mjs`, `cards`; source
   `card`): "Waiting run: Vision's approval card abcde (Bash) has gone unanswered for 10 min,
-  since 02:44. The run does nothing while its card waits. The server can't see an answer given in
-  Discord or the terminal until the call ends, so the call may be running by now. This line is a
-  status, not an answer to the card." The run's roster name (or "a subagent"), a fixed tool label,
-  Claude Code's own five-letter id (any other id is left out), the length and the time, and nothing
-  else of the request. Never for a card that is, or may be, the lead's own: it blocks him, so he
+  since 02:44, as of 02:54. The transcripts show one run it can be, row 0123456789abcdef. An answer
+  on the page since then isn't in this line, and one in Discord or the terminal shows only once the
+  call ends, so the call may be running by now. This line is a status, not an answer to the card."
+  The run's roster name (or "a subagent"), a fixed tool label, Claude Code's own five-letter id (any
+  other id is left out), the times, and which run it is, and nothing else of the request. Never for a card that is, or may be, the lead's own: it blocks him, so he
   could not read it. At any hour, and no push: the owner's devices had the card's own.
+  - **Which run it is** (board 0f77afb8, NEXT §151): two live runs can share a name. With one run it
+    can be, the words name its live row id (the hash the page and a stop tag carry; the channel's
+    `stop-match.mjs <row> <agent>` finds the run by it). With more: "The waiting run is one of 2 runs
+    it may be; the server can't say which." When that isn't known: "The server can't say which run
+    it is."
   - **Once a card, across a restart.** The events' ledger (`server/data/events.json`, `cards`) has
     the hash of the card's id and relay time before the event is stored, so a server stopped
-    between the two tells it never rather than twice. Entries go after 8 days, past the 7 the chat
+    between the two tells it never rather than twice (twice only if the ledger could not be saved
+    before a restart). Entries go after 8 days, past the 7 the chat
     store keeps a card.
   - **Delivered only while that card still waits** (`deliverable`: the chat store has it open,
     timed out on the page, or held since a restart), under the events' 2 hours and kill switch.
@@ -3954,8 +3960,8 @@ he is not told about.
 | You said go ahead 11:52 AM, waiting for Jarvis | "queued until Jarvis is back" while his channel is away. |
 | On its way to Jarvis / Jarvis is away and has not been told yet | Stored, not taken yet. |
 | Jarvis never got this one | It waited over 2 hours, or a stream passed it over. |
-| Jarvis answered 10:49 AM, about an earlier run | The job ran and failed again and he was not told of it ("A newer failure", below). His last finding stays, marked, with the box and no Go ahead. "maybe about" when he wrote it after the newer failure began. |
-| Jarvis was told of an earlier failure, not this one | The same, before he has replied. |
+| Jarvis answered 10:49 AM, about an earlier run | The job ran and failed again and he was not told of it ("A newer failure", below). His last finding stays, marked, with the box and no Go ahead. "maybe about" when he wrote it after the newer failure began, when that time is not known, or when only the job's log says there is a newer one. |
+| Jarvis was told of an earlier failure, not this one | The same, before he has replied. "Jarvis was told of a failure, maybe not this one" when only the job's log says so. |
 | Jarvis was not told: events are off | The kill switch `events-off` is there. |
 | Jarvis was not told of this one | Held back by the hourly or daily caps, or it failed while events were off. |
 | Jarvis has not been told yet | The notifier's next pass is within 5 minutes. Also after a quick recovery and a new failure, until that pass. |
@@ -3964,26 +3970,36 @@ he is not told about.
 nothing new is written by either. An event stores a hash of its alert's key, and the lead's reply
 names the event (`replyTo`). An event older than when the events' ledger took the key (a minute's
 slack) is from before a recovery, and is not shown. The ledger (`server/data/events.json`) also
-keeps when the failure he was told of began, as `since` beside each key's `at`.
+keeps when the failure he was told of began, as `since` beside each key's `at`, and a job's `exit`
+and `failedRun` (below).
 
 **A newer failure he was not told of** (board 1af20f3c, 2026-12-22). The events tell a failure once
 while it stays red, and a job that recovers and fails again between two of the notifier's passes is
-red at both, so neither makes a second event. The card compares the alert's `since` with the
-ledger's: over a minute apart (`SAME_RUN_MS`; a job's time is rounded to 36 seconds each time it is
-read) is another failure, state `earlier`. His last finding stays, marked with when that run was:
+red at both, so neither makes a second event. The card compares the alert with the ledger
+(`compareFailure`), and any one of these is another failure, state `earlier`: another run of the job
+(`failedRun`: job-status's `runs`, launchd's count of starts, less one while the next run is going);
+another exit code; or a `since` over a minute apart (`SAME_RUN_MS`; a job's time is rounded to 36
+seconds each time it is read). One not known on either side is not compared, so a job-status from
+before `runs` works as before. His last finding stays, marked with when that run was:
 "This is about an earlier run, from 10:00 AM. Jarvis was not told of the latest one, so there is no
 Go ahead." ("an earlier outage" for a service.) If he wrote or edited the reply after the newer
-failure began: "It may be about either, so there is no Go ahead." The mark is part of what is
+failure began: "It may be about either, so there is no Go ahead." **When only a job's `since` moved,**
+that is its log's time, and other jobs may write to the same log, so the finding is marked `maybe`:
+"Jarvis was told of a failure from 10:00 AM. The job's log has changed since, so this may be about an
+earlier run, and there is no Go ahead." The mark is part of what is
 hashed, so a Go ahead or words sent from a card that did not show it yet are refused, and typed
 words stay in the box. Words from the marked card go, and the lead's line then says the card shows a
-newer failure than the one that event told him of. A Go ahead he gave before still shows.
+newer failure than the one that event told him of (or that the event may be about an earlier run). A
+Go ahead he gave before still shows.
 
-What is left: two runs of a job that ended within about a minute of each other read as one (a
-service's alert takes 5 minutes, so its failures always differ). A job's start is its log's time, so
-a newer run that failed without writing to its log reads as the old one too, Go ahead included, and
-in a log that several jobs share another job's line can mark a finding as an earlier run's. And
-where no start was known when he was told, a newer failure shows only if it began over a minute
-after the event. With no start known now, but one known then, the card says so and offers no Go
+What is left: launchd's count begins again when a job is loaded again, so one that is loaded again
+between two polls and fails at the same count and code, without writing to its log, reads as the old
+failure, Go ahead included. So does a newer one until the next poll, a minute away. A failure that is
+not an exit code (an old log, a job not loaded) has no run number, and there, or without `runs`, two
+failures with the same code within about a minute read as one (a service's alert takes 5 minutes, so
+its failures always differ). In a log that several jobs share, another job's line still takes a Go
+ahead away. And where no start was known when he was told, a newer failure shows by its time only if
+it began over a minute after the event. With no start known now, but one known then, the card says so and offers no Go
 ahead until it can be read again. A service that was down across a restart of this server gets a new
 start, so its finding can be marked as about an earlier outage when it is the same one: that costs a
 Go ahead, never gives one.
@@ -4008,12 +4024,20 @@ The late rule applies as to any message. The lead reads one line, all of it the 
 [Go ahead, tapped on the failure card for event m_… (Nightly backup), on your reply m_…, finding print <64 characters>. Jeff tapped Go ahead. It covers only the proposal in that reply as the card showed it to him. That reply answered 3 failures at once. Read that reply again before you act; if you can't find it, ask him. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend). If the proposal needs any of those, ask him for that step separately.]
 ```
 
-The sentence with the number is there only when his reply answered more than one failure.
+The sentence with the number is there only when his reply answered more than one failure. A Go ahead
+can wait for his channel, so the failure it was for goes with it (`meta.finding.was`) and is compared
+again as he is handed it, live or in the restart catch-up (`standing`). Before "Read that reply again"
+the line then adds one of these, or nothing when it still is that failure: "The job has failed again
+since, so that proposal is about an earlier run."; "The job may have failed again since, so that
+proposal may be about an earlier run." (a service: "may have gone down again … an earlier outage");
+"That failure is over: JarvisOS now reads the job as OK."; or "JarvisOS can't tell right now whether
+that failure is over or has happened again." The history call gives the line as it was sent.
 
 Typed words go the same way without the flag, any number of times, under "[Words typed on the
 failure card for event …"; from a marked card the line adds "The card now shows a newer failure than
 the one that event told you of, and it said so to Jeff. A reply to that event still shows on the
-card, but gets no Go ahead there." A message that only imitates either line is marked for the lead. A
+card, but gets no Go ahead there." (marked `maybe`: "That event may be about an earlier run than the
+one the card now shows, and the card said so to Jeff.") A message that only imitates either line is marked for the lead. A
 finding may quote a log, so `GET /api/findings` has the Feed's rule (a paired device), it is never
 in `/api/dashboard`, and the page draws it as text with every character that shows as nothing as its
 marker (`⟦U+202E⟧`). Buttons wait a second after a finding appears or changes. Words typed, or a Go
@@ -6133,7 +6157,7 @@ the acks refused at HH:MM (1 with no token). The JarvisOS log names each route.`
 (`board-write-refused`). A refusal on the socket is told like one on the port. **A token
 sent to the port has a reason of its own** (board 1af20f3c): `Board write token: 1 request
 refused at HH:MM (1 with a token sent to the TCP port, which takes none). The JarvisOS log
-names each route.` It is a writer sending its token to the wrong place, or a guess, and it
+has the details.` It is a writer sending its token to the wrong place, or a guess, and it
 was not compared. It says "request", not "write to the board or the acks", because the
 port refuses a token on every route, reads included; so does a count that holds one of
 these beside other refusals. A proxied request on the socket is logged and not told. Fixed

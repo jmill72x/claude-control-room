@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  readHealthConfig, claimedLabels, parseJobStatus, jobVerdict, overlayCrons, buildJobs, ANSWER_FRESH_MS,
+  readHealthConfig, claimedLabels, parseJobStatus, failedRunOf, jobVerdict, overlayCrons, buildJobs, ANSWER_FRESH_MS,
   parseLaunchctlPrint, lastStop, parseEtime, findSession, sessionView, selfView, launchdView, piView, stampDown
 } from '../lib/health.mjs';
 
@@ -78,7 +78,17 @@ test('the labels a service chip speaks for: its own, and the launcher, never the
 test('job-status is read down to the fields used, and the rest is dropped', () => {
   const a = parseJobStatus(report([job('com.example.brief', { error: 'OSError', extra: 1 })]));
   assert.equal(a.generatedAt, Date.parse('2026-10-21T15:00:00Z'));
-  assert.deepEqual(a.jobs, [{ label: 'com.example.brief', state: 'not running', lastExit: 0, logAgeHours: 2, maxAgeHours: 26, ok: true, reason: null }]);
+  assert.deepEqual(a.jobs, [{ label: 'com.example.brief', state: 'not running', lastExit: 0, runs: null, logAgeHours: 2, maxAgeHours: 26, ok: true, reason: null }]);
+  const runs = v => parseJobStatus(report([job('com.example.brief', { runs: v })])).jobs[0].runs;
+  assert.deepEqual([0, 1, 41].map(runs), [0, 1, 41]);
+  for (const v of [null, undefined, -1, 1.5, '7', true, 2 ** 53]) assert.equal(runs(v), null, String(v));
+});
+
+test('failedRunOf: the run the exit code belongs to, one back while the next is going; null when it can\'t be said', () => {
+  const of = (runs, lastExit = 1, state = 'not running') => failedRunOf({ runs, lastExit, state });
+  assert.deepEqual([of(7), of(8, 1, 'running'), of(1)], [7, 7, 1]);
+  assert.deepEqual([of(0), of(1, 1, 'running'), of(0, 1, 'running'), of(null), of(undefined)], [null, null, null, null, null]);
+  assert.deepEqual([of(7, 0), of(7, null), failedRunOf(null)], [null, null, null], 'no failure of a run');
 });
 
 test('a reason is one plain line, and an entry with an unusable label is skipped', () => {
@@ -118,14 +128,15 @@ const cron = (label, extra = {}) => ({ name: label.split('.').pop(), label, sche
 test("the crons panel takes job-status's verdict, keeps its shape, and puts failures first", () => {
   const crons = [cron('com.example.a'), cron('com.example.b', { nextRunAt: NOW + 2 * H }), cron('com.example.c'), cron('com.example.d'), cron('com.other.e', { ok: false, state: 'failed', last: 'Failed · 9' })];
   const answer = answerOf([
-    job('com.example.a', { ok: false, last_exit: 2, reason: 'last exit code 2' }),
-    job('com.example.b', { ok: false, log_age_hours: 30.4, reason: 'log last written 30.4 h ago, more than the 26 h expected' }),
+    job('com.example.a', { ok: false, last_exit: 2, runs: 5, state: 'running', reason: 'last exit code 2' }),
+    job('com.example.b', { ok: false, runs: 5, log_age_hours: 30.4, reason: 'log last written 30.4 h ago, more than the 26 h expected' }),
     job('com.example.c', { last_exit: null, log_age_hours: null }),
     job('com.example.d', { ok: false, state: 'not loaded', last_exit: null, log_age_hours: null, reason: 'not loaded in launchd' })
   ]);
   const out = overlayCrons(crons, answer, NOW);
   const by = Object.fromEntries(out.map(c => [c.label, c]));
   assert.deepEqual([by['com.example.a'].ok, by['com.example.a'].state, by['com.example.a'].last], [false, 'failed', 'Failed · 2']);
+  assert.deepEqual(out.filter(c => Object.hasOwn(c, 'failedRun')).map(c => [c.label, c.failedRun]), [['com.example.a', 4]], 'only for a failure read from the exit code');
   assert.equal(by['com.example.b'].last, 'Overdue · log 30 h old');
   assert.deepEqual([by['com.example.c'].ok, by['com.example.c'].state, by['com.example.c'].last], [true, 'never', 'Not yet run']);
   assert.equal(by['com.example.d'].last, 'Not loaded');

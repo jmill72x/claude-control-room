@@ -13,7 +13,7 @@ import { mkdtemp, mkdir, rm, appendFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCardWatch, seedOf, leadFiles, askWindow, ASK_BEFORE_MS, ASK_AFTER_MS, WATCH_EVERY_MS, SETTLE_MS } from '../lib/card-watch.mjs';
-import { CARD_SKEW_MS, threadTimes, cardThreads, cardWaits } from '../lib/approval-wait.mjs';
+import { CARD_SKEW_MS, threadTimes, cardThreads, cardWaits, threadPast } from '../lib/approval-wait.mjs';
 import { createAnsweredElsewhere, LATE_WRITE_GRACE_MS } from '../lib/answered-elsewhere.mjs';
 import { createChatStore } from '../lib/chat-store.mjs';
 import { collectSessions } from '../collectors/sessions.mjs';
@@ -261,6 +261,50 @@ test('Ultron\'s M1: the lead\'s own Bash card with a drifted command stays in th
     assert.deepEqual(s.ae.threadsOf('nocal'), [], 'judged: no thread');
     assert.ok(!s.logs.some(l => l.startsWith('chat: card nocal')), s.logs.join('\n'));
   } finally { await s.clean(); }
+});
+
+// Two Bash calls of one response, each at its prompt: the first answered and run (its
+// result written) while the second still waits. By the tool's name alone the first card read
+// as still waiting until the second was answered (board 0f77afb8, Ultron on 8057522c).
+test('two parallel Bash calls in one run: the answered one\'s card closes at the pass, the other\'s stays', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    await s.write(s.sub(AG1), asst(LEAD, s.clock.t - 200, 'a1', [['t1', 'Bash', bash('make one')], ['t2', 'Bash', bash('make two')]]));
+    await s.card('firsq', 'Bash', bash('make one'));
+    await s.card('secoq', 'Bash', bash('make two'));
+    s.clock.t += 10e3;
+    assert.equal(await s.fullPass(), 0, 'both wait');
+    assert.deepEqual(s.ae.refsOf('firsq').map(r => r.key), [commandKey('make one')]);
+    await s.write(s.sub(AG1), result(LEAD, s.clock.t, 't1'));
+    s.clock.t += 10e3;
+    assert.equal(await s.fullPass(), 1);
+    assert.deepEqual([s.state('firsq'), s.state('secoq')], ['elsewhere', 'open']);
+    await s.write(s.sub(AG1), result(LEAD, s.clock.t, 't2'));
+    s.clock.t += 10e3;
+    assert.equal(await s.fullPass(), 1);
+    assert.equal(s.state('secoq'), 'elsewhere');
+  } finally { await s.clean(); }
+});
+
+test('threadPast: a thread found by its command is past once that call is; one found by tool and time waits for every call of the tool', () => {
+  const T = BASE, mine = commandKey('mine'), theirs = commandKey('theirs');
+  const at = open => new Map([[LEAD, { main: T, agents: new Map([['k1', T - 4e3]]), types: new Map(), mainOpen: [], agentsOpen: new Map([['k1', open]]) }]]);
+  const two = at([{ name: 'Bash', at: T - 100, key: mine }, { name: 'Bash', at: T - 90, key: theirs }]);
+  const other = at([{ name: 'Bash', at: T - 90, key: theirs }]);
+  const [ref] = cardThreads(two, [LEAD], 'Bash', T, null, mine);
+  assert.equal(ref.key, mine);
+  assert.deepEqual([threadPast(two, ref), threadPast(other, ref)], [false, true]);
+  assert.equal(threadPast(at([{ name: 'Bash', at: T - 90 }]), ref), false, 'a call with no key may be it');
+  assert.equal(threadPast(at([{ name: 'Read', at: T - 90, key: mine }]), ref), true, 'another tool\'s is not');
+  // A command not known, or a card taken by tool and time: any call of the tool, as before.
+  for (const match of [undefined, null]) {
+    const [byName] = cardThreads(two, [LEAD], 'Bash', T, null, match);
+    assert.ok(!('key' in byName));
+    assert.equal(threadPast(other, byName), false);
+  }
+  // A call with no key found beside the card's command gives none either.
+  assert.ok(!('key' in cardThreads(at([{ name: 'Bash', at: T - 90 }]), [LEAD], 'Bash', T, null, mine)[0]));
 });
 
 test('cardThreads: a Bash card\'s match passes over open calls of another command, and keeps those with no key', () => {

@@ -89,7 +89,7 @@ const cleanSent = s => (isObject(s) && Number.isFinite(s.at)
 // One failure from GET /api/findings, checked field by field; null for anything else.
 export function cleanFinding(f) {
   if (!isObject(f) || typeof f.key !== 'string' || f.key === '' || !STATES.has(f.state)) return null;
-  const out = { key: f.key, since: Number.isFinite(f.since) ? f.since : null, state: f.state, at: Number.isFinite(f.at) ? f.at : null, exact: f.exact === true, failedAt: Number.isFinite(f.failedAt) ? f.failedAt : null, event: null, others: 0, reply: null, go: null, said: null };
+  const out = { key: f.key, since: Number.isFinite(f.since) ? f.since : null, state: f.state, at: Number.isFinite(f.at) ? f.at : null, exact: f.exact === true, failedAt: Number.isFinite(f.failedAt) ? f.failedAt : null, maybe: f.state === 'earlier' && f.maybe === true, event: null, others: 0, reply: null, go: null, said: null };
   if (f.state === 'earlier' && out.at === null) return null;
   if (f.state !== 'told' && (f.state !== 'earlier' || (f.event ?? null) === null)) return out;
   if (!isId(f.event) || out.at === null) return null;
@@ -144,14 +144,29 @@ const sentLine = (word, s, now, online, then = 'waiting for Jarvis') => `${word}
 
 // What the card says of a finding about an earlier failure than its own (state `earlier`):
 // which one, and why there is no Go ahead. A reply written or edited after the card's failure
-// began may be about either.
-function earlierWords(f, since, now) {
+// began may be about either. `maybe` (the server's, for a job): only its log's time moved, and
+// another job may have written there, so nothing here says that it ran again. Where the
+// newer failure's own start is not known (the server knew it by its run count or exit code,
+// and the log says nothing new), nothing says which side of it a reply is on.
+function earlierWords(f, start, now) {
+  if (f.maybe) {
+    const since = `Jarvis was told of a failure${f.failedAt !== null ? ` from ${writtenAt(f.failedAt, now)}` : ''}. The job's log has changed since, so`;
+    const told = `Told Jarvis ${f.exact ? '' : 'after '}${writtenAt(f.at, now)}`;
+    return f.reply ? { told, line: `Jarvis answered ${writtenAt(f.reply.at, now)}, maybe about an earlier run`, note: `${since} this may be about an earlier run, and there is no Go ahead.` }
+      : { told, line: 'Jarvis was told of a failure, maybe not this one', note: `${since} that may have been an earlier run. He is told again only after it recovers and fails again.` };
+  }
   const service = f.key.startsWith('service:');
   const it = `an earlier ${service ? 'outage' : 'run'}`;
+  const dated = Number.isFinite(start) && (f.failedAt !== null ? Math.abs(start - f.failedAt) > SAME_RUN_MS : start > f.at);
   const which = f.failedAt !== null ? `${it}, from ${writtenAt(f.failedAt, now)}` : `${it}, the one he was told of ${f.exact ? '' : 'after '}${writtenAt(f.at, now)}`;
   const told = `Told Jarvis of ${it} ${f.exact ? '' : 'after '}${writtenAt(f.at, now)}`;
+  if (!dated) {
+    const what = `He was told of ${it} ${f.exact ? '' : 'after '}${writtenAt(f.at, now)}.`;
+    return f.reply ? { told, line: `Jarvis answered ${writtenAt(f.reply.at, now)}, maybe about ${it}`, note: `${what} When the latest one failed is not known, so this may be about either, and there is no Go ahead.` }
+      : { told, line: 'Jarvis was told of an earlier failure, not this one', note: `${what} He is told again only after it recovers and fails again.` };
+  }
   if (!f.reply) return { told, line: 'Jarvis was told of an earlier failure, not this one', note: `He was told of ${which}. He is told again only after it recovers and fails again.` };
-  const after = Math.max(f.reply.at, f.reply.editedAt ?? 0) >= since - SAME_RUN_MS;
+  const after = Math.max(f.reply.at, f.reply.editedAt ?? 0) >= start - SAME_RUN_MS;
   return {
     told, line: `Jarvis answered ${writtenAt(f.reply.at, now)}, ${after ? 'maybe ' : ''}about ${it}`,
     note: after ? `Jarvis was told of ${which}, and wrote this after the latest one began. It may be about either, so there is no Go ahead.`
@@ -181,7 +196,7 @@ export function findingView(state, alert, now) {
   const busy = state.busy[f.key] === true;
   const hold = state.held[f.key] === true;
   const lines = f.reply ? proposalLines(f.reply.text) : null;
-  const went = f.go ? sentLine('You said go ahead', f.go, now, online, old ? 'on this earlier finding' : undefined) : null;
+  const went = f.go ? sentLine('You said go ahead', f.go, now, online, old ? `on this ${f.maybe ? '' : 'earlier '}finding` : undefined) : null;
   const ended = noStartGo(f, now);
   return {
     told: true, stale, toldLine: told, earlier: before?.note ?? null,
@@ -190,7 +205,7 @@ export function findingView(state, alert, now) {
     answered: f.reply ? `Jarvis answered ${writtenAt(f.reply.at, now)}${f.reply.editedAt !== null ? `, edited ${writtenAt(f.reply.editedAt, now)}` : ''}` : null,
     files: f.reply?.files > 0 ? `${f.reply.files} file${f.reply.files === 1 ? '' : 's'} came with it. Open the Chat tab to see ${f.reply.files === 1 ? 'it' : 'them'}.` : null,
     shared: f.reply && f.others > 0 ? `Jarvis was told of ${f.others + 1} things at once, so this may be about another one.` : null,
-    undated: f.since !== null ? null : `When this failed is not known, so this may be about an earlier run.${lines !== null && f.go === null && ended !== null ? ` ${ended}` : ''}`,
+    undated: f.since !== null || old ? null : `When this failed is not known, so this may be about an earlier run.${lines !== null && f.go === null && ended !== null ? ` ${ended}` : ''}`,
     went, wentWords: f.go?.text ?? null,
     said: f.said ? sentLine('You wrote', f.said, now, online) : null, saidWords: f.said?.text ?? null,
     offer: lines !== null && f.go === null && !old && ended === null, box: true, draft, busy, hold, canSend: !busy && !hold && draft.trim() !== '', note

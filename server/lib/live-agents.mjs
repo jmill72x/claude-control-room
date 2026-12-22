@@ -261,8 +261,9 @@ export function endedThreads(transcripts, now = Date.now()) {
 // Each subagent transcript's row id (the `id` buildLiveAgents gives its row) by its thread:
 // Map<session id, Map<agentKey of the agent id, row id>>, for the page's approval waits
 // (lib/approval-wait.mjs, pageWaits; board c096fc21): a card a pass put on one subagent's
-// thread names that run's row, so the Now tab can mark it "waiting on your OK". Kept in
-// the server, never sent: the page gets only the row id it already has. When one thread
+// thread names that run's row, so the Now tab can mark it "waiting on your OK". The map is
+// kept in the server, never sent: the page gets only the row id it already has, and the lead
+// the one row of a card left waiting (stuckCards; board 0f77afb8). When one thread
 // has two files (a resumed run), the one that wrote last, by its newest request not dated
 // more than FUTURE_MAX_MS ahead (Ultron's 12-05 L7: a file with one line dated next year
 // would else be "the one that wrote last" for good, and its row the card's).

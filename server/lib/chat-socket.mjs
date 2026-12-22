@@ -125,8 +125,11 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // acking) starts with the late note, and an old "C&P" no longer reads as new. The
 // history call passes none: it is a record, read as of when each message reached the
 // server. `at` stays when it reached the server either way; the note carries both times.
-export const leadMessage = (m, sentAt) => {
-  const out = { ...publicMessage(m), text: leadText(m, sentAt) };
+//
+// `standing` (lib/findings.mjs) goes with `sentAt`: how the failure a Go ahead was for stands
+// as it is handed over (leadText).
+export const leadMessage = (m, sentAt, standing = null) => {
+  const out = { ...publicMessage(m), text: leadText(m, sentAt, standing) };
   return isRoutineMessage(m) ? { ...out, from: 'system' } : out;
 };
 export const historyMessage = m => leadMessage(m);
@@ -156,7 +159,8 @@ export const clockBehindLine = (where, { count, most }) =>
 // never an alert key or a label beyond what the words say (README, "Events").
 // `sentAt` is when the line goes (the stream passes its clock; left out, the message's
 // own `at`), so a chat message that waited in the store is marked late (leadTimes).
-export function toInbound(m, { eventOk = () => false, stopOk = () => false, sentAt } = {}) {
+// `standing` as in leadMessage.
+export function toInbound(m, { eventOk = () => false, stopOk = () => false, sentAt, standing = null } = {}) {
   if (m.kind === 'event') {
     if (m.from !== 'system' || !eventOk(m)) return null;
     const ev = m.meta?.event ?? {};
@@ -178,7 +182,7 @@ export function toInbound(m, { eventOk = () => false, stopOk = () => false, sent
   // An old message read as new misleads the lead: a late one is never a go.
   if (m.from === 'jeff' && m.kind === 'chat') {
     const { at, composedAt } = leadTimes(m, sentAt ?? m.at);
-    return { type: 'message', seq: m.seq, id: m.id, at, ...(composedAt === null ? {} : { composedAt }), text: leadText(m, sentAt ?? m.at), replyTo: m.replyTo ?? null, device: m.device ?? null, attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })) };
+    return { type: 'message', seq: m.seq, id: m.id, at, ...(composedAt === null ? {} : { composedAt }), text: leadText(m, sentAt ?? m.at, standing), replyTo: m.replyTo ?? null, device: m.device ?? null, attachments: (m.attachments ?? []).map(a => ({ id: a.id, name: a.name, type: a.type, bytes: a.bytes })) };
   }
   // A verdict only from the owner's side and naming its request (L8): the store makes
   // them from a device's tap alone, and anything else in the store is never one.
@@ -229,6 +233,8 @@ export function createSocketRouter({
   store, events = null, now = () => Date.now(), onEvent = () => {}, log = console.log, pingMs = INBOUND_PING_MS, inboundBufferMax = INBOUND_BUFFER_MAX,
   // The approvals gate (lib/approvals.mjs); without one, permission requests are refused.
   approvals = null,
+  // How the failure a stored Go ahead was for stands now (lib/findings.mjs, standing).
+  standing = null,
   bundles = null,
   verifyRestart = async () => ({ ok: false, reason: 'no verifier' }),
   // Check every hello without the current token, not only after a bye (set once
@@ -529,7 +535,7 @@ export function createSocketRouter({
             const behind = clockBehind([m], sentAt);
             if (behind.count) { toldBehind = true; log(clockBehindLine('the inbound stream (logged once per stream)', behind)); }
           }
-          const ev = toInbound(m, { eventOk: sessionEventOk, stopOk: sessionStopOk, sentAt });
+          const ev = toInbound(m, { eventOk: sessionEventOk, stopOk: sessionStopOk, sentAt, standing });
           if (!ev) skipped(m);
           let ok = true;
           // A bundle offer is never folded into a summary (Run B, spec section 3): a
@@ -611,7 +617,7 @@ export function createSocketRouter({
         const list = store.unanswered();
         const behind = clockBehind(list.filter(m => m.seq <= store.deliveredSeq), at);
         if (behind.count) log(clockBehindLine('the restart catch-up', behind));
-        return json(res, 200, fitCatchUp(list.map(m => leadMessage(m, at)), { upTo: store.deliveredSeq }));
+        return json(res, 200, fitCatchUp(list.map(m => leadMessage(m, at, standing)), { upTo: store.deliveredSeq }));
       }
       if (req.method === 'POST' && path === '/v1/reply') {
         const body = await readBody(req, REPLY_BODY_MAX);

@@ -56,26 +56,40 @@ export function findingOf(m) {
   // Words about an earlier failure than the card's (absent otherwise); never a Go ahead.
   if (f.earlier !== undefined && f.earlier !== true) return null;
   if (f.earlier && f.go) return null;
-  return { job: f.job, name: f.name, event: f.event, reply: f.reply, shown: f.shown, go: f.go, failures: f.failures, earlier: f.earlier === true };
+  // Only its job's log says it may be an earlier one (absent otherwise).
+  if (f.maybe !== undefined && !(f.maybe === true && f.earlier === true)) return null;
+  // The failure a Go ahead was for, to compare again when the lead is handed it; null without.
+  const whole = v => (Number.isSafeInteger(v) ? v : null);
+  const was = isObject(f.was) ? { since: Number.isFinite(f.was.since) ? f.was.since : null, exit: whole(f.was.exit), failedRun: whole(f.was.failedRun) } : null;
+  return { job: f.job, name: f.name, event: f.event, reply: f.reply, shown: f.shown, go: f.go, failures: f.failures, earlier: f.earlier === true, maybe: f.maybe === true, was };
 }
 
 // The line in front of one on the lead's side (lib/chat-late.mjs leadText), or null for any
 // other message. Server-made words, ids, the whole hash, the job's configured name and how
 // many failures the reply answered; the owner's typed words follow it, and nothing of the
-// finding is in it.
-export function findingNote(m) {
+// finding is in it. `now` is how the failure a Go ahead was for stands as the lead is handed it
+// (lib/findings.mjs, standing), or null: one sentence more.
+const STANDS = {
+  earlier: () => ' The job has failed again since, so that proposal is about an earlier run.',
+  maybe: it => (it === 'service' ? ' The service may have gone down again since, so that proposal may be about an earlier outage.' : ' The job may have failed again since, so that proposal may be about an earlier run.'),
+  over: it => ` That failure is over: JarvisOS now reads the ${it} as OK.`,
+  unknown: () => ' JarvisOS can\'t tell right now whether that failure is over or has happened again.'
+};
+export function findingNote(m, now = null) {
   const f = findingOf(m);
   if (!f) return null;
   const words = typeof m.text === 'string' && m.text.trim() !== '';
   const where = `on the failure card for event ${f.event}${f.name ? ` (${f.name})` : ''}`;
   const many = f.reply && f.failures > 1 ? ` That reply answered ${f.failures} failures at once.` : '';
   if (f.go) {
-    return `[Go ahead, tapped ${where}, on your reply ${f.reply}, finding print ${f.shown}. ${words ? 'Jeff tapped Go ahead, and his words follow' : 'Jeff tapped Go ahead'}. It covers only the proposal in that reply as the card showed it to him.${many} Read that reply again before you act; if you can't find it, ask him. ${NOT_AN_OK} If the proposal needs any of those, ask him for that step separately.]`;
+    const stands = now !== null && Object.hasOwn(STANDS, now.is) ? STANDS[now.is](now.service ? 'service' : 'job') : '';
+    return `[Go ahead, tapped ${where}, on your reply ${f.reply}, finding print ${f.shown}. ${words ? 'Jeff tapped Go ahead, and his words follow' : 'Jeff tapped Go ahead'}. It covers only the proposal in that reply as the card showed it to him.${many}${stands} Read that reply again before you act; if you can't find it, ask him. ${NOT_AN_OK} If the proposal needs any of those, ask him for that step separately.]`;
   }
   const about = f.reply ? `about your reply ${f.reply}, finding print ${f.shown}` : 'before any reply of yours to it';
   // He is not told anew of a failure that followed with no recovery seen, so this line does.
-  const next = f.earlier
-    ? 'The card now shows a newer failure than the one that event told you of, and it said so to Jeff. A reply to that event still shows on the card, but gets no Go ahead there.'
+  const next = f.maybe
+    ? 'That event may be about an earlier run than the one the card now shows, and the card said so to Jeff. A reply to that event still shows on the card, but gets no Go ahead there.'
+    : f.earlier ? 'The card now shows a newer failure than the one that event told you of, and it said so to Jeff. A reply to that event still shows on the card, but gets no Go ahead there.'
     : 'To put a new proposal on the card, reply to that event again.';
   return `[Words typed ${where}, ${about}. Jeff's words follow.${many} ${next} ${NOT_AN_OK} If acting on his words needs any of those, ask him for that step separately.]`;
 }

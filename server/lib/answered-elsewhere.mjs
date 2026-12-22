@@ -280,13 +280,13 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
     return ref === NONE ? [] : ref.map(r => ({ sessionId: r.sessionId, agent: r.agent }));
   };
 
-  // The same, with each thread's tool and its call's time ({ sessionId, agent, name,
-  // toolAt } copies), so a caller can ask threadPast of each (lib/approval-wait.mjs,
-  // cardWaits; board 3af59c93).
+  // The same, with each thread's tool, its call's time and, when it was found by the card's
+  // command, that key ({ sessionId, agent, name, toolAt, key } copies), so a caller can ask
+  // threadPast of each (lib/approval-wait.mjs, cardWaits; board 3af59c93).
   const refsOf = requestId => {
     const ref = refs.get(requestId);
     if (ref === undefined) return null;
-    return ref === NONE ? [] : ref.map(r => ({ sessionId: r.sessionId, agent: r.agent, name: r.name, toolAt: r.toolAt }));
+    return ref === NONE ? [] : ref.map(r => ({ sessionId: r.sessionId, agent: r.agent, name: r.name, toolAt: r.toolAt, ...(typeof r.key === 'string' ? { key: r.key } : {}) }));
   };
 
   return { note, pass, closeAnswered, threadsOf, refsOf, size: () => ({ refs: refs.size, deferred: deferred.size }) };

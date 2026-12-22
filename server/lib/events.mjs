@@ -31,7 +31,8 @@
 //   bundle ledger and toward no cap here (board 2f194102).
 // - A subagent's approval card that has waited 10 minutes (lib/approval-wait.mjs,
 //   stuckCards; `cards`): the run's roster name, a fixed tool label, the card's short id,
-//   how long and since when. Never the command, its description or any other text of the
+//   how long, since when and as of when, and which run it is: the row id of the one it can
+//   be, or how many it may be. Never the command, its description or any other text of the
 //   request. Source `card`, type `heads-up`, once a card and across a restart, at any
 //   hour, six an hour and 24 a day of its own; delivered only while that card still waits
 //   (board 8057522c).
@@ -70,7 +71,7 @@ import { KIND as LIMIT_STEP, WARNING_BODY } from './limit-warnings.mjs';
 import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from './proactive-text.mjs';
 import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
 import { BOARD_STEPS } from './alerts.mjs';
-import { TOOL_LABELS, cardId, minutesOf, waitedWords } from './approval-wait.mjs';
+import { ROW_ID, TOOL_LABELS, cardId, minutesOf, waitedWords } from './approval-wait.mjs';
 import { PRESSURE_HIGH_SHARE } from '../todos.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
@@ -306,9 +307,10 @@ export function boardText(what, { n = 1, since = null, reasons = {}, more = fals
   const parts = Object.keys(BOARD_REASONS)
     .filter(r => Number.isInteger(reasons?.[r]) && reasons[r] > 0)
     .map(r => `${reasons[r]} ${BOARD_REASONS[r]}`);
-  // One refused for a token at the port need not be a write, or for the board.
-  const [kind, to] = Number.isInteger(reasons?.port) && reasons.port > 0 ? ['request', ''] : ['write', ' to the board or the acks'];
-  return `Board write token: ${n}${more === true ? ' more' : ''} ${kind}${n === 1 ? '' : 's'}${to} refused ${when}${parts.length ? ` (${parts.join(', ')})` : ''}. The JarvisOS log names each route.`;
+  // One refused for a token at the port need not be a write, or for the board, and the log
+  // says "another route" for any but the four write routes, so it doesn't name each.
+  const [kind, to, log] = Number.isInteger(reasons?.port) && reasons.port > 0 ? ['request', '', 'has the details'] : ['write', ' to the board or the acks', 'names each route'];
+  return `Board write token: ${n}${more === true ? ' more' : ''} ${kind}${n === 1 ? '' : 's'}${to} refused ${when}${parts.length ? ` (${parts.join(', ')})` : ''}. The JarvisOS log ${log}.`;
 }
 
 // ---- the board's size (board 4a5bcb4d) ----
@@ -347,19 +349,31 @@ export function discordText(what, fields, { changes = 1, firstAt = null } = {}) 
 // A stuck card (lib/approval-wait.mjs, stuckCards) as an event may carry it: `key`, the
 // card's hash (its request id with its relay time, since an id can come round again); `id`,
 // only in Claude Code's own shape; `run`, a plain name; `tool`, one of the fixed labels;
-// `since`. Null for anything else.
+// `since`; `runs`, how many runs it may be, or null; `row`, the one run's live row id (16
+// hex), only when `runs` is 1. Null for anything else.
 export function checkCard(c, at) {
   if (!isObject(c) || typeof c.card !== 'string' || c.card === '' || !Number.isFinite(c.since) || c.since > at) return null;
+  const runs = Number.isSafeInteger(c.runs) && c.runs >= 1 ? c.runs : null;
   return {
     key: keyHash(c.card), id: typeof c.id === 'string' && SHORT_CARD_ID.test(c.id) ? c.id : null,
-    run: safeName(c.run) ?? 'a subagent', tool: TOOL_LABELS.includes(c.tool) ? c.tool : 'a tool', since: c.since
+    run: safeName(c.run) ?? 'a subagent', tool: TOOL_LABELS.includes(c.tool) ? c.tool : 'a tool', since: c.since,
+    runs, row: runs === 1 && typeof c.row === 'string' && ROW_ID.test(c.row) ? c.row : null
   };
 }
+// Which run a card is, in words: how many it may be, or the one's row id. "The transcripts
+// show": the count is what the last sessions pass read, not what Claude Code said.
+const whichRun = c => {
+  if (c.runs === null) return 'The server can\'t say which run it is.';
+  if (c.runs > 1) return `The waiting run is one of ${c.runs} runs it may be; the server can't say which.`;
+  return `The transcripts show one run it can be, ${c.row === null ? 'with no row id' : `row ${c.row}`}.`;
+};
 // Its words: facts, not an instruction, an approval or a request for one (an event is data
-// to the lead). An Allow given in Discord or the terminal is not known here until its call
-// has ended (lib/answered-elsewhere.mjs, "What this can't do"), so they say so: the lead may
-// be about to stop a run that is working.
-export const cardText = (c, at) => `Waiting run: ${c.run}'s approval card${c.id === null ? '' : ` ${c.id}`} (${c.tool}) has gone unanswered for ${waitedWords(minutesOf(at - c.since))}, since ${clockTime(c.since)}. The run does nothing while its card waits. The server can't see an answer given in Discord or the terminal until the call ends, so the call may be running by now. This line is a status, not an answer to the card.`;
+// to the lead). They are true when written, and he may read them after his turn, up to two
+// hours on: so they give the time, and say that an answer since isn't in them. An Allow
+// given in Discord or the terminal is not known here even then, until its call has ended
+// (lib/answered-elsewhere.mjs, "What this can't do"): he may be about to stop a run that is
+// working.
+export const cardText = (c, at) => `Waiting run: ${c.run}'s approval card${c.id === null ? '' : ` ${c.id}`} (${c.tool}) has gone unanswered for ${waitedWords(minutesOf(at - c.since))}, since ${clockTime(c.since)}, as of ${clockTime(at)}. ${whichRun(c)} An answer on the page since then isn't in this line, and one in Discord or the terminal shows only once the call ends, so the call may be running by now. This line is a status, not an answer to the card.`;
 
 export function boardSizeFields(a) {
   if (!wholeIn(a?.step, 1, 100) || !wholeIn(a?.pct, 0, 1000) || !wholeIn(a?.kb, 0, 1e7) || !wholeIn(a?.capKb, 1, 1e7)) return null;
@@ -389,7 +403,7 @@ export function candidatesFromAlerts(alerts, { jobNames = {}, serviceNames = new
     const began = Number.isFinite(a.since) ? a.since : null;
     if (a.kind === 'cron' && key.startsWith('cron:launchd:')) {
       const label = key.slice('cron:launchd:'.length);
-      out.push({ source: 'launchd', key, failure: true, subject: jobName(label, { jobNames }), exit: Number.isInteger(a.exit) ? a.exit : null, since, began });
+      out.push({ source: 'launchd', key, failure: true, subject: jobName(label, { jobNames }), exit: Number.isInteger(a.exit) ? a.exit : null, ...(Number.isSafeInteger(a.failedRun) ? { failedRun: a.failedRun } : {}), since, began });
     } else if (a.kind === 'service' && key.startsWith('service:') && !key.startsWith('service:session:')) {
       // `service:<kind>:<name>` (lib/health.mjs): the name only when config lists it.
       const name = key.split(':').slice(2).join(':');
@@ -457,15 +471,17 @@ export function checkEventBody(body, sources) {
 
 const emptyLedger = () => ({ v: 1, keys: {}, refs: {}, cards: {}, made: [], held: {}, quiet: [], quietOver: {}, suppressed: { n: 0, since: null, lineAt: null }, triage: { day: null, used: 0 } });
 
-// One candidate's entry under its alert's key: when it went in, and when the failure the
-// event tells of began (`began`, only when the alert knew it), so a later failure under the
-// same key can be told from this one (lib/findings.mjs). Written once a red spell.
-const noted = (c, at) => ({ at, ...(Number.isFinite(c.began) ? { since: c.began } : {}) });
+// One candidate's entry under its alert's key: when it went in, and of the failure the event
+// tells of, when it began (`began`), a job's exit code and which run it was (each only when the
+// alert knew it), so a later failure under the same key can be told from this one
+// (lib/findings.mjs). Written once a red spell.
+const failureFields = v => ({ ...(Number.isInteger(v.exit) ? { exit: v.exit } : {}), ...(Number.isSafeInteger(v.failedRun) ? { failedRun: v.failedRun } : {}) });
+const noted = (c, at) => ({ at, ...(Number.isFinite(c.began) ? { since: c.began } : {}), ...failureFields(c) });
 
 function cleanLedger(raw) {
   const l = emptyLedger();
   if (!isObject(raw)) return l;
-  if (isObject(raw.keys)) for (const [k, v] of Object.entries(raw.keys)) if (Number.isFinite(v?.at)) l.keys[k] = { at: v.at, ...(Number.isFinite(v.since) ? { since: v.since } : {}) };
+  if (isObject(raw.keys)) for (const [k, v] of Object.entries(raw.keys)) if (Number.isFinite(v?.at)) l.keys[k] = { at: v.at, ...(Number.isFinite(v.since) ? { since: v.since } : {}), ...failureFields(v) };
   if (isObject(raw.refs)) for (const [k, v] of Object.entries(raw.refs)) if (Number.isFinite(v)) l.refs[k] = v;
   if (isObject(raw.cards)) for (const [k, v] of Object.entries(raw.cards)) if (Number.isFinite(v)) l.cards[k] = v;
   if (Array.isArray(raw.made)) l.made = raw.made.filter(e => isObject(e) && typeof e.source === 'string' && Number.isFinite(e.at)).map(e => ({ source: e.source, at: e.at }));
@@ -850,7 +866,9 @@ export function createEvents({
   // neither held nor counted, since the next minute offers it again while it still waits:
   // the kill switch is on (`off`), CARD_HOURLY or CARD_DAILY is reached (`held`), or the
   // store refused it (`failed`). The ledger has the card before the event is stored, so a
-  // server stopped between the two tells it never rather than twice.
+  // server stopped between the two tells it never rather than twice. That holds only once the
+  // ledger is on disk: when it can't be saved (save() logs it and goes on) and the server
+  // then restarts, a card that still waits is told again.
   let cardsHeldSaid = false;
   function cards(due) {
     return serial(async () => {
@@ -1145,12 +1163,12 @@ export function createEvents({
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),
     // An alert's key as the ledger has it, for the failure cards (lib/findings.mjs): `at`,
-    // when it went in, and `since`, when the failure it went in for began (null when that
-    // was not known, or the entry is from before it was kept). Null: not yet (one waiting
-    // out a window included), or it recovered since.
+    // when it went in, and of the failure it went in for `since`, when it began, `exit` and
+    // `failedRun` (each null when it was not known, or the entry is from before it was kept).
+    // Null: not yet (one waiting out a window included), or it recovered since.
     known: key => {
       const k = typeof key === 'string' && Object.hasOwn(ledger.keys, key) ? ledger.keys[key] : null;
-      return Number.isFinite(k?.at) ? { at: k.at, since: Number.isFinite(k.since) ? k.since : null } : null;
+      return Number.isFinite(k?.at) ? { at: k.at, since: Number.isFinite(k.since) ? k.since : null, exit: k.exit ?? null, failedRun: k.failedRun ?? null } : null;
     },
     flushNow: source => flushSource(source),
     release: () => serial(async () => { const n = await release(); await save(); return n; }),

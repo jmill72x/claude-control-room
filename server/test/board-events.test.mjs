@@ -60,9 +60,9 @@ test('the words are fixed: what happened, when, how often, and for refusals how 
     "Board write token: 6 writes to the board or the acks refused since 14:05 (3 with no token, 2 with a wrong token, 1 while the token file can't be used). The JarvisOS log names each route.");
   // A token sent to the TCP port has a reason of its own (board 1af20f3c), and with one in
   // the count the event says "requests": that one may have been a read, or a page.
-  assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { port: 1 } }), 'Board write token: 1 request refused at 14:05 (1 with a token sent to the TCP port, which takes none). The JarvisOS log names each route.');
+  assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { port: 1 } }), 'Board write token: 1 request refused at 14:05 (1 with a token sent to the TCP port, which takes none). The JarvisOS log has the details.');
   assert.equal(boardText('write-refused', { n: 5, since: T0, reasons: { none: 1, wrong: 1, broken: 1, port: 2 }, more: true }),
-    "Board write token: 5 more requests refused since 14:05 (1 with no token, 1 with a wrong token, 1 while the token file can't be used, 2 with a token sent to the TCP port, which takes none). The JarvisOS log names each route.");
+    "Board write token: 5 more requests refused since 14:05 (1 with no token, 1 with a wrong token, 1 while the token file can't be used, 2 with a token sent to the TCP port, which takes none). The JarvisOS log has the details.");
   assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { none: 1, port: 0 } }), 'Board write token: 1 write to the board or the acks refused at 14:05 (1 with no token). The JarvisOS log names each route.');
   // A count that waited behind an earlier event says "more", so it never reads as that event again.
   assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { wrong: 1 }, more: true }), 'Board write token: 1 more write to the board or the acks refused at 14:05 (1 with a wrong token). The JarvisOS log names each route.');

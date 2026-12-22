@@ -124,10 +124,11 @@ export const CARD_SKEW_MS = 5e3;
 // minutes, relay the second's card 5 minutes after its call. Only in a current session: a
 // session of an older process keeps the calls it left open when it ended open for good,
 // and one of those would hold every later card of that tool.
-// Answers [{ sessionId, agent (null: the session's own thread), name, toolAt }], empty when
-// none is. All of them, not the nearest (board 48308589): two threads can each hold an open
-// call of one tool around one card, the lead's own running and a subagent's waiting at its
-// prompt, and a card matched to the wrong one closed when that one finished while the
+// Answers [{ sessionId, agent (null: the session's own thread), name, toolAt, key }], empty
+// when none is; `key` only for a call found by the card's command key (`match`, below).
+// All of them, not the nearest (board 48308589): two threads can each hold an open call of
+// one tool around one card, the lead's own running and a subagent's waiting at its prompt,
+// and a card matched to the wrong one closed when that one finished while the
 // right one still waited. The card is answered only once every one of them is past it
 // (threadPast). An open tool use alone never says a prompt waits (a running tool looks
 // the same).
@@ -153,7 +154,7 @@ export function cardThreads(threads, sessions, tool, at, current = null, match =
       if (Number.isFinite(newest) && newest > u.at) continue;
       if (best === null || Math.abs(at - u.at) < Math.abs(at - best.at)) best = u;
     }
-    if (best !== null) out.push({ sessionId, agent, name: best.name, toolAt: best.at });
+    if (best !== null) out.push({ sessionId, agent, name: best.name, toolAt: best.at, ...(typeof match === 'string' && best.key === match ? { key: match } : {}) });
   };
   for (const sid of new Set(Array.isArray(sessions) ? sessions : [])) {
     const t = threads.get(sid);
@@ -164,12 +165,17 @@ export function cardThreads(threads, sessions, tool, at, current = null, match =
   return out;
 }
 
-// Whether a thread a card may be (one of cardThreads' answers) has gone past it: no tool
-// use of that name is open in its newest response any more (each has its result: allowed
-// and run, or denied; one of two parallel calls of the same tool still open keeps it), or
-// the thread wrote a request after it, or it stopped (`stoppedAt`, lib/live-agents.mjs endedThreads' times for the
-// session: Map<agentKey, time>). Answers true, false (still at it), or null when this
+// Whether a thread a card may be (one of cardThreads' answers) has gone past it: its call
+// is not open in its newest response any more (it has its result: allowed and run, or
+// denied), or the thread wrote a request after it, or it stopped (`stoppedAt`,
+// lib/live-agents.mjs endedThreads' times for the session: Map<agentKey, time>). Answers true, false (still at it), or null when this
 // pass did not read that thread.
+//
+// "Its call" is the one with the card's command when the thread was found by it (`key`;
+// board 0f77afb8): another Bash call of the same response still running no longer makes an
+// answered card look open. With no key (another tool, or a Bash card taken by tool and
+// time) it is any call of that name, since which of two parallel calls the card is for is
+// not known, and closing the wrong one's card is worse than keeping it.
 export function threadPast(threads, ref, stopped = null) {
   if (!isObject(ref) || !(threads instanceof Map)) return null;
   const t = threads.get(ref.sessionId);
@@ -182,7 +188,7 @@ export function threadPast(threads, ref, stopped = null) {
   if (Number.isFinite(stop) && stop >= ref.toolAt) return true;
   const open = own ? t.mainOpen : t.agentsOpen instanceof Map ? t.agentsOpen.get(ref.agent) : undefined;
   if (!Array.isArray(open)) return null;
-  return !open.some(u => u.name === ref.name);
+  return !open.some(u => u.name === ref.name && (typeof ref.key !== 'string' || typeof u.key !== 'string' || u.key === ref.key));
 }
 
 // Whether an open card in the chat can take the answer for a permission wait, so the
@@ -431,7 +437,20 @@ export function mergeCardWaits(hookWaits, cardList) {
 //     thread (`threadOf(key)`, needs-you's permissionThread).
 // The lead's own waits, and a card that may be his, have no row: the lead is not a row.
 // Any part that throws gives no row (or no chat), never a dropped wait.
-const ROW_ID = /^[0-9a-f]{16}$/;
+export const ROW_ID = /^[0-9a-f]{16}$/;
+// The threads a card may still be, each once: its refs (refsOf) less the ones past it, as
+// [{ sessionId, agent (null: the session's own thread) }].
+function threadsLeft(refs, pastOf) {
+  const left = new Map();
+  for (const t of Array.isArray(refs) ? refs : []) {
+    if (!isObject(t) || typeof t.sessionId !== 'string') continue;
+    let past = false;
+    try { past = pastOf(t) === true; } catch { past = false; }
+    const agent = typeof t.agent === 'string' && t.agent !== '' ? t.agent : null;
+    if (!past) left.set(`${t.sessionId}\n${agent ?? ''}`, { sessionId: t.sessionId, agent });
+  }
+  return [...left.values()];
+}
 export function pageWaits(waits, { view = [], leadName = null, rowOf = () => null, refsOf = () => null, pastOf = () => false, threadOf = () => null, chatFor = () => false } = {}) {
   const tryOr = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
   const rowFor = ref => {
@@ -441,10 +460,8 @@ export function pageWaits(waits, { view = [], leadName = null, rowOf = () => nul
   const refOf = w => {
     if (typeof w.requestId === 'string') {
       if (w.own !== false) return null;
-      const refs = tryOr(() => refsOf(w.requestId), null);
-      const left = (Array.isArray(refs) ? refs : []).filter(t => isObject(t) && typeof t.sessionId === 'string' && typeof t.agent === 'string' && t.agent !== '' && tryOr(() => pastOf(t), false) !== true);
-      const one = new Set(left.map(t => `${t.sessionId}\n${t.agent}`));
-      return one.size === 1 ? { sessionId: left[0].sessionId, agent: left[0].agent } : null;
+      const subs = threadsLeft(tryOr(() => refsOf(w.requestId), null), pastOf).filter(t => t.agent !== null);
+      return subs.length === 1 ? subs[0] : null;
     }
     if (w.thread !== 'sub') return null;
     const t = tryOr(() => threadOf(w.key), null);
@@ -714,16 +731,32 @@ export const STUCK_AFTER_MS = 10 * MIN;
 // The cards due: from mergeCardWaits' list, each wait that is a subagent's (`own` false; one
 // that may be the lead's own prompt is his, and he can't read an event while it blocks him)
 // and has a card in the chat, whichever of a pair was kept, once that card has waited long
-// enough by its own time (`cardSince`). Answers [{ card, id, run, tool, since }]: `card` is
-// cardId, `id` the request id alone. A wait with no card in the chat is none of these:
-// answered or closed there, or never relayed, so there is nothing to name.
-export function stuckCards(waits, now) {
+// enough by its own time (`cardSince`). Answers [{ card, id, run, tool, since, runs, row }]:
+// `card` is cardId, `id` the request id alone. A wait with no card in the chat is none of
+// these: answered or closed there, or never relayed, so there is nothing to name.
+//
+// Two runs can share a name, and the name alone could have the lead stop the healthy one
+// (board 0f77afb8). So `runs` is how many runs the card may be: its threads (`refsOf`) less
+// the ones past it (`pastOf`), or null when that isn't known (no threads given, or the
+// lead's own thread is among them). `row` is the live row id (`rowOf`, as pageWaits' row)
+// when it is exactly one, else null: the first 16 hex characters of the sha256 of the run's
+// transcript path, which the page and a stop tag carry already. The lead matches it to his
+// own runs with the channel's stop-match.mjs. A card all of whose threads are past it is
+// none of these: the pass closes it.
+export function stuckCards(waits, now, { refsOf = () => null, pastOf = () => false, rowOf = () => null } = {}) {
   const out = [];
   for (const w of Array.isArray(waits) ? waits : []) {
     if (!isObject(w) || w.own !== false || !Number.isFinite(w.cardSince) || !(now - w.cardSince >= STUCK_AFTER_MS)) continue;
     const card = idsOf(w).find(i => i.startsWith(CARD_KEY));
     if (card === undefined) continue;
-    out.push({ card, id: card.slice(CARD_KEY.length, card.lastIndexOf(':')), run: w.run, tool: w.tool, since: w.cardSince });
+    const id = card.slice(CARD_KEY.length, card.lastIndexOf(':'));
+    let refs = null, row = null;
+    try { refs = refsOf(id); } catch { refs = null; }
+    const left = threadsLeft(refs, pastOf);
+    if (left.length === 0 && Array.isArray(refs) && refs.length > 0) continue;
+    const runs = left.length > 0 && left.every(t => t.agent !== null) ? left.length : null;
+    if (runs === 1) try { row = rowOf(left[0]); } catch { row = null; }
+    out.push({ card, id, run: w.run, tool: w.tool, since: w.cardSince, runs, row: typeof row === 'string' && ROW_ID.test(row) ? row : null });
   }
   return out;
 }

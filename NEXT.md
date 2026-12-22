@@ -4240,7 +4240,7 @@ the socket's ack (which records when an event was told), the store (`noteTold`),
   the third starting "Would do:". A finding in any other shape has the box alone.
 - **A job that fails again without a good run between makes no second event** (the events' dedupe), so
   its card said he was told of an earlier failure and showed no finding. Since §149 it keeps the
-  finding, marked as about an earlier run, with no Go ahead.
+  finding, marked as about an earlier run (or, since §151, as maybe about one), with no Go ahead.
 - **Several cards can share one reply**, so one Go ahead counts for that reply on all of them, and
   the lead's line says how many failures the reply answered.
 
@@ -4257,7 +4257,8 @@ the socket's ack (which records when an event was told), the store (`noteTold`),
 6. With no known time of failure the card says so, and Go ahead ends 24 hours after he was told.
 
 **Left:** a job that recovers and fails again between two passes of the notifier is one failure to
-the events. The card tells the two apart since §149.
+the events. The card tells the two apart since §149, by the failure's start, and since §151 also by
+the exit code and launchd's run count.
 
 **The lead's style line** (his own repo) has the "Would do:" shape and, for the `summary` line after a
 restart, a reply to each event by its own id where the findings differ.
@@ -4428,7 +4429,7 @@ socket, stop with nothing written.
 so a board-write that retries a 403 in a loop is noise in his chat: stop on the first.
 The acks and `POST /api/todos/archive/restore` are not on the socket (404).
 
-## 149. What Jarvis found, when the job has failed again; and truer words for the board's token (board 1af20f3c; built 2026-12-22 on `pepper/found-lows-1222`, base 53cae91, unstaged; server and page, so a restart and a web build, in either order)
+## 149. What Jarvis found, when the job has failed again; and truer words for the board's token (board 1af20f3c; built 2026-12-22, merged as main e8ef74f; server and page, so a restart and a web build, in either order)
 
 How it works: README, "What Jarvis found, on a failure's card" ("A newer failure he was not told
 of") and "The board's write token" ("The lead is told").
@@ -4460,18 +4461,16 @@ of") and "The board's write token" ("The lead is told").
 - Two runs of a job that ended within about a minute of each other can read as one: job-status gives
   a log's age in hundredths of an hour, so one run read twice differs by up to about 37 s. Over 97 s
   apart is told apart, under 23 s never. Closing it needs the exact time from job-status.
-- A job's start is its log's time, not the run's. So a newer run that failed without writing to its
-  log still reads as the one he was told of, Go ahead included, and a log that several jobs share
-  marks a finding `earlier` when only another job wrote to it (Ultron, 12-22). Next: compare
-  launchd's run count, and the exit code, as well.
+- A job's start is its log's time, not the run's. §151 compares launchd's run count and the exit code
+  as well, so a newer run that wrote nothing to its log is seen; what is left of it is there.
 - With no start known when he was told, or an entry the ledger wrote before this went live, a newer
-  failure is seen only when it began over 60 s after the event. A job whose start is never known
+  failure is seen only when it began over 60 s after the event (or by §151's count or code, where the
+  ledger has them). A job whose start is never known
   keeps §147's rule (said on the card, Go ahead for 24 h).
 - A restart of the server gives a service that is still down a new start, so its finding can be
   marked as about an earlier outage when it is not. A late line in a job's log can do the same to a
   job. Both cost a Go ahead and give none.
-- A Go ahead given before the job failed again, and still queued for him, is delivered without a word
-  about the newer failure, as before.
+- A Go ahead given before the job failed again, and still queued for him: since §151 its line says so.
 - He is still told once while a job stays red. A new event for each failure would spend the caps.
 
 **Checked.** Server 3,262 tests, the same 81 failing by name as 53cae91 (the sandbox refuses Unix
@@ -4481,7 +4480,7 @@ page's `SAME_RUN_MS`, which the server's test holds equal to its own. Headless C
 and dark: every state of §147 and the earlier run, words sent from it, contrast and width.
 **Not checked:** a real iPhone or iPad, the live server, a real job's flap.
 
-## 150. The lead is told when a subagent's approval card has waited 10 minutes (board 8057522c; built 2026-12-22 on `pepper/stuck-card-1222`, on top of §149, unstaged; server only, a restart takes it live, no web build)
+## 150. The lead is told when a subagent's approval card has waited 10 minutes (board 8057522c; built 2026-12-22, merged as main 732abbe; server only, a restart takes it live, no web build)
 
 How it works: README, "Approval cards left waiting" ("The lead is told of a subagent's card").
 
@@ -4504,19 +4503,25 @@ reminders' own minute timer; `cards` (`lib/events.mjs`) makes one event of each.
 - **Made now or offered again.** The kill switch, a cap or a store error holds and counts nothing: the
   card is still there next minute.
 - **The card goes in the ledger before the event is stored.** A server killed between the two (a few
-  ms) tells it never. The other order would tell it twice.
+  ms) tells it never. The other order would tell it twice. It can still be told twice when the ledger
+  can't be saved (a full disk: `save` logs it and goes on) and the server then restarts while the card
+  waits.
 - **A card that may be the lead's own makes none** (a call of the same tool of his was open beside it),
   until his call has its result.
 
 **Left**
 
-- **An Allow given in Discord or at the terminal, for a call that then runs past 10 minutes, still
-  looks like a waiting card,** so the event goes while the run works. The words say so. The lead should
+- **An Allow given in Discord or at the terminal still looks like a waiting card until the call ends,**
+  so the event goes while the run works once the wait and the run time together pass 10 minutes (a
+  card allowed at 9 minutes needs a call of only one). The words say so. The lead should
   look at the run before he stops it. An answer on the page is known at once.
 - A card no sessions pass could put on a thread, or one in a session not the lead's, makes none.
 - After a restart of this server, a card comes back only when `chat.channelServer` lets the hello be
   checked (§59); one that does not come back is no wait here, so it makes none either.
 - What the lead does on a `card` event is his own style's rule, in his repo.
+- **Going back to a build before this one:** it doesn't know the ledger's `card-waiting` entries, so it
+  counts them toward the 30 a day the other sources share, for up to a day after the last one (24 at
+  most). Nothing needs a fix by hand: they age out.
 
 **Checked.** Server 3,277 tests (15 new, `test/stuck-card-event.test.mjs`), the same 81 failing by name
 as §149's tree (the sandbox refuses Unix sockets, `ps` and the like); web 638/638, nothing there
@@ -4526,3 +4531,85 @@ minutes and one left; one event, 11 minutes in (the timer is each minute), at ni
 two minutes after a restart. That restart did not bring the card back (above), so a card that does come
 back and is not told twice is the test's alone. **Not checked:** the live server, the released channel,
 the lead's session taking the event.
+
+## 151. The stuck card's event says which run it is, and a failure's card knows which run failed (boards 0f77afb8 and 2863300e, Ultron's reviews of §150 and §149; built 2026-12-22 on `pepper/run-count-1222`, base 732abbe, not committed; server and page, so a restart and a web build, in either order)
+
+### Part 1: the stuck card's event (board 0f77afb8; server only)
+
+How it works: README, "The lead is told of a subagent's card".
+
+- **As of when.** The words end their first sentence with "as of 02:54", and say that an answer on the
+  page since then isn't in the line. The lead can read it after a long turn, up to two hours on. To stay
+  short, "The run does nothing while its card waits" went.
+- **Which run.** `stuckCards` takes the card's threads (`refsOf`), less the ones past the call or stopped,
+  and hands on how many runs are left (`runs`) and, for exactly one, its live row id (`row`). Two runs of
+  one name: "The waiting run is one of 2 runs it may be; the server can't say which." One: "The
+  transcripts show one run it can be, row <16 hex>." Not known (the lead's own thread among them):
+  "The server can't say which run it is."
+- **The row id is safe to show:** the first 16 hex characters of the sha256 of the run's transcript path,
+  which the page and a stop tag carry already. The lead matches it with the channel's
+  `stop-match.mjs <row> <agent>`, which only reads: it prints the run's task id, or why not (another
+  session's, finished, or in the foreground). A match says which run, not that it should be stopped.
+- **An answered Bash card with a second Bash call beside it in the same response** read as waiting until
+  that one ended too: `threadPast` compared tool names. A thread found by the card's command key now
+  carries it, so the card closes at the next pass once its own call has its result.
+
+**Left**
+
+- **Other tools, and a Bash card taken by tool and time, keep the name rule.** Which of two parallel calls
+  such a card is for isn't known, and closing a card that waits is worse than keeping an answered one.
+- **The count is what the transcripts showed at the card's first pass.** A second run whose call line was
+  written later isn't in it, so "one run it can be" can be wrong; for a Bash card with a known command
+  the key rules out other commands. That is why the words say "the transcripts show".
+- The page's row (`pageWaits`) still counts a stopped run whose call was left open, so it can mark no row
+  where the event names one.
+- The seconds-fast close (`card-watch.mjs`) still holds while any call of the tool is open, on purpose.
+
+**Checked.** Server 3,282 tests (5 new), the same 81 failing by name as at 732abbe; the two changed test
+files also in `TZ=Asia/Tokyo`. Mutants: 31 of 32; the one left drops `pageWaits`' check for the lead's
+own thread, which a wait that is a subagent's never has. The row from an event given to a scratch copy
+of `stop-match.mjs` over an invented home named the right one of two runs. **Not checked:** the real
+`server.mjs` running, the lead's session taking the event.
+
+### Part 2: which run failed (board 2863300e)
+
+How it works: README, "What Jarvis found, on a failure's card" ("A newer failure he was not told of").
+The other half is in the lead's repo: job-status gives each job `runs`, how many times launchd has
+started it since it was loaded. Either half can land first: without `runs`, only the exit code is new.
+
+- **Which run.** `failedRun` is `runs`, less one while the next run is going (`failedRunOf`,
+  `lib/health.mjs`), only for a failure read from the exit code. It goes with the alert into the
+  events' ledger, with the exit code, beside `since`. Another number or another code is another failure
+  (`earlier`) whatever `since` says (`compareFailure`, `lib/findings.mjs`). Null on either side leaves
+  today's rule.
+- **The same number is no proof** (counts begin again when a job is loaded again), so a moved `since`
+  still takes the Go ahead away. But then only the log's time says it, and four routines share one log:
+  the finding is marked `maybe`, and the card, the refusal and the lead's line say "may be about an
+  earlier run". That holds for every job known by its log alone, so until `runs` is there too. A
+  service's start is this server's own, and keeps the plain words.
+- **A newer failure the log doesn't show has no known time,** so the card no longer says that he wrote
+  "after the latest one began" for it.
+- **A Go ahead that waited** is compared again as the lead is handed it, on the stream and in the
+  restart catch-up (`standing`). The message keeps the failure it was for (`meta.finding.was`), not the
+  ledger's, which forgets a key that is acknowledged. One sentence more in his line: failed again, may
+  have, over, or can't be told. "Over" needs the panel to read the job as OK: just after a start no
+  alert is raised because nothing has been read.
+- **The token sent to the TCP port:** that event says "The JarvisOS log has the details."
+
+**Left, with both halves in**
+
+- A job loaded again between two polls (a minute apart) that fails at the same count and code without
+  writing to its log reads as the same run, Go ahead included. Nothing read here can show it.
+- A failure is seen at the next poll, so for up to a minute or so a tap can be for the run before.
+- A failure not read from the exit code (an old log, a job not loaded) has no `failedRun`: only `since`
+  tells two apart. So a job that failed, then ran well without writing to its log, and is still red
+  for the log's age, keeps the finding and its Go ahead.
+- A shared log still costs a job its Go ahead when another job writes there; the card now says "may be".
+- An entry the ledger wrote before this has no count or code, until that job recovers.
+- A Go ahead stored before this gets no sentence. Typed words get none either: only their send is checked.
+- A count read while launchd is between "started" and "running" could be one too high for that poll. Not
+  seen; the contract knows only `running`.
+
+**Checked.** Server 3,289 tests (12 new in all), the same 81 failing by name as 732abbe; web 640/640. The
+findings and health tests also in `TZ=Asia/Tokyo`. Mutants: 49 of 49 on part 2. **Not checked:** the
+lead's job-status with `runs` feeding this for real, a browser, a web build, the live server.

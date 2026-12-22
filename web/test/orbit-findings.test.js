@@ -349,6 +349,34 @@ test('an earlier run: a reply written or edited since, no known start, no reply 
   assert.deepEqual([went.went, went.line], [`You said go ahead ${at(60 * MIN)}, on this earlier finding`, `Jarvis answered ${at(63 * MIN)}, about an earlier run`]);
 });
 
+test('only the log moved: the card says it may be an earlier run, never that it ran again', async () => {
+  const view = async over => { const e = make({ findings: [earlier({ maybe: true, ...over })] }); await e.desk.load(); return { e, v: e.view() }; };
+  const { e, v } = await view();
+  assert.deepEqual([v.line, v.toldLine, v.offer, v.box], [`Jarvis answered ${at(63 * MIN)}, maybe about an earlier run`, `Told Jarvis ${at(66 * MIN)}`, false, true]);
+  assert.equal(v.earlier, `Jarvis was told of a failure from ${at(70 * MIN)}. The job's log has changed since, so this may be about an earlier run, and there is no Go ahead.`);
+  await e.desk.send(KEY, { go: true });
+  assert.equal(e.server.sent.length, 0);
+  const none = (await view({ reply: null, exact: false })).v;
+  assert.deepEqual([none.line, none.toldLine, none.earlier], ['Jarvis was told of a failure, maybe not this one', `Told Jarvis after ${at(66 * MIN)}`, `Jarvis was told of a failure from ${at(70 * MIN)}. The job's log has changed since, so that may have been an earlier run. He is told again only after it recovers and fails again.`]);
+  assert.match((await view({ failedAt: null })).v.earlier, /^Jarvis was told of a failure\. The job's log has changed since, /);
+  assert.equal((await view({ go: { at: NOW - 60 * MIN, text: null, state: 'delivered' } })).v.went, `You said go ahead ${at(60 * MIN)}, on this finding`);
+  // Only the server's own yes, and only on an earlier one.
+  assert.deepEqual([cleanFinding(earlier({ maybe: 1 })).maybe, cleanFinding(told({ maybe: true })).maybe, cleanFinding(earlier({ maybe: true })).maybe], [false, false, true]);
+});
+
+test('another run whose failure left no mark on the log: earlier for sure, and nothing said of when', async () => {
+  const view = async (over, a = alert) => { const e = make({ findings: [earlier({ failedAt: SINCE, at: NOW - 6 * MIN, reply: reply({ at: NOW - 3 * MIN }), ...over })] }); await e.desk.load(); return e.view(a); };
+  let v = await view();
+  assert.deepEqual([v.line, v.toldLine, v.offer, v.box, v.undated], [`Jarvis answered ${at(3 * MIN)}, maybe about an earlier run`, `Told Jarvis of an earlier run ${at(6 * MIN)}`, false, true, null]);
+  assert.equal(v.earlier, `He was told of an earlier run ${at(6 * MIN)}. When the latest one failed is not known, so this may be about either, and there is no Go ahead.`);
+  v = await view({ reply: null });
+  assert.equal(v.earlier, `He was told of an earlier run ${at(6 * MIN)}. He is told again only after it recovers and fails again.`);
+  // No start known at all: said once, not twice.
+  v = await view({ since: null }, { ...alert, since: null });
+  assert.deepEqual([v.undated, v.offer], [null, false]);
+  assert.match(v.earlier, /When the latest one failed is not known/);
+});
+
 test('it fails again while the card is open: the buttons are held, a Go ahead waiting to be sent again is dropped, typed words stay', async () => {
   const e = make();
   await e.desk.load();

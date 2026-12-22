@@ -75,7 +75,7 @@ import { createPapers, readPapersConfig } from './lib/papers.mjs';
 import { createPapersRoutes } from './lib/papers-routes.mjs';
 import { createAnswers } from './lib/answers.mjs';
 import { createAnswersRoutes } from './lib/answers-routes.mjs';
-import { createFindings } from './lib/findings.mjs';
+import { createFindings, subjectReads } from './lib/findings.mjs';
 import { createFindingsRoutes } from './lib/findings-routes.mjs';
 import { buildAlerts } from './lib/alerts.mjs';
 import { createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, defaultBoardMarkerPath } from './lib/board-token.mjs';
@@ -405,8 +405,12 @@ const approvalWaitsNow = now => {
   return mergeCardWaits(approvalWaits(needsYou.view(now), LEAD_NAME, { threadOf: key => needsYou.permissionThread(key, now) }), cards);
 };
 // Each subagent transcript's live-row id by its thread, from the last sessions pass
-// (lib/live-agents.mjs, runIds): which Now-tab row a card is. Never sent.
+// (lib/live-agents.mjs, runIds): which Now-tab row a card is. Sent only one
+// at a time: a waiting run's, to the page, and to the lead in a stuck card's event.
 let runIdsNow = new Map();
+// The subagent threads that pass saw stopped (lib/live-agents.mjs, endedThreads): a stopped
+// run is not one a waiting card may be.
+let endedNow = new Map();
 // Whether the Chat tab can take a wait's answer now (the reminders' hasCard; set once
 // the chat is on).
 let pageHasCard = () => false;
@@ -456,6 +460,7 @@ registry.register('sessions', async () => {
   // Both by this pass's clock: a line dated ahead of it is no time (Ultron's 12-05 L7).
   threadsNow = threadTimes(transcripts, now);
   runIdsNow = runIds(transcripts, now);
+  endedNow = ended;
   // The first pass puts back the last process's permission waits (board cf9b6496); the
   // confirm below judges them by these same transcripts.
   if (priorWaits !== null) {
@@ -1066,7 +1071,7 @@ if (chatSettings.on && socketsReady) {
   if (approvals.rules === 'parity') console.log(parityStartLine(approvals));
   // The accepted write folders, by name, so a start shows what the page may allow writes in.
   if (approvals.configured !== 'off') console.log(`chat: approvals write folders: ${approvalSettings.writeFolders.length ? approvalSettings.writeFolders.join(', ') : 'none'}`);
-  const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path) });
+  const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path), standing: m => cardFindings?.standing(m) ?? null });
   // Web Push (lib/chat-push.mjs): on with config's `push.subject` and the VAPID key
   // in the Keychain; otherwise a `push:` line says why and the chat runs without it.
   const { vapid, problems: pushProblems } = await loadVapid({ config });
@@ -1170,13 +1175,20 @@ if (chatSettings.on && socketsReady) {
   const staleWaitTemps = await approvalWaitsFile.sweep();
   if (staleWaitTemps > 0) console.log(`approval-wait: removed ${staleWaitTemps} temp file${staleWaitTemps === 1 ? '' : 's'} an interrupted write left`);
   let waitFileSaid = false;
+  // Which run a stuck card is, for the event to the lead (lib/approval-wait.mjs, stuckCards;
+  // board 0f77afb8): the card's threads, less the ones past it or stopped, and the row id.
+  const stuckParts = {
+    refsOf: id => answeredElsewhere?.refsOf(id) ?? null,
+    pastOf: r => threadPast(threadsNow, r, endedNow.get(r.sessionId)) === true,
+    rowOf: r => runIdsNow.get(r.sessionId)?.get(r.agent) ?? null
+  };
   setInterval(async () => {
     const now = Date.now();
     const waits = approvalWaitsNow(now);
     // A subagent's card open 10 minutes is one event to the lead (lib/events.mjs, `cards`;
     // board 8057522c). Not awaited: a push that hangs below never holds it back, nor it the
     // push. Guarded by a source test (test/stuck-card-event.test.mjs).
-    events.cards(stuckCards(waits, now)).catch(err => console.error(`events: the waiting cards' step failed (${err?.code ?? err?.name ?? 'error'})`));
+    events.cards(stuckCards(waits, now, stuckParts)).catch(err => console.error(`events: the waiting cards' step failed (${err?.code ?? err?.name ?? 'error'})`));
     try { await approvalReminders.step(waits, now); } catch (err) { console.error(`approval-wait: the reminder step failed (${err?.code ?? err?.name ?? 'error'})`); }
     try { await approvalWaitsFile.write(fileView(waits, now, { hasCard, pushed })); waitFileSaid = false; } catch (err) {
       if (!waitFileSaid) console.error(`approval-wait: the answer watch's file could not be written (${err?.code ?? err?.name ?? 'error'})`);
@@ -1252,6 +1264,7 @@ if (chatSettings.on && socketsReady) {
     store: chatStore, events: { known: key => events.known(key), killed: () => events.killed() },
     alerts: () => { const at = Date.now(); return buildAlerts(cache.snapshot(at), config, at); },
     names: () => ({ jobNames: roster.jobs, serviceNames, excludeKeys: eventsSettings.excludeKeys }),
+    reads: (source, job) => subjectReads(cache.snapshot(Date.now()), source, job),
     online: () => socketRouter.status().channelConnected === true
   });
   chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover });

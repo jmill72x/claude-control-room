@@ -15,7 +15,11 @@
 //   recovered and failed again between two of the notifier's passes, which reads as one red
 //   spell. So the ledger keeps when the failure he was told of began, and an alert whose
 //   `since` is another one (SAME_RUN_MS) is a newer failure: state `earlier` (board
-//   1af20f3c). His last finding stays on the card, marked as being about an earlier run, with
+//   1af20f3c). So is one with another exit code or another run by launchd's count, whatever
+//   its `since`: a job's `since` is its log's time, and a run can fail without writing there
+//   (board 2863300e; compareFailure). A job whose `since` alone moved is `earlier` too, but
+//   marked `maybe`: another job may have written to a log they share, and the same count is no
+//   proof of the same run (it begins again when a job is loaded again). His last finding stays on the card, marked as being about an earlier run, with
 //   when that was. It takes words, and never a Go ahead, whose proposal was for that run,
 //   not even when the reply came after the newer failure, since nothing says which he meant.
 // - `earlier` is part of what is hashed (findingText), so a tap made while the card still
@@ -38,6 +42,9 @@
 //   the sha256 of the reply as the card showed it (findingText). The server makes the hash
 //   again from the store at that moment, and refuses when the reply was edited or replaced,
 //   or the alert is over. One Go ahead per reply; words can be sent any number of times.
+// - A Go ahead can wait for the lead's channel, so the failure it was for is stored with it
+//   (`was`) and compared again as it is handed to him (standing): the line then says that the
+//   job has failed again, may have, or reads as OK, or that this can't be told.
 // - It is never a verdict. The line the lead reads (findingNote) says it covers only the
 //   proposal shown, and that each safety step (answers.mjs, SAFETY_STEPS) keeps its own ask.
 // - A finding may quote a log, so it goes to paired devices only (lib/findings-routes.mjs),
@@ -66,12 +73,43 @@ export const SAME_RUN_MS = 60e3;
 export const UNDATED_GO_MS = 24 * 3600e3;
 const BODY_KEYS = new Set(['key', 'shown', 'go']);
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const whole = v => (Number.isSafeInteger(v) ? v : null);
+
+// The failure an alert raises now against the one the lead was told of (`was`: { since, exit,
+// failedRun }, each null when not known; `eventAt` when his event was made):
+//   'other'   another run failed, or with another exit code: not the same failure;
+//   'moved'   only the start differs. For a job that is its log's time, so it may be another
+//             job's line in a shared log, or this one loaded again and failing at the same count;
+//   'unread'  its start was known then and is not now;
+//   'same'    nothing says it is another one.
+export function compareFailure(was, alert, eventAt) {
+  const differs = (a, b) => a !== null && b !== null && a !== b;
+  if (differs(whole(was.failedRun), whole(alert.failedRun)) || differs(whole(was.exit), whole(alert.exit))) return 'other';
+  const since = Number.isFinite(alert.since) ? alert.since : null;
+  if (since === null) return was.since === null ? 'same' : 'unread';
+  return (was.since !== null ? Math.abs(since - was.since) > SAME_RUN_MS : since > eventAt + SAME_RUN_MS) ? 'moved' : 'same';
+}
+
+// What the panels say now of the job or service a finding is about, by its alert key's hash:
+// 'ok' (it reads as working), 'bad' (anything else they say of it), or null when they can't
+// say: its panel is not current, or doesn't list it. A job is 'ok' only by job-status's
+// verdict (the overlay's `lastRunAt`): without it launchd's exit code alone would clear a
+// job that failed for its log's age.
+export function subjectReads(snapshot, source, job) {
+  const list = (panel, pick) => (panel?.status === 'ok' && Array.isArray(pick(panel.data)) ? pick(panel.data) : []);
+  if (source === 'launchd') {
+    const c = list(snapshot?.crons, d => d).find(x => typeof x?.label === 'string' && keyHash(`cron:launchd:${x.label}`) === job);
+    return !c ? null : c.state === 'ok' && c.ok === true ? (Object.hasOwn(c, 'lastRunAt') ? 'ok' : null) : 'bad';
+  }
+  const s = list(snapshot?.health, d => d?.services).find(x => typeof x?.key === 'string' && keyHash(`service:${x.key}`) === job);
+  return !s ? null : s.state === 'up' || s.state === 'running' ? 'ok' : 'bad';
+}
 
 // `store` is the chat store, `events` lib/events.mjs's ({ known, killed }), `alerts` the
 // alerts raised now (lib/alerts.mjs), `names` what candidatesFromAlerts needs to name a job
 // (a function: `{ jobNames, serviceNames, excludeKeys }`), `online` whether the lead's
-// channel is connected.
-export function createFindings({ store, events, alerts, names = () => ({}), online = () => true, now = () => Date.now() }) {
+// channel is connected, `reads(source, job)` subjectReads' answer now.
+export function createFindings({ store, events, alerts, names = () => ({}), online = () => true, reads = () => null, now = () => Date.now() }) {
   const newestEvent = new Map();  // alert key hash -> its newest event
   const newestReply = new Map();  // event id -> the lead's newest reply to it
   const failures = [];            // every event that tells of failures this covers
@@ -135,12 +173,12 @@ export function createFindings({ store, events, alerts, names = () => ({}), onli
     if (m === null || m.at < known.at - NOTED_SLACK_MS) return { ...base, state: events.killed() ? 'off' : 'held' };
     const t = told(m, at);
     if (t.state !== 'told') return { ...base, ...t };
-    // Told of it in this same red spell, at an earlier run: another start than the one he was
-    // told of, or, when that one was not known, a start after the event was made.
-    const newer = since !== null && (known.since !== null ? Math.abs(since - known.since) > SAME_RUN_MS : since > m.at + SAME_RUN_MS);
+    // Told of it in this same red spell, at an earlier run. `maybe`: only a job's log says so.
+    const is = compareFailure(known, alert, m.at);
+    const newer = is === 'other' || is === 'moved';
     const { r, n } = answered(m);
     return {
-      ...base, ...t, state: newer ? 'earlier' : 'told', failedAt: known.since, event: m.id, name: c.subject ?? null, others: n - 1,
+      ...base, ...t, state: newer ? 'earlier' : 'told', ...(is === 'moved' && alert.kind === 'cron' ? { maybe: true } : {}), failedAt: known.since, event: m.id, name: c.subject ?? null, others: n - 1,
       reply: r && typeof r.text === 'string' && r.text.trim() !== '' ? { id: r.id, at: r.at, text: r.text, editedAt: r.editedAt ?? null, files: (r.attachments ?? []).length } : null
     };
   }
@@ -158,7 +196,7 @@ export function createFindings({ store, events, alerts, names = () => ({}), onli
   };
   // Why a finding takes no Go ahead whatever its words, or null.
   const noGo = (v, at) => {
-    if (v.state === 'earlier') return 'what Jarvis found is about an earlier failure, so there is no Go ahead';
+    if (v.state === 'earlier') return `what Jarvis found ${v.maybe ? 'may be' : 'is'} about an earlier failure, so there is no Go ahead`;
     if (v.since !== null) return null;
     if (v.failedAt !== null) return 'when this failed can\'t be read right now, so there is no Go ahead';
     return at - v.at >= UNDATED_GO_MS ? 'Jarvis was told over 24 hours ago, and when this failed is not known, so there is no Go ahead' : null;
@@ -191,8 +229,29 @@ export function createFindings({ store, events, alerts, names = () => ({}), onli
     if (why !== null) return bad(why);
     if (go && (sending.has(body.shown) || sent.get(body.shown)?.go)) return { ok: false, status: 409, body: { error: FINDING_GONE_AHEAD, answered: true } };
     if (go) sending.add(body.shown);
-    return { ok: true, finding: { job: keyHash(body.key), name: v.name, event: v.event, reply: v.reply?.id ?? null, shown: body.shown, go, failures: answered(store.get(v.event)).failed, ...(v.state === 'earlier' ? { earlier: true } : {}) }, release: () => { if (go) sending.delete(body.shown); } };
+    const k = go ? events.known(body.key) : null;
+    return { ok: true, finding: { job: keyHash(body.key), name: v.name, event: v.event, reply: v.reply?.id ?? null, shown: body.shown, go, failures: answered(store.get(v.event)).failed, ...(v.state === 'earlier' ? { earlier: true } : {}), ...(v.maybe ? { maybe: true } : {}), ...(k ? { was: { since: k.since, exit: k.exit, failedRun: k.failedRun } } : {}) }, release: () => { if (go) sending.delete(body.shown); } };
   }
 
-  return { list, take };
+  // How the failure a stored Go ahead was for stands, as the message is handed to the lead:
+  // { is, service }, or null when it still is that failure, for any other message, and for a Go
+  // ahead stored before `was` was kept. `is` is 'earlier', 'maybe', 'over' or 'unknown'
+  // (finding-note.mjs has their words). 'over' only when its panel reads the subject as
+  // working: just after a start no alert is raised because nothing has been read. A service's
+  // start is when this server first saw it down, so another one is only a 'maybe'.
+  function standing(m) {
+    const f = findingOf(m);
+    if (!f?.go || f.was === null) return null;
+    const event = store.get(f.event);
+    const source = event?.meta?.event?.source;
+    if (!SOURCES.has(source)) return null;
+    const as = is => ({ is, service: source === 'service' });
+    const read = reads(source, f.job);
+    const alert = alerts().find(a => typeof a?.key === 'string' && keyHash(a.key) === f.job) ?? null;
+    if (read === null || alert === null) return as(read === 'ok' ? 'over' : 'unknown');
+    const is = compareFailure(f.was, alert, event.at);
+    return is === 'same' ? null : as({ other: 'earlier', moved: 'maybe', unread: 'unknown' }[is]);
+  }
+
+  return { list, take, standing };
 }
