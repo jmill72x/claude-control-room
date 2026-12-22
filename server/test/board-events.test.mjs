@@ -14,7 +14,7 @@ import {
   createEvents, readEventsConfig, boardText, BOARD_SOURCE, BOARD_EVENTS, BOARD_REASONS, BOARD_GAP_MS, BOARD_DAILY,
   DAILY_TOTAL, PER_SOURCE_HOURLY, EVENT_TTL_MS, IDLE_LEDGER
 } from '../lib/events.mjs';
-import { BOARD_REFUSALS, BOARD_TOKEN_CHANGES } from '../lib/board-token.mjs';
+import { BOARD_REFUSALS, BOARD_SOCKET_NO_TOKEN, BOARD_TOKEN_ON_TCP, BOARD_TOKEN_CHANGES } from '../lib/board-token.mjs';
 import { toInbound } from '../lib/chat-socket.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -58,6 +58,12 @@ test('the words are fixed: what happened, when, how often, and for refusals how 
   assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { none: 1 } }), 'Board write token: 1 write to the board or the acks refused at 14:05 (1 with no token). The JarvisOS log names each route.');
   assert.equal(boardText('write-refused', { n: 6, since: T0, reasons: { broken: 1, wrong: 2, none: 3 } }),
     "Board write token: 6 writes to the board or the acks refused since 14:05 (3 with no token, 2 with a wrong token, 1 while the token file can't be used). The JarvisOS log names each route.");
+  // A token sent to the TCP port has a reason of its own (board 1af20f3c), and with one in
+  // the count the event says "requests": that one may have been a read, or a page.
+  assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { port: 1 } }), 'Board write token: 1 request refused at 14:05 (1 with a token sent to the TCP port, which takes none). The JarvisOS log names each route.');
+  assert.equal(boardText('write-refused', { n: 5, since: T0, reasons: { none: 1, wrong: 1, broken: 1, port: 2 }, more: true }),
+    "Board write token: 5 more requests refused since 14:05 (1 with no token, 1 with a wrong token, 1 while the token file can't be used, 2 with a token sent to the TCP port, which takes none). The JarvisOS log names each route.");
+  assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { none: 1, port: 0 } }), 'Board write token: 1 write to the board or the acks refused at 14:05 (1 with no token). The JarvisOS log names each route.');
   // A count that waited behind an earlier event says "more", so it never reads as that event again.
   assert.equal(boardText('write-refused', { n: 1, since: T0, reasons: { wrong: 1 }, more: true }), 'Board write token: 1 more write to the board or the acks refused at 14:05 (1 with a wrong token). The JarvisOS log names each route.');
   assert.equal(boardText('write-refused', { n: 4, since: T0, reasons: { none: 4 }, more: true }), 'Board write token: 4 more writes to the board or the acks refused since 14:05 (4 with no token). The JarvisOS log names each route.');
@@ -75,7 +81,7 @@ test('the words are fixed: what happened, when, how often, and for refusals how 
 
 // Boards be178c63 (Ultron's B-L1, B-L4) and 01c44f6a.
 test('the words for a file that can\'t be used, and for one removed or written while the server was down: seen at, never happened at', () => {
-  const tail = "A write that names a token is refused until the file is fixed or removed; a paired device's still goes through. The JarvisOS log says why.";
+  const tail = "Until the file is fixed or removed, every write on the board's socket is refused, with a token or without; only the page on a paired device can write. The JarvisOS log says why.";
   assert.equal(boardText('token-broken', { since: T0 }), `Board write token: its file can't be used, seen at 14:05. ${tail}`);
   assert.equal(boardText('token-broken', { n: 3, since: T0 }), `Board write token: its file can't be used, seen 3 times since 14:05. ${tail}`);
   assert.equal(boardText('token-off-down', { since: T0 }), 'Board write token: its file was removed while JarvisOS was down, seen at 14:05. While there is no file, any program on this machine can write the board and acknowledge an alert.');
@@ -136,7 +142,9 @@ test('the names: one source, four event names, and the reasons are the refusals\
   });
   assert.deepEqual([...new Set(Object.values(BOARD_EVENTS))], ['board-token-changed', 'board-token-off', 'board-write-refused', 'board-token-broken'], 'four event names in all');
   assert.deepEqual(Object.keys(BOARD_EVENTS).filter(w => w !== 'write-refused').sort(), [...BOARD_TOKEN_CHANGES].sort(), 'every word the token tells, and no other');
-  assert.deepEqual(Object.keys(BOARD_REASONS).sort(), Object.values(BOARD_REFUSALS).map(r => r.kind).sort());
+  const kinds = [...Object.values(BOARD_REFUSALS), BOARD_SOCKET_NO_TOKEN, BOARD_TOKEN_ON_TCP].map(r => r.kind);
+  assert.deepEqual(Object.keys(BOARD_REASONS).sort(), [...new Set(kinds)].sort());
+  assert.deepEqual([BOARD_TOKEN_ON_TCP.kind, kinds.filter(k => k === 'port').length], ['port', 1], 'a token at the port shares its reason with no other refusal');
   assert.deepEqual(Object.keys(BOARD_REFUSALS).sort(), Object.values(BOARD_REFUSALS).map(r => r.kind).sort(), 'each refusal is named by its key');
   // What the token's own check tells is something this source takes.
   for (const what of BOARD_TOKEN_CHANGES) assert.ok(Object.hasOwn(BOARD_EVENTS, what), what);
@@ -179,6 +187,13 @@ test('anything but the three, a refusal with no known reason, or a token event w
   // Nothing was counted either: the first real one says 1.
   assert.deepEqual(await refused(s), { status: 'made' });
   assert.equal(s.eventsOf()[0].text, boardText('write-refused', { n: 1, since: T0, reasons: { none: 1 } }));
+});
+
+test('a token at the TCP port reaches the lead under its own reason, from the port\'s own refusal', async t => {
+  const s = await setup(t);
+  assert.deepEqual(await refused(s, BOARD_TOKEN_ON_TCP.kind), { status: 'made' });
+  assert.equal(s.eventsOf()[0].text, boardText('write-refused', { n: 1, since: T0, reasons: { port: 1 } }));
+  assert.equal(s.eventsOf()[0].meta.event.type, 'board-write-refused');
 });
 
 // ---- the rate ----

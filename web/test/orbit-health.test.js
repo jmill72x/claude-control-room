@@ -227,7 +227,7 @@ test('the board token chip opens what its mode means, and for a broken file why'
     [{ name: 'Token file', when: "a board write needs the token, on the board's socket, or the page on a paired device; an acknowledgement needs the page on a paired device", state: 'on', tone: 'ok' }]);
   assert.deepEqual(healthDetail(withToken({ state: 'broken', why: 'it has more than one name (a hard link)' }), 'board-token', OK, NOW), {
     title: 'Board write token',
-    note: 'until the file is fixed or removed, a write that names a token is refused; the page on a paired device still writes',
+    note: "until the file is fixed or removed, every write on the board's socket is refused, with a token or without; only the page on a paired device can write",
     rows: [{ name: 'Token file', when: "can't be used: it has more than one name (a hard link)", state: 'broken', tone: 'bad' }]
   });
   for (const why of [undefined, '', 7, null]) {

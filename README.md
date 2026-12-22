@@ -3931,19 +3931,39 @@ he is not told about.
 | You said go ahead 11:52 AM, waiting for Jarvis | "queued until Jarvis is back" while his channel is away. |
 | On its way to Jarvis / Jarvis is away and has not been told yet | Stored, not taken yet. |
 | Jarvis never got this one | It waited over 2 hours, or a stream passed it over. |
-| Jarvis was told of an earlier failure, not this one | The job ran and failed again with no good run between. The events tell a failure once while it stays red, so he isn't told anew. |
+| Jarvis answered 10:49 AM, about an earlier run | The job ran and failed again and he was not told of it ("A newer failure", below). His last finding stays, marked, with the box and no Go ahead. "maybe about" when he wrote it after the newer failure began. |
+| Jarvis was told of an earlier failure, not this one | The same, before he has replied. |
 | Jarvis was not told: events are off | The kill switch `events-off` is there. |
 | Jarvis was not told of this one | Held back by the hourly or daily caps, or it failed while events were off. |
 | Jarvis has not been told yet | The notifier's next pass is within 5 minutes. Also after a quick recovery and a new failure, until that pass. |
 
 **The join** (`server/lib/findings.mjs`). The server writes events and the lead writes findings;
 nothing new is written by either. An event stores a hash of its alert's key, and the lead's reply
-names the event (`replyTo`). An event counts for a card only when it was made for this instance of
-the failure: no older than the alert's `since` (5 minutes' slack, as an acknowledgement), and no
-older than when the events' ledger took the key (a minute's slack), which it forgets on a
-recovery. So a repeat failure doesn't show what was found about the one before. One gap is left:
-a job that ran well and failed again between two of the notifier's passes, within 5 minutes of
-the first event, still reads as the same failure, to the events as well.
+names the event (`replyTo`). An event older than when the events' ledger took the key (a minute's
+slack) is from before a recovery, and is not shown. The ledger (`server/data/events.json`) also
+keeps when the failure he was told of began, as `since` beside each key's `at`.
+
+**A newer failure he was not told of** (board 1af20f3c, 2026-12-22). The events tell a failure once
+while it stays red, and a job that recovers and fails again between two of the notifier's passes is
+red at both, so neither makes a second event. The card compares the alert's `since` with the
+ledger's: over a minute apart (`SAME_RUN_MS`; a job's time is rounded to 36 seconds each time it is
+read) is another failure, state `earlier`. His last finding stays, marked with when that run was:
+"This is about an earlier run, from 10:00 AM. Jarvis was not told of the latest one, so there is no
+Go ahead." ("an earlier outage" for a service.) If he wrote or edited the reply after the newer
+failure began: "It may be about either, so there is no Go ahead." The mark is part of what is
+hashed, so a Go ahead or words sent from a card that did not show it yet are refused, and typed
+words stay in the box. Words from the marked card go, and the lead's line then says the card shows a
+newer failure than the one that event told him of. A Go ahead he gave before still shows.
+
+What is left: two runs of a job that ended within about a minute of each other read as one (a
+service's alert takes 5 minutes, so its failures always differ). A job's start is its log's time, so
+a newer run that failed without writing to its log reads as the old one too, Go ahead included, and
+in a log that several jobs share another job's line can mark a finding as an earlier run's. And
+where no start was known when he was told, a newer failure shows only if it began over a minute
+after the event. With no start known now, but one known then, the card says so and offers no Go
+ahead until it can be read again. A service that was down across a restart of this server gets a new
+start, so its finding can be marked as about an earlier outage when it is the same one: that costs a
+Go ahead, never gives one.
 
 **When he was told** is the channel's ack. The chat store keeps it on the event as one more line in
 its file (`op: "told"`, with the time, the id the line went under and how many events it told of);
@@ -3957,7 +3977,7 @@ what he checked, and what he would do, which must start with "Would do:". When t
 failure isn't known, it ends 24 hours after he was told. Any other reply is shown whole, with the box alone, since nobody
 could say what a Go ahead would cover. It is a chat message (`POST /api/chat/messages` with
 `finding: {key, shown, go}`), stored with `meta.finding`; `shown` is the sha256 of the reply's id
-and text as the card showed them. The server makes it again at that moment and answers 409 when the
+and text as the card showed them, and of the earlier-run mark when it had one. The server makes it again at that moment and answers 409 when the
 reply was edited or replaced, the failure is over, or Go ahead was given for that reply already.
 The late rule applies as to any message. The lead reads one line, all of it the server's:
 
@@ -3968,7 +3988,9 @@ The late rule applies as to any message. The lead reads one line, all of it the 
 The sentence with the number is there only when his reply answered more than one failure.
 
 Typed words go the same way without the flag, any number of times, under "[Words typed on the
-failure card for event …". A message that only imitates either line is marked for the lead. A
+failure card for event …"; from a marked card the line adds "The card now shows a newer failure than
+the one that event told you of, and it said so to Jeff. A reply to that event still shows on the
+card, but gets no Go ahead there." A message that only imitates either line is marked for the lead. A
 finding may quote a log, so `GET /api/findings` has the Feed's rule (a paired device), it is never
 in `/api/dashboard`, and the page draws it as text with every character that shows as nothing as its
 marker (`⟦U+202E⟧`). Buttons wait a second after a finding appears or changes. Words typed, or a Go
@@ -6051,8 +6073,10 @@ constant time. What the log gets (`server/lib/board-token.mjs`):
 
 - one `board:` line for the mode at the start and at each change: `no write token file
   (…), so board writes are open, as before`, `writes need the write token (…) or a
-  paired device`, `the write token file (…) can't be used: <why>`, `the write token file
-  (…) is gone, so board writes are open again`;
+  paired device`, `the write token file (…) can't be used: <why>. Until it is fixed or
+  removed, every write on the board's socket is refused, with a token or without; only
+  the page on a paired device can write`, `the write token file (…) is gone, so board
+  writes are open again`;
 - `board: the write token changed (…): a write with the token it held before is refused
   from now on`, when the file holds a token other than the last one this server read
   (through a spell with no file, or an unusable one, too);
@@ -6077,13 +6101,15 @@ at HH:MM. A write that sends an earlier token is refused.` (type `board-token-ch
 `Board write token: its file was removed at HH:MM. While there is no file, any program on
 this machine can write the board and acknowledge an alert.` (`board-token-off`: a token
 that was on, and whose file is now gone), and `Board write token: 1 write to the board or
-the acks refused at HH:MM (1 with no token). The Control Room log names each route.`
-(`board-write-refused`). A refusal on the socket is told like one on the port, and **a
-token sent to the port is counted with the wrong tokens** (board ed679e56: it is a guess
-or a writer sending its token to the wrong place, and both want the same look; the log's
-line says which). A proxied request on the socket is logged and not told. Fixed words,
-whole numbers and a time: never the token, a
-header, a route or a path. Each of the three is told at once the first time, then at most
+the acks refused at HH:MM (1 with no token). The JarvisOS log names each route.`
+(`board-write-refused`). A refusal on the socket is told like one on the port. **A token
+sent to the port has a reason of its own** (board 1af20f3c): `Board write token: 1 request
+refused at HH:MM (1 with a token sent to the TCP port, which takes none). The JarvisOS log
+names each route.` It is a writer sending its token to the wrong place, or a guess, and it
+was not compared. It says "request", not "write to the board or the acks", because the
+port refuses a token on every route, reads included; so does a count that holds one of
+these beside other refusals. A proxied request on the socket is logged and not told. Fixed
+words, whole numbers and a time: never the token, a header, a route or a path. Each of the three is told at once the first time, then at most
 once an hour and 6 times a day, with later ones counted into the next event (sent at the
 notifier's first pass after the hour: `3 more writes … refused since HH:MM (2 with no
 token, 1 with a wrong token)`, `changed 2 times since HH:MM`), so a loop of refused
@@ -6096,8 +6122,9 @@ each refusal either way). Until the channel knows the names, the lead's tag read
 `event="unknown"` with the words intact.
 
 **A file that can't be used is told too** (board be178c63): `Board write token: its file
-can't be used, seen at HH:MM. A write that names a token is refused until the file is
-fixed or removed; a paired device's still goes through. The Control Room log says why.`
+can't be used, seen at HH:MM. Until the file is fixed or removed, every write on the
+board's socket is refused, with a token or without; only the page on a paired device can
+write. The JarvisOS log says why.`
 (type `board-token-broken`), each time the file turns unusable or unusable for another
 reason, the first read of a run included; the reason stays in the log line and on the
 strip's chip. **When the reason is a second name (a hard link), rotate the token:**

@@ -136,8 +136,14 @@ export const BOARD_EVENTS = Object.freeze({
   'token-written-down': 'board-token-changed',
   'marker-failed': 'board-token-broken'
 });
-// Why a write was refused (lib/board-token.mjs, BOARD_REFUSALS' kinds), as the event says it.
-export const BOARD_REASONS = Object.freeze({ none: 'with no token', wrong: 'with a wrong token', broken: "while the token file can't be used" });
+// Why a write was refused (lib/board-token.mjs, BOARD_REFUSALS' kinds), as the event says
+// it, and `port`: a token sent to the TCP port, which takes none (BOARD_TOKEN_ON_TCP). That
+// one is refused whatever was asked for, a read or a page included, so an event that counts
+// one says "requests" (boardText).
+export const BOARD_REASONS = Object.freeze({
+  none: 'with no token', wrong: 'with a wrong token', broken: "while the token file can't be used",
+  port: 'with a token sent to the TCP port, which takes none'
+});
 // Each event name at most once in BOARD_GAP_MS and BOARD_DAILY times in any 24 hours.
 // The first is told at once; later ones are counted and told as one event once the hour
 // is over (at the notifier's next pass), so a loop of refused writes is one event an
@@ -271,14 +277,16 @@ export function boardText(what, { n = 1, since = null, reasons = {}, more = fals
   const seen = n === 1 ? `seen ${when}` : `seen ${n} times ${when}`;
   if (what === 'token-changed') return `Board write token: the token in its file changed ${n === 1 ? when : `${n} times ${when}`}. A write that sends an earlier token is refused.`;
   if (what === 'token-off') return `Board write token: its file was removed ${n === 1 ? when : `${n} times ${when}`}. While there is no file, any program on this machine can write the board and acknowledge an alert.`;
-  if (what === 'token-broken') return `Board write token: its file can't be used, ${seen}. A write that names a token is refused until the file is fixed or removed; a paired device's still goes through. The JarvisOS log says why.`;
+  if (what === 'token-broken') return `Board write token: its file can't be used, ${seen}. Until the file is fixed or removed, every write on the board's socket is refused, with a token or without; only the page on a paired device can write. The JarvisOS log says why.`;
   if (what === 'token-off-down') return `Board write token: its file was removed while JarvisOS was down, ${seen}. While there is no file, any program on this machine can write the board and acknowledge an alert.`;
   if (what === 'token-written-down') return `Board write token: its file was written while JarvisOS was down, ${seen}. If the token in it changed, a write that sends the earlier one is refused.`;
   if (what === 'marker-failed') return `Board write token: the marker beside its file could not be kept, ${seen}. The token still guards every write; but if its file is removed or written while JarvisOS is down, the next start will not say so. The JarvisOS log has the error's code.`;
   const parts = Object.keys(BOARD_REASONS)
     .filter(r => Number.isInteger(reasons?.[r]) && reasons[r] > 0)
     .map(r => `${reasons[r]} ${BOARD_REASONS[r]}`);
-  return `Board write token: ${n}${more === true ? ' more' : ''} write${n === 1 ? '' : 's'} to the board or the acks refused ${when}${parts.length ? ` (${parts.join(', ')})` : ''}. The JarvisOS log names each route.`;
+  // One refused for a token at the port need not be a write, or for the board.
+  const [kind, to] = Number.isInteger(reasons?.port) && reasons.port > 0 ? ['request', ''] : ['write', ' to the board or the acks'];
+  return `Board write token: ${n}${more === true ? ' more' : ''} ${kind}${n === 1 ? '' : 's'}${to} refused ${when}${parts.length ? ` (${parts.join(', ')})` : ''}. The JarvisOS log names each route.`;
 }
 
 // ---- the board's size (board 4a5bcb4d) ----
@@ -337,13 +345,16 @@ export function candidatesFromAlerts(alerts, { jobNames = {}, serviceNames = new
     const key = a?.key;
     if (typeof key !== 'string' || excludeKeys.has(key)) continue;
     const since = Number.isFinite(a.since) ? a.since : now;
+    // `since` is for the words, and is now when the alert has none; `began` is only what
+    // the alert knew, for the ledger (noted, below).
+    const began = Number.isFinite(a.since) ? a.since : null;
     if (a.kind === 'cron' && key.startsWith('cron:launchd:')) {
       const label = key.slice('cron:launchd:'.length);
-      out.push({ source: 'launchd', key, failure: true, subject: jobName(label, { jobNames }), exit: Number.isInteger(a.exit) ? a.exit : null, since });
+      out.push({ source: 'launchd', key, failure: true, subject: jobName(label, { jobNames }), exit: Number.isInteger(a.exit) ? a.exit : null, since, began });
     } else if (a.kind === 'service' && key.startsWith('service:') && !key.startsWith('service:session:')) {
       // `service:<kind>:<name>` (lib/health.mjs): the name only when config lists it.
       const name = key.split(':').slice(2).join(':');
-      out.push({ source: 'service', key, failure: true, subject: serviceNames.has(name) ? safeName(name) : null, since });
+      out.push({ source: 'service', key, failure: true, subject: serviceNames.has(name) ? safeName(name) : null, since, began });
     } else if (a.kind === LIMIT_STEP && key.startsWith(`${LIMIT_STEP}:`) && typeof a.text === 'string' && WARNING_BODY.test(a.text)) {
       // A limit warning (lib/limit-warnings.mjs): not a failure, so quiet hours hold
       // it. Its words are numbers in a fixed shape; a line in any other shape makes
@@ -407,10 +418,15 @@ export function checkEventBody(body, sources) {
 
 const emptyLedger = () => ({ v: 1, keys: {}, refs: {}, made: [], held: {}, quiet: [], quietOver: {}, suppressed: { n: 0, since: null, lineAt: null }, triage: { day: null, used: 0 } });
 
+// One candidate's entry under its alert's key: when it went in, and when the failure the
+// event tells of began (`began`, only when the alert knew it), so a later failure under the
+// same key can be told from this one (lib/findings.mjs). Written once a red spell.
+const noted = (c, at) => ({ at, ...(Number.isFinite(c.began) ? { since: c.began } : {}) });
+
 function cleanLedger(raw) {
   const l = emptyLedger();
   if (!isObject(raw)) return l;
-  if (isObject(raw.keys)) for (const [k, v] of Object.entries(raw.keys)) if (Number.isFinite(v?.at)) l.keys[k] = { at: v.at };
+  if (isObject(raw.keys)) for (const [k, v] of Object.entries(raw.keys)) if (Number.isFinite(v?.at)) l.keys[k] = { at: v.at, ...(Number.isFinite(v.since) ? { since: v.since } : {}) };
   if (isObject(raw.refs)) for (const [k, v] of Object.entries(raw.refs)) if (Number.isFinite(v)) l.refs[k] = v;
   if (Array.isArray(raw.made)) l.made = raw.made.filter(e => isObject(e) && typeof e.source === 'string' && Number.isFinite(e.at)).map(e => ({ source: e.source, at: e.at }));
   if (isObject(raw.held)) for (const [s, h] of Object.entries(raw.held)) if (Number.isInteger(h?.n) && h.n > 0 && Number.isFinite(h.since)) l.held[s] = { n: h.n, since: h.since };
@@ -494,7 +510,7 @@ export function createEvents({
     // announces it, which is now. If the store refuses it, those keys go again, so the
     // next pass tries anew rather than deduping a failure nobody heard of (Ultron's L2).
     const added = [];
-    for (const c of items) if (c.key && !Object.hasOwn(ledger.keys, c.key)) { ledger.keys[c.key] = { at }; added.push(c.key); }
+    for (const c of items) if (c.key && !Object.hasOwn(ledger.keys, c.key)) { ledger.keys[c.key] = noted(c, at); added.push(c.key); }
     let m;
     try {
       m = await store.append({ from: 'system', kind: 'event', text, meta, state });
@@ -523,7 +539,7 @@ export function createEvents({
   // that lives on doesn't count again each pass). `flushSuppressed` writes the line.
   function suppress(items) {
     const at = clock();
-    for (const c of items) if (c.key) ledger.keys[c.key] = { at };
+    for (const c of items) if (c.key) ledger.keys[c.key] = noted(c, at);
     if (ledger.suppressed.n === 0) ledger.suppressed.since = at;
     ledger.suppressed.n += Math.max(1, items.length);
   }
@@ -604,7 +620,7 @@ export function createEvents({
     // Deduped only once made (or held): a refused append has already taken its keys
     // back, and they must not come back here (Ultron's final read, L-b).
     const r = await make(source, p.items);
-    for (const c of p.items) if (c.key) ledger.keys[c.key] = { at: clock() };
+    for (const c of p.items) if (c.key) ledger.keys[c.key] = noted(c, clock());
     for (const c of p.items) if (Array.isArray(c.covers)) for (const k of c.covers) ledger.keys[k] = { at: clock() };
     await save();
     return r;
@@ -810,7 +826,7 @@ export function createEvents({
       }
       // Dedupe from now on, except what waits out a coalesce window: its keys go in
       // when it is made, so a restart inside the window finds it new again.
-      for (const c of fresh) if (!isPending(c.key)) ledger.keys[c.key] = { at };
+      for (const c of fresh) if (!isPending(c.key)) ledger.keys[c.key] = noted(c, at);
       // A board size step's lower steps of the same day count as told with it.
       for (const c of fresh) if (!isPending(c.key) && Array.isArray(c.covers)) for (const k of c.covers) ledger.keys[k] = { at };
       out.summaries = await release();
@@ -1032,9 +1048,14 @@ export function createEvents({
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),
-    // When an alert's key went in the ledger, for the failure cards (lib/findings.mjs), or
-    // null: not yet (one waiting out a window included), or it recovered since.
-    knownAt: key => (typeof key === 'string' && Object.hasOwn(ledger.keys, key) && Number.isFinite(ledger.keys[key]?.at) ? ledger.keys[key].at : null),
+    // An alert's key as the ledger has it, for the failure cards (lib/findings.mjs): `at`,
+    // when it went in, and `since`, when the failure it went in for began (null when that
+    // was not known, or the entry is from before it was kept). Null: not yet (one waiting
+    // out a window included), or it recovered since.
+    known: key => {
+      const k = typeof key === 'string' && Object.hasOwn(ledger.keys, key) ? ledger.keys[key] : null;
+      return Number.isFinite(k?.at) ? { at: k.at, since: Number.isFinite(k.since) ? k.since : null } : null;
+    },
     flushNow: source => flushSource(source),
     release: () => serial(async () => { const n = await release(); await save(); return n; }),
     get ledger() { return ledger; }

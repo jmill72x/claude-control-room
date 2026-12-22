@@ -21,8 +21,8 @@ export const FINDING_OVER = 'This failure is over, so nothing was sent.';
 // How long a card's buttons are held after its finding appears or changes while the page is
 // open: a finger already on its way would otherwise go ahead with words nobody has read.
 export const FINDING_HOLD_MS = 1000;
-// Two `since` values this close are one failure (server/lib/acks.mjs, SINCE_TOLERANCE_MS).
-export const SINCE_TOLERANCE_MS = 5 * 60e3;
+// Two `since` values this close are one failure (server/lib/findings.mjs, SAME_RUN_MS).
+export const SAME_RUN_MS = 60e3;
 // How long after he was told a failure with no known start takes a Go ahead (server/lib/findings.mjs).
 export const UNDATED_GO_MS = 24 * 3600e3;
 const MESSAGE_ID = /^m_[a-z0-9]{6,24}$/;
@@ -34,8 +34,12 @@ const without = (o, k) => { const { [k]: gone, ...rest } = o; void gone; return 
 // ---- the finding ----
 
 // The finding as its card shows it, as one string: the reply's id and its whole text, or,
-// before there is a reply, the event's id. Hashed here and on the server.
-export const findingText = f => JSON.stringify(f?.reply ? ['finding-1', f.reply.id, f.reply.text] : ['finding-1', f?.event ?? '', null]);
+// before there is a reply, the event's id; and whether the card said it was about an earlier
+// failure. Hashed here and on the server.
+export const findingText = f => JSON.stringify(['finding-1', ...(f?.reply ? [f.reply.id, f.reply.text] : [f?.event ?? '', null]), ...(f?.state === 'earlier' ? ['earlier'] : [])]);
+// Whether he was told of it, or of an earlier failure of the same job: words can go to him.
+// An `earlier` with no event is an older server's, which sent nothing else about it.
+const wasTold = f => f.state === 'told' || (f.state === 'earlier' && f.event !== null);
 
 // A reply's three lines, or null in any other shape: what broke, what he checked, and what he
 // would do, after its "Would do:" (server/lib/finding-note.mjs). Only plain spaces, tabs and returns are cut from a line's ends, so a character
@@ -85,9 +89,9 @@ const cleanSent = s => (isObject(s) && Number.isFinite(s.at)
 // One failure from GET /api/findings, checked field by field; null for anything else.
 export function cleanFinding(f) {
   if (!isObject(f) || typeof f.key !== 'string' || f.key === '' || !STATES.has(f.state)) return null;
-  const out = { key: f.key, since: Number.isFinite(f.since) ? f.since : null, state: f.state, at: Number.isFinite(f.at) ? f.at : null, exact: f.exact === true, event: null, others: 0, reply: null, go: null, said: null };
+  const out = { key: f.key, since: Number.isFinite(f.since) ? f.since : null, state: f.state, at: Number.isFinite(f.at) ? f.at : null, exact: f.exact === true, failedAt: Number.isFinite(f.failedAt) ? f.failedAt : null, event: null, others: 0, reply: null, go: null, said: null };
   if (f.state === 'earlier' && out.at === null) return null;
-  if (f.state !== 'told') return out;
+  if (f.state !== 'told' && (f.state !== 'earlier' || (f.event ?? null) === null)) return out;
   if (!isId(f.event) || out.at === null) return null;
   const r = f.reply;
   if (r !== null && r !== undefined && !(isObject(r) && isId(r.id) && typeof r.text === 'string' && Number.isFinite(r.at))) return null;
@@ -113,7 +117,7 @@ export function findingMark(m) {
 
 // ---- the words ----
 
-const sameFailure = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? Math.abs(a - b) <= SINCE_TOLERANCE_MS : !Number.isFinite(a) && !Number.isFinite(b));
+const sameFailure = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? Math.abs(a - b) <= SAME_RUN_MS : !Number.isFinite(a) && !Number.isFinite(b));
 
 // For each way he was not told: the line on the card, and what the open card adds.
 function notTold(f, now, online) {
@@ -129,40 +133,67 @@ function notTold(f, now, online) {
   return { line: 'Jarvis is not told about this one', more: 'Failures of this kind make no event for him.' };
 }
 
-// No known start, and he was told over 24 hours ago: his finding takes no Go ahead any more.
-const lapsed = (f, now) => f.since === null && now - f.at >= UNDATED_GO_MS;
+// No known start: why his finding takes no Go ahead (server/lib/findings.mjs, noGo), or null.
+// It ends 24 hours after he was told; and when he was told with a known start, there is none
+// until the start is known again.
+const noStartGo = (f, now) => (f.since !== null ? null
+  : f.failedAt !== null ? 'There is no Go ahead until it is known.'
+    : now - f.at >= UNDATED_GO_MS ? 'He was told over 24 hours ago, so there is no Go ahead. Type to him instead.' : null);
 
-const sentLine = (word, s, now, online) => `${word} ${writtenAt(s.at, now)}, ${s.queued && !online ? 'queued until Jarvis is back' : 'waiting for Jarvis'}`;
+const sentLine = (word, s, now, online, then = 'waiting for Jarvis') => `${word} ${writtenAt(s.at, now)}, ${s.queued && !online ? 'queued until Jarvis is back' : then}`;
+
+// What the card says of a finding about an earlier failure than its own (state `earlier`):
+// which one, and why there is no Go ahead. A reply written or edited after the card's failure
+// began may be about either.
+function earlierWords(f, since, now) {
+  const service = f.key.startsWith('service:');
+  const it = `an earlier ${service ? 'outage' : 'run'}`;
+  const which = f.failedAt !== null ? `${it}, from ${writtenAt(f.failedAt, now)}` : `${it}, the one he was told of ${f.exact ? '' : 'after '}${writtenAt(f.at, now)}`;
+  const told = `Told Jarvis of ${it} ${f.exact ? '' : 'after '}${writtenAt(f.at, now)}`;
+  if (!f.reply) return { told, line: 'Jarvis was told of an earlier failure, not this one', note: `He was told of ${which}. He is told again only after it recovers and fails again.` };
+  const after = Math.max(f.reply.at, f.reply.editedAt ?? 0) >= since - SAME_RUN_MS;
+  return {
+    told, line: `Jarvis answered ${writtenAt(f.reply.at, now)}, ${after ? 'maybe ' : ''}about ${it}`,
+    note: after ? `Jarvis was told of ${which}, and wrote this after the latest one began. It may be about either, so there is no Go ahead.`
+      : `This is about ${which}. Jarvis was not told of the latest one, so there is no Go ahead.`
+  };
+}
 
 // What a card draws, or null for nothing: not a paired device, a card this does not cover, or
 // one whose failure is newer than the last read (the next read, within 30 s, has it).
 // `line` is the one the closed card shows too. `box`: he was told, so words can go to him.
 // `offer`: his reply has its three lines and no Go ahead was given for it yet. `undated`: when
-// it failed is not known, so nothing says which run a finding is about.
+// it failed is not known, so nothing says which run a finding is about. `earlier`: he was told
+// of an earlier failure, and which; it takes words and no Go ahead, and stays on the card when
+// the job fails once more before the next read, since it is no less about an earlier one.
 export function findingView(state, alert, now) {
   const f = state?.can === true && alert ? state.findings[alert.key] ?? null : null;
-  if (!f || !sameFailure(f.since, alert.since)) return null;
+  if (!f) return null;
+  const old = f.state === 'earlier' && wasTold(f);
+  if (!sameFailure(f.since, alert.since) && !(old && Number.isFinite(alert.since))) return null;
   const online = state.online;
   const draft = state.drafts[f.key] ?? '';
   const note = state.notes[f.key] ?? null;
   const stale = state.failed === true;
-  if (f.state !== 'told') return { told: false, stale, box: false, offer: false, draft, note, chat: f.state !== 'waiting' && f.state !== 'soon', ...notTold(f, now, online) };
-  const told = `Told Jarvis ${f.exact ? '' : 'after '}${writtenAt(f.at, now)}`;
+  if (!wasTold(f)) return { told: false, stale, box: false, offer: false, draft, note, chat: f.state !== 'waiting' && f.state !== 'soon', ...notTold(f, now, online) };
+  const before = old ? earlierWords(f, alert.since, now) : null;
+  const told = before?.told ?? `Told Jarvis ${f.exact ? '' : 'after '}${writtenAt(f.at, now)}`;
   const busy = state.busy[f.key] === true;
   const hold = state.held[f.key] === true;
   const lines = f.reply ? proposalLines(f.reply.text) : null;
-  const went = f.go ? sentLine('You said go ahead', f.go, now, online) : null;
+  const went = f.go ? sentLine('You said go ahead', f.go, now, online, old ? 'on this earlier finding' : undefined) : null;
+  const ended = noStartGo(f, now);
   return {
-    told: true, stale, toldLine: told,
-    line: went ?? (f.reply ? `Jarvis answered ${writtenAt(f.reply.at, now)}` : `${told}, no reply yet`),
+    told: true, stale, toldLine: told, earlier: before?.note ?? null,
+    line: before?.line ?? went ?? (f.reply ? `Jarvis answered ${writtenAt(f.reply.at, now)}` : `${told}, no reply yet`),
     more: null, lines, text: f.reply && !lines ? f.reply.text : null,
     answered: f.reply ? `Jarvis answered ${writtenAt(f.reply.at, now)}${f.reply.editedAt !== null ? `, edited ${writtenAt(f.reply.editedAt, now)}` : ''}` : null,
     files: f.reply?.files > 0 ? `${f.reply.files} file${f.reply.files === 1 ? '' : 's'} came with it. Open the Chat tab to see ${f.reply.files === 1 ? 'it' : 'them'}.` : null,
     shared: f.reply && f.others > 0 ? `Jarvis was told of ${f.others + 1} things at once, so this may be about another one.` : null,
-    undated: f.since !== null ? null : `When this failed is not known, so this may be about an earlier run.${lines !== null && f.go === null && lapsed(f, now) ? ' He was told over 24 hours ago, so there is no Go ahead. Type to him instead.' : ''}`,
+    undated: f.since !== null ? null : `When this failed is not known, so this may be about an earlier run.${lines !== null && f.go === null && ended !== null ? ` ${ended}` : ''}`,
     went, wentWords: f.go?.text ?? null,
     said: f.said ? sentLine('You wrote', f.said, now, online) : null, saidWords: f.said?.text ?? null,
-    offer: lines !== null && f.go === null && !lapsed(f, now), box: true, draft, busy, hold, canSend: !busy && !hold && draft.trim() !== '', note
+    offer: lines !== null && f.go === null && !old && ended === null, box: true, draft, busy, hold, canSend: !busy && !hold && draft.trim() !== '', note
   };
 }
 
@@ -254,7 +285,7 @@ export function createFindingsDesk({ api, hash = sha256Hex, clock = () => Date.n
   // again. `title` is the card's, kept so a send that does not go can name it.
   async function send(key, { go = false, confirmed = false, title = null } = {}) {
     const f = state.findings[key];
-    if (!f || f.state !== 'told' || state.busy[key] === true || (heldUntil.get(key) ?? 0) > clock()) return;
+    if (!f || !wasTold(f) || state.busy[key] === true || (heldUntil.get(key) ?? 0) > clock()) return;
     const source = findingText(f);
     const had = pending.get(key) ?? null;
     if (confirmed && !had) { set({ notes: without(state.notes, key) }); return; }
@@ -267,7 +298,7 @@ export function createFindingsDesk({ api, hash = sha256Hex, clock = () => Date.n
     const tap = confirmed ? had.go : go === true;
     // One that did land (its answer was lost) is on the card by now: nothing to try again.
     if (tap && f.go !== null) { pending.delete(key); set({ notes: without(state.notes, key) }); return; }
-    if (tap && (!f.reply || proposalLines(f.reply.text) === null)) return;
+    if (tap && (f.state === 'earlier' || noStartGo(f, clock()) !== null || !f.reply || proposalLines(f.reply.text) === null)) return;
     const text = state.drafts[key] ?? '';
     if (!tap && text.trim() === '') return;
     const at = clock();

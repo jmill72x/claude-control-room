@@ -4222,13 +4222,14 @@ digests in the feed log (11-12 to 12-21) read the same as before, and one real b
 the new shape read right. Mutants: 28 of 28 caught. Headless Chrome: 117 checks for the card and 137
 for Files. **Not checked:** a real iPhone or iPad.
 
-## 147. What Jarvis found, on a failure's card, with Go ahead (board 72f95f18, "single pane" 5; built 2026-12-22, now on `pepper/found2-1222` off main 5b8a81a; server and page, so a restart and a web build)
+## 147. What Jarvis found, on a failure's card, with Go ahead (board 72f95f18, "single pane" 5; built 2026-12-22, merged as main 53cae91; server and page, so a restart and a web build)
 
 A failed job's or a downed service's card says when the lead was told, shows his reply, and takes Go
 ahead or typed words. README, "What Jarvis found, on a failure's card", has the states and the rules.
 New: `findings.mjs`, `finding-note.mjs`, `findings-routes.mjs`, `orbit/findings.js`,
 `Finding.jsx`, `useFindings.js`, `findingsApi.js`. Changed: the chat's send (`finding`), `leadText`,
-the socket's ack (which records when an event was told), the store (`noteTold`), `events.knownAt`.
+the socket's ack (which records when an event was told), the store (`noteTold`), `events.knownAt`
+(`events.known` since §149, which also changed what a repeat failure shows).
 
 **Where the design didn't fit the code**
 
@@ -4238,10 +4239,8 @@ the socket's ack (which records when an event was told), the store (`noteTold`),
 - **"What he would do" can't be told from any other text**, so Go ahead needs exactly three lines,
   the third starting "Would do:". A finding in any other shape has the box alone.
 - **A job that fails again without a good run between makes no second event** (the events' dedupe), so
-  its card says he was told of an earlier failure and shows no finding. A job that runs every few
-  minutes and keeps failing loses its finding at the next run that is over 5 minutes later.
-  Next: either a new event for each new failure (more events, against the caps), or show the finding
-  of the same red spell marked as being about an earlier run.
+  its card said he was told of an earlier failure and showed no finding. Since §149 it keeps the
+  finding, marked as about an earlier run, with no Go ahead.
 - **Several cards can share one reply**, so one Go ahead counts for that reply on all of them, and
   the lead's line says how many failures the reply answered.
 
@@ -4257,9 +4256,8 @@ the socket's ack (which records when an event was told), the store (`noteTold`),
    counts all the line held.
 6. With no known time of failure the card says so, and Go ahead ends 24 hours after he was told.
 
-**Left:** a job that recovers and fails again between two passes of the notifier, within 5 minutes
-of the first event, is still one failure to the events and here. Cron times wander by under 2
-minutes, so the slack for an event against `since` could be 2 minutes instead of 5.
+**Left:** a job that recovers and fails again between two passes of the notifier is one failure to
+the events. The card tells the two apart since §149.
 
 **The lead's style line** (his own repo) has the "Would do:" shape and, for the `summary` line after a
 restart, a reply to each event by its own id where the findings differ.
@@ -4275,7 +4273,7 @@ server, a real lead's reply and what he does with the line.
 **Go-live:** C&P, one web build, one restart (either order). No config, no channel release. The style
 line is a separate C&P and install; the cards are right without it.
 
-## 148. The board on the ingest's socket, and no write token on the TCP port: the server half of the token's switch-on (board ed679e56; built 2026-12-22 on `pepper/board-socket-1222`, base 0bfc477, unstaged; a restart takes it live; one line of the health chip's words wants a web build, any time)
+## 148. The board on the ingest's socket, and no write token on the TCP port: the server half of the token's switch-on (board ed679e56; built 2026-12-22, merged as main 51d75c2; a restart takes it live; one line of the health chip's words wants a web build, any time)
 
 How it works: README, "The board's write token". The plan and the eight requirements are
 Jarvis's 12-22 design (`2026-12-22-board-token-requirements.md`, items 1 to 8; Vision builds
@@ -4321,11 +4319,8 @@ board-write over TCP, the page, the Claude Code pane.
 
 **Choices to defend.**
 
-- **A token sent to the port is counted as a wrong token** in the lead's event (`1 with a
-  wrong token`), and a write with no token on the socket as `no token`. The event's three
-  reasons live in `server/lib/events.mjs`, which the "What Jarvis found" build (§147) has
-  open, so no fourth reason was added. The log line says which it was. A reason of its
-  own is a follow-up once §147 has landed.
+- **A token sent to the port** was counted as a wrong token in the lead's event. It has a
+  reason of its own since §149. A write with no token on the socket is `no token`.
 - **403 on the port for a token while the file is broken too** (not 503): the port never
   looks at the token, so it has nothing to say about the file.
 - **Reads are open on the socket in every mode**, a broken file included: a read carries
@@ -4337,10 +4332,9 @@ board-write over TCP, the page, the Claude Code pane.
 - **The proxy rule covers the board's path on the socket**, any method. The ingest's
   alert routes had the rule already; its other routes (needs-you, the exact command,
   crons) are as they were.
-- **The mode's log lines are unchanged** (`board: writes need the write token (…) or a
-  paired device`; the broken line's "A write that names a token is refused …"): the
-  runbook quotes the first, and `events.mjs` repeats the second's words. Both are still
-  true; the broken one is short of "and every other write on the socket".
+- **The mode's log line is unchanged** (`board: writes need the write token (…) or a
+  paired device`): the runbook quotes it. The broken file's line said only that "a write
+  that names a token is refused"; since §149 it says every write on the socket is.
 - **The health chip's row** now reads "a board write needs the token, on the board's
   socket, or the page on a paired device; an acknowledgement needs the page on a paired
   device" (`web/src/lib/orbit/health.js`). Words only; the old line shows until a web
@@ -4359,8 +4353,6 @@ board-write over TCP, the page, the Claude Code pane.
 
 **Open.**
 
-- A reason of its own in the event for a token sent to the port, and the broken file's
-  words (above): after §147.
 - Before the switch-on, Vision's client (items 9 to 16) and one restart with this live.
   Then §127's runbook, as rewritten.
 
@@ -4383,9 +4375,11 @@ them); board-write against it (Vision's); the page's new words in a browser.
 
 ### The contract for board-write (Vision's items 9 to 16)
 
-**Where.** HTTP/1.1 over the Unix socket `~/.local/state/jarvis-os/ingest.sock`, or the
-path in `JARVIS_OS_INGEST_SOCKET` when the server was started with one (a scratch server).
-The socket is 0600 in a 0700 folder. Any `Host` (`localhost`); send no `Origin`, no cookie
+**Where.** HTTP/1.1 over the Unix socket `~/.local/state/jarvis-os/ingest.sock`, a fixed
+path in the client. `JARVIS_OS_INGEST_SOCKET` moves the socket of a scratch server or a
+test, and is for those only: **the client never takes its socket path from it when it
+sends the real token**, or whoever sets the variable gets the token. The socket is 0600
+in a 0700 folder. Any `Host` (`localhost`); send no `Origin`, no cookie
 and no proxy header. The fence refuses agents' commands that name the socket and a
 sandboxed command cannot connect to it, so board-write runs outside the sandbox, as it
 must to read the token file.
@@ -4433,3 +4427,56 @@ socket, stop with nothing written.
 **Every refused write is told to the lead** as a `board-write-refused` event and logged,
 so a board-write that retries a 403 in a loop is noise in his chat: stop on the first.
 The acks and `POST /api/todos/archive/restore` are not on the socket (404).
+
+## 149. What Jarvis found, when the job has failed again; and truer words for the board's token (board 1af20f3c; built 2026-12-22 on `pepper/found-lows-1222`, base 53cae91, unstaged; server and page, so a restart and a web build, in either order)
+
+How it works: README, "What Jarvis found, on a failure's card" ("A newer failure he was not told
+of") and "The board's write token" ("The lead is told").
+
+1. **A job that fails again with no good run between keeps his last finding on its card**, marked
+   as about an earlier run, with when that run was. No Go ahead: the page draws no button, and the
+   server refuses one (400) whatever is sent. Typed words go. They are safe because the server works
+   out the state again at the tap, the mark is part of the hash (`findingText`), so a card that did
+   not show it is refused (409), and the lead's line says the card shows a newer failure.
+2. **A fast flap** (recovers and fails again between two notifier passes). The events' ledger now
+   keeps the alert's own `since` with each key (`events.known(key)`, was `knownAt`), and the card
+   compares it with the alert's `since` now. Over `SAME_RUN_MS` (60 s) apart, either way, is another
+   failure: the state of point 1. This replaces the 5 minutes' slack against the event's time.
+3. **A broken token file:** the event, the log line and the health chip's row say that every write
+   on the board's socket is refused, with a token or without. **A token sent to the TCP port** has its
+   own reason in the lead's event (`port` in `BOARD_REASONS`), and that event says "request", since
+   the port refuses a token on every route.
+
+**Found on the way, and in**
+
+- With a known start when he was told and none now (job-status gives no answer for a minute), an
+  earlier finding would have turned back into a current one with Go ahead. It gets none until the
+  start can be read (`failedAt` in `/api/findings`).
+- An event still waiting, or never delivered, when the job failed again was shown as "not told of
+  this one" (held back). The card now says where that event stands.
+
+**Left**
+
+- Two runs of a job that ended within about a minute of each other can read as one: job-status gives
+  a log's age in hundredths of an hour, so one run read twice differs by up to about 37 s. Over 97 s
+  apart is told apart, under 23 s never. Closing it needs the exact time from job-status.
+- A job's start is its log's time, not the run's. So a newer run that failed without writing to its
+  log still reads as the one he was told of, Go ahead included, and a log that several jobs share
+  marks a finding `earlier` when only another job wrote to it (Ultron, 12-22). Next: compare
+  launchd's run count, and the exit code, as well.
+- With no start known when he was told, or an entry the ledger wrote before this went live, a newer
+  failure is seen only when it began over 60 s after the event. A job whose start is never known
+  keeps §147's rule (said on the card, Go ahead for 24 h).
+- A restart of the server gives a service that is still down a new start, so its finding can be
+  marked as about an earlier outage when it is not. A late line in a job's log can do the same to a
+  job. Both cost a Go ahead and give none.
+- A Go ahead given before the job failed again, and still queued for him, is delivered without a word
+  about the newer failure, as before.
+- He is still told once while a job stays red. A new event for each failure would spend the caps.
+
+**Checked.** Server 3,262 tests, the same 81 failing by name as 53cae91 (the sandbox refuses Unix
+sockets); web 638/638, also in `TZ=Asia/Tokyo`. Mutants: server 35 of 37, web 18 of 19. Two of the
+three left drop `since` at a ledger write that the same pass repeats with it; the third is the
+page's `SAME_RUN_MS`, which the server's test holds equal to its own. Headless Chrome on a scratch server and build, 320, 390 and 820, light
+and dark: every state of §147 and the earlier run, words sent from it, contrast and width.
+**Not checked:** a real iPhone or iPad, the live server, a real job's flap.

@@ -15,9 +15,11 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const isMessageId = v => typeof v === 'string' && MESSAGE_ID.test(v);
 
 // The finding as its card shows it, as one string: the reply's id and its whole text, or,
-// before there is a reply, the event's id. The page builds the same string
+// before there is a reply, the event's id. One about an earlier failure (state `earlier`,
+// lib/findings.mjs) says so in the string too, since its card reads otherwise: a send made
+// for the one card is refused once the other is the true one. The page builds the same string
 // (web/src/lib/orbit/findings.js) and both hash it; a server test holds the two together.
-export const findingText = f => JSON.stringify(f?.reply ? ['finding-1', f.reply.id, f.reply.text] : ['finding-1', f?.event ?? '', null]);
+export const findingText = f => JSON.stringify(['finding-1', ...(f?.reply ? [f.reply.id, f.reply.text] : [f?.event ?? '', null]), ...(f?.state === 'earlier' ? ['earlier'] : [])]);
 export const findingPrint = f => createHash('sha256').update(findingText(f)).digest('hex');
 
 // A reply's three lines, or null in any other shape: what broke, what he checked, and what he
@@ -51,7 +53,10 @@ export function findingOf(m) {
   if (f.go && f.reply === null) return null;
   if (f.name !== null && !(typeof f.name === 'string' && NAME.test(f.name))) return null;
   if (!Number.isSafeInteger(f.failures) || f.failures < 1) return null;
-  return { job: f.job, name: f.name, event: f.event, reply: f.reply, shown: f.shown, go: f.go, failures: f.failures };
+  // Words about an earlier failure than the card's (absent otherwise); never a Go ahead.
+  if (f.earlier !== undefined && f.earlier !== true) return null;
+  if (f.earlier && f.go) return null;
+  return { job: f.job, name: f.name, event: f.event, reply: f.reply, shown: f.shown, go: f.go, failures: f.failures, earlier: f.earlier === true };
 }
 
 // The line in front of one on the lead's side (lib/chat-late.mjs leadText), or null for any
@@ -68,7 +73,11 @@ export function findingNote(m) {
     return `[Go ahead, tapped ${where}, on your reply ${f.reply}, finding print ${f.shown}. ${words ? 'Jeff tapped Go ahead, and his words follow' : 'Jeff tapped Go ahead'}. It covers only the proposal in that reply as the card showed it to him.${many} Read that reply again before you act; if you can't find it, ask him. ${NOT_AN_OK} If the proposal needs any of those, ask him for that step separately.]`;
   }
   const about = f.reply ? `about your reply ${f.reply}, finding print ${f.shown}` : 'before any reply of yours to it';
-  return `[Words typed ${where}, ${about}. Jeff's words follow.${many} To put a new proposal on the card, reply to that event again. ${NOT_AN_OK} If acting on his words needs any of those, ask him for that step separately.]`;
+  // He is not told anew of a failure that followed with no recovery seen, so this line does.
+  const next = f.earlier
+    ? 'The card now shows a newer failure than the one that event told you of, and it said so to Jeff. A reply to that event still shows on the card, but gets no Go ahead there.'
+    : 'To put a new proposal on the card, reply to that event again.';
+  return `[Words typed ${where}, ${about}. Jeff's words follow.${many} ${next} ${NOT_AN_OK} If acting on his words needs any of those, ask him for that step separately.]`;
 }
 
 // Whether a text holds the words those two lines share, however they are spelled: folded as

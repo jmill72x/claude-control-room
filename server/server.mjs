@@ -1244,7 +1244,7 @@ if (chatSettings.on && socketsReady) {
   // What the lead found about a failed job or a service that is down (lib/findings.mjs; board
   // 72f95f18), and Go ahead on it: the alerts as this server would raise them at that moment.
   cardFindings = createFindings({
-    store: chatStore, events: { knownAt: key => events.knownAt(key), killed: () => events.killed() },
+    store: chatStore, events: { known: key => events.known(key), killed: () => events.killed() },
     alerts: () => { const at = Date.now(); return buildAlerts(cache.snapshot(at), config, at); },
     names: () => ({ jobNames: roster.jobs, serviceNames, excludeKeys: eventsSettings.excludeKeys }),
     online: () => socketRouter.status().channelConnected === true

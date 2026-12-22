@@ -254,15 +254,15 @@ export const BOARD_REFUSALS = Object.freeze({
   wrong: { kind: 'wrong', status: 403, reason: 'with a wrong write token', error: `the write token is wrong (${WHERE})` },
   broken: { kind: 'broken', status: 503, reason: "while the write token file can't be used", error: "the board's write token file can't be used, so no token can be checked; the server log says why" }
 });
-// The two refusals that come of where a write arrived (board ed679e56). Each `kind` is
-// one of the three above, because that is the word the lead's event counts under
-// (lib/events.mjs, BOARD_REASONS); the log's reason and the answer say which it was.
+// The two refusals that come of where a write arrived (board ed679e56). `kind` is the word
+// the lead's event counts under (lib/events.mjs, BOARD_REASONS).
 //   - on the socket, with the token on and no header: the socket takes the token only.
-//   - on the TCP port, with the header there: never taken, never compared. Counted for
-//     the event with the wrong tokens: a token where none is taken is either a guess or
-//     a writer sending its token to the wrong place, and both want the same look.
+//     Counted with the port's writes that carried none.
+//   - on the TCP port, with the header there: never taken, never compared, so it can't be
+//     called a wrong token. A `kind` of its own (board 1af20f3c): it is a guess, or a writer
+//     sending its token to the wrong place.
 export const BOARD_SOCKET_NO_TOKEN = Object.freeze({ kind: 'none', status: 403, reason: 'with no write token', error: `while the board's write token is on, the board's socket takes a write only with the write token (${WHERE})` });
-export const BOARD_TOKEN_ON_TCP = Object.freeze({ kind: 'wrong', status: 403, reason: 'that carried a write token on the TCP port, where none is taken (it was not compared)', error: `this port takes no write token, and the one sent was not compared: the write token is taken on the board's socket only (${WHERE})` });
+export const BOARD_TOKEN_ON_TCP = Object.freeze({ kind: 'port', status: 403, reason: 'that carried a write token on the TCP port, where none is taken (it was not compared)', error: `this port takes no write token, and the one sent was not compared: the write token is taken on the board's socket only (${WHERE})` });
 // Whether a request carries the token's header at all, whatever it holds.
 export const carriesBoardToken = req => req?.headers?.[BOARD_TOKEN_HEADER] !== undefined;
 // An ack or un-ack that is not a paired device's: the same 403, in words that name what
@@ -304,7 +304,7 @@ export const BOARD_SOCKET_CALLER = "on the board's socket";
 // The board's modes, as log lines. `shown` is the file's path as a person writes it.
 export function boardTokenLine(read, shown, { first = false } = {}) {
   if (read.state === 'on') return `board: writes need the write token (${shown}) or a paired device`;
-  if (read.state === 'broken') return `board: the write token file (${shown}) can't be used: ${read.why}. A write that names a token is refused until the file is fixed or removed; a paired device's still goes through`;
+  if (read.state === 'broken') return `board: the write token file (${shown}) can't be used: ${read.why}. Until it is fixed or removed, every write on the board's socket is refused, with a token or without; only the page on a paired device can write`;
   return first
     ? `board: no write token file (${shown}), so board writes are open, as before`
     : `board: the write token file (${shown}) is gone, so board writes are open again`;

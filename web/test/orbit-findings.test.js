@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  FINDING_CHANGED, FINDING_OVER, FINDING_HOLD_MS, FINDINGS_POLL_MS, SINCE_TOLERANCE_MS, UNDATED_GO_MS, WORDS_MAX, NO_FINDINGS,
+  FINDING_CHANGED, FINDING_OVER, FINDING_HOLD_MS, FINDINGS_POLL_MS, SAME_RUN_MS, UNDATED_GO_MS, WORDS_MAX, NO_FINDINGS,
   findingText, proposalLines, shownPieces, cleanFinding, findingBody, findingMark, findingView, lostFindings, createFindingsDesk
 } from '../src/lib/orbit/findings.js';
 import { sha256Hex } from '../src/lib/orbit/chat.js';
@@ -294,13 +294,84 @@ test('a read that began before a send does not take its Go ahead off the card', 
 test('a failure newer than the last read shows no finding, on the card or for a send', async () => {
   const e = make();
   await e.desk.load();
-  assert.ok(e.view({ ...alert, since: SINCE + SINCE_TOLERANCE_MS }), 'the time wanders by a few seconds');
-  assert.equal(e.view({ ...alert, since: SINCE + SINCE_TOLERANCE_MS + 1 }), null);
+  assert.ok(e.view({ ...alert, since: SINCE + SAME_RUN_MS }), 'the time wanders by a few seconds');
+  assert.equal(e.view({ ...alert, since: SINCE + SAME_RUN_MS + 1 }), null);
   assert.equal(e.view({ ...alert, since: null }), null);
   e.server.findings = [told({ since: null, reply: reply() })];
   await e.desk.load();
   assert.ok(e.view({ ...alert, since: null }));
   assert.equal(e.view(), null);
+});
+
+// He was told of the run at 10:42, answered at 10:49, and it failed again at 11:42.
+const WAS = NOW - 70 * MIN;
+const earlier = (over = {}) => told({ state: 'earlier', failedAt: WAS, at: NOW - 66 * MIN, reply: reply({ at: NOW - 63 * MIN }), ...over });
+
+test('failed again with no recovery seen: his last finding stays, marked, with words and no Go ahead', async () => {
+  const e = make({ findings: [earlier()] });
+  await e.desk.load();
+  let v = e.view();
+  assert.deepEqual([v.told, v.line, v.toldLine, v.answered], [true, `Jarvis answered ${at(63 * MIN)}, about an earlier run`, `Told Jarvis of an earlier run ${at(66 * MIN)}`, `Jarvis answered ${at(63 * MIN)}`]);
+  assert.equal(v.earlier, `This is about an earlier run, from ${at(70 * MIN)}. Jarvis was not told of the latest one, so there is no Go ahead.`);
+  assert.deepEqual([v.lines.would, v.offer, v.box, v.undated], ['clear the old copies and run it again.', false, true, null]);
+  await e.desk.send(KEY, { go: true });
+  assert.equal(e.server.sent.length, 0, 'not by a tap that was on its way either');
+  e.desk.setDraft(KEY, 'What now?');
+  await e.desk.send(KEY);
+  assert.deepEqual(e.server.sent[0].finding, { key: KEY, shown: await sha256Hex(JSON.stringify(['finding-1', 'm_reply0001', TEXT, 'earlier'])) });
+  assert.equal(e.server.sent[0].text, 'What now?');
+  // It fails once more before the next read: no less about an earlier run, so the box stays.
+  assert.equal(e.view({ ...alert, since: NOW }).box, true);
+  assert.equal(e.view({ ...alert, since: null }), null, 'but not with no time at all');
+  // Not a run: a service.
+  const s = make({ findings: [earlier({ key: OTHER })] });
+  await s.desk.load();
+  v = s.view({ ...alert, key: OTHER, kind: 'service' });
+  assert.deepEqual([v.line, v.earlier], [`Jarvis answered ${at(63 * MIN)}, about an earlier outage`, `This is about an earlier outage, from ${at(70 * MIN)}. Jarvis was not told of the latest one, so there is no Go ahead.`]);
+  const src = readFileSync(new URL('../src/orbit/Finding.jsx', import.meta.url), 'utf8');
+  assert.match(src, /\{view\.earlier && <p className="o-answer-note o-answer-note-bad">\{view\.earlier\}<\/p>\}/);
+  assert.ok(src.indexOf('{view.earlier &&') < src.indexOf('{view.answered && <h3'), 'said before the finding');
+});
+
+test('an earlier run: a reply written or edited since, no known start, no reply yet, a Go ahead from before', async () => {
+  const view = async over => { const e = make({ findings: [earlier(over)] }); await e.desk.load(); return e.view(); };
+  const either = `Jarvis was told of an earlier run, from ${at(70 * MIN)}, and wrote this after the latest one began. It may be about either, so there is no Go ahead.`;
+  for (const [r, words] of [[{ at: SINCE + MIN }, either], [{ at: SINCE - SAME_RUN_MS }, either], [{ at: NOW - 63 * MIN, editedAt: NOW - MIN }, either], [{ at: SINCE - SAME_RUN_MS - 1 }, null]]) {
+    const v = await view({ reply: reply(r) });
+    assert.deepEqual([v.earlier === either, v.line.includes(', maybe about an earlier run'), v.offer], [words === either, words === either, false], JSON.stringify(r));
+  }
+  assert.equal((await view({ failedAt: null })).earlier, `This is about an earlier run, the one he was told of ${at(66 * MIN)}. Jarvis was not told of the latest one, so there is no Go ahead.`);
+  assert.match((await view({ failedAt: null, exact: false })).earlier, new RegExp(`told of after ${at(66 * MIN)}\\. `));
+  assert.equal((await view({ exact: false })).toldLine, `Told Jarvis of an earlier run after ${at(66 * MIN)}`);
+  const none = await view({ reply: null });
+  assert.deepEqual([none.line, none.earlier, none.answered, none.box, none.offer], ['Jarvis was told of an earlier failure, not this one', `He was told of an earlier run, from ${at(70 * MIN)}. He is told again only after it recovers and fails again.`, null, true, false]);
+  const went = await view({ go: { at: NOW - 60 * MIN, text: null, state: 'delivered' } });
+  assert.deepEqual([went.went, went.line], [`You said go ahead ${at(60 * MIN)}, on this earlier finding`, `Jarvis answered ${at(63 * MIN)}, about an earlier run`]);
+});
+
+test('it fails again while the card is open: the buttons are held, a Go ahead waiting to be sent again is dropped, typed words stay', async () => {
+  const e = make();
+  await e.desk.load();
+  e.server.next = new Error('offline');
+  e.desk.setDraft(KEY, 'Keep one.');
+  await e.desk.send(KEY, { go: true });
+  assert.equal(e.view().note.action, 'Try again');
+  e.server.findings = [earlier({ reply: reply() })];
+  await e.desk.load();
+  const v = e.view();
+  assert.deepEqual([v.hold, v.offer, v.draft, v.note], [true, false, 'Keep one.', { text: `${FINDING_CHANGED} Your Go ahead was not sent.` }]);
+  e.pass(FINDING_HOLD_MS);
+  await e.desk.send(KEY, { confirmed: true });
+  assert.equal(e.server.sent.length, 1);
+});
+
+test('its start was known when he was told and is not now: no Go ahead until it is', async () => {
+  const e = make({ findings: [told({ since: null, failedAt: WAS, reply: reply() })] });
+  await e.desk.load();
+  const v = e.view({ ...alert, since: null });
+  assert.deepEqual([v.undated, v.offer, v.box], ['When this failed is not known, so this may be about an earlier run. There is no Go ahead until it is known.', false, true]);
+  await e.desk.send(KEY, { go: true });
+  assert.equal(e.server.sent.length, 0);
 });
 
 test('no known time of failure: the card says it may be about an earlier run, and Go ahead ends 24 hours after he was told', async () => {

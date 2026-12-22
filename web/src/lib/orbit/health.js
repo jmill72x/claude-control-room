@@ -113,7 +113,7 @@ function boardTokenDetail(token) {
   return {
     title: 'Board write token',
     note: broken
-      ? 'until the file is fixed or removed, a write that names a token is refused; the page on a paired device still writes'
+      ? 'until the file is fixed or removed, every write on the board\'s socket is refused, with a token or without; only the page on a paired device can write'
       : 'who may write the board and acknowledge alerts',
     rows: [{ name: 'Token file', when: broken ? `can't be used: ${why}` : BOARD_TOKEN_SAYS[token.state], state: chip.value, tone: chip.tone }]
   };

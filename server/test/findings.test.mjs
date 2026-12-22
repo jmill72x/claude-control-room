@@ -7,14 +7,13 @@ import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createFindings, FINDINGS_PATH, FINDING_CHANGED, FINDING_OVER, FINDING_GONE_AHEAD, UNDATED_GO_MS } from '../lib/findings.mjs';
+import { createFindings, FINDINGS_PATH, FINDING_CHANGED, FINDING_OVER, FINDING_GONE_AHEAD, UNDATED_GO_MS, SAME_RUN_MS } from '../lib/findings.mjs';
 import { WOULD_DO, findingText, findingPrint, proposalLines, findingOf, findingNote, imitatesFindingLine, findingImitationNote } from '../lib/finding-note.mjs';
 import { createFindingsRoutes } from '../lib/findings-routes.mjs';
 import { createEvents, keyHash, EVENT_TTL_MS } from '../lib/events.mjs';
 import { createChatStore, isMessageId, publicMessage } from '../lib/chat-store.mjs';
 import { createSocketRouter, leadMessage, SESSION_HEADER } from '../lib/chat-socket.mjs';
 import { leadText, lateNote, STALE_SEND_MS } from '../lib/chat-late.mjs';
-import { SINCE_TOLERANCE_MS } from '../lib/acks.mjs';
 import { SAFETY_STEPS } from '../lib/answers.mjs';
 import { pageConfig } from '../routes.mjs';
 import { makeChatEnv } from './helpers/chat-env.mjs';
@@ -114,6 +113,7 @@ test('the page builds the same string, the same hash and the same three lines as
     const f = { event: 'm_event0001', reply: { id: 'm_reply0001', text } };
     assert.equal(page.findingText(f), findingText(f));
     assert.equal(await sha256Hex(page.findingText(f)), findingPrint(f));
+    for (const g of [{ ...f, state: 'earlier' }, { event: f.event, reply: null, state: 'earlier' }]) assert.equal(await sha256Hex(page.findingText(g)), findingPrint(g));
   }
   assert.equal(await sha256Hex(page.findingText({ event: 'm_event0001', reply: null })), findingPrint({ event: 'm_event0001', reply: null }));
   assert.equal(page.WOULD_DO, WOULD_DO);
@@ -122,11 +122,13 @@ test('the page builds the same string, the same hash and the same three lines as
   assert.deepEqual(proposalLines(FOUND).would, 'clear the old copies and run it again.');
   assert.deepEqual(proposalLines(`a\n${odd}\nWould do: c`), { broke: 'a', checked: odd, would: 'c' }, 'a line of characters that show as nothing is a line, and keeps them');
   for (const t of no) assert.equal(proposalLines(t), null, JSON.stringify(t));
-  const same = [findingPrint({ event: 'm_event0001', reply: null }), findingPrint({ event: 'm_event0002', reply: null }), findingPrint({ event: 'm_event0001', reply: { id: 'm_reply0001', text: '' } }), findingPrint({ event: 'm_event0001', reply: { id: 'm_reply0002', text: '' } })];
+  const same = [findingPrint({ event: 'm_event0001', reply: null }), findingPrint({ event: 'm_event0002', reply: null }), findingPrint({ event: 'm_event0001', reply: { id: 'm_reply0001', text: '' } }), findingPrint({ event: 'm_event0001', reply: { id: 'm_reply0002', text: '' } }),
+    findingPrint({ event: 'm_event0001', reply: null, state: 'earlier' }), findingPrint({ event: 'm_event0001', reply: { id: 'm_reply0001', text: '' }, state: 'earlier' })];
   assert.equal(new Set(same).size, same.length);
+  assert.equal(findingPrint({ event: 'm_event0001', reply: null, state: 'told' }), same[0], 'only an earlier one is marked');
   assert.equal(page.FINDING_CHANGED, FINDING_CHANGED);
   assert.equal(page.FINDING_OVER, FINDING_OVER);
-  assert.equal(page.SINCE_TOLERANCE_MS, SINCE_TOLERANCE_MS);
+  assert.equal(page.SAME_RUN_MS, SAME_RUN_MS);
   const t0 = performance.now();
   proposalLines(`x${' '.repeat(31_000)}y\nb\nc`);
   assert.ok(performance.now() - t0 < 200, 'a long run of spaces costs one pass');
@@ -146,7 +148,7 @@ test('told, answered, Go ahead: the card has the time of the ack, his reply, and
   const [line] = await c.take(1);
   assert.equal(line.event, 'job-failed');
   let f = await env.of(BACKUP);
-  assert.deepEqual(f, { key: BACKUP, since: T0 - 2 * MIN, event: line.id, reply: null, state: 'told', at: T0 + 3 * MIN, exact: true, name: 'Nightly backup', others: 0, go: null, said: null });
+  assert.deepEqual(f, { key: BACKUP, since: T0 - 2 * MIN, event: line.id, reply: null, state: 'told', at: T0 + 3 * MIN, exact: true, failedAt: T0 - 2 * MIN, name: 'Nightly backup', others: 0, go: null, said: null });
   // No reply: nothing to go ahead with, and words can go.
   const early = await env.send(f, { go: true });
   assert.deepEqual([early.status, early.json.error], [400, 'there is no proposal in three lines to go ahead with']);
@@ -264,28 +266,46 @@ test('a Go ahead edited away after it was sent does not carry over to the new wo
   assert.equal((await env.of(BACKUP)).go, null, 'the card asks again');
 });
 
-test('a repeat failure never shows the finding of the one before', async t => {
+const EARLIER_GO = 'what Jarvis found is about an earlier failure, so there is no Go ahead';
+test('a repeat failure keeps his last finding, marked as about an earlier run: words go, a Go ahead never, until a recovery', async t => {
   const env = await make(t);
   const { e } = env;
   await env.pass([cron()]);
   const c = await env.connect();
   const [line] = await c.take(1);
-  await c.reply(FOUND, line.id);
+  const reply = await c.reply(FOUND, line.id);
   const old = await env.of(BACKUP);
+  const early = { state: 'earlier', at: T0, exact: true, failedAt: T0 - 2 * MIN };
   // It runs again an hour later and still fails, with no good run in between: no new event.
   e.clock.t += HOUR;
   await env.pass([cron(BACKUP, e.clock.t - MIN)]);
   let f = await env.of(BACKUP);
-  assert.deepEqual(f, { key: BACKUP, since: e.clock.t - MIN, event: null, reply: null, state: 'earlier', at: T0, exact: true });
-  assert.ok(!JSON.stringify((await env.list()).json).includes('disk'));
-  assert.equal((await env.send(old, { go: true })).status, 409);
-  // The same failure read a little later (the log's age is rounded) is still the same one.
-  await env.pass([cron(BACKUP, T0 - 2 * MIN + 40e3)]);
-  assert.equal((await env.of(BACKUP)).state, 'told');
-  await env.pass([cron(BACKUP, T0 + MIN)]);
-  assert.equal((await env.of(BACKUP)).state, 'told', 'even when that reads as just after the event');
-  await env.pass([cron(BACKUP, T0 + SINCE_TOLERANCE_MS + 1)]);
-  assert.equal((await env.of(BACKUP)).state, 'earlier');
+  assert.deepEqual(f, { key: BACKUP, since: e.clock.t - MIN, event: line.id, ...early, name: 'Nightly backup', others: 0, reply: { ...old.reply }, go: null, said: null });
+  assert.equal(e.store.newest(99).filter(m => m.kind === 'event').length, 1, 'and he was told once');
+  // What a card from before it failed again sends is refused, words too; so is a Go ahead
+  // made for this one, by its own hash.
+  const size = e.store.size;
+  assert.notEqual(findingPrint(f), findingPrint(old));
+  for (const go of [true, false]) assert.deepEqual((await env.send(old, { go, text: 'Do it.' })).json, { error: FINDING_CHANGED, changed: true });
+  const no = await env.send(f, { go: true, text: 'Do it.' });
+  assert.deepEqual([no.status, no.json.error], [400, EARLIER_GO]);
+  assert.equal(e.store.size, size);
+  // Words go, and the line says which failure they are about.
+  const r = await env.send(f, { text: 'Again. What now?' });
+  assert.equal(r.status, 200);
+  const m = e.store.get(r.json.id);
+  assert.deepEqual(m.meta.finding, { job: keyHash(BACKUP), name: 'Nightly backup', event: line.id, reply, shown: findingPrint(f), go: false, failures: 1, earlier: true });
+  assert.equal(leadText(m), `[Words typed on the failure card for event ${line.id} (Nightly backup), about your reply ${reply}, finding print ${findingPrint(f)}. Jeff's words follow. The card now shows a newer failure than the one that event told you of, and it said so to Jeff. A reply to that event still shows on the card, but gets no Go ahead there. ${NOT_AN_OK} If acting on his words needs any of those, ask him for that step separately.]\n\nAgain. What now?`);
+  assert.equal((await env.of(BACKUP)).said.text, 'Again. What now?');
+  // It fails once more: the same finding, the same hash, so nothing is refused for that.
+  e.clock.t += HOUR;
+  await env.pass([cron(BACKUP, e.clock.t - MIN)]);
+  assert.equal(findingPrint(await env.of(BACKUP)), findingPrint(f));
+  // His answer to those words is the finding now, still with no Go ahead.
+  const later = await c.reply('It is full again.\nI read the log.\nWould do: move the copies.', line.id);
+  f = await env.of(BACKUP);
+  assert.deepEqual([f.state, f.reply.id, f.said], ['earlier', later, null]);
+  assert.equal((await env.send(f, { go: true })).json.error, EARLIER_GO);
   // It recovers, then fails again: a new event, and he is told anew.
   await env.pass([]);
   assert.deepEqual((await env.list()).json.findings, []);
@@ -297,6 +317,141 @@ test('a repeat failure never shows the finding of the one before', async t => {
   // A late reply to the first event is not this failure's.
   await c.reply('Old news.\nb\nc', line.id);
   assert.equal((await env.of(BACKUP)).reply, null);
+});
+
+test('one run read twice is one run; a start over a minute from the one he was told of is another', async t => {
+  const env = await make(t);
+  await env.pass([cron()]);
+  const c = await env.connect();
+  const [line] = await c.take(1);
+  await c.reply(FOUND, line.id);
+  const began = T0 - 2 * MIN;
+  // job-status rounds a log's age to hundredths of an hour (36 s), both times it is read.
+  for (const by of [-SAME_RUN_MS, -37e3, 0, 37e3, SAME_RUN_MS]) { env.raised.list = [cron(BACKUP, began + by)]; assert.equal((await env.of(BACKUP)).state, 'told', String(by)); }
+  for (const by of [-SAME_RUN_MS - 1, SAME_RUN_MS + 1, 4 * MIN]) { env.raised.list = [cron(BACKUP, began + by)]; assert.equal((await env.of(BACKUP)).state, 'earlier', String(by)); }
+});
+
+// Down 10:00, told 10:01, up 10:02, down 10:04: the notifier looks at 10:01 and 10:06 and sees
+// it down both times, so to the events it is one failure (board 1af20f3c).
+for (const [what, key, down] of [['job', BACKUP, cron], ['service', TUNNEL, (k, since) => service(since)]]) test(`a ${what} that recovers and fails again between two passes of the notifier loses the Go ahead at once`, async t => {
+  const env = await make(t);
+  const { e } = env;
+  const ten = T0 + 20 * MIN;
+  const to = m => { e.clock.t = ten + m * MIN; };
+  to(1);
+  await env.pass([down(key, ten)]);
+  const c = await env.connect();
+  const [line] = await c.take(1);
+  await c.reply(FOUND, line.id);
+  const old = await env.of(key);
+  assert.deepEqual([old.state, old.failedAt], ['told', ten]);
+  // Before the notifier's next look and after it, and across a restart of this server.
+  const early = async () => {
+    const f = await env.of(key);
+    assert.deepEqual([f.state, f.event, f.failedAt, f.since, f.reply.text], ['earlier', line.id, ten, ten + 4 * MIN, FOUND]);
+    assert.deepEqual((await env.send(old, { go: true })).json, { error: FINDING_CHANGED, changed: true });
+    assert.equal((await env.send(f, { go: true })).json.error, EARLIER_GO);
+  };
+  to(4.5);
+  env.raised.list = [down(key, ten + 4 * MIN)];
+  await early();
+  to(6);
+  await env.pass(env.raised.list);
+  assert.equal(e.store.newest(99).filter(m => m.kind === 'event').length, 1, 'the events see one failure');
+  await early();
+  await env.events.load();
+  await early();
+});
+
+test('a Go ahead given before it failed again stays on the card, and gives no second one', async t => {
+  const env = await make(t);
+  const { e } = env;
+  await env.pass([cron()]);
+  const c = await env.connect();
+  const [line] = await c.take(1);
+  await c.reply(FOUND, line.id);
+  const f = await env.of(BACKUP);
+  await env.send(f, { text: 'Which?' });
+  await env.send(f, { go: true, text: 'Keep one.' });
+  e.clock.t += HOUR;
+  await env.pass([cron(BACKUP, e.clock.t - MIN)]);
+  let g = await env.of(BACKUP);
+  assert.deepEqual([g.state, g.go.text, g.said], ['earlier', 'Keep one.', null]);
+  await env.send(g, { text: 'It failed again.' });
+  g = await env.of(BACKUP);
+  assert.deepEqual([g.go.text, g.said.text], ['Keep one.', 'It failed again.']);
+});
+
+test('told while its start was not known, or by a server from before it was kept: a start over a minute after the event is another failure', async t => {
+  for (const old of [false, true]) {
+    const env = await make(t);
+    await env.pass([cron(BACKUP, old ? T0 - 2 * MIN : null)]);
+    if (old) delete env.events.ledger.keys[BACKUP].since;
+    const c = await env.connect();
+    const [line] = await c.take(1);
+    await c.reply(FOUND, line.id);
+    for (const [since, state] of [[T0 - 2 * MIN, 'told'], [T0 + SAME_RUN_MS, 'told'], [T0 + SAME_RUN_MS + 1, 'earlier']]) {
+      env.raised.list = [cron(BACKUP, since)];
+      assert.deepEqual([(await env.of(BACKUP)).state, (await env.of(BACKUP)).failedAt], [state, null], `${old} ${since - T0}`);
+    }
+  }
+});
+
+test('its start was known when he was told and can\'t be read now: no Go ahead until it can, and words go', async t => {
+  const env = await make(t);
+  const { e } = env;
+  await env.pass([cron()]);
+  const c = await env.connect();
+  const [line] = await c.take(1);
+  await c.reply(FOUND, line.id);
+  // Failed again, and then job-status gives no answer for a minute.
+  e.clock.t += HOUR;
+  await env.pass([cron(BACKUP, e.clock.t - MIN)]);
+  assert.equal((await env.of(BACKUP)).state, 'earlier');
+  env.raised.list = [cron(BACKUP, null)];
+  const f = await env.of(BACKUP);
+  assert.deepEqual([f.state, f.since, f.failedAt], ['told', null, T0 - 2 * MIN]);
+  const no = await env.send(f, { go: true });
+  assert.deepEqual([no.status, no.json.error], [400, "when this failed can't be read right now, so there is no Go ahead"]);
+  assert.equal((await env.send(f, { text: 'Well?' })).status, 200);
+});
+
+test('failed again before he was told of the first: the card says where that event stands, not that this one was held back', async t => {
+  const env = await make(t);
+  const { e } = env;
+  await env.pass([cron()]);
+  e.clock.t += 10 * MIN;
+  await env.pass([cron(BACKUP, e.clock.t - MIN)]);
+  const at = { key: BACKUP, since: e.clock.t - MIN, event: null, reply: null };
+  assert.deepEqual(await env.of(BACKUP), { ...at, state: 'waiting' });
+  env.setOff(true);
+  assert.deepEqual(await env.of(BACKUP), { ...at, state: 'off' });
+  env.setOff(false);
+  e.clock.t += EVENT_TTL_MS;
+  assert.deepEqual(await env.of(BACKUP), { ...at, state: 'undelivered' });
+});
+
+test('the ledger keeps when the failure it told of began, only when that was known, through its file', async t => {
+  const env = await make(t);
+  await env.pass([cron(), cron(DIGEST, null)]);
+  const file = async () => JSON.parse(await readFile(join(env.e.dir, 'events.json'), 'utf8')).keys;
+  const want = { [BACKUP]: { at: T0, since: T0 - 2 * MIN }, [DIGEST]: { at: T0 } };
+  assert.deepEqual(await file(), want);
+  await env.events.load();
+  assert.deepEqual(env.events.ledger.keys, want);
+  assert.deepEqual([env.events.known(BACKUP), env.events.known(DIGEST), env.events.known(TUNNEL), env.events.known(null)], [{ at: T0, since: T0 - 2 * MIN }, { at: T0, since: null }, null, null]);
+  // One that waits out the window of another, and one counted while events are off.
+  env.e.clock.t += 10e3;
+  const LATE = 'cron:launchd:com.example.late';
+  await env.pass([cron(), cron(DIGEST, null), cron(LATE, T0 - 6 * MIN)]);
+  assert.equal(env.events.known(LATE), null);
+  env.e.clock.t += MIN;
+  env.window();
+  await env.events.release();
+  assert.deepEqual(env.events.known(LATE), { at: T0 + MIN + 10e3, since: T0 - 6 * MIN });
+  env.setOff(true);
+  await env.pass([cron('cron:launchd:com.example.mail', T0 - MIN)]);
+  assert.equal(env.events.known('cron:launchd:com.example.mail').since, T0 - MIN);
 });
 
 test('with no known time of failure, an event counts only for the red spell the ledger holds', async t => {
@@ -681,6 +836,8 @@ test('only the lead\'s own reply to the event is a finding, and a damaged record
   const msg = (finding, over = {}) => ({ from: 'jeff', kind: 'chat', text: '', at: T0, meta: { finding }, ...over });
   assert.match(findingNote(msg(ok)), /for event m_event0001, on your reply m_reply0001, finding print b{64}\./);
   for (const bad of [{ job: 'x' }, { shown: 'b'.repeat(16) }, { event: 'x' }, { reply: 'x' }, { reply: null }, { go: 1 }, { failures: 0 }, { failures: '2' }, { failures: undefined }, { name: 'a]\n[b' }, { name: 7 }]) assert.equal(findingNote(msg({ ...ok, ...bad })), null, JSON.stringify(bad));
+  for (const bad of [{ earlier: true }, { earlier: false }, { go: false, earlier: 1 }, { go: false, earlier: null }]) assert.equal(findingNote(msg({ ...ok, ...bad })), null, JSON.stringify(bad));
+  assert.match(findingNote(msg({ ...ok, go: false, earlier: true })), /^\[Words typed .* The card now shows a newer failure /);
   assert.equal(findingNote(msg(ok, { from: 'jarvis' })), null);
   assert.equal(findingNote(msg(ok, { kind: 'verdict' })), null);
   for (const m of e.store.newest(9)) assert.ok(isMessageId(m.id) && /^m_[a-z0-9]{6,24}$/.test(m.id));
@@ -734,7 +891,7 @@ test('a Go ahead is never a verdict: an open approval card stays open, and the c
 
 test('server.mjs: made with the chat over its own store, events and alerts, read by paired devices only, never in the dashboard', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(src, /cardFindings = createFindings\(\{\n {4}store: chatStore, events: \{ knownAt: key => events\.knownAt\(key\), killed: \(\) => events\.killed\(\) \},\n {4}alerts: \(\) => \{ const at = Date\.now\(\); return buildAlerts\(cache\.snapshot\(at\), config, at\); \},\n {4}names: \(\) => \(\{ jobNames: roster\.jobs, serviceNames, excludeKeys: eventsSettings\.excludeKeys \}\),\n/);
+  assert.match(src, /cardFindings = createFindings\(\{\n {4}store: chatStore, events: \{ known: key => events\.known\(key\), killed: \(\) => events\.killed\(\) \},\n {4}alerts: \(\) => \{ const at = Date\.now\(\); return buildAlerts\(cache\.snapshot\(at\), config, at\); \},\n {4}names: \(\) => \(\{ jobNames: roster\.jobs, serviceNames, excludeKeys: eventsSettings\.excludeKeys \}\),\n/);
   assert.match(src, /chat = createChatRoutes\(\{[^}]*\bfindings: cardFindings\b[^}]*\}\);/);
   assert.ok(src.indexOf('  events = createEvents(') < src.indexOf('  cardFindings = createFindings('), 'the events are there first');
   const from = src.indexOf('const findingsRoutes = createFindingsRoutes({');

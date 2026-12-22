@@ -18,6 +18,7 @@ export function Finding({ view, alertKey, title, findings }) {
       <p className="o-answer-line" role="status">{view.told ? view.toldLine : view.line}</p>
       {view.more && <p className="o-answer-note">{view.more}</p>}
       {view.stale && <p className="o-answer-note o-answer-note-bad">The last read failed, so this may be out of date.</p>}
+      {view.earlier && <p className="o-answer-note o-answer-note-bad">{view.earlier}</p>}
       {view.answered && <h3 className="o-mono o-wcard-h">{view.answered}</h3>}
       {view.lines && (
         <dl className="o-find-lines">

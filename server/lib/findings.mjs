@@ -9,16 +9,22 @@
 // lead's own session, and a job that reports in from elsewhere, make no event.
 //
 // What holds:
-// - One failure, one finding. An event counts for an alert only when it was made for this
-//   instance of it: no older than the alert's `since` (the rule of lib/acks.mjs), and no
-//   older than when the events' ledger took the key, which it forgets on a recovery. The
-//   second catches a recovery and a new failure within the first's 5 minutes. So a job that
-//   failed again does not show what was found about the time before. The card then says the
-//   lead was told of an earlier failure. He isn't told anew while a job stays red (the
-//   events' own dedupe).
+// - One failure, one finding. An event older than when the events' ledger took the alert's
+//   key is about a time before a recovery, and is not shown.
+// - The lead isn't told anew while a job stays red (the events' own dedupe), nor when it
+//   recovered and failed again between two of the notifier's passes, which reads as one red
+//   spell. So the ledger keeps when the failure he was told of began, and an alert whose
+//   `since` is another one (SAME_RUN_MS) is a newer failure: state `earlier` (board
+//   1af20f3c). His last finding stays on the card, marked as being about an earlier run, with
+//   when that was. It takes words, and never a Go ahead, whose proposal was for that run,
+//   not even when the reply came after the newer failure, since nothing says which he meant.
+// - `earlier` is part of what is hashed (findingText), so a tap made while the card still
+//   called the finding this failure's own is refused as changed.
 // - With no `since` (a job whose last run is not known) nothing says which run a finding was
 //   about, so the card says it may be an earlier one, and the Go ahead ends 24 hours after he
-//   was told (UNDATED_GO_MS).
+//   was told (UNDATED_GO_MS). When the failure he was told of had a known start and the alert
+//   has none now (job-status gave no answer), there is no Go ahead until it is known again:
+//   an `earlier` finding would otherwise get its button back for that minute.
 // - "Told" is the channel's own ack (store.noteTold), not the event being stored. An event
 //   that waits, was never delivered, was held back, or was not made because events are off is
 //   each said as what it is, and none of them offers a Go ahead.
@@ -37,7 +43,7 @@
 // - A finding may quote a log, so it goes to paired devices only (lib/findings-routes.mjs),
 //   never in /api/dashboard, and the page draws it as text with hidden characters shown.
 import { candidatesFromAlerts, keyHash, EVENT_TTL_MS } from './events.mjs';
-import { isAckKey, SINCE_TOLERANCE_MS } from './acks.mjs';
+import { isAckKey } from './acks.mjs';
 import { isRoutineMessage } from './routine-chat.mjs';
 import { findingOf, findingPrint, proposalLines, isMessageId, PRINT } from './finding-note.mjs';
 
@@ -50,12 +56,18 @@ const SOURCES = new Set(['launchd', 'service']);
 // An event may be this much older than its key in the events' ledger: one alert among
 // several of a pass is noted just after its event is stored.
 const NOTED_SLACK_MS = 60e3;
+// Two times this close are one failure's start. A job's is read from its log's age in
+// hundredths of an hour, so two readings of one run differ by up to 37 seconds (a service's
+// don't differ). Far under the 5 minutes an acknowledgement allows (lib/acks.mjs): too wide
+// here offers a Go ahead for another run, too narrow only takes one away. The page has the
+// same number, held to this one by a test.
+export const SAME_RUN_MS = 60e3;
 // How long after the lead was told a failure with no known start takes a Go ahead.
 export const UNDATED_GO_MS = 24 * 3600e3;
 const BODY_KEYS = new Set(['key', 'shown', 'go']);
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// `store` is the chat store, `events` lib/events.mjs's ({ knownAt, killed }), `alerts` the
+// `store` is the chat store, `events` lib/events.mjs's ({ known, killed }), `alerts` the
 // alerts raised now (lib/alerts.mjs), `names` what candidatesFromAlerts needs to name a job
 // (a function: `{ jobNames, serviceNames, excludeKeys }`), `online` whether the lead's
 // channel is connected.
@@ -114,30 +126,42 @@ export function createFindings({ store, events, alerts, names = () => ({}), onli
     const c = candidatesFromAlerts([alert], { ...names(), now: at }).find(x => SOURCES.has(x.source)) ?? null;
     const base = { key, since, event: null, reply: null };
     if (c === null) return { ...base, state: 'never' };
-    const knownAt = events.knownAt(key);
+    const known = events.known(key);
     const m = newestEvent.get(keyHash(key)) ?? null;
     // Not in the ledger: the notifier has not looked since this was raised, so whatever event
     // there is tells of a time before a recovery.
-    if (knownAt === null) return { ...base, state: events.killed() ? 'off' : 'soon' };
+    if (known === null) return { ...base, state: events.killed() ? 'off' : 'soon' };
     // Nor is one from before the ledger took the key: this failure's own was held back.
-    const none = { ...base, state: events.killed() ? 'off' : 'held' };
-    if (m === null || m.at < knownAt - NOTED_SLACK_MS) return none;
+    if (m === null || m.at < known.at - NOTED_SLACK_MS) return { ...base, state: events.killed() ? 'off' : 'held' };
     const t = told(m, at);
-    // Told of it already in this same red spell, at an earlier run.
-    if (since !== null && m.at < since - SINCE_TOLERANCE_MS) return t.state === 'told' ? { ...base, state: 'earlier', at: t.at, exact: t.exact } : none;
     if (t.state !== 'told') return { ...base, ...t };
+    // Told of it in this same red spell, at an earlier run: another start than the one he was
+    // told of, or, when that one was not known, a start after the event was made.
+    const newer = since !== null && (known.since !== null ? Math.abs(since - known.since) > SAME_RUN_MS : since > m.at + SAME_RUN_MS);
     const { r, n } = answered(m);
     return {
-      ...base, ...t, event: m.id, name: c.subject ?? null, others: n - 1,
+      ...base, ...t, state: newer ? 'earlier' : 'told', failedAt: known.since, event: m.id, name: c.subject ?? null, others: n - 1,
       reply: r && typeof r.text === 'string' && r.text.trim() !== '' ? { id: r.id, at: r.at, text: r.text, editedAt: r.editedAt ?? null, files: (r.attachments ?? []).length } : null
     };
   }
 
   const publicSent = m => ({ at: m.at, text: typeof m.text === 'string' && m.text.trim() !== '' ? m.text : null, state: m.state === 'queued' ? 'queued' : 'delivered', device: typeof m.device === 'string' ? m.device : null });
+  const wasTold = v => v !== null && (v.state === 'told' || v.state === 'earlier');
+  // What he sent about this finding, as this failure's own or as an earlier one's: a Go ahead
+  // given before the job failed again still shows.
   const withSent = v => {
-    if (v.state !== 'told') return v;
-    const s = sent.get(findingPrint(v)) ?? null;
-    return { ...v, go: s?.go ? publicSent(s.go) : null, said: s && s.last !== s.go ? publicSent(s.last) : null };
+    if (!wasTold(v)) return v;
+    const all = ['told', 'earlier'].map(state => sent.get(findingPrint({ ...v, state }))).filter(Boolean);
+    const go = all.find(s => s.go)?.go ?? null;
+    const last = all.reduce((l, s) => (l?.seq > s.last.seq ? l : s.last), null);
+    return { ...v, go: go ? publicSent(go) : null, said: last !== null && last !== go ? publicSent(last) : null };
+  };
+  // Why a finding takes no Go ahead whatever its words, or null.
+  const noGo = (v, at) => {
+    if (v.state === 'earlier') return 'what Jarvis found is about an earlier failure, so there is no Go ahead';
+    if (v.since !== null) return null;
+    if (v.failedAt !== null) return 'when this failed can\'t be read right now, so there is no Go ahead';
+    return at - v.at >= UNDATED_GO_MS ? 'Jarvis was told over 24 hours ago, and when this failed is not known, so there is no Go ahead' : null;
   };
 
   // Every covered alert raised now, for GET /api/findings.
@@ -161,12 +185,13 @@ export function createFindings({ store, events, alerts, names = () => ({}), onli
     const alert = alerts().find(a => a?.key === body.key) ?? null;
     if (alert === null) return { ok: false, status: 409, body: { error: FINDING_OVER, over: true } };
     const v = view(alert, at);
-    if (v === null || v.state !== 'told' || findingPrint(v) !== body.shown) return { ok: false, status: 409, body: { error: FINDING_CHANGED, changed: true } };
+    if (!wasTold(v) || findingPrint(v) !== body.shown) return { ok: false, status: 409, body: { error: FINDING_CHANGED, changed: true } };
     if (go && (v.reply === null || proposalLines(v.reply.text) === null)) return bad('there is no proposal in three lines to go ahead with');
-    if (go && v.since === null && at - v.at >= UNDATED_GO_MS) return bad('Jarvis was told over 24 hours ago, and when this failed is not known, so there is no Go ahead');
+    const why = go ? noGo(v, at) : null;
+    if (why !== null) return bad(why);
     if (go && (sending.has(body.shown) || sent.get(body.shown)?.go)) return { ok: false, status: 409, body: { error: FINDING_GONE_AHEAD, answered: true } };
     if (go) sending.add(body.shown);
-    return { ok: true, finding: { job: keyHash(body.key), name: v.name, event: v.event, reply: v.reply?.id ?? null, shown: body.shown, go, failures: answered(store.get(v.event)).failed }, release: () => { if (go) sending.delete(body.shown); } };
+    return { ok: true, finding: { job: keyHash(body.key), name: v.name, event: v.event, reply: v.reply?.id ?? null, shown: body.shown, go, failures: answered(store.get(v.event)).failed, ...(v.state === 'earlier' ? { earlier: true } : {}) }, release: () => { if (go) sending.delete(body.shown); } };
   }
 
   return { list, take };

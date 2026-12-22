@@ -120,7 +120,7 @@ const SENDERS = {
 };
 const OPEN = [200, 'open'];
 const all = cell => Object.fromEntries(Object.keys(SENDERS).map(k => [k, cell]));
-const ON_TCP = [403, BOARD_TOKEN_ON_TCP.error, 'wrong'];
+const ON_TCP = [403, BOARD_TOKEN_ON_TCP.error, 'port'];
 const PORT_STRICT = { 'the right token': ON_TCP, 'a wrong token': ON_TCP, 'a cookie': [200, 'device'], nothing: [403, BOARD_REFUSALS.none.error, 'none'] };
 const NO_TOKEN = [403, BOARD_SOCKET_NO_TOKEN.error, 'none'];
 // [status, X-Board-Write-By of a write that was taken | the refusal's words, the event's kind]
@@ -200,7 +200,7 @@ test('a read: open on the socket whatever the token\'s state and whatever was se
       assert.equal(onPort.headers.get('etag') === onSocket.headers.get('etag'), !refused, `${what}: one revision on both ways`);
     }
     await settle();
-    assert.deepEqual(s.heard, strict ? ['wrong', 'wrong'] : []);
+    assert.deepEqual(s.heard, strict ? ['port', 'port'] : []);
     noTokenIn(s, []);
   }
 });
@@ -480,8 +480,8 @@ test('over HTTP with the token on or broken: any request on the port that carrie
     }
     assert.deepEqual(s.onDisk(), A);
     await settle();
-    // The refusal still alerts: each one is handed on, as a wrong token is.
-    assert.deepEqual(s.heard, Array(asks.length * 4).fill('wrong'));
+    // The refusal still alerts: each one is handed on, under a reason of its own.
+    assert.deepEqual(s.heard, Array(asks.length * 4).fill('port'));
     // The same requests without the header go to their routes.
     assert.equal((await fetch(`${s.origin}/api/todos`)).status, 200);
     assert.equal((await fetch(`${s.origin}/api/health`)).status, 200);
@@ -579,7 +579,7 @@ test('a broken token file: every write on the socket is a 503, the right token\'
   const mine = await s.port.write(B, PAIRED);
   assert.deepEqual([mine.status, writeBy(mine)], [200, 'device']);
   await settle();
-  assert.deepEqual(s.heard, ['broken', 'broken', 'broken', 'broken', 'broken', 'none', 'wrong']);
+  assert.deepEqual(s.heard, ['broken', 'broken', 'broken', 'broken', 'broken', 'none', 'port']);
   // Mended (the mode put right): the next write on the socket is by the token.
   chmodSync(s.tokenPath, 0o600);
   const back = await s.socket.write(A, { 'X-Board-Token': s.token });
