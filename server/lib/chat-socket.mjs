@@ -350,7 +350,9 @@ export function createSocketRouter({
         // bundleSent: the ids of the bundle offers this session's streams wrote (Run B,
         // Ultron's 12-16 L1); a hello again from the holder, proven by its token, keeps them.
         const bundleSent = holder && client ? client.bundleSent : new Set();
-        client = { pid, version: typeof body.version === 'string' ? body.version.slice(0, 40) : null, startedAt: Number.isFinite(body.startedAt) ? body.startedAt : null, helloAt: at, lastHeartbeatAt: at, token: newToken(), sentSeq: store.deliveredSeq, streamClosedAt: null, events, stops, bundleSent };
+        // eventLines: the event lines written and not acked yet (noteLine, below), kept the same way.
+        const eventLines = holder && client ? client.eventLines : [];
+        client = { pid, version: typeof body.version === 'string' ? body.version.slice(0, 40) : null, startedAt: Number.isFinite(body.startedAt) ? body.startedAt : null, helloAt: at, lastHeartbeatAt: at, token: newToken(), sentSeq: store.deliveredSeq, streamClosedAt: null, events, stops, bundleSent, eventLines };
         const { token } = client;
         endInbound(holder ? 'superseded' : 'replaced');
         // A new channel process: the requests the old one relayed can't be answered
@@ -494,11 +496,18 @@ export function createSocketRouter({
         // line, or at the end of the catch-up, so seq order holds on the wire.
         let catchingUp = true;
         let gathered = [];
+        // Which events a written line told of, and under which id, for the ack to record
+        // (store.noteTold; board 72f95f18). An event written again goes by its newest line.
+        const noteLine = line => {
+          for (const l of session.eventLines) l.ids = l.ids.filter(id => !line.ids.includes(id));
+          session.eventLines.push({ seq: line.seq, as: line.id, ids: [...line.ids], n: line.count });
+        };
+        const sendEvent = line => send(line, () => noteLine(line));
         const flushGathered = () => {
           if (gathered.length === 0) return true;
           const line = summaryLine(gathered);
           gathered = [];
-          return send(line);
+          return sendEvent(line);
         };
         const sessionEventOk = x => session.events === true && eventOk(x);
         const sessionStopOk = x => session.stops === true && now() - x.at <= STOP_DELIVER_MS;
@@ -529,6 +538,7 @@ export function createSocketRouter({
           // gathered before it, so seq order holds. Only a written offer line can be
           // claimed (Ultron's 12-16 L1): sentSeq also moves past lines a stream skips.
           if (ev?.type === 'event' && catchingUp && !isBundleLine(ev)) gathered.push(ev);
+          else if (ev?.type === 'event' && !isBundleLine(ev)) { ok = flushGathered(); ok = sendEvent(ev) && ok; }
           else if (ev) { ok = flushGathered(); ok = send(ev, isBundleLine(ev) ? () => session.bundleSent.add(m.id) : null) && ok; }
           if (done > session.sentSeq) session.sentSeq = done;
           return ok;
@@ -581,7 +591,15 @@ export function createSocketRouter({
         // channel is never marked delivered, whatever the ack says.
         const upTo = Math.min(body.seq, client.sentSeq);
         if (upTo < body.seq) log(`chat: an ack for seq ${body.seq} moved the cursor only to ${upTo}, as far as was sent`);
-        return json(res, 200, { deliveredSeq: await store.ack(upTo), epoch: store.epoch });
+        const holder = client;
+        const deliveredSeq = await store.ack(upTo);
+        // When the channel took each event, and in which line. Never costs the ack.
+        const taken = holder.eventLines.filter(l => l.seq <= upTo);
+        holder.eventLines = holder.eventLines.filter(l => l.seq > upTo);
+        for (const l of taken) {
+          try { await store.noteTold?.(l.ids, { as: l.as, n: l.n }); } catch (err) { log(`chat: when an event was told was not recorded (${err?.code ?? err?.name ?? 'error'})`); }
+        }
+        return json(res, 200, { deliveredSeq, epoch: store.epoch });
       }
       if (req.method === 'GET' && path === '/v1/unanswered') {
         // The restart catch-up: the newest that fit the channel's room, never none when

@@ -31,6 +31,7 @@
 // counts as now (fails open, the old behaviour), and a device more than 5 minutes
 // slow would need a tap on every send (iOS sets its clock from the network).
 import { answerNote, imitationNote } from './answers.mjs';
+import { findingNote, findingImitationNote } from './finding-note.mjs';
 
 export const STALE_SEND_MS = 5 * 60e3;
 
@@ -240,6 +241,10 @@ export function tappedAtOf(m) {
 // A message whose own text imitates that line carries imitationNote (Ultron's 12-22 read):
 // without a valid `about` the server wrote no such line, and the note says so before the
 // text; on a real answer it follows the real line and says only that one is the server's.
+//
+// A Go ahead, or words, from a failure's card (board 72f95f18: `meta.finding`, set by the
+// page's send only after the server matched the finding, lib/findings.mjs) carry findingNote
+// the same way, with an imitation note of their own.
 export function leadText(m, sentAt = m?.at) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
   const { at, composedAt } = leadTimes(m, sentAt);
@@ -249,6 +254,10 @@ export function leadText(m, sentAt = m?.at) {
   if (answer) notes.push(answer);
   const fake = imitationNote(m, answer !== null);
   if (fake) notes.push(fake);
+  const finding = findingNote(m);
+  if (finding) notes.push(finding);
+  const fakeFinding = findingImitationNote(m, finding !== null);
+  if (fakeFinding) notes.push(fakeFinding);
   const voice = voiceNote(m);
   if (voice) notes.push(voice);
   if (notes.length === 0) return m.text;

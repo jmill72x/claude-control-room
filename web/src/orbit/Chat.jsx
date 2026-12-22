@@ -28,6 +28,7 @@ import { noteQueued } from '../lib/orbit/runbook.js';
 import { MachineAskCard } from './MachineAsk.jsx';
 import { askCard, askLostWords, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
 import { answerMark } from '../lib/orbit/answers.js';
+import { findingMark } from '../lib/orbit/findings.js';
 
 // The Chat tab (jarvis-os-chat-spec.md, C5): the pairing screen when this device
 // holds no cookie, else the thread with the owner on the right and the lead on
@@ -411,7 +412,7 @@ function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, ca
   const written = writtenWords(m);
   // An answer sent from a Needs you card (lib/orbit/answers.js): a tap that carried no
   // words shows as its button's word, from the server's token, never from any text.
-  const onCard = answerMark(m);
+  const onCard = answerMark(m) ?? findingMark(m);
   return (
     <li data-mid={pending ? undefined : mid} className={`o-chat-row ${mine ? 'o-chat-mine' : 'o-chat-theirs'}${m.failed ? ' o-chat-failed' : ''}${pending ? ' o-chat-pending' : ''}${foundClass}`}>
       {!mine && <span className="o-chat-avatar"><Avatar agent={lead} fallback="J" size={28} tone="day" /></span>}

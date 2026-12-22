@@ -75,6 +75,9 @@ import { createPapers, readPapersConfig } from './lib/papers.mjs';
 import { createPapersRoutes } from './lib/papers-routes.mjs';
 import { createAnswers } from './lib/answers.mjs';
 import { createAnswersRoutes } from './lib/answers-routes.mjs';
+import { createFindings } from './lib/findings.mjs';
+import { createFindingsRoutes } from './lib/findings-routes.mjs';
+import { buildAlerts } from './lib/alerts.mjs';
 import { createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, defaultBoardMarkerPath } from './lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from './lib/board-told.mjs';
 import { createBoardOffPush, BOARD_PUSH, BOARD_OFF_PRIORITY } from './lib/board-token-push.mjs';
@@ -807,6 +810,8 @@ let shortcuts = null;
 let chatDevicesForFeed = null; // the Feed's reads take the chat's device cookie
 // Answers on a Needs you card (lib/answers.mjs): made with the chat, whose store keeps them.
 let cardAnswers = null;
+// What the lead found about a failure, on its card (lib/findings.mjs): made with the events.
+let cardFindings = null;
 // The Shortcut keys, for the proactive check's expiry rule: set once they are loaded.
 let shortcutKeysForProactive = null;
 // The idle wake-up's reset on the owner's chat messages (board e10a01ed): the store's
@@ -1236,7 +1241,15 @@ if (chatSettings.on && socketsReady) {
   // names a board item, taken only while the question still reads as its card showed it.
   // The board is read as it is at that moment; a queued answer waits for the lead's channel.
   cardAnswers = createAnswers({ store: chatStore, board: () => todos.readState(), online: () => socketRouter.status().channelConnected === true });
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover });
+  // What the lead found about a failed job or a service that is down (lib/findings.mjs; board
+  // 72f95f18), and Go ahead on it: the alerts as this server would raise them at that moment.
+  cardFindings = createFindings({
+    store: chatStore, events: { knownAt: key => events.knownAt(key), killed: () => events.killed() },
+    alerts: () => { const at = Date.now(); return buildAlerts(cache.snapshot(at), config, at); },
+    names: () => ({ jobNames: roster.jobs, serviceNames, excludeKeys: eventsSettings.excludeKeys }),
+    online: () => socketRouter.status().channelConnected === true
+  });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }
@@ -1346,6 +1359,13 @@ const papersRoutes = createPapersRoutes({
 // own. Guarded by a source test (test/answers.test.mjs).
 const answersRoutes = createAnswersRoutes({
   answers: () => cardAnswers,
+  devices: chatDevicesForFeed,
+  login: chatSettings.on ? chatSettings.login : null
+});
+// What the lead found about each failure (lib/findings-routes.mjs; board 72f95f18): the same
+// rule, and never in /api/dashboard. Guarded by a source test (test/findings.test.mjs).
+const findingsRoutes = createFindingsRoutes({
+  findings: () => cardFindings,
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
@@ -1460,6 +1480,7 @@ const routes = withHostGuard(async (req, res) => {
   if (reviewQueueRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return reviewQueueRoutes.handler(req, res);
   if (papersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return papersRoutes.handler(req, res);
   if (answersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return answersRoutes.handler(req, res);
+  if (findingsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findingsRoutes.handler(req, res);
   if (proactiveRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return proactiveRoutes.handler(req, res);
   if (req.url.startsWith('/api/')) return api(req, res);
   if (req.url.startsWith('/avatars/')) return serveAvatar(req, res);

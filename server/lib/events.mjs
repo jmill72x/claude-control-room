@@ -1032,6 +1032,9 @@ export function createEvents({
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),
+    // When an alert's key went in the ledger, for the failure cards (lib/findings.mjs), or
+    // null: not yet (one waiting out a window included), or it recovered since.
+    knownAt: key => (typeof key === 'string' && Object.hasOwn(ledger.keys, key) && Number.isFinite(ledger.keys[key]?.at) ? ledger.keys[key].at : null),
     flushNow: source => flushSource(source),
     release: () => serial(async () => { const n = await release(); await save(); return n; }),
     get ledger() { return ledger; }

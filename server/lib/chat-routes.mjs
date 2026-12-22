@@ -178,8 +178,9 @@ export function notificationOrigin(raw, allowedHosts) {
 // every open stream the moment it opens or ends, and the revoke of the last device that
 // holds a passkey, which is asked there, not done.
 // `answers` checks a send that answers a Needs you card (lib/answers.mjs, `about`), or is
-// null while there is no board to check against: such a send is then refused.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null, answers = null }) {
+// null while there is no board to check against: such a send is then refused. `findings` does
+// the same for one from a failure's card (lib/findings.mjs, `finding`).
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -440,11 +441,19 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         // chat message like any other, so everything below applies to it, the late rule
         // too; it is text only, and it never comes near a verdict.
         const about = body.about === undefined || body.about === null ? null : body.about;
-        const tapped = isObject(about) && typeof about.choice === 'string';
+        // Go ahead, or words, on a failure's card (board 72f95f18; lib/findings.mjs): `finding`
+        // names the alert and carries the hash of the finding the card showed. Under the same
+        // rules as an answer: text only, a tap may go with no words, and never both at once.
+        const finding = body.finding === undefined || body.finding === null ? null : body.finding;
+        const tapped = (isObject(about) && typeof about.choice === 'string') || (isObject(finding) && finding.go === true);
         if (body.text.trim() === '' && ids.length === 0 && !tapped) throw new HttpError(400, 'a message needs text or a file');
         if (about !== null) {
           if (!answers) throw new HttpError(400, 'answers on a card are off on this server');
           if (ids.length > 0 || (body.voice ?? null) !== null || (body.replyTo ?? null) !== null) throw new HttpError(400, 'an answer on a card is text only: no file, voice note or reply');
+        }
+        if (finding !== null) {
+          if (!findings) throw new HttpError(400, 'findings on a card are off on this server');
+          if (about !== null || ids.length > 0 || (body.voice ?? null) !== null || (body.replyTo ?? null) !== null) throw new HttpError(400, 'a message from a failure\'s card is text only: no file, voice note, reply or answer');
         }
         const timeProblem = badTime(body);
         if (timeProblem) throw new HttpError(400, timeProblem);
@@ -486,6 +495,15 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
             return json(res, answer.status, answer.body);
           }
         }
+        // The finding likewise, against the alerts and the reply as they are now (findings.take).
+        let found = null;
+        if (finding !== null) {
+          found = findings.take(finding);
+          if (!found.ok) {
+            log(`chat: a message from a failure's card from ${device.name} was not stored (${found.status}${found.body.over === true ? ', the failure is over' : found.body.changed === true ? ', the finding changed' : found.body.answered === true ? ', Go ahead was given already' : ''})`);
+            return json(res, found.status, found.body);
+          }
+        }
         try {
           if (staleSend({ composedAt, confirmed: body.confirmed === true }, at)) {
             log(`chat: a message from ${device.name} written ${lateBy(at - composedAt)} ago was held for a tap, not stored`);
@@ -494,12 +512,13 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           // The tap's time is kept on every send (sendMeta: meta.tappedAt), so the lead's copy
           // is judged late from the tap, not the arrival (Ultron's L2, board 52301e7b).
           const sent = sendMeta(composedAt, at);
-          const meta = voiceMeta ? { ...sent, voice: voiceMeta } : answer ? { ...sent, about: answer.about } : sent;
+          const meta = voiceMeta ? { ...sent, voice: voiceMeta } : answer ? { ...sent, about: answer.about } : found ? { ...sent, finding: found.finding } : sent;
           const m = await store.append({ from: 'jeff', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, device: device.name, clientId: body.clientId, attachments, state: 'queued', meta });
           for (const id of ids) { pendingUploads.delete(id); voice?.forget(id); }
           return json(res, 200, { id: m.id, seq: m.seq });
         } finally {
           answer?.release();
+          found?.release();
         }
       }
       if (req.method === 'POST' && path === '/api/chat/attachments') {

@@ -12,6 +12,10 @@
 // server/test/answers.test.mjs.
 import { sendBody, isStaleRefusal, newClientId, sha256Hex, writtenAt } from './chat.js';
 
+// The steps no tap or words on a card can settle, on this card and a failure's: the server's
+// SAFETY_STEPS (lib/answers.mjs) in plain words. A server test holds the two lists together.
+export const STILL_ASKS = 'He still asks you before he commits, pushes, deploys, publishes, posts, emails, writes to CBS, changes an account or setting, deletes, restarts or spends.';
+
 export const QUESTION_CHANGED = 'This question changed. Read it again.';
 export const ANSWERS_POLL_MS = 30_000;
 // A read with no answer by then counts as failed.

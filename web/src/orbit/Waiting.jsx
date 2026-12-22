@@ -11,6 +11,8 @@ import { homeCard, besideCard, stillOpen } from '../lib/orbit/home-card.js';
 import { HomeCard } from './HomeCard.jsx';
 import { AnswerBox, KeptAnswers } from './AnswerBox.jsx';
 import { answerView, keptDrafts } from '../lib/orbit/answers.js';
+import { Finding, LostFindings } from './Finding.jsx';
+import { findingView, lostFindings } from '../lib/orbit/findings.js';
 
 // Needs you, at the top of the Overview (Orbit plan, Phase 4 as Waiting on you;
 // Jarvis OS Phase 1b widened it): the count, four tiles that each show only their
@@ -27,6 +29,8 @@ import { answerView, keptDrafts } from '../lib/orbit/answers.js';
 // A board item's card takes its answer in place (`answers`, useAnswers.js; AnswerBox.jsx):
 // the closed card says "Answered 10:42 PM, waiting for Jarvis" once it has one, and words
 // typed for a card that has since left the list stay above the list until discarded.
+// The card of a failed job or a service that is down says whether Jarvis was told, shows
+// what he found, and takes a Go ahead or words (`findings`, useFindings.js; Finding.jsx).
 
 const ICONS = {
   due: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
@@ -40,9 +44,9 @@ const ICONS = {
 const domId = key => `o-wait-${String(key).replace(/[^A-Za-z0-9_-]/g, '_')}`;
 
 // An alert card's one action: Acknowledge, which opens the same form as the strip.
-function AckAction({ alert, now, onChanged }) {
+function AckAction({ alert, now, onChanged, quiet = false }) {
   const [open, setOpen] = useState(false);
-  if (!open) return <button type="button" className="o-btn o-btn-accent" onClick={() => setOpen(true)}>Acknowledge</button>;
+  if (!open) return <button type="button" className={quiet ? 'o-btn o-wcard-board' : 'o-btn o-btn-accent'} onClick={() => setOpen(true)}>Acknowledge</button>;
   return <AckForm alert={alert} now={now} variant="card" onCancel={() => setOpen(false)} onDone={() => { setOpen(false); onChanged?.(); }} />;
 }
 
@@ -111,11 +115,12 @@ function PostBody({ post }) {
 
 // `services` and `leadName` pick out "<lead> is not running", whose card also offers
 // "Bring Jarvis Back" (lib/orbit/runbook.js).
-function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, leadName, answers = null }) {
+function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, leadName, answers = null, findings = null }) {
   const bodyId = domId(card.key);
   const tone = card.look === 'hot' ? 'night' : 'day';
   // Answered from this card or another device's: said on the closed card too.
   const answered = card.answer ? answerView(answers?.state, card.answer, now) : null;
+  const found = card.alert ? findingView(findings?.state, card.alert, now) : null;
   return (
     <div className={`o-wcard o-wcard-${card.look}${open ? ' o-wcard-open' : ''}`}>
       <button type="button" className="o-wcard-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
@@ -129,9 +134,11 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
         <span className="o-wcard-title">{card.title}</span>
         {card.sub && <span className="o-wcard-sub">{card.sub}</span>}
         {answered?.mode === 'answered' && <span className="o-wcard-sub o-wcard-answered">{answered.line}</span>}
+        {found && <span className="o-wcard-sub o-wcard-answered">{found.line}</span>}
       </button>
       {open && (
         <div className="o-wcard-body" id={bodyId}>
+          {found && <Finding view={found} alertKey={card.alert.key} title={card.title} findings={findings} />}
           <div className="o-wcard-cols">
             <div className="o-wcard-col">
               <h3 className="o-mono o-wcard-h">What you do</h3>
@@ -154,7 +161,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
               <span>{card.meta}</span>
             </span>
             {card.alert && isLeadDownAlert(card.alert, services, leadName) && <RunbookLink className="o-btn o-btn-accent o-runbook-btn" />}
-            {card.alert && <AckAction alert={card.alert} now={now} onChanged={onChanged} />}
+            {card.alert && <AckAction alert={card.alert} now={now} onChanged={onChanged} quiet={found?.box === true} />}
             {card.chatHref && (
               <a className="o-btn o-wcard-board" href={card.chatHref}>
                 Open the Chat tab
@@ -180,7 +187,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
   );
 }
 
-export function Waiting({ board, payload, roster, now, state, setState, onOpenItem, onChanged, home = null, posts = null, answers = null }) {
+export function Waiting({ board, payload, roster, now, state, setState, onOpenItem, onChanged, home = null, posts = null, answers = null, findings = null }) {
   // The open approval card, and the list without the wait it stands for.
   const card = homeCard(home?.state, now);
   const beside = besideCard(payload?.approvalWaits ?? null, card, now);
@@ -195,6 +202,8 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
   const notes = [...(state.filter === 'push' ? cards.pushNotes : []), ...view.notes];
   // Words typed for an item whose card is gone (finished, removed, or it asks nothing now).
   const kept = answers && board.loaded ? keptDrafts(answers.state, [...cards.due, ...cards.decide].map(c => c.itemId)) : [];
+  // The same for a failure whose card is gone, a Go ahead that did not go included.
+  const lost = findings && payload ? lostFindings(findings.state, cards.alerts.filter(c => c.alert).map(c => c.alert.key)) : [];
 
   return (
     <section aria-labelledby="o-wait" className="o-panel o-wait">
@@ -227,9 +236,10 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
             </div>
           )}
           <KeptAnswers kept={kept} onDiscard={item => answers.discard(item)} />
+          <LostFindings lost={lost} onDiscard={key => findings.discard(key)} />
           <div className="o-wcards">
             {view.shown.map(c => (
-              <WaitCard key={c.key} card={c} open={state.open === c.key} onOpenItem={onOpenItem} now={now} onChanged={onChanged} answers={answers}
+              <WaitCard key={c.key} card={c} open={state.open === c.key} onOpenItem={onOpenItem} now={now} onChanged={onChanged} answers={answers} findings={findings}
                 services={payload?.health?.data?.services ?? null} leadName={roster?.agents?.[0]?.name ?? null}
                 onToggle={() => setState(s => ({ ...s, open: s.open === c.key ? null : c.key }))} />
             ))}

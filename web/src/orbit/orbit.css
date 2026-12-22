@@ -634,6 +634,13 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
   color: var(--w-ink); font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate;
 }
 .o-wcard-answered { font-weight: 600; color: var(--w-ink); }
+/* What Jarvis found, on a failure's card (Finding.jsx; board 72f95f18). */
+.o-find-lines { display: flex; flex-direction: column; gap: 10px; max-width: 68ch; margin: 0; }
+.o-find-line { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.o-find-line dt { font-size: 13px; line-height: 1.4; color: var(--w-sub); }
+.o-find-line dd { margin: 0; color: var(--w-ink); font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.o-find-whole { max-height: 320px; overflow-y: auto; }
+.o-find-hidden { padding: 0 2px; border: 1px solid var(--w-btn); border-radius: 4px; background: transparent; color: inherit; font-size: 0.85em; }
 /* Words typed for a card that has left the list, above the cards (KeptAnswers). It stands
    outside any card, so it names the card tokens it uses. */
 .o-answer-gone {

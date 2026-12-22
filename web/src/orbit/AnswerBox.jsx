@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { answerView, hiddenWords, ANSWER_MAX } from '../lib/orbit/answers.js';
+import { answerView, hiddenWords, ANSWER_MAX, STILL_ASKS } from '../lib/orbit/answers.js';
 
 // The answer on a Needs you card (src/lib/orbit/answers.js; board 06cc2ce3): a box to type
 // or dictate in (the keyboard's own mic), Send, and on a decision a button for each choice
@@ -86,8 +86,8 @@ export function AnswerBox({ card, answers, now }) {
           {view.note.action && <button type="button" className="o-btn o-answer-plain" disabled={view.busy} onClick={() => answers.discard(item)}>Discard</button>}
         </div>
       )}
-      {!view.note && (view.yesNo || view.choices.length > 0) && <p className="o-answer-note">A button sends at once, with anything you typed. Jarvis gets it as a chat message.</p>}
-      {!view.note && !view.yesNo && view.choices.length === 0 && <p className="o-answer-note">Jarvis gets it as a chat message.</p>}
+      {!view.note && (view.yesNo || view.choices.length > 0) && <p className="o-answer-note">A button sends at once, with anything you typed. Jarvis gets it as a chat message. {STILL_ASKS}</p>}
+      {!view.note && !view.yesNo && view.choices.length === 0 && <p className="o-answer-note">Jarvis gets it as a chat message. {STILL_ASKS}</p>}
     </div>
   );
 }

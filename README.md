@@ -3802,8 +3802,9 @@ A Needs you card for a board item that asks the owner something takes the answer
 read, on a paired device. The answer is a chat message and nothing more: it counts the same as
 typing it in the Chat tab (the owner's call), and it is never a tool approval. One limit comes
 from the safety review, not from the owner: an answer on a card settles an ordinary decision,
-and a safety step (a commit, a push, a deploy, a delete, a restart, a post or a spend) keeps
-its own ask. The line the lead gets says so.
+and a safety step (a commit, a push, a deploy, publishing, a post, an email, a write to CBS, a
+changed account or setting, a delete, a restart or a spend) keeps its own ask. The line the
+lead gets says so, and so does the card.
 
 - **The card.** Open, it has a box ("Type, or dictate with the keyboard's mic": the keyboard's
   own dictation, no button of ours) and Send. A `decide` ask whose words list choices as
@@ -3854,7 +3855,7 @@ its own ask. The line the lead gets says so.
 - **What the lead receives.** The message's `meta.about` makes the lead's copy
   (`lib/chat-late.mjs`, `leadText`) start with a line this server writes, then a blank line,
   then the owner's words if he typed any:
-  `[Answer on the Needs you card for board item <id>, question print <print>. Jeff's words follow. It counts as a chat message, never as a tool approval or an OK to commit, push, deploy, delete, restart, post or spend. Check the question with bin/ask-print <id> <print> before you act on it, then clear the item's ask.]`,
+  `[Answer on the Needs you card for board item <id>, question print <print>. Jeff's words follow. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend). If acting on it needs any of those, ask him for that step separately. Check the question with bin/ask-print <id> <print> before you act on it, then clear the item's ask.]`,
   with "Jeff tapped Yes", "Jeff tapped No" or "Jeff tapped choice (b) of the item's ask" for a
   button ("…, and his words follow" when he typed too). `<print>` is the sha256 of the
   question he saw, all 64 characters: part of a hash is no check, because whoever writes an
@@ -3913,6 +3914,69 @@ its own ask. The line the lead gets says so.
   `chat-routes.mjs`, `bin/ask-print`; on the page `web/src/lib/orbit/answers.js` (the rules,
   no React), `web/src/orbit/useAnswers.js`, `answersApi.js`, `AnswerBox.jsx`. Tests:
   `server/test/answers.test.mjs`, `web/test/orbit-answers.test.js`.
+
+### What Jarvis found, on a failure's card (board 72f95f18; built 2026-12-22, on whenever the chat is)
+
+When a scheduled job fails or a service goes down, the lead is told by an event (see "Events"
+below), and what he found used to land somewhere in Chat. Now the failure's own card in Needs you
+says whether he was told and when, shows his reply, and takes **Go ahead** or typed words. On a
+paired device only; anywhere else the card is as it was. Failed launchd jobs and services only:
+the lead's own session makes no event, and a job that reports in from elsewhere is said to be one
+he is not told about.
+
+| The card says | When |
+| --- | --- |
+| Told Jarvis 11:46 AM, no reply yet | His channel took the event then. "after 11:46 AM" when only the event's own time is known. |
+| Jarvis answered 11:49 AM | His newest reply to that event. With no known time of failure the open card adds "this may be about an earlier run". |
+| You said go ahead 11:52 AM, waiting for Jarvis | "queued until Jarvis is back" while his channel is away. |
+| On its way to Jarvis / Jarvis is away and has not been told yet | Stored, not taken yet. |
+| Jarvis never got this one | It waited over 2 hours, or a stream passed it over. |
+| Jarvis was told of an earlier failure, not this one | The job ran and failed again with no good run between. The events tell a failure once while it stays red, so he isn't told anew. |
+| Jarvis was not told: events are off | The kill switch `events-off` is there. |
+| Jarvis was not told of this one | Held back by the hourly or daily caps, or it failed while events were off. |
+| Jarvis has not been told yet | The notifier's next pass is within 5 minutes. Also after a quick recovery and a new failure, until that pass. |
+
+**The join** (`server/lib/findings.mjs`). The server writes events and the lead writes findings;
+nothing new is written by either. An event stores a hash of its alert's key, and the lead's reply
+names the event (`replyTo`). An event counts for a card only when it was made for this instance of
+the failure: no older than the alert's `since` (5 minutes' slack, as an acknowledgement), and no
+older than when the events' ledger took the key (a minute's slack), which it forgets on a
+recovery. So a repeat failure doesn't show what was found about the one before. One gap is left:
+a job that ran well and failed again between two of the notifier's passes, within 5 minutes of
+the first event, still reads as the same failure, to the events as well.
+
+**When he was told** is the channel's ack. The chat store keeps it on the event as one more line in
+its file (`op: "told"`, with the time, the id the line went under and how many events it told of);
+a server from before this skips such a line. After a restart several events go as one line under
+the last one's id, and a reply names only that one, so the others show the reply to that line, and
+their cards say "Jarvis was told of 3 things at once, so this may be about another one." A reply
+to one of them by its own id is about that one alone.
+
+**Go ahead** shows only for a reply of exactly three lines (blank ones don't count): what broke,
+what he checked, and what he would do, which must start with "Would do:". When the time of the
+failure isn't known, it ends 24 hours after he was told. Any other reply is shown whole, with the box alone, since nobody
+could say what a Go ahead would cover. It is a chat message (`POST /api/chat/messages` with
+`finding: {key, shown, go}`), stored with `meta.finding`; `shown` is the sha256 of the reply's id
+and text as the card showed them. The server makes it again at that moment and answers 409 when the
+reply was edited or replaced, the failure is over, or Go ahead was given for that reply already.
+The late rule applies as to any message. The lead reads one line, all of it the server's:
+
+```text
+[Go ahead, tapped on the failure card for event m_… (Nightly backup), on your reply m_…, finding print <64 characters>. Jeff tapped Go ahead. It covers only the proposal in that reply as the card showed it to him. That reply answered 3 failures at once. Read that reply again before you act; if you can't find it, ask him. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend). If the proposal needs any of those, ask him for that step separately.]
+```
+
+The sentence with the number is there only when his reply answered more than one failure.
+
+Typed words go the same way without the flag, any number of times, under "[Words typed on the
+failure card for event …". A message that only imitates either line is marked for the lead. A
+finding may quote a log, so `GET /api/findings` has the Feed's rule (a paired device), it is never
+in `/api/dashboard`, and the page draws it as text with every character that shows as nothing as its
+marker (`⟦U+202E⟧`). Buttons wait a second after a finding appears or changes. Words typed, or a Go
+ahead not sent, for a failure that has since recovered stay above the list until discarded.
+
+The lead's side is one line in his output style, in the lead's own repo: answer every failure event
+with a reply to it, in those three lines. Without it the cards show whatever he replies, and only
+a reply in that shape gets a Go ahead.
 
 ### Shortcut keys: an iPhone Shortcut sends into the chat (Jarvis OS; live since 2026-11-12, off by default)
 

@@ -9,7 +9,7 @@
 // `meta.about`, and reaches the lead on the chat's inbound line with the chat's late rule
 // (lib/chat-late.mjs). It is never a verdict: nothing here touches the approval cards. A
 // safety limit from review (2026-12-22): an answer on a card settles an ordinary decision,
-// and a commit, a push, a deploy, a delete, a restart, a post or a spend keeps its own ask.
+// and each safety step (SAFETY_STEPS) keeps its own ask.
 // The line says so to the lead on every answer.
 //
 // What holds:
@@ -141,6 +141,12 @@ export function aboutOf(m) {
   return { item: a.item, shown: a.shown, choice: a.choice ?? null, replaces };
 }
 
+// What the lead reads on every line made from a card, here and in lib/finding-note.mjs: the
+// steps of his safety rule 1, none of which a card can settle. The cards say the same in
+// plain words (STILL_ASKS, web/src/lib/orbit/answers.js).
+export const SAFETY_STEPS = 'commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend';
+export const NOT_AN_OK = `It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (${SAFETY_STEPS}).`;
+
 const tapOf = (choice, who) => (choice === 'yes' ? `${who} tapped Yes` : choice === 'no' ? `${who} tapped No` : choice ? `${who} tapped choice (${choice})` : null);
 
 // The line in front of an answer on the lead's side (lib/chat-late.mjs leadText), or null
@@ -163,7 +169,7 @@ export function answerNote(m, { when = at => new Date(at).toISOString() } = {}) 
   const tapped = r ? tapOf(r.choice, 'he') : null;
   const was = !r ? null : tapped ? (r.words ? `${tapped} and typed words` : tapped) : r.words ? 'typed words' : 'no words';
   const again = r ? ` It replaces his earlier answer to this question (message ${r.id}, sent ${when(r.at)}: ${was}), which no longer stands.` : '';
-  return `[Answer on the Needs you card for ${which}, question print ${print}. ${what}.${again} It counts as a chat message, never as a tool approval or an OK to commit, push, deploy, delete, restart, post or spend. Check the question with bin/ask-print ${said} ${print} before you act on it, then clear the item's ask.]`;
+  return `[Answer on the Needs you card for ${which}, question print ${print}. ${what}.${again} ${NOT_AN_OK} If acting on it needs any of those, ask him for that step separately. Check the question with bin/ask-print ${said} ${print} before you act on it, then clear the item's ask.]`;
 }
 
 // Whether a text holds the opening words of the line above, however they are spelled:

@@ -4049,14 +4049,14 @@ doesn't).
 How it works: README, "Answer on the card". The plan was "Build 1" of the 12-21 builds 4-6
 design. The owner's call (12-21): an answer on a card counts the same as typing it in Chat.
 A safety limit from review (12-22), not the owner's wording: an answer on a card settles an
-ordinary decision, and a commit, a push, a deploy, a delete, a restart, a post or a spend
-keeps its own ask. The line below says so to the lead on every answer.
+ordinary decision, and each safety step (the whole list is in the line, since §147) keeps
+its own ask. The line below says so to the lead on every answer.
 
 **What the lead receives,** before the owner's words (none after a bare tap). `<print>` is the
 whole sha256 of the question the owner saw, all 64 characters (12-22 follow-up: 16 of them
 are 64 bits, and whoever writes an ask can make a harmless and a harmful question share
 them in minutes):
-- typed: `[Answer on the Needs you card for board item <id>, question print <print>. Jeff's words follow. It counts as a chat message, never as a tool approval or an OK to commit, push, deploy, delete, restart, post or spend. Check the question with bin/ask-print <id> <print> before you act on it, then clear the item's ask.]`
+- typed: `[Answer on the Needs you card for board item <id>, question print <print>. Jeff's words follow. It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend). If acting on it needs any of those, ask him for that step separately. Check the question with bin/ask-print <id> <print> before you act on it, then clear the item's ask.]`
 - Yes: `[… question print <print>. Jeff tapped Yes. It counts …]`
 - a choice: `[… question print <print>. Jeff tapped choice (b) of the item's ask. It counts …]`
 - answered again: `[… Jeff tapped No, and his words follow. It replaces his earlier answer to this question (message <message id>, sent 10:42 PM EST: he tapped Yes), which no longer stands. It counts …]`
@@ -4138,9 +4138,8 @@ it goes live with a web build and a restart after its own C&P):
   still open, and the count would otherwise move without the board moving.
 - **`useBoard` gained `reload`,** so a "question changed" refusal shows the new question at
   once, not at the next poll.
-- **The lead's line says more than the plan:** that it is never a tool approval or an OK to
-  commit, push, deploy, delete, restart, post or spend (a safety limit from the 12-22
-  review: safety steps keep their own ask), to check the question with `bin/ask-print`, and
+- **The lead's line says more than the plan:** that it is never a tool approval or an OK
+  for a safety step (a safety limit from the 12-22 review: those keep their own ask), to check the question with `bin/ask-print`, and
   to clear the item's ask after acting. The last is the only thing that ends "waiting for
   Jarvis".
 
@@ -4222,6 +4221,59 @@ you has it, live. "All 25 jobs ran clean. The lead isn't running." has no marked
 digests in the feed log (11-12 to 12-21) read the same as before, and one real brief and digest in
 the new shape read right. Mutants: 28 of 28 caught. Headless Chrome: 117 checks for the card and 137
 for Files. **Not checked:** a real iPhone or iPad.
+
+## 147. What Jarvis found, on a failure's card, with Go ahead (board 72f95f18, "single pane" 5; built 2026-12-22, now on `pepper/found2-1222` off main 5b8a81a; server and page, so a restart and a web build)
+
+A failed job's or a downed service's card says when the lead was told, shows his reply, and takes Go
+ahead or typed words. README, "What Jarvis found, on a failure's card", has the states and the rules.
+New: `findings.mjs`, `finding-note.mjs`, `findings-routes.mjs`, `orbit/findings.js`,
+`Finding.jsx`, `useFindings.js`, `findingsApi.js`. Changed: the chat's send (`finding`), `leadText`,
+the socket's ack (which records when an event was told), the store (`noteTold`), `events.knownAt`.
+
+**Where the design didn't fit the code**
+
+- **Nothing recorded when an event was told, or in which line.** An event's own time can be up to 2
+  hours before it, and a summary's reply names only its last event. The ack now writes both on the
+  event. Events from before this show "after <their time>" and can't be joined to a summary's reply.
+- **"What he would do" can't be told from any other text**, so Go ahead needs exactly three lines,
+  the third starting "Would do:". A finding in any other shape has the box alone.
+- **A job that fails again without a good run between makes no second event** (the events' dedupe), so
+  its card says he was told of an earlier failure and shows no finding. A job that runs every few
+  minutes and keeps failing loses its finding at the next run that is over 5 minutes later.
+  Next: either a new event for each new failure (more events, against the caps), or show the finding
+  of the same red spell marked as being about an earlier run.
+- **Several cards can share one reply**, so one Go ahead counts for that reply on all of them, and
+  the lead's line says how many failures the reply answered.
+
+**Ultron's 12-22 read (0 high, 2 medium, 4 low), all six in, on `pepper/found2-1222` off 5b8a81a**
+
+1. The line's list of steps a card can't settle is the whole of safety rule 1, from one constant
+   (`SAFETY_STEPS` in `answers.mjs`), on the card-answer line too, and in plain words on both cards.
+2. A quick recovery and a new failure (down 10:00, told 10:06, up 10:08, down 10:10) showed the old
+   finding with Go ahead. An event older than its key in the events' ledger no longer counts, and
+   with no key there the card says he has not been told yet.
+3. Go ahead needs "Would do:". 4. The line says to read the reply again first. 5. It says when the
+   reply answered several failures; only failures are counted there, while the card's "3 things"
+   counts all the line held.
+6. With no known time of failure the card says so, and Go ahead ends 24 hours after he was told.
+
+**Left:** a job that recovers and fails again between two passes of the notifier, within 5 minutes
+of the first event, is still one failure to the events and here. Cron times wander by under 2
+minutes, so the slack for an event against `since` could be 2 minutes instead of 5.
+
+**The lead's style line** (his own repo) has the "Would do:" shape and, for the `summary` line after a
+restart, a reply to each event by its own id where the findings differ.
+
+**Checked (with the six in).** Server: 28 new tests over the real store, events, chat routes and channel router;
+whole suite 3,223, with the same 81 failing as 5b8a81a (the sandbox refuses Unix sockets). The socket
+tests were also run with their sockets as loopback ports: none failed. Web 634/634 in
+local time and in `TZ=Asia/Tokyo`. Mutants: 62 of 62 on the build, 34 of 34 on the six. Headless Chrome at 320, 390 and 820, light
+and dark: every state, no reply at all, unpaired, two devices, an edited reply, a recovery and a
+repeat failure with the card open, events off. **Not checked:** a real iPhone or iPad, the live
+server, a real lead's reply and what he does with the line.
+
+**Go-live:** C&P, one web build, one restart (either order). No config, no channel release. The style
+line is a separate C&P and install; the cards are right without it.
 
 ## 148. The board on the ingest's socket, and no write token on the TCP port: the server half of the token's switch-on (board ed679e56; built 2026-12-22 on `pepper/board-socket-1222`, base 0bfc477, unstaged; a restart takes it live; one line of the health chip's words wants a web build, any time)
 

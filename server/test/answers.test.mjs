@@ -57,7 +57,7 @@ const inbound = (m, sentAt = m.at) => toInbound(m, { sentAt });
 // (64 characters, never a part of it), what he did, and the fixed words. `again` is the
 // part that names a replaced answer; `which` and `said` differ for a mod-made id.
 const printOf = t => questionPrint(t);
-const NOTE_RULE = 'It counts as a chat message, never as a tool approval or an OK to commit, push, deploy, delete, restart, post or spend.';
+const NOTE_RULE = 'It counts as a chat message, never as a tool approval or an OK for any safety-rule-1 step (commit, push, deploy, publish, post, email, write to CBS, change an account or setting, delete, restart, spend). If acting on it needs any of those, ask him for that step separately.';
 const lineFor = (t, what, { which = `board item ${t.id}`, said = t.id, again = '' } = {}) =>
   `[Answer on the Needs you card for ${which}, question print ${printOf(t)}. ${what}.${again} ${NOTE_RULE} Check the question with bin/ask-print ${said} ${printOf(t)} before you act on it, then clear the item's ask.]`;
 
@@ -161,7 +161,7 @@ test('a typed answer: stored as his chat message, and the lead gets the server\'
   assert.equal(line.text, `${lineFor(task(), "Jeff's words follow")}\n\nIt reads 4812.\nSecond line.`);
   // Written out once, whole: the print is the hash the page sent, all 64 characters of it.
   // Part of a hash is no check: whoever writes an ask can make two that share 16 characters.
-  assert.equal(line.text.split('\n\n')[0], `[Answer on the Needs you card for board item ${B}, question print ${m.meta.about.shown}. Jeff's words follow. It counts as a chat message, never as a tool approval or an OK to commit, push, deploy, delete, restart, post or spend. Check the question with bin/ask-print ${B} ${m.meta.about.shown} before you act on it, then clear the item's ask.]`);
+  assert.equal(line.text.split('\n\n')[0], `[Answer on the Needs you card for board item ${B}, question print ${m.meta.about.shown}. Jeff's words follow. ${NOTE_RULE} Check the question with bin/ask-print ${B} ${m.meta.about.shown} before you act on it, then clear the item's ask.]`);
   assert.equal(PRINT_SHOWN, 64);
   assert.match(m.meta.about.shown, /^[a-f0-9]{64}$/);
   assert.deepEqual(line.text.match(/[a-f0-9]{64}/g), [questionPrint(task()), questionPrint(task())], 'the whole sha256, in the line and in the command');
@@ -482,7 +482,7 @@ test('an answer is never a verdict: no request is opened, answered or read, and 
   // The send takes an answer only through answers.take, and lets go of the item whatever happens.
   const post = routes.slice(routes.indexOf("if (req.method === 'POST' && path === '/api/chat/messages')"), routes.indexOf("if (req.method === 'POST' && path === '/api/chat/attachments')"));
   assert.match(post, /answer = await answers\.take\(about\);/);
-  assert.match(post, /\} finally \{\n\s+answer\?\.release\(\);\n\s+\}/);
+  assert.match(post, /\} finally \{\n\s+answer\?\.release\(\);\n\s+found\?\.release\(\);\n\s+\}/);
   assert.ok(post.indexOf('answers.take(about)') < post.indexOf('store.append('), 'checked before anything is stored');
 });
 

@@ -204,6 +204,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
           m.editedAt = rec.editedAt;
         } else if (rec.op === 'state' && byId.has(rec.id)) {
           byId.get(rec.id).state = rec.state;
+        } else if (rec.op === 'told' && byId.get(rec.id)?.kind === 'event' && Number.isSafeInteger(rec.at) && isMessageId(rec.as)) {
+          byId.get(rec.id).told = { at: rec.at, as: rec.as, n: Number.isSafeInteger(rec.n) && rec.n > 0 ? rec.n : 1 };
         }
       }
     }
@@ -280,6 +282,27 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     return m;
   }
   const setState = (id, state) => serial(() => applyState(byId.get(id), state));
+
+  // When the lead's channel took an event, and in which line (lib/chat-socket.mjs, at its
+  // ack; board 72f95f18): `as` is the id the line went under and `n` how many events it
+  // told of. After a restart several events go as one line under the last one's id, and a
+  // reply then names only that one, so lib/findings.mjs needs both. Kept once, on the
+  // stored event alone: it is not in publicMessage, and a server from before it skips it.
+  function noteTold(ids, { as, n = 1 } = {}) {
+    return serial(async () => {
+      if (!isMessageId(as)) return 0;
+      const at = now();
+      let noted = 0;
+      for (const id of Array.isArray(ids) ? ids : []) {
+        const m = byId.get(id);
+        if (m?.kind !== 'event' || m.told) continue;
+        await appendLine(join(dir, monthFile(m.at)), JSON.stringify({ op: 'told', id, at, as, n }));
+        m.told = { at, as, n };
+        noted += 1;
+      }
+      return noted;
+    });
+  }
 
   // The messages after a seq (oldest first), or before a message id (the `limit`
   // newest before it, oldest first), at most 100 a page.
@@ -921,7 +944,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   }
 
   return {
-    load, append, edit, setState, list, unanswered, ack,
+    load, append, edit, setState, noteTold, list, unanswered, ack,
     get: id => byId.get(id) ?? null,
     byClientId: id => byClientId.get(id) ?? null,
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
