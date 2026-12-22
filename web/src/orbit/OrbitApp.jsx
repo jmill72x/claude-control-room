@@ -4,6 +4,8 @@ import { useClock } from '../hooks/useTick.js';
 import { useBoard } from './useBoard.js';
 import { parseRoute, routeHash, freshness, headerDate } from '../lib/orbit/page.js';
 import { boardTotals } from '../lib/orbit/board.js';
+import { defaultDeviceName } from '../lib/orbit/chat.js';
+import { firstPlace } from '../lib/orbit/places.js';
 import { Overview } from './Overview.jsx';
 import { HealthChips, HealthDetail } from './Health.jsx';
 import { NowChip, NowDetail, WhatsLive } from './Now.jsx';
@@ -128,8 +130,9 @@ export function OrbitApp() {
   // Find (Find.jsx): its words and results stay here while its sheet is closed.
   const find = useFind();
   // Waiting on you's picked tile, opened card and "Show all", kept here so Back
-  // from the board finds the panel as it was.
-  const [waiting, setWaiting] = useState({ filter: null, open: null, all: false });
+  // from the board finds the panel as it was. `start` is the place this device starts on
+  // until he picks (places.js), in the page's memory like the rest.
+  const [waiting, setWaiting] = useState(() => ({ filter: null, open: null, all: false, start: firstPlace(defaultDeviceName(window.navigator)) }));
   // The Agents card's tab (Now, Today, Recent), kept here for the same reason; a new
   // load opens on Now, where the Stop buttons are.
   const [agentsTab, setAgentsTab] = useState('now');

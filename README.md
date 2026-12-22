@@ -1796,7 +1796,11 @@ every chat request as below) **and** `hostCheck` is `"enforce"`; anything less i
 three pieces, each with its own router:
 
 - **The store** (`server/lib/chat-store.mjs`): `server/data/chat/messages-YYYY-MM.jsonl`,
-  append-only and fsynced, loaded at start. Every message has a `seq` that is never reused
+  append-only and fsynced, loaded at start. A write that fails (a full disk) takes its own
+  bytes back off the end, and only those, so a message told as "not sent" is not there after a
+  restart either. Half a line found at the end of a file (the Mac stopped during a write, or
+  the bytes could not be taken back) is never cut or mended: a start steps over it, and the
+  next message begins on a line of its own. Every message has a `seq` that is never reused
   (the highest on file plus one), and `cursor.json` holds `epoch`, a random id made when the
   store is first created, so a client can tell a store that was emptied and restarted. A
   message is `{ seq, id, at, from: jeff|jarvis|system, kind: chat|permission|verdict|notice|event,
@@ -2069,7 +2073,8 @@ drops a verdict for a request that is no longer open.
   chat message's words without its markers. Ticks on the owner's chat messages: none while queued, one once
   the channel acked it (`state: delivered`), two once a later chat message from the lead
   exists; a bubble the server hasn't answered shows "…", a failed send shows Retry and
-  Discard. The latest 50 load first and older pages (`?before=<id>`) load as the top comes
+  Discard. Those come up over the message box, not under it, while the thread is at its end
+  (`followsEnd` in `lib/orbit/chat.js`); scrolled up to read, the page stays where it is. The latest 50 load first and older pages (`?before=<id>`) load as the top comes
   into view, the scroll position held. Live events come from `EventSource('/api/chat/
   stream')`: the browser's own reconnects carry `Last-Event-ID`; when the page becomes
   visible again (iOS suspends a background tab's connections without an error), comes back
@@ -4247,8 +4252,19 @@ website. An ask can say which, in `where`, so everything for one place is cleare
   The open approval card stays above it all. With nothing picked, the first 9 cards are joined
   by any of the same after them (`inSight` in `waiting.js` is the one test for both), so "Show
   all" never holds one back.
-- **It says nothing about where the owner is.** `where` is a label on a task. The picked place
-  is kept in the page's memory alone: not saved, not in the address, not sent, gone on a reload.
+- **This device first (board a97c82ef; built 2026-12-22).** Until he picks a tile or a place,
+  the panel opens on the place this device can clear. On a Mac that is "At the mini", with
+  "You're on a Mac: showing the 8 that wait at the mini."; on an iPhone or iPad "Answer here",
+  with "8 wait at the mini, 4 at the Pi." Beside the line, "Show all 27" shows every card. Any
+  other device opens on the whole list, and so does one whose place has nothing in it. If the
+  place empties later, the whole list comes and stays. The start is cut at the first 9 like the
+  list it stands in for ("Show all 11 to answer here"), and what is urgent elsewhere is above it as
+  for a picked place, with any answer that did not go. "Answer one at a time" is that place's
+  run. A new load starts over. A Mac is taken for the mini: on a second one, tap Show all.
+  An iPad says it is a Mac, so its touch points decide (`defaultDeviceName` in `chat.js`).
+- **It says nothing about where the owner is.** `where` is a label on a task, and the start
+  knows the kind of device, no more. The place shown is kept in the page's memory alone: not
+  saved, not in the address, not sent, gone on a reload.
 - **What a label leaves alone.** It is not part of the question's print, so an answer already
   given stands. The proactive check doesn't count it as an edit, so labelling the board starts
   no item's "unchanged for days" clock again.

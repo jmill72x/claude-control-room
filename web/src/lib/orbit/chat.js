@@ -38,6 +38,13 @@ export function defaultDeviceName({ userAgent = '', maxTouchPoints = 0 } = {}) {
 
 // ---- the message list ----
 
+// Whether the thread still follows its end, after a scroll: near the end it does, and only his
+// own way up takes that away. The page's glide down to the end passes far from it, and what
+// grows down there (the buttons under a message that failed; board 0c5390ba) moves the end off
+// with no scroll at all: neither counts as leaving.
+export const NEAR_END_PX = 160;
+export const followsEnd = (was, { distance, up }) => distance < NEAR_END_PX || (was && !up);
+
 // An id for a send, unique per page load: the server dedups on it, so a retry of
 // the same message after a lost answer never doubles it.
 export function newClientId(now = Date.now(), rand = Math.random) {

@@ -20,7 +20,7 @@ import { clock } from '../lib/orbit/page.js';
 import {
   threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, armedCopy, ALLOW_ARM_MS, sentLine, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
-  MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho,
+  MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho, NEAR_END_PX, followsEnd,
   isPhotoType, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine, staleAskLine,
   deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, revokeAgainStale
 } from '../lib/orbit/chat.js';
@@ -130,7 +130,6 @@ function Pairing({ chat, now }) {
 
 // ---- the thread ----
 
-const NEAR_BOTTOM_PX = 160;
 const scroller = () => document.scrollingElement ?? document.documentElement;
 const distanceFromBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - window.innerHeight; };
 
@@ -188,6 +187,25 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
     keep.current = null;
   }, [messages]);
 
+  // At the end, or on the way there: what grows under the last message (`onGrow`: the words and
+  // buttons of one that failed) is then brought over the message box, which would cover it.
+  const following = useRef(true);
+  const lastTop = useRef(0);
+  useEffect(() => {
+    const onScroll = () => {
+      const top = scroller().scrollTop;
+      following.current = followsEnd(following.current, { distance: distanceFromBottom(), up: top < lastTop.current });
+      lastTop.current = top;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  const toEnd = useCallback(behavior => {
+    following.current = true;
+    window.scrollTo({ top: scroller().scrollHeight, behavior });
+  }, []);
+  const onGrow = useCallback(() => { if (!firstRef.current && following.current) toEnd(reduced ? 'auto' : 'smooth'); }, [toEnd, reduced]);
+
   // Follow the thread: on first load jump to the end; afterwards only when the
   // viewer was near the end, or sent the newest message themselves.
   useEffect(() => {
@@ -198,11 +216,11 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
     const mine = last?.from === 'jeff' && !Number.isInteger(last?.seq);
     lastSeqRef.current = key;
     if (!last) return;
-    if (wasFirst || mine || distanceFromBottom() < NEAR_BOTTOM_PX) {
+    if (wasFirst || mine || distanceFromBottom() < NEAR_END_PX) {
       firstRef.current = false;
-      window.scrollTo({ top: scroller().scrollHeight, behavior: wasFirst || reduced ? 'auto' : 'smooth' });
+      toEnd(wasFirst || reduced ? 'auto' : 'smooth');
     }
-  }, [messages, reduced]);
+  }, [messages, reduced, toEnd]);
 
   // Older history when the top comes into view.
   useEffect(() => {
@@ -334,7 +352,7 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
           {messages.length === 0 && <li className="o-chat-empty">No messages yet. Say hello.</li>}
           {rows.map(row => (row.type === 'day'
             ? <li key={row.key} className="o-chat-day"><span>{row.label}</span></li>
-            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} onReply={setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} onResult={onResult} />))}
+            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} onReply={setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} onResult={onResult} onGrow={onGrow} />))}
         </ol>
         <div className="o-chat-bottom">
           {/* In view wherever the thread stands, and above the cards: the block grows upwards, so no button on a card moves. */}
@@ -420,12 +438,14 @@ function SpeakButton({ m, speaking, loading, canSpeak }) {
 
 // Under a message that didn't go: what happened, and the way on. An old one says when it was
 // written and asks for Send now; one that lost a file asks for it again, and has no Send now
-// until it is there (lib/orbit/send-files.js).
-function Unsent({ m, chat }) {
+// until it is there (lib/orbit/send-files.js). `onGrow` hears that it came up, or has more to
+// say, so the thread can keep it in sight.
+function Unsent({ m, chat, onGrow }) {
   const pickRef = useRef(null);
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
   const said = unsentLine(m);
+  useEffect(() => { onGrow(); }, [said.line, note, onGrow]);
   const pick = async e => {
     const picked = [...(e.target.files ?? [])];
     e.target.value = '';
@@ -445,7 +465,7 @@ function Unsent({ m, chat }) {
   );
 }
 
-function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult }) {
+function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult, onGrow }) {
   // Copy and Paste the result on his code blocks (lib/orbit/copy.js); null on anyone else's.
   const copies = takesCopy(m);
   const tools = useMemo(() => (copies ? { onResult: command => onResult(m.id, command) } : null), [copies, m.id, onResult]);
@@ -510,7 +530,7 @@ function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, ca
           {routineWord(m) && <span className="o-chat-via o-chat-routine">{routineWord(m)}</span>}
           {tick && <span className={`o-chat-tick o-chat-tick-${tick}`} role="img" aria-label={TICK_WORDS[tick]}>{TICK_MARKS[tick]}</span>}
         </div>
-        {m.failed && <Unsent m={m} chat={chat} />}
+        {m.failed && <Unsent m={m} chat={chat} onGrow={onGrow} />}
       </div>
       {!pending && <button type="button" className="o-chat-replybtn" aria-label="Reply to this message" onClick={() => onReply(m.id)}>
         <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5 3 10l5 5v-3.2c4 0 7 1 9 4-.6-4.2-3.4-7.8-9-8.3Z" /></svg>

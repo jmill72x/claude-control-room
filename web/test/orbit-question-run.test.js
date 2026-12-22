@@ -574,10 +574,10 @@ test('the way in, and what is behind the run', () => {
   assert.match(panel, /\{list\.open\.length >= RUN_MIN && \(\s*<button type="button" ref=\{start\}/);
   assert.match(panel, /onClick=\{\(\) => setRun\('again'\)\}>\{runName\(list\.place\)\} · \{list\.open\.length\}</);
   assert.equal((panel.match(/onPlace=/g) ?? []).length, 1);
-  assert.match(panel, /onPlace=\{to => setState\(s => \(\{ \.\.\.s, filter: placeFilter\(to\.id\), open: null, all: false, run: startRun\(s\.run, to\.open\) \}\)\)\}/);
+  assert.match(panel, /onPlace=\{to => setState\(s => \(\{ \.\.\.s, start: null, filter: placeFilter\(to\.id\), open: null, all: false, run: startRun\(s\.run, to\.open\) \}\)\)\}/);
   assert.match(panel, /const setRun = next => setState\(s => \(\{ \.\.\.s, open: null, run: /, 'no card is open behind it');
   assert.match(panel, /\{card && !running && <HomeCard /, 'the approval card comes back held');
-  assert.match(panel, /const pick = id => setState\(s => \(\{ \.\.\.s, filter:/, 'a picked tile forgets no skip');
+  assert.match(panel, /const pick = id => setState\(s => \(\{ \.\.\.s, start: null, filter:/, 'a picked tile forgets no skip');
   const css = read('question-run.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgba?\(/, 'only the page\'s own colours, light and dark');
 });

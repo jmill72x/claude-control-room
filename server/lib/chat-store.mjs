@@ -130,14 +130,37 @@ const monthFile = at => {
   return `messages-${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}.jsonl`;
 };
 
+// One line added and synced. A line that got only half way onto the disk (a full one) must not
+// take the next with it: joined to it, both would be one line that no start can read. So an
+// append that fails takes its own bytes back off, and a file that still ends in the middle of
+// a line (this server or the Mac stopped during a write) gets a line break before the next one.
+// That older half stays in the file as it is; load() steps over it.
 async function appendLine(path, line) {
-  const handle = await open(path, 'a', 0o600);
+  const handle = await open(path, 'a+', 0o600);
   try {
-    await handle.appendFile(line + '\n');
-    await handle.sync();
+    const { size } = await handle.stat();
+    const last = Buffer.alloc(1);
+    if (size > 0) await handle.read(last, 0, 1, size - 1);
+    const bytes = Buffer.from(`${size > 0 && last[0] !== 0x0a ? '\n' : ''}${line}\n`);
+    try {
+      await handle.appendFile(bytes);
+      await handle.sync();
+    } catch (err) {
+      await takeBack(handle, size, bytes).catch(() => {});
+      throw err;
+    }
   } finally {
     await handle.close();
   }
+}
+
+// Cuts the file back to `size`, only when all that stands after it is the start of `bytes`.
+async function takeBack(handle, size, bytes) {
+  const tail = Buffer.alloc((await handle.stat()).size - size);
+  await handle.read(tail, 0, tail.length, size);
+  if (!tail.equals(bytes.subarray(0, tail.length))) return;
+  await handle.truncate(size);
+  await handle.sync();
 }
 
 async function writeJson(path, value) {

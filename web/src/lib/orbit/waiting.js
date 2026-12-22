@@ -12,7 +12,7 @@ import { isLocalAlert, localChip, localWhat, localMeta } from './local-alerts.js
 import { RECOVER_WHAT } from './recover.js';
 import { postsView } from './review-queue.js';
 import { answerFor } from './answers.js';
-import { placeOf, placeLine, placeChips, pickedPlace, placeFilter } from './places.js';
+import { placeOf, placeLine, placeChips, pickedPlace, placeFilter, startLine } from './places.js';
 import { linksFit } from './links.js';
 import { isWord, askedAt, NONE_RECORDED } from './your-word.js';
 import { ageState, sureCount, unsureEmpty, asOfLine } from './list-age.js';
@@ -377,9 +377,13 @@ const inSight = c => c.urgent === true || c.word === true || c.group === 'heals'
 // never out of sight: the first 9 of any list are joined by those after them (board
 // d6cc41df), and with a place picked `elsewhere` holds the ones that are not on its list.
 // `unsent`, the items whose last answer did not go (answers.js), join the first 9 the same way.
+// `start`: the place is the one this device starts on (places.js; board a97c82ef), not one he
+// picked. Then the list is cut at the first 9 like the one it stands in for, an item whose answer
+// did not go is among the urgent ones above it, and `start` holds the line over it and the button
+// to the whole list (`all`, null when nothing is out of sight for the place).
 // `age` is how old the two reads behind it all are (list-age.js): a zero from an old one is null
 // (`count`, and a tile's `n`), an empty list then says so (`unsure`), and cards stand under `asOf`.
-export function waitingView(cards, { filter = null, all = false, unsent = [], age = null } = {}) {
+export function waitingView(cards, { filter = null, all = false, unsent = [], age = null, start = false } = {}) {
   const alertsList = cards.alerts ?? [];
   const heals = cards.heals ?? [];
   const posts = cards.posts ?? [];
@@ -397,9 +401,11 @@ export function waitingView(cards, { filter = null, all = false, unsent = [], ag
   const place = pickedPlace(filter);
   const list = place ? asks.filter(c => c.place === place.id) : filter === 'due' ? cards.due : filter === 'decide' ? cards.decide : filter === 'push' ? cards.push
     : filter === 'word' ? word : filter === 'alerts' ? alertsList : filter === 'heals' ? heals : filter === 'posts' ? posts : everything;
-  const elsewhere = place ? everything.filter(c => c.place !== place.id && inSight(c)) : [];
-  const first = list.filter((c, i) => i < WAIT_SHOWN || inSight(c) || (typeof c.itemId === 'string' && unsent.includes(c.itemId)));
-  const shown = all || place ? list : first;
+  const notSent = c => typeof c.itemId === 'string' && unsent.includes(c.itemId);
+  const started = place !== null && start;
+  const elsewhere = place ? everything.filter(c => c.place !== place.id && (inSight(c) || (started && notSent(c)))) : [];
+  const first = list.filter((c, i) => i < WAIT_SHOWN || inSight(c) || notSent(c));
+  const shown = all || (place && !started) ? list : first;
   const capped = shown.length < list.length;
   // Without a To push reading its count is unknown, never a zero: the tile
   // shows a dash, and its notes (pushView) say why.
@@ -413,6 +419,7 @@ export function waitingView(cards, { filter = null, all = false, unsent = [], ag
   const boardOnly = !filter && !cards.pushKnown && ageState(age, 'due') === 'ok';
   const nothing = shown.length + above > 0 || unknown || (holdsCard && cards.stillOpen === true) || (holdsPosts && cards.postsUnsure === true) ? null : place ? place.empty : boardOnly ? EMPTY.board : EMPTY[filter ?? 'all'];
   const unsure = nothing === null || boardOnly ? null : unsureEmpty(age, filter);
+  const places = placeChips(asks, place?.id ?? null);
   return {
     total,
     count: sureCount(total, age, null),
@@ -427,12 +434,14 @@ export function waitingView(cards, { filter = null, all = false, unsent = [], ag
       { id: 'push', label: 'To push', n: cards.pushKnown ? cards.push.length : null },
       { id: 'alerts', label: 'Alerts', n: alertsList.length + ok, sub: ackedCount > 0 ? `${ackedCount} acked` : null }
     ].map(t => ({ ...t, n: sureCount(t.n, age, t.id) })),
-    places: placeChips(asks, place?.id ?? null).map(p => ({ ...p, filter: placeFilter(p.id) })),
+    places: places.map(p => ({ ...p, filter: placeFilter(p.id) })),
     place,
+    start: started ? { line: startLine(place.id, places, shown.length), all: total - ok > list.length + elsewhere.length ? `Show all ${total}` : null } : null,
     elsewhere,
+    listed: list.length,
     shown,
     more: capped ? list.length + above : 0,
-    fewer: all && !place && list.length > first.length,
+    fewer: all && (!place || started) && list.length > first.length,
     showing,
     notes: holdsPosts ? cards.postsNotes ?? [] : [],
     empty: unsure ?? nothing

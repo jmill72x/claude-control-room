@@ -5,6 +5,11 @@
 //
 // Only a label on a task. The place he picks on the page stays in the page's memory: it is
 // not saved, not in the address and not sent, so nothing here says where he is.
+//
+// This device first (board a97c82ef): until he picks, the panel opens on the place whose asks
+// the device in his hand can clear, a Mac on the mini's and an iPhone or iPad on the ones to
+// answer here. Only the kind of device is known, read by the page itself, so the words say "on
+// a Mac" and never where he is. It is kept, and not sent, the same way.
 // Checked by web/test/orbit-places.test.js.
 
 export const NO_PLACE = 'none';
@@ -25,6 +30,30 @@ export const placeLine = id => (id === NO_PLACE ? null : PLACES.find(p => p.id =
 // The panel's filter holds one thing at a time: a tile's id, or a place written "place:mini".
 export const placeFilter = id => `place:${id}`;
 export const pickedPlace = filter => PLACES.find(p => placeFilter(p.id) === filter) ?? null;
+
+// The place a device starts on, by its name (chat.js, defaultDeviceName, which tells an iPad
+// that calls itself a Mac); null for any other, which starts on the whole list as before.
+export const firstPlace = device => (device === 'Mac' ? 'mini' : device === 'iPhone' || device === 'iPad' ? 'here' : null);
+
+// The panel's state once the board is there: `start` is the place the device starts on until
+// he picks anything (then null), and `places` the row's counts. Nothing waits there, now or
+// after a while: the whole list, and it stays so, whatever comes in after that.
+export function settleStart(state, places) {
+  if (!state.start) return state;
+  if (!places.some(p => p.id === state.start && p.n > 0)) return { ...state, start: null, filter: null, all: false };
+  const filter = placeFilter(state.start);
+  return state.filter === filter ? state : { ...state, filter };
+}
+
+// The line over a list the device started on: `shown` of its place's cards are drawn.
+export function startLine(id, places, shown) {
+  const n = places.find(p => p.id === id)?.n ?? 0;
+  const some = shown < n ? `${shown} of the ${n}` : `the ${n}`;
+  if (id === 'mini') return `You're on a Mac: showing ${some} that ${n === 1 ? 'waits' : 'wait'} at the mini.`;
+  const rest = PLACES.map(p => ({ ...p, n: places.find(x => x.id === p.id)?.n ?? 0 })).filter(p => p.id !== id && p.n > 0);
+  if (rest.length === 0) return `Showing ${some} ${PLACES.find(p => p.id === id).showing}.`;
+  return `${rest.map((p, i) => `${p.n}${i > 0 ? '' : p.n === 1 ? ' waits' : ' wait'} ${p.showing}`).join(', ')}.`;
+}
 
 // The row of places over the board's asks (`asks`: every card made from one). Each place
 // with its count, a zero too, so the row keeps its shape; "Place not set" only while an ask

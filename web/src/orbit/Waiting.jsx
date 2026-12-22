@@ -19,7 +19,7 @@ import { Linked } from './Linked.jsx';
 import { Finding, LostFindings } from './Finding.jsx';
 import { findingView, lostFindings } from '../lib/orbit/findings.js';
 import { QuestionRun } from './QuestionRun.jsx';
-import { placeFilter } from '../lib/orbit/places.js';
+import { placeFilter, settleStart } from '../lib/orbit/places.js';
 import { wordLine } from '../lib/orbit/your-word.js';
 import { WordLine, WordBody } from './YourWord.jsx';
 import { listAge, unsureEmpty } from '../lib/orbit/list-age.js';
@@ -49,6 +49,9 @@ import { RUN_MIN, runList, runName, runView, startRun, closeRun, approvalLine } 
 // Once some ask says where it is done, a row of places sits under the tiles (places.js;
 // board 44267fad): a tap shows every ask for that place, with what is urgent elsewhere
 // above it in short cards. The pick is in `state` with the tiles', in memory only.
+// Until he picks, the place is the one this device can clear (`state.start`; board a97c82ef):
+// a Mac opens on "At the mini", an iPhone or iPad on "Answer here", with one line that says so
+// and Show all. Any pick, or nothing left there, ends that for good, until the page loads anew.
 // "Answer one at a time" (question-run.js; NEXT §155) shows the listed questions one by one
 // over the whole screen; its place is in `state` too (`run`). With a place picked it is that
 // place's run, named on the button (NEXT §161).
@@ -250,14 +253,28 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
   const loading = !board.loaded;
   // An old list is said to be one, and never reads as an empty one (list-age.js; NEXT §166).
   const age = loading ? null : listAge({ boardAt: board.readAt, dashAt: payloadAt, since, now });
-  const view = waitingView(cards, { filter: state.filter, all: state.all, unsent: unsentItems(answers?.state), age });
-  const pick = id => setState(s => ({ ...s, filter: s.filter === id ? null : id, open: null, all: false }));
+  const view = waitingView(cards, { filter: state.filter, all: state.all, unsent: unsentItems(answers?.state), age, start: Boolean(state.start) });
+  const pick = id => setState(s => ({ ...s, start: null, filter: s.filter === id ? null : id, open: null, all: false }));
   // Answer one at a time. While it is on the screen no card behind it is open, and the
   // approval card is taken down, so on the way back that one is held anew for its first
   // second (HomeCard) and no button can be under a finger that was on the run's.
   const list = answers && !loading ? runList(cards, { filter: state.filter, answers: answers.state, now }) : { open: [] };
   const run = answers && !loading ? runView(state.run ?? null, cards, { ...list, answers: answers.state, now, unsure: unsureEmpty(age, 'decide') }) : null;
   const running = run !== null;
+  // Before the first paint with the board, so the whole list never shows for a moment. Not
+  // under a run: it is the picked place's, and would become another's.
+  useLayoutEffect(() => {
+    if (!loading && !running && settleStart(state, view.places) !== state) setState(s => settleStart(s, view.places));
+  });
+  // "Show all" goes with its line: the focus moves to the one that takes its place.
+  const showing = useRef(null);
+  const wentAll = useRef(false);
+  useEffect(() => {
+    if (!wentAll.current || showing.current === null) return;
+    wentAll.current = false;
+    showing.current.focus({ preventScroll: true });
+  });
+  const showAll = () => { wentAll.current = true; setState(s => ({ ...s, start: null, filter: null, open: null, all: true })); };
   const setRun = next => setState(s => ({ ...s, open: null, run: next === 'again' ? startRun(s.run, list.open) : next(s.run) }));
   const panel = useRef(null);
   const start = useRef(null);
@@ -299,7 +316,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
     el.scrollIntoView({ block: 'center' });
     el.focus({ preventScroll: true });
   }, [goTo]);
-  const onWord = to => { setGoTo({ ...to }); setState(s => ({ ...s, filter: null, all: false, open: to.key ?? null })); };
+  const onWord = to => { setGoTo({ ...to }); setState(s => ({ ...s, start: null, filter: null, all: false, open: to.key ?? null })); };
   // What To push could not count, and why, shows when its tile is picked.
   const notes = [...(state.filter === 'push' ? cards.pushNotes : []), ...view.notes];
   // Words typed for an item whose card is gone (finished, removed, or it asks nothing now).
@@ -335,8 +352,8 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
         </div>
       </div>
       {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={answers} now={now} approvals={approvalLine(cards)}
-        onPlace={to => setState(s => ({ ...s, filter: placeFilter(to.id), open: null, all: false, run: startRun(s.run, to.open) }))}
-        onClose={() => setRun(closeRun)} onApprovals={() => { toApproval.current = true; setState(s => ({ filter: null, open: null, all: false, run: closeRun(s.run) })); }} />}
+        onPlace={to => setState(s => ({ ...s, start: null, filter: placeFilter(to.id), open: null, all: false, run: startRun(s.run, to.open) }))}
+        onClose={() => setRun(closeRun)} onApprovals={() => { toApproval.current = true; setState(s => ({ start: null, filter: null, open: null, all: false, run: closeRun(s.run) })); }} />}
       {card && !running && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
         <>
@@ -353,9 +370,15 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
           {list.open.length >= RUN_MIN && (
             <button type="button" ref={start} className="o-btn o-btn-solid o-run-start" onClick={() => setRun('again')}>{runName(list.place)} · {list.open.length}</button>
           )}
-          {view.total > 0 && (
+          {view.start && (
+            <div className="o-wstart">
+              <p>{view.start.line}</p>
+              {view.start.all && <button type="button" className="o-btn o-btn-quiet" onClick={showAll}>{view.start.all}</button>}
+            </div>
+          )}
+          {view.total > 0 && !view.start && (
             <div className="o-showing">
-              <span>{view.showing}</span>
+              <span ref={showing} tabIndex={-1}>{view.showing}</span>
               <span>Tap a card for details. Tap a tile to show only those.</span>
             </div>
           )}
@@ -365,7 +388,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
             <>
               <h3 className="o-mono o-wplace-h">Urgent elsewhere · {view.elsewhere.length}</h3>
               <div className="o-wcards o-wcards-else">{view.elsewhere.map(draw)}</div>
-              <h3 className="o-mono o-wplace-h">{view.place.label} · {view.shown.length}</h3>
+              <h3 className="o-mono o-wplace-h">{view.place.label} · {view.listed}</h3>
             </>
           )}
           <div className="o-wcards">
@@ -379,7 +402,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
           </div>
           {(view.more > 0 || view.fewer) && (
             <button type="button" className="o-btn o-btn-quiet o-more" onClick={() => setState(s => ({ ...s, all: !s.all, open: null }))}>
-              {view.fewer ? 'Show fewer' : `Show all ${view.more}`}
+              {view.fewer ? 'Show fewer' : `Show all ${view.more}${view.place ? ` ${view.place.showing}` : ''}`}
             </button>
           )}
           {answers && <PutOffList away={away} answers={answers} line={awayLine} />}

@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { waitingCards, waitingView, WAIT_SHOWN } from '../src/lib/orbit/waiting.js';
-import { placeOf, placeLine, placeFilter, pickedPlace, NO_PLACE } from '../src/lib/orbit/places.js';
+import { defaultDeviceName } from '../src/lib/orbit/chat.js';
+import { placeOf, placeLine, placeFilter, pickedPlace, firstPlace, settleStart, startLine, NO_PLACE } from '../src/lib/orbit/places.js';
 
 const TODAY = '2026-10-21';
 const NOW = new Date(2026, 9, 21, 15, 0).getTime();
@@ -152,7 +153,7 @@ test('the picked place stays in memory: the page saves, sends and links nothing 
   const code = ['lib/orbit/places.js', 'lib/orbit/waiting.js', 'orbit/Waiting.jsx'].map(read).join('\n');
   assert.doesNotMatch(code, /localStorage|sessionStorage|indexedDB|document\.cookie|location\.|history\.|geolocation|\bfetch\(|sendBeacon/);
   const app = read('orbit/OrbitApp.jsx');
-  assert.match(app, /const \[waiting, setWaiting\] = useState\(\{ filter: null, open: null, all: false \}\);/, 'plain state, gone on a reload');
+  assert.match(app, /const \[waiting, setWaiting\] = useState\(\(\) => \(\{ filter: null, open: null, all: false, start: firstPlace\(defaultDeviceName\(window\.navigator\)\) \}\)\);/, 'plain state, gone on a reload');
   assert.deepEqual(app.match(/\bwaiting\b(?=[.}])/g)?.length ?? 0, 1, 'handed to the panel and read nowhere else');
 });
 
@@ -164,4 +165,89 @@ test('the panel draws the row, the short list above and the place on a card', ()
   assert.ok(jsx.indexOf('view.elsewhere.map(draw)') > 0 && jsx.indexOf('view.elsewhere.map(draw)') < jsx.indexOf('view.shown.map(draw)'), 'the urgent ones come first');
   assert.ok(jsx.indexOf('<HomeCard') < jsx.indexOf('view.places.map'), 'the approval card stays above it all');
   assert.match(jsx, /\{card\.placeLine && card\.place !== placed && /);
+});
+
+// ---- this device first (board a97c82ef) ----
+
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15';
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1';
+const start = (cards, id, extra = {}) => at(cards, id, { start: true, ...extra });
+const many = (n, where, extra = {}) => Array.from({ length: n }, (_, i) => item(`${where}${i}`, where, extra));
+
+test('a Mac starts on the mini, an iPhone or iPad on what is answered here, any other on the whole list', () => {
+  const first = (userAgent, maxTouchPoints) => firstPlace(defaultDeviceName({ userAgent, maxTouchPoints }));
+  assert.equal(first(MAC, 0), 'mini');
+  assert.equal(first(MAC, 5), 'here', 'an iPad says it is a Mac; its touch points tell');
+  assert.equal(first(IPHONE, 5), 'here');
+  assert.deepEqual([first('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 0), first('', 0), firstPlace(undefined)], [null, null, null]);
+});
+
+test('the start is picked once the counts are there, and a start with nothing in it is the whole list for good', () => {
+  const s0 = { filter: null, open: null, all: false, start: 'mini' };
+  const places = items => waitingView(cardsOf(items)).places;
+  const s1 = settleStart(s0, places([item('a', 'mini'), item('b', 'here')]));
+  assert.deepEqual(s1, { ...s0, filter: 'place:mini' });
+  assert.equal(settleStart(s1, places([item('a', 'mini')])), s1, 'nothing to change, the same state: no second render');
+  const s2 = settleStart({ ...s1, open: 'item:b' }, places([item('b', 'here')]));
+  assert.deepEqual(s2, { filter: null, open: 'item:b', all: false, start: null }, 'emptied while he looks: all of them, his open card stays');
+  assert.equal(settleStart(s2, places([item('a', 'mini')])), s2, 'and one that comes in later takes the list away from nobody');
+  assert.deepEqual(settleStart(s0, places([item('a'), item('b')])), { ...s0, start: null }, 'no ask names a place');
+  assert.deepEqual(settleStart(s0, []), { ...s0, start: null });
+  const picked = { ...s1, start: null, filter: 'place:pi' };
+  assert.equal(settleStart(picked, places([item('a', 'mini')])), picked, 'what he picked is his');
+});
+
+test('the line says "on a Mac" and counts; on a phone it counts what waits elsewhere', () => {
+  const line = (items, id) => start(cardsOf(items), id).start.line;
+  const items = [...many(8, 'mini'), ...many(4, 'pi'), ...many(3, 'here')];
+  assert.equal(line(items, 'mini'), "You're on a Mac: showing the 8 that wait at the mini.");
+  assert.equal(line([item('a', 'mini'), item('b')], 'mini'), "You're on a Mac: showing the 1 that waits at the mini.");
+  assert.equal(line([...many(12, 'mini'), item('b')], 'mini'), "You're on a Mac: showing 9 of the 12 that wait at the mini.");
+  assert.equal(line(items, 'here'), '8 wait at the mini, 4 at the Pi.');
+  assert.equal(line([item('h', 'here'), item('m', 'mini'), item('w', 'web'), item('x'), item('y')], 'here'), '1 waits at the mini, 1 on a website, 2 with no place set.');
+  assert.equal(line([item('h', 'here'), item('w', 'web')], 'here'), '1 waits on a website.');
+  assert.equal(line(many(11, 'here'), 'here'), 'Showing 9 of the 11 to answer here.');
+  for (const id of ['mini', 'here']) assert.doesNotMatch(startLine(id, waitingView(cardsOf(items)).places, 1), /home|desk|office|you are at/i);
+});
+
+test('the start hides nothing that can\'t wait: approvals, P0s, his word, what is due, heals, alerts, an answer that did not go', () => {
+  const ok = { who: 'Juniper Vale', run: null, tool: 'Bash', since: NOW - 60e3, cardSince: NOW - 60e3, row: null, chat: true };
+  const items = [...many(3, 'here'), item('p0', 'mini', { priority: 'P0' }), item('today', 'pi', { due: TODAY }), item('late', undefined, { due: '2026-10-19' }), item('word', 'mini', {}, { kind: 'word' }), item('unsent', 'web'), item('rest', 'web')];
+  const cards = { ...cardsOf(items, { alerts: [alert], approvalWaits: [ok] }), heals: [{ key: 'heal:x', group: 'heals' }] };
+  const view = start(cards, 'here', { unsent: ['unsent'] });
+  assert.deepEqual(ids(view.shown), ['here0', 'here1', 'here2']);
+  assert.deepEqual(view.elsewhere.map(c => c.itemId ?? c.key).sort(), ['alert:service:launchd:Tunnel', 'heal:x', 'late', 'p0', 'today', 'unsent', `wait:ok:${ok.since}:Juniper Vale::Bash`, 'word'].sort());
+  assert.equal(view.start.all, 'Show all 12');
+  assert.ok(!ids(at(cards, 'here', { unsent: ['unsent'] }).elsewhere).includes('unsent'), 'a place he picked is as it was');
+  assert.equal(at(cards, 'here').start, null);
+  assert.equal(waitingView(cards, { start: true }).start, null, 'no line before the start is settled');
+});
+
+test('the start is cut at nine like the list it stands in for, says how many there are, and its urgent ones are never cut', () => {
+  const cards = cardsOf([...many(11, 'here'), item('p0', 'here', { priority: 'P0' }), ...Array.from({ length: 10 }, (_, i) => item(`t${i}`, 'here', { due: TODAY })), item('m', 'mini')]);
+  const view = start(cards, 'here');
+  assert.deepEqual([view.shown.length, view.listed, view.more, view.fewer], [11, 22, 22, false], 'the P0 and the ten due today');
+  const all = start(cards, 'here', { all: true });
+  assert.deepEqual([all.shown.length, all.more, all.fewer], [22, 0, true]);
+  assert.equal(start(cards, 'here', { unsent: ['here9'] }).shown.at(-1).itemId, 'here9');
+  assert.deepEqual([at(cards, 'here').shown.length, at(cards, 'here').fewer], [22, false], 'picked by him: never cut');
+});
+
+test('no Show all when nothing is out of sight for the start', () => {
+  assert.equal(start(cardsOf(many(3, 'here')), 'here').start.all, null);
+  assert.equal(start(cardsOf([...many(3, 'here'), item('p0', 'mini', { priority: 'P0' })]), 'here').start.all, null);
+  assert.equal(start(cardsOf(many(3, 'here'), { openCard: 1 }), 'here').start.all, null, 'the approval card is drawn above any list');
+  assert.equal(start(cardsOf([...many(3, 'here'), item('m', 'mini')]), 'here').start.all, 'Show all 4');
+});
+
+test('any pick ends the start, it is settled before the first paint and never under a run', () => {
+  const jsx = readFileSync(new URL('../src/orbit/Waiting.jsx', import.meta.url), 'utf8');
+  const code = jsx.replace(/^\s*\/\/.*$/gm, '');
+  const sets = code.match(/setState\(s => \(\{[^\n]*filter:[^\n]*/g);
+  assert.equal(sets.length, 5, 'a tile or place, Show all, the word line, the next place, the approvals');
+  for (const s of sets) assert.match(s, /start: null/);
+  assert.match(code, /useLayoutEffect\(\(\) => \{\s*if \(!loading && !running && settleStart\(state, view\.places\) !== state\) setState\(s => settleStart\(s, view\.places\)\);/);
+  assert.match(code, /start: Boolean\(state\.start\)/);
+  assert.match(code, /<p>\{view\.start\.line\}<\/p>/);
+  assert.ok(code.indexOf('<HomeCard') < code.indexOf('view.start.line') && code.indexOf('view.start.line') < code.indexOf('view.elsewhere.map(draw)'));
 });
