@@ -59,7 +59,7 @@ import { createSocketRouter } from './lib/chat-socket.mjs';
 import { createChatRoutes, createAdminRouter, readChatConfig } from './lib/chat-routes.mjs';
 import { prepareSocketPath } from './lib/chat-listen.mjs';
 import { createEvents, readEventsConfig, isQuiet } from './lib/events.mjs';
-import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, pageWaits, createApprovalReminders, pushedFor, fileView, toolLabel, hasCardFor, readReminderConfig, ownerSeen, NIGHT_WORDS } from './lib/approval-wait.mjs';
+import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, pageWaits, createApprovalReminders, pushedFor, stuckCards, fileView, toolLabel, hasCardFor, readReminderConfig, ownerSeen, NIGHT_WORDS } from './lib/approval-wait.mjs';
 import { waitsCovered } from './lib/alert-covered.mjs';
 import { tellApprovalsMode } from './lib/approvals-mode-note.mjs';
 import { createEventSocketRouter } from './lib/event-socket.mjs';
@@ -1135,7 +1135,8 @@ if (chatSettings.on && socketsReady) {
   // lead's whose hooks name no tool takes the tool of the chat's newest open card relayed
   // in the two minutes before it (a label only). Each minute: a reminder to the paired
   // devices once a card has waited 10 minutes, then each 30, at most six, held in quiet
-  // hours; and data/approval-waits.json for the jarvis repo's answer watch.
+  // hours; data/approval-waits.json for the jarvis repo's answer watch; and an event to the
+  // lead for a subagent's card that has waited 10 minutes.
   cardToolHint = (sid, now) => {
     if (LEAD_NAME === null || sessionAgents.get(sid) !== LEAD_NAME) return null;
     const card = chatStore.openPermissions().filter(p => now - p.relayedAt <= 2 * 60e3 && p.relayedAt <= now + 5e3).sort((a, b) => b.relayedAt - a.relayedAt)[0];
@@ -1172,6 +1173,10 @@ if (chatSettings.on && socketsReady) {
   setInterval(async () => {
     const now = Date.now();
     const waits = approvalWaitsNow(now);
+    // A subagent's card open 10 minutes is one event to the lead (lib/events.mjs, `cards`;
+    // board 8057522c). Not awaited: a push that hangs below never holds it back, nor it the
+    // push. Guarded by a source test (test/stuck-card-event.test.mjs).
+    events.cards(stuckCards(waits, now)).catch(err => console.error(`events: the waiting cards' step failed (${err?.code ?? err?.name ?? 'error'})`));
     try { await approvalReminders.step(waits, now); } catch (err) { console.error(`approval-wait: the reminder step failed (${err?.code ?? err?.name ?? 'error'})`); }
     try { await approvalWaitsFile.write(fileView(waits, now, { hasCard, pushed })); waitFileSaid = false; } catch (err) {
       if (!waitFileSaid) console.error(`approval-wait: the answer watch's file could not be written (${err?.code ?? err?.name ?? 'error'})`);

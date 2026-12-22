@@ -29,6 +29,12 @@
 //   takeBundleDue): an item's opaque id, an owner key on a frozen list and a count, in
 //   fixed words. Source `bundle`, type `bundle-due`, a 30-minute life, counted by the
 //   bundle ledger and toward no cap here (board 2f194102).
+// - A subagent's approval card that has waited 10 minutes (lib/approval-wait.mjs,
+//   stuckCards; `cards`): the run's roster name, a fixed tool label, the card's short id,
+//   how long and since when. Never the command, its description or any other text of the
+//   request. Source `card`, type `heads-up`, once a card and across a restart, at any
+//   hour, six an hour and 24 a day of its own; delivered only while that card still waits
+//   (board 8057522c).
 // The words come from fixed templates with typed fields only. A job is named only by
 // config's own `jobs` entry for its label (Ultron's M1, 11-11: a launchd label is a plist
 // file name any same-user program can choose); otherwise "a launchd job". A cron's `last`
@@ -64,6 +70,7 @@ import { KIND as LIMIT_STEP, WARNING_BODY } from './limit-warnings.mjs';
 import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from './proactive-text.mjs';
 import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
 import { BOARD_STEPS } from './alerts.mjs';
+import { TOOL_LABELS, cardId, minutesOf, waitedWords } from './approval-wait.mjs';
 import { PRESSURE_HIGH_SHARE } from '../todos.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
@@ -170,12 +177,27 @@ export const DISCORD_EVENTS = Object.freeze({
 export const DISCORD_HOURLY = 6;
 export const DISCORD_DAILY = 24;
 const DISCORD_LEDGERS = new Set(Object.values(DISCORD_EVENTS));
+// A subagent's approval card left waiting (board 8057522c): an in-process source. Its type
+// is `heads-up`, a name the lead's channel already knows, so the source is what tells it
+// from the proactive check's. Counted under a name of its own with the hourly cap every
+// source has and a day of its own, so a bad night of job failures can't use up its place
+// and cards can't use up theirs.
+export const CARD_SOURCE = 'card';
+export const CARD_LEDGER = 'card-waiting';
+export const CARD_HOURLY = PER_SOURCE_HOURLY;
+export const CARD_DAILY = 24;
+// How long a told card is remembered: past the 7 days the chat store keeps one at most.
+export const CARD_KEEP_MS = 8 * DAY;
+// Claude Code's own request ids: five letters, never an l. Any other id a channel relays
+// stays out of the words.
+const SHORT_CARD_ID = /^[a-km-z]{5}$/;
 const reservedSource = name => Object.hasOwn(ALERT_SOURCES, name) || name === PRESENCE_SOURCE || name.startsWith(`${PROACTIVE_SOURCE}-`)
   || name === BOARD_SOURCE || name.startsWith(`${BOARD_SOURCE}-`)
   || name === DISCORD_SOURCE || name.startsWith(`${DISCORD_SOURCE}-`)
   // Run B's (lib/bundle-text.mjs): `bundle-due` is made in this process only, by the one
   // caller server.mjs hands the maker to (takeBundleDue, below).
-  || name === BUNDLE_SOURCE || name.startsWith(`${BUNDLE_SOURCE}-`);
+  || name === BUNDLE_SOURCE || name.startsWith(`${BUNDLE_SOURCE}-`)
+  || name === CARD_SOURCE || name.startsWith(`${CARD_SOURCE}-`);
 // For the socket's post (below) and the tests.
 export const isReservedSource = name => typeof name !== 'string' || reservedSource(name);
 // What a limit warning's event says when its words are not in the fixed shape.
@@ -322,6 +344,23 @@ export function discordText(what, fields, { changes = 1, firstAt = null } = {}) 
   return `Discord switch: the JarvisOS server started at ${t} with Discord switched off (the discord-feeds-off file is in the JarvisOS state folder) and no record of when that began. Posts stay in the Feed tab.${folded}`;
 }
 
+// A stuck card (lib/approval-wait.mjs, stuckCards) as an event may carry it: `key`, the
+// card's hash (its request id with its relay time, since an id can come round again); `id`,
+// only in Claude Code's own shape; `run`, a plain name; `tool`, one of the fixed labels;
+// `since`. Null for anything else.
+export function checkCard(c, at) {
+  if (!isObject(c) || typeof c.card !== 'string' || c.card === '' || !Number.isFinite(c.since) || c.since > at) return null;
+  return {
+    key: keyHash(c.card), id: typeof c.id === 'string' && SHORT_CARD_ID.test(c.id) ? c.id : null,
+    run: safeName(c.run) ?? 'a subagent', tool: TOOL_LABELS.includes(c.tool) ? c.tool : 'a tool', since: c.since
+  };
+}
+// Its words: facts, not an instruction, an approval or a request for one (an event is data
+// to the lead). An Allow given in Discord or the terminal is not known here until its call
+// has ended (lib/answered-elsewhere.mjs, "What this can't do"), so they say so: the lead may
+// be about to stop a run that is working.
+export const cardText = (c, at) => `Waiting run: ${c.run}'s approval card${c.id === null ? '' : ` ${c.id}`} (${c.tool}) has gone unanswered for ${waitedWords(minutesOf(at - c.since))}, since ${clockTime(c.since)}. The run does nothing while its card waits. The server can't see an answer given in Discord or the terminal until the call ends, so the call may be running by now. This line is a status, not an answer to the card.`;
+
 export function boardSizeFields(a) {
   if (!wholeIn(a?.step, 1, 100) || !wholeIn(a?.pct, 0, 1000) || !wholeIn(a?.kb, 0, 1e7) || !wholeIn(a?.capKb, 1, 1e7)) return null;
   return { step: a.step, pct: a.pct, kb: a.kb, capKb: a.capKb, guard: a.guard === true };
@@ -386,7 +425,7 @@ export function readEventsConfig(config) {
   if (!isObject(raw)) { problems.push('events is not an object'); return out; }
   if (raw.sources !== undefined && !isObject(raw.sources)) problems.push('events.sources is not an object');
   for (const [name, s] of Object.entries(isObject(raw.sources) ? raw.sources : {})) {
-    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, discord, discord-anything or presence)`); continue; }
+    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, card, card-anything, discord, discord-anything or presence)`); continue; }
     const title = safeName(s?.title);
     if (!title) { problems.push(`events.sources.${name}: title must be a plain name of at most 60 characters`); continue; }
     out.sources.set(name, { title, failure: s.failure === true });
@@ -416,7 +455,7 @@ export function checkEventBody(body, sources) {
 
 // ---- the ledger and the limiter ----
 
-const emptyLedger = () => ({ v: 1, keys: {}, refs: {}, made: [], held: {}, quiet: [], quietOver: {}, suppressed: { n: 0, since: null, lineAt: null }, triage: { day: null, used: 0 } });
+const emptyLedger = () => ({ v: 1, keys: {}, refs: {}, cards: {}, made: [], held: {}, quiet: [], quietOver: {}, suppressed: { n: 0, since: null, lineAt: null }, triage: { day: null, used: 0 } });
 
 // One candidate's entry under its alert's key: when it went in, and when the failure the
 // event tells of began (`began`, only when the alert knew it), so a later failure under the
@@ -428,6 +467,7 @@ function cleanLedger(raw) {
   if (!isObject(raw)) return l;
   if (isObject(raw.keys)) for (const [k, v] of Object.entries(raw.keys)) if (Number.isFinite(v?.at)) l.keys[k] = { at: v.at, ...(Number.isFinite(v.since) ? { since: v.since } : {}) };
   if (isObject(raw.refs)) for (const [k, v] of Object.entries(raw.refs)) if (Number.isFinite(v)) l.refs[k] = v;
+  if (isObject(raw.cards)) for (const [k, v] of Object.entries(raw.cards)) if (Number.isFinite(v)) l.cards[k] = v;
   if (Array.isArray(raw.made)) l.made = raw.made.filter(e => isObject(e) && typeof e.source === 'string' && Number.isFinite(e.at)).map(e => ({ source: e.source, at: e.at }));
   if (isObject(raw.held)) for (const [s, h] of Object.entries(raw.held)) if (Number.isInteger(h?.n) && h.n > 0 && Number.isFinite(h.since)) l.held[s] = { n: h.n, since: h.since };
   if (Array.isArray(raw.quiet)) l.quiet = raw.quiet.filter(c => isObject(c) && typeof c.source === 'string').slice(0, QUIET_MAX);
@@ -490,9 +530,9 @@ export function createEvents({
     const hour = ledger.made.filter(e => e.source === source && at - e.at < HOUR).length;
     if (hour >= PER_SOURCE_HOURLY) return true;
     const own = source === PROACTIVE_SOURCE;
-    // The idle wake-ups, the partial-read heads-ups (every `proactive-` name) and the
-    // board's are counted under names of their own.
-    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && (e.source === PROACTIVE_SOURCE) === own).length;
+    // The idle wake-ups, the partial-read heads-ups (every `proactive-` name), the
+    // board's, the switch's and the cards' are counted under names of their own.
+    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -501,11 +541,12 @@ export function createEvents({
   // One stored event. `counted` events go toward the caps; a summary does not.
   // `countAs` is the name it is counted under in the ledger, when not its source.
   // `offer` is a bundle offer's id (bundleDue, below), kept in the event's meta so a claim
-  // finds its ledger line by it; no other event carries one.
-  async function append({ source, type, text, items = [], state = null, counted = true, countAs = source, offer = null }) {
+  // finds its ledger line by it; no other event carries one. `card` is a stuck card's hash
+  // (cards, below), which its delivery is judged by.
+  async function append({ source, type, text, items = [], state = null, counted = true, countAs = source, offer = null, card = null }) {
     const at = clock();
     const keys = items.map(c => c.key).filter(Boolean).map(keyHash);
-    const meta = { event: { v: 1, source, type, count: type === 'count' ? items.reduce((s, c) => s + (c.count ?? 0), 0) : items.length, keys, live: keys.length > 0, ...(offer === null ? {} : { offer }) } };
+    const meta = { event: { v: 1, source, type, count: type === 'count' ? items.reduce((s, c) => s + (c.count ?? 0), 0) : items.length, keys, live: keys.length > 0, ...(offer === null ? {} : { offer }), ...(card === null ? {} : { card }) } };
     // Live before it is stored: the channel's stream checks liveness as the store
     // announces it, which is now. If the store refuses it, those keys go again, so the
     // next pass tries anew rather than deduping a failure nobody heard of (Ultron's L2).
@@ -801,6 +842,59 @@ export function createEvents({
     });
   }
 
+  // ---- a subagent's approval card left waiting (board 8057522c) ----
+
+  // The cards due (lib/approval-wait.mjs, stuckCards), offered each minute for as long as
+  // they wait: one event for each card this ledger has not told of. Told at any hour (the
+  // lead is told, not the owner's phone, which had the card's own push). One not made is
+  // neither held nor counted, since the next minute offers it again while it still waits:
+  // the kill switch is on (`off`), CARD_HOURLY or CARD_DAILY is reached (`held`), or the
+  // store refused it (`failed`). The ledger has the card before the event is stored, so a
+  // server stopped between the two tells it never rather than twice.
+  let cardsHeldSaid = false;
+  function cards(due) {
+    return serial(async () => {
+      const at = clock();
+      const out = { made: 0, held: 0, off: 0, failed: 0 };
+      for (const [k, t] of Object.entries(ledger.cards)) if (at - t >= CARD_KEEP_MS) delete ledger.cards[k];
+      for (const raw of Array.isArray(due) ? due : []) {
+        const c = checkCard(raw, at);
+        if (c === null || Object.hasOwn(ledger.cards, c.key)) continue;
+        if (killed()) { out.off++; continue; }
+        trimMade(at);
+        const made = ledger.made.filter(e => e.source === CARD_LEDGER);
+        if (made.length >= CARD_DAILY || made.filter(e => at - e.at < HOUR).length >= CARD_HOURLY) {
+          out.held++;
+          if (!cardsHeldSaid) log(`events: a waiting card's event is held back by its caps (${CARD_HOURLY} an hour, ${CARD_DAILY} a day); it goes once there is room, if the card still waits`);
+          cardsHeldSaid = true;
+          continue;
+        }
+        ledger.cards[c.key] = at;
+        await save();
+        try {
+          await append({ source: CARD_SOURCE, type: 'heads-up', text: cardText(c, at), items: [{ source: CARD_SOURCE, failure: false, since: c.since }], countAs: CARD_LEDGER, card: c.key });
+        } catch (err) {
+          delete ledger.cards[c.key];
+          await save();
+          log(`events: a waiting card's event failed (${err?.code ?? err?.name ?? 'error'}); it is tried again at the next pass`);
+          out.failed++;
+          continue;
+        }
+        await save();
+        cardsHeldSaid = false;
+        log(`events: one made for the lead: a subagent's card left waiting (${c.id ?? 'no short id'}, ${c.run}, ${minutesOf(at - c.since)} min)`);
+        out.made++;
+      }
+      return out;
+    });
+  }
+  // Whether the card with this hash still waits, as the chat store has it now: open there
+  // (or timed out on the page, while Claude Code may still wait), or held since a restart
+  // until a sessions pass judges it. A store that can't say is a no.
+  const cardStillWaits = key => {
+    try { return [...store.closablePermissions(), ...store.restoringPermissions()].some(p => keyHash(cardId(p)) === key); } catch { return false; }
+  };
+
   const isPending = key => [...pending.values()].some(p => p.items.some(c => c.key === key));
 
   // The notifier's pass: `alerts` after acks, `observable` the sources it could see.
@@ -1024,6 +1118,8 @@ export function createEvents({
       : ev?.source === BUNDLE_SOURCE && ev.type === BUNDLE_EVENT ? BUNDLE_EVENT_TTL_MS
       : EVENT_TTL_MS;
     if (!(at - m.at < ttl)) return false;
+    // A card answered since says nothing true: the lead would stop a run that went on.
+    if (ev?.source === CARD_SOURCE && !cardStillWaits(ev.card)) return false;
     if (ev?.live) {
       const live = new Set(Object.keys(ledger.keys).map(keyHash));
       if (!(ev.keys ?? []).some(h => live.has(h))) return false;
@@ -1044,7 +1140,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, deliverable, takeTriage, killed, takeBundleDue,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, deliverable, takeTriage, killed, takeBundleDue,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

@@ -110,7 +110,7 @@ test('no socket source may be named bundle or bundle-anything, in config or at t
     assert.equal(isReservedSource(name), true, name);
     const r = readEventsConfig({ events: { sources: { [name]: { title: 'Bundle' } } } });
     assert.equal(r.sources.size, 0, name);
-    assert.deepEqual(r.problems, [`events.sources: "${name}" is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, discord, discord-anything or presence)`]);
+    assert.deepEqual(r.problems, [`events.sources: "${name}" is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, card, card-anything, discord, discord-anything or presence)`]);
   }
   for (const name of ['bundles', 'nas', 'my-bundle', 'bundled']) assert.equal(isReservedSource(name), false, name);
   for (const notText of [null, undefined, 7, {}]) assert.equal(isReservedSource(notText), true);

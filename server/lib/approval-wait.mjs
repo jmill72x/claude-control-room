@@ -27,6 +27,7 @@
 //   another thread's tool use ended the hooks' wait seconds after it opened.
 // - The same merged waits as the page gets them (pageWaits; board c096fc21): the Now tab
 //   marks the waiting run's row, or names the card once the run has left the list.
+// - Which of them the lead is told of, each once (stuckCards; board 8057522c).
 import { agentKey } from './needs-you.mjs';
 import { FUTURE_MAX_MS } from './live-agents.mjs';
 
@@ -701,6 +702,31 @@ export const pushedFor = ({ cardLanded, reminded }) => w => {
   const id = idsOf(w).find(i => i.startsWith(CARD_KEY));
   return id !== undefined && (cardLanded(id) === true || reminded(id) === true);
 };
+
+// ---- telling the lead of a subagent's card (board 8057522c) ----
+
+// On 2026-12-22 a subagent of the lead's sat on one card from 02:44 to 03:37 while the lead
+// went on saying its run was working. The card was a wait here the whole time, but a wait
+// went only to the owner's devices, the page and the answer watch's file. So once a
+// subagent's card has waited STUCK_AFTER_MS the lead gets one event of it
+// (lib/events.mjs, `cards`), and he can stop that run and start it again another way.
+export const STUCK_AFTER_MS = 10 * MIN;
+// The cards due: from mergeCardWaits' list, each wait that is a subagent's (`own` false; one
+// that may be the lead's own prompt is his, and he can't read an event while it blocks him)
+// and has a card in the chat, whichever of a pair was kept, once that card has waited long
+// enough by its own time (`cardSince`). Answers [{ card, id, run, tool, since }]: `card` is
+// cardId, `id` the request id alone. A wait with no card in the chat is none of these:
+// answered or closed there, or never relayed, so there is nothing to name.
+export function stuckCards(waits, now) {
+  const out = [];
+  for (const w of Array.isArray(waits) ? waits : []) {
+    if (!isObject(w) || w.own !== false || !Number.isFinite(w.cardSince) || !(now - w.cardSince >= STUCK_AFTER_MS)) continue;
+    const card = idsOf(w).find(i => i.startsWith(CARD_KEY));
+    if (card === undefined) continue;
+    out.push({ card, id: card.slice(CARD_KEY.length, card.lastIndexOf(':')), run: w.run, tool: w.tool, since: w.cardSince });
+  }
+  return out;
+}
 
 // ---- the answer watch's file ----
 

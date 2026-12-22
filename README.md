@@ -2717,6 +2717,29 @@ his subagents'.
   the list. A server without `approvalWaits` (before the restart) leaves the page reading
   `needsYou`'s permission waits, with no row and "Needs you has it." as where to answer.
   The Alerts tile (Needs you) still reads `needsYou` only.
+- **The lead is told of a subagent's card** (board 8057522c, 2026-12-22, NEXT §150). Everything
+  above reaches the owner, the page or the answer watch; the lead himself heard of a stuck run
+  only in an idle wake-up, which two live builds hold. On 12-22 a run sat on one card for 53
+  minutes while he went on saying it was working. Now, each minute, a card of the merged waits
+  that is a subagent's (`own` false) and has waited 10 minutes by its own time
+  (`approval-wait.mjs`, `stuckCards`) is one event to him (`events.mjs`, `cards`; source
+  `card`): "Waiting run: Vision's approval card abcde (Bash) has gone unanswered for 10 min,
+  since 02:44. The run does nothing while its card waits. The server can't see an answer given in
+  Discord or the terminal until the call ends, so the call may be running by now. This line is a
+  status, not an answer to the card." The run's roster name (or "a subagent"), a fixed tool label,
+  Claude Code's own five-letter id (any other id is left out), the length and the time, and nothing
+  else of the request. Never for a card that is, or may be, the lead's own: it blocks him, so he
+  could not read it. At any hour, and no push: the owner's devices had the card's own.
+  - **Once a card, across a restart.** The events' ledger (`server/data/events.json`, `cards`) has
+    the hash of the card's id and relay time before the event is stored, so a server stopped
+    between the two tells it never rather than twice. Entries go after 8 days, past the 7 the chat
+    store keeps a card.
+  - **Delivered only while that card still waits** (`deliverable`: the chat store has it open,
+    timed out on the page, or held since a restart), under the events' 2 hours and kill switch.
+  - **Not made is not lost.** With `events-off` there, a cap reached or a store that refused it,
+    nothing is held or counted: the next minute offers the card again while it waits.
+  - One log line each: `events: one made for the lead: a subagent's card left waiting (abcde,
+    Vision, 10 min)`. Tests: `server/test/stuck-card-event.test.mjs`.
 - **Not covered:** a card opened while this service was down, or one whose wait's file was
   more than 3 minutes old at the start (above); the hooks before board 9fb32c4d's entries
   name no tool or thread, so with them a wait's tool comes only from the chat's card and
@@ -4322,6 +4345,10 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   types `discord-switch` (each change) and `discord-feed-disagrees` (feed lines that
   went the other way), each at most 6 an hour and 24 a day, the newest held past that,
   counted toward nobody else's caps and told at any hour (see "The Discord switch").
+- **A subagent's approval card left waiting is a sixth kind** (2026-12-22; board 8057522c):
+  source `card`, type `heads-up`, one event a card once it has waited 10 minutes, at most 6
+  an hour and 24 a day, counted toward nobody else's caps and told at any hour (see "The lead
+  is told of a subagent's card" under "Approval cards left waiting").
 - **Presence is a second kind** (2026-11-12): a paired Shortcut's `arrived-home` report
   (see "Shortcut keys") is an event of source `presence`, made at once at any hour, with
   the same caps, staleness rule and kill switch.
@@ -4429,8 +4456,9 @@ admin socket, with one route: `POST /v1/event` with the body `{ "source": "<name
 and `-`, at most 64; a repeated `ref` within 24 hours answers `{"status":"duplicate"}`).
 The source must be on config's `events.sources` allowlist, `{ "<name>": { "title": "NAS
 drop", "failure": false } }`, which is **empty by default, so slice 1 refuses every post**
-(403). `launchd`, `service`, `limit`, `proactive`, any name starting `proactive-`, `board`,
-any name starting `board-` and `presence` are the server's own and can't be listed. Free text, an unknown field or source, a bad count (1 to 10000) and a body over 1 KB
+(403). `launchd`, `service`, `limit`, `presence`, `proactive`, `board`, `bundle`, `card`,
+`discord` and any name starting with one of those last five and a hyphen are the server's own and
+can't be listed. Free text, an unknown field or source, a bad count (1 to 10000) and a body over 1 KB
 are refused with fixed words; the words are built on the server (`<title>: N new at
 HH:MM`), and the caps, quiet hours and kill switch apply. Answers: 201 `{"status":"made"}`,
 or 202 with `held`, `coalescing`, `quiet` or `off`. Any process running as the owner may
