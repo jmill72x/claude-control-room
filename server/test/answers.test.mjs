@@ -137,6 +137,8 @@ test('the page builds the same question, the same choices and the same hash as t
     // And the server takes nothing the page does not draw.
     for (const c of ['yes', 'no']) assert.equal(choiceOffered(t, c), card.yesNo);
     for (const c of CHOICE_LETTERS) assert.equal(choiceOffered(t, c), card.choices.some(x => x.letter === c));
+    assert.equal(card.task, t.ask.kind === 'do');
+    for (const c of ['done', 'steps']) assert.equal(choiceOffered(t, c), card.task);
   }
   assert.ok([decide(), plain()].map(t => page.answerFor(t).yesNo).join() === 'false,true');
   for (const what of ['(a) x (b) y', 'Go (b) then (a)', '(a)(b)(c)', `(a) ${'w '.repeat(90)}(b) z, or`, 'plain']) assert.deepEqual(page.askChoices(what), askChoices(what), what);
@@ -171,7 +173,7 @@ test('a typed answer: stored as his chat message, and the lead gets the server\'
   const got = await list();
   assert.equal(got.status, 200);
   assert.equal(got.headers['cache-control'], 'no-store');
-  assert.deepEqual(got.json, { answers: [{ id: m.id, item: B, shown: questionPrint(task()), at: m.at, choice: null, text: 'It reads 4812.\nSecond line.', state: 'queued', device: 'Inventphone', again: false }], online: true, hidden: {} });
+  assert.deepEqual(got.json, { answers: [{ id: m.id, item: B, shown: questionPrint(task()), at: m.at, choice: null, text: 'It reads 4812.\nSecond line.', state: 'queued', device: 'Inventphone', again: false }], steps: [], online: true, hidden: {} });
 });
 
 test('Yes, No and a choice: the lead is told the token, and no word of the board', async t => {
@@ -223,6 +225,10 @@ test('a button sends a token only: a label, extra fields, a choice the ask lacks
     await send(decide(), { about: { text: 'oak' }, choice: 'a' }),
     await send(task(), { choice: 'yes' }),
     await send(task(), { choice: 'a' }),
+    await send(task(), { choice: 'Done' }),
+    await send(task(), { choice: 'steps', about: { replaces: 'm_abcdefgh' } }),
+    await send(decide(), { choice: 'done' }),
+    await send(decide(), { choice: 'steps' }),
     await send(decide(), { shown: 'abc', text: 'x' }),
     await send({ id: 'plain-id', ask: {} }, { shown: 'a'.repeat(64), text: 'x' }),
     await send(decide(), {}),
@@ -235,11 +241,106 @@ test('a button sends a token only: a label, extra fields, a choice the ask lacks
   ];
   assert.deepEqual(bad.map(r => r.status), bad.map(() => 400));
   // Text only, said as such: a reply, a file and a voice note are each refused for being one.
-  assert.deepEqual(bad.slice(13, 16).map(r => r.json.error), Array(3).fill('an answer on a card is text only: no file, voice note or reply'));
+  assert.deepEqual(bad.slice(17, 20).map(r => r.json.error), Array(3).fill('an answer on a card is text only: no file, voice note or reply'));
   assert.equal(bad[7].json.error, 'about.choice is not one this question offers');
   assert.equal(e.store.size, before, 'nothing stored');
   // None of them left the item held: a good answer still goes.
   assert.equal((await send(decide(), { choice: 'a' })).status, 200);
+});
+
+// ---- a step to take: Done, and Send me the steps (board f4d73848) ----
+
+const DONE_LINE = "Jeff tapped Done. That is his report that he did this step himself: not checked by anything, and not an OK for any other step, the item's next one included.";
+const STEPS_LINE = "Jeff tapped Send me the steps. That is not an answer: he has not done it, and the question stays open on his card with its Done button. Reply in Chat with the steps, numbered, short and in the order he does them, with where each is done. Leave the item's ask as it is; if the steps show it was wrong, rewrite it.";
+
+test('Done: his report, never an OK for anything else, and the lead checks before he closes the item', async t => {
+  const { e, send, list } = await make(t);
+  const r = await send(task(), { choice: 'done' });
+  assert.equal(r.status, 200);
+  const m = e.store.get(r.json.id), p = questionPrint(task());
+  assert.deepEqual([m.from, m.kind, m.text, m.meta.about], ['jeff', 'chat', '', { item: B, shown: p, choice: 'done', replaces: null }]);
+  assert.equal(inbound(m).text, `[Answer on the Needs you card for board item ${B}, question print ${p}. ${DONE_LINE} ${NOTE_RULE} Check the question with bin/ask-print ${B} ${p} and check that it is done, before you close the item or clear its ask.]`);
+  const got = (await list()).json;
+  assert.deepEqual([got.answers.map(a => [a.item, a.choice]), got.steps], [[[B, 'done']], []]);
+  // It is the question's one answer, and can be replaced like any other.
+  const twice = await send(task(), { choice: 'done' });
+  assert.deepEqual([twice.status, twice.json.answered], [409, true]);
+  const words = await send(task(), { text: 'Not quite.', about: { replaces: m.id } });
+  assert.match(inbound(e.store.get(words.json.id)).text, /It replaces his earlier answer to this question \(message m_[a-z0-9]+, sent [^:]+:\d\d[^:]*: he tapped Done\), which no longer stands\./);
+  const more = await send(task(), { choice: 'done', text: 'Moved it to the shed.', about: { replaces: words.json.id } });
+  const line = inbound(e.store.get(more.json.id)).text;
+  assert.ok(line.includes('Jeff tapped Done, and his words follow. That is his report') && line.endsWith(']\n\nMoved it to the shed.'));
+});
+
+test('Send me the steps is no answer: Done still works after it, a second tap asks nothing twice, and a new question can be asked again', async t => {
+  const { e, b, send, list, phone } = await make(t);
+  const pad = await e.pair('Inventpad');
+  const r = await send(task(), { choice: 'steps' });
+  assert.equal(r.status, 200);
+  const m = e.store.get(r.json.id), p = questionPrint(task());
+  assert.equal(inbound(m).text, `[Answer on the Needs you card for board item ${B}, question print ${p}. ${STEPS_LINE} ${NOTE_RULE} Check the question with bin/ask-print ${B} ${p} before you write them.]`);
+  const asked = (await list()).json;
+  assert.deepEqual(asked.answers, []);
+  assert.deepEqual(asked.steps, [{ id: m.id, item: B, shown: p, at: m.at, choice: 'steps', text: null, state: 'queued', device: 'Inventphone', again: false }]);
+  // The same tap retried is the same message; a new one, on either device, is refused.
+  assert.equal((await send(task(), { choice: 'steps', clientId: 'c_1' })).json.duplicate, true);
+  for (const cookie of [phone.cookie, pad.cookie]) {
+    const again = await send(task(), { choice: 'steps', cookie });
+    assert.deepEqual([again.status, again.json], [409, { error: 'You asked for the steps already.', asked: true, steps: asked.steps[0] }]);
+  }
+  assert.equal(e.store.size, 1);
+  assert.equal((await send(task(), { choice: 'done' })).status, 200);
+  assert.deepEqual((await list()).json.answers.map(a => a.choice), ['done']);
+  // Once it has its answer there is nothing to ask the steps for.
+  b.todos = [task()];
+  const late = await send(task(), { choice: 'steps' });
+  assert.deepEqual([late.status, late.json.answered, late.json.answer.choice], [409, true, 'done']);
+  // Reworded: the old request is not the new question's.
+  const next = task({ ask: { kind: 'do', what: 'Read the meter by the gate.' } });
+  b.todos = [next];
+  assert.deepEqual((await list()).json.steps, []);
+  assert.equal((await send(next, { choice: 'steps' })).status, 200);
+  for (const [todos, item] of [[[task({ lane: 'done' })], task()], [[], task()], [[task({ ask: null })], task()], [[next], task()]]) {
+    b.todos = todos;
+    for (const choice of ['done', 'steps']) assert.deepEqual((await send(item, { choice })).json, { error: QUESTION_CHANGED, changed: true });
+  }
+});
+
+test('two devices ask for the steps at once: one message; asking and answering never hold each other up; a restart finds both', async t => {
+  const { e, send, list, remake } = await make(t);
+  const pad = await e.pair('Inventpad');
+  const both = await Promise.all([send(task(), { choice: 'steps' }), send(task(), { choice: 'steps', cookie: pad.cookie })]);
+  assert.deepEqual(both.map(r => r.status).sort(), [200, 409]);
+  assert.equal(both.find(r => r.status === 409).json.asked, true);
+  assert.equal(e.store.size, 1);
+  remake();
+  assert.deepEqual((await list()).json.steps.map(s => s.item), [B]);
+  assert.equal((await send(task(), { choice: 'steps' })).status, 409);
+  // While one is between its check and its write, the other still goes.
+  const svc = createAnswers({ store: { newest: () => [], size: 0, subscribe: () => {} }, board: async () => ({ todos: [task()] }) });
+  const about = { item: B, shown: questionPrint(task()) };
+  const asking = await svc.take({ ...about, choice: 'steps' });
+  const answering = await svc.take({ ...about, choice: 'done' });
+  assert.deepEqual([asking.ok, answering.ok], [true, true]);
+  assert.equal((await svc.take({ ...about, choice: 'steps' })).body.asked, true);
+  assert.equal((await svc.take({ ...about, choice: 'done' })).body.answered, true);
+  // Words with the request are refused, not dropped: they are his answer, still to be given.
+  const size = e.store.size;
+  const worded = await send(task(), { choice: 'steps', text: 'It reads 48' });
+  assert.deepEqual([worded.status, worded.json.error, e.store.size], [400, 'Send me the steps is sent with no words', size]);
+  // A newer message about the item is not read as the request, nor the request as the answer.
+  await send(task(), { text: 'It reads 4812.' });
+  remake();
+  const got = (await list()).json;
+  assert.deepEqual([got.steps.map(s => s.choice), got.answers.map(a => a.text)], [['steps'], ['It reads 4812.']]);
+  // A stored record that says a request replaced an answer, or was replaced, is damaged.
+  const stored = { ...about, choice: 'steps', replaces: null };
+  const m = a => ({ from: 'jeff', kind: 'chat', text: '', meta: { about: a } });
+  const was = { id: 'm_abcdefgh', at: 1, choice: 'done', words: false };
+  assert.equal(aboutOf(m(stored)).choice, 'steps');
+  assert.equal(aboutOf(m({ ...stored, replaces: was })), null);
+  assert.equal(aboutOf(m({ ...stored, choice: 'done', replaces: { ...was, choice: 'steps' } })), null);
+  assert.equal(aboutOf(m({ ...stored, choice: 'done', replaces: was })).replaces.choice, 'done');
 });
 
 // ---- the question changed ----
@@ -402,16 +503,16 @@ test('two devices: the second sees the first one\'s answer and can\'t add anothe
   const r = await send(decide(), { choice: 'b', text: 'Pine is fine.' });
   const m = e.store.get(r.json.id);
   const mine = { id: m.id, item: A, shown: questionPrint(decide()), at: m.at, choice: 'b', text: 'Pine is fine.', state: 'queued', device: 'Inventphone', again: false };
-  assert.deepEqual((await list(pad.cookie)).json, { answers: [mine], online: true, hidden: {} });
+  assert.deepEqual((await list(pad.cookie)).json, { answers: [mine], steps: [], online: true, hidden: {} });
   const late = await send(decide(), { choice: 'a', cookie: pad.cookie });
   assert.deepEqual([late.status, late.json], [409, { error: ALREADY_ANSWERED, answered: true, answer: mine }]);
   assert.equal(e.store.size, 1);
   // Delivered once the lead's channel took it; queued is said with whether he is there.
   e.channel.connected = false;
-  assert.deepEqual((await list(pad.cookie)).json, { answers: [mine], online: false, hidden: {} });
+  assert.deepEqual((await list(pad.cookie)).json, { answers: [mine], steps: [], online: false, hidden: {} });
   e.channel.connected = true;
   await e.store.ack(m.seq);
-  assert.deepEqual((await list(pad.cookie)).json, { answers: [{ ...mine, state: 'delivered' }], online: true, hidden: {} });
+  assert.deepEqual((await list(pad.cookie)).json, { answers: [{ ...mine, state: 'delivered' }], steps: [], online: true, hidden: {} });
   // The lead asks something new on the same item: no answer shows, and one can be sent.
   const next = decide({ ask: { kind: 'decide', what: 'Pine it is. Stain it too?' } });
   b.todos = [next, task()];
@@ -492,7 +593,7 @@ test('server.mjs: made with the chat over its store and the board, read by paire
   assert.match(src, /chat = createChatRoutes\(\{[^}]*\banswers: cardAnswers\b[^}]*\}\);/);
   const from = src.indexOf('const answersRoutes = createAnswersRoutes({');
   assert.ok(from > src.indexOf('  chatDevicesForFeed = chatDevices;') && src.includes('  chatDevicesForFeed = chatDevices;'), 'after the chat has its devices');
-  assert.match(src.slice(from, src.indexOf('boardPageWriter = deviceReadGuard(', from)), /answers: \(\) => cardAnswers,\n {2}devices: chatDevicesForFeed,\n {2}login: chatSettings\.on \? chatSettings\.login : null\n\}\);/);
+  assert.match(src.slice(from, src.indexOf('boardPageWriter = deviceReadGuard(', from)), /answers: \(\) => cardAnswers,\n {2}putOff,\n {2}devices: chatDevicesForFeed,\n {2}login: chatSettings\.on \? chatSettings\.login : null\n\}\);/);
   const routed = src.indexOf("if (answersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return answersRoutes.handler(req, res);");
   assert.ok(routed > 0 && routed < src.indexOf("if (req.url.startsWith('/api/')) return api(req, res);"), 'before the open routes');
   assert.ok(!/answers|cardAnswers|about/i.test(JSON.stringify(pageConfig({ answers: { x: 1 } }, null))));
@@ -743,7 +844,7 @@ test('the card is told how many characters of a question show as nothing', async
   const emoji = { id: '0a1b2c3d-1111-4222-8333-000000000007', lane: 'idea', title: 'A family 👨‍👩‍👧 and a heart ❤️', text: `detail${zw}${zw} under a title is not shown`, ask: { kind: 'do', what: 'Say hello.' } };
   assert.deepEqual([hiddenInQuestion(sly), hiddenInQuestion(untitled), hiddenInQuestion(emoji), hiddenInQuestion(plain()), hiddenInQuestion(null)], [4, 1, 0, 0, 0]);
   const { b, send, list } = await make(t, { board: [sly, untitled, emoji] });
-  assert.deepEqual((await list()).json, { answers: [], online: true, hidden: { [A]: 4, [B]: 1 } });
+  assert.deepEqual((await list()).json, { answers: [], steps: [], online: true, hidden: { [A]: 4, [B]: 1 } });
   // Said whether or not it is answered; gone with the characters, or with the ask.
   assert.equal((await send(sly, { choice: 'yes' })).status, 200);
   assert.deepEqual((await list()).json.hidden, { [A]: 4, [B]: 1 });

@@ -437,7 +437,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         if (!Array.isArray(ids) || ids.length > MAX_ATTACHMENTS || !ids.every(isAttachmentId)) throw new HttpError(400, `attachmentIds must be a list of at most ${MAX_ATTACHMENTS} ids`);
         // An answer on a Needs you card (board 06cc2ce3; lib/answers.mjs): `about` names the
         // board item and carries the hash of the question the card showed, and for a tapped
-        // button its token (yes, no, a choice's letter), which may go with no words. It is a
+        // button its token (yes, no, a choice's letter, done, steps), which may go with no words. It is a
         // chat message like any other, so everything below applies to it, the late rule
         // too; it is text only, and it never comes near a verdict.
         const about = body.about === undefined || body.about === null ? null : body.about;
@@ -450,6 +450,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         const again = isObject(finding) && finding.again === true;
         const tapped = (isObject(about) && typeof about.choice === 'string') || (isObject(finding) && finding.go === true) || again;
         if (again && body.text.trim() !== '') throw new HttpError(400, 'Look again is sent with no words');
+        // So is Send me the steps: the words in the box are his answer, still to be given.
+        if (isObject(about) && about.choice === 'steps' && body.text.trim() !== '') throw new HttpError(400, 'Send me the steps is sent with no words');
         if (body.text.trim() === '' && ids.length === 0 && !tapped) throw new HttpError(400, 'a message needs text or a file');
         if (about !== null) {
           if (!answers) throw new HttpError(400, 'answers on a card are off on this server');
@@ -495,7 +497,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         if (about !== null) {
           answer = await answers.take(about);
           if (!answer.ok) {
-            log(`chat: an answer on a card from ${device.name} was not stored (${answer.status}${answer.body.changed === true ? ', the question changed' : answer.body.answered === true ? ', it has an answer already' : ''})`);
+            log(`chat: an answer on a card from ${device.name} was not stored (${answer.status}${answer.body.changed === true ? ', the question changed' : answer.body.answered === true ? ', it has an answer already' : answer.body.asked === true ? ', the steps were asked for already' : ''})`);
             return json(res, answer.status, answer.body);
           }
         }

@@ -56,7 +56,7 @@ test('the alert is raised from the second failed run, with old numbers or none, 
   assert.equal(staleAlert(env('ok', 2)), null);
   for (const none of [null, undefined, {}]) assert.equal(staleAlert(none), null);
   assert.equal(NOT_READ_KEY, 'usage:not-read');
-  assert.equal(NOT_READ_TEXT, "Claude usage readings have stopped, so the usage numbers can't be trusted until they return. If the usage panel says a claude is still running, one more is tried after 30 minutes; if that hangs too, restart the JarvisOS server. Never end a hung claude: that can sign every claude out");
+  assert.equal(NOT_READ_TEXT, "Claude usage readings have stopped, so the usage numbers can't be trusted until they return. If the usage panel says a claude is still running, one more is tried after 30 minutes; if that hangs too, restart the JarvisOS server once. If the readings still don't return, the cause needs a look, not another restart. Never end a hung claude: that can sign every claude out");
   assert.deepEqual([BESIDE_MS, RUNS_MAX], [30 * MIN, 2], 'what the line says of a hung poll is what the reader does');
   assert.equal(GATE_WORDS[NOT_READ_KEY], NOT_READ_TEXT);
   // The idle gate reads the panel as before, and its alerts are not this one.

@@ -1,0 +1,24 @@
+/* Not now and the folded "Put off" line (PutOff.jsx; board f4d73848), and the links in a
+   question's words (Linked.jsx). Only the page's tokens and the card's (--w-*), which the dark
+   page points at its own colours. 16px in the date box, so a phone does not zoom. */
+.o-later { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.o-later-open { flex-direction: column; align-items: stretch; padding-top: 12px; border-top: 1px solid var(--w-btn); }
+.o-later-days { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; }
+.o-later-day { gap: 6px; font-weight: 500; }
+.o-later-day b { font-weight: 700; }
+.o-later-date { box-sizing: border-box; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--w-btn); border-radius: 12px; background: transparent; color: var(--w-ink); font: inherit; font-size: 16px; }
+.o-wcard-hot .o-later-date { color-scheme: dark; }
+.o-away { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.o-away-line { background: var(--card); gap: 8px; }
+.o-away-line svg { transition: transform 0.15s; }
+.o-away-line[aria-expanded="true"] svg { transform: rotate(180deg); }
+.o-away-list { box-sizing: border-box; width: 100%; margin: 0; padding: 0; list-style: none; }
+.o-away-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.o-away-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; color: var(--ink); }
+.o-away-what b { overflow-wrap: anywhere; font-weight: 600; }
+.o-away-what span { font-size: 13px; color: var(--sub); }
+.o-away-list .o-btn { flex: none; }
+.o-link, .o-link-site { unicode-bidi: isolate; }
+.o-link { color: inherit; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.o-link-site { display: inline-block; max-width: 100%; font-size: 0.88em; font-weight: 700; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .o-away-line svg { transition: none; } }

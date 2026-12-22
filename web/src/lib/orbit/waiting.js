@@ -13,6 +13,7 @@ import { RECOVER_WHAT } from './recover.js';
 import { postsView } from './review-queue.js';
 import { answerFor } from './answers.js';
 import { placeOf, placeLine, placeChips, pickedPlace, placeFilter } from './places.js';
+import { linksFit } from './links.js';
 
 export const WAIT_SHOWN = 9;
 export const DUE_SOON_DAYS = 7;
@@ -293,12 +294,16 @@ function itemCard(t, order, roster, soon) {
     fallback: tag ?? '',
     meta: `${pri ?? 'No priority'} · ${tag ?? 'No area'}`,
     itemId: String(t.id),
+    // Whether the web links in its words can be tapped (links.js).
+    links: linksFit(t),
     // What the card can take as an answer (answers.js; board 06cc2ce3), or null.
     answer: answerFor(t),
     // Where he has to be for it (places.js; board 44267fad), and whether it may never be
     // out of sight: a P0, or one due today or overdue.
     place: placeOf(t.ask),
     placeLine: placeLine(placeOf(t.ask)),
+    // What decides whether, and until when, it can be put off (put-off.js, dayChoices).
+    later: { priority: pri, due: t.due ?? null, ask: { time: t.ask.time ?? null } },
     p0: pri === 'P0',
     urgent: pri === 'P0' || (soon !== null && soon.diff <= 0),
     sort: { diff: soon?.diff ?? 0, time: HHMM.test(t.ask.time ?? '') ? t.ask.time : '99:99', rank: rank(pri), lane: t.lane === 'doing' ? 0 : 1, order }

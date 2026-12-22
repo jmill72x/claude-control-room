@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getAnswers, sendAnswer } from './answersApi.js';
+import { getAnswers, sendAnswer, sendPutOff } from './answersApi.js';
 import { useVisible } from './useUnseen.js';
 import { createAnswerDesk, questionsOf, NO_ANSWERS, ANSWERS_POLL_MS } from '../lib/orbit/answers.js';
 
@@ -16,7 +16,7 @@ export function useAnswers({ active, items, onChanged }) {
   const changedRef = useRef(onChanged);
   changedRef.current = onChanged;
   const deskRef = useRef(null);
-  deskRef.current ??= createAnswerDesk({ api: { list: getAnswers, send: sendAnswer }, onState: setState, onChanged: () => changedRef.current?.() });
+  deskRef.current ??= createAnswerDesk({ api: { list: getAnswers, send: sendAnswer, putOff: sendPutOff }, onState: setState, onChanged: () => changedRef.current?.() });
   const desk = deskRef.current;
 
   const questions = useMemo(() => questionsOf(items), [items]);
@@ -31,5 +31,5 @@ export function useAnswers({ active, items, onChanged }) {
     return () => { clearInterval(timer); window.removeEventListener('focus', look); window.removeEventListener('online', look); };
   }, [desk, active, visible]);
 
-  return useMemo(() => ({ state, setDraft: desk.setDraft, send: desk.send, discard: desk.discard, hold: desk.hold, again: desk.again, keepAnswer: desk.keepAnswer }), [desk, state]);
+  return useMemo(() => ({ state, setDraft: desk.setDraft, send: desk.send, discard: desk.discard, hold: desk.hold, again: desk.again, keepAnswer: desk.keepAnswer, notNow: desk.notNow, bringBack: desk.bringBack }), [desk, state]);
 }

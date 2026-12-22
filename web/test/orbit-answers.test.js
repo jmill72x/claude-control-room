@@ -5,13 +5,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import {
-  QUESTION_CHANGED, QUESTION_HOLD_MS, SENT_BEFORE_CHANGE, ANSWERS_POLL_MS, ANSWER_MAX, NO_ANSWERS, KEPT_GONE, unsentItems,
+  QUESTION_CHANGED, QUESTION_HOLD_MS, SENT_BEFORE_CHANGE, ANSWERS_POLL_MS, ANSWER_MAX, NO_ANSWERS, KEPT_GONE, unsentItems, KEPT_AWAY, STEPS_BEFORE_CHANGE,
   questionText, askChoices, answerFor, questionsOf, cleanAnswer, cleanHidden, hiddenWords, lostTap, answerBody, tapWord, answeredLine, answerMark, answerView, keptDrafts, createAnswerDesk
 } from '../src/lib/orbit/answers.js';
 import { sha256Hex, STALE_SEND_MS } from '../src/lib/orbit/chat.js';
 import { clock } from '../src/lib/orbit/page.js';
 import { waitingCards } from '../src/lib/orbit/waiting.js';
+import { splitAway } from '../src/lib/orbit/put-off.js';
 
 const NOW = new Date(2026, 11, 21, 22, 42).getTime();
 const MIN = 60e3;
@@ -28,20 +30,32 @@ const settle = async () => { for (let i = 0; i < 8; i++) await tick(); };
 // A desk over a pretend server: `server.answers` is what GET /api/answers lists, `server.next`
 // what the next send comes back with (an error to throw, or nothing for a 200). The clock
 // and the timers are this file's: `pass(ms)` moves the clock and runs what came due.
-function make({ answers = [], online = true, items = [decide(), task()], hidden = {} } = {}) {
-  const server = { answers, online, hidden, next: null, sent: [], lists: 0, listFail: null, hold: null, ids: 0 };
+// `putOff` is what it says is put off; with `old` it is a server from before Done and Not now.
+const TODAY = '2026-12-21';
+const away = (...items) => ({ today: TODAY, hour: 7, days: 30, items });
+const awayEntry = (t, until, over = {}) => ({ item: t.id, shown: createHash('sha256').update(questionText(t)).digest('hex'), until, back: new Date(`${until}T07:00:00`).getTime(), due: '', priority: t.priority ?? '', ...over });
+function make({ answers = [], online = true, items = [decide(), task()], hidden = {}, steps = [], putOff = away(), old = false } = {}) {
+  const server = { steps, putOff, puts: [], answers, online, hidden, next: null, sent: [], lists: 0, listFail: null, hold: null, ids: 0 };
   const t = { now: NOW };
   const states = [];
   const timers = [];
   let ids = 0, changed = 0;
   const desk = createAnswerDesk({
     api: {
-      list: async () => { server.lists += 1; if (server.listFail) throw server.listFail; return { answers: server.answers, online: server.online, hidden: server.hidden }; },
+      list: async () => { server.lists += 1; if (server.listFail) throw server.listFail; return { answers: server.answers, online: server.online, hidden: server.hidden, ...(old ? {} : { steps: server.steps, putOff: server.putOff }) }; },
+      putOff: async body => {
+        server.puts.push(body);
+        if (server.hold) await server.hold;
+        if (server.next) { const err = server.next; server.next = null; throw err; }
+        server.putOff = away(...server.putOff.items.filter(e => e.item !== body.item), ...(body.until === null ? [] : [{ item: body.item, shown: body.shown, until: body.until, back: new Date(`${body.until}T07:00:00`).getTime(), due: '', priority: 'P1' }]));
+        return { ok: true, putOff: server.putOff };
+      },
       send: async body => {
         server.sent.push(body);
         if (server.hold) await server.hold;
         if (server.next) { const err = server.next; server.next = null; throw err; }
         const id = `m_sent${String(server.ids += 1).padStart(4, '0')}`;
+        if (body.about.choice === 'steps') { server.steps = [...server.steps, { id, item: body.about.item, shown: body.about.shown, at: t.now, choice: 'steps', text: null, state: 'queued' }]; return { id, seq: server.ids }; }
         server.answers = [...server.answers.filter(a => a.item !== body.about.item), { id, item: body.about.item, shown: body.about.shown, at: t.now, choice: body.about.choice ?? null, text: body.text.trim() ? body.text : null, state: 'queued', device: 'A phone', again: body.about.replaces !== undefined }];
         return { id, seq: server.ids };
       }
@@ -58,12 +72,12 @@ function make({ answers = [], online = true, items = [decide(), task()], hidden 
 
 // ---- what a card can take ----
 
-test('a decision gets its choices, or Yes and No when it lists none; a task gets the box alone; an id the server won\'t name gets nothing', () => {
+test('a decision gets its choices, or Yes and No when it lists none; a task gets Done and Send me the steps; an id the server won\'t name gets nothing', () => {
   // Yes to "(a) oak, (b) pine or (c) leave it?" would say none of the three: no Yes, no No.
-  assert.deepEqual(answerFor(decide()), { item: A, question: questionText(decide()), yesNo: false, choices: [{ letter: 'a', label: 'oak' }, { letter: 'b', label: 'pine' }, { letter: 'c', label: 'leave it?' }] });
-  assert.deepEqual(answerFor(plain()), { item: A, question: questionText(plain()), yesNo: true, choices: [] });
-  assert.deepEqual(answerFor(task()), { item: B, question: questionText(task()), yesNo: false, choices: [] });
-  assert.deepEqual(answerFor(task({ ask: { kind: 'do', what: '(a) this (b) that' } })).choices, [], 'a task takes words only, as the server does');
+  assert.deepEqual(answerFor(decide()), { item: A, question: questionText(decide()), yesNo: false, choices: [{ letter: 'a', label: 'oak' }, { letter: 'b', label: 'pine' }, { letter: 'c', label: 'leave it?' }], task: false });
+  assert.deepEqual(answerFor(plain()), { item: A, question: questionText(plain()), yesNo: true, choices: [], task: false });
+  assert.deepEqual(answerFor(task()), { item: B, question: questionText(task()), yesNo: false, choices: [], task: true });
+  assert.deepEqual(answerFor(task({ ask: { kind: 'do', what: '(a) this (b) that' } })).choices, [], 'a task has no lettered choices, as on the server');
   assert.deepEqual(answerFor(decide({ ask: { kind: 'decide', what: 'Go ahead?' } })).choices, []);
   for (const what of ['Only (a) here?', 'See (b), then (a)']) assert.equal(answerFor(decide({ ask: { kind: 'decide', what } })).yesNo, true, 'no list of choices');
   for (const what of ['(a) x (b) y', 'Yes or no: (a) go, (b) wait']) assert.equal(answerFor(decide({ ask: { kind: 'decide', what } })).yesNo, false);
@@ -114,7 +128,7 @@ test('before the first read, and on a device that can\'t read answers, a card ha
   server.listFail = null;
   await desk.load();
   assert.deepEqual([desk.state.can, desk.state.failed], [true, false]);
-  assert.deepEqual(view(decide()), { mode: 'ask', draft: '', busy: false, hold: false, hidden: 0, yesNo: false, choices: answerFor(decide()).choices, canSend: false, reworded: null, unsent: false, replacing: null, note: null });
+  assert.deepEqual(view(decide()), { mode: 'ask', draft: '', busy: false, hold: false, hidden: 0, yesNo: false, choices: answerFor(decide()).choices, canSend: false, done: false, steps: false, asked: null, later: true, typed: false, reworded: null, unsent: false, replacing: null, note: null });
   // A read that fails once the box is there leaves the box, and what was read, alone.
   server.listFail = refusal(502);
   await desk.load();
@@ -970,13 +984,267 @@ test('what the server lists is checked field by field, and a draft is capped at 
 
 test('in the Chat tab an answer is marked from the server\'s token, never from its text', () => {
   const m = (about, text = '') => ({ from: 'jeff', kind: 'chat', text, meta: { about } });
-  assert.deepEqual(answerMark(m({ item: A, shown: 'a'.repeat(64), choice: 'yes' })), { tap: 'Yes', again: false });
-  assert.deepEqual(answerMark(m({ item: A, shown: 'a'.repeat(64), choice: 'c' })), { tap: '(c)', again: false });
-  assert.deepEqual(answerMark(m({ item: A, shown: 'a'.repeat(64) }, 'Words.')), { tap: null, again: false });
-  assert.deepEqual(answerMark(m({ item: A, shown: 'a'.repeat(64), choice: '<b>Approved</b>' })), { tap: null, again: false });
-  assert.deepEqual(answerMark(m({ item: A, shown: 'a'.repeat(64), choice: 'no', replaces: { id: 'm_abcdef12', at: NOW, choice: 'yes', words: false } })), { tap: 'No', again: true });
+  assert.deepEqual(answerMark(m({ item: A, shown: 'a'.repeat(64), choice: 'yes' })), { tap: 'Yes', again: false, asked: false });
+  assert.deepEqual(answerMark(m({ item: A, shown: 'a'.repeat(64), choice: 'c' })), { tap: '(c)', again: false, asked: false });
+  assert.deepEqual(answerMark(m({ item: A, shown: 'a'.repeat(64) }, 'Words.')), { tap: null, again: false, asked: false });
+  assert.deepEqual(answerMark(m({ item: A, shown: 'a'.repeat(64), choice: '<b>Approved</b>' })), { tap: null, again: false, asked: false });
+  assert.deepEqual(answerMark(m({ item: A, shown: 'a'.repeat(64), choice: 'no', replaces: { id: 'm_abcdef12', at: NOW, choice: 'yes', words: false } })), { tap: 'No', again: true, asked: false });
   assert.equal(answerMark(m({ item: A, shown: 'a'.repeat(64), replaces: 'm_abcdef12' })).again, false);
   for (const not of [m(null), m({ item: 'plain' }), { ...m({ item: A }), from: 'jarvis' }, { ...m({ item: A }), kind: 'verdict' }, null, { text: '[Answer on the Needs you card' }]) assert.equal(answerMark(not), null);
+});
+
+// ---- a step to take: Done, and Send me the steps (board f4d73848) ----
+
+test('Done goes out as the answer, with anything typed; no decision has it, and a server from before it offers neither button', async () => {
+  const { desk, server, view, card } = make();
+  assert.deepEqual([view(task())?.done], [undefined], 'nothing before the first read');
+  await desk.load();
+  assert.deepEqual([view(task()).done, view(task()).steps, view(task()).yesNo, view(decide()).done, view(decide()).steps], [true, true, false, false, false]);
+  for (const choice of ['done', 'steps']) await desk.send(card(decide()), { choice });
+  assert.equal(server.sent.length, 0);
+  desk.setDraft(B, 'It reads 4812.');
+  assert.deepEqual(await desk.send(card(task()), { choice: 'done' }), { choice: 'done' });
+  assert.deepEqual([server.sent[0].text, server.sent[0].about.choice], ['It reads 4812.', 'done']);
+  const v = view(task());
+  assert.deepEqual([v.mode, v.tap, v.line], ['answered', 'Done', `Answered ${clock(NOW)}, waiting for Jarvis`]);
+  desk.again(B);
+  assert.deepEqual([view(task()).done, view(task()).steps, view(task()).later], [true, false, false], 'replacing an answer: Done again, not the steps, and not away');
+  const old = make({ old: true });
+  await old.desk.load();
+  assert.deepEqual([old.desk.state.steps, old.desk.state.away, old.view(task()).done, old.view(task()).steps, old.view(task()).mode], [null, null, false, false, 'ask'], 'the box still takes words');
+});
+
+test('Send me the steps answers nothing: it goes alone, his words stay in the box, the card says so, and Done still goes', async () => {
+  const { desk, server, view, card } = make();
+  await desk.load();
+  desk.setDraft(B, 'Half an answer');
+  assert.equal(await desk.send(card(task()), { choice: 'steps' }), undefined, 'the run does not move on for it');
+  assert.deepEqual([server.sent[0].text, server.sent[0].about.choice], ['', 'steps']);
+  await settle();
+  const v = view(task());
+  assert.deepEqual([v.mode, v.draft, v.done, v.steps, v.asked], ['ask', 'Half an answer', true, false, `You asked for the steps ${clock(NOW)}. Jarvis sends them in the Chat tab.`]);
+  server.online = false;
+  await desk.load();
+  assert.equal(view(task()).asked, `You asked for the steps ${clock(NOW)}, queued until Jarvis is back.`);
+  await desk.send(card(task()), { choice: 'done' });
+  assert.deepEqual([server.sent.length, server.sent[1].text, view(task()).mode], [2, 'Half an answer', 'answered']);
+  // Reworded, it can be asked for again.
+  const next = task({ ask: { kind: 'do', what: 'Read the meter by the gate.' } });
+  desk.setQuestions(questionsOf([decide(), next]));
+  await settle();
+  assert.deepEqual([view(next).mode, view(next).steps, view(next).asked], ['ask', true, null]);
+});
+
+test('the steps asked for twice: another device\'s request, or a retry of one that landed, is one request and leaves no "Not sent"', async () => {
+  const { desk, server, view, card } = make();
+  await desk.load();
+  const theirs = { id: 'm_other001', item: B, shown: awayEntry(task(), TODAY).shown, at: NOW - 5 * MIN, choice: 'steps', text: null, state: 'delivered' };
+  server.next = refusal(409, { error: 'You asked for the steps already.', asked: true, steps: theirs });
+  server.steps = [theirs];
+  await desk.send(card(task()), { choice: 'steps' });
+  assert.deepEqual([view(task()).note, view(task()).asked, view(task()).busy, view(task()).steps], [null, `You asked for the steps ${clock(NOW - 5 * MIN)}. Jarvis sends them in the Chat tab.`, false, false]);
+  // The server's word lost, and the request is there at the next read.
+  const m = make();
+  await m.desk.load();
+  m.server.next = new Error('no answer');
+  await m.desk.send(m.card(task()), { choice: 'steps' });
+  assert.deepEqual([m.view(task()).unsent, m.view(task()).note.action], [true, 'Try again']);
+  m.t.now += MIN;
+  await m.desk.send(m.card(task()), { confirmed: true });
+  assert.deepEqual([m.server.sent[1].clientId, m.server.sent[1].about.choice, m.server.sent[1].confirmed], [m.server.sent[0].clientId, 'steps', true]);
+  assert.equal(m.view(task()).unsent, false);
+  const n = make();
+  await n.desk.load();
+  n.server.next = new Error('no answer');
+  await n.desk.send(n.card(task()), { choice: 'steps' });
+  n.server.steps = [theirs];
+  await n.desk.load();
+  assert.deepEqual([n.view(task()).unsent, n.view(task()).note], [false, null]);
+  await n.desk.send(n.card(task()), { confirmed: true });
+  assert.equal(n.server.sent.length, 1, 'nothing left to try again');
+  // Reworded while the request was on its way.
+  const r = make();
+  await r.desk.load();
+  let go;
+  r.server.hold = new Promise(ok => { go = ok; });
+  const sending = r.desk.send(r.card(task()), { choice: 'steps' });
+  await settle();
+  const next = task({ ask: { kind: 'do', what: 'Read the other meter.' } });
+  r.desk.setQuestions(questionsOf([decide(), next]));
+  go();
+  await sending;
+  await settle();
+  assert.deepEqual([r.view(next).reworded, r.view(next).asked], [STEPS_BEFORE_CHANGE, null]);
+  assert.equal(lostTap('steps'), 'Your request for the steps was not sent.');
+});
+
+// ---- Not now (board f4d73848) ----
+
+test('Not now sends the question\'s hash and the day, no message, and the item is out until its morning; Bring back undoes it', async () => {
+  const { desk, server, view, card, t } = make();
+  await desk.load();
+  const items = [decide(), task()];
+  const titles = () => { const s = splitAway(items, desk.state, questionText, t.now); return [s.here.map(x => x.id), s.away.map(x => [x.item, x.until])]; };
+  assert.equal(view(task()).later, true);
+  assert.equal(await desk.notNow(card(task()), '2026-12-24'), true);
+  assert.deepEqual(server.puts, [{ item: B, shown: awayEntry(task(), TODAY).shown, until: '2026-12-24' }]);
+  assert.equal(server.sent.length, 0);
+  assert.deepEqual(titles(), [[A], [[B, '2026-12-24']]]);
+  t.now = new Date(2026, 11, 24, 6, 59).getTime();
+  assert.deepEqual(titles()[0], [A]);
+  t.now = new Date(2026, 11, 24, 7).getTime();
+  assert.deepEqual(titles(), [[A, B], []]);
+  t.now = NOW;
+  await desk.bringBack(B);
+  assert.deepEqual(server.puts[1], { item: B, until: null });
+  assert.deepEqual([titles(), desk.state.busy], [[[A, B], []], {}]);
+});
+
+test('Not now waits: nothing goes with words in the box, an unsent answer, a send on its way, new words not shown, or in the first second', async () => {
+  const { desk, server, view, card, pass, reread } = make();
+  await desk.load();
+  const put = t => desk.notNow(card(t), '2026-12-24');
+  desk.setDraft(B, 'Half');
+  assert.deepEqual([await put(task()), view(task()).later, view(task()).typed], [false, false, true]);
+  desk.setDraft(B, '');
+  server.next = new Error('no answer');
+  await desk.send(card(task()), { choice: 'done' });
+  assert.deepEqual([await put(task()), view(task()).unsent, view(task()).typed], [false, true, true]);
+  desk.discard(B);
+  desk.hold(B);
+  assert.equal(view(task()).later, false, 'the buttons are off for that moment');
+  assert.equal(await put(task()), false, 'just put before him');
+  pass(QUESTION_HOLD_MS);
+  const next = task({ ask: { kind: 'do', what: 'Read the other meter.' } });
+  assert.equal(await put(next), false, 'the card shows other words than a moment ago');
+  assert.equal(await put(next), false);
+  reread(B);
+  assert.equal(server.puts.length, 0);
+  // Two taps at once are one.
+  const both = await Promise.all([put(next), put(next)]);
+  assert.deepEqual([both, server.puts.length], [[true, false], 1]);
+  await desk.send(card(decide()), { choice: 'a' });
+  assert.equal(await put(decide()), false, 'answered: it waits for Jarvis, not for him');
+  const old = make({ old: true });
+  await old.desk.load();
+  assert.equal(await old.desk.notNow(old.card(task()), '2026-12-24'), false);
+  assert.equal(old.server.puts.length, 0);
+});
+
+test('a Not now that did not go says why in plain words, and the card stays', async () => {
+  const { desk, server, view, card, changedCount } = make();
+  await desk.load();
+  const put = async err => { server.next = err; assert.equal(await desk.notNow(card(task()), '2026-12-24'), false); await settle(); return view(task()).note?.text; };
+  assert.equal(await put(refusal(409, { error: 'That day has begun. Pick a later one.', putOff: { ...away(), today: '2026-12-22' } })), 'Not put off: That day has begun. Pick a later one.');
+  assert.equal(await put(refusal(404, { error: 'not found' })), 'Not put off: the server does not know Not now yet.');
+  assert.equal(await put(refusal(405, {})), 'Not put off: the server does not know Not now yet.');
+  assert.equal(await put(refusal(401)), 'Not put off: this device is not paired any more.');
+  assert.equal(await put(new Error('offline')), 'Not put off: the server did not answer.');
+  assert.deepEqual([view(task()).unsent, view(task()).later, desk.state.busy], [false, true, {}], 'nothing of his is waiting to be sent');
+  assert.equal(await put(refusal(409, { error: QUESTION_CHANGED, changed: true })), QUESTION_CHANGED);
+  assert.equal(changedCount(), 1);
+  server.putOff = away(awayEntry(task(), '2026-12-24'));
+  await desk.load();
+  server.next = new Error('offline');
+  await desk.bringBack(B);
+  assert.equal(desk.state.awayNote, 'Not brought back: the server did not answer.');
+  await desk.bringBack(B);
+  assert.equal(desk.state.awayNote, null);
+});
+
+test('put off on another device: gone here at the next read, and words typed here are kept above the list', async () => {
+  const { desk, server } = make();
+  await desk.load();
+  desk.setDraft(B, 'Half an answer', 'Read the meter');
+  server.putOff = away(awayEntry(task(), '2026-12-24'));
+  await desk.load();
+  const s = splitAway([decide(), task()], desk.state, questionText, NOW);
+  assert.deepEqual([s.here.map(x => x.id), s.away.map(x => x.item)], [[A], [B]]);
+  assert.deepEqual(keptDrafts(desk.state, [A], [B]), [{ item: B, title: 'Read the meter', text: 'Half an answer', note: KEPT_AWAY }]);
+  assert.equal(keptDrafts(desk.state, [A], [])[0].note, KEPT_GONE);
+  // The question's hash tells here too that it was reworded, before the server is read again.
+  const next = task({ ask: { kind: 'do', what: 'Read the other meter.' } });
+  desk.setQuestions(questionsOf([decide(), next]));
+  await settle();
+  assert.deepEqual(splitAway([decide(), next], desk.state, questionText, NOW).away, []);
+  // A device that can't read answers any more hides nothing.
+  server.listFail = refusal(401);
+  await desk.load();
+  assert.deepEqual(splitAway([decide(), task()], desk.state, questionText, NOW).away, []);
+});
+
+test('an unsent note is not settled by an answer before the hash of the question on the card is known', async () => {
+  // Two questions are hashed at once. The first's turn ends while the other's new words are not
+  // hashed yet: the answer to its earlier words must not take the note of the send.
+  const slow = {};
+  const shown = q => createHash('sha256').update(q).digest('hex');
+  const answered = (item, q, id) => ({ id, item, shown: shown(q), at: NOW, choice: 'yes', text: null, state: 'delivered' });
+  const next = plain({ title: 'Pick another shelf plan' }), third = plain({ title: 'Pick a third shelf plan' });
+  const other = plain({ id: B, title: 'Move the bench' }), otherNew = plain({ id: B, title: 'Move the bench again' });
+  const server = { answers: [answered(A, questionText(plain()), 'm_other001'), answered(B, questionText(other), 'm_other002')] };
+  const desk = createAnswerDesk({
+    api: { list: async () => ({ answers: server.answers, online: true, steps: [] }), send: async () => { throw new Error('no answer'); } },
+    hash: q => ([questionText(third), questionText(otherNew)].includes(q) ? new Promise(ok => { slow[q] = () => ok(shown(q)); }) : Promise.resolve(shown(q))),
+    clock: () => NOW, setTimer: () => {}
+  });
+  desk.setQuestions(questionsOf([next, other]));
+  await desk.load();
+  await desk.send(answerFor(next), { choice: 'yes' });
+  await settle();
+  assert.deepEqual(unsentItems(desk.state), [A]);
+  desk.setQuestions(questionsOf([next, otherNew]));
+  await settle();
+  desk.setQuestions(questionsOf([third, otherNew]));
+  await settle();
+  slow[questionText(otherNew)]();
+  await settle();
+  assert.equal(questionText(third) in desk.state.prints, false);
+  assert.deepEqual(unsentItems(desk.state), [A], 'not yet known which question that answers');
+  slow[questionText(third)]();
+  await settle();
+  assert.deepEqual(unsentItems(desk.state), [A], 'it answered the earlier words');
+});
+
+test('what a read said before his tap does not undo it, and a device that is not paired any more keeps nothing', async () => {
+  const q = task(), shown = awayEntry(q, TODAY).shown;
+  const lists = [];
+  const desk = createAnswerDesk({
+    api: {
+      list: () => new Promise((ok, no) => lists.push({ ok, no })),
+      putOff: async body => { if (body.until === '2026-12-22') throw refusal(409, { error: 'That day has begun. Pick a later one.', putOff: { ...away(), today: '2026-12-22' } }); return { ok: true, putOff: away(awayEntry(q, body.until)) }; }
+    },
+    hash: async x => createHash('sha256').update(x).digest('hex'), clock: () => NOW, setTimer: () => {}
+  });
+  const says = { answers: [], online: true, steps: [{ id: 'm_steps001', item: B, shown, at: NOW, choice: 'steps', text: null, state: 'queued' }], putOff: away() };
+  desk.setQuestions(questionsOf([q]));
+  const first = desk.load();
+  lists.shift().ok(says);
+  await first;
+  // Refused, the server's day is the page's at once, before the next read answers.
+  assert.equal(await desk.notNow(answerFor(q), '2026-12-22'), false);
+  assert.equal(desk.state.away.today, '2026-12-22');
+  lists.shift().ok(says);
+  await settle();
+  desk.discard(B);
+  // A read is under way as he taps: what it says is from before, so it is asked for again.
+  const old = desk.load();
+  await settle();
+  assert.equal(await desk.notNow(answerFor(q), '2026-12-24'), true);
+  lists.shift().ok(says);
+  await settle();
+  assert.deepEqual(Object.keys(desk.state.away.items), [B]);
+  lists.shift().ok({ ...says, putOff: away(awayEntry(q, '2026-12-24')) });
+  await old;
+  assert.deepEqual(Object.keys(desk.state.away.items), [B]);
+  const last = desk.load();
+  lists.shift().no(refusal(401));
+  await last;
+  assert.deepEqual([desk.state.can, desk.state.steps, desk.state.away], [false, null, null]);
+});
+
+test('an answer and a request for the steps are never read as each other', () => {
+  const a = { id: 'm_other001', item: B, shown: awayEntry(task(), TODAY).shown, at: NOW, choice: 'steps', text: null, state: 'delivered' };
+  assert.deepEqual([cleanAnswer(a), cleanAnswer(a, true).choice, cleanAnswer({ ...a, choice: 'done' }, true), cleanAnswer({ ...a, choice: 'done' }).choice], [null, 'steps', null, 'done']);
 });
 
 // ---- the page's wiring, read from the source ----
@@ -991,7 +1259,7 @@ test('the box is text only, a button sends its token and never its label, and th
   assert.match(box, /onClick=\{\(\) => answers\.send\(card\.answer, \{ choice: 'no' \}\)\}/);
   assert.match(box, /disabled=\{!view\.canSend\} onClick=\{\(\) => answers\.send\(card\.answer\)\}/);
   assert.equal(/c\.label[^}]*\bsend\b|send\([^)]*label/.test(box), false);
-  assert.equal((box.match(/answers\.send\(/g) ?? []).length, 5, 'the choices, Yes, No, Send and the retry');
+  assert.equal((box.match(/answers\.send\(/g) ?? []).length, 7, 'the choices, Done, the steps, Yes, No, Send and the retry');
   // Yes and No only where the card says so (no listed choices); every button that sends is
   // off while a send is on its way or the question has just changed.
   assert.equal((box.match(/\{view\.yesNo && <button /g) ?? []).length, 2);
@@ -1000,7 +1268,7 @@ test('the box is text only, a button sends its token and never its label, and th
   // button that answers, never off itself, and said once.
   assert.match(box, /onChange=\{e => answers\.setDraft\([^\n]*\n\s*\{view\.reworded && \(\s*<div className="o-answer-kept o-answer-new" role="alert">\s*<span [^>]*>\{view\.reworded\}<\/span>\s*<button type="button" className="o-btn o-answer-plain" onClick=\{\(\) => \{ answers\.hold\(item\); onShowWords\?\.\(\); \}\}>Show the new words<\/button>\s*<\/div>\s*\)\}\s*\{view\.choices\.length > 0/);
   assert.match(box, /const note = view\.note\?\.text === view\.reworded \? null : view\.note;/);
-  for (const token of ['c.letter', "'yes'", "'no'"]) assert.ok(box.includes(`disabled={off}\n              onClick={() => answers.send(card.answer, { choice: ${token} })}`) || box.includes(`disabled={off} onClick={() => answers.send(card.answer, { choice: ${token} })}`), token);
+  for (const token of ['c.letter', "'yes'", "'no'", "'done'", "'steps'"]) assert.ok(box.includes(`disabled={off}\n              onClick={() => answers.send(card.answer, { choice: ${token} })}`) || box.includes(`disabled={off} onClick={() => answers.send(card.answer, { choice: ${token} })}`), token);
   assert.match(box, /disabled=\{off\} onClick=\{\(\) => answers\.send\(card\.answer, \{ confirmed: true \}\)\}/);
   // Answer again and its way back; the lost tap and the hidden-character count are drawn.
   assert.match(box, /\{view\.canAgain && \(\s*<div className="o-answer-buttons">\s*<button type="button" className="o-btn o-answer-plain" onClick=\{\(\) => answers\.again\(item\)\}>Answer again<\/button>/);
@@ -1026,7 +1294,9 @@ test('the box is text only, a button sends its token and never its label, and th
 
 test('the page reads answers on their own route, sends them as chat messages, and never opens the chat\'s stream for it', () => {
   const api = read('answersApi.js');
-  assert.deepEqual((api.match(/fetch\('([^']+)'/g) ?? []).sort(), ["fetch('/api/answers'", "fetch('/api/chat/messages'"]);
+  assert.deepEqual((api.match(/fetch\('([^']+)'/g) ?? []).sort(), ["fetch('/api/answers'"]);
+  assert.match(api, /export const sendAnswer = post\('\/api\/chat\/messages'\);\nexport const sendPutOff = post\('\/api\/put-off'\);/);
+  assert.equal((api.match(/\bpost\('/g) ?? []).length, 2);
   assert.equal(/dashboard|permission/.test(api), false);
   const hook = read('useAnswers.js');
   assert.equal(/EventSource|streamUrl|useChat|chatStatus|permission/.test(hook), false);
@@ -1039,8 +1309,8 @@ test('the page reads answers on their own route, sends them as chat messages, an
   assert.match(read('useBoard.js'), /const reload = useCallback\(\(\) => refreshRef\.current\(\), \[\]\);/);
   const chat = read('Chat.jsx');
   assert.match(chat, /\{!m\.text && onCard\?\.tap && <div className="o-chat-text">\{onCard\.tap\}<\/div>\}/);
-  assert.match(chat, /\{onCard\.again \? 'answered a card again' : 'answered a card'\}/);
-  assert.match(hook, /again: desk\.again, keepAnswer: desk\.keepAnswer \}\), \[desk, state\]\);/);
+  assert.match(chat, /\{onCard\.asked \? 'asked from a card' : onCard\.again \? 'answered a card again' : 'answered a card'\}/);
+  assert.match(hook, /again: desk\.again, keepAnswer: desk\.keepAnswer, notNow: desk\.notNow, bringBack: desk\.bringBack \}\), \[desk, state\]\);/);
   // The answers never ride on the dashboard's payload.
   for (const f of ['../hooks/useDashboard.js', 'Waiting.jsx', 'useAnswers.js']) assert.equal(/payload\??\.answers/.test(read(f)), false, f);
 });

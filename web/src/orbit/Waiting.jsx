@@ -10,7 +10,10 @@ import { approveHeal, declineHeal } from './healApi.js';
 import { homeCard, besideCard, stillOpen } from '../lib/orbit/home-card.js';
 import { HomeCard } from './HomeCard.jsx';
 import { AnswerBox, KeptAnswers } from './AnswerBox.jsx';
-import { answerView, keptDrafts, unsentItems } from '../lib/orbit/answers.js';
+import { answerView, keptDrafts, unsentItems, questionText } from '../lib/orbit/answers.js';
+import { splitAway } from '../lib/orbit/put-off.js';
+import { PutOffList } from './PutOff.jsx';
+import { Linked } from './Linked.jsx';
 import { Finding, LostFindings } from './Finding.jsx';
 import { findingView, lostFindings } from '../lib/orbit/findings.js';
 import { QuestionRun } from './QuestionRun.jsx';
@@ -42,6 +45,8 @@ import { RUN_MIN, runList, runView, startRun, closeRun, approvalLine } from '../
 // above it in short cards. The pick is in `state` with the tiles', in memory only.
 // "Answer one at a time" (question-run.js; NEXT §155) shows the listed questions one by one
 // over the whole screen; its place is in `state` too (`run`).
+// A question he put off (Not now, in AnswerBox.jsx; put-off.js) is taken out before any card is
+// made, so out of the count, the tiles, the places and the run; the folded line at the end has it.
 
 const ICONS = {
   due: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M8 3v4M16 3v4M3 10h18" /></>,
@@ -177,12 +182,12 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
           <div className="o-wcard-cols" ref={question} tabIndex={-1}>
             <div className="o-wcard-col">
               <h3 className="o-mono o-wcard-h">What you do</h3>
-              <p className={card.preLine ? 'o-wcard-pre' : undefined}>{card.what}</p>
+              <p className={card.preLine ? 'o-wcard-pre' : undefined}>{card.itemId !== null ? <Linked text={card.what} links={card.links} /> : card.what}</p>
             </div>
             {card.why && (
               <div className="o-wcard-col">
                 <h3 className="o-mono o-wcard-h">Why it matters</h3>
-                <p>{card.why}</p>
+                <p>{card.itemId !== null ? <Linked text={card.why} links={card.links} /> : card.why}</p>
               </div>
             )}
           </div>
@@ -226,8 +231,9 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
   // The open approval card, and the list without the wait it stands for.
   const card = homeCard(home?.state, now);
   const beside = besideCard(payload?.approvalWaits ?? null, card, now);
+  const { here, away } = splitAway(board.todos, answers?.state, questionText, now);
   const cards = waitingCards({
-    items: board.todos, today: localToday(new Date(now)), roster, toPushEnv: payload?.toPush,
+    items: here, today: localToday(new Date(now)), roster, toPushEnv: payload?.toPush,
     alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, approvalWaits: beside.waits, openCard: beside.count, stillOpen: stillOpen(home?.state), loops: payload?.loops, posts, now
   });
   const view = waitingView(cards, { filter: state.filter, all: state.all, unsent: unsentItems(answers?.state) });
@@ -236,7 +242,7 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
   // Answer one at a time. While it is on the screen no card behind it is open, and the
   // approval card is taken down, so on the way back that one is held anew for its first
   // second (HomeCard) and no button can be under a finger that was on the run's.
-  const list = answers && !loading ? runList(cards, { filter: state.filter, answers: answers.state, now }) : { open: [], steps: 0 };
+  const list = answers && !loading ? runList(cards, { filter: state.filter, answers: answers.state, now }) : { open: [] };
   const run = answers && !loading ? runView(state.run ?? null, cards, { ...list, answers: answers.state, now }) : null;
   const running = run !== null;
   const setRun = next => setState(s => ({ ...s, open: null, run: next === 'again' ? startRun(s.run, list.open) : next(s.run) }));
@@ -256,14 +262,23 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
     el.scrollIntoView({ block: 'center' });
     el.focus({ preventScroll: true });
   }, [running]);
+  // A card put off from here takes the focus with it: it goes to the folded line, without a scroll.
+  const awayLine = useRef(null);
+  const wentAway = useRef(false);
+  useEffect(() => {
+    if (!wentAway.current || awayLine.current === null) return;
+    wentAway.current = false;
+    if (document.activeElement === document.body) awayLine.current.focus({ preventScroll: true });
+  });
+  const onCards = answers && { ...answers, notNow: async (...tap) => { const went = await answers.notNow(...tap); if (went) wentAway.current = true; return went; } };
   // What To push could not count, and why, shows when its tile is picked.
   const notes = [...(state.filter === 'push' ? cards.pushNotes : []), ...view.notes];
   // Words typed for an item whose card is gone (finished, removed, or it asks nothing now).
-  const kept = answers && board.loaded ? keptDrafts(answers.state, [...cards.due, ...cards.decide].map(c => c.itemId)) : [];
+  const kept = answers && board.loaded ? keptDrafts(answers.state, [...cards.due, ...cards.decide].map(c => c.itemId), away.map(a => a.item)) : [];
   // The same for a failure whose card is gone, a Go ahead that did not go included.
   const lost = findings && payload ? lostFindings(findings.state, cards.alerts.filter(c => c.alert).map(c => c.alert.key)) : [];
   const draw = c => (
-    <WaitCard key={c.key} card={c} open={state.open === c.key} onOpenItem={onOpenItem} now={now} onChanged={onChanged} answers={answers} findings={findings}
+    <WaitCard key={c.key} card={c} open={state.open === c.key} onOpenItem={onOpenItem} now={now} onChanged={onChanged} answers={onCards} findings={findings}
       services={payload?.health?.data?.services ?? null} leadName={roster?.agents?.[0]?.name ?? null} placed={view.place?.id ?? null}
       onToggle={() => setState(s => ({ ...s, open: s.open === c.key ? null : c.key }))} />
   );
@@ -335,6 +350,7 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
               {view.fewer ? 'Show fewer' : `Show all ${view.more}`}
             </button>
           )}
+          {answers && <PutOffList away={away} answers={answers} line={awayLine} />}
           {notes.map(n => <p key={n} className="o-note">{n}</p>)}
         </>
       )}

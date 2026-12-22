@@ -440,7 +440,7 @@ function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, ca
           {m.editedAt && <span className="o-chat-edited">edited</span>}
           {written && <span className="o-chat-via o-chat-written">{written}</span>}
           {m.meta?.voice && <span className="o-chat-via o-chat-voicemark">voice note{m.meta.voice.edited === true ? ', edited' : ''}</span>}
-          {onCard && <span className="o-chat-via o-chat-oncard">{onCard.again ? 'answered a card again' : 'answered a card'}{m.text && onCard.tap ? `: ${onCard.tap}` : ''}</span>}
+          {onCard && <span className="o-chat-via o-chat-oncard">{onCard.asked ? 'asked from a card' : onCard.again ? 'answered a card again' : 'answered a card'}{m.text && onCard.tap ? `: ${onCard.tap}` : ''}</span>}
           {mine && viaWords(m) && <span className="o-chat-via">via {viaWords(m)}</span>}
           {routineWord(m) && <span className="o-chat-via o-chat-routine">{routineWord(m)}</span>}
           {tick && <span className={`o-chat-tick o-chat-tick-${tick}`} role="img" aria-label={TICK_WORDS[tick]}>{TICK_MARKS[tick]}</span>}

@@ -328,7 +328,10 @@ export function createFindingsDesk({ api, hash = sha256Hex, clock = () => Date.n
   const lost = kind => `Your ${kind === 'words' ? 'words were' : kind === 'look' ? 'Look again was' : 'Go ahead was'} not sent.`;
   // What a send `p` that did not go leaves on its card: which button it was, and the newest Look
   // again the card knew then, for settle() to tell when nothing waits to be sent any more.
-  const unsentNote = (p, text, more = {}) => ({ text, ...more, unsent: true, kind: p.kind, look: p.finding.look?.at ?? null });
+  const unsentNote = (p, text, more = {}) => ({ text, ...more, unsent: true, kind: p.kind, look: p.finding.look?.at ?? null, about: { event: p.finding.event, since: p.finding.since } });
+  // Whether what the card shows now is another failure than the one a send was made for: it
+  // began at another time, and Jarvis was not told of both as one.
+  const another = (about, f) => !sameFailure(about.since, f.since) && (about.event === null || about.event !== f.event);
   const changedNote = p => unsentNote(p, `${FINDING_CHANGED} ${lost(p.kind)}`, { changed: true });
   const ALREADY = 'Go ahead was already given, so these words were not sent.';
 
@@ -394,6 +397,9 @@ export function createFindingsDesk({ api, hash = sha256Hex, clock = () => Date.n
           const what = before === null && !known ? null : findingChange(before, f);
           if (what !== null) reworded[key] = what;
           else if (before === null || !wasTold(before)) shown.set(key, f);
+          // A send that did not go was for the failure before: not a word of this one's, and
+          // nothing here can send it any more. What he typed stays in the box.
+          if (!state.busy[key] && notes[key]?.about && another(notes[key].about, f)) { pending.delete(key); delete notes[key]; }
           if (!known || (was[key] && findingText(was[key]) === findingText(f) && findingChange(was[key], f) === null)) continue;
           moved.push(key);
           // One held for a retry was for the finding he read; it is dropped, and said.

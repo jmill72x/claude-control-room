@@ -165,6 +165,8 @@ function titleOf(item) {
 const waits = t => isObject(t) && t.lane !== 'done' && isObject(t.ask) && typeof t.ask.what === 'string' && t.ask.what.trim() !== ''
   && (t.ask.kind === 'decide' || t.ask.kind === 'do');
 
+const putAway = (board, putOff, now) => (Array.isArray(board) && putOff !== null ? board.filter(t => waits(t) && putOff(t, now)) : []);
+
 // The asks in three groups, each in the order they are said, and each item in one of them:
 // today's (a P0, overdue, or due today), the ones due in the next SOON_DAYS, and the rest.
 export function sortAsks(todos, today) {
@@ -194,10 +196,12 @@ function listOf(intro, items, today, { run = false } = {}) {
   return [`${intro}.`, ...names.map((n, i) => `${OPENERS[i] ?? 'And, '}${n}.`)];
 }
 
-function askWords(todos, today) {
+// `away` is how many he has put off (lib/put-off.mjs): not in `todos`, and named only where
+// the words would otherwise say that nothing waits.
+function askWords(todos, today, away) {
   if (!Array.isArray(todos)) return ['I couldn’t read the board, so I can’t say what is waiting on you there.'];
   const { today: urgent, soon, rest } = sortAsks(todos, today);
-  if (urgent.length === 0 && rest.length === 0) return [soon.length > 0 ? 'Nothing on the board needs you today.' : 'Nothing on the board is waiting on you.'];
+  if (urgent.length === 0 && rest.length === 0) return [soon.length > 0 ? 'Nothing on the board needs you today.' : `Nothing on the board is waiting on you${away > 0 ? ` but the ${away === 1 ? 'one' : away} you put off` : ''}.`];
   const out = [];
   if (urgent.length > 0) {
     out.push(...listOf(`On the board, ${plural(urgent.length, 'thing needs', 'things need')} you today`, urgent.slice(0, NAMED_MAX), today));
@@ -344,17 +348,20 @@ const BRIEF_WORDS = {
   none: (b, today) => `, and there’s no brief for today${b.last ? `: the last one is from ${saidDay(b.last, today)}` : ''}`
 };
 
-// The whole of it. `todos` is the board (null when it couldn't be read), `feed` the feed's
+// The whole of it. `todos` is the board (null when it couldn't be read), `putOff` says whether
+// the owner put an item off (null when that isn't known: then none is), `feed` the feed's
 // answer, `now` the server's clock, `jobNames` config's names for jobs by label, and the rest
 // as above (brokenWords): null is a gap, said.
-export function morningWords({ todos = null, feed = null, alerts = null, waits = null, heals = null, panels = null, drafts = null, jobNames = {}, now }) {
+export function morningWords({ todos: board = null, putOff = null, feed = null, alerts = null, waits = null, heals = null, panels = null, drafts = null, jobNames = {}, now }) {
   const today = dateOf(now), d = new Date(now);
   const brief = briefState(feed, now);
+  const away = putAway(board, putOff, now);
+  const todos = away.length > 0 ? board.filter(t => !away.includes(t)) : board;
   const hello = d.getHours() < 12 ? 'Good morning' : d.getHours() < 17 ? 'Good afternoon' : 'Good evening';
   const parts = [
     `${hello}, it’s ${WEEKDAYS[d.getDay()]}, ${monthDay(d.getMonth() + 1, d.getDate())}${BRIEF_WORDS[brief.state](brief, today)}.`,
     ...waitWords(waits),
-    ...askWords(todos, today),
+    ...askWords(todos, today, away.length),
     ...brokenWords(alerts, panels, jobNames),
     ...otherWords({ heals, panels, drafts }, brief),
     ...soonWords(todos, today),

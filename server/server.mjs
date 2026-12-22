@@ -75,6 +75,8 @@ import { createPapers, readPapersConfig } from './lib/papers.mjs';
 import { createPapersRoutes } from './lib/papers-routes.mjs';
 import { createAnswers } from './lib/answers.mjs';
 import { createAnswersRoutes } from './lib/answers-routes.mjs';
+import { createPutOff } from './lib/put-off.mjs';
+import { createPutOffRoutes } from './lib/put-off-routes.mjs';
 import { createFindings, subjectReads } from './lib/findings.mjs';
 import { createFindingsRoutes } from './lib/findings-routes.mjs';
 import { createMorning } from './lib/morning-words.mjs';
@@ -826,6 +828,13 @@ let ownerChatForProactive = null;
 let ownerWroteForProactive = () => {};
 // Read aloud in the Mac's own voice (lib/chat-speech.mjs): set once it has started.
 let speech = null;
+// Not now on a Needs you card (lib/put-off.mjs; board f4d73848): which of the board's questions
+// the owner put away, and until which morning. What a cut-short write left goes first.
+const putOffFile = createSentStore(join(HERE, 'data', 'put-off.json'));
+const stalePutOffTemps = await putOffFile.sweep();
+if (stalePutOffTemps > 0) console.log(`put off: removed ${stalePutOffTemps} temp file${stalePutOffTemps === 1 ? '' : 's'} an interrupted write left`);
+const putOff = createPutOff({ store: putOffFile, board: () => todos.readState() });
+await putOff.load();
 // The words Listen reads on This morning (lib/morning-words.mjs), made when a page asks, from
 // everything Needs you shows as it is then and whether today's brief came: what this server's
 // other routes answer the page from, so the words never say all is well over a card on the
@@ -833,6 +842,7 @@ let speech = null;
 const morning = createMorning({
   reads: {
     todos: () => todos.read(),
+    putOff: () => putOff.holds,
     feed: () => feedReader.read(),
     panels: () => cache.snapshot(Date.now()),
     alerts: async () => { const at = Date.now(); return applyAcks([...localAlerts.view(at), ...buildAlerts(cache.snapshot(at), config, at)], await ackStore.read(at), at); },
@@ -1394,12 +1404,15 @@ const papersRoutes = createPapersRoutes({
 });
 // Which open asks the owner answered from their card (lib/answers-routes.mjs; board
 // 06cc2ce3): to a paired device only, and never in /api/dashboard. The send is the chat's
-// own. Guarded by a source test (test/answers.test.mjs).
+// own. What he put off is read with them, and is set by its own route (lib/put-off-routes.mjs),
+// under the same rule. Guarded by a source test (test/answers.test.mjs, test/put-off.test.mjs).
 const answersRoutes = createAnswersRoutes({
   answers: () => cardAnswers,
+  putOff,
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
+const putOffRoutes = createPutOffRoutes({ putOff, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // What the lead found about each failure (lib/findings-routes.mjs; board 72f95f18): the same
 // rule, and never in /api/dashboard. Guarded by a source test (test/findings.test.mjs).
 const findingsRoutes = createFindingsRoutes({
@@ -1462,6 +1475,7 @@ const proactiveStore = createSentStore(join(HERE, 'data', 'proactive.json'));
 const proactive = createProactive({
   settings: proactiveSettings,
   readBoard: () => readFile(TODOS_PATH, 'utf8'),
+  putOff: putOff.holds,
   snapshot: () => cache.snapshot(Date.now()),
   healLines: () => healLedger.lines(),
   healTargetName: targetNamer(healSettings.targets, roster.jobs),
@@ -1526,6 +1540,7 @@ const routes = withHostGuard(async (req, res) => {
   if (reviewQueueRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return reviewQueueRoutes.handler(req, res);
   if (papersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return papersRoutes.handler(req, res);
   if (answersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return answersRoutes.handler(req, res);
+  if (putOffRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return putOffRoutes.handler(req, res);
   if (findingsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findingsRoutes.handler(req, res);
   if (morningRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return morningRoutes.handler(req, res);
   if (proactiveRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return proactiveRoutes.handler(req, res);

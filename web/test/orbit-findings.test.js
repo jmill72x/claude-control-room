@@ -957,6 +957,36 @@ test('hidden characters are drawn as their markers, line ends and emoji are not'
   assert.deepEqual(shownPieces(v.checked), [{ text: '⟦U+FEFF⟧', hidden: true }]);
 });
 
+test('a send that did not go was for its own failure: another one on the card drops the "Not sent" and keeps the words', async () => {
+  const over = { error: FINDING_OVER, over: true };
+  const next = { key: KEY, since: SINCE + 30 * MIN, state: 'soon' };
+  const now2 = { ...alert, since: SINCE + 30 * MIN };
+  for (const [name, err, retry] of [['the failure was over', refusal(409, over), false], ['refused for good', refusal(400, { error: 'no' }), false], ['no answer', new Error('offline'), true]]) {
+    const e = make();
+    await e.desk.load();
+    e.desk.setDraft(KEY, 'Do it.', 'Nightly backup failed');
+    e.server.next = err;
+    await e.desk.send(KEY, { kind: 'go' });
+    await e.desk.load();
+    assert.deepEqual([e.view().unsent, e.view().draft], [true, 'Do it.'], `${name}: still said on its own failure`);
+    // Failed again with no recovery seen: Jarvis was told of both as one, and it is still about that.
+    e.server.findings = [told({ state: 'earlier', since: SINCE + 20 * MIN, failedAt: SINCE, reply: reply() })];
+    await e.desk.load();
+    assert.equal(e.desk.state.notes[KEY].unsent, true, name);
+    e.server.findings = [next];
+    await e.desk.load();
+    assert.deepEqual([e.view(now2).unsent, e.view(now2).note, e.view(now2).draft, e.desk.state.notes], [false, null, 'Do it.', {}], name);
+    // He is told of the new one: nothing of the old send is left to go.
+    e.server.findings = [told({ since: SINCE + 30 * MIN, event: 'm_event0002', reply: reply({ id: 'm_reply0002', at: NOW + 40 * MIN }) })];
+    await e.desk.load();
+    e.reread();
+    const sent = e.server.sent.length;
+    if (retry) await e.desk.send(KEY, { confirmed: true });
+    assert.equal(e.server.sent.length, sent, name);
+    assert.deepEqual([e.view(now2).unsent, e.view(now2).draft], [false, 'Do it.']);
+  }
+});
+
 test('the bubble in the chat: a Go ahead with no words shows as its button', () => {
   const m = (go, over = {}) => ({ from: 'jeff', kind: 'chat', text: '', meta: { finding: { go } }, ...over });
   assert.deepEqual(findingMark(m(true)), { tap: 'Go ahead', again: false });

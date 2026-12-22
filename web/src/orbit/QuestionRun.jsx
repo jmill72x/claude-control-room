@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AnswerBox } from './AnswerBox.jsx';
 import { holdReload } from './buildWatch.js';
-import { moveOn, sentFrom, lookBack, lineRoom, inSightBox } from '../lib/orbit/question-run.js';
+import { Linked } from './Linked.jsx';
+import { moveOn, sentFrom, putAway, lookBack, lineRoom, inSightBox } from '../lib/orbit/question-run.js';
 import './question-run.css';
 
 // Answer one at a time (src/lib/orbit/question-run.js has the rules; NEXT §155): the open
@@ -61,6 +62,11 @@ export function QuestionRun({ view, open, setRun, answers, now, place, approvals
     send: async (card, how) => {
       const went = await answers.send(card, how);
       if (went) setRun(run => sentFrom(run, openRef.current, card.item, card.question, went.choice));
+    },
+    notNow: async (card, until) => {
+      const went = await answers.notNow(card, until);
+      if (went) setRun(run => putAway(run, openRef.current, card.item, card.question));
+      return went;
     }
   };
   const { card } = view;
@@ -81,13 +87,13 @@ export function QuestionRun({ view, open, setRun, answers, now, place, approvals
           {card && (
             <div className="o-wcard-cols">
               <div className="o-wcard-col">
-                <h3 className="o-mono o-wcard-h">The question</h3>
-                <p>{card.what}</p>
+                <h3 className="o-mono o-wcard-h">{card.answer.task ? 'What you do' : 'The question'}</h3>
+                <p><Linked text={card.what} links={card.links} /></p>
               </div>
               {card.why && (
                 <div className="o-wcard-col">
                   <h3 className="o-mono o-wcard-h">Why it matters</h3>
-                  <p>{card.why}</p>
+                  <p><Linked text={card.why} links={card.links} /></p>
                 </div>
               )}
             </div>
@@ -98,8 +104,7 @@ export function QuestionRun({ view, open, setRun, answers, now, place, approvals
           {phase === 'end' && (
             <>
               {view.did && <p className="o-run-words">{view.did}</p>}
-              <p className="o-run-words">{view.left === 0 ? 'No question is open now.' : view.left === 1 ? '1 question is still open.' : `${view.left} questions are still open.`}</p>
-              {view.steps && <p className="o-answer-note">{view.steps}</p>}
+              <p className="o-run-words">{view.left === 0 ? 'Nothing is open now.' : view.left === 1 ? '1 is still open.' : `${view.left} are still open.`}</p>
               {view.left > 0 && <button type="button" className="o-btn o-btn-solid o-run-again" onClick={() => setRun('again')}>{view.left === 1 ? 'Go to it' : `Go through the ${view.left}`}</button>}
             </>
           )}

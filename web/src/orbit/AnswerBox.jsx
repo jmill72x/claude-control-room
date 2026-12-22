@@ -1,11 +1,14 @@
 import { useId } from 'react';
 import { answerView, hiddenWords, ANSWER_MAX, STILL_ASKS } from '../lib/orbit/answers.js';
+import { NotNow } from './PutOff.jsx';
 
 // The answer on a Needs you card (src/lib/orbit/answers.js; board 06cc2ce3): a box to type
 // or dictate in (the keyboard's own mic), Send, and on a decision a button for each choice
-// its ask lists, or Yes and No when it lists none. A button sends at once, with anything
-// typed. Once answered the card says so, with what was sent, until the lead clears the ask;
-// Answer again brings the box back, and the next send says which answer it replaces.
+// its ask lists, or Yes and No when it lists none; on a step to take, Done and Send me the
+// steps (which leaves the box as it is). A button sends at once, with anything typed. Not now
+// (PutOff.jsx) puts the card away until a morning and sends nothing. Once answered the card
+// says so, with what was sent, until the lead clears the ask; Answer again brings the box
+// back, and the next send says which answer it replaces.
 // Everything here is drawn as text: the choices' labels are the board's words, shown and
 // never sent. When Answer again brings the buttons back they are off for a moment (view.hold:
 // a double tap on it replaces nothing). When the question changes while the card is open they
@@ -84,10 +87,13 @@ export function AnswerBox({ card, answers, now, onShowWords = null }) {
         </div>
       )}
       <div className="o-answer-buttons" role="group" aria-label="Answer this card">
+        {view.done && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => answers.send(card.answer, { choice: 'done' })}>Done</button>}
+        {view.steps && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => answers.send(card.answer, { choice: 'steps' })}>Send me the steps</button>}
         {view.yesNo && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => answers.send(card.answer, { choice: 'yes' })}>Yes</button>}
         {view.yesNo && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => answers.send(card.answer, { choice: 'no' })}>No</button>}
         <button type="button" className="o-btn o-btn-accent" disabled={!view.canSend} onClick={() => answers.send(card.answer)}>{view.busy ? 'Sending…' : 'Send'}</button>
       </div>
+      {view.asked && <p className="o-answer-note o-answer-note-bad" role="status">{view.asked}</p>}
       {note && (
         <div className="o-answer-kept" role="alert">
           <span className="o-answer-note o-answer-note-bad">{note.text}</span>
@@ -96,7 +102,9 @@ export function AnswerBox({ card, answers, now, onShowWords = null }) {
         </div>
       )}
       {!note && (view.yesNo || view.choices.length > 0) && <p className="o-answer-note">A button sends at once, with anything you typed. Jarvis gets it as a chat message. {STILL_ASKS}</p>}
-      {!note && !view.yesNo && view.choices.length === 0 && <p className="o-answer-note">Jarvis gets it as a chat message. {STILL_ASKS}</p>}
+      {!note && view.done && <p className="o-answer-note">Done tells Jarvis you did this, with anything you typed. He checks before he closes it. {view.steps && 'Send me the steps answers nothing, so Done stays here. '}{STILL_ASKS}</p>}
+      {!note && !view.done && !view.yesNo && view.choices.length === 0 && <p className="o-answer-note">Jarvis gets it as a chat message. {STILL_ASKS}</p>}
+      {!view.replacing && <NotNow card={card} view={view} answers={answers} />}
     </div>
   );
 }

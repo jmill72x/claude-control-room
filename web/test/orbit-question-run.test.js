@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RUN_MIN, runList, runView, startRun, closeRun, moveOn, sentFrom, lookBack, approvalLine, lineRoom, inSightBox, KEYBOARD_MIN } from '../src/lib/orbit/question-run.js';
-import { createAnswerDesk, questionsOf, answerFor, answerView, QUESTION_HOLD_MS, SENT_BEFORE_CHANGE } from '../src/lib/orbit/answers.js';
+import { RUN_MIN, runList, runView, startRun, closeRun, moveOn, sentFrom, putAway, lookBack, approvalLine, lineRoom, inSightBox, KEYBOARD_MIN } from '../src/lib/orbit/question-run.js';
+import { createAnswerDesk, questionsOf, questionText, answerFor, answerView, QUESTION_HOLD_MS, SENT_BEFORE_CHANGE } from '../src/lib/orbit/answers.js';
 import { waitingCards, waitingView } from '../src/lib/orbit/waiting.js';
+import { splitAway } from '../src/lib/orbit/put-off.js';
 import { placeFilter } from '../src/lib/orbit/places.js';
 
 const NOW = new Date(2026, 9, 21, 15, 0).getTime();
@@ -18,17 +19,22 @@ const refusal = (status, body) => Object.assign(new Error('refused'), { status, 
 // A page: the board's items, the desk over a pretend server, and the run as QuestionRun.jsx
 // moves it. `tap` is an answer button, `go` the button at the bottom.
 async function page(items, filter = null) {
-  const server = { answers: [], sent: [], next: null, online: true, wait: null };
+  const server = { steps: [], putOff: { today: '2026-10-21', hour: 7, days: 30, items: [] }, answers: [], sent: [], next: null, online: true, wait: null };
   const timers = [];
   const p = { items, filter, now: NOW, run: null, server };
   p.desk = createAnswerDesk({
     api: {
-      list: async () => ({ answers: server.answers, online: server.online, hidden: {} }),
+      list: async () => ({ answers: server.answers, online: server.online, hidden: {}, steps: server.steps, putOff: server.putOff }),
+      putOff: async body => {
+        server.putOff = { ...server.putOff, items: [...server.putOff.items.filter(e => e.item !== body.item), ...(body.until ? [{ item: body.item, shown: body.shown, until: body.until, back: new Date(`${body.until}T07:00:00`).getTime(), due: '', priority: 'P1' }] : [])] };
+        return { ok: true, putOff: server.putOff };
+      },
       send: async body => {
         server.sent.push(body);
         if (server.wait) await server.wait;
         if (server.next) { const err = server.next; server.next = null; throw err; }
         const id = `m_sent${String(server.sent.length).padStart(4, '0')}`;
+        if (body.about.choice === 'steps') { server.steps = [{ id, item: body.about.item, shown: body.about.shown, at: p.now, choice: 'steps', state: 'delivered' }]; return { id }; }
         server.answers = [...server.answers.filter(a => a.item !== body.about.item), { id, item: body.about.item, shown: body.about.shown, at: p.now, choice: body.about.choice ?? null, text: body.text || null, state: 'delivered' }];
         return { id };
       }
@@ -40,7 +46,7 @@ async function page(items, filter = null) {
   // the top, the focus on the title, the second again.
   p.shown = () => { p.desk.hold(p.view().id); p.pass(QUESTION_HOLD_MS); };
   p.pass = ms => { p.now += ms; for (const t of timers.splice(0)) { if (t.at <= p.now) t.fn(); else timers.push(t); } };
-  p.cards = () => waitingCards({ items: p.items, today: '2026-10-21', roster: { agents: [], tagOwners: {} }, toPushEnv: null, now: p.now });
+  p.cards = () => waitingCards({ items: splitAway(p.items, p.desk.state, questionText, p.now).here, today: '2026-10-21', roster: { agents: [], tagOwners: {} }, toPushEnv: null, now: p.now });
   p.list = () => runList(p.cards(), { filter: p.filter, answers: p.desk.state, now: p.now });
   p.view = () => runView(p.run, p.cards(), { ...p.list(), answers: p.desk.state, now: p.now });
   p.titles = () => p.list().open.map(c => c.title);
@@ -54,18 +60,24 @@ async function page(items, filter = null) {
     return went;
   };
   p.tap = choice => p.send({ choice });
+  p.off = async until => {
+    const card = answerFor(p.items.find(t => t.id === p.view().id));
+    const went = await p.desk.notNow(card, until);
+    if (went) p.run = putAway(p.run, p.list().open, card.item, card.question);
+    await settle();
+    return went;
+  };
   p.where = () => { const v = p.view(); return `${v.title} ${v.at}/${v.total}`; };
   p.board(items);
   await p.desk.load();
   return p;
 }
 
-test('the questions are the panel\'s decisions, in the panel\'s order: urgent and overdue first, steps to do left out and counted', async () => {
+test('the questions are the panel\'s own, decisions and steps to take, in the panel\'s order: urgent and overdue first', async () => {
   const items = [q(1), q(2, { due: '2026-10-19' }), step(3, { priority: 'P0' }), q(4, { priority: 'P0' }), q(5, { due: '2026-10-21' }), q(6, { priority: 'P1' }), step(7),
     q(8, { id: 'an odd id' }), q(9, { lane: 'done' }), q(10, {}, { what: 'Move the bench?' })];
   const p = await page(items);
-  assert.deepEqual(p.titles(), ['Question 4', 'Question 2', 'Question 5', 'Question 6', 'Question 1', 'Question 10']);
-  assert.equal(p.list().steps, 2);
+  assert.deepEqual(p.titles(), ['Question 3', 'Question 4', 'Question 2', 'Question 5', 'Question 6', 'Question 1', 'Question 7', 'Question 10']);
   const listed = waitingView(p.cards(), { all: true }).shown.map(c => c.title).filter(t => p.titles().includes(t));
   assert.deepEqual(p.titles(), listed, 'the order the panel has them in');
 });
@@ -75,8 +87,7 @@ test('past the panel\'s first nine too; with a place picked that place\'s only, 
   const all = await page(items);
   assert.equal(all.list().open.length, 14);
   const mini = await page([...items, q(20, { priority: 'P0' }), q(21, { due: '2026-10-20' }, { where: 'mini' }), step(22, {}, { where: 'mini' })], placeFilter('mini'));
-  assert.deepEqual(mini.titles(), ['Question 21', ...[1, 3, 5, 7, 9, 11, 13].map(n => `Question ${n}`)]);
-  assert.equal(mini.list().steps, 1);
+  assert.deepEqual(mini.titles(), ['Question 21', ...[1, 3, 5, 7, 9, 11, 13, 22].map(n => `Question ${n}`)]);
   assert.deepEqual((await page(items, 'alerts')).titles(), [], 'no question on that tile\'s list');
   assert.equal(RUN_MIN, 2);
 });
@@ -122,7 +133,7 @@ test('an answer goes out as the card\'s own, says so, and the next question come
 });
 
 test('a skip sends nothing and puts it at the back, on closing and starting again too', async () => {
-  const p = await page([q(1), q(2), q(3), step(4)]);
+  const p = await page([q(1), q(2), q(3)]);
   p.start();
   p.go();
   assert.equal(p.where(), 'Question 2 2/3');
@@ -134,7 +145,7 @@ test('a skip sends nothing and puts it at the back, on closing and starting agai
   assert.equal(p.where(), 'Question 1 3/3');
   p.go();
   const v = p.view();
-  assert.deepEqual([v.phase, v.did, v.left, v.steps, v.go], ['end', 'You answered 1 and skipped 2.', 2, '1 step to do is not part of this. It is in Needs you.', null]);
+  assert.deepEqual([v.phase, v.did, v.left, v.go], ['end', 'You answered 1 and skipped 2.', 2, null]);
   assert.equal(p.server.sent.length, 1);
   p.start();
   assert.equal(p.where(), 'Question 3 1/2', 'skipped before Question 1 was skipped again');
@@ -352,6 +363,45 @@ test('a keyboard over the page: the screen fits what is in sight; none, or a zoo
 
 // ---- the page's wiring, read from the source ----
 
+test('a step to take: Done goes on to the next, Send me the steps stays on the card, and Skip leaves it for later', async () => {
+  const p = await page([step(1), step(2), q(3)]);
+  p.start();
+  let card = answerView(p.desk.state, p.view().card.answer, p.now);
+  assert.deepEqual([p.where(), card.done, card.steps, card.yesNo, p.view().go], ['Question 1 1/3', true, true, false, 'Skip']);
+  assert.equal(await p.tap('steps'), undefined);
+  card = answerView(p.desk.state, p.view().card.answer, p.now);
+  assert.deepEqual([p.where(), card.done, card.steps, typeof card.asked], ['Question 1 1/3', true, false, 'string']);
+  await p.tap('done');
+  assert.deepEqual([p.where(), p.view().sent], ['Question 2 2/3', { line: 'Sent Done', title: 'Question 1' }]);
+  p.go();
+  await p.tap('a');
+  assert.deepEqual([p.view().phase, p.view().did, p.view().left], ['end', 'You answered 2 and skipped 1.', 1]);
+  p.start();
+  assert.equal(p.where(), 'Question 2 1/1');
+});
+
+test('Not now goes on to the next, is no skip, and the question stays out until its morning; put off elsewhere, it says so', async () => {
+  const p = await page([q(1), step(2), q(3), q(4)]);
+  p.start();
+  assert.equal(await p.off('2026-10-24'), true);
+  assert.deepEqual([p.where(), p.run.skips, p.run.away, p.view().sent, p.server.sent.length], ['Question 2 2/4', 0, 1, null, 0]);
+  await p.tap('done');
+  p.go();
+  // Put off on another device while he reads it, with words typed here.
+  p.desk.setDraft(ID(4), 'Half of it.');
+  p.server.putOff = { ...p.server.putOff, items: [...p.server.putOff.items, { item: ID(4), shown: (await import('node:crypto')).createHash('sha256').update(questionText(q(4))).digest('hex'), until: '2026-10-26', back: new Date(2026, 9, 26, 7).getTime(), due: '', priority: 'P1' }] };
+  await p.desk.load();
+  assert.deepEqual([p.view().phase, p.view().gone, p.view().go], ['gone', 'This question was put off until Mon, Oct 26. What you typed was not sent. It is kept in Needs you.', 'Next']);
+  p.go();
+  assert.deepEqual([p.view().phase, p.view().did, p.view().left], ['end', 'You answered 1, skipped 1 and put off 1.', 1]);
+  p.start();
+  assert.deepEqual(p.titles(), ['Question 3']);
+  p.now = new Date(2026, 9, 24, 7).getTime();
+  assert.deepEqual(p.titles(), ['Question 1', 'Question 3']);
+  assert.equal(putAway(p.run, p.list().open, ID(1), 'x'), p.run, 'one that is not on the screen moves nothing');
+  assert.equal(putAway(closeRun(p.run), [], ID(3), 'x').open, false);
+});
+
 const read = f => readFileSync(new URL(`../src/orbit/${f}`, import.meta.url), 'utf8');
 
 test('one way to send: the card\'s own box over the desk, and nothing in the run makes a request or picks an answer', () => {
@@ -359,6 +409,7 @@ test('one way to send: the card\'s own box over the desk, and nothing in the run
   const lib = readFileSync(new URL('../src/lib/orbit/question-run.js', import.meta.url), 'utf8');
   assert.equal((jsx.match(/answers\.send\(/g) ?? []).length, 1);
   assert.match(jsx, /const went = await answers\.send\(card, how\);\s*if \(went\) setRun\(run => sentFrom\(/);
+  assert.match(jsx, /const went = await answers\.notNow\(card, until\);\s*if \(went\) setRun\(run => putAway\(/);
   assert.match(jsx, /<AnswerBox card=\{card\} answers=\{box\} now=\{now\} \/>/);
   for (const code of [jsx, lib]) assert.doesNotMatch(code.replace(/^\s*\/\/.*$/gm, ''), /fetch\(|answersApi|chatApi|choice: '|confirmed|onKeyDown|onTouch|onPointer|swipe|localStorage|sessionStorage|dangerouslySetInnerHTML/i);
   assert.doesNotMatch(jsx, /\.focus\(\)|autoFocus/, 'the focus goes to the title alone');

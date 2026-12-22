@@ -960,7 +960,7 @@ test('every step the lead must ask for separately is on the cards too, in plain 
   assert.deepEqual(SAFETY_STEPS.split(', '), Object.keys(plain));
   const words = Object.values(plain);
   assert.equal(STILL_ASKS, `He still asks you before he ${words.slice(0, -1).join(', ')} or ${words.at(-1)}.`);
-  for (const [f, n] of [['Finding.jsx', 2], ['AnswerBox.jsx', 2]]) {
+  for (const [f, n] of [['Finding.jsx', 2], ['AnswerBox.jsx', 3]]) {
     const src = await readFile(new URL(`../../web/src/orbit/${f}`, import.meta.url), 'utf8');
     assert.equal(src.split('{STILL_ASKS}</p>').length - 1, n, f);
   }

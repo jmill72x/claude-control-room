@@ -3875,7 +3875,8 @@ lead gets says so, and so does the card.
   own dictation, no button of ours) and Send. A `decide` ask whose words list choices as
   `(a)`, `(b)` and so on (two to six, in order from `(a)`) has one button for each; a `decide`
   ask that lists none has Yes and No. Never both: Yes to "(a) this or (b) that" says neither.
-  A `do` ask has the box alone. A button sends at once, with anything typed. "Open on the
+  A `do` ask has **Done** and **Send me the steps** ("Done, Send me the steps, and Not now",
+  below). A button sends at once, with anything typed. "Open on the
   board" stays. An item whose id the server won't say (neither a UUID nor the mod's shape)
   and a device that isn't paired get the card as it was.
 - **Once sent** the card says "Answered 10:42 PM, waiting for Jarvis" on every paired device,
@@ -3894,7 +3895,7 @@ lead gets says so, and so does the card.
   `about: { item, shown, choice?, replaces? }`: the item's id, the sha256 of the question as
   the card showed it (the id, the kind, what to do, why, and the title, or the whole text of
   an item with no title; `questionText`), for a button its token (`yes`, `no` or the choice's
-  letter), and for an Answer again the id of the answer it replaces. Never a label: the
+  letter; `done` or `steps` on a step to take), and for an Answer again the id of the answer it replaces. Never a label: the
   board's words are shown and not sent, because agents can write to the board. Text only: no
   file, voice note or reply-to. Any other key in `about` is a 400.
 - **What the server checks** (`server/lib/answers.mjs`, `take`): it reads the board as it is
@@ -3902,7 +3903,8 @@ lead gets says so, and so does the card.
   question differs: 409 "This question changed. Read it again.", nothing is stored, the
   typed words stay in the box and the page reads the board again. A token the ask doesn't
   offer is a 400 (`choiceOffered`): a letter the ask doesn't list, Yes or No for an ask that
-  lists choices, a letter for one that lists none, any token for a `do` ask. The question
+  lists choices, a letter for one that lists none, `done` or `steps` for a decision, anything
+  else for a `do` ask. The question
   already has an answer, or another send for that item is between its check and its write:
   409 "This question already has an answer." with that answer, so a second device shows the
   first one's answer and keeps its own unsent words in sight. An Answer again is taken only
@@ -3970,8 +3972,8 @@ lead gets says so, and so does the card.
   A real answer whose typed words hold them gets its real line first, then a note that only
   that first line is the server's. A quote of the line in ordinary chat is marked too.
 - **Reading it back.** `GET /api/answers` (`lib/answers-routes.mjs`) gives
-  `{ answers: [{ id, item, shown, at, choice, text, state, device, again }], online, hidden }`
-  for the open asks whose newest stored answer matches the question as it stands. `hidden`
+  `{ answers: [{ id, item, shown, at, choice, text, state, device, again }], steps, online, hidden, putOff }`
+  (`steps` and `putOff`: the next section) for the open asks whose newest stored answer matches the question as it stands. `hidden`
   maps an open ask's id to how many characters of its shown words show as nothing
   (`hiddenIn`; only where there are any), and the card says "This question has 2 hidden
   characters: its words may not be all there is to read." The board store refuses such
@@ -3994,6 +3996,72 @@ lead gets says so, and so does the card.
   `chat-routes.mjs`, `bin/ask-print`; on the page `web/src/lib/orbit/answers.js` (the rules,
   no React), `web/src/orbit/useAnswers.js`, `answersApi.js`, `AnswerBox.jsx`. Tests:
   `server/test/answers.test.mjs`, `web/test/orbit-answers.test.js`.
+
+### Done, Send me the steps, and Not now (board f4d73848; built 2026-12-22, on whenever answers on the cards are)
+
+Many open asks are steps to take, not decisions, and some can't be done before Saturday. A step gets
+buttons that fit it, and any question on the board can be put away until a morning.
+
+- **Done** is an answer like Yes: one per question, sent at once with anything typed, replaced with
+  Answer again. It is the owner's report that he did the step, and no OK for anything else: the lead's line says
+  "That is his report that he did this step himself: not checked by anything, and not an OK for any other
+  step, the item's next one included", and has him check the question's print, "and check that it is done,
+  before you close the item or clear its ask".
+- **Send me the steps** answers nothing. It goes as a chat message with `about.choice: "steps"` and no
+  words (400 with words: they stay in the box), the lead's line says the question stays open, and the card
+  says "You asked for the steps 10:42 PM. Jarvis sends them in the Chat tab." in place of the button. It is kept
+  apart from the answers (`asked` in `answers.mjs`), so Done or typed words still go afterwards. A second
+  request for the same question, from any device, is a 409 "You asked for the steps already." and the card
+  shows the first. A reworded question can be asked about again.
+- **Not now** (on any board card with an answer box) offers Tomorrow, Saturday, Monday or a date. The question
+  leaves the list, its counts and tiles, "Answer one at a time" and Listen until 07:00 that day, on all
+  the owner's devices, and nothing is sent to the lead. Under the cards a folded line, "Put off · 4", opens them,
+  each with its day and **Bring back**.
+- **It comes back at once** when its words change (it is held by the question's hash), when it gets a higher priority
+  than it had when it was put off, or when it gets another due date or time. One that came back stays back. A lower
+  priority, a due date taken off, or new detail text under the item's title changes nothing: whoever has news that
+  can't wait puts it in the ask's words, the due date or the priority.
+- **What can't be put off:** a P0; anything due today, overdue, or due before the next 07:00; past its due
+  date; more than 30 days. A question with an answer, or with words typed or not sent on its card, has to be
+  settled first. Approval cards, failures, alerts, heal cards and post drafts have no such button, and the
+  route takes a board item's id only. An item with an odd id has no answer box, so no Not now either.
+- **Who counts the days.** The Mac: its clock and time zone say which day it is and when 07:00 comes, on
+  either side of a clock change. The page takes "today" from the server. A page left open past midnight is
+  told "That day has begun. Pick a later one."
+- **The routes.** What is put off is read with the answers: `GET /api/answers` has
+  `putOff: { today, hour, days, items: [{ item, shown, until, back, due, priority }] }`. `POST /api/put-off`
+  `{ item, shown, until }` puts one off and `until: null` brings it back; each answers `{ ok, putOff }`. The same
+  guards as the answers' and the chat's send: a paired device's cookie (401), the tailnet login where
+  `chat.login` is set (403), this site's own pages only (403), JSON only (415), no `Authorization` header, 1 KB.
+  Nothing of it is in `/api/dashboard`. The log names the device and the day, never the question.
+- **The file** is `server/data/put-off.json` (gitignored, through `lib/sent-store.mjs`). A damaged, missing or
+  odd one hides nothing. An entry whose question was cleared, finished, changed or is back is dropped at the next
+  read; a board that can't be read drops nothing. What a cut-short write left beside it is removed at start.
+- **Listen** says nothing of them, except where it would say that nothing waits: "Nothing on the board is waiting on you
+  but the 2 you put off." **The proactive check** counts neither "asked N days ago" nor "unchanged for N days"
+  while one is away, and starts both clocks anew, so the morning it returns brings no nag. A past due date is
+  still told. Chat's badges and the icon's count unread messages, not questions, so nothing changes there; "Next 24
+  hours" is a schedule and still lists a step with a time.
+- **Not covered:** the morning brief's own list is written outside this repo, from the board, and still names
+  a question that was put off.
+- **Web links in a question can be tapped.** Only an `http` or `https` address written out in full, in plain characters,
+  whose host reads exactly as the browser will open it: no user name in front of an `@`, no backslash, no
+  letters of another script or their `xn--` form, no number spelled as an address. Anything else stays text. Each has its site after it,
+  "(opens garden-club.example)", opens outside the app, and sends no referrer. Board text can be written by agents,
+  so a label is never shown in place of an address.
+- **No link to this Mac or the home network,** since a tap would send a request there from the owner's device: a bare number address
+  (every one, public too, IPv4 or IPv6), a name of one word, `.local`, `.lan`, `.home.arpa`, `.internal` and their like, and
+  `*.ts.net` (JarvisOS itself) stay text. A public name that points at a private address can't be told from its words.
+- **No link at all in a question that holds a hidden or direction-changing character** (the ones its card counts), in the
+  title, the words or the reason: one in front of a link could turn it and its note around. Each link and each note
+  is also drawn left to right on its own, whatever script stands around it.
+- **An older page or server.** A page whose server doesn't know these says "Done, Send me the steps and Not now come
+  with the JarvisOS server's next restart." and draws none of the buttons; the box still works. An older page shows
+  every question, put off or not, and can still answer it.
+
+Code: `server/lib/put-off.mjs`, `put-off-routes.mjs`; on the page `web/src/lib/orbit/put-off.js` and `links.js` (no
+React), `web/src/orbit/PutOff.jsx`, `Linked.jsx`, `put-off.css`. Tests: `server/test/put-off.test.mjs`,
+`answers.test.mjs`, `web/test/orbit-put-off.test.js`, `orbit-links.test.js`, `orbit-answers.test.js`.
 
 ### Needs you by place (board 44267fad; built 2026-12-22, on once an ask names a place)
 
@@ -4043,10 +4111,9 @@ A way through the open questions in Needs you without scrolling or opening card 
 under the tiles, "Answer one at a time · 41", shows them one by one over the whole screen: title,
 question, why it matters, the card's own answer box, and Skip and Close at the bottom.
 
-- **Which questions.** The `decide` asks on the list the panel shows (a picked tile or place counts, so
+- **Which questions.** The asks on the list the panel shows (a picked tile or place counts, so
   with "Answer here" picked it is that place's only), in the panel's order, past its first nine too, that
-  have no answer yet. With fewer than two there is no button. A `do` ask is left out: it is a step to
-  take somewhere, so all it could get here is a skip. The end says how many there are. Approval cards,
+  have no answer yet: decisions and steps to take. With fewer than two there is no button. Approval cards,
   failures, heal cards and post drafts are never in it.
 - **It is the card's answer, sent the card's way.** The box is `AnswerBox.jsx` over the same desk
   ("Answer on the card", above), with its holds, its refusals, Try again and Answer again. The run
@@ -4068,6 +4135,9 @@ question, why it matters, the card's own answer box, and Skip and Close at the b
 - **Closed while an answer is on its way,** and it fails: the card in the panel says "Not sent".
 - **With an iPhone's keyboard up** the screen shrinks to the part still in sight
   (`window.visualViewport`), so the bottom line and Skip stay above it.
+- **Send me the steps** stays on the question, since nothing is answered yet. **Not now** goes on to the next,
+  is no skip, and the end counts it: "You answered 3, skipped 1 and put off 2." (Done, Send me the steps, and Not
+  now, above.)
 - **Skip** sends nothing and puts the question at the back, for as long as the page is loaded: closing and
   starting again begins with what is still open, the skipped ones last. The place in it and the skips
   are in the page's memory alone.
@@ -4199,7 +4269,8 @@ card has Discard for it, with or without something to try again. A failure's car
 all" or a picked place, so it needs no place of its own. The mark ends when it goes, when it is discarded,
 or when the card turns out to have it: a Go ahead or a Look again from another device, or that very send,
 which landed while the server's word on it was lost. Words typed with a Go ahead that lost to another one
-are kept: "Go ahead was already given, so these words were not sent." (`settle` in `findings.js`.)
+are kept: "Go ahead was already given, so these words were not sent." (`settle` in `findings.js`.) It also ends when the card comes to show
+another failure than the send was for, a new one after a recovery: typed words stay in the box.
 
 **What changed is shown before it can be answered,** as on an answer card. When something a tap would act
 on changes while the card is open, a framed line stands right above its buttons, and Go ahead, Go ahead
@@ -5018,6 +5089,7 @@ on the page `web/src/lib/orbit/headsup.js` and `web/src/orbit/HeadsUp.jsx`. Test
 - **Its own clocks.** The board keeps no "changed at" or "asked at", so the check keeps a
   fingerprint of each open P0/P1 item and each open ask with the time it first saw it:
   "unchanged for 7 days" means seen unchanged by the check, from the day it was turned on.
+  A question the owner put off (Not now) starts its clocks anew until it is back.
   Failed runs are counted the same way from the crons panel (one per `lastRunAt`, two
   within 2 minutes being one; a job a heal loop holds is not counted until the hold ends).
 - **Read-only board.** The board is read from `server/todos.json` with `readFile`, never
@@ -5726,7 +5798,7 @@ button is **Stop** while it plays. It is on the open card and beside the folded 
   today, by title, at most five, then "and N more"); how many others wait there; failed jobs and
   services that are down, by name; how many other alerts are on the page, the local scripts' included,
   and how many are acknowledged; post drafts, fixes that wait for an OK and repos to push, counted;
-  what is due in the next 7 days. No model, no new source. They are what the page's own routes would answer
+  what is due in the next 7 days. A question the owner put off is in none of these. No model, no new source. They are what the page's own routes would answer
   **now**, not the brief's list, so an item answered since is left out and either form of the
   brief gives the same words. Of the brief only its day, its own notes that it failed or lacks a part,
   and its count of drafts (where the review queue is off) are read.
@@ -7539,7 +7611,9 @@ failing is an alert of its own.
 - **What.** Fixed words, no figure and no error text: "Claude usage readings have stopped,
   so the usage numbers can't be trusted until they return. If the usage panel says a claude
   is still running, one more is tried after 30 minutes; if that hangs too, restart the
-  JarvisOS server. Never end a hung claude: that can sign every claude out" (`NOT_READ_TEXT`,
+  JarvisOS server once. If the readings still don't return, the cause needs a look, not
+  another restart. Never end a hung claude: that can sign every claude out" (a restart knows
+  nothing of the old runs, so each one can leave two more; `NOT_READ_TEXT`,
   key `usage:not-read`, kind `usage-gate`). On the page's alert strip, as a **Usage** card in
   Needs you, and pushed once to the paired devices, ntfy ("Needs attention") and `#pepper`.
   It can't be acknowledged. No push says the readings are back: the page does.
@@ -7625,8 +7699,8 @@ BadWebPushTopic)`. Only one word of letters and digits from a small JSON body is
 
 ### The small state files are read without following a link or waiting (2026-12-15)
 
-`server/lib/sent-store.mjs` reads `notified.json`, `needs-you.json`, `proactive.json`
-and `repush.json`, some of them before the server listens (it also writes
+`server/lib/sent-store.mjs` reads `notified.json`, `needs-you.json`, `proactive.json`,
+`put-off.json` and `repush.json`, some of them before the server listens (it also writes
 `approval-waits.json`, which the server never reads back). A read opens the file
 without following a link at the file's own name (a link in a folder above it is followed
 as before) and without blocking, and takes only a regular

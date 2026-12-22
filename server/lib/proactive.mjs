@@ -173,7 +173,7 @@ const askPrint = ask => hash([ask.what, ask.kind ?? null]);
 // live offer or claim (lib/bundle-due.mjs, skipDue; Run B, Ultron's 12-16 M1: never in
 // soak, and only for an offer inside its 30 minutes or a claim made that same day, so
 // nothing overdue goes silent).
-export function boardHits({ todos, seen = new Map(), now, skipDue = () => false }) {
+export function boardHits({ todos, seen = new Map(), now, skipDue = () => false, putOff = () => false }) {
   const next = new Map();
   const hits = [];
   const today = localDay(now);
@@ -188,7 +188,9 @@ export function boardHits({ todos, seen = new Map(), now, skipDue = () => false 
     if (isDueDate(t.due) && t.due < today && skipDue(key, t.due) !== true) {
       hits.push({ key: `due:${key}`, fp: t.due, rule: 'due', item, priority, due: t.due, late: daysBetween(t.due, today) });
     }
-    const prev = seen.get(key);
+    // Put off by the owner (lib/put-off.mjs): its clocks start anew each pass, so nobody hears
+    // of it now, nor on the morning it comes back.
+    const prev = putOff(t, now) === true ? undefined : seen.get(key);
     const entry = {};
     if (Object.hasOwn(RULES.staleDays, priority ?? '')) {
       const fp = itemPrint(t);
@@ -545,6 +547,9 @@ const stateToFile = s => ({ v: STATE_VERSION, board: [...s.board], jobs: [...s.j
 export function createProactive({
   settings = { on: false, state: 'unset' },
   readBoard,
+  // Whether the owner put a board item off (lib/put-off.mjs, holds): its open ask and its
+  // standing still are not hits until it is back. One past its due date can't be put off.
+  putOff = () => false,
   snapshot = () => ({}),
   healLines = () => [],
   healTargetName = () => null,
@@ -685,7 +690,7 @@ export function createProactive({
     }
     const skipDue = (id, due) => { try { return bundle ? bundle.skipDue(id, due, now) === true : false; } catch { return false; } };
     if (todos) {
-      const r = boardHits({ todos, seen: state.board, now, skipDue });
+      const r = boardHits({ todos, seen: state.board, now, skipDue, putOff });
       state.board = r.seen;
       lastHits.board = r.hits;
       sources.board = 'ok';
