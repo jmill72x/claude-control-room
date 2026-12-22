@@ -75,7 +75,8 @@ test('server.mjs: made from config beside the Feed, with its devices and login, 
   assert.ok(from > 0);
   assert.ok(from > src.indexOf('  chatDevicesForFeed = chatDevices;'), 'after the chat has its devices');
   const made = src.slice(from, src.indexOf('boardPageWriter = deviceReadGuard(', from));
-  assert.match(made, /queue: createReviewQueue\(\{ dir: reviewQueueSettings\.dir, reviewUrl: reviewQueueSettings\.reviewUrl, owner: reviewQueueSettings\.owner \}\),/);
+  assert.match(made, /const reviewQueue = createReviewQueue\(\{ dir: reviewQueueSettings\.dir, reviewUrl: reviewQueueSettings\.reviewUrl, owner: reviewQueueSettings\.owner \}\);/);
+  assert.match(made, /createReviewQueueRoutes\(\{\n {2}queue: reviewQueue,/);
   assert.match(made, /devices: chatDevicesForFeed,\n {2}login: chatSettings\.on \? chatSettings\.login : null\n\}\);/);
   const routed = src.indexOf("if (reviewQueueRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return reviewQueueRoutes.handler(req, res);");
   assert.ok(routed > 0 && routed < src.indexOf("if (req.url.startsWith('/api/')) return api(req, res);"), 'before the open routes');

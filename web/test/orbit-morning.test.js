@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   readBrief, morningView, todaysPost, feedDue, fullLink, openWords, paperName, readMark, writeMark, dateOf,
-  MORNING_LINES, MORNING_POLL_MS, MORNING_KEY, LINE_MAX
+  MORNING_LINES, MORNING_POLL_MS, MORNING_KEY, LINE_MAX, wordsToday, listenView, noBriefView, keepWhileReading, WORDS_POLL_MS, NO_BRIEF_FROM_HOUR
 } from '../src/lib/orbit/morning.js';
 import { homeSections } from '../src/lib/orbit/home.js';
 
@@ -318,6 +318,75 @@ test('its place: under Needs you and Heads up, only on a day with a brief', () =
   assert.deepEqual(homeSections(undefined, false, true), ['waiting', 'morning', 'usage', 'schedule', 'agents']);
   assert.deepEqual(homeSections(undefined, true, true), ['waiting', 'headsup', 'morning', 'usage', 'schedule', 'agents']);
   assert.ok(!homeSections(undefined, true).includes('morning'));
+});
+
+// ---- Listen (NEXT §154) ----
+
+const WORDS = { id: 'w_0123456789abcdef', day: DAY, brief: 'ok', text: 'Good morning, it’s Wednesday, May 6th. That’s it.', speech: { voice: 'Evan (Enhanced)' } };
+
+test('Listen reads today\'s words of the server\'s, and nothing of another shape or day', () => {
+  assert.equal(wordsToday(WORDS, NOW), WORDS);
+  assert.equal(wordsToday(WORDS, at(6, 23, 59)), WORDS);
+  assert.equal(wordsToday(WORDS, at(7, 0, 1)), null, 'a page left open overnight');
+  for (const bad of [null, undefined, 'x', {}, { ...WORDS, id: 'm_abcdef12' }, { ...WORDS, id: null }, { ...WORDS, text: '' }, { ...WORDS, text: 7 }, { ...WORDS, day: undefined }]) assert.equal(wordsToday(bad, NOW), null);
+});
+
+test('the button: Listen where something can speak, Stop while this morning is read, whichever words it began with', () => {
+  const v = over => listenView({ words: WORDS, canSpeak: true, speaking: null, loading: null, ...over });
+  assert.deepEqual(v(), { shown: true, on: false, busy: false });
+  assert.deepEqual(v({ words: null }), { shown: false, on: false, busy: false });
+  assert.equal(v({ canSpeak: false }).shown, false);
+  assert.deepEqual(v({ speaking: 'm_abcdef12', loading: 'm_abcdef12' }), { shown: true, on: false, busy: false }, 'a chat message is not this one');
+  assert.deepEqual(v({ speaking: WORDS.id, loading: WORDS.id }), { shown: true, on: true, busy: true });
+  assert.deepEqual(v({ speaking: WORDS.id }), { shown: true, on: true, busy: false });
+  // The board moved while it was reading, or the words went: Stop is still there.
+  assert.deepEqual(v({ speaking: 'w_fedcba9876543210' }), { shown: true, on: true, busy: false });
+  assert.deepEqual(v({ words: null, canSpeak: false, speaking: WORDS.id }), { shown: true, on: true, busy: false });
+});
+
+test('a day with no brief: a line and the button, from 5 AM, only when both reads say there is none', () => {
+  const none = { ...WORDS, brief: 'none' }, read = { feed: { status: 'ok', ...feed(null) }, phase: 'ok' };
+  const v = noBriefView(read, none, NOW);
+  assert.deepEqual([v.id, v.name, v.sub, v.lead, v.rows], [null, null, 'No brief today', null, []]);
+  assert.equal(NO_BRIEF_FROM_HOUR, 5);
+  assert.equal(noBriefView(read, none, at(6, 4, 59)), null);
+  assert.ok(noBriefView(read, none, at(6, 5)));
+  assert.ok(noBriefView({ ...read, feed: { status: 'ok', ...feed(post({ at: at(5, 7, 31) })) } }, none, NOW), 'yesterday\'s is not today\'s');
+  assert.equal(noBriefView({ ...read, feed: { status: 'ok', ...feed(post()) } }, none, NOW), null, 'today\'s is there');
+  for (const phase of ['loading', 'error', 'unpaired', 'forbidden']) assert.equal(noBriefView({ ...read, phase }, none, NOW), null, phase);
+  for (const status of ['off', 'refused']) assert.equal(noBriefView({ ...read, feed: { ...read.feed, status } }, none, NOW), null, status);
+  for (const words of [null, WORDS, { ...none, day: '2026-05-05' }, { ...none, brief: 'unknown' }]) assert.equal(noBriefView(read, words, NOW), null);
+});
+
+test('while it is being read the card stays, whatever becomes of its view: Stop alone, with nothing of a brief on it', () => {
+  const view = { id: 'a', name: 'Morning brief' };
+  assert.equal(keepWhileReading(view, WORDS.id), view);
+  assert.equal(keepWhileReading(view, null), view);
+  const kept = keepWhileReading(null, WORDS.id);
+  assert.deepEqual([kept.id, kept.name, kept.sub, kept.lead, kept.rows, kept.foot], [null, null, 'Reading aloud', null, [], null]);
+  assert.equal(keepWhileReading(null, 'w_fedcba9876543210'), kept, 'one object, whichever words it began with');
+  for (const other of [null, undefined, 'm_abcdef12', 'sample']) assert.equal(keepWhileReading(null, other), null, String(other));
+  // One place for the card, so React keeps it, and the audio with it, as the view changes.
+  const app = readFileSync(new URL('../src/orbit/OrbitApp.jsx', import.meta.url), 'utf8');
+  assert.match(app, /const speaking = useSpeaking\(\);\n {2}const morning = route\.tab === 'overview' \? keepWhileReading\(brief \?\? noBriefView\(\{ feed: feed\.feed, phase: feed\.phase \}, morningWords, now\), speaking\) : null;/);
+  assert.deepEqual(readFileSync(new URL('../src/orbit/Overview.jsx', import.meta.url), 'utf8').match(/<Morning [^/]*/g), ['<Morning key="morning" view={morning} href={morningHref} words={morningWords} now={now} ']);
+  // The card goes without its brief only where the button is not Stop.
+  assert.match(readFileSync(new URL('../src/orbit/Morning.jsx', import.meta.url), 'utf8'), /if \(!view \|\| \(view\.id === null && !listen\.shown\)\) return null;/);
+});
+
+test('the words are fetched ahead of the tap, only in view, and the tap itself starts the speaker', () => {
+  const src = f => readFileSync(new URL(`../src/orbit/${f}`, import.meta.url), 'utf8');
+  const hook = src('useMorningWords.js'), card = src('Morning.jsx');
+  assert.equal(WORDS_POLL_MS, 60e3);
+  assert.match(hook, /if \(!active\) return undefined;/);
+  assert.match(hook, /if \(document\.visibilityState !== 'visible'\) return;/);
+  // No wait, and no request, between the tap and the audio: mobile Safari would refuse it.
+  assert.match(card, /const tap = \(\) => \{ const sp = getSpeaker\(\); if \(view\.on\) sp\.stop\(\); else sp\.toggle\(words\.id, words\.text\); \};/);
+  assert.ok(!/await|autoplay|setTimeout/i.test(card.replace(/^\/\/.*$/gm, '')));
+  assert.match(card, /useStopSpeechWhenAway\(\{ throughLock: true \}\)/);
+  assert.match(src('Chat.jsx'), /useStopSpeechWhenAway\(\)/, 'Chat still stops when the page is hidden');
+  assert.match(src('useSpeaker.js'), /if \(document\.visibilityState === 'visible'\) return;\n {6}if \(throughLock && sp\.engine\(\) === 'mini'\) sp\.leftAlone\(\); else sp\.stop\(\);/);
+  assert.match(src('useSpeaker.js'), /hidden: \(\) => w\?\.document\?\.visibilityState === 'hidden' \}\)/);
 });
 
 test('the card is drawn from words with the page\'s own tokens, and asks the server for nothing itself', () => {

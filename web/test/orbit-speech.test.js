@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {
   speechText, speechChunks, createSpeaker, pickLocalVoice, CODE_WORDS, CHUNK_MAX,
   voiceChoices, langLabel, createVoiceStore, VOICE_KEY, VOICE_URI_MAX, NO_VOICES, SAMPLE_ID, SAMPLE_WORDS,
-  ENGINE_KEY, MINI, SPEECH_PATH, REMOTE_START_MS, REMOTE_RETRY_MS, speechUrl, shortVoiceName, miniVoice
+  ENGINE_KEY, MINI, SPEECH_PATH, REMOTE_START_MS, REMOTE_RETRY_MS, speechUrl, isMorningId, shortVoiceName, miniVoice
 } from '../src/lib/orbit/speech.js';
 
 test('Markdown markers are dropped: emphasis, inline code and headings read as their words', () => {
@@ -742,14 +742,14 @@ function fakeTimers() {
 const MINI_INFO = { voice: 'Evan (Enhanced)', wanted: 'Evan (Enhanced)', exact: true };
 const tick = () => new Promise(r => setImmediate(r));
 // A speaker with the Mac's voice on offer, an on-device voice behind it, and a clock.
-function miniSpeaker({ voices = [US, GB], storage = fakeStorage(), audioOpts = {}, info = MINI_INFO, synth = fakeSynth(voices), withSynth = true } = {}) {
+function miniSpeaker({ hidden = undefined, voices = [US, GB], storage = fakeStorage(),audioOpts = {}, info = MINI_INFO, synth = fakeSynth(voices), withSynth = true } = {}) {
   const audios = [];
   const timers = fakeTimers();
   const clock = { t: 1000 };
   const sp = createSpeaker({
     ...(withSynth ? { synth, Utterance: FakeUtterance } : {}), langs: ['en-US'], store: createVoiceStore(() => storage),
     makeAudio: () => { const a = fakeAudio(audioOpts); audios.push(a); return a; },
-    now: () => clock.t, setTimer: timers.set, clearTimer: timers.clear
+    now: () => clock.t, setTimer: timers.set, clearTimer: timers.clear, hidden
   });
   let calls = 0;
   sp.subscribe(() => { calls++; });
@@ -767,6 +767,29 @@ test('where the Mac\'s audio is: a message by its id, the sample, and nothing fo
   assert.equal(REMOTE_START_MS, 20e3);
   assert.equal(REMOTE_RETRY_MS, 30e3);
   assert.equal(MINI, ':mini');
+});
+
+test('This morning\'s words by the server\'s id: the Mac\'s audio of them, one speaker with Chat, and which side reads', () => {
+  const id = 'w_0123456789abcdef';
+  assert.equal(speechUrl(id), `/api/chat/speech/${id}`);
+  for (const bad of ['w_', 'w_0123456789abcde', `${id}0`, 'w_0123456789ABCDEF', 'w_0123456789abcdeg', `${id}/../x`, ` ${id}`, 'w_say these words', null]) {
+    assert.equal(speechUrl(bad), null, JSON.stringify(bad));
+    assert.equal(isMorningId(bad), false);
+  }
+  const { sp, synth, audio } = miniSpeaker();
+  assert.equal(sp.engine(), null);
+  sp.toggle('m_abc123def456', 'A message.');
+  sp.toggle(id, 'Good morning.');
+  assert.deepEqual(audio().srcs, ['/api/chat/speech/m_abc123def456', `/api/chat/speech/${id}`]);
+  assert.deepEqual([sp.current(), sp.loading(), sp.engine()], [id, id, 'mini'], 'the message gave way');
+  sp.toggle('m_abc123def456', 'A message.');
+  assert.equal(sp.current(), 'm_abc123def456', 'and the other way round');
+  // The Mac can't: the device's own voice says the same words, and it is known which it is.
+  sp.toggle(id, 'Good morning.');
+  audio().fails();
+  assert.deepEqual([sp.current(), sp.engine(), synth.spoken.at(-1)], [id, 'device', 'Good morning.']);
+  sp.stop();
+  assert.deepEqual([sp.current(), sp.engine()], [null, null]);
 });
 
 test('what the status says of the Mac\'s voice is checked before it is shown', () => {
@@ -935,6 +958,41 @@ test('the Mac can\'t: the device\'s own voice reads the same message, and keeps 
     assert.equal(a.plays, 2, how);
     assert.equal(a.srcs[1], '/api/chat/speech/m_cccccc3');
   }
+});
+
+test('nobody is looking: when the Mac\'s audio fails or is late, no other voice takes over, then or on coming back', async () => {
+  for (const how of ['error', 'timeout', 'reject']) {
+    for (const when of ['hidden now', 'hidden once', 'hidden before the tap']) {
+      let hidden = when === 'hidden before the tap';
+      const { sp, synth, audio, timers, clock, calls } = miniSpeaker({ hidden: () => hidden, audioOpts: how === 'reject' ? { rejectPlay: Object.assign(new Error('no'), { name: 'NotSupportedError' }) } : {} });
+      const label = `${how}, ${when}`;
+      sp.toggle('w_0123456789abcdef', 'Good morning.');
+      // The phone locks: the page tells the speaker (useSpeaker.js), and may be back before the failure.
+      if (when !== 'hidden before the tap') { sp.leftAlone(); hidden = when === 'hidden now'; }
+      const n = calls();
+      if (how === 'error') audio().fails();
+      if (how === 'timeout') timers.fire();
+      await tick();
+      assert.deepEqual(synth.spoken, [], label);
+      assert.deepEqual([sp.current(), sp.loading(), sp.engine(), audio().src, timers.list.length], [null, null, null, null, 0], label);
+      assert.equal(calls(), n + 1, `${label}: the button is Listen again`);
+      // A tap with the page in view speaks, in the device's voice while the Mac is given a rest.
+      hidden = false;
+      clock.t += 1000;
+      sp.toggle('w_0123456789abcdef', 'Good morning.');
+      assert.deepEqual([synth.spoken, sp.engine()], [['Good morning.'], 'device'], label);
+    }
+  }
+  // Audio that starts in time plays on, and the next tap knows nothing of the last one.
+  const { sp, synth, audio } = miniSpeaker();
+  sp.leftAlone();
+  sp.toggle('w_0123456789abcdef', 'Good morning.');
+  sp.leftAlone();
+  audio().starts();
+  assert.deepEqual([sp.current(), sp.engine()], ['w_0123456789abcdef', 'mini']);
+  sp.toggle('m_abc123def456', 'A message.');
+  audio().fails();
+  assert.deepEqual(synth.spoken, ['A message.']);
 });
 
 test('the Mac\'s audio breaks off after it started: it stops, and is not started over in another voice', () => {

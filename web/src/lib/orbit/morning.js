@@ -11,6 +11,7 @@
 import { parseInline, HIDDEN_CHAR } from './markdown.js';
 import { clock } from './page.js';
 import { bodyOf, KIND_LABEL } from './feed.js';
+import { isMorningId } from './speech.js';
 
 export const MORNING_LINES = 5;
 export const MORNING_POLL_MS = 15 * 60_000; // the feed's answer is large, and the brief comes once a day
@@ -184,6 +185,43 @@ export function morningView({ feed, phase }, now) {
     rows: (brief?.rows ?? []).map(r => ({ ...r, label: KIND_WORDS[r.kind] }))
   };
 }
+
+// ---- Listen ----
+//
+// The words are the server's (GET /api/morning-words, server/lib/morning-words.mjs), made from
+// the board and the alerts as they are now; the page only holds them, with the id to ask the
+// Mac's voice for. They are read again every minute while the Overview is in view.
+export const WORDS_POLL_MS = 60_000;
+
+// What the server answered, when it can be read aloud today: today's own words, under an id
+// of the server's. Yesterday's, from a page left open overnight, are nobody's morning.
+export function wordsToday(words, now) {
+  const ok = words !== null && typeof words === 'object' && isMorningId(words.id) && typeof words.text === 'string' && words.text !== '' && words.day === dateOf(now);
+  return ok ? words : null;
+}
+
+// The Listen button: whether it shows, and whether it is Stop, or still waiting for the Mac's
+// audio. `speaking` and `loading` are the speaker's; the words can be made anew while the old
+// ones are being read, so any of This morning's ids counts as this button's.
+export function listenView({ words, canSpeak, speaking, loading }) {
+  const on = isMorningId(speaking);
+  return { shown: on || (words !== null && canSpeak === true), on, busy: on && loading === speaking };
+}
+
+// The card on a day with no brief: a line that says so, and Listen. Only from 5 AM, once both
+// reads agree there is none, and never where no feed is kept.
+export const NO_BRIEF_FROM_HOUR = 5;
+export function noBriefView({ feed, phase }, words, now) {
+  if (phase !== 'ok' || feed?.status !== 'ok' || todaysPost(feed, now) !== null || new Date(now).getHours() < NO_BRIEF_FROM_HOUR) return null;
+  if (wordsToday(words, now)?.brief !== 'none') return null;
+  return { id: null, name: null, sub: 'No brief today', called: 'brief', lead: null, allRan: null, rows: [], foot: 'Listen reads what waits on you now.' };
+}
+
+// The card stays while it is being read aloud, whatever becomes of its view (a day with no
+// brief and a failed read of the feed, a device no longer let in, midnight): without it there
+// is no Stop, and the page would cut the voice off. Stop alone, with nothing of the brief on it.
+const PLAYING_VIEW = Object.freeze({ id: null, name: null, sub: 'Reading aloud', called: 'brief', lead: null, allRan: null, rows: [], foot: null });
+export const keepWhileReading = (view, speaking) => view ?? (isMorningId(speaking) ? PLAYING_VIEW : null);
 
 // The card read on this device: the post's id, so the next one opens by itself. Storage can be
 // missing or throw (a private window), and then the card simply stays open.

@@ -20,7 +20,9 @@ import { FeedTab } from './Feed.jsx';
 import { DiscordBanner } from './DiscordBanner.jsx';
 import { useFeed } from './useFeed.js';
 import { usePapers } from './usePapers.js';
-import { morningView, fullLink } from '../lib/orbit/morning.js';
+import { useMorningWords } from './useMorningWords.js';
+import { useSpeaking } from './useSpeaker.js';
+import { morningView, noBriefView, keepWhileReading, fullLink } from '../lib/orbit/morning.js';
 import { useHeadsUp } from './useHeadsUp.js';
 import { useUnseen } from './useUnseen.js';
 import { useHomeCard } from './useHomeCard.js';
@@ -90,7 +92,11 @@ export function OrbitApp() {
   const [feedFilter, setFeedFilter] = useState(null);
   // This morning on the Overview: today's brief, read again only for a new answer or a new day.
   const today = new Date(now).setHours(0, 0, 0, 0);
-  const morning = useMemo(() => (route.tab === 'overview' ? morningView({ feed: feed.feed, phase: feed.phase }, today) : null), [route.tab, feed.feed, feed.phase, today]);
+  const brief = useMemo(() => (route.tab === 'overview' ? morningView({ feed: feed.feed, phase: feed.phase }, today) : null), [route.tab, feed.feed, feed.phase, today]);
+  // What its Listen button reads; on a day with no brief, the card is that button.
+  const morningWords = useMorningWords({ active: route.tab === 'overview' });
+  const speaking = useSpeaking();
+  const morning = route.tab === 'overview' ? keepWhileReading(brief ?? noBriefView({ feed: feed.feed, phase: feed.phase }, morningWords, now), speaking) : null;
   // The Feed's Files: the list, and the folder picked there.
   const papers = usePapers({ active: route.tab === 'feed', listing: route.files === true && route.item === null, wanted: morning?.name ?? null });
   const [papersFolder, setPapersFolder] = useState(null);
@@ -209,7 +215,7 @@ export function OrbitApp() {
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} />}
       {isOverview && <Overview payload={payload} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
-            headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningHref={fullLink(morning?.name ?? null, papers.papers)} findings={findings} answers={answers} home={home} posts={posts} />}
+            headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} findings={findings} answers={answers} home={home} posts={posts} />}
     </div>
     </RecoverProvider>
   );

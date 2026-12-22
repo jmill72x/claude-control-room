@@ -8,9 +8,10 @@ import { join } from 'node:path';
 
 export const SAY = '/usr/bin/say';
 export const DEFAULT_VOICE = 'Evan (Enhanced)';
-// The cache's own two kinds of names: a rendered audio file, and a render's work folder.
+// The cache's own two kinds of names: a rendered audio file, and a render's work folder
+// (with its server's process number; six letters alone before 2026-12-22).
 export const CACHE_FILE = /^[a-f0-9]{64}\.m4a$/;
-export const WORK_DIR = /^work-[A-Za-z0-9]{6}$/;
+export const WORK_DIR = /^work-(?:[A-Za-z0-9]{6}|\d{1,10}-[a-f0-9]{12})$/;
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // A voice's name as config may give it: letters, digits, spaces and a little

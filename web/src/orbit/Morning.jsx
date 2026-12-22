@@ -2,24 +2,47 @@
 // lines, how many more, and the way to the whole brief. Every word of it is drawn as text.
 // Opening the brief, or "Mark read", folds it to one line until the next one, on this device.
 // (Opening only notes it: the link must still be on the page as the tap follows it, and coming
-// back finds the card folded.)
+// back finds the card folded.) Listen reads the short version aloud, folded or not, and is
+// Stop while it does; on a day with no brief the card is that button and a line.
 import { useLayoutEffect, useRef, useState } from 'react';
-import { readMark, writeMark, openWords } from '../lib/orbit/morning.js';
+import { readMark, writeMark, openWords, listenView, wordsToday } from '../lib/orbit/morning.js';
+import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechLoading, useStopSpeechWhenAway } from './useSpeaker.js';
 
 const storage = () => { try { return globalThis.localStorage; } catch { return null; } };
 
-export function Morning({ view, href }) {
+// One speaker for the whole page (useSpeaker.js): starting here stops a chat message, and the
+// other way round. The tap itself starts the audio, as in Chat. The words leave this page
+// only as the id the server gave them.
+function Listen({ view, words }) {
+  if (!view.shown) return null;
+  const tap = () => { const sp = getSpeaker(); if (view.on) sp.stop(); else sp.toggle(words.id, words.text); };
+  return (
+    <button type="button" className={`o-btn o-btn-solid o-listen${view.busy ? ' o-listen-busy' : ''}`} aria-label={view.on ? `Stop reading this morning${view.busy ? ', loading' : ''}` : 'Listen to this morning'} aria-busy={view.busy || undefined} onClick={tap}>
+      {view.on
+        ? <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><rect x="5" y="5" width="10" height="10" rx="1.5" /></svg>
+        : <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3Z" /><path d="M13 7a4 4 0 0 1 0 6M15.2 5a7 7 0 0 1 0 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>}
+      <span>{view.on ? 'Stop' : 'Listen'}</span>
+    </button>
+  );
+}
+
+export function Morning({ view, href, words: answer = null, now }) {
   const [read, setRead] = useState(() => readMark(storage()));
   const mark = id => { setRead(id); writeMark(storage(), id); };
   // The button just pressed is gone from the page, so the focus goes to what took its place.
   const fold = useRef(null), body = useRef(null), pressed = useRef(false);
-  const folded = view !== null && read === view.id;
+  const folded = view !== null && view.id !== null && read === view.id;
   useLayoutEffect(() => {
     if (!pressed.current) return;
     pressed.current = false;
     (folded ? fold : body).current?.focus({ preventScroll: true });
   }, [folded]);
-  if (!view) return null;
+  useMiniVoice(answer?.speech ?? null);
+  useStopSpeechWhenAway({ throughLock: true });
+  const words = wordsToday(answer, now);
+  const listen = listenView({ words, canSpeak: useCanSpeak(), speaking: useSpeaking(), loading: useSpeechLoading() });
+  // With no brief the card is only there for its button.
+  if (!view || (view.id === null && !listen.shown)) return null;
   if (folded) {
     return (
       <section aria-label="This morning" className="o-morning-read">
@@ -27,6 +50,7 @@ export function Morning({ view, href }) {
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           <span>This morning · read</span>
         </button>
+        <Listen view={listen} words={words} />
       </section>
     );
   }
@@ -49,8 +73,9 @@ export function Morning({ view, href }) {
       )}
       {view.foot && <p className="o-note">{view.foot}</p>}
       <div className="o-morning-acts">
-        <a className="o-btn o-morning-open" href={href} onClick={() => writeMark(storage(), view.id)}>{openWords(view, href)}</a>
-        <button type="button" className="o-btn o-btn-quiet" onClick={() => { pressed.current = true; mark(view.id); }}>Mark read</button>
+        <Listen view={listen} words={words} />
+        {view.id !== null && <a className="o-btn o-morning-open" href={href} onClick={() => writeMark(storage(), view.id)}>{openWords(view, href)}</a>}
+        {view.id !== null && <button type="button" className="o-btn o-btn-quiet" onClick={() => { pressed.current = true; mark(view.id); }}>Mark read</button>}
       </div>
     </section>
   );

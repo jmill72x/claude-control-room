@@ -5,9 +5,12 @@ export class FeedError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export async function getFeed() {
-  const res = await fetch('/api/feed', { cache: 'no-store' });
+async function get(path) {
+  const res = await fetch(path, { cache: 'no-store' });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new FeedError(res.status, body?.error ?? `HTTP ${res.status}`);
   return body;
 }
+export const getFeed = () => get('/api/feed');
+// The words This morning's Listen button reads (server/lib/morning-routes.mjs), same rule.
+export const getMorningWords = () => get('/api/morning-words');

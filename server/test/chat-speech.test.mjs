@@ -7,12 +7,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, readFile, writeFile, readdir, lstat, utimes, symlink, chmod } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import {
-  createSpeech, readSpeechConfig, clearSpeechCache, parseVoices, resolveVoice, voiceBase, speakable, parseRange, isVoiceName,
+  createSpeech, workLeft, readSpeechConfig, clearSpeechCache, parseVoices, resolveVoice, voiceBase, speakable, parseRange, isVoiceName,
   SAY, DEFAULT_VOICE, BUILT_IN_VOICES, SPEECH_TEXT_MAX, RENDER_TIMEOUT_MS, VOICES_TTL_MS, RENDERS_WAITING_MAX,
   RENDERS_PER_WINDOW, RENDER_WINDOW_MS, RENDERS_PER_DAY, FAILED_TTL_MS, FAILED_MAX, FAIL_LOG_MS, SWEEP_EVERY_MS, LIST_FAILS_MAX, CACHE_VERSION,
   AUDIO_MAX_BYTES, CACHE_MAX_BYTES, CACHE_MAX_FILES, CACHE_MAX_AGE_MS, WORK_MAX_AGE_MS, AUDIO_TYPE
@@ -1128,6 +1129,52 @@ test('the cache: old audio goes, then the oldest until count and bytes fit; noth
   assert.equal(await speech.sweep(), 1, 'and an hour unplayed, it goes');
 });
 
+test('at start a dead server\'s work folder goes however young it is, and a render under way anywhere stays', async t => {
+  const say = fakeSay();
+  const { env, speech, dir, jarvis, get } = await makeEnv(t, { say });
+  env.clock.t = Date.now(); // the folders' own times are the disk's
+  const gone = spawnSync(process.execPath, ['-e', '']).pid; // a process that was, and is over
+  const id = '0123456789ab';
+  const left = [`work-${gone}-${id}`, `work-${process.pid}-${id}`]; // the second as a restart that got the same number finds it
+  const kept = [`work-${process.ppid}-${id}`, 'work-fresh1']; // another program that runs; a name with no number, by age
+  for (const name of [...left, ...kept]) {
+    await mkdir(join(dir, name));
+    await writeFile(join(dir, name, 'in.txt'), 'words left mid-render');
+  }
+  // This server is in the middle of a render of its own.
+  say.hold();
+  const m = await jarvis('Hello there.');
+  const asked = get(`/api/chat/speech/${m.id}`);
+  assert.ok(await until(() => say.calls.length === 1));
+  const work = async () => (await readdir(dir)).filter(n => n.startsWith('work-')).sort();
+  const live = (await work()).filter(n => ![...left, ...kept].includes(n));
+  assert.equal(live.length, 1);
+  assert.match(live[0], new RegExp(`^work-${process.pid}-[0-9a-f]{12}$`));
+  // A second one starts on the same folder.
+  const second = createSpeech({ store: { get: async () => null }, dir, voice: 'Samantha', killed: () => false, now: () => env.clock.t, log: () => {}, run: async () => LIST });
+  t.after(() => second.stop());
+  await second.start();
+  assert.deepEqual(await work(), [...kept, ...live].sort());
+  say.release();
+  assert.equal((await asked).status, 200, 'and the render goes through');
+  assert.deepEqual(await work(), [...kept].sort(), 'its folder goes with it');
+  // The age rule still stands for all of them.
+  env.clock.t += WORK_MAX_AGE_MS + 60e3;
+  await speech.sweep();
+  assert.deepEqual(await work(), []);
+});
+
+test('whose work folder it is: a number that runs keeps it, unless it is from before this machine started', () => {
+  const name = pid => `work-${pid}-0123456789ab`;
+  const now = Date.now(), booted = now - 300e3;
+  assert.equal(workLeft(name(process.ppid), now), false);
+  assert.equal(workLeft(name(1), now), false, 'one that may not be asked about counts as running');
+  assert.equal(workLeft(name(process.ppid), booted + 1000, booted), false);
+  assert.equal(workLeft(name(process.ppid), booted - 61e3, booted), true, 'the number is another program\'s by now');
+  assert.equal(workLeft(name(process.pid), now), true, 'ours, and nothing of ours is in it');
+  for (const other of ['work-abc123', 'work-', 'x', `work-${'9'.repeat(11)}-0123456789ab`]) assert.equal(workLeft(other, now), false, other);
+});
+
 test('while it is on the cache is swept on a timer, played or not; the timer holds nothing up and stops', async t => {
   const root = await mkdtemp(join(tmpdir(), 'speech-timer-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
@@ -1262,7 +1309,7 @@ test('server.mjs: speech is loaded only when config turns it on, in a try/catch;
     [/const speechSettings = readSpeechConfig\(config\);/, 'config is checked'],
     [/import \{ readSpeechConfig, clearSpeechCache, SAY \} from '\.\/lib\/chat-speech-config\.mjs';/, 'what every start needs comes from the module with no page code'],
     [/else if \(speechSettings\.on\) \{\s*const speechOffPath = join\(stateDir, 'speech-off'\);\s*try \{\s*const \{ createSpeech \} = await import\('\.\/lib\/chat-speech\.mjs'\);/, 'the module is loaded inside the try, and only when config turns speech on'],
-    [/const speechOff = killSwitch\(speechOffPath, \{ name: 'speech-off' \}\);\s*const made = createSpeech\(\{\s*store: chatStore,\s*dir: speechCachePath,\s*voice: speechSettings\.voice,\s*fallback: speechSettings\.fallback,\s*killed: speechOff\s*\}\)/, 'the chat\'s own store, the cache folder, config\'s voice, the kill file'],
+    [/const speechOff = killSwitch\(speechOffPath, \{ name: 'speech-off' \}\);\s*const made = createSpeech\(\{\s*store: chatStore,\s*morning: morning\.text,\s*dir: speechCachePath,\s*voice: speechSettings\.voice,\s*fallback: speechSettings\.fallback,\s*killed: speechOff\s*\}\)/, 'the chat\'s own store, This morning\'s own words, the cache folder, config\'s voice, the kill file'],
     [/const speechCachePath = join\(stateDir, 'speech-cache'\);/, 'the cache under the 0700 state folder'],
     [/await made\.start\(\);\s*speech = made;\s*console\.log\(`speech: on, [^\n]*\n\s*\} catch \(err\) \{ console\.error\(`speech: could not be loaded or started \(\$\{err\?\.code \?\? err\?\.name \?\? 'error'\}\); read aloud on the Mac stays off`\); \}/, 'a failure to load or start is one line, and speech stays off'],
     [/if \(speech === null\) \{\s*const cleared = await clearSpeechCache\(speechCachePath\)\.catch\(\(\) => null\);/, 'off at start, the old audio goes'],

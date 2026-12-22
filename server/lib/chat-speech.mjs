@@ -6,9 +6,13 @@
 //
 // This starts a process on text the lead wrote (which may quote anything), so it is
 // kept narrow:
-// - the request names a message by its id, or the fixed sample; it never carries text,
-//   a voice, a format or a path. Only one of the lead's own chat messages is read;
-// - the words are the message without its Markdown, by the page's own function
+// - the request names a message by its id, the fixed sample, or This morning's words by
+//   the id this server gave them (lib/morning-words.mjs); it never carries text, a voice,
+//   a format or a path. Of the chat, only one of the lead's own messages is read;
+// - This morning's audio is never on disk past its render, and a render of it that went
+//   well has no log line: when the owner listens is not recorded. The last two are in memory,
+//   because Safari asks for one audio in several parts;
+// - the words of a message are the message without its Markdown, by the page's own function
 //   (web/src/lib/orbit/speech.js, speechText: one source for what is spoken), then
 //   made plain here (speakable): no control or invisible characters, and no square or
 //   angle brackets in any spelling, because `say` obeys commands written in its input,
@@ -41,8 +45,9 @@
 // import()` in a try/catch, so a broken page file can turn read aloud off but never
 // stop the server; what the server needs at every start is in chat-speech-config.mjs.
 import { execFile } from './child-process.mjs';
-import { createHash } from 'node:crypto';
-import { mkdir, chmod, mkdtemp, writeFile, readFile, lstat, rename, rm, readdir, utimes } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, chmod, writeFile, readFile, lstat, rename, rm, readdir, utimes } from 'node:fs/promises';
+import { uptime } from 'node:os';
 import { join } from 'node:path';
 import { json, HttpError } from '../routes.mjs';
 import { isMessageId } from './chat-store.mjs';
@@ -78,6 +83,22 @@ export const CACHE_MAX_BYTES = 200 * 1024 * 1024;
 export const CACHE_MAX_FILES = 400;
 export const CACHE_MAX_AGE_MS = 7 * 24 * 3600e3;
 export const WORK_MAX_AGE_MS = 10 * 60e3;
+// A render's work folder is named for the process that made it (`work-<pid>-<random>`), so a
+// sweep can tell a leftover from another server's render under way (a second server, or a
+// test, on the same folder), which it must never remove. A leftover is one whose process is
+// gone, one of this process's own that no render here is using, or one from before this
+// machine started (its number may since be another program's). A process that is there but
+// can't be asked about (EPERM) counts as alive. Whatever this can't tell, a name from before
+// the number was in it too, goes by age (WORK_MAX_AGE_MS).
+const liveWork = new Set();
+const bootedAt = () => { try { return Date.now() - uptime() * 1000; } catch { return 0; } };
+export function workLeft(name, madeAt, booted = bootedAt()) {
+  const pid = Number(/^work-(\d{1,10})-/.exec(name)?.[1]);
+  if (!Number.isInteger(pid)) return false;
+  if (pid === process.pid) return !liveWork.has(name);
+  if (madeAt < booted - 60e3) return true;
+  try { process.kill(pid, 0); return false; } catch (err) { return err?.code === 'ESRCH'; }
+}
 export const AUDIO_TYPE = 'audio/mp4';
 // Part of every cache name: raise it when the format or the text rules change.
 export const CACHE_VERSION = 1;
@@ -165,16 +186,19 @@ const AUDIO_HEADERS = {
 // The local day `at` falls in, as one number (20261117).
 const dayOf = at => { const d = new Date(at); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
 const nextMidnight = at => { const d = new Date(at); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); };
-const ROUTE = /^\/api\/chat\/speech\/(sample|m_[a-z0-9]{6,24})$/;
+const ROUTE = /^\/api\/chat\/speech\/(sample|m_[a-z0-9]{6,24}|w_[0-9a-f]{16})$/;
+// This morning's audio kept in memory: the last so many, about 250 KB each.
+export const HELD_MAX = 2;
 // Something a voice can say: a letter, a digit or a pictograph (an emoji is read by its
 // name). Punctuation alone is nothing to read.
 const HAS_WORDS = /[\p{L}\p{N}\p{Extended_Pictographic}]/u;
 
 // `store` is the chat store (get(id)); `dir` the cache folder; `voice` and `fallback`
 // are config's; `killed()` true turns it off without a restart (the `speech-off` file).
-// `run` and `say` are replaced in tests.
+// `morning(id)` answers the text of This morning's words this server gave out under that id,
+// or null. `run` and `say` are replaced in tests.
 export function createSpeech({
-  store, dir, voice: wanted = DEFAULT_VOICE, fallback = null, killed = () => false, now = () => Date.now(), log: logLine = console.log,
+  store, morning = async () => null, dir, voice: wanted = DEFAULT_VOICE, fallback = null, killed = () => false, now = () => Date.now(), log: logLine = console.log,
   say = SAY, run = runFile, timeoutMs = RENDER_TIMEOUT_MS, textMax = SPEECH_TEXT_MAX, waitingMax = RENDERS_WAITING_MAX,
   perWindow = RENDERS_PER_WINDOW, windowMs = RENDER_WINDOW_MS, perDay = RENDERS_PER_DAY, failedTtlMs = FAILED_TTL_MS, failedMax = FAILED_MAX, failLogMs = FAIL_LOG_MS,
   audioMaxBytes = AUDIO_MAX_BYTES, cacheMaxBytes = CACHE_MAX_BYTES, cacheMaxFiles = CACHE_MAX_FILES, cacheMaxAgeMs = CACHE_MAX_AGE_MS, sweepEveryMs = SWEEP_EVERY_MS
@@ -189,6 +213,7 @@ export function createSpeech({
   let listFails = 0;       // failed reads of the list in a row
   let ready = false;       // the cache folder is ours and private
   let sweeper = null;      // the hourly sweep's timer
+  const held = new Map();     // cache name -> This morning's audio, newest last
   const inflight = new Map(); // cache name -> the render under way
   const starts = new Map();   // device id -> when its renders started, within the window
   const failures = new Map(); // cache name -> { reason, at }: renders that just failed, oldest first
@@ -244,7 +269,8 @@ export function createSpeech({
     return made !== undefined;
   }
   // At start. Leftovers go: files past their age, then the oldest until count and
-  // bytes fit, and work folders a crash left behind.
+  // bytes fit, and the work folders of a server that is gone, however young: one killed
+  // mid-render left the words and part of the audio in there.
   async function prepare() {
     await ensureFolder();
     ready = true;
@@ -261,7 +287,7 @@ export function createSpeech({
       let info;
       try { info = await lstat(path); } catch { continue; }
       if (WORK_DIR.test(name) && info.isDirectory()) {
-        if (at - info.mtimeMs > WORK_MAX_AGE_MS) await rm(path, { recursive: true, force: true }).catch(() => {});
+        if (workLeft(name, info.mtimeMs) || at - info.mtimeMs > WORK_MAX_AGE_MS) await rm(path, { recursive: true, force: true }).catch(() => {});
         continue;
       }
       if (!CACHE_FILE.test(name) || !info.isFile()) continue;
@@ -299,9 +325,14 @@ export function createSpeech({
   // `say` fails or leaves no file, the work folder is looked at before `say` is
   // blamed: if it is gone (the cache folder was removed under the render), that is
   // the server's trouble, and the error says ENOENT like any other missing path here.
-  async function workOnce(name, voice, words) {
-    const folder = await mkdtemp(join(dir, 'work-'));
+  // With `keep` false the audio is only handed back, and goes with the work folder.
+  async function workOnce(name, voice, words, keep) {
+    // Marked as in use before it is there, so no sweep of this process finds it unmarked.
+    const mine = `work-${process.pid}-${randomBytes(6).toString('hex')}`;
+    const folder = join(dir, mine);
+    liveWork.add(mine);
     try {
+      await mkdir(folder, { mode: 0o700 });
       const src = join(folder, 'in.txt');
       const out = join(folder, 'out.m4a');
       await writeFile(src, words, { mode: 0o600 });
@@ -318,11 +349,12 @@ export function createSpeech({
       if (info.size > audioMaxBytes) throw fail('too large');
       const data = await readFile(out);
       if (data.length < 12 || data.toString('latin1', 4, 8) !== 'ftyp') throw fail('failed');
+      if (!keep) return data;
       await chmod(out, 0o600);
       await rename(out, join(dir, name));
       return data;
     } finally {
-      await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+      try { await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); } finally { liveWork.delete(mine); }
     }
   }
   // The render. The cache folder can go while the server runs (removed by hand, or by
@@ -333,12 +365,12 @@ export function createSpeech({
   async function folderReady() {
     if (await ensureFolder()) log('speech: the cache folder was gone; made it again');
   }
-  async function work(name, voice, words) {
+  async function work(name, voice, words, keep) {
     await folderReady();
-    try { return await workOnce(name, voice, words); } catch (err) {
+    try { return await workOnce(name, voice, words, keep); } catch (err) {
       if (err?.code !== 'ENOENT') throw err;
       await folderReady();
-      return workOnce(name, voice, words);
+      return workOnce(name, voice, words, keep);
     }
   }
 
@@ -406,12 +438,13 @@ export function createSpeech({
   // words, from the cache, or from a new render, which is the only one of the three
   // that counts against the device, the queue and the day. The render under way is
   // looked for first and again after the cache: the cache is read with an await, and a
-  // render that began or ended meanwhile must not be started a second time.
-  async function audioFor(device, voice, words) {
+  // render that began or ended meanwhile must not be started a second time. With `keep`
+  // false (This morning) memory stands in for the cache, and the log names no device.
+  async function audioFor(device, voice, words, keep = true) {
     const name = nameFor(voice, words);
     const under = inflight.get(name);
     if (under) return under;
-    const had = await cached(name);
+    const had = keep ? await cached(name) : held.get(name) ?? null;
     if (had) return had;
     const joined = inflight.get(name);
     if (joined) return joined;
@@ -429,8 +462,12 @@ export function createSpeech({
       await turn();
       const began = now();
       try {
-        const data = await work(name, voice, words);
-        log(`speech: read ${words.length} characters in ${voice} for ${device.name} (${now() - began} ms, ${data.length} bytes)`);
+        const data = await work(name, voice, words, keep);
+        if (keep) log(`speech: read ${words.length} characters in ${voice} for ${device.name} (${now() - began} ms, ${data.length} bytes)`);
+        else {
+          held.set(name, data);
+          while (held.size > HELD_MAX) held.delete(held.keys().next().value);
+        }
         return data;
       } catch (err) {
         const known = REASONS.includes(err?.reason);
@@ -439,7 +476,7 @@ export function createSpeech({
         // fine, and the device did nothing to spend a turn on.
         if (known) noteFailure(name, err.reason, now());
         else uncharge(device.id, at);
-        logFailed(`speech: a render of ${words.length} characters for ${device.name} failed (${known ? err.reason : err?.code ?? 'error'})`, now());
+        logFailed(`speech: a render of ${words.length} characters for ${keep ? device.name : 'This morning'} failed (${known ? err.reason : err?.code ?? 'error'})`, now());
         throw err;
       } finally {
         done();
@@ -468,8 +505,9 @@ export function createSpeech({
 
   const owns = path => path === '/api/chat/speech' || path.startsWith('/api/chat/speech/');
 
-  // GET /api/chat/speech/<message id> or /api/chat/speech/sample: the audio, to a
-  // paired device asking from the page itself. `ctx.requireDevice` is the chat's.
+  // GET /api/chat/speech/<message id>, /api/chat/speech/<This morning's words' id> or
+  // /api/chat/speech/sample: the audio, to a paired device asking from the page itself.
+  // `ctx.requireDevice` is the chat's.
   async function handle(req, res, path, { requireDevice }) {
     const device = requireDevice(req);
     const m = ROUTE.exec(path);
@@ -483,8 +521,13 @@ export function createSpeech({
     const which = await currentVoice();
     if (which === null) throw new HttpError(503, 'no voice to read in can be found on the Mac');
     let words;
+    const ofMorning = m[1].startsWith('w_');
     if (m[1] === 'sample') words = speakable(SAMPLE_WORDS);
-    else {
+    else if (ofMorning) {
+      const text = await morning(m[1]);
+      if (text === null) throw new HttpError(404, 'no such words');
+      words = speakable(text);
+    } else {
       const message = isMessageId(m[1]) ? store.get(m[1]) : null;
       if (!message) throw new HttpError(404, 'no such message');
       if (message.from !== 'jarvis' || message.kind !== 'chat') throw new HttpError(403, 'only the lead\'s own messages are read aloud');
@@ -493,7 +536,7 @@ export function createSpeech({
     if (!HAS_WORDS.test(words)) throw new HttpError(422, 'there is nothing to read aloud in this message');
     if (words.length > textMax) throw new HttpError(413, 'this message is too long for the Mac\'s voice; this device\'s own voice reads it');
     let data;
-    try { data = await audioFor(device, which.voice, words); } catch (err) {
+    try { data = await audioFor(device, which.voice, words, !ofMorning); } catch (err) {
       if (err instanceof HttpError && err.retryAfter) return json(res, err.status, { error: err.message }, { 'Retry-After': String(err.retryAfter) });
       if (err instanceof HttpError) throw err;
       // The render's own log line has the reason; the answer is the page's cue to read in its own voice.

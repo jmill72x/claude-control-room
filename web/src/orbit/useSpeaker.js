@@ -17,7 +17,7 @@ export function getSpeaker() {
     const store = createVoiceStore(() => w?.localStorage);
     // One <audio> element for the Mac's voice, made at the first tap that needs it.
     const makeAudio = w && typeof w.Audio === 'function' ? () => new w.Audio() : null;
-    speaker = createSpeaker({ synth: w?.speechSynthesis ?? null, Utterance: w?.SpeechSynthesisUtterance ?? null, langs, store, makeAudio });
+    speaker = createSpeaker({ synth: w?.speechSynthesis ?? null, Utterance: w?.SpeechSynthesisUtterance ?? null, langs, store, makeAudio, hidden: () => w?.document?.visibilityState === 'hidden' });
   }
   return speaker;
 }
@@ -60,11 +60,19 @@ export function useMiniVoice(speech) {
 }
 
 // Speech stops when the thread goes (another tab, the pairing screen) and whenever the
-// page is hidden or left: nothing keeps talking from a page nobody is looking at.
-export function useStopSpeechWhenAway() {
+// page is hidden or left: nothing keeps talking from a page nobody is looking at. With
+// `throughLock` (This morning, listened to from the kitchen) the Mac's audio plays on when
+// the page is hidden, because a phone left alone locks its screen within the minute; the
+// lock screen has a pause button for it. So does a background tab's on a Mac. The browser's
+// own voice has none, so it stops, and it never takes over on a page left like that
+// (leftAlone).
+export function useStopSpeechWhenAway({ throughLock = false } = {}) {
   useEffect(() => {
     const sp = getSpeaker();
-    const onVisibility = () => { if (document.visibilityState !== 'visible') sp.stop(); };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') return;
+      if (throughLock && sp.engine() === 'mini') sp.leftAlone(); else sp.stop();
+    };
     const onHide = () => sp.stop();
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onHide);
@@ -73,5 +81,5 @@ export function useStopSpeechWhenAway() {
       window.removeEventListener('pagehide', onHide);
       sp.stop();
     };
-  }, []);
+  }, [throughLock]);
 }

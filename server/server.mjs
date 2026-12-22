@@ -24,7 +24,7 @@ import { createMissedRunLoops } from './lib/heal-missed.mjs';
 import { runCatalogProgram, runMissedRuns, runSelfRestart, createCheckoutReader } from './lib/heal-programs.mjs';
 import { createRestartLoop, CHECK_EVERY_MS as RESTART_CHECK_MS } from './lib/heal-restart.mjs';
 import { createHealTaps } from './lib/heal-routes.mjs';
-import { matchingAck, ackLogLine, ackNotice } from './lib/acks.mjs';
+import { matchingAck, applyAcks, ackLogLine, ackNotice } from './lib/acks.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readHealthConfig } from './lib/health.mjs';
 import { createToPush } from './collectors/to-push.mjs';
@@ -77,6 +77,8 @@ import { createAnswers } from './lib/answers.mjs';
 import { createAnswersRoutes } from './lib/answers-routes.mjs';
 import { createFindings, subjectReads } from './lib/findings.mjs';
 import { createFindingsRoutes } from './lib/findings-routes.mjs';
+import { createMorning } from './lib/morning-words.mjs';
+import { createMorningRoutes } from './lib/morning-routes.mjs';
 import { buildAlerts } from './lib/alerts.mjs';
 import { createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, defaultBoardMarkerPath } from './lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from './lib/board-told.mjs';
@@ -826,6 +828,22 @@ let ownerChatForProactive = null;
 let ownerWroteForProactive = () => {};
 // Read aloud in the Mac's own voice (lib/chat-speech.mjs): set once it has started.
 let speech = null;
+// The words Listen reads on This morning (lib/morning-words.mjs), made when a page asks, from
+// everything Needs you shows as it is then and whether today's brief came: what this server's
+// other routes answer the page from, so the words never say all is well over a card on the
+// page. The feed's reader and the drafts' are made further down, before the server listens.
+const morning = createMorning({
+  reads: {
+    todos: () => todos.read(),
+    feed: () => feedReader.read(),
+    panels: () => cache.snapshot(Date.now()),
+    alerts: async () => { const at = Date.now(); return applyAcks([...localAlerts.view(at), ...buildAlerts(cache.snapshot(at), config, at)], await ackStore.read(at), at); },
+    waits: () => { const at = Date.now(); return { approvals: pageApprovalWaits(at), sessions: needsYou.view(at).filter(w => w.kind !== 'permission') }; },
+    heals: () => withLoopParts(heal.view(), [missed.view(), restartLoop.view()]).proposals,
+    drafts: () => reviewQueue.read()
+  },
+  jobNames: roster.jobs
+});
 const chatSettings = readChatConfig(config, hosts.mode);
 for (const problem of chatSettings.problems) console.error(`config: ${problem}`);
 const stateDir = join(homedir(), '.local', 'state', 'jarvis-os');
@@ -1222,7 +1240,7 @@ if (chatSettings.on && socketsReady) {
     try {
       const { createSpeech } = await import('./lib/chat-speech.mjs');
       const speechOff = killSwitch(speechOffPath, { name: 'speech-off' });
-      const made = createSpeech({ store: chatStore, dir: speechCachePath, voice: speechSettings.voice, fallback: speechSettings.fallback, killed: speechOff });
+      const made = createSpeech({ store: chatStore, morning: morning.text, dir: speechCachePath, voice: speechSettings.voice, fallback: speechSettings.fallback, killed: speechOff });
       await made.start();
       speech = made;
       console.log(`speech: on, asked for ${speechSettings.voice}${speechOff() ?' (the kill file is there: the page reads in the device\'s own voice)' : ''}`);
@@ -1359,8 +1377,9 @@ const feedRoutes = createFeedRoutes({
 const reviewQueueSettings = readReviewQueueConfig(config, roster.agents);
 for (const problem of reviewQueueSettings.problems) console.error(`config: ${problem}`);
 console.log(`review queue: ${reviewQueueSettings.dir ? 'on: waiting drafts show in Needs you, on paired devices only' : 'off'}`);
+const reviewQueue = createReviewQueue({ dir: reviewQueueSettings.dir, reviewUrl: reviewQueueSettings.reviewUrl, owner: reviewQueueSettings.owner });
 const reviewQueueRoutes = createReviewQueueRoutes({
-  queue: createReviewQueue({ dir: reviewQueueSettings.dir, reviewUrl: reviewQueueSettings.reviewUrl, owner: reviewQueueSettings.owner }),
+  queue: reviewQueue,
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
@@ -1387,6 +1406,14 @@ const answersRoutes = createAnswersRoutes({
 // rule, and never in /api/dashboard. Guarded by a source test (test/findings.test.mjs).
 const findingsRoutes = createFindingsRoutes({
   findings: () => cardFindings,
+  devices: chatDevicesForFeed,
+  login: chatSettings.on ? chatSettings.login : null
+});
+// The words of This morning's Listen button (lib/morning-routes.mjs): the same rule, and never
+// in /api/dashboard. Guarded by a source test (test/morning-words.test.mjs).
+const morningRoutes = createMorningRoutes({
+  morning,
+  speech: () => speech?.info() ?? null,
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
@@ -1502,6 +1529,7 @@ const routes = withHostGuard(async (req, res) => {
   if (papersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return papersRoutes.handler(req, res);
   if (answersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return answersRoutes.handler(req, res);
   if (findingsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findingsRoutes.handler(req, res);
+  if (morningRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return morningRoutes.handler(req, res);
   if (proactiveRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return proactiveRoutes.handler(req, res);
   if (req.url.startsWith('/api/')) return api(req, res);
   if (req.url.startsWith('/avatars/')) return serveAvatar(req, res);

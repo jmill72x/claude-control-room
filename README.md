@@ -2297,7 +2297,10 @@ drops a verdict for a request that is no longer open.
     again and the same words in two messages are made once. A file goes 7 days after it
     was last played, and the oldest go first past 400 files or 200 MB; the sweep runs
     after every render and once an hour while read aloud is on. The work folder for
-    a render (`work-XXXXXX`, 0700) is removed whatever happened. The cache folder is
+    a render (`work-<the server's process number>-<random>`, 0700) is removed whatever
+    happened. One a killed server left goes at the next start, however young: its process
+    is gone. One whose process still runs (a second server, or a test, on the same folder)
+    is kept, and any goes after 10 minutes. The cache folder is
     checked before every render as at start (a real folder, 0700, never a link) and made
     again when it is gone, with a log line; one that goes missing under a render is
     made again and the render tried once more. A folder that can't be made (a file or a
@@ -2314,7 +2317,9 @@ drops a verdict for a request that is no longer open.
     and pages go back to the device's own voice within one status (20 s). No restart.
   - **Logged:** one line per render (`speech: read 1840 characters in Evan (Enhanced) for
     <device> (1650 ms, 430112 bytes)`) or failure (`timeout`, `failed`, `too large`), and
-    one per change of voice. Never the words.
+    one per change of voice. Never the words. This morning's Listen (the same route, with an
+    id from `GET /api/morning-words`) has no line for a render that went well and no file in
+    the cache; see "This morning".
   - **Measured 2026-11-17 on the Mac mini, Evan (Enhanced):** 300 characters in 0.8 s,
     1,000 in 1.2 s, 2,000 in 1.8 s, 4,000 in 2.9 s, 8,000 in 5.1 s, 12,000 (the limit) in
     7.4 s; the built-in Samantha takes the same. So a whole message is rendered at the
@@ -5604,6 +5609,48 @@ device until the next brief.
 - Code: `web/src/lib/orbit/morning.js`, `web/src/orbit/Morning.jsx`; `useFeed.js` (`glance`) and
   `usePapers.js` (`wanted`) do the reading. Tests: `web/test/orbit-morning.test.js`.
 
+**Listen** (2026-12-22, NEXT §154) reads the short version aloud, in under a minute on most days; the
+button is **Stop** while it plays. It is on the open card and beside the folded one.
+
+- **The words are the server's,** made in `server/lib/morning-words.mjs` when a page asks
+  (`GET /api/morning-words`, a paired device, the Feed's rule): the day and date; how many approval
+  cards and sessions wait for an answer; what needs the owner today on the board (P0, overdue or due
+  today, by title, at most five, then "and N more"); how many others wait there; failed jobs and
+  services that are down, by name; how many other alerts are on the page, the local scripts' included,
+  and how many are acknowledged; post drafts, fixes that wait for an OK and repos to push, counted;
+  what is due in the next 7 days. No model, no new source. They are what the page's own routes would answer
+  **now**, not the brief's list, so an item answered since is left out and either form of the
+  brief gives the same words. Of the brief only its day, its own notes that it failed or lacks a part,
+  and its count of drafts (where the review queue is off) are read.
+- **It never says more than it knows.** Everything Needs you shows is named or counted, and the only
+  all-clears are "Nothing on the board is waiting on you" and "No job is failing". What an approval
+  card asks and what a local alert says are never spoken. A part that couldn't be read, or only as an
+  older check left it, is named just before "That's it": "I couldn't check the jobs and the post
+  drafts." A new kind of card in Needs you must be added here; a test fails until it is.
+- **A board title is the one outside text the voice reads.** Whoever words an item words that, so a title is
+  always introduced as the board's ("On the board, 2 things need you today. First, …") and is one
+  phrase: every sentence end and line break in it becomes a comma, so nothing in it can sound like
+  Jarvis's own next sentence. Job and service names get the same; a job is said by its name in
+  `jobs`, else by its label as words ("com.garden.alert.friday" is "garden alert Friday"). Numbers, times and names keep their
+  dots ("0.4.15", "Node.js"); initials are said as letters ("U.S." as "U S").
+- **Titles are made sayable:** ids, hashes, links, brackets and P-numbers go, a file's name becomes "a file",
+  dates and times are said as a person says them, and a long title is cut at a pause.
+- **The page can't choose what is spoken.** The answer carries an id (`w_` and 16 hex digits of the
+  text's hash), and the page asks `GET /api/chat/speech/<that id>`; an id the server doesn't hold
+  is a 404. Chat's limits, voice, kill file and fallback to the device's own voice all hold.
+- **Nothing records a listen:** the audio is never in the speech cache (the last two are held in
+  memory), a render that went well has no log line, and a failed one says "for This morning", no device.
+- **It plays on when the page is out of sight,** in the Mac's voice: on a phone that locks, and **on a Mac
+  from a background tab** too. The device's own voice stops there, as in Chat, and never takes over
+  on a page that is or has been hidden since the tap: if the Mac's audio fails or is late then, it stops.
+  Leaving the Overview or closing the page, or a tap, stops both. One thing speaks at a time in the whole page.
+- **The card stays while it is read.** If its view goes meanwhile (no brief today and a feed read that
+  fails, midnight), the card is Stop and "Reading aloud" until it ends.
+- **A day with no brief** (weekends, or one that never came) has a small card from 5 AM: "No brief
+  today", and Listen, whose first sentence says so.
+- Without `chat.speech` the device's own voice reads the same words; with no voice at all there is no button.
+- Tests: `server/test/morning-words.test.mjs`, and the Listen tests in `web/test/orbit-morning.test.js`.
+
 ### Usage by agent from OpenTelemetry (Orbit Phase 6, board 1e46584d; built 2026-11-25, off by default)
 
 A second, independent count of each agent's tokens, from Claude Code's own OpenTelemetry
@@ -6854,7 +6901,7 @@ and that must not reach every device on the tailnet.
 | `chat` | object, optional | Turns the chat on (see "The chat with the lead agent"), only with `chat.login` set and `hostCheck` `"enforce"`; otherwise a `config:` line and the chat stays off. `chat.login` is the owner's tailnet login, which every chat request's `Tailscale-User-Login` header (the pairing routes' too) must match. `chat.channelServer` is the absolute path of the released channel's `server.mjs` (`…/jarvis-local/plugins/jarvis-channel/server.mjs`), for the restart check; unset, a `config:` line, and every hello after a bye is refused. The approvals keys (`approvals`, `approvalsRules` `"guarded"` or `"parity"`, `approvalsHidden` `"deny"` or `"allow"`, `approvalsBash`, `approvalsBashCommands`, `approvalsWriteFolders`, `approvalsWriteProtected`, `approvalsDenyOnly`) are in "Approvals as buttons". |
 | `chat.shortcuts` | bool, default `false` | Turns on Shortcut keys (see "Shortcut keys"): the `/api/shortcut/*` routes and the section in the Chat tab's settings. Only with the chat on. Anything but `true` or `false` is a `config:` line, and off. |
 | `chat.shortcutHeic` | `"refuse"` (default) or `"convert"` | What happens to a HEIC photo shared through a Shortcut (see "Shortcut keys"): refused in words that say to share it as Most Compatible (the Shortcut's own Convert Image step is what normally makes a photo a JPEG), or made a JPEG on this machine with `/usr/bin/sips`, which runs an image decoder on outside bytes with no sandbox. Anything else is a `config:` line, and refuses. The start logs which: `shortcuts: a shared HEIC photo is …`. |
-| `chat.speech` | object, optional | Turns on read aloud in the Mac's own voice (see "Read aloud in the Mac's own voice"): `GET /api/chat/speech/<message id>`, rendered here by `/usr/bin/say`. `chat.speech.voice` is the voice's name as `say -v ?` lists it (default `"Evan (Enhanced)"`); `chat.speech.fallback` an optional stand-in while that one is not installed. Only with the chat on. Absent, `null` or `false` is off; anything else that isn't such an object, or a name with characters no voice has, is a `config:` line, and off. Off at a start, the audio cached by an earlier run (`~/.local/state/jarvis-os/speech-cache/`) is removed. The file `~/.local/state/jarvis-os/speech-off` turns it off without a restart (the cache then stays, and ages out). |
+| `chat.speech` | object, optional | Turns on read aloud in the Mac's own voice (see "Read aloud in the Mac's own voice"): `GET /api/chat/speech/<message id>`, rendered here by `/usr/bin/say`; This morning's Listen uses it too. `chat.speech.voice` is the voice's name as `say -v ?` lists it (default `"Evan (Enhanced)"`); `chat.speech.fallback` an optional stand-in while that one is not installed. Only with the chat on. Absent, `null` or `false` is off; anything else that isn't such an object, or a name with characters no voice has, is a `config:` line, and off. Off at a start, the audio cached by an earlier run (`~/.local/state/jarvis-os/speech-cache/`) is removed. The file `~/.local/state/jarvis-os/speech-off` turns it off without a restart (the cache then stays, and ages out). |
 | `chat.voice` | `true` or object, optional | Turns on voice notes (see "Voice notes: talk, read, send"): the page records, the Mac transcribes with `tools/voice-helper/build/jos-transcribe` (built by `bin/build-voice-helper`) under `sandbox-exec`. `true` uses the built-in word list; `{ "words": [...] }` replaces it (at most 50 words or names the engine should expect, 40 characters each, letters, digits, spaces and `& ' . -`). Only with the chat on. Absent, `null` or `false` is off; anything else is a `config:` line, and off. On but with the helper not built, or the file `~/.local/state/jarvis-os/voice-off` there, the page shows no microphone. |
 | `events` | object, optional | Events for the lead (see "Events"), on whenever the chat is: `events.sources` is the event socket's allowlist (`{ "<name>": { "title", "failure" } }`, empty by default, so every post is refused), `events.excludeKeys` lists alert keys never to make an event from, `events.triagePerDay` (0 to 200, default 10) the daily triage budget. A bad entry is a `config:` line and is left out. |
 | `proactive` | object, optional | The proactive check (see "The proactive check"): `{ "enabled": true }` turns it on; absent is `unset`, `false` is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. `"idle": { "enabled": true, "quietHours": true }` turns the idle wake-up on (off without it); `quietHours: false` lets it go from 22:00 to 07:00 too. The rules' numbers are constants, not config. |

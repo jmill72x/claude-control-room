@@ -24,7 +24,9 @@
 // once, inside the tap (mobile Safari speaks only from a user gesture), the pieces at
 // most CHUNK_MAX characters (some engines cut a long utterance short). A second tap on
 // the same message stops it; a tap on another stops the first and starts the second.
-// The Chat tab stops it when it is left or the page is hidden.
+// The Chat tab stops it when it is left or the page is hidden. This morning's Listen
+// button (Morning.jsx) is the same speaker, over words the server made and named by an id
+// of its own; the Mac's audio of them plays on when the screen locks (useSpeaker.js).
 import { parseMarkdown } from './markdown.js';
 
 export const CODE_WORDS = 'Code block skipped.';
@@ -257,12 +259,14 @@ export const SPEECH_PATH = '/api/chat/speech/';
 export const REMOTE_START_MS = 20e3;
 export const REMOTE_RETRY_MS = 30e3;
 
-// Where the audio of a message (or of the sample) is, or null for an id the server
-// would not know: a message not yet sent has no id of the server's.
+// Where the audio of a message (or of the sample, or of This morning's words) is, or null
+// for an id the server would not know: a message not yet sent has no id of the server's.
 export function speechUrl(id) {
   if (id === SAMPLE_ID) return `${SPEECH_PATH}sample`;
-  return typeof id === 'string' && /^m_[a-z0-9]{6,24}$/.test(id) ? `${SPEECH_PATH}${id}` : null;
+  return isMorningId(id) || (typeof id === 'string' && /^m_[a-z0-9]{6,24}$/.test(id)) ? `${SPEECH_PATH}${id}` : null;
 }
+// The id the server gives the words Listen reads (server/lib/morning-words.mjs, WORDS_ID).
+export const isMorningId = id => typeof id === 'string' && /^w_[0-9a-f]{16}$/.test(id);
 
 // A voice's name without the brackets the Mac's list adds: "Evan (Enhanced)" is Evan.
 export const shortVoiceName = name => (typeof name === 'string' ? name.split('(')[0].replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '');
@@ -310,7 +314,7 @@ export const SAMPLE_WORDS = 'This is the voice that reads replies aloud on this 
 export function createSpeaker({
   synth = null, Utterance = null, chunkMax = CHUNK_MAX, langs = [], store = createVoiceStore(),
   makeAudio = null, now = () => Date.now(), setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = id => clearTimeout(id),
-  startMs = REMOTE_START_MS, retryMs = REMOTE_RETRY_MS
+  startMs = REMOTE_START_MS, retryMs = REMOTE_RETRY_MS, hidden = () => false
 } = {}) {
   const supported = Boolean(synth && typeof synth.speak === 'function' && typeof synth.cancel === 'function'
     && typeof synth.getVoices === 'function' && typeof Utterance === 'function');
@@ -418,7 +422,8 @@ export function createSpeaker({
   // Plays the Mac's audio for `id` from `url`: asked for and started inside the tap
   // (mobile Safari plays only from a user gesture). Whatever keeps it from starting
   // (no answer, a refusal, an audio the browser can't play, startMs gone by) hands the
-  // message to the device's own voice and keeps to it for retryMs. Audio that breaks
+  // message to the device's own voice and keeps to it for retryMs, but only on a page that
+  // is, and has stayed, in sight (`hidden()`, leftAlone). Audio that breaks
   // off after it started just stops: starting over in another voice helps nobody.
   function playRemote(id, words, url) {
     // One at a time, as above. `current` goes first: a cancelled utterance reports an
@@ -437,11 +442,14 @@ export function createSpeaker({
     const failed = () => {
       if (!isMine()) return;
       if (started) { finish(); return; }
+      // Nobody is looking: another voice would start on a locked phone, or, where the timer
+      // slept with the page, at the moment it is unlocked. It stops instead.
+      const away = current.away === true || hidden();
       haltAudio();
       current = null;
       loading = null;
       retryAt = now() + retryMs;
-      if (!speakLocal(id, words)) emit();
+      if (away || !speakLocal(id, words)) emit();
     };
     try {
       if (el === null) { el = makeAudio(); el.preload = 'auto'; }
@@ -516,6 +524,11 @@ export function createSpeaker({
   return {
     supported, toggle, stop, sample, setVoice, setRemote,
     current: () => (current ? current.id : null),
+    // The page went out of sight while the Mac's audio is on its way or playing, and it may
+    // go on: from now on nothing but that audio reads it (playRemote's `failed`).
+    leftAlone() { if (current) current.away = true; },
+    // Which side is reading now, 'mini' or 'device', or null.
+    engine: () => (current ? current.engine : null),
     loading: () => loading,
     canSpeak: () => engineNow() === 'mini' || (supported && voice !== null),
     voices: () => view,

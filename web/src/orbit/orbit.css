@@ -385,6 +385,18 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 .o-morning-acts { display: flex; flex-wrap: wrap; gap: 10px; }
 .o-morning-open { text-decoration: none; }
 .o-morning .o-h2:focus { outline: none; }
+/* Listen and Stop keep one width; folded, it sits beside the fold's row. */
+.o-listen { min-width: 104px; flex: none; }
+.o-listen svg { flex: none; fill: currentColor; }
+.o-morning-read { display: flex; gap: 10px; }
+.o-morning-read .o-fold-toggle { flex: 1 1 0; min-width: 0; }
+/* The Mac's audio is on its way: the stop square pulses, as Chat's does. */
+@media (prefers-reduced-motion: no-preference) {
+  .o-listen-busy svg { animation: o-chat-speakpulse 1s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .o-listen-busy svg { opacity: 0.55; }
+}
 
 /* ---- the merged home (board f74ca819): the Agents card's tabs and the two folds ---- */
 
