@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RUN_MIN, runList, runView, startRun, closeRun, moveOn, sentFrom, putAway, lookBack, approvalLine, lineRoom, inSightBox, KEYBOARD_MIN } from '../src/lib/orbit/question-run.js';
+import { RUN_MIN, END, runList, runName, runView, startRun, closeRun, moveOn, sentFrom, putAway, lookBack, approvalLine, lineRoom, inSightBox, KEYBOARD_MIN } from '../src/lib/orbit/question-run.js';
 import { createAnswerDesk, questionsOf, questionText, answerFor, answerView, QUESTION_HOLD_MS, SENT_BEFORE_CHANGE } from '../src/lib/orbit/answers.js';
 import { waitingCards, waitingView } from '../src/lib/orbit/waiting.js';
 import { splitAway } from '../src/lib/orbit/put-off.js';
@@ -51,7 +51,10 @@ async function page(items, filter = null) {
   p.view = () => runView(p.run, p.cards(), { ...p.list(), answers: p.desk.state, now: p.now });
   p.titles = () => p.list().open.map(c => c.title);
   p.start = () => { p.run = startRun(p.run, p.list().open); };
-  p.go = () => { p.run = moveOn(p.run, p.list().open, p.view().question); };
+  p.go = () => { p.run = moveOn(p.run, p.list().open, p.view().question, p.view().asked); };
+  // What the end's button for another place does (Waiting.jsx, onPlace).
+  p.onTo = next => { p.filter = placeFilter(next.id); p.run = startRun(p.run, next.open); };
+  p.steps = async () => { await p.tap('steps'); p.pass(QUESTION_HOLD_MS); };
   p.send = async (how, id = p.view().id) => {
     const card = answerFor(p.items.find(t => t.id === id));
     const went = await p.desk.send(card, how);
@@ -67,7 +70,7 @@ async function page(items, filter = null) {
     await settle();
     return went;
   };
-  p.where = () => { const v = p.view(); return `${v.title} ${v.at}/${v.total}`; };
+  p.where = () => { const v = p.view(); return `${v.title} ${v.where.split(' · ').pop().replace(' of ', '/')}`; };
   p.board(items);
   await p.desk.load();
   return p;
@@ -258,13 +261,13 @@ test('cleared or answered on another device while he reads: it says so, takes no
   p.start();
   p.board([q(2), q(3), q(4)]);
   let v = p.view();
-  assert.deepEqual([v.phase, v.title, v.card, v.gone, v.go, v.at, v.total], ['gone', 'Question 1', null, 'This question is no longer waiting on you.', 'Next', 1, 4]);
+  assert.deepEqual([v.phase, v.title, v.card, v.gone, v.go, v.where], ['gone', 'Question 1', null, 'This question is no longer waiting on you.', 'Next', '1 of 4']);
   p.go();
   assert.deepEqual([p.where(), p.run.skips], ['Question 2 2/4', 0]);
   p.server.answers = [{ id: 'm_other0001', item: ID(2), shown: (await import('node:crypto')).createHash('sha256').update(answerFor(q(2)).question).digest('hex'), at: p.now, choice: 'b', text: null, state: 'delivered' }];
   await p.desk.load();
   v = p.view();
-  assert.deepEqual([v.phase, v.go, v.sent, v.at], ['answered', 'Next', null, 2]);
+  assert.deepEqual([v.phase, v.go, v.sent, v.where], ['answered', 'Next', null, '2 of 4']);
   p.go();
   assert.equal(p.where(), 'Question 3 3/4');
   // With words typed, and a tap the server refused: both are said.
@@ -375,7 +378,7 @@ test('a step to take: Done goes on to the next, Send me the steps stays on the c
   assert.deepEqual([p.where(), p.view().sent], ['Question 2 2/3', { line: 'Sent Done', title: 'Question 1' }]);
   p.go();
   await p.tap('a');
-  assert.deepEqual([p.view().phase, p.view().did, p.view().left], ['end', 'You answered 2 and skipped 1.', 1]);
+  assert.deepEqual([p.view().phase, p.view().did, p.view().left], ['end', 'You marked 1 done, answered 1 and skipped 1.', 1]);
   p.start();
   assert.equal(p.where(), 'Question 2 1/1');
 });
@@ -393,13 +396,154 @@ test('Not now goes on to the next, is no skip, and the question stays out until 
   await p.desk.load();
   assert.deepEqual([p.view().phase, p.view().gone, p.view().go], ['gone', 'This question was put off until Mon, Oct 26. What you typed was not sent. It is kept in Needs you.', 'Next']);
   p.go();
-  assert.deepEqual([p.view().phase, p.view().did, p.view().left], ['end', 'You answered 1, skipped 1 and put off 1.', 1]);
+  assert.deepEqual([p.view().phase, p.view().did, p.view().left], ['end', 'You marked 1 done, skipped 1 and put off 1.', 1]);
   p.start();
   assert.deepEqual(p.titles(), ['Question 3']);
   p.now = new Date(2026, 9, 24, 7).getTime();
   assert.deepEqual(p.titles(), ['Question 1', 'Question 3']);
   assert.equal(putAway(p.run, p.list().open, ID(1), 'x'), p.run, 'one that is not on the screen moves nothing');
   assert.equal(putAway(closeRun(p.run), [], ID(3), 'x').open, false);
+});
+
+// ---- one place, one step at a time (NEXT §161) ----
+
+const at = (place, n, extra = {}, ask = {}) => step(n, extra, { where: place, ...ask });
+
+test('a place picked: its name on the way in and on the progress line, its asks only, the due first and then by priority', async () => {
+  const items = [at('mini', 1, { priority: 'P3' }), at('mini', 2, { priority: 'P0' }), at('pi', 3, { priority: 'P0' }), at('mini', 4, { due: '2026-10-23' }), at('mini', 5, { due: '2026-10-20' }), q(6), at('mini', 7, { priority: 'P1' })];
+  const p = await page(items, placeFilter('mini'));
+  assert.equal(`${runName(p.list().place)} · ${p.list().open.length}`, 'At the mini, one at a time · 5');
+  assert.deepEqual(p.titles(), [5, 4, 2, 7, 1].map(n => `Question ${n}`));
+  p.start();
+  assert.deepEqual([p.view().name, p.view().where, p.view().place.id], ['At the mini, one at a time', 'At the mini · 1 of 5', 'mini']);
+  await p.tap('done');
+  assert.equal(p.view().where, 'At the mini · 2 of 5');
+  p.run = lookBack(p.run);
+  assert.equal(p.view().where, 'At the mini · Your last answer');
+  // None picked, or a tile: as it was.
+  for (const filter of [null, 'due']) {
+    const all = await page(items, filter);
+    all.start();
+    assert.deepEqual([runName(all.list().place), all.view().name, all.view().where, all.list().next], ['Answer one at a time', 'Answer one at a time', filter ? '1 of 2' : '1 of 7', null]);
+  }
+});
+
+test('a step whose steps he asked for: Next and not Skip, counted apart, and last when he comes round again', async () => {
+  const p = await page([at('mini', 1), at('mini', 2), at('mini', 3)], placeFilter('mini'));
+  p.start();
+  assert.deepEqual([p.view().go, p.view().asked], ['Skip', false]);
+  await p.steps();
+  assert.deepEqual([p.where(), p.view().go, p.view().asked, p.view().question === p.view().card.answer.question], ['Question 1 1/3', 'Next', true, true]);
+  assert.match(answerView(p.desk.state, p.view().card.answer, p.now).asked, /Jarvis sends them in the Chat tab\.$/, 'where they come is on the card he is on');
+  p.go();
+  assert.deepEqual([p.where(), p.run.asked, p.run.skips], ['Question 2 2/3', 1, 0]);
+  assert.equal(startRun(closeRun(p.run), p.list().open).current.title, 'Question 2', 'begun again, it waits for its steps at the back');
+  p.go();
+  await p.tap('done');
+  assert.deepEqual([p.view().phase, p.view().did, p.view().left], ['end', 'You marked 1 done, asked for the steps on 1 and skipped 1.', 2]);
+  p.start();
+  assert.deepEqual([p.where(), p.view().go], ['Question 1 1/2', 'Next']);
+  // Reworded, the request was about other words: a question like any other again.
+  p.board([at('mini', 1, {}, { what: 'Read both meters.' }), at('mini', 2)]);
+  await p.desk.load();
+  await settle();
+  assert.deepEqual([p.view().go, p.view().asked, p.view().changed], ['Skip', false, true]);
+});
+
+test('the end says what he did, one word for each, and what still waits there', async () => {
+  const p = await page([at('mini', 1), at('mini', 2), at('mini', 3), at('mini', 4), q(5, {}, { where: 'mini' }), at('mini', 6)], placeFilter('mini'));
+  p.start();
+  await p.tap('a');
+  assert.equal(p.where(), 'Question 1 1/6', 'no such button on a step, so nothing went');
+  await p.tap('done');
+  await p.steps(); p.go();
+  await p.off('2026-10-24');
+  p.go();
+  await p.tap('b');
+  p.desk.setDraft(ID(6), 'I did half of it.');
+  await p.send();
+  let v = p.view();
+  assert.deepEqual([v.phase, v.where, v.did, v.still, v.left], ['end', 'At the mini · The end', 'You marked 1 done, answered 2, asked for the steps on 1, skipped 1 and put off 1.', '2 are still open at the mini.', 2]);
+  // The last answer looked at again and changed to Done: the counts follow it.
+  p.run = lookBack(p.run);
+  p.desk.again(ID(6)); p.pass(QUESTION_HOLD_MS);
+  await p.tap('done');
+  p.go();
+  assert.match(p.view().did, /^You marked 2 done, answered 1, /);
+  p.run = lookBack(p.run);
+  p.desk.again(ID(6)); p.pass(QUESTION_HOLD_MS);
+  p.desk.setDraft(ID(6), 'Not quite.');
+  await p.send();
+  p.go();
+  assert.match(p.view().did, /^You marked 1 done, answered 2, /);
+  p.board([at('mini', 2)]);
+  assert.equal(p.view().still, '1 is still open at the mini.');
+  p.board([]);
+  v = p.view();
+  assert.deepEqual([v.still, v.left, v.next], ['Nothing is waiting at the mini.', 0, null]);
+  p.filter = null;
+  assert.equal(p.view().still, 'Nothing is open now.');
+});
+
+test('an ask this page can\'t answer is not in the run, and the end does not say that nothing is left', async () => {
+  const p = await page([at('mini', 1), at('mini', 2, { id: 'an odd id' })], placeFilter('mini'));
+  p.start();
+  assert.equal(p.view().where, 'At the mini · 1 of 1');
+  p.go();
+  assert.equal(p.view().still, "2 are still open at the mini. 1 of them can't be answered on this page, only opened on the board.");
+  p.start();
+  await p.tap('done');
+  assert.deepEqual([p.view().left, p.view().still], [0, "1 is still open at the mini. It can't be answered on this page, only opened on the board."]);
+});
+
+test('at the end one other place, the next in the row that has an open question; nothing goes on by itself', async () => {
+  const items = [at('mini', 1), at('web', 2), at('web', 3), at('here', 4), step(5)];
+  const p = await page(items, placeFilter('mini'));
+  p.start();
+  await p.tap('done');
+  assert.deepEqual([p.view().phase, p.view().where], ['end', 'At the mini · The end'], 'it stays at the end until he taps');
+  let { next } = p.view();
+  assert.deepEqual([next.id, next.label, next.open.map(c => c.title)], ['web', 'On a website', ['Question 2', 'Question 3']], 'the Pi has none');
+  p.onTo(next);
+  assert.deepEqual([p.view().where, p.view().title, p.view().sent, p.run.sent], ['On a website · 1 of 2', 'Question 2', null, 0]);
+  p.go(); p.go();
+  next = p.view().next;
+  assert.equal(next.id, 'here', 'round again');
+  p.onTo(next);
+  await p.tap('done');
+  next = p.view().next;
+  assert.equal(next.id, 'web', 'the mini\'s one is answered; "Place not set" is nowhere to go');
+  p.onTo(next);
+  assert.equal(p.where(), 'Question 2 1/2', 'what he skipped there, the first skipped first');
+  const none = await page(items, placeFilter('none'));
+  none.start(); none.go();
+  assert.deepEqual([none.view().where, none.view().next.id], ['Place not set · The end', 'here']);
+  const all = await page(items);
+  all.start();
+  for (let i = 0; i < 5; i++) all.go();
+  assert.deepEqual([all.view().phase, all.view().next], ['end', null], 'with no place picked he has been through all of them');
+});
+
+test('the list moves while he is at a place: relabelled, put off elsewhere or new, the card under his finger stays', async () => {
+  const p = await page([at('mini', 1), at('mini', 2)], placeFilter('mini'));
+  p.start();
+  p.board([at('pi', 1), at('mini', 2), at('mini', 3, { due: '2026-10-21' }), at('pi', 4, { priority: 'P0' })]);
+  assert.deepEqual([p.view().title, p.view().where, p.view().phase, p.view().card.placeLine], ['Question 1', 'At the mini · 1 of 3', 'ask', 'At the Pi']);
+  p.go();
+  assert.equal(p.where(), 'Question 3 2/3', 'the new one that is due comes next, the Pi\'s urgent one not at all');
+});
+
+test('the end\'s buttons wait a moment too: no second tap starts another round or goes on to another place', async () => {
+  const p = await page([at('mini', 1), at('pi', 2)], placeFilter('mini'));
+  p.start();
+  p.go();
+  p.desk.hold(END);
+  assert.equal(p.view().wait, true);
+  p.pass(QUESTION_HOLD_MS);
+  assert.equal(p.view().wait, false);
+  const jsx = read('QuestionRun.jsx');
+  assert.equal((jsx.match(/o-run-again" disabled=\{view\.wait\} onClick=/g) ?? []).length, 2);
+  assert.match(jsx, /onClick=\{\(\) => onPlace\(view\.next\)\}>Next place: \{view\.next\.label\} · \{view\.next\.open\.length\}</, 'what the button names is where it goes');
 });
 
 const read = f => readFileSync(new URL(`../src/orbit/${f}`, import.meta.url), 'utf8');
@@ -413,7 +557,11 @@ test('one way to send: the card\'s own box over the desk, and nothing in the run
   assert.match(jsx, /<AnswerBox card=\{card\} answers=\{box\} now=\{now\} \/>/);
   for (const code of [jsx, lib]) assert.doesNotMatch(code.replace(/^\s*\/\/.*$/gm, ''), /fetch\(|answersApi|chatApi|choice: '|confirmed|onKeyDown|onTouch|onPointer|swipe|localStorage|sessionStorage|dangerouslySetInnerHTML/i);
   assert.doesNotMatch(jsx, /\.focus\(\)|autoFocus/, 'the focus goes to the title alone');
-  assert.match(jsx, /if \(id !== null\) hold\(id\);[\s\S]{0,120}title\.current\?\.focus\(/);
+  assert.match(jsx, /hold\(id \?\? END\);[\s\S]{0,120}title\.current\?\.focus\(/);
+  assert.match(jsx, /moveOn\(run, openRef\.current, view\.question, view\.asked\)/);
+  assert.match(jsx, /aria-label=\{view\.name\}/);
+  assert.match(jsx, /id="o-run-at">\{view\.where\}</);
+  assert.match(jsx, /card\.placeLine && card\.place !== view\.place\?\.id/, 'the place is not said twice, and another one is');
   assert.match(jsx, /const reworded = answers\.state\.reworded\[id\] === true;/);
   assert.match(jsx, /body\.current\.scrollTop = 0;[\s\S]{0,80}\}, \[phase, id, back, reworded, hold\]\);/, 'and new words take him to the top');
   assert.match(jsx, /room\.current = lineRoom\(room\.current, `\$\{phase\} \$\{id\} \$\{back\}`, approvals\);/);
@@ -424,6 +572,9 @@ test('one way to send: the card\'s own box over the desk, and nothing in the run
 test('the way in, and what is behind the run', () => {
   const panel = read('Waiting.jsx');
   assert.match(panel, /\{list\.open\.length >= RUN_MIN && \(\s*<button type="button" ref=\{start\}/);
+  assert.match(panel, /onClick=\{\(\) => setRun\('again'\)\}>\{runName\(list\.place\)\} · \{list\.open\.length\}</);
+  assert.equal((panel.match(/onPlace=/g) ?? []).length, 1);
+  assert.match(panel, /onPlace=\{to => setState\(s => \(\{ \.\.\.s, filter: placeFilter\(to\.id\), open: null, all: false, run: startRun\(s\.run, to\.open\) \}\)\)\}/);
   assert.match(panel, /const setRun = next => setState\(s => \(\{ \.\.\.s, open: null, run: /, 'no card is open behind it');
   assert.match(panel, /\{card && !running && <HomeCard /, 'the approval card comes back held');
   assert.match(panel, /const pick = id => setState\(s => \(\{ \.\.\.s, filter:/, 'a picked tile forgets no skip');

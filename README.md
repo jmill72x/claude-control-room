@@ -4117,6 +4117,11 @@ question, why it matters, the card's own answer box, and Skip and Close at the b
   with "Answer here" picked it is that place's only), in the panel's order, past its first nine too, that
   have no answer yet: decisions and steps to take. With fewer than two there is no button. Approval cards,
   failures, heal cards and post drafts are never in it.
+- **One place, one step at a time.** With a place picked (Needs you by place, above) the button says so, "At the
+  mini, one at a time · 10", and the line at the top names the place and where in it: "At the mini · 3 of 10". The
+  order is that place's own: what is due within 7 days first, the soonest before the rest, then by priority, and
+  what was skipped last. At the end "Next place: At the Pi · 4" goes on to the next place in the row, and round again, that
+  has an open question; nothing goes there without that tap. "Place not set" is never offered.
 - **It is the card's answer, sent the card's way.** The box is `AnswerBox.jsx` over the same desk
   ("Answer on the card", above), with its holds, its refusals, Try again and Answer again. The run
   hears that an answer went through and shows the next question; it makes no request of its own.
@@ -4137,9 +4142,12 @@ question, why it matters, the card's own answer box, and Skip and Close at the b
 - **Closed while an answer is on its way,** and it fails: the card in the panel says "Not sent".
 - **With an iPhone's keyboard up** the screen shrinks to the part still in sight
   (`window.visualViewport`), so the bottom line and Skip stay above it.
-- **Send me the steps** stays on the question, since nothing is answered yet. **Not now** goes on to the next,
-  is no skip, and the end counts it: "You answered 3, skipped 1 and put off 2." (Done, Send me the steps, and Not
-  now, above.)
+- **Send me the steps** stays on the question, since nothing is answered yet, and the card says where they come. Skip
+  reads Next then: moving on is no skip, and that question comes last on the next round. **Not now** goes on
+  to the next and is no skip either. (Done, Send me the steps, and Not now, above.)
+- **The end** counts each apart, "You marked 4 done, answered 1, asked for the steps on 2, skipped 1 and put off 1.", and
+  says what still waits: "3 are still open at the mini.", with those this page can't answer (an odd id)
+  named as such. Its buttons are held for the same second, so a double tap on the last question starts nothing.
 - **Skip** sends nothing and puts the question at the back, for as long as the page is loaded: closing and
   starting again begins with what is still open, the skipped ones last. The place in it and the skips
   are in the page's memory alone.

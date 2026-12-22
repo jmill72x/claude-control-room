@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AnswerBox } from './AnswerBox.jsx';
 import { holdReload } from './buildWatch.js';
 import { Linked } from './Linked.jsx';
-import { moveOn, sentFrom, putAway, lookBack, lineRoom, inSightBox } from '../lib/orbit/question-run.js';
+import { END, moveOn, sentFrom, putAway, lookBack, lineRoom, inSightBox } from '../lib/orbit/question-run.js';
 import './question-run.css';
 
 // Answer one at a time (src/lib/orbit/question-run.js has the rules; NEXT §155): the open
@@ -17,8 +17,9 @@ import './question-run.css';
 // reworded while it is up comes up again the same way: to the top, where its new words and the
 // line that says so are, however far down he was. The line about an approval card sits at the
 // bottom, over the scrolling part, so that it moves no answer button when it comes, and its
-// room stays when it goes (lineRoom).
-export function QuestionRun({ view, open, setRun, answers, now, place, approvals, onClose, onApprovals }) {
+// room stays when it goes (lineRoom). The end's buttons are held the same moment, so no double tap
+// starts another round or goes on to another place (`onPlace`).
+export function QuestionRun({ view, open, setRun, answers, now, approvals, onClose, onApprovals, onPlace }) {
   const dialog = useRef(null);
   const title = useRef(null);
   const body = useRef(null);
@@ -50,7 +51,7 @@ export function QuestionRun({ view, open, setRun, answers, now, place, approvals
   // The desk says so when the words change (a retyped title too); hold() settles it.
   const reworded = answers.state.reworded[id] === true;
   useLayoutEffect(() => {
-    if (id !== null) hold(id);
+    hold(id ?? END);
     if (body.current) body.current.scrollTop = 0;
     title.current?.focus({ preventScroll: true });
   }, [phase, id, back, reworded, hold]);
@@ -71,9 +72,9 @@ export function QuestionRun({ view, open, setRun, answers, now, place, approvals
   };
   const { card } = view;
   return (
-    <dialog ref={dialog} className="o-run" aria-modal="true" aria-label="Answer one at a time" onCancel={e => { e.preventDefault(); onClose(); }} onClose={onClose}>
+    <dialog ref={dialog} className="o-run" aria-modal="true" aria-label={view.name} onCancel={e => { e.preventDefault(); onClose(); }} onClose={onClose}>
       <div className="o-run-top">
-        <p className="o-mono o-run-at" id="o-run-at">{phase === 'end' ? 'Done' : back ? 'Your last answer' : `${view.at} of ${view.total}`}{place ? ` · ${place}` : ''}</p>
+        <p className="o-mono o-run-at" id="o-run-at">{view.where}</p>
         <div className="o-run-last">
           <p role="status">{view.sent && <><b>{view.sent.line}</b>: {view.sent.title}</>}</p>
           {view.sent && <button type="button" className="o-btn" disabled={view.wait === true} onClick={() => setRun(lookBack)}>See it</button>}
@@ -81,7 +82,7 @@ export function QuestionRun({ view, open, setRun, answers, now, place, approvals
       </div>
       <div className="o-run-body" ref={body}>
         <div className="o-wcard o-wcard-decide o-run-card" key={id ?? 'end'}>
-          {card && <p className="o-run-meta"><span className="o-mono o-wchip">{card.chip}</span> {card.meta}{card.placeLine ? ` · ${card.placeLine}` : ''}</p>}
+          {card && <p className="o-run-meta"><span className="o-mono o-wchip">{card.chip}</span> {card.meta}{card.placeLine && card.place !== view.place?.id ? ` · ${card.placeLine}` : ''}</p>}
           <h2 className="o-run-title" ref={title} tabIndex={-1} aria-describedby="o-run-at">{view.title}</h2>
           {view.changed && <p className="o-answer-note o-answer-note-bad" role="status">The words of this question have changed. Read it again.</p>}
           {card && (
@@ -104,8 +105,9 @@ export function QuestionRun({ view, open, setRun, answers, now, place, approvals
           {phase === 'end' && (
             <>
               {view.did && <p className="o-run-words">{view.did}</p>}
-              <p className="o-run-words">{view.left === 0 ? 'Nothing is open now.' : view.left === 1 ? '1 is still open.' : `${view.left} are still open.`}</p>
-              {view.left > 0 && <button type="button" className="o-btn o-btn-solid o-run-again" onClick={() => setRun('again')}>{view.left === 1 ? 'Go to it' : `Go through the ${view.left}`}</button>}
+              <p className="o-run-words">{view.still}</p>
+              {view.left > 0 && <button type="button" className="o-btn o-btn-solid o-run-again" disabled={view.wait} onClick={() => setRun('again')}>{view.left === 1 ? 'Go to it' : `Go through the ${view.left}`}</button>}
+              {view.next && <button type="button" className="o-btn o-run-again" disabled={view.wait} onClick={() => onPlace(view.next)}>Next place: {view.next.label} · {view.next.open.length}</button>}
             </>
           )}
         </div>
@@ -119,7 +121,7 @@ export function QuestionRun({ view, open, setRun, answers, now, place, approvals
         )}
         <div className="o-run-go">
           <button type="button" className="o-btn" onClick={onClose}>Close</button>
-          {view.go && <button type="button" className="o-btn o-btn-solid" disabled={view.wait} onClick={() => setRun(run => moveOn(run, openRef.current, view.question))}>{view.go}</button>}
+          {view.go && <button type="button" className="o-btn o-btn-solid" disabled={view.wait} onClick={() => setRun(run => moveOn(run, openRef.current, view.question, view.asked))}>{view.go}</button>}
         </div>
       </div>
     </dialog>

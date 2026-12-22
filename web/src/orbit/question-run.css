@@ -31,4 +31,4 @@ dialog.o-run[open] { display: flex; flex-direction: column; }
 .o-run-go { display: flex; gap: 10px; }
 .o-run-go .o-btn { flex: 1 1 0; min-height: 52px; font-size: 16px; }
 .o-run-go .o-btn-solid { flex-grow: 2; }
-.o-run .o-btn-solid:disabled { opacity: 0.55; }
+.o-run .o-btn-solid:disabled, .o-run-again:disabled { opacity: 0.55; }

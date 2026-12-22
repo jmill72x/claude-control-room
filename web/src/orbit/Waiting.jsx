@@ -17,7 +17,8 @@ import { Linked } from './Linked.jsx';
 import { Finding, LostFindings } from './Finding.jsx';
 import { findingView, lostFindings } from '../lib/orbit/findings.js';
 import { QuestionRun } from './QuestionRun.jsx';
-import { RUN_MIN, runList, runView, startRun, closeRun, approvalLine } from '../lib/orbit/question-run.js';
+import { placeFilter } from '../lib/orbit/places.js';
+import { RUN_MIN, runList, runName, runView, startRun, closeRun, approvalLine } from '../lib/orbit/question-run.js';
 
 // Needs you, at the top of the Overview (Orbit plan, Phase 4 as Waiting on you;
 // Jarvis OS Phase 1b widened it): the count, four tiles that each show only their
@@ -44,7 +45,8 @@ import { RUN_MIN, runList, runView, startRun, closeRun, approvalLine } from '../
 // board 44267fad): a tap shows every ask for that place, with what is urgent elsewhere
 // above it in short cards. The pick is in `state` with the tiles', in memory only.
 // "Answer one at a time" (question-run.js; NEXT §155) shows the listed questions one by one
-// over the whole screen; its place is in `state` too (`run`).
+// over the whole screen; its place is in `state` too (`run`). With a place picked it is that
+// place's run, named on the button (NEXT §161).
 // A question he put off (Not now, in AnswerBox.jsx; put-off.js) is taken out before any card is
 // made, so out of the count, the tiles, the places and the run; the folded line at the end has it.
 
@@ -304,7 +306,8 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
           ))}
         </div>
       </div>
-      {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={answers} now={now} place={view.place?.label ?? null} approvals={approvalLine(cards)}
+      {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={answers} now={now} approvals={approvalLine(cards)}
+        onPlace={to => setState(s => ({ ...s, filter: placeFilter(to.id), open: null, all: false, run: startRun(s.run, to.open) }))}
         onClose={() => setRun(closeRun)} onApprovals={() => { toApproval.current = true; setState(s => ({ filter: null, open: null, all: false, run: closeRun(s.run) })); }} />}
       {card && !running && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
@@ -319,7 +322,7 @@ export function Waiting({ board, payload, roster, now, state, setState, onOpenIt
             </div>
           )}
           {list.open.length >= RUN_MIN && (
-            <button type="button" ref={start} className="o-btn o-btn-solid o-run-start" onClick={() => setRun('again')}>Answer one at a time · {list.open.length}</button>
+            <button type="button" ref={start} className="o-btn o-btn-solid o-run-start" onClick={() => setRun('again')}>{runName(list.place)} · {list.open.length}</button>
           )}
           {view.total > 0 && (
             <div className="o-showing">
