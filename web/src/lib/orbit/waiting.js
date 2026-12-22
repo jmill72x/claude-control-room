@@ -201,6 +201,7 @@ export function waitCard(w, now) {
   return {
     key: `wait:${w.key}`,
     group: 'alerts',
+    approval: card,
     look: 'hot',
     chip: 'Waiting',
     title: card ? approvalTitle(w) : `${who} is waiting on ${KIND_WORDS[w.kind] ?? 'an answer'}`,
@@ -235,6 +236,7 @@ export function okCard(w, now) {
   return {
     key: `wait:ok:${w.since}:${plain(w?.who) ?? ''}:${plain(w?.run) ?? ''}:${plain(w?.tool) ?? ''}`,
     group: 'alerts',
+    approval: true,
     look: 'hot',
     chip: 'Waiting',
     title: approvalTitle(w),
@@ -297,6 +299,7 @@ function itemCard(t, order, roster, soon) {
     // out of sight: a P0, or one due today or overdue.
     place: placeOf(t.ask),
     placeLine: placeLine(placeOf(t.ask)),
+    p0: pri === 'P0',
     urgent: pri === 'P0' || (soon !== null && soon.diff <= 0),
     sort: { diff: soon?.diff ?? 0, time: HHMM.test(t.ask.time ?? '') ? t.ask.time : '99:99', rank: rank(pri), lane: t.lane === 'doing' ? 0 : 1, order }
   };
@@ -328,22 +331,26 @@ export function waitingCards({ items, today, roster, toPushEnv, alerts = [], ack
 
 const TILE_WORDS = { due: 'due soon', decide: 'to decide or do', push: 'to push', alerts: 'alerts and waits', heals: 'to answer', posts: 'to review' };
 
+// A card that may never wait behind "Show all" or a picked place: an urgent ask or draft
+// (`urgent`: a P0, or dated today or earlier), a heal card, an alert, a session waiting.
+const inSight = c => c.urgent === true || c.group === 'heals' || c.group === 'alerts';
+
 // What the panel shows: the count, the tiles, and the cards of the picked tile
-// (or all of them: heal cards, post drafts, due soon, then alerts and waits, then to push,
-// then decide or do), the first 9 unless all are asked for. The Heals and Posts tiles show
+// (or all of them: sessions waiting on an approval, P0 asks, heal cards, post drafts, due soon,
+// then the other alerts and waits, then to push, then decide or do), the first 9 unless all are asked for. The Heals and Posts tiles show
 // only while a card of theirs waits (or while picked), so the four tiles keep their grid
-// on a phone the rest of the time; a heal card goes first because it expires 2 hours after
-// its push, and a draft before the board's own asks, which would bury its date. The open approval card (`openCard`) is drawn above the
+// on a phone the rest of the time. The approvals and the P0s lead so that no number of alerts,
+// which are never cut, can push one down the page (board d6cc41df); a heal card is next because
+// it expires 2 hours after its push, and a draft before the board's own asks, which would bury its date. The open approval card (`openCard`) is drawn above the
 // list, whatever the filter: it counts in the total and the Alerts tile, and in the list's
 // own numbers where the list would have held it (all of them, or Alerts). There, an open
 // request that is not shown yet (`stillOpen`: one behind a card just closed) keeps the
 // "Nothing is waiting" words away too, as do drafts that could not be read (`postsUnsure`),
 // whose line (`notes`) is said with all of them or with Posts picked.
 // The filter can be a place instead ("place:mini", places.js; board 44267fad): every ask
-// for that place, never cut, so one trip clears them. An urgent card is never out of
-// sight for it: the first 9 of any list are joined by the urgent ones after them, and
-// with a place picked `elsewhere` holds what comes above its list, the urgent asks of
-// other places with the heal cards, the alerts and the sessions waiting.
+// for that place, never cut, so one trip clears them. A card that can't wait (inSight) is
+// never out of sight: the first 9 of any list are joined by those after them (board
+// d6cc41df), and with a place picked `elsewhere` holds the ones that are not on its list.
 export function waitingView(cards, { filter = null, all = false } = {}) {
   const alertsList = cards.alerts ?? [];
   const heals = cards.heals ?? [];
@@ -355,12 +362,14 @@ export function waitingView(cards, { filter = null, all = false } = {}) {
   const above = holdsCard ? ok : 0;
   const total = cards.due.length + cards.decide.length + cards.push.length + alertsList.length + heals.length + posts.length + ok;
   const asks = [...cards.due, ...cards.decide];
-  const everything = [...heals, ...posts, ...cards.due, ...alertsList, ...cards.push, ...cards.decide];
+  const usual = [...heals, ...posts, ...cards.due, ...alertsList, ...cards.push, ...cards.decide];
+  const lead = c => (c.approval === true ? 0 : c.p0 === true ? 1 : 2);
+  const everything = usual.sort((a, b) => lead(a) - lead(b));
   const place = pickedPlace(filter);
   const list = place ? asks.filter(c => c.place === place.id) : filter === 'due' ? cards.due : filter === 'decide' ? cards.decide : filter === 'push' ? cards.push
     : filter === 'alerts' ? alertsList : filter === 'heals' ? heals : filter === 'posts' ? posts : everything;
-  const elsewhere = place ? everything.filter(c => c.place !== place.id && (c.urgent === true || c.group === 'heals' || c.group === 'alerts')) : [];
-  const first = list.filter((c, i) => i < WAIT_SHOWN || c.urgent === true);
+  const elsewhere = place ? everything.filter(c => c.place !== place.id && inSight(c)) : [];
+  const first = list.filter((c, i) => i < WAIT_SHOWN || inSight(c));
   const shown = all || place ? list : first;
   const capped = shown.length < list.length;
   // Without a To push reading its count is unknown, never a zero: the tile

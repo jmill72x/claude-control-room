@@ -1,11 +1,13 @@
 import { useId } from 'react';
-import { shownPieces, WORDS_MAX } from '../lib/orbit/findings.js';
+import { shownPieces, WORDS_MAX, LOOK_AGAIN, GO_IF_FITS } from '../lib/orbit/findings.js';
 import { STILL_ASKS } from '../lib/orbit/answers.js';
 
 // What Jarvis found, in the open card of a failed job or a service that is down
 // (src/lib/orbit/findings.js; board 72f95f18): when he was told, or why he was not; his
 // reply, as text only, each character that shows as nothing drawn as its marker; Go ahead,
-// only for a reply in its three lines; and a box for words, once he was told.
+// only for a reply in its three lines; and a box for words, once he was told. A finding about
+// an earlier failure offers Look again instead, and once his new reply is overtaken as well, a
+// Go ahead that has him check first (board d6cc41df).
 const Shown = ({ text }) => shownPieces(text).map((p, i) => (p.hidden ? <mark key={i} className="o-find-hidden">{p.text}</mark> : <span key={i}>{p.text}</span>));
 
 const LABELS = [['broke', 'What broke'], ['checked', 'What he checked'], ['would', 'What he would do']];
@@ -29,7 +31,8 @@ export function Finding({ view, alertKey, title, findings }) {
       {view.files && <p className="o-answer-note">{view.files}</p>}
       {view.shared && <p className="o-answer-note o-answer-note-bad">{view.shared}</p>}
       {view.undated && <p className="o-answer-note o-answer-note-bad">{view.undated}</p>}
-      {view.told && !view.answered && <p className="o-answer-note">No reply yet.</p>}
+      {view.told && !view.answered && !view.asking && <p className="o-answer-note">No reply yet.</p>}
+      {view.asking && <p className="o-answer-note o-answer-note-bad" role="status">{view.asking}</p>}
       {view.said && <div className="o-answer-said"><span className="o-answer-note o-answer-note-bad">{view.said}</span>{view.saidWords && <div className="o-answer-words" dir="auto">{view.saidWords}</div>}</div>}
       {view.went && <div className="o-answer-said"><span className="o-answer-note o-answer-note-bad">{view.went}</span>{view.wentWords && <div className="o-answer-words" dir="auto">{view.wentWords}</div>}</div>}
       {view.box && (
@@ -39,8 +42,10 @@ export function Finding({ view, alertKey, title, findings }) {
             placeholder="Type, or dictate with the keyboard's mic" value={view.draft} disabled={view.busy}
             onChange={e => findings.setDraft(alertKey, e.target.value, title)} />
           <div className="o-answer-buttons" role="group" aria-label="Answer Jarvis">
-            {view.offer && <button type="button" className="o-btn o-btn-accent" disabled={off} onClick={() => findings.send(alertKey, { go: true, title })}>Go ahead</button>}
-            <button type="button" className={`o-btn ${view.offer ? 'o-answer-plain' : 'o-btn-accent'}`} disabled={!view.canSend} onClick={() => findings.send(alertKey, { title })}>{view.busy ? 'Sending…' : 'Send'}</button>
+            {view.offer && <button type="button" className="o-btn o-btn-accent" disabled={off} onClick={() => findings.send(alertKey, { kind: 'go', title })}>Go ahead</button>}
+            {view.again && <button type="button" className="o-btn o-btn-accent" disabled={off} onClick={() => findings.send(alertKey, { kind: 'look', title })}>{LOOK_AGAIN}</button>}
+            {view.check && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => findings.send(alertKey, { kind: 'check', title })}>{GO_IF_FITS}</button>}
+            <button type="button" className={`o-btn ${view.offer || view.again ? 'o-answer-plain' : 'o-btn-accent'}`} disabled={!view.canSend} onClick={() => findings.send(alertKey, { title })}>{view.busy ? 'Sending…' : 'Send'}</button>
           </div>
         </>
       )}
@@ -52,6 +57,11 @@ export function Finding({ view, alertKey, title, findings }) {
         </div>
       )}
       {view.offer && !view.note && <p className="o-answer-note">Go ahead covers only what he would do, above, and sends at once with anything you typed. {STILL_ASKS}</p>}
+      {view.again && !view.note && <p className="o-answer-note">Look again asks Jarvis to look at the newest failure and reply here. It approves nothing, and what you typed stays in the box.</p>}
+      {view.noCheck && <p className="o-answer-note">{view.noCheck}</p>}
+      {view.noLook && <p className="o-answer-note">{view.noLook}</p>}
+      {view.nextLook && <p className="o-answer-note">{view.nextLook}</p>}
+      {view.check && !view.note && <p className="o-answer-note">{GO_IF_FITS}: he looks at the newest failure first, and does what he would do, above, only if the cause is the same and it still fits. It sends at once with anything you typed. {STILL_ASKS}</p>}
       {view.chat && <div className="o-answer-buttons"><a className="o-btn o-answer-plain" href="#chat">Tell him in the Chat tab</a></div>}
     </div>
   );

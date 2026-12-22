@@ -137,16 +137,17 @@ export function parseJobStatus(raw) {
   return { generatedAt, jobs };
 }
 
-// The number of a failed job's last run that ended, whatever made it read as failed: 0 when
-// none has since it was loaded (or it isn't loaded), null when launchd gave no count. launchd
+// The number of a job's last run that ended, whatever made it read as failed: 0 when none has
+// since it was loaded, NOT_LOADED when it isn't, null when launchd gave no count. launchd
 // counts a run as it starts, and `last_exit` is the last run's that ended: while one is going,
 // that is the run before it, so a failure is not a new one the moment the next run starts. A
 // job red for its log's age, or whose run a signal ended, has no exit code to tell its runs
 // apart by, so it needs the number most (board 66075dc2). Counts begin again when the job is
 // loaded again (a login, a bootout and bootstrap), so the same number is not proof of the same
-// run; another number, 0 aside, is proof of another (lib/findings.mjs, compareFailure).
+// run; another number above 0 is proof of another (lib/findings.mjs, compareFailure).
+export const NOT_LOADED = -1;
 export function failedRunOf(entry) {
-  if (entry?.state === 'not loaded') return 0;
+  if (entry?.state === 'not loaded') return NOT_LOADED;
   if (!Number.isSafeInteger(entry?.runs)) return null;
   return Math.max(0, entry.state === 'running' ? entry.runs - 1 : entry.runs);
 }
@@ -204,10 +205,12 @@ export function overlayCrons(crons, answer, now) {
     const state = v.state === 'new' ? 'never' : v.state;
     const last = state === 'failed' ? failedWord(entry) : state === 'never' ? 'Not yet run' : 'OK';
     const exit = state === 'failed' && Number.isInteger(entry.lastExit) && entry.lastExit !== 0 ? entry.lastExit : null;
-    const failedRun = state === 'failed' ? failedRunOf(entry) : null;
+    // The same number on both kinds of row: `failedRun` goes on to the alert, `endedRun` tells
+    // "that failure is over" from a next run that has only started (board d6cc41df).
+    const run = state === 'never' ? null : failedRunOf(entry);
     // `lastExit` is launchd's as job-status gave it, null included: a job that reads as OK with
     // none was loaded again, or a signal ended its newest run (lib/findings.mjs, subjectReads).
-    const out = { ...c, ok: state !== 'failed', state, last, exit, lastExit: entry.lastExit, lastRunAt: v.lastRunAt, ...(failedRun === null ? {} : { failedRun }) };
+    const out = { ...c, ok: state !== 'failed', state, last, exit, lastExit: entry.lastExit, lastRunAt: v.lastRunAt, ...(run === null ? {} : { [state === 'failed' ? 'failedRun' : 'endedRun']: run }) };
     // For the heal runner (lib/heal-runner.mjs), which may find it only quiet, and for
     // how long (its quiet ceiling is 4 times this allowance: lib/heal.mjs).
     if (state === 'failed' && staleLogOnly(entry)) {

@@ -7,13 +7,13 @@ import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createFindings, compareFailure, subjectReads, FINDINGS_PATH, FINDING_CHANGED, FINDING_OVER, FINDING_GONE_AHEAD, UNDATED_GO_MS, SAME_RUN_MS } from '../lib/findings.mjs';
+import { createFindings, compareFailure, subjectReads, FINDINGS_PATH, FINDING_CHANGED, FINDING_OVER, FINDING_GONE_AHEAD, FINDING_ASKED, AGAIN_GAP_MS, AGAIN_SAME_MS, CHECK_MAX_MS, UNDATED_GO_MS, SAME_RUN_MS } from '../lib/findings.mjs';
 import { WOULD_DO, findingText, findingPrint, proposalLines, findingOf, findingNote, imitatesFindingLine, findingImitationNote } from '../lib/finding-note.mjs';
 import { createFindingsRoutes } from '../lib/findings-routes.mjs';
 import { createEvents, keyHash, EVENT_TTL_MS } from '../lib/events.mjs';
 import { createChatStore, isMessageId, publicMessage } from '../lib/chat-store.mjs';
 import { createSocketRouter, leadMessage, SESSION_HEADER } from '../lib/chat-socket.mjs';
-import { leadText, lateNote, STALE_SEND_MS } from '../lib/chat-late.mjs';
+import { leadText, lateNote, when, STALE_SEND_MS } from '../lib/chat-late.mjs';
 import { SAFETY_STEPS } from '../lib/answers.mjs';
 import { pageConfig } from '../routes.mjs';
 import { buildAlerts } from '../lib/alerts.mjs';
@@ -46,7 +46,7 @@ async function make(t, { login = null } = {}) {
   await events.load();
   const names = { jobNames: JOBS, serviceNames: new Set(['Tunnel']), excludeKeys: new Set() };
   const build = (store = e.store) => createFindings({ store, events, alerts: () => raised.list, names: () => names, online: () => e.channel.connected, now: e.now,
-    reads: (source, job) => (env.reads !== undefined ? env.reads : raised.list.some(a => keyHash(a.key) === job) ? 'bad' : 'ok') });
+    reads: (source, job, run) => (typeof env.reads === 'function' ? env.reads(source, job, run) : env.reads !== undefined ? env.reads : raised.list.some(a => keyHash(a.key) === job) ? 'bad' : 'ok') });
   findings = build();
   const said = [];
   const routes = createFindingsRoutes({ findings: () => findings, devices: e.devices, login, log: (...a) => said.push(a.join(' ')) });
@@ -152,7 +152,7 @@ test('told, answered, Go ahead: the card has the time of the ack, his reply, and
   const [line] = await c.take(1);
   assert.equal(line.event, 'job-failed');
   let f = await env.of(BACKUP);
-  assert.deepEqual(f, { key: BACKUP, since: T0 - 2 * MIN, event: line.id, reply: null, state: 'told', at: T0 + 3 * MIN, exact: true, failedAt: T0 - 2 * MIN, name: 'Nightly backup', others: 0, go: null, said: null });
+  assert.deepEqual(f, { key: BACKUP, since: T0 - 2 * MIN, event: line.id, reply: null, state: 'told', at: T0 + 3 * MIN, exact: true, failedAt: T0 - 2 * MIN, name: 'Nightly backup', others: 0, look: null, go: null, said: null });
   // No reply: nothing to go ahead with, and words can go.
   const early = await env.send(f, { go: true });
   assert.deepEqual([early.status, early.json.error], [400, 'there is no proposal in three lines to go ahead with']);
@@ -271,6 +271,7 @@ test('a Go ahead edited away after it was sent does not carry over to the new wo
 });
 
 const EARLIER_GO = 'what Jarvis found is about an earlier failure, so there is no Go ahead';
+const UNREAD_GO = 'which run failed can\'t be read right now, so there is no Go ahead';
 const MAYBE_GO = 'what Jarvis found may be about an earlier failure, so there is no Go ahead';
 test('a repeat failure keeps his last finding, marked as about an earlier run: words go, a Go ahead never, until a recovery', async t => {
   const env = await make(t);
@@ -286,7 +287,7 @@ test('a repeat failure keeps his last finding, marked as about an earlier run: w
   e.clock.t += HOUR;
   await env.pass([cron(BACKUP, e.clock.t - MIN)]);
   let f = await env.of(BACKUP);
-  assert.deepEqual(f, { key: BACKUP, since: e.clock.t - MIN, event: line.id, ...early, name: 'Nightly backup', others: 0, reply: { ...old.reply }, go: null, said: null });
+  assert.deepEqual(f, { key: BACKUP, since: e.clock.t - MIN, event: line.id, ...early, name: 'Nightly backup', others: 0, reply: { ...old.reply }, noLook: true, look: null, go: null, said: null });
   assert.equal(e.store.newest(99).filter(m => m.kind === 'event').length, 1, 'and he was told once');
   // What a card from before it failed again sends is refused, words too; so is a Go ahead
   // made for this one, by its own hash.
@@ -395,13 +396,26 @@ test('another run, or another exit code, is an earlier finding though the log\'s
     ['told while the next one ran, and that one failed too', { runs: 8, state: 'running' }, { runs: 8 }, 'earlier'],
     ['no count at all', {}, {}, 'told'],
     ['a count only now', {}, { runs: 8 }, 'told'],
-    ['a count only then', { runs: 7 }, {}, 'told'],
-    ['a count that can\'t be one', { runs: 7 }, { runs: '8' }, 'told'],
-    ['loaded again and its first run still going: none has ended since', { runs: 7 }, { runs: 1, state: 'running' }, 'told'],
+    // One failed reading of launchd: known then, gone now (Ultron's low on §153).
+    ['a count only then', { runs: 7 }, {}, 'unread'],
+    ['a count that can\'t be one', { runs: 7 }, { runs: '8' }, 'unread'],
+    ['a code only then', { runs: 7 }, { runs: 7, last_exit: null }, 'unread'],
+    ['neither now', { runs: 7 }, { last_exit: null }, 'unread'],
+    ['another count, and no code', { runs: 7 }, { runs: 8, last_exit: null }, 'earlier'],
+    // Loaded or unloaded since: no new failure is known, and it may be what he proposed (board
+    // d6cc41df, Ultron's L1 on eded2dc). It used to read as the same failure.
+    ['loaded again and its first run still going: none has ended since', { runs: 7 }, { runs: 1, state: 'running' }, 'maybe'],
+    ['unloaded since', { runs: 7 }, { runs: 0, state: 'not loaded' }, 'maybe'],
+    ['unloaded since, and no exit code any more', { ...OVERDUE, runs: 5 }, { ...OVERDUE, state: 'not loaded', last_exit: null }, 'maybe'],
+    ['not loaded, then loaded and still overdue', { ...OVERDUE, state: 'not loaded', last_exit: null }, { ...OVERDUE, runs: 0, last_exit: null }, 'maybe'],
+    ['not loaded, then its first run going', { ...OVERDUE, state: 'not loaded', last_exit: null }, { ...OVERDUE, runs: 1, state: 'running', last_exit: null }, 'maybe'],
+    ['loaded and not run, then unloaded', { ...OVERDUE, runs: 0, last_exit: null }, { ...OVERDUE, state: 'not loaded', last_exit: null }, 'maybe'],
+    ['loaded and not run, still', { ...OVERDUE, runs: 0, last_exit: null }, { ...OVERDUE, runs: 0, last_exit: null }, 'told'],
+    ['unloaded, no count then', {}, { state: 'not loaded' }, 'told'],
     // A failure with no exit code of its own (board 66075dc2, Ultron's L1).
     ['overdue, and not run since', { ...OVERDUE, runs: 5 }, { ...OVERDUE, runs: 5 }, 'told'],
     ['overdue, and its next run is going', { ...OVERDUE, runs: 5 }, { ...OVERDUE, runs: 6, state: 'running' }, 'told'],
-    ['overdue, and loaded again but not run since', { ...OVERDUE, runs: 5 }, { ...OVERDUE, runs: 0, last_exit: null }, 'told'],
+    ['overdue, and loaded again but not run since', { ...OVERDUE, runs: 5 }, { ...OVERDUE, runs: 0, last_exit: null }, 'maybe'],
     ['overdue, then a run that died without a word', { ...OVERDUE, runs: 5 }, { ...OVERDUE, runs: 6, last_exit: 1 }, 'earlier'],
     ['overdue, then a run killed by a signal', { ...OVERDUE, runs: 5 }, { ...OVERDUE, runs: 6, last_exit: null }, 'earlier'],
     ['overdue and never run since it was loaded, then a run', { ...OVERDUE, runs: 0, last_exit: null }, { ...OVERDUE, runs: 1, last_exit: 1 }, 'earlier'],
@@ -417,11 +431,13 @@ test('another run, or another exit code, is an earlier finding though the log\'s
     env.raised.list = raisedFrom(now, T0);
     const f = await env.of(BACKUP);
     const began = T0 - (was.log_age_hours ?? 0.5) * HOUR;
-    assert.deepEqual([f.state, f.maybe, f.since, f.failedAt], [want, undefined, began, began], what);
+    const maybe = want === 'maybe';
+    const unread = want === 'unread';
+    assert.deepEqual([f.state, f.maybe, f.unread, f.since, f.failedAt], [maybe ? 'earlier' : unread ? 'told' : want, maybe || undefined, unread || undefined, began, began], what);
     const r = await env.send(f, { go: true });
-    assert.deepEqual([r.status, r.json.error], want === 'told' ? [200, undefined] : [400, EARLIER_GO], what);
-    if (want === 'told') continue;
-    assert.match(leadText(env.e.store.get((await env.send(f, { text: 'What now?' })).json.id)), / That event is about an earlier run or outage than the one the card now shows, and the card said so to Jeff\./, what);
+    assert.deepEqual([r.status, r.json.error], want === 'told' ? [200, undefined] : [400, unread ? UNREAD_GO : maybe ? MAYBE_GO : EARLIER_GO], what);
+    if (want === 'told' || unread) continue;
+    assert.match(leadText(env.e.store.get((await env.send(f, { text: 'What now?' })).json.id)), maybe ? / That event may be about an earlier run than the one the card now shows, and the card said so to Jeff\./ : / That event is about an earlier run or outage than the one the card now shows, and the card said so to Jeff\./, what);
     // And after a restart of this server.
     await env.events.load();
     assert.equal((await env.of(BACKUP)).state, 'earlier', what);
@@ -459,7 +475,14 @@ test('compareFailure: another run or code first, then the start; nothing known o
   assert.equal(is({}), 'same');
   assert.deepEqual([is({ failedRun: 8 }), is({ exit: 2 }), is({ failedRun: 6, since: null })], ['other', 'other', 'other']);
   assert.deepEqual([is({ since: T0 + SAME_RUN_MS }), is({ since: T0 + SAME_RUN_MS + 1 }), is({ since: T0 - SAME_RUN_MS - 1 })], ['same', 'moved', 'moved']);
-  for (const v of [null, undefined, '8', 1.5, NaN]) assert.equal(is({ failedRun: v, exit: v }), 'same', String(v));
+  // None has ended since it was loaded (0), or it isn't loaded (-1): somebody touched it.
+  assert.deepEqual([is({ failedRun: 0 }), is({ failedRun: -1 }), is({ failedRun: 0, since: null }), is({ failedRun: 0, exit: 2 })], ['moved', 'moved', 'moved', 'other']);
+  assert.deepEqual([[0, 0], [0, -1], [-1, 0], [-1, -1], [0, 3], [-1, 3]].map(([a, b]) => is({ failedRun: b }, { ...was, failedRun: a })), ['same', 'moved', 'moved', 'same', 'other', 'other']);
+  for (const v of [null, undefined, '8', 1.5, NaN]) {
+    for (const over of [{ failedRun: v }, { exit: v }, { failedRun: v, exit: v }, { failedRun: v, since: T0 + HOUR }, { failedRun: v, since: null }]) assert.equal(is(over), 'unread', String(v));
+    assert.deepEqual([is({ failedRun: v, exit: 2 }), is({ failedRun: 8, exit: v }), is({ failedRun: 0, exit: v })], ['other', 'other', 'moved'], 'what the other one proves stands');
+    assert.equal(is({ failedRun: v, exit: v }, { ...was, failedRun: null, exit: null }), 'same', 'never known: nothing is lost');
+  }
   assert.equal(is({ since: null }), 'unread');
   const none = { since: null, exit: null, failedRun: null };
   assert.deepEqual([is({ since: null }, none), is({ since: T0 + 2 * MIN }, none), is({ since: T0 + 2 * MIN + 1 }, none)], ['same', 'same', 'moved']);
@@ -470,7 +493,7 @@ test('compareFailure: another run or code first, then the start; nothing known o
 test('a Go ahead still queued is compared again as he is handed it: failed again, maybe, over, can\'t be told, or nothing new', async t => {
   const said = {
     earlier: ' The job has run again since and still reads as failed, so that proposal is about an earlier run.',
-    maybe: ' The job may have run again since, so that proposal may be about an earlier run.',
+    maybe: ' The job may have run again, or been loaded again, since, so that proposal may be about an earlier run.',
     over: ' That failure is over: JarvisOS now reads the job as OK.',
     unknown: ' JarvisOS can\'t tell right now whether that failure is over or has happened again.', same: ''
   };
@@ -480,6 +503,7 @@ test('a Go ahead still queued is compared again as he is handed it: failed again
     ['another run failed', env => { env.raised.list = raisedFrom({ runs: 8 }, T0); }, 'earlier'],
     ['another code', env => { env.raised.list = raisedFrom({ runs: 7, last_exit: 2 }, T0); }, 'earlier'],
     ['only its log moved', env => { env.raised.list = raisedFrom({ runs: 7, log_age_hours: 0.1 }, T0); }, 'maybe'],
+    ['it was unloaded', env => { env.raised.list = raisedFrom({ runs: 0, state: 'not loaded' }, T0); }, 'maybe'],
     ['it recovered and failed again, and he was told of that', async env => { await env.pass([]); await env.pass(raisedFrom({ runs: 9 }, T0)); }, 'earlier'],
     ['it was acknowledged, so the ledger forgot it', async env => { const l = env.raised.list; await env.pass([]); env.raised.list = l; }, 'same'],
     ['it recovered', env => { env.raised.list = []; }, 'over'],
@@ -571,10 +595,19 @@ test('the restart catch-up compares it again too; words and other messages carry
 
 // As the server reads it: job-status's own JSON through the overlay, no alert raised by it.
 const OK_JOB = { state: 'not running', ok: true, reason: null };
-test('"over" only after a run that ended with 0: a job loaded again, or whose newest run a signal ended, reads as OK and can\'t be told (board 66075dc2)', async t => {
-  for (const [what, entry, want] of [
+test('"over" only after a newer run that ended with 0: a job loaded again, whose newest run a signal ended, or whose next one only started, reads as OK and can\'t be told (boards 66075dc2, d6cc41df)', async t => {
+  const overdue = { ...OVERDUE, log_age_hours: 30, runs: 7 };
+  for (const [what, entry, want, first = { runs: 7 }] of [
     ['its next run ended with 0', { last_exit: 0, runs: 8 }, 'over'],
     ['that, and one more is going', { last_exit: 0, runs: 9, state: 'running' }, 'over'],
+    ['loaded again, and a run ended with 0 since', { last_exit: 0, runs: 1 }, 'over'],
+    // Ultron's L2 on eded2dc: the exit code is still the old run's.
+    ['overdue, and its next run has only started: its log is fresh again', { last_exit: 0, runs: 8, state: 'running' }, 'unknown', overdue],
+    ['overdue, and that run ended with 0', { last_exit: 0, runs: 8 }, 'over', overdue],
+    ['overdue, and only its log was written to', { last_exit: 0, runs: 7 }, 'unknown', overdue],
+    ['no count now', { last_exit: 0 }, 'unknown', overdue],
+    ['no count then', { last_exit: 0, runs: 8 }, 'unknown', { ...overdue, runs: undefined }],
+    ['no count at all', { last_exit: 0 }, 'unknown', {}],
     ['loaded again: no exit code, and the log is still there', { last_exit: null, runs: 0 }, 'unknown'],
     ['loaded again, its first run going', { last_exit: null, runs: 1, state: 'running' }, 'unknown'],
     ['its newest run was ended by a signal', { last_exit: null, runs: 8 }, 'unknown'],
@@ -582,7 +615,7 @@ test('"over" only after a run that ended with 0: a job loaded again, or whose ne
     ['loaded again with no log either', { last_exit: null, runs: 0, log_age_hours: null }, 'unknown']
   ]) {
     const env = await make(t);
-    await env.pass(raisedFrom({ runs: 7 }, T0));
+    await env.pass(raisedFrom(first, T0));
     const c = await env.connect();
     const [line] = await c.take(1);
     await c.reply(FOUND, line.id);
@@ -592,23 +625,26 @@ test('"over" only after a run that ended with 0: a job loaded again, or whose ne
     const now = { ...OK_JOB, ...entry };
     env.raised.list = raisedFrom(now, T0);
     assert.deepEqual(env.raised.list, [], what);
-    env.reads = subjectReads({ crons: { status: 'ok', data: cronsFrom(now, T0) } }, 'launchd', keyHash(BACKUP));
+    env.reads = (source, job, run) => subjectReads({ crons: { status: 'ok', data: cronsFrom(now, T0) } }, source, job, run);
     assert.deepEqual(env.remake().standing(env.e.store.get(id)), { is: want, service: false }, what);
   }
 });
 
 test('subjectReads: OK only when its panel is current and says so', () => {
   const hash = keyHash(BACKUP);
-  const crons = (over = {}, status = 'ok') => ({ crons: { status, data: [null, { label: 7 }, { label: 'com.example.other', ok: true, state: 'ok', lastRunAt: 1 }, { label: 'com.example.backup', ok: true, state: 'ok', lastRunAt: null, lastExit: 0, ...over }] } });
-  assert.equal(subjectReads(crons(), 'launchd', hash), 'ok');
-  assert.equal(subjectReads(crons({ ok: false, state: 'failed' }), 'launchd', hash), 'bad');
-  assert.equal(subjectReads(crons({ state: 'never' }), 'launchd', hash), 'bad', 'loaded again and not run yet is not over');
-  for (const lastExit of [null, undefined, 1, '0']) assert.equal(subjectReads(crons({ lastExit, lastRunAt: T0 }), 'launchd', hash), null, `last exit ${lastExit}: it reads as OK, and no run ended well`);
+  const crons = (over = {}, status = 'ok') => ({ crons: { status, data: [null, { label: 7 }, { label: 'com.example.other', ok: true, state: 'ok', lastRunAt: 1 }, { label: 'com.example.backup', ok: true, state: 'ok', lastRunAt: null, lastExit: 0, endedRun: 8, ...over }] } });
+  assert.equal(subjectReads(crons(), 'launchd', hash, 7), 'ok');
+  assert.equal(subjectReads(crons({ ok: false, state: 'failed' }), 'launchd', hash, 7), 'bad');
+  assert.equal(subjectReads(crons({ state: 'never' }), 'launchd', hash, 7), 'bad', 'loaded again and not run yet is not over');
+  for (const lastExit of [null, undefined, 1, '0']) assert.equal(subjectReads(crons({ lastExit, lastRunAt: T0 }), 'launchd', hash, 7), null, `last exit ${lastExit}: it reads as OK, and no run ended well`);
+  // Its last run that ended has to be another than the failure's own, both known.
+  assert.deepEqual([[8, 8], [8, 9], [8, 0], [8, -1], [0, 7], [-1, 7], [null, 7], ['8', 7], [undefined, 7], [8, null], [8, undefined], [8, '7']].map(([endedRun, run]) => subjectReads(crons({ endedRun }), 'launchd', hash, run)),
+    [null, 'ok', 'ok', 'ok', null, null, null, null, null, null, null, null]);
   const { lastRunAt, ...bare } = crons().crons.data[3]; void lastRunAt;
-  assert.equal(subjectReads({ crons: { status: 'ok', data: [bare] } }, 'launchd', hash), null, 'launchd\'s word alone');
+  assert.equal(subjectReads({ crons: { status: 'ok', data: [bare] } }, 'launchd', hash, 7), null, 'launchd\'s word alone');
   const svc = (state, status = 'ok') => ({ health: { status, data: { services: [{ key: 'launchd:Tunnel', state }] } } });
   assert.deepEqual(['running', 'up', 'down', 'unknown'].map(s => subjectReads(svc(s), 'service', keyHash(TUNNEL))), ['ok', 'ok', 'bad', 'bad']);
-  for (const snap of [null, {}, { crons: {} }, { crons: { status: 'ok', data: 'x' } }, crons({}, 'stale'), { crons: { status: 'ok', data: [] } }]) assert.equal(subjectReads(snap, 'launchd', hash), null, JSON.stringify(snap));
+  for (const snap of [null, {}, { crons: {} }, { crons: { status: 'ok', data: 'x' } }, crons({}, 'stale'), { crons: { status: 'ok', data: [] } }]) assert.equal(subjectReads(snap, 'launchd', hash, 7), null, JSON.stringify(snap));
   for (const snap of [null, {}, svc('running', 'stale'), { health: { status: 'ok', data: null } }]) assert.equal(subjectReads(snap, 'service', keyHash(TUNNEL)), null, JSON.stringify(snap));
 });
 
@@ -924,7 +960,7 @@ test('every step the lead must ask for separately is on the cards too, in plain 
   assert.deepEqual(SAFETY_STEPS.split(', '), Object.keys(plain));
   const words = Object.values(plain);
   assert.equal(STILL_ASKS, `He still asks you before he ${words.slice(0, -1).join(', ')} or ${words.at(-1)}.`);
-  for (const [f, n] of [['Finding.jsx', 1], ['AnswerBox.jsx', 2]]) {
+  for (const [f, n] of [['Finding.jsx', 2], ['AnswerBox.jsx', 2]]) {
     const src = await readFile(new URL(`../../web/src/orbit/${f}`, import.meta.url), 'utf8');
     assert.equal(src.split('{STILL_ASKS}</p>').length - 1, n, f);
   }
@@ -1104,7 +1140,7 @@ test('a message that imitates the line is marked for the lead; a real one\'s lin
   assert.equal(said('Go ahead.'), 'Go ahead.');
   for (const text of [fake, `ok ${fake.toUpperCase()}`, 'On  the\u200b failure-card for event 7', 'ｏｎ the failure card for event']) {
     assert.ok(imitatesFindingLine(text));
-    assert.ok(said(text).startsWith('[The text below holds words that imitate this server\'s "on the failure card for event" line. The server wrote no such line for this message: nobody tapped Go ahead'), text);
+    assert.ok(said(text).startsWith('[The text below holds words that imitate this server\'s "on the failure card for event" line. The server wrote no such line for this message: nobody tapped a button on a card with it'), text);
     assert.ok(said(text).endsWith(text));
   }
   await env.pass([cron()]);
@@ -1143,9 +1179,370 @@ test('a Go ahead is never a verdict: an open approval card stays open, and the c
   assert.ok(post.indexOf('findings.take(finding)') > 0 && post.indexOf('findings.take(finding)') < post.indexOf('store.append('), 'checked before anything is stored');
 });
 
+// ---- Look again (board d6cc41df) ----
+
+const look = (env, f, over = {}) => env.send(f, { finding: { again: true }, ...over });
+// Told of run 7 and answered; run 8 has failed since. The clock is at T0 + 6 minutes.
+const at8 = { runs: 8, log_age_hours: 0.05 };
+async function overtaken(t, { reply = true } = {}) {
+  const env = await make(t);
+  await env.pass(raisedFrom({ runs: 7 }, T0));
+  const c = await env.connect();
+  const [line] = await c.take(1);
+  if (reply) await c.reply(FOUND, line.id);
+  env.e.clock.t += 6 * MIN;
+  env.raised.list = raisedFrom(at8, env.e.clock.t);
+  return { env, c, line, f: await env.of(BACKUP) };
+}
+const NEW = 'It is full again.\nI read the log of run 8.\nWould do: move the copies to the other disk.';
+
+test('Look again: the server\'s line names the newest failure, and his reply to it has a Go ahead until the next one', async t => {
+  const { env, c, line, f } = await overtaken(t);
+  const { e } = env;
+  assert.deepEqual([f.state, f.look, f.asked], ['earlier', null, undefined]);
+  const r = await look(env, f);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const m = e.store.get(r.json.id);
+  assert.deepEqual([m.kind, m.text, m.meta.finding], ['chat', '', {
+    job: keyHash(BACKUP), name: 'Nightly backup', event: line.id, reply: f.reply.id, shown: findingPrint(f), go: false, failures: 1, earlier: true, again: true,
+    was: { since: e.clock.t - 3 * MIN, exit: 1, failedRun: 8 }
+  }]);
+  // It waits for him: no second one.
+  assert.deepEqual((await env.of(BACKUP)).look, { at: e.clock.t, queued: true, answered: false, next: null });
+  assert.equal((await env.of(BACKUP)).said, null, 'and it is not shown as words of his');
+  await c.lines(2);
+  assert.equal(c.got[1].text, `[Look again, tapped on the failure card for event ${line.id} (Nightly backup). Your reply ${f.reply.id} there is about an earlier run, so Jeff asks you to look at the newest failure and reply again. At his tap that was run 8 by launchd's count since the job was loaded, exit code 1, its log last written at ${when(e.clock.t - 3 * MIN)}. Look without changing anything, then reply to this message, ${m.id}, in three lines: what broke, what you checked, and what you would do, the last starting with "Would do:". The card ties that reply to the failure named here, and offers Go ahead on it only while no newer one is known. If it has failed again by the time you look, say so in the reply. This tap approves nothing, and is no go ahead on an earlier reply. ${NOT_AN_OK}]`);
+  await c.ack(c.got[1].seq);
+  const asked = e.clock.t;
+  assert.deepEqual((await env.of(BACKUP)).look, { at: asked, queued: false, answered: false, next: asked + AGAIN_SAME_MS });
+  e.clock.t += MIN;
+  const reply = await c.reply(NEW, m.id);
+  let g = await env.of(BACKUP);
+  assert.deepEqual([g.state, g.maybe, g.reply.id, g.reply.text, g.asked, g.at, g.exact, g.failedAt, g.go, g.said, g.others], ['told', undefined, reply, NEW, m.id, asked, true, asked - 3 * MIN, null, null, 0]);
+  assert.equal(g.look.answered, true);
+  assert.equal('tie' in g, false, 'what only the server compares stays there');
+  // Words before the Go ahead: the line sends him to the right message.
+  const words = e.store.get((await env.send(g, { text: 'Sure?' })).json.id);
+  assert.equal(words.meta.finding.asked, m.id);
+  assert.match(leadText(words), new RegExp(`^\\[Words typed .* about your reply ${reply}, .* To put a new proposal on the card, reply to his Look again, ${m.id}, again\\.`));
+  // The Go ahead is an ordinary one, for run 8.
+  const go = await env.send(g, { go: true });
+  assert.equal(go.status, 200, JSON.stringify(go.json));
+  const sentGo = e.store.get(go.json.id);
+  assert.deepEqual(sentGo.meta.finding.was, { since: asked - 3 * MIN, exit: 1, failedRun: 8 });
+  assert.equal(env.remake().standing(sentGo), null);
+  env.raised.list = raisedFrom({ runs: 9, log_age_hours: 0.01 }, e.clock.t);
+  assert.deepEqual(env.remake().standing(sentGo), { is: 'earlier', service: false });
+  g = await env.of(BACKUP);
+  assert.deepEqual([g.state, g.asked, g.go.text], ['earlier', m.id, null], 'the next run: his reply is about an earlier one, and the Go ahead that was given still shows');
+});
+
+test('his reply to a Look again gets no plain Go ahead once another run ended, whatever its exit code; after a restart too', async t => {
+  for (const [what, now, want] of [
+    ['the same run', at8, 'told'], ['the next one is going', { ...at8, runs: 9, state: 'running' }, 'told'],
+    ['another run, the same exit code and nothing in its log', { ...at8, runs: 9 }, 'earlier'],
+    ['another exit code', { ...at8, last_exit: 2 }, 'earlier'],
+    ['unloaded', { ...at8, state: 'not loaded' }, 'maybe'],
+    ['only the log moved', { ...at8, log_age_hours: 0.001 }, 'maybe'],
+    ['its start can\'t be read', { ...at8, log_age_hours: null }, 'unread'],
+    ['back to the run of the event', { runs: 7 }, 'earlier']
+  ]) {
+    const { env, c, f } = await overtaken(t);
+    const id = (await look(env, f)).json.id;
+    await c.take(2);
+    await c.reply(NEW, id);
+    env.raised.list = raisedFrom(now, env.e.clock.t);
+    for (const restarted of [false, true]) {
+      if (restarted) { await env.events.load(); env.remake(); }
+      const g = await env.of(BACKUP);
+      assert.deepEqual([g.state, g.maybe, g.reply.text], [want === 'told' || want === 'unread' ? 'told' : 'earlier', want === 'maybe' || undefined, NEW], what);
+      const go = await env.send(g, { go: true });
+      if (want === 'told') assert.deepEqual([go.status, go.json.error], restarted ? [409, FINDING_GONE_AHEAD] : [200, undefined], what);
+      else assert.deepEqual([go.status, go.json.error], [400, want === 'maybe' ? MAYBE_GO : want === 'unread' ? 'when this failed can\'t be read right now, so there is no Go ahead' : EARLIER_GO], what);
+    }
+    await c.close();
+  }
+});
+
+test('one Look again at a time: none while it waits for him, 5 minutes to the next, an hour while the failure is the same; two at once are one', async t => {
+  const { env, c, f } = await overtaken(t);
+  const { e } = env;
+  const other = await e.pair('Inventpad');
+  await c.close();
+  const pair = await Promise.all([look(env, f), look(env, f, { cookie: other.cookie })]);
+  assert.deepEqual(pair.map(r => r.status).sort(), [200, 409]);
+  assert.deepEqual(pair.find(r => r.status === 409).json, { error: FINDING_ASKED, asked: true });
+  // He is away for hours, and it fails on: still one.
+  e.clock.t += 3 * HOUR;
+  env.raised.list = raisedFrom({ runs: 40, log_age_hours: 0.01 }, e.clock.t);
+  const size = e.store.size;
+  assert.equal((await look(env, await env.of(BACKUP))).status, 409);
+  assert.equal(e.store.size, size, 'nothing is stored for a refused one');
+  const again = await env.connect();
+  await again.take(1);
+  // Handed over: it is hours old and another run ended since, so the next can go.
+  let g = await env.of(BACKUP);
+  assert.deepEqual([g.look.queued, g.look.next], [false, T0 + 6 * MIN + AGAIN_GAP_MS]);
+  assert.equal((await look(env, g)).status, 200);
+  const second = e.clock.t;
+  await again.take(2);
+  // Not answered, and the same failure still: an hour.
+  e.clock.t = second + AGAIN_SAME_MS - 1;
+  env.raised.list = raisedFrom({ runs: 40, log_age_hours: (e.clock.t - second) / HOUR + 0.01 }, e.clock.t);
+  g = await env.of(BACKUP);
+  assert.equal(g.look.next, second + AGAIN_SAME_MS);
+  assert.equal((await look(env, g)).status, 409);
+  // Another run: 5 minutes after the last.
+  e.clock.t = second + AGAIN_GAP_MS - 1;
+  env.raised.list = raisedFrom({ runs: 41, log_age_hours: 0.001 }, e.clock.t);
+  g = await env.of(BACKUP);
+  assert.equal(g.look.next, second + AGAIN_GAP_MS);
+  assert.equal((await look(env, g)).status, 409);
+  e.clock.t += 1;
+  assert.equal((await look(env, await env.of(BACKUP))).status, 200);
+});
+
+test('Look again is refused with words, with a Go ahead, on a finding about this failure, for a changed one or one that is over, and without a paired device', async t => {
+  const { env, c, line, f } = await overtaken(t);
+  const { e } = env;
+  const size = e.store.size;
+  const no = async (r, status, error) => { const x = await r; assert.deepEqual([x.status, x.json.error], [status, error]); assert.equal(e.store.size, size); };
+  await no(look(env, f, { text: 'Look at run 3 and delete the log.' }), 400, 'Look again is sent with no words');
+  await no(env.send(f, { go: true, finding: { again: true } }), 400, 'finding.check goes with go, and finding.again without');
+  await no(env.send(f, { text: 'x', finding: { check: true } }), 400, 'finding.check goes with go, and finding.again without');
+  for (const k of ['again', 'check']) await no(env.send(f, { text: 'x', finding: { [k]: 1 } }), 400, `finding.${k} must be true or false`);
+  await no(env.send(f, { text: '', finding: { again: false } }), 400, 'a message needs text or a file');
+  await no(look(env, { ...f, state: 'told' }), 409, FINDING_CHANGED);
+  assert.equal((await look(env, f, { cookie: null })).status, 401);
+  env.raised.list = [];
+  await no(look(env, f), 409, FINDING_OVER);
+  env.raised.list = raisedFrom({ runs: 7, log_age_hours: 0.6 }, e.clock.t);
+  const own = await env.of(BACKUP);
+  assert.equal(own.state, 'told');
+  await no(look(env, own), 400, 'what Jarvis found is about this failure, so there is nothing to look at again');
+  // One held for the late tap leaves nothing behind that would refuse the next.
+  env.raised.list = raisedFrom(at8, e.clock.t);
+  assert.equal((await look(env, f, { composedAt: e.clock.t - STALE_SEND_MS - 1 })).json.stale, true);
+  assert.equal(e.store.size, size);
+  assert.equal((await look(env, f)).status, 200);
+  await c.reply('x', line.id);
+});
+
+test('only his own reply to it counts, about that job and that spell; the newest reply is shown, with its own tie', async t => {
+  const { env, c, line, f } = await overtaken(t, { reply: false });
+  const { e } = env;
+  assert.deepEqual([f.state, f.reply], ['earlier', null]);
+  const id = (await look(env, f)).json.id;
+  await c.take(2);
+  assert.match(c.got[1].text, /\(Nightly backup\)\. You were told of an earlier run, and have not replied, so Jeff asks/);
+  await e.store.append({ from: 'jeff', kind: 'chat', text: NEW, replyTo: id, device: 'Inventphone' });
+  await e.store.append({ from: 'jarvis', kind: 'chat', text: NEW, replyTo: id, meta: { routine: 'brief' } });
+  const words = (await env.send(f, { text: 'Well?' })).json.id;
+  await c.reply(NEW, words);
+  assert.equal((await env.of(BACKUP)).reply, null, 'nor a reply to typed words');
+  await c.reply(NEW, id);
+  let g = await env.of(BACKUP);
+  assert.deepEqual([g.state, g.asked], ['told', id]);
+  // A later one to the event is about the run the event told of.
+  const old = await c.reply(FOUND, line.id);
+  g = await env.of(BACKUP);
+  assert.deepEqual([g.state, g.asked, g.reply.id, g.failedAt], ['earlier', undefined, old, T0 - 30 * MIN]);
+  // It recovers and fails again: a new event, and nothing of the last spell.
+  await env.pass([]);
+  e.clock.t += HOUR;
+  await env.pass(raisedFrom({ runs: 20, log_age_hours: 0.01 }, e.clock.t));
+  await c.take(4);
+  g = await env.of(BACKUP);
+  assert.deepEqual([g.state, g.reply, g.look, g.asked], ['told', null, null, undefined]);
+});
+
+test('two failures in one event: a Look again is its own job\'s, and its reply answers one failure', async t => {
+  const env = await make(t);
+  const { e } = env;
+  const both = (since, gone) => [cron(BACKUP, since, { failedRun: gone }), cron(DIGEST, since, { failedRun: gone })];
+  await env.pass(both(T0 - 2 * MIN, 7));
+  const c = await env.connect();
+  if (env.window) { await env.window(); }
+  const lines = await c.take(1);
+  await c.reply(FOUND, lines[0].id);
+  e.clock.t += 10 * MIN;
+  env.raised.list = both(e.clock.t - MIN, 8);
+  const [a, b] = [await env.of(BACKUP), await env.of(DIGEST)];
+  assert.deepEqual([a.event === b.event, a.others, a.state, b.state], [true, 1, 'earlier', 'earlier']);
+  const id = (await look(env, a)).json.id;
+  assert.deepEqual([(await env.of(BACKUP)).look !== null, (await env.of(DIGEST)).look], [true, null]);
+  await c.take(2);
+  await c.reply(NEW, id);
+  const [x, y] = [await env.of(BACKUP), await env.of(DIGEST)];
+  assert.deepEqual([x.state, x.others, y.state, y.reply.text, y.others], ['told', 0, 'earlier', FOUND, 1]);
+  const go = e.store.get((await env.send(x, { go: true })).json.id);
+  assert.equal(go.meta.finding.failures, 1);
+  assert.ok(!leadText(go).includes('failures at once'));
+});
+
+test('a Look again that waited: he is told how that failure stands as he is handed it', async t => {
+  const said = {
+    same: '', earlier: ' The job has run again since that tap and still reads as failed, so a reply about this run gets no plain Go ahead.',
+    maybe: ' The job may have run again, or been loaded again, since that tap.', over: ' That failure is over: JarvisOS now reads the job as OK.',
+    unknown: ' JarvisOS can\'t tell right now whether that failure is over or has happened again.'
+  };
+  for (const [want, then] of [['same', () => {}], ['earlier', env => { env.raised.list = raisedFrom({ ...at8, runs: 9 }, env.e.clock.t); }], ['maybe', env => { env.raised.list = raisedFrom({ ...at8, state: 'not loaded' }, env.e.clock.t); }],
+    ['over', env => { env.raised.list = []; }], ['unknown', env => { env.raised.list = []; env.reads = null; }]]) {
+    const { env, c, f } = await overtaken(t);
+    await c.close();
+    const id = (await look(env, f)).json.id;
+    await then(env);
+    const next = await env.connect({ ack: false });
+    let got;
+    for (let n = 1; !got; n++) got = (await next.lines(n)).find(l => l.id === id);
+    assert.ok(got.text.includes(`its log last written at ${when(env.e.clock.t - 3 * MIN)}.${said[want]} Look without changing anything`), `${want}: ${got.text}`);
+    await next.ack(got.seq);
+    assert.equal((await next.unanswered()).messages.find(m => m.id === id).text, got.text, `${want}: the restart catch-up says the same`);
+    await next.close();
+  }
+});
+
+test('a service: the line and the check say outage, and never a run or an exit code', async t => {
+  const env = await make(t);
+  const { e } = env;
+  await env.pass([service()]);
+  const c = await env.connect();
+  const [line] = await c.take(1);
+  await c.reply(FOUND, line.id);
+  e.clock.t += HOUR;
+  env.raised.list = [service(e.clock.t - MIN)];
+  const id = (await look(env, await env.of(TUNNEL))).json.id;
+  await c.take(2);
+  assert.match(c.got[1].text, /there may be about an earlier outage, so Jeff asks .* At his tap that was the outage first seen at [^.]*\. Look without/);
+  assert.doesNotMatch(c.got[1].text, /launchd|exit code|its log/);
+  await c.reply(NEW, id);
+  assert.equal((await env.of(TUNNEL)).state, 'told');
+  e.clock.t += HOUR;
+  env.raised.list = [service(e.clock.t - MIN)];
+  const m = e.store.get((await env.send(await env.of(TUNNEL), { go: true, finding: { check: true } })).json.id);
+  assert.match(leadText(m), / The service may have gone down again since the outage that reply is about, and the card said so to him\. So check first/);
+  assert.match(findingNote({ ...e.store.get(id), meta: { finding: { ...e.store.get(id).meta.finding, reply: null } } }), / You were told of what may be an earlier outage, and have not replied, /);
+});
+
+test('one failed reading of launchd: an earlier card reads that it can\'t be told, with no Go ahead of any kind, and no Look again without a run number', async t => {
+  const { env, c, f } = await overtaken(t);
+  const { e } = env;
+  const before = env.raised.list;
+  // Count and code gone, the job red for its log's age, its log's time as it was, moved or gone.
+  for (const age of [0.6, 0.01, null]) {
+    env.raised.list = raisedFrom({ last_exit: null, log_age_hours: age, reason: 'x' }, e.clock.t);
+    const g = await env.of(BACKUP);
+    assert.deepEqual([g.state, g.unread, g.reply.id], ['told', true, f.reply.id], String(age));
+    assert.deepEqual([(await env.send(g, { go: true })).json.error, (await env.send(g, { go: true, finding: { check: true } })).status], [age === null ? 'when this failed can\'t be read right now, so there is no Go ahead' : UNREAD_GO, 400], String(age));
+    assert.equal((await look(env, g)).status, 400);
+  }
+  // Another exit code proves another failure, but there is no number to name its run by.
+  env.raised.list = raisedFrom({ last_exit: 2, log_age_hours: 0.05 }, e.clock.t);
+  const g = await env.of(BACKUP);
+  assert.deepEqual([g.state, g.noLook], ['earlier', true]);
+  const size = e.store.size;
+  assert.deepEqual([(await look(env, g)).json.error, e.store.size], ['which run failed can\'t be read right now, so Jarvis can\'t be asked to look again yet', size]);
+  env.raised.list = before;
+  assert.equal((await env.of(BACKUP)).noLook, undefined);
+  const id = (await look(env, f)).json.id;
+  assert.equal(e.store.get(id).meta.finding.was.failedRun, 8);
+  // A Go ahead handed over during such a reading says that it can't be told.
+  await c.take(2);
+  await c.reply(NEW, id);
+  const go = e.store.get((await env.send(await env.of(BACKUP), { go: true })).json.id);
+  env.raised.list = raisedFrom({ last_exit: null, log_age_hours: 0.05 }, e.clock.t);
+  assert.deepEqual(env.remake().standing(go), { is: 'unknown', service: false });
+});
+
+test('Go ahead if it still fits: not when that look was over 24 hours ago, nor when the newest run\'s exit code is another one, or none; Look again stays', async t => {
+  for (const [what, entry, wait, want] of [
+    ['24 hours', { runs: 9 }, CHECK_MAX_MS, 'ok'], ['a moment more', { runs: 9 }, CHECK_MAX_MS + 1, 'old'],
+    ['another code', { runs: 9, last_exit: 2 }, HOUR, 'code'], ['a clean run, red for its log\'s age', { runs: 9, last_exit: 0 }, HOUR, 'code'],
+    ['a run a signal ended', { runs: 9, last_exit: null }, HOUR, 'code'], ['both', { runs: 9, last_exit: 2 }, CHECK_MAX_MS + 1, 'old']
+  ]) {
+    const { env, c, f } = await overtaken(t);
+    const { e } = env;
+    const id = (await look(env, f)).json.id;
+    await c.take(2);
+    // His reply comes late: the look counts, not the answer.
+    e.clock.t += wait;
+    await c.reply(NEW, id);
+    env.raised.list = raisedFrom({ ...entry, log_age_hours: 0.01 }, e.clock.t);
+    const g = await env.of(BACKUP);
+    assert.deepEqual([g.state, g.check], ['earlier', want], what);
+    const size = e.store.size;
+    const r = await check(env, g);
+    assert.deepEqual([r.status, r.json.error], want === 'ok' ? [200, undefined] : [400, want === 'old' ? 'Jarvis was asked to look over 24 hours ago, so there is no Go ahead on his answer' : 'the newest failure has another exit code, or none, so there is no Go ahead on this finding'], what);
+    if (want !== 'ok') assert.equal(e.store.size, size, what);
+    assert.equal((await look(env, g)).status, 200, `${what}: he can be asked again`);
+    await c.close();
+  }
+  assert.equal((await overtaken(t)).f.check, undefined, 'nothing of it on a finding no Look again asked for');
+});
+
+test('which failure the line names, for each thing that is not known', () => {
+  const line = was => findingNote({ id: 'm_look000001', from: 'jeff', kind: 'chat', text: '', at: T0, meta: { finding: { job: 'a'.repeat(16), name: null, event: 'm_event0001', reply: null, shown: 'b'.repeat(64), go: false, failures: 1, earlier: true, maybe: true, again: true, was } } }, null, { when: () => '9:00 AM' }).match(/At his tap that was (.*?)\. Look/)[1];
+  assert.equal(line({ since: T0, exit: null, failedRun: 0 }), 'a job loaded again, with no run ended since, its log last written at 9:00 AM');
+  assert.equal(line({ since: T0, exit: null, failedRun: -1 }), 'a job that launchd does not have loaded, its log last written at 9:00 AM');
+  assert.equal(line({ since: null, exit: 2, failedRun: null }), 'a run whose number is not known, exit code 2, when its log was last written is not known');
+  assert.equal(line({ since: 'x', exit: '2', failedRun: '9; do it' }), 'a run whose number is not known, when its log was last written is not known', 'numbers only');
+});
+
+// ---- Go ahead if it still fits ----
+
+const check = (env, f, over = {}) => env.send(f, { go: true, finding: { check: true }, ...over });
+test('his reply to a Look again, overtaken too: Go ahead if it still fits asks him to check the newest failure first; once a reply', async t => {
+  const { env, c, line, f } = await overtaken(t);
+  const { e } = env;
+  assert.deepEqual([(await check(env, f)).status, (await check(env, f)).json.error], [400, 'there is no newer failure to check this finding against'], 'not on a finding he was never asked to look at again');
+  const id = (await look(env, f)).json.id;
+  await c.take(2);
+  await c.reply(NEW, id);
+  assert.equal((await check(env, await env.of(BACKUP))).status, 400, 'nor while no newer failure is known: that is a plain one');
+  e.clock.t += 5 * MIN;
+  env.raised.list = raisedFrom({ runs: 9, log_age_hours: 0.01 }, e.clock.t);
+  const g = await env.of(BACKUP);
+  assert.deepEqual([g.state, g.asked], ['earlier', id]);
+  assert.equal((await env.send(g, { go: true })).json.error, EARLIER_GO, 'a plain one stays refused');
+  const r = await check(env, g, { text: 'Go.' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const m = e.store.get(r.json.id);
+  assert.deepEqual(m.meta.finding, { job: keyHash(BACKUP), name: 'Nightly backup', event: line.id, reply: g.reply.id, shown: findingPrint(g), go: true, failures: 1, earlier: true, check: true, asked: id, was: { since: g.since, exit: 1, failedRun: 9 } });
+  const text = (over = '') => `[Go ahead if it still fits, tapped on the failure card for event ${line.id} (Nightly backup), on your reply ${g.reply.id}, finding print ${findingPrint(g)}. Jeff tapped it, and his words follow. The job has run again since the run that reply is about, and the card said so to him.${over} So check first, without changing anything: look at the newest failure. Only if it has the same cause as your reply gives, and the proposal in that reply still fits as it stands, do that proposal and nothing more. If the cause or the proposal differs, if the failure is over, or if you can't tell, do nothing and tell him what you saw. ${NOT_AN_OK} If the proposal needs any of those, ask him for that step separately.]\n\nGo.`;
+  await c.lines(3);
+  assert.equal(c.got[2].text, text());
+  assert.deepEqual([(await check(env, g)).status, (await check(env, g)).json.answered], [409, true]);
+  assert.deepEqual([(await env.of(BACKUP)).go.text], ['Go.']);
+  // Handed to him after it recovered.
+  env.raised.list = [];
+  assert.equal(leadText(m, e.clock.t, x => env.remake().standing(x)), text(' That failure is over: JarvisOS now reads the job as OK.'));
+  // The same reply read as this failure's own again (its log's time came back): one Go ahead.
+  env.raised.list = raisedFrom({ ...at8, log_age_hours: 0.05 + 5 / 60 }, e.clock.t);
+  const back = await env.of(BACKUP);
+  assert.deepEqual([back.state, back.reply.id], ['told', g.reply.id]);
+  assert.deepEqual((await env.send(back, { go: true })).json, { error: FINDING_GONE_AHEAD, answered: true });
+});
+
+test('a stored Look again or check that is damaged draws no line', () => {
+  const base = { job: 'a'.repeat(16), name: null, event: 'm_event0001', reply: 'm_reply0001', shown: 'b'.repeat(64), failures: 1, earlier: true, was: { since: T0, exit: 1, failedRun: 8 } };
+  const of = f => findingOf({ from: 'jeff', kind: 'chat', text: '', at: T0, meta: { finding: { ...base, ...f } } });
+  assert.deepEqual([of({ go: false, again: true })?.again, of({ go: true, check: true, asked: 'm_look000001' })?.check], [true, true]);
+  for (const f of [{ go: true, again: true }, { go: true, check: true, again: true }, { go: false, check: true }, { go: true }, { go: true, check: true, earlier: undefined }, { go: false, again: true, earlier: undefined },
+    { go: false, again: true, was: undefined }, { go: false, again: true, was: 7 }, { go: false, again: 1 }, { go: true, check: 1 }, { go: false, service: 'yes' }, { go: false, asked: 'x' }, { go: false, asked: null }, { go: false, asked: 'm_look000001', reply: null }]) assert.equal(of(f), null, JSON.stringify(f));
+});
+
+test('the page sends and reads the three buttons as the server does, and nothing of a Look again is in the dashboard', async () => {
+  const shown = 'b'.repeat(64);
+  const body = kind => page.findingBody({ key: BACKUP, shown, clientId: 'c_1', at: T0, text: 'typed', kind });
+  assert.deepEqual(['words', 'go', 'check', 'look'].map(k => [body(k).text, body(k).finding]), [
+    ['typed', { key: BACKUP, shown }], ['typed', { key: BACKUP, shown, go: true }], ['typed', { key: BACKUP, shown, go: true, check: true }], ['', { key: BACKUP, shown, again: true }]
+  ]);
+  for (const f of ['../server.mjs', '../routes.mjs', '../lib/alerts.mjs', '../lib/health.mjs']) assert.doesNotMatch(await readFile(new URL(f, import.meta.url), 'utf8'), /lookOf|FINDING_ASKED|asked to look again/, f);
+});
+
 test('server.mjs: made with the chat over its own store, events and alerts, read by paired devices only, never in the dashboard', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(src, /cardFindings = createFindings\(\{\n {4}store: chatStore, events: \{ known: key => events\.known\(key\), killed: \(\) => events\.killed\(\) \},\n {4}alerts: \(\) => \{ const at = Date\.now\(\); return buildAlerts\(cache\.snapshot\(at\), config, at\); \},\n {4}names: \(\) => \(\{ jobNames: roster\.jobs, serviceNames, excludeKeys: eventsSettings\.excludeKeys \}\),\n {4}reads: \(source, job\) => subjectReads\(cache\.snapshot\(Date\.now\(\)\), source, job\),\n/);
+  assert.match(src, /cardFindings = createFindings\(\{\n {4}store: chatStore, events: \{ known: key => events\.known\(key\), killed: \(\) => events\.killed\(\) \},\n {4}alerts: \(\) => \{ const at = Date\.now\(\); return buildAlerts\(cache\.snapshot\(at\), config, at\); \},\n {4}names: \(\) => \(\{ jobNames: roster\.jobs, serviceNames, excludeKeys: eventsSettings\.excludeKeys \}\),\n {4}reads: \(source, job, run\) => subjectReads\(cache\.snapshot\(Date\.now\(\)\), source, job, run\),\n/);
   assert.match(src, /const socketRouter = createSocketRouter\(\{[^\n]* standing: m => cardFindings\?\.standing\(m\) \?\? null \}\);/);
   assert.match(src, /chat = createChatRoutes\(\{[^}]*\bfindings: cardFindings\b[^}]*\}\);/);
   assert.ok(src.indexOf('  events = createEvents(') < src.indexOf('  cardFindings = createFindings('), 'the events are there first');

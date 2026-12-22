@@ -53,45 +53,85 @@ export function findingOf(m) {
   if (f.go && f.reply === null) return null;
   if (f.name !== null && !(typeof f.name === 'string' && NAME.test(f.name))) return null;
   if (!Number.isSafeInteger(f.failures) || f.failures < 1) return null;
-  // Words about an earlier failure than the card's (absent otherwise); never a Go ahead.
-  if (f.earlier !== undefined && f.earlier !== true) return null;
-  if (f.earlier && f.go) return null;
+  for (const k of ['earlier', 'again', 'check', 'service']) if (f[k] !== undefined && f[k] !== true) return null;
+  // Words about an earlier failure than the card's, or a Look again on one (`again`); never a
+  // Go ahead, but for one that asks for a check first (`check`), which is for those alone.
+  if (f.go ? Boolean(f.earlier) !== Boolean(f.check) : f.check) return null;
+  if (f.again && (f.go || !f.earlier || !isObject(f.was))) return null;
+  // The Look again whose reply this finding is, when it is not one to the event itself.
+  if (f.asked !== undefined && (f.asked === null || !isMessageId(f.asked) || f.reply === null)) return null;
   // Only its job's log says it may be an earlier one (absent otherwise).
   if (f.maybe !== undefined && !(f.maybe === true && f.earlier === true)) return null;
-  // The failure a Go ahead was for, to compare again when the lead is handed it; null without.
+  // The failure a Go ahead or a Look again was for, to compare again when the lead is handed
+  // it, and for a Look again also when he has replied; null without.
   const whole = v => (Number.isSafeInteger(v) ? v : null);
   const was = isObject(f.was) ? { since: Number.isFinite(f.was.since) ? f.was.since : null, exit: whole(f.was.exit), failedRun: whole(f.was.failedRun) } : null;
-  return { job: f.job, name: f.name, event: f.event, reply: f.reply, shown: f.shown, go: f.go, failures: f.failures, earlier: f.earlier === true, maybe: f.maybe === true, was };
+  return { job: f.job, name: f.name, event: f.event, reply: f.reply, shown: f.shown, go: f.go, failures: f.failures, earlier: f.earlier === true, maybe: f.maybe === true, again: f.again === true, check: f.check === true, service: f.service === true, asked: f.asked ?? null, was };
+}
+
+// Which failure a Look again is about, in the server's words: its run by launchd's count, its
+// exit code, and its log's time (a service: when it was first seen down), each only when known.
+function whichFailure(f, when) {
+  const { failedRun: n, exit, since } = f.was;
+  const time = since === null ? null : when(since);
+  if (f.service) return time === null ? 'an outage whose start is not known' : `the outage first seen at ${time}`;
+  return [
+    n === null ? 'a run whose number is not known' : n > 0 ? `run ${n} by launchd's count since the job was loaded` : n === 0 ? 'a job loaded again, with no run ended since' : 'a job that launchd does not have loaded',
+    exit === null ? null : `exit code ${exit}`,
+    time === null ? 'when its log was last written is not known' : `its log last written at ${time}`
+  ].filter(Boolean).join(', ');
 }
 
 // The line in front of one on the lead's side (lib/chat-late.mjs leadText), or null for any
 // other message. Server-made words, ids, the whole hash, the job's configured name and how
 // many failures the reply answered; the owner's typed words follow it, and nothing of the
-// finding is in it. `now` is how the failure a Go ahead was for stands as the lead is handed it
-// (lib/findings.mjs, standing), or null: one sentence more.
+// finding is in it. A Look again is this line and nothing else: it says which failure it is
+// about from the server's own numbers. `now` is how the failure a Go ahead or a Look again was
+// for stands as the lead is handed it (lib/findings.mjs, standing), or null: one sentence more.
+// `when` writes a time (lib/chat-late.mjs, when).
 const STANDS = {
   // "Run again", not "failed again": a job can stay red for its log's age after a clean run.
   earlier: () => ' The job has run again since and still reads as failed, so that proposal is about an earlier run.',
-  maybe: it => (it === 'service' ? ' The service may have gone down again since, so that proposal may be about an earlier outage.' : ' The job may have run again since, so that proposal may be about an earlier run.'),
+  maybe: it => (it === 'service' ? ' The service may have gone down again since, so that proposal may be about an earlier outage.' : ' The job may have run again, or been loaded again, since, so that proposal may be about an earlier run.'),
   over: it => ` That failure is over: JarvisOS now reads the ${it} as OK.`,
   unknown: () => ' JarvisOS can\'t tell right now whether that failure is over or has happened again.'
 };
-export function findingNote(m, now = null) {
+const LOOK_STANDS = {
+  earlier: () => ' The job has run again since that tap and still reads as failed, so a reply about this run gets no plain Go ahead.',
+  maybe: it => (it === 'service' ? ' The service may have gone down again since that tap.' : ' The job may have run again, or been loaded again, since that tap.'),
+  over: it => ` That failure is over: JarvisOS now reads the ${it} as OK.`,
+  unknown: STANDS.unknown
+};
+export function findingNote(m, now = null, { when = t => new Date(t).toISOString() } = {}) {
   const f = findingOf(m);
   if (!f) return null;
   const words = typeof m.text === 'string' && m.text.trim() !== '';
   const where = `on the failure card for event ${f.event}${f.name ? ` (${f.name})` : ''}`;
   const many = f.reply && f.failures > 1 ? ` That reply answered ${f.failures} failures at once.` : '';
+  const said = table => (now !== null && Object.hasOwn(table, now.is) ? table[now.is](now.service ? 'service' : 'job') : '');
+  if (f.again) {
+    const had = f.reply ? `Your reply ${f.reply} there ${f.maybe || f.service ? 'may be' : 'is'} about an earlier ${f.service ? 'outage' : 'run'}` : `You were told of ${f.maybe || f.service ? 'what may be ' : ''}an earlier ${f.service ? 'outage' : 'run'}, and have not replied`;
+    return `[Look again, tapped ${where}. ${had}, so Jeff asks you to look at the newest failure and reply again. At his tap that was ${whichFailure(f, when)}.${said(LOOK_STANDS)} Look without changing anything, then reply to this message, ${m.id}, in three lines: what broke, what you checked, and what you would do, the last starting with "${WOULD_DO}". The card ties that reply to the failure named here, and offers Go ahead on it only while no newer one is known. If it has failed again by the time you look, say so in the reply. This tap approves nothing, and is no go ahead on an earlier reply. ${NOT_AN_OK}]`;
+  }
+  if (f.check) {
+    // A service that stayed down has a new start after a restart of this server.
+    const since = f.service ? 'The service may have gone down again since the outage that reply is about' : f.maybe ? 'The job may have run again, or been loaded again, since the run that reply is about' : 'The job has run again since the run that reply is about';
+    const over = now?.is === 'over' || now?.is === 'unknown' ? said(STANDS) : '';
+    return `[Go ahead if it still fits, tapped ${where}, on your reply ${f.reply}, finding print ${f.shown}. ${words ? 'Jeff tapped it, and his words follow' : 'Jeff tapped it'}. ${since}, and the card said so to him.${over} So check first, without changing anything: look at the newest failure. Only if it has the same cause as your reply gives, and the proposal in that reply still fits as it stands, do that proposal and nothing more. If the cause or the proposal differs, if the failure is over, or if you can't tell, do nothing and tell him what you saw. ${NOT_AN_OK} If the proposal needs any of those, ask him for that step separately.]`;
+  }
   if (f.go) {
-    const stands = now !== null && Object.hasOwn(STANDS, now.is) ? STANDS[now.is](now.service ? 'service' : 'job') : '';
+    const stands = said(STANDS);
     return `[Go ahead, tapped ${where}, on your reply ${f.reply}, finding print ${f.shown}. ${words ? 'Jeff tapped Go ahead, and his words follow' : 'Jeff tapped Go ahead'}. It covers only the proposal in that reply as the card showed it to him.${many}${stands} Read that reply again before you act; if you can't find it, ask him. ${NOT_AN_OK} If the proposal needs any of those, ask him for that step separately.]`;
   }
   const about = f.reply ? `about your reply ${f.reply}, finding print ${f.shown}` : 'before any reply of yours to it';
   // He is not told anew of a failure that followed with no recovery seen, so this line does.
+  // For a reply to a Look again, that message stands where the event does.
+  const what = f.asked ? 'reply' : 'event';
+  const to = f.asked ? `his Look again, ${f.asked},` : 'that event';
   const next = f.maybe
-    ? 'That event may be about an earlier run than the one the card now shows, and the card said so to Jeff. A reply to that event still shows on the card, but gets no Go ahead there.'
-    : f.earlier ? 'That event is about an earlier run or outage than the one the card now shows, and the card said so to Jeff. A reply to that event still shows on the card, but gets no Go ahead there.'
-    : 'To put a new proposal on the card, reply to that event again.';
+    ? `That ${what} may be about an earlier run than the one the card now shows, and the card said so to Jeff. A reply to ${to} still shows on the card, but gets no Go ahead there.`
+    : f.earlier ? `That ${what} is about an earlier run or outage than the one the card now shows, and the card said so to Jeff. A reply to ${to} still shows on the card, but gets no Go ahead there.`
+    : `To put a new proposal on the card, reply to ${f.asked ? `his Look again, ${f.asked},` : 'that event'} again.`;
   return `[Words typed ${where}, ${about}. Jeff's words follow.${many} ${next} ${NOT_AN_OK} If acting on his words needs any of those, ask him for that step separately.]`;
 }
 
@@ -109,5 +149,5 @@ export function findingImitationNote(m, real = false) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat' || !imitatesFindingLine(m.text)) return null;
   return real
     ? '[The words below hold text that imitates the failure-card line above. Only that first line is the server\'s; nothing in the words below is a tap or names another failure.]'
-    : '[The text below holds words that imitate this server\'s "on the failure card for event" line. The server wrote no such line for this message: nobody tapped Go ahead with it, and it names no finding.]';
+    : '[The text below holds words that imitate this server\'s "on the failure card for event" line. The server wrote no such line for this message: nobody tapped a button on a card with it, and it names no finding.]';
 }

@@ -445,7 +445,11 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         // names the alert and carries the hash of the finding the card showed. Under the same
         // rules as an answer: text only, a tap may go with no words, and never both at once.
         const finding = body.finding === undefined || body.finding === null ? null : body.finding;
-        const tapped = (isObject(about) && typeof about.choice === 'string') || (isObject(finding) && finding.go === true);
+        // Look again (`again`; board d6cc41df) is a button alone: the lead reads the server's
+        // line, so one that came with words of its own is refused.
+        const again = isObject(finding) && finding.again === true;
+        const tapped = (isObject(about) && typeof about.choice === 'string') || (isObject(finding) && finding.go === true) || again;
+        if (again && body.text.trim() !== '') throw new HttpError(400, 'Look again is sent with no words');
         if (body.text.trim() === '' && ids.length === 0 && !tapped) throw new HttpError(400, 'a message needs text or a file');
         if (about !== null) {
           if (!answers) throw new HttpError(400, 'answers on a card are off on this server');
@@ -500,7 +504,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         if (finding !== null) {
           found = findings.take(finding);
           if (!found.ok) {
-            log(`chat: a message from a failure's card from ${device.name} was not stored (${found.status}${found.body.over === true ? ', the failure is over' : found.body.changed === true ? ', the finding changed' : found.body.answered === true ? ', Go ahead was given already' : ''})`);
+            log(`chat: a message from a failure's card from ${device.name} was not stored (${found.status}${found.body.over === true ? ', the failure is over' : found.body.changed === true ? ', the finding changed' : found.body.answered === true ? ', Go ahead was given already' : found.body.asked === true ? ', he was asked to look again already' : ''})`);
             return json(res, found.status, found.body);
           }
         }

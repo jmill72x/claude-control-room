@@ -262,10 +262,13 @@ test('"Nothing is waiting on you" is never said while the server counts an open 
 
 test('the panel\'s words and numbers with the card above the list', () => {
   const alert = i => ({ key: `limit:${i}`, kind: 'limit', text: `Limit ${i}` });
-  const cards = (n, openCard) => waitingCards({ items: [], today: '2026-12-21', roster: { agents: [] }, toPushEnv: null, alerts: Array.from({ length: n }, (_, i) => alert(i)), openCard, now: NOW });
-  assert.equal(waitingView(cards(12, 1)).showing, 'Showing 10 of 13.');
-  assert.equal(waitingView(cards(12, 1)).more, 13);
-  assert.equal(waitingView(cards(12, 0)).showing, 'Showing 9 of 12.');
+  const ask = i => ({ id: `t${i}`, text: `Item ${i}.`, lane: 'idea', tag: 'Planning', priority: 'P2', ask: { what: 'Pick one.', kind: 'do' } });
+  const cards = (n, openCard, asks = 0) => waitingCards({ items: Array.from({ length: asks }, (_, i) => ask(i)), today: '2026-12-21', roster: { agents: [] }, toPushEnv: null, alerts: Array.from({ length: n }, (_, i) => alert(i)), openCard, now: NOW });
+  assert.equal(waitingView(cards(0, 1, 12)).showing, 'Showing 10 of 13.');
+  assert.equal(waitingView(cards(0, 1, 12)).more, 13);
+  assert.equal(waitingView(cards(0, 0, 12)).showing, 'Showing 9 of 12.');
+  // Alerts are never cut (board d6cc41df).
+  assert.equal(waitingView(cards(12, 1)).showing, 'Showing all 13.');
   assert.equal(waitingView(cards(2, 1), { filter: 'alerts' }).showing, 'Showing 3 alerts and waits. Tap the tile again for all 3.');
   assert.equal(waitingView(cards(0, 1), { filter: 'alerts' }).empty, null);
   // Another tile's list is its own: the card is not counted into it.

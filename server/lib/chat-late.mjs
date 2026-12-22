@@ -244,8 +244,8 @@ export function tappedAtOf(m) {
 //
 // A Go ahead, or words, from a failure's card (board 72f95f18: `meta.finding`, set by the
 // page's send only after the server matched the finding, lib/findings.mjs) carry findingNote
-// the same way, with an imitation note of their own. `standing(m)` (its standing) says how the
-// failure a Go ahead was for stands as the lead is handed it: given by the inbound stream and
+// the same way, with an imitation note of their own; a Look again (`again`) is that line alone.
+// `standing(m)` (its standing) says how the failure a Go ahead or a Look again was for stands as the lead is handed it: given by the inbound stream and
 // the restart catch-up, never by the history call. One that throws says it can't be told.
 export function leadText(m, sentAt = m?.at, standing = null) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
@@ -258,7 +258,7 @@ export function leadText(m, sentAt = m?.at, standing = null) {
   if (fake) notes.push(fake);
   let stands = null;
   if (standing !== null) try { stands = standing(m); } catch { stands = { is: 'unknown' }; }
-  const finding = findingNote(m, stands);
+  const finding = findingNote(m, stands, { when: t => when(t, at) });
   if (finding) notes.push(finding);
   const fakeFinding = findingImitationNote(m, finding !== null);
   if (fakeFinding) notes.push(fakeFinding);

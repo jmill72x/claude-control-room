@@ -280,7 +280,7 @@ test('the Alerts tile counts alerts and waits, says how many are acked, and sits
   const view = waitingView(cards);
   assert.equal(view.total, 6);
   assert.deepEqual(view.tiles.map(t => [t.id, t.label, t.n, t.sub ?? null]), [['due', 'Due soon', 1, null], ['decide', 'Decide or do', 1, null], ['push', 'To push', 1, null], ['alerts', 'Alerts', 3, '1 acked']]);
-  assert.deepEqual(view.shown.map(c => c.group), ['due', 'alerts', 'alerts', 'alerts', 'push', 'decide']);
+  assert.deepEqual(view.shown.map(c => c.group), ['alerts', 'due', 'alerts', 'alerts', 'push', 'decide'], 'the approval wait leads (board d6cc41df)');
   const only = waitingView(cards, { filter: 'alerts' });
   assert.deepEqual(only.shown.map(c => c.key), ['wait:needs-you:abcdefabcdef', 'alert:cron:launchd:com.example.friday', 'alert:limit:Weekly']);
   assert.equal(only.showing, 'Showing 3 alerts and waits. Tap the tile again for all 6.');

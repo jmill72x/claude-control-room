@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  FINDING_CHANGED, FINDING_OVER, FINDING_HOLD_MS, FINDINGS_POLL_MS, SAME_RUN_MS, UNDATED_GO_MS, WORDS_MAX, NO_FINDINGS,
+  FINDING_CHANGED, FINDING_OVER, LOOK_AGAIN, GO_IF_FITS, FINDING_HOLD_MS, FINDINGS_POLL_MS, SAME_RUN_MS, UNDATED_GO_MS, WORDS_MAX, NO_FINDINGS,
   findingText, proposalLines, shownPieces, cleanFinding, findingBody, findingMark, findingView, lostFindings, createFindingsDesk
 } from '../src/lib/orbit/findings.js';
 import { sha256Hex } from '../src/lib/orbit/chat.js';
@@ -75,7 +75,7 @@ test('every way he was not told has its own words, no box and no Go ahead', asyn
     await e.desk.load();
     const v = e.view();
     assert.deepEqual([v.line, v.told, v.box, v.offer, v.chat], [line, false, false, false, chat]);
-    await e.desk.send(KEY, { go: true });
+    await e.desk.send(KEY, { kind: 'go' });
     e.desk.setDraft(KEY, 'words');
     await e.desk.send(KEY);
     assert.equal(e.server.sent.length, 0);
@@ -90,7 +90,7 @@ test('told with no reply: the time, a box, no Go ahead', async () => {
   await e.desk.load();
   let v = e.view();
   assert.deepEqual([v.line, v.toldLine, v.answered, v.lines, v.text, v.box, v.offer, v.shared, v.files], [`Told Jarvis ${at(6 * MIN)}, no reply yet`, `Told Jarvis ${at(6 * MIN)}`, null, null, null, true, false, null, null]);
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.server.sent.length, 0);
   e.server.findings = [told({ exact: false })];
   await e.desk.load();
@@ -109,7 +109,7 @@ test('a reply in three lines is drawn in its three parts with Go ahead; any othe
     v = e.view();
     assert.deepEqual([v.lines, v.text, v.offer, v.box], [null, text, false, true]);
     e.pass(FINDING_HOLD_MS);
-    await e.desk.send(KEY, { go: true });
+    await e.desk.send(KEY, { kind: 'go' });
     assert.equal(e.server.sent.length, 0);
   }
   e.server.findings = [told({ reply: reply({ editedAt: NOW - MIN, files: 2 }), others: 2 })];
@@ -125,7 +125,7 @@ test('Go ahead: the alert, the whole hash and the flag go out; the card says so 
   await e.desk.load();
   // What the server lists once it has it.
   e.server.findings = [told({ reply: reply(), go: { at: NOW, text: null, state: 'delivered', device: 'A phone' } })];
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.server.sent.length, 1);
   const body = e.server.sent[0];
   assert.deepEqual(body.finding, { key: KEY, shown: await sha256Hex(findingText({ event: 'm_event0001', reply: reply() })), go: true });
@@ -134,7 +134,7 @@ test('Go ahead: the alert, the whole hash and the flag go out; the card says so 
   await settle();
   const v = e.view();
   assert.deepEqual([v.offer, v.line, v.went, v.box], [false, `You said go ahead ${at(0)}, waiting for Jarvis`, `You said go ahead ${at(0)}, waiting for Jarvis`, true]);
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.server.sent.length, 1);
   const q = make({ findings: [told({ reply: reply(), go: { at: NOW, text: 'Keep one.', state: 'queued' }, said: { at: NOW - MIN, text: 'Which?', state: 'delivered' } })], online: false });
   await q.desk.load();
@@ -154,7 +154,7 @@ test('words go without the flag, and a Go ahead takes what is typed with it', as
   assert.equal(e.view().offer, true, 'a question is not a Go ahead');
   await settle();
   e.desk.setDraft(KEY, 'Keep one.');
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.deepEqual([e.server.sent[1].text, e.server.sent[1].finding.go], ['Keep one.', true]);
   e.desk.setDraft(KEY, 'x'.repeat(WORDS_MAX + 5));
   assert.equal(e.view().draft.length, WORDS_MAX);
@@ -167,14 +167,14 @@ test('two taps send once; a finding that appears or changes holds the buttons fo
   e.server.findings = [told({ reply: reply() })];
   await e.desk.load();
   assert.equal(e.view().hold, true);
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.server.sent.length, 0);
   e.pass(FINDING_HOLD_MS - 1);
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.server.sent.length, 0);
   e.pass(1);
   assert.equal(e.view().hold, false);
-  await Promise.all([e.desk.send(KEY, { go: true }), e.desk.send(KEY, { go: true })]);
+  await Promise.all([e.desk.send(KEY, { kind: 'go' }), e.desk.send(KEY, { kind: 'go' })]);
   assert.equal(e.server.sent.length, 1);
   await settle();
   e.server.findings = [told({ reply: reply({ text: TEXT.replace('clear', 'delete') }) })];
@@ -191,14 +191,14 @@ test('refused because it changed, or is over, or was given already: said, words 
   e.desk.setDraft(KEY, 'Do it.');
   e.server.next = refusal(409, { error: FINDING_CHANGED, changed: true });
   const lists = e.server.lists;
-  await e.desk.send(KEY, { go: true, title: 'Nightly backup failed' });
+  await e.desk.send(KEY, { kind: 'go', title: 'Nightly backup failed' });
   await settle();
   assert.equal(e.view().note.text, `${FINDING_CHANGED} Your Go ahead was not sent.`);
   assert.equal(e.view().draft, 'Do it.');
   assert.ok(e.server.lists > lists, 'read again at once');
   assert.equal(e.view().note.action, undefined);
   e.server.next = refusal(409, { error: FINDING_OVER, over: true });
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.view().note.text, FINDING_OVER);
   assert.equal(e.changedCount(), 1, 'the page reads the dashboard again');
   assert.deepEqual(lostFindings(e.desk.state, [KEY]), []);
@@ -207,10 +207,10 @@ test('refused because it changed, or is over, or was given already: said, words 
   assert.deepEqual(lostFindings(e.desk.state, []), []);
   // A tap with no words on a failure that is over is named too, once its card is gone.
   e.server.next = refusal(409, { error: FINDING_OVER, over: true });
-  await e.desk.send(KEY, { go: true, title: 'Nightly backup failed' });
+  await e.desk.send(KEY, { kind: 'go', title: 'Nightly backup failed' });
   assert.deepEqual(lostFindings(e.desk.state, []), [{ key: KEY, title: 'Nightly backup failed', text: null, note: FINDING_OVER }]);
   e.server.next = refusal(409, { error: 'x', answered: true });
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   await settle();
   assert.equal(e.view().note.text, 'Go ahead was already given on another device.');
   assert.deepEqual(lostFindings(e.desk.state, []), [], 'that one leaves with its card');
@@ -222,7 +222,7 @@ test('no answer: Try again sends the same message; once the finding changed it s
   const e = make();
   await e.desk.load();
   e.server.next = new Error('offline');
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.deepEqual(e.view().note, { text: 'Not sent: the server did not answer.', action: 'Try again' });
   e.t.now += MIN;
   await e.desk.send(KEY, { confirmed: true });
@@ -231,7 +231,7 @@ test('no answer: Try again sends the same message; once the finding changed it s
   const f = make();
   await f.desk.load();
   f.server.next = refusal(409, { error: 'late', stale: true, composedAt: NOW });
-  await f.desk.send(KEY, { go: true });
+  await f.desk.send(KEY, { kind: 'go' });
   assert.equal(f.view().note.action, 'Send now');
   f.server.findings = [told({ reply: reply({ id: 'm_reply0002' }) })];
   await f.desk.load();
@@ -245,7 +245,7 @@ test('no answer: Try again sends the same message; once the finding changed it s
   let go;
   g.server.hold = new Promise(ok => { go = ok; });
   g.server.next = new Error('offline');
-  const flying = g.desk.send(KEY, { go: true });
+  const flying = g.desk.send(KEY, { kind: 'go' });
   await settle();
   g.server.findings = [told({ reply: reply({ text: 'x\ny\nWould do: z' }) })];
   await g.desk.load();
@@ -259,7 +259,7 @@ test('no answer: Try again sends the same message; once the finding changed it s
   const h = make();
   await h.desk.load();
   h.server.next = new Error('offline');
-  await h.desk.send(KEY, { go: true });
+  await h.desk.send(KEY, { kind: 'go' });
   h.server.findings = [told({ reply: reply(), go: { at: NOW, text: null, state: 'delivered' } })];
   await h.desk.load();
   await h.desk.send(KEY, { confirmed: true });
@@ -271,7 +271,7 @@ test('the other refusals: an unpaired device and a 400 are said; nothing is retr
   await e.desk.load();
   for (const [err, words] of [[refusal(401), 'Not sent: this device is not paired any more.'], [refusal(400, { error: 'no' }), 'Not sent: no.']]) {
     e.server.next = err;
-    await e.desk.send(KEY, { go: true });
+    await e.desk.send(KEY, { kind: 'go' });
     assert.deepEqual(e.view().note, { text: words });
   }
 });
@@ -284,7 +284,7 @@ test('a read that began before a send does not take its Go ahead off the card', 
   const reading = e.desk.load();
   await settle();
   e.server.listHold = null;
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   e.server.findings = [told({ reply: reply(), go: { at: NOW, text: null, state: 'queued' } })];
   go();
   await reading;
@@ -314,7 +314,7 @@ test('failed again with no recovery seen: his last finding stays, marked, with w
   assert.deepEqual([v.told, v.line, v.toldLine, v.answered], [true, `Jarvis answered ${at(63 * MIN)}, about an earlier run`, `Told Jarvis of an earlier run ${at(66 * MIN)}`, `Jarvis answered ${at(63 * MIN)}`]);
   assert.equal(v.earlier, `This is about an earlier run, from ${at(70 * MIN)}. Jarvis was not told of the latest one, so there is no Go ahead.`);
   assert.deepEqual([v.lines.would, v.offer, v.box, v.undated], ['clear the old copies and run it again.', false, true, null]);
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.server.sent.length, 0, 'not by a tap that was on its way either');
   e.desk.setDraft(KEY, 'What now?');
   await e.desk.send(KEY);
@@ -354,7 +354,7 @@ test('only the log moved: the card says it may be an earlier run, never that it 
   const { e, v } = await view();
   assert.deepEqual([v.line, v.toldLine, v.offer, v.box], [`Jarvis answered ${at(63 * MIN)}, maybe about an earlier run`, `Told Jarvis ${at(66 * MIN)}`, false, true]);
   assert.equal(v.earlier, `Jarvis was told of a failure from ${at(70 * MIN)}. The job's log has changed since, so this may be about an earlier run, and there is no Go ahead.`);
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.server.sent.length, 0);
   const none = (await view({ reply: null, exact: false })).v;
   assert.deepEqual([none.line, none.toldLine, none.earlier], ['Jarvis was told of a failure, maybe not this one', `Told Jarvis after ${at(66 * MIN)}`, `Jarvis was told of a failure from ${at(70 * MIN)}. The job's log has changed since, so that may have been an earlier run. He is told again only after it recovers and fails again.`]);
@@ -382,7 +382,7 @@ test('it fails again while the card is open: the buttons are held, a Go ahead wa
   await e.desk.load();
   e.server.next = new Error('offline');
   e.desk.setDraft(KEY, 'Keep one.');
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.view().note.action, 'Try again');
   e.server.findings = [earlier({ reply: reply() })];
   await e.desk.load();
@@ -398,7 +398,7 @@ test('its start was known when he was told and is not now: no Go ahead until it 
   await e.desk.load();
   const v = e.view({ ...alert, since: null });
   assert.deepEqual([v.undated, v.offer, v.box], ['When this failed is not known, so this may be about an earlier run. There is no Go ahead until it is known.', false, true]);
-  await e.desk.send(KEY, { go: true });
+  await e.desk.send(KEY, { kind: 'go' });
   assert.equal(e.server.sent.length, 0);
 });
 
@@ -426,6 +426,209 @@ test('no known time of failure: the card says it may be about an earlier run, an
   d.t.now += 3 * UNDATED_GO_MS;
   assert.deepEqual([d.view().undated, d.view().offer], [null, true], 'with a known time there is no such end');
   assert.match(readFileSync(new URL('../src/orbit/Finding.jsx', import.meta.url), 'utf8'), /\{view\.undated && <p[^\n]*>\{view\.undated\}<\/p>\}/);
+});
+
+// ---- Look again, and Go ahead if it still fits (board d6cc41df) ----
+
+const LOOK = 'm_look000001';
+const early = (over = {}) => told({ state: 'earlier', since: NOW - 2 * MIN, failedAt: SINCE, reply: reply(), look: null, ...over });
+const again = (over = {}) => ({ at: NOW - 4 * MIN, queued: false, answered: true, next: NOW + MIN, ...over });
+
+test('Look again is on a card about an earlier failure, when the server takes one, and never beside Go ahead', async () => {
+  const cases = [
+    [early(), true], [early({ maybe: true }), true], [early({ reply: null }), true],
+    [early({ look: again() }), false], [early({ look: again({ next: NOW }) }), true], [early({ look: again({ answered: false, queued: true, next: null }) }), false],
+    [early({ look: undefined }), false], [early({ look: 'x' }), false], [early({ look: { at: 'x' } }), false],
+    [told({ reply: reply(), failedAt: SINCE, look: null }), false], [told({ look: null }), false]
+  ];
+  for (const [f, want] of cases) {
+    const e = make({ findings: [f] });
+    await e.desk.load();
+    const v = e.view({ ...alert, since: f.since });
+    assert.equal(v.again, want, JSON.stringify(f));
+    assert.equal(v.again && v.offer, false);
+    await e.desk.send(KEY, { kind: 'look' });
+    assert.equal(e.server.sent.length, want ? 1 : 0);
+  }
+  const e = make({ findings: [early({ look: undefined, reply: null })] });
+  await e.desk.load();
+  assert.equal(e.view({ ...alert, since: NOW - 2 * MIN }).earlier, `He was told of an earlier run, from ${at(10 * MIN)}. He is told again only after it recovers and fails again.`, 'a server from before it: as it was');
+  e.server.findings = [early({ reply: null })];
+  await e.desk.load();
+  assert.equal(e.view({ ...alert, since: NOW - 2 * MIN }).earlier, `He was told of an earlier run, from ${at(10 * MIN)}. He is told again only after it recovers and fails again, or when you ask him to look again.`);
+});
+
+test('a tap on Look again: no words go with it, what was typed stays, and the card says where it stands', async () => {
+  const e = make({ findings: [early()] });
+  await e.desk.load();
+  const newer = { ...alert, since: NOW - 2 * MIN };
+  e.desk.setDraft(KEY, 'Half a thought');
+  const two = [e.desk.send(KEY, { kind: 'look' }), e.desk.send(KEY, { kind: 'look' })];
+  // The read after the send still has none: it began before the server had it.
+  e.server.findings = [early({ look: { at: NOW, queued: true, answered: false, next: null } })];
+  await Promise.all(two);
+  await settle();
+  assert.equal(e.server.sent.length, 1);
+  const body = e.server.sent[0];
+  assert.deepEqual([body.text, body.finding], ['', { key: KEY, shown: await sha256Hex(findingText(early())), again: true }]);
+  let v = e.view(newer);
+  assert.deepEqual([v.draft, v.again, v.asking, v.line, v.note], ['Half a thought', false, `Asked Jarvis to look again ${at(0)}, waiting for Jarvis`, `Asked Jarvis to look again ${at(0)}, waiting for Jarvis`, null]);
+  assert.equal(v.answered, `Jarvis answered ${at(3 * MIN)}`, 'the old reply stays below it');
+  e.server.online = false;
+  await e.desk.load();
+  assert.equal(e.view(newer).asking, `Asked Jarvis to look again ${at(0)}, queued until Jarvis is back`);
+  e.server.online = true;
+  e.server.findings = [early({ look: { at: NOW, queued: false, answered: false, next: NOW + 5 * MIN } })];
+  await e.desk.load();
+  v = e.view(newer);
+  assert.deepEqual([v.asking, v.nextLook], [`Asked Jarvis to look again ${at(0)}, no reply yet`, null]);
+  // His new reply, on the failure he looked at: an ordinary Go ahead.
+  const r = reply({ id: 'm_reply0002', at: NOW, text: 'It is full again.\nI read it.\nWould do: move them.' });
+  const now = told({ since: NOW - 2 * MIN, failedAt: NOW - 2 * MIN, at: NOW, reply: r, asked: LOOK, look: again({ at: NOW }) });
+  e.server.findings = [now];
+  await e.desk.load();
+  v = e.view(newer);
+  assert.deepEqual([v.offer, v.again, v.check, v.toldLine, v.earlier, v.hold], [true, false, false, `Asked Jarvis to look again ${at(0)}`, null, true]);
+});
+
+test('his new reply overtaken as well: Go ahead if it still fits, once, with what is typed; Look again when it may', async () => {
+  const over = early({ asked: LOOK, check: 'ok', at: NOW - 9 * MIN, failedAt: SINCE, reply: reply({ at: NOW - 8 * MIN }), look: again({ at: NOW - 9 * MIN, next: NOW + MIN }) });
+  const e = make({ findings: [over] });
+  const newer = { ...alert, since: NOW - 2 * MIN };
+  await e.desk.load();
+  let v = e.view(newer);
+  assert.deepEqual([v.check, v.offer, v.again, v.nextLook], [true, false, false, `You can ask him to look again after ${clock(NOW + MIN)}.`]);
+  assert.equal(v.toldLine, `Asked Jarvis to look again ${at(9 * MIN)}`);
+  assert.equal(v.earlier, `This is about an earlier run, from ${at(10 * MIN)}. Jarvis was not asked about the latest one, so there is no plain Go ahead.`);
+  await e.desk.send(KEY, { kind: 'go' });
+  assert.equal(e.server.sent.length, 0, 'a plain one is not to be had');
+  e.t.now += MIN;
+  assert.deepEqual([e.view(newer).again, e.view(newer).check], [true, true]);
+  e.t.now -= MIN;
+  e.desk.setDraft(KEY, 'Do it.');
+  e.server.findings = [{ ...over, go: { at: NOW, text: 'Do it.', state: 'queued' } }];
+  await e.desk.send(KEY, { kind: 'check' });
+  await settle();
+  assert.deepEqual([e.server.sent[0].text, e.server.sent[0].finding.go, e.server.sent[0].finding.check], ['Do it.', true, true]);
+  v = e.view(newer);
+  assert.deepEqual([v.check, v.draft], [false, '']);
+  assert.match(v.went, /^You said go ahead .*, on this earlier finding$/);
+  await e.desk.send(KEY, { kind: 'check' });
+  assert.equal(e.server.sent.length, 1);
+  // Never on a finding that no Look again asked for, or in another shape.
+  for (const f of [{ ...over, asked: undefined }, { ...over, asked: 'x' }, { ...over, reply: reply({ text: 'No idea.' }) }]) {
+    const x = make({ findings: [f] });
+    await x.desk.load();
+    assert.equal(x.view(newer).check, false);
+    assert.match(x.view(newer).earlier, / so there is no Go ahead\.$/);
+    await x.desk.send(KEY, { kind: 'check' });
+    assert.equal(x.server.sent.length, 0);
+  }
+});
+
+test('a Look again that did not go: too soon, changed, no answer and over are said, and Try again sends the same one', async () => {
+  const newer = { ...alert, since: NOW - 2 * MIN };
+  const open = async () => { const e = make({ findings: [early()] }); await e.desk.load(); return e; };
+  let e = await open();
+  e.server.next = refusal(409, { asked: true, error: 'x' });
+  await e.desk.send(KEY, { kind: 'look' });
+  assert.deepEqual(e.view(newer).note, { text: 'Jarvis was asked to look again a moment ago, so nothing was sent.', settled: true });
+  e = await open();
+  e.server.next = refusal(409, { changed: true, error: 'x' });
+  await e.desk.send(KEY, { kind: 'look' });
+  assert.equal(e.view(newer).note.text, `${FINDING_CHANGED} Your Look again was not sent.`);
+  e = await open();
+  e.desk.setDraft(KEY, 'Mine');
+  e.server.next = refusal(502);
+  await e.desk.send(KEY, { kind: 'look' });
+  assert.equal(e.view(newer).note.action, 'Try again');
+  e.desk.setDraft(KEY, 'Mine, longer');
+  await e.desk.send(KEY, { confirmed: true });
+  assert.deepEqual([e.server.sent.length, e.server.sent[0].clientId === e.server.sent[1].clientId, e.server.sent[1].finding.again, e.server.sent[1].text], [2, true, true, '']);
+  await settle();
+  assert.equal(e.view(newer).draft, 'Mine, longer');
+  // Another button after it is another message, never a retry of this one.
+  e = make({ findings: [early({ asked: LOOK, check: 'ok', look: again({ next: NOW - 1 }) })] });
+  await e.desk.load();
+  e.server.next = refusal(502);
+  await e.desk.send(KEY, { kind: 'look' });
+  await e.desk.send(KEY, { kind: 'check' });
+  assert.deepEqual([e.server.sent[1].finding.check, e.server.sent[0].clientId === e.server.sent[1].clientId], [true, false]);
+  // Sent, and the read after it fails: the card has it all the same.
+  e = await open();
+  e.server.listFail = new Error('offline');
+  await e.desk.send(KEY, { kind: 'look' });
+  await settle();
+  assert.deepEqual([e.view(newer).asking, e.view(newer).again], [`Asked Jarvis to look again ${at(0)}, waiting for Jarvis`, false]);
+  // It had landed: the card has it, and Try again sends nothing.
+  e = await open();
+  e.server.next = refusal(502);
+  await e.desk.send(KEY, { kind: 'look' });
+  e.server.findings = [early({ look: { at: NOW, queued: true, answered: false, next: null } })];
+  await e.desk.load();
+  await e.desk.send(KEY, { confirmed: true });
+  assert.deepEqual([e.server.sent.length, e.view(newer).note], [1, null]);
+});
+
+test('maybe an earlier run with the log as it was: the card says the job was loaded or unloaded', async () => {
+  const e = make({ findings: [early({ maybe: true, since: SINCE })] });
+  await e.desk.load();
+  assert.equal(e.view().earlier, `Jarvis was told of a failure from ${at(10 * MIN)}. The job was loaded or unloaded since, so this may be about an earlier run, and there is no Go ahead.`);
+  e.server.findings = [early({ maybe: true, asked: LOOK, check: 'ok', look: again() })];
+  await e.desk.load();
+  assert.equal(e.view({ ...alert, since: NOW - 2 * MIN }).earlier, `Jarvis was asked about a failure from ${at(10 * MIN)}. The job's log has changed since, so this may be about an earlier run, and there is no plain Go ahead.`);
+});
+
+test('no Go ahead if it still fits past 24 hours or on another exit code: the card says why, and Look again stays', async () => {
+  const newer = { ...alert, since: NOW - 2 * MIN };
+  const why = { old: 'He was asked to look over 24 hours ago, so his answer is too old to go ahead on.', code: 'The newest failure has another exit code, or none, so there is no Go ahead on this finding.' };
+  for (const [check, says] of [['ok', null], ['old', why.old], ['code', why.code], ['constructor', null], [undefined, null]]) {
+    const e = make({ findings: [early({ asked: LOOK, check, look: again({ next: NOW }) })] });
+    await e.desk.load();
+    const v = e.view(newer);
+    assert.deepEqual([v.check, v.noCheck, v.again], [check === 'ok', says, true], String(check));
+    assert.match(v.earlier, check === 'ok' ? /no plain Go ahead\.$/ : /so there is no Go ahead\.$/);
+    await e.desk.send(KEY, { kind: 'check' });
+    assert.equal(e.server.sent.length, check === 'ok' ? 1 : 0, String(check));
+  }
+  const gone = make({ findings: [early({ asked: LOOK, check: 'old', look: again(), go: { at: NOW, text: null, state: 'queued' } })] });
+  await gone.desk.load();
+  assert.equal(gone.view(newer).noCheck, null, 'not once a Go ahead was given');
+});
+
+test('which run failed can\'t be read: no Go ahead whatever the log says, and no Look again, each said', async () => {
+  const e = make({ findings: [told({ failedAt: SINCE, reply: reply(), look: null, unread: true })] });
+  await e.desk.load();
+  let v = e.view();
+  assert.deepEqual([v.offer, v.again, v.check, v.box], [false, false, false, true]);
+  assert.equal(v.undated, 'JarvisOS can\'t read which run failed right now, so this may be about an earlier run. There is no Go ahead until it can.');
+  await e.desk.send(KEY, { kind: 'go' });
+  assert.equal(e.server.sent.length, 0);
+  e.server.findings = [told({ since: null, failedAt: SINCE, reply: reply(), look: null, unread: true })];
+  await e.desk.load();
+  assert.equal(e.view({ ...alert, since: null }).undated, 'When this failed is not known, so this may be about an earlier run. There is no Go ahead until it is known.', 'its start gone too: as before');
+  e.server.findings = [early({ noLook: true, look: again({ next: NOW + MIN }) })];
+  await e.desk.load();
+  v = e.view({ ...alert, since: NOW - 2 * MIN });
+  assert.deepEqual([v.again, v.nextLook, v.noLook], [false, null, 'JarvisOS can\'t read which run failed right now, so he can\'t be asked to look again yet.']);
+  e.server.findings = [early({ noLook: true })];
+  await e.desk.load();
+  assert.equal(e.view({ ...alert, since: NOW - 2 * MIN }).again, false, 'nor a first one');
+  e.pass(FINDING_HOLD_MS);
+  await e.desk.send(KEY, { kind: 'look' });
+  assert.equal(e.server.sent.length, 0);
+});
+
+test('the buttons on the card: what each sends, and that Look again approves nothing', () => {
+  const jsx = readFileSync(new URL('../src/orbit/Finding.jsx', import.meta.url), 'utf8');
+  for (const [flag, kind, label] of [['offer', 'go', 'Go ahead'], ['again', 'look', '{LOOK_AGAIN}'], ['check', 'check', '{GO_IF_FITS}']]) {
+    assert.match(jsx, new RegExp(`\\{view\\.${flag} && <button type="button" className="o-btn o-(btn-accent|answer-plain)" disabled=\\{off\\} onClick=\\{\\(\\) => findings\\.send\\(alertKey, \\{ kind: '${kind}', title \\}\\)\\}>${label.replace(/[{}]/g, '\\$&')}</button>\\}`));
+  }
+  assert.deepEqual([LOOK_AGAIN, GO_IF_FITS], ['Look again', 'Go ahead if it still fits']);
+  for (const k of ['noCheck', 'noLook']) assert.ok(jsx.includes(`{view.${k} && <p className="o-answer-note">{view.${k}}</p>}`), k);
+  assert.match(jsx, /\{view\.again && !view\.note && <p className="o-answer-note">Look again asks Jarvis to look at the newest failure and reply here\. It approves nothing, and what you typed stays in the box\.<\/p>\}/);
+  const mark = finding => findingMark({ from: 'jeff', kind: 'chat', text: '', meta: { finding } });
+  assert.deepEqual([mark({ go: false, again: true }).tap, mark({ go: true, check: true }).tap, mark({ go: true }).tap, mark({ go: false }).tap], ['Look again', 'Go ahead if it still fits', 'Go ahead', null]);
 });
 
 test('what the server says is checked field by field', () => {

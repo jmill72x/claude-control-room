@@ -70,13 +70,19 @@ export function reviewHref(reviewUrl, id = null) {
 
 // ---- the words ----
 
-// A draft's date is its id, when that is a day ("2026-05-13"): "Dated Wed 05-13", "Dated
-// today", "18 days past its date". Null for any other id.
-export function dateWords(id, today) {
+// A draft's date is its id, when that is a day ("2026-05-13"): how many days from today it
+// is. Null for any other id.
+function daysOff(id, today) {
   const d = dayNumber(id);
   const t = dayNumber(today);
-  if (d === null || t === null || new Date(d * 86400000).toISOString().slice(0, 10) !== id) return null;
-  const diff = d - t;
+  return d === null || t === null || new Date(d * 86400000).toISOString().slice(0, 10) !== id ? null : d - t;
+}
+
+// "Dated Wed 05-13", "Dated today", "18 days past its date". Null with no date.
+export function dateWords(id, today) {
+  const d = dayNumber(id);
+  const diff = daysOff(id, today);
+  if (diff === null) return null;
   if (diff === 0) return 'Dated today';
   if (diff < 0) return `${plural(-diff, 'day')} past its date`;
   return `Dated ${WEEKDAYS[((d % 7) + 7 + 4) % 7]} ${id.slice(0, 4) === today.slice(0, 4) ? id.slice(5) : id}`; // 1970-01-01 was a Thursday
@@ -122,6 +128,8 @@ export function postCards(state, { today, roster } = {}) {
   const cards = state.drafts.map(d => card(`post:${d.id}`, owner, {
     title: d.title ?? (firstLine(d.text) || 'A draft with no title'),
     sub: [d.held ? 'On hold' : null, dateWords(d.id, today)].filter(Boolean).join(' · ') || null,
+    // Dated today or earlier: never out of sight (waiting.js, inSight; board d6cc41df).
+    urgent: (daysOff(d.id, today) ?? 1) <= 0,
     what: d.held ? HELD_HERE : READ_HERE,
     meta: 'a post draft',
     post: { text: d.text, facts: postFacts(d), href: reviewHref(state.reviewUrl, d.id) }

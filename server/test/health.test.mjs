@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  readHealthConfig, claimedLabels, parseJobStatus, failedRunOf, jobVerdict, overlayCrons, buildJobs, ANSWER_FRESH_MS,
+  readHealthConfig, claimedLabels, parseJobStatus, failedRunOf, NOT_LOADED, jobVerdict, overlayCrons, buildJobs, ANSWER_FRESH_MS,
   parseLaunchctlPrint, lastStop, parseEtime, findSession, sessionView, selfView, launchdView, piView, stampDown
 } from '../lib/health.mjs';
 
@@ -84,11 +84,13 @@ test('job-status is read down to the fields used, and the rest is dropped', () =
   for (const v of [null, undefined, -1, 1.5, '7', true, 2 ** 53]) assert.equal(runs(v), null, String(v));
 });
 
-test('failedRunOf: the last run that ended, whatever its exit, one back while the next is going; 0 when none has since the job was loaded; null when it can\'t be said', () => {
+test('failedRunOf: the last run that ended, whatever its exit, one back while the next is going; 0 when none has since the job was loaded, -1 when it isn\'t loaded; null when it can\'t be said', () => {
   const of = (runs, lastExit = 1, state = 'not running') => failedRunOf({ runs, lastExit, state });
   assert.deepEqual([of(7), of(8, 1, 'running'), of(1)], [7, 7, 1]);
   assert.deepEqual([of(7, 0), of(7, null), of(8, 0, 'running')], [7, 7, 7], 'a failure that is not an exit code: red for its log\'s age, or killed by a signal');
-  assert.deepEqual([of(0), of(1, null, 'running'), of(0, null, 'running'), of(null, null, 'not loaded')], [0, 0, 0, 0], 'none has ended since it was loaded');
+  assert.deepEqual([of(0), of(1, null, 'running'), of(0, null, 'running')], [0, 0, 0], 'none has ended since it was loaded');
+  assert.deepEqual([of(null, null, 'not loaded'), of(7, 1, 'not loaded')], [NOT_LOADED, NOT_LOADED], 'and one that isn\'t loaded is told from it');
+  assert.equal(NOT_LOADED, -1);
   assert.deepEqual([of(null), of(undefined), of('7'), of(null, null, null), failedRunOf(null)], [null, null, null, null, null]);
 });
 
@@ -137,7 +139,10 @@ test("the crons panel takes job-status's verdict, keeps its shape, and puts fail
   const out = overlayCrons(crons, answer, NOW);
   const by = Object.fromEntries(out.map(c => [c.label, c]));
   assert.deepEqual([by['com.example.a'].ok, by['com.example.a'].state, by['com.example.a'].last], [false, 'failed', 'Failed · 2']);
-  assert.deepEqual(out.filter(c => Object.hasOwn(c, 'failedRun')).map(c => [c.label, c.failedRun]), [['com.example.a', 4], ['com.example.d', 0], ['com.example.b', 5]], 'for every failed job, whatever it failed for, and no other');
+  assert.deepEqual(out.filter(c => Object.hasOwn(c, 'failedRun')).map(c => [c.label, c.failedRun]), [['com.example.a', 4], ['com.example.d', -1], ['com.example.b', 5]], 'for every failed job, whatever it failed for, and no other');
+  assert.deepEqual(out.filter(c => Object.hasOwn(c, 'endedRun')), [], 'and a job that has not run has neither');
+  const ok = runs => overlayCrons([cron('com.example.f')], answerOf([job('com.example.f', { runs, state: 'running' })]), NOW)[0];
+  assert.deepEqual([ok(9).endedRun, Object.hasOwn(ok(9), 'failedRun'), Object.hasOwn(ok(undefined), 'endedRun')], [8, false, false], 'a job that reads as OK has it as endedRun, when launchd gave a count');
   assert.deepEqual(['a', 'b', 'c', 'd'].map(x => by[`com.example.${x}`].lastExit), [2, 0, null, null], 'the last exit as job-status gave it, for "that failure is over"');
   assert.equal(by['com.example.b'].last, 'Overdue · log 30 h old');
   assert.deepEqual([by['com.example.c'].ok, by['com.example.c'].state, by['com.example.c'].last], [true, 'never', 'Not yet run']);

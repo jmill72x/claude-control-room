@@ -1267,7 +1267,7 @@ if (chatSettings.on && socketsReady) {
     store: chatStore, events: { known: key => events.known(key), killed: () => events.killed() },
     alerts: () => { const at = Date.now(); return buildAlerts(cache.snapshot(at), config, at); },
     names: () => ({ jobNames: roster.jobs, serviceNames, excludeKeys: eventsSettings.excludeKeys }),
-    reads: (source, job) => subjectReads(cache.snapshot(Date.now()), source, job),
+    reads: (source, job, run) => subjectReads(cache.snapshot(Date.now()), source, job, run),
     online: () => socketRouter.status().channelConnected === true
   });
   chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover });

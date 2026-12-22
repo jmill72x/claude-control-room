@@ -70,7 +70,7 @@ test('nothing urgent goes out of sight for a picked place: a P0, due today, over
   const wait = { who: 'Juniper Vale', kind: 'question', since: NOW - 60e3, key: 'needs-you:abcdefabcdef' };
   const view = at(cardsOf(items, { alerts: [alert], needsYou: [wait] }), 'mini');
   assert.deepEqual(ids(view.shown), ['m0', 'm']);
-  assert.deepEqual(view.elsewhere.map(c => c.itemId ?? c.group), ['late', 'today', 'alerts', 'alerts', 'p0'], 'and not the ones that can wait');
+  assert.deepEqual(view.elsewhere.map(c => c.itemId ?? c.group), ['p0', 'late', 'today', 'alerts', 'alerts'], 'and not the ones that can wait');
   assert.equal(view.showing, 'Showing 2 at the mini, and 5 urgent elsewhere. Tap "At the mini" again for all 9.');
   const pi = at(cardsOf([item('p0', 'web', { priority: 'P0' }), item('m', 'mini')]), 'pi');
   assert.deepEqual([ids(pi.elsewhere), pi.empty], [['p0'], 'Nothing is waiting at the Pi.']);
@@ -83,13 +83,48 @@ test('Show all never holds an urgent item: past the first nine, the urgent ones 
   const soon = Array.from({ length: 11 }, (_, i) => item(`s${i}`, undefined, { due: '2026-10-23' }));
   const cards = cardsOf([...soon, item('p1', 'mini', { priority: 'P1' }), item('p0', 'mini', { priority: 'P0' })]);
   const view = waitingView(cards);
-  assert.deepEqual(ids(view.shown), [...soon.slice(0, WAIT_SHOWN).map(t => t.id), 'p0']);
-  assert.equal(view.showing, 'Showing 10 of 13.');
+  assert.deepEqual(ids(view.shown), ['p0', ...soon.slice(0, WAIT_SHOWN - 1).map(t => t.id)]);
+  assert.equal(view.showing, 'Showing 9 of 13.');
   assert.equal(view.more, 13);
   const all = waitingView(cards, { all: true });
   assert.deepEqual([all.shown.length, all.fewer, all.more], [13, true, 0]);
   const late = cardsOf(Array.from({ length: 11 }, (_, i) => item(`l${i}`, undefined, { due: TODAY })));
   assert.deepEqual([waitingView(late, { filter: 'due' }).shown.length, waitingView(late, { all: true }).fewer], [11, false], 'nothing to fold when all are urgent');
+});
+
+test('nor an alert, a session waiting, a second approval wait, a heal card or a draft that is due (board d6cc41df)', () => {
+  const soon = Array.from({ length: 11 }, (_, i) => item(`s${i}`, undefined, { due: '2026-10-23' }));
+  const wait = { who: 'Juniper Vale', kind: 'question', since: NOW - 60e3, key: 'needs-you:abcdefabcdef' };
+  const oks = [{ who: 'Juniper Vale', run: null, tool: 'Bash', since: NOW - 120e3, cardSince: NOW - 120e3, row: null, chat: true }, { who: 'Juniper Vale', run: null, tool: 'Edit', since: NOW - 60e3, cardSince: NOW - 60e3, row: null, chat: true }];
+  const cards = cardsOf([...soon, item('p1', 'mini', { priority: 'P1' })], { alerts: [alert], needsYou: [wait], approvalWaits: oks });
+  const view = waitingView(cards);
+  assert.deepEqual(view.shown.map(c => c.itemId ?? c.chip), ['Waiting', 'Waiting', ...soon.slice(0, WAIT_SHOWN - 2).map(t => t.id), 'Waiting', 'Service down']);
+  assert.deepEqual([view.showing, view.more, waitingView(cards, { all: true }).fewer], ['Showing 11 of 16.', 16, true]);
+  const many = cardsOf([], { alerts: Array.from({ length: 12 }, (_, i) => ({ ...alert, key: `cron:launchd:com.example.j${i}` })) });
+  for (const o of [{}, { filter: 'alerts' }]) assert.deepEqual([waitingView(many, o).shown.length, waitingView(many, o).more], [12, 0]);
+  const draft = (id, over = {}) => ({ id, title: id, text: 'x', created: null, editedAt: null, dryRun: false, media: null, hidden: 0, held: false, ...over });
+  const posts = { known: true, failed: false, unreadable: 1, more: 0, reviewUrl: null, owner: null,
+    drafts: [draft('2026-10-19'), draft(TODAY, { held: true }), draft('2026-10-22'), draft('2026-13-01'), draft('no-date')] };
+  const withPosts = cardsOf([item('m', 'mini')], { posts });
+  assert.deepEqual(at(withPosts, 'mini').elsewhere.map(c => c.key), ['post:2026-10-19', `post:${TODAY}`], 'with a place picked, only the drafts that are due');
+  const late = Array.from({ length: 10 }, (_, i) => draft(`2026-09-${10 + i}`));
+  const heals = { ...cardsOf([], { posts: { ...posts, drafts: late } }), heals: [], due: [] };
+  assert.equal(waitingView(heals).shown.filter(c => c.group === 'posts').length, 10, 'and none of them waits behind Show all');
+});
+
+test('approvals first, then the P0s, then the usual order: no number of alerts puts one down the page', () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({ ...alert, key: `service:launchd:S${i}` }));
+  const ok = since => ({ who: 'Juniper Vale', run: null, tool: 'Bash', since, cardSince: since, row: null, chat: true });
+  const question = { who: 'Juniper Vale', kind: 'question', since: NOW - 60e3, key: 'needs-you:abcdefabcdef' };
+  const items = [item('p1', 'mini', { priority: 'P1' }), item('p0', 'mini', { priority: 'P0' }), item('soon', 'pi', { due: '2026-10-23' }), item('p0due', 'web', { priority: 'P0', due: '2026-10-26' })];
+  const cards = { ...cardsOf(items, { alerts: many, needsYou: [question], approvalWaits: [ok(NOW - 60e3), ok(NOW - 120e3)] }), heals: [{ key: 'heal:x', group: 'heals' }] };
+  const view = waitingView(cards);
+  assert.deepEqual(view.shown.slice(0, 8).map(c => c.itemId ?? c.key), [`wait:ok:${NOW - 120e3}:Juniper Vale::Bash`, `wait:ok:${NOW - 60e3}:Juniper Vale::Bash`, 'p0due', 'p0', 'heal:x', 'soon', `wait:${question.key}`, 'alert:service:launchd:S0']);
+  assert.deepEqual([view.shown.length, view.showing], [37, 'Showing 37 of 38.'], 'the P1 is the one that waits');
+  assert.deepEqual(at(cards, 'pi').elsewhere.slice(0, 5).map(c => c.itemId ?? c.group), ['alerts', 'alerts', 'p0due', 'p0', 'heals'], 'and above a picked place');
+  // A server that sends no list of approvals: the hooks' waits say which is one.
+  const old = waitingView(cardsOf([], { alerts: [alert], needsYou: [question, { ...question, key: 'needs-you:000000000000', kind: 'permission' }] }));
+  assert.equal(old.shown[0].key, 'wait:needs-you:000000000000');
 });
 
 test('a card says its place, a card with none says nothing, and the answer box does not depend on it', () => {
