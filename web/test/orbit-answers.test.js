@@ -413,7 +413,7 @@ test('the question changes while a send is on its way: the send keeps its own qu
 // ---- answer again ----
 
 test('Answer again: the box comes back, the next send names the answer it replaces, and Keep that answer undoes it', async () => {
-  const { desk, server, view, card, t } = make({ items: [plain(), task()] });
+  const { desk, server, view, card, pass } = make({ items: [plain(), task()] });
   await desk.load();
   await desk.send(card(plain()), { choice: 'yes' });
   await settle();
@@ -431,7 +431,7 @@ test('Answer again: the box comes back, the next send names the answer it replac
   // Again, and this time a No with words.
   desk.again(A);
   desk.setDraft(A, 'I mis-tapped.');
-  t.now += 2 * MIN;
+  pass(2 * MIN);
   await desk.send(card(plain()), { choice: 'no' });
   await settle();
   assert.deepEqual(server.sent[1].about, { item: A, shown: await sha256Hex(questionText(plain())), choice: 'no', replaces: first });
@@ -443,6 +443,7 @@ test('Answer again: the box comes back, the next send names the answer it replac
   assert.equal(server.sent.every((b, i) => (i === 0) === (b.about.replaces === undefined)), true);
   // A held Answer again keeps what it replaces for Send now.
   desk.again(A);
+  pass(QUESTION_HOLD_MS);
   server.next = refusal(409, { stale: true, composedAt: NOW });
   await desk.send(card(plain()), { choice: 'yes' });
   await desk.send(card(plain()), { confirmed: true });
@@ -453,17 +454,60 @@ test('Answer again: the box comes back, the next send names the answer it replac
   await settle();
   assert.deepEqual([old.view(plain()).mode, old.view(plain()).canAgain], ['answered', false]);
   old.desk.again(A);
-  assert.deepEqual([old.view(plain()).mode, old.desk.state.again], ['answered', {}]);
+  assert.deepEqual([old.view(plain()).mode, old.desk.state.again, old.desk.state.held, old.timers.length], ['answered', {}, {}, 0]);
+});
+
+test('Answer again holds the buttons for a second: the second tap of a double tap replaces nothing', async () => {
+  const shown = await sha256Hex(questionText(plain()));
+  const mine = { id: 'm_first001', item: A, shown, at: NOW, choice: 'no', text: null, state: 'delivered', device: 'A phone', again: false };
+  const { desk, server, view, card, pass, timers } = make({ items: [plain(), task()], answers: [mine] });
+  await desk.load();
+  await settle();
+  assert.deepEqual([view(plain()).mode, view(plain()).tap, timers.length], ['answered', 'No', 0]);
+  // The first tap is on Answer again; the buttons come back under the finger.
+  desk.again(A);
+  let v = view(plain());
+  assert.deepEqual([v.mode, v.hold, v.canSend, v.yesNo, v.replacing !== null], ['ask', true, false, true, true]);
+  // The second tap, and any other inside the second, lands on Yes, No or Send: nothing goes.
+  desk.setDraft(A, 'Typed at once.');
+  assert.equal(view(plain()).canSend, false);
+  for (const opts of [{ choice: 'yes' }, { choice: 'no' }, {}]) await desk.send(card(plain()), opts);
+  pass(QUESTION_HOLD_MS - 1);
+  await desk.send(card(plain()), { choice: 'yes' });
+  assert.deepEqual([server.sent.length, view(plain()).hold, view(plain()).mode, desk.state.answers[A].id], [0, true, 'ask', 'm_first001'], 'the answer stands');
+  assert.equal(view(task()).hold, false, 'only that card waits');
+  // After the second, a tap is his answer.
+  pass(1);
+  v = view(plain());
+  assert.deepEqual([v.hold, v.canSend], [false, true]);
+  await desk.send(card(plain()), { choice: 'yes' });
+  assert.deepEqual([server.sent.length, server.sent[0].about.replaces, server.sent[0].about.choice, server.sent[0].text], [1, 'm_first001', 'yes', 'Typed at once.']);
+  // Keep that answer inside the second puts the card back; Answer again then waits anew.
+  const two = make({ items: [plain()], answers: [mine] });
+  await two.desk.load();
+  await settle();
+  two.desk.again(A);
+  two.pass(700);
+  two.desk.keepAnswer(A);
+  assert.equal(two.view(plain()).mode, 'answered');
+  two.desk.again(A);
+  two.pass(700);
+  await two.desk.send(two.card(plain()), { choice: 'yes' });
+  assert.deepEqual([two.server.sent.length, two.view(plain()).hold], [0, true], 'the first wait\'s timer lifted nothing');
+  two.pass(300);
+  await two.desk.send(two.card(plain()), { choice: 'yes' });
+  assert.equal(two.server.sent.length, 1);
 });
 
 test('Answer again when another device got there first: nothing is sent twice, the tap is named, the words kept', async () => {
   const shown = await sha256Hex(questionText(plain()));
   const mine = { id: 'm_first001', item: A, shown, at: NOW, choice: 'yes', text: null, state: 'delivered', device: 'A phone', again: false };
   const theirs = { id: 'm_second02', item: A, shown, at: NOW + MIN, choice: 'no', text: 'From the tablet.', state: 'delivered', device: 'A tablet', again: true };
-  const { desk, server, view, card } = make({ items: [plain()], answers: [mine] });
+  const { desk, server, view, card, pass } = make({ items: [plain()], answers: [mine] });
   await desk.load();
   await settle();
   desk.again(A);
+  pass(QUESTION_HOLD_MS);
   desk.setDraft(A, 'Yes, in oak.');
   server.answers = [theirs];
   server.next = refusal(409, { error: 'This question has a newer answer.', answered: true, answer: theirs });
@@ -516,11 +560,13 @@ test('Answer again when another device got there first: nothing is sent twice, t
   await six.desk.load();
   await settle();
   six.desk.again(A);
+  six.pass(QUESTION_HOLD_MS);
   six.server.next = new TypeError('Load failed');
   await six.desk.send(six.card(plain()), { choice: 'yes' });
   six.server.answers = [theirs];
   await six.desk.load();
   six.desk.again(A);
+  six.pass(QUESTION_HOLD_MS);
   await six.desk.send(six.card(plain()), { choice: 'yes' });
   assert.deepEqual(six.server.sent.map(b => [b.clientId, b.about.replaces]), [['c_1', 'm_first001'], ['c_2', 'm_second02']]);
 });

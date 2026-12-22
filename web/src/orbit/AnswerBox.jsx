@@ -7,8 +7,9 @@ import { answerView, hiddenWords, ANSWER_MAX } from '../lib/orbit/answers.js';
 // typed. Once answered the card says so, with what was sent, until the lead clears the ask;
 // Answer again brings the box back, and the next send says which answer it replaces.
 // Everything here is drawn as text: the choices' labels are the board's words, shown and
-// never sent. When the question changes while the card is open, its buttons are off for a
-// moment (view.hold), and the card says how many of the question's characters show as
+// never sent. When the question changes while the card is open, and when Answer again
+// brings the buttons back, they are off for a moment (view.hold: a double tap on Answer
+// again replaces nothing), and the card says how many of the question's characters show as
 // nothing (view.hidden, the server's count).
 const Check = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>

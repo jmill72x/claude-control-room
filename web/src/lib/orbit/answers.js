@@ -26,8 +26,9 @@ export const CHOICE_LABEL_MAX = 60;
 const CHOICE = /^(?:yes|no|[a-f])$/;
 const PRINT = /^[a-f0-9]{64}$/;
 const MESSAGE_ID = /^m_[a-z0-9]{6,24}$/;
-// How long a card's buttons are held after its question changes while the page is open: a
-// finger already on its way to Yes would otherwise answer words nobody has read.
+// How long a card's buttons are held after its question changes while the page is open, and
+// after Answer again brings them back: a finger already on its way to Yes would otherwise
+// answer words nobody has read, or replace an answer with the second tap of a double tap.
 export const QUESTION_HOLD_MS = 1000;
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = v => (typeof v === 'string' ? v : '');
@@ -157,7 +158,8 @@ export function answerMark(m) {
 // for each draft, as it read when he typed; `notes` what a send came back with; `busy`
 // the items with a send on its way; `prints` the hash of each question this page showed;
 // `hidden` how many characters of each question show as nothing (the server's count);
-// `held` the items whose question changed a moment ago, their buttons off (QUESTION_HOLD_MS);
+// `held` the items whose question changed, or whose Answer again was tapped, a moment ago,
+// their buttons off (QUESTION_HOLD_MS);
 // `again` the answer each "Answer again" is replacing, by item id.
 export const NO_ANSWERS = Object.freeze({ can: null, online: true, failed: false, answers: {}, drafts: {}, titles: {}, notes: {}, busy: {}, prints: {}, hidden: {}, held: {}, again: {} });
 
@@ -242,13 +244,20 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
   const set = patch => { state = { ...state, ...patch }; onState(state); };
   const changedNote = choice => ({ kind: 'changed', text: lostTap(choice) ? `${QUESTION_CHANGED} ${lostTap(choice)}` : QUESTION_CHANGED });
 
+  // The wait before an item's buttons take a tap, started (or started again) now; the
+  // caller puts the item in `held`, and the timer takes it out once the wait is over.
+  function startHold(item) {
+    heldUntil.set(item, clock() + QUESTION_HOLD_MS);
+    setTimer(() => { if (clock() >= (heldUntil.get(item) ?? 0)) { heldUntil.delete(item); set({ held: without(state.held, item) }); } }, QUESTION_HOLD_MS);
+  }
+
   // A card's question is no longer the one this desk knew for it. A send on its way is
   // left to its own outcome (send() says what became of it); one held for a retry is dropped.
   function moved(item) {
     const flying = state.busy[item] === true;
     const had = flying ? null : pending.get(item) ?? null;
     if (!flying) pending.delete(item);
-    heldUntil.set(item, clock() + QUESTION_HOLD_MS);
+    startHold(item);
     const typed = (state.drafts[item] ?? '').trim() !== '';
     const said = state.notes[item]?.kind === 'changed';
     set({
@@ -257,7 +266,6 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
       // Said when something of his was held or is in the box; a tap that was held is named.
       notes: !flying && (had || (typed && !said)) ? { ...state.notes, [item]: changedNote(had?.choice ?? null) } : state.notes
     });
-    setTimer(() => { if (clock() >= (heldUntil.get(item) ?? 0)) { heldUntil.delete(item); set({ held: without(state.held, item) }); } }, QUESTION_HOLD_MS);
   }
   // Take a card's question as the one it shows now; true when that is a change.
   function showing(item, question) {
@@ -318,11 +326,14 @@ export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now
   }
 
   // "Answer again" on an answered card: the box comes back, and the next send names the
-  // answer it replaces. keepAnswer puts the card back as it was.
+  // answer it replaces. The buttons come back where the finger is, so they wait the same
+  // QUESTION_HOLD_MS: the second tap of a double tap on Answer again replaces nothing.
+  // keepAnswer puts the card back as it was.
   function again(item) {
     const a = state.answers[item];
     if (typeof a?.id !== 'string' || state.busy[item] === true) return;
-    set({ again: { ...state.again, [item]: a.id }, notes: without(state.notes, item) });
+    startHold(item);
+    set({ again: { ...state.again, [item]: a.id }, held: { ...state.held, [item]: true }, notes: without(state.notes, item) });
   }
   function keepAnswer(item) {
     pending.delete(item);

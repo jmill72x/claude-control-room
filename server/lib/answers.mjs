@@ -7,8 +7,10 @@
 // the same as typing it in Chat). It goes through the chat's own send (POST
 // /api/chat/messages with `about`, lib/chat-routes.mjs), is stored in the chat store with
 // `meta.about`, and reaches the lead on the chat's inbound line with the chat's late rule
-// (lib/chat-late.mjs). It is never a verdict: nothing here touches the approval cards, and
-// a commit, a restart, a delete or a publish keeps its own step.
+// (lib/chat-late.mjs). It is never a verdict: nothing here touches the approval cards. A
+// safety limit from review (2026-12-22): an answer on a card settles an ordinary decision,
+// and a commit, a push, a deploy, a delete, a restart, a post or a spend keeps its own ask.
+// The line says so to the lead on every answer.
 //
 // What holds:
 // - The page sends the item's id and the sha256 of the question as the card showed it
@@ -20,9 +22,11 @@
 //   what he typed. A button sends a token, never its label: "yes", "no", or the letter of a
 //   choice, checked here against the ask (askChoices). The lead reads what (b) says from
 //   the board himself.
-// - The lead can check the question the owner saw: the line carries the first 16 characters
-//   of the hash the page sent, and bin/ask-print prints the ask's words as they are now
-//   with the same hash. A different print means the ask was rewritten after the tap.
+// - The lead can check the question the owner saw: the line carries the hash the page sent,
+//   whole, and bin/ask-print prints the ask's words as they are now with the same hash. A
+//   different print means the ask was rewritten after the tap. Whole, because whoever writes
+//   an ask can write two: 16 characters are 64 bits, and a harmless and a harmful question
+//   that share them can be found in minutes.
 // - On a decision whose ask lists choices only a letter is taken: Yes or No would not say
 //   which. On one that lists none, only Yes or No.
 // - One answer per question: a second device, or a second tap, gets 409 with the answer
@@ -44,8 +48,9 @@ export const ANSWERS_PATH = '/api/answers';
 export const QUESTION_CHANGED = 'This question changed. Read it again.';
 export const ALREADY_ANSWERED = 'This question already has an answer.';
 export const ANSWER_MOVED = 'This question has a newer answer.';
-// How much of the question's hash the lead's line carries, and bin/ask-print prints.
-export const PRINT_SHOWN = 16;
+// How much of the question's hash the lead's line carries, and bin/ask-print prints and
+// takes: all 64 characters of the sha256. Never a part of it (see above).
+export const PRINT_SHOWN = 64;
 // The letters a choice can have: (a) to (f). Two at least, in order from (a).
 export const CHOICE_LETTERS = 'abcdef';
 // What a button may send: the token, never a label.
@@ -141,7 +146,7 @@ const tapOf = (choice, who) => (choice === 'yes' ? `${who} tapped Yes` : choice 
 // The line in front of an answer on the lead's side (lib/chat-late.mjs leadText), or null
 // for any other message. Server-made words and the item's id in its said form; the owner's
 // typed words follow it, and nothing from the board is in it. A tap is named by its token.
-// It carries the first PRINT_SHOWN characters of the hash of the question he saw, which
+// It carries the whole hash of the question he saw (PRINT_SHOWN characters), which
 // bin/ask-print prints for the ask as it is now. An answer sent with "Answer again" names
 // the one it replaces: its message id, when it came (`when` words a time; leadText passes
 // the late note's own) and what it was, never its words.
@@ -149,7 +154,7 @@ export function answerNote(m, { when = at => new Date(at).toISOString() } = {}) 
   const a = aboutOf(m);
   if (!a) return null;
   const said = saidId(a.item);
-  const print = a.shown.slice(0, PRINT_SHOWN);
+  const print = a.shown;
   const which = said === a.item ? `board item ${said}` : `the board item whose id starts ${said}`;
   const words = typeof m.text === 'string' && m.text.trim() !== '';
   const tap = a.choice && a.choice.length === 1 ? `${tapOf(a.choice, 'Jeff')} of the item's ask` : tapOf(a.choice, 'Jeff');

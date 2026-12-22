@@ -3797,8 +3797,10 @@ draft; this server only reads its folder.
 
 A Needs you card for a board item that asks the owner something takes the answer where it is
 read, on a paired device. The answer is a chat message and nothing more: it counts the same as
-typing it in the Chat tab, it is never a tool approval, and a commit, a push, a deploy, a
-delete, a restart, a post or a spend keeps its own step. The line the lead gets says so.
+typing it in the Chat tab (the owner's call), and it is never a tool approval. One limit comes
+from the safety review, not from the owner: an answer on a card settles an ordinary decision,
+and a safety step (a commit, a push, a deploy, a delete, a restart, a post or a spend) keeps
+its own ask. The line the lead gets says so.
 
 - **The card.** Open, it has a box ("Type, or dictate with the keyboard's mic": the keyboard's
   own dictation, no button of ours) and Send. A `decide` ask whose words list choices as
@@ -3816,7 +3818,9 @@ delete, a restart, a post or a spend keeps its own step. The line the lead gets 
   "Your next answer replaces the one of 10:42 PM (Yes). Jarvis is told which.", with "Keep
   that answer" to go back. The next send carries `about.replaces`, the message id of the
   answer the card showed; the lead's line for it names that answer and says it no longer
-  stands. Without the button a second answer to the same question is refused.
+  stands. Without the button a second answer to the same question is refused. The buttons it
+  brings back take no tap for one second (the same `QUESTION_HOLD_MS` as below), so the
+  second tap of a double tap on "Answer again" replaces nothing.
 - **What is sent.** `POST /api/chat/messages`, the chat's own send, with
   `about: { item, shown, choice?, replaces? }`: the item's id, the sha256 of the question as
   the card showed it (the id, the kind, what to do, why, and the title, or the whole text of
@@ -3849,8 +3853,10 @@ delete, a restart, a post or a spend keeps its own step. The line the lead gets 
   then the owner's words if he typed any:
   `[Answer on the Needs you card for board item <id>, question print <print>. Jeff's words follow. It counts as a chat message, never as a tool approval or an OK to commit, push, deploy, delete, restart, post or spend. Check the question with bin/ask-print <id> <print> before you act on it, then clear the item's ask.]`,
   with "Jeff tapped Yes", "Jeff tapped No" or "Jeff tapped choice (b) of the item's ask" for a
-  button ("…, and his words follow" when he typed too). `<print>` is the first 16 characters
-  of the hash of the question he saw. An Answer again adds, after what he did: "It replaces
+  button ("…, and his words follow" when he typed too). `<print>` is the sha256 of the
+  question he saw, all 64 characters: part of a hash is no check, because whoever writes an
+  ask can make a harmless and a harmful question share 16 characters (64 bits) in minutes.
+  An Answer again adds, after what he did: "It replaces
   his earlier answer to this question (message `<message id>`, sent 10:42 PM EST: he tapped
   Yes), which no longer stands."; the id, the time and the tap come from the server's own
   record of that answer. The mod's ids are said by their 13-digit start ("the board item
@@ -3862,11 +3868,15 @@ delete, a restart, a post or a spend keeps its own step. The line the lead gets 
 - **Checking the print: `bin/ask-print <id> [<print>]`.** Read-only. It prints the item's ask
   as the board file holds it now (the title or the text, what, why, each choice or "buttons:
   Yes, No"; every board word after a `|`, hidden characters as ⟦U+XXXX⟧) and
-  `question print <16 characters>`. With the print from the answer's line it ends "the same
+  `question print <64 characters>`. With the print from the answer's line it ends "the same
   print as the answer" (exit 0) or "NOT the print of the answer" (exit 1: the question was
-  changed after it was answered). `<id>` is the id in the line, or the 13 digits a mod-made
-  id is said by. It reads `server/todos.json` beside it, so run it from the main checkout,
-  or give `--file <path>`. Exit 1 also for an item that is not there, is finished or asks
+  changed after it was answered). The print must be whole: a shorter one is refused with
+  exit 2 and never compared. `<id>` is the id in the line, or the 13 digits a mod-made id is
+  said by. **Run the copy in the main checkout, the one the server runs from, and by its
+  full path** (`<main checkout>/bin/ask-print`, not `bin/ask-print` from wherever the shell
+  is): a copy in a worktree could have been edited, and it reads `server/todos.json` beside
+  itself, which there is that worktree's board file or none. `--file <path>` reads another
+  board file, for tests. Exit 1 also for an item that is not there, is finished or asks
   nothing; exit 2 for usage or a board file it cannot read. It opens the file itself, not
   through the board store, whose read seeds a missing file and moves a damaged one aside.
 - **An imitation is marked.** An owner's chat message with no valid `about` whose text holds

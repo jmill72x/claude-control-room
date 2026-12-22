@@ -4033,15 +4033,18 @@ in a full run: it waited 100 turns for a write to disk. It waits by the clock no
 **Go-live:** with §143: C&P, the `papers` block, one web build, one restart (§143 needs it, this
 doesn't).
 
-## 145. Answer on the card: a Needs you card takes the owner's answer (board 06cc2ce3, "single pane" 4; built 2026-12-21 on `pepper/card-answers-1221`, staged on main ad3f6a9; the five fixes from Ultron's 12-22 read are unstaged on top; server and page, so a restart and a web build)
+## 145. Answer on the card: a Needs you card takes the owner's answer (board 06cc2ce3, "single pane" 4; built 2026-12-21, landed with the five fixes from Ultron's 12-22 read as main 0bfc477; the 12-22 follow-up (whole print, hold on Answer again) is on `pepper/ask-print-full-1222`; server and page, so a restart and a web build)
 
 How it works: README, "Answer on the card". The plan was "Build 1" of the 12-21 builds 4-6
-design. The owner's call (12-21): an answer on a card counts the same as typing it in Chat;
-commits, restarts, deletes and publishing keep their own steps. The line below says so to the
-lead on every answer.
+design. The owner's call (12-21): an answer on a card counts the same as typing it in Chat.
+A safety limit from review (12-22), not the owner's wording: an answer on a card settles an
+ordinary decision, and a commit, a push, a deploy, a delete, a restart, a post or a spend
+keeps its own ask. The line below says so to the lead on every answer.
 
 **What the lead receives,** before the owner's words (none after a bare tap). `<print>` is the
-first 16 characters of the hash of the question the owner saw:
+whole sha256 of the question the owner saw, all 64 characters (12-22 follow-up: 16 of them
+are 64 bits, and whoever writes an ask can make a harmless and a harmful question share
+them in minutes):
 - typed: `[Answer on the Needs you card for board item <id>, question print <print>. Jeff's words follow. It counts as a chat message, never as a tool approval or an OK to commit, push, deploy, delete, restart, post or spend. Check the question with bin/ask-print <id> <print> before you act on it, then clear the item's ask.]`
 - Yes: `[… question print <print>. Jeff tapped Yes. It counts …]`
 - a choice: `[… question print <print>. Jeff tapped choice (b) of the item's ask. It counts …]`
@@ -4055,7 +4058,9 @@ first 16 characters of the hash of the question the owner saw:
    characters as ⟦U+XXXX⟧) and its print. Given the print from the line it says whether the
    two are the same (exit 0) or not (exit 1). It reads `server/todos.json` itself and writes
    nothing: the board store's own read seeds a missing file and moves a damaged one aside,
-   which a read-only tool must not do.
+   which a read-only tool must not do. The print is the whole hash, and a shorter one is
+   refused, not compared (exit 2, 12-22 follow-up). Run the main checkout's copy by its
+   full path: a worktree's copy could be edited, and reads that worktree's board file.
 2. **A send belongs to the question it was made for.** What a held or failed send keeps for
    Send now and Try again holds its own copy of the question. When the card's question
    changes, a held tap is dropped and named ("This question changed. Read it again. Your Yes
@@ -4068,7 +4073,8 @@ first 16 characters of the hash of the question the owner saw:
    that answer". The send carries the id of the answer it replaces; the server takes it only
    if that is the answer that stands now (else 409 with the newest), and writes the replaced
    answer's id, time and tap into the new line from its own record. A plain second answer is
-   still refused.
+   still refused. The buttons Answer again brings back wait the same one second (12-22
+   follow-up), so the second tap of a double tap on it replaces nothing.
 4. **Yes and No only where no choices are listed.** A card whose ask lists (a), (b)… shows
    those and Send. `choiceOffered` refuses `yes` and `no` for such an ask, and a letter for
    an ask that lists none, whatever a page sends.
@@ -4080,6 +4086,26 @@ first 16 characters of the hash of the question the owner saw:
    text, what and why; `hidden` in `GET /api/answers`). The board store already refuses such
    characters in a title, `ask.what` and `ask.why` on every save, so the count is for an
    untitled item's text and for a board file written past the store.
+
+**The 12-22 follow-up, after 0bfc477** (on `pepper/ask-print-full-1222`; server and page, so
+it goes live with a web build and a restart after its own C&P):
+- **The print is the whole hash.** The line and `bin/ask-print` carried 16 characters, which
+  is 64 bits: whoever writes an ask can find a harmless and a harmful question that share
+  them in minutes, show one and swap in the other. Both now carry all 64 (`PRINT_SHOWN`),
+  `bin/ask-print` refuses a shorter print with exit 2 and says why, and it compares the
+  whole of what it is given.
+- **Answer again waits a second.** `again()` starts the same hold as a changed question, so
+  the buttons it brings back under the finger take no tap for `QUESTION_HOLD_MS`. "Keep
+  that answer" is not held.
+- **Where the ban comes from.** The notes credited the owner with "never an OK to commit,
+  push, deploy…". His call was only that an answer counts like a chat message; the ban is a
+  safety limit from review. Reworded here, in the README and in `answers.mjs`.
+- **Checked.** Server 3195 tests, 81 failing in the sandbox, the same 81 by name as 0bfc477;
+  the answers file's 22 pass in local time, `TZ=Asia/Tokyo` and umask 077. Web 611/611 in
+  both time zones. Mutants: 23 on the new lines, 22 caught at first; the one that survived
+  compared only the first 16 characters of a 64-character print, and now has a test.
+  Headless 113 checks. Not checked: a real thumb's double tap on an iPhone, and the live
+  server.
 
 **Where it departs from the plan, and why.**
 - **`sendBody` in `chat.js` is not edited.** `answerBody` wraps it, so the chat's own send
@@ -4102,9 +4128,10 @@ first 16 characters of the hash of the question the owner saw:
 - **`useBoard` gained `reload`,** so a "question changed" refusal shows the new question at
   once, not at the next poll.
 - **The lead's line says more than the plan:** that it is never a tool approval or an OK to
-  commit, push, deploy, delete, restart, post or spend (the owner's 12-21 call, in the line
-  itself; 12-22), to check the question with `bin/ask-print`, and to clear the item's ask
-  after acting. The last is the only thing that ends "waiting for Jarvis".
+  commit, push, deploy, delete, restart, post or spend (a safety limit from the 12-22
+  review: safety steps keep their own ask), to check the question with `bin/ask-print`, and
+  to clear the item's ask after acting. The last is the only thing that ends "waiting for
+  Jarvis".
 
 **Known, and left.**
 - **A letter means what the ask says when the lead reads it.** An agent that rewrites the ask
@@ -4147,7 +4174,7 @@ is the right hold for a thumb), the live server, `bin/ask-print` on a real open 
 against the live board file with an invented id it read the file and found no such item),
 and a real lead reading the line.
 
-**Go-live:** after §143-§144's C&P: C&P, one web build, one restart (either order; until the
+**Go-live:** landed 0bfc477 (2026-12-22); to go live, one web build and one restart (either order; until the
 restart the cards are as before). No config, no channel release.
 
 ## 146. The This morning card reads the short brief and digest, and nine follow-ups on it and the Files reader (board bdc6d26d; built 2026-12-22 on `pepper/morning-lows-1222`, off main ad3f6a9; page only but for one comment, a web build takes it live. To land before the jarvis release with the short brief)
