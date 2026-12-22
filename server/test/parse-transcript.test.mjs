@@ -273,3 +273,17 @@ test("a named session's latest name is the one kept", () => {
   const odd = JSON.stringify({ type: 'agent-name', agentName: { nope: true } });
   assert.equal(parseTranscript([named('Lead'), odd].join('\n'), 'Code').agentName, 'Lead');
 });
+
+test('answeredOn: the newest answer\'s model and Claude Code version, never a line Claude Code wrote itself or a subagent\'s', () => {
+  const line = (min, model, more = {}) => JSON.stringify({ type: 'assistant', timestamp: `2026-08-12T15:${String(min).padStart(2, '0')}:00.000Z`, version: '2.1.354', message: { id: `m${min}`, model, usage: { output_tokens: 1 } }, ...more });
+  const read = (...lines) => parseTranscript(lines.join('\n'), 'Code').answeredOn;
+  const at = min => Date.parse(`2026-08-12T15:${String(min).padStart(2, '0')}:00.000Z`);
+  assert.equal(read(JSON.stringify({ type: 'user', version: '2.1.354', timestamp: '2026-08-12T15:00:00.000Z', message: { content: 'hi' } })), null);
+  assert.deepEqual(read(line(1, 'claude-opus-5'), line(2, 'claude-opus-5-6')), { model: 'claude-opus-5-6', version: '2.1.354', at: at(2) });
+  assert.equal(read(line(3, 'claude-opus-5-6'), line(2, 'claude-opus-5')).model, 'claude-opus-5-6', 'by its time, not its place');
+  assert.equal(read(line(1, 'claude-opus-5-6'), line(2, '<synthetic>')).at, at(1));
+  assert.equal(read(line(1, 'claude-opus-5-6'), line(2, 'claude-haiku-5', { isSidechain: true })).at, at(1));
+  assert.equal(read(line(1, 'claude-opus-5-6'), line(2, undefined), line(3, ''), line(4, 7)).at, at(1));
+  assert.equal(read(line(1, 'claude-opus-5-6'), line(2, 'claude-opus-5-6', { timestamp: 'soon' })).at, at(1));
+  assert.deepEqual(read(line(1, 'claude-opus-5-6', { version: undefined })), { model: 'claude-opus-5-6', version: null, at: at(1) });
+});

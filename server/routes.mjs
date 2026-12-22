@@ -668,7 +668,7 @@ export function createIngestHandler(deps) {
 // route, and whether a proxy header came with it; nothing of the request else): server.mjs
 // turns it into one alert a day (lib/ingest-refusal-alert.mjs). Same contract as
 // `onBoardRefusal`: not awaited, a failure logged once until it works again.
-export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, approvalsAnswered = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, discordSwitch = null, clock = () => Date.now(), setTimer = undefined }) {
+export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, approvalsAnswered = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, discordSwitch = null, whatsLive = null, clock = () => Date.now(), setTimer = undefined }) {
   let switchFailed = false;
   const discordSwitchView = () => {
     if (typeof discordSwitch !== 'function') return null;
@@ -679,6 +679,21 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
     } catch (err) {
       if (!switchFailed) log(`discord switch: the page's view failed (${err?.code ?? err?.name ?? 'error'}); the dashboard goes on without it`);
       switchFailed = true;
+      return null;
+    }
+  };
+  // What is live (lib/whats-live.mjs): what its last look found, never a read made here. One
+  // that fails is left out, and the page says "not known".
+  let liveFailed = false;
+  const whatsLiveView = () => {
+    if (typeof whatsLive !== 'function') return null;
+    try {
+      const v = whatsLive();
+      liveFailed = false;
+      return v;
+    } catch (err) {
+      if (!liveFailed) log(`what is live: the view failed (${err?.code ?? err?.name ?? 'error'}); the dashboard goes on without it`);
+      liveFailed = true;
       return null;
     }
   };
@@ -889,6 +904,8 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
         if (answered !== null) payload.approvalsAnswered = answered;
         const sw = discordSwitchView();
         if (sw !== null) payload.discordSwitch = sw;
+        const live = whatsLiveView();
+        if (live !== null) payload.whatsLive = live;
         payload.serverTime = now;
         return json(res, 200, payload);
       }

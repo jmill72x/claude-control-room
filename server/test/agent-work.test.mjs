@@ -109,7 +109,23 @@ test('runs are newest first, and an agent with no runs still has an entry', () =
 
 test('with no roster there is no lead, no agent and no run', () => {
   const out = buildAgentWork({ transcripts: [lead], sessionNames: names, roster: { agents: [], jobs: {} }, crons, now: NOW });
-  assert.deepEqual(out, { lead: null, leadModel: null, leadLast: null, agents: {}, runs: [] });
+  assert.deepEqual(out, { lead: null, leadModel: null, leadLast: null, leadOn: null, agents: {}, runs: [] });
+});
+
+test('leadOn: the model\'s whole id and Claude Code\'s version from the newest answer of the lead\'s own sessions, cleaned', () => {
+  const on = (ago, model, version = '2.1.354') => ({ ...lead, answeredOn: { model, version, at: NOW - ago } });
+  assert.equal(build([lead]).leadOn, null, 'no line with a model');
+  assert.deepEqual(build([on(MIN, 'claude-opus-5-6')]).leadOn, { model: 'claude-opus-5-6', version: '2.1.354', at: NOW - MIN });
+  for (const order of [[on(MIN, 'claude-opus-5-6'), on(HOUR, 'claude-fable-5-2')], [on(HOUR, 'claude-fable-5-2'), on(MIN, 'claude-opus-5-6')]]) assert.equal(build(order).leadOn.model, 'claude-opus-5-6');
+  const run = { ...sub('s-lead', { agentType: 'forge', description: 'x' }, [rec(MIN, 1)]), answeredOn: { model: 'claude-haiku-5', version: '1.0', at: NOW } };
+  assert.equal(build([lead, run]).leadOn, null, 'a run\'s is not the lead\'s');
+  assert.equal(build([on(-MIN, 'claude-opus-5-6')]).leadOn.at, NOW, 'a minute ahead is now');
+  assert.equal(build([on(-FUTURE_MAX_MS - 1, 'claude-opus-5-6')]).leadOn, null, 'further ahead is no time');
+  assert.equal(build([on(MIN, 'x'.repeat(60))]).leadOn.model, `${'x'.repeat(39)}${String.fromCodePoint(0x2026)}`, 'cut at 40');
+  assert.equal(build([on(MIN, `new${String.fromCodePoint(0x202e)} model${String.fromCharCode(10)}two`)]).leadOn.model, 'new model two');
+  assert.equal(build([on(MIN, ' ')]).leadOn, null);
+  for (const v of [null, 'latest', '2.1.354; x', '<b>2.1</b>', '2']) assert.equal(build([on(MIN, 'm', v)]).leadOn.version, null, String(v));
+  assert.equal(build([on(MIN, 'm', '2.2.0-beta.1')]).leadOn.version, '2.2.0-beta.1');
 });
 
 test("a run's model is the family of its latest request; the lead's own session gives leadModel and leadLast", () => {

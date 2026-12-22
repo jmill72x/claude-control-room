@@ -201,6 +201,11 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   const login = typeof config?.chat?.login === 'string' && config.chat.login.trim() ? config.chat.login.trim().toLowerCase() : null;
   const notifyHosts = new Set(readAllowedHosts(config).names);
   const pendingUploads = new Map(); // id -> { attachment, at, deviceId }
+  // The uploads of a message being saved (Ultron's 12-22 L1 on NEXT §166): out of the list
+  // above, so the sweep can't take a file between the check and the save. `saves` counts the
+  // sends saving it at once (a double tap): the last to end puts it back if none went through.
+  const savingUploads = new Map();   // id -> { up: the same entry, saves }
+  const heldUpload = id => pendingUploads.get(id) ?? savingUploads.get(id)?.up;
   const conversions = new Map();    // device id -> when it had a HEIC photo converted, in the last day
   const converting = new Map();     // device id -> how many are being converted now
   const streams = new Set();         // { res, deviceId, stop }
@@ -213,7 +218,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     const at = now();
     let gone = 0;
     for (const [id, up] of [...pendingUploads]) {
-      if (at - up.at <= PENDING_UPLOAD_MS) continue;
+      // Sent, or being saved, while this pass took the files before it.
+      if (pendingUploads.get(id) !== up || at - up.at <= PENDING_UPLOAD_MS) continue;
       pendingUploads.delete(id);
       voice?.forget(id);
       if (await store.removeAttachment(id)) gone++;
@@ -514,8 +520,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         // `gone` names the uploads this server does not hold for this device (an hour old, or
         // from before a restart): the page uploads those again and sends once more, under the
         // same clientId (web lib/orbit/send-files.js; board 3076dfea).
-        const ups = ids.map(id => pendingUploads.get(id)).filter(up => up?.deviceId === device.id);
-        if (ups.length < ids.length) return json(res, 400, { error: 'an attachment id is unknown or belongs to another device', gone: ids.filter(id => pendingUploads.get(id)?.deviceId !== device.id) });
+        const ups = ids.map(heldUpload).filter(up => up?.deviceId === device.id);
+        if (ups.length < ids.length) return json(res, 400, { error: 'an attachment id is unknown or belongs to another device', gone: ids.filter(id => heldUpload(id)?.deviceId !== device.id) });
         const attachments = ups.map(up => up.attachment);
         // A voice note (board 0b4ca0a2): `voice: {id}` names one of this message's own
         // files, an audio upload of this device whose transcript is done
@@ -567,8 +573,20 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           // is judged late from the tap, not the arrival (Ultron's L2, board 52301e7b).
           const sent = sendMeta(composedAt, at);
           const meta = voiceMeta ? { ...sent, voice: voiceMeta } : answer ? { ...sent, about: answer.about } : found ? { ...sent, finding: found.finding } : sent;
-          const m = await store.append({ from: 'jeff', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, device: device.name, clientId: body.clientId, attachments, state: 'queued', meta });
-          for (const id of ids) { pendingUploads.delete(id); voice?.forget(id); }
+          ids.forEach((id, i) => { pendingUploads.delete(id); savingUploads.set(id, { up: ups[i], saves: (savingUploads.get(id)?.saves ?? 0) + 1 }); });
+          let m;
+          try {
+            m = await store.append({ from: 'jeff', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, device: device.name, clientId: body.clientId, attachments, state: 'queued', meta });
+          } finally {
+            for (const id of ids) {
+              const s = savingUploads.get(id);
+              if (--s.saves > 0) continue;
+              savingUploads.delete(id);
+              // No message carries it, so the save failed: it waits for the next tap.
+              if (!store.attachment(id)) pendingUploads.set(id, s.up);
+            }
+          }
+          for (const id of ids) voice?.forget(id);
           return json(res, 200, { id: m.id, seq: m.seq });
         } finally {
           answer?.release();
@@ -609,7 +627,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         // A file on a message is every device's; one still pending is its uploader's alone.
         let a = store.attachment(att[1]);
         if (!a) {
-          const up = pendingUploads.get(att[1]);
+          const up = heldUpload(att[1]);
           if (up && up.deviceId === device.id) a = up.attachment;
         }
         if (!a) throw new HttpError(404, 'no such attachment');

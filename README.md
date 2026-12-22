@@ -428,15 +428,16 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   in green or "broken" in red, the mode of the board's write token ("The board's write
   token"), with one row that says what the mode means.
 - **The Now chip (Jarvis OS 1b),** one line under the health chips: the lead's name, the
-  model family its latest request used (from the transcript, as Burn classifies them,
-  so a model switch shows without a setting), how long its session has been up, who is
+  model its latest answer came from ("Opus 5.6", from the transcript, so a model switch
+  shows without a setting; left out until this session has answered; the family alone from a
+  server before 2026-12-22), how long its session has been up, who is
   working now (an agent with a request in the last 5 minutes, with how long ago), and the
   next calendar job. Tapping it opens the working agents' task lines and tokens, the
   lead's last request, and the next job. A server from before 1b sends no `model` or
   `leadModel`, and the chip leaves the model out. **Builds and reviews (board 4a8037e0,
   NEXT §129):** when each live run carries the server's `kind` (board 1defcada, NEXT
   §128), the chip says what is running right after the lead ("2 builds, 1 review", "no
-  builds"), and its details open on a Running row naming who is building and who is
+  builds"), and under the chip one line says what is live ("What is live", below). Its details open on a Running row naming who is building and who is
   reviewing. A helper or a routine's run (`other`) is left out of the chip. A server
   that sends no `kind`, or a live list cut at 20, leaves the piece out; the page never
   works a kind out itself, since which agents review is in config only.
@@ -5568,6 +5569,35 @@ decides what to run.
   alone never justifies a write, so its own instructions need a line that an `idle` event
   is the cue to pick the next item under the owner's standing ask.
 
+#### What is live, one line under the Now chip (board c151649b; built 2026-12-22)
+
+"Jarvis: Opus 5.6, Claude Code 2.1.354, up 1 h. Server: up to date. Page: up to date. As of 4:12 PM." Quiet
+when all is well; a part that waits is amber. It is words only: nothing there restarts or builds.
+
+- **The lead:** the model's id and Claude Code's version from the newest answer in the lead's own transcript
+  (`agentWork.leadOn`: `message.model`, `version`, the time; never a line Claude Code wrote itself, nor a subagent's).
+  An id in a shape the page doesn't know is shown as it is, cleaned and cut at 40 characters. An answer from before
+  this session started says nothing about it: "model not known before the first answer". One over an hour old says when it was,
+  since a model can be switched with no answer yet to show it.
+- **Server:** the commit this process started from (read at start for the restart card, "Self-healing loops") against the
+  branch `main` in the checkout, by the files a restart is due for. "2 changes behind, restart due", and that its card
+  is in Needs you when there is one.
+- **Page:** the commit the served build was made from against `main`, by what the build reads (`PAGE_PATHS` in
+  `server/lib/heal-programs.mjs`, the same list as `BUILD_PATHS` in `web/scripts/build-source.mjs`; the page's tests are not in it).
+  `vite build` writes that commit, and whether those files were unchanged from it, into `web/dist/build.json`. It is a
+  commit and not a time because a commit can be older than a build that lacks it. A build from before this names none, so
+  the page part reads "not known" until the next build. An open page older than the served build says to reload.
+
+`server/lib/whats-live.mjs` looks once a minute, first 3 s after a start, through `toPush.gitRead` with its time limit (one
+read when nothing moved). `/api/dashboard` sends the last look from memory as `whatsLive`: states and counts, no commit. So the answer waits on no git.
+
+**When it says "not known":** a read failed, no `toPush.gitRead` is set up, the look is over 5 minutes old by the server's
+clock, or the page has lost touch with the server. "Up to date" is said only by a look that read both sides. "Not on main" (amber) is a
+process or a build from a commit `main` doesn't have, or a build from changed files. The same files as main's are up to date, whatever commit they came by.
+
+**What it can't see:** a server file edited by hand without a commit, and a merge that is on the remote but not yet in the
+checkout's `main`. `/build.json` is served to the tailnet with the commit in it, which is a public repo's.
+
 #### Up next: the builds running, and what comes after them (board 93133dbf; built 2026-12-22)
 
 Under the live runs on the Now tab: "1 build running. Below 2, JarvisOS asks Jarvis to start another.", the
@@ -6410,7 +6440,7 @@ cd web && npm run build    # produces web/dist (one page, index.html), which the
 
 **Each build reloads open pages, once (2026-11-11).** The build gets an id, compiled into
 the page as `__BUILD_ID__` and written as `web/dist/build.json` (a plugin in
-`web/vite.config.js`). The Orbit page (`web/src/orbit/buildWatch.js`) reads `/build.json`
+`web/vite.config.js`), with the commit it was made from ("What is live", above). The Orbit page (`web/src/orbit/buildWatch.js`) reads `/build.json`
 at start, whenever it comes back into view and every minute while shown; when the id there
 differs from its own, it reloads, but not while the composer has text or files, a message
 is still sending (or failed and not yet retried or discarded), or a focused field has

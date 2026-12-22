@@ -1,4 +1,9 @@
 import { nowDetail } from '../lib/orbit/now.js';
+import { whatsLiveView } from '../lib/orbit/whats-live.js';
+import './whats-live.css';
+
+/* global __BUILD_ID__ */
+const MINE = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : null;
 
 // The Now chip in the band (docs/design/2026-11-10-jarvis-os-home.md, §5.1): the
 // lead's session and model, who is working this minute, and the next job. It opens
@@ -14,6 +19,19 @@ export function NowChip({ chip, open, onToggle, detailId }) {
       <span className="o-hchip-dot" aria-hidden="true" />
       <span className="o-now-text">{chip.text}</span>
     </button>
+  );
+}
+
+// What is live, in one line under the chip (board c151649b; lib/orbit/whats-live.js). Words
+// only: nothing here restarts or builds.
+export function WhatsLive({ payload, roster, fresh, now }) {
+  const v = whatsLiveView({ payload, roster, fresh, mine: MINE, now });
+  if (!v) return null;
+  return (
+    <p className="o-whatslive">
+      {v.parts.map(p => <span key={p.key} className={p.waits ? 'o-whatslive-waits' : undefined}><b>{p.label}:</b> {p.text}. </span>)}
+      {v.asOf && <span>{v.asOf}</span>}
+    </p>
   );
 }
 

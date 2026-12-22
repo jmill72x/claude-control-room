@@ -1,0 +1,5 @@
+/* What is live, one line under the Now chip (Now.jsx; board c151649b). On the navy band, which
+   is the same in light and dark. */
+.o-whatslive { margin: -14px 0 0; font-size: 13px; line-height: 1.5; color: var(--night-sub); overflow-wrap: anywhere; }
+.o-whatslive b { font-weight: 600; }
+.o-whatslive-waits { color: var(--amber); }

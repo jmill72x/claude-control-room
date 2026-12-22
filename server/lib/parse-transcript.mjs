@@ -167,6 +167,10 @@ export function createTranscriptParser(surface) {
   // last line when it exits (2,732 of 2,749 such transcripts on 2026-12-01; in the other 17
   // the session was resumed and wrote on after it), so it counts only while nothing follows.
   let closed = false;
+  // The newest answer's model, as written, and the Claude Code version that wrote the line
+  // (board c151649b): what the session runs on, for lib/agent-work.mjs. Never a line Claude
+  // Code wrote itself (its model is `<synthetic>`), nor a subagent's.
+  let answeredOn = null;
 
   return {
     line(line) {
@@ -183,6 +187,10 @@ export function createTranscriptParser(surface) {
       if (d.type === 'assistant' && d.message && typeof d.message === 'object') {
         ended = endsRun(d.message);
         stoppedAt = ended && Number.isFinite(lineTs) ? lineTs : null;
+        const model = d.message.model;
+        if (typeof model === 'string' && model !== '' && !model.startsWith('<') && d.isSidechain !== true && Number.isFinite(lineTs) && !(answeredOn?.at > lineTs)) {
+          answeredOn = { model: model.slice(0, OPEN_TOOL_NAME_MAX), version: typeof d.version === 'string' ? d.version.slice(0, OPEN_TOOL_NAME_MAX) : null, at: lineTs };
+        }
         if (handsBack(d.message)) background.clear();
         noteToolUses(d.message, lineTs);
       } else if (d.type === 'user' && d.message && typeof d.message === 'object') {
@@ -243,7 +251,7 @@ export function createTranscriptParser(surface) {
       }
       const openTools = [...openUses].map(([id, u]) => ({ id, ...u }));
       const backgroundOpen = [...background.values()].map(b => ({ ...b }));
-      return { sessionId, title, surface, cwd, gitBranch, agentSetting, agentName, records, lastLineTs, ended, stoppedAt, openTools, openResponse, openCut, background: backgroundOpen, closed };
+      return { sessionId, title, surface, cwd, gitBranch, agentSetting, agentName, records, lastLineTs, ended, stoppedAt, openTools, openResponse, openCut, background: backgroundOpen, closed, answeredOn };
     }
   };
 

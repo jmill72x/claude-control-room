@@ -117,9 +117,15 @@ export async function runSelfRestart(entry, { uid, label }, { spawn = nodeSpawn,
 // reaches these arguments but two full hashes.
 const COMMIT = /^[0-9a-f]{40}$/;
 export const SERVER_PATHS = Object.freeze(['server', 'web/src/lib/orbit/speech.js', 'web/src/lib/orbit/markdown.js']);
+// What the page's build is made from (lib/whats-live.mjs): the inputs of `vite build`, and
+// not the page's tests or notes, which change nothing the server hands out. The build writes
+// down its commit by the same list (web/scripts/build-source.mjs; a test holds them equal).
+export const PAGE_PATHS = Object.freeze(['web/src', 'web/public', 'web/index.html', 'web/vite.config.js', 'web/package.json', 'web/package-lock.json']);
 export const headArgs = () => ['rev-list', '--max-count=1', 'HEAD'];
-export const filesArgs = (from, to) => ['diff', '--name-only', from, to, '--', ...SERVER_PATHS];
-export const mergesArgs = (from, to) => ['rev-list', '--first-parent', '--count', `${from}..${to}`, '--', ...SERVER_PATHS];
+// The branch itself, whatever the checkout is on.
+export const mainArgs = () => ['rev-list', '--max-count=1', `refs/heads/${MAIN_BRANCH}`, '--'];
+export const filesArgs = (from, to, paths = SERVER_PATHS) => ['diff', '--name-only', from, to, '--', ...paths];
+export const mergesArgs = (from, to, paths = SERVER_PATHS) => ['rev-list', '--first-parent', '--count', `${from}..${to}`, '--', ...paths];
 // Commits in `from` that HEAD doesn't have: 0 when the running commit is HEAD's ancestor.
 export const behindArgs = (head, from) => ['rev-list', '--count', `${head}..${from}`];
 // The branch a restart may load from.
@@ -144,7 +150,24 @@ const notCommit = what => Object.assign(new Error(`${what} is not a commit`), { 
 
 export function createCheckoutReader({ gitRead, repo, run = runGitRead }) {
   const read = args => run(gitRead, repo, { args });
+  const count = async args => {
+    const out = String(await read(args)).trim();
+    if (!/^\d{1,9}$/.test(out)) throw Object.assign(new Error('not a count'), { code: 'not-a-count' });
+    return Number(out);
+  };
   return {
+    // The commit main is on, a full hash.
+    async main() {
+      const out = String(await read(mainArgs())).trim();
+      if (!COMMIT.test(out)) throw notCommit('main');
+      return out;
+    },
+    // Whether `to`'s history holds `from` (both full hashes).
+    async within(from, to) {
+      if (!COMMIT.test(from ?? '')) throw notCommit('from');
+      if (!COMMIT.test(to ?? '')) throw notCommit('to');
+      return (await count(behindArgs(to, from))) === 0;
+    },
     // The checkout's HEAD, a full hash.
     async head() {
       const out = String(await read(headArgs())).trim();
@@ -160,22 +183,17 @@ export function createCheckoutReader({ gitRead, repo, run = runGitRead }) {
       if (!COMMIT.test(st.head ?? '')) throw notCommit('HEAD');
       if (st.branch !== MAIN_BRANCH) return { head: st.head, why: 'not-main' };
       if (st.entries > 0 || st.partial) return { head: st.head, why: 'dirty-tree' };
-      if (st.head !== from) {
-        const behind = String(await read(behindArgs(st.head, from))).trim();
-        if (!/^\d{1,9}$/.test(behind)) throw Object.assign(new Error('not a count'), { code: 'not-a-count' });
-        if (behind !== '0') return { head: st.head, why: 'not-ancestor' };
-      }
+      if (st.head !== from && (await count(behindArgs(st.head, from))) !== 0) return { head: st.head, why: 'not-ancestor' };
       return { head: st.head, why: null };
     },
-    // Between two full hashes: how many of the server's files (SERVER_PATHS) differ, and
-    // how many commits on the first-parent line (the merges on main) touch them.
-    async changed(from, to) {
+    // Between two full hashes: how many of the server's files (SERVER_PATHS, or `paths`, one
+    // of this file's two lists) differ, and how many commits on the first-parent line (the
+    // merges on main) touch them.
+    async changed(from, to, paths = SERVER_PATHS) {
       if (!COMMIT.test(from ?? '')) throw notCommit('from');
       if (!COMMIT.test(to ?? '')) throw notCommit('to');
-      const files = String(await read(filesArgs(from, to))).split('\n').filter(l => l.trim() !== '').length;
-      const count = String(await read(mergesArgs(from, to))).trim();
-      if (!/^\d{1,9}$/.test(count)) throw Object.assign(new Error('not a count'), { code: 'not-a-count' });
-      return { files, merges: Number(count) };
+      const files = String(await read(filesArgs(from, to, paths))).split('\n').filter(l => l.trim() !== '').length;
+      return { files, merges: await count(mergesArgs(from, to, paths)) };
     }
   };
 }

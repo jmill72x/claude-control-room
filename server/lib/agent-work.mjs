@@ -24,7 +24,9 @@
 // agent's scheduled job that fell due just before it started, if one did. Its
 // `model` is the family of its latest request (lib/hourly.mjs, as Burn classifies
 // them), and `leadModel` is the same for the lead's own session: the Now chip
-// says which model the lead runs on from the transcript, not from a setting.
+// says which model the lead runs on from the transcript, not from a setting. `leadOn` is
+// the whole of it (board c151649b): { model, version, at }, the model's id and Claude Code's
+// version from the newest answer in the lead's own transcripts, and when that was.
 import { familyOf } from './hourly.mjs';
 import { stripHiddenChars } from './hidden-chars.mjs';
 
@@ -54,6 +56,17 @@ export function taskLine(value) {
   if (!line) return null;
   const chars = [...line];
   return chars.length <= TASK_MAX ? line : `${chars.slice(0, TASK_MAX - 1).join('').trimEnd()}…`;
+}
+
+// A model's id and a version as the page may show them: one plain line, cut at 40; and a
+// version only in a version's shape, else null.
+const MODEL_MAX = 40;
+const VERSION = /^\d{1,4}(\.\d{1,6}){1,3}(-[0-9A-Za-z.]{1,20})?$/;
+export function modelId(value) {
+  const line = taskLine(value);
+  if (line === null) return null;
+  const chars = [...line];
+  return chars.length <= MODEL_MAX ? line : `${chars.slice(0, MODEL_MAX - 1).join('')}\u2026`;
 }
 
 const fold = v => (typeof v === 'string' ? v.trim().toLowerCase() : null);
@@ -129,7 +142,7 @@ export function agentHours({ transcripts, sessionNames, roster, now = Date.now()
 
 export function buildAgentWork({ transcripts, sessionNames, roster, crons, now = Date.now() }) {
   const rules = ownerRules(roster, sessionNames);
-  if (!rules) return { lead: null, leadModel: null, leadLast: null, agents: {}, runs: [] };
+  if (!rules) return { lead: null, leadModel: null, leadLast: null, leadOn: null, agents: {}, runs: [] };
   const agents = roster.agents;
   const lead = rules.lead;
   const dueByLabel = new Map();
@@ -140,6 +153,7 @@ export function buildAgentWork({ transcripts, sessionNames, roster, crons, now =
   const totals = Object.fromEntries(agents.map(a => [a.key, { tokens7d: 0, lastActivity: null }]));
   // The lead's latest readable request, across his sessions.
   let leadLatest = null;
+  let leadOn = null;
   const latestOf = records => records.reduce((best, r) => (best === null || r.ts > best.ts ? r : best), null);
   const count = (key, records) => {
     const t = totals[key];
@@ -165,6 +179,8 @@ export function buildAgentWork({ transcripts, sessionNames, roster, crons, now =
       count(lead.key, records);
       const latest = latestOf(records);
       if (leadLatest === null || latest.ts > leadLatest.ts) leadLatest = latest;
+      const on = t.answeredOn;
+      if (Number.isFinite(on?.at) && on.at <= until && !(leadOn?.at > on.at)) leadOn = on;
       continue;
     }
     const { agent, helper } = owner;
@@ -187,5 +203,7 @@ export function buildAgentWork({ transcripts, sessionNames, roster, crons, now =
   // (board b85ff845). `leadModel` is its request's family.
   const leadLast = leadLatest ? Math.min(leadLatest.ts, now) : null;
   const leadModel = leadLatest ? familyOf(leadLatest.model) : null;
-  return { lead: lead.key, leadModel, leadLast, agents: totals, runs: runs.slice(0, MAX_RUNS) };
+  const onModel = modelId(leadOn?.model);
+  const on = onModel === null ? null : { model: onModel, version: VERSION.test(leadOn.version ?? '') ? leadOn.version : null, at: Math.min(leadOn.at, now) };
+  return { lead: lead.key, leadModel, leadLast, leadOn: on, agents: totals, runs: runs.slice(0, MAX_RUNS) };
 }

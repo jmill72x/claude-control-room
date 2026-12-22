@@ -24,6 +24,7 @@ import { createMissedRunLoops } from './lib/heal-missed.mjs';
 import { runCatalogProgram, runMissedRuns, runSelfRestart, createCheckoutReader } from './lib/heal-programs.mjs';
 import { createRestartLoop, CHECK_EVERY_MS as RESTART_CHECK_MS } from './lib/heal-restart.mjs';
 import { createHealTaps } from './lib/heal-routes.mjs';
+import { createWhatsLive, readBuildStamp, LOOK_EVERY_MS, FIRST_LOOK_MS } from './lib/whats-live.mjs';
 import { matchingAck, applyAcks, ackLogLine, ackNotice } from './lib/acks.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readHealthConfig } from './lib/health.mjs';
@@ -294,6 +295,17 @@ await heal.load();
 // Not awaited: checking a restart waits for the first collector pass, after listen.
 restartLoop.start().catch(err => console.error(`heal: the restart loop's start failed (${err?.message ?? err})`));
 setInterval(() => { restartLoop.pass().catch(err => console.error(`heal: the restart pass failed (${err?.message ?? err})`)); }, RESTART_CHECK_MS).unref();
+// What is live, for the line under the Now chip (lib/whats-live.mjs; board c151649b): this
+// process's commit, which loop 3 read at start, and the served build's, each against main.
+// Read on a timer of its own through the same vetted git-read; the dashboard only hands out
+// what the last look found.
+const whatsLive = createWhatsLive({
+  git: toPushSettings.gitRead ? createCheckoutReader({ gitRead: toPushSettings.gitRead, repo: join(HERE, '..') }) : null,
+  started: () => restartLoop.commit(),
+  readBuild: () => readBuildStamp(join(WEB_DIR, 'build.json'))
+});
+setTimeout(() => { whatsLive.look(); }, FIRST_LOOK_MS).unref();
+setInterval(() => { whatsLive.look(); }, LOOK_EVERY_MS).unref();
 if (heal.catalogProblem()) console.error(`heal: the catalog was refused (${heal.catalogProblem()}); heals stay off`);
 {
   const { status, why } = heal.status();
@@ -826,7 +838,9 @@ const api = createHandler({
   // GET /api/todos/archive says the archive's setting (null: off).
   archiveDays: archiveSettings.days,
   // `discordSwitch` in /api/dashboard: the Discord switch's watch's view (below).
-  discordSwitch: () => discordSwitchView()
+  discordSwitch: () => discordSwitchView(),
+  // `whatsLive` in /api/dashboard: the last look's answer, in memory.
+  whatsLive: () => whatsLive.view()
 });
 
 // The chat (jarvis-os-chat-spec.md): on only when config has a `chat` block with the

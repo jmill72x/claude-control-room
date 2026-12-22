@@ -2,7 +2,7 @@
 // tests hold in any time zone. Every agent, job and run here is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nowChip, nowDetail, nowFromPayload, leadNow, workingNow, nextJob, shortAgo, upFor, runningRow, WORKING_MS } from '../src/lib/orbit/now.js';
+import { nowChip, nowDetail, nowFromPayload, leadNow, modelWords, workingNow, nextJob, shortAgo, upFor, runningRow, WORKING_MS } from '../src/lib/orbit/now.js';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const at = (d, h, min = 0) => new Date(2026, 10, d, h, min).getTime(); // November 2026, local
@@ -50,6 +50,26 @@ test("the lead's part: name, model from the transcript, up for how long; down an
   assert.equal(leadNow({ health: null, work, roster, now: NOW }).text, 'Atlas · Fable · state unknown', 'no health panel is not down');
   assert.equal(leadNow({ health, work: null, roster, now: NOW }).text, 'Atlas · up 3 d');
   assert.equal(leadNow({ health, work, roster: { agents: [] }, now: NOW }), null);
+});
+
+test('modelWords: the full name from an id with or without a date; an unknown one as it is', () => {
+  for (const [id, words] of [
+    ['claude-opus-5-6', 'Opus 5.6'], ['claude-opus-5-6-20261101', 'Opus 5.6'], ['claude-opus-5', 'Opus 5'], ['claude-opus-5-20261101', 'Opus 5'],
+    ['claude-fable-5-2', 'Fable 5.2'], ['claude-sonnet-4-20250514', 'Sonnet 4'], ['claude-haiku-4-10-latest', 'Haiku 4.10'], ['claude-opus-5-6[1m]', 'Opus 5.6'],
+    ['claude-3-5-sonnet-20241022', 'Sonnet 3.5'], ['claude-3-opus-20240229', 'Opus 3'],
+    ['claude-mythos-1', 'claude-mythos-1'], ['claude-other-5', 'claude-other-5'], ['opus', 'opus'], ['us.anthropic.claude-opus-5-6', 'us.anthropic.claude-opus-5-6'],
+    ['claude-opus-5-6-fast', 'claude-opus-5-6-fast'], ['claude-opus-5-6 x', 'claude-opus-5-6 x'], ['', null], [null, null], [7, null]
+  ]) assert.equal(modelWords(id), words, String(id));
+});
+
+test('the chip names the whole model once the server sends it, and none from before the session started', () => {
+  const on = (at, model = 'claude-opus-5-6') => ({ ...work, leadOn: { model, version: '2.1.354', at } });
+  assert.equal(leadNow({ health, work: on(NOW - MIN), roster, now: NOW }).text, 'Atlas · Opus 5.6 · up 3 d');
+  const start = health.data.services[0].startedAt;
+  assert.equal(leadNow({ health, work: on(start), roster, now: NOW }).model, 'Opus 5.6', 'the edge counts');
+  assert.equal(leadNow({ health, work: on(start - 1), roster, now: NOW }).text, 'Atlas · up 3 d', 'the last run\'s model is not this one\'s');
+  assert.equal(leadNow({ health: null, work: on(1), roster, now: NOW }).model, 'Opus 5.6');
+  assert.equal(nowDetail(nowChip({ health, work: on(NOW - MIN), crons, jobs, roster, now: NOW }), NOW).rows.find(r => r.name === 'Atlas' && r.state.startsWith('on')).state, 'on Opus 5.6');
 });
 
 test('working now: a request in the last 5 minutes, one entry per agent, most recent first; helpers are the lead', () => {

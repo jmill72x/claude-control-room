@@ -30,10 +30,32 @@ export const upFor = (startedAt, now) => {
   return `up ${Math.floor(ms / MIN)} m`;
 };
 
+// "Opus 5.6" from a model's id, with or without a date after it ("claude-opus-5-6",
+// "claude-opus-4-20250514", "claude-3-5-haiku-20241022") or a "[1m]". An id in any other
+// shape, or of a family the page doesn't know, is shown as it is: never a guess.
+const NAMES = Object.keys(FAMILY_NAMES).filter(f => f !== 'other').join('|');
+const ID = new RegExp(`^claude-(${NAMES})-(\\d{1,2})(?:-(\\d{1,2}))?(?:-(?:\\d{8}|latest))?(?:\\[1m\\])?$`);
+const OLD_ID = new RegExp(`^claude-(\\d{1,2})(?:-(\\d{1,2}))?-(${NAMES})(?:-(?:\\d{8}|latest))?$`);
+export function modelWords(id) {
+  if (typeof id !== 'string' || id === '') return null;
+  const m = ID.exec(id), old = OLD_ID.exec(id);
+  const [family, major, minor] = m ? [m[1], m[2], m[3]] : old ? [old[3], old[1], old[2]] : [null];
+  return family === null ? id : `${FAMILY_NAMES[family]} ${major}${minor === undefined ? '' : `.${minor}`}`;
+}
+// The model the lead's session now up runs on, in full. An answer from before it started was
+// another run's, and says nothing about this one: null. A server from before `leadOn` gives
+// the family alone.
+function leadModelNow(work, session) {
+  const on = work?.leadOn ?? null;
+  if (on === null) return modelName(work?.leadModel);
+  if (session?.state === 'up' && Number.isFinite(session.startedAt) && !(on.at >= session.startedAt)) return null;
+  return modelWords(on.model);
+}
+
 const modelName = family => (family ? FAMILY_NAMES[family] ?? 'Other' : null);
 
 // The lead's part: its name, whether its session is up (from the health panel's
-// session service), the model its latest request used (from agentWork), and since
+// session service), the model its latest answer came from (from agentWork), and since
 // when. Without a health panel the session's state is unknown, never "down".
 export function leadNow({ health, work, roster, now }) {
   const lead = roster?.agents?.[0] ?? null;
@@ -41,7 +63,7 @@ export function leadNow({ health, work, roster, now }) {
   const session = (Array.isArray(health?.data?.services) ? health.data.services : []).find(s => s?.kind === 'session') ?? null;
   const state = session ? session.state : 'unknown';
   const parts = [lead.name];
-  const model = modelName(work?.leadModel);
+  const model = leadModelNow(work, session);
   if (model) parts.push(model);
   if (state === 'up') parts.push(upFor(session.startedAt, now) ?? 'up');
   else if (state === 'down') parts.push('down');
@@ -87,7 +109,7 @@ export function nextJob({ crons, jobs, now }) {
   return { ...best, at, text: `next ${at} ${best.name}` };
 }
 
-// The chip's line: "Jarvis · Fable · up 3 d · 2 builds, 1 review · 2 working: Pepper
+// The chip's line: "Jarvis · Fable 5.2 · up 3 d · 2 builds, 1 review · 2 working: Pepper
 // 4 m, Vision 18 m · next 4:45 PM Friday alert". The builds and reviews come from the
 // live runs (`live`, the sessions panel's liveAgents) and only when the server says
 // each run's kind (board 1defcada); without that the piece is left out, never guessed.

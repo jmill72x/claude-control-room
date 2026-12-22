@@ -6,7 +6,7 @@ import { parseRoute, routeHash, freshness, headerDate } from '../lib/orbit/page.
 import { boardTotals } from '../lib/orbit/board.js';
 import { Overview } from './Overview.jsx';
 import { HealthChips, HealthDetail } from './Health.jsx';
-import { NowChip, NowDetail } from './Now.jsx';
+import { NowChip, NowDetail, WhatsLive } from './Now.jsx';
 import { nowFromPayload } from '../lib/orbit/now.js';
 import { AlertStrip } from './Acks.jsx';
 import { RecoverProvider, RecoverCard } from './Recover.jsx';
@@ -245,6 +245,7 @@ export function OrbitApp() {
             </div>
           )}
           {chip === 'now' && nowChip && <NowDetail chip={nowChip} now={now} id="o-now-detail" />}
+          {nowChip && <WhatsLive payload={payload} roster={roster} fresh={fresh} now={now} />}
           {isBoard && <BoardBand board={board} roster={roster} totals={totals} filters={filters} />}
         </div>
       </header>
