@@ -1,0 +1,20 @@
+/* A code block with Copy (CodeBlock.jsx; board 5f602302), in a chat bubble and in a reply on a
+   card. It takes its ink from what it stands in, so it needs no colour of its own in the dark.
+   The command wraps, so all of it can be read; the characters are drawn in the order they are
+   copied, whatever script they are in. */
+.o-code { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; white-space: normal; }
+.o-code .o-code-pre { box-sizing: border-box; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: visible; text-align: left; direction: ltr; }
+.o-code-pre code { direction: ltr; unicode-bidi: bidi-override; }
+/* Where a line really ends, since a wrapped one looks the same: never part of the text. */
+.o-code-line::after { content: '↵'; content: '↵' / ''; margin-left: 4px; font-weight: 700; opacity: 0.75; }
+.o-code-stay { white-space: nowrap; }
+.o-code-hidden { padding: 0 2px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; }
+.o-code-note { margin: 0; font-size: 0.85em; line-height: 1.35; overflow-wrap: anywhere; }
+.o-code-bar { position: relative; display: flex; flex-wrap: wrap; gap: 8px; }
+.o-code-btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 12px; border: 1px solid currentColor; border-radius: 12px;
+  background: transparent; color: inherit; font: inherit; font-size: 0.88em; font-weight: 600; line-height: 1.2; cursor: pointer;
+}
+/* One width for Copy, Copied and Not copied. */
+.o-code-copy { min-width: 7.2em; }
+.o-code-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

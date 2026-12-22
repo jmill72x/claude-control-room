@@ -146,21 +146,27 @@ function heading(line) {
   return { type: 'h', level: m[1].length, children: parseInline(rest) };
 }
 
-function readFence(lines, i, fence, out) {
+// A line without its first `n` columns, from the line as it was sent (`raw`) when those are
+// plain spaces there, else from the one with its leading tabs as spaces.
+const dropColumns = (raw, line, n) => (indentOf(raw) >= n ? raw.slice(n) : line.slice(n));
+
+// A block's text is what was sent, its tabs too: it is there to be copied (copy.js). `open`
+// marks one with no closing fence, which runs to the end.
+function readFence(lines, raws, i, fence, out) {
   const body = [];
   let j = i + 1;
   while (j < lines.length && !isFenceClose(lines[j], fence)) {
-    const line = lines[j];
-    body.push(line.slice(Math.min(fence.indent, indentOf(line))));
+    body.push(dropColumns(raws[j], lines[j], Math.min(fence.indent, indentOf(lines[j]))));
     j++;
   }
-  out.push({ type: 'code', text: body.join('\n') });
-  return j < lines.length ? j + 1 : j;
+  const closed = j < lines.length;
+  out.push({ type: 'code', text: body.join('\n'), ...(closed ? {} : { open: true }) });
+  return closed ? j + 1 : j;
 }
 
-function readList(lines, i, first, depth, out) {
+function readList(lines, raws, i, first, depth, out) {
   const items = [];
-  const open = it => ({ lines: [it.content], col: it.col, indent: it.indent });
+  const open = it => ({ lines: [it.content], raws: [it.content], col: it.col, indent: it.indent });
   // A line indented this far belongs to the item: its content column, or two past
   // the marker's indent, whichever is less (a nested list under "1. " is often
   // indented two, not three).
@@ -176,7 +182,7 @@ function readList(lines, i, first, depth, out) {
       if (k >= lines.length) break;
       const next = lines[k];
       if (indentOf(next) >= reach(cur) || sameList(itemStart(next))) {
-        for (let b = j; b < k; b++) cur.lines.push('');
+        for (let b = j; b < k; b++) { cur.lines.push(''); cur.raws.push(''); }
         j = k;
         continue;
       }
@@ -185,6 +191,7 @@ function readList(lines, i, first, depth, out) {
     const ind = indentOf(line);
     if (ind >= reach(cur)) {
       cur.lines.push(line.slice(Math.min(ind, cur.col)));
+      cur.raws.push(dropColumns(raws[j], line, Math.min(ind, cur.col)));
       j++;
       continue;
     }
@@ -199,7 +206,7 @@ function readList(lines, i, first, depth, out) {
   }
   items.push(cur);
   const children = item => {
-    if (depth + 1 < MD_MAX_DEPTH) return parseBlocks(item.lines, depth + 1);
+    if (depth + 1 < MD_MAX_DEPTH) return parseBlocks(item.lines, item.raws, depth + 1);
     const flat = item.lines.join('\n');
     return flat.trim() === '' ? [] : [{ type: 'p', children: [text(flat)] }];
   };
@@ -208,7 +215,8 @@ function readList(lines, i, first, depth, out) {
   return j;
 }
 
-function parseBlocks(lines, depth) {
+// `raws` holds the same lines with their leading tabs as they were sent.
+function parseBlocks(lines, raws, depth) {
   const out = [];
   let para = [];
   const flush = () => {
@@ -220,11 +228,11 @@ function parseBlocks(lines, depth) {
     const line = lines[i];
     if (isBlank(line)) { flush(); i++; continue; }
     const fence = fenceOpen(line);
-    if (fence) { flush(); i = readFence(lines, i, fence, out); continue; }
+    if (fence) { flush(); i = readFence(lines, raws, i, fence, out); continue; }
     const h = heading(line);
     if (h) { flush(); out.push(h); i++; continue; }
     const item = itemStart(line);
-    if (item && (para.length === 0 || item.canInterrupt)) { flush(); i = readList(lines, i, item, depth, out); continue; }
+    if (item && (para.length === 0 || item.canInterrupt)) { flush(); i = readList(lines, raws, i, item, depth, out); continue; }
     para.push(line.trimStart());
     i++;
   }
@@ -235,8 +243,8 @@ function parseBlocks(lines, depth) {
 export function parseMarkdown(src) {
   if (typeof src !== 'string' || src === '') return { type: 'root', children: [] };
   if (src.length > MD_MAX_INPUT) return { type: 'root', children: [{ type: 'p', children: [text(src)] }] };
-  const lines = src.replace(/\r\n?/g, '\n').split('\n').map(expandTabs);
-  return { type: 'root', children: parseBlocks(lines, 0) };
+  const raws = src.replace(/\r\n?/g, '\n').split('\n');
+  return { type: 'root', children: parseBlocks(raws.map(expandTabs), raws, 0) };
 }
 
 // ---- inline ----

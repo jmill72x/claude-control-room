@@ -33,6 +33,6 @@ export function replyView(r, now) {
   return {
     line: repliedLine(r, now),
     title: `Jarvis's reply, ${writtenAt(r.at, now)}${r.editedAt !== null ? `, edited ${writtenAt(r.editedAt, now)}` : ''}`,
-    text: r.text, more: more.length ? `${more.join(' ')} See the Chat tab for the rest.` : null, href: chatHash(r)
+    text: r.text, cut: r.cut, more: more.length ? `${more.join(' ')} See the Chat tab for the rest.` : null, href: chatHash(r)
   };
 }

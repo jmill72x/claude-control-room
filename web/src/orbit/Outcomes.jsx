@@ -4,14 +4,17 @@ import './outcomes.css';
 // What Jarvis replied to an answer (src/lib/orbit/reply.js; board 0e9c1b7d), under it on its
 // card and in the list below. His words may quote anything from outside, so they are drawn by
 // the chat's own Markdown: no HTML, no image is fetched, and a link says where it goes. There is
-// no button here but the way to the message in Chat, whatever the words propose: a Go ahead
-// belongs to a failure's card (Finding.jsx), which has the checks for it.
+// no button here but the way to the message in Chat and Copy on a code block (CodeBlock.jsx),
+// whatever the words propose: a Go ahead belongs to a failure's card (Finding.jsx), which has
+// the checks for it. Of a long reply only the start is here, so its last block may be half a
+// command: that one has no Copy.
+const WHOLE = { cut: false }, CUT = { cut: true };
 export function JarvisReply({ reply }) {
   if (!reply) return null;
   return (
     <section className="o-reply" aria-label="Jarvis's reply">
       <h3 className="o-mono o-wcard-h">{reply.title}</h3>
-      {reply.text !== null && <div className="o-answer-words o-reply-words" dir="auto"><Markdown text={reply.text} className="o-md" /></div>}
+      {reply.text !== null && <div className="o-answer-words o-reply-words" dir="auto"><Markdown text={reply.text} className="o-md" tools={reply.cut ? CUT : WHOLE} /></div>}
       {reply.more && <p className="o-answer-note">{reply.more}</p>}
       <a className="o-btn o-answer-plain o-reply-chat" href={reply.href}>Open it in Chat</a>
     </section>

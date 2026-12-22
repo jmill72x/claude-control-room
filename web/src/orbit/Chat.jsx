@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import { useReducedMotion } from './useReducedMotion.js';
 import { Avatar } from './Avatar.jsx';
@@ -29,6 +30,7 @@ import { MachineAskCard } from './MachineAsk.jsx';
 import { askCard, askLostWords, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
 import { answerMark } from '../lib/orbit/answers.js';
 import { findingMark } from '../lib/orbit/findings.js';
+import { handPaste, pasteInto, readClip, takeOut, takesCopy } from '../lib/orbit/copy.js';
 
 // The Chat tab (jarvis-os-chat-spec.md, C5): the pairing screen when this device
 // holds no cookie, else the thread with the owner on the right and the lead on
@@ -157,6 +159,9 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
   const lastSeqRef = useRef(null);
   const firstRef = useRef(true);
   const addRef = useRef(null);      // the composer's way in for a dropped file
+  const pasteRef = useRef(null);    // and for the result of a command (CodeBlock.jsx)
+  const onResult = useCallback((id, command) => pasteRef.current?.(id, command), []);
+  const [slot, setSlot] = useState(null); // above the cards, for what the composer has to say
   const [dragging, setDragging] = useState(0);
   const rows = threadRows(messages, now);
 
@@ -289,6 +294,7 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
   // said here once that card is off the page, until dismissed.
   const [askLost, setAskLost] = useState(null);
   const askLostText = askLostWords(askLost, askShown ? machineAsk.id : null);
+  const cardsUp = cards.length > 0 || askShown || Boolean(askLostText);
 
   return (
     <div className={`o-chat o-chat-thread-page${dragging > 0 ? ' o-chat-dropping' : ''}`} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
@@ -326,7 +332,7 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
           {messages.length === 0 && <li className="o-chat-empty">No messages yet. Say hello.</li>}
           {rows.map(row => (row.type === 'day'
             ? <li key={row.key} className="o-chat-day"><span>{row.label}</span></li>
-            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} onReply={setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} />))}
+            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} onReply={setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} onResult={onResult} />))}
         </ol>
         <div className="o-chat-bottom">
           {/* In view wherever the thread stands, and above the cards: the block grows upwards, so no button on a card moves. */}
@@ -336,7 +342,8 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
               {jump.problem && <button type="button" className="o-chat-iconbtn" aria-label="Dismiss" onClick={() => setJump(null)}>×</button>}
             </div>
           )}
-          {(cards.length > 0 || askShown || askLostText) && (
+          {cardsUp && <div ref={setSlot} className="o-chat-above" />}
+          {cardsUp && (
             <div className="o-chat-cards" role="region" aria-label="Requests waiting for you">
               {askLostText && (
                 <section className="o-chat-card o-chat-card-expired" aria-label="An answer that came too late">
@@ -351,7 +358,7 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
               {cards.map(p => <PermissionCard key={p.requestId} p={p} chat={chat} now={now} />)}
             </div>
           )}
-          <Composer chat={chat} coarse={coarse} replyTo={quoted(messages, replyTo)} onClearReply={() => setReplyTo(null)} addRef={addRef} />
+          <Composer chat={chat} coarse={coarse} replyTo={quoted(messages, replyTo)} onReply={setReplyTo} onClearReply={() => setReplyTo(null)} addRef={addRef} pasteRef={pasteRef} cardsUp={cardsUp} above={cardsUp ? slot : null} />
         </div>
       </div>
       {viewing && <ImageViewer attachment={viewing} onClose={() => setViewing(null)} />}
@@ -409,7 +416,10 @@ function SpeakButton({ m, speaking, loading, canSpeak }) {
   );
 }
 
-function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, canSpeak, found }) {
+function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult }) {
+  // Copy and Paste the result on his code blocks (lib/orbit/copy.js); null on anyone else's.
+  const copies = takesCopy(m);
+  const tools = useMemo(() => (copies ? { onResult: command => onResult(m.id, command) } : null), [copies, m.id, onResult]);
   // A notice carries its own time in its words ("… restarted 08:06").
   const mid = m.id ?? undefined;
   const foundClass = found ? ' o-chat-found' : '';
@@ -460,7 +470,7 @@ function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, ca
               : <span key={a.id ?? i} className="o-chat-file">{a.type === PDF_TYPE && <PdfIcon />}{a.name} · {fileSize(a.bytes)}{pending && !m.failed ? ' · uploading…' : ''}</span>))}
           </div>
         )}
-        {m.text && <Markdown text={m.text} className="o-chat-text o-md" />}
+        {m.text && <Markdown text={m.text} className="o-chat-text o-md" tools={tools} />}
         {!m.text && onCard?.tap && <div className="o-chat-text">{onCard.tap}</div>}
         <div className="o-chat-meta">
           {!mine && !pending && m.kind === 'chat' && m.text && <SpeakButton m={m} speaking={speaking} loading={speechLoading} canSpeak={canSpeak} />}
@@ -652,7 +662,10 @@ const PdfIcon = () => (
 
 // ---- the composer ----
 
-function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
+// `cardsUp`: a request waits over the box. What the composer has to say (the message it replies
+// to, a paste, the room left) then goes into `above`, over the cards, and a pasted result
+// leaves the box as tall as it was: a tap in the thread must not move an Allow or a Deny.
+function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteRef, cardsUp, above }) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState([]);
   const [preparing, setPreparing] = useState(0);
@@ -675,13 +688,50 @@ function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
   }, [note.phase, note.id, note.text]);
 
   // The box grows with its lines, up to a third of the screen (a CSSOM size).
+  const still = useRef(false);
   const fit = useCallback(() => {
     const el = areaRef.current;
-    if (!el) return;
+    if (!el || still.current) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, Math.round(window.innerHeight / 3))}px`;
   }, []);
   useEffect(fit, [text, fit]);
+  // His own hand in the box, or the last card gone: it grows again.
+  const [folded, setFolded] = useState(false); // the same, for the words
+  const loosen = useCallback(() => { if (!still.current) return; still.current = false; setFolded(false); fit(); }, [fit]);
+  useEffect(() => { if (!cardsUp) loosen(); }, [cardsUp, loosen]);
+
+  // Paste the result (lib/orbit/copy.js): what the clipboard holds goes under the draft, as a
+  // reply to the command's message. He sends it. Of two taps only the last one's answer counts.
+  const [pasted, setPasted] = useState(null); // { note, added }: what was said, and what went in
+  const textRef = useRef('');
+  textRef.current = text;
+  const reads = useRef(0);
+  const movedAt = useRef(-Infinity);
+  const cardsRef = useRef(false);
+  cardsRef.current = cardsUp;
+  const pasteResult = async (id, command) => {
+    reads.current += 1;
+    const mine = reads.current;
+    const clip = await readClip(window.navigator);
+    if (reads.current !== mine || !areaRef.current) return;
+    const r = pasteInto({ draft: textRef.current, clip, command });
+    onReply(id);
+    if (r.text !== null) { still.current = cardsRef.current; setFolded(still.current); setText(r.text); }
+    setPasted({ note: r.note, added: r.added, tapped: true });
+  };
+  useEffect(() => { pasteRef.current = pasteResult; return () => { pasteRef.current = null; }; });
+  useEffect(() => {
+    const el = areaRef.current;
+    if (!pasted?.tapped || !el) return; // a paste by hand leaves his cursor alone
+    movedAt.current = performance.now();
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+    // One line tall, the box shows the result's last line, not the two after it.
+    el.scrollTop = el.scrollHeight - el.clientHeight - (still.current ? 2 * parseFloat(getComputedStyle(el).lineHeight) : 0);
+  }, [pasted]);
+  const undo = pasted !== null && pasted.added !== null ? takeOut(text, pasted.added) : null;
+  const said = pasted !== null && (pasted.added === null || undo !== null) ? `${pasted.note}${folded ? ' Tap the box to see all of it.' : ''}` : null;
   // A new build's reload (buildWatch.js) waits while anything here is unsent.
   const unsent = text !== '' || files.length > 0 || preparing > 0 || note.phase !== 'idle';
   useEffect(() => {
@@ -694,7 +744,10 @@ function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
   const send = () => {
     if (!canSend) return;
     chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend });
+    still.current = false;
+    setFolded(false);
     setText('');
+    setPasted(null);
     setFiles([]);
     clearNote();
     onClearReply();
@@ -704,7 +757,12 @@ function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
   const onKey = e => {
     // Enter sends where there is a keyboard; on a phone the button does, and
     // Enter makes a new line. Shift+Enter is a new line everywhere.
-    if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent?.isComposing) { e.preventDefault(); send(); }
+    if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent?.isComposing) {
+      e.preventDefault();
+      // Not the Enter that tapped Paste the result, held down or pressed twice: the focus came
+      // here from under it.
+      if (!e.repeat && performance.now() - movedAt.current > 1000) send();
+    }
   };
   // Picked, pasted or dropped, a file goes the same way: photos are resized to a
   // JPEG, PDFs go as they are, four at most across both (those still being
@@ -739,16 +797,21 @@ function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
     if (picked.length > 0) addFiles(picked);
   };
   // A paste that holds a file (a screenshot, a copied photo or PDF) attaches it;
-  // a text paste goes into the box as ever.
+  // a text paste goes into the box as ever, unless it is too long for it: the box would
+  // keep the start and say nothing, so then nothing goes in and the words say why.
   const onPaste = e => {
-    const pasted = transferFiles(e.clipboardData);
-    if (pasted.length === 0) return;
+    const files = transferFiles(e.clipboardData);
+    if (files.length > 0) { e.preventDefault(); addFiles(files); return; }
+    const { selectionStart: start, selectionEnd: end } = e.target;
+    const over = handPaste({ text, start, end, clip: e.clipboardData?.getData('text') ?? '' });
+    if (over === null) return;
     e.preventDefault();
-    addFiles(pasted);
+    setPasted({ note: over, added: null });
   };
 
-  return (
-    <div className="o-chat-composer">
+  // Never under the row: Send stays where it is.
+  const head = (
+    <>
       {replyTo && (
         <div className="o-chat-replying">
           <span className="o-chat-quote-who">Replying to {replyTo.from === 'jeff' ? 'yourself' : 'Jarvis'}</span>
@@ -756,6 +819,20 @@ function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
           <button type="button" className="o-chat-iconbtn" aria-label="Cancel the reply" onClick={onClearReply}>×</button>
         </div>
       )}
+      {said !== null && (
+        <div className="o-chat-pasted">
+          <span>{said}</span>
+          {undo !== null && <button type="button" className="o-cbtn o-cbtn-small" aria-label="Take the pasted result out of the box" onClick={() => { setText(undo); setPasted(null); areaRef.current?.focus({ preventScroll: true }); }}>Take it out</button>}
+        </div>
+      )}
+      {text.length > MAX_TEXT - 500 && <p className="o-chat-sub">{MAX_TEXT - text.length} characters left</p>}
+    </>
+  );
+
+  return (
+    <div className="o-chat-composer">
+      <span className="o-chat-pastesaid" role="status">{said ?? ''}</span>
+      {above ? createPortal(head, above) : head}
       {(files.length > 0 || preparing > 0) && (
         <ul className="o-chat-files" aria-label="Files to send">
           {files.map((f, i) => (
@@ -800,13 +877,13 @@ function Composer({ chat, coarse, replyTo, onClearReply, addRef }) {
           </button>
         )}
         <textarea ref={areaRef} className="o-input o-chat-area" rows={1} value={text} maxLength={MAX_TEXT} placeholder={offline ? 'Message (waits for Jarvis)' : 'Message'}
-          aria-label="Message" enterKeyHint={coarse ? 'enter' : 'send'} onChange={e => setText(e.target.value)} onKeyDown={onKey} onPaste={onPaste} />
+          aria-label="Message" enterKeyHint={coarse ? 'enter' : 'send'} onPointerDown={loosen}
+          onChange={e => { loosen(); setText(e.target.value); if (pasted?.added === null) setPasted(null); }} onKeyDown={onKey} onPaste={onPaste} />
         <button type="button" className="o-cbtn o-cbtn-primary o-chat-send" disabled={!canSend} onClick={send} aria-label="Send">
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10 17 3l-3.2 14-4.3-5.2Zm7 1.8L13 15l2-9.4-9.6 4.6Z" /></svg>
           <span>Send</span>
         </button>
       </div>
-      {text.length > MAX_TEXT - 500 && <p className="o-chat-sub">{MAX_TEXT - text.length} characters left</p>}
     </div>
   );
 }

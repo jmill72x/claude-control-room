@@ -4,6 +4,7 @@
 // parser has already passed through safeHref. No dangerouslySetInnerHTML anywhere.
 import { useMemo } from 'react';
 import { parseMarkdown } from '../lib/orbit/markdown.js';
+import { CodeBlock } from './CodeBlock.jsx';
 
 export function Inline({ nodes }) {
   return nodes.map((n, i) => {
@@ -22,20 +23,23 @@ export function Inline({ nodes }) {
   });
 }
 
-function Blocks({ blocks }) {
+// `tools` is given for the lead's own words alone: his code blocks then wrap and have Copy
+// (CodeBlock.jsx). Everything else that is drawn here (a file, a post, a routine's message, the
+// owner's own) is given none, and its code is only code.
+function Blocks({ blocks, tools }) {
   return blocks.map((b, i) => {
     switch (b.type) {
       case 'p': return <p key={i} className="o-md-p"><Inline nodes={b.children} /></p>;
       case 'h': return <p key={i} className="o-md-p o-md-h"><strong><Inline nodes={b.children} /></strong></p>;
-      case 'code': return <pre key={i} className="o-md-pre"><code>{b.text}</code></pre>;
-      case 'ul': return <ul key={i} className="o-md-list">{b.items.map((item, k) => <li key={k}><Blocks blocks={item} /></li>)}</ul>;
-      case 'ol': return <ol key={i} className="o-md-list" start={b.start}>{b.items.map((item, k) => <li key={k}><Blocks blocks={item} /></li>)}</ol>;
+      case 'code': return tools ? <CodeBlock key={i} block={b} tools={tools} /> : <pre key={i} className="o-md-pre"><code>{b.text}</code></pre>;
+      case 'ul': return <ul key={i} className="o-md-list">{b.items.map((item, k) => <li key={k}><Blocks blocks={item} tools={tools} /></li>)}</ul>;
+      case 'ol': return <ol key={i} className="o-md-list" start={b.start}>{b.items.map((item, k) => <li key={k}><Blocks blocks={item} tools={tools} /></li>)}</ol>;
       default: return null;
     }
   });
 }
 
-export default function Markdown({ text, className }) {
+export default function Markdown({ text, className, tools = null }) {
   const tree = useMemo(() => parseMarkdown(text), [text]);
-  return <div className={className}><Blocks blocks={tree.children} /></div>;
+  return <div className={className}><Blocks blocks={tree.children} tools={tools} /></div>;
 }

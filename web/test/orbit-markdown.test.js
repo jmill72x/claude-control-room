@@ -77,7 +77,7 @@ test('backslash escapes a marker', () => {
 test('fenced code blocks keep their text exactly, and an unclosed fence runs to the end', () => {
   assert.deepEqual(one('```js\nconst a = 1 < 2;\n**x**\n```'), [{ type: 'code', text: 'const a = 1 < 2;\n**x**' }]);
   assert.deepEqual(one('before\n~~~\n<b>hi</b>\n~~~\nafter'), [p(t('before')), { type: 'code', text: '<b>hi</b>' }, p(t('after'))]);
-  assert.deepEqual(one('```\nopen\n\nstill code'), [{ type: 'code', text: 'open\n\nstill code' }]);
+  assert.deepEqual(one('```\nopen\n\nstill code'), [{ type: 'code', text: 'open\n\nstill code', open: true }]);
   assert.deepEqual(one('````\n```\n````'), [{ type: 'code', text: '```' }], 'a shorter fence does not close');
 });
 

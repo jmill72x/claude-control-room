@@ -253,7 +253,8 @@ test('the card\'s fixed words, and where the page draws it', async () => {
   assert.match(hookSrc, /const r = await api\.revokeDevice\(id, opts\);\n\s*if \(r\?\.pending === true\) return r;\n\s*if \(device && id === device\.id\) unpaired\(\);/);
   assert.match(chat, /askSeenRef\.current = noteAsk\(askSeenRef\.current, machineAsk, now\);\n\s*const askElapsed = askSeenRef\.current \? now - askSeenRef\.current\.at : 0;/);
   // With the permission cards, above the composer, and there with no permission card too.
-  assert.match(chat, /\{\(cards\.length > 0 \|\| askShown \|\| askLostText\) && \(/);
+  assert.match(chat, /const cardsUp = cards\.length > 0 \|\| askShown \|\| Boolean\(askLostText\);/);
+  assert.match(chat, /\{cardsUp && \(\s+<div className="o-chat-cards"/);
   // The pairing screen's bin/chat-pair line shows only where pairHow says so.
   assert.equal(chat.split('bin/chat-pair').length - 1, chat.split('how.command && <> <code className="o-mono o-chat-cmd">bin/chat-pair').length - 1);
   const hook = await readFile(new URL('../src/orbit/useChat.js', import.meta.url), 'utf8');

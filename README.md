@@ -2042,7 +2042,7 @@ drops a verdict for a request that is no longer open.
   as a small Markdown subset (since 2026-11-11; `web/src/lib/orbit/markdown.js`, rendered
   by `web/src/orbit/Markdown.jsx`, tested by `web/test/orbit-markdown.test.js`): bold and
   italic (`*`, `_`; an underscore inside a word stays literal), inline code, fenced code
-  blocks (they scroll sideways inside the bubble), bulleted and numbered lists (nested by
+  blocks (the lead's own wrap and have Copy: "Copy a command, paste its result" below; any other scrolls sideways inside the bubble), bulleted and numbered lists (nested by
   indent, at most 6 deep), headings shown as bold lines, `[text](url)` links, and bare or
   `<…>`-wrapped `http(s)` URLs. A link's target must be `http`, `https` or `mailto`, is
   rebuilt by `URL`, and opens in a new tab (`target="_blank"`, `rel="noopener
@@ -2496,6 +2496,42 @@ started by mistake never pulls the live one's socket away; a problem there keeps
 off. Tests: `server/test/chat.test.mjs`, `chat-listen.test.mjs` and `chat-alert-limit.test.mjs`, over real temp Unix
 sockets and a loopback port. macOS caps a Unix socket path at 104 bytes; the default paths
 are well under it.
+
+### Copy a command, paste its result (board 5f602302; built 2026-12-22, page only)
+
+The lead often sends a command to run in a terminal, on another device or in another app. Each code block in his own chat
+messages has two buttons under it.
+
+- **Copy** puts the block on the clipboard as it was sent: quotes, spaces, tabs and line breaks. Only the line breaks at its
+  end are left off, since the last one would run the command as it is pasted. The button says "Copied" for two seconds, to a
+  screen reader too. When the browser refuses, it says "Not copied" and the text is selected, to be copied by hand.
+- **All of it is in sight.** The block wraps, and a line is never broken inside an option (`--log`). A block of several lines
+  says so ("3 lines. Pasted into a terminal, each may run on its own."), and a ↵ marks where a line really ends. The mark is
+  the stylesheet's, so it is in no copy.
+- **Paste the result** reads the clipboard and puts it in the message box, under any draft, in a code block, as a reply to
+  the command's message. Nothing is sent until Send is tapped. The page says how many lines came, that a result can hold a
+  password or a key, and has Take it out. On an iPhone the system may ask first, with its own Paste button.
+- **When nothing goes in, words say why:** the clipboard can't be read (the box has the focus, to paste by hand), is empty,
+  or still holds the command itself; the result is in the box already; or it does not fit in the 8,000 characters of a
+  message. A result is never cut. A paste by hand that is too long is refused the same way: the browser would have
+  kept its start and said nothing.
+- **Where the buttons are not.** Only a stored chat message from the lead has them (`takesCopy`), never a routine's message,
+  an event, an approval card, the owner's own message, a post, a file, or board text. His reply on a Needs you card has
+  Copy alone. Of a long reply the card holds only the start, so a block with no end there has words in place of the button.
+- **A block with a character that can't be seen has no button.** It is marked (`⟦U+202E⟧`), with a line that says why. That is
+  the set of hidden and direction-changing characters used on a failure's card (`shownPieces`), and the other spaces, the
+  braille blank and private-use characters, which an approval card marks too. Look-alike letters are not caught. Whatever
+  script it is in, a block is drawn in the order its characters are copied.
+- **Nothing moves under a finger.** Copied and Not copied take the room of Copy. While an approval card waits over the box,
+  the reply line and the words about a paste stand above the card, and the box stays one line tall until it is touched. The
+  count of characters left is above the box too, so Send stays where it is. The Enter that tapped Paste the result, held down,
+  does not send.
+
+What the buttons can't do: tell a command from other code, or say who wrote it. A command that the lead quotes from outside
+in a code block has them as well, so what is copied is to be read first, as before.
+
+Code: `web/src/lib/orbit/copy.js` (no React), `web/src/orbit/CodeBlock.jsx`, `code-block.css`, `pasteResult` in `Chat.jsx`;
+`markdown.js` keeps a code block's tabs, and says when one has no closing fence. Tests: `web/test/orbit-copy.test.js`.
 
 ### Voice notes: talk, read, send (board 0b4ca0a2; built 2026-12-18, off by default)
 
@@ -4065,6 +4101,8 @@ buttons that fit it, and any question on the board can be put away until a morni
 
 Code: `server/lib/put-off.mjs`, `put-off-routes.mjs`; on the page `web/src/lib/orbit/put-off.js` and `links.js` (no
 React), `web/src/orbit/PutOff.jsx`, `Linked.jsx`, `put-off.css`. Tests: `server/test/put-off.test.mjs`,
+`put-off-cases.test.mjs` (a table of cases that the lead's morning brief runs over its own copy of these rules, in his repo:
+a change to a rule changes `fixtures/put-off-cases.json` in both),
 `answers.test.mjs`, `web/test/orbit-put-off.test.js`, `orbit-links.test.js`, `orbit-answers.test.js`.
 
 ### What came of your answers (board 0e9c1b7d; built 2026-12-22, on whenever answers on the cards are)
@@ -4081,7 +4119,7 @@ An answer used to leave its card with the ask: once the lead cleared it, only th
   line that starts each answer asks the lead to reply that way, last, after every word about what the answer is not an
   OK for. If he answers without naming the message, the card shows no reply; the Chat tab still has it.
 - **Drawn as in Chat.** A reply can quote text from outside, so the chat's own Markdown draws it: no HTML, no image is
-  fetched, a link says where it goes. It is words to read: whatever they propose, there is no Go ahead here. A card gets
+  fetched, a link says where it goes. It is words to read: whatever they propose, there is no Go ahead here, only Copy on a code block. A card gets
   the first 4,000 characters; it says so when there is more, and when files came along. "Open it in Chat" goes to
   `#chat/<seq>/<message id>`.
 - **"Your answers · 6 this week"**, folded, last under the cards (it stays when no card is left): the answers of the last

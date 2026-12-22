@@ -48,7 +48,7 @@ test('a reply is taken field by field, and one that is not whole is none', () =>
 });
 
 test('a reply says when it came and when it was edited, and what of it is only in Chat', () => {
-  assert.deepEqual(replyView(reply(), NOW), { line: 'Jarvis replied 10:40 PM', title: 'Jarvis\'s reply, 10:40 PM', text: 'Ordered.', more: null, href: '#chat/9/m_reply001' });
+  assert.deepEqual(replyView(reply(), NOW), { line: 'Jarvis replied 10:40 PM', title: 'Jarvis\'s reply, 10:40 PM', text: 'Ordered.', cut: false, more: null, href: '#chat/9/m_reply001' });
   assert.equal(replyView(reply({ editedAt: NOW }), NOW).title, 'Jarvis\'s reply, 10:40 PM, edited 10:42 PM');
   assert.equal(replyView(reply({ at: NOW - 26 * 60 * MIN }), NOW).line, 'Jarvis replied Sun 8:42 PM');
   assert.equal(replyView(reply({ n: 2 }), NOW).more, 'This is the newest of 2 replies. See the Chat tab for the rest.');
@@ -201,7 +201,7 @@ test('a row that is not whole is left out and still counted; no row comes from a
 
 test('his words are drawn by the chat\'s Markdown alone, and a reply has one way on: to the message in Chat', () => {
   const jsx = src('orbit/Outcomes.jsx').replace(/\/\/.*$/gm, '');
-  assert.match(jsx, /<Markdown text=\{reply\.text\} className="o-md" \/>/);
+  assert.match(jsx, /<Markdown text=\{reply\.text\} className="o-md" tools=\{reply\.cut \? CUT : WHOLE\} \/>/);
   assert.equal(/dangerouslySetInnerHTML|innerHTML|<img|fetch\(|sendAnswer|answers\.send|Go ahead/.test(jsx), false);
   const part = jsx.slice(jsx.indexOf('export function JarvisReply'), jsx.indexOf('const Turn'));
   assert.deepEqual([part.match(/<button/g), part.match(/<a /g).length, part.includes('href={reply.href}')], [null, 1, true]);

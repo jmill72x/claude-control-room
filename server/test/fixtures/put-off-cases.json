@@ -1,0 +1,80 @@
+{
+  "about": "When a question put off with Not now is out of the list: one table for the Control Room (server/lib/put-off.mjs and questionPrint in server/lib/answers.mjs) and the lead's morning brief (jarvis/status.py, put_off_holds and question_print), so the two copies of the rules can't drift apart unseen. A change to the rules changes this file in both repos. Everything in it is invented. A case is `item` over the item below and `entry` over the entry below (each key replaced whole; `ask` too), read at `now`, a local time on that machine; `holds` is whether the question is still put off. An entry is kept under its item's id. `prints` are questions with the print both must give. `keys` are the keys of an entry as it is written: the brief shows the question of an entry with any others.",
+  "rules": { "days": 30, "back_hour": 7, "max_bytes": 1048576, "keys": ["shown", "until", "due", "priority", "at", "device"] },
+  "item": {
+    "id": "0a1b2c3d-1111-4222-8333-444455556666",
+    "lane": "idea",
+    "text": "Move the spare shelf.",
+    "title": "Move the shelf",
+    "priority": "P2",
+    "due": null,
+    "ask": { "kind": "do", "what": "Move the shelf to the shed.", "why": "It blocks the door." }
+  },
+  "entry": {
+    "shown": "f722bd9947448b08e78460898ef43093572bdb96896c9f384f140461fbf27337",
+    "until": "2026-05-09",
+    "due": "",
+    "priority": "P2",
+    "at": 1778072400000,
+    "device": "Inventphone"
+  },
+  "cases": [
+    { "name": "the day it was put off", "now": "2026-05-06T09:00", "holds": true },
+    { "name": "a minute before it is back", "now": "2026-05-09T06:59", "holds": true },
+    { "name": "seven that morning", "now": "2026-05-09T07:00", "holds": false },
+    { "name": "the brief of that morning", "now": "2026-05-09T07:30", "holds": false },
+    { "name": "the day after", "now": "2026-05-10T00:00", "holds": false },
+    { "name": "31 days off, by a clock set back", "now": "2026-04-08T09:00", "holds": true },
+    { "name": "32 days off: further than the rule allows", "now": "2026-04-07T09:00", "holds": false },
+
+    { "name": "a P0 now", "now": "2026-05-06T09:00", "item": { "priority": "P0" }, "holds": false },
+    { "name": "a P0 now, and an entry that says it was one", "now": "2026-05-06T09:00", "item": { "priority": "P0" }, "entry": { "priority": "P0" }, "holds": false },
+    { "name": "raised to P1", "now": "2026-05-06T09:00", "item": { "priority": "P1" }, "holds": false },
+    { "name": "lowered to P3", "now": "2026-05-06T09:00", "item": { "priority": "P3" }, "holds": true },
+    { "name": "its priority taken off", "now": "2026-05-06T09:00", "item": { "priority": null }, "holds": true },
+    { "name": "none before, P3 now", "now": "2026-05-06T09:00", "item": { "priority": "P3" }, "entry": { "priority": "" }, "holds": false },
+    { "name": "none before, none now", "now": "2026-05-06T09:00", "item": { "priority": null }, "entry": { "priority": "" }, "holds": true },
+
+    { "name": "the due date it had", "now": "2026-05-06T09:00", "item": { "due": "2026-05-20" }, "entry": { "due": "2026-05-20" }, "holds": true },
+    { "name": "a due date it did not have", "now": "2026-05-06T09:00", "item": { "due": "2026-05-20" }, "holds": false },
+    { "name": "another due date", "now": "2026-05-06T09:00", "item": { "due": "2026-05-21" }, "entry": { "due": "2026-05-20" }, "holds": false },
+    { "name": "its due date taken off", "now": "2026-05-06T09:00", "entry": { "due": "2026-05-20" }, "holds": true },
+    { "name": "the due time it had", "now": "2026-05-06T09:00", "item": { "due": "2026-05-20", "ask": { "kind": "do", "what": "Move the shelf to the shed.", "why": "It blocks the door.", "time": "10:00" } }, "entry": { "due": "2026-05-20 10:00" }, "holds": true },
+    { "name": "a due time it did not have", "now": "2026-05-06T09:00", "item": { "due": "2026-05-20", "ask": { "kind": "do", "what": "Move the shelf to the shed.", "why": "It blocks the door.", "time": "10:00" } }, "entry": { "due": "2026-05-20" }, "holds": false },
+    { "name": "a time and no date is no due date", "now": "2026-05-06T09:00", "item": { "ask": { "kind": "do", "what": "Move the shelf to the shed.", "why": "It blocks the door.", "time": "10:00" } }, "holds": true },
+
+    { "name": "what to do, reworded", "now": "2026-05-06T09:00", "item": { "ask": { "kind": "do", "what": "Move the shelf to the attic.", "why": "It blocks the door." } }, "holds": false },
+    { "name": "why, reworded", "now": "2026-05-06T09:00", "item": { "ask": { "kind": "do", "what": "Move the shelf to the shed.", "why": "It creaks." } }, "holds": false },
+    { "name": "another title", "now": "2026-05-06T09:00", "item": { "title": "Move it" }, "holds": false },
+    { "name": "a decision now", "now": "2026-05-06T09:00", "item": { "ask": { "kind": "decide", "what": "Move the shelf to the shed.", "why": "It blocks the door." } }, "holds": false },
+    { "name": "spaces around the title", "now": "2026-05-06T09:00", "item": { "title": " Move the shelf\u00a0" }, "holds": true },
+    { "name": "other words in the text under a title, and another lane", "now": "2026-05-06T09:00", "item": { "text": "Added later.", "lane": "doing" }, "holds": true },
+
+    { "name": "no ask", "now": "2026-05-06T09:00", "item": { "ask": null }, "holds": false },
+    { "name": "an ask that says nothing", "now": "2026-05-06T09:00", "item": { "ask": { "kind": "do", "what": " \n" } }, "entry": { "shown": "5af33530003114910ef15852890a5cc4d23087266a0a3ea851f90c5f5dd34508" }, "holds": false },
+    { "name": "an ask that is only text", "now": "2026-05-06T09:00", "item": { "ask": "Move the shelf to the shed." }, "holds": false },
+    { "name": "an ask of no kind", "now": "2026-05-06T09:00", "item": { "ask": { "what": "Move the shelf to the shed.", "why": "It blocks the door." } }, "entry": { "shown": "908b83358e3213f2f8c507afe7759f2d7136380135a069d64305544a10fd8821" }, "holds": false },
+    { "name": "an ask of a kind there isn't", "now": "2026-05-06T09:00", "item": { "ask": { "kind": "plan", "what": "Move the shelf to the shed.", "why": "It blocks the door." } }, "entry": { "shown": "ed17984cfbb7ff84189d94be7affa34c3e978dec11d75f256eeea0e2cea24102" }, "holds": false },
+    { "name": "an id of another shape", "now": "2026-05-06T09:00", "item": { "id": "shelf" }, "entry": { "shown": "3ce89bfc9b1a4337c83dd5555a7284c20426202f9785933afda014d89489fe36" }, "holds": false },
+    { "name": "an id the page's mod makes", "now": "2026-05-06T09:00", "item": { "id": "1778072400000-abc123" }, "entry": { "shown": "796fde0a59551f5dd5255153ee6a9194111af854a51d14c6e43107c1b2cad8a7" }, "holds": true },
+
+    { "name": "the print of another question", "now": "2026-05-06T09:00", "entry": { "shown": "0000000000000000000000000000000000000000000000000000000000000000" }, "holds": false },
+    { "name": "part of a print", "now": "2026-05-06T09:00", "entry": { "shown": "0123456789abcdef" }, "holds": false },
+    { "name": "no print", "now": "2026-05-06T09:00", "entry": { "shown": null }, "holds": false },
+    { "name": "no day", "now": "2026-05-06T09:00", "entry": { "until": null }, "holds": false },
+    { "name": "a day that isn't one", "now": "2026-05-06T09:00", "entry": { "until": "2026-02-30" }, "holds": false },
+    { "name": "a day with a time", "now": "2026-05-06T09:00", "entry": { "until": "2026-05-09T07:00" }, "holds": false },
+    { "name": "a due date that isn't text", "now": "2026-05-06T09:00", "entry": { "due": null }, "holds": false },
+    { "name": "a priority there isn't", "now": "2026-05-06T09:00", "entry": { "priority": "P9" }, "holds": false },
+    { "name": "no priority kept", "now": "2026-05-06T09:00", "entry": { "priority": null }, "holds": false },
+    { "name": "a time that isn't a number", "now": "2026-05-06T09:00", "entry": { "at": "today" }, "holds": false },
+    { "name": "a time that is true", "now": "2026-05-06T09:00", "entry": { "at": true }, "holds": false }
+  ],
+  "prints": [
+    { "item": { "id": "0a1b2c3d-1111-4222-8333-444455556666", "title": "Move the shelf", "text": "Not in it.", "ask": { "kind": "do", "what": "Move the shelf to the shed.", "why": "It blocks the door." } }, "print": "f722bd9947448b08e78460898ef43093572bdb96896c9f384f140461fbf27337" },
+    { "item": { "id": "a", "title": "", "text": " No title, so the text counts, whole. ", "ask": { "kind": "decide", "what": "Blue paint?" } }, "print": "22039b3fc76757fd98dc6c29ffb74b06f4762e023ed207cab546e0e3dab06687" },
+    { "item": { "id": "a", "title": "\ufeff\u2028 \u3000\t", "text": "A title of spaces alone is none", "ask": { "kind": "decide", "what": "Blue paint?" } }, "print": "c3c6ed566a8c49acf3143d7d4663942472ce31537eb87d8407a0c78dfc07a36e" },
+    { "item": { "id": "a", "title": "\u001f\u0085Not spaces\u200b", "ask": { "kind": "decide", "what": "Blue paint?" } }, "print": "b619ccd3c9ece49ec031a6f49f165b9169013f3f646e8fc002c9e12c780456a1" },
+    { "item": { "id": "a", "title": "Quotes \" \\ / and \b\f\n\r\t\u0000\u001b\u007f\u0085\u2028\u2029", "ask": { "kind": "do", "what": "Caf\u00e9 \u2014 \ud83c\udf33 \u202e", "why": 7 } }, "print": "b7508d49f601aa796abf439485e8cd62ad711ad59952d49d1c04fce0af07412d" }
+  ]
+}
