@@ -490,7 +490,9 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   and area (for a repo, its branch and when it was checked), and "Open on the board",
   which opens the Board tab on that item under "From Waiting on you". Back finds the panel
   as it was left. On a paired device a board item's card also takes the answer ("Answer on
-  the card", below).
+  the card", below). Once some ask says where it is done, a row of places sits under the
+  tiles, each with its count ("Needs you by place", below). A P0, and an item due today or
+  overdue, always shows: past the first 9 too.
 - **Usage limits:** three rings (the session, the week and the model-scoped week) round
   the countdown to the session reset, each with a faint arc where its last window ended
   (`lastWindowPct`, below). The cloud-credit grants and the plan tier with its days left
@@ -3952,6 +3954,46 @@ lead gets says so, and so does the card.
   no React), `web/src/orbit/useAnswers.js`, `answersApi.js`, `AnswerBox.jsx`. Tests:
   `server/test/answers.test.mjs`, `web/test/orbit-answers.test.js`.
 
+### Needs you by place (board 44267fad; built 2026-12-22, on once an ask names a place)
+
+Some asks can be answered from the couch, some need a trip to the Mac mini, the Pi or a
+website. An ask can say which, in `where`, so everything for one place is cleared in one go.
+
+| `where` | On the page | When |
+|---|---|---|
+| `here` | Answer here | an answer is all it takes, on the card or in the Chat tab |
+| `mini` | At the mini | it needs the Mac mini: its screen, its terminal, a cable |
+| `pi` | At the Pi | it needs the Pi |
+| `web` | On a website | a site or an account the owner signs in to |
+| none | Place not set | nobody has said; the place is never guessed from the words |
+
+- **The row.** Under the tiles, each place with its count (a zero too), and "Place not set"
+  while an ask has none. The counts add up to Due soon plus Decide or do: post drafts, repos to
+  push and alerts have no place. While no ask on the board names one there is no row, and the
+  panel is as it was.
+- **A place picked** lists every ask for it, never cut at 9, in the usual order. A second tap
+  takes it off; a tile and a place are one choice. A card says its place under its title,
+  except in that place's own list.
+- **Nothing urgent goes out of sight.** Above a picked place's list, "Urgent elsewhere" holds
+  short cards for the asks of other places (or none) that are P0, due today or overdue, with
+  the heal cards, the alerts and the sessions waiting. The open approval card stays above it
+  all. With nothing picked, the first 9 cards are joined by any urgent ask after them.
+- **It says nothing about where the owner is.** `where` is a label on a task. The picked place
+  is kept in the page's memory alone: not saved, not in the address, not sent, gone on a reload.
+- **What a label leaves alone.** It is not part of the question's print, so an answer already
+  given stands. The proactive check doesn't count it as an edit, so labelling the board starts
+  no item's "unchanged for days" clock again.
+
+Code: `ASK_PLACES` in `server/todos.mjs`, `web/src/lib/orbit/places.js`, `waitingView` in
+`waiting.js`.
+
+**Order of going live, and back.** Every writer that checks the board's fields itself has to
+know `where` before the first label is saved: one that doesn't refuses the whole list, so no
+save of its own gets through, whatever it changes. The same goes for a server from before this
+field. So: this server first, then the other writers, then the labels. To go back, take the
+labels off first, Done items included (one save of every ask without `where`; the same save works right after going
+back too, and until then every other save is refused).
+
 ### What Jarvis found, on a failure's card (board 72f95f18; built 2026-12-22, on whenever the chat is)
 
 When a scheduled job fails or a service goes down, the lead is told by an event (see "Events"
@@ -6447,7 +6489,7 @@ six, the kill switch, a store that refuses, nobody else's caps),
 | `priority` | no | `P0` to `P3`; absent or `null` means none |
 | `due` | no | a plain local date `YYYY-MM-DD` (US Eastern, the mini's clock), no time of day; absent, `null` or `""` means none |
 | `title` | no | a short label for the card, at most 120 characters; absent or `""` means none. Without one, the Orbit page shows the first sentence of `text`, cut at a word to 72 characters |
-| `ask` | no | what waits on the board's owner: `{ "what", "kind", "why", "time" }`. `what` is 1 to 500 characters, `kind` is `decide` or `do`, `why` (optional) at most 300 characters, `time` (optional) a 24-hour `HH:MM`, and no other key is taken. Absent or `null` means none (Phase 4 of the Orbit plan shows it) |
+| `ask` | no | what waits on the board's owner: `{ "what", "kind", "why", "time", "where" }`. `what` is 1 to 500 characters, `kind` is `decide` or `do`, `why` (optional) at most 300 characters, `time` (optional) a 24-hour `HH:MM`, `where` (optional) one of `here`, `mini`, `pi` or `web` ("Needs you by place", above), and no other key is taken. `why`, `time` and `where` may be `null` or `""` for none. Absent or `null` means none (Phase 4 of the Orbit plan shows it) |
 | `owner` | no | an agent key (lowercase letters, digits and hyphens) that overrides the tag's owner; absent or `""` means none |
 | `bundle` | no | literal `true`, or left out (not `false`, not `null`): the item is a bundle the server may offer to the lead when it comes due ("Bundles", above). Setting it, or changing the owner of an item that has it, needs the board's write token |
 | `doneAt` | no | when the item was finished, kept by the server (below); a writer may send one, as an ISO 8601 date and time with its offset |

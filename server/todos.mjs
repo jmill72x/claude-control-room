@@ -48,7 +48,13 @@ const chars = s => [...s].length;
 export const TAG_MAX = 40;
 const none = v => v === undefined || v === null || v === '';
 const ASK_KINDS = new Set(['decide', 'do']);
-const ASK_FIELDS = new Set(['what', 'why', 'kind', 'time']);
+const ASK_FIELDS = new Set(['what', 'why', 'kind', 'time', 'where']);
+// Where the owner has to be to do what an ask asks (board 44267fad): `here`, answered on
+// its card or in the chat; `mini`, at the Mac; `pi`, at the Pi; `web`, on a site or an
+// account he signs in to. Optional: absent, null or '' means nobody has said, and nothing
+// guesses it from the words. A label on a task only, never where he is. The page's list,
+// with the words it shows, is web/src/lib/orbit/places.js (a test holds the two together).
+export const ASK_PLACES = ['here', 'mini', 'pi', 'web'];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 // A date and a time with its offset, as toISOString() writes it or with an
 // offset such as -04:00. A bare date is refused: Done is ordered by this.
@@ -89,14 +95,15 @@ function checkFields(t) {
   if (t.archivedAt !== undefined) throw bad('archivedAt is kept only in the archive; bring an item back with POST /api/todos/archive/restore');
   if (t.ask === undefined || t.ask === null) return;
   const ask = t.ask;
-  if (typeof ask !== 'object' || Array.isArray(ask)) throw bad('ask must be an object with what, kind and optionally why and time, or null for none');
-  for (const key of Object.keys(ask)) if (!ASK_FIELDS.has(key)) throw bad(`ask.${key} is not a field ask takes (what, why, kind, time)`);
+  if (typeof ask !== 'object' || Array.isArray(ask)) throw bad('ask must be an object with what, kind and optionally why, time and where, or null for none');
+  for (const key of Object.keys(ask)) if (!ASK_FIELDS.has(key)) throw bad(`ask.${key} is not a field ask takes (what, why, kind, time, where)`);
   if (typeof ask.what !== 'string' || ask.what.trim() === '' || chars(ask.what) > 500) throw bad('ask.what must be text of 1 to 500 characters');
   if (UNSAFE_CHARS.test(ask.what)) throw bad(`ask.what ${UNSAFE_SAYS}`);
   if (!none(ask.why) && (typeof ask.why !== 'string' || chars(ask.why) > 300)) throw bad('ask.why must be text of at most 300 characters');
   if (typeof ask.why === 'string' && UNSAFE_CHARS.test(ask.why)) throw bad(`ask.why ${UNSAFE_SAYS}`);
   if (!ASK_KINDS.has(ask.kind)) throw bad('ask.kind must be "decide" or "do"');
   if (!none(ask.time) && !(typeof ask.time === 'string' && HHMM.test(ask.time))) throw bad('ask.time must be a 24-hour HH:MM time, or empty for none');
+  if (!none(ask.where) && !ASK_PLACES.includes(ask.where)) throw bad('ask.where must be "here", "mini", "pi" or "web", or empty for none');
 }
 
 // Who may mark a bundle, and who may change a marked item (Run B, board 2f194102;

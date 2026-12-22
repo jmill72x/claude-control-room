@@ -159,8 +159,11 @@ export function proactiveStart({ settings, events = false, devices = false, kill
 
 // ---- the detectors ----
 
-// An item's fingerprint for "unchanged": every field a writer edits.
-const itemPrint = t => hash([t.text ?? null, t.title ?? null, t.lane ?? null, t.tag ?? null, t.priority ?? null, t.owner ?? null, t.due ?? null, t.ask ?? null]);
+// An item's fingerprint for "unchanged": every field a writer edits, but not the ask's
+// `where`: saying where an ask is done is no progress on it, and labelling the board's
+// asks in one go would start every P0's and P1's clock again (board 44267fad).
+const withoutPlace = ask => { if (!isObject(ask)) return ask ?? null; const { where: _where, ...rest } = ask; return rest; };
+const itemPrint = t => hash([t.text ?? null, t.title ?? null, t.lane ?? null, t.tag ?? null, t.priority ?? null, t.owner ?? null, t.due ?? null, withoutPlace(t.ask)]);
 const askPrint = ask => hash([ask.what, ask.kind ?? null]);
 
 // The board's hits, and what the check keeps of it for next time. `seen` is a Map of
