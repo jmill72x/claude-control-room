@@ -59,12 +59,12 @@ import { createSocketRouter } from './lib/chat-socket.mjs';
 import { createChatRoutes, createAdminRouter, readChatConfig } from './lib/chat-routes.mjs';
 import { prepareSocketPath } from './lib/chat-listen.mjs';
 import { createEvents, readEventsConfig, isQuiet } from './lib/events.mjs';
-import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, pageWaits, createApprovalReminders, fileView, toolLabel, hasCardFor, readReminderConfig, ownerSeen, NIGHT_WORDS } from './lib/approval-wait.mjs';
+import { threadTimes, threadPast, describeWait, approvalWaits, cardWaits, mergeCardWaits, pageWaits, createApprovalReminders, pushedFor, fileView, toolLabel, hasCardFor, readReminderConfig, ownerSeen, NIGHT_WORDS } from './lib/approval-wait.mjs';
 import { waitsCovered } from './lib/alert-covered.mjs';
-import { modeNow, readModeNote, modeUnchanged } from './lib/approvals-mode-note.mjs';
+import { tellApprovalsMode } from './lib/approvals-mode-note.mjs';
 import { createEventSocketRouter } from './lib/event-socket.mjs';
 import { createChannelVerifier, readChannelServer } from './lib/chat-verify.mjs';
-import { createPushService, loadVapid } from './lib/chat-push.mjs';
+import { createPushService, loadVapid, readCountedDevices } from './lib/chat-push.mjs';
 import { createRepush, readRepushConfig, acknowledgedBy, REPUSH_EVERY_MS, REPUSH_MAX, REPUSH_KILL_FILE, FILE_MAX_BYTES as REPUSH_FILE_MAX_BYTES } from './lib/repush.mjs';
 import { parityStartLine, createApprovals, readApprovalsConfig } from './lib/approvals.mjs';
 import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
@@ -99,6 +99,7 @@ import { createAgentStop } from './lib/agent-stop.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
 import { buildProjects } from './lib/projects.mjs';
 import { installLogStamps } from './lib/log-stamp.mjs';
+import { createProjectAlerts } from './lib/project-alerts.mjs';
 import { createLocalAlerts, KILL_FILE as LOCAL_ALERTS_KILL_FILE } from './lib/local-alerts.mjs';
 import { readBoardArchiveConfig, createArchiveSweeper } from './lib/board-archive.mjs';
 
@@ -656,9 +657,10 @@ const pageSwitch = what => async (name, code) => sendAlert({ topic: await getTop
 autonomyPage = pageSwitch('no event is delivered to Jarvis, and the proactive check, the idle wake-up, the self-healing loops and the bundle check are stopped');
 // Made at its first read: the state folder's path is set further down.
 let localAlertsOff = null;
+const localAlertsKilled = () => (localAlertsOff ??= killSwitch(join(stateDir, LOCAL_ALERTS_KILL_FILE), { name: LOCAL_ALERTS_KILL_FILE, onError: pageSwitch('no local or project alert is pushed to the devices') }))();
 const localAlerts = createLocalAlerts({
   push: () => localAlertPush,
-  killed: () => (localAlertsOff ??= killSwitch(join(stateDir, LOCAL_ALERTS_KILL_FILE), { name: LOCAL_ALERTS_KILL_FILE, onError: pageSwitch('no local alert is pushed to the devices') }))(),
+  killed: localAlertsKilled,
   isAcked: async alert => matchingAck(alert, await ackStore.read(Date.now()), Date.now()) !== null,
   onPushed: told => repush?.note({ kind: 'alert', ...told })
 });
@@ -671,6 +673,12 @@ const onLocalAlert = value => localAlerts.post(value);
 // A caller's clear (board a29e2dbc): one exact alert goes, so its next post pushes
 // again. On the ingest socket's handler only, like the post.
 const onLocalAlertClear = value => localAlerts.clear(value);
+// A push for another project's job (lib/project-alerts.mjs; board 9d5a7f83), on the ingest
+// socket's handler only, for the roster's agents but the lead. Limits of its own; the local
+// alerts' kill file stops it too. Guarded by a source test (test/project-alerts.test.mjs).
+let projectAlertPush = null;
+const projectAlerts = createProjectAlerts({ push: () => projectAlertPush, killed: localAlertsKilled });
+const onProjectAlert = value => projectAlerts.post(value);
 // The ingest is served on its own socket (below); the TCP port refuses every ingest
 // post (routes.mjs). Config's old `ingest` key chose the TCP route's transition, gone
 // since board 4f457fe5: one left in config is ignored, with one line.
@@ -855,7 +863,7 @@ await chmod(stateDir, 0o700);
 // with its own alert words (INGEST_LOST_ALERT), once per run.
 const ingestSocket = startIngestSocket({
   path: ingestSocketPath,
-  handler: createIngestHandler({ cache, needsYou, onBlock, onExact, onMoved, onRoutine, onLocalAlert, onLocalAlertClear }),
+  handler: createIngestHandler({ cache, needsYou, onBlock, onExact, onMoved, onRoutine, onLocalAlert, onLocalAlertClear, onProjectAlert, projectAgents: roster.agents }),
   onOff: async (_, words) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.ingestOff })
 });
 ingestSocket.done.then(s => {
@@ -1040,29 +1048,34 @@ if (chatSettings.on && socketsReady) {
   const { vapid, problems: pushProblems } = await loadVapid({ config });
   for (const problem of pushProblems) console.error(`push: ${problem}`);
   if (vapid) console.log('push: notifications on');
+  // The devices that count as the owner's phone and iPad (config's `push.countedDevices`).
+  const counted = readCountedDevices(config);
+  for (const problem of counted.problems) console.error(`config: ${problem}`);
+  if (vapid) {
+    const targets = chatDevices.pushTargets();
+    console.log(`push: ${targets.filter(t => counted.ids.includes(t.id)).length} of ${targets.length} devices with notifications on are counted (push.countedDevices)`);
+  }
   // An approval or chat push that reached a device starts (or moves) its re-send entry; an
   // approval reminder only moves one that exists (lib/repush.mjs). Null with the flag off.
-  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
+  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, countedDevices: counted.ids, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
   // With `only`: a later try goes to the devices the first one missed, not to all again.
   limitPush = (body, opts) => push.limitWarning(body, opts);
   localAlertPush = alert => push.localAlert(alert);
+  projectAlertPush = alert => push.projectAlert(alert);
   alertCopyPush = (ntfyTitle, opts) => push.alertCopy(ntfyTitle, opts);
   boardOffDevices = kind => (kind === 'changed' ? push.boardTokenChanged() : push.boardTokenOff());
   // Alerted at every start with approvals on, and at any start whose mode differs from
   // the last start's (kept in data/chat/approvals-mode.json), off included. After the push
   // service is made: with Discord switched off, the devices are how a change is told. One that
-  // says what the last start's said stays in the Feed then (lib/approvals-mode-note.mjs).
+  // says what the last start's said stays in the Feed then (lib/approvals-mode-note.mjs). Not
+  // awaited: a poster that hangs must not hold the sockets below shut (Ultron's 12-21 L2).
   // Guarded by a source test (test/alert-covered.test.mjs).
   const modePath = join(chatDir, 'approvals-mode.json');
-  const { mode: lastMode, told: modeTold } = readModeNote(await readFile(modePath, 'utf8').catch(() => null));
-  const modeSays = modeNow(approvals);
-  let modeSaid = modeTold;
-  if (approvals.configured !== 'off' || (lastMode !== null && lastMode !== approvals.configured)) {
-    const unchanged = modeUnchanged(modeTold, modeSays);
-    const notice = await chatEvents({ kind: 'approvals-mode', unchanged, mode: approvals.serverMode(), previous: lastMode, rules: approvals.rules, hidden: approvals.hidden });
-    if (notice?.sent === true && !unchanged) modeSaid = modeSays;
-  }
-  if (lastMode !== approvals.configured || modeSaid !== modeTold) await writeFile(modePath, JSON.stringify({ mode: approvals.configured, ...(modeSaid ? { told: modeSaid } : {}) }), { mode: 0o600 }).catch(err => console.error(`chat: could not note the approvals mode (${err?.code ?? err})`));
+  void tellApprovalsMode({
+    approvals, settings: approvalSettings, tell: chatEvents,
+    read: () => readFile(modePath, 'utf8'),
+    write: text => writeFile(modePath, text, { mode: 0o600 })
+  });
   // The re-sends themselves, only with `repush.enabled` and push on. The ledger is
   // data/repush.json (0600): read once here (never a link, a FIFO or a file past 64 KB:
   // lib/sent-store.mjs), so a restart goes on from the counts it had, and nothing restored
@@ -1125,6 +1138,8 @@ if (chatSettings.on && socketsReady) {
   for (const problem of reminderSettings.problems) console.error(`config: ${problem}`);
   console.log(`approval-wait: reminders in quiet hours: ${NIGHT_WORDS[reminderSettings.night]} (approvalReminders.night: ${reminderSettings.night})`);
   const approvalReminders = createApprovalReminders({ push: body => push.approvalReminder(body), quiet: at => isQuiet(at), hasCard, night: reminderSettings.night, seenAt: ownerSeen({ devices: () => chatDevices.list(), lastStream: id => chat?.lastStream(id) ?? null }) });
+  // Whether a push for a wait's own card reached a counted device, for the file's `pushed`.
+  const pushed = pushedFor({ cardLanded: id => push.cardLanded(id), reminded: id => approvalReminders.told(id) });
   const approvalWaitsFile = createSentStore(join(HERE, 'data', 'approval-waits.json'));
   const staleWaitTemps = await approvalWaitsFile.sweep();
   if (staleWaitTemps > 0) console.log(`approval-wait: removed ${staleWaitTemps} temp file${staleWaitTemps === 1 ? '' : 's'} an interrupted write left`);
@@ -1133,7 +1148,7 @@ if (chatSettings.on && socketsReady) {
     const now = Date.now();
     const waits = approvalWaitsNow(now);
     try { await approvalReminders.step(waits, now); } catch (err) { console.error(`approval-wait: the reminder step failed (${err?.code ?? err?.name ?? 'error'})`); }
-    try { await approvalWaitsFile.write(fileView(waits, now, { hasCard })); waitFileSaid = false; } catch (err) {
+    try { await approvalWaitsFile.write(fileView(waits, now, { hasCard, pushed })); waitFileSaid = false; } catch (err) {
       if (!waitFileSaid) console.error(`approval-wait: the answer watch's file could not be written (${err?.code ?? err?.name ?? 'error'})`);
       waitFileSaid = true;
     }

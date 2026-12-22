@@ -28,12 +28,14 @@ export function support() {
 export const permission = () => ('Notification' in window ? Notification.permission : 'default');
 
 // Register the worker (every load: the browser checks /sw.js for changes itself),
-// and switch to the Chat tab when a notification is tapped while the page is open.
+// and switch to the Chat tab (the Feed's, for a project's alert) when a notification is
+// tapped while the page is open.
 export function registerWorker() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', e => {
-    if (e.data?.type === 'open-chat' && window.location.hash !== '#chat') window.location.hash = '#chat';
+    const hash = { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type];
+    if (hash && window.location.hash !== hash) window.location.hash = hash;
   });
 }
 

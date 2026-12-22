@@ -41,12 +41,22 @@ test('each waiting draft comes with its own fields only: no nonce, urn, note, pa
   assert.deepEqual(got, {
     status: 'ok', reviewUrl: REVIEW, owner: 'writer', unreadable: 0, more: 0,
     drafts: [
-      { id: '2026-05-06', title: 'Title of 2026-05-06', text: 'The invented words of 2026-05-06.\n\nA second paragraph.', created: Date.parse('2026-05-04T15:00:00.000Z'), editedAt: null, dryRun: true, media: null, held: false },
-      { id: '2026-05-13', title: 'Title of 2026-05-13', text: 'The invented words of 2026-05-13.\n\nA second paragraph.', created: Date.parse('2026-05-04T15:00:00.000Z'), editedAt: Date.parse('2026-05-05T09:30:00.000Z'), dryRun: false, media: 'image', held: false }
+      { id: '2026-05-06', title: 'Title of 2026-05-06', text: 'The invented words of 2026-05-06.\n\nA second paragraph.', created: Date.parse('2026-05-04T15:00:00.000Z'), editedAt: null, dryRun: true, media: null, hidden: 0, held: false },
+      { id: '2026-05-13', title: 'Title of 2026-05-13', text: 'The invented words of 2026-05-13.\n\nA second paragraph.', created: Date.parse('2026-05-04T15:00:00.000Z'), editedAt: Date.parse('2026-05-05T09:30:00.000Z'), dryRun: false, media: 'image', hidden: 0, held: false }
     ]
   });
   const sent = JSON.stringify(got);
   for (const s of [NONCE, URN, 'urn:li', THEME, 'the words before', 'secret-name', 'alt words', 'not known here', top, 'pending', 'nonce', 'theme']) assert.equal(sent.includes(s), false, s);
+});
+
+test('hidden characters in a draft are counted, and its text goes out as it is', () => {
+  const c = (...points) => String.fromCodePoint(...points);
+  const of = text => { const d = draftOf(JSON.stringify(draft('a1', { text })), 'a1'); assert.equal(d.text, text); return d.hidden; };
+  assert.equal(of('Plain words,\r\n\n\ta second line.'), 0);
+  assert.equal(of(`a${c(0x200b)}b${c(0x202e)}c${c(0xe0041)}`), 3, 'zero-width, a direction override, a tag character');
+  // Joiners and selectors inside an emoji are part of it; on their own they are hidden.
+  assert.equal(of(`${c(0x2764, 0xfe0f)} ${c(0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467)} ${c(0x270a, 0xfe0f)} ${c(0x31, 0xfe0f, 0x20e3)}`), 0);
+  assert.equal(of(`a${c(0x200d)}b${c(0xfe0f)}`), 2);
 });
 
 test('media is a kind and never a name; anything odd there reads as a file', () => {

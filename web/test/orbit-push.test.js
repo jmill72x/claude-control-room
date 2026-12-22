@@ -107,6 +107,30 @@ test('sw.js: a local script\'s alert has its own tag, never the approval\'s or t
   assert.equal(w.shown[0].title, 'Local alert: Jarvis failed to start');
 });
 
+test('sw.js: each project alert has its own tag, sounds again when it comes round, and a tap opens the Feed; any other tag or address in a payload is ignored', async () => {
+  const w = loadWorker();
+  const data = n => ({ json: () => ({ web_push: 8030, notification: n }) });
+  const [one, two] = ['jos-project-0123456789abcdef', 'jos-project-fedcba9876543210'];
+  const body = 'Details are in the Feed tab in JarvisOS.';
+  for (const tag of [one, two]) await w.fire('push', { data: data({ title: 'Builder: A title', body, navigate: 'https://evil.example/', tag }) });
+  assert.deepEqual(w.shown.map(n => [n.tag, n.renotify, n.data.url]), [[one, true, 'https://mini.example.ts.net/#feed'], [two, true, 'https://mini.example.ts.net/#feed']]);
+  for (const tag of ['jos-project-', 'jos-project-0123456789ABCDEF', `${one}0`, `${one}\n`, `x${one}`, 'jos-approval', '', 7, null, [one]]) {
+    await w.fire('push', { data: data({ title: 'Builder: A title', body, navigate: '/#feed', tag }) });
+    assert.deepEqual([w.shown.at(-1).tag, w.shown.at(-1).data.url], ['jos-chat', 'https://mini.example.ts.net/#chat'], String(tag));
+  }
+  const tap = tag => w.fire('notificationclick', { notification: { tag, close: () => {} } });
+  await tap(one);
+  await tap('jos-chat');
+  assert.deepEqual(w.opened, ['https://mini.example.ts.net/#feed', 'https://mini.example.ts.net/#chat']);
+  const msgs = [];
+  w.clients.push({ url: 'https://mini.example.ts.net/#board', postMessage: m => msgs.push(m.type), focus: async () => {} });
+  await tap(two);
+  await tap('jos-approval');
+  assert.deepEqual(msgs, ['open-feed', 'open-chat']);
+  // The page takes the same two words, and goes nowhere else.
+  assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), /\{ 'open-chat': '#chat', 'open-feed': '#feed' \}\[e\.data\?\.type\]/);
+});
+
 test('sw.js: a tap opens /#chat, or brings an open page forward and tells it to switch tabs', async () => {
   const w = loadWorker();
   let closed = 0;

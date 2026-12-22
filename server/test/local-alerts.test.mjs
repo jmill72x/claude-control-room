@@ -1651,7 +1651,8 @@ test('README and NEXT §20: the ntfy reasoning is general, never a claim about t
 test('server.mjs: the ingest socket\'s handler gets onLocalAlert, the TCP handler the store\'s view, and the chat sets the push', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(src, /handler: createIngestHandler\(\{[^}]*\bonLocalAlert\b[^}]*\}\)/);
-  assert.match(src, /const localAlerts = createLocalAlerts\(\{\s*push: \(\) => localAlertPush,\s*killed: \(\) => \(localAlertsOff \?\?= killSwitch\(join\(stateDir, LOCAL_ALERTS_KILL_FILE\), \{ name: LOCAL_ALERTS_KILL_FILE, onError: pageSwitch\('no local alert is pushed to the devices'\) \}\)\)\(\),\s*isAcked: async alert => matchingAck\(alert, await ackStore\.read\(Date\.now\(\)\), Date\.now\(\)\) !== null,\s*onPushed: told => repush\?\.note\(\{ kind: 'alert', \.\.\.told \}\)\s*\}\);/);
+  assert.match(src, /const localAlertsKilled = \(\) => \(localAlertsOff \?\?= killSwitch\(join\(stateDir, LOCAL_ALERTS_KILL_FILE\), \{ name: LOCAL_ALERTS_KILL_FILE, onError: pageSwitch\('no local or project alert is pushed to the devices'\) \}\)\)\(\);/);
+  assert.match(src, /const localAlerts = createLocalAlerts\(\{\s*push: \(\) => localAlertPush,\s*killed: localAlertsKilled,\s*isAcked: async alert => matchingAck\(alert, await ackStore\.read\(Date\.now\(\)\), Date\.now\(\)\) !== null,\s*onPushed: told => repush\?\.note\(\{ kind: 'alert', \.\.\.told \}\)\s*\}\);/);
   assert.match(src, /import \{ createLocalAlerts, KILL_FILE as LOCAL_ALERTS_KILL_FILE \} from '\.\/lib\/local-alerts\.mjs';/);
   assert.match(src, /const stateDir = join\(homedir\(\), '\.local', 'state', 'jarvis-os'\);/);
   assert.match(src, /const onLocalAlert = value => localAlerts\.post\(value\);/);

@@ -3898,3 +3898,48 @@ a real push to a phone, and the whole thing with the switch really on.
 **Go-live:** with §140, one restart. No web build of its own. The first start after it pushes the
 approvals notice only if the switch is already on. **Next:** retire Discord's step 2, the channel
 release.
+
+## 142. The Control Room's side of moving every alert into JarvisOS: a push route for other projects' alerts, `pushed` on the approval waits, approval and limit pushes kept 6 hours, and Ultron's four lows on §141 (boards 9d5a7f83, d7138927, 6e5e7858, 30c7d80c; built 2026-12-21 on `pepper/alert-route-1221`, off main 7c22d6f; not staged; a restart and a web build take it live, and `push.countedDevices` in config turns the counting on)
+
+The contract is the jarvis repo's `docs/job-alerts.md`, "The Control Room's side". How it works:
+README, "Project alerts", and `pushed` under the answer watch.
+
+**What changed.**
+- **M1.** An approval, its reminder and re-send, and a limit warning are now kept 6 hours for a
+  device that is away, as the alert they can stand in for is. They were kept 1. This has to be
+  live before Discord is switched off.
+- **`POST /api/ingest/project-alert`,** on the ingest socket only, with its own limits.
+- **`pushed`** in `approval-waits.json`: a counted device took a push that was queued while that
+  card was open. The file stays version 1.
+- **L1.** Approvals switched off, with a notice that reached nobody, are told again at each start.
+  **L2.** The start no longer waits for that notice. **L3.** Under the guarded rules a changed
+  allowlist is a change, and the notice says so. **L4.** A draft's card says how many hidden
+  characters its text has.
+
+**Where it departs from the contract, and why.**
+- **Limits and duplicates count a push that any device took,** not only a counted one. Otherwise,
+  with no list in config, nothing would ever be a duplicate or use a slot, and one alert retried
+  in a loop would ring the phone every time. `reached` still counts only the listed devices, so
+  the caller's ntfy goes just the same.
+- **The tag is `jos-project-` and a hash of the source and the ref,** not the ref itself, which is
+  a hash of the words alone: two agents with the same words would have replaced each other. It has
+  the shape the contract gives.
+
+**The device ids** (once, and again after either device is paired again). The owner runs
+`bin/chat-pair --devices` in a terminal and puts the phone's and the iPad's ids in
+`server/config.json`: `"push": { "subject": "…", "countedDevices": ["<id>", "<id>"] }`. After the
+restart the log says `push: 2 of 2 devices with notifications on are counted`. Until then every
+count is 0 and ntfy always goes, which is the safe side.
+
+**Expect once:** the first start with this code sends the approvals notice as a change, since the
+last one told has no `lists` field.
+
+**Checked.** Server 3152 tests, 81 failing, all of them among the 82 that
+fail on main 7c22d6f (3125 tests; the sandbox-only failures, and one known flake that passed). Web 550/550 in local time and in `TZ=Asia/Tokyo` (7c22d6f: 548). A scratch
+web build, and the headless check of the draft cards. Mutants all caught: 73 in the server, 7 in
+the page. **Not checked:** a real push to a phone or iPad (the tag, the tap to the Feed, six hours
+away), the live socket, the real `bin/job-alert` and `prompt-wait` against it, and `server.mjs`
+itself, whose wiring is held by tests that read its source.
+
+**Go-live:** C&P, a web build, the two ids in config, one restart. Then the jarvis half, then
+Discord's switch. **Next:** retire ntfy after its two weeks alongside.

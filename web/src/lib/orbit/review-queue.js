@@ -31,6 +31,7 @@ const cleanDraft = d => (!isObject(d) || typeof d.id !== 'string' || !ID.test(d.
   editedAt: Number.isFinite(d.editedAt) ? d.editedAt : null,
   dryRun: d.dryRun === true,
   media: typeof d.media === 'string' ? d.media : null,
+  hidden: count(d.hidden),
   // Anything but a plain no is held: the careful words cost nothing.
   held: d.held !== false
 });
@@ -92,6 +93,8 @@ function dayOf(ms) {
 export function postFacts(d) {
   return [
     plural(d.text.length, 'character'),
+    // Counted by the server; the text is shown as it is.
+    d.hidden > 0 ? `has ${plural(d.hidden, 'hidden character')}` : null,
     d.editedAt !== null ? `last edited ${dayOf(d.editedAt)}` : d.created !== null ? `written ${dayOf(d.created)}` : null,
     d.media === null ? null : d.media === 'image' ? 'has an image' : d.media === 'video' ? 'has a video' : 'has a file',
     d.dryRun ? 'a dry run: approving it posts nothing' : null

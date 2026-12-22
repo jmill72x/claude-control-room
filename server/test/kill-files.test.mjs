@@ -417,7 +417,7 @@ test('server.mjs reads every kill file through killSwitch, and existsSync only f
   // from one that is there (Ultron's 12-08 L2).
   assert.ok(/createRestartLoop\(\{\s*settings: healSettings,\s*ledger: healLedger,\s*status: \(\) => heal\.status\(\),\s*killed: healOff\.read,/.test(src), 'loop 3 is given healOff.read');
   assert.equal([...src.matchAll(/killed: healOff\b/g)].length, 2, 'the runner and loop 3, nothing else');
-  assert.match(src, /killed: \(\) => \(localAlertsOff \?\?= killSwitch\(join\(stateDir, LOCAL_ALERTS_KILL_FILE\), \{ name: LOCAL_ALERTS_KILL_FILE, onError: pageSwitch\(/);
+  assert.match(src, /const localAlertsKilled = \(\) => \(localAlertsOff \?\?= killSwitch\(join\(stateDir, LOCAL_ALERTS_KILL_FILE\), \{ name: LOCAL_ALERTS_KILL_FILE, onError: pageSwitch\(/);
   assert.match(src, /const eventsOff = withShared\(killSwitch\(eventsOffPath, \{ name: 'events-off', onError: pageSwitch\(/);
   assert.match(src, /killPath: join\(stateDir, 'approvals-off'\), exists: killSwitch\(join\(stateDir, 'approvals-off'\), \{ name: 'approvals-off' \}\),/);
   // The page goes through sendAlert at high priority with its own ntfy title.

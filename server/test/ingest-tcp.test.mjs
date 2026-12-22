@@ -79,7 +79,8 @@ const POSTS = [
   ['/api/ingest/needs-you', { hook_event_name: 'Notification', session_id: 'a1b2c3d4-0000-4000-8000-000000000009', notification_type: 'permission_prompt' }, 'wait'],
   ['/api/ingest/routine-chat', { kind: 'brief', text: 'All jobs ran clean.' }, null],
   ['/api/ingest/local-alert', { title: 'A job could not start', body: 'See its log.', severity: 'warning' }, null],
-  ['/api/ingest/local-alert/clear', { title: 'A job could not start', kind: 'other' }, null]
+  ['/api/ingest/local-alert/clear', { title: 'A job could not start', kind: 'other' }, null],
+  ['/api/ingest/project-alert', { source: 'builder', title: 'A job could not start', severity: 'warning', ref: '0123456789abcdef', feed: true }, null]
 ];
 const VIA_SERVE = { host: SERVE_HOST, 'x-forwarded-for': '100.64.0.9', 'x-forwarded-host': SERVE_HOST, 'x-forwarded-proto': 'https', 'tailscale-user-login': 'owner@example.com' };
 // What a route stored, if anything: a cache key or a wait. The other routes have no

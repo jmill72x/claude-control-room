@@ -326,7 +326,7 @@ export function cardWaits(cards, { threadsOf, leadName, pastOf = () => false, ty
       try { name = safeName(rosterName(type)); } catch { name = null; }
       return name ?? 'a subagent';
     }))];
-    const base = { key: `card:${p.requestId}`, requestId: p.requestId, who: leadName, tool: toolLabel(p.tool), since: p.relayedAt, runs };
+    const base = { key: `${CARD_KEY}${p.requestId}`, requestId: p.requestId, who: leadName, tool: toolLabel(p.tool), since: p.relayedAt, runs };
     if (subs.length < known.length) out.push({ ...base, run: null, own: true });
     else out.push({ ...base, run: runs.length === 1 ? runs[0] : 'a subagent', own: false });
   }
@@ -364,6 +364,13 @@ export function cardWaits(cards, { threadsOf, leadName, pastOf = () => false, ty
 // the card it shows (board 4a8037e0; Ultron's M1, 12-21: matched by the nearest time, one
 // agent's name could go on another's card).
 export const waitId = w => `${w.key}:${w.since}`;
+// A chat card's own id, from its request (`{ requestId, relayedAt }`): the waitId of the wait
+// cardWaits makes of it, so a hooks wait kept for the pair names it too (`twin`). The time is
+// in it, because a request id can come round again.
+const CARD_KEY = 'card:';
+export const cardId = p => waitId({ key: `${CARD_KEY}${p.requestId}`, since: p.relayedAt });
+// Every id a wait goes by: its own, and its pair's.
+const idsOf = w => (typeof w.twin === 'string' ? [waitId(w), w.twin] : [waitId(w)]);
 export function mergeCardWaits(hookWaits, cardList) {
   const hooks = (Array.isArray(hookWaits) ? hookWaits : []).filter(w => isObject(w) && Number.isFinite(w.since));
   const cards = (Array.isArray(cardList) ? cardList : []).filter(w => isObject(w) && Number.isFinite(w.since));
@@ -595,7 +602,7 @@ export function nightThrough(night, seenAt, now) {
 }
 
 // The reminders: `push(body)` sends one to every paired device (lib/chat-push.mjs,
-// approvalReminder) and answers { tried, reached }. `step(waits, now)` runs each minute
+// approvalReminder) and answers { tried, reached, counted }. `step(waits, now)` runs each minute
 // with approvalWaits' list. `quiet(now)` is the events module's isQuiet (server.mjs passes
 // it; not imported here, so lib/chat-push.mjs can read the shape without the events
 // module). In memory only: the waits themselves are (a restart forgets
@@ -611,18 +618,23 @@ export function nightThrough(night, seenAt, now) {
 // 07:00 (the default, as before), 'always' sends it, 'awake' sends it while `seenAt(now)`
 // (ownerSeen) is under AWAKE_MS old and holds it otherwise. A reminder sent in quiet hours
 // says why in its log line.
+// `told(id)` says whether a reminder that covered the wait with this id (it was one of the due
+// ones, named or in "and N more") was taken by a counted device (`counted`), until the wait
+// ends. Never read from its count: a restart fills that in with reminders this process knows
+// nothing of (firstSchedule), and a pair's two waits share it whichever card they are.
 export function createApprovalReminders({ push, log = console.log, quiet = () => false, hasCard = () => false, night = 'hold', seenAt = () => null } = {}) {
   const cards = new Map(); // waitId -> { count, nextAt } (a pair's two ids share one)
+  const reminded = new Set(); // the ids of the waits a reminder that reached a counted device covered
   let lastPushAt = null;
   let quietSaid = false;
   let sending = false;
   const idOf = waitId;
-  const idsOf = w => (typeof w.twin === 'string' ? [idOf(w), w.twin] : [idOf(w)]);
 
   async function step(waits, now) {
     const list = (Array.isArray(waits) ? waits : []).filter(w => isObject(w) && typeof w.key === 'string' && Number.isFinite(w.since));
     const live = new Set(list.flatMap(idsOf));
     for (const id of cards.keys()) if (!live.has(id)) cards.delete(id);
+    for (const id of reminded) if (!live.has(id)) reminded.delete(id);
     for (const w of list) {
       const ids = idsOf(w);
       const had = ids.map(id => cards.get(id)).filter(Boolean).sort((a, b) => b.count - a.count || b.nextAt - a.nextAt);
@@ -667,6 +679,7 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
       log(`approval-wait: a reminder for ${waitWords(due[0], now)} reached none of ${tried} device${tried === 1 ? '' : 's'}; tried again in ${REMIND_RETRY_MS / MIN} min`);
       return { status: 'missed' };
     }
+    if (Number.isInteger(r.counted) && r.counted > 0) for (const id of due.flatMap(idsOf)) reminded.add(id);
     for (const c of new Set(due.map(w => cards.get(idOf(w))))) {
       c.count++;
       c.nextAt = now + REMIND_EVERY_MS;
@@ -676,8 +689,18 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
     return { status: 'sent', reached, tried };
   }
 
-  return { step, size: () => new Set(cards.values()).size };
+  return { step, told: id => reminded.has(id), size: () => new Set(cards.values()).size };
 }
+
+// Whether a counted device was told of this very wait's card: an approval push queued while
+// it was open landed (`cardLanded(id)`, lib/chat-push.mjs), or a reminder that covered it did
+// (`reminded(id)`, createApprovalReminders' told). The card is the wait itself (cardWaits) or
+// the one mergeCardWaits paired it with (`twin`), never just any card of the same tool that is
+// open. A wait with no card in the chat is a no.
+export const pushedFor = ({ cardLanded, reminded }) => w => {
+  const id = idsOf(w).find(i => i.startsWith(CARD_KEY));
+  return id !== undefined && (cardLanded(id) === true || reminded(id) === true);
+};
 
 // ---- the answer watch's file ----
 
@@ -690,14 +713,19 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
 // given, is false: the words then send nobody to a card that isn't there. The version
 // stays 1: the reader takes the fields it knows, and one from before this reads the file
 // as it did.
-export function fileView(waits, now, { hasCard = null } = {}) {
-  const card = w => {
-    if (typeof hasCard !== 'function') return false;
-    try { return hasCard(w) === true; } catch { return false; }
+// `pushed` (board d7138927): whether a counted device was told of that very wait's
+// card, by an approval push or a reminder (`pushed(w)`, pushedFor above). The jarvis
+// repo's prompt-wait leaves its own ping out only for a wait with `card` and `pushed` both
+// true. `card` alone can't say it: a card is open whether or not its push landed. The same
+// rule: never left out, and false for anything not known, so a doubt sends the ping.
+export function fileView(waits, now, { hasCard = null, pushed = null } = {}) {
+  const yes = (test, w) => {
+    if (typeof test !== 'function') return false;
+    try { return test(w) === true; } catch { return false; }
   };
   return {
     version: FILE_VERSION,
     at: now,
-    waits: (Array.isArray(waits) ? waits : []).map(w => ({ who: w.who, run: w.run, tool: w.tool, since: w.since, own: w.own, card: card(w) }))
+    waits: (Array.isArray(waits) ? waits : []).map(w => ({ who: w.who, run: w.run, tool: w.tool, since: w.since, own: w.own, card: yes(hasCard, w), pushed: yes(pushed, w) }))
   };
 }

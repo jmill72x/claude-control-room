@@ -4,7 +4,7 @@
   "allowedHosts": ["example-host.example-tailnet.ts.net"],
   "hostCheck": "log",
   "chat": { "login": "owner@example.com", "channelServer": "/absolute/path/to/jarvis-local/plugins/jarvis-channel/server.mjs", "shortcuts": false },
-  "push": { "subject": "mailto:owner@example.com" },
+  "push": { "subject": "mailto:owner@example.com", "countedDevices": [] },
   "events": { "sources": {}, "excludeKeys": [], "triagePerDay": 10 },
   "proactive": { "enabled": false },
   "recover": { "enabled": false },

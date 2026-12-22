@@ -1016,7 +1016,7 @@ proxy (it carried <header name>; …)`, so a tailnet caller is told apart from o
 machine.
 
 The list of headers a proxy adds (`server/lib/proxy-headers.mjs`) outlived that guard: the
-local-alert routes refuse a request carrying any of them, even on the socket, and a board
+local-alert and project-alert routes refuse a request carrying any of them, even on the socket, and a board
 write the write token refused is logged as carrying them or not (a hint, not a check). A header counts even empty: `Forwarded`, `Via`,
 `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`,
 `Tailscale-User-Login`, `-Name` and `-Profile-Pic`, `Tailscale-Funnel-Request` and
@@ -1362,6 +1362,50 @@ job):
   failed, pending, acked, killed or capped), any 4xx or 5xx, a 429, or no answer at all
   (the server or the socket down) is "not delivered" for the next fallback, and never a
   reason to fail the run.
+
+### Project alerts (board 9d5a7f83; built 2026-12-21)
+
+The push for a job in another project on this machine, once its alert is in the Feed
+(`server/lib/project-alerts.mjs`; tested by `server/test/project-alerts.test.mjs`). The only
+caller is the Jarvis repo's `bin/job-alert`, whose `docs/job-alerts.md` is the contract. It
+sends its own ntfy unless `devices.reached` is 1 or more, so every doubt here answers 0.
+
+- **The call:** `POST /api/ingest/project-alert` on the ingest socket, with a local alert's
+  guards (JSON only, no proxy header), at most 1 KB, and exactly these five fields:
+
+  | Field | Must be |
+  |---|---|
+  | `source` | A `key` in config's `roster.agents`, as loaded at start. The first, the lead, is refused: his alerts are local alerts |
+  | `title` | 1 to 80 letters, spaces and `',()`, starting with a letter |
+  | `severity` | `info`, `warning` or `critical` |
+  | `ref` | 16 lower-case hex digits, a hash of the alert's exact words |
+  | `feed` | `true` when the Feed has the whole text |
+
+  Anything else is a 400 that names the field and never what was in it.
+- **The answer** is 200 for every well-formed request, within 15 s: `{ "ok": true, "push",
+  "devices": { "tried", "reached" } }`. `push` is `on` (it went; `reached` may be 0),
+  `pending` (still going), `capped`, `killed`, `off` or `failed`; all but `on` count 0.
+- **Counted devices.** The push goes to every paired device, but `tried` and `reached` count
+  only those listed in config's `push.countedDevices` (the owner's phone and iPad). Nothing
+  on file says what kind of device a row is, so **with no list the count is always 0** and
+  the caller's ntfy always goes too. A device paired again has a new id: change the list.
+  `bin/chat-pair --devices` shows the ids, which open nothing. The start line says how many
+  match: `push: 2 of 2 devices with notifications on are counted (push.countedDevices)`.
+- **Duplicates,** by source and ref, for 10 minutes from the push: `"duplicate": true` with
+  that push's own answer and no second push; `pending` while it is still going. A push no
+  device took is no duplicate and is tried again.
+- **Limits** of its own, in memory, in rolling windows: 6 an hour and 15 a day for a source, 10
+  and 30 for all of them. The last 2, 4, 3 and 6 of those are kept for `critical`, which may
+  use every slot. Only a push still going, or one a device took, uses a slot. The checks run
+  in this order: the kill file, a duplicate, the limits.
+- **The push:** `<agent's name>: <title>`, then `Details are in the Feed tab in JarvisOS.` or
+  `Its details are not all in the Feed. Ask Jarvis for the rest.` Urgent unless `info`, at any
+  hour, kept 6 hours for a phone that is away. No Topic and a tag of its own, so no alert takes
+  another's place; a tap opens the Feed.
+- **The kill file** is the local alerts': `local-alerts-off` stops both, checked on every post.
+- **Not kept or shown:** no strip, Needs you, ack, re-send or event, and nothing on disk. The
+  log has the source, the severity, the word and the counts, never the title or the ref; what
+  sent nothing is logged at most once a minute for each source, severity and word.
 
 ### A session waiting on you
 
@@ -2299,8 +2343,12 @@ drops a verdict for a request that is no longer open.
   from the private one; config holds no key. `webpush.mjs` has no dependencies: RFC 8291
   aes128gcm in one record (it reproduces the RFC's Appendix A byte for byte) and an RFC
   8292 VAPID JWT (ES256, `aud` the endpoint's origin, `exp` 12 hours, `sub` from config),
-  sent with `TTL: 3600`, `Urgency` high for approvals and normal otherwise, and `Topic`
-  `jos-approval` or `jos-chat`. **Egress:** an endpoint must be `https` on the default port
+  sent with `Urgency` high for approvals and normal otherwise, and `Topic` `jos-approval` or
+  `jos-chat`. **How long the push service keeps one for a device that is away** (`ttlFor` in
+  `chat-push.mjs`): a chat message or "Jarvis is offline" 1 hour; every alert 6 hours, and so,
+  since 2026-12-21, an approval, its reminder and re-send, and a limit warning, since with
+  Discord switched off an alert is left out when one of those reached the devices ("One ping,
+  not two"), and it must not lapse before the alert would have. **Egress:** an endpoint must be `https` on the default port
   to a host ending in `.push.apple.com`, checked when it is stored and again before each
   send, no redirects followed; anything else is refused at subscribe time, which also keeps
   this server from being made to call an address of someone's choosing (the one exception,
@@ -2335,7 +2383,7 @@ drops a verdict for a request that is no longer open.
   text or tool name can travel this way. It is titled "JarvisOS", a tap opens the
   Overview (`/#overview`), and it sets no badge, which counts unseen chat messages. The
   service worker, which shows a push on iOS before 18.4, files it with the chat's
-  notifications and opens the Chat tab on a tap; `sw.js` was left as it is. `notice`s,
+  notifications and opens the Chat tab on a tap. `notice`s,
   verdicts, edits and the owner's
   own messages never push. At most 4 sends are in flight at once; the rest wait in a queue
   of at most 16, past which a push is dropped with a log line (a dropped "New message"
@@ -2347,7 +2395,8 @@ drops a verdict for a request that is no longer open.
   handler that always calls `showNotification` inside `waitUntil` (for iOS before 18.4,
   which ignores the declarative form; an unreadable payload still shows "Jarvis") and sets
   the badge, and a `notificationclick` that brings an open page forward and switches it to
-  `#chat`, or opens `/#chat`; it has no `fetch` handler and caches nothing, so no stale
+  `#chat`, or opens `/#chat` (`#feed` for a project's alert, known by the exact shape of its tag;
+  no other address in a payload is followed); it has no `fetch` handler and caches nothing, so no stale
   page can ever be served (the old board-tab bug). The page registers it on every load
   (`/sw.js`, scope `/`; `default-src 'self'` covers a same-origin worker, so the policy is
   unchanged). The settings sheet's Notifications part fetches the key first, then a tap on
@@ -2577,14 +2626,21 @@ his subagents'.
   sentence replaced "Idle: no agent run is live.")
 - **The answer watch** (the lead's repo, `jarvis/answer_watch.py`) reads
   `server/data/approval-waits.json` (0600, written each minute: `{ version: 1, at, waits:
-  [{ who, run, tool, since, own, card }] }`, labels, roster names and times only; `card`,
+  [{ who, run, tool, since, own, card, pushed }] }`, labels, roster names and times only; `card`,
   since 2026-12-05, is whether the Chat tab can take the answer for that wait now, the
   reminder push's own test, so the watch can name the chat only while that is true: board
-  e4ff133c, its reading side is the lead's repo's and not yet written) and, while it
+  e4ff133c, its reading side is the lead's repo's and not yet written; `pushed` is below) and, while it
   was written in the last 3 minutes and names a card on the lead's own thread, gives that
   as the cause of a silence ("waiting on an approval card (Bash), open since 13:31 EST (30
   minutes)") with where to answer it, in place of "a Jarvis OS approval card may be
   waiting". That half is the lead's repo's, staged on its own branch.
+- **`pushed`** (board d7138927, 2026-12-21) is whether a counted device (`push.countedDevices`,
+  under Project alerts) took an approval push that was queued while that very card was open, or
+  a reminder that was due for it. It stays true until the card ends. False for anything else: a
+  push queued before the card was relayed, still going, held or that reached nobody; push off;
+  no list in config; a server restarted since; and a wait with no card in the chat. The lead's repo's `prompt-wait` leaves out its first "waiting on you" ping only for a
+  wait with `card` and `pushed` both true (`pushedFor`, `cardId` in `lib/approval-wait.mjs`;
+  `cardLanded` in `lib/chat-push.mjs`; `server/test/pushed-cards.test.mjs`).
 - **Home screen.** Needs you's card names it and its tool ("Jarvis is waiting on an approval
   card (Bash)"; "Vision is waiting on an approval card (Edit, in Jarvis's session)") and
   says where to answer. The Agents card's Now tab reads the merged waits ("The Now tab
@@ -2677,6 +2733,7 @@ send Deny or Allow once. Everything here is off until three switches agree:
   with approvals on is alerted, and so is any start whose mode differs from the last one
   (kept in `data/chat/approvals-mode.json`). With Discord switched off, one that repeats the
   last start's word for word stays in the Feed ("One ping, not two", under The Discord switch).
+  The start never waits for this notice, so a poster that hangs can't hold the sockets shut.
 - **The kill file** `~/.local/state/jarvis-os/approvals-off`, checked on every request: while
   it exists the server is off, without a restart. Its creation and removal are alerted.
 - **The channel's own mode,** set by `jarvis-start` on claude's exec (Jarvis's repo):
@@ -3697,7 +3754,9 @@ draft; this server only reads its folder.
 
 - **The card.** Chip "Post", the draft's title, and its date when its id is one ("Dated Wed
   12-23", "Dated today", "18 days past its date"), the oldest date first. Open, it has the
-  whole text, its length as the review page counts it, when it was written or last edited,
+  whole text, its length as the review page counts it, how many hidden characters it has, if
+  any ("has 2 hidden characters"; the text is shown as it is, and an emoji's own joiners don't
+  count), when it was written or last edited,
   "has an image", "a dry run: approving it posts nothing", and one button, **Open the review
   page**, in a new tab. A **Posts** tile shows while one waits, and they count in the total.
 - **No Approve here, on purpose.** The review page has its own sign-in, a nonce in its forms
@@ -3707,7 +3766,7 @@ draft; this server only reads its folder.
   rule (no links, no pipes, this user's own, nobody else can write it, 64 KB at most, 20
   files), in a folder that passes the program check's folder rule. A file whose `id` isn't
   its own name, or whose `state` isn't `pending`, is no draft.
-- **What is sent.** Each draft is built from eight fields: id, title, text, created, last
+- **What is sent.** Each draft is built from nine fields: id, title, text, the count of hidden characters, created, last
   edited, dry run, the kind of media, and held. Never the nonce, the published post's id, the
   drafter's notes, the text before an edit, a file's name or a path. `GET /api/review-queue`
   (`server/lib/review-queue-routes.mjs`) has exactly the Feed's rule: a paired device's cookie
@@ -6249,7 +6308,7 @@ and that must not reach every device on the tailnet.
 | `warnThreshold` | number, default `85` | Percent at which any limit bar, and credits spend, turn accent-colored and produce an alert-bar line. Also drives the "70% of threshold" mid heat tier. It does not move the limit warnings' steps (80% and 95% of the session, 90% of a week), which are what is pushed for those limits. |
 | `showAlertBanner` | bool, default `true` | Whether the alert bar renders at all. Alerts themselves are always computed; this only controls whether they're shown. |
 | `allowedHosts` | list of strings, optional | The host names this server answers to besides `127.0.0.1:<port>` and `localhost:<port>`: the Tailscale Serve name (`<mini-hostname>.<tailnet>.ts.net`, which the proxy passes through as the request's `Host`). A name without a port also matches its `:80` and `:443` spellings. See "The Host check" under Security. |
-| `push` | object, optional | `push.subject`: the `mailto:` address the chat's Web Push names in its VAPID JWT (see "The chat with the lead agent", Notifications). Without it, or without the VAPID key in the Keychain (`bin/vapid-keygen`), a `push:` line at start and no notifications. |
+| `push` | object, optional | `push.subject`: the `mailto:` address the chat's Web Push names in its VAPID JWT (see "The chat with the lead agent", Notifications). Without it, or without the VAPID key in the Keychain (`bin/vapid-keygen`), a `push:` line at start and no notifications. `push.countedDevices`, optional: the ids of the owner's phone and iPad (`bin/chat-pair --devices`), the only devices counted when another program asks whether he was reached (see "Project alerts"). Absent, none is counted. An entry that isn't an id is left out with a `config:` line. Read at start. |
 | `chat` | object, optional | Turns the chat on (see "The chat with the lead agent"), only with `chat.login` set and `hostCheck` `"enforce"`; otherwise a `config:` line and the chat stays off. `chat.login` is the owner's tailnet login, which every chat request's `Tailscale-User-Login` header (the pairing routes' too) must match. `chat.channelServer` is the absolute path of the released channel's `server.mjs` (`…/jarvis-local/plugins/jarvis-channel/server.mjs`), for the restart check; unset, a `config:` line, and every hello after a bye is refused. The approvals keys (`approvals`, `approvalsRules` `"guarded"` or `"parity"`, `approvalsHidden` `"deny"` or `"allow"`, `approvalsBash`, `approvalsBashCommands`, `approvalsWriteFolders`, `approvalsWriteProtected`, `approvalsDenyOnly`) are in "Approvals as buttons". |
 | `chat.shortcuts` | bool, default `false` | Turns on Shortcut keys (see "Shortcut keys"): the `/api/shortcut/*` routes and the section in the Chat tab's settings. Only with the chat on. Anything but `true` or `false` is a `config:` line, and off. |
 | `chat.shortcutHeic` | `"refuse"` (default) or `"convert"` | What happens to a HEIC photo shared through a Shortcut (see "Shortcut keys"): refused in words that say to share it as Most Compatible (the Shortcut's own Convert Image step is what normally makes a photo a JPEG), or made a JPEG on this machine with `/usr/bin/sips`, which runs an image decoder on outside bytes with no sandbox. Anything else is a `config:` line, and refuses. The start logs which: `shortcuts: a shared HEIC photo is …`. |
@@ -6550,9 +6609,11 @@ feed log (the Feed tab) and sends nothing to Discord.
   - **A limit warning, or "the readings have stopped"**: its own push reached a device and
     missed none.
   - **The approvals notice at each start**: it says exactly what the last one said (mode, kill
-    file, rules, hidden characters; `told` in `data/chat/approvals-mode.json`,
+    file, rules, hidden characters and, under the page's own rules, a hash of its allowlist, whose
+    change the notice names; `told` in `data/chat/approvals-mode.json`,
     `lib/approvals-mode-note.mjs`) and the Feed has it. Any change pushes, and so does the first
-    start with this code. `told` moves on only once a notice was sent.
+    start with this code. `told` moves on only once a notice was sent, and approvals switched off are
+    told at each start until one is.
 - **The watch** (`lib/discord-switch-watch.mjs`): the switch is read at start and every
   minute, and its state is kept with the time this server first saw it in
   `server/data/discord-switch.json` (never the file's mtime, which whoever made it can

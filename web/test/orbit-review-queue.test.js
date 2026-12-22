@@ -32,6 +32,14 @@ test('a draft is one card: its title, its date, its words in full, and the way t
   assert.equal(c.post.facts, `${text.length} characters · last edited Tue 10-20 · has an image`);
 });
 
+test('hidden characters the server counted are said on the card, and the text stays as it came', () => {
+  const text = `Plain${String.fromCodePoint(0x200b, 0x202e)} words`;
+  const [c] = cardsOf(state([draft('x1', { text, hidden: 2 })]));
+  assert.match(c.post.facts, /^13 characters · has 2 hidden characters · /);
+  assert.equal(c.post.text, text);
+  for (const hidden of [0, undefined, null, -1, 1.5, '2']) assert.ok(!cardsOf(state([draft('x1', { hidden })]))[0].post.facts.includes('hidden'), String(hidden));
+});
+
 test("a held draft says so in place of the usual line, and keeps its date and link", () => {
   const [c] = cardsOf(state([draft('2026-10-20', { held: true })]));
   assert.equal(c.what, HELD_HERE);
@@ -54,6 +62,7 @@ test('a date id reads as today, ahead (with another year) or days past; any othe
 test('the facts: characters as the review page counts them, when written or last edited, media, a dry run', () => {
   assert.equal(postFacts(draft('a', { text: 'x' })), '1 character · written Fri 10-02');
   assert.equal(postFacts(draft('a', { text: '😀', created: null })), '2 characters');
+  assert.equal(postFacts(draft('a', { text: 'xy', hidden: 1 })), '2 characters · has 1 hidden character · written Fri 10-02');
   assert.match(postFacts(draft('a', { media: 'video' })), /has a video$/);
   assert.match(postFacts(draft('a', { media: 'file' })), /has a file$/);
   assert.match(postFacts(draft('a', { dryRun: true })), /a dry run: approving it posts nothing$/);

@@ -749,7 +749,7 @@ test('onPushed hears of an approval, a chat and a reminder push that reached a d
     await t.svc.idle();
     assert.deepEqual(told.at(-1), { kind: 'chat', at: at + 3 * MIN });
     t.env.clock.t += 7 * MIN;
-    assert.deepEqual(await t.svc.approvalReminder(`Inventlead has waited 10 min on an approval card. ${REMINDER_TAIL}`), { tried: 1, reached: 1 });
+    assert.deepEqual(await t.svc.approvalReminder(`Inventlead has waited 10 min on an approval card. ${REMINDER_TAIL}`), { tried: 1, reached: 1, counted: 0 });
     assert.deepEqual(told.at(-1), { kind: 'reminder', at: at + 10 * MIN });
     assert.equal(told.length, 3);
     assert.equal(t.opened(phone).length, 3);
@@ -762,7 +762,7 @@ test('onPushed hears of an approval, a chat and a reminder push that reached a d
     await bad.env.store.openPermission({ requestId: 'abcde', tool: 'Bash', description: 'd', inputPreview: '' });
     await jarvisSays(bad.env, 'hello');
     await bad.svc.idle();
-    assert.deepEqual(await bad.svc.approvalReminder(`Inventlead has waited 10 min on an approval card. ${REMINDER_TAIL}`), { tried: 1, reached: 0 });
+    assert.deepEqual(await bad.svc.approvalReminder(`Inventlead has waited 10 min on an approval card. ${REMINDER_TAIL}`), { tried: 1, reached: 0, counted: 0 });
     assert.deepEqual(failing, []);
   } finally { await bad.close(); }
 
@@ -772,7 +772,7 @@ test('onPushed hears of an approval, a chat and a reminder push that reached a d
     await thrower.env.store.openPermission({ requestId: 'abcde', tool: 'Bash', description: 'd', inputPreview: '' });
     await jarvisSays(thrower.env, 'hello');
     await thrower.svc.idle();
-    assert.deepEqual(await thrower.svc.approvalReminder(`Inventlead has waited 10 min on an approval card. ${REMINDER_TAIL}`), { tried: 1, reached: 1 });
+    assert.deepEqual(await thrower.svc.approvalReminder(`Inventlead has waited 10 min on an approval card. ${REMINDER_TAIL}`), { tried: 1, reached: 1, counted: 0 });
     assert.deepEqual(thrower.opened(phone).map(g => g.notification.body).slice(0, 2).sort(), [BODIES.approval, BODIES.chat].sort());
   } finally { await thrower.close(); }
 });

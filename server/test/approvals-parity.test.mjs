@@ -522,5 +522,5 @@ test('server.mjs: the ingest socket\'s handler gets onMoved, the close counts on
   // The open cards, so a kept exact-command report rechecks them (Ultron's M1, 11-13).
   assert.match(gate.slice(0, gate.indexOf('\n  });')), /\n    cards: chatStore\n?$/);
   assert.match(src, /if \(approvals\.rules === 'parity'\) console\.log\(parityStartLine\(approvals\)\);/);
-  assert.match(src, /kind: 'approvals-mode', unchanged, mode: approvals\.serverMode\(\), previous: lastMode, rules: approvals\.rules, hidden: approvals\.hidden \}/);
+  assert.match(src, /tellApprovalsMode\(\{\s*approvals, settings: approvalSettings,/);
 });

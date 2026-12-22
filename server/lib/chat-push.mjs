@@ -18,6 +18,10 @@
 //   name and whole minutes in one fixed shape (isReminderPush), never a tool's name; a
 //   body not in that shape is not sent. A tap opens the Chat. The same Topic and tag as
 //   the approval push, so a newer one takes an older one's place.
+//   An approval push, its reminder and a limit warning are kept ALERT_TTL_S for a phone that
+//   is away (ttlFor): with Discord switched off they stand in for an alert's device copy.
+//   The service knows which cards its approval pushes told a counted device of (cardLanded),
+//   card by card, for data/approval-waits.json's `pushed` (lib/approval-wait.mjs).
 // - "Jarvis is offline": once, after 5 minutes without the channel's heartbeat;
 //   once more only after it has come back. With the line that brings him back (the
 //   page's Restart Jarvis, or the run sheet's command): fixed words too.
@@ -48,6 +52,12 @@
 //   "info". No Topic, so two alerts never replace each other at the push service, and
 //   kept there ALERT_TTL_S for a phone that is away. The body is cut to fit one record
 //   (ALERT_PAYLOAD_MAX). A tap opens the Overview, where the strip and Needs you hold it.
+// - A project's alert (lib/project-alerts.mjs; board 30c7d80c; the ingest socket's
+//   project-alert route calls projectAlert): "<agent's name>: <title>", both checked there,
+//   and one of two fixed lines (PROJECT_BODIES), to every device at once, looking or not,
+//   at any hour; urgent unless its severity is "info". No Topic, and a notification tag of
+//   its own for each alert, so one never replaces another; kept ALERT_TTL_S. A tap opens
+//   the Feed, which has the text.
 // - The board write token's removal (lib/board-token-push.mjs; board a56680f6; it calls
 //   boardTokenOff): its fixed words alone (BOARD_OFF_WORDS), to every device at once,
 //   urgent, looking or not, at any hour, titled "JarvisOS". No Topic, and kept there
@@ -71,11 +81,11 @@
 // At most 4 sends are in flight at once; the rest wait in a queue of at most 16,
 // past which a push is dropped with a log line. A dropped push starts none of the
 // windows above, so the next message or request pushes as if it never happened.
-import { sendPush, vapidKeys } from './webpush.mjs';
+import { sendPush, vapidKeys, PUSH_TTL_S } from './webpush.mjs';
 import { readStoredKey, runSecurity, keychainReadable, LOGIN_KEYCHAIN } from './vapid-store.mjs';
 import { isLimitPush, NOT_READ_TEXT } from './limit-warnings.mjs';
 import { RECOVER_LINE } from './recover-command.mjs';
-import { isReminderPush } from './approval-wait.mjs';
+import { isReminderPush, cardId } from './approval-wait.mjs';
 import { REPUSH_BODIES } from './repush.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from './board-token-push.mjs';
 import { ntfyNote, NTFY_HEADER_TITLE } from './ntfy-note.mjs';
@@ -83,6 +93,8 @@ import { ntfyNote, NTFY_HEADER_TITLE } from './ntfy-note.mjs';
 export const CHAT_QUIET_MS = 10e3;
 export const CHAT_REPEAT_MS = 60e3;
 export const APPROVAL_REPEAT_MS = 15e3;
+// How many cards `cardLanded` remembers; far more than can be open at once.
+export const LANDED_MAX = 500;
 export const SEND_CONCURRENCY = 4;
 export const SEND_QUEUE_MAX = 16;
 export const OFFLINE_AFTER_MS = 5 * 60e3;
@@ -95,6 +107,19 @@ export const BODIES = Object.freeze({ chat: 'New message', approval: 'Jarvis nee
 // and the words for an empty title or body.
 export const ALERT_TTL_S = 6 * 3600;
 export const ALERT_PAYLOAD_MAX = 3072;
+// How long the push service keeps each push for a device that is away: ALERT_TTL_S for an
+// alert, and for every push that can stand in for an alert's device copy while Discord is
+// switched off (lib/alert-covered.mjs, collectors/notifier.mjs: an approval and a limit
+// warning; Ultron's 12-21 M1), or the alert skipped for it would have outlived it. A push
+// that shares such a push's Topic replaces an undelivered one, so it is kept as long too:
+// the reminder and an approval's re-send. The rest get the hour (lib/webpush.mjs).
+const KEPT_KINDS = new Set(['alert', 'alert-copy', 'project', 'token-off', 'token-changed', 'approval', 'reminder', 'limit']);
+export const ttlFor = (kind, body = null) => (KEPT_KINDS.has(kind) || (kind === 'repush' && body?.item === 'approval') ? ALERT_TTL_S : PUSH_TTL_S);
+// A project alert's second line, by whether the Feed has its whole text (`feed`).
+export const PROJECT_BODIES = Object.freeze({ feed: 'Details are in the Feed tab in JarvisOS.', partial: 'Its details are not all in the Feed. Ask Jarvis for the rest.' });
+// Its notification tag: this and 16 hex digits (lib/project-alerts.mjs), as web/public/sw.js
+// reads it. The declarative push (iOS 18.4+) takes the same field.
+export const PROJECT_TAG = /^jos-project-[0-9a-f]{16}$/;
 // Every local alert's notification title starts with this fixed marker (Ultron's L1), so
 // a script's words can never pass for one of the server's own lines ("Jarvis needs an
 // approval"); sw.js keys its tag on it too.
@@ -136,6 +161,22 @@ export function readPushConfig(config) {
   const subject = typeof push.subject === 'string' ? push.subject.trim() : '';
   if (!MAILTO.test(subject)) return { subject: null, problems: ['push.subject must be a mailto: address; notifications stay off'] };
   return { subject, problems: [] };
+}
+
+// Config's `push.countedDevices` (board 9d5a7f83): the ids of the devices that are the
+// owner's phone and iPad, as `bin/chat-pair --devices` lists them. Every paired device gets
+// every push; these alone count where another program asks whether the owner was reached (a
+// project alert's answer, and `pushed` in data/approval-waits.json). Nothing on file says
+// what kind of device a row is, so with no list none counts, and neither does a device paired
+// again (it has a new id): the count is then 0, and the asker uses its own way too.
+const DEVICE_ID = /^[0-9a-f]{16}$/;
+export function readCountedDevices(config) {
+  const raw = config?.push?.countedDevices;
+  if (raw === undefined || raw === null) return { ids: [], problems: [] };
+  if (!Array.isArray(raw)) return { ids: [], problems: ['push.countedDevices must be a list of device ids; no device is counted'] };
+  const ids = [...new Set(raw.filter(id => typeof id === 'string' && DEVICE_ID.test(id)))];
+  const bad = raw.filter(id => typeof id !== 'string' || !DEVICE_ID.test(id)).length;
+  return { ids, problems: bad > 0 ? [`push.countedDevices: ${bad} of its entries ${bad === 1 ? 'is' : 'are'} not a device id (16 lower-case hex digits) and ${bad === 1 ? 'is' : 'are'} left out`] : [] };
 }
 
 // The VAPID private key from the login Keychain (service claude-control-room,
@@ -204,6 +245,8 @@ export function payloadFor(kind, origin, body = null) {
   // An alert's device copy: ntfy's fixed words for its title (an unknown one gets the
   // fallback's), whatever else `body` holds.
   if (kind === 'alert-copy') return { web_push: 8030, notification: { title: NTFY_HEADER_TITLE, body: ntfyNote(body?.ntfyTitle), navigate: `${site}/#feed` } };
+  // A project's alert: its checked title, a fixed body, and its own tag.
+  if (kind === 'project') return { web_push: 8030, notification: { title: String(body?.title ?? ''), body: body?.feed === true ? PROJECT_BODIES.feed : PROJECT_BODIES.partial, navigate: `${site}/#feed`, ...(PROJECT_TAG.test(body?.tag) ? { tag: body.tag } : {}) } };
   const navigate = `${site}/#chat`;
   // An approval reminder: its body only in the fixed shape, else the approval's line.
   if (kind === 'reminder') return { web_push: 8030, notification: { title: 'Jarvis', body: isReminderPush(body) ? body : BODIES.approval, navigate, app_badge: 1 } };
@@ -215,7 +258,7 @@ export function createPushService({
   now = () => Date.now(), fetchImpl = fetch, log = console.log, onEvent = () => {},
   testHosts = null, startedAt = now(), setTimer = setTimeout, clearTimer = clearTimeout,
   checkMs = OFFLINE_CHECK_MS, sendConcurrency = SEND_CONCURRENCY, sendQueueMax = SEND_QUEUE_MAX,
-  onPushed = () => {}
+  onPushed = () => {}, countedDevices = []
 }) {
   // An approval, reminder or chat push reached a device (`{ kind: 'approval' | 'reminder'
   // | 'chat', at }`): what lib/repush.mjs counts its re-sends from. A hook that throws
@@ -227,9 +270,18 @@ export function createPushService({
   const heldApproval = new Map();     // device id -> the timer for an approval held by the 15 s cap
   const queued = [];                  // { target, kind, done } waiting for a free send
   const approvalLanded = new Map();   // device id -> when the last approval push it took was queued
+  const landedCards = new Set();      // the cards whose approval push a counted device took, newest last
   let inFlight = 0;
   let offlinePushed = false;
   const sending = new Set();
+
+  // How many of `targets` are counted devices (readCountedDevices), and how many of those
+  // took the push.
+  const isCounted = target => countedDevices.includes(target.id);
+  const countedOf = (targets, results) => ({
+    tried: targets.filter(isCounted).length,
+    reached: targets.filter((target, i) => isCounted(target) && results[i]?.outcome === 'sent').length
+  });
 
   // The push service's own reason for a refusal, when it gave one (lib/webpush.mjs,
   // pushReason: one checked word), for the log.
@@ -237,12 +289,11 @@ export function createPushService({
   async function send(target, kind, body = null) {
     if (!vapid) return { outcome: 'off' };
     const tokenKind = kind === 'token-off' || kind === 'token-changed';
-    const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || tokenKind || (kind === 'alert' && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true) || (kind === 'alert-copy' && body?.urgent === true);
+    const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || tokenKind || ((kind === 'alert' || kind === 'project') && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true) || (kind === 'alert-copy' && body?.urgent === true);
     const topic = kind === 'repush' ? REPUSH_TOPICS[body?.item] : TOPICS[kind === 'limit' && body === NOT_READ_TEXT ? 'not-read' : kind];
     const r = await sendPush({
       subscription: target.push, payload: payloadFor(kind, target.push.origin, body), vapid,
-      urgency: urgent ? 'high' : 'normal', topic: topic ?? null, now: now(), fetchImpl, testHosts,
-      ...(kind === 'alert' || kind === 'alert-copy' || tokenKind ? { ttl: ALERT_TTL_S } : {})
+      urgency: urgent ? 'high' : 'normal', topic: topic ?? null, ttl: ttlFor(kind, body), now: now(), fetchImpl, testHosts
     });
     if (r.outcome === 'gone') {
       if (await devices.dropPush(target.id, target.push.endpoint)) log(`push: ${target.name}'s subscription is gone (${r.status}${said(r)}); removed`);
@@ -312,6 +363,18 @@ export function createPushService({
     return { tried: targets.length, reached };
   }
 
+  // A project's alert (lib/project-alerts.mjs) to every paired device: `{ title, feed,
+  // severity, tag }`, made there. Resolves to `{ tried, reached, took }`, or `{ off: true }`
+  // with zeros while push is off. The first two count the counted devices alone: the caller
+  // sends its own ntfy unless one of them took it. `took` is how many of every kind did, for
+  // the limits: a push that rang a phone nobody listed was still a push.
+  async function projectAlert(alert) {
+    if (!vapid) return { tried: 0, reached: 0, took: 0, off: true };
+    const targets = devices.pushTargets();
+    const results = await Promise.all(targets.map(target => enqueue(target, 'project', alert) ?? { outcome: 'dropped' }));
+    return { ...countedOf(targets, results), took: results.filter(r => r?.outcome === 'sent').length };
+  }
+
   // The board write token's removal (lib/board-token-push.mjs) to every paired device: no
   // body of the caller's, the words are payloadFor's. Resolves to `{ tried, reached }`,
   // zeros while push is off (tried 0 is "nothing to try" to the caller).
@@ -343,18 +406,19 @@ export function createPushService({
   const boardTokenChanged = () => boardToken('token-changed', 'change');
 
   // An approval reminder (lib/approval-wait.mjs) to every paired device. Resolves to
-  // `{ tried, reached }`, zeros while push is off or for a body not in the fixed shape.
+  // `{ tried, reached, counted }`, zeros while push is off or for a body not in the fixed
+  // shape; `counted` is how many of the `reached` are counted devices.
   async function approvalReminder(body) {
-    if (!vapid) return { tried: 0, reached: 0 };
+    if (!vapid) return { tried: 0, reached: 0, counted: 0 };
     if (!isReminderPush(body)) {
       log('push: an approval reminder that is not in the fixed shape was not sent');
-      return { tried: 0, reached: 0 };
+      return { tried: 0, reached: 0, counted: 0 };
     }
     const targets = devices.pushTargets();
     const results = await Promise.all(targets.map(target => enqueue(target, 'reminder', body) ?? { outcome: 'dropped' }));
     const reached = results.filter(r => r?.outcome === 'sent').length;
     if (reached > 0) pushed('reminder', now());
-    return { tried: targets.length, reached };
+    return { tried: targets.length, reached, counted: countedOf(targets, results).reached };
   }
 
   // A re-send (lib/repush.mjs) of `item`'s fixed line to every paired device: an approval's
@@ -379,6 +443,17 @@ export function createPushService({
     if (!vapid || !Number.isFinite(since)) return false;
     const targets = devices.pushTargets();
     return targets.length > 0 && targets.every(t => (approvalLanded.get(t.id) ?? -Infinity) >= since);
+  }
+
+  // Whether a counted device took an approval push queued while this very card (`id`, its
+  // cardId) was open: a tap on it opens the Chat, where the card is. One queued before the
+  // card was relayed never counts for it. In memory, so false for a card pushed before a
+  // restart.
+  const cardLanded = id => landedCards.has(id);
+  function noteLanded(target, cards) {
+    if (!isCounted(target)) return;
+    for (const id of cards) { landedCards.delete(id); landedCards.add(id); }
+    for (const id of landedCards) { if (landedCards.size <= LANDED_MAX) break; landedCards.delete(id); }
   }
 
   // An approval held for `ms`: then pushed if the device is still paired and a
@@ -406,9 +481,12 @@ export function createPushService({
     const sent = enqueue(target, 'approval');
     if (sent) {
       lastApprovalPush.set(target.id, at);
+      // The cards this push tells of: every one open as it is queued (a burst held by the cap
+      // is one push).
+      const cards = store.openPermissions().map(cardId);
       // Said when it lands (board e7427be1: on 11-26 nothing in the log could say whether
       // a card's push went); a failure has its own line in send().
-      sent.then(r => { if (r?.outcome === 'sent') { log(`push: an approval push went to ${target.name}`); approvalLanded.set(target.id, Math.max(at, approvalLanded.get(target.id) ?? 0)); pushed('approval', at); } });
+      sent.then(r => { if (r?.outcome === 'sent') { log(`push: an approval push went to ${target.name}`); approvalLanded.set(target.id, Math.max(at, approvalLanded.get(target.id) ?? 0)); noteLanded(target, cards); pushed('approval', at); } });
       // A retry still held from a drop is covered by this push.
       const held = heldApproval.get(target.id);
       if (held !== undefined) { clearTimer(held); heldApproval.delete(target.id); }
@@ -482,10 +560,12 @@ export function createPushService({
     limitWarning,
     localAlert,
     alertCopy,
+    projectAlert,
     boardTokenOff,
     boardTokenChanged,
     approvalReminder,
     approvalReached,
+    cardLanded,
     resend,
     idle: async () => { while (sending.size) await Promise.allSettled([...sending]); },
     stop: () => { unsubscribe(); clearInterval(offlineTimer); for (const w of waiting.values()) clearTimer(w.timer); waiting.clear(); for (const t of heldApproval.values()) clearTimer(t); heldApproval.clear(); }

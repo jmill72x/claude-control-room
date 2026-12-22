@@ -197,7 +197,7 @@ test('a push that throws is a miss, and the next minute\'s step never sends a se
 
 test('the answer watch\'s file: a version, when, and each card\'s labels and start only', () => {
   const w = { key: 'needs-you:aaaa', who: LEAD, run: null, tool: 'Bash', since: T0, own: true };
-  assert.deepEqual(fileView([w], T0 + MIN), { version: FILE_VERSION, at: T0 + MIN, waits: [{ who: LEAD, run: null, tool: 'Bash', since: T0, own: true, card: false }] });
+  assert.deepEqual(fileView([w], T0 + MIN), { version: FILE_VERSION, at: T0 + MIN, waits: [{ who: LEAD, run: null, tool: 'Bash', since: T0, own: true, card: false, pushed: false }] });
   assert.deepEqual(fileView(null, 5), { version: 1, at: 5, waits: [] });
   assert.ok(!JSON.stringify(fileView([w], 1)).includes('needs-you:'), 'no key');
 });
@@ -210,13 +210,19 @@ test('the answer watch\'s file says, for each wait, whether the Chat tab can tak
   const view = fileView([a, b], T0 + 2 * MIN, { hasCard: w => { asked.push(w); return w === b; } });
   assert.deepEqual(view.waits.map(w => w.card), [false, true]);
   assert.deepEqual(asked, [a, b], 'asked of the wait itself, each once');
-  assert.deepEqual(Object.keys(view.waits[0]), ['who', 'run', 'tool', 'since', 'own', 'card']);
+  assert.deepEqual(Object.keys(view.waits[0]), ['who', 'run', 'tool', 'since', 'own', 'card', 'pushed']);
+  assert.deepEqual(view.waits.map(w => w.pushed), [false, false], 'a card is no word that its push landed');
   assert.equal(view.version, 1, 'the version stays: the field is one more, and an older reader skips it');
   // Anything but true is false: a truthy word, a throw, no test at all.
   for (const hasCard of [() => 'yes', () => 1, () => null, () => { throw new Error('boom'); }, null, undefined, 'x']) {
     assert.deepEqual(fileView([a], T0, { hasCard }).waits.map(w => w.card), [false], String(hasCard));
   }
   assert.deepEqual(fileView([a], T0).waits[0].card, false);
+  // `pushed` (board d7138927) by the same rule, on a test of its own.
+  assert.deepEqual(fileView([a, b], T0, { hasCard: () => false, pushed: w => w === b }).waits.map(w => [w.card, w.pushed]), [[false, false], [false, true]]);
+  for (const pushed of [() => 'yes', () => 1, () => null, () => { throw new Error('boom'); }, null, undefined, 'x']) {
+    assert.deepEqual(fileView([a], T0, { hasCard: () => true, pushed }).waits.map(w => w.pushed), [false], String(pushed));
+  }
   // Still no key, request id or thread in the file.
   const text = JSON.stringify(view);
   for (const leak of ['needs-you:', 'card:req-1', 'req-1', 'requestId', 'key']) assert.ok(!text.includes(leak), leak);
@@ -233,6 +239,7 @@ test('server.mjs: the sessions pass confirms the waits, the check reads the card
   assert.match(src, /createApprovalReminders\(\{ push: body => push\.approvalReminder\(body\), quiet: at => isQuiet\(at\), hasCard, night: reminderSettings\.night, seenAt: ownerSeen\(\{ devices: \(\) => chatDevices\.list\(\), lastStream: id => chat\?\.lastStream\(id\) \?\? null \}\) \}\)/);
   assert.match(src, /const reminderSettings = readReminderConfig\(config\);\n\s*for \(const problem of reminderSettings\.problems\) console\.error\(`config: \$\{problem\}`\);/, 'the setting read from config, its problems said');
   assert.match(src, /approvalReminders\.step\(waits, now\)/);
-  assert.match(src, /approvalWaitsFile\.write\(fileView\(waits, now, \{ hasCard \}\)\)/);
+  assert.match(src, /approvalWaitsFile\.write\(fileView\(waits, now, \{ hasCard, pushed \}\)\)/);
+  assert.match(src, /\n {2}const pushed = pushedFor\(\{ cardLanded: id => push\.cardLanded\(id\), reminded: id => approvalReminders\.told\(id\) \}\);\n/);
   assert.match(src, /hintFor: \(sid, now\) => cardToolHint\?\.\(sid, now\)/);
 });

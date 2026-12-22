@@ -58,7 +58,7 @@ test('a reminder goes to every device at once, urgent, under the approval\'s Top
     const phone = await t.device('phone');
     const pad = await t.device('pad');
     const s = await openStream({ port: t.env.port, headers: { cookie: phone.cookie } });
-    assert.deepEqual(await t.svc.approvalReminder(BODY), { tried: 2, reached: 2 });
+    assert.deepEqual(await t.svc.approvalReminder(BODY), { tried: 2, reached: 2, counted: 0 });
     for (const d of [phone, pad]) {
       const got = t.opened(d);
       assert.equal(got.length, 1);
@@ -75,18 +75,18 @@ test('a reminder not in the fixed shape is not sent; with push off, or a refused
   try {
     await t.device('phone');
     for (const bad of ['rm -rf the secret folder', `${BODY} and the secret folder`, '', null, { toString: () => BODY }]) {
-      assert.deepEqual(await t.svc.approvalReminder(bad), { tried: 0, reached: 0 });
+      assert.deepEqual(await t.svc.approvalReminder(bad), { tried: 0, reached: 0, counted: 0 });
     }
     assert.equal(t.sent.length, 0);
     assert.equal(t.logs.filter(l => l === 'push: an approval reminder that is not in the fixed shape was not sent').length, 5);
     for (const l of t.logs) assert.ok(!l.includes('secret'));
   } finally { await t.close(); }
   const off = await pushEnv({ vapid: false });
-  try { assert.deepEqual(await off.svc.approvalReminder(BODY), { tried: 0, reached: 0 }); } finally { await off.close(); }
+  try { assert.deepEqual(await off.svc.approvalReminder(BODY), { tried: 0, reached: 0, counted: 0 }); } finally { await off.close(); }
   const refused = await pushEnv({ status: () => 500 });
   try {
     await refused.device('phone');
-    assert.deepEqual(await refused.svc.approvalReminder(BODY), { tried: 1, reached: 0 });
+    assert.deepEqual(await refused.svc.approvalReminder(BODY), { tried: 1, reached: 0, counted: 0 });
   } finally { await refused.close(); }
 });
 

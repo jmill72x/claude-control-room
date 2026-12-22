@@ -27,6 +27,7 @@ import { constants } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { checkFolder } from './program-check.mjs';
 import { AGENT_KEY } from './roster.mjs';
+import { stripHiddenChars } from './hidden-chars.mjs';
 import { oneLine } from './chat-events.mjs';
 
 export const FILE_MAX = 64 * 1024;  // bytes a draft file
@@ -83,16 +84,25 @@ const timeOf = v => {
 // What the attached file is, never its name: an image, a video, or something.
 const mediaOf = v => (v === undefined || v === null ? null : v?.kind === 'image' || v?.kind === 'video' ? v.kind : 'file');
 
+// How many characters of a draft show as nothing (lib/hidden-chars.mjs), so the card can say
+// so (Ultron's 12-21 L4): the text itself goes out as it is. Line ends and tabs are not
+// hidden, and neither are the joiners and selectors inside an emoji, which most posts have.
+const EMOJI = /\p{RGI_Emoji}\ufe0f?/gv;
+const SHOWN = new Set([0x09, 0x0a, 0x0d]);
+export const hiddenIn = text => stripHiddenChars(text.replace(EMOJI, ' '), { keep: SHOWN }).removed;
+
 // One file's bytes as a draft, or null. `id` is the file's name without `.json`.
 export function draftOf(raw, id) {
   let o;
   try { o = JSON.parse(raw); } catch { return null; }
   if (!isObject(o) || o.id !== id || o.state !== 'pending') return null;
   if (typeof o.text !== 'string' || o.text.trim() === '') return null;
+  const text = o.text.toWellFormed();
   return {
     id,
     title: cleanTitle(o.topicTitle),
-    text: o.text.toWellFormed(),
+    text,
+    hidden: hiddenIn(text),
     created: timeOf(o.created),
     editedAt: timeOf(o.editedAt),
     dryRun: o.dryRun === true,

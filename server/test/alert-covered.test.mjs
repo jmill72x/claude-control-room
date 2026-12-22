@@ -9,10 +9,10 @@ import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { waitsCovered, HINT_BEFORE_MS, HINT_AFTER_MS } from '../lib/alert-covered.mjs';
-import { modeNow, readModeNote, modeUnchanged } from '../lib/approvals-mode-note.mjs';
+import { modeNow, readModeNote, modeUnchanged, listsHash, tellApprovalsMode } from '../lib/approvals-mode-note.mjs';
 import { sendAlert, sendAlertOrThrow, entryAlert } from '../notify.mjs';
 import { runNotifier, entrySender } from '../collectors/notifier.mjs';
-import { createChatEventHandler } from '../lib/chat-events.mjs';
+import { createChatEventHandler, chatEventLine } from '../lib/chat-events.mjs';
 import { NTFY } from '../lib/ntfy-note.mjs';
 import { realPanel } from './helpers/real-panel.mjs';
 import { createChatStore } from '../lib/chat-store.mjs';
@@ -255,20 +255,80 @@ test('waiting sessions, through the notifier: covered rings nobody again and is 
 // ---- the approvals notice at a start ----
 
 const GATE = { configured: 'on', serverMode: () => 'on', rules: 'parity', hidden: 'allow' };
+const LISTS = { bash: 'exact', bashCommands: ['git status'], writeFolders: ['/invented/a', '/invented/b'], writeProtected: [], patterns: ['invented'] };
 
 test('the notice is unchanged only when the last one said exactly the same', () => {
-  const now = modeNow(GATE);
-  assert.deepEqual(now, { mode: 'on', server: 'on', rules: 'parity', hidden: 'allow' });
+  const now = modeNow(GATE, LISTS);
+  assert.deepEqual(now, { mode: 'on', server: 'on', rules: 'parity', hidden: 'allow', lists: 'parity' });
   const note = readModeNote(JSON.stringify({ mode: 'on', told: now }));
   assert.deepEqual(note, { mode: 'on', told: now });
   assert.equal(modeUnchanged(note.told, now), true);
-  for (const change of [{ configured: 'deny' }, { serverMode: () => 'off' }, { rules: 'guarded' }, { hidden: 'deny' }]) assert.equal(modeUnchanged(note.told, modeNow({ ...GATE, ...change })), false, JSON.stringify(Object.keys(change)));
+  for (const change of [{ configured: 'deny' }, { serverMode: () => 'off' }, { rules: 'guarded' }, { hidden: 'deny' }]) assert.equal(modeUnchanged(note.told, modeNow({ ...GATE, ...change }, LISTS)), false, JSON.stringify(Object.keys(change)));
   // From before `told`, torn, missing, or short of a field: a change.
-  for (const raw of [null, '', '{', 'null', '[]', '7', JSON.stringify({ mode: 'on' }), JSON.stringify({ mode: 'on', told: null }), JSON.stringify({ mode: 'on', told: { mode: 'on', server: 'on', rules: 'parity' } }), JSON.stringify({ mode: 'on', told: 'on' })]) {
+  for (const raw of [null, '', '{', 'null', '[]', '7', JSON.stringify({ mode: 'on' }), JSON.stringify({ mode: 'on', told: null }), JSON.stringify({ mode: 'on', told: { mode: 'on', server: 'on', rules: 'parity' } }), JSON.stringify({ mode: 'on', told: { mode: 'on', server: 'on', rules: 'parity', hidden: 'allow' } }), JSON.stringify({ mode: 'on', told: 'on' })]) {
     assert.equal(readModeNote(raw).told, null, String(raw));
     assert.equal(modeUnchanged(readModeNote(raw).told, now), false, String(raw));
   }
   assert.equal(readModeNote(JSON.stringify({ mode: 'on' })).mode, 'on', 'the last mode is still read');
+});
+
+// One start after another over one file, with the notice's sends answered by the test.
+const starts = () => {
+  let file = null;
+  const told = [];
+  const start = async ({ gate = GATE, settings = LISTS, sent = true } = {}) => {
+    const n = told.length;
+    await tellApprovalsMode({ approvals: { serverMode: () => gate.configured ?? 'on', ...gate }, settings, read: async () => { if (file === null) throw new Error('none'); return file; }, write: async text => { file = text; }, tell: async e => { told.push(e); return { sent }; } });
+    return told.slice(n);
+  };
+  return { start, file: () => JSON.parse(file) };
+};
+
+test('L1: approvals switched off with a notice that reached nobody are told again until one is sent, then no more', async () => {
+  const s = starts();
+  const off = { configured: 'off', serverMode: () => 'off', rules: 'parity', hidden: 'allow' };
+  assert.equal((await s.start()).length, 1);
+  assert.deepEqual((await s.start({ gate: off, sent: false })).map(e => [e.mode, e.previous, e.unchanged]), [['off', 'on', false]]);
+  assert.equal(s.file().mode, 'off');
+  assert.equal(s.file().told.mode, 'on', 'what someone was last told');
+  const again = await s.start({ gate: off });
+  assert.deepEqual(again.map(e => [e.mode, e.previous, e.unchanged]), [['off', 'on', false]]);
+  assert.equal(chatEventLine(again[0]), 'chat approvals are off at this start (were on)');
+  assert.deepEqual(await s.start({ gate: off }), [], 'told once: off says nothing more');
+  assert.deepEqual(await starts().start({ gate: off }), [], 'never on: nothing to say');
+});
+
+test('L3: under the guarded rules a changed allowlist is a change, and the line says so; in parity it is not applied and says nothing', async () => {
+  const guarded = { ...GATE, rules: 'guarded', hidden: 'deny' };
+  const same = { ...LISTS, writeFolders: [...LISTS.writeFolders].reverse() };
+  const s = starts();
+  assert.deepEqual((await s.start({ gate: guarded })).map(e => [e.unchanged, e.lists]), [[false, false]], 'the first notice: nothing to compare with');
+  assert.deepEqual((await s.start({ gate: guarded, settings: same })).map(e => [e.unchanged, e.lists]), [[true, false]], 'the order is no change');
+  const wider = [{ bash: 'deny' }, { bashCommands: ['git status', 'git log'] }, { writeFolders: ['/invented/a', '/invented/b', '/invented/c'] }, { writeProtected: ['/invented/a/x'] }, { patterns: [] }];
+  for (const change of wider) {
+    const t = starts();
+    await t.start({ gate: guarded });
+    const [e] = await t.start({ gate: guarded, settings: { ...LISTS, ...change }, sent: false });
+    assert.deepEqual([e.unchanged, e.lists], [false, true], JSON.stringify(change));
+    assert.match(chatEventLine(e), /^chat approvals are on \(Deny and Allow once\) at this start; the page's own allowlist \(.*\) changed since the last notice$/);
+    assert.equal((await t.start({ gate: guarded, settings: { ...LISTS, ...change } }))[0].unchanged, false, 'one that reached nobody is told again');
+    assert.equal((await t.start({ gate: guarded, settings: { ...LISTS, ...change } }))[0].unchanged, true);
+  }
+  assert.ok(!JSON.stringify(s.file()).includes('invented'), 'a hash, never the folders');
+  const p = starts();
+  await p.start();
+  assert.deepEqual((await p.start({ settings: { bash: 'deny' } })).map(e => [e.unchanged, e.lists]), [[true, false]]);
+  assert.equal(listsHash('guarded', null), listsHash('guarded', {}));
+  // The words of two lists never run together into the same hash.
+  assert.notEqual(listsHash('guarded', { bashCommands: ['a'], writeFolders: [] }), listsHash('guarded', { bashCommands: [], writeFolders: ['a'] }));
+});
+
+test('the notice never rejects, whatever fails', async () => {
+  const logs = [];
+  const parts = { approvals: GATE, settings: LISTS, read: async () => null, write: async () => {}, tell: async () => ({ sent: true }), log: l => logs.push(l) };
+  await tellApprovalsMode({ ...parts, write: async () => { throw Object.assign(new Error('/a/secret/path'), { code: 'EACCES' }); } });
+  await tellApprovalsMode({ ...parts, tell: () => { throw new Error('x'); } });
+  assert.deepEqual(logs, ['chat: could not note the approvals mode (EACCES)', 'chat: could not note the approvals mode (Error)']);
 });
 
 test('an unchanged notice stays in the Feed; a changed one, or one the Feed does not have, goes to the devices', async () => {
@@ -309,10 +369,9 @@ test('server.mjs: the rule is set once the push service is there, and the notice
   assert.equal(src.match(/\balertCovered = /g).length, 2, 'null until the chat is on, then set once');
   assert.match(src, /\n {2}alertCovered = waitsCovered\(\{ waitThread: key => needsYou\.permissionThread\(key, Date\.now\(\)\), openCards: \(\) => chatStore\.openPermissions\(\), canAllow: p => approvals\.view\(p\)\.canAllow, threadsOf: id => answeredElsewhere\?\.threadsOf\(id\) \?\? null, reachedSince: at => push\.approvalReached\(at\) \}\);\n/);
   assert.match(src, /send: async \(message, \{ covered = null \} = \{\}\) => sendAlert\(\{ [^\n]*ntfyTitle: CHAT_NTFY_TITLE, covered \}\),/);
-  const notice = src.indexOf("await chatEvents({ kind: 'approvals-mode', unchanged,");
+  // Not awaited (Ultron's 12-21 L2): a poster that hangs must not hold the sockets shut.
+  const notice = src.indexOf('\n  void tellApprovalsMode({\n    approvals, settings: approvalSettings, tell: chatEvents,\n');
   assert.ok(notice > src.indexOf('\n  alertCopyPush = (ntfyTitle, opts)'), 'after the devices can be reached');
-  assert.equal(src.split("kind: 'approvals-mode'").length, 2, 'one notice');
-  assert.match(src, /const unchanged = modeUnchanged\(modeTold, modeSays\);/);
-  assert.match(src, /if \(notice\?\.sent === true && !unchanged\) modeSaid = modeSays;/);
-  assert.match(src, /JSON\.stringify\(\{ mode: approvals\.configured, \.\.\.\(modeSaid \? \{ told: modeSaid \} : \{\}\) \}\), \{ mode: 0o600 \}/);
+  assert.equal(src.match(/tellApprovalsMode\(/g).length, 1, 'one notice');
+  assert.match(src, /write: text => writeFile\(modePath, text, \{ mode: 0o600 \}\)/);
 });
