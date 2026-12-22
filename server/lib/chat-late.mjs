@@ -30,6 +30,8 @@
 // The device's clock is trusted to within the window: a time ahead of the server's
 // counts as now (fails open, the old behaviour), and a device more than 5 minutes
 // slow would need a tap on every send (iOS sets its clock from the network).
+import { answerNote, imitationNote } from './answers.mjs';
+
 export const STALE_SEND_MS = 5 * 60e3;
 
 const CLIENT_ID_STAMP = /^p_([0-9a-z]{1,11})_[0-9a-z]{6}$/;
@@ -227,11 +229,26 @@ export function tappedAtOf(m) {
 // the late note when there is one: the lead's style reads a late message by its first
 // characters ("[Written "), and the restart catch-up finds that note at the very start
 // (lateNoteStart).
+//
+// An answer on a Needs you card (board 06cc2ce3: `meta.about`, set by the page's send only
+// after the server matched the question, lib/answers.mjs) carries answerNote, which names
+// the board item by its id, after the late note when there is one: an answer that waited is
+// late like any other message. The words after it are only what the owner typed; a tapped
+// button is named in the note by its token, and nothing from the board is in either. An
+// answer that replaces an earlier one says when that one came, in the late note's own form.
+//
+// A message whose own text imitates that line carries imitationNote (Ultron's 12-22 read):
+// without a valid `about` the server wrote no such line, and the note says so before the
+// text; on a real answer it follows the real line and says only that one is the server's.
 export function leadText(m, sentAt = m?.at) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
   const { at, composedAt } = leadTimes(m, sentAt);
   const notes = [];
   if (composedAt !== null) notes.push(lateNote(composedAt, at));
+  const answer = answerNote(m, { when: t => when(t, at) });
+  if (answer) notes.push(answer);
+  const fake = imitationNote(m, answer !== null);
+  if (fake) notes.push(fake);
   const voice = voiceNote(m);
   if (voice) notes.push(voice);
   if (notes.length === 0) return m.text;

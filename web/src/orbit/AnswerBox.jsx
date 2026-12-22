@@ -1,0 +1,111 @@
+import { useId } from 'react';
+import { answerView, hiddenWords, ANSWER_MAX } from '../lib/orbit/answers.js';
+
+// The answer on a Needs you card (src/lib/orbit/answers.js; board 06cc2ce3): a box to type
+// or dictate in (the keyboard's own mic), Send, and on a decision a button for each choice
+// its ask lists, or Yes and No when it lists none. A button sends at once, with anything
+// typed. Once answered the card says so, with what was sent, until the lead clears the ask;
+// Answer again brings the box back, and the next send says which answer it replaces.
+// Everything here is drawn as text: the choices' labels are the board's words, shown and
+// never sent. When the question changes while the card is open, its buttons are off for a
+// moment (view.hold), and the card says how many of the question's characters show as
+// nothing (view.hidden, the server's count).
+const Check = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+);
+
+export function AnswerBox({ card, answers, now }) {
+  const boxId = useId();
+  const view = answerView(answers?.state, card.answer, now);
+  if (!view) return null;
+  const item = card.answer.item;
+  const hidden = hiddenWords(view.hidden);
+
+  if (view.mode === 'answered') {
+    return (
+      <div className="o-answer o-answer-done">
+        <p className="o-answer-line" role="status"><Check />{view.line}</p>
+        {(view.tap || view.words) && (
+          <div className="o-answer-said">
+            {view.tap && <span className="o-mono o-answer-tap">You tapped {view.tap}</span>}
+            {view.words && <div className="o-answer-words" dir="auto">{view.words}</div>}
+          </div>
+        )}
+        {view.lost && <p className="o-answer-note o-answer-note-bad" role="alert">{view.lost}</p>}
+        {view.kept && (
+          <div className="o-answer-kept" role="alert">
+            <span className="o-answer-note o-answer-note-bad">{view.kept.note}</span>
+            <div className="o-answer-words" dir="auto">{view.kept.text}</div>
+            <button type="button" className="o-btn o-answer-plain" onClick={() => answers.discard(item)}>Discard</button>
+          </div>
+        )}
+        {hidden && <p className="o-answer-note o-answer-note-bad">{hidden}</p>}
+        {view.canAgain && (
+          <div className="o-answer-buttons">
+            <button type="button" className="o-btn o-answer-plain" onClick={() => answers.again(item)}>Answer again</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const off = view.busy || view.hold;
+  return (
+    <div className="o-answer">
+      <label className="o-mono o-wcard-h" htmlFor={boxId}>Your answer</label>
+      {view.replacing && (
+        <div className="o-answer-kept">
+          <span className="o-answer-note o-answer-note-bad">{view.replacing.line}</span>
+          <button type="button" className="o-btn o-answer-plain" disabled={view.busy} onClick={() => answers.keepAnswer(item)}>Keep that answer</button>
+        </div>
+      )}
+      {hidden && <p className="o-answer-note o-answer-note-bad">{hidden}</p>}
+      <textarea id={boxId} className="o-answer-text" rows={2} maxLength={ANSWER_MAX} dir="auto" autoCapitalize="sentences"
+        placeholder="Type, or dictate with the keyboard's mic" value={view.draft} disabled={view.busy}
+        onChange={e => answers.setDraft(item, e.target.value, card.title)} />
+      {view.choices.length > 0 && (
+        <div className="o-answer-choices" role="group" aria-label="Pick a choice">
+          {view.choices.map(c => (
+            <button key={c.letter} type="button" className="o-btn o-answer-plain o-answer-choice" disabled={off}
+              onClick={() => answers.send(card.answer, { choice: c.letter })}>
+              <b>({c.letter})</b>{c.label && <span dir="auto">{c.label}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="o-answer-buttons" role="group" aria-label="Answer this card">
+        {view.yesNo && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => answers.send(card.answer, { choice: 'yes' })}>Yes</button>}
+        {view.yesNo && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => answers.send(card.answer, { choice: 'no' })}>No</button>}
+        <button type="button" className="o-btn o-btn-accent" disabled={!view.canSend} onClick={() => answers.send(card.answer)}>{view.busy ? 'Sending…' : 'Send'}</button>
+      </div>
+      {view.note && (
+        <div className="o-answer-kept" role="alert">
+          <span className="o-answer-note o-answer-note-bad">{view.note.text}</span>
+          {view.note.action && <button type="button" className="o-btn o-answer-plain" disabled={off} onClick={() => answers.send(card.answer, { confirmed: true })}>{view.note.action}</button>}
+          {view.note.action && <button type="button" className="o-btn o-answer-plain" disabled={view.busy} onClick={() => answers.discard(item)}>Discard</button>}
+        </div>
+      )}
+      {!view.note && (view.yesNo || view.choices.length > 0) && <p className="o-answer-note">A button sends at once, with anything you typed. Jarvis gets it as a chat message.</p>}
+      {!view.note && !view.yesNo && view.choices.length === 0 && <p className="o-answer-note">Jarvis gets it as a chat message.</p>}
+    </div>
+  );
+}
+
+// Words typed for a card that has left the list: kept in sight until discarded.
+export function KeptAnswers({ kept, onDiscard }) {
+  if (!kept.length) return null;
+  return (
+    <div className="o-answer-gone" role="alert">
+      {kept.map(k => (
+        <div key={k.item} className="o-answer-kept">
+          <span className="o-answer-note o-answer-note-bad">{k.title ? <><b>{k.title}</b>: </> : null}{k.note}</span>
+          <div className="o-answer-words" dir="auto">{k.text}</div>
+          <span className="o-answer-gone-actions">
+            <a className="o-btn o-answer-plain" href="#chat">Open the Chat tab</a>
+            <button type="button" className="o-btn o-answer-plain" onClick={() => onDiscard(k.item)}>Discard</button>
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -177,7 +177,9 @@ export function notificationOrigin(raw, allowedHosts) {
 // for (lib/machine-asks.mjs): its three routes, the waiting ask in every status, sent to
 // every open stream the moment it opens or ends, and the revoke of the last device that
 // holds a passkey, which is asked there, not done.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null }) {
+// `answers` checks a send that answers a Needs you card (lib/answers.mjs, `about`), or is
+// null while there is no board to check against: such a send is then refused.
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null, answers = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -432,7 +434,18 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         if (body.replyTo !== undefined && body.replyTo !== null && !isMessageId(body.replyTo)) throw new HttpError(400, 'replyTo must be a message id');
         const ids = body.attachmentIds === undefined || body.attachmentIds === null ? [] : body.attachmentIds;
         if (!Array.isArray(ids) || ids.length > MAX_ATTACHMENTS || !ids.every(isAttachmentId)) throw new HttpError(400, `attachmentIds must be a list of at most ${MAX_ATTACHMENTS} ids`);
-        if (body.text.trim() === '' && ids.length === 0) throw new HttpError(400, 'a message needs text or a file');
+        // An answer on a Needs you card (board 06cc2ce3; lib/answers.mjs): `about` names the
+        // board item and carries the hash of the question the card showed, and for a tapped
+        // button its token (yes, no, a choice's letter), which may go with no words. It is a
+        // chat message like any other, so everything below applies to it, the late rule
+        // too; it is text only, and it never comes near a verdict.
+        const about = body.about === undefined || body.about === null ? null : body.about;
+        const tapped = isObject(about) && typeof about.choice === 'string';
+        if (body.text.trim() === '' && ids.length === 0 && !tapped) throw new HttpError(400, 'a message needs text or a file');
+        if (about !== null) {
+          if (!answers) throw new HttpError(400, 'answers on a card are off on this server');
+          if (ids.length > 0 || (body.voice ?? null) !== null || (body.replyTo ?? null) !== null) throw new HttpError(400, 'an answer on a card is text only: no file, voice note or reply');
+        }
         const timeProblem = badTime(body);
         if (timeProblem) throw new HttpError(400, timeProblem);
         const attachments = [];
@@ -461,15 +474,33 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         // above comes first, so a retry of a message already stored still answers 200.
         const at = now();
         const composedAt = composedAtOf(body, at);
-        if (staleSend({ composedAt, confirmed: body.confirmed === true }, at)) {
-          log(`chat: a message from ${device.name} written ${lateBy(at - composedAt)} ago was held for a tap, not stored`);
-          return json(res, 409, { error: `this message was written at ${when(composedAt, at)} and reached the server only now, so it was not sent; send it again if it still holds`, stale: true, composedAt });
+        // An answer's question is matched against the board as it is now (answers.take):
+        // refused with its own words when the item changed, is finished or gone, asks
+        // nothing any more, or has its answer already (a second device, a second tap).
+        // Nothing is stored then. Until this send ends, no other is taken for that item.
+        let answer = null;
+        if (about !== null) {
+          answer = await answers.take(about);
+          if (!answer.ok) {
+            log(`chat: an answer on a card from ${device.name} was not stored (${answer.status}${answer.body.changed === true ? ', the question changed' : answer.body.answered === true ? ', it has an answer already' : ''})`);
+            return json(res, answer.status, answer.body);
+          }
         }
-        // The tap's time is kept on every send (sendMeta: meta.tappedAt), so the lead's copy
-        // is judged late from the tap, not the arrival (Ultron's L2, board 52301e7b).
-        const m = await store.append({ from: 'jeff', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, device: device.name, clientId: body.clientId, attachments, state: 'queued', meta: voiceMeta ? { ...sendMeta(composedAt, at), voice: voiceMeta } : sendMeta(composedAt, at) });
-        for (const id of ids) { pendingUploads.delete(id); voice?.forget(id); }
-        return json(res, 200, { id: m.id, seq: m.seq });
+        try {
+          if (staleSend({ composedAt, confirmed: body.confirmed === true }, at)) {
+            log(`chat: a message from ${device.name} written ${lateBy(at - composedAt)} ago was held for a tap, not stored`);
+            return json(res, 409, { error: `this message was written at ${when(composedAt, at)} and reached the server only now, so it was not sent; send it again if it still holds`, stale: true, composedAt });
+          }
+          // The tap's time is kept on every send (sendMeta: meta.tappedAt), so the lead's copy
+          // is judged late from the tap, not the arrival (Ultron's L2, board 52301e7b).
+          const sent = sendMeta(composedAt, at);
+          const meta = voiceMeta ? { ...sent, voice: voiceMeta } : answer ? { ...sent, about: answer.about } : sent;
+          const m = await store.append({ from: 'jeff', kind: 'chat', text: body.text, replyTo: body.replyTo ?? null, device: device.name, clientId: body.clientId, attachments, state: 'queued', meta });
+          for (const id of ids) { pendingUploads.delete(id); voice?.forget(id); }
+          return json(res, 200, { id: m.id, seq: m.seq });
+        } finally {
+          answer?.release();
+        }
       }
       if (req.method === 'POST' && path === '/api/chat/attachments') {
         // Raw bytes, so no JSON to require: the origin rule alone, like a DELETE.

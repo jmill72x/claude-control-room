@@ -1,0 +1,420 @@
+// An answer on a Needs you card (board 06cc2ce3; server/lib/answers.mjs has the rules).
+// A board item that asks something takes its answer on its own card: typed or dictated
+// words, one of a decision's (a)/(b) choices, or Yes or No when it lists none. What goes out is a
+// chat message that names the item: his words, the item's id and the sha256 of the question
+// as this page showed it (questionText). A button sends a token (yes, no, a letter), never
+// its label, because the label is the board's text and agents can write to the board. The
+// server refuses an answer whose question changed, and the words stay here.
+//
+// Plain functions and a small controller (createAnswerDesk) with the page's calls passed
+// in, checked by web/test/orbit-answers.test.js; useAnswers.js and AnswerBox.jsx only wire
+// and draw. The server's copies of questionText and askChoices are held to these by
+// server/test/answers.test.mjs.
+import { sendBody, isStaleRefusal, newClientId, sha256Hex, writtenAt } from './chat.js';
+
+export const QUESTION_CHANGED = 'This question changed. Read it again.';
+export const ANSWERS_POLL_MS = 30_000;
+// A read with no answer by then counts as failed.
+export const ANSWERS_TIMEOUT_MS = 15_000;
+// The chat's own cap on a message from the page (server MAX_PAGE_TEXT).
+export const ANSWER_MAX = 8000;
+// A board id the server will name to the lead (server/lib/opaque-id.mjs): a UUID, or the
+// mod's 13-digit time and short random part. Any other item keeps "Open on the board" only.
+export const OPAQUE_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9]{13}-[a-z0-9]{6,12})$/;
+export const CHOICE_LETTERS = 'abcdef';
+export const CHOICE_LABEL_MAX = 60;
+const CHOICE = /^(?:yes|no|[a-f])$/;
+const PRINT = /^[a-f0-9]{64}$/;
+const MESSAGE_ID = /^m_[a-z0-9]{6,24}$/;
+// How long a card's buttons are held after its question changes while the page is open: a
+// finger already on its way to Yes would otherwise answer words nobody has read.
+export const QUESTION_HOLD_MS = 1000;
+const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const str = v => (typeof v === 'string' ? v : '');
+const without = (o, k) => { const { [k]: gone, ...rest } = o; void gone; return rest; };
+
+// ---- the question ----
+
+// The question as its card shows it, as one string: the id, the kind, what to do, why, and
+// the title. An item with no title of its own is titled from its text, so then the text
+// counts, whole. Hashed here and on the server; the two must be the same string.
+export function questionText(t) {
+  const title = str(t?.title).trim();
+  return JSON.stringify(['ask-1', str(t?.id), str(t?.ask?.kind), str(t?.ask?.what), str(t?.ask?.why), title, title ? '' : str(t?.text)]);
+}
+
+const TAIL = new Set([' ', '\t', '\n', '\r', ',', ';', '/']);
+// A label without what joins it to the next choice: "keep it, or" is "keep it". A scan
+// from the end, so a long run of spaces costs one pass.
+function labelOf(piece) {
+  let end = piece.length;
+  const back = () => { while (end > 0 && TAIL.has(piece[end - 1])) end--; };
+  back();
+  for (const word of ['or', 'and']) {
+    if (end > word.length && piece.slice(end - word.length, end).toLowerCase() === word && TAIL.has(piece[end - word.length - 1])) { end -= word.length; back(); break; }
+  }
+  const cps = Array.from(piece.slice(0, end).trim());
+  return cps.length > CHOICE_LABEL_MAX ? `${cps.slice(0, CHOICE_LABEL_MAX - 1).join('').trimEnd()}…` : cps.join('');
+}
+// The (a)/(b) choices in an ask's words: each marker in order from (a), two to six of them.
+// A marker out of turn is only text. The label is the button's face; the letter is sent.
+export function askChoices(what) {
+  const s = str(what);
+  const marks = [];
+  for (let i = 0; i + 2 < s.length && marks.length < CHOICE_LETTERS.length; i++) {
+    if (s[i] !== '(' || s[i + 2] !== ')') continue;
+    if (s[i + 1].toLowerCase() !== CHOICE_LETTERS[marks.length]) continue;
+    marks.push(i);
+    i += 2;
+  }
+  if (marks.length < 2) return [];
+  return marks.map((at, n) => ({ letter: CHOICE_LETTERS[n], label: labelOf(s.slice(at + 3, n + 1 < marks.length ? marks[n + 1] : s.length)) }));
+}
+
+// What an item's card can take: its id, the question to hash, and its buttons. A decision
+// gets a button for each choice its ask lists, or Yes and No when it lists none (a Yes to
+// "(a) this or (b) that" says neither, and the server refuses it); a task gets the box
+// alone. Null for an id the server won't name: that card keeps "Open on the board" only.
+export function answerFor(t) {
+  if (typeof t?.id !== 'string' || !OPAQUE_ID.test(t.id) || !isObject(t.ask)) return null;
+  const decide = t.ask.kind === 'decide';
+  const choices = decide ? askChoices(t.ask.what) : [];
+  return { item: t.id, question: questionText(t), yesNo: decide && choices.length === 0, choices };
+}
+
+// Every card's question by item id, for the controller (setQuestions).
+export function questionsOf(items) {
+  const out = {};
+  for (const t of Array.isArray(items) ? items : []) {
+    if (!t || t.lane === 'done' || !isObject(t.ask)) continue;
+    const a = answerFor(t);
+    if (a) out[a.item] = a.question;
+  }
+  return out;
+}
+
+// ---- what the server says ----
+
+// One answer from GET /api/answers, checked field by field; null for anything else.
+export function cleanAnswer(a) {
+  if (!isObject(a) || typeof a.item !== 'string' || !OPAQUE_ID.test(a.item) || typeof a.shown !== 'string' || !PRINT.test(a.shown) || !Number.isFinite(a.at)) return null;
+  const choice = a.choice === null || a.choice === undefined ? null : typeof a.choice === 'string' && CHOICE.test(a.choice) ? a.choice : undefined;
+  if (choice === undefined) return null;
+  return {
+    // The answer's message id: what "Answer again" says it replaces. Without one (a server
+    // from before it) the card offers no Answer again.
+    id: typeof a.id === 'string' && MESSAGE_ID.test(a.id) ? a.id : null,
+    item: a.item, shown: a.shown, at: a.at, choice,
+    text: typeof a.text === 'string' && a.text.trim() ? a.text.slice(0, ANSWER_MAX) : null,
+    state: a.state === 'queued' ? 'queued' : 'delivered',
+    device: typeof a.device === 'string' && a.device.trim() ? a.device.slice(0, 40) : null,
+    again: a.again === true
+  };
+}
+
+// How many characters of each open question show as nothing, by item id, as the server
+// counted them (`hidden` in GET /api/answers): whole numbers from 1, on ids it may name.
+export function cleanHidden(raw) {
+  const out = {};
+  if (!isObject(raw)) return out;
+  for (const [item, n] of Object.entries(raw)) if (OPAQUE_ID.test(item) && Number.isSafeInteger(n) && n > 0) out[item] = n;
+  return out;
+}
+export const hiddenWords = n => (n > 0 ? `This question has ${n} hidden character${n === 1 ? '' : 's'}: its words may not be all there is to read.` : null);
+
+// The send's body: the chat's own (sendBody: the client id, the words, when they were
+// written, whether this attempt is a tap on Send now or Try again) plus `about`. `replaces`
+// is the id of the answer an "Answer again" replaces.
+export function answerBody({ item, shown, clientId, at, text, choice = null, replaces = null }, { confirmed = false } = {}) {
+  return { ...sendBody({ clientId, text, at }, { confirmed }), about: { item, shown, ...(choice ? { choice } : {}), ...(replaces ? { replaces } : {}) } };
+}
+
+// ---- the words ----
+
+// "Yes", "No", "(b)" for a token; null for none.
+export const tapWord = choice => (choice === 'yes' ? 'Yes' : choice === 'no' ? 'No' : typeof choice === 'string' && CHOICE.test(choice) ? `(${choice})` : null);
+
+// The card's line once answered. Queued is said only while the lead is offline: a send is
+// "queued" for a moment on its way to him even when he is there.
+export function answeredLine(a, now, { online = true } = {}) {
+  const at = writtenAt(a.at, now);
+  return a.state === 'queued' && !online ? `Answered ${at}, queued until Jarvis is back` : `Answered ${at}, waiting for Jarvis`;
+}
+
+// A chat bubble that is an answer from a card (the server's `meta.about` on one of the
+// owner's messages): its tap, for the bubble of a tap that carried no words. Null otherwise.
+export function answerMark(m) {
+  const a = m?.meta?.about;
+  if (m?.from !== 'jeff' || m?.kind !== 'chat' || !isObject(a) || typeof a.item !== 'string' || !OPAQUE_ID.test(a.item)) return null;
+  return { tap: tapWord(a.choice ?? null), again: isObject(a.replaces) };
+}
+
+// ---- the state ----
+
+// `can`: null until the first read answers, true on a paired device, false where answers
+// can't be read (not paired, not the owner, a server from before the route): no box then.
+// `answers` by item id; `drafts` the words typed and not sent; `titles` the card's title
+// for each draft, as it read when he typed; `notes` what a send came back with; `busy`
+// the items with a send on its way; `prints` the hash of each question this page showed;
+// `hidden` how many characters of each question show as nothing (the server's count);
+// `held` the items whose question changed a moment ago, their buttons off (QUESTION_HOLD_MS);
+// `again` the answer each "Answer again" is replacing, by item id.
+export const NO_ANSWERS = Object.freeze({ can: null, online: true, failed: false, answers: {}, drafts: {}, titles: {}, notes: {}, busy: {}, prints: {}, hidden: {}, held: {}, again: {} });
+
+// Said on a card whose question changed while an answer to its earlier words was on its
+// way, and went through.
+export const SENT_BEFORE_CHANGE = 'This question changed after you answered it. Your answer went to the earlier words. Read it again.';
+
+// Whether a card (answerFor's) draws the button for this token.
+const offered = (card, choice) => (choice === 'yes' || choice === 'no' ? card.yesNo === true : (card.choices ?? []).some(c => c.letter === choice));
+
+// What a tap that did not go is called: "Your Yes was not sent.", or null for no tap.
+export const lostTap = choice => (tapWord(choice) ? `Your ${tapWord(choice)} was not sent.` : null);
+
+// What a card draws: null for no box; `answered` with its line, the tap and his words; or
+// `ask` with the draft, the buttons and what the last send came back with. An answer counts
+// only for the question this page shows (its hash); one for an older wording does not.
+// `hold`: the question changed a moment ago, so no button takes a tap yet. `replacing`: he
+// tapped Answer again, and the next send says which answer it replaces.
+export function answerView(state, card, now) {
+  if (!card || state?.can !== true) return null;
+  const a = state.answers[card.item] ?? null;
+  const print = state.prints[card.question];
+  const draft = state.drafts[card.item] ?? '';
+  const note = state.notes[card.item] ?? null;
+  const hidden = state.hidden?.[card.item] ?? 0;
+  const answered = a !== null && (print === undefined || a.shown === print);
+  const replacing = answered && a.id !== null && state.again?.[card.item] === a.id;
+  if (answered && !replacing) {
+    return {
+      mode: 'answered', line: answeredLine(a, now, { online: state.online }), queued: a.state === 'queued' && !state.online,
+      tap: tapWord(a.choice), words: a.text, hidden, again: a.again === true, canAgain: a.id !== null,
+      // A tap made here that did not go, because another answer was there first.
+      lost: note?.kind === 'answered' ? note.tap ?? null : null,
+      // Words typed here that did not go, because another device answered first.
+      kept: draft.trim() !== '' ? { text: draft, note: note?.kind === 'answered' ? note.text : 'This was answered before these words were sent:' } : null
+    };
+  }
+  const busy = state.busy[card.item] === true;
+  const hold = state.held?.[card.item] === true;
+  return {
+    mode: 'ask', draft, busy, hold, hidden, yesNo: card.yesNo === true, choices: card.choices ?? [],
+    canSend: !busy && !hold && draft.trim() !== '',
+    replacing: replacing ? { line: `Your next answer replaces the one of ${writtenAt(a.at, now)}${tapWord(a.choice) ? ` (${tapWord(a.choice)})` : ''}. Jarvis is told which.` } : null,
+    // For a moment before the card turns to the other answer, a lost tap is said as one.
+    note: note ? { text: note.kind === 'answered' && note.tap && draft.trim() === '' ? note.tap : note.text, action: note.action ?? null } : null
+  };
+}
+
+// Words typed for a card that is no longer on the list (its item was finished, removed or
+// asks nothing now): shown above the list until he discards them, so nothing typed is lost.
+// `items` is every item id with a card now.
+export const KEPT_GONE = 'This question is no longer waiting on you, so your answer was not sent.';
+export function keptDrafts(state, items) {
+  const here = new Set(items);
+  return Object.entries(state?.drafts ?? {})
+    .filter(([item, text]) => !here.has(item) && typeof text === 'string' && text.trim() !== '')
+    .map(([item, text]) => ({ item, title: state.titles?.[item] ?? null, text, note: KEPT_GONE }));
+}
+
+// ---- the controller ----
+
+// `api`: { list(), send(body) }, each rejecting with an error that carries `status` and the
+// answer's `body`. `hash` makes the sha256 of a string. `onState` gets each new state;
+// `onChanged` is called when the server says the question changed (the page reads the board
+// again). One send per item at a time; a second tap while one is on its way does nothing.
+// `setTimer(fn, ms)` ends a hold.
+//
+// A send belongs to the question it was made for (Ultron's 12-22 read). What a failed or
+// held send keeps for Send now and Try again (`pending`) holds its own copy of that
+// question, and the desk remembers the question each card last showed. When a card's
+// question changes: a held tap is dropped and named ("Your Yes was not sent."), typed words
+// stay in the box, and every button of that card is off for QUESTION_HOLD_MS, so a finger
+// already on its way answers nothing. A retry whose question is no longer the card's sends
+// nothing either, whichever of the two noticed first.
+export function createAnswerDesk({ api, hash = sha256Hex, clock = () => Date.now(), newId = newClientId, onState = () => {}, onChanged = () => {}, setTimer = (fn, ms) => setTimeout(fn, ms) }) {
+  let state = NO_ANSWERS;
+  let questions = {};
+  let loading = false;
+  let sends = 0;
+  const pending = new Map();   // item -> { clientId, at, text, choice, question, replaces }: the last send not yet through
+  const heldUntil = new Map(); // item -> when its buttons take a tap again
+  const set = patch => { state = { ...state, ...patch }; onState(state); };
+  const changedNote = choice => ({ kind: 'changed', text: lostTap(choice) ? `${QUESTION_CHANGED} ${lostTap(choice)}` : QUESTION_CHANGED });
+
+  // A card's question is no longer the one this desk knew for it. A send on its way is
+  // left to its own outcome (send() says what became of it); one held for a retry is dropped.
+  function moved(item) {
+    const flying = state.busy[item] === true;
+    const had = flying ? null : pending.get(item) ?? null;
+    if (!flying) pending.delete(item);
+    heldUntil.set(item, clock() + QUESTION_HOLD_MS);
+    const typed = (state.drafts[item] ?? '').trim() !== '';
+    const said = state.notes[item]?.kind === 'changed';
+    set({
+      held: { ...state.held, [item]: true },
+      again: without(state.again, item),
+      // Said when something of his was held or is in the box; a tap that was held is named.
+      notes: !flying && (had || (typed && !said)) ? { ...state.notes, [item]: changedNote(had?.choice ?? null) } : state.notes
+    });
+    setTimer(() => { if (clock() >= (heldUntil.get(item) ?? 0)) { heldUntil.delete(item); set({ held: without(state.held, item) }); } }, QUESTION_HOLD_MS);
+  }
+  // Take a card's question as the one it shows now; true when that is a change.
+  function showing(item, question) {
+    const known = questions[item];
+    if (known === question) return false;
+    questions = { ...questions, [item]: question };
+    if (typeof known !== 'string') return false;
+    moved(item);
+    return true;
+  }
+
+  // The hash of each answered item's question as this page shows it, so the card knows
+  // whether the answer is to what it shows.
+  async function wanted() {
+    for (const item of Object.keys(state.answers)) {
+      const q = questions[item];
+      if (typeof q !== 'string' || q in state.prints) continue;
+      try { const p = await hash(q); set({ prints: { ...state.prints, [q]: p } }); } catch { /* no secure context: the server's word stands */ }
+    }
+  }
+
+  // One read at a time. A read that began before a send went through may not hold that
+  // answer, so its list is dropped and read again (`sends` moved under it): the card never
+  // flips back to its box between the send and the next read.
+  async function load() {
+    if (loading) return;
+    loading = true;
+    try {
+      for (;;) {
+        const before = sends;
+        const body = await api.list();
+        if (before !== sends) continue;
+        const answers = {};
+        for (const raw of Array.isArray(body?.answers) ? body.answers : []) { const a = cleanAnswer(raw); if (a) answers[a.item] = a; }
+        // An Answer again whose answer is no longer the newest (another device answered
+        // again) is let go: the card shows the newest.
+        const again = Object.fromEntries(Object.entries(state.again).filter(([item, id]) => answers[item]?.id === id));
+        set({ can: true, failed: false, online: body?.online !== false, answers, hidden: cleanHidden(body?.hidden), again });
+        break;
+      }
+      await wanted();
+    } catch (err) {
+      if ([401, 403, 404].includes(err?.status)) set({ can: false, failed: false, answers: {}, hidden: {}, again: {} });
+      else set({ failed: true });
+    } finally {
+      loading = false;
+    }
+  }
+
+  // Every card's question as the page shows it now (questionsOf). One that differs from
+  // what its card showed before has changed under him: moved().
+  function setQuestions(map) {
+    const next = isObject(map) ? map : {};
+    const was = questions;
+    questions = next;
+    for (const [item, q] of Object.entries(next)) if (typeof was[item] === 'string' && was[item] !== q) moved(item);
+    wanted();
+  }
+
+  // "Answer again" on an answered card: the box comes back, and the next send names the
+  // answer it replaces. keepAnswer puts the card back as it was.
+  function again(item) {
+    const a = state.answers[item];
+    if (typeof a?.id !== 'string' || state.busy[item] === true) return;
+    set({ again: { ...state.again, [item]: a.id }, notes: without(state.notes, item) });
+  }
+  function keepAnswer(item) {
+    pending.delete(item);
+    set({ again: without(state.again, item), notes: without(state.notes, item) });
+  }
+
+  function setDraft(item, text, title = null) {
+    if (typeof item !== 'string' || typeof text !== 'string') return;
+    set({ drafts: { ...state.drafts, [item]: text.slice(0, ANSWER_MAX) }, titles: typeof title === 'string' ? { ...state.titles, [item]: title } : state.titles });
+  }
+
+  function discard(item) {
+    pending.delete(item);
+    set({ drafts: without(state.drafts, item), titles: without(state.titles, item), notes: without(state.notes, item) });
+  }
+
+  // `card` is answerFor's. `choice`: a button's token. `confirmed`: a tap on Send now or
+  // Try again, which sends what the earlier attempt held when the words are still the same
+  // (the same client id, so one that did land is not doubled, and the time it was written).
+  async function send(card, { choice = null, confirmed = false } = {}) {
+    const item = card?.item;
+    if (typeof item !== 'string' || typeof card.question !== 'string' || state.busy[item] === true) return;
+    // The card shows another question than a moment ago: nothing goes, and it is held.
+    if (showing(item, card.question)) return;
+    if ((heldUntil.get(item) ?? 0) > clock()) return;
+    // Only a button this card draws: a letter its ask lists, or Yes and No when it lists none.
+    if (choice !== null && !offered(card, choice)) return;
+    const text = state.drafts[item] ?? '';
+    const had = pending.get(item) ?? null;
+    if (confirmed) {
+      // Send now and Try again send what was held, for the question it was held for.
+      if (!had) { if (state.notes[item]?.action) set({ notes: without(state.notes, item) }); return; }
+      if (had.question !== card.question) {
+        pending.delete(item);
+        set({ notes: { ...state.notes, [item]: changedNote(had.choice) } });
+        return;
+      }
+    }
+    const tap = choice ?? (confirmed ? had.choice : null);
+    if (tap === null && text.trim() === '') return;
+    const at = clock();
+    const replaces = state.again[item] ?? null;
+    const same = had && had.text === text && had.choice === tap && had.question === card.question && had.replaces === replaces;
+    const p = same ? had : { clientId: newId(at), at, text, choice: tap, question: card.question, replaces };
+    pending.set(item, p);
+    set({ busy: { ...state.busy, [item]: true }, notes: without(state.notes, item) });
+    let note = null;
+    try {
+      const shown = await hash(p.question);
+      const res = await api.send(answerBody({ item, shown, clientId: p.clientId, at: p.at, text: p.text, choice: p.choice, replaces: p.replaces }, { confirmed }));
+      pending.delete(item);
+      sends += 1;
+      const id = typeof res?.id === 'string' && MESSAGE_ID.test(res.id) ? res.id : null;
+      // The question changed while this was on its way, and the server took it first: it
+      // answered the words he read, and the card now asks something else.
+      const since = typeof questions[item] === 'string' && questions[item] !== p.question;
+      set({
+        busy: without(state.busy, item), drafts: without(state.drafts, item), titles: without(state.titles, item), again: without(state.again, item),
+        notes: since ? { ...state.notes, [item]: { kind: 'changed', text: SENT_BEFORE_CHANGE } } : state.notes,
+        answers: { ...state.answers, [item]: { id, item, shown, at: p.at, choice: p.choice, text: p.text.trim() ? p.text : null, state: 'queued', device: null, again: p.replaces !== null } }
+      });
+      load();
+      return;
+    } catch (err) {
+      const body = err?.body;
+      if (err?.status === 409 && body?.changed === true) {
+        pending.delete(item);
+        note = changedNote(p.choice);
+        try { onChanged(); } catch { /* the page's own */ }
+      } else if (err?.status === 409 && body?.answered === true) {
+        pending.delete(item);
+        note = {
+          kind: 'answered', tap: lostTap(p.choice),
+          text: p.replaces ? 'A newer answer was already there, so these words were not sent:' : 'This was answered on another device first, so these words were not sent:'
+        };
+        sends += 1; // a read already on its way may be older than that answer
+        set({ again: without(state.again, item) });
+        load();
+      } else if (isStaleRefusal(err)) {
+        note = { kind: 'stale', text: `Written ${writtenAt(p.at, clock())}, not sent.`, action: 'Send now' };
+      } else if (err?.status === 401) {
+        pending.delete(item);
+        note = { kind: 'failed', text: 'Not sent: this device is not paired any more.' };
+      } else if (Number.isInteger(err?.status) && err.status >= 400 && err.status < 500) {
+        pending.delete(item);
+        note = { kind: 'failed', text: `Not sent: ${err.message}.` };
+      } else {
+        note = { kind: 'failed', text: 'Not sent: the server did not answer.', action: 'Try again' };
+      }
+    }
+    set({ busy: without(state.busy, item), notes: { ...state.notes, [item]: note } });
+  }
+
+  return { load, send, setDraft, discard, setQuestions, again, keepAnswer, get state() { return state; } };
+}

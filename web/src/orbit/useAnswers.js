@@ -1,0 +1,35 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { getAnswers, sendAnswer } from './answersApi.js';
+import { useVisible } from './useUnseen.js';
+import { createAnswerDesk, questionsOf, NO_ANSWERS, ANSWERS_POLL_MS } from '../lib/orbit/answers.js';
+
+// Answers on the Needs you cards (src/lib/orbit/answers.js has the rules). Made in OrbitApp,
+// so words typed on a card stay while another tab is open. It reads which asks are answered
+// when the Overview shows, every 30 s while it stays in view, and when the page, its window
+// or the network comes back: that is how a second device's card turns to "Answered". It
+// sends through the chat's own route and never opens the chat's stream, which would tell
+// the server this device is looking at the chat and stop its pushes. `items` is the board's
+// list; `onChanged` reads the board again when the server says a question changed.
+export function useAnswers({ active, items, onChanged }) {
+  const visible = useVisible();
+  const [state, setState] = useState(NO_ANSWERS);
+  const changedRef = useRef(onChanged);
+  changedRef.current = onChanged;
+  const deskRef = useRef(null);
+  deskRef.current ??= createAnswerDesk({ api: { list: getAnswers, send: sendAnswer }, onState: setState, onChanged: () => changedRef.current?.() });
+  const desk = deskRef.current;
+
+  const questions = useMemo(() => questionsOf(items), [items]);
+  useEffect(() => { desk.setQuestions(questions); }, [desk, questions]);
+  useEffect(() => {
+    if (!active || !visible) return undefined;
+    desk.load();
+    const look = () => desk.load();
+    const timer = setInterval(look, ANSWERS_POLL_MS);
+    window.addEventListener('focus', look);
+    window.addEventListener('online', look);
+    return () => { clearInterval(timer); window.removeEventListener('focus', look); window.removeEventListener('online', look); };
+  }, [desk, active, visible]);
+
+  return useMemo(() => ({ state, setDraft: desk.setDraft, send: desk.send, discard: desk.discard, again: desk.again, keepAnswer: desk.keepAnswer }), [desk, state]);
+}

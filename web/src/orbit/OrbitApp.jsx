@@ -25,6 +25,7 @@ import { useHeadsUp } from './useHeadsUp.js';
 import { useUnseen } from './useUnseen.js';
 import { useHomeCard } from './useHomeCard.js';
 import { useReviewQueue } from './useReviewQueue.js';
+import { useAnswers } from './useAnswers.js';
 import { useSwipeTabs } from './useSwipeTabs.js';
 import { navStuck } from '../lib/orbit/nav.js';
 import { badgeText, chatTabLabel } from '../lib/orbit/unseen.js';
@@ -137,6 +138,9 @@ export function OrbitApp() {
   const home = useHomeCard({ active: isOverview, waits: payload?.approvalWaits ?? null, onAnswered: refresh });
   // The post drafts that wait on the review page, for Needs you: read while the Overview shows.
   const posts = useReviewQueue({ active: isOverview });
+  // Answers typed on the Needs you cards (useAnswers.js): read while the Overview shows; the
+  // words typed and not sent are kept here across tab changes.
+  const answers = useAnswers({ active: isOverview, items: board.todos, onChanged: board.reload });
 
   useEffect(() => {
     document.title = isBoard ? 'Board · JarvisOS' : isChat ? 'Chat · JarvisOS' : isFeed ? 'Feed · JarvisOS' : 'JarvisOS';
@@ -202,7 +206,7 @@ export function OrbitApp() {
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} />}
       {isOverview && <Overview payload={payload} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
-            headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningHref={fullLink(morning?.name ?? null, papers.papers)} home={home} posts={posts} />}
+            headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningHref={fullLink(morning?.name ?? null, papers.papers)} answers={answers} home={home} posts={posts} />}
     </div>
     </RecoverProvider>
   );

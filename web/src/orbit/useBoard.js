@@ -182,5 +182,8 @@ export function useBoard() {
   }, []);
 
   const clearError = useCallback(() => setError(null), []);
-  return { todos, loaded, error, save, bringBack, clearError };
+  // Read the board again now (a card's answer was refused because its question changed:
+  // useAnswers.js). The same background re-read as the minute timer's.
+  const reload = useCallback(() => refreshRef.current(), []);
+  return { todos, loaded, error, save, bringBack, clearError, reload };
 }

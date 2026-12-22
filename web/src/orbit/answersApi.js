@@ -1,0 +1,24 @@
+// The answers' two requests. The read is its own route (server/lib/answers-routes.mjs); the
+// send is the chat's (POST /api/chat/messages, with `about`: server/lib/chat-routes.mjs).
+// The device cookie goes by itself (same origin), so nothing here holds a credential. A
+// refusal's status and its answer ride on the error: 401 means this device isn't paired, 403
+// not the owner, 404 a server from before the route; a 409's body says why (`changed`,
+// `answered`, `stale`). A request with no answer in 15 s is given up: a send that did land
+// is found again by its client id when he taps Try again.
+import { ANSWERS_TIMEOUT_MS } from '../lib/orbit/answers.js';
+
+export class AnswersError extends Error {
+  constructor(status, message, body = null) { super(message); this.status = status; this.body = body; }
+}
+
+async function answer(res) {
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new AnswersError(res.status, body?.error ?? `HTTP ${res.status}`, body);
+  return body;
+}
+
+export const getAnswers = () => fetch('/api/answers', { cache: 'no-store', signal: AbortSignal.timeout(ANSWERS_TIMEOUT_MS) }).then(answer);
+
+export const sendAnswer = body => fetch('/api/chat/messages', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ANSWERS_TIMEOUT_MS)
+}).then(answer);

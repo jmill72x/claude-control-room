@@ -27,6 +27,7 @@ import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
 import { noteQueued } from '../lib/orbit/runbook.js';
 import { MachineAskCard } from './MachineAsk.jsx';
 import { askCard, askLostWords, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
+import { answerMark } from '../lib/orbit/answers.js';
 
 // The Chat tab (jarvis-os-chat-spec.md, C5): the pairing screen when this device
 // holds no cookie, else the thread with the owner on the right and the lead on
@@ -408,6 +409,9 @@ function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, ca
   // a message that arrived late says when it was written (lib/orbit/chat.js).
   const unsent = m.failed ? unsentWords(m) : null;
   const written = writtenWords(m);
+  // An answer sent from a Needs you card (lib/orbit/answers.js): a tap that carried no
+  // words shows as its button's word, from the server's token, never from any text.
+  const onCard = answerMark(m);
   return (
     <li data-mid={pending ? undefined : mid} className={`o-chat-row ${mine ? 'o-chat-mine' : 'o-chat-theirs'}${m.failed ? ' o-chat-failed' : ''}${pending ? ' o-chat-pending' : ''}${foundClass}`}>
       {!mine && <span className="o-chat-avatar"><Avatar agent={lead} fallback="J" size={28} tone="day" /></span>}
@@ -428,12 +432,14 @@ function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, ca
           </div>
         )}
         {m.text && <Markdown text={m.text} className="o-chat-text o-md" />}
+        {!m.text && onCard?.tap && <div className="o-chat-text">{onCard.tap}</div>}
         <div className="o-chat-meta">
           {!mine && !pending && m.kind === 'chat' && m.text && <SpeakButton m={m} speaking={speaking} loading={speechLoading} canSpeak={canSpeak} />}
           <time className="o-mono" dateTime={new Date(m.at).toISOString()}>{clock(m.at)}</time>
           {m.editedAt && <span className="o-chat-edited">edited</span>}
           {written && <span className="o-chat-via o-chat-written">{written}</span>}
           {m.meta?.voice && <span className="o-chat-via o-chat-voicemark">voice note{m.meta.voice.edited === true ? ', edited' : ''}</span>}
+          {onCard && <span className="o-chat-via o-chat-oncard">{onCard.again ? 'answered a card again' : 'answered a card'}{m.text && onCard.tap ? `: ${onCard.tap}` : ''}</span>}
           {mine && viaWords(m) && <span className="o-chat-via">via {viaWords(m)}</span>}
           {routineWord(m) && <span className="o-chat-via o-chat-routine">{routineWord(m)}</span>}
           {tick && <span className={`o-chat-tick o-chat-tick-${tick}`} role="img" aria-label={TICK_WORDS[tick]}>{TICK_MARKS[tick]}</span>}

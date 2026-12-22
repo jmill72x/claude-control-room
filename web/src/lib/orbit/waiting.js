@@ -11,6 +11,7 @@ import { healCards } from './loops.js';
 import { isLocalAlert, localChip, localWhat, localMeta } from './local-alerts.js';
 import { RECOVER_WHAT } from './recover.js';
 import { postsView } from './review-queue.js';
+import { answerFor } from './answers.js';
 
 export const WAIT_SHOWN = 9;
 export const DUE_SOON_DAYS = 7;
@@ -289,6 +290,8 @@ function itemCard(t, order, roster, soon) {
     fallback: tag ?? '',
     meta: `${pri ?? 'No priority'} · ${tag ?? 'No area'}`,
     itemId: String(t.id),
+    // What the card can take as an answer (answers.js; board 06cc2ce3), or null.
+    answer: answerFor(t),
     sort: { diff: soon?.diff ?? 0, time: HHMM.test(t.ask.time ?? '') ? t.ask.time : '99:99', rank: rank(pri), lane: t.lane === 'doing' ? 0 : 1, order }
   };
 }

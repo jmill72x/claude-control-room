@@ -602,6 +602,45 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 .o-wcard-who { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; font-size: 13px; color: var(--w-sub); }
 .o-wcard-who b { font-weight: 600; color: var(--w-ink); }
 .o-wcard .o-wcard-board { padding: 0 18px; border-color: var(--w-btn); color: var(--w-ink); font-size: 14px; }
+/* An answer on a Needs you card (AnswerBox.jsx; board 06cc2ce3). Only the card's own
+   tokens (--w-*), so it follows every card look, the navy one and the dark page included.
+   The box is 16px, so an iPhone doesn't zoom the page when it takes the keyboard. */
+.o-answer { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.o-answer-text {
+  box-sizing: border-box; display: block; width: 100%; max-width: 68ch; min-height: 76px; margin: 0; padding: 10px 12px;
+  border: 1px solid var(--w-btn); border-radius: 10px; background: transparent; color: var(--w-ink);
+  font-size: 16px; line-height: 1.4; resize: vertical;
+}
+.o-answer-text::placeholder { color: var(--w-sub); opacity: 1; }
+.o-answer-text:disabled { opacity: 0.6; }
+.o-answer-buttons, .o-answer-choices { display: flex; flex-wrap: wrap; gap: 10px; }
+.o-answer-choices { flex-direction: column; flex-wrap: nowrap; align-items: stretch; max-width: 68ch; }
+.o-wcard .o-answer-plain, .o-answer-gone .o-answer-plain { border-color: var(--w-btn); color: var(--w-ink); font-size: 14px; text-decoration: none; }
+.o-answer-buttons .o-btn { min-width: 76px; }
+.o-answer .o-btn:disabled { opacity: 0.55; }
+.o-answer .o-btn-accent:disabled { opacity: 1; }
+.o-answer .o-answer-choice { justify-content: flex-start; align-items: baseline; gap: 8px; padding: 11px 16px; border-radius: 14px; text-align: left; font-weight: 500; line-height: 1.35; }
+.o-answer-choice b { flex: none; font-weight: 700; }
+.o-answer-choice span { min-width: 0; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.o-answer-note { min-width: 0; margin: 0; font-size: 13px; line-height: 1.4; color: var(--w-sub); overflow-wrap: anywhere; }
+.o-answer-note-bad { font-size: 14px; font-weight: 700; color: var(--w-ink); }
+.o-answer-kept { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.o-answer-line { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 700; color: var(--w-ink); }
+.o-answer-line svg { flex: none; }
+.o-answer-said { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.o-answer-tap { font-size: 12px; letter-spacing: 0.06em; color: var(--w-sub); }
+.o-answer-words {
+  box-sizing: border-box; width: 100%; max-width: 68ch; padding: 10px 12px; border: 1px solid var(--w-rule); border-radius: 10px;
+  color: var(--w-ink); font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate;
+}
+.o-wcard-answered { font-weight: 600; color: var(--w-ink); }
+/* Words typed for a card that has left the list, above the cards (KeptAnswers). It stands
+   outside any card, so it names the card tokens it uses. */
+.o-answer-gone {
+  --w-ink: var(--heading); --w-sub: var(--sub); --w-btn: var(--rule-strong); --w-rule: var(--rule);
+  display: flex; flex-direction: column; gap: 12px; padding: 12px 14px; border: 1px solid var(--rule-strong); border-radius: 12px;
+}
+.o-answer-gone-actions { display: inline-flex; flex-wrap: wrap; gap: 10px; }
 .o-wempty {
   grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 18px 16px; border-radius: 12px;
   background: var(--paper); border: 1px dashed var(--rule-strong); font-size: 14px; color: var(--sub);

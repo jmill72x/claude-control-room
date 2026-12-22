@@ -73,6 +73,8 @@ import { createReviewQueue, readReviewQueueConfig } from './lib/review-queue.mjs
 import { createReviewQueueRoutes } from './lib/review-queue-routes.mjs';
 import { createPapers, readPapersConfig } from './lib/papers.mjs';
 import { createPapersRoutes } from './lib/papers-routes.mjs';
+import { createAnswers } from './lib/answers.mjs';
+import { createAnswersRoutes } from './lib/answers-routes.mjs';
 import { createBoardAuth, boardTokenPathFor, BOARD_TOKEN_ENV_IGNORED_LINE, BOARD_TOKEN_ENV_STOP_LINE, BOARD_TOKEN_ENV_STOP_EXIT, defaultBoardMarkerPath } from './lib/board-token.mjs';
 import { holdBoardTold, flushBoardTold } from './lib/board-told.mjs';
 import { createBoardOffPush, BOARD_PUSH, BOARD_OFF_PRIORITY } from './lib/board-token-push.mjs';
@@ -796,6 +798,8 @@ let chat = null;
 // config's `chat.shortcuts` is true. Null otherwise, and /api/shortcut/* is a 404.
 let shortcuts = null;
 let chatDevicesForFeed = null; // the Feed's reads take the chat's device cookie
+// Answers on a Needs you card (lib/answers.mjs): made with the chat, whose store keeps them.
+let cardAnswers = null;
 // The Shortcut keys, for the proactive check's expiry rule: set once they are loaded.
 let shortcutKeysForProactive = null;
 // The idle wake-up's reset on the owner's chat messages (board e10a01ed): the store's
@@ -1215,7 +1219,11 @@ if (chatSettings.on && socketsReady) {
   // The model as this service's own runs see it (Jeff's first note, 2026-12-21: his
   // Terminal said installed, the run here said no model). Not awaited; it changes nothing.
   if (voice?.available()) voice.check().then(c => console.log(checkLine(c)), () => {});
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover });
+  // An answer on a Needs you card (lib/answers.mjs; board 06cc2ce3): a chat message that
+  // names a board item, taken only while the question still reads as its card showed it.
+  // The board is read as it is at that moment; a queued answer waits for the lead's channel.
+  cardAnswers = createAnswers({ store: chatStore, board: () => todos.readState(), online: () => socketRouter.status().channelConnected === true });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }
@@ -1317,6 +1325,14 @@ for (const problem of papersSettings.problems) console.error(`config: ${problem}
 console.log(`papers: ${papersSettings.folders.length ? `on: ${papersSettings.folders.map(f => f.name).join(', ')}, on paired devices only` : 'off'}`);
 const papersRoutes = createPapersRoutes({
   papers: createPapers({ folders: papersSettings.folders }),
+  devices: chatDevicesForFeed,
+  login: chatSettings.on ? chatSettings.login : null
+});
+// Which open asks the owner answered from their card (lib/answers-routes.mjs; board
+// 06cc2ce3): to a paired device only, and never in /api/dashboard. The send is the chat's
+// own. Guarded by a source test (test/answers.test.mjs).
+const answersRoutes = createAnswersRoutes({
+  answers: () => cardAnswers,
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
@@ -1428,6 +1444,7 @@ const routes = withHostGuard(async (req, res) => {
   if (feedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return feedRoutes.handler(req, res);
   if (reviewQueueRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return reviewQueueRoutes.handler(req, res);
   if (papersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return papersRoutes.handler(req, res);
+  if (answersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return answersRoutes.handler(req, res);
   if (proactiveRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return proactiveRoutes.handler(req, res);
   if (req.url.startsWith('/api/')) return api(req, res);
   if (req.url.startsWith('/avatars/')) return serveAvatar(req, res);
