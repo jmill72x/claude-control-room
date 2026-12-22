@@ -30,13 +30,15 @@ import { useReviewQueue } from './useReviewQueue.js';
 import { useAnswers } from './useAnswers.js';
 import { useFindings } from './useFindings.js';
 import { useSwipeTabs } from './useSwipeTabs.js';
+import { useFind } from './useFind.js';
+import { Find, FindButton } from './Find.jsx';
 import { navStuck } from '../lib/orbit/nav.js';
 import { badgeText, chatTabLabel } from '../lib/orbit/unseen.js';
 
 const EMPTY_ROSTER = { agents: [], tagOwners: {} };
 
-// The tab lives in the address (#overview, #board, #board/<id>, #chat, #feed, #feed/files), so Back
-// works and a link can open the board on one item.
+// The tab lives in the address (#overview, #board, #board/<id>, #chat, #feed, #feed/files; all of
+// them in lib/orbit/page.js), so Back works and a link can open the board on one item.
 function useRoute() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
   useEffect(() => {
@@ -48,7 +50,14 @@ function useRoute() {
     const hash = routeHash(next);
     if (hash !== window.location.hash) window.location.hash = hash;
   }, []);
-  return [route, go];
+  // The chat is at the message its address named, or gave it up: the address is the chat's own
+  // again, so a reload later opens the newest messages and nothing jumps there a second time.
+  // Back still goes to where he was.
+  const atMessage = useCallback(() => {
+    if (window.location.hash.startsWith('#chat/')) window.history.replaceState(null, '', '#chat');
+    setRoute(was => (was.at ? parseRoute('#chat') : was));
+  }, []);
+  return [route, go, atMessage];
 }
 
 // The tabs stay in reach: once their place in the header scrolls away, the same
@@ -76,7 +85,7 @@ export function OrbitApp() {
   const { payload, error, receivedAt, refresh } = useDashboard();
   const board = useBoard();
   const filters = useBoardFilters();
-  const [route, go] = useRoute();
+  const [route, go, atMessage] = useRoute();
   // Every second for the countdown on the Overview; on the Board, every 10 s is
   // enough for "Updated", and typing stays smooth (the design pauses it there);
   // the Feed's ages are by the minute, so 10 s there too.
@@ -106,6 +115,8 @@ export function OrbitApp() {
   // Why the board was opened on an item: just added on this page, or from
   // Waiting on you. A link from anywhere else is a "Linked item".
   const [focusFrom, setFocusFrom] = useState(null);
+  // Find (Find.jsx): its words and results stay here while its sheet is closed.
+  const find = useFind();
   // Waiting on you's picked tile, opened card and "Show all", kept here so Back
   // from the board finds the panel as it was.
   const [waiting, setWaiting] = useState({ filter: null, open: null, all: false });
@@ -160,6 +171,16 @@ export function OrbitApp() {
     go({ tab: 'board', item: id });
   };
   const focusWhy = route.item !== null && route.item === focusFrom?.id ? focusFrom.why : 'link';
+  // A result of Find's, opened by its address. One he is on already needs no move: the sheet's
+  // own history entry goes, and that is all.
+  const openFound = hash => {
+    const to = parseRoute(hash);
+    setFocusFrom(to.tab === 'board' ? { id: to.item, why: 'find' } : null);
+    if (hash === window.location.hash) window.history.back();
+    else window.location.hash = hash;
+  };
+  // On an address Find opened: the way back to its results, beside the item's own Close.
+  const toResults = find.opened !== null && window.location.hash === find.opened ? () => find.start('back') : null;
 
   return (
     <RecoverProvider down={down}>
@@ -175,13 +196,14 @@ export function OrbitApp() {
               <nav aria-label="Views" className={`o-tabs${navIsStuck ? ' o-tabs-stuck' : ''}`}>
                 <a className="o-tab" href="#overview" aria-current={isOverview ? 'page' : undefined}>Overview</a>
                 <a className="o-tab" href="#board" aria-current={isBoard ? 'page' : undefined}>
-                  Board · {board.loaded ? totals.open : '—'}
+                  Board<span className="o-tab-dot"> · </span>{board.loaded ? totals.open : '—'}
                 </a>
                 <a className="o-tab" href="#chat" aria-current={isChat ? 'page' : undefined}
                   aria-label={showBadge ? chatTabLabel(unseen.count, unseen.more) : undefined}>
                   Chat{showBadge && <span className="o-tab-badge" aria-hidden="true">{badgeText(unseen.count, unseen.more)}</span>}
                 </a>
                 <a className="o-tab" href="#feed" aria-current={isFeed ? 'page' : undefined}>Feed</a>
+                <FindButton find={find} />
               </nav>
             </div>
           </div>
@@ -208,10 +230,12 @@ export function OrbitApp() {
       <RecoverCard now={now} />
       {(isOverview || isFeed) && <DiscordBanner sw={payload?.discordSwitch ?? null} now={now} onFeed={isFeed} />}
 
-      {isChat && <ChatTab chat={chat} now={now} lead={lead} />}
+      {find.open !== null && <Find find={find} onOpen={openFound} />}
+
+      {isChat && <ChatTab chat={chat} now={now} lead={lead} at={route.at ?? null} onAt={atMessage} />}
       {isFeed && <FeedTab feed={feed} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
-            files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} />}
-      {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy}
+            files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
+      {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} />}
       {isOverview && <Overview payload={payload} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}

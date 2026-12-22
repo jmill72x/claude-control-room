@@ -954,7 +954,8 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
         try {
           // `days` is the setting (null: off, nothing new moves), so the page can say when
           // a Done item moves; `total` the archive's count; `items` this page of it.
-          const page = await todos.archived({ offset, limit });
+          // ?id= asks for one item's copies, for a board address whose item has moved here.
+          const page = await todos.archived({ offset, limit, id: query.get('id') });
           return json(res, 200, { days: archiveDays, ...page }, { 'Cache-Control': 'no-store' });
         } catch (err) {
           throw archiveHttpError(err, log);

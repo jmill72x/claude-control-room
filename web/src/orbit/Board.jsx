@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTick } from '../hooks/useTick.js';
 import { localToday } from '../lib/due.js';
 import {
   PRIORITIES, TITLE_MAX, TAG_MAX, tagProblem, existingTag, cardTitle, cardDetail, editFields, applyEdit, newItem, withPriority, withDue, areaOptions,
   isMarked, withoutMarker, MARKED_NOTE,
   ownerOf, agentOf, ownerChips, boardView, priorityFilters, moves, dueLook, showingLine,
-  archiveView, archiveKeys, archivedLine, archiveNote, addedLine, joinArchivePage, ARCHIVE_SHOWN
+  archiveView, archiveKeys, archivedLine, archiveNote, notInArchive, addedLine, joinArchivePage, ARCHIVE_SHOWN
 } from '../lib/orbit/board.js';
 import { agentColors } from '../lib/orbit/page.js';
 import { Avatar } from './Avatar.jsx';
@@ -179,7 +179,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
 
 // ---- an archived item (board 17924110): read-only, with Bring back ----
 
-function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack }) {
+function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack, standalone = false }) {
   const [busy, setBusy] = useState(false);
   const title = cardTitle(item);
   const detail = cardDetail(item);
@@ -189,19 +189,24 @@ function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack }) {
     await onBringBack(item.id);
     setBusy(false);
   };
+  const head = (
+    <>
+      <Avatar agent={agent} fallback={item.tag} size={32} />
+      <span className="o-card-main">
+        <span className="o-card-top"><span className="o-card-title">{title.text || '(no text)'}</span></span>
+        <span className="o-card-meta">
+          <span className="o-mono o-card-tag">{item.tag || 'No area'}</span>
+          <span className="o-mono o-card-tag">{archivedLine(item)}</span>
+          {isMarked(item) && <span className="o-mono o-card-marked">For agents</span>}
+        </span>
+      </span>
+    </>
+  );
   return (
     <article className={`o-card o-card-done${open ? ' o-card-open' : ''}`}>
-      <button type="button" className="o-card-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
-        <Avatar agent={agent} fallback={item.tag} size={32} />
-        <span className="o-card-main">
-          <span className="o-card-top"><span className="o-card-title">{title.text || '(no text)'}</span></span>
-          <span className="o-card-meta">
-            <span className="o-mono o-card-tag">{item.tag || 'No area'}</span>
-            <span className="o-mono o-card-tag">{archivedLine(item)}</span>
-            {isMarked(item) && <span className="o-mono o-card-marked">For agents</span>}
-          </span>
-        </span>
-      </button>
+      {standalone
+        ? <div className="o-card-head">{head}</div>
+        : <button type="button" className="o-card-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>{head}</button>}
       {open && (
         <div className="o-card-body" id={bodyId}>
           {detail && <p className="o-card-detail">{detail}</p>}
@@ -212,6 +217,30 @@ function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack }) {
         </div>
       )}
     </article>
+  );
+}
+
+// The item an address names when the board does not hold it, or when the address asks for the
+// archive's copy: read from the archive by its id (GET /api/todos/archive?id=). `onBoard` is
+// the board's own card for that id, shown when the archive has none.
+function FocusArchived({ id, board, roster, onBoard, onBack }) {
+  const [{ items, error }, setState] = useState({ items: null, error: null });
+  useEffect(() => {
+    let live = true;
+    fetchArchive({ id }).then(got => { if (live) setState({ items: got.items, error: null }); }, e => { if (live) setState({ items: null, error: e.message }); });
+    return () => { live = false; };
+  }, [id]);
+  if (items === null && error === null) return <p className="o-note" role="status">Looking in the archive…</p>;
+  if (items?.length > 0) {
+    const bringBack = async () => { if (await board.bringBack([id])) onBack(id); };
+    return items.map((t, i) => <ArchivedCard key={i} item={t} bodyId={`focus-archived-${i}`} roster={roster} open standalone onBringBack={bringBack} />);
+  }
+  const note = notInArchive({ error, onBoard: onBoard !== null });
+  return (
+    <>
+      {note && <p className="o-note" role={error ? 'alert' : undefined}>{note}</p>}
+      {onBoard}
+    </>
   );
 }
 
@@ -366,7 +395,7 @@ function NewItemForm({ areas, items, onAdd, onCancel }) {
 // What the focus box says about the item the board was opened on.
 // `back`: brought back from the archive (board 17924110). It returns to Done with its
 // old doneAt, so it would sit below the eight the lane shows; the box shows it instead.
-const FOCUS_TITLES = { added: 'Just added', waiting: 'From Waiting on you', link: 'Linked item', back: 'Back from the archive' };
+const FOCUS_TITLES = { added: 'Just added', waiting: 'From Waiting on you', link: 'Linked item', back: 'Back from the archive', find: 'From Find' };
 
 function Lane({ id, title, count, children, empty, footer }) {
   return (
@@ -382,7 +411,7 @@ function Lane({ id, title, count, children, empty, footer }) {
   );
 }
 
-export function BoardTab({ board, roster, filters, focus, focusWhy, onOpen, onCloseFocus }) {
+export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, archived, onResults, onOpen, onCloseFocus }) {
   const today = localToday(new Date(useTick(60 * 1000)));
   const [openId, setOpenId] = useState(null);
   const [form, setForm] = useState(false);
@@ -392,6 +421,16 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, onOpen, onCl
   const areas = areaOptions(items);
   const lead = roster.agents[0] ?? null;
   const focusItem = focus ? items.find(t => String(t.id) === focus) : null;
+  // An item Find opened comes into view under the pinned tabs, wherever the page was, and its
+  // heading is read out.
+  const focusBox = useRef(null);
+  const focusHead = useRef(null);
+  const found = focusWhy === 'find' ? focusFrom : null;
+  useEffect(() => {
+    if (found === null || !focusBox.current) return;
+    focusBox.current.scrollIntoView({ block: 'start' });
+    focusHead.current.focus({ preventScroll: true });
+  }, [found]);
 
   // Change one item; `change` returns the new item, or null for no change.
   const update = (id, change) => board.save(list => {
@@ -418,6 +457,8 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, onOpen, onCl
     <Card key={`${where}-${t.id}`} item={t} roster={roster} today={today} items={items} update={update} where={where}
       open={openId === String(t.id)} onToggle={() => setOpenId(id => (id === String(t.id) ? null : String(t.id)))} />
   );
+
+  const focusCard = focusItem ? <Card item={focusItem} roster={roster} today={today} items={items} update={update} where="focus" open standalone /> : null;
 
   return (
     <main className="o-wrap o-main o-board">
@@ -454,14 +495,18 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, onOpen, onCl
       </div>
 
       {focus && (
-        <section aria-labelledby="o-focus" className="o-focus">
+        <section aria-labelledby="o-focus" className="o-focus" ref={focusBox}>
           <div className="o-panel-head">
-            <h2 id="o-focus" className="o-h2 o-h2-accent">{FOCUS_TITLES[focusWhy] ?? FOCUS_TITLES.link}</h2>
-            <button type="button" className="o-btn o-btn-quiet" onClick={onCloseFocus}>Close</button>
+            <h2 id="o-focus" className="o-h2 o-h2-accent o-focus-h" ref={focusHead} tabIndex={-1}>{FOCUS_TITLES[focusWhy] ?? FOCUS_TITLES.link}</h2>
+            <span className="o-focus-btns">
+              {onResults && <button type="button" className="o-btn o-btn-quiet" onClick={onResults}><span aria-hidden="true">‹</span> Results</button>}
+              <button type="button" className="o-btn o-btn-quiet" onClick={onCloseFocus}>Close</button>
+            </span>
           </div>
-          {focusItem
-            ? <Card item={focusItem} roster={roster} today={today} items={items} update={update} where="focus" open standalone />
-            : <p className="o-note">{board.loaded ? 'That item is not on the board any more.' : 'Loading the board…'}</p>}
+          {!board.loaded && <p className="o-note">Loading the board…</p>}
+          {board.loaded && (focusItem && !archived
+            ? focusCard
+            : <FocusArchived key={focus} id={focus} board={board} roster={roster} onBoard={focusCard} onBack={id => onOpen(String(id), 'back')} />)}
         </section>
       )}
 

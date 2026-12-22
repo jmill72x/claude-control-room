@@ -68,7 +68,7 @@ const Body = memo(function Body({ paper }) {
   return <Parts parts={parts} />;
 });
 
-function Paper({ id, known, now, onBack }) {
+function Paper({ id, known, now, onBack, onResults }) {
   const { paper, problem, retry } = usePaper(id);
   const top = useRef(null);
   const title = useRef(null);
@@ -78,7 +78,8 @@ function Paper({ id, known, now, onBack }) {
   return (
     <article className="o-feed-wrap o-paper" ref={top} aria-label={p?.title ?? 'File'}>
       <div className="o-paper-bar">
-        <button type="button" className="o-cbtn o-cbtn-small" onClick={onBack}><span aria-hidden="true">‹</span> Files</button>
+        {/* A file Find opened goes back to Find's results. */}
+        <button type="button" className="o-cbtn o-cbtn-small" onClick={onResults ?? onBack}><span aria-hidden="true">‹</span> {onResults ? 'Results' : 'Files'}</button>
         {p && <span className="o-chat-sub">{p.folder} · {ago(now - p.at)}</span>}
       </div>
       <h2 className="o-paper-title" tabIndex={-1} ref={title}>{p?.title ?? 'File'}</h2>
@@ -140,7 +141,7 @@ const RowWords = ({ r }) => (
 
 // `id` is the open paper's, from the address, or null for the list. `folder` is the picked one,
 // kept by the page so it lasts across the tabs.
-export function Papers({ papers, id, now, folder, setFolder }) {
+export function Papers({ papers, id, now, folder, setFolder, onResults = null }) {
   // Where the list was when a paper was opened from it, and which.
   const from = useRef(null);
   const listing = id === null;
@@ -159,7 +160,7 @@ export function Papers({ papers, id, now, folder, setFolder }) {
       if (from.current) window.history.back();
       else window.location.hash = '#feed/files';
     };
-    return <div className="o-chat o-feed"><Paper key={id} id={id} known={papers.papers.find(p => p.id === id) ?? null} now={now} onBack={back} /></div>;
+    return <div className="o-chat o-feed"><Paper key={id} id={id} known={papers.papers.find(p => p.id === id) ?? null} now={now} onBack={back} onResults={onResults} /></div>;
   }
   if (papers.phase === 'loading') return <div className="o-wrap o-chat o-chat-note" role="status">Loading the files…</div>;
   if (papers.phase === 'unpaired') {

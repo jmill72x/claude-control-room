@@ -12,11 +12,11 @@ import { holdReload } from './buildWatch.js';
 import { ChatSearch } from './ChatSearch.jsx';
 import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechLoading, useStopSpeechWhenAway, useVoices } from './useSpeaker.js';
 import { langLabel, MINI, SAMPLE_ID } from '../lib/orbit/speech.js';
-import { reachProblem } from '../lib/orbit/chat-search.js';
+import { reachProblem, watchJump } from '../lib/orbit/chat-search.js';
 import { pushView } from '../lib/orbit/push.js';
 import { clock } from '../lib/orbit/page.js';
 import {
-  threadRows, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, armedCopy, ALLOW_ARM_MS, sentLine, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
+  threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, armedCopy, ALLOW_ARM_MS, sentLine, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho,
   isPhotoType, fileWord, viaWords, routineWord, unsentWords, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine, staleAskLine,
@@ -37,7 +37,9 @@ import { findingMark } from '../lib/orbit/findings.js';
 // reading width. Nothing here carries an inline style attribute: the policy has
 // no 'unsafe-inline', and the few sizes set at runtime go through the CSSOM.
 
-export function ChatTab({ chat, now, lead }) {
+// `at` is the message the address names ({ seq, id }: a result of Find's), or null; `onAt` is
+// told once the thread is there, or can't be.
+export function ChatTab({ chat, now, lead, at = null, onAt = null }) {
   const [settings, setSettings] = useState(false);
   if (chat.phase === 'checking') return <div className="o-wrap o-chat o-chat-note" role="status">Opening the chat…</div>;
   if (chat.phase === 'unpaired') return <Pairing chat={chat} now={now} />;
@@ -53,7 +55,7 @@ export function ChatTab({ chat, now, lead }) {
   }
   return (
     <>
-      <Thread chat={chat} now={now} lead={lead} onSettings={() => setSettings(true)} />
+      <Thread chat={chat} now={now} lead={lead} at={at} onAt={onAt} onSettings={() => setSettings(true)} />
       {settings && <SettingsSheet chat={chat} now={now} onClose={() => setSettings(false)} />}
     </>
   );
@@ -128,7 +130,7 @@ const NEAR_BOTTOM_PX = 160;
 const scroller = () => document.scrollingElement ?? document.documentElement;
 const distanceFromBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - window.innerHeight; };
 
-function Thread({ chat, now, lead, onSettings }) {
+function Thread({ chat, now, lead, at, onAt, onSettings }) {
   const reduced = useReducedMotion();
   const coarse = useMediaQuery('(pointer: coarse)');
   const [replyTo, setReplyTo] = useState(null);
@@ -210,10 +212,12 @@ function Thread({ chat, now, lead, onSettings }) {
 
   // A search result picked: load older history until its message is on the page,
   // then bring it into view.
-  const pick = async r => {
+  const pick = async (r, watch = null) => {
     setSearching(false);
     setJump({ busy: true });
-    const outcome = await chat.reach({ id: r.id, seq: r.seq });
+    const outcome = await chat.reach({ id: r.id, seq: r.seq }, () => watch?.over === true);
+    // Given up meanwhile (below), and said there.
+    if (watch?.over) return;
     // Refused: an earlier jump is still loading, and its own outcome lands.
     if (outcome === 'busy') return;
     const problem = reachProblem(outcome);
@@ -221,6 +225,25 @@ function Thread({ chat, now, lead, onSettings }) {
     setJump(null);
     setTarget(r.id);
   };
+  // The address names a message: go there once the thread reaches as far as it (the thread may
+  // be from an hour ago, and what came since is still on its way). Each address is followed
+  // once, and given up when he does something himself first, or after ten seconds
+  // (lib/orbit/chat-search.js, watchJump).
+  const followed = useRef(null);
+  const waiting = useRef(null);
+  useEffect(() => {
+    if (at === null) return undefined;
+    const watch = watchJump({ target: window, ended: why => { setJump(why === 'late' ? { problem: reachProblem('late') } : null); onAt?.(); } });
+    waiting.current = watch;
+    return watch.stop;
+  }, [at, onAt]);
+  const ready = at !== null && messages.length > 0 && at.seq <= lastSeq(messages);
+  useEffect(() => {
+    const watch = waiting.current;
+    if (!ready || watch.over || followed.current === at) return;
+    followed.current = at;
+    pick(at, watch).then(() => { if (!watch.over) onAt?.(); });
+  });
   useEffect(() => {
     if (!target) return;
     const sel = `[data-mid="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(target) : target}"]`;
@@ -230,6 +253,9 @@ function Thread({ chat, now, lead, onSettings }) {
     // shows nothing, and the mark would fade before it landed.
     const far = Math.abs(el.getBoundingClientRect().top - window.innerHeight / 2) > 2 * window.innerHeight;
     el.scrollIntoView({ block: 'center', behavior: reduced || far ? 'auto' : 'smooth' });
+    // A screen reader goes on from the message, not from the top of the page.
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
     setFound(target);
     setTarget(null);
   }, [target, messages, reduced]);
@@ -292,12 +318,6 @@ function Thread({ chat, now, lead, onSettings }) {
               onSettings={() => { setMenu(false); onSettings(); }} />}
           </span>
         </div>
-        {jump && (
-          <div className={`o-chat-jumpnote${jump.problem ? ' o-chat-jumpnote-problem' : ''}`} role="status">
-            <span>{jump.busy ? 'Loading earlier messages to reach it…' : jump.problem}</span>
-            {jump.problem && <button type="button" className="o-chat-iconbtn" aria-label="Dismiss" onClick={() => setJump(null)}>×</button>}
-          </div>
-        )}
         <ol className="o-chat-list" aria-label="Messages">
           <li ref={topRef} className="o-chat-top" aria-hidden="true">
             {loadingOlder ? 'Loading earlier messages…' : hasOlder ? '' : messages.length ? 'The start of the conversation' : ''}
@@ -308,6 +328,13 @@ function Thread({ chat, now, lead, onSettings }) {
             : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} onReply={setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} />))}
         </ol>
         <div className="o-chat-bottom">
+          {/* In view wherever the thread stands, and above the cards: the block grows upwards, so no button on a card moves. */}
+          {jump && (
+            <div className={`o-chat-jumpnote${jump.problem ? ' o-chat-jumpnote-problem' : ''}`} role="status">
+              <span>{jump.busy ? 'Loading earlier messages to reach it…' : jump.problem}</span>
+              {jump.problem && <button type="button" className="o-chat-iconbtn" aria-label="Dismiss" onClick={() => setJump(null)}>×</button>}
+            </div>
+          )}
           {(cards.length > 0 || askShown || askLostText) && (
             <div className="o-chat-cards" role="region" aria-label="Requests waiting for you">
               {askLostText && (

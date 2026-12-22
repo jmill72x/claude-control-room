@@ -57,6 +57,34 @@ export function searchSummary(answer) {
   return line;
 }
 
+// ---- a jump the address asked for (one of Find's results) ----
+// It may have to wait, for the stream or for older messages, and then it moves the page and
+// takes the focus. So it is given up as soon as he does something himself, or his finger could
+// come down on another button than he meant; and after JUMP_WAIT_MS, when nobody expects it.
+export const JUMP_WAIT_MS = 10_000;
+const HIS_OWN = ['pointerdown', 'wheel', 'touchmove', 'keydown'];
+
+// Watches `target` (the window) until `stop()`. `ended('his' | 'late')` is told once if the
+// jump is to be given up, and `over` is true from then on.
+export function watchJump({ target, ended, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  let state = 'on';
+  const opts = { capture: true, passive: true };
+  const off = () => { clearTimer(timer); for (const type of HIS_OWN) target.removeEventListener(type, his, opts); };
+  const end = why => { if (state !== 'on') return; state = 'over'; off(); ended(why); };
+  const his = () => end('his');
+  const timer = setTimer(() => end('late'), JUMP_WAIT_MS);
+  for (const type of HIS_OWN) target.addEventListener(type, his, opts);
+  return { stop: () => { if (state === 'on') { state = 'stopped'; off(); } }, get over() { return state === 'over'; } };
+}
+
+// The message to load older ones from, to reach `target`: the thread's nearest one after it,
+// by id, or null when the thread has none (the target is newer than all of it).
+export function reachFrom(list, target) {
+  let best = null;
+  for (const m of list) if (Number.isInteger(m.seq) && m.seq > target.seq && (best === null || m.seq < best.seq)) best = m;
+  return best?.id ?? null;
+}
+
 // After a page of older messages (oldest first, `asked` of them asked for), looking
 // for `target` ({ id, seq }): 'found'; 'passed' when the page reaches at or below its
 // seq without it (the store no longer holds it); 'start' when the page is the last
@@ -92,6 +120,7 @@ export function reachProblem(outcome) {
     case 'too-far': return `That message is more than ${(REACH_PAGE * REACH_PAGES_MAX).toLocaleString('en-US')} messages back, too far for the page to load. Scroll up to reach it.`;
     case 'passed':
     case 'start': return 'That message is no longer in the chat.';
+    case 'late': return 'That message took too long to reach. Try again from Find.';
     case 'newer': return 'That message is newer than the thread on this page; reopen the Chat tab and try again.';
     default: return 'Couldn\'t load the earlier messages to reach it. Try again.';
   }

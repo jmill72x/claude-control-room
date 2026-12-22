@@ -359,7 +359,7 @@ test('server.mjs: made from config beside the Feed, with its devices and login, 
   const from = src.indexOf('const papersSettings = readPapersConfig(config);');
   assert.ok(from > src.indexOf('  chatDevicesForFeed = chatDevices;') && src.includes('  chatDevicesForFeed = chatDevices;'), 'after the chat has its devices');
   const made = src.slice(from, src.indexOf('boardPageWriter = deviceReadGuard(', from));
-  assert.match(made, /papers: createPapers\(\{ folders: papersSettings\.folders \}\),\n {2}devices: chatDevicesForFeed,\n {2}login: chatSettings\.on \? chatSettings\.login : null\n\}\);/);
+  assert.match(made, /const papers = createPapers\(\{ folders: papersSettings\.folders \}\);\nconst papersRoutes = createPapersRoutes\(\{\n {2}papers,\n {2}devices: chatDevicesForFeed,\n {2}login: chatSettings\.on \? chatSettings\.login : null\n\}\);/);
   const routed = src.indexOf("if (papersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return papersRoutes.handler(req, res);");
   assert.ok(routed > 0 && routed < src.indexOf("if (req.url.startsWith('/api/')) return api(req, res);"), 'before the open routes');
   assert.ok(!/papers/i.test(JSON.stringify(pageConfig({ papers: { folders: [{ name: 'Reports', dir: '/x' }] } }, null))));

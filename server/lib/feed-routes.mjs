@@ -10,7 +10,8 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 
 // The read rule, shared with GET /api/proactive (lib/proactive-routes.mjs): throws a
 // 403 for a request that is not the owner's tailnet login (when one is set) and a 401
-// for one without a paired device's cookie.
+// for one without a paired device's cookie. Returns the device (Find drops a device's older
+// search for its newer one, lib/find-routes.mjs).
 export function deviceReadGuard({ devices = null, login = null } = {}) {
   const owner = typeof login === 'string' && login.trim() ? login.trim().toLowerCase() : null;
   return function requireReader(req) {
@@ -18,7 +19,9 @@ export function deviceReadGuard({ devices = null, login = null } = {}) {
       const seen = req.headers?.['tailscale-user-login'];
       if (typeof seen !== 'string' || seen.trim().toLowerCase() !== owner) throw new HttpError(403, 'the request did not come as the owner through the tailnet');
     }
-    if (!devices || !devices.authenticate(req.headers?.cookie)) throw new HttpError(401, 'this device is not paired');
+    const device = devices?.authenticate(req.headers?.cookie);
+    if (!device) throw new HttpError(401, 'this device is not paired');
+    return device;
   };
 }
 

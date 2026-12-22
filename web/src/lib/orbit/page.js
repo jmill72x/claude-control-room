@@ -34,28 +34,37 @@ export function compactTokens(n) {
 }
 
 // ---- the tab in the address: #overview, #board, #board/<id>, #chat, #feed, and the Feed's
-// Files, #feed/files and #feed/files/<a paper's id> (lib/orbit/papers.js) ----
+// Files, #feed/files and #feed/files/<a paper's id> (lib/orbit/papers.js). Find's results
+// (lib/orbit/find.js) add two: #board/archived/<id>, the archive's copy whatever the board
+// holds under that id (an id's own slash is written %2F, so the two never meet), and
+// #chat/<seq>/<message id>, the chat opened at that message. ----
+
+const ARCHIVED = 'archived/';
 
 export function parseRoute(hash) {
   const raw = String(hash ?? '').replace(/^#/, '');
   if (raw === 'board') return { tab: 'board', item: null };
   if (raw === 'chat') return { tab: 'chat', item: null };
+  const message = /^chat\/(\d{1,15})\/(m_[a-z0-9]{6,24})$/.exec(raw);
+  if (message) return { tab: 'chat', item: null, at: { seq: Number(message[1]), id: message[2] } };
   if (raw === 'feed') return { tab: 'feed', item: null };
   // Anything after files/ that isn't an id is the list.
   if (raw === 'feed/files' || raw.startsWith('feed/files/')) return { tab: 'feed', item: /^feed\/files\/([0-9a-f]{16})$/.exec(raw)?.[1] ?? null, files: true };
   if (raw.startsWith('board/')) {
+    const rest = raw.slice('board/'.length);
+    const archived = rest.startsWith(ARCHIVED);
     let item = null;
-    try { item = decodeURIComponent(raw.slice('board/'.length)) || null; } catch { item = null; }
-    return { tab: 'board', item };
+    try { item = decodeURIComponent(archived ? rest.slice(ARCHIVED.length) : rest) || null; } catch { item = null; }
+    return { tab: 'board', item, ...(archived && item !== null ? { archived } : {}) };
   }
   return { tab: 'overview', item: null };
 }
 
-export function routeHash({ tab, item = null }) {
+export function routeHash({ tab, item = null, archived = false }) {
   if (tab === 'chat') return '#chat';
   if (tab === 'feed') return '#feed';
   if (tab !== 'board') return '#overview';
-  return item === null || item === undefined || item === '' ? '#board' : `#board/${encodeURIComponent(String(item))}`;
+  return item === null || item === undefined || item === '' ? '#board' : `#board/${archived ? ARCHIVED : ''}${encodeURIComponent(String(item))}`;
 }
 
 // ---- "Updated N s ago" ----

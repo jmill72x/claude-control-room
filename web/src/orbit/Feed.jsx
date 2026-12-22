@@ -44,8 +44,8 @@ function Post({ post, roster, now, open, onToggle, pinned = false }) {
 
 // Posts, or the Files (Papers.jsx) at #feed/files: `files` and `paper` (an open file's id)
 // are the address's.
-export function FeedTab({ files, paper, papers, folder, setFolder, ...posts }) {
-  return files ? <Papers papers={papers} id={paper} now={posts.now} folder={folder} setFolder={setFolder} /> : <Posts papers={papers} {...posts} />;
+export function FeedTab({ files, paper, papers, folder, setFolder, onResults, ...posts }) {
+  return files ? <Papers papers={papers} id={paper} now={posts.now} folder={folder} setFolder={setFolder} onResults={onResults} /> : <Posts papers={papers} {...posts} />;
 }
 
 function Posts({ feed, papers, now, roster, filter, setFilter }) {

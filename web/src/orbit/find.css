@@ -1,0 +1,50 @@
+/* Find (Find.jsx; NEXT §158). A file of its own, so it goes with the component. Every class in
+   it starts with o-seek, which nothing else may use (test/orbit-find.test.js): o-find-* are
+   what Jarvis found, on a failure's card. The chat's tokens (--c-*), which follow the device's
+   light or dark setting. The list alone scrolls: the box stays at the top, above an iPhone's
+   keyboard. */
+.o-tabs .o-seek-open { justify-content: center; flex: none; width: 44px; padding: 0; background: transparent; }
+
+dialog.o-seek {
+  box-sizing: border-box; position: fixed; inset: 0; width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; padding: 0;
+  background: var(--c-bg); overflow: hidden;
+}
+.o-seek-in {
+  height: 100%; display: flex; flex-direction: column;
+  padding: max(10px, env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+}
+.o-seek::backdrop { background: rgba(13, 32, 69, 0.45); }
+@media (min-width: 700px) {
+  dialog.o-seek { inset: 8dvh 0 auto; width: min(680px, 92vw); height: min(80dvh, 760px); margin: 0 auto; border: 1px solid var(--c-rule); border-radius: 20px; }
+}
+.o-seek-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 var(--gutter); }
+.o-seek .o-seek-box { flex: 1 1 auto; min-width: 0; min-height: 48px; font-size: 17px; background: var(--c-input); border-color: var(--c-input-border); color: var(--c-ink); }
+/* A word and not a cross: the browser draws a cross of its own in the box, which empties it. */
+.o-seek .o-seek-close { flex: none; min-height: 48px; padding: 0 10px; border: 0; background: transparent; font-size: 16px; }
+.o-seek-line { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 6px var(--gutter); border-bottom: 1px solid var(--c-rule); font-size: 0.85em; color: var(--c-sub); }
+.o-seek-line p { margin: 0; min-width: 0; }
+.o-seek-line .o-seek-act { flex: none; text-decoration: none; }
+.o-seek-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--gutter) max(24px, env(safe-area-inset-bottom, 0px)); }
+.o-seek-old { opacity: 0.55; }
+.o-seek-h { margin: 0; padding: 18px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--c-heading); }
+.o-seek-n { color: var(--c-sub); }
+.o-seek-list ul { list-style: none; margin: 0; padding: 0; }
+/* Each row's words are someone else's: isolated, so that a character that turns the text
+   around stays inside its own line. */
+.o-seek-row { display: flex; flex-direction: column; gap: 3px; min-height: 44px; padding: 11px 8px; margin: 0 -8px; border-top: 1px solid var(--c-rule); border-radius: 0; color: var(--c-ink); text-decoration: none; }
+a.o-seek-row:hover { background: var(--c-quote); }
+.o-seek-row:focus-visible { outline-offset: -2px; border-radius: 10px; }
+.o-seek-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.o-seek-title { min-width: 0; font-size: 0.97em; font-weight: 650; line-height: 1.3; color: var(--c-heading); overflow-wrap: anywhere; unicode-bidi: isolate; }
+.o-seek-tag { flex: none; padding: 2px 8px; border: 1px solid var(--c-input-border); border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-sub); }
+.o-seek-done { border-color: var(--c-ok); color: var(--c-ok); }
+.o-seek-piece { font-size: 0.9em; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.o-seek-meta { font-size: 0.78em; color: var(--c-sub); overflow-wrap: anywhere; unicode-bidi: isolate; }
+.o-seek mark { padding: 0 1px; border-radius: 3px; background: rgba(245, 200, 96, 0.5); color: inherit; }
+.o-seek-more { margin: 6px 0 2px; }
+.o-seek-note { margin: 0; padding: 6px 0; font-size: 0.85em; color: var(--c-sub); }
+.o-seek-failed { color: var(--c-bad); }
+@media (prefers-reduced-motion: no-preference) {
+  dialog.o-seek[open] { animation: o-seek-in 140ms ease-out; }
+  @keyframes o-seek-in { from { opacity: 0; transform: translateY(8px); } }
+}

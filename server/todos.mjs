@@ -1228,9 +1228,10 @@ export function createTodoStore(path, {
     },
 
     // A page of the archived items, newest finished first (archiveOrder), each with
-    // its archivedAt: { total, offset, items }. Without a limit, all of them.
-    async archived({ offset = 0, limit = Infinity } = {}) {
-      const all = archiveOrder((await readArchive()).list);
+    // its archivedAt: { total, offset, items }. Without a limit, all of them. With `id`, only
+    // the copies with that id as text (7 and "7" are two copies the archive can hold).
+    async archived({ offset = 0, limit = Infinity, id = null } = {}) {
+      const all = archiveOrder((await readArchive()).list).filter(t => id === null || idText(t?.id) === id);
       return { total: all.length, offset, items: all.slice(offset, offset + limit) };
     },
 

@@ -73,6 +73,8 @@ import { createReviewQueue, readReviewQueueConfig } from './lib/review-queue.mjs
 import { createReviewQueueRoutes } from './lib/review-queue-routes.mjs';
 import { createPapers, readPapersConfig } from './lib/papers.mjs';
 import { createPapersRoutes } from './lib/papers-routes.mjs';
+import { createFind } from './lib/find.mjs';
+import { createFindRoutes } from './lib/find-routes.mjs';
 import { createAnswers } from './lib/answers.mjs';
 import { createAnswersRoutes } from './lib/answers-routes.mjs';
 import { createPutOff } from './lib/put-off.mjs';
@@ -815,6 +817,7 @@ let chat = null;
 // config's `chat.shortcuts` is true. Null otherwise, and /api/shortcut/* is a 404.
 let shortcuts = null;
 let chatDevicesForFeed = null; // the Feed's reads take the chat's device cookie
+let chatStoreForFind = null;   // and Find reads the chat's messages
 // Answers on a Needs you card (lib/answers.mjs): made with the chat, whose store keeps them.
 let cardAnswers = null;
 // What the lead found about a failure, on its card (lib/findings.mjs): made with the events.
@@ -1035,6 +1038,7 @@ if (chatSettings.on && socketsReady) {
   });
   console.log(pairStartLine({ paired: chatDevices.list().filter(d => !d.revokedAt).length, holders: machineAsks.holders().length, problems: pairGuard.problems() }));
   chatDevicesForFeed = chatDevices;
+  chatStoreForFind = chatStore;
   events = createEvents({ store: chatStore, ledgerPath: join(HERE, 'data', 'events.json'), killSwitchPath: eventsOffPath, killed: eventsOff, sources: eventsSettings.sources, triagePerDay: eventsSettings.triagePerDay });
   await events.load();
   // The bundle maker, taken here before anything else is handed the events module, so
@@ -1397,8 +1401,22 @@ const reviewQueueRoutes = createReviewQueueRoutes({
 const papersSettings = readPapersConfig(config);
 for (const problem of papersSettings.problems) console.error(`config: ${problem}`);
 console.log(`papers: ${papersSettings.folders.length ? `on: ${papersSettings.folders.map(f => f.name).join(', ')}, on paired devices only` : 'off'}`);
+const papers = createPapers({ folders: papersSettings.folders });
 const papersRoutes = createPapersRoutes({
-  papers: createPapers({ folders: papersSettings.folders }),
+  papers,
+  devices: chatDevicesForFeed,
+  login: chatSettings.on ? chatSettings.login : null
+});
+// Find (lib/find.mjs; board 565d5fb5): one search over the board, the files above and the
+// chat, to a paired device only, and never in /api/dashboard. It reads what those three
+// already serve and keeps nothing. Guarded by a source test (test/find.test.mjs).
+const findRoutes = createFindRoutes({
+  find: createFind({
+    board: () => todos.read(),
+    archive: async () => (await todos.archived()).items,
+    papers,
+    chat: () => chatStoreForFind
+  }),
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
@@ -1539,6 +1557,7 @@ const routes = withHostGuard(async (req, res) => {
   if (feedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return feedRoutes.handler(req, res);
   if (reviewQueueRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return reviewQueueRoutes.handler(req, res);
   if (papersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return papersRoutes.handler(req, res);
+  if (findRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findRoutes.handler(req, res);
   if (answersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return answersRoutes.handler(req, res);
   if (putOffRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return putOffRoutes.handler(req, res);
   if (findingsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findingsRoutes.handler(req, res);

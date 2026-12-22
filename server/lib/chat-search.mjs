@@ -74,12 +74,15 @@ export function parseSearchQuery(raw) {
 const isHigh = c => c >= 0xd800 && c <= 0xdbff;
 const isLow = c => c >= 0xdc00 && c <= 0xdfff;
 
-function snippetFor(text, f, terms, first) {
+// Find draws its pieces with it too (lib/find.mjs), over its own folding: there a match can
+// end inside a character that folds to two, so its `f` says where one ends (`f.end`).
+export function snippetFor(text, f, terms, first, { chars = SNIPPET_CHARS, before = SNIPPET_BEFORE } = {}) {
   const len = text.length;
+  const endAt = f.end ?? f.at;
   const start = f.at(first);
-  let s = Math.max(0, start - SNIPPET_BEFORE);
-  let e = Math.min(len, s + SNIPPET_CHARS);
-  if (e - s < SNIPPET_CHARS) s = Math.max(0, e - SNIPPET_CHARS);
+  let s = Math.max(0, start - before);
+  let e = Math.min(len, s + chars);
+  if (e - s < chars) s = Math.max(0, e - chars);
   // Never half a character: widen to take the whole pair.
   if (s > 0 && isLow(text.charCodeAt(s))) s--;
   if (e < len && isHigh(text.charCodeAt(e - 1))) e++;
@@ -88,7 +91,7 @@ function snippetFor(text, f, terms, first) {
   const spans = [];
   for (const term of terms) {
     for (let j = f.folded.indexOf(term); j !== -1; j = f.folded.indexOf(term, j + 1)) {
-      const a = f.at(j), b = f.at(j + term.length);
+      const a = f.at(j), b = endAt(j + term.length);
       if (a >= e) break;
       spans.push([a - s, Math.min(b, e) - s]);
     }

@@ -392,6 +392,24 @@ export function archiveNote(days, total) {
   return total === 0 ? `Nothing is archived. ${when}` : `${total} archived item${total === 1 ? '' : 's'}. ${when}`;
 }
 
+// The archive's copies of the one item asked for. A server from before Find knows no `id` and
+// answers with its newest archived items: none of those may stand in for the one he opened.
+export function archivedCopies(items, id) {
+  const copies = items.filter(t => String(t?.id) === id);
+  if (copies.length === 0 && items.length > 0) throw new Error('this server can\'t look up a single item yet, and will after its next restart');
+  return copies;
+}
+
+// What an address whose item is not in the archive's answer says, or null when there is nothing
+// to add: `error` is why the archive could not be read, `onBoard` whether the board has an item
+// with that id, which is then shown in its place and may not be the one that was asked for.
+export function notInArchive({ error = null, onBoard = false }) {
+  if (error) return onBoard
+    ? 'The archive couldn\'t be read, so this is the item on the board with the same id. The archived one may differ.'
+    : `That item is not on the board, and the archive could not be read: ${error}`;
+  return onBoard ? null : 'That item is not on the board any more, nor in its archive.';
+}
+
 // When an item was added, for the opened card: "Added Wed 11-05", "Added before dates
 // were kept" for createdAt null, nothing when the field is absent (not yet stamped).
 export function addedLine(item, now = new Date()) {

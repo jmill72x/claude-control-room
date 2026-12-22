@@ -191,14 +191,30 @@ export function createPapers({ folders = [], check = checkFolder, list: listDir 
     if (typeof id !== 'string' || !PAPER_ID.test(id)) return null;
     const entry = (await current()).byId.get(id);
     if (!entry) return null;
-    const { path, paper } = entry;
+    const got = await opened(entry);
+    return got === null || got.text === null ? got : { ...got, hidden: hiddenIn(got.text) };
+  }
+
+  // A listed paper read and judged now, whatever the list said of it.
+  async function opened({ path, paper }) {
     const file = await readOwnFile(path, { uid, max: FILE_MAX });
     if (file === 'long') return { ...paper, state: 'long', text: null };
     if (typeof file === 'string') return null;
     const { state, title } = judge(file.raw, path.slice(path.lastIndexOf('/') + 1));
     const text = state === 'ok' ? file.raw.toWellFormed().replace(/^\uFEFF/, '') : null;
-    return { ...paper, state, title, at: Math.min(file.st.mtimeMs, now()), size: file.st.size, text, ...(text === null ? {} : { hidden: hiddenIn(text) }) };
+    return { ...paper, state, title, at: Math.min(file.st.mtimeMs, now()), size: file.st.size, text };
   }
 
-  return { list, get };
+  // The papers Files would open, newest first, each with its text: what Find searches
+  // (lib/find.mjs). Each is read and judged as it is reached, so one that turned secret-shaped
+  // or too long since the list was made is left out like the ones the list already closed.
+  async function* texts() {
+    for (const entry of (await current()).byId.values()) {
+      if (entry.paper.state !== 'ok') continue;
+      const got = await opened(entry);
+      if (got !== null && got.text !== null) yield got;
+    }
+  }
+
+  return { list, get, texts };
 }

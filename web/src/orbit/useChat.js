@@ -3,7 +3,7 @@ import * as api from './chatApi.js';
 import { holdReload } from './buildWatch.js';
 import { hasUnsent } from '../lib/orbit/build.js';
 import { sendBody, isStaleRefusal, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, PAGE } from '../lib/orbit/chat.js';
-import { reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from '../lib/orbit/chat-search.js';
+import { reachFrom, reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from '../lib/orbit/chat-search.js';
 import { askId, askEnded } from '../lib/orbit/machine-ask.js';
 import { latestReads } from '../lib/orbit/latest.js';
 
@@ -260,11 +260,14 @@ export function useChat({ active }) {
   // store no longer holds it), 'too-far', 'newer' (past what the thread holds: the
   // stream has not brought it yet) or 'error'; lib/orbit/chat-search.js words each one.
   // One jump at a time: a second while one loads answers 'busy' and loads nothing.
-  const reach = useCallback(target => reachGateRef.current.run(async () => {
+  // `givenUp()` true ends it before its next page, or before that page moves the thread.
+  const reach = useCallback((target, givenUp = () => false) => reachGateRef.current.run(async () => {
     const have = messagesRef.current;
     if (have.some(m => m.id === target.id)) return 'found';
-    let before = oldestId(have);
-    if (!before || target.seq > lastSeq(have)) return 'newer';
+    // From the nearest message after it, not from the oldest: a thread left open while more
+    // than a page of messages came has a gap, and what the target sits in may be the gap.
+    let before = reachFrom(have, target);
+    if (before === null) return 'newer';
     for (let i = 0; i < REACH_PAGES_MAX; i++) {
       let page;
       try {
@@ -273,10 +276,11 @@ export function useChat({ active }) {
         if (err?.status === 401) unpaired();
         return 'error';
       }
-      if (!aliveRef.current) return 'error';
+      if (!aliveRef.current || givenUp()) return 'error';
       const list = Array.isArray(page?.messages) ? page.messages : [];
       setMessages(cur => mergeMessages(cur, list));
-      setHasOlder(list.length >= REACH_PAGE);
+      // A page inside a gap says nothing about what is older than the thread.
+      if (list.length < REACH_PAGE || !have.some(m => Number.isInteger(m.seq) && m.seq < list[0].seq)) setHasOlder(list.length >= REACH_PAGE);
       const step = reachStep(list, target, REACH_PAGE);
       if (step !== 'more') return step;
       before = list[0].id;

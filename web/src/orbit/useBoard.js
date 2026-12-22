@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { archivedCopies } from '../lib/orbit/board.js';
 
 // The board for the Orbit page: read once for both tabs, and saved with the
 // protections the first dashboard's board had (its Lanes.jsx, removed with that
@@ -31,12 +32,13 @@ async function fetchBoard() {
 // The done-lane archive (board 17924110): a page of it, { days, total, items }, newest
 // finished first, read when the Done lane's Show archived is opened and as more is
 // asked for, never on the minute timer (it only grows).
-export async function fetchArchive({ offset = 0, limit = 20 } = {}) {
-  const res = await fetch(`/api/todos/archive?offset=${offset}&limit=${limit}`, { cache: 'no-store' });
+// With `id`, the archive's copies of that one item.
+export async function fetchArchive({ offset = 0, limit = 20, id = null } = {}) {
+  const res = await fetch(`/api/todos/archive?offset=${offset}&limit=${limit}${id === null ? '' : `&id=${encodeURIComponent(id)}`}`, { cache: 'no-store' });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
   if (!body || !Array.isArray(body.items)) throw new Error('the server did not return the archive');
-  return { days: Number.isInteger(body.days) ? body.days : null, total: Number.isInteger(body.total) ? body.total : body.items.length, items: body.items };
+  return { days: Number.isInteger(body.days) ? body.days : null, total: Number.isInteger(body.total) ? body.total : body.items.length, items: id === null ? body.items : archivedCopies(body.items, String(id)) };
 }
 
 // randomUUID exists only in a secure context, and the tailnet serves this page

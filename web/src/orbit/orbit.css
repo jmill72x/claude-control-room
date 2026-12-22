@@ -95,24 +95,29 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
   background: var(--navy); box-shadow: 0 1px 0 rgba(248, 247, 243, 0.12), 0 6px 16px rgba(13, 32, 69, 0.25);
 }
 .o-page-stuck .o-chat-banner { top: var(--o-navbar-h); }
-/* A phone's four tabs, with a three-digit board count and a "99+" badge, fit in one
-   row from 360 px up (tighter padding and letter-spacing, each tab still at least
-   44 px each way). The full-size tabs need about 490 px, so the tight ones cover every
-   phone in portrait: at 420 px the Plus and Pro Max widths (428-440) were left out
-   and Feed ran off the edge (2026-11-11). */
-@media (max-width: 520px) {
+/* A phone's four tabs and the magnifier (Find), with a three-digit board count and a "99+"
+   badge, fit in one row in three steps, each thing still at least 44 px each way. With those
+   figures the full-size row is 517 px, and the steps 386, 340 and 303 (measured 2026-12-22,
+   from 320 to 820 wide). The last is for the smallest iPhones, 320 wide (board 5c266d65),
+   where the row also borrows a little of the page's side margin. A new tab or a longer name
+   wants it measured again. */
+.o-tab-dot { white-space: pre; }
+@media (max-width: 600px) {
   .o-tabs { gap: 4px; }
   .o-tab { padding: 0 8px; letter-spacing: 0.06em; }
   .o-tab-badge { margin-left: 5px; }
 }
-/* Below 370 px (the smallest iPhones, 320 wide) the row above still ran up to 50 px past
-   the gutter with a three-digit count and a "99+" badge, in the header and pinned
-   (board 5c266d65). One step tighter: 11 px type with no tracking, 6 px padding, 2 px
-   gaps and a smaller badge; each tab keeps at least 44 px each way. */
-@media (max-width: 369px) {
-  .o-tabs { gap: 2px; }
-  .o-tab { min-width: 44px; justify-content: center; padding: 0 6px; font-size: 11px; letter-spacing: 0; }
+@media (max-width: 430px) {
+  .o-tabs { gap: 3px; }
+  .o-tab { min-width: 44px; justify-content: center; padding: 0 7px; font-size: 11px; letter-spacing: 0; }
   .o-tab-badge { min-width: 18px; height: 18px; margin-left: 3px; padding: 0 4px; font-size: 10px; }
+}
+@media (max-width: 374px) {
+  .o-tabs { gap: 2px; }
+  .o-tabs-slot { margin: 0 -8px; }
+  .o-tabs-stuck { padding-left: 8px; padding-right: 8px; }
+  .o-tab { padding: 0 4px; }
+  .o-tab-dot { width: 5px; overflow: hidden; color: transparent; }
 }
 /* The Chat tab's unseen count (useUnseen); the link's own name carries it for a screen reader. */
 .o-tab-badge {
@@ -859,6 +864,9 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 .o-input-date { padding: 0 10px; font-size: 14px; }
 .o-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .o-showing { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; font-size: 13px; color: var(--sub); }
+/* The way back to Find's results stands beside Close. */
+.o-focus-btns { display: flex; flex: none; gap: 8px; }
+.o-focus-h:focus { outline: none; }
 .o-focus {
   display: flex; flex-direction: column; gap: 12px; padding: clamp(14px, 2vw, 20px);
   border: 2px solid var(--accent); border-radius: 16px; background: var(--card);
