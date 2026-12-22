@@ -851,7 +851,7 @@ test('server.mjs: the restart is made with the stop\'s passkeys, the chat folder
   assert.ok(src.indexOf('const leadName = roster.agents[0]?.name ?? null;') > -1 && src.indexOf('const leadName = roster.agents[0]?.name ?? null;') < src.indexOf('const recover = createRecover('));
   assert.match(src, /const recoverOffPath = join\(stateDir, RECOVER_KILL_FILE\);/);
   assert.match(src, /await recover\.load\(\);/);
-  assert.match(src, /chat = createChatRoutes\(\{[^}]*healTaps, recover \}\);/);
+  assert.match(src, /chat = createChatRoutes\(\{[^}]*healTaps, recover, convertHeic \}\);/);
   // The notifier's alert goes through entryAlert, so an entry's ntfy words reach ntfy (L1).
   assert.match(src, /send: entrySender\(\{ alert: entryAlert\(\{ topic, covered: entry => alertCovered\?\.\(entry\) === true \}\), devices: limitPush \}\),/);
   assert.ok(!/spawn\(|execFile|kickstart/.test(src));

@@ -1272,6 +1272,11 @@ if (chatSettings.on && socketsReady) {
   }, 60e3).unref();
   const shortcutSettings = readShortcutsConfig(config);
   for (const problem of shortcutSettings.problems) console.error(`config: ${problem}`);
+  // A HEIC photo, shared through a Shortcut or uploaded by a page whose browser can't read
+  // one, is refused in words that say what to do unless config's `chat.shortcutHeic` is
+  // "convert" and sips is there: then it is made a JPEG with macOS's own sips
+  // (lib/heic-convert.mjs). One converter for both, so at most 2 run at once.
+  const convertHeic = shortcutSettings.heic === 'convert' && existsSync(SIPS) ? createHeicConverter({ maxBytes: ATTACHMENT_MAX_BYTES }) : null;
   // Stop buttons (war room slice 2, lib/agent-stop.mjs): the rows come from the
   // sessions panel's latest pass, so a stop names only a run live this minute.
   const agentStop = createAgentStop({ stepUp, asks: machineAsks, socket: socketRouter, store: chatStore, onEvent: chatEvents, liveRuns: () => cache.get('sessions', Date.now())?.data?.liveAgents?.runs ?? [] });
@@ -1340,7 +1345,7 @@ if (chatSettings.on && socketsReady) {
     reads: (source, job, run) => subjectReads(cache.snapshot(Date.now()), source, job, run),
     online: () => socketRouter.status().channelConnected === true
   });
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }
@@ -1372,10 +1377,6 @@ if (chatSettings.on && socketsReady) {
       // sweepAtStart; Ultron's 12-11 L4). Both files are read by now (the guard judged above).
       await sweepAtStart({ keys: shortcutKeys, devices: chatDevices });
       shortcutKeysForProactive = shortcutKeys;
-      // A shared HEIC photo is refused (the Shortcut is told to share it as Most
-      // Compatible) unless config's `chat.shortcutHeic` is "convert" and sips is there:
-      // then it is made a JPEG with macOS's own sips (lib/heic-convert.mjs).
-      const convertHeic = shortcutSettings.heic === 'convert' && existsSync(SIPS) ? createHeicConverter({ maxBytes: ATTACHMENT_MAX_BYTES }) : null;
       shortcuts = createShortcutRoutes({ keys: shortcutKeys, devices: chatDevices, store: chatStore, events: eventsFor.shortcuts, socket: socketRouter, login: chatSettings.login, onEvent: chatEvents, killed: shortcutsOff, convertHeic });
       const shortcutAdmin = createShortcutAdminRouter({ keys: shortcutKeys, killed: shortcutsOff, asks: machineAsks, onEvent: chatEvents });
       adminHandler = (req, res) => (shortcutAdmin.owns(new URL(req.url, 'http://unix').pathname) ? shortcutAdmin.handler(req, res) : adminRouter(req, res));

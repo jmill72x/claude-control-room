@@ -443,7 +443,7 @@ test('server.mjs: voice notes only with chat.voice, the voice-off switch, handed
   assert.match(src, /const voiceOff = killSwitch\(voiceOffPath, \{ name: 'voice-off' \}\);/);
   assert.match(src, /const voiceOffPath = join\(stateDir, 'voice-off'\);/);
   assert.match(src, /const voice = voiceSettings\.on \? createVoice\(\{ words: voiceSettings\.words, killed: voiceOff,/);
-  assert.match(src, /createChatRoutes\(\{[^}]*\bspeech, voice, healTaps, recover \}\);/);
+  assert.match(src, /createChatRoutes\(\{[^}]*\bspeech, voice, healTaps, recover, convertHeic \}\);/);
   assert.match(src, /if \(voice\?\.available\(\)\) voice\.check\(\)\.then\(c => console\.log\(checkLine\(c\)\), \(\) => \{\}\);/, 'the start logs the model as its own runs see it');
 });
 

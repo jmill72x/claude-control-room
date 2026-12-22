@@ -4,8 +4,13 @@ import { resizeTarget, PHOTO_QUALITY, PDF_TYPE } from '../lib/orbit/chat.js';
 // drawn on a canvas at a 1568 px long edge and encoded as JPEG at 0.85. No
 // `blob:` or `data:` URL is made anywhere (the policy allows neither):
 // createImageBitmap takes the File itself and the canvas gives a Blob back,
-// which goes up as raw bytes. A file the browser can't decode (HEIC in
-// Chromium) goes up as it is; the server takes heic.
+// which goes up as raw bytes. A file the browser can't decode (HEIC in Chromium)
+// goes up as it is, typed by its name when the browser gives no type: the server
+// makes a HEIC a JPEG, or says that it can't (server/lib/chat-routes.mjs, heicToJpeg).
+// A file kept as it is is read into the page first: a phone can take a picked file back
+// while its message waits to be sent (lib/orbit/send-files.js).
+const HEIC = /^image\/hei[cf]$/i, HEIC_NAME = /\.hei[cf]$/i;
+const held = async (file, type) => new Blob([await file.arrayBuffer()], { type });
 export async function preparePhoto(file) {
   let bitmap = null;
   try {
@@ -18,7 +23,8 @@ export async function preparePhoto(file) {
     const blob = await new Promise((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('could not encode the photo'))), 'image/jpeg', PHOTO_QUALITY));
     return { name: `${String(file.name || 'photo').replace(/\.[^.]*$/, '') || 'photo'}.jpg`, blob, width, height, originalBytes: file.size };
   } catch {
-    return { name: file.name || 'photo', blob: file, width: null, height: null, originalBytes: file.size };
+    const heic = HEIC.test(file.type) || (!file.type && HEIC_NAME.test(file.name ?? ''));
+    return { name: file.name || 'photo', blob: await held(file, heic ? 'image/heic' : file.type), width: null, height: null, originalBytes: file.size };
   } finally {
     bitmap?.close?.();
   }
@@ -29,6 +35,5 @@ export async function preparePhoto(file) {
 // Content-Type matches what the server sniffs.
 export async function prepareFile(file, kind) {
   if (kind !== 'pdf') return preparePhoto(file);
-  const blob = file.type === PDF_TYPE ? file : new Blob([file], { type: PDF_TYPE });
-  return { name: file.name || 'file.pdf', blob, width: null, height: null, originalBytes: file.size, kind: 'pdf' };
+  return { name: file.name || 'file.pdf', blob: await held(file, PDF_TYPE), width: null, height: null, originalBytes: file.size, kind: 'pdf' };
 }

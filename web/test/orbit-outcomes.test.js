@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { cleanReply, replyView, chatHash } from '../src/lib/orbit/reply.js';
 import { cleanOutcomes, outcomesView } from '../src/lib/orbit/outcomes.js';
 import { answerFor, answerView, cleanAnswer, createAnswerDesk, questionsOf, questionText, NO_ANSWERS } from '../src/lib/orbit/answers.js';
-import { parseRoute } from '../src/lib/orbit/page.js';
+import { parseRoute, routeHash } from '../src/lib/orbit/page.js';
 import { parseMarkdown } from '../src/lib/orbit/markdown.js';
 
 const NOW = new Date(2026, 11, 21, 22, 42).getTime();
@@ -175,6 +175,13 @@ test('each answer has one status, what he said, and a note that says no more tha
   const old = row({ status: 'done', on: 'archive', was: { title: 'Pick the shelf plan' } }, { todos: [] });
   assert.deepEqual([old.title, ...words(old)], ['Pick the shelf plan', 'Done', 'Jarvis wrote no reply to this answer. The item is finished, and in the board\'s archive now.', false]);
   assert.equal(row({ status: 'done', on: 'archive', was: { text: 'Read the meter. Then say it.' } }, { todos: [] }).title, 'Read the meter');
+  // The archive's copy has a button of its own (NEXT §166), and only while the board has none.
+  assert.deepEqual([old.archived, row({ status: 'done', on: 'archive', was: { text: 'x' } }).archived, row({ status: 'done' }).archived, row({ status: 'off', on: null }, { todos: [] }).archived], [true, false, false, false]);
+  const list = src('orbit/Outcomes.jsx'), app = src('orbit/OrbitApp.jsx');
+  assert.match(list, /\{r\.archived && <button [^\n]*onOpenArchived\(r\.item\)\}>Open in the archive<\/button>\}/);
+  assert.match(app, /onOpenArchived=\{id => openItem\(id, 'archived'\)\}/);
+  assert.match(app, /go\(\{ tab: 'board', item: id, archived: why === 'archived' \}\);/);
+  assert.deepEqual(parseRoute(routeHash({ tab: 'board', item: 'archived/odd id', archived: true })), { tab: 'board', item: 'archived/odd id', archived: true });
   const gone = row({ status: 'off', on: null }, { todos: [] });
   assert.deepEqual([gone.title, ...words(gone)], ['An item that left the board', 'Off your list', 'Jarvis wrote no reply to this answer. The item is no longer on the board.', false]);
   // No row says when a question was taken off: the page is never told.

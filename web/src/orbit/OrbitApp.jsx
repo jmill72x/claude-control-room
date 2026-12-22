@@ -190,8 +190,8 @@ export function OrbitApp() {
   }, [isBoard, isChat, isFeed]);
 
   const openItem = (id, why) => {
-    setFocusFrom(why === 'added' || why === 'waiting' || why === 'back' ? { id, why } : null);
-    go({ tab: 'board', item: id });
+    setFocusFrom(why === 'added' || why === 'waiting' || why === 'back' || why === 'archived' ? { id, why } : null);
+    go({ tab: 'board', item: id, archived: why === 'archived' });
   };
   const focusWhy = route.item !== null && route.item === focusFrom?.id ? focusFrom.why : 'link';
   // A result of Find's, opened by its address. One he is on already needs no move: the sheet's
@@ -261,7 +261,7 @@ export function OrbitApp() {
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} />}
       {isOverview && <Overview payload={payload} payloadAt={readAt} since={since} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
-            onOpenItem={id => openItem(id, 'waiting')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
+            onOpenItem={id => openItem(id, 'waiting')} onOpenArchived={id => openItem(id, 'archived')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} findings={findings} answers={answers} home={home} posts={posts} />}
     </div>
     </RecoverProvider>

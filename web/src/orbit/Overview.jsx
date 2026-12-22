@@ -278,12 +278,12 @@ function HeatMap({ payload }) {
 // Usage and Today's schedule share a row, as Usage limits and Today's routines did.
 // Nothing folds by width any more: the tabs and the two folds keep a phone's first
 // screens short, and each fold remembers its state per viewer.
-export function Overview({ payload, payloadAt = null, since = 0, now, roster, board, waiting, setWaiting, onOpenItem, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningWords = null, morningHref = '#feed', answers = null, findings = null }) {
+export function Overview({ payload, payloadAt = null, since = 0, now, roster, board, waiting, setWaiting, onOpenItem, onOpenArchived, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningWords = null, morningHref = '#feed', answers = null, findings = null }) {
   // Heads up (the proactive check): its answer comes from its own read (useHeadsUp).
   const heads = headsUpView(headsUp, { todos: board.todos, now });
   const parts = {
     headsup: <HeadsUp key="headsup" view={heads} onOpenItem={onOpenLinked} />,
-    waiting: <Waiting key="waiting" board={board} payload={payload} payloadAt={payloadAt} since={since} roster={roster} now={now} state={waiting} setState={setWaiting} onOpenItem={onOpenItem} onChanged={onChanged} findings={findings} answers={answers} home={home} posts={posts} />,
+    waiting: <Waiting key="waiting" board={board} payload={payload} payloadAt={payloadAt} since={since} roster={roster} now={now} state={waiting} setState={setWaiting} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} onChanged={onChanged} findings={findings} answers={answers} home={home} posts={posts} />,
     morning: <Morning key="morning" view={morning} href={morningHref} words={morningWords} now={now} />,
     agents: <AgentsCard key="agents" payload={payload} now={now} roster={roster} tab={agentsTab} onTab={setAgentsTab} board={board} answer={headsUp} onOpenItem={onOpenLinked} />,
     usage: (

@@ -682,6 +682,8 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
   background: var(--paper); border: 1px dashed var(--rule-strong); font-size: 14px; color: var(--sub);
 }
 .o-wempty-ok { flex: none; color: #1E7A4B; }
+/* Over the cards of a list that could not be read again for minutes (lib/orbit/list-age.js). */
+.o-wait-asof { margin: 0; font-size: 14px; font-weight: 600; color: var(--heading); }
 
 /* ---- the agent views ---- */
 

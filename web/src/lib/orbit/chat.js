@@ -73,12 +73,13 @@ export function writtenAt(at, ref) {
 // The server's "written too long ago, not stored" answer.
 export const isStaleRefusal = err => err?.status === 409 && err?.body?.stale === true;
 
-// What a bubble that didn't go says, and its button: a recent failure offers Retry;
-// one the server held as stale, or older than the window, says when it was written
-// and offers Send now, so an old message never goes out looking new.
+// One the server held as stale, or older than the window.
+export const isOldSend = (m, now = Date.now()) => m?.stale === true || (Number.isFinite(m?.at) && now - m.at > STALE_SEND_MS);
+// What a bubble that didn't go says, and its button: a recent failure offers Retry; an
+// old one says when it was written and offers Send now, so an old message never goes out
+// looking new.
 export function unsentWords(m, now = Date.now()) {
-  const old = m?.stale === true || (Number.isFinite(m?.at) && now - m.at > STALE_SEND_MS);
-  if (!old) return { line: `Not sent${m?.error ? `: ${m.error}` : ''}`, action: 'Retry' };
+  if (!isOldSend(m, now)) return { line: `Not sent${m?.error ? `: ${m.error}` : ''}`, action: 'Retry' };
   const why = m?.stale === true ? 'it reached the server only now' : (m?.error ? m.error : 'it did not go through');
   return { line: `Written ${writtenAt(m.at, now)}, not sent: ${why}`, action: 'Send now' };
 }

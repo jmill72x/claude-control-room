@@ -22,6 +22,7 @@ import { QuestionRun } from './QuestionRun.jsx';
 import { placeFilter } from '../lib/orbit/places.js';
 import { wordLine } from '../lib/orbit/your-word.js';
 import { WordLine, WordBody } from './YourWord.jsx';
+import { listAge, unsureEmpty } from '../lib/orbit/list-age.js';
 import { RUN_MIN, runList, runName, runView, startRun, closeRun, approvalLine } from '../lib/orbit/question-run.js';
 
 // Needs you, at the top of the Overview (Orbit plan, Phase 4 as Waiting on you;
@@ -58,6 +59,8 @@ import { RUN_MIN, runList, runName, runView, startRun, closeRun, approvalLine } 
 // The first line of all says what waits on his own word (your-word.js; board c7492856): the asks
 // the lead recorded as such, the open approval cards and the restart card. A tap goes to the
 // first one. Such an ask's card has no answer box and one button, Open Chat (YourWord.jsx).
+// When the board or the alerts were last read minutes ago, the panel says as of when, and no
+// zero and no "nothing" is drawn from them (list-age.js).
 
 const ICONS = {
   word: <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z" />,
@@ -235,7 +238,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
   );
 }
 
-export function Waiting({ board, payload, payloadAt = null, since = 0, roster, now, state, setState, onOpenItem, onChanged, home = null, posts = null, answers = null, findings = null }) {
+export function Waiting({ board, payload, payloadAt = null, since = 0, roster, now, state, setState, onOpenItem, onOpenArchived, onChanged, home = null, posts = null, answers = null, findings = null }) {
   // The open approval card, and the list without the wait it stands for.
   const card = homeCard(home?.state, now);
   const beside = besideCard(payload?.approvalWaits ?? null, card, now);
@@ -244,14 +247,16 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
     items: here, today: localToday(new Date(now)), roster, toPushEnv: payload?.toPush,
     alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, approvalWaits: beside.waits, openCard: beside.count, stillOpen: stillOpen(home?.state), loops: payload?.loops, posts, now
   });
-  const view = waitingView(cards, { filter: state.filter, all: state.all, unsent: unsentItems(answers?.state) });
   const loading = !board.loaded;
+  // An old list is said to be one, and never reads as an empty one (list-age.js; NEXT §166).
+  const age = loading ? null : listAge({ boardAt: board.readAt, dashAt: payloadAt, since, now });
+  const view = waitingView(cards, { filter: state.filter, all: state.all, unsent: unsentItems(answers?.state), age });
   const pick = id => setState(s => ({ ...s, filter: s.filter === id ? null : id, open: null, all: false }));
   // Answer one at a time. While it is on the screen no card behind it is open, and the
   // approval card is taken down, so on the way back that one is held anew for its first
   // second (HomeCard) and no button can be under a finger that was on the run's.
   const list = answers && !loading ? runList(cards, { filter: state.filter, answers: answers.state, now }) : { open: [] };
-  const run = answers && !loading ? runView(state.run ?? null, cards, { ...list, answers: answers.state, now }) : null;
+  const run = answers && !loading ? runView(state.run ?? null, cards, { ...list, answers: answers.state, now, unsure: unsureEmpty(age, 'decide') }) : null;
   const running = run !== null;
   const setRun = next => setState(s => ({ ...s, open: null, run: next === 'again' ? startRun(s.run, list.open) : next(s.run) }));
   const panel = useRef(null);
@@ -312,7 +317,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
       <WordLine line={line} onGo={onWord} />
       <div className="o-wait-head">
         <div className="o-wait-count">
-          <span className="o-wait-big">{loading ? '—' : view.total}</span>
+          <span className="o-wait-big">{loading || view.count === null ? '—' : view.count}</span>
           <h2 id="o-wait" className="o-h2 o-h2-accent o-wait-title">Needs<br />you</h2>
         </div>
         <div role="group" aria-label="Show only" className="o-wait-tiles">
@@ -335,6 +340,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
       {card && !running && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
         <>
+          {view.asOf && <p className="o-wait-asof">{view.asOf}</p>}
           {view.places.length > 0 && (
             <div role="group" aria-label="Show by place" className="o-wplaces">
               {view.places.map(p => (
@@ -366,7 +372,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
             {view.shown.map(draw)}
             {view.empty && (
               <div className="o-wempty">
-                <svg className="o-wempty-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+                {!view.unsure && <svg className="o-wempty-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>}
                 <span>{view.empty}</span>
               </div>
             )}
@@ -378,7 +384,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
           )}
           {answers && <PutOffList away={away} answers={answers} line={awayLine} />}
           <Outcomes view={answers ? outcomesView(answers.state, board.todos, away.map(a => a.item), now) : null} past={state.past ?? null}
-            setPast={past => setState(s => ({ ...s, past }))} onOpenItem={onOpenItem} />
+            setPast={past => setState(s => ({ ...s, past }))} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} />
           {notes.map(n => <p key={n} className="o-note">{n}</p>)}
         </>
       )}

@@ -1286,7 +1286,7 @@ test('the box is text only, a button sends its token and never its label, and th
   // Discard is on every note of a send that did not go, whether or not it can be tried again.
   assert.match(box, /\{view\.unsent && <button type="button" className="o-btn o-answer-plain" disabled=\{view\.busy\} onClick=\{\(\) => answers\.discard\(item\)\}>Discard<\/button>\}/);
   assert.match(read('Finding.jsx'), /\{view\.unsent && <button type="button" className="o-btn o-answer-plain" disabled=\{view\.busy\} onClick=\{\(\) => findings\.discard\(alertKey\)\}>Discard<\/button>\}/);
-  assert.match(waiting, /waitingView\(cards, \{ filter: state\.filter, all: state\.all, unsent: unsentItems\(answers\?\.state\) \}\)/);
+  assert.match(waiting, /waitingView\(cards, \{ filter: state\.filter, all: state\.all, unsent: unsentItems\(answers\?\.state\), age \}\)/);
   assert.match(waiting, /\{answered\?\.mode === 'answered' && <span className="o-wcard-sub o-wcard-answered">\{answered\.line\}<\/span>\}/);
   assert.match(waiting, /<KeptAnswers kept=\{kept\} onDiscard=\{item => answers\.discard\(item\)\} \/>/);
   assert.match(waiting, /Open on the board/, 'the card keeps its way to the board');

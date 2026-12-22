@@ -21,7 +21,7 @@ import {
   threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, armedCopy, ALLOW_ARM_MS, sentLine, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho,
-  isPhotoType, fileWord, viaWords, routineWord, unsentWords, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine, staleAskLine,
+  isPhotoType, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine, staleAskLine,
   deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, revokeAgainStale
 } from '../lib/orbit/chat.js';
 import { RunbookLink } from './Runbook.jsx';
@@ -31,6 +31,7 @@ import { MachineAskCard } from './MachineAsk.jsx';
 import { askCard, askLostWords, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
 import { answerMark } from '../lib/orbit/answers.js';
 import { findingMark } from '../lib/orbit/findings.js';
+import { unsentLine } from '../lib/orbit/send-files.js';
 import { handPaste, pasteInto, readClip, takeOut, takesCopy } from '../lib/orbit/copy.js';
 
 // The Chat tab (jarvis-os-chat-spec.md, C5): the pairing screen when this device
@@ -417,6 +418,33 @@ function SpeakButton({ m, speaking, loading, canSpeak }) {
   );
 }
 
+// Under a message that didn't go: what happened, and the way on. An old one says when it was
+// written and asks for Send now; one that lost a file asks for it again, and has no Send now
+// until it is there (lib/orbit/send-files.js).
+function Unsent({ m, chat }) {
+  const pickRef = useRef(null);
+  const [note, setNote] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const said = unsentLine(m);
+  const pick = async e => {
+    const picked = [...(e.target.files ?? [])];
+    e.target.value = '';
+    if (picked.length === 0) return;
+    setBusy(true);
+    setNote(await chat.addAgain(m.clientId, picked));
+    setBusy(false);
+  };
+  return (
+    <div className="o-chat-retry" role="alert">
+      <span>{said.line}</span>
+      {note && <span>{note}</span>}
+      {said.pick && <input ref={pickRef} type="file" accept={ACCEPT} multiple className="o-chat-filepick" onChange={pick} aria-label="Choose the files again" tabIndex={-1} />}
+      <button type="button" className="o-cbtn o-cbtn-small" disabled={busy} onClick={() => (said.pick ? pickRef.current.click() : chat.retry(m.clientId))}>{busy ? 'Preparing…' : said.action}</button>
+      <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.discard(m.clientId)}>Discard</button>
+    </div>
+  );
+}
+
 function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult }) {
   // Copy and Paste the result on his code blocks (lib/orbit/copy.js); null on anyone else's.
   const copies = takesCopy(m);
@@ -445,9 +473,7 @@ function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, ca
   const tick = tickFor(m, list);
   const quote = m.replyTo ? quoted(list, m.replyTo) : null;
   const pending = !Number.isInteger(m.seq);
-  // A failed send's words: an old one says when it was written and asks for Send now;
-  // a message that arrived late says when it was written (lib/orbit/chat.js).
-  const unsent = m.failed ? unsentWords(m) : null;
+  // A message that arrived late says when it was written (lib/orbit/chat.js).
   const written = writtenWords(m);
   // An answer sent from a Needs you card (lib/orbit/answers.js): a tap that carried no
   // words shows as its button's word, from the server's token, never from any text.
@@ -484,13 +510,7 @@ function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, ca
           {routineWord(m) && <span className="o-chat-via o-chat-routine">{routineWord(m)}</span>}
           {tick && <span className={`o-chat-tick o-chat-tick-${tick}`} role="img" aria-label={TICK_WORDS[tick]}>{TICK_MARKS[tick]}</span>}
         </div>
-        {unsent && (
-          <div className="o-chat-retry" role="alert">
-            <span>{unsent.line}</span>
-            <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.retry(m.clientId)}>{unsent.action}</button>
-            <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.discard(m.clientId)}>Discard</button>
-          </div>
-        )}
+        {m.failed && <Unsent m={m} chat={chat} />}
       </div>
       {!pending && <button type="button" className="o-chat-replybtn" aria-label="Reply to this message" onClick={() => onReply(m.id)}>
         <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5 3 10l5 5v-3.2c4 0 7 1 9 4-.6-4.2-3.4-7.8-9-8.3Z" /></svg>

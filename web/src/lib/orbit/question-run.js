@@ -131,10 +131,10 @@ function didWords(run) {
 }
 
 // What still waits on him where he is: "4 are still open at the mini."
-function stillWords(left, boxless, place, words) {
+function stillWords(left, boxless, place, words, unsure) {
   const n = left + boxless;
   const own = words === 0 ? '' : `${words} ${n > 0 ? 'more ' : ''}${words === 1 ? 'waits' : 'wait'} on your own words, in Chat.`;
-  if (n === 0) return own || (place ? place.empty : 'Nothing is open now.');
+  if (n === 0) return own || (unsure ?? (place ? place.empty : 'Nothing is open now.'));
   const odd = boxless === 0 ? '' : ` ${n === 1 ? 'It' : `${boxless} of them`} can't be answered on this page, only opened on the board.`;
   return `${n} ${n === 1 ? 'is' : 'are'} still open${place ? ` ${place.showing}` : ''}.${odd}${own && ` ${own}`}`;
 }
@@ -160,8 +160,9 @@ function goneWords(id, back, answers, now, word) {
 // `changed`: its words are others than when it came up, or than the ones he answered: said
 // under its title, where the page takes him then. `go` is the bottom button's word, and
 // `question` and `asked` what moveOn takes from it. At the end `did` and `still` are its words,
-// `left` what one more round has, and `next` the place he can go on to.
-export function runView(run, cards, { open, boxless = 0, words = 0, place = null, next = null, answers, now }) {
+// `left` what one more round has, and `next` the place he can go on to. `unsure` is said there in
+// place of "nothing" while the board is old (list-age.js).
+export function runView(run, cards, { open, boxless = 0, words = 0, place = null, next = null, answers, now, unsure = null }) {
   if (!run?.open) return null;
   const rest = unseen(run, open).filter(c => c.itemId !== run.current?.id).length;
   const sent = run.last && !run.back ? { line: `${sentWords(run.last)}${answers.online ? '' : ', queued until Jarvis is back'}`, title: run.last.title } : null;
@@ -170,7 +171,7 @@ export function runView(run, cards, { open, boxless = 0, words = 0, place = null
   const base = { name: runName(place), place, where: place ? `${place.label} · ${spot}` : spot, back: run.back, sent, card: null, gone: null, changed: false, question: null, asked: false };
   if (end) {
     return { ...base, phase: 'end', id: null, title: 'That was the last one', go: null, wait: answers.held[END] === true,
-      left: open.length, did: didWords(run), still: stillWords(open.length, boxless, place, words), next };
+      left: open.length, did: didWords(run), still: stillWords(open.length, boxless, place, words, unsure), next };
   }
   const at = run.back ? run.last : run.current;
   // Among all the asks, not only the picked place's: a new label does not take it away.

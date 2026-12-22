@@ -1,4 +1,5 @@
-// HEIC to JPEG, for a photo shared through a Shortcut (lib/shortcut-routes.mjs). An
+// HEIC to JPEG, for a photo shared through a Shortcut (lib/shortcut-routes.mjs) or uploaded
+// by a page whose browser can't read one (lib/chat-routes.mjs, NEXT §166). An
 // iPhone's camera writes HEIC unless it is set to "Most Compatible", and the lead can't
 // open one: the model reads JPEG, PNG and WebP. So the server converts it once, here,
 // with macOS's own `sips`, and the message carries a JPEG.
@@ -16,8 +17,10 @@
 // - the result must begin like a JPEG and fit `maxBytes`. A photo that is too large as
 //   a JPEG is made again with its long side at FIT_PX, and refused if that is still
 //   too large.
-// The caller has already checked that the bytes begin like a HEIC file, and counts how
-// many conversions each key asks for.
+// The callers, a share through a Shortcut and an upload from the page (lib/chat-routes.mjs),
+// have already checked that the bytes begin like a HEIC file, and count how many
+// conversions each key and each device asks for. Both use the one converter, so its limits
+// hold across them.
 import { execFile } from './child-process.mjs';
 import { mkdtemp, writeFile, readFile, lstat, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -31,6 +34,10 @@ export const PIXELS_MAX = 120e6;
 export const FIT_PX = 4096;
 export const JPEG_QUALITY = 85;
 export const RUNS_AT_ONCE = 2;
+// HEIC photos a key, or a paired device, may have converted, in 10 minutes and in a day.
+// Counted when the photo is taken and never given back, also when the conversion fails.
+export const CONVERSIONS_PER_WINDOW = 30;
+export const CONVERSIONS_PER_DAY = 200;
 // Why a conversion failed, as one fixed word a caller may log: an error's `reason`.
 export const REASONS = Object.freeze(['timeout', 'unreadable', 'too large', 'failed']);
 

@@ -64,7 +64,9 @@ export function outcomesView(state, todos, away, now) {
         word: STATUS[o.status === 'waiting' && o.reply ? 'replied' : o.status],
         said: [tap, o.text].filter(Boolean).join(': ') || null, tap, words: o.text,
         when: `Answered ${writtenAt(o.at, now)}${o.reply ? `. ${repliedLine(o.reply, now)}` : ''}`,
-        reply: replyView(o.reply, now), note: noteOf(o, away.includes(o.item), isWord(item) && item.lane !== 'done'), open: item !== null
+        reply: replyView(o.reply, now), note: noteOf(o, away.includes(o.item), isWord(item) && item.lane !== 'done'), open: item !== null,
+        // The archive's copy has its own address (page.js, routeHash).
+        archived: item === null && o.on === 'archive'
       };
     })
   };

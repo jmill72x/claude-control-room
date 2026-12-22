@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from './chatApi.js';
 import { holdReload } from './buildWatch.js';
 import { hasUnsent } from '../lib/orbit/build.js';
-import { sendBody, isStaleRefusal, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, PAGE } from '../lib/orbit/chat.js';
+import { isStaleRefusal, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, intake, PAGE } from '../lib/orbit/chat.js';
 import { reachFrom, reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from '../lib/orbit/chat-search.js';
 import { askId, askEnded } from '../lib/orbit/machine-ask.js';
 import { latestReads } from '../lib/orbit/latest.js';
+import { sendWithFiles, shownFiles, withPicked } from '../lib/orbit/send-files.js';
+import { POLL_MS, POLL_MAX_MS } from '../lib/orbit/voice.js';
+import { prepareFile } from './photo.js';
 
 // The Chat tab's state (jarvis-os-chat-spec.md, C5): whether this device is
 // paired, the thread, the open permission requests, the status, and the stream.
@@ -291,21 +294,32 @@ export function useChat({ active }) {
   // ---- sending ----
   const setPending = (clientId, patch) => setMessages(list => list.map(m => (m.clientId === clientId && !Number.isInteger(m.seq) ? { ...m, ...patch } : m)));
 
-  // `files` are { name, blob } already resized by the composer; each is uploaded
-  // first (its id kept on the bubble, so a retry uploads only what failed).
+  // Whether a voice note uploaded again is heard: its transcript, asked for each second.
+  const heard = useCallback(async id => {
+    for (let waited = 0; waited < POLL_MAX_MS && aliveRef.current; waited += POLL_MS) {
+      await new Promise(ok => setTimeout(ok, POLL_MS));
+      const v = await api.voiceStatus(id).catch(err => (err?.status ? { state: 'failed' } : null));
+      if (v?.state === 'done') return Boolean(v.text);
+      if (v?.state === 'failed') return false;
+    }
+    return false;
+  }, []);
+
+  // `files` are { name, blob } already resized by the composer; each is uploaded first, and
+  // again when the server no longer holds it (lib/orbit/send-files.js).
   // `confirmed`: this attempt is the owner's tap, so the server sends it whatever its age.
+  // One attempt at a time for a message: the second of two quick taps does nothing.
+  const sendingRef = useRef(new Set());
   const deliver = useCallback(async (pending, { confirmed = false } = {}) => {
     const { clientId } = pending;
-    setPending(clientId, { failed: false, stale: false, error: null });
+    if (sendingRef.current.has(clientId)) return;
+    sendingRef.current.add(clientId);
+    setPending(clientId, { failed: false, stale: false, error: null, lost: [], picked: false });
     try {
-      const ids = [...(pending.attachmentIds ?? [])];
-      const files = pending.files ?? [];
-      for (let i = ids.length; i < files.length; i++) {
-        const up = await api.uploadAttachment(files[i].blob, files[i].name);
-        ids.push(up.id);
-        setPending(clientId, { attachmentIds: [...ids], attachments: files.map((f, j) => ({ id: ids[j] ?? null, name: f.name, type: f.blob.type, bytes: f.blob.size })) });
-      }
-      const r = await api.sendMessage(sendBody({ ...pending, attachmentIds: ids }, { confirmed }));
+      const r = await sendWithFiles(pending, {
+        confirmed, upload: api.uploadAttachment, send: api.sendMessage, heard,
+        patch: p => setPending(clientId, { ...p, attachments: shownFiles(pending.files, p.attachmentIds) })
+      });
       if (!aliveRef.current) return;
       setMessages(list => {
         // The live event may have come first: then the bubble just goes.
@@ -317,9 +331,13 @@ export function useChat({ active }) {
       if (err?.status === 401) { unpaired(); return; }
       // Written too long ago and not stored: the bubble asks for Send now.
       if (isStaleRefusal(err)) { setPending(clientId, { failed: true, stale: true, error: null }); return; }
+      // A file this page no longer has, or that the server won't take: it is picked again.
+      if (err?.lost) { setPending(clientId, { failed: true, error: err.words, lost: err.lost }); return; }
       setPending(clientId, { failed: true, error: String(err?.message ?? err) });
+    } finally {
+      sendingRef.current.delete(clientId);
     }
-  }, [unpaired]);
+  }, [unpaired, heard]);
 
   // `voice` (lib/orbit/voice.js noteForSend): a voice note already uploaded, first among
   // the files and so never uploaded again; flagged as a voice note when `transcribed`.
@@ -341,6 +359,23 @@ export function useChat({ active }) {
     const pending = messagesRef.current.find(m => m.clientId === clientId && !Number.isInteger(m.seq));
     if (pending) deliver(pending, { confirmed: true });
   }, [deliver]);
+
+  // Files picked again for a bubble that lost some: made ready as in the composer and put in
+  // their places. Nothing is sent: that is his next tap. Answers what was left out, or null.
+  const addAgain = useCallback(async (clientId, list) => {
+    const find = () => messagesRef.current.find(m => m.clientId === clientId && !Number.isInteger(m.seq) && m.failed);
+    const m = find();
+    if (!m) return null;
+    const { take, note } = intake(list, m.files.length - (m.lost?.length ?? 0));
+    const ready = [];
+    let unread = null;
+    for (const { file, kind } of take) {
+      try { ready.push(await prepareFile(file, kind)); } catch (err) { unread = `Couldn't read ${file.name}: ${err?.message ?? err}`; }
+    }
+    const still = find();
+    if (ready.length > 0 && still) setPending(clientId, withPicked(still, ready));
+    return unread ?? note;
+  }, []);
 
   const discard = useCallback(clientId => setMessages(list => list.filter(m => !(m.clientId === clientId && !Number.isInteger(m.seq)))), []);
 
@@ -432,7 +467,7 @@ export function useChat({ active }) {
 
   return {
     phase, problem, device, status, messages, permissions, hasOlder, loadingOlder, stream,
-    reload: load, loadOlder, reach, send, retry, discard, verdict, dismissPermission,
+    reload: load, loadOlder, reach, send, retry, addAgain, discard, verdict, dismissPermission,
     pairing, startPairing, cancelPairing, pollPairing, devices, revoke, approve,
     shortcutsOn, shortcutKeys, newShortcutCode, revokeShortcutKey
   };

@@ -395,7 +395,7 @@ function NewItemForm({ areas, items, onAdd, onCancel }) {
 // What the focus box says about the item the board was opened on.
 // `back`: brought back from the archive (board 17924110). It returns to Done with its
 // old doneAt, so it would sit below the eight the lane shows; the box shows it instead.
-const FOCUS_TITLES = { added: 'Just added', waiting: 'From Waiting on you', link: 'Linked item', back: 'Back from the archive', find: 'From Find' };
+const FOCUS_TITLES = { added: 'Just added', waiting: 'From Waiting on you', link: 'Linked item', back: 'Back from the archive', find: 'From Find', archived: 'From the archive' };
 
 function Lane({ id, title, count, children, empty, footer }) {
   return (
@@ -421,11 +421,11 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
   const areas = areaOptions(items);
   const lead = roster.agents[0] ?? null;
   const focusItem = focus ? items.find(t => String(t.id) === focus) : null;
-  // An item Find opened comes into view under the pinned tabs, wherever the page was, and its
-  // heading is read out.
+  // An item Find opened, or an archived one opened from Your answers at the end of a long
+  // page, comes into view under the pinned tabs, and its heading is read out.
   const focusBox = useRef(null);
   const focusHead = useRef(null);
-  const found = focusWhy === 'find' ? focusFrom : null;
+  const found = focusWhy === 'find' || focusWhy === 'archived' ? focusFrom : null;
   useEffect(() => {
     if (found === null || !focusBox.current) return;
     focusBox.current.scrollIntoView({ block: 'start' });

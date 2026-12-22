@@ -28,7 +28,7 @@ const Turn = () => (
 // "Your answers · 6 this week", last under the cards: each answer with where its question
 // stands (src/lib/orbit/outcomes.js). A tap on one opens what he answered and what Jarvis
 // replied, right here. `past` is null while the list is folded, else { row }, the open one's id.
-export function Outcomes({ view, past, setPast, onOpenItem }) {
+export function Outcomes({ view, past, setPast, onOpenItem, onOpenArchived }) {
   if (!view) return null;
   return (
     <div className="o-past">
@@ -59,6 +59,7 @@ export function Outcomes({ view, past, setPast, onOpenItem }) {
                       <JarvisReply reply={r.reply} />
                       <p className="o-answer-note">{r.note}</p>
                       {r.open && <button type="button" className="o-btn o-answer-plain" onClick={() => onOpenItem(r.item)}>Open on the board</button>}
+                      {r.archived && <button type="button" className="o-btn o-answer-plain" onClick={() => onOpenArchived(r.item)}>Open in the archive</button>}
                     </div>
                   )}
                 </li>

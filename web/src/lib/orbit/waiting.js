@@ -15,6 +15,7 @@ import { answerFor } from './answers.js';
 import { placeOf, placeLine, placeChips, pickedPlace, placeFilter } from './places.js';
 import { linksFit } from './links.js';
 import { isWord, askedAt, NONE_RECORDED } from './your-word.js';
+import { ageState, sureCount, unsureEmpty, asOfLine } from './list-age.js';
 import { isSent, unsureWords, noCardWords, AT_THE_MINI } from './live.js';
 
 export const WAIT_SHOWN = 9;
@@ -376,7 +377,9 @@ const inSight = c => c.urgent === true || c.word === true || c.group === 'heals'
 // never out of sight: the first 9 of any list are joined by those after them (board
 // d6cc41df), and with a place picked `elsewhere` holds the ones that are not on its list.
 // `unsent`, the items whose last answer did not go (answers.js), join the first 9 the same way.
-export function waitingView(cards, { filter = null, all = false, unsent = [] } = {}) {
+// `age` is how old the two reads behind it all are (list-age.js): a zero from an old one is null
+// (`count`, and a tile's `n`), an empty list then says so (`unsure`), and cards stand under `asOf`.
+export function waitingView(cards, { filter = null, all = false, unsent = [], age = null } = {}) {
   const alertsList = cards.alerts ?? [];
   const heals = cards.heals ?? [];
   const posts = cards.posts ?? [];
@@ -406,8 +409,15 @@ export function waitingView(cards, { filter = null, all = false, unsent = [] } =
   else if (place) showing = `Showing ${shown.length} ${place.showing}${elsewhere.length > 0 ? `, and ${elsewhere.length} urgent elsewhere` : ''}. Tap "${place.label}" again for all ${total}.`;
   else if (filter) showing = `Showing ${shown.length + above}${capped ? ` of ${list.length + above}` : ''} ${TILE_WORDS[filter]}. Tap the tile again for all ${total}.`;
   else showing = capped ? `Showing ${shown.length + above} of ${total}.` : `Showing all ${total}.`;
+  // Said of the whole list only when the board is good: it is the alerts and the repos then.
+  const boardOnly = !filter && !cards.pushKnown && ageState(age, 'due') === 'ok';
+  const nothing = shown.length + above > 0 || unknown || (holdsCard && cards.stillOpen === true) || (holdsPosts && cards.postsUnsure === true) ? null : place ? place.empty : boardOnly ? EMPTY.board : EMPTY[filter ?? 'all'];
+  const unsure = nothing === null || boardOnly ? null : unsureEmpty(age, filter);
   return {
     total,
+    count: sureCount(total, age, null),
+    asOf: total > 0 ? asOfLine(age) : null,
+    unsure: unsure !== null,
     tiles: [
       ...(word.length > 0 || filter === 'word' ? [{ id: 'word', label: 'Your word', n: word.length }] : []),
       ...(heals.length > 0 || filter === 'heals' ? [{ id: 'heals', label: 'Heals', n: heals.length }] : []),
@@ -416,7 +426,7 @@ export function waitingView(cards, { filter = null, all = false, unsent = [] } =
       { id: 'decide', label: 'Decide or do', n: cards.decide.length },
       { id: 'push', label: 'To push', n: cards.pushKnown ? cards.push.length : null },
       { id: 'alerts', label: 'Alerts', n: alertsList.length + ok, sub: ackedCount > 0 ? `${ackedCount} acked` : null }
-    ],
+    ].map(t => ({ ...t, n: sureCount(t.n, age, t.id) })),
     places: placeChips(asks, place?.id ?? null).map(p => ({ ...p, filter: placeFilter(p.id) })),
     place,
     elsewhere,
@@ -425,7 +435,7 @@ export function waitingView(cards, { filter = null, all = false, unsent = [] } =
     fewer: all && !place && list.length > first.length,
     showing,
     notes: holdsPosts ? cards.postsNotes ?? [] : [],
-    empty: shown.length + above > 0 || unknown || (holdsCard && cards.stillOpen === true) || (holdsPosts && cards.postsUnsure === true) ? null : place ? place.empty : !filter && !cards.pushKnown ? EMPTY.board : EMPTY[filter ?? 'all']
+    empty: unsure ?? nothing
   };
 }
 

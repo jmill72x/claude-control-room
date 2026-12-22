@@ -25,6 +25,8 @@ import { composedAtOf, badTime, staleSend, sendMeta, lateBy, when } from './chat
 import { createRefusalCounts } from './refusal-counts.mjs';
 import { askFields } from './machine-asks.mjs';
 import { denyOnlyGroups, denyOnlyLine } from './deny-only-log.mjs';
+import { REASONS, CONVERSIONS_PER_WINDOW, CONVERSIONS_PER_DAY } from './heic-convert.mjs';
+import { withoutMetadata } from './jpeg-clean.mjs';
 
 export const SSE_PING_MS = 20e3;
 export const SLOW_AFTER_MS = 10 * 60e3;
@@ -55,6 +57,15 @@ const PENDING_UPLOAD_MS = 3600e3;
 export const PENDING_UPLOADS_MAX = 8;
 const UPLOAD_SWEEP_MS = 10 * 60e3;
 const MAX_ATTACHMENTS = 4;
+// A HEIC photo from a page whose browser can't read one (NEXT §166): what the page says when
+// it is not made a JPEG. The lead can't open a HEIC, so one is never kept as it came.
+export const HEIC_SAY = Object.freeze({
+  off: 'this browser can\'t read HEIC photos, and neither can Jarvis. Send it as a JPEG or PNG, or from the iPhone',
+  failed: 'the Mac could not convert that HEIC photo. Send it as a JPEG or PNG, or from the iPhone',
+  many: 'too many HEIC photos to convert for now. Send it as a JPEG or PNG, or try again in 10 minutes'
+});
+const CONVERSION_WINDOW_MS = 10 * 60e3;
+const DAY_MS = 24 * 3600e3;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const LOGIN = /^[\x21-\x7e]{3,200}$/;
@@ -180,7 +191,9 @@ export function notificationOrigin(raw, allowedHosts) {
 // `answers` checks a send that answers a Needs you card (lib/answers.mjs, `about`), or is
 // null while there is no board to check against: such a send is then refused. `findings` does
 // the same for one from a failure's card (lib/findings.mjs, `finding`).
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null }) {
+// `convertHeic` makes a HEIC photo's bytes a JPEG's (lib/heic-convert.mjs), the Shortcut
+// routes' own converter; without one, a HEIC upload is refused in words that say what to do.
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, convertHeic = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -188,6 +201,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   const login = typeof config?.chat?.login === 'string' && config.chat.login.trim() ? config.chat.login.trim().toLowerCase() : null;
   const notifyHosts = new Set(readAllowedHosts(config).names);
   const pendingUploads = new Map(); // id -> { attachment, at, deviceId }
+  const conversions = new Map();    // device id -> when it had a HEIC photo converted, in the last day
+  const converting = new Map();     // device id -> how many are being converted now
   const streams = new Set();         // { res, deviceId, stop }
   const streamClosedAt = new Map();  // device id -> when its last stream closed (the push rule)
 
@@ -207,6 +222,39 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   }
   const sweepTimer = setInterval(() => { sweepUploads().catch(() => {}); }, UPLOAD_SWEEP_MS);
   sweepTimer.unref?.();
+
+  // A HEIC upload, made a JPEG before it is kept, without its metadata (lib/jpeg-clean.mjs):
+  // a photo the page can read is drawn on a canvas, and carries none either. What comes
+  // back must read as a JPEG from its first byte to its end. A conversion
+  // that fails is logged in one of the converter's fixed words, never its error's own.
+  async function heicToJpeg(data, device) {
+    if (!convertHeic) throw new HttpError(415, HEIC_SAY.off);
+    const at = now();
+    const times = (conversions.get(device.id) ?? []).filter(t => at - t < DAY_MS);
+    conversions.set(device.id, times);
+    if (times.length >= CONVERSIONS_PER_DAY || times.filter(t => at - t < CONVERSION_WINDOW_MS).length >= CONVERSIONS_PER_WINDOW) throw new HttpError(429, HEIC_SAY.many);
+    // One being converted takes a place among the uploads that wait: its bytes are held.
+    if (waitingUploads(device.id) >= PENDING_UPLOADS_MAX) throw tooManyWait();
+    times.push(at);
+    converting.set(device.id, (converting.get(device.id) ?? 0) + 1);
+    let why = null, jpeg = null;
+    try {
+      jpeg = withoutMetadata(await convertHeic(data));
+      if (jpeg === null) why = 'failed';
+    } catch (err) { why = REASONS.includes(err?.reason) ? err.reason : 'failed'; } finally {
+      const left = converting.get(device.id) - 1;
+      if (left > 0) converting.set(device.id, left); else converting.delete(device.id);
+    }
+    if (why !== null) {
+      log(`chat: a HEIC photo from ${device.name} could not be converted (${why})`);
+      throw new HttpError(415, HEIC_SAY.failed);
+    }
+    // Revoked while it waited its turn: nothing of it is kept.
+    if (!devices.isActive(device.id)) throw new HttpError(401, 'this device is not paired');
+    return jpeg;
+  }
+  const waitingUploads = id => [...pendingUploads.values()].filter(up => up.deviceId === id).length + (converting.get(id) ?? 0);
+  const tooManyWait = () => new HttpError(429, `at most ${PENDING_UPLOADS_MAX} files can wait to be sent; send or wait an hour`);
 
   // The login header, when configured, must match (403): it says which tailnet user
   // the proxy saw. Checked on every chat route, the pairing ones first of all, and
@@ -463,12 +511,12 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         }
         const timeProblem = badTime(body);
         if (timeProblem) throw new HttpError(400, timeProblem);
-        const attachments = [];
-        for (const id of ids) {
-          const up = pendingUploads.get(id);
-          if (!up || up.deviceId !== device.id) throw new HttpError(400, 'an attachment id is unknown or belongs to another device');
-          attachments.push(up.attachment);
-        }
+        // `gone` names the uploads this server does not hold for this device (an hour old, or
+        // from before a restart): the page uploads those again and sends once more, under the
+        // same clientId (web lib/orbit/send-files.js; board 3076dfea).
+        const ups = ids.map(id => pendingUploads.get(id)).filter(up => up?.deviceId === device.id);
+        if (ups.length < ids.length) return json(res, 400, { error: 'an attachment id is unknown or belongs to another device', gone: ids.filter(id => pendingUploads.get(id)?.deviceId !== device.id) });
+        const attachments = ups.map(up => up.attachment);
         // A voice note (board 0b4ca0a2): `voice: {id}` names one of this message's own
         // files, an audio upload of this device whose transcript is done
         // (lib/chat-voice.mjs take). The server, not the page, says how long it was and
@@ -532,22 +580,24 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         deleteAsOwner(req);
         const device = requireDevice(req);
         await sweepUploads();
-        if ([...pendingUploads.values()].filter(up => up.deviceId === device.id).length >= PENDING_UPLOADS_MAX) {
-          throw new HttpError(429, `at most ${PENDING_UPLOADS_MAX} files can wait to be sent; send or wait an hour`);
-        }
+        if (waitingUploads(device.id) >= PENDING_UPLOADS_MAX) throw tooManyWait();
         const type = String(req.headers?.['content-type'] ?? '').split(';')[0].trim().toLowerCase();
         // A voice note (audio/mp4) only while voice notes are on and can run: config's
         // `chat.voice`, no `voice-off`, the helper built (lib/chat-voice.mjs available).
         const audio = type === AUDIO_TYPE && voice?.available() === true;
         if (!PAGE_ATTACHMENT_TYPES.has(type) && !audio) throw new HttpError(type === AUDIO_TYPE && voice ? 503 : 415, type === AUDIO_TYPE && voice ? 'voice notes are off on the Mac just now' : 'an upload is a jpeg, png, webp or heic image, or a pdf');
-        const data = await readRaw(req, ATTACHMENT_MAX_BYTES);
+        const sent = await readRaw(req, ATTACHMENT_MAX_BYTES);
         // Sniffed before anything is written: the bytes decide, and a photo must
         // say photo and a PDF say PDF (`%PDF-`), never one dressed as the other.
-        const sniffed = sniffType(data) ?? (audio ? sniffAudio(data) : null);
+        const sniffed = sniffType(sent) ?? (audio ? sniffAudio(sent) : null);
         if (!PAGE_ATTACHMENT_TYPES.has(sniffed) && !(audio && sniffed === AUDIO_TYPE)) throw new HttpError(415, audio ? 'the file is not an MP4 audio recording' : 'the file is not an image or a pdf');
         if ((sniffed === 'application/pdf') !== (type === 'application/pdf') || (sniffed === AUDIO_TYPE) !== audio) throw new HttpError(415, 'the file is not what its type says');
+        const heic = sniffed === 'image/heic';
+        const data = heic ? await heicToJpeg(sent, device) : sent;
+        const given = url.searchParams.get('name') ?? (sniffed === 'application/pdf' ? 'file.pdf' : audio ? 'voice-note.m4a' : 'photo');
+        const name = heic ? `${given.replace(/\.[^.]*$/, '') || 'photo'}.jpg` : given;
         let a;
-        try { a = await store.putAttachment({ name: url.searchParams.get('name') ?? (sniffed === 'application/pdf' ? 'file.pdf' : audio ? 'voice-note.m4a' : 'photo'), type, data, audio }); } catch (err) { throw new HttpError(err.status ?? 400, err.message); }
+        try { a = await store.putAttachment({ name, type: heic ? 'image/jpeg' : type, data, audio }); } catch (err) { throw new HttpError(err.status ?? 400, err.message); }
         pendingUploads.set(a.id, { attachment: a, at: now(), deviceId: device.id });
         // Its transcript starts now; the page asks GET /api/chat/voice/<id> for it.
         if (audio) voice.enqueue({ id: a.id, path: store.attachmentPath(a.id), deviceId: device.id, device: device.name });

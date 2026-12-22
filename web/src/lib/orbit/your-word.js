@@ -48,6 +48,15 @@ export const approvalsUp = cards => Math.max((cards.openCard ?? 0) + (cards.aler
 
 const joined = parts => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
+// When reads that are old ({ name, at }) were last made: "the board was last read 10:28 AM", by
+// the oldest of them; null for none.
+export function readWords(old, now) {
+  if (old.length === 0) return null;
+  const names = joined(old.map(r => r.name)), time = timeAt(Math.min(...old.map(r => r.at)), now);
+  const verb = old.length === 1 && !old[0].name.endsWith('s') ? 'was' : 'were';
+  return { names, time, verb, words: `${names} ${verb} last read ${time}` };
+}
+
 // The line: `text`, `none` when nothing is on it, and `to`, where a tap goes, the first one it
 // names: { approval: true } for the open approval card above the list, { key } for a card in it,
 // or null. `loaded` is whether the board was read, `error` that it could not be, `known` whether
@@ -69,8 +78,7 @@ export function wordLine(cards, { loaded, known, boardAt, knownAt, error = false
     ...(loaded ? [{ name: 'the board', at: boardAt, state: readState(boardAt, { now, since }) }] : []),
     ...(known ? [{ name: 'the approval cards', at: knownAt, state: readState(knownAt, { now, since }) }] : [])
   ];
-  const old = reads.filter(r => r.state === 'old');
-  const lastRead = old.length === 0 ? null : `${joined(old.map(r => r.name))} ${old[0].name === 'the board' && old.length === 1 ? 'was' : 'were'} last read ${timeAt(Math.min(...old.map(r => r.at)), now)}`;
+  const lastRead = readWords(reads.filter(r => r.state === 'old'), now)?.words ?? null;
   const again = reads.some(r => r.state === 'checking');
   if (parts.length === 0) return { text: unread ?? (lastRead ? `What waits on your word isn't known: ${lastRead}.` : known && !again ? NONE_RECORDED : CHECKING), none: true, to: null };
   const times = words.map(c => c.asked).filter(a => Number.isFinite(Date.parse(a ?? ''))).sort((a, b) => Date.parse(a) - Date.parse(b));

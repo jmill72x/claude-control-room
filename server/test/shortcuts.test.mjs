@@ -2894,6 +2894,9 @@ test('server.mjs: the Shortcut routes exist only when config says so, share the 
   assert.match(src, /import \{ createHeicConverter, SIPS \} from '\.\/lib\/heic-convert\.mjs';/);
   assert.match(block, /const convertHeic = shortcutSettings\.heic === 'convert' && existsSync\(SIPS\) \? createHeicConverter\(\{ maxBytes: ATTACHMENT_MAX_BYTES \}\) : null;/);
   assert.ok(block.indexOf('const convertHeic = ') < block.indexOf('shortcuts = createShortcutRoutes('));
+  // The page's uploads get the same one, so its two at a time hold across both (NEXT §166).
+  assert.match(block, /chat = createChatRoutes\(\{[^}]*, convertHeic \}\);/);
+  assert.equal(src.match(/createHeicConverter\(/g).length, 1);
   assert.match(block, /console\.log\(`shortcuts: a shared HEIC photo is \$\{convertHeic \? 'converted to JPEG here' : /);
   assert.ok(block.includes(`'refused (chat.shortcutHeic is not "convert")'`), 'the start says why a HEIC photo is refused');
   assert.match(block, /const shortcutsOff = killSwitch\(shortcutsOffPath, \{ name: 'shortcuts-off' \}\);/);

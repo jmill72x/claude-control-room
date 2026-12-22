@@ -1990,7 +1990,8 @@ drops a verdict for a request that is no longer open.
   well is logged, not alerted again; board 55d78cd7), the messages
   (`GET`/`POST /api/chat/messages`, 8,000 characters, `clientId` dedup first, then the
   late-send rule below), uploads (`POST
-  /api/chat/attachments` with the raw bytes of a png, jpeg, webp or heic photo or a PDF,
+  /api/chat/attachments` with the raw bytes of a png, jpeg, webp or heic photo (a HEIC is made
+  a JPEG or refused; see "A HEIC photo" under "Shortcut keys") or a PDF,
   sniffed before anything is written, a PDF by `%PDF-`, and refused when the declared type
   and the bytes disagree; never text from the page; 10 MB; four files a message across
   photos and PDFs; `GET /api/chat/attachments/<id>` served with nosniff, a sandboxing
@@ -2097,7 +2098,19 @@ drops a verdict for a request that is no longer open.
   than 5 minutes after it was written is not stored: 409 `{stale: true, composedAt}`, a log
   line without the text, and the bubble reads "Written 12:10 PM, not sent: it reached the
   server only now" with Send now and Discard (any failed bubble older than 5 minutes asks
-  Send now the same way). A message stored late keeps `meta.composedAt`, shows "written
+  Send now the same way).
+  **A held message's photos** (`web/src/lib/orbit/send-files.js`, board 3076dfea, since
+  2026-12-22): the server keeps an upload that no message carries for an hour, and only until
+  it restarts. A send that names one it no longer has gets a 400 with `gone`, the list of those
+  ids; the page uploads those files again and sends once more, under the same `clientId` and
+  `composedAt`, so the message is stored once and is still late. Every missing file is read
+  before the first goes up, and one try runs at a time, so two quick taps are one. When the
+  page can't read a file any more, nothing is uploaded or sent: the bubble says "this page no
+  longer has its photo. Your words are kept." and has **Add the photo again** in place of Send
+  now. The photo picked then takes its place, and the next tap on Send now sends it. A file the
+  server refuses (413, 415) is asked for the same way, in the server's words. A voice note
+  uploaded again is transcribed again; if that fails it goes as the audio and the words.
+  A message stored late keeps `meta.composedAt`, shows "written
   12:10 PM" under it, and every copy the lead reads starts with `[Written 12:10 PM EST,
   delivered 3:38 PM EST: 3 h 28 min late. Read it as of when it was written.]` (the
   server's local time on the page's 12-hour clock, each time with its own zone, so it
@@ -4181,7 +4194,8 @@ An answer used to leave its card with the ask: once the lead cleared it, only th
 - **"Your answers · 6 this week"**, folded, last under the cards (it stays when no card is left): the answers of the last
   7 days, newest first. The count is of all of them, the list stops at 50. An answer that was replaced and a request for
   the steps are not among them. A tap on one opens it in place: what was answered, the reply, one sentence on where the
-  question is, and a button to the item while the board has it. Each has one status:
+  question is, and a button to the item: **Open on the board** while the board has it, or **Open in the archive**
+  (`#board/archived/<id>`) once it was archived. A deleted item has none. Each has one status:
 
 | Status | When |
 |---|---|
@@ -4267,6 +4281,11 @@ anything waits on him.
   A failed read is tried again every 5 s while the page shows, and the next good one ends it. A page back in view or
   from a sleep reads both again and says "Checking what waits on your word…" for up to 30 s first
   (`web/src/lib/orbit/awake.js`).
+- **The rest of Needs you follows the same times** (`web/src/lib/orbit/list-age.js`), so an old board never reads as an
+  empty list. A zero that comes from an old read is a dash, in the big count and on its tile. An empty list says
+  "Your list isn't known: the board was last read 2:42 PM.", with no tick, or "Checking your list…". Cards stay, under
+  "This list is as of 2:42 PM, when the board was last read." A picked tile answers for its own read: Alerts and To push
+  come with the dashboard, the rest from the board. The end of "Answer one at a time" says the same.
 - **What it calls an ask** is the word that its `what`, or else its title, begins with: "C&P",
   "Release" or "Restart". Anything else is a "go-ahead". Write `what` that way.
 - **The card.** "Your word": what he would be approving (`what`), what happens next (`why`) and when he
@@ -4695,7 +4714,7 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
     one over 120 megapixels is refused before its pixels are decoded;
     a JPEG over 10 MB is made again with its long side at 4096 px when the photo is
     larger than that, and refused otherwise or if still too large; what comes back must
-    begin like a JPEG. At most 2 conversions run at once, across every key; the rest wait
+    begin like a JPEG. At most 2 conversions run at once, across every key and the page; the rest wait
     their turn. A key has 30 conversions in 10 minutes and 200 a day, counted when its
     share is taken and never given back, so photos that fail to convert can't be sent
     without end. A conversion that fails is one log line of fixed words,
@@ -4705,8 +4724,17 @@ steps on the phone: `docs/jarvis-os-shortcuts-setup.md`. Code:
     decoder on bytes from outside, as the owner's user and with no sandbox, which is why
     it is off by default**; turn it on only as a risk taken knowingly (the review asks
     for a `sandbox-exec` wrap first, which is not built). A machine with no `sips`
-    refuses as well. A photo uploaded from the page is not converted; it keeps its HEIC
-    as before. A photo that is not HEIC is kept as it arrives, metadata included.
+    refuses as well. A photo that is not HEIC is kept as it arrives, metadata included.
+    **From the page** (board 851e7078, since 2026-12-22) the same setting and the same converter
+    apply. Safari reads HEIC itself and sends a JPEG, so this is for a browser that can't, like
+    Chrome on a computer. Such a photo was kept as a HEIC, which the lead can't open. Now it is made a
+    JPEG, or refused with a 415 whose words say to send a JPEG or PNG, or to send it from the iPhone; the
+    bubble keeps the text and has **Choose another photo**. A paired device has the same 30 in 10
+    minutes and 200 a day, and a photo being converted counts among its 8 waiting uploads.
+    The JPEG's metadata (place, time, camera) is taken out by
+    `server/lib/jpeg-clean.mjs`, all but which way up it goes, as the page's own resize does for
+    the photos it can read. A failure's log line is `chat: a HEIC photo from <device> could not be
+    converted (<why>)`. Tests: `server/test/chat-page-files.test.mjs` and `jpeg-clean.test.mjs`.
     While a share waits (for its body, or for the photo before it), the kill switch and
     the key are looked at again before each conversion.
   - **A file's name is outside text** that the lead and the page both see. A text file
@@ -7364,7 +7392,7 @@ and that must not reach every device on the tailnet.
 | `push` | object, optional | `push.subject`: the `mailto:` address the chat's Web Push names in its VAPID JWT (see "The chat with the lead agent", Notifications). Without it, or without the VAPID key in the Keychain (`bin/vapid-keygen`), a `push:` line at start and no notifications. `push.countedDevices`, optional: the id of the owner's phone alone, never the iPad's (`bin/chat-pair --devices`), the only device counted when another program asks whether he was reached (see "Project alerts"). Absent, none is counted. An entry that isn't an id is left out with a `config:` line. Read at start. |
 | `chat` | object, optional | Turns the chat on (see "The chat with the lead agent"), only with `chat.login` set and `hostCheck` `"enforce"`; otherwise a `config:` line and the chat stays off. `chat.login` is the owner's tailnet login, which every chat request's `Tailscale-User-Login` header (the pairing routes' too) must match. `chat.channelServer` is the absolute path of the released channel's `server.mjs` (`…/jarvis-local/plugins/jarvis-channel/server.mjs`), for the restart check; unset, a `config:` line, and every hello after a bye is refused. The approvals keys (`approvals`, `approvalsRules` `"guarded"` or `"parity"`, `approvalsHidden` `"deny"` or `"allow"`, `approvalsBash`, `approvalsBashCommands`, `approvalsWriteFolders`, `approvalsWriteProtected`, `approvalsDenyOnly`) are in "Approvals as buttons". |
 | `chat.shortcuts` | bool, default `false` | Turns on Shortcut keys (see "Shortcut keys"): the `/api/shortcut/*` routes and the section in the Chat tab's settings. Only with the chat on. Anything but `true` or `false` is a `config:` line, and off. |
-| `chat.shortcutHeic` | `"refuse"` (default) or `"convert"` | What happens to a HEIC photo shared through a Shortcut (see "Shortcut keys"): refused in words that say to share it as Most Compatible (the Shortcut's own Convert Image step is what normally makes a photo a JPEG), or made a JPEG on this machine with `/usr/bin/sips`, which runs an image decoder on outside bytes with no sandbox. Anything else is a `config:` line, and refuses. The start logs which: `shortcuts: a shared HEIC photo is …`. |
+| `chat.shortcutHeic` | `"refuse"` (default) or `"convert"` | What happens to a HEIC photo shared through a Shortcut, or uploaded from the page by a browser that can't read one (see "Shortcut keys"): refused in words that say what to do (for a share, Most Compatible; the Shortcut's own Convert Image step is what normally makes a photo a JPEG), or made a JPEG on this machine with `/usr/bin/sips`, which runs an image decoder on outside bytes with no sandbox. Anything else is a `config:` line, and refuses. The start logs which: `shortcuts: a shared HEIC photo is …`. |
 | `chat.speech` | object, optional | Turns on read aloud in the Mac's own voice (see "Read aloud in the Mac's own voice"): `GET /api/chat/speech/<message id>`, rendered here by `/usr/bin/say`; This morning's Listen uses it too. `chat.speech.voice` is the voice's name as `say -v ?` lists it (default `"Evan (Enhanced)"`); `chat.speech.fallback` an optional stand-in while that one is not installed. Only with the chat on. Absent, `null` or `false` is off; anything else that isn't such an object, or a name with characters no voice has, is a `config:` line, and off. Off at a start, the audio cached by an earlier run (`~/.local/state/jarvis-os/speech-cache/`) is removed. The file `~/.local/state/jarvis-os/speech-off` turns it off without a restart (the cache then stays, and ages out). |
 | `chat.voice` | `true` or object, optional | Turns on voice notes (see "Voice notes: talk, read, send"): the page records, the Mac transcribes with `tools/voice-helper/build/jos-transcribe` (built by `bin/build-voice-helper`) under `sandbox-exec`. `true` uses the built-in word list; `{ "words": [...] }` replaces it (at most 50 words or names the engine should expect, 40 characters each, letters, digits, spaces and `& ' . -`). Only with the chat on. Absent, `null` or `false` is off; anything else is a `config:` line, and off. On but with the helper not built, or the file `~/.local/state/jarvis-os/voice-off` there, the page shows no microphone. |
 | `events` | object, optional | Events for the lead (see "Events"), on whenever the chat is: `events.sources` is the event socket's allowlist (`{ "<name>": { "title", "failure" } }`, empty by default, so every post is refused), `events.excludeKeys` lists alert keys never to make an event from, `events.triagePerDay` (0 to 200, default 10) the daily triage budget. A bad entry is a `config:` line and is left out. |

@@ -90,7 +90,7 @@ import { idShaped } from './chat-devices.mjs';
 import { NO_HOLDER, askFields } from './machine-asks.mjs';
 import { oneLine } from './chat-events.mjs';
 import { isHiddenCodePoint } from './hidden-chars.mjs';
-import { REASONS } from './heic-convert.mjs';
+import { REASONS, CONVERSIONS_PER_WINDOW, CONVERSIONS_PER_DAY } from './heic-convert.mjs';
 
 const MIN = 60e3, DAY = 24 * 3600e3;
 export const SHARED_MAX = 100000;
@@ -140,10 +140,7 @@ export const DRAINS_AT_ONCE = 4;
 // default, made explicit so no body read leans on a default, and longer than
 // FORM_TIMEOUT_MS so a form's own 408 always answers first.
 export const SERVER_REQUEST_TIMEOUT_MS = 300e3;
-// HEIC photos a key may have converted. Counted when the share is taken and never
-// given back, also when the conversion fails.
-export const CONVERSIONS_PER_WINDOW = 30;
-export const CONVERSIONS_PER_DAY = 200;
+export { CONVERSIONS_PER_WINDOW, CONVERSIONS_PER_DAY };
 export const FILE_NAME_MAX = 60;
 // A form's text fields in bytes, looked at before a field is decoded: four times each
 // one's limit in characters, which is the most UTF-8 can need for it.
