@@ -33,6 +33,13 @@
 //                           pass while it stays so (board d5aaa1cf): a session that
 //                           becomes current later can still give the card its thread.
 //
+// A card's threads are found once and kept, but a call's line can be written after that pass,
+// so a second run that asked for the same command may be missing (board 66075dc2, Ultron's L3
+// and L4). They are searched for again at two moments, over the threads the last pass already
+// read (no transcript is read for it): before a pass closes a card because its threads are all
+// past it, and once a card has waited 10 minutes, before the lead is told which run it is
+// (`searchAgain`). A line that is on disk at neither moment can't be known, here or there.
+//
 // Every card whose threads are all past it closes at the next pass, whoever's it was, and
 // within seconds through lib/card-watch.mjs (`closeAnswered`), which reads only the new
 // bytes of those threads' transcripts every 2 s while a card is open. Those
@@ -64,7 +71,7 @@
 // The test is the
 // one that keeps a card open here: an open call is needed for a prompt to wait, though a
 // long-running allowed call looks the same (see "What this can't do" above).
-import { cardThreads, threadPast } from './approval-wait.mjs';
+import { cardThreads, threadPast, STUCK_AFTER_MS } from './approval-wait.mjs';
 
 export const MOVED_EVENTS = Object.freeze(['UserPromptSubmit', 'Stop', 'SessionEnd']);
 // The lead's own thread moving on: closes only his own thread's cards.
@@ -99,6 +106,8 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
   // whose it is.
   const deferred = new Map();
   let lastPassAt = null;
+  // What the last pass read, for `search`: { threads, sessions, before, current }.
+  let lastLook = null;
   const isSubagents = ref => Array.isArray(ref) && ref.some(r => r.agent !== null);
 
   const close = (ids, event, why) => {
@@ -150,6 +159,50 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
     return n + close(now_, value.event, why);
   }
 
+  // The threads an open card may be, by what a pass read: [] when none is at it, or null when
+  // it can't be said yet (its line may still be unwritten). `had` is the threads found for it
+  // before, when it is searched for again.
+  function search(p, look, had = null) {
+    const find = match => { try { return cardThreads(look.threads, look.sessions, p.tool, p.relayedAt, look.current(), match) ?? []; } catch { return []; } };
+    // (`p.match`: a Bash card's command key, so another command's open call is never
+    // taken for its own; board 71bdc8ad.)
+    const found = find(p.match);
+    if (found.length > 0 || typeof p.match !== 'string') return found;
+    // Its command was seen once: another command's call is not its own, however late.
+    if (had?.some(r => typeof r.key === 'string')) return [];
+    // No call of the card's own command (board 71bdc8ad, Ultron's L1 and M1). Its line
+    // may not be written yet (25 s late on 2026-12-17): under LATE_WRITE_GRACE_MS the
+    // card is not judged at this pass, as before its first one (a turn of the lead's
+    // defers it). Past the grace, a key that matches nothing is more likely a preview
+    // whose command differs from the transcript's than a line still unwritten, so the
+    // card takes its threads by tool and time, as before the key, and says so once:
+    // otherwise a subagent's card would close at the lead's turn and the lead's own
+    // card would drop out of the waits and their reminders.
+    if (!(look.before - p.relayedAt >= LATE_WRITE_GRACE_MS)) return null;
+    const byName = find(undefined);
+    if (byName.length > 0 && had === null) log(`chat: card ${p.requestId}: no call in the lead's threads has its command ${Math.round(LATE_WRITE_GRACE_MS / 1e3)} s on, so its thread is taken by tool and time (the preview's command may differ from the transcript's)`);
+    return byName;
+  }
+  const keep = (id, found) => {
+    refs.set(id, found);
+    while (refs.size > REFS_MAX) refs.delete(refs.keys().next().value);
+  };
+
+  // Before the lead is told of the cards that have waited STUCK_AFTER_MS (server.mjs, each
+  // minute): the threads the last pass shows for each of them join the ones found first, so
+  // the event counts a run whose line came late. One thread is kept once, with its newer call.
+  function searchAgain(at) {
+    let cards = [];
+    try { cards = store.closablePermissions() ?? []; } catch { return; }
+    for (const p of cards) {
+      const had = refs.get(p.requestId);
+      // (Threads found: some pass has run, so `lastLook` is there.)
+      if (!Array.isArray(had) || !(at - p.relayedAt >= STUCK_AFTER_MS)) continue;
+      const byThread = new Map([...had, ...(search(p, lastLook, had) ?? [])].map(r => [JSON.stringify([r.sessionId, r.agent]), r]));
+      keep(p.requestId, [...byThread.values()]);
+    }
+  }
+
   function pass({ threads, sessions = [], stopped = null, readAt = null, written = null } = {}) {
     // A pass that can't say whose a card is (no transcripts, no session of the lead's
     // named) is no pass here.
@@ -158,8 +211,10 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
     // Only a card relayed before the transcripts were read can be judged by them: its
     // tool use was on disk by then. A later one waits for the next pass.
     const before = Number.isFinite(readAt) ? Math.min(readAt, passAt) : passAt;
-    let current = null;
-    settleHeld(threads, sessions, stopped, before, () => (current ??= currentSessions(written)));
+    let sessionsNow = null;
+    const current = () => (sessionsNow ??= currentSessions(written));
+    lastLook = { threads, sessions, before, current };
+    settleHeld(threads, sessions, stopped, before, current);
     let cards = [];
     try { cards = store.closablePermissions() ?? []; } catch { return 0; }
     lastPassAt = passAt;
@@ -179,44 +234,24 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
       // found (cardWaits and the page read them, and threadPast judges each).
       if (ref === undefined || ref === NONE) {
         if (!(p.relayedAt < before)) continue;
-        current ??= currentSessions(written);
-        let found = [];
-        // (`p.match`: a Bash card's command key, so another command's open call is never
-        // taken for its own; board 71bdc8ad.)
-        try { found = cardThreads(threads, sessions, p.tool, p.relayedAt, current, p.match); } catch { found = []; }
-        if (!(Array.isArray(found) && found.length > 0) && typeof p.match === 'string') {
-          // No call of the card's own command (board 71bdc8ad, Ultron's L1 and M1). Its line
-          // may not be written yet (25 s late on 2026-12-17): under LATE_WRITE_GRACE_MS the
-          // card is not judged at this pass, as before its first one (a turn of the lead's
-          // defers it). Past the grace, a key that matches nothing is more likely a preview
-          // whose command differs from the transcript's than a line still unwritten, so the
-          // card takes its threads by tool and time, as before the key, and says so once:
-          // otherwise a subagent's card would close at the lead's turn and the lead's own
-          // card would drop out of the waits and their reminders.
-          if (!(before - p.relayedAt >= LATE_WRITE_GRACE_MS)) continue;
-          let byName = [];
-          try { byName = cardThreads(threads, sessions, p.tool, p.relayedAt, current); } catch { byName = []; }
-          // (Said once a card: threads once found are kept, so it is never searched again.)
-          if (Array.isArray(byName) && byName.length > 0) {
-            found = byName;
-            log(`chat: card ${p.requestId}: no call in the lead's threads has its command ${Math.round(LATE_WRITE_GRACE_MS / 1e3)} s on, so its thread is taken by tool and time (the preview's command may differ from the transcript's)`);
-          }
-        }
-        ref = Array.isArray(found) && found.length > 0 ? found : NONE;
-        refs.set(p.requestId, ref);
-        while (refs.size > REFS_MAX) refs.delete(refs.keys().next().value);
+        const found = search(p, lastLook);
+        if (found === null) continue;
+        ref = found.length > 0 ? found : NONE;
+        keep(p.requestId, ref);
       }
       const wait = deferred.get(p.requestId);
       if (ref !== NONE) {
         // Past only when every thread it may be is past it: one still at it, or not read
         // this pass, keeps it.
-        let gone = true;
-        for (const r of ref) {
-          let g = null;
-          try { g = threadPast(threads, r, stopped instanceof Map ? stopped.get(r.sessionId) : null); } catch { g = null; }
-          if (g !== true) { gone = false; break; }
+        const isPast = r => { try { return threadPast(threads, r, stopped instanceof Map ? stopped.get(r.sessionId) : null) === true; } catch { return false; } };
+        if (ref.every(isPast)) {
+          // Unless a thread whose call line came after they were found is still at it.
+          const left = (search(p, lastLook, ref) ?? []).filter(r => !isPast(r));
+          if (left.length === 0) { past.add(p.requestId); continue; }
+          ref = left;
+          keep(p.requestId, ref);
+          log(`chat: card ${p.requestId} stays open: the threads found for it are past it, and ${left.length} more that may be its own ${left.length === 1 ? 'is' : 'are'} still at it`);
         }
-        if (gone) { past.add(p.requestId); continue; }
       }
       if (!wait) continue;
       if (isSubagents(ref)) { deferred.delete(p.requestId); kept.push(p.requestId); continue; }
@@ -267,7 +302,9 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
   }
 
   // lib/card-watch.mjs found these cards answered in their threads' transcripts (every
-  // thread a card may be is past it): they close now, as a pass would close them.
+  // thread a card may be is past it): they close now, as a pass would close them. Not searched
+  // for again here: the watch has just read every one of the lead's transcripts, later than
+  // the last pass did, and holds a card while any call of its tool is open in one of them.
   // `ids` is a Set (the store closes nothing for anything else).
   const closeAnswered = ids => close(ids, 'its own thread', 'its thread\'s transcript shows the call answered');
 
@@ -289,5 +326,5 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
     return ref === NONE ? [] : ref.map(r => ({ sessionId: r.sessionId, agent: r.agent, name: r.name, toolAt: r.toolAt, ...(typeof r.key === 'string' ? { key: r.key } : {}) }));
   };
 
-  return { note, pass, closeAnswered, threadsOf, refsOf, size: () => ({ refs: refs.size, deferred: deferred.size }) };
+  return { note, pass, searchAgain, closeAnswered, threadsOf, refsOf, size: () => ({ refs: refs.size, deferred: deferred.size }) };
 }

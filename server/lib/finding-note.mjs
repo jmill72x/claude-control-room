@@ -70,8 +70,9 @@ export function findingOf(m) {
 // finding is in it. `now` is how the failure a Go ahead was for stands as the lead is handed it
 // (lib/findings.mjs, standing), or null: one sentence more.
 const STANDS = {
-  earlier: () => ' The job has failed again since, so that proposal is about an earlier run.',
-  maybe: it => (it === 'service' ? ' The service may have gone down again since, so that proposal may be about an earlier outage.' : ' The job may have failed again since, so that proposal may be about an earlier run.'),
+  // "Run again", not "failed again": a job can stay red for its log's age after a clean run.
+  earlier: () => ' The job has run again since and still reads as failed, so that proposal is about an earlier run.',
+  maybe: it => (it === 'service' ? ' The service may have gone down again since, so that proposal may be about an earlier outage.' : ' The job may have run again since, so that proposal may be about an earlier run.'),
   over: it => ` That failure is over: JarvisOS now reads the ${it} as OK.`,
   unknown: () => ' JarvisOS can\'t tell right now whether that failure is over or has happened again.'
 };
@@ -89,7 +90,7 @@ export function findingNote(m, now = null) {
   // He is not told anew of a failure that followed with no recovery seen, so this line does.
   const next = f.maybe
     ? 'That event may be about an earlier run than the one the card now shows, and the card said so to Jeff. A reply to that event still shows on the card, but gets no Go ahead there.'
-    : f.earlier ? 'The card now shows a newer failure than the one that event told you of, and it said so to Jeff. A reply to that event still shows on the card, but gets no Go ahead there.'
+    : f.earlier ? 'That event is about an earlier run or outage than the one the card now shows, and the card said so to Jeff. A reply to that event still shows on the card, but gets no Go ahead there.'
     : 'To put a new proposal on the card, reply to that event again.';
   return `[Words typed ${where}, ${about}. Jeff's words follow.${many} ${next} ${NOT_AN_OK} If acting on his words needs any of those, ask him for that step separately.]`;
 }

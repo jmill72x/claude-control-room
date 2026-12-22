@@ -721,7 +721,8 @@ Where the new figures come from:
   isn't `.`; a merge conflict and an untracked file aren't.
 - `crons[]` takes job-status's verdict for each job it knows (`ok`, `state` and `last`),
   from an answer at most 3 minutes old, plus `lastRunAt`, when the job's log was last
-  written. So the morning brief, this page, the mod and the alerts
+  written, `lastExit`, the last exit code as launchd has it (null after a reload or a signal),
+  and, for a failed job, `failedRun`, the number of its last run that ended. So the morning brief, this page, the mod and the alerts
   agree on every job. Without an answer, or for a job job-status doesn't cover, the
   verdict is launchd's own, as before.
 
@@ -2676,7 +2677,7 @@ his subagents'.
   closable for its 7 days and its old transcript still looks held. A restart of this server
   with the same channel process keeps that session's start, so its cards stay. Its threads are
   answered-elsewhere's `refsOf`, less any the latest pass shows past it (`threadPast`): the
-  refs are found once, so a lead's call that ran beside the prompt and has since ended drops
+  refs are kept as first found, so a lead's call that ran beside the prompt and has since ended drops
   out. Only subagent threads left: the subagent's, named by the roster ("Ultron"). Any
   thread of the lead's own left: his (`own`, no run), so the wake-up is held and the answer
   watch reads his card rather than a subagent being named for his prompt (Ultron's M1).
@@ -2734,7 +2735,9 @@ his subagents'.
     can be, the words name its live row id (the hash the page and a stop tag carry; the channel's
     `stop-match.mjs <row> <agent>` finds the run by it). With more: "The waiting run is one of 2 runs
     it may be; the server can't say which." When that isn't known: "The server can't say which run
-    it is."
+    it is." A call's line can be written after the pass that found the card's threads, so they are
+    searched for once more before the event is made (`answered-elsewhere.mjs`, `searchAgain`; board
+    66075dc2), in what the last pass already read: no transcript is read for it.
   - **Once a card, across a restart.** The events' ledger (`server/data/events.json`, `cards`) has
     the hash of the card's id and relay time before the event is stored, so a server stopped
     between the two tells it never rather than twice (twice only if the ledger could not be saved
@@ -3062,7 +3065,12 @@ is not read here`. That needs the needs-you matching hooks (NEXT.md §28's scrip
   so (board d5aaa1cf, Ultron's 11-27 L1; the first answer used to be kept): a session
   that had written nothing since the channel's hello, its lead waiting at the very prompt
   the card is for, is not current at the card's first pass, and becomes current once it
-  writes again, when its open call can be the card's. Threads once found are kept.
+  writes again, when its open call can be the card's. Threads once found are kept, but
+  before a card closes because all of them are past it they are searched for once more, in what
+  that pass read (board 66075dc2): with two runs asking for the same command, the second's call
+  line may have been written after the first pass. One still at it keeps the card (`chat: card
+  <id> stays open: the threads found for it are past it, and 1 more that may be its own is still
+  at it`).
 - **At the lead's turn (the hooks).** A `SessionEnd` from the lead's session closes every
   request the channel relayed before that hook ran. A `UserPromptSubmit` or `Stop` is his
   own thread moving on, so it closes the cards whose threads are all his own (board
@@ -3960,7 +3968,7 @@ he is not told about.
 | You said go ahead 11:52 AM, waiting for Jarvis | "queued until Jarvis is back" while his channel is away. |
 | On its way to Jarvis / Jarvis is away and has not been told yet | Stored, not taken yet. |
 | Jarvis never got this one | It waited over 2 hours, or a stream passed it over. |
-| Jarvis answered 10:49 AM, about an earlier run | The job ran and failed again and he was not told of it ("A newer failure", below). His last finding stays, marked, with the box and no Go ahead. "maybe about" when he wrote it after the newer failure began, when that time is not known, or when only the job's log says there is a newer one. |
+| Jarvis answered 10:49 AM, about an earlier run | The job has run since, still reads as failed, and he was not told of it ("A newer failure", below). His last finding stays, marked, with the box and no Go ahead. "maybe about" when he wrote it after the newer failure began, when that time is not known, or when only the job's log says there is a newer one. |
 | Jarvis was told of an earlier failure, not this one | The same, before he has replied. "Jarvis was told of a failure, maybe not this one" when only the job's log says so. |
 | Jarvis was not told: events are off | The kill switch `events-off` is there. |
 | Jarvis was not told of this one | Held back by the hourly or daily caps, or it failed while events were off. |
@@ -3977,10 +3985,15 @@ and `failedRun` (below).
 while it stays red, and a job that recovers and fails again between two of the notifier's passes is
 red at both, so neither makes a second event. The card compares the alert with the ledger
 (`compareFailure`), and any one of these is another failure, state `earlier`: another run of the job
-(`failedRun`: job-status's `runs`, launchd's count of starts, less one while the next run is going);
-another exit code; or a `since` over a minute apart (`SAME_RUN_MS`; a job's time is rounded to 36
+(`failedRun`, the number of its last run that ended: job-status's `runs`, launchd's count of starts,
+less one while the next run is going); another exit code; or a `since` over a minute apart (`SAME_RUN_MS`; a job's time is rounded to 36
 seconds each time it is read). One not known on either side is not compared, so a job-status from
-before `runs` works as before. His last finding stays, marked with when that run was:
+before `runs` works as before. The number is kept for every failed job, whatever it failed for (board
+66075dc2): a job red for its log's age, or killed by a signal, has no exit code to tell its runs apart
+by. So a finding about such a job loses its Go ahead once the job has run again, even when that run
+ended well and only the log's age keeps it red; one that has not run since keeps it. 0 means that no
+run has ended since the job was loaded (or that it isn't loaded): a 0 now says nothing against what he
+was told, and any run after it does. His last finding stays, marked with when that run was:
 "This is about an earlier run, from 10:00 AM. Jarvis was not told of the latest one, so there is no
 Go ahead." ("an earlier outage" for a service.) If he wrote or edited the reply after the newer
 failure began: "It may be about either, so there is no Go ahead." **When only a job's `since` moved,**
@@ -3988,16 +4001,16 @@ that is its log's time, and other jobs may write to the same log, so the finding
 "Jarvis was told of a failure from 10:00 AM. The job's log has changed since, so this may be about an
 earlier run, and there is no Go ahead." The mark is part of what is
 hashed, so a Go ahead or words sent from a card that did not show it yet are refused, and typed
-words stay in the box. Words from the marked card go, and the lead's line then says the card shows a
-newer failure than the one that event told him of (or that the event may be about an earlier run). A
-Go ahead he gave before still shows.
+words stay in the box. Words from the marked card go, and the lead's line then says that the event is
+(or may be) about an earlier run or outage than the one the card shows. A Go ahead he gave before
+still shows.
 
 What is left: launchd's count begins again when a job is loaded again, so one that is loaded again
 between two polls and fails at the same count and code, without writing to its log, reads as the old
-failure, Go ahead included. So does a newer one until the next poll, a minute away. A failure that is
-not an exit code (an old log, a job not loaded) has no run number, and there, or without `runs`, two
+failure, Go ahead included. So does a newer one until the next poll, a minute away. Without `runs`, two
 failures with the same code within about a minute read as one (a service's alert takes 5 minutes, so
-its failures always differ). In a log that several jobs share, another job's line still takes a Go
+its failures always differ). A job that runs often and stays red keeps a Go ahead only until its next
+run ends. In a log that several jobs share, another job's line still takes a Go
 ahead away. And where no start was known when he was told, a newer failure shows by its time only if
 it began over a minute after the event. With no start known now, but one known then, the card says so and offers no Go
 ahead until it can be read again. A service that was down across a restart of this server gets a new
@@ -4025,18 +4038,21 @@ The late rule applies as to any message. The lead reads one line, all of it the 
 ```
 
 The sentence with the number is there only when his reply answered more than one failure. A Go ahead
-can wait for his channel, so the failure it was for goes with it (`meta.finding.was`) and is compared
-again as he is handed it, live or in the restart catch-up (`standing`). Before "Read that reply again"
-the line then adds one of these, or nothing when it still is that failure: "The job has failed again
-since, so that proposal is about an earlier run."; "The job may have failed again since, so that
-proposal may be about an earlier run." (a service: "may have gone down again … an earlier outage");
-"That failure is over: JarvisOS now reads the job as OK."; or "JarvisOS can't tell right now whether
-that failure is over or has happened again." The history call gives the line as it was sent.
+can wait for his channel, so the failure it was for goes with it (`meta.finding.was`: as the ledger has it, and what the ledger lacks as the alert had it at the tap)
+and is compared again as he is handed it, live or in the restart catch-up (`standing`). Before "Read
+that reply again" the line then adds one of these, or nothing when it still is that failure: "The job
+has run again since and still reads as failed, so that proposal is about an earlier run."; "The job
+may have run again since, so that proposal may be about an earlier run." (a service: "may have gone
+down again … an earlier outage"); "That failure is over: JarvisOS now reads the job as OK."; or
+"JarvisOS can't tell right now whether that failure is over or has happened again." A job is "over"
+only when its last run ended with exit code 0. job-status also gives OK for a job with no exit code,
+which was only loaded again, or whose newest run a signal ended: that is "can't tell" (board
+66075dc2). The history call gives the line as it was sent.
 
 Typed words go the same way without the flag, any number of times, under "[Words typed on the
-failure card for event …"; from a marked card the line adds "The card now shows a newer failure than
-the one that event told you of, and it said so to Jeff. A reply to that event still shows on the
-card, but gets no Go ahead there." (marked `maybe`: "That event may be about an earlier run than the
+failure card for event …"; from a marked card the line adds "That event is about an earlier run or
+outage than the one the card now shows, and the card said so to Jeff. A reply to that event still
+shows on the card, but gets no Go ahead there." (marked `maybe`: "That event may be about an earlier run than the
 one the card now shows, and the card said so to Jeff.") A message that only imitates either line is marked for the lead. A
 finding may quote a log, so `GET /api/findings` has the Feed's rule (a paired device), it is never
 in `/api/dashboard`, and the page draws it as text with every character that shows as nothing as its

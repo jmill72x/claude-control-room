@@ -26,6 +26,7 @@ const MIN = 60e3;
 const LEAD = 'c0ffee00-0000-4000-8000-00000000001a';
 const OTHER = 'c0ffee00-0000-4000-8000-00000000001c';
 const AG1 = 'a1000000000000011';
+const AG2 = 'a1000000000000012';
 const USAGE = { input_tokens: 1, output_tokens: 1 };
 const iso = t => new Date(t).toISOString();
 const BASE = Math.floor(Date.now() / 1000) * 1000 - 10 * MIN;
@@ -196,6 +197,87 @@ test('board 71bdc8ad: the sessions pass never takes another command\'s open Bash
     assert.equal(await s.fullPass(), 1);
     assert.equal(s.state('passd'), 'elsewhere');
     assert.equal(s.state('passc'), 'open');
+  } finally { await s.clean(); }
+});
+
+test('board 66075dc2: two runs ask for one command and the second\'s call line lands late: the first one\'s answer closes neither card; each closes once no run is left at it', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const R = s.clock.t + 10e3;
+    const same = bash('git commit -m invented');
+    await s.write(s.sub(AG2), prompt(LEAD, R - 9e3), asst(LEAD, R - 8e3, 'b0', []));
+    await s.write(s.sub(AG1), asst(LEAD, R - 100, 'a1', [['s1', 'Bash', same]]));
+    s.clock.t = R;
+    await s.card('twoab', 'Bash', same);
+    s.clock.t = R + 10e3;
+    await s.fullPass();
+    assert.deepEqual(s.ae.threadsOf('twoab'), [{ sessionId: LEAD, agent: agentKey(AG1) }], 'the one call written so far');
+    // The other run's line lands with its own time, inside the card's window; then the first ends.
+    await s.write(s.sub(AG2), asst(LEAD, R + 1e3, 'b1', [['s2', 'Bash', same]]));
+    s.clock.t = R + 40e3;
+    await s.fullPass();
+    assert.deepEqual(s.ae.threadsOf('twoab'), [{ sessionId: LEAD, agent: agentKey(AG1) }], 'not searched again while the first is still at it');
+    await s.write(s.sub(AG1), result(LEAD, R + 50e3, 's1'), asst(LEAD, R + 51e3, 'a2', []));
+    s.clock.t = R + 60e3;
+    assert.equal(await s.fullPass(), 0, 'the card may be the other run\'s');
+    assert.equal(s.state('twoab'), 'open');
+    assert.deepEqual(s.ae.threadsOf('twoab'), [{ sessionId: LEAD, agent: agentKey(AG2) }]);
+    assert.equal(s.logs.filter(l => l === 'chat: card twoab stays open: the threads found for it are past it, and 1 more that may be its own is still at it').length, 1);
+    // The lead's turn leaves it, as any subagent's.
+    assert.equal(s.ae.note({ event: 'Stop', sessionId: LEAD, at: s.clock.t }), 0);
+    await s.write(s.sub(AG2), result(LEAD, R + 80e3, 's2'));
+    s.clock.t = R + 90e3;
+    assert.equal(await s.fullPass(), 1);
+    assert.equal(s.state('twoab'), 'elsewhere');
+  } finally { await s.clean(); }
+});
+
+test('board 66075dc2: a run\'s next call of the tool, its line late, keeps its card though the call found first is over; a later call does not', async () => {
+  for (const [what, after, stays] of [['written a second after the relay', 1e3, true], ['in the card\'s window to the millisecond', CARD_SKEW_MS, true], ['past it: another card\'s', CARD_SKEW_MS + 1, false]]) {
+    const s = await setup();
+    try {
+      await s.begin();
+      const R = s.clock.t + 10e3;
+      await s.write(s.sub(AG1), asst(LEAD, R - 3e3, 'a1', [['s1', 'Edit', { file_path: '/x' }]]));
+      s.clock.t = R;
+      await s.card('nextc', 'Edit', { file_path: '/y' });
+      s.clock.t = R + 6e3;
+      await s.fullPass();
+      assert.equal(s.ae.threadsOf('nextc').length, 1);
+      await s.write(s.sub(AG1), result(LEAD, R - 1e3, 's1'), asst(LEAD, R + after, 'a2', [['s2', 'Edit', { file_path: '/y' }]]));
+      s.clock.t = R + 66e3;
+      assert.equal(await s.fullPass(), stays ? 0 : 1, what);
+      assert.equal(s.state('nextc'), stays ? 'open' : 'elsewhere', what);
+    } finally { await s.clean(); }
+  }
+});
+
+test('board 66075dc2: a card found by its command is never kept open by another command\'s call, nor by a run that was stopped; one taken by tool and time is searched for the same way again', async () => {
+  const s = await setup();
+  try {
+    await s.begin();
+    const R = s.clock.t + 10e3;
+    await s.write(s.sub(AG2), prompt(LEAD, R - 9e3), asst(LEAD, R - 8e3, 'b0', []));
+    await s.write(s.sub(AG1), asst(LEAD, R - 100, 'a1', [['s1', 'Bash', bash('make one')]]));
+    s.clock.t = R;
+    await s.card('keyed', 'Bash', bash('make one'));
+    await s.card('named', 'Bash', bash('make uno'));
+    s.clock.t = R + LATE_WRITE_GRACE_MS;
+    await s.fullPass();
+    assert.deepEqual(['keyed', 'named'].map(id => s.ae.refsOf(id).map(r => [r.agent, r.key])), [[[agentKey(AG1), commandKey('make one')]], [[agentKey(AG1), undefined]]]);
+    // Another run's other command, timed in both cards' window, on disk only now.
+    await s.write(s.sub(AG2), asst(LEAD, R + 1e3, 'b1', [['s2', 'Bash', bash('make two')]]));
+    await s.write(s.sub(AG1), result(LEAD, R + 95e3, 's1'), asst(LEAD, R + 96e3, 'a2', []));
+    s.clock.t = R + 100e3;
+    assert.equal(await s.fullPass(), 1);
+    assert.deepEqual(['keyed', 'named'].map(s.state), ['elsewhere', 'open']);
+    assert.equal(s.logs.filter(l => l.includes('card named: no call in the lead')).length, 1, 'said once');
+    // The run left at it is stopped: nothing is, so the card closes.
+    await s.write(s.sub(AG2), JSON.stringify({ type: 'user', timestamp: iso(R + 110e3), sessionId: LEAD, message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } }));
+    s.clock.t = R + 120e3;
+    assert.equal(await s.fullPass(), 1);
+    assert.equal(s.state('named'), 'elsewhere');
   } finally { await s.clean(); }
 });
 

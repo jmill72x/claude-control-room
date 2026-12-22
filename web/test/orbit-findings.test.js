@@ -368,13 +368,13 @@ test('another run whose failure left no mark on the log: earlier for sure, and n
   const view = async (over, a = alert) => { const e = make({ findings: [earlier({ failedAt: SINCE, at: NOW - 6 * MIN, reply: reply({ at: NOW - 3 * MIN }), ...over })] }); await e.desk.load(); return e.view(a); };
   let v = await view();
   assert.deepEqual([v.line, v.toldLine, v.offer, v.box, v.undated], [`Jarvis answered ${at(3 * MIN)}, maybe about an earlier run`, `Told Jarvis of an earlier run ${at(6 * MIN)}`, false, true, null]);
-  assert.equal(v.earlier, `He was told of an earlier run ${at(6 * MIN)}. When the latest one failed is not known, so this may be about either, and there is no Go ahead.`);
+  assert.equal(v.earlier, `He was told of an earlier run ${at(6 * MIN)}. The job has run again since, and when is not known, so this may be about either run, and there is no Go ahead.`);
   v = await view({ reply: null });
   assert.equal(v.earlier, `He was told of an earlier run ${at(6 * MIN)}. He is told again only after it recovers and fails again.`);
   // No start known at all: said once, not twice.
   v = await view({ since: null }, { ...alert, since: null });
   assert.deepEqual([v.undated, v.offer], [null, false]);
-  assert.match(v.earlier, /When the latest one failed is not known/);
+  assert.match(v.earlier, /The job has run again since, and when is not known/);
 });
 
 test('it fails again while the card is open: the buttons are held, a Go ahead waiting to be sent again is dropped, typed words stay', async () => {

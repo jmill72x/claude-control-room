@@ -66,15 +66,18 @@ async function serverOn(dir, clock) {
   await events.load();
   const waits = () => mergeCardWaits([], cardWaits(store.closablePermissions(), {
     threadsOf: id => ae.refsOf(id), pastOf: r => threadPast(seen, r) === true, leadName: LEAD,
-    typeOf: () => 'inventrun', rosterName: w => (w === 'inventrun' ? 'Inventrun' : null), sessionAt: store.permissionSessionAt
+    typeOf: (sid, key) => seen.get(sid)?.types.get(key) ?? 'inventrun', rosterName: w => ({ inventrun: 'Inventrun', otherrun: 'Otherrun' })[w] ?? null, sessionAt: store.permissionSessionAt
   }));
   return {
     store, ae, events, logs, waits, ledgerPath, killSwitchPath,
     pass: (threads, ended = new Map()) => { seen = threads; stopped = ended; store.noteChannelAlive(clock.t); return ae.pass({ threads, sessions: [SID], stopped: ended, readAt: clock.t }); },
     // The minute's step.
-    step: () => events.cards(stuckCards(waits(), clock.t, {
-      refsOf: id => ae.refsOf(id), pastOf: r => threadPast(seen, r, stopped.get(r.sessionId)) === true, rowOf: r => IDS.get(r.sessionId)?.get(r.agent) ?? null
-    })),
+    step: () => {
+      ae.searchAgain(clock.t);
+      return events.cards(stuckCards(waits(), clock.t, {
+        refsOf: id => ae.refsOf(id), pastOf: r => threadPast(seen, r, stopped.get(r.sessionId)) === true, rowOf: r => IDS.get(r.sessionId)?.get(r.agent) ?? null
+      }));
+    },
     open: (requestId, extra = {}) => store.openPermission({ requestId, tool: 'Bash', description: `delete it: ${SECRET}`, inputPreview: JSON.stringify({ command: SECRET }), relayedAt: clock.t, ...extra }),
     eventsOf: () => store.list({ after: 0, limit: 100 }).filter(m => m.kind === 'event'),
     onAppend: fn => { beforeAppend = fn; }
@@ -175,6 +178,69 @@ test('two live runs of one name: the event says one of 2, never a row; and the r
 });
 
 // ---- the words ----
+
+// As the transcripts show them: each run's open Bash call at `at`, or none.
+const runsAt = (main, { one = T0, two = null, twoType = 'inventrun', sid = SID } = {}) => new Map([[sid, {
+  main, agents: new Map([[KEY, T0 - 9e3], [KEY2, T0 - 9e3]]), types: new Map([[KEY, 'inventrun'], [KEY2, twoType]]), mainOpen: [],
+  agentsOpen: new Map([[KEY, one === null ? [] : [{ name: 'Bash', at: one }]], [KEY2, two === null ? [] : [{ name: 'Bash', at: two }]]])
+}]]);
+
+test('a second run\'s call line that lands after the card\'s first pass is counted when the event is made: one of 2, and by no name when their names differ (board 66075dc2)', async t => {
+  for (const [what, twoType, run] of [['two of one name', 'inventrun', 'Inventrun'], ['another agent\'s', 'otherrun', 'a subagent']]) {
+    const w = await world(t);
+    const s = await w.server();
+    await s.open('rfotz');
+    const minute = async shape => { w.clock.t += MIN; s.pass(runsAt(w.clock.t - 2e3, { twoType, ...shape })); return (await s.step()).made; };
+    await minute({});
+    for (let i = 0; i < 8; i++) assert.equal(await minute({ two: T0 + 2e3 }), 0);
+    assert.equal(s.ae.refsOf('rfotz').length, 1, 'under ten minutes nothing is searched again');
+    assert.equal(await minute({ two: T0 + 2e3 }), 1);
+    assert.equal(s.ae.refsOf('rfotz').length, 2);
+    assert.equal(s.eventsOf()[0].text, textOf('The waiting run is one of 2 runs it may be; the server can\'t say which.').replace('Inventrun', run), what);
+  }
+});
+
+test('searchAgain: ten minutes on, over the last pass only; what it can\'t judge it leaves', async t => {
+  const w = await world(t);
+  const s = await w.server();
+  assert.doesNotThrow(() => s.ae.searchAgain(w.clock.t), 'before any pass');
+  await s.open('rfotz');
+  w.clock.t += MIN;
+  s.pass(runsAt(w.clock.t));
+  const refs = s.ae.refsOf('rfotz');
+  s.pass(runsAt(w.clock.t, { two: T0 }));
+  s.ae.searchAgain(T0 + STUCK_AFTER_MS - 1);
+  assert.deepEqual(s.ae.refsOf('rfotz'), refs);
+  s.ae.searchAgain(T0 + STUCK_AFTER_MS);
+  assert.deepEqual(s.ae.refsOf('rfotz').map(r => r.agent), [KEY, KEY2]);
+  // One run's newer call takes its older one's place: a run is counted once.
+  s.pass(runsAt(w.clock.t, { one: T0 + 2e3, two: T0 }));
+  s.ae.searchAgain(T0 + STUCK_AFTER_MS);
+  assert.deepEqual(s.ae.refsOf('rfotz').map(r => [r.agent, r.toolAt]), [[KEY, T0 + 2e3], [KEY2, T0]]);
+  // A run whose transcript the last pass didn't read is not gone.
+  const unread = runsAt(w.clock.t, { two: T0 });
+  unread.get(SID).agents.delete(KEY);
+  unread.get(SID).agentsOpen.delete(KEY);
+  s.pass(unread);
+  s.ae.searchAgain(T0 + STUCK_AFTER_MS);
+  assert.deepEqual(s.ae.refsOf('rfotz').map(r => r.agent), [KEY, KEY2]);
+  // A second run that was stopped at its call holds nothing: the card closes with the first.
+  await s.open('stopp', { relayedAt: T0 });
+  s.pass(runsAt(w.clock.t));
+  s.pass(runsAt(w.clock.t, { one: null, two: T0 }), new Map([[SID, new Map([[KEY2, T0 + 30e3]])]]));
+  assert.equal(s.store.permission('stopp').state, 'elsewhere');
+  // A card no pass has judged, and one no thread was found for, stay so.
+  await s.open('unjud');
+  s.ae.searchAgain(T0 + HOUR);
+  assert.equal(s.ae.refsOf('unjud'), null);
+  s.pass(runsAt(w.clock.t, { one: null }));
+  w.clock.t += 1;
+  await s.open('nonee', { tool: 'Edit' });
+  w.clock.t += 1;
+  s.pass(runsAt(w.clock.t, { one: null }));
+  s.ae.searchAgain(T0 + HOUR);
+  assert.deepEqual(s.ae.refsOf('nonee'), []);
+});
 
 test('the words: the run, a fixed tool label, the short id, how long and since when; nothing else gets in', () => {
   const c = checkCard({ card: `card:rfotz:${T0}`, id: 'rfotz', run: 'Inventrun', tool: 'Bash', since: T0, runs: 1, row: ROW }, T0 + 10 * MIN);
@@ -404,6 +470,8 @@ test('no socket source may be named card or card-anything', async () => {
 
 test('server.mjs offers the merged waits each minute, before the reminders and without waiting on them', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+  // Before the waits are read, which name the run by the same threads (board 66075dc2).
+  assert.match(src, /answeredElsewhere\?\.searchAgain\(now\);\s*const waits = approvalWaitsNow\(now\);/);
   assert.match(src, /const waits = approvalWaitsNow\(now\);\s*events\.cards\(stuckCards\(waits, now, stuckParts\)\)\.catch\([^\n]*\);\s*try \{ await approvalReminders\.step\(waits, now\); \}/);
   assert.equal(src.match(/events\.cards\(/g).length, 1);
   assert.match(src, /const stuckParts = \{\s*refsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? null,\s*pastOf: r => threadPast\(threadsNow, r, endedNow\.get\(r\.sessionId\)\) === true,\s*rowOf: r => runIdsNow\.get\(r\.sessionId\)\?\.get\(r\.agent\) \?\? null\s*\};/);

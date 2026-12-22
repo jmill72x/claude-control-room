@@ -1156,7 +1156,7 @@ if (chatSettings.on && socketsReady) {
   // A subagent's card the chat keeps open is a wait whatever the hooks said (board
   // 3af59c93): the reminders, the answer watch's file and the idle wake-up's words.
   // A thread the latest pass shows past the card no longer counts (the card's threads
-  // are found once, at its first pass).
+  // are found at its first pass, and kept).
   // A card relayed before the current channel session began is no wait: its process is
   // gone (board fab14fd3).
   chatCardWaits = () => cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName, sessionAt: chatStore.permissionSessionAt });
@@ -1184,6 +1184,9 @@ if (chatSettings.on && socketsReady) {
   };
   setInterval(async () => {
     const now = Date.now();
+    // The cards that old are looked for again in the last pass's threads first, so the event
+    // names no run while a second one may be it (board 66075dc2).
+    answeredElsewhere?.searchAgain(now);
     const waits = approvalWaitsNow(now);
     // A subagent's card open 10 minutes is one event to the lead (lib/events.mjs, `cards`;
     // board 8057522c). Not awaited: a push that hangs below never holds it back, nor it the

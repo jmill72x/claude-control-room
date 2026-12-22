@@ -4532,7 +4532,7 @@ two minutes after a restart. That restart did not bring the card back (above), s
 back and is not told twice is the test's alone. **Not checked:** the live server, the released channel,
 the lead's session taking the event.
 
-## 151. The stuck card's event says which run it is, and a failure's card knows which run failed (boards 0f77afb8 and 2863300e, Ultron's reviews of §150 and §149; built 2026-12-22 on `pepper/run-count-1222`, base 732abbe, not committed; server and page, so a restart and a web build, in either order)
+## 151. The stuck card's event says which run it is, and a failure's card knows which run failed (boards 0f77afb8 and 2863300e, Ultron's reviews of §150 and §149, merged as main 7b96728; board 66075dc2, his review of that, built 2026-12-22 on `pepper/over-only-ok-1222`, base 7b96728, not committed; server and page, so a restart and a web build, in either order)
 
 ### Part 1: the stuck card's event (board 0f77afb8; server only)
 
@@ -4558,9 +4558,9 @@ How it works: README, "The lead is told of a subagent's card".
 
 - **Other tools, and a Bash card taken by tool and time, keep the name rule.** Which of two parallel calls
   such a card is for isn't known, and closing a card that waits is worse than keeping an answered one.
-- **The count is what the transcripts showed at the card's first pass.** A second run whose call line was
-  written later isn't in it, so "one run it can be" can be wrong; for a Bash card with a known command
-  the key rules out other commands. That is why the words say "the transcripts show".
+- **The count is what the transcripts showed at the last pass before the event** (part 3). A second run
+  whose call line is still unwritten ten minutes on isn't in it. That is why the words say "the
+  transcripts show".
 - The page's row (`pageWaits`) still counts a stopped run whose call was left open, so it can mark no row
   where the event names one.
 - The seconds-fast close (`card-watch.mjs`) still holds while any call of the tool is open, on purpose.
@@ -4578,7 +4578,7 @@ The other half is in the lead's repo: job-status gives each job `runs`, how many
 started it since it was loaded. Either half can land first: without `runs`, only the exit code is new.
 
 - **Which run.** `failedRun` is `runs`, less one while the next run is going (`failedRunOf`,
-  `lib/health.mjs`), only for a failure read from the exit code. It goes with the alert into the
+  `lib/health.mjs`), for every failed job since part 3. It goes with the alert into the
   events' ledger, with the exit code, beside `since`. Another number or another code is another failure
   (`earlier`) whatever `since` says (`compareFailure`, `lib/findings.mjs`). Null on either side leaves
   today's rule.
@@ -4591,9 +4591,9 @@ started it since it was loaded. Either half can land first: without `runs`, only
   "after the latest one began" for it.
 - **A Go ahead that waited** is compared again as the lead is handed it, on the stream and in the
   restart catch-up (`standing`). The message keeps the failure it was for (`meta.finding.was`), not the
-  ledger's, which forgets a key that is acknowledged. One sentence more in his line: failed again, may
-  have, over, or can't be told. "Over" needs the panel to read the job as OK: just after a start no
-  alert is raised because nothing has been read.
+  ledger's, which forgets a key that is acknowledged. One sentence more in his line: run again, may
+  have, over, or can't be told. "Over" needs the panel to read the job as OK, and since part 3 a last
+  exit of 0: just after a start no alert is raised because nothing has been read.
 - **The token sent to the TCP port:** that event says "The JarvisOS log has the details."
 
 **Left, with both halves in**
@@ -4601,11 +4601,9 @@ started it since it was loaded. Either half can land first: without `runs`, only
 - A job loaded again between two polls (a minute apart) that fails at the same count and code without
   writing to its log reads as the same run, Go ahead included. Nothing read here can show it.
 - A failure is seen at the next poll, so for up to a minute or so a tap can be for the run before.
-- A failure not read from the exit code (an old log, a job not loaded) has no `failedRun`: only `since`
-  tells two apart. So a job that failed, then ran well without writing to its log, and is still red
-  for the log's age, keeps the finding and its Go ahead.
 - A shared log still costs a job its Go ahead when another job writes there; the card now says "may be".
-- An entry the ledger wrote before this has no count or code, until that job recovers.
+- An entry the ledger wrote before this has no count or code, until that job recovers. The card can't
+  tell another run by them then; a Go ahead given on it can, from the tap on (part 3).
 - A Go ahead stored before this gets no sentence. Typed words get none either: only their send is checked.
 - A count read while launchd is between "started" and "running" could be one too high for that poll. Not
   seen; the contract knows only `running`.
@@ -4613,3 +4611,42 @@ started it since it was loaded. Either half can land first: without `runs`, only
 **Checked.** Server 3,289 tests (12 new in all), the same 81 failing by name as 732abbe; web 640/640. The
 findings and health tests also in `TZ=Asia/Tokyo`. Mutants: 49 of 49 on part 2. **Not checked:** the
 lead's job-status with `runs` feeding this for real, a browser, a web build, the live server.
+
+### Part 3: Ultron's findings on parts 1 and 2 (board 66075dc2: 1 medium, 3 lows)
+
+- **"That failure is over" only after exit code 0** (his medium). job-status gives OK for a job with no
+  exit code and a log on disk: loaded again and nothing more, or its newest run ended by a signal. The
+  overlay now carries `lastExit`, and `subjectReads` answers OK for a job only when it is 0; else the
+  line says that it can't be told. A service is as before: its panel's own word.
+- **A run number for every failed job** (L1). Overdue, not loaded or killed, `failedRun` is the last run
+  that ended. Told "overdue", then a silent failure: another number. Told "exit 1", then a clean run
+  that wrote no log, still red for the log's age: another number too. Not run since: the same number, so
+  the Go ahead stays. 0 means that none has ended since the job was loaded, or that it isn't loaded: a
+  0 now is never read as another run, so loading an overdue job again costs nothing until it runs.
+- **So the words no longer say "failed again".** The newer run may have ended well. The line says "The job
+  has run again since and still reads as failed"; the words sent from a marked card, "That event is about
+  an earlier run or outage than the one the card now shows"; the card, where the newer run's time isn't
+  known, "The job has run again since, and when is not known, so this may be about either run".
+- **A Go ahead's `was`** (L2) takes from the alert at the tap each thing the ledger's entry lacks.
+- **The threads are searched for again** (L3, L4) in the last pass's own reading, twice: before that pass
+  closes a card because its threads are all past it (a run still at it keeps the card, in the same
+  window and by the same command as before), and each minute for a card open 10 minutes or more, before
+  the waits are read, so the event's count, its row and its run's name are all of the same threads.
+
+**Left, from part 3**
+
+- A job that runs every few minutes and stays red (its log never written, say) keeps a Go ahead only until
+  its next run ends. Typed words still go.
+- A server that must stay up (KeepAlive), back up after the exit that was told, reads "can't tell", not
+  "over": its last exit is still the bad one.
+- A second run whose line is on disk at neither moment can still lose its card, or its place in the count.
+  The seconds-fast close (`card-watch.mjs`) has the same limit, and reads later than any pass, so it is
+  not asked twice.
+- A run's own next call of the same tool within 5 s of the card's relay now holds the card until that
+  call ends, as the seconds-fast close already did: which of the two the card is for isn't known.
+
+**Checked.** Server 3,296 tests (7 new), the same 81 failing by name as in part 2's run; web 640/640. The
+changed test files also in `TZ=Asia/Tokyo`. Mutants: 32 of 32. "Over" is tested from job-status's own
+JSON through the overlay; the late lines, from transcript files through the real sessions collector.
+**Not checked:** the real `server.mjs` running, the live job-status feeding this, a browser, a web
+build.

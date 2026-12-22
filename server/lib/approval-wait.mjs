@@ -287,9 +287,10 @@ export function approvalWaits(view, leadName, { threadOf } = {}) {
 // Claude Code may still wait: the wait is real either way; hasCardFor says whether the
 // page can still take the answer). `threadsOf(requestId)` answers null before a pass judged
 // the card and [] when it found no thread; neither is a wait. `pastOf(ref)` (threadPast
-// over the latest pass) drops a thread already past the card: the refs are found once, at
-// the card's first pass, and never updated (Ultron's M1), so a lead's own call that was
-// running beside the prompt and has since ended no longer makes the card ambiguous. A
+// over the latest pass) drops a thread already past the card: the refs are kept as
+// the card's first pass found them (Ultron's M1; lib/answered-elsewhere.mjs, searchAgain, may
+// add to them), so a lead's own call that was running beside the prompt and has since ended no
+// longer makes the card ambiguous. A
 // card none of whose threads is left is no wait (the next pass closes it).
 // Whose: only subagent threads left, the subagent's (`own: false`, `run` its roster name,
 // "a subagent" when two names or none); any thread of the lead's own left, `own: true`

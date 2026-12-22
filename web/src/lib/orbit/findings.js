@@ -162,7 +162,7 @@ function earlierWords(f, start, now) {
   const told = `Told Jarvis of ${it} ${f.exact ? '' : 'after '}${writtenAt(f.at, now)}`;
   if (!dated) {
     const what = `He was told of ${it} ${f.exact ? '' : 'after '}${writtenAt(f.at, now)}.`;
-    return f.reply ? { told, line: `Jarvis answered ${writtenAt(f.reply.at, now)}, maybe about ${it}`, note: `${what} When the latest one failed is not known, so this may be about either, and there is no Go ahead.` }
+    return f.reply ? { told, line: `Jarvis answered ${writtenAt(f.reply.at, now)}, maybe about ${it}`, note: `${what} The job has run again since, and when is not known, so this may be about either run, and there is no Go ahead.` }
       : { told, line: 'Jarvis was told of an earlier failure, not this one', note: `${what} He is told again only after it recovers and fails again.` };
   }
   if (!f.reply) return { told, line: 'Jarvis was told of an earlier failure, not this one', note: `He was told of ${which}. He is told again only after it recovers and fails again.` };
