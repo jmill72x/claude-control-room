@@ -77,9 +77,10 @@ export function createAnsweredHere({ store, refsOf = () => null, isLead = () => 
   }
 
   // cardWaits over some of the answered cards, each with its answer.
-  // (One the channel refused because nobody answered is no answer of the owner's: it only ends
-  // its prompt's wait, through `cards` and `taken` below. NEXT §180.)
-  const waitsOf = test => states().filter(c => Number.isFinite(c.answeredAt) && c.how !== 'refused' && c.here === true && test(c)).flatMap(c => {
+  // (One the channel refused because nobody answered is no answer of the owner's, so it is never
+  // among `runs` or in `list`. Until its call is known to have ended with it, it is among
+  // `untaken`, as an answer that may not have reached the prompt. NEXT §180.)
+  const waitsOf = test => states().filter(c => Number.isFinite(c.answeredAt) && c.here === true && test(c)).flatMap(c => {
     const [w] = cardWaits([c], { ...waitParts(), threadsOf: () => known(c) });
     return w ? [{ ...w, answer: { at: c.answeredAt, how: c.how, state: c.state } }] : [];
   });
@@ -90,7 +91,7 @@ export function createAnsweredHere({ store, refsOf = () => null, isLead = () => 
     return w?.run ?? null;
   };
 
-  const runs = () => waitsOf(c => c.state === 'taken').filter(w => w.own === false);
+  const runs = () => waitsOf(c => c.state === 'taken' && c.how !== 'refused').filter(w => w.own === false);
 
   return {
     note,

@@ -393,7 +393,8 @@ export function sentLine(p) {
   if (p?.state === 'refused') {
     const late = p.tapped === 'allow' ? ' Your Allow came too late.' : p.tapped === 'deny' ? ' Your Deny came after that.' : '';
     const what = p.refusedAs === 'other' ? 'Jarvis\'s channel refused it' : 'It refused itself';
-    return `${what} at ${clock(p.refusedAt)}.${late} Nothing in it ran${late || p.refusedAs === 'sure' ? '' : ', unless you had already answered it at the Mac mini'}.`;
+    if (p.refusedAs === 'open') return `${what} at ${clock(p.refusedAt)}, but its call still looks open at the Mac mini: it is running, or still waiting for your answer in the terminal there.`;
+    return `${what} at ${clock(p.refusedAt)}.${late} Nothing in it ran${p.refusedAs === 'sure' ? '' : ', unless you had already answered it at the Mac mini'}.`;
   }
   const word = p?.state === 'allowed' ? 'Allow' : 'Deny';
   const from = p?.answeredBy ? ` from ${p.answeredBy}` : '';

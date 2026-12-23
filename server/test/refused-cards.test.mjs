@@ -283,9 +283,9 @@ run('an Allow that came too late: the card, the line and the thread all say that
   assert.equal(w.store.permission('ozbmq').state, 'refused');
   assert.equal((await w.status()).refused[0].tapped, 'allow');
   const last = w.store.list({ after: 0, limit: 100 }).at(-1);
-  assert.deepEqual([last.from, last.kind, last.text], ['system', 'notice', 'That Allow came too late: the card had refused itself, and nothing in it ran.']);
+  assert.deepEqual([last.from, last.kind, last.text], ['system', 'notice', 'That Allow came too late: the card had refused itself. Nothing in it ran, unless you had already answered it at the Mac mini.']);
   assert.ok(!w.store.requestStates().some(c => c.requestId === 'ozbmq' && c.how === 'allow'), 'nothing lists it as allowed');
-  assert.deepEqual(w.here.untaken(), []);
+  assert.deepEqual(w.here.untaken().map(x => x.answer.how), ['refused'], 'what is on its way is the refusal');
   assert.deepEqual(w.here.runs(), []);
 });
 
@@ -391,7 +391,7 @@ run('answered at the terminal before the rule came on: the sweep\'s word for it 
   assert.equal((await w.status()).refused, undefined);
 }, { channel: { ...NEW, permHoldMs: OFF } });
 
-run('allowed at the terminal and still running: the line goes once the transcripts show it', async w => {
+run('the call is still open well after the refusal: the line goes, and the wait is back in its place', async w => {
   const at = await w.ask('ozbmq');
   w.pass();
   w.clock.t = at + LIMIT;
@@ -402,10 +402,42 @@ run('allowed at the terminal and still running: the line goes once the transcrip
   w.clock.t = at + LIMIT + REFUSED_RAN_MS;
   w.pass();
   assert.equal((await w.status()).refused, undefined);
-  assert.equal(w.store.permission('ozbmq').state, 'elsewhere');
+  assert.deepEqual([w.store.permission('ozbmq').state, w.store.publicPermission(w.store.permission('ozbmq')).refusedAs], ['refused', 'open']);
+  assert.deepEqual(w.waits().map(x => x.answer), [{ at: at + LIMIT, how: 'refused', state: 'unsure' }]);
+  assert.equal((await w.tap('ozbmq')).status, 409, 'and it still takes no answer here');
   w.pass();
   assert.equal((await w.refuse('ozbmq', at)).status, 200);
   assert.equal((await w.status()).refused, undefined, 'the word again brings nothing back');
+  // Its call ends: the wait goes, and nothing calls it surely refused.
+  w.end('ozbmq');
+  w.clock.t += MIN;
+  w.pass();
+  assert.deepEqual(w.waits(), []);
+  assert.equal(w.store.publicPermission(w.store.permission('ozbmq')).refusedAs, 'open');
+  assert.equal((await w.status()).refused, undefined);
+});
+
+for (const [name, what] of [['a command', {}], ['another tool', { tool: 'Edit' }]]) run(`${name}, seen open after the refusal and ended by itself since: never sure, so the words keep their "unless"`, async (w, restart) => {
+  const at = await w.ask('ozbmq', what);
+  w.pass();
+  w.clock.t = at + LIMIT;
+  await w.refuse('ozbmq', at);
+  w.clock.t = at + LIMIT + REFUSED_LOOK_MS;
+  w.pass();
+  assert.equal(w.store.refusedToJudge()[0].seenOpen, true);
+  w.end('ozbmq');
+  w.clock.t += 5 * SEC;
+  w.pass();
+  for (const ms of [0, REFUSED_RAN_MS, REFUSED_GIVE_UP_MS]) {
+    w.clock.t += ms;
+    w.pass();
+    assert.equal((await w.status()).refused[0].as, 'unless', `${ms} ms on`);
+  }
+  assert.deepEqual([w.store.refusedToJudge(), w.waits()], [[], []]);
+  w = await restart();
+  await w.hello(NEW);
+  w.pass();
+  assert.equal((await w.status()).refused[0].as, 'unless');
 });
 
 run('its call ended with the refusal: the words are sure', async w => {
@@ -591,6 +623,41 @@ test('the records: a damaged file, the bounds, and how long an answered one is k
 
 // ---- the waits, the reminders and the prompts ----
 
+// How many waits still ask something of him (the reminders, the files and the counts pass over `sent`).
+const buildRoomWaits = w => w.waits().filter(x => x.answer?.state !== 'sent').length;
+
+// Whatever the transcripts can say of it: a command, a tool with no key, an agent's own card.
+for (const [name, what, whose] of [['the lead\'s command', {}, null], ['a tool that is no command', { tool: 'Edit' }, null], ['an agent\'s command', { agent: AGENT }, 'Quill']]) {
+  run(`a refusal the prompt never took (${name}): the wait is back, with where to look, until its call ends`, async (w, restart) => {
+    const at = await w.ask('ozbmq', what);
+    w.clock.t += 6 * SEC;
+    w.hook();
+    w.pass();
+    w.clock.t = at + LIMIT;
+    await w.refuse('ozbmq', at);
+    w.clock.t = at + LIMIT + MIN;
+    w.pass();
+    assert.equal(buildRoomWaits(w), 0, 'a minute on, the refusal may still be on its way');
+    w.clock.t = at + LIMIT + 2 * MIN + SEC;
+    w.pass();
+    const back = () => { const list = w.waits().filter(x => x.cardSince === at); return list.map(x => [x.run ?? null, x.answer?.how, x.answer?.state]); };
+    assert.deepEqual(back(), [[whose, 'refused', 'unsure']]);
+    assert.ok(pageWaits(w.waits()).some(x => x.answer?.how === 'refused' && x.answer.state === 'unsure'), 'the page is told');
+    assert.deepEqual(w.marks, [], 'no prompt is marked answered');
+    assert.deepEqual(pageAnswered(w.here.list(w.needsYou.answered(w.clock.t))), [], 'and it is no answer of his');
+    // With no word from any pass it is back too, hours on and after a restart of this server.
+    w = await restart();
+    await w.hello(NEW);
+    w.clock.t += HOUR;
+    w.pass();
+    assert.deepEqual(back(), [[whose, 'refused', 'unsure']], 'after a restart');
+    w.end('ozbmq');
+    w.clock.t += MIN;
+    w.pass();
+    assert.equal(w.waits().filter(x => x.answer).length, 0);
+  });
+}
+
 run('the wait, its reminder and the hooks\' prompt all end with the card', async w => {
   const at = await w.ask('ozbmq');
   w.clock.t += 6 * SEC;
@@ -605,9 +672,14 @@ run('the wait, its reminder and the hooks\' prompt all end with the card', async
   assert.ok(isReminderPush(body), 'the page still tells it for a reminder');
   w.clock.t = at + LIMIT;
   await w.refuse('ozbmq', at);
-  assert.deepEqual(w.waits(), [], 'nothing waits, though the lead\'s call has not ended in the transcripts yet');
+  // On its way: nothing is asked of him, and nothing is marked answered.
+  assert.deepEqual(w.waits().map(x => x.answer), [{ at: at + LIMIT, how: 'refused', state: 'sent' }]);
+  assert.deepEqual([w.marks, buildRoomWaits(w)], [[], 0]);
+  w.end('ozbmq');
+  w.clock.t = at + LIMIT + REFUSED_LOOK_MS;
+  w.pass();
+  assert.deepEqual(w.waits(), []);
   assert.deepEqual(w.needsYou.view(w.clock.t), []);
-  assert.deepEqual(w.marks.map(m => m.how), ['refused']);
   assert.deepEqual(w.here.list(w.needsYou.answered(w.clock.t)), []);
   assert.deepEqual(pageAnswered(w.here.list(w.needsYou.answered(w.clock.t))), [], 'and it is no answer of his');
 });
@@ -619,6 +691,10 @@ run('an agent\'s card: its wait names the agent and its time, and so does the li
   w.clock.t = at + LIMIT;
   await w.refuse('ozbmq', at);
   assert.equal((await w.status()).refused[0].run, 'Quill');
+  assert.equal(buildRoomWaits(w), 0);
+  w.end('ozbmq');
+  w.clock.t += REFUSED_LOOK_MS;
+  w.pass();
   assert.deepEqual(w.waits(), []);
   assert.deepEqual(w.here.runs(), []);
 });
@@ -699,6 +775,8 @@ run('the tap needs a paired device and the page\'s own shape', async w => {
 test('the line for the lead: many cards, a late one, and a stored one that is not whole', () => {
   const at = T0 + 8 * HOUR, card = i => ({ id: `ozbm${i}`, relayedAt: T0 + i * MIN, refusedAt: T0 + i * MIN + LIMIT });
   const m = (cards, over = {}) => ({ from: 'jeff', kind: 'chat', at, text: ASK_AGAIN_SAY, meta: { ref: askAgainRef(cards) }, ...over });
+  assert.match(askAgainNote(m([card(1)])), / If your own call for it came back with a result and not a refusal, it ran: do not make it again, and say so\. If the step is still needed, make the call again now/);
+  assert.match(askAgainNote(m([card(1), card(2)])), / If your own call for one of them came back with a result and not a refusal, it ran: do not make it again, and say so\./);
   const many = askAgainNote(m(Array.from({ length: 12 }, (_, i) => card(i))));
   assert.ok(many.includes('12 approval cards that refused themselves') && many.includes('and 2 older') && !many.includes('ozbm1 ('), many);
   assert.ok(leadText(m([card(1)], { meta: { composedAt: at - 40 * MIN, ref: askAgainRef([card(1)]) } }), at).includes(NOT_AN_OK));

@@ -398,7 +398,7 @@ export const cardId = p => waitId({ key: `${CARD_KEY}${p.requestId}`, since: p.r
 const ANSWER_STATES = ['sent', 'unsure'];
 const answerOf = w => {
   const a = w?.answer;
-  if (!isObject(a) || !Number.isFinite(a.at) || (a.how !== 'allow' && a.how !== 'deny')) return {};
+  if (!isObject(a) || !Number.isFinite(a.at) || !['allow', 'deny', 'refused'].includes(a.how)) return {};
   return { answer: { at: a.at, how: a.how, ...(ANSWER_STATES.includes(a.state) ? { state: a.state } : {}) } };
 };
 // When the channel refuses a wait's card if nobody answers it (`refusesAt`; NEXT §180): nothing for

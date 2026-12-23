@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { permissionView, refusesLine, expiredLine, sentLine, cardGone, effectiveStatus, REFUSED_CARD_MS } from '../src/lib/orbit/chat.js';
-import { NO_CARD, NO_WORD_MS, CARD_POLL_MS, applyAnswer, applyStatus, homeCard, cardPollDelay, createHomeCard } from '../src/lib/orbit/home-card.js';
+import { NO_CARD, CLOSED_HOLD_MS, NO_WORD_MS, CARD_POLL_MS, applyAnswer, applyStatus, homeCard, cardPollDelay, createHomeCard } from '../src/lib/orbit/home-card.js';
 import { ASK_AGAIN_NOTE, askedLine, readRefused, refusedView, tapProblem } from '../src/lib/orbit/refused.js';
-import { okWaits, refusesWords } from '../src/lib/orbit/live.js';
+import { approvalNote, liveRows, okWaits, refusesWords } from '../src/lib/orbit/live.js';
 import { okCard } from '../src/lib/orbit/waiting.js';
 import { beforeBedView, bedNight } from '../src/lib/orbit/before-bed.js';
 import { outView } from '../src/lib/orbit/stepping-out.js';
@@ -58,8 +58,10 @@ test('the closed card says it, how sure it is, and that a late tap allowed nothi
   assert.equal(over({}), 'It refused itself at 2:13 AM. Nothing in it ran, unless you had already answered it at the Mac mini.');
   assert.equal(over({ refusedAs: 'sure' }), 'It refused itself at 2:13 AM. Nothing in it ran.');
   assert.equal(over({ refusedAs: 'other' }), 'Jarvis\'s channel refused it at 2:13 AM. Nothing in it ran, unless you had already answered it at the Mac mini.');
-  assert.equal(over({ tapped: 'allow' }), 'It refused itself at 2:13 AM. Your Allow came too late. Nothing in it ran.');
-  assert.equal(over({ tapped: 'deny' }), 'It refused itself at 2:13 AM. Your Deny came after that. Nothing in it ran.');
+  assert.equal(over({ tapped: 'allow' }), 'It refused itself at 2:13 AM. Your Allow came too late. Nothing in it ran, unless you had already answered it at the Mac mini.');
+  assert.equal(over({ tapped: 'allow', refusedAs: 'sure' }), 'It refused itself at 2:13 AM. Your Allow came too late. Nothing in it ran.');
+  assert.equal(over({ tapped: 'deny' }), 'It refused itself at 2:13 AM. Your Deny came after that. Nothing in it ran, unless you had already answered it at the Mac mini.');
+  assert.equal(over({ refusedAs: 'open' }), 'It refused itself at 2:13 AM, but its call still looks open at the Mac mini: it is running, or still waiting for your answer in the terminal there.');
   const p = permissionView(card({ state: 'refused', refusedAt: OVER }), OVER);
   assert.deepEqual([cardGone(p, OVER + REFUSED_CARD_MS - 1), cardGone(p, OVER + REFUSED_CARD_MS)], [false, true]);
 });
@@ -81,6 +83,20 @@ test('refused while it is on the Overview: the card goes, no "no longer lists", 
   // The next card comes up in its place, anew, so it takes no tap for its first second.
   const next = applyStatus(applyStatus(NO_CARD, status(card()), T0), status(card({ requestId: 'ozbmr', relayedAt: T0 + MIN }), { refused: [line()] }), OVER + 5);
   assert.deepEqual([homeCard(next, OVER - MIN - 1).id, next.shownAt], ['ozbmr', OVER + 5]);
+});
+
+test('refused while it could still be answered here (a clock that is behind): the next card never comes up under a finger', () => {
+  const now = OVER - MIN - 5e3; // this device's clock
+  const next = card({ requestId: 'ozbmr', relayedAt: T0 + MIN, expiresAt: OVER + MIN, refusesAt: OVER + 2 * MIN });
+  const shown = applyStatus(NO_CARD, status(card()), T0);
+  let s = applyStatus(shown, status(next, { refused: [line({ as: 'unless' })] }), now);
+  assert.deepEqual([homeCard(s, now).id, homeCard(s, now).live, homeCard(s, now).p.state], ['ozbmq', false, 'refused']);
+  s = applyStatus(s, status(next, { refused: [line({ as: 'unless' })] }), now + CLOSED_HOLD_MS - 1);
+  assert.equal(homeCard(s, now + CLOSED_HOLD_MS - 1).id, 'ozbmq');
+  const later = applyStatus(s, status(next, { refused: [line()] }), now + CLOSED_HOLD_MS);
+  assert.deepEqual([homeCard(later, now + CLOSED_HOLD_MS).id, later.shownAt], ['ozbmr', now + CLOSED_HOLD_MS]);
+  // Its line tapped away on another device meanwhile, and no other card: nothing is left of it.
+  assert.equal(applyStatus(s, status(null), now + 5e3).card, null);
 });
 
 test('an answer that went just before: the line takes over from "Allow sent"', () => {
@@ -128,7 +144,9 @@ test('the line: the spec\'s words when it is sure, and what it can\'t know when 
   assert.equal(said(line()).title, 'A card refused itself at 2:13 AM. Nothing in it ran.');
   assert.equal(said(line({ as: 'unless' })).title, 'A card refused itself at 2:13 AM. Nothing in it ran, unless you had already answered it at the Mac mini.');
   assert.equal(said(line({ as: 'never heard of' })).title, said(line({ as: 'unless' })).title);
-  assert.equal(said(line({ tapped: 'allow', as: 'unless' })).title, 'Your Allow came too late: the card had refused itself at 2:13 AM. Nothing in it ran.');
+  assert.equal(said(line({ tapped: 'allow', as: 'unless' })).title, 'Your Allow came too late: the card had refused itself at 2:13 AM. Nothing in it ran, unless you had already answered it at the Mac mini.');
+  assert.equal(said(line({ tapped: 'allow' })).title, 'Your Allow came too late: the card had refused itself at 2:13 AM. Nothing in it ran.');
+  assert.equal(said(line({ tapped: 'deny', as: 'unless' })).title, 'A card refused itself at 2:13 AM, before your Deny reached it. Nothing in it ran, unless you had already answered it at the Mac mini.');
   assert.equal(said(line({ tapped: 'deny' })).title, 'A card refused itself at 2:13 AM, before your Deny reached it. Nothing in it ran.');
   const restart = said(line({ as: 'restart' })).title;
   assert.equal(restart, 'A card ran out of time at 2:13 AM, after Jarvis\'s channel had restarted. If it was still open, it was refused, and nothing in it ran.');
@@ -178,6 +196,22 @@ test('the waits: when it refuses itself, only for a card that does and only whil
   assert.equal(okCard(wait(), T0 + MIN).why, 'Until you answer, that session sits idle.');
   assert.equal(okCard(wait({ run: 'Quill' }), T0 + MIN).why, 'Until you answer, that run sits idle.');
   assert.equal(okCard(wait({ run: 'Quill', refusesAt: OVER }), T0 + MIN).why, 'Until you answer or it refuses itself, that run sits idle. It refuses itself at 2:13 AM, and nothing in it runs then.');
+});
+
+test('its call still open at the Mac mini: every place says so, and while the refusal is on its way none asks', () => {
+  const list = (state, extra = {}) => okWaits({ approvalWaits: [wait({ answer: { at: OVER, how: 'refused', state }, chat: false, ...extra })] });
+  const words = 'Its card refused itself at 2:13 AM, but the call still looks open at the Mac mini: it is running, or still waiting for your answer in the terminal there.';
+  const c = okCard(list('unsure')[0], OVER + 2 * MIN);
+  assert.equal(c.title, `${LEAD}'s call (Bash) is still open at the Mac mini, though its card refused itself`);
+  assert.match(c.what.replace(words, 'WORDS'), /^WORDS Asked 17 min ago\.$/);
+  assert.equal(c.why, 'If it still waits, that session sits idle until you answer.');
+  assert.ok(approvalNote(list('unsure'), OVER + 2 * MIN).endsWith(words));
+  assert.equal(approvalNote(list('sent'), OVER + 1), `The card for ${LEAD}'s call (Bash) refused itself at 2:13 AM. The refusal is on its way.`);
+  assert.ok(bed([mine({ chat: false, answer: { at: evening - MIN, how: 'refused', state: 'unsure' } })]).includes('Its card refused itself at 10:59 PM, but the call still looks open at the Mac mini'));
+  assert.ok(JSON.stringify(out([mine({ chat: false, answer: { at: evening - MIN, how: 'refused', state: 'unsure' } })])).includes('Its card refused itself at 10:59 PM, but the call still looks open'));
+  const row = liveRows({ live: { runs: [{ id: 'r1', start: T0, last: T0, agent: null, type: 'x' }] }, roster: { agents: [] }, now: OVER + 1, waits: list('sent', { row: 'r1' }) })[0];
+  assert.equal(row.quiet, 'its card refused itself at 2:13 AM');
+  for (const t of [words, c.why, row.quiet]) assert.doesNotMatch(t, /you (allowed|denied)|undefined/i);
 });
 
 const roster = { agents: [{ key: 'lead', name: LEAD }], tagOwners: {} };

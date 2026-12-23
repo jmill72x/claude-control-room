@@ -60,8 +60,15 @@ export function applyStatus(state, s, now) {
     approvals: s?.approvals ?? null, device: s?.device ?? null,
     refused: readRefused(s?.refused), cardLimit: Number.isFinite(s?.cardLimit) ? s.cardLimit : null
   };
-  // One that refused itself since: its line stands in its place, and nothing else was closed.
-  if (state.card !== null && isRefused(base.refused, state.card)) return card && card.requestId !== state.card.requestId ? show(base, card, now) : applyDismiss(base, state.card.requestId);
+  // One that refused itself since: its line stands in its place, and nothing else was closed. Where
+  // it could still be answered here (this clock is behind), the next one waits out the closed hold,
+  // so that none comes up under a finger.
+  const over = state.card !== null ? base.refused.find(r => isRefused([r], state.card)) ?? null : null;
+  if (over !== null || state.card?.state === 'refused') {
+    if (!card || card.requestId === state.card.requestId) return applyDismiss(base, state.card.requestId);
+    if (isLive(state, now)) return { ...base, closedAt: now, card: { ...state.card, state: 'refused', refusedAt: over.refusedAt, refusedAs: over.as } };
+    return state.card.state === 'refused' && now - closedSince(state) < CLOSED_HOLD_MS ? base : show(base, card, now);
+  }
   const held = state.card;
   if (held === null) return card ? show(base, card, now) : base;
   if (card && card.requestId === held.requestId) {

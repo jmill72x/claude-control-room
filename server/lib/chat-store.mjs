@@ -78,7 +78,8 @@ export const PERMISSIONS_FILE_MAX_BYTES = 16 * 1024 * 1024;
 export const RESTORE_JUDGE_MS = 3 * 60e3;
 // What a tap hears that came after its card had refused itself.
 export const REFUSED_ALREADY = 'too late: this card has refused itself, and this tap allowed nothing';
-const LATE_TAP = { allow: 'That Allow came too late: the card had refused itself, and nothing in it ran.', deny: 'That Deny came after the card had refused itself. Nothing in it ran.' };
+// (Written at the refusal, when an answer at the terminal can't be ruled out yet.)
+const LATE_TAP = { allow: 'That Allow came too late: the card had refused itself. Nothing in it ran, unless you had already answered it at the Mac mini.', deny: 'That Deny came after the card had refused itself. Nothing in it ran, unless you had already answered it at the Mac mini.' };
 // What the chat log keeps in place of a description that looks like it holds a secret.
 export const SECRET_STAND_IN = 'Jarvis asked for a permission (its summary looked like it held a secret, so it is not kept)';
 export const UNANSWERED_WINDOW_MS = DAY;
@@ -460,8 +461,11 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // here or held back after a restart too), `stray` for one only the terminal can answer (late,
   // repeated, crowded out, its channel gone), `over` for one closed because its thread moved on
   // (no prompt waits on it; it only says that a command report had its card). The answered ones come from the chat log, so a restart keeps them.
-  // One the channel refused because nobody answered is `taken` too, with `how` 'refused': its
-  // prompt has the channel's Deny. An answer tapped here that came too late for it is not listed.
+  // One the channel refused because nobody answered has `how` 'refused', and is `taken` only once
+  // the transcripts show that its call ended with the refusal (`sure`). Until then the Deny is on
+  // its way (`sent`); with the call still open at a pass REFUSED_RAN_MS after it, or with no such
+  // word in the two minutes any answer gets, it may never have reached the prompt (`unsure`): the
+  // wait is back. An answer tapped here that came too late for it is not listed.
   function requestStates() {
     prunePermissions();
     const at = now();
@@ -480,7 +484,10 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       if (isGone(m.meta.requestId, relayedAt)) continue;
       out.push({ requestId: m.meta.requestId, tool: m.meta.tool ?? null, missed, here: relayedHere(m.meta.requestId), relayedAt, state, answeredAt: m.meta.answeredAt, how: m.meta.behavior });
     }
-    for (const r of gone) out.push({ requestId: r.requestId, tool: r.tool, missed: false, here: relayedHere(r.requestId), relayedAt: r.relayedAt, state: 'taken', answeredAt: r.refusedAt, how: 'refused' });
+    for (const r of gone) {
+      const state = r.sure ? 'taken' : r.open || at - r.refusedAt > VERDICT_FRESH_MS ? 'unsure' : 'sent';
+      out.push({ requestId: r.requestId, tool: r.tool, missed: state === 'unsure', here: relayedHere(r.requestId), relayedAt: r.relayedAt, state, answeredAt: r.refusedAt, how: 'refused' });
+    }
     for (const p of permissions.values()) {
       const base = { requestId: p.requestId, tool: p.tool, relayedAt: p.relayedAt };
       if (p.state === 'open' || (p.state === 'expired' && p.timedOut === true)) out.push({ ...base, state: 'open' });
@@ -970,6 +977,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
         p.refusedAs = word.unanswered ? 'unless' : 'other'; // as the records' lines say it
         p.tapped = tapped;
         p.judged = false;
+        p.seenOpen = false;
         emit({ type: 'permission-closed', request: p });
         permChanged();
       }
@@ -980,20 +988,19 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     return { is: out.is, saved: await out.saved };
   }
   // The refused cards that no sessions pass has judged yet, for lib/answered-elsewhere.mjs, and
-  // its word on one: `sure` (its call ended there and then), `ran` (it went on, so it had been
-  // answered at the terminal: no refused card), or null, not to be known.
-  const refusedToJudge = () => [...permissions.values()].filter(p => p.state === 'refused' && p.judged === false).map(p => ({ requestId: p.requestId, relayedAt: p.relayedAt, refusedAt: p.refusedAt }));
+  // its word on one: `seen` (its call was open at a pass well after the refusal: it is never `sure`
+  // from then on, and is judged on), `sure` (its call ended there and then), `open` (it is open still:
+  // running, or waiting because the Deny never reached it), or null, not to be known.
+  const refusedToJudge = () => [...permissions.values()].filter(p => p.state === 'refused' && p.judged === false).map(p => ({ requestId: p.requestId, relayedAt: p.relayedAt, refusedAt: p.refusedAt, seenOpen: p.seenOpen }));
   function judgeRefused(requestId, relayedAt, what) {
     const p = [...permissions.values()].findLast(q => q.state === 'refused' && q.requestId === requestId && q.relayedAt === relayedAt);
     if (!p) return;
+    if (what === 'seen') { p.seenOpen = true; return; }
     p.judged = true;
-    if (what === null) return;
+    if (what === null || (what === 'sure' && p.seenOpen)) return;
     refused.settle(requestId, relayedAt, what);
-    if (what === 'ran') {
-      p.state = 'elsewhere';
-      p.closedAt = now();
-      p.closedBy = 'its call ran on';
-    } else if (p.refusedAs === 'unless') p.refusedAs = 'sure';
+    if (what === 'open') p.refusedAs = 'open';
+    else if (p.refusedAs === 'unless') p.refusedAs = 'sure';
     emit({ type: 'permission-closed', request: p });
     emit({ type: 'refused-cards' });
   }

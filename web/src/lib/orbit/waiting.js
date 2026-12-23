@@ -194,7 +194,10 @@ export function approvalTitle(w) {
   const run = plain(w?.run);
   const tool = plain(w?.tool);
   const what = [tool, run ? `in ${who}'s session` : null].filter(Boolean).join(', ');
-  return `${run ?? who} is waiting on an approval card${what ? ` (${what})` : ''}`;
+  const call = what ? ` (${what})` : '';
+  // Its card refused itself, and its call did not end with it (NEXT §180).
+  if (w?.answer?.how === 'refused') return `${run ?? who}'s call${call} is still open at the Mac mini, though its card refused itself`;
+  return `${run ?? who} is waiting on an approval card${call}`;
 }
 
 // A session waiting on a person (the server's `needsYou`, from a Claude Code hook):
@@ -246,8 +249,8 @@ export function okCard(w, now) {
     look: 'hot',
     chip: 'Waiting',
     title: approvalTitle(w),
-    what: `${where} Waiting ${ago(now - w.since)}.`,
-    why: `Until you answer${over ? ' or it refuses itself' : ''}, that ${plain(w?.run) ? 'run' : 'session'} sits idle.${over ? ` ${over}, and nothing in it runs then.` : ''}`,
+    what: `${where} ${w?.answer?.how === 'refused' ? 'Asked' : 'Waiting'} ${ago(now - w.since)}.`,
+    why: w?.answer?.how === 'refused' ? `If it still waits, that ${plain(w?.run) ? 'run' : 'session'} sits idle until you answer.` : `Until you answer${over ? ' or it refuses itself' : ''}, that ${plain(w?.run) ? 'run' : 'session'} sits idle.${over ? ` ${over}, and nothing in it runs then.` : ''}`,
     owner: null,
     fallback: (plain(w?.run) ?? who)[0] ?? '?',
     meta: `since ${clock(w.since)}`,

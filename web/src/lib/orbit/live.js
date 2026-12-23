@@ -36,7 +36,9 @@ export function quietWords(background, quietFor) {
 const MODELS = { opus: 'Opus', fable: 'Fable', sonnet: 'Sonnet', haiku: 'Haiku' };
 
 const HOWS = { allow: 'allowed', deny: 'denied' };
-const answerOf = a => (Number.isFinite(a?.at) && Object.hasOwn(HOWS, a.how) && (a.state === 'sent' || a.state === 'unsure') ? { at: a.at, how: a.how, state: a.state } : null);
+// `refused` is no answer of his: the channel refused the card because nobody answered (NEXT §180).
+const isHow = how => how === 'refused' || Object.hasOwn(HOWS, how);
+const answerOf = a => (Number.isFinite(a?.at) && isHow(a.how) && (a.state === 'sent' || a.state === 'unsure') ? { at: a.at, how: a.how, state: a.state } : null);
 export const isSent = w => w?.answer?.state === 'sent';
 // How soon the page reads the dashboard again while an answer is on its way (two minutes at most).
 export const SENT_POLL_MS = 3000;
@@ -82,8 +84,9 @@ export const AT_THE_MINI = 'the terminal at the Mac mini';
 // A prompt that has no card in JarvisOS, by the server's `noCard`: 'discord' while Discord still
 // takes an answer, 'terminal' once it is switched off; null for a wait without the field.
 export const noCardWords = at => (at === 'discord' ? `It has no card here. Answer it in Discord, or in ${AT_THE_MINI}.` : at === 'terminal' ? `It has no card here. Answer it in ${AT_THE_MINI}.` : null);
-// What is known of an answer that has not been seen to arrive.
-export const unsureWords = (name, a) => `You ${HOWS[a.how]} it at ${clock(a.at)}, but it is not known that the answer reached ${name}. If the prompt is still there, answer it in ${AT_THE_MINI}.`;
+// What is known of an answer that has not been seen to arrive. A card that refused itself whose call
+// did not end with it was allowed at the terminal and runs, or the refusal never reached the prompt.
+export const unsureWords = (name, a) => a.how === 'refused' ? `Its card refused itself at ${clock(a.at)}, but the call still looks open at the Mac mini: it is running, or still waiting for your answer in the terminal there.` : `You ${HOWS[a.how]} it at ${clock(a.at)}, but it is not known that the answer reached ${name}. If the prompt is still there, answer it in ${AT_THE_MINI}.`;
 
 // What a card costs that nobody answers, where the channel refuses it by itself (`refusesAt`; NEXT
 // §180). Null for a card that waits until it is answered, and once the time is past.
@@ -216,7 +219,7 @@ export function liveRows({ live, roster, now, waits = [], answered = [] }) {
       model: MODELS[r.model] ?? null,
       tokens: Number.isFinite(r.tokens) ? `${compactTokens(r.tokens)} tokens` : null,
       session: r.direct ? DIRECT_RUN.toLowerCase() : `in ${r.session ?? UNNAMED_SESSION}`,
-      quiet: ok ? `waiting on your OK ${duration(now - ok.since)}` : ans ? `you ${HOWS[ans.how]} it at ${clock(ans.at)}` : quietWords(r.background, quietFor),
+      quiet: ok ? `waiting on your OK ${duration(now - ok.since)}` : ans ? ans.how === 'refused' ? `its card refused itself at ${clock(ans.at)}` : `you ${HOWS[ans.how]} it at ${clock(ans.at)}` : quietWords(r.background, quietFor),
       ok: ok !== null,
       answered: ans !== null
     };
@@ -255,7 +258,7 @@ export function approvalNote(waits, now, rows = [], answered = []) {
   if (left.length === 0) {
     const free = w => w && !(typeof w.row === 'string' && said.has(w.row));
     const sent = (Array.isArray(waits) ? waits : []).filter(w => isSent(w) && free(w)).sort((a, b) => b.answer.at - a.answer.at)[0];
-    if (sent) return `${answeredWords(sent, sent.answer)} The answer is on its way.`;
+    if (sent) return sent.answer.how === 'refused' ? `The card for ${sent.run ?? sent.who ?? 'a session'}'s call${sent.tool ? ` (${sent.tool})` : ''} refused itself at ${clock(sent.answer.at)}. The refusal is on its way.` : `${answeredWords(sent, sent.answer)} The answer is on its way.`;
     const a = (Array.isArray(answered) ? answered : []).find(free);
     return a ? `${answeredWords(a, a)}${a.how === 'allow' && a.run === null ? ' It is running.' : ''}` : null;
   }

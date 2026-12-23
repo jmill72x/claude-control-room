@@ -2941,17 +2941,19 @@ channel that has no such rule.**
 - **While a card waits** it says "Refuses itself at 2:13 AM. You can answer it here until 2:12 AM." The page's window is the channel's limit less one
   minute, so an answer taken here always has time to arrive. In that last minute the buttons are gone: "Too late to answer here. It refuses itself at 2:13 AM."
 - **`POST /v1/permission-refused`** on the channel's socket, with the session token: `{ requestId, reason: "unanswered", refusedAt, relayedAt,
-  limitMs, restored }`. 200 for a card taken, unknown, closed or said again; 400 for a body it can't read; 409 when the channel must say hello first, or while a tap is being written; 503 when it could not be stored.
+  limitMs, restored }`. 200 for a card taken, unknown, closed or said again; 400 for a body it can't read; 409 when the channel must say hello first; 503 when it could not be stored.
   The channel says it again after each hello on no connection, 409 or 5xx, for up to 12 hours.
-- **The card's state is then `refused`,** at once and for good: a tap on it is a 409, "this card has refused itself, and this tap allowed nothing", also from a device that slept through it, and after a restart of this server. If an Allow
+- **The card's state is then `refused`,** at once and for good: a tap on it is a 409, "this card has refused itself, and this tap allowed nothing", also from a device that slept through it, after a restart of this server, and for a tap that was being written as the word came (the channel gets its 200). If an Allow
   had been taken but did not arrive in time, the thread and the line say that it came too late.
 - **The line in Needs you:** "A card refused itself at 2:13 AM. Nothing in it ran.", one line for all of them, on every paired device until one of them taps it. It is not in the count of what needs him.
 - **How sure the line is.** The channel can't see an answer given at the terminal and reports that card too. So a card this server had already closed as answered elsewhere gets no line,
-  and any other says "unless you had already answered it at the Mac mini" until the transcripts bear the refusal out, which takes about a quarter of a minute. If they show that the call ran on, the line
-  goes (`judgeRefused`, `server/lib/answered-elsewhere.mjs`). One the channel held over its own restart says that it may have been gone before.
+  and any other says "unless you had already answered it at the Mac mini" until the transcripts bear the refusal out, which takes about a quarter of a minute: also one he had tapped too late. Bearing it out means that no pass from 15 seconds after the refusal on
+  saw the call open; one seen open then keeps the "unless" for good, however it ends (`judgeRefused`, `server/lib/answered-elsewhere.mjs`). One the channel held over its own restart says that it may have been gone before.
+- **The prompt's wait ends only with that proof,** not with the channel's word: the Deny may never have reached it. For up to two minutes it is on its way, and nothing asks him. If the call is still open 90 seconds after the refusal (two minutes where the
+  transcripts can't tie the card to one command), the wait is back in Needs you, with its reminders: "Its card refused itself at 2:13 AM, but the call still looks open at the Mac mini: it is running, or still waiting for your answer in the terminal there." For a command the line goes then. The wait ends when the call does.
 - **Ask me again** (`POST /api/chat/refused`, `{ act: "ask" | "leave", cards: [{ id, relayedAt }], composedAt }`, a paired device) sends one chat message in the server's own words: "I'm here now. If that step is still needed, ask me
-  again with a new card. This is not an OK for it." The lead reads it under a line that approves nothing and says that only the answer on a new card is the OK (`server/lib/refused-note.mjs`). **Leave it** sends nothing. The first tap on any device ends the line everywhere; the second gets a 409.
-- **Reminders** say it: "It refuses itself at 2:13 am." They and the re-sends stop with the card, as for any card that is over. There is no push at the refusal.
+  again with a new card. This is not an OK for it." The lead reads it under a line that approves nothing and says that only the answer on a new card is the OK, and that a call of his that came back with a result ran and is not to be made again (`server/lib/refused-note.mjs`). **Leave it** sends nothing. The first tap on any device ends the line everywhere; the second gets a 409.
+- **Reminders** say it: "It refuses itself at 2:13 am." They and the re-sends stop with the card, unless its wait comes back. There is no push at the refusal.
 - **Before bed** and **Stepping out** say what a missed card costs: while the rule is on, that nothing in it runs then and the work goes on without it; while it is off, what they said before.
 - **On file:** `server/data/chat/refused-cards.json` (0600): ids, times, the tool's name, who asked and how the line ended, never a command. A finished record stays 24 hours, so that a repeat makes no second line.
 

@@ -9,8 +9,9 @@
 // - The channel can't know of an answer given at the terminal, so it reports those cards too. One
 //   this server had closed as answered elsewhere gets no line (`closed`, kept on file while the
 //   rule is on, so a restart knows it too). For any other the line says "unless you had already
-//   answered it" until the transcripts bear the word out (`sure`), and goes when they show that the
-//   call ran on (`ran`; lib/answered-elsewhere.mjs, judgeRefused).
+//   answered it" until the transcripts bear the word out (`sure`; lib/answered-elsewhere.mjs,
+//   judgeRefused). When they show the call still open a while later (`open`: it was allowed there and
+//   runs, or the Deny never reached it and it waits), the line goes and the wait is back in its place.
 // - The channel says a thing again until it is taken, for up to 12 hours: a repeat changes nothing,
 //   also after the line was answered. So a finished record stays KEEP_MS.
 // - The first tap on a line ends it on every device.
@@ -34,7 +35,7 @@ const time = v => Number.isSafeInteger(v) && v > 0;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const TOOL = /^[^\p{Cc}]{1,200}$/u;
 const NAME = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39}$/;
-const HOWS = new Set(['ask', 'leave', 'ran']);
+const HOWS = new Set(['ask', 'leave', 'open']);
 
 // ---- the rule, from the channel's hello ----
 
@@ -71,7 +72,7 @@ function readRecord(r) {
   if (!isObject(r) || typeof r.id !== 'string' || !ID.test(r.id) || !time(r.relayedAt) || !time(r.refusedAt) || !time(r.limitMs)) return null;
   const done = isObject(r.done) && HOWS.has(r.done.how) && time(r.done.at) ? { how: r.done.how, at: r.done.at, by: typeof r.done.by === 'string' ? r.done.by.slice(0, 40) : null } : null;
   return {
-    id: r.id, relayedAt: r.relayedAt, refusedAt: r.refusedAt, limitMs: r.limitMs, unanswered: r.unanswered === true, restored: r.restored === true, sure: r.sure === true,
+    id: r.id, relayedAt: r.relayedAt, refusedAt: r.refusedAt, limitMs: r.limitMs, unanswered: r.unanswered === true, restored: r.restored === true, sure: r.sure === true, open: r.open === true,
     tool: typeof r.tool === 'string' && TOOL.test(r.tool) ? r.tool : null, run: typeof r.run === 'string' && NAME.test(r.run) ? r.run : null,
     tapped: r.tapped === 'allow' || r.tapped === 'deny' ? r.tapped : null, done
   };
@@ -140,17 +141,17 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
     if (closed.some(c => same(c, word))) return { is: 'closed', saved: Promise.resolve(true) };
     const had = find(word.id, word.relayedAt);
     if (had) return { is: 'repeat', saved: dirty ? save() : writing.then(() => !dirty) };
-    cards.push(readRecord({ ...word, tool, run, tapped, sure: false, done: null }));
+    cards.push(readRecord({ ...word, tool, run, tapped, sure: false, open: false, done: null }));
     return { is: 'new', saved: save() };
   }
 
-  // What the transcripts showed of it: `sure`, or `ran` (its call went on, so it had been
-  // answered at the terminal), which ends its line.
+  // What the transcripts showed of it: `sure`, or `open` (its call was still open well after), which
+  // ends its line: the wait says what is known of it (lib/chat-store.mjs, requestStates).
   function settle(id, relayedAt, what) {
     const r = find(id, relayedAt);
     if (!r) return;
     if (what === 'sure') r.sure = true;
-    else r.done = { how: 'ran', at: now(), by: null };
+    else { r.open = true; r.done ??= { how: 'open', at: now(), by: null }; }
     void save();
   }
 
@@ -168,9 +169,9 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
     as: r.restored ? 'restart' : !r.unanswered ? 'other' : r.sure ? 'sure' : 'unless'
   }));
 
-  // For the store's requestStates (lib/chat-store.mjs): a refused prompt waits on nobody. One the
-  // channel could not vouch for (`restored`) or whose call ran on says nothing here.
-  const states = since => cards.filter(r => !r.restored && r.done?.how !== 'ran' && r.refusedAt >= since).map(r => ({ requestId: r.id, tool: r.tool, relayedAt: r.relayedAt, refusedAt: r.refusedAt }));
+  // For the store's requestStates (lib/chat-store.mjs), with what the transcripts said. One the
+  // channel could not vouch for (`restored`) says nothing here.
+  const states = since => cards.filter(r => !r.restored && r.refusedAt >= since).map(r => ({ requestId: r.id, tool: r.tool, relayedAt: r.relayedAt, refusedAt: r.refusedAt, sure: r.sure, open: r.open }));
 
   return { load, noteClosed, add, settle, open, finish, lines, states, find, flush: () => writing };
 }

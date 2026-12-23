@@ -32,9 +32,10 @@ function said(r, now) {
   const t = at(r.refusedAt, now);
   if (r.as === 'restart') return `A card ran out of time at ${t}, after Jarvis's channel had restarted. If it was still open, it was refused, and nothing in it ran.`;
   if (r.as === 'other') return `Jarvis's channel refused a card at ${t}, and didn't say why. Nothing in it ran${UNLESS}.`;
-  if (r.tapped === 'allow') return `Your Allow came too late: the card had refused itself at ${t}. Nothing in it ran.`;
-  if (r.tapped === 'deny') return `A card refused itself at ${t}, before your Deny reached it. Nothing in it ran.`;
-  return `A card refused itself at ${t}. Nothing in it ran${r.as === 'sure' ? '' : UNLESS}.`;
+  const sure = r.as === 'sure' ? '' : UNLESS;
+  if (r.tapped === 'allow') return `Your Allow came too late: the card had refused itself at ${t}. Nothing in it ran${sure}.`;
+  if (r.tapped === 'deny') return `A card refused itself at ${t}, before your Deny reached it. Nothing in it ran${sure}.`;
+  return `A card refused itself at ${t}. Nothing in it ran${sure}.`;
 }
 // "Bash, for Quill. Asked at 1:58 AM, and nobody answered in 15 minutes."
 const about = (r, now) => `${[r.tool, r.run && `for ${r.run}`].filter(Boolean).join(', ') || 'An approval card'}. Asked at ${at(r.relayedAt, now)}${r.minutes !== null && r.as !== 'other' && r.tapped === null ? `, and nobody answered in ${r.minutes} minute${r.minutes === 1 ? '' : 's'}` : ''}.`;
