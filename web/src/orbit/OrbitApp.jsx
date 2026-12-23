@@ -36,6 +36,8 @@ import { okWaits, isSent, SENT_POLL_MS } from '../lib/orbit/live.js';
 import { useHomeCard } from './useHomeCard.js';
 import { useReviewQueue } from './useReviewQueue.js';
 import { useAnswers } from './useAnswers.js';
+import { useReminders } from './useReminders.js';
+import { itemOfRef } from '../lib/orbit/reminders.js';
 import { useFindings } from './useFindings.js';
 import { useSwipeTabs } from './useSwipeTabs.js';
 import { useFind } from './useFind.js';
@@ -45,7 +47,7 @@ import { badgeText, chatTabLabel } from '../lib/orbit/unseen.js';
 
 const EMPTY_ROSTER = { agents: [], tagOwners: {} };
 
-// The tab lives in the address (#overview, #board, #board/<id>, #chat, #feed, #feed/files; all of
+// The tab lives in the address (#overview, #board, #board/<id>, #chat, #feed, #feed/files, #reminder/<ref>; all of
 // them in lib/orbit/page.js), so Back works and a link can open the board on one item.
 function useRoute() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
@@ -65,7 +67,12 @@ function useRoute() {
     if (window.location.hash.startsWith('#chat/')) window.history.replaceState(null, '', '#chat');
     setRoute(was => (was.at ? parseRoute('#chat') : was));
   }, []);
-  return [route, go, atMessage];
+  // The same for a reminder's address, once Needs you is at its item.
+  const atReminder = useCallback(() => {
+    if (window.location.hash.startsWith('#reminder/')) window.history.replaceState(null, '', '#overview');
+    setRoute(was => (was.remind ? parseRoute('#overview') : was));
+  }, []);
+  return [route, go, atMessage, atReminder];
 }
 
 // The tabs stay in reach: once their place in the header scrolls away, the same
@@ -101,7 +108,7 @@ export function OrbitApp() {
   const { payload, error, receivedAt, readAt, refresh } = useDashboard();
   const board = useBoard();
   const filters = useBoardFilters();
-  const [route, go, atMessage] = useRoute();
+  const [route, go, atMessage, atReminder] = useRoute();
   // Every second for the countdown on the Overview; on the Board, every 10 s is
   // enough for "Updated", and typing stays smooth (the design pauses it there);
   // the Feed's ages are by the minute, so 10 s there too.
@@ -205,6 +212,34 @@ export function OrbitApp() {
   // Answers typed on the Needs you cards (useAnswers.js): read while the Overview shows; the
   // words typed and not sent are kept here across tab changes.
   const answers = useAnswers({ active: isOverview, items: board.todos, onChanged: board.reload });
+  // The reminders he set on the board's items (useReminders.js), for the Board and Needs you. A
+  // tapped notification (route.remind) is looked up in a fresh read, once the board is here too:
+  // Needs you then opens at its item, or says that the reminder is done with. A read that failed
+  // leaves him at Needs you, which says nothing it does not know.
+  const reminders = useReminders({ active: isOverview || isBoard });
+  const [reminderRead, setReminderRead] = useState(null);
+  const [reminderGone, setReminderGone] = useState(false);
+  const [landing, setLanding] = useState(null);
+  const wanted = route.remind ?? null;
+  const loadReminders = reminders.load;
+  useEffect(() => {
+    if (wanted === null) return undefined;
+    let on = true;
+    loadReminders().then(ok => { if (on) setReminderRead({ ref: wanted, ok }); });
+    return () => { on = false; setReminderRead(null); };
+  }, [wanted, loadReminders]);
+  const known = reminders.state;
+  useEffect(() => {
+    if (wanted === null || reminderRead?.ref !== wanted || !board.loaded) return;
+    const id = itemOfRef(known, wanted);
+    const card = id !== null && board.todos.some(t => t.id === id && t.lane !== 'done') ? `item:${id}` : null;
+    setReminderGone(card === null && reminderRead.ok && known.can === true);
+    setWaiting(s => ({ ...s, start: null, filter: null, open: card, all: false, run: closeRun(s.run) }));
+    setLanding({ to: card === null ? 'o-wait' : `${cardDomId(card)}-head` });
+    atReminder();
+  }, [wanted, reminderRead, board.loaded, board.todos, known, atReminder]);
+  // After the draw that opened the card.
+  useEffect(() => { if (landing !== null) showPlace(document.getElementById(landing.to) ?? document.getElementById('o-wait'), 'center'); }, [landing]);
   // What Jarvis found about each failure, and what is typed on its card (useFindings.js).
   const findings = useFindings({ active: isOverview, onChanged: refresh });
 
@@ -300,11 +335,11 @@ export function OrbitApp() {
       {isFeed && <FeedTab feed={feed} at={route.post ?? null} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}
-            onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} />}
+            onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} reminders={reminders} now={now} />}
       {isOverview && <Overview payload={payload} payloadAt={readAt} since={since} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onOpenArchived={id => openItem(id, 'archived')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
             away={away} onGo={goSince} down={down} bed={bed} bedState={bedState} onBed={goBed}
-            headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} findings={findings} answers={answers} home={home} posts={posts} />}
+            headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} reminders={reminders} reminderGone={reminderGone} onReminderGone={() => setReminderGone(false)} findings={findings} answers={answers} home={home} posts={posts} />}
     </div>
     </RecoverProvider>
   );

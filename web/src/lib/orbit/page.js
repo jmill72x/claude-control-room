@@ -61,8 +61,12 @@ export function parseRoute(hash) {
     try { item = decodeURIComponent(archived ? rest.slice(ARCHIVED.length) : rest) || null; } catch { item = null; }
     return { tab: 'board', item, ...(archived && item !== null ? { archived } : {}) };
   }
+  // A reminder's notification (server lib/chat-push.mjs, remind): Needs you, at its item.
+  const remind = /^reminder\/([0-9a-f]{16})$/.exec(raw);
+  if (remind) return { tab: 'overview', item: null, remind: remind[1] };
   return { tab: 'overview', item: null };
 }
+export const reminderHash = ref => (/^[0-9a-f]{16}$/.test(String(ref ?? '')) ? `#reminder/${ref}` : null);
 
 export function routeHash({ tab, item = null, archived = false }) {
   if (tab === 'chat') return '#chat';

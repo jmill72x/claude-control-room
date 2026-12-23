@@ -91,7 +91,7 @@ test('only a board item\'s card has Not now; its days are off when the card is, 
   assert.match(jsx, /disabled=\{!view\.later\} onClick=\{\(\) => put\(c\.until\)\}/);
   assert.match(jsx, /disabled=\{!view\.later \|\| !inRange\(day, choices\)\} onClick=\{\(\) => put\(day\)\}/);
   assert.match(jsx, /if \(away === null\) return <p className="o-answer-note">\{card\.answer\.task \? 'Done, Send me the steps and Not now come' : 'Not now comes'\} \{NO_NOT_NOW\}<\/p>;/);
-  assert.match(panel, /const \{ here, away \} = splitAway\(board\.todos, answers\?\.state, questionText, now\);\s*const cards = waitingCards\(\{\s*items: here,/);
+  assert.match(panel, /const \{ here, away \} = splitAway\(board\.todos, answers\?\.state, questionText, now, reminded\);\s*const cards = waitingCards\(\{\s*items: here,/);
   // The whole list once more, for the titles of what he answered (outcomes.js), which counts no card.
   assert.equal((panel.match(/board\.todos/g) ?? []).length, 2);
   assert.match(panel, /<Outcomes view=\{answers \? outcomesView\(answers\.state, board\.todos, away\.map\(a => a\.item\), now\) : null\}/);

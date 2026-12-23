@@ -83,6 +83,8 @@ import { createAnswers } from './lib/answers.mjs';
 import { createAnswersRoutes } from './lib/answers-routes.mjs';
 import { createPutOff } from './lib/put-off.mjs';
 import { createPutOffRoutes } from './lib/put-off-routes.mjs';
+import { createReminders, createReminderFile, PASS_MS as REMINDERS_PASS_MS, REMINDERS_KILL_FILE } from './lib/reminders.mjs';
+import { createRemindersRoutes } from './lib/reminders-routes.mjs';
 import { createFindings, subjectReads } from './lib/findings.mjs';
 import { createFindingsRoutes } from './lib/findings-routes.mjs';
 import { createMorning } from './lib/morning-words.mjs';
@@ -939,6 +941,14 @@ const proactiveOffPath = join(stateDir, 'proactive-off');
 const idleOffPath = join(stateDir, 'idle-off');
 const proactiveOff = withShared(killSwitch(proactiveOffPath, { name: 'proactive-off' }), autonomyOff);
 const idleOff = withShared(killSwitch(idleOffPath, { name: 'idle-off' }), autonomyOff);
+// Remind me (lib/reminders.mjs; board 54b42be4): read here, before the server listens, and sent
+// once the chat's push is set up (below). Guarded by a source test (test/reminders.test.mjs).
+const remindersFile = createReminderFile(join(HERE, 'data', 'reminders.json'));
+await remindersFile.sweep();
+let remindPush = null;
+let remindTargets = () => [];
+const reminders = createReminders({ store: remindersFile, board: () => todos.readState(), push: (body, opts) => remindPush(body, opts), targets: () => remindTargets(), killed: killSwitch(join(stateDir, REMINDERS_KILL_FILE), { name: REMINDERS_KILL_FILE }) });
+await reminders.load();
 // Run B, the bundle check (lib/bundle-due.mjs; board 2f194102). Its mode is the code
 // constant BUNDLE_MODE, shipped as soak: nothing here sets it. It makes no event in soak
 // and starts nothing in any mode. The stops: any of the four switches (each with
@@ -1200,6 +1210,8 @@ if (chatSettings.on && socketsReady) {
   const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, countedDevices: counted.ids, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
   // With `only`: a later try goes to the devices the first one missed, not to all again.
   limitPush = (body, opts) => push.limitWarning(body, opts);
+  remindPush = (body, opts) => push.remind(body, opts);
+  remindTargets = () => (push.on() ? chatDevices.pushTargets() : []);
   localAlertPush = alert => push.localAlert(alert);
   projectAlertPush = alert => push.projectAlert(alert);
   alertCopyPush = (ntfyTitle, opts) => push.alertCopy(ntfyTitle, opts);
@@ -1520,6 +1532,9 @@ const answersRoutes = createAnswersRoutes({
   login: chatSettings.on ? chatSettings.login : null
 });
 const putOffRoutes = createPutOffRoutes({ putOff, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// The owner's reminders on the board's items (lib/reminders-routes.mjs): the same rule, and never
+// in /api/dashboard.
+const remindersRoutes = createRemindersRoutes({ reminders, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // What the lead found about each failure (lib/findings-routes.mjs; board 72f95f18): the same
 // rule, and never in /api/dashboard. Guarded by a source test (test/findings.test.mjs).
 const findingsRoutes = createFindingsRoutes({
@@ -1557,6 +1572,13 @@ boardPageWriter = deviceReadGuard({ devices: chatDevicesForFeed, login: chatSett
 // (lib/board-token-push.mjs), and a half that failed is tried again on this minute's pass.
 boardOffPush.ready(boardOffDevices).catch(() => {});
 setInterval(() => { boardOffPush.pass().catch(() => {}); }, 60 * 1000).unref();
+// What is due, now (a reminder whose time passed while the server was down) and every 10 s. With
+// the chat off no device can have set one or be told.
+if (chatSettings.on) {
+  const remindersPass = () => { reminders.pass().catch(err => console.error(`reminders: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
+  remindersPass();
+  setInterval(remindersPass, REMINDERS_PASS_MS).unref();
+}
 // The Discord switch's watch (lib/discord-switch-watch.mjs; board e5157761, Ultron's 12-15
 // M7): started now that the chat's push is set up (or off), so a change told at start can
 // reach the devices. Each change is told through sendAlertOrThrow (ntfy, the Discord feed,
@@ -1683,6 +1705,7 @@ const routes = withHostGuard(async (req, res) => {
   if (findRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findRoutes.handler(req, res);
   if (answersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return answersRoutes.handler(req, res);
   if (putOffRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return putOffRoutes.handler(req, res);
+  if (remindersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return remindersRoutes.handler(req, res);
   if (findingsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findingsRoutes.handler(req, res);
   if (morningRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return morningRoutes.handler(req, res);
   if (sinceRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return sinceRoutes.handler(req, res);

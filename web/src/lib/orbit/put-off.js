@@ -48,11 +48,12 @@ export function isAway(away, t, print, now) {
 
 // The board's items without the ones put off, and those, the soonest back first, for the
 // folded line. `state` is the answer desk's, `ask(t)` an item's question as it hashes it. One
-// that waits on his own words can't be put off, also when it was a question he had put off.
-export function splitAway(items, state, ask, now) {
+// that waits on his own words can't be put off, also when it was a question he had put off. One in
+// `keep` (its reminder is due; reminders.js) stays in the list until he is done with that.
+export function splitAway(items, state, ask, now, keep = null) {
   const all = Array.isArray(items) ? items : [];
   if (state?.can !== true || !state.away) return { here: all, away: [] };
-  const out = all.filter(t => t && t.lane !== 'done' && isObject(t.ask) && t.ask.kind !== 'word' && isAway(state.away, t, state.prints[ask(t)], now));
+  const out = all.filter(t => t && t.lane !== 'done' && isObject(t.ask) && t.ask.kind !== 'word' && !keep?.has(t.id) && isAway(state.away, t, state.prints[ask(t)], now));
   if (out.length === 0) return { here: all, away: [] };
   return {
     here: all.filter(t => !out.includes(t)),

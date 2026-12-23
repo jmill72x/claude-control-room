@@ -130,6 +130,25 @@ test('sw.js: each project alert has its own tag, sounds again when it comes roun
   assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), /\{ 'open-chat': '#chat', 'open-feed': '#feed' \}\[e\.data\?\.type\]/);
 });
 
+test('sw.js: each reminder has its own tag, takes the same one\'s place without a sound, and a tap goes to its item; any other shape is the chat\'s as before', async () => {
+  const w = loadWorker();
+  const push = n => w.fire('push', { data: { json: () => ({ web_push: 8030, notification: { title: 'JarvisOS', body: 'A reminder you set', ...n } }) } });
+  const ref = '0123456789abcdef', tag = `jos-remind-${ref}`, at = `https://mini.example.ts.net/#reminder/${ref}`;
+  await push({ tag, navigate: 'https://evil.example/' });
+  assert.deepEqual([w.shown[0].tag, w.shown[0].renotify, w.shown[0].data.url], [tag, undefined, at]);
+  for (const bad of ['jos-remind-', `${tag}0`, `${tag}\n`, 'jos-remind-0123456789ABCDEF', [tag]]) {
+    await push({ tag: bad });
+    assert.deepEqual([w.shown.at(-1).tag, w.shown.at(-1).data.url], ['jos-chat', 'https://mini.example.ts.net/#chat'], String(bad));
+  }
+  const tap = () => w.fire('notificationclick', { notification: { tag, close: () => {} } });
+  await tap();
+  assert.deepEqual(w.opened, [at]);
+  const msgs = [];
+  w.clients.push({ url: 'https://mini.example.ts.net/#chat', postMessage: m => msgs.push(JSON.parse(JSON.stringify(m))), focus: async () => {} });
+  await tap();
+  assert.deepEqual(msgs, [{ type: 'open-reminder', ref }]);
+});
+
 test('sw.js: a tap opens /#chat, or brings an open page forward and tells it to switch tabs', async () => {
   const w = loadWorker();
   let closed = 0;

@@ -31,7 +31,7 @@ export const RUN_MIN = 2;
 export const END = 'run:end';
 
 const unsent = (c, answers, now) => answerView(answers, c.answer, now)?.mode === 'ask';
-const asksOf = (cards, filter) => waitingView(cards, { filter, all: true }).shown.filter(c => c.itemId !== null);
+const asksOf = (cards, filter) => waitingView(cards, { filter, all: true }).shown.filter(c => c.itemId !== null && c.noAsk !== true);
 const openOf = (asks, answers, now) => asks.filter(c => c.answer && unsent(c, answers, now));
 
 // The place to go on to after `place`: the next one, in the row's order and round again, that

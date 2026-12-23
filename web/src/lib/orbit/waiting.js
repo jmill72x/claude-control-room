@@ -4,7 +4,7 @@
 // `toPush` panel, its alerts and the sessions waiting on a person, checked by
 // web/test/orbit-waiting.test.js.
 import { dayNumber } from '../due.js';
-import { PRIORITIES, rank, cardTitle, ownerOf, agentOf } from './board.js';
+import { PRIORITIES, rank, cardTitle, cardDetail, ownerOf, agentOf } from './board.js';
 import { clock, ago, unavailable } from './page.js';
 import { canAck } from './acks.js';
 import { healCards } from './loops.js';
@@ -325,6 +325,21 @@ function wordCard(t, order, roster, soon, now) {
   };
 }
 
+// An item whose reminder has come (`entry`, reminders.js): its card as it is, marked, or, when it
+// asks nothing of him, one made from its own words. That one takes no answer and no Not now, is at
+// no place and in no run: OK and In 1 hour are all it is there for.
+const DETAIL_MAX = 280;
+const clip = s => { const all = [...s]; return all.length > DETAIL_MAX ? `${all.slice(0, DETAIL_MAX).join('')}…` : s; };
+function remindedCard(card, entry) {
+  return { ...card, reminder: entry, look: card.look === 'decide' ? 'soon' : card.look, chip: card.noAsk && card.chip === 'Do' ? 'Reminder' : `Reminder · ${card.chip}` };
+}
+function noAskCard(t, order, roster, soon) {
+  const card = itemCard({ ...t, ask: { kind: 'do', what: clip(cardDetail(t)) } }, order, roster, soon);
+  return { ...card, noAsk: true, links: false, answer: null, later: null, place: null, placeLine: null };
+}
+// The reminded ones before the others, which keep their order.
+const remindedFirst = list => list.sort((a, b) => (b.reminder ? 1 : 0) - (a.reminder ? 1 : 0));
+
 // Every card, by tile. Your word: the longest asked first. Due soon: the soonest first (an overdue item before
 // all), then by the ask's time and priority. Decide or do: by priority, the
 // ones in Doing first. To push: by repo name. Alerts: the sessions waiting, then
@@ -332,21 +347,26 @@ function wordCard(t, order, roster, soon, now) {
 // the oldest miss first. Posts: the drafts that wait on the review page (`posts`,
 // review-queue.js's state), the oldest date first. `openCard` is 1 while the chat's open approval card shows above
 // the list (home-card.js, besideCard, which took its wait out of `approvalWaits`), and
-// `stillOpen` is true while the chat holds any open one, shown or not.
-export function waitingCards({ items, today, roster, toPushEnv, alerts = [], acked = [], needsYou = [], approvalWaits = null, openCard = 0, stillOpen = false, loops = null, posts = null, now = Date.now() }) {
+// `stillOpen` is true while the chat holds any open one, shown or not. `reminded` holds the items
+// whose reminder has come, by id (reminders.js, dueReminders): those lead their tile, and one that
+// asks nothing of him has a card too, among the due or the others by its date.
+export function waitingCards({ items, today, roster, toPushEnv, alerts = [], acked = [], needsYou = [], approvalWaits = null, openCard = 0, stillOpen = false, loops = null, posts = null, reminded = null, now = Date.now() }) {
   const due = [];
   const decide = [];
   const word = [];
   (Array.isArray(items) ? items : []).forEach((t, order) => {
-    if (!waits(t)) return;
+    const entry = (t && t.lane !== 'done' && reminded?.get(t.id)) || null;
+    const asks = waits(t);
+    if (!asks && entry === null) return;
     const soon = dueSoon(t, today);
-    if (isWord(t)) word.push(wordCard(t, order, roster, soon, now));
-    else (soon ? due : decide).push(itemCard(t, order, roster, soon));
+    const card = !asks ? noAskCard(t, order, roster, soon) : isWord(t) ? wordCard(t, order, roster, soon, now) : itemCard(t, order, roster, soon);
+    (card.word ? word : soon ? due : decide).push(entry === null ? card : remindedCard(card, entry));
   });
   due.sort((a, b) => a.sort.diff - b.sort.diff || a.sort.time.localeCompare(b.sort.time) || a.sort.rank - b.sort.rank || a.sort.order - b.sort.order);
   decide.sort((a, b) => a.sort.rank - b.sort.rank || a.sort.lane - b.sort.lane || a.sort.order - b.sort.order);
   const askedMs = c => (c.asked === null ? Infinity : Date.parse(c.asked));
   word.sort((a, b) => (askedMs(a) === askedMs(b) ? a.sort.order - b.sort.order : askedMs(a) - askedMs(b)));
+  [due, decide, word].forEach(remindedFirst);
   const push = pushView(toPushEnv, roster);
   const a = alertCards({ alerts, acked, needsYou, approvalWaits, now, leadName: roster?.agents?.[0]?.name ?? null });
   const drafts = postsView(posts, { today, roster });
@@ -357,11 +377,11 @@ const TILE_WORDS = { word: 'waiting on your word', due: 'due soon', decide: 'to 
 
 // A card that may never wait behind "Show all" or a picked place: an urgent ask or draft
 // (`urgent`: a P0, or dated today or earlier), what waits on his own word, a heal card, an
-// alert, a session waiting.
-const inSight = c => c.urgent === true || c.word === true || c.group === 'heals' || c.group === 'alerts';
+// alert, a session waiting, an item whose reminder has come.
+const inSight = c => c.urgent === true || Boolean(c.reminder) || c.word === true || c.group === 'heals' || c.group === 'alerts';
 
 // What the panel shows: the count, the tiles, and the cards of the picked tile
-// (or all of them: sessions waiting on an approval, P0 asks, what waits on his word, heal cards, post drafts, due soon,
+// (or all of them: sessions waiting on an approval, items whose reminder has come, P0 asks, what waits on his word, heal cards, post drafts, due soon,
 // then the other alerts and waits, then to push, then decide or do), the first 9 unless all are asked for. The Your word, Heals and Posts tiles show
 // only while a card of theirs waits (or while picked), so the four tiles keep their grid
 // on a phone the rest of the time. The approvals and the P0s lead so that no number of alerts,
@@ -394,9 +414,10 @@ export function waitingView(cards, { filter = null, all = false, unsent = [], ag
   const holdsCard = !filter || filter === 'alerts';
   const above = holdsCard ? ok : 0;
   const total = word.length + cards.due.length + cards.decide.length + cards.push.length + alertsList.length + heals.length + posts.length + ok;
-  const asks = [...word, ...cards.due, ...cards.decide];
+  // What has a place: the asks, without a reminded item that asks nothing.
+  const asks = remindedFirst([...word, ...cards.due, ...cards.decide].filter(c => c.noAsk !== true));
   const usual = [...word, ...heals, ...posts, ...cards.due, ...alertsList, ...cards.push, ...cards.decide];
-  const lead = c => (c.approval === true ? 0 : c.p0 === true ? 1 : 2);
+  const lead = c => (c.approval === true ? 0 : c.reminder ? 1 : c.p0 === true ? 2 : 3);
   const everything = usual.sort((a, b) => lead(a) - lead(b));
   const place = pickedPlace(filter);
   const list = place ? asks.filter(c => c.place === place.id) : filter === 'due' ? cards.due : filter === 'decide' ? cards.decide : filter === 'push' ? cards.push

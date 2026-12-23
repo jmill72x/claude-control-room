@@ -11,6 +11,8 @@ import { agentColors } from '../lib/orbit/page.js';
 import { Avatar } from './Avatar.jsx';
 import { askItem } from '../lib/orbit/ask-about.js';
 import { AskButton } from './AskAbout.jsx';
+import { reminderOf, WENT_LINE } from '../lib/orbit/reminders.js';
+import { RemindMe } from './RemindMe.jsx';
 import { newId, fetchArchive } from './useBoard.js';
 
 const BAR = { P0: '#FF6B5C', P1: '#FF7A45', P2: '#F8F7F3', P3: '#A9B4CB', none: 'rgba(248, 247, 243, 0.3)' };
@@ -72,7 +74,7 @@ function Chip({ on, onClick, children, label }) {
   return <button type="button" aria-pressed={on} aria-label={label} className={`o-mono o-chip${on ? ' o-chip-on' : ''}`} onClick={onClick}>{children}</button>;
 }
 
-function Card({ item, roster, today, open, onToggle, items, update, standalone = false, where }) {
+function Card({ item, roster, today, open, onToggle, items, update, standalone = false, where, reminders = null, now, went = false }) {
   const [draft, setDraft] = useState(null); // null: not editing
   const [busy, setBusy] = useState(false);
   const title = cardTitle(item);
@@ -149,6 +151,9 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
               onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
             {item.due && <button type="button" className="o-btn o-btn-quiet" onClick={() => update(item.id, t => withDue(t, ''))}>Clear</button>}
           </div>
+          {went && (done || reminderOf(reminders?.state, item.id, now) === null) && <p className="o-note" role="status">{WENT_LINE}</p>}
+          {/* A due date sends nothing; this does (RemindMe.jsx). It is no part of the item. */}
+          <RemindMe item={item} reminders={reminders} now={now} label />
           {draft && (
             <div className="o-edit" onKeyDown={e => { if (e.key === 'Escape') setDraft(null); }}>
               <label htmlFor={domId(`${where}-title`, item.id)} className="o-mono o-field-label">Title</label>
@@ -418,7 +423,7 @@ function Lane({ id, title, count, children, empty, footer }) {
   );
 }
 
-export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, archived, onResults, onOpen, onCloseFocus }) {
+export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, archived, onResults, onOpen, onCloseFocus, reminders = null, now = null }) {
   const today = localToday(new Date(useTick(60 * 1000)));
   const [openId, setOpenId] = useState(null);
   const [form, setForm] = useState(false);
@@ -439,18 +444,30 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
     focusHead.current.focus({ preventScroll: true });
   }, [found]);
 
-  // Change one item; `change` returns the new item, or null for no change.
-  const update = (id, change) => board.save(list => {
-    let changed = false;
-    const next = list.map(t => {
-      if (String(t.id) !== String(id)) return t;
-      const u = change(t);
-      if (!u || u === t) return t;
-      changed = true;
-      return u;
+  // Change one item; `change` returns the new item, or null for no change. Marked done, its reminder
+  // goes at the server's next look at the board, and does not come back when it is opened again: so
+  // that look is asked for at once, and the card says it (`went`, for as long as this tab is open).
+  const [went, setWent] = useState({});
+  const update = async (id, change) => {
+    let finished = false;
+    const ok = await board.save(list => {
+      let changed = false;
+      const next = list.map(t => {
+        if (String(t.id) !== String(id)) return t;
+        const u = change(t);
+        if (!u || u === t) return t;
+        changed = true;
+        finished = u.lane === 'done' && t.lane !== 'done';
+        return u;
+      });
+      return changed ? next : null;
     });
-    return changed ? next : null;
-  });
+    if (ok && finished && reminderOf(reminders?.state, id, now) !== null) {
+      setWent(w => ({ ...w, [id]: true }));
+      reminders.load();
+    }
+    return ok;
+  };
 
   const add = async f => {
     const item = newItem(f, newId());
@@ -461,11 +478,11 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
   };
 
   const card = (t, where) => (
-    <Card key={`${where}-${t.id}`} item={t} roster={roster} today={today} items={items} update={update} where={where}
+    <Card key={`${where}-${t.id}`} item={t} roster={roster} today={today} items={items} update={update} where={where} reminders={reminders} now={now} went={went[t.id] === true}
       open={openId === String(t.id)} onToggle={() => setOpenId(id => (id === String(t.id) ? null : String(t.id)))} />
   );
 
-  const focusCard = focusItem ? <Card item={focusItem} roster={roster} today={today} items={items} update={update} where="focus" open standalone /> : null;
+  const focusCard = focusItem ? <Card item={focusItem} roster={roster} today={today} items={items} update={update} where="focus" open standalone reminders={reminders} now={now} went={went[focusItem.id] === true} /> : null;
 
   return (
     <main className="o-wrap o-main o-board">

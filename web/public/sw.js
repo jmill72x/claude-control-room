@@ -25,8 +25,10 @@ function readPayload(data) {
 // an approval reminder (server/lib/approval-wait.mjs: its body ends with REMINDER_TAIL).
 const REMINDER_TAIL = ' on an approval card.';
 const PROJECT_TAG = /^jos-project-[0-9a-f]{16}$/;
+// A reminder's (chat-push.mjs, remind): one each, and its last part is where a tap goes.
+const REMIND_TAG = /^jos-remind-([0-9a-f]{16})$/;
 function tagFor(n) {
-  if (typeof n.tag === 'string' && PROJECT_TAG.test(n.tag)) return n.tag;
+  if (typeof n.tag === 'string' && (PROJECT_TAG.test(n.tag) || REMIND_TAG.test(n.tag))) return n.tag;
   const title = String(n.title || '');
   if (title === 'Local alert' || title.startsWith('Local alert: ')) return 'jos-local';
   const body = String(n.body || '');
@@ -35,6 +37,8 @@ function tagFor(n) {
 
 // Only this site's own #chat, or its #feed for a project's alert, whatever a payload says.
 function urlFor(tag) {
+  const ref = REMIND_TAG.exec(String(tag))?.[1];
+  if (ref) return new URL(`/#reminder/${ref}`, self.location.origin).href;
   return new URL(PROJECT_TAG.test(String(tag)) ? '/#feed' : '/#chat', self.location.origin).href;
 }
 
@@ -71,7 +75,8 @@ self.addEventListener('notificationclick', event => {
     for (const client of all) {
       if (new URL(client.url).origin !== self.location.origin) continue;
       // An open page: bring it forward and let it switch to the Chat or Feed tab.
-      client.postMessage({ type: url.endsWith('#feed') ? 'open-feed' : 'open-chat' });
+      const ref = REMIND_TAG.exec(String(event.notification.tag))?.[1];
+      client.postMessage(ref ? { type: 'open-reminder', ref } : { type: url.endsWith('#feed') ? 'open-feed' : 'open-chat' });
       if ('focus' in client) return client.focus();
       return undefined;
     }

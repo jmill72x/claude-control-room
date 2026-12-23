@@ -14,6 +14,8 @@ import { AnswerBox, KeptAnswers } from './AnswerBox.jsx';
 import { answerView, keptDrafts, unsentItems, questionText } from '../lib/orbit/answers.js';
 import { splitAway } from '../lib/orbit/put-off.js';
 import { PutOffList } from './PutOff.jsx';
+import { RemindMe, RemindDue } from './RemindMe.jsx';
+import { answersEnding, dueReminders, lostLine, GONE_LINE } from '../lib/orbit/reminders.js';
 import { Outcomes } from './Outcomes.jsx';
 import { outcomesView } from '../lib/orbit/outcomes.js';
 import { Linked } from './Linked.jsx';
@@ -65,6 +67,10 @@ import { RUN_MIN, runList, runName, runView, startRun, closeRun, approvalLine } 
 // first one. Such an ask's card has no answer box and one button, Open Chat (YourWord.jsx).
 // When the board or the alerts were last read minutes ago, the panel says as of when, and no
 // zero and no "nothing" is drawn from them (list-age.js).
+// An item whose reminder has come (`reminders`, useReminders.js; board 54b42be4) leads the list, put
+// off or not and with an ask or not, with Clear reminder and Remind me in 1 hour under its head
+// (RemindMe.jsx). Not now on it, on the card or in the run, is an answer to the reminder too, so
+// that goes with it.
 
 const ICONS = {
   word: <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z" />,
@@ -148,7 +154,7 @@ function PostBody({ post }) {
 
 // `services` and `leadName` pick out "<lead> is not running", whose card also offers
 // "Bring Jarvis Back" (lib/orbit/runbook.js).
-function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, leadName, answers = null, findings = null, placed = null }) {
+function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, leadName, answers = null, findings = null, placed = null, reminders = null, onReminded }) {
   const bodyId = domId(card.key);
   const tone = card.look === 'hot' ? 'night' : 'day';
   // Answered from this card or another device's: said on the closed card too.
@@ -194,13 +200,14 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
         {!open && (answered?.unsent || found?.unsent) && <span className="o-wcard-sub o-wcard-answered">Not sent</span>}
         {found && <span className="o-wcard-sub o-wcard-answered">{found.line}</span>}
       </button>
+      {card.reminder && <RemindDue id={card.itemId} entry={card.reminder} reminders={reminders} now={now} plain="o-answer-plain" onDone={onReminded} />}
       {open && (
         <div className="o-wcard-body" id={bodyId}>
           {found && <Finding view={found} alertKey={card.alert.key} title={card.title} findings={findings} top={finding} onShowWords={() => showWords(finding)} />}
           <div className="o-wcard-cols" ref={question} tabIndex={-1}>
             <div className="o-wcard-col">
-              <h3 className="o-mono o-wcard-h">{card.word ? "What you'd be approving" : 'What you do'}</h3>
-              <p className={card.preLine ? 'o-wcard-pre' : undefined}>{card.itemId !== null ? <Linked text={card.what} links={card.links} /> : card.what}</p>
+              <h3 className="o-mono o-wcard-h">{card.word ? "What you'd be approving" : card.noAsk ? 'On the board' : 'What you do'}</h3>
+              <p className={card.preLine ? 'o-wcard-pre' : undefined}>{card.itemId !== null ? <Linked text={card.what} links={card.links} /> : card.what}{card.noAsk && card.what === null ? 'It has only its title.' : null}</p>
             </div>
             {card.why && (
               <div className="o-wcard-col">
@@ -213,6 +220,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
           {card.heal && <HealActions heal={card.heal} onChanged={onChanged} />}
           {card.word && <WordBody hidden={answers?.state?.hidden?.[card.itemId]} />}
           {card.answer && answers && <AnswerBox card={card} answers={answers} now={now} onShowWords={() => showWords(question)} />}
+          {card.itemId !== null && !card.word && !card.reminder && <RemindMe item={{ id: card.itemId }} reminders={reminders} now={now} plain="o-answer-plain" />}
           <div className="o-wcard-foot">
             <span className="o-wcard-who">
               <Avatar agent={card.owner} fallback={card.fallback} size={22} tone={tone} />
@@ -240,13 +248,14 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
   );
 }
 
-export function Waiting({ board, payload, payloadAt = null, since = 0, roster, now, state, setState, onOpenItem, onOpenArchived, onChanged, home = null, posts = null, answers = null, findings = null }) {
+export function Waiting({ board, payload, payloadAt = null, since = 0, roster, now, state, setState, onOpenItem, onOpenArchived, onChanged, home = null, posts = null, answers = null, findings = null, reminders = null, reminderGone = false, onReminderGone }) {
   // The open approval card, and the list without the wait it stands for.
   const card = homeCard(home?.state, now);
   const beside = besideCard(payload?.approvalWaits ?? null, card, now);
-  const { here, away } = splitAway(board.todos, answers?.state, questionText, now);
+  const reminded = dueReminders(reminders?.state, now);
+  const { here, away } = splitAway(board.todos, answers?.state, questionText, now, reminded);
   const cards = waitingCards({
-    items: here, today: localToday(new Date(now)), roster, toPushEnv: payload?.toPush,
+    items: here, reminded, today: localToday(new Date(now)), roster, toPushEnv: payload?.toPush,
     alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, approvalWaits: beside.waits, openCard: beside.count, stillOpen: stillOpen(home?.state), loops: payload?.loops, posts, now
   });
   const loading = !board.loaded;
@@ -299,7 +308,18 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
     wentAway.current = false;
     if (document.activeElement === document.body) awayLine.current.focus({ preventScroll: true });
   });
-  const onCards = answers && { ...answers, notNow: async (...tap) => { const went = await answers.notNow(...tap); if (went) wentAway.current = true; return went; } };
+  // On the card and in the run alike.
+  const asked = answers && answersEnding(answers, reminded, reminders);
+  const onCards = asked && { ...asked, notNow: async (...tap) => { const went = await asked.notNow(...tap); if (went) wentAway.current = true; return went; } };
+  // The same for Clear reminder and Remind me in 1 hour, which may take the card too: to the panel's name.
+  const title = useRef(null);
+  const wentReminded = useRef(false);
+  useEffect(() => {
+    if (!wentReminded.current) return;
+    wentReminded.current = false;
+    if (document.activeElement === document.body) title.current.focus({ preventScroll: true });
+  });
+  const onReminded = () => { wentReminded.current = true; };
   // The line at the top: a tap opens the first one it names, whatever is picked, and takes the
   // focus and the screen there.
   const line = wordLine(cards, { loaded: board.loaded, known: Boolean(payload), boardAt: board.readAt, knownAt: payloadAt, error: Boolean(board.error), since, now });
@@ -319,12 +339,12 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
   // What To push could not count, and why, shows when its tile is picked.
   const notes = [...(state.filter === 'push' ? cards.pushNotes : []), ...view.notes];
   // Words typed for an item whose card is gone (finished, removed, or it asks nothing now).
-  const kept = answers && board.loaded ? keptDrafts(answers.state, [...cards.due, ...cards.decide].map(c => c.itemId), away.map(a => a.item)) : [];
+  const kept = answers && board.loaded ? keptDrafts(answers.state, [...cards.due, ...cards.decide].filter(c => !c.noAsk).map(c => c.itemId), away.map(a => a.item)) : [];
   // The same for a failure whose card is gone, a Go ahead that did not go included.
   const lost = findings && payload ? lostFindings(findings.state, cards.alerts.filter(c => c.alert).map(c => c.alert.key)) : [];
   const draw = c => (
     <WaitCard key={c.key} card={c} open={state.open === c.key} onOpenItem={onOpenItem} now={now} onChanged={onChanged} answers={onCards} findings={findings}
-      services={payload?.health?.data?.services ?? null} leadName={roster?.agents?.[0]?.name ?? null} placed={view.place?.id ?? null}
+      services={payload?.health?.data?.services ?? null} leadName={roster?.agents?.[0]?.name ?? null} placed={view.place?.id ?? null} reminders={reminders} onReminded={onReminded}
       onToggle={() => setState(s => ({ ...s, open: s.open === c.key ? null : c.key }))} />
   );
 
@@ -334,7 +354,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
       <div className="o-wait-head">
         <div className="o-wait-count">
           <span className="o-wait-big">{loading || view.count === null ? '—' : view.count}</span>
-          <h2 id="o-wait" className="o-h2 o-h2-accent o-wait-title">Needs<br />you</h2>
+          <h2 id="o-wait" ref={title} tabIndex={-1} className="o-h2 o-h2-accent o-wait-title">Needs<br />you</h2>
         </div>
         <div role="group" aria-label="Show only" className="o-wait-tiles">
           {view.tiles.map(t => (
@@ -350,7 +370,9 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
           ))}
         </div>
       </div>
-      {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={answers} now={now} approvals={approvalLine(cards)}
+      {reminderGone && <div className="o-remind-said" role="status"><p>{GONE_LINE}</p><button type="button" className="o-btn o-btn-quiet" onClick={onReminderGone}>OK</button></div>}
+      {reminders && reminders.state.lost !== null && <div className="o-remind-said" role="alert"><p>{lostLine(reminders.state.lost)}</p><button type="button" className="o-btn o-btn-quiet" disabled={reminders.state.lostBusy} onClick={reminders.readLost}>OK</button></div>}
+      {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={asked} now={now} approvals={approvalLine(cards)}
         onPlace={to => setState(s => ({ ...s, start: null, filter: placeFilter(to.id), open: null, all: false, run: startRun(s.run, to.open) }))}
         onClose={() => setRun(closeRun)} onApprovals={() => { toApproval.current = true; setState(s => ({ start: null, filter: null, open: null, all: false, run: closeRun(s.run) })); }} />}
       {card && !running && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
