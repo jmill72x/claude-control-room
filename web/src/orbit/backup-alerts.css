@@ -1,0 +1,10 @@
+/* If JarvisOS is down, and Count this iPhone (BackupAlerts.jsx), in Chat's settings: that
+   sheet's own tokens (--c-*), which the dark page points at its own colours. */
+.o-backup { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.o-backup h3, .o-backup p { margin: 0; }
+.o-backup .o-chat-label:not(:first-child) { margin-top: 6px; }
+.o-backup-line { font-size: 0.9em; line-height: 1.4; overflow-wrap: anywhere; }
+.o-backup-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.o-backup-name { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--c-quote); }
+.o-backup-name code { font-size: 1em; font-weight: 600; line-height: 1.5; color: var(--c-heading); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.o-backup-steps { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 1.4em; font-size: 0.9em; line-height: 1.4; }

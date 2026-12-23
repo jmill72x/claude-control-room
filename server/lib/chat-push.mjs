@@ -181,9 +181,11 @@ export function readPushConfig(config) {
 // `bin/chat-pair --devices` lists it, and never his iPad's: any one counted device is enough,
 // so an iPad at home would hold back the ntfy meant for the phone. Every paired device gets
 // every push; these alone count where another program asks whether the owner was reached (a
-// project alert's answer, and `pushed` in data/approval-waits.json). Nothing on file says
-// what kind of device a row is, so with no list none counts, and neither does a device paired
-// again (it has a new id): the count is then 0, and the asker uses its own way too.
+// project alert's answer, and `pushed` in data/approval-waits.json). An iPhone can also be
+// counted from its own page ("Count this iPhone", lib/backup-routes.mjs), which marks its row
+// in the device list (lib/chat-devices.mjs, setCounted); server.mjs counts both. A device
+// paired again is counted by neither (it has a new id): with none counted, the asker uses its
+// own way too.
 const DEVICE_ID = /^[0-9a-f]{16}$/;
 export function readCountedDevices(config) {
   const raw = config?.push?.countedDevices;
@@ -283,6 +285,8 @@ export function createPushService({
   checkMs = OFFLINE_CHECK_MS, sendConcurrency = SEND_CONCURRENCY, sendQueueMax = SEND_QUEUE_MAX,
   onPushed = () => {}, countedDevices = []
 }) {
+  // A list, or a function asked at each send: a device counted from its own page counts at once.
+  const countedIds = typeof countedDevices === 'function' ? countedDevices : () => countedDevices;
   // An approval, reminder or chat push reached a device (`{ kind: 'approval' | 'reminder'
   // | 'chat', at }`): what lib/repush.mjs counts its re-sends from. A hook that throws
   // never fails a push.
@@ -300,7 +304,7 @@ export function createPushService({
 
   // How many of `targets` are counted devices (readCountedDevices), and how many of those
   // took the push.
-  const isCounted = target => countedDevices.includes(target.id);
+  const isCounted = target => countedIds().includes(target.id);
   const countedOf = (targets, results) => ({
     tried: targets.filter(isCounted).length,
     reached: targets.filter((target, i) => isCounted(target) && results[i]?.outcome === 'sent').length

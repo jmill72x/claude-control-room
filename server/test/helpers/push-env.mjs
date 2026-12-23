@@ -1,20 +1,21 @@
 // A chat env (chat-env.mjs) with a push service whose fetch the test answers and whose timers
-// it moves. `counted` is the service's countedDevices, live: push a device's id into it. Each
-// push is opened as its device would. Every endpoint is invented and nothing leaves the test.
+// it moves. `counted` is the service's countedDevices, live: push a device's id into it,
+// or pass a function as `countedDevices`. Each push is opened as its device would. Every endpoint
+// is invented and nothing leaves the test.
 import assert from 'node:assert/strict';
 import { createECDH, randomBytes } from 'node:crypto';
 import { makeChatEnv } from './chat-env.mjs';
 import { createPushService } from '../../lib/chat-push.mjs';
 import { vapidKeys, newVapidKeys, decrypt, b64u } from '../../lib/webpush.mjs';
 
-export async function makePushEnv({ answer = () => 201, vapid = true, queue = {} } = {}) {
+export async function makePushEnv({ answer = () => 201, vapid = true, queue = {}, countedDevices = null } = {}) {
   const holder = { svc: null };
   const env = await makeChatEnv({ routes: { push: { on: () => holder.svc?.on() ?? false, publicKey: () => null, testHosts: null }, config: {} } });
   const sent = [], timers = [], logs = [], counted = [];
   const svc = holder.svc = createPushService({
     devices: env.devices, store: env.store, socket: env.socket, lastStream: () => null,
     vapid: vapid ? { ...vapidKeys(newVapidKeys().privateKey), subject: 'mailto:owner@example.com' } : null,
-    now: env.now, log: l => logs.push(l), startedAt: env.clock.t, countedDevices: counted,
+    now: env.now, log: l => logs.push(l), startedAt: env.clock.t, countedDevices: countedDevices ?? counted,
     fetchImpl: async (url, init) => { sent.push({ url, init }); return { status: await answer(url), arrayBuffer: async () => new ArrayBuffer(0) }; },
     setTimer: (fn, ms) => { const t = { fn, at: env.clock.t + ms, done: false }; timers.push(t); return t; },
     clearTimer: t => { t.done = true; }, checkMs: 3600e3, ...queue

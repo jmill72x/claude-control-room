@@ -52,6 +52,8 @@ export const NTFY = Object.freeze({
   // off, alerts to the devices) or off again. Either the owner's own flip or an alarm.
   discordOff: 'Discord switched off',
   discordOn: 'Discord switched back on',
+  // The test the owner asks for on the page (lib/backup-topic.mjs), to the lead's own topic.
+  backupTest: 'Backup alert test',
   ack: 'Alert acknowledged',
   renew: 'Acknowledgement renewed',
   ackPaused: 'Ack notices paused until tomorrow',

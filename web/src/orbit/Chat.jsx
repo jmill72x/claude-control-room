@@ -15,6 +15,7 @@ import { draft, useDraft } from './chatDraft.js';
 import { AboutLine, AboutStrip, WasStrip } from './AskAbout.jsx';
 import { BriefBubble } from './BriefBubble.jsx';
 import { SetAside } from './SetAside.jsx';
+import { BackupAlerts } from './BackupAlerts.jsx';
 import { outBox, useOutBox } from './outBox.js';
 import { canDropRef, REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
 import { BACK_LABEL } from '../lib/orbit/chat-draft.js';
@@ -1058,6 +1059,7 @@ function SettingsSheet({ chat, now, onClose }) {
           <p className="o-chat-sub" role="status">{asked.text}{asked.check && <> <span className="o-mono" aria-label={`Check word ${asked.check.split('').join(' ')}`}>{asked.check}</span></>}</p>
         )}
         <Notifications onChange={load} />
+        <BackupAlerts />
         <VoicePicker />
         {chat.shortcutsOn && <ShortcutKeys chat={chat} when={when} />}
         <h3 className="o-chat-label">Approve another device</h3>

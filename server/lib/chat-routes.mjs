@@ -24,6 +24,7 @@ import { searchAnswer } from './chat-search.mjs';
 import { composedAtOf, badTime, staleSend, sendMeta, lateBy, when } from './chat-late.mjs';
 import { createRefusalCounts } from './refusal-counts.mjs';
 import { askFields } from './machine-asks.mjs';
+import { BACKUP_ROUTES } from './backup-routes.mjs';
 import { badRef } from './refs.mjs';
 import { PLAIN_SAY } from './ref-note.mjs';
 import { SWAP_SAY, STORY_PART_MAX } from './story-note.mjs';
@@ -117,7 +118,8 @@ const CHAT_ROUTES = new Set([
   '/api/chat/messages', '/api/chat/attachments', '/api/chat/stream', '/api/chat/search', '/api/chat/status', '/api/chat/speech', '/api/chat/refused',
   '/api/push/key', '/api/push/subscription',
   '/api/stepup/status', '/api/stepup/register/options', '/api/stepup/register',
-  '/api/recover', '/api/recover/status', '/api/recover/challenge'
+  '/api/recover', '/api/recover/status', '/api/recover/challenge',
+  ...BACKUP_ROUTES
 ]);
 // A route with an id in it is named with a placeholder: the id is the caller's.
 const CHAT_ROUTE_SHAPES = [
@@ -204,7 +206,7 @@ export function notificationOrigin(raw, allowedHosts) {
 // (lib/plain-words.mjs, `plain`).
 // `convertHeic` makes a HEIC photo's bytes a JPEG's (lib/heic-convert.mjs), the Shortcut
 // routes' own converter; without one, a HEIC upload is refused in words that say what to do.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null }) {
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, backup = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -392,6 +394,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
       if (agentStop?.owns(path)) return await agentStop.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
       // ---- Restart Jarvis with Face ID (lib/jarvis-recover.mjs): the stop's device and Origin rules ----
       if (recover?.owns(path)) return await recover.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
+      // ---- the lead's backup alerts, and "Count this iPhone" (lib/backup-routes.mjs): the same rules ----
+      if (backup?.owns(path)) return await backup.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
       // ---- taps on a heal card (lib/heal-routes.mjs): the same device and Origin rules ----
       if (healTaps?.owns(path)) return await healTaps.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
       // ---- what this Mac asks an approver's Face ID for (lib/machine-asks.mjs): the same rules ----
@@ -905,7 +909,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   }
 
   // Which paths this router owns.
-  const owns = path => agentStop?.owns(path) === true || healTaps?.owns(path) === true || recover?.owns(path) === true || machineAsks?.owns(path) === true || path.startsWith('/api/chat/') || path.startsWith('/api/pair/') || path.startsWith('/api/push/') || path === '/api/devices' || path.startsWith('/api/devices/');
+  const owns = path => agentStop?.owns(path) === true || healTaps?.owns(path) === true || recover?.owns(path) === true || backup?.owns(path) === true || machineAsks?.owns(path) === true || path.startsWith('/api/chat/') || path.startsWith('/api/pair/') || path.startsWith('/api/push/') || path === '/api/devices' || path.startsWith('/api/devices/');
   // How many devices hold a stream open now (the push rule later: none in 10 s means push).
   const streaming = () => new Set([...streams].map(s => s.deviceId));
 

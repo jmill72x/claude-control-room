@@ -1442,14 +1442,16 @@ sends its own ntfy unless `devices.reached` is 1 or more, so every doubt here an
   "devices": { "tried", "reached" } }`. `push` is `on` (it went; `reached` may be 0),
   `pending` (still going), `capped`, `killed`, `off` or `failed`; all but `on` count 0.
 - **Counted devices.** The push goes to every paired device, but `tried` and `reached` count
-  only those listed in config's `push.countedDevices`. **List the owner's phone and nothing else,
-  never his iPad:** one counted device is enough for `reached`, so an iPad at home would hold
-  back the ntfy while the phone got nothing. Nothing
-  on file says what kind of device a row is, so **with no list the count is always 0** and
-  the caller's ntfy always goes too. A device paired again has a new id: change the list.
-  `bin/chat-pair --devices` shows the ids, which open nothing. The start line says how many
-  match, and with the phone alone listed it reads
-  `push: 1 of 2 devices with notifications on are counted (push.countedDevices)`.
+  only the ones that are counted: an iPhone whose owner tapped **Count this iPhone** in Chat's
+  settings ("Backup alerts, set up from the phone"), and any id listed in config's
+  `push.countedDevices`. **Count the owner's phone and nothing else, never his iPad:** one
+  counted device is enough for `reached`, so an iPad at home would hold back the ntfy while the
+  phone got nothing. **With none counted the count is always 0** and the caller's ntfy always
+  goes too. A device paired again has a new id, so it must be counted again. The page's count
+  works at once; the list is read at start (`bin/chat-pair --devices` shows the ids, which open
+  nothing), and an id in it stays counted whatever the page says. The start line says how many
+  match, and with the phone alone counted it reads `push: 1 of 2 devices with notifications on
+  are counted (Count this iPhone, or push.countedDevices)`.
 - **Duplicates,** by source and ref, for 10 minutes from the push: `"duplicate": true` with
   that push's own answer and no second push; `pending` while it is still going. A push no
   device took is no duplicate and is tried again.
@@ -7934,7 +7936,7 @@ and that must not reach every device on the tailnet.
 | `warnThreshold` | number, default `85` | Percent at which any limit bar, and credits spend, turn accent-colored and produce an alert-bar line. Also drives the "70% of threshold" mid heat tier. It does not move the limit warnings' steps (80% and 95% of the session, 90% of a week), which are what is pushed for those limits. |
 | `showAlertBanner` | bool, default `true` | Whether the alert bar renders at all. Alerts themselves are always computed; this only controls whether they're shown. |
 | `allowedHosts` | list of strings, optional | The host names this server answers to besides `127.0.0.1:<port>` and `localhost:<port>`: the Tailscale Serve name (`<mini-hostname>.<tailnet>.ts.net`, which the proxy passes through as the request's `Host`). A name without a port also matches its `:80` and `:443` spellings. See "The Host check" under Security. |
-| `push` | object, optional | `push.subject`: the `mailto:` address the chat's Web Push names in its VAPID JWT (see "The chat with the lead agent", Notifications). Without it, or without the VAPID key in the Keychain (`bin/vapid-keygen`), a `push:` line at start and no notifications. `push.countedDevices`, optional: the id of the owner's phone alone, never the iPad's (`bin/chat-pair --devices`), the only device counted when another program asks whether he was reached (see "Project alerts"). Absent, none is counted. An entry that isn't an id is left out with a `config:` line. Read at start. |
+| `push` | object, optional | `push.subject`: the `mailto:` address the chat's Web Push names in its VAPID JWT (see "The chat with the lead agent", Notifications). Without it, or without the VAPID key in the Keychain (`bin/vapid-keygen`), a `push:` line at start and no notifications. `push.countedDevices`, optional, and not needed once the phone was counted on the page (Count this iPhone, in Chat's settings): the id of the owner's phone alone, never the iPad's (`bin/chat-pair --devices`), counted when another program asks whether he was reached (see "Project alerts"). With neither, none is counted. An entry that isn't an id is left out with a `config:` line. Read at start. |
 | `chat` | object, optional | Turns the chat on (see "The chat with the lead agent"), only with `chat.login` set and `hostCheck` `"enforce"`; otherwise a `config:` line and the chat stays off. `chat.login` is the owner's tailnet login, which every chat request's `Tailscale-User-Login` header (the pairing routes' too) must match. `chat.channelServer` is the absolute path of the released channel's `server.mjs` (`…/jarvis-local/plugins/jarvis-channel/server.mjs`), for the restart check; unset, a `config:` line, and every hello after a bye is refused. The approvals keys (`approvals`, `approvalsRules` `"guarded"` or `"parity"`, `approvalsHidden` `"deny"` or `"allow"`, `approvalsBash`, `approvalsBashCommands`, `approvalsWriteFolders`, `approvalsWriteProtected`, `approvalsDenyOnly`) are in "Approvals as buttons". |
 | `chat.shortcuts` | bool, default `false` | Turns on Shortcut keys (see "Shortcut keys"): the `/api/shortcut/*` routes and the section in the Chat tab's settings. Only with the chat on. Anything but `true` or `false` is a `config:` line, and off. |
 | `chat.shortcutHeic` | `"refuse"` (default) or `"convert"` | What happens to a HEIC photo shared through a Shortcut, or uploaded from the page by a browser that can't read one (see "Shortcut keys"): refused in words that say what to do (for a share, Most Compatible; the Shortcut's own Convert Image step is what normally makes a photo a JPEG), or made a JPEG on this machine with `/usr/bin/sips`, which runs an image decoder on outside bytes with no sandbox. Anything else is a `config:` line, and refuses. The start logs which: `shortcuts: a shared HEIC photo is …`. |
@@ -8144,7 +8146,7 @@ limit`, `Claude credits`, `Board nearly full`, `Jarvis down`, `Job failure`, `Se
 restart waiting`, `Server restart needs a look`, `Server not restarted`, `Ingest socket off`, `Ingest post
 refused`, `Proxied request on the local port`, `Approval cards closing slowly`, `Chat
 security event`, `Alert switch unreadable`, `Board write token removed`, `Board write token changed`, `Discord switched off`, `Discord switched back on`, `Alert acknowledged`, `Acknowledgement
-renewed`, `Ack notices paused until tomorrow`. A title not on the list goes as `JarvisOS alert`. No number or
+renewed`, `Ack notices paused until tomorrow`, `Backup alert test`. A title not on the list goes as `JarvisOS alert`. No number or
 label goes either: a limit's percent, a credit grant's label, a count. `publish` in
 `server/notify.mjs` is the only code that posts to ntfy and takes no text at all
 (`test/ntfy-note.test.mjs` sweeps the titles and checks that no other file names ntfy's
@@ -8196,6 +8198,46 @@ source was readable that run. Launchd crons, ingested crons, usage, the board's 
 health panel's services and the ingested credits feed are tracked as separate sources, so a poster gap or a cold start where
 one feed is absent or stale keeps that feed's keys rather than re-pushing them when it
 comes back.
+
+### Backup alerts, set up from the phone (boards a935510c, 5637db6d; 2026-12-23)
+
+The lead's own alert code sends through ntfy when JarvisOS can't deliver. It reads its topic from
+the login Keychain, item `ntfy-topic`, account `jarvis`. That is another topic than this server's
+own (account `claude-control-room`, below), which nothing here reads or changes. **If JarvisOS is
+down**, in Chat's settings under Notifications, makes that topic and proves it:
+
+1. **Set up backup alerts**, Face ID: the server makes a random name (`jarvis-` and 26 characters,
+   130 bits), stores it and shows it once, with **Copy the name** and the steps for the ntfy app.
+2. **Send a test**: one ntfy post in fixed words, `Backup alert test: details are in JarvisOS.`
+3. "Did it arrive in the ntfy app?" **Yes, it arrived** makes the row say "Set up", with the day.
+   Until then it says that it isn't proven; that ntfy took the test proves nothing.
+
+**Show the name** and **Replace it** take Face ID again. The code is `server/lib/backup-topic.mjs`
+and `backup-routes.mjs`, and on the page `BackupAlerts.jsx` and `lib/orbit/backup-alerts.js`.
+
+- **The name is the only lock on that topic:** whoever has it can send alerts there and read them.
+  It is in the body of the three answers behind Face ID (`make`, `show`, `replace`), sent
+  `no-store`, and nowhere else: no log line, file, event, push, address or error. `security` gets it
+  on stdin, never in its arguments. On the page it lives in memory alone and goes after five
+  minutes, with **Hide it**, or when the settings close.
+- **Nothing is overwritten unsaid.** Set up is refused when there is a name, and `security` runs
+  without `-U` there, so a race can't overwrite one either. Replace works only on the very version
+  the page showed. Every write is read back before it is said to have worked.
+- **Proof belongs to one version of the item,** known by a hash of its attributes (its dates),
+  never of the name. A name changed at the Mac, or replaced, is unproven again. The proof and the
+  test that waits for an answer (an hour at most) are in `server/data/backup-alerts.json` (0600,
+  gitignored). At most 5 tests in 10 minutes.
+- **What went wrong is said:** ntfy refused (with its number), no answer from ntfy, the Keychain is
+  locked, or it didn't answer. A `security` that hangs is killed after 20 s. A locked Keychain is
+  never read as "not set up".
+- **Count this iPhone** marks this device's row in `devices.json`; see "Counted devices" under
+  Project alerts. The server takes it only from a page whose User-Agent is an iPhone's, with
+  notifications on. It takes no Face ID: it shows nothing and can be undone. A revoke ends it.
+- **Who may:** every write needs the owner's login, a paired device that may approve, and the
+  page's own origin; a Shortcut key is refused. Any paired device can read the state, never the
+  name.
+
+The routes are in the head of `backup-routes.mjs`.
 
 ### The Discord switch: alerts to the devices when Discord is off (board e5157761; built 2026-12-18, inert until the file exists)
 

@@ -61,17 +61,23 @@ const KEYCHAIN_PATH = /^\/[^\s"'\\]+$/;
 
 // Run `security` with argv and optional stdin; resolve { code, stderr }, plus
 // `stdout` only when asked (`capture`, for a read with -w). Otherwise stdout is
-// dropped unread. Whatever comes back is never logged or printed.
-export function runSecurity(args, input = null, { capture = false } = {}) {
+// dropped unread. Whatever comes back is never logged or printed. With `timeoutMs`, one
+// still going then is ended (SIGKILL) and answers `timedOut: true`: a Keychain that asks
+// for a password at the Mac waits for ever (lib/backup-topic.mjs, called from a page).
+export function runSecurity(args, input = null, { capture = false, timeoutMs = null } = {}) {
   return new Promise(resolve => {
     const child = spawn(SECURITY, args, { stdio: ['pipe', capture ? 'pipe' : 'ignore', 'pipe'] });
     let stderr = '';
     const out = [];
+    let timedOut = false;
+    const timer = timeoutMs === null ? null : setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', c => { stderr += c; });
     if (capture) child.stdout.on('data', c => out.push(c));
-    child.on('error', err => resolve({ code: 127, stderr: String(err.message) }));
-    child.on('close', code => resolve({ code: code ?? 1, stderr, ...(capture ? { stdout: Buffer.concat(out).toString('utf8') } : {}) }));
+    child.on('error', err => { clearTimeout(timer); resolve({ code: 127, stderr: String(err.message) }); });
+    child.on('close', code => { clearTimeout(timer); resolve({ code: code ?? 1, stderr, ...(timedOut ? { timedOut } : {}), ...(capture ? { stdout: Buffer.concat(out).toString('utf8') } : {}) }); });
+    // One that ends before it has read its input fails this write; its exit code says why.
+    child.stdin.on('error', () => {});
     child.stdin.end(input ?? '');
   });
 }

@@ -125,6 +125,8 @@ import { createStepUp, deviceEvent, passkeyStartLine } from './lib/stepup.mjs';
 import { createMachineAsks, readNamedEnd, writeNamedEnd } from './lib/machine-asks.mjs';
 import { createPairGuard, pairStartLine, DEVICES_FILE, PASSKEYS_FILE, SEEN_FILE } from './lib/pair-files.mjs';
 import { createAgentStop } from './lib/agent-stop.mjs';
+import { createBackupTopic } from './lib/backup-topic.mjs';
+import { createBackupRoutes } from './lib/backup-routes.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
 import { buildProjects } from './lib/projects.mjs';
 import { installLogStamps } from './lib/log-stamp.mjs';
@@ -1230,15 +1232,17 @@ if (chatSettings.on && socketsReady) {
   if (vapid) console.log('push: notifications on');
   // The device that counts as reaching the owner: his phone's id alone, never the iPad's, which
   // at home would hold back the phone's ntfy (config's `push.countedDevices`). "1 of 2" is right.
+  // Beside config's, the iPhone counted from its own page (lib/backup-routes.mjs).
   const counted = readCountedDevices(config);
   for (const problem of counted.problems) console.error(`config: ${problem}`);
+  const countedDevices = () => [...counted.ids, ...chatDevices.countedIds()];
   if (vapid) {
     const targets = chatDevices.pushTargets();
-    console.log(`push: ${targets.filter(t => counted.ids.includes(t.id)).length} of ${targets.length} devices with notifications on are counted (push.countedDevices)`);
+    console.log(`push: ${targets.filter(t => countedDevices().includes(t.id)).length} of ${targets.length} devices with notifications on are counted (Count this iPhone, or push.countedDevices)`);
   }
   // An approval or chat push that reached a device starts (or moves) its re-send entry; an
   // approval reminder only moves one that exists (lib/repush.mjs). Null with the flag off.
-  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, countedDevices: counted.ids, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
+  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, countedDevices, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
   // With `only`: a later try goes to the devices the first one missed, not to all again.
   limitPush = (body, opts) => push.limitWarning(body, opts);
   remindPush = (body, opts) => push.remind(body, opts);
@@ -1406,6 +1410,13 @@ if (chatSettings.on && socketsReady) {
   const recover = createRecover({ home: homedir(), dir: chatDir, stepUp, enabled: recoverSettings.on, killed: recoverOff, onEvent: chatEvents, health: () => leadHealth(cache.get('health'), leadName), liveAgents: () => cache.get('sessions', Date.now()), roster, approvalWaits: () => { const at = Date.now(); return [...pageApprovalWaits(at), ...pageApprovalsAnswered(at).map(a => ({ ...a, answered: true }))]; } });
   const recoverRuns = await recover.load();
   console.log(`recover: Restart Jarvis from the page is ${recoverSettings.on ? 'on' : recoverSettings.state === 'unset' ? 'off (no recover block in config)' : 'off'}${recoverOff() ? ` (the kill file ${RECOVER_KILL_FILE} is there: every restart is refused)` : ''}; ${recoverRuns} run${recoverRuns === 1 ? '' : 's'} in its ledger`);
+  // The lead's own backup on ntfy, set up from the page (lib/backup-topic.mjs): his topic in
+  // the login Keychain, never this server's own. Nothing is read from the Keychain here.
+  const backupFile = createSentStore(join(HERE, 'data', 'backup-alerts.json'), { maxBytes: 4096 });
+  await backupFile.sweep();
+  const backupTopic = createBackupTopic({ file: backupFile, publish });
+  await backupTopic.load();
+  const backup = createBackupRoutes({ topic: backupTopic, stepUp, devices: chatDevices, configured: counted.ids, log: line => console.log(oneLine(line)) });
   // Voice notes (lib/chat-voice.mjs; board 0b4ca0a2): off unless config has
   // `chat.voice`. A note the page records is transcribed here by Apple's on-device
   // engine, through the helper bin/build-voice-helper builds, under sandbox-exec; the
@@ -1446,7 +1457,7 @@ if (chatSettings.on && socketsReady) {
     storyQuestion = made;
     console.log('story question: on');
   }
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }

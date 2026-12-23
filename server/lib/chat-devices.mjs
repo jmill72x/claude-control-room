@@ -323,6 +323,8 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
         d.approver = false;
         // Its push subscription goes with it: a revoked device hears nothing more.
         d.push = null;
+        // And its count (setCounted): paired again, it must be counted again.
+        d.counted = false;
         // An approved pairing not yet collected goes too: whichever device asked for
         // it, a revoke must never leave a cookie waiting to be picked up.
         if (pending?.approved) pending = null;
@@ -442,11 +444,28 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
       return true;
     });
   }
+  // "Count this iPhone" (lib/backup-routes.mjs, which lets only an iPhone's own page ask): the
+  // device whose taking a push proves that the owner was reached. The mark is the row's, so
+  // it goes with a revoke, and a device paired again starts without it.
+  function setCounted(id, on) {
+    return serial(async () => {
+      const no = shut();
+      if (no) return no;
+      const d = active().find(x => x.id === id);
+      if (!d) return { ok: false, status: 404, error: 'no such device' };
+      const before = d.counted;
+      if ((before === true) === (on === true)) return { ok: true, changed: false };
+      d.counted = on === true;
+      try { await persist(); } catch (err) { d.counted = before; throw err; }
+      return { ok: true, changed: true };
+    });
+  }
+  const countedIds = () => active().filter(d => d.counted === true).map(d => d.id);
   // The active devices that take pushes, each with its subscription.
   const pushTargets = () => active().filter(d => d.push?.endpoint).map(d => ({ id: d.id, name: d.name, push: d.push }));
   const hasPush = id => Boolean(active().find(x => x.id === id)?.push);
   // Whether a device is still paired: what an open stream re-checks on every ping.
   const isActive = id => active().some(d => d.id === id);
 
-  return { load, wasRead, fileState, closed: () => shut()?.error ?? null, authenticate, start, approve, status, revoke, forgetRevoked, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
+  return { load, wasRead, fileState, closed: () => shut()?.error ?? null, authenticate, start, approve, status, revoke, forgetRevoked, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, setCounted, countedIds, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
 }

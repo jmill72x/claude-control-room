@@ -3939,8 +3939,9 @@ README, "Project alerts", and `pushed` under the answer watch.
 **The device id: the iPhone's only, never the iPad's** (once, and again after the iPhone is paired
 again). One counted device is enough to say he was reached, so with the iPad listed too, an iPad
 at home would hold back ntfy while the phone in his pocket got nothing (Ultron's 12-21 M1; this
-section first said both). The owner runs `bin/chat-pair --devices` in a terminal and puts the
-iPhone's id in `server/config.json`: `"push": { "subject": "…", "countedDevices": ["<id>"] }`.
+section first said both). Since §183 the owner taps **Count this iPhone** in Chat's settings, and
+no terminal is needed. The other way still works: `bin/chat-pair --devices`, and the iPhone's id in
+`server/config.json`: `"push": { "subject": "…", "countedDevices": ["<id>"] }`, then a restart.
 After the restart the log says `push: 1 of 2 devices with notifications on are counted`, which is
 right. Until then it says 0 of 2, every count is 0 and ntfy always goes, which is the safe side.
 
@@ -6103,3 +6104,32 @@ The brief is about 80 lines on a full day. In Chat it is now one card: what stop
 **Checked.** Web 1,106/1,106 (21 new). Deliberate breakages, 53: 51 caught, and the two that get through change nothing (another test on the same path refuses the same case). All 30 real briefs and digests since 2026-11-12 folded on the mini and only counted here: the longest fold is 8 lines. Headless Chrome with invented data at 390, 820 and 1440 px, light and dark, both forms of the brief (`check-brief.mjs`, 206 checks):
 the fold, the whole text, the run of three, one answered on another device, one that needs his words, none left, a slow read, no brief, the digest, a brief it can't follow, a search. The checks of the run by place, the answers and Not now on the same page pass too; `check-morning.mjs` fails "right under Needs you" at each size, for it counts the Stepping out row of §175 as a panel.
 **Not checked:** a real iPhone, iPad or Safari; the page over the live board; how it reads with tomorrow's brief; an item put off with Not now, and one with a reminder, in the browser (both by unit test only). The server's tests were not run: no file of the server changed.
+
+## 183. Backup alerts, set up from the iPhone ("single pane" build 29, boards a935510c and 5637db6d; built 2026-12-23 on `pepper/backup-alerts-1223`, base 854cd7e, not committed; server and page, so a restart and a web build)
+
+How it works: README, "Backup alerts, set up from the phone", and "Counted devices" under Project alerts.
+
+**Why.** ntfy is the way an alert reaches Jeff when JarvisOS can't deliver it, and Jarvis's topic was never made: it waited since 10-17 for a sitting at the mini. The counted device waited for a terminal and a config edit too, so every count was 0.
+
+**May the server write to the Keychain?** Yes, by how it works; not yet seen in this service. It runs in Jeff's login session and already reads its push key at each start through `/usr/bin/security`. Adding an item to the unlocked login Keychain asks nobody, and an item that `security` made is one `security` may read and change, which is what Jarvis's code uses. The push key itself was written from a terminal (`bin/vapid-keygen`). If a prompt did open at the mini, `security` is killed after 20 s, the page says the Keychain didn't answer, and nothing is claimed.
+
+**Choices**
+
+- **Proof is his Yes, for that version of the item.** A version is a hash of the item's attributes, so no hash of the secret is kept. A name made or replaced also clears the old proof, in case two versions ever read the same.
+- **Yes and No wait 2 seconds** after a test goes out: they come where Send a test was, and a double tap would have proven it.
+- **Replace reads first.** A locked Keychain still answers whether the item is there, so without that read a replace went as far as the write before anyone noticed.
+- **Face ID for the name, not for a test, an answer or the count.** Those show nothing, and what can ask for them can already answer an approval card.
+- **An iPhone is known by the page's User-Agent.** Good enough against a mistake, which is what the rule is for; a paired approver device that lies about itself is not stopped by it.
+- **The count is on the device's row,** so a revoke ends it and a phone paired again starts uncounted. Config's list still adds to it.
+
+**Left**
+
+- After it is set up, Jarvis sends one alert with his own code. Only that proves his Python reads the item.
+- A device counted in config can't be uncounted on the page.
+- A name changed at the Mac twice in the same second could keep its proof.
+
+**To take it out:** revert the commit, restart, build. The name stays in the Keychain and Jarvis's alerts keep using it. 854cd7e ignores the mark on the device's row; without config's list nothing is counted again, and ntfy always goes.
+
+**Checked.** Web 1,108/1,108 (9 new). Server 3,754 tests (27 new), 81 failing in the sandbox, the same names as at 854cd7e there. The changed test files also in `TZ=Asia/Tokyo` and `America/Los_Angeles`. Deliberate breakages, 71: 69 caught; the other two sit behind a second guard and change nothing.
+The real `server.mjs` on a scratch home and port, with a stand-in `security` and ntfy and a software authenticator (`backup-real.mjs`, 21 checks): set up, test, Yes, restart, a locked and a silent Keychain, ntfy down and refusing, replace, back to 854cd7e over the same files and forward again, and neither name in the log, the files or `security`'s arguments. Headless Chrome over the real routes with invented data at 390, 820 and 1440 px, light and dark (`check-backup.mjs`, 137 checks), and two neighbours (`check-about.mjs`, `check-copy.mjs`).
+**Not checked:** a real Keychain write by the service, a real ntfy post, a real iPhone, iPad or Safari, real Face ID. In the real-server run push was off, so its start line about counted devices wasn't seen there.

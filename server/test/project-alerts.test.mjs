@@ -301,5 +301,5 @@ test('server.mjs: the ingest socket\'s handler alone takes project alerts, behin
   assert.match(src, /\nconst onProjectAlert = value => projectAlerts\.post\(value\);\n/);
   assert.match(src, /\n {2}projectAlertPush = alert => push\.projectAlert\(alert\);\n/);
   assert.match(src, /const counted = readCountedDevices\(config\);\n {2}for \(const problem of counted\.problems\) console\.error\(`config: \$\{problem\}`\);/);
-  assert.match(src, /createPushService\(\{[^\n]*\bcountedDevices: counted\.ids,/);
+  assert.match(src, /createPushService\(\{[^\n]*\bcountedDevices,/);
 });
