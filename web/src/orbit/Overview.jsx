@@ -16,6 +16,7 @@ import { HeadsUp } from './HeadsUp.jsx';
 import { Morning } from './Morning.jsx';
 import { Since } from './Since.jsx';
 import { BeforeBed } from './BeforeBed.jsx';
+import { SteppingOut } from './SteppingOut.jsx';
 import { headsUpView } from '../lib/orbit/headsup.js';
 import { youEvents } from '../lib/orbit/waiting.js';
 import { useFold } from './useFold.js';
@@ -300,6 +301,7 @@ export function Overview({ payload, payloadAt = null, since = 0, now, roster, bo
   // The run sheet's link closes the page (board 52ee3f17): always there, never in the way.
   return (
     <main className="o-wrap o-main">
+      <SteppingOut bed={bed} bedState={bedState} since={since} now={now} payload={payload} payloadAt={payloadAt} down={down} home={home?.state} board={board} answers={answers?.state} answer={headsUp} roster={roster} onGo={onBed} />
       {/* What he can still put right comes before what is over. */}
       {bed && <BeforeBed bed={bed} state={bedState} since={since} now={now} payload={payload} payloadAt={payloadAt} down={down} home={home?.state} board={board} answers={answers?.state} answer={headsUp} roster={roster} onGo={onBed} />}
       {away && <Since state={away} now={now} roster={roster} onGo={onGo} />}

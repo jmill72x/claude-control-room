@@ -45,13 +45,14 @@ async function readMine() {
   return { pair: 'yes', push: await readPush() };
 }
 
-export function useBeforeBed({ active, night }) {
+// What this device knows of itself, while `wanted` and in view: { openedAt, mine }. Stepping out
+// (SteppingOut.jsx) asks for it too, while its sheet is open.
+export function useMine(wanted) {
   const visible = useVisible();
-  const on = active && visible && night !== null;
+  const on = wanted && visible;
   // Known in the same render that turns it on, so nothing is called unread before it was asked.
   const openedAt = useMemo(() => (on ? Date.now() : 0), [on]);
   const [mine, setMine] = useState({ pair: null, push: null });
-  const [mark, setMark] = useState(readMark);
 
   useEffect(() => {
     if (!on) return undefined;
@@ -68,6 +69,13 @@ export function useBeforeBed({ active, night }) {
     return () => { alive = false; clearTimeout(timer); };
   }, [on, openedAt]);
 
+  return { openedAt, mine: useMemo(() => ({ ...mine, device: deviceName() }), [mine]) };
+}
+
+export function useBeforeBed({ active, night }) {
+  const self = useMine(active && night !== null);
+  const [mark, setMark] = useState(readMark);
+
   useEffect(() => {
     const onStorage = e => { if (e.key === BED_KEY || e.key === null) setMark(readMark()); };
     window.addEventListener('storage', onStorage);
@@ -79,5 +87,5 @@ export function useBeforeBed({ active, night }) {
     setMark(next);
   }, [night]);
 
-  return { openedAt, mine: useMemo(() => ({ ...mine, device: deviceName() }), [mine]), mark, close };
+  return { ...self, mark, close };
 }

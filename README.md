@@ -6222,6 +6222,46 @@ away, and it doesn't come back for that stretch. Nothing in it acts.
   `Strip.jsx`, `useSince.js`, `sinceApi.js`, and the rules in `web/src/lib/orbit/since.js`. Tests: `server/test/since.test.mjs` and
   `web/test/orbit-since.test.js`.
 
+### Stepping out (built 2026-12-22, on whenever the chat is; page only)
+
+A **Stepping out** button stands first on the Overview, at any hour. Its sheet says what waits, "Before you go: 1 approval card and
+1 thing waiting on your word.", each on a row that opens its place, and asks when he is back. That tap opens Chat with this in the message box:
+
+> I'm out until 6:00 PM on Tue, Dec 22. Keep building. Save any step that needs my OK until I'm back.
+
+He changes it if he likes and taps Send. Nothing is sent, muted or decided by itself, and the server has no part in it: to the lead it is a message like any other.
+
+- **The words** are fixed but for the time (`KEEP`, `SAVE` and `outText` in `web/src/lib/orbit/stepping-out.js`). A test holds every draft, at every choice of every
+  half hour of a year, to them: none may give an OK for anything.
+- **The times:** 1 hour (to the next five minutes), This evening (7 PM), Tomorrow morning (8 AM), or a day and time up to 30 days ahead. From 6 PM the evening is
+  tomorrow's; from midnight to 5 AM the morning is this one. Each button shows the day and time that go into the words, by the device's own clock. A time that a
+  change of the clocks skips is the one an hour on; in the hour that comes twice the zone stands beside it.
+- **The box in use:** with words, a file (also one still being made ready), a thing or a reply in the box, nothing is put there and the sheet says so. He opens that message, or
+  sets it aside: it stands whole over the box until he taps **Put it back**, which works once the box is empty. It never comes back by itself, or a second tap on Send
+  would send it. It is in the page's memory only, and a new build waits for it. An untouched draft from the sheet is simply replaced.
+- **A double tap does nothing more:** from the tap that fills the box until a second after Chat has drawn it, Send, Enter and the approval cards' Allow and Deny take no tap. With a card up, **Put it back** leaves
+  the box the height it is, so it pushes no card; a tap in the box opens it up.
+
+| Row, in this order | Opens |
+|---|---|
+| the lead is offline | the restart card |
+| each approval card, the lead's own first. That one says that he reads nothing sent to him until it is answered | the card, or the Alerts |
+| a session that waits on an answer in its terminal; a restart card that waits for a tap | Needs you |
+| each ask that waits on his own word, the longest asked first | its card |
+| everything marked next waits on him; something of his due today | its card, or Due soon |
+| the session's stop; no notifications on this device (Before bed's own checks, below) | Usage; the chat's settings |
+| "4 things wait in Needs you": the number at the top of Needs you, which counts some of the above too (`needsCount.js`) | Needs you |
+
+- **What it can't read is named,** and "nothing found that would stop the work" is said only when all four sources were read (the approval cards, the board, the session limit,
+  this device's notifications) and Needs you shows its number. For the first half minute it says that it is still checking.
+- **Nothing moves under a finger:** the sheet has a fixed height, its top line keeps room, and the times stand at its foot. A card that comes while it is open goes under the last row; one that is over keeps its
+  row and says "No longer waits".
+- **From 8 PM** Before bed may have a line on the page. The sheet doesn't repeat what that line held when the sheet opened: it says how many things that is, each card counted, and has a row to open it. What
+  waits on his word, and a card that comes later, are said in the sheet. With Before bed closed, with nothing on it, or once its hours are over at 2 AM, the sheet has everything.
+- A device that isn't paired is told so and is offered no time.
+- Code: `web/src/orbit/SteppingOut.jsx`, `SetAside.jsx` (the strip over the box), `outBox.js`, `needsCount.js`; the rules in `web/src/lib/orbit/stepping-out.js` and `out-box.js`; the checks shared with
+  `before-bed.js`. Tests: `web/test/orbit-stepping-out.test.js`.
+
 ### Before bed (built 2026-12-22, on whenever the chat is)
 
 From 8 PM to 2 AM one folded line stands at the top of the Overview when something could stop the night's
@@ -6247,7 +6287,7 @@ device's clock: from two hours before the reminders' quiet hours start to four h
 - **What he put off with Not now** is not brought up: an item put off is neither due nor the only thing marked next.
 - **Not said: that nothing is marked next.** The lead starts work that carries no mark too, so that stops nothing. Nor the weekly limit, nor that the
   wake-up is switched off: neither can be put right in the evening from here, and Up next says both.
-- **Which comes first:** Before bed (what can still be put right), then Since you were last here (what is over), each one folded
+- **Which comes first:** Stepping out's button, then Before bed (what can still be put right), then Since you were last here (what is over), each one folded
   line; then Needs you, with This device first in it, and This morning under it.
 - **A device that isn't paired** sees nothing of it. The server's part is `night` in `builds` (`server/lib/build-room.mjs`): the reminders' setting and the quiet hours. An
   older server has none, and the line then says that it couldn't check the session limit.

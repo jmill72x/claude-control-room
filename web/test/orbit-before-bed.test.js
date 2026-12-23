@@ -359,7 +359,8 @@ test('it reads and never acts: no permission asked, no subscription changed, not
   const hook = src('orbit/useBeforeBed.js');
   assert.doesNotMatch(hook, /fetch\(|sendBeacon|POST|turnOn|turnOff|resync|requestPermission/);
   assert.deepEqual([...new Set(hook.match(/push\.\w+\(/g))].sort(), ['push.currentSubscription(', 'push.permission(', 'push.pushKey(', 'push.support(']);
-  assert.match(hook, /const on = active && visible && night !== null;/);
+  assert.match(hook, /const on = wanted && visible;/);
+  assert.match(hook, /const self = useMine\(active && night !== null\);/);
   assert.match(hook, /if \(!on\) return undefined;\n\s*let alive = true;/, 'nothing is read outside the hours');
   assert.match(hook, /if \(e\.key === BED_KEY \|\| e\.key === null\) setMark\(readMark\(\)\);/, 'closed in another tab');
   for (const f of ['orbit/OrbitApp.jsx', 'orbit/Overview.jsx', 'orbit/BeforeBed.jsx', 'orbit/Strip.jsx']) assert.doesNotMatch(src(f), /BED_KEY|jos\.bed|localStorage/);

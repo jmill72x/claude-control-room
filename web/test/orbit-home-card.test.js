@@ -508,7 +508,8 @@ test('the card is the Chat tab\'s own, in one fixed place, and takes no tap for 
   const chat = src('Chat.jsx');
   assert.match(chat, /export function PermissionCard\(\{ p, chat, now, hold = false \}\)/);
   assert.equal(chat.match(/disabled=\{hold \|\| busy !== null\}/g)?.length, 2, 'Deny and Allow both');
-  assert.match(chat, /<PermissionCard key=\{p\.requestId\} p=\{p\} chat=\{chat\} now=\{now\} \/>/, 'the Chat tab holds nothing');
+  assert.match(chat, /<PermissionCard key=\{p\.requestId\} p=\{p\} chat=\{chat\} now=\{now\} hold=\{held\} \/>/);
+  assert.match(chat, /const \{ held \} = useOutBox\(\);/, 'the Chat tab holds only for the second after Stepping out filled its box');
   const home = src('HomeCard.jsx');
   assert.match(home, /<PermissionCard p=\{card\.p\} chat=\{home\} now=\{now\} hold=\{!settled\} \/>/);
   assert.match(home, /setTimeout\(\(\) => setSettled\(true\), SETTLE_MS\)/);

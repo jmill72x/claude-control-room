@@ -13,6 +13,8 @@ import { holdReload } from './buildWatch.js';
 import { takeBox } from './chatBox.js';
 import { draft, useDraft } from './chatDraft.js';
 import { AboutLine, AboutStrip } from './AskAbout.jsx';
+import { SetAside } from './SetAside.jsx';
+import { outBox, useOutBox } from './outBox.js';
 import { canDropRef, REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
 import { BACK_LABEL } from '../lib/orbit/chat-draft.js';
 import { ChatSearch } from './ChatSearch.jsx';
@@ -144,6 +146,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
   const coarse = useMediaQuery('(pointer: coarse)');
   // What is being written is kept in the page, not here (chatDraft.js), the reply with it.
   const { replyTo } = useDraft();
+  const { held } = useOutBox(); // the box was filled this moment, and the cards may have moved
   const [viewing, setViewing] = useState(null);
   // The ⋮ menu (search, settings), the search sheet with its last query, and a jump
   // to a search result: `target` waits for the message's row to render, `found` marks
@@ -385,7 +388,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
               )}
               {/* Keyed by the ask: a new ask is a new card, with none of the last one's state (MachineAsk.jsx). */}
               {askShown && <MachineAskCard key={machineAsk.id} ask={machineAsk} approver={approvalContext.approver} deviceId={chat.device?.id ?? null} elapsed={askElapsed} onLost={setAskLost} />}
-              {cards.map(p => <PermissionCard key={p.requestId} p={p} chat={chat} now={now} />)}
+              {cards.map(p => <PermissionCard key={p.requestId} p={p} chat={chat} now={now} hold={held} />)}
             </div>
           )}
           <Composer chat={chat} coarse={coarse} replyTo={quoted(messages, replyTo)} onReply={draft.setReplyTo} onClearReply={() => draft.setReplyTo(null)} addRef={addRef} pasteRef={pasteRef} cardsUp={cardsUp} above={cardsUp ? slot : null} />
@@ -563,7 +566,8 @@ function FieldText({ text }) {
 
 // Drawn on the Overview too (HomeCard.jsx), with the same checks: `chat` is then
 // useHomeCard's `verdict`, `dismissPermission` and `device`. `hold` keeps both buttons
-// off while a card that has just come up there settles in its place.
+// off while a card that has just come up there settles in its place, and here for a second after
+// Stepping out filled the box (outBox.js), which may have moved the cards under a finger.
 export function PermissionCard({ p, chat, now, hold = false }) {
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
@@ -752,6 +756,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     el.style.height = `${Math.min(el.scrollHeight, Math.round(window.innerHeight / 3))}px`;
   }, []);
   useEffect(fit, [text, fit]);
+  // Stepping out's hold (lib/orbit/out-box.js) is counted from when the box is first drawn.
+  useEffect(() => { outBox.drawn(); });
   // His own hand in the box, or the last card gone: it grows again.
   const [folded, setFolded] = useState(false); // the same, for the words
   const loosen = useCallback(() => { if (!still.current) return; still.current = false; setFolded(false); fit(); }, [fit]);
@@ -799,7 +805,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   const room = ref ? REF_TEXT_MAX : MAX_TEXT;
   const canSend = (text.trim().length > 0 || files.length > 0 || noteSend !== null) && preparing === 0 && !notePending(note) && text.length <= room;
   const send = () => {
-    if (!canSend) return;
+    if (!canSend || outBox.get().held) return; // the tap that filled the box, or its double, sends nothing
     chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend, ref });
     still.current = false;
     setFolded(false);
@@ -833,6 +839,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     if (take.length === 0) return;
     heldRef.current += take.length;
     setPreparing(n => n + take.length);
+    outBox.adding(take.length);
     for (const { file, kind } of take) {
       try {
         const ready = await prepareFile(file, kind);
@@ -841,6 +848,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
         setFileNote(`Couldn't read ${file.name}: ${err?.message ?? err}`);
       } finally {
         setPreparing(n => n - 1);
+        outBox.adding(-1);
       }
     }
   }, []);
@@ -870,6 +878,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   // Never under the row: Send stays where it is.
   const head = (
     <>
+      <SetAside busy={preparing > 0 || note.phase !== 'idle'} messages={chat.messages} onBack={() => { still.current = cardsRef.current; setFolded(still.current); }} />
       {ref && <AboutStrip about={ref} onDrop={() => { setRef(null); areaRef.current?.focus({ preventScroll: true }); }} />}
       {replyTo && (
         <div className="o-chat-replying">

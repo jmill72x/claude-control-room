@@ -76,7 +76,8 @@ export function closeBed(mark, night, cards, now) {
 }
 
 // ---- the checks: each a row, null for nothing found, or one of these ----
-const UNREAD = 'unread', CHECKING = 'checking';
+// Stepping out (stepping-out.js) makes the same ones, at any hour.
+export const UNREAD = 'unread', CHECKING = 'checking';
 
 // The approval cards that wait, the lead's own first (it stops all he does), then the oldest:
 // okWaits', each with the times it is known again by: `prompt`, and `card`, its card's own or null.
@@ -118,7 +119,7 @@ function cardRow(cards, night, now) {
 
 // The session against the stop the wake-up keeps (`sessionBar`): reached, or when it would be at the
 // last hour's pace, by the server's `heading`; with none of that, nothing is said.
-function sessionRow(b, name, now) {
+export function sessionRow(b, name, now) {
   const l = b.limits, h = isObject(b.heading) ? b.heading : null;
   if (!isObject(l) || !finite(l.session) || !finite(l.sessionBar)) return UNREAD;
   const row = (line, sub) => ({ key: 'session', line, text: `${line[0].toUpperCase()}${line.slice(1)}.`, sub, to: { place: 'usage' } });
@@ -133,7 +134,7 @@ function sessionRow(b, name, now) {
 
 // The board's two. What he answered waits on him no more; what he put off with Not now he has dealt
 // with, so nothing is said for that alone.
-function boardRows(todos, state, { morning, late }, name, now) {
+export function boardRows(todos, state, { morning, late }, name, now) {
   const { away } = splitAway(todos, state, questionText, now);
   const off = new Set(away.map(a => a.item));
   const onHim = t => waits(t) && answerView(state, answerFor(t), now)?.mode !== 'answered';
@@ -164,7 +165,7 @@ const NO_PUSH = {
   unsupported: ['can\'t get notifications here', 'This browser has none.'],
   'home-screen': ['gets no notifications in this tab', 'Only the app on the home screen can have them.']
 };
-function pushRow(push, device) {
+export function pushRow(push, device) {
   const to = { place: 'push' };
   if (push === 'server-off') return { key: 'push', line: 'no device gets notifications now', text: 'No device gets notifications now.', sub: 'They are not set up on the server.', to };
   if (!Object.hasOwn(NO_PUSH, push)) return null;

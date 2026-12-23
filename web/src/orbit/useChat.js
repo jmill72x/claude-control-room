@@ -10,6 +10,7 @@ import { sendWithFiles, shownFiles, withPicked } from '../lib/orbit/send-files.j
 import { BOX_FULL, hasDraft } from '../lib/orbit/chat-draft.js';
 import { REF_OLD, canDropRef, refTaken } from '../lib/orbit/ask-about.js';
 import { draft, takeBack, useDraft } from './chatDraft.js';
+import { outBox } from './outBox.js';
 import { looks } from './refLooks.js';
 import { POLL_MS, POLL_MAX_MS } from '../lib/orbit/voice.js';
 import { prepareFile } from './photo.js';
@@ -96,6 +97,7 @@ export function useChat({ active }) {
     setPermissions(new Map());
     setStatus(null);
     setHasOlder(false);
+    outBox.forget();
     draft.clear();
     looks.clear();
     setPhase('unpaired');
