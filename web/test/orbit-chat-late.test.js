@@ -21,7 +21,7 @@ test('a send that never reached the server says so in plain words, never the bro
   const refusal = Object.assign(new Error('a message is at most 8000 characters'), { status: 400 });
   for (const online of [true, false]) assert.equal(said(refusal, online), 'Not sent: a message is at most 8000 characters');
   const hook = readFileSync(new URL('../src/orbit/useChat.js', import.meta.url), 'utf8');
-  assert.match(hook, /setPending\(clientId, \{ failed: true, error: sendFailure\(err, navigator\.onLine\) \}\);/);
+  assert.match(hook, /setPending\(clientId, \{ failed: true, error: sendFailure\(err, navigator\.onLine\), refGone: /);
 });
 
 test('sendBody: the first attempt says when it was written and is no tap; Retry and Send now say confirmed', () => {

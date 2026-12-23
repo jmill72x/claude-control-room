@@ -19,6 +19,7 @@ import { useBoardFilters } from './useBoardFilters.js';
 import { ChatTab } from './Chat.jsx';
 import { useChat } from './useChat.js';
 import { FeedTab } from './Feed.jsx';
+import { agentFor } from '../lib/orbit/feed.js';
 import { DiscordBanner } from './DiscordBanner.jsx';
 import { useFeed } from './useFeed.js';
 import { usePapers } from './usePapers.js';
@@ -160,6 +161,7 @@ export function OrbitApp() {
   const config = payload?.config?.data ?? null;
   const roster = config?.roster ?? EMPTY_ROSTER;
   const lead = roster.agents[0] ?? null;
+  const nameOf = key => agentFor(key, roster).name;
   const fresh = freshness({ serverTime: payload?.serverTime, receivedAt, error, now });
   const totals = boardTotals(board.todos);
   const isBoard = route.tab === 'board';
@@ -224,6 +226,7 @@ export function OrbitApp() {
   // The same for Before bed's rows. An approval card with no card on this page is among the alerts.
   const goBed = ({ place, id }) => {
     if (place === 'push') { setChatSettings(true); go({ tab: 'chat' }); return; }
+    if (place === 'down') { showPlace(document.getElementById('o-recover-title') ?? document.getElementById('o-wait'), 'center'); return; }
     const approval = () => document.querySelector('.o-wait-ok');
     if (place === 'usage' || (place === 'card' && !approval())) { goSince(place === 'usage' ? 'usage' : 'alerts'); return; }
     const card = place === 'item' ? `item:${id}` : null;
@@ -293,14 +296,14 @@ export function OrbitApp() {
 
       {find.open !== null && <Find find={find} onOpen={openFound} />}
 
-      {isChat && <ChatTab chat={chat} now={now} lead={lead} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} />}
-      {isFeed && <FeedTab feed={feed} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
+      {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} />}
+      {isFeed && <FeedTab feed={feed} at={route.post ?? null} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} />}
       {isOverview && <Overview payload={payload} payloadAt={readAt} since={since} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onOpenArchived={id => openItem(id, 'archived')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
-            away={away} onGo={goSince} bed={bed} bedState={bedState} onBed={goBed}
+            away={away} onGo={goSince} down={down} bed={bed} bedState={bedState} onBed={goBed}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} findings={findings} answers={answers} home={home} posts={posts} />}
     </div>
     </RecoverProvider>

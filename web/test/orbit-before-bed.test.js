@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { BED, BED_KEY, bedNight, parseBed, isClosed, closeBed, cardsUp, beforeBedView } from '../src/lib/orbit/before-bed.js';
+import { BED, BED_KEY, bedNight, CARD_LAG_MS, parseBed, isClosed, closeBed, cardsUp, beforeBedView } from '../src/lib/orbit/before-bed.js';
+import { ANSWER_OLD_MS, afterFailure } from '../src/lib/orbit/up-next.js';
 import { questionText, NO_ANSWERS } from '../src/lib/orbit/answers.js';
 import { clock } from '../src/lib/orbit/page.js';
 
@@ -107,8 +108,20 @@ test('one answered in JarvisOS is none, and one answered on this page is none be
   assert.equal(up(home()).length, 1, 'the card on the page and its wait are one');
   assert.equal(up(home({ closedAt: NOW - 500, open: 0, card: { ...card, state: 'allowed', answeredAt: NOW - 500 } })).length, 0);
   const early = cardsUp({ payload: { approvalWaits: [] }, home: home(), now: NOW });
-  assert.deepEqual([early.length, early[0].times], [1, [w.cardSince]], 'the chat has it, the dashboard not yet');
-  assert.deepEqual(up(null)[0].times, [w.since, w.cardSince]);
+  assert.deepEqual([early.length, early[0].prompt, early[0].card], [1, w.cardSince, w.cardSince], 'the chat has it, the dashboard not yet');
+  const known = up(null)[0];
+  assert.deepEqual([known.prompt, known.card], [w.since, w.cardSince]);
+  // Listed with no card yet, while the chat has one that is on no prompt: that card's.
+  const bare = cardsUp({ payload: { approvalWaits: [{ ...w, cardSince: null }] }, home: home(), now: NOW });
+  assert.deepEqual([bare.length, bare[0].prompt, bare[0].card], [1, w.since, w.cardSince]);
+  // Two such prompts, or a run's: which one's it is can't be told, so it is one more.
+  const cards = waits => cardsUp({ payload: { approvalWaits: waits }, home: home(), now: NOW }).map(c => c.card);
+  const none = { ...w, cardSince: null };
+  assert.deepEqual(cards([none, { ...none, since: w.since - HOUR }]).sort(), [w.cardSince, null, null].sort());
+  assert.deepEqual(cards([{ ...none, run: 'x', who: 'Quill' }]).sort(), [w.cardSince, null].sort());
+  // Every prompt listed has another card: the chat's is one more.
+  const other = ownCard({ since: NOW - HOUR, cardSince: NOW - HOUR + 1 });
+  assert.deepEqual(cardsUp({ payload: { approvalWaits: [other] }, home: home(), now: NOW }).map(c => c.card), [other.cardSince, w.cardSince]);
 });
 
 // ---- the session's stop ----
@@ -247,28 +260,94 @@ test('the line names what stops the most and counts the rest, in this order', ()
 
 test('one tap closes it for that night; a card that comes later brings it back, and only while it waits', () => {
   const w = ownCard(), v = o => view({ mine: { pair: 'yes', push: 'off', device: 'iPhone' }, ...o });
-  const mark = closeBed(null, '2026-10-14', v({ payload: { approvalWaits: [w] } }).cards);
-  assert.deepEqual(mark, { night: '2026-10-14', seen: [w.since, w.cardSince] });
+  const mark = closeBed(null, '2026-10-14', v({ payload: { approvalWaits: [w] } }).cards, NOW);
+  assert.deepEqual(mark, { night: '2026-10-14', cards: [w.cardSince], prompts: [[w.since, w.cardSince]] });
+  assert.deepEqual(parseBed(JSON.stringify(mark)), mark);
   assert.equal(v({ mark, payload: { approvalWaits: [w] } }), null);
   assert.equal(v({ mark }), null, 'answered since');
   assert.equal(v({ mark, payload: { approvalWaits: [{ ...w, since: w.cardSince }] } }), null, 'the same card, told by its other time');
   assert.equal(v({ mark, payload: { approvalWaits: [{ ...w, since: w.since - 900 }] } }), null, 'one of the two is enough');
+  assert.equal(v({ mark, payload: { approvalWaits: [{ ...w, cardSince: null }] } }), null, 'its card\'s time lost, its prompt\'s is enough');
   assert.equal(v({ mark, payload: null }), null, 'a read that fails later is no reason to open it again');
   const newer = ownCard({ since: NOW - MIN, cardSince: NOW - MIN + 300 });
   const again = v({ mark, payload: { approvalWaits: [w, newer] } });
   assert.deepEqual(again.rows.map(r => r.key), ['card', 'push']);
-  const closed = closeBed(mark, '2026-10-14', again.cards);
-  assert.equal(closed.seen.length, 4);
-  assert.deepEqual(closeBed(mark, '2026-10-14', cardsUp({ payload: { approvalWaits: [newer] }, now: NOW })), closed, 'the first one is still known, should it be listed again');
+  const closed = closeBed(mark, '2026-10-14', again.cards, NOW);
+  assert.deepEqual(closed, { night: '2026-10-14', cards: [w.cardSince, newer.cardSince], prompts: [[w.since, w.cardSince], [newer.since, newer.cardSince]] });
+  assert.deepEqual(closeBed(mark, '2026-10-14', cardsUp({ payload: { approvalWaits: [newer] }, now: NOW }), NOW), closed, 'the first one is still known, should it be listed again');
   assert.equal(v({ mark: closed, payload: { approvalWaits: [w, newer] } }), null);
   assert.notEqual(v({ mark: closed, bed: { night: '2026-10-15', morning: '2026-10-16', late: false } }), null, 'the next night starts over');
-  assert.deepEqual(closeBed(mark, '2026-10-15', []), { night: '2026-10-15', seen: [] });
+  assert.deepEqual(closeBed(mark, '2026-10-15', [], NOW), { night: '2026-10-15', cards: [], prompts: [] });
   assert.equal(isClosed(null, '2026-10-14', []), false);
 });
 
+// Ultron's L1: the server listed a later card under the prompt he had closed on, and it stayed hidden.
+test('a later card under a closed prompt\'s time brings the line back', () => {
+  const w = ownCard(), v = o => view(o);
+  const later = { ...w, cardSince: NOW + 3 * MIN };
+  const mark = closeBed(null, '2026-10-14', v({ payload: { approvalWaits: [w] } }).cards, NOW);
+  assert.match(v({ mark, now: NOW + 4 * MIN, payload: { approvalWaits: [later] } }).line, /waiting on your OK/);
+  // Also when it had no card as he closed: one that comes well after the tap is another.
+  const bare = closeBed(null, '2026-10-14', v({ payload: { approvalWaits: [{ ...w, cardSince: null }] } }).cards, NOW);
+  assert.deepEqual(bare, { night: '2026-10-14', cards: [], prompts: [[w.since, NOW + CARD_LAG_MS]] });
+  assert.equal(v({ mark: bare, payload: { approvalWaits: [w] } }), null, 'its own card, read later');
+  assert.equal(v({ mark: bare, payload: { approvalWaits: [{ ...w, cardSince: NOW + CARD_LAG_MS }] } }), null);
+  assert.notEqual(v({ mark: bare, payload: { approvalWaits: [{ ...w, cardSince: NOW + CARD_LAG_MS + 1 }] } }), null);
+});
+
+// Ultron's L2: a card closed in its first minute, before the dashboard had joined it to its prompt.
+test('a card closed while its prompt was listed without it is known once the server lists it by the card\'s own time', () => {
+  const c = NOW - 20e3, prompt = c - 3000;
+  const card = { requestId: 'abcde', tool: 'Bash', description: 'x', inputPreview: '{"command":"ls"}', state: 'open', openedAt: c, relayedAt: c, expiresAt: NOW + HOUR };
+  const home = { paired: true, card, gone: false, closedAt: null, shownAt: c, open: 1, approvals: { mode: 'on' }, device: { approver: true }, failed: false };
+  const first = view({ home, payload: { approvalWaits: [ownCard({ since: prompt, cardSince: null })] } });
+  const mark = closeBed(null, '2026-10-14', first.cards, NOW);
+  assert.deepEqual(mark.cards, [c]);
+  assert.equal(view({ mark, home, payload: { approvalWaits: [ownCard({ since: c, cardSince: c })] } }), null);
+  // A card the chat has that he has not seen brings the line back at once, under the old prompt too.
+  const next = { ...home, card: { ...card, requestId: 'fghij', openedAt: NOW + MIN, relayedAt: NOW + MIN } };
+  assert.notEqual(view({ mark, now: NOW + 2 * MIN, home: next, payload: { approvalWaits: [ownCard({ since: prompt, cardSince: null })] } }), null);
+});
+
 test('the mark as it was stored, or nothing', () => {
-  assert.deepEqual(parseBed('{"night":"2026-10-14","seen":[1,"2",null,3],"more":1}'), { night: '2026-10-14', seen: [1, 3] });
-  for (const odd of [null, '', 'x', '[]', 'null', '{"night":5,"seen":[]}', '{"night":"2026-10-14"}']) assert.equal(parseBed(odd), null, String(odd));
+  assert.deepEqual(parseBed('{"night":"2026-10-14","cards":[1,"2",null,3],"prompts":[[1,2],[1],[1,"2"],"x"],"more":1}'), { night: '2026-10-14', cards: [1, 3], prompts: [[1, 2]] });
+  const old = parseBed('{"night":"2026-10-14","seen":[1,"2",null,3]}');
+  assert.deepEqual(old, { night: '2026-10-14', cards: [1, 3], prompts: [] }, 'one closed before this build');
+  assert.equal(isClosed(old, '2026-10-14', [{ prompt: 1, card: 3 }]), true);
+  assert.equal(isClosed(old, '2026-10-14', [{ prompt: 1, card: null }]), true);
+  assert.equal(isClosed(old, '2026-10-14', [{ prompt: 1, card: 4 }]), false);
+  for (const odd of [null, '', 'x', '[]', 'null', '{"night":5,"seen":[]}', '{"night":"2026-10-14"}', '{"night":"2026-10-14","cards":7}']) assert.equal(parseBed(odd), null, String(odd));
+});
+
+// ---- the lead offline ----
+
+test('the lead offline comes first and opens Restart Jarvis; with an old read it is not said', () => {
+  const down = { key: 'x', text: 'invented' };
+  const v = view({ down, payload: { approvalWaits: [ownCard()] } });
+  assert.deepEqual(v.rows.map(r => r.key), ['down', 'card']);
+  assert.equal(v.line, `Before bed: ${LEAD} is offline, and 1 more thing.`);
+  assert.deepEqual(row(v, 'down').to, { place: 'down' });
+  assert.equal(view({ down }).line, `Before bed: ${LEAD} is offline.`);
+  const old = view({ down, payloadAt: NOW - 10 * MIN });
+  assert.equal(row(old, 'down'), null);
+  assert.match(old.line, /couldn't check the approval cards/);
+  const app = src('orbit/OrbitApp.jsx');
+  assert.match(app, /if \(place === 'down'\) \{ showPlace\(document\.getElementById\('o-recover-title'\)/);
+  assert.match(app, /onGo=\{goSince\} down=\{down\} bed=\{bed\}/);
+  assert.match(src('orbit/Overview.jsx'), /payloadAt=\{payloadAt\} down=\{down\} home=/);
+  assert.match(readFileSync(new URL('../src/orbit/Recover.jsx', import.meta.url), 'utf8'), /<h2 id="o-recover-title"/);
+});
+
+// ---- one failed read ----
+
+test('Ultron\'s L3: one failed read keeps the last answer, a refusal ends it, and so do five minutes', () => {
+  const was = { generatedAt: NOW - MIN, builds: builds() };
+  for (const err of [new TypeError('Load failed'), { status: 500 }, { status: 502 }, null]) assert.equal(afterFailure(was, err, NOW), was);
+  for (const status of [401, 403, 404]) assert.equal(afterFailure(was, { status }, NOW), null);
+  assert.equal(afterFailure({ ...was, generatedAt: NOW - ANSWER_OLD_MS }, { status: 502 }, NOW), null);
+  for (const none of [null, undefined, {}, { generatedAt: 'x' }]) assert.equal(afterFailure(none, { status: 502 }, NOW), null);
+  assert.equal(view({ answer: afterFailure(was, { status: 502 }, NOW) }), null, 'and no line');
+  assert.match(src('orbit/useHeadsUp.js'), /catch \(err\) \{\n\s*setAnswer\(was => afterFailure\(was, err, Date\.now\(\)\)\);/);
 });
 
 // ---- how the page uses it ----

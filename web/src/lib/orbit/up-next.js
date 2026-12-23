@@ -15,6 +15,12 @@ const FIVE_MIN = 5 * 60e3;
 const HOUR = 60 * 60e3, DAY = 24 * HOUR;
 // The page asks once a minute; an answer older than this is not about now.
 export const ANSWER_OLD_MS = 5 * 60e3;
+// What is left of the last answer when the next read fails: a refusal (not paired, not him, a
+// server without it) ends it; the network, or a server that stumbled, leaves it until it is too
+// old for anything here. So one failed read is not yet "could not be checked" (Before bed).
+const REFUSED = [401, 403, 404];
+export const afterFailure = (was, err, now) =>
+  (!REFUSED.includes(err?.status) && Number.isFinite(was?.generatedAt) && Math.abs(now - was.generatedAt) < ANSWER_OLD_MS ? was : null);
 // An order unchanged for this long says when it last changed.
 export const ORDER_OLD_MS = 12 * HOUR;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

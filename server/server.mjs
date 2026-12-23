@@ -75,6 +75,8 @@ import { createReviewQueue, readReviewQueueConfig } from './lib/review-queue.mjs
 import { createReviewQueueRoutes } from './lib/review-queue-routes.mjs';
 import { createPapers, readPapersConfig } from './lib/papers.mjs';
 import { createPapersRoutes } from './lib/papers-routes.mjs';
+import { createRefs } from './lib/refs.mjs';
+import { createRefsRoutes } from './lib/refs-routes.mjs';
 import { createFind } from './lib/find.mjs';
 import { createFindRoutes } from './lib/find-routes.mjs';
 import { createAnswers } from './lib/answers.mjs';
@@ -878,6 +880,8 @@ let chatStoreForFind = null;   // and Find reads the chat's messages
 let cardAnswers = null;
 // What the lead found about a failure, on its card (lib/findings.mjs): made with the events.
 let cardFindings = null;
+// What a chat message is about, sent with Ask Jarvis (lib/refs.mjs): made with the chat.
+let askRefs = null;
 // The Shortcut keys, for the proactive check's expiry rule: set once they are loaded.
 let shortcutKeysForProactive = null;
 // The idle wake-up's reset on the owner's chat messages (board e10a01ed): the store's
@@ -1383,7 +1387,10 @@ if (chatSettings.on && socketsReady) {
     reads: (source, job, run) => subjectReads(cache.snapshot(Date.now()), source, job, run),
     online: () => socketRouter.status().channelConnected === true
   });
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  // Ask Jarvis on a board item, a Feed post or a file (lib/refs.mjs, NEXT §173): looked up in
+  // the board, the Feed and Files, the two of which are made further down.
+  askRefs = createRefs({ board: () => todos.readState(), archived: async () => (await todos.archived()).items, feed: () => feedReader, papers: () => papers });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, refs: askRefs, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }
@@ -1486,6 +1493,9 @@ const papersRoutes = createPapersRoutes({
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
+// What a chat message was about, for the line over it (lib/refs-routes.mjs, NEXT §173): to a
+// paired device only, and never in /api/dashboard. Guarded by a source test (test/refs.test.mjs).
+const refsRoutes = createRefsRoutes({ refs: () => askRefs, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // Find (lib/find.mjs; board 565d5fb5): one search over the board, the files above and the
 // chat, to a paired device only, and never in /api/dashboard. It reads what those three
 // already serve and keeps nothing. Guarded by a source test (test/find.test.mjs).
@@ -1669,6 +1679,7 @@ const routes = withHostGuard(async (req, res) => {
   if (feedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return feedRoutes.handler(req, res);
   if (reviewQueueRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return reviewQueueRoutes.handler(req, res);
   if (papersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return papersRoutes.handler(req, res);
+  if (refsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return refsRoutes.handler(req, res);
   if (findRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findRoutes.handler(req, res);
   if (answersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return answersRoutes.handler(req, res);
   if (putOffRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return putOffRoutes.handler(req, res);

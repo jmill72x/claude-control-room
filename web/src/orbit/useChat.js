@@ -7,6 +7,10 @@ import { reachFrom, reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from 
 import { askId, askEnded } from '../lib/orbit/machine-ask.js';
 import { latestReads } from '../lib/orbit/latest.js';
 import { sendWithFiles, shownFiles, withPicked } from '../lib/orbit/send-files.js';
+import { BOX_FULL, hasDraft } from '../lib/orbit/chat-draft.js';
+import { REF_OLD, canDropRef, refTaken } from '../lib/orbit/ask-about.js';
+import { draft, takeBack, useDraft } from './chatDraft.js';
+import { looks } from './refLooks.js';
 import { POLL_MS, POLL_MAX_MS } from '../lib/orbit/voice.js';
 import { prepareFile } from './photo.js';
 
@@ -51,6 +55,12 @@ export function useChat({ active }) {
     holdReload('chat-unsent', unsent);
     return () => holdReload('chat-unsent', false);
   }, [unsent]);
+  // So does a message still being written, on any tab: it is only in this page (chatDraft.js).
+  const drafted = hasDraft(useDraft());
+  useEffect(() => {
+    holdReload('chat-draft', drafted);
+    return () => holdReload('chat-draft', false);
+  }, [drafted]);
   const esRef = useRef(null);
   // The cards the viewer dismissed, kept across streams: the server replays a request
   // that timed out here for an hour, and a dismissed one must not come back. Kept two
@@ -86,6 +96,8 @@ export function useChat({ active }) {
     setPermissions(new Map());
     setStatus(null);
     setHasOlder(false);
+    draft.clear();
+    looks.clear();
     setPhase('unpaired');
   }, [closeStream]);
 
@@ -310,30 +322,33 @@ export function useChat({ active }) {
   // `confirmed`: this attempt is the owner's tap, so the server sends it whatever its age.
   // One attempt at a time for a message: the second of two quick taps does nothing.
   const sendingRef = useRef(new Set());
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const deliver = useCallback(async (pending, { confirmed = false } = {}) => {
     const { clientId } = pending;
     if (sendingRef.current.has(clientId)) return;
     sendingRef.current.add(clientId);
-    setPending(clientId, { failed: false, stale: false, error: null, lost: [], picked: false });
+    setPending(clientId, { failed: false, stale: false, error: null, lost: [], picked: false, refGone: false, refOld: false, ref: pending.ref ?? null });
     try {
+      // Never passed on without what it is about.
+      if (pending.ref && !refTaken(statusRef.current)) { setPending(clientId, { failed: true, error: REF_OLD, refOld: true }); return; }
       const r = await sendWithFiles(pending, {
         confirmed, upload: api.uploadAttachment, send: api.sendMessage, heard,
         patch: p => setPending(clientId, { ...p, attachments: shownFiles(pending.files, p.attachmentIds) })
       });
-      if (!aliveRef.current) return;
+      // Also when he has left the Chat tab meanwhile: the bubble must not say Sending for good.
       setMessages(list => {
         // The live event may have come first: then the bubble just goes.
         if (list.some(m => m.id === r.id && Number.isInteger(m.seq))) return list.filter(m => !(m.clientId === clientId && !Number.isInteger(m.seq)));
         return list.map(m => (m.clientId === clientId && !Number.isInteger(m.seq) ? { ...m, id: r.id } : m));
       });
     } catch (err) {
-      if (!aliveRef.current) return;
       if (err?.status === 401) { unpaired(); return; }
       // Written too long ago and not stored: the bubble asks for Send now.
       if (isStaleRefusal(err)) { setPending(clientId, { failed: true, stale: true, error: null }); return; }
       // A file this page no longer has, or that the server won't take: it is picked again.
       if (err?.lost) { setPending(clientId, { failed: true, error: err.words, lost: err.lost }); return; }
-      setPending(clientId, { failed: true, error: sendFailure(err, navigator.onLine) });
+      setPending(clientId, { failed: true, error: sendFailure(err, navigator.onLine), refGone: err?.body?.refGone === true });
     } finally {
       sendingRef.current.delete(clientId);
     }
@@ -341,14 +356,14 @@ export function useChat({ active }) {
 
   // `voice` (lib/orbit/voice.js noteForSend): a voice note already uploaded, first among
   // the files and so never uploaded again; flagged as a voice note when `transcribed`.
-  const send = useCallback(({ text, replyTo = null, files = [], voice = null }) => {
+  const send = useCallback(({ text, replyTo = null, files = [], voice = null, ref = null }) => {
     const clientId = newClientId();
     const all = voice ? [{ name: voice.name, blob: voice.blob, kind: 'audio' }, ...files] : files;
     const pending = {
       clientId, id: null, seq: null, at: Date.now(), from: 'jeff', kind: 'chat', text, replyTo,
       device: device?.name ?? null, attachments: all.map((f, i) => ({ id: voice && i === 0 ? voice.id : null, name: f.name, type: f.blob.type, bytes: f.blob.size })),
       editedAt: null, state: null, failed: false, error: null, files: all, attachmentIds: voice ? [voice.id] : [],
-      voice: voice?.transcribed ? { id: voice.id } : null
+      voice: voice?.transcribed ? { id: voice.id } : null, ref
     };
     setMessages(list => [...list, pending]);
     deliver(pending);
@@ -359,6 +374,17 @@ export function useChat({ active }) {
     const pending = messagesRef.current.find(m => m.clientId === clientId && !Number.isInteger(m.seq));
     if (pending) deliver(pending, { confirmed: true });
   }, [deliver]);
+
+  // One whose thing is gone (ask-about.js, canDropRef) goes back to the message box without it,
+  // and he sends it himself (chat-draft.js, backInBox). Nothing is sent here. Answers why not,
+  // or null.
+  const withoutRef = useCallback(clientId => {
+    const pending = messagesRef.current.find(m => m.clientId === clientId && !Number.isInteger(m.seq));
+    if (!canDropRef(pending)) return null;
+    if (!takeBack(pending)) return BOX_FULL;
+    setMessages(list => list.filter(m => !(m.clientId === clientId && !Number.isInteger(m.seq))));
+    return null;
+  }, []);
 
   // Files picked again for a bubble that lost some: made ready as in the composer and put in
   // their places. Nothing is sent: that is his next tap. Answers what was left out, or null.
@@ -467,7 +493,7 @@ export function useChat({ active }) {
 
   return {
     phase, problem, device, status, messages, permissions, hasOlder, loadingOlder, stream,
-    reload: load, loadOlder, reach, send, retry, addAgain, discard, verdict, dismissPermission,
+    reload: load, loadOlder, reach, send, retry, withoutRef, addAgain, discard, verdict, dismissPermission,
     pairing, startPairing, cancelPairing, pollPairing, devices, revoke, approve,
     shortcutsOn, shortcutKeys, newShortcutCode, revokeShortcutKey
   };

@@ -24,6 +24,7 @@ import { searchAnswer } from './chat-search.mjs';
 import { composedAtOf, badTime, staleSend, sendMeta, lateBy, when } from './chat-late.mjs';
 import { createRefusalCounts } from './refusal-counts.mjs';
 import { askFields } from './machine-asks.mjs';
+import { badRef } from './refs.mjs';
 import { denyOnlyGroups, denyOnlyLine } from './deny-only-log.mjs';
 import { REASONS, CONVERSIONS_PER_WINDOW, CONVERSIONS_PER_DAY } from './heic-convert.mjs';
 import { withoutMetadata } from './jpeg-clean.mjs';
@@ -193,7 +194,7 @@ export function notificationOrigin(raw, allowedHosts) {
 // the same for one from a failure's card (lib/findings.mjs, `finding`).
 // `convertHeic` makes a HEIC photo's bytes a JPEG's (lib/heic-convert.mjs), the Shortcut
 // routes' own converter; without one, a HEIC upload is refused in words that say what to do.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, convertHeic = null }) {
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, convertHeic = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -303,7 +304,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   // A request as the page gets it: the store's fields plus the gate's view (mode, the
   // reasons it is Deny-only now, whether Allow may be offered).
   const pubPermission = p => (approvals ? { ...store.publicPermission(p), ...approvals.view(p, now()) } : { ...store.publicPermission(p), mode: 'off', canAllow: false });
-  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true });
+  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true, refs: refs !== null });
   // A status to one open page. Each stream keeps the approvals part of the last status it
   // was sent: that is what its page judges a card by (web/src/lib/orbit/chat.js,
   // permissionView), so the Deny-only line below can say what each page shows.
@@ -515,8 +516,31 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           if (!findings) throw new HttpError(400, 'findings on a card are off on this server');
           if (about !== null || ids.length > 0 || (body.voice ?? null) !== null || (body.replyTo ?? null) !== null) throw new HttpError(400, 'a message from a failure\'s card is text only: no file, voice note, reply or answer');
         }
+        // What the message is about (build 19; lib/refs.mjs): `ref` names a board item, a Feed
+        // post or a file by its type and id. Any chat message may carry one, with files, a voice
+        // note or a reply too, but not one made from a card, which names its thing already.
+        const ref = body.ref === undefined || body.ref === null ? null : body.ref;
+        if (ref !== null) {
+          if (!refs) throw new HttpError(400, 'asking about a thing is off on this server');
+          if (about !== null || finding !== null) throw new HttpError(400, 'a message from a card can\'t be about something else too');
+          const refProblem = badRef(ref);
+          if (refProblem) throw new HttpError(400, refProblem);
+        }
         const timeProblem = badTime(body);
         if (timeProblem) throw new HttpError(400, timeProblem);
+        // Looked up as it is now, before the uploads are counted, since it takes a moment: one
+        // that is gone, or can't be read, is refused in fixed words and nothing is stored.
+        let referred = null;
+        if (ref !== null) {
+          referred = await refs.take(ref);
+          if (!referred.ok) {
+            log(`chat: a message about ${ref.type === 'item' ? 'a board item' : ref.type === 'post' ? 'a Feed post' : 'a file'} from ${device.name} was not stored (${referred.status}${referred.body.refGone === true ? ', it is not there' : ', it could not be read'})`);
+            return json(res, referred.status, referred.body);
+          }
+          // The same send, stored while this one looked.
+          const twin = store.byClientId(body.clientId);
+          if (twin) return json(res, 200, { id: twin.id, seq: twin.seq, duplicate: true });
+        }
         // `gone` names the uploads this server does not hold for this device (an hour old, or
         // from before a restart): the page uploads those again and sends once more, under the
         // same clientId (web lib/orbit/send-files.js; board 3076dfea).
@@ -571,7 +595,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           }
           // The tap's time is kept on every send (sendMeta: meta.tappedAt), so the lead's copy
           // is judged late from the tap, not the arrival (Ultron's L2, board 52301e7b).
-          const sent = sendMeta(composedAt, at);
+          const sent = referred ? { ...sendMeta(composedAt, at), ref: referred.ref } : sendMeta(composedAt, at);
           const meta = voiceMeta ? { ...sent, voice: voiceMeta } : answer ? { ...sent, about: answer.about } : found ? { ...sent, finding: found.finding } : sent;
           ids.forEach((id, i) => { pendingUploads.delete(id); savingUploads.set(id, { up: ups[i], saves: (savingUploads.get(id)?.saves ?? 0) + 1 }); });
           let m;

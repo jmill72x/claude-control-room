@@ -37,7 +37,8 @@ export function compactTokens(n) {
 // Files, #feed/files and #feed/files/<a paper's id> (lib/orbit/papers.js). Find's results
 // (lib/orbit/find.js) add two: #board/archived/<id>, the archive's copy whatever the board
 // holds under that id (an id's own slash is written %2F, so the two never meet), and
-// #chat/<seq>/<message id>, the chat opened at that message. ----
+// #chat/<seq>/<message id>, the chat opened at that message. A chat message's line about a post
+// adds #feed/post/<its id>, the Feed opened at it. ----
 
 const ARCHIVED = 'archived/';
 
@@ -48,6 +49,9 @@ export function parseRoute(hash) {
   const message = /^chat\/(\d{1,15})\/(m_[a-z0-9]{6,24})$/.exec(raw);
   if (message) return { tab: 'chat', item: null, at: { seq: Number(message[1]), id: message[2] } };
   if (raw === 'feed') return { tab: 'feed', item: null };
+  // One post of the Feed's: what a chat message was about (ask-about.js, refHash).
+  const post = /^feed\/post\/([0-9a-f]{16}(?:-[1-9]\d{0,3})?)$/.exec(raw);
+  if (post) return { tab: 'feed', item: null, post: post[1] };
   // Anything after files/ that isn't an id is the list.
   if (raw === 'feed/files' || raw.startsWith('feed/files/')) return { tab: 'feed', item: /^feed\/files\/([0-9a-f]{16})$/.exec(raw)?.[1] ?? null, files: true };
   if (raw.startsWith('board/')) {

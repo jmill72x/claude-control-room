@@ -9,6 +9,8 @@ import {
 } from '../lib/orbit/board.js';
 import { agentColors } from '../lib/orbit/page.js';
 import { Avatar } from './Avatar.jsx';
+import { askItem } from '../lib/orbit/ask-about.js';
+import { AskButton } from './AskAbout.jsx';
 import { newId, fetchArchive } from './useBoard.js';
 
 const BAR = { P0: '#FF6B5C', P1: '#FF7A45', P2: '#F8F7F3', P3: '#A9B4CB', none: 'rgba(248, 247, 243, 0.3)' };
@@ -82,6 +84,8 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
   const marked = isMarked(item);
   const bodyId = domId(`${where}-body`, item.id);
   const dueId = domId(`${where}-due`, item.id);
+  // Ask Jarvis (AskAbout.jsx): on every open card, one with an answer box in Needs you too.
+  const ask = open ? askItem(item) : null;
 
   const commit = async () => {
     if (!applyEdit(item, draft)) { setDraft(null); return; }
@@ -170,6 +174,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
                 onClick={() => update(item.id, t => (t.lane === m.to ? null : { ...t, lane: m.to }))}>{m.label}</button>
             ))}
             {!draft && <button type="button" className="o-btn o-btn-quiet" onClick={() => setDraft(editFields(item))}>Edit text</button>}
+            {!draft && ask && <AskButton about={ask} className="o-btn o-btn-quiet" />}
           </div>
         </div>
       )}
@@ -181,6 +186,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
 
 function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack, standalone = false }) {
   const [busy, setBusy] = useState(false);
+  const ask = open ? askItem(item, { archived: true }) : null;
   const title = cardTitle(item);
   const detail = cardDetail(item);
   const agent = agentOf(ownerOf(item, roster), roster);
@@ -213,6 +219,7 @@ function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack, stand
           <span className="o-card-owner">{agent ? agent.name : 'No owner'} · {item.tag || 'No area'}{addedLine(item) ? ` · ${addedLine(item)}` : ''}</span>
           <div className="o-actions">
             <button type="button" className="o-btn o-btn-quiet" disabled={busy} onClick={back}>Bring back to Done</button>
+            {ask && <AskButton about={ask} className="o-btn o-btn-quiet" />}
           </div>
         </div>
       )}

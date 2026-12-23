@@ -74,7 +74,7 @@ export function useBeforeBed({ active, night }) {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
   const close = useCallback(cards => {
-    const next = closeBed(readMark(), night, cards);
+    const next = closeBed(readMark(), night, cards, Date.now());
     writeMark(next);
     setMark(next);
   }, [night]);

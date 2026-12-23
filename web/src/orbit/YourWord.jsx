@@ -1,6 +1,6 @@
 import { SAY_IT } from '../lib/orbit/your-word.js';
 import { hiddenWords } from '../lib/orbit/answers.js';
-import { wantBox } from './chatBox.js';
+import { openForWord } from './chatDraft.js';
 import './your-word.css';
 
 // The line at the top of Needs you (lib/orbit/your-word.js; board c7492856): what waits on the
@@ -23,7 +23,7 @@ export function WordBody({ hidden }) {
     <div className="o-word-body">
       {odd && <p className="o-answer-note o-answer-note-bad">{odd}</p>}
       <p className="o-answer-note">{SAY_IT}</p>
-      <a className="o-btn o-btn-accent" href="#chat" onClick={() => wantBox()}>Open Chat</a>
+      <a className="o-btn o-btn-accent" href="#chat" onClick={openForWord}>Open Chat</a>
     </div>
   );
 }

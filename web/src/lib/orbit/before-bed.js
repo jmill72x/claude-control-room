@@ -3,6 +3,10 @@
 // pushes nothing, and it never says that all is well: no line means only that nothing was found, and
 // a check that could not be made is named. Checked by web/test/orbit-before-bed.test.js.
 //
+// First, the lead being offline (`down`, the alert strip's own word, lib/orbit/recover.js): then
+// none of the rest is worked on. It is said only when he is, never that it could not be checked:
+// the approval cards come with the same read, and say so.
+//
 // The five checks: an approval card that waits on him; the session reaching its stop, at the last
 // hour's pace; everything marked next waiting on him; no notifications on this device; something of
 // his due the day after. That nothing at all is marked next is not one of them: the lead starts work
@@ -44,29 +48,53 @@ export function bedNight(now) {
 
 // ---- closed for the night ----
 
-// The mark, one per browser, in its storage: { night, seen }, the night he closed it on and the
-// times of the cards that waited then. Another card brings the line back, and only while it waits.
+// The mark, one per browser, in its storage: { night, cards, prompts }, the night he closed it on
+// and what waited then. A card is known by its own time (`cards`). Its prompt's time alone is not
+// enough: the server can list a later card under it. So a prompt is kept with the latest time a
+// card under it can have and still be the one he closed on (`prompts`, [[prompt, until]]): its
+// card's own, or a few seconds past the tap when it had none yet. Another card brings the line
+// back, and only while it waits. A mark from before the two were apart ({ night, seen }) is read
+// as cards.
+export const CARD_LAG_MS = 10e3;
 export function parseBed(text) {
   let v;
   try { v = JSON.parse(text); } catch { return null; }
-  return isObject(v) && typeof v.night === 'string' && Array.isArray(v.seen) ? { night: v.night, seen: v.seen.filter(finite) } : null;
+  const cards = isObject(v) ? v.cards ?? v.seen : null;
+  if (typeof v?.night !== 'string' || !Array.isArray(cards)) return null;
+  const prompts = Array.isArray(v.prompts) ? v.prompts.filter(p => Array.isArray(p) && p.length === 2 && p.every(finite)) : [];
+  return { night: v.night, cards: cards.filter(finite), prompts };
 }
-export const isClosed = (mark, night, cards) => mark?.night === night && cards.every(c => c.times.some(t => mark.seen.includes(t)));
-export const closeBed = (mark, night, cards) => ({ night, seen: [...new Set([...(mark?.night === night ? mark.seen : []), ...cards.flatMap(c => c.times)])] });
+const isKnown = (mark, { prompt, card }) => (card === null
+  ? mark.cards.includes(prompt) || mark.prompts.some(([p]) => p === prompt)
+  : mark.cards.includes(card) || mark.prompts.some(([p, until]) => p === prompt && card <= until));
+export const isClosed = (mark, night, cards) => mark?.night === night && cards.every(c => isKnown(mark, c));
+export function closeBed(mark, night, cards, now) {
+  const was = mark?.night === night ? mark : { cards: [], prompts: [] };
+  const until = new Map(was.prompts);
+  for (const c of cards) until.set(c.prompt, Math.max(until.get(c.prompt) ?? 0, c.card ?? now + CARD_LAG_MS));
+  return { night, cards: [...new Set([...was.cards, ...cards.map(c => c.card).filter(finite)])], prompts: [...until] };
+}
 
 // ---- the checks: each a row, null for nothing found, or one of these ----
 const UNREAD = 'unread', CHECKING = 'checking';
 
 // The approval cards that wait, the lead's own first (it stops all he does), then the oldest:
-// okWaits', each with `times`, by which the same card is known again (the prompt's and its card's).
+// okWaits', each with the times it is known again by: `prompt`, and `card`, its card's own or null.
 // One answered here is none, also before the dashboard has heard of it; one the chat has and the
-// dashboard not yet is one.
+// dashboard not yet is one. A prompt listed with no card yet, while the chat has a card that is on
+// no prompt, is taken for that card's, so closing in a card's first minute knows it afterwards:
+// only when it is the one such prompt and no run's. Else the card stands as one more, since a
+// wrong pair would hide the other one's card.
 export function cardsUp({ payload, home = null, now }) {
   const card = homeCard(home, now);
   const { waits: others, own } = besideCard(payload.approvalWaits, card, now);
-  const raw = [...(card?.live && own ? [own] : []), ...others];
-  if (raw.length === 0 && card?.live && finite(card.since)) raw.push({ since: card.since, chat: true });
-  return raw.flatMap(w => okWaits({ approvalWaits: [w] }).map(o => ({ ...o, times: [w.since, w.cardSince].filter(finite) })))
+  let raw = [...(card?.live && own ? [own] : []), ...others];
+  if (card?.live && finite(card.since) && !raw.some(w => w?.cardSince === card.since)) {
+    const open = raw.filter(w => finite(w?.since) && !finite(w.cardSince));
+    const bare = open.length === 1 && (open[0].run ?? null) === null ? open[0] : null;
+    raw = bare ? raw.map(w => (w === bare ? { ...w, cardSince: card.since } : w)) : [...raw, { since: card.since, cardSince: card.since, chat: true }];
+  }
+  return raw.flatMap(w => okWaits({ approvalWaits: [w] }).map(o => ({ ...o, prompt: w.since, card: finite(w.cardSince) ? w.cardSince : null })))
     .filter(w => !isSent(w)).sort((a, b) => (a.run !== null) - (b.run !== null) || a.since - b.since);
 }
 
@@ -149,10 +177,10 @@ function pushRow(push, device) {
 // { line, rows, cards }, or null for nothing to show. `bed` is bedNight's, `back` when this page last
 // came back or was opened (a read that isn't there yet is then still on its way), `payload` and
 // `payloadAt` the dashboard and when it was read, `answer` GET /api/proactive's, `mine` what this
-// device knows of itself ({ pair, push, device }) and `mark` what he closed. A device that isn't paired is shown nothing.
+// device knows of itself ({ pair, push, device }) and `mark` what he closed. `down` is the alert that says the lead is offline, or null. A device that isn't paired is shown nothing.
 //   rows   [{ key, text, sub, to }], the ones that stop most first; `to` is the place each opens
 //   cards  cardsUp's, for closeBed
-export function beforeBedView({ bed, now, back, payload, payloadAt, home = null, board, answers = null, answer = null, roster, mine, mark = null }) {
+export function beforeBedView({ bed, now, back, payload, payloadAt, down = null, home = null, board, answers = null, answer = null, roster, mine, mark = null }) {
   if (bed === null || mine.pair === 'no') return null;
   const missing = now - back < BACK_MS ? CHECKING : UNREAD;
   const fresh = at => Math.abs(now - at) <= OLD_MS;
@@ -167,6 +195,7 @@ export function beforeBedView({ bed, now, back, payload, payloadAt, home = null,
   const onBoard = known ? boardRows(board.todos, answers, bed, name, now) : [missing];
 
   const checks = mine.pair !== 'yes' ? [['what could stop the night', missing]] : [
+    ['the lead', dash && down !== null ? { key: 'down', line: `${name} is offline`, text: `${name} is offline.`, sub: 'The night\'s work waits until he is back. Restart him from the top of this page.', to: { place: 'down' } } : null],
     ['the approval cards', dash ? cardRow(cards, b?.night, now) : missing],
     ['the session limit', b === null ? missing : sessionRow(b, name, now)],
     ['the board', onBoard[0]],

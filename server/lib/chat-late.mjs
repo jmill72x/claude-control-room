@@ -32,6 +32,7 @@
 // slow would need a tap on every send (iOS sets its clock from the network).
 import { answerNote, imitationNote } from './answers.mjs';
 import { findingNote, findingImitationNote } from './finding-note.mjs';
+import { refNote, refImitationNote } from './ref-note.mjs';
 
 export const STALE_SEND_MS = 5 * 60e3;
 
@@ -247,6 +248,10 @@ export function tappedAtOf(m) {
 // the same way, with an imitation note of their own; a Look again (`again`) is that line alone.
 // `standing(m)` (its standing) says how the failure a Go ahead or a Look again was for stands as the lead is handed it: given by the inbound stream and
 // the restart catch-up, never by the history call. One that throws says it can't be told.
+//
+// A message sent with Ask Jarvis on a board item, a Feed post or a file (`meta.ref`, set by the
+// page's send only after the server found the thing, lib/refs.mjs) carries refNote the same way:
+// which thing, by its id, and nothing of what it says; with an imitation note of its own.
 export function leadText(m, sentAt = m?.at, standing = null) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
   const { at, composedAt } = leadTimes(m, sentAt);
@@ -254,16 +259,16 @@ export function leadText(m, sentAt = m?.at, standing = null) {
   if (composedAt !== null) notes.push(lateNote(composedAt, at));
   const answer = answerNote(m, { when: t => when(t, at) });
   if (answer) notes.push(answer);
-  const fake = imitationNote(m, answer !== null);
-  if (fake) notes.push(fake);
   let stands = null;
   if (standing !== null) try { stands = standing(m); } catch { stands = { is: 'unknown' }; }
   const finding = findingNote(m, stands, { when: t => when(t, at) });
   if (finding) notes.push(finding);
-  const fakeFinding = findingImitationNote(m, finding !== null);
-  if (fakeFinding) notes.push(fakeFinding);
+  const about = refNote(m);
+  if (about) notes.push(about);
   const voice = voiceNote(m);
   if (voice) notes.push(voice);
+  // Every line that is real before any note on one that is not, so a note never stands first.
+  for (const fake of [imitationNote(m, answer !== null), findingImitationNote(m, finding !== null), refImitationNote(m, about !== null)]) if (fake) notes.push(fake);
   if (notes.length === 0) return m.text;
   return [...notes, ...(m.text ? [m.text] : [])].join('\n\n');
 }

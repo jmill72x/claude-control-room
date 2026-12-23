@@ -11,6 +11,10 @@ import { canRecord, clockText, warnLine, stopWords, mergeTranscript, noteLine, n
 import * as push from './pushApi.js';
 import { holdReload } from './buildWatch.js';
 import { takeBox } from './chatBox.js';
+import { draft, useDraft } from './chatDraft.js';
+import { AboutLine, AboutStrip } from './AskAbout.jsx';
+import { canDropRef, REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
+import { BACK_LABEL } from '../lib/orbit/chat-draft.js';
 import { ChatSearch } from './ChatSearch.jsx';
 import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechLoading, useStopSpeechWhenAway, useVoices } from './useSpeaker.js';
 import { langLabel, MINI, SAMPLE_ID } from '../lib/orbit/speech.js';
@@ -44,7 +48,7 @@ import { handPaste, pasteInto, readClip, takeOut, takesCopy } from '../lib/orbit
 // `at` is the message the address names ({ seq, id }: a result of Find's), or null; `onAt` is
 // told once the thread is there, or can't be. `settingsFirst` opens it on its settings, once:
 // `onSettingsShown` is told, so the next visit opens on the thread.
-export function ChatTab({ chat, now, lead, at = null, onAt = null, settingsFirst = false, onSettingsShown = null }) {
+export function ChatTab({ chat, now, lead, nameOf, at = null, onAt = null, settingsFirst = false, onSettingsShown = null }) {
   const [settings, setSettings] = useState(settingsFirst);
   useEffect(() => { if (settingsFirst) onSettingsShown?.(); }, [settingsFirst, onSettingsShown]);
   if (chat.phase === 'checking') return <div className="o-wrap o-chat o-chat-note" role="status">Opening the chat…</div>;
@@ -61,7 +65,7 @@ export function ChatTab({ chat, now, lead, at = null, onAt = null, settingsFirst
   }
   return (
     <>
-      <Thread chat={chat} now={now} lead={lead} at={at} onAt={onAt} onSettings={() => setSettings(true)} />
+      <Thread chat={chat} now={now} lead={lead} nameOf={nameOf} at={at} onAt={onAt} onSettings={() => setSettings(true)} />
       {settings && <SettingsSheet chat={chat} now={now} onClose={() => setSettings(false)} />}
     </>
   );
@@ -135,10 +139,11 @@ function Pairing({ chat, now }) {
 const scroller = () => document.scrollingElement ?? document.documentElement;
 const distanceFromBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - window.innerHeight; };
 
-function Thread({ chat, now, lead, at, onAt, onSettings }) {
+function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
   const reduced = useReducedMotion();
   const coarse = useMediaQuery('(pointer: coarse)');
-  const [replyTo, setReplyTo] = useState(null);
+  // What is being written is kept in the page, not here (chatDraft.js), the reply with it.
+  const { replyTo } = useDraft();
   const [viewing, setViewing] = useState(null);
   // The ⋮ menu (search, settings), the search sheet with its last query, and a jump
   // to a search result: `target` waits for the message's row to render, `found` marks
@@ -357,7 +362,7 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
           {messages.length === 0 && <li className="o-chat-empty">No messages yet. Say hello.</li>}
           {rows.map(row => (row.type === 'day'
             ? <li key={row.key} className="o-chat-day"><span>{row.label}</span></li>
-            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} onReply={setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} onResult={onResult} onGrow={onGrow} />))}
+            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} onResult={onResult} onGrow={onGrow} />))}
         </ol>
         <div className="o-chat-bottom">
           {/* In view wherever the thread stands, and above the cards: the block grows upwards, so no button on a card moves. */}
@@ -383,7 +388,7 @@ function Thread({ chat, now, lead, at, onAt, onSettings }) {
               {cards.map(p => <PermissionCard key={p.requestId} p={p} chat={chat} now={now} />)}
             </div>
           )}
-          <Composer chat={chat} coarse={coarse} replyTo={quoted(messages, replyTo)} onReply={setReplyTo} onClearReply={() => setReplyTo(null)} addRef={addRef} pasteRef={pasteRef} cardsUp={cardsUp} above={cardsUp ? slot : null} />
+          <Composer chat={chat} coarse={coarse} replyTo={quoted(messages, replyTo)} onReply={draft.setReplyTo} onClearReply={() => draft.setReplyTo(null)} addRef={addRef} pasteRef={pasteRef} cardsUp={cardsUp} above={cardsUp ? slot : null} />
         </div>
       </div>
       {viewing && <ImageViewer attachment={viewing} onClose={() => setViewing(null)} />}
@@ -465,12 +470,13 @@ function Unsent({ m, chat, onGrow }) {
       {note && <span>{note}</span>}
       {said.pick && <input ref={pickRef} type="file" accept={ACCEPT} multiple className="o-chat-filepick" onChange={pick} aria-label="Choose the files again" tabIndex={-1} />}
       <button type="button" className="o-cbtn o-cbtn-small" disabled={busy} onClick={() => (said.pick ? pickRef.current.click() : chat.retry(m.clientId))}>{busy ? 'Preparing…' : said.action}</button>
+      {canDropRef(m) && <button type="button" className="o-cbtn o-cbtn-small" onClick={() => setNote(chat.withoutRef(m.clientId))}>{BACK_LABEL}</button>}
       <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.discard(m.clientId)}>Discard</button>
     </div>
   );
 }
 
-function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult, onGrow }) {
+function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult, onGrow }) {
   // Copy and Paste the result on his code blocks (lib/orbit/copy.js); null on anyone else's.
   const copies = takesCopy(m);
   const tools = useMemo(() => (copies ? { onResult: command => onResult(m.id, command) } : null), [copies, m.id, onResult]);
@@ -507,6 +513,7 @@ function Row({ m, list, lead, chat, onReply, onView, speaking, speechLoading, ca
     <li data-mid={pending ? undefined : mid} className={`o-chat-row ${mine ? 'o-chat-mine' : 'o-chat-theirs'}${m.failed ? ' o-chat-failed' : ''}${pending ? ' o-chat-pending' : ''}${foundClass}`}>
       {!mine && <span className="o-chat-avatar"><Avatar agent={lead} fallback="J" size={28} tone="day" /></span>}
       <div className="o-chat-bubble">
+        {mine && <AboutLine m={m} nameOf={nameOf} />}
         {(m.replyTo || quote) && <blockquote className="o-chat-quote"><span className="o-chat-quote-who">{quoteWho(quote)}</span>{quoteLine(quote)}</blockquote>}
         {m.attachments?.length > 0 && (
           <div className="o-chat-photos">
@@ -708,18 +715,19 @@ const PdfIcon = () => (
 
 // ---- the composer ----
 
+const { setText, setFiles, setRef } = draft;
+
 // `cardsUp`: a request waits over the box. What the composer has to say (the message it replies
 // to, a paste, the room left) then goes into `above`, over the cards, and a pasted result
 // leaves the box as tall as it was: a tap in the thread must not move an Allow or a Deny.
 function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteRef, cardsUp, above }) {
-  const [text, setText] = useState('');
-  const [files, setFiles] = useState([]);
+  const { text, files, ref } = useDraft();
   const [preparing, setPreparing] = useState(0);
   const [fileNote, setFileNote] = useState(null);
   const areaRef = useRef(null);
   const fileRef = useRef(null);
   // Opened from a card that waits on his own words: the cursor in the box, and nothing in it.
-  useEffect(() => { if (takeBox()) areaRef.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { if (takeBox()) areaRef.current?.focus({ preventScroll: true }); }, [text, files]);
   const offline = chat.status?.state === 'offline';
   // A voice note (lib/orbit/voice.js): the microphone shows where the server can
   // transcribe (the status's `voice`) and this browser can record MP4 audio.
@@ -788,10 +796,11 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   }, [unsent]);
 
   const noteSend = noteForSend(note, text);
-  const canSend = (text.trim().length > 0 || files.length > 0 || noteSend !== null) && preparing === 0 && !notePending(note) && text.length <= MAX_TEXT;
+  const room = ref ? REF_TEXT_MAX : MAX_TEXT;
+  const canSend = (text.trim().length > 0 || files.length > 0 || noteSend !== null) && preparing === 0 && !notePending(note) && text.length <= room;
   const send = () => {
     if (!canSend) return;
-    chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend });
+    chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend, ref });
     still.current = false;
     setFolded(false);
     setText('');
@@ -799,6 +808,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     setFiles([]);
     clearNote();
     onClearReply();
+    setRef(null);
     areaRef.current?.focus();
   };
   const held = files.length + preparing + (noteHeld ? 1 : 0);
@@ -860,6 +870,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   // Never under the row: Send stays where it is.
   const head = (
     <>
+      {ref && <AboutStrip about={ref} onDrop={() => { setRef(null); areaRef.current?.focus({ preventScroll: true }); }} />}
       {replyTo && (
         <div className="o-chat-replying">
           <span className="o-chat-quote-who">Replying to {replyTo.from === 'jeff' ? 'yourself' : 'Jarvis'}</span>
@@ -873,7 +884,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
           {undo !== null && <button type="button" className="o-cbtn o-cbtn-small" aria-label="Take the pasted result out of the box" onClick={() => { setText(undo); setPasted(null); areaRef.current?.focus({ preventScroll: true }); }}>Take it out</button>}
         </div>
       )}
-      {text.length > MAX_TEXT - 500 && <p className="o-chat-sub">{MAX_TEXT - text.length} characters left</p>}
+      {text.length > room - 500 && <p className="o-chat-sub">{text.length > room ? `${text.length - room} characters too long` : `${room - text.length} characters left`}</p>}
     </>
   );
 

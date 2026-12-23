@@ -6,6 +6,7 @@
 import { markdownPlain } from './markdown.js';
 import { stuckSince } from './runbook.js';
 import { clock } from './page.js';
+import { refBody } from './ask-about.js';
 
 // A card's window when the server sends no `expiresAt` (an older server): the old
 // 10 minutes. A server now sends how long the channel holds the request, up to 12 h.
@@ -64,7 +65,9 @@ export function sendBody(pending, { confirmed = false } = {}) {
     clientId: pending.clientId, text: pending.text, replyTo: pending.replyTo ?? null,
     attachmentIds: pending.attachmentIds ?? [], composedAt: Number.isSafeInteger(pending.at) ? pending.at : null, confirmed: confirmed === true,
     // A transcribed voice note (lib/orbit/voice.js noteForSend): its upload's id.
-    ...(typeof pending.voice?.id === 'string' ? { voice: { id: pending.voice.id } } : {})
+    ...(typeof pending.voice?.id === 'string' ? { voice: { id: pending.voice.id } } : {}),
+    // What it is about (ask-about.js): the type, the id and a hash, never the title.
+    ...(pending.ref ? { ref: refBody(pending.ref) } : {})
   };
 }
 

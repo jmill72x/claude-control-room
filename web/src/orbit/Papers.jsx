@@ -9,6 +9,8 @@ import { parseInline } from '../lib/orbit/markdown.js';
 import { ago } from '../lib/orbit/page.js';
 import { papersView, bodyParts, closedWords, hiddenWords } from '../lib/orbit/papers.js';
 import { usePaper } from './usePapers.js';
+import { askFile } from '../lib/orbit/ask-about.js';
+import { AskButton } from './AskAbout.jsx';
 
 // Posts | Files, at the top of the tab: only where there are files to show.
 export function FeedSwitch({ files, papers }) {
@@ -75,12 +77,15 @@ function Paper({ id, known, now, onBack, onResults }) {
   // Opens at its top, under the pinned tabs, with the title read out.
   useLayoutEffect(() => { top.current?.scrollIntoView({ block: 'start' }); title.current?.focus({ preventScroll: true }); }, [id]);
   const p = paper ?? known;
+  // Ask Jarvis (AskAbout.jsx): only on a file whose text is here, so never on a withheld one.
+  const ask = paper ? askFile(paper) : null;
   return (
     <article className="o-feed-wrap o-paper" ref={top} aria-label={p?.title ?? 'File'}>
       <div className="o-paper-bar">
         {/* A file Find opened goes back to Find's results. */}
         <button type="button" className="o-cbtn o-cbtn-small" onClick={onResults ?? onBack}><span aria-hidden="true">‹</span> {onResults ? 'Results' : 'Files'}</button>
         {p && <span className="o-chat-sub">{p.folder} · {ago(now - p.at)}</span>}
+        {ask && <AskButton about={ask} className="o-cbtn o-cbtn-small" />}
       </div>
       <h2 className="o-paper-title" tabIndex={-1} ref={title}>{p?.title ?? 'File'}</h2>
       {p?.name && <p className="o-paper-name">{p.name}</p>}
@@ -93,6 +98,8 @@ function Paper({ id, known, now, onBack, onResults }) {
       )}
       {problem === null && !paper && <p className="o-feed-empty" role="status">Opening…</p>}
       {paper && (paper.text === null ? <p className="o-feed-empty">{closedWords(paper.state)}</p> : <Body paper={paper} />)}
+      {/* Again at the end: a long file is read down to here. */}
+      {ask && <AskButton about={ask} className="o-cbtn o-cbtn-small o-ask-end" />}
     </article>
   );
 }
