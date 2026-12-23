@@ -14,6 +14,7 @@ import { isMessageId } from './finding-note.mjs';
 import { OPAQUE_ID, saidId } from './opaque-id.mjs';
 import { AGENT_KEY } from './roster.mjs';
 import { storyOf } from './story-note.mjs';
+import { askAgainOf } from './refused-note.mjs';
 
 export const REF_PRINT = /^[a-f0-9]{64}$/;
 // The Feed's post id (lib/feed.mjs): a hash of the line, with -1, -2… for an identical one. And
@@ -64,8 +65,8 @@ export function refOf(m) {
 
 // One of the owner's with a reference that can't be read: his words are about something, so they
 // never go to the lead as if they were about nothing. An answer to a story question has a line of
-// its own (lib/story-note.mjs).
-const unreadRef = m => m?.from === 'jeff' && m?.kind === 'chat' && (m.meta?.ref ?? null) !== null && refOf(m) === null && storyOf(m) === null;
+// its own (lib/story-note.mjs), and so has a tap on Ask me again (lib/refused-note.mjs).
+const unreadRef = m => m?.from === 'jeff' && m?.kind === 'chat' && (m.meta?.ref ?? null) !== null && refOf(m) === null && storyOf(m) === null && askAgainOf(m) === null;
 
 const IN_PLACE = { open: 'open on the board', done: 'in the board\'s Done lane', archive: 'in the board\'s archive' };
 const READS = r => (r.changed

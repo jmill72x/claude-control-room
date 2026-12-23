@@ -1,0 +1,70 @@
+// The cards that refused themselves because nobody answered (single-pane build 26, NEXT §180): the
+// words of the line in Needs you, from the chat status's `refused`. The server lists one only on
+// the channel's word for that card, and `as` says how sure the words may be:
+//   sure      its call ended there and then
+//   unless    the same word, but the channel can't see an answer given at the terminal
+//   restart   the channel had restarted, so it may have been answered or gone before
+//   other     refused for a reason this server doesn't know
+// Checked by web/test/orbit-refused.test.js.
+import { localToday } from '../due.js';
+import { clock } from './page.js';
+import { shortDay } from './put-off.js';
+
+const finite = Number.isFinite;
+const AS = ['sure', 'unless', 'restart', 'other'];
+const word = v => (typeof v === 'string' && v !== '' ? v : null);
+
+// The lines as the server sent them, checked, oldest first.
+export function readRefused(list) {
+  return (Array.isArray(list) ? list : []).filter(r => r && typeof r.id === 'string' && finite(r.relayedAt) && finite(r.refusedAt)).map(r => ({
+    id: r.id, relayedAt: r.relayedAt, refusedAt: r.refusedAt, minutes: finite(r.minutes) ? r.minutes : null, tool: word(r.tool), run: word(r.run),
+    tapped: r.tapped === 'allow' || r.tapped === 'deny' ? r.tapped : null, as: AS.includes(r.as) ? r.as : 'unless'
+  })).sort((a, b) => a.refusedAt - b.refusedAt);
+}
+export const refusedKey = r => `${r.id}:${r.relayedAt}`;
+// Whether a drawn card is one of them: a request id can come round again, and its time can't.
+export const isRefused = (list, card) => (Array.isArray(list) ? list : []).some(r => r.id === card?.requestId && Math.abs(r.relayedAt - card.relayedAt) <= 5e3);
+
+const at = (t, now) => (localToday(new Date(t)) === localToday(new Date(now)) ? clock(t) : `${clock(t)} on ${shortDay(localToday(new Date(t)))}`);
+const UNLESS = ', unless you had already answered it at the Mac mini';
+
+function said(r, now) {
+  const t = at(r.refusedAt, now);
+  if (r.as === 'restart') return `A card ran out of time at ${t}, after Jarvis's channel had restarted. If it was still open, it was refused, and nothing in it ran.`;
+  if (r.as === 'other') return `Jarvis's channel refused a card at ${t}, and didn't say why. Nothing in it ran${UNLESS}.`;
+  if (r.tapped === 'allow') return `Your Allow came too late: the card had refused itself at ${t}. Nothing in it ran.`;
+  if (r.tapped === 'deny') return `A card refused itself at ${t}, before your Deny reached it. Nothing in it ran.`;
+  return `A card refused itself at ${t}. Nothing in it ran${r.as === 'sure' ? '' : UNLESS}.`;
+}
+// "Bash, for Quill. Asked at 1:58 AM, and nobody answered in 15 minutes."
+const about = (r, now) => `${[r.tool, r.run && `for ${r.run}`].filter(Boolean).join(', ') || 'An approval card'}. Asked at ${at(r.relayedAt, now)}${r.minutes !== null && r.as !== 'other' && r.tapped === null ? `, and nobody answered in ${r.minutes} minute${r.minutes === 1 ? '' : 's'}` : ''}.`;
+
+export const ASK_AGAIN_NOTE = 'Ask me again tells Jarvis you\'re here now. It is not an OK: a new card comes if the step is still needed.';
+
+// { title, rows, cards }, or null for none: `rows` one text for each card, the newest first, and
+// `cards` what a tap answers for, which is only what is named here.
+export function refusedView(list, now) {
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const cards = list.map(r => ({ id: r.id, relayedAt: r.relayedAt }));
+  const newest = list.toReversed();
+  if (list.length === 1) return { title: said(list[0], now), rows: [{ key: refusedKey(list[0]), text: about(list[0], now) }], cards };
+  const last = at(newest[0].refusedAt, now);
+  const plain = list.every(r => (r.as === 'sure' || r.as === 'unless') && r.tapped === null);
+  return {
+    title: plain
+      ? `${list.length} cards refused themselves, the last at ${last}. Nothing in them ran${list.some(r => r.as === 'unless') ? ', unless you had already answered one at the Mac mini' : ''}.`
+      : `${list.length} cards ended without your answer, the last at ${last}.`,
+    rows: newest.map(r => ({ key: refusedKey(r), text: plain ? `${at(r.refusedAt, now)}: ${about(r, now)}` : `${said(r, now)} ${about(r, now)}` })),
+    cards
+  };
+}
+
+// What stands in the line's place after Ask me again.
+export const askedLine = connected => (connected === false
+  ? 'Sent. Jarvis is offline, so he reads it when he is back. A new card comes if the step is still needed.'
+  : 'Jarvis knows you\'re here. A new card comes if the step is still needed.');
+export function tapProblem(err) {
+  if (err?.body?.over === true) return 'This was answered already, on this device or another.';
+  if (err?.body?.stale === true) return 'That tap took too long to arrive, so nothing was done with it. Tap again.';
+  return err?.status === 404 ? 'This server can\'t take that yet. Restart JarvisOS first.' : `That didn't go: ${err?.message ?? 'no answer'}. Tap again.`;
+}

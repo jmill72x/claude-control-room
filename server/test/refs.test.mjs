@@ -405,7 +405,9 @@ test('server.mjs: made with the chat over the board, the Feed and Files, read by
   // The line's file imports nothing of the chat, the Feed or the files (an import cycle), and the
   // service opens no file of its own.
   const note = await readFile(new URL('../lib/ref-note.mjs', import.meta.url), 'utf8');
-  assert.deepEqual([...note.matchAll(/^import .* from '([^']+)'/gm)].map(m => m[1]), ['node:crypto', './answers.mjs', './finding-note.mjs', './opaque-id.mjs', './roster.mjs', './story-note.mjs']);
+  assert.deepEqual([...note.matchAll(/^import .* from '([^']+)'/gm)].map(m => m[1]), ['node:crypto', './answers.mjs', './finding-note.mjs', './opaque-id.mjs', './roster.mjs', './story-note.mjs', './refused-note.mjs']);
+  // (That last one reads only the words every such line ends with.)
+  assert.deepEqual([...(await readFile(new URL('../lib/refused-note.mjs', import.meta.url), 'utf8')).matchAll(/^import .* from '([^']+)'/gm)].map(m => m[1]), ['./answers.mjs']);
   const lib = (await readFile(new URL('../lib/refs.mjs', import.meta.url), 'utf8')) + await readFile(new URL('../lib/refs-routes.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(lib, /node:fs|readFile|openOwnFile/);
   assert.ok((await readdir(new URL('../lib/', import.meta.url))).includes('refs.mjs'));

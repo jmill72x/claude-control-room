@@ -28,7 +28,7 @@ import {
   threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, armedCopy, ALLOW_ARM_MS, sentLine, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho, NEAR_END_PX, followsEnd,
-  isPhotoType, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, restoredLine, staleAskLine,
+  isPhotoType, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
   deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, revokeAgainStale
 } from '../lib/orbit/chat.js';
 import { RunbookLink } from './Runbook.jsx';
@@ -607,7 +607,7 @@ export function PermissionCard({ p, chat, now, hold = false }) {
   const noEnter = e => { if (e.key === 'Enter') e.preventDefault(); };
   const fields = cardFields(p);
   const exact = exactRows(p.exact);
-  const label = p.state === 'elsewhere' ? 'Answered elsewhere' : ({ open: 'Jarvis asks', expired: 'Too late to answer here', terminal: 'Answer at the terminal', closed: 'Answered here' }[p.view] ?? 'Jarvis asks');
+  const label = p.state === 'elsewhere' ? 'Answered elsewhere' : p.state === 'refused' ? 'Refused itself' : ({ open: 'Jarvis asks', expired: 'Too late to answer here', terminal: 'Answer at the terminal', closed: 'Answered here' }[p.view] ?? 'Jarvis asks');
   return (
     <section className={`o-chat-card${p.view !== 'open' ? ' o-chat-card-expired' : ''}`} aria-label={`Permission request: ${p.tool}`} onKeyDown={noEnter}>
       <div className="o-chat-card-head">
@@ -666,7 +666,7 @@ export function PermissionCard({ p, chat, now, hold = false }) {
       )}
       {p.view === 'expired' && (
         <div className="o-chat-card-expired-note">
-          <span>{expiredLine(p)}</span>
+          <span>{expiredLine(p, now)}</span>
           <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</button>
         </div>
       )}
@@ -685,6 +685,7 @@ export function PermissionCard({ p, chat, now, hold = false }) {
               {p.notApprover && <ApproverHow id={chat.device?.id} />}
             </div>
           )}
+          {refusesLine(p, now) && <p className="o-chat-sub o-chat-card-refuses">{refusesLine(p, now)}</p>}
           {staleAskLine(age) && <p className="o-chat-sub o-chat-card-stale">{staleAskLine(age)}</p>}
           <div className="o-chat-card-actions">
             <button type="button" className="o-cbtn o-cbtn-deny" disabled={hold || busy !== null} onClick={() => answer('deny', shown)}>{busy === 'deny' ? 'Denying…' : 'Deny'}</button>

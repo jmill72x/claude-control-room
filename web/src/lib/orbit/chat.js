@@ -257,7 +257,8 @@ export function effectiveStatus(status, permissions, now = Date.now()) {
 //   closed    allowed or denied: the "sent" line (`sentLine`) and a Dismiss; also
 //             `elsewhere`: the server heard Jarvis's session move on, so the request
 //             was answered in another place (Claude Code's own prompt, Discord) or
-//             is no longer asked. Nothing was sent from here.
+//             is no longer asked. Nothing was sent from here. And `refused`: the channel
+//             refused it because nobody answered (NEXT §180).
 // `approver` is this device's mark and `approvals` the status's `{ mode,
 // denyOnlyUntil }`: Allow is offered only when the server says the request may be
 // allowed, this device is an approver, and no Deny-only window is running now.
@@ -265,7 +266,7 @@ export function permissionView(p, now = Date.now(), { approver = false, approval
   if (!p) return null;
   const expiresAt = Number.isFinite(p.expiresAt) ? p.expiresAt : (p.relayedAt ?? p.openedAt) + PERMISSION_TTL_MS;
   const state = p.state === 'open' && now >= expiresAt ? 'expired' : p.state;
-  if (state === 'allowed' || state === 'denied' || state === 'elsewhere') return { ...p, view: 'closed', state, canAllow: false };
+  if (state === 'allowed' || state === 'denied' || state === 'elsewhere' || state === 'refused') return { ...p, view: 'closed', state, canAllow: false };
   if (state === 'late' || state === 'repeat') return { ...p, view: 'terminal', state, canAllow: false };
   if (state === 'expired') return { ...p, view: 'expired', state, canAllow: false };
   const windowOn = Number.isFinite(approvals?.denyOnlyUntil) && approvals.denyOnlyUntil > now;
@@ -374,12 +375,25 @@ export const allowArmed = (armedAt, now = Date.now()) => Number.isFinite(armedAt
 export const armedCopy = (armed, shown, now = Date.now()) =>
   (armed && typeof armed.shown === 'string' && armed.shown === shown && allowArmed(armed.at, now) ? armed.shown : null);
 
+// A card the channel refuses by itself when nobody answers it (`refusesAt`; NEXT §180) says so while
+// it waits. The page stops taking taps a minute earlier, so an answer still gets there in time.
+// Null for a card that never refuses itself.
+export function refusesLine(p, now = Date.now()) {
+  if (!Number.isFinite(p?.refusesAt) || p.refusesAt <= now) return null;
+  return `Refuses itself at ${clock(p.refusesAt)}.${Number.isFinite(p.expiresAt) && p.expiresAt < p.refusesAt ? ` You can answer it here until ${clock(p.expiresAt)}.` : ''}`;
+}
+
 // "Deny sent from iPhone at 14:02. ..." The page can't know more: Claude Code
 // never says whether it used the answer.
 export function sentLine(p) {
   if (p?.state === 'elsewhere') {
     const when = Number.isFinite(p?.closedAt) ? ` at ${hhmm(p.closedAt)}` : '';
     return `Jarvis moved on${when}: this was answered somewhere else, or is no longer asked. Nothing was sent from here.`;
+  }
+  if (p?.state === 'refused') {
+    const late = p.tapped === 'allow' ? ' Your Allow came too late.' : p.tapped === 'deny' ? ' Your Deny came after that.' : '';
+    const what = p.refusedAs === 'other' ? 'Jarvis\'s channel refused it' : 'It refused itself';
+    return `${what} at ${clock(p.refusedAt)}.${late} Nothing in it ran${late || p.refusedAs === 'sure' ? '' : ', unless you had already answered it at the Mac mini'}.`;
   }
   const word = p?.state === 'allowed' ? 'Allow' : 'Deny';
   const from = p?.answeredBy ? ` from ${p.answeredBy}` : '';
@@ -414,21 +428,30 @@ const spanWords = ms => {
 
 // Why an expired card can't be answered here, and where to answer it.
 const ELSEWHERE_HINT = 'If Jarvis is still waiting on it, answer in the terminal at the Mac mini.';
-export function expiredLine(p) {
+export function expiredLine(p, now = Date.now()) {
   if (p?.ended === 'channel') return 'Jarvis\'s session or its channel ended, so this page can no longer answer it. If a prompt is still open, answer it in Claude Code.';
   if (p?.ended === 'crowded') return `Too many requests were waiting at once, so this page let the oldest go. ${ELSEWHERE_HINT}`;
+  // One the channel refuses by itself: refused only once the server says so, never by this clock.
+  if (Number.isFinite(p?.refusesAt)) {
+    return now < p.refusesAt
+      ? `Too late to answer here. It refuses itself at ${clock(p.refusesAt)}, and nothing in it runs then. Until then you can answer it in the terminal at the Mac mini.`
+      : `Its time was up at ${clock(p.refusesAt)}. No word has come yet that it was refused.`;
+  }
   const from = p?.relayedAt ?? p?.openedAt;
   const span = Number.isFinite(p?.expiresAt) && Number.isFinite(from) && p.expiresAt > from ? p.expiresAt - from : PERMISSION_TTL_MS;
   return `This page could answer it for ${spanWords(span)}. ${ELSEWHERE_HINT}`;
 }
 
 // How long a closed card stays before it goes by itself: an answer sent from here for
-// 10 minutes (it says what was sent), one closed elsewhere for a minute.
+// 10 minutes (it says what was sent), one closed elsewhere for a minute. One that refused itself
+// stays as long as the server replays it (CARD_REPLAY_MS in server/lib/chat-store.mjs).
 export const CLOSED_CARD_MS = 10 * 60e3;
 export const ELSEWHERE_CARD_MS = 60e3;
+export const REFUSED_CARD_MS = 50 * 60e3;
 export function cardGone(p, now = Date.now()) {
   if (p?.view !== 'closed') return false;
   if (p.state === 'elsewhere') return now - (p.closedAt ?? p.openedAt) >= ELSEWHERE_CARD_MS;
+  if (p.state === 'refused') return now - p.refusedAt >= REFUSED_CARD_MS;
   return now - (p.answeredAt ?? p.openedAt) >= CLOSED_CARD_MS;
 }
 

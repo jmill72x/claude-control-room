@@ -29,5 +29,5 @@ export function useHomeCard({ active, waits, onAnswered }) {
     return () => { window.removeEventListener('online', again); ctl.stop(); };
   }, [ctl, active, visible]);
 
-  return useMemo(() => ({ state, device: state.device, verdict: ctl.verdict, dismissPermission: ctl.dismiss }), [ctl, state]);
+  return useMemo(() => ({ state, device: state.device, verdict: ctl.verdict, dismissPermission: ctl.dismiss, readAgain: ctl.again }), [ctl, state]);
 }

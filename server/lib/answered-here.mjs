@@ -46,7 +46,7 @@ export function createAnsweredHere({ store, refsOf = () => null, isLead = () => 
   // A store event: an answer, whose card's threads are kept while they are still known. The
   // answer's own message comes first, before the channel can take it.
   function note(e) {
-    const id = e?.type === 'message' && e.message?.kind === 'verdict' ? e.message.meta?.requestId : null;
+    const id = e?.type === 'message' && e.message?.kind === 'verdict' ? e.message.meta?.requestId : e?.type === 'permission-closed' && e.request?.state === 'refused' ? e.request.requestId : null;
     if (typeof id !== 'string') return;
     const c = newest(id);
     let refs = null;
@@ -77,12 +77,15 @@ export function createAnsweredHere({ store, refsOf = () => null, isLead = () => 
   }
 
   // cardWaits over some of the answered cards, each with its answer.
-  const waitsOf = test => states().filter(c => Number.isFinite(c.answeredAt) && c.here === true && test(c)).flatMap(c => {
+  // (One the channel refused because nobody answered is no answer of the owner's: it only ends
+  // its prompt's wait, through `cards` and `taken` below. NEXT §180.)
+  const waitsOf = test => states().filter(c => Number.isFinite(c.answeredAt) && c.how !== 'refused' && c.here === true && test(c)).flatMap(c => {
     const [w] = cardWaits([c], { ...waitParts(), threadsOf: () => known(c) });
     return w ? [{ ...w, answer: { at: c.answeredAt, how: c.how, state: c.state } }] : [];
   });
 
   const runOf = c => {
+    if (c === null) return null;
     const [w] = cardWaits([c], { ...waitParts(), pastOf: () => false, threadsOf: () => known(c) });
     return w?.run ?? null;
   };
@@ -103,6 +106,9 @@ export function createAnsweredHere({ store, refsOf = () => null, isLead = () => 
       }).map(c => ({ id: cardId(c), tool: c.tool, label: toolLabel(c.tool), run: Number.isFinite(c.answeredAt) ? runOf(c) : null, relayedAt: c.relayedAt, state: c.state, answeredAt: c.answeredAt ?? null, how: c.how ?? null }));
     },
     noteReport,
+    // The roster name of the subagent whose card a request still open here is, or null when it is
+    // the lead's own, may be, or is not known: for the line about one that refused itself.
+    runName: p => { const run = runOf({ requestId: p.requestId, tool: p.tool, relayedAt: p.relayedAt }); return run === 'a subagent' ? null : run; },
     // Whether the prompt of that session whose Notification came `at` may be one with no card.
     bare: (sessionId, at) => bareAt(reports.filter(r => r.sessionId === sessionId).map(r => r.at), states().filter(c => c.tool === 'Bash').map(c => c.relayedAt), at),
     // Whether the chat's own log says that the channel took this answer (a prompt's mark read back
@@ -121,7 +127,7 @@ export function createAnsweredHere({ store, refsOf = () => null, isLead = () => 
     list(hooks) {
       const mine = runs();
       const have = new Set(mine.map(w => `${w.key}:${w.since}`));
-      const rest = (Array.isArray(hooks) ? hooks : []).filter(h => !have.has(h.ans.card)).map(h => ({ key: h.key, who: h.who, run: h.ans.run, tool: h.ans.tool, since: h.since, own: h.ans.run === null, answer: { at: h.ans.at, how: h.ans.how } }));
+      const rest = (Array.isArray(hooks) ? hooks : []).filter(h => h.ans.how !== 'refused' && !have.has(h.ans.card)).map(h => ({ key: h.key, who: h.who, run: h.ans.run, tool: h.ans.tool, since: h.since, own: h.ans.run === null, answer: { at: h.ans.at, how: h.ans.how } }));
       return [...mine, ...rest];
     }
   };

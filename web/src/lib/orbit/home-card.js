@@ -15,6 +15,7 @@
 // one place: an open card is never swapped for another under a finger. A card that stops
 // being the first open one is first shown as closed, with no Allow or Deny, for at least
 // CLOSED_HOLD_MS; and a card that has just come up takes no tap for SETTLE_MS.
+import { readRefused, isRefused } from './refused.js';
 import { permissionView, cardGone, changedCard, sha256Hex, ELSEWHERE_CARD_MS } from './chat.js';
 import { POLL_MS } from './unseen.js';
 
@@ -26,6 +27,8 @@ export const READ_TIMEOUT_MS = 15_000;
 // How long an answered card's own wait stays out of the list: the list is a poll behind.
 // Longer than that and the wait is real (Claude Code did not take the answer), so it shows.
 export const ANSWERED_WAIT_MS = 60e3;
+// How long a card whose time is up stays here with no word that it was refused (NEXT §180).
+export const NO_WORD_MS = 3 * 60e3;
 
 // Nothing known: before the first read, and on a device that is not paired.
 export const NO_CARD = Object.freeze({
@@ -36,6 +39,8 @@ export const NO_CARD = Object.freeze({
   shownAt: null,    // when it came up on this page
   open: 0,          // how many requests are open
   approvals: null, device: null,
+  refused: [],      // the cards that refused themselves, until he taps their line (refused.js)
+  cardLimit: null,  // how long a card waits before it refuses itself, or null when none does
   failed: false     // the last read failed: the card may be old
 });
 
@@ -52,8 +57,11 @@ export function applyStatus(state, s, now) {
   const card = next && typeof next.requestId === 'string' && next.state === 'open' ? next : null;
   const base = {
     ...state, paired: true, failed: false, open: Number.isInteger(s?.openPermissions) ? s.openPermissions : 0,
-    approvals: s?.approvals ?? null, device: s?.device ?? null
+    approvals: s?.approvals ?? null, device: s?.device ?? null,
+    refused: readRefused(s?.refused), cardLimit: Number.isFinite(s?.cardLimit) ? s.cardLimit : null
   };
+  // One that refused itself since: its line stands in its place, and nothing else was closed.
+  if (state.card !== null && isRefused(base.refused, state.card)) return card && card.requestId !== state.card.requestId ? show(base, card, now) : applyDismiss(base, state.card.requestId);
   const held = state.card;
   if (held === null) return card ? show(base, card, now) : base;
   if (card && card.requestId === held.requestId) {
@@ -96,6 +104,8 @@ export function homeCard(state, now) {
   const p = permissionView(state.card, now, { approver: state.device?.approver === true, approvals: state.approvals });
   const live = !state.gone && p.view === 'open';
   if (state.gone ? now - state.closedAt >= ELSEWHERE_CARD_MS : cardGone(p, now)) return null;
+  // Its time is long past and no word came: answered at the terminal, or let go in a restart.
+  if (!state.gone && p.view === 'expired' && Number.isFinite(p.refusesAt) && now - p.refusesAt >= NO_WORD_MS) return null;
   return {
     id: state.card.requestId, key: `${state.card.requestId}:${state.shownAt}`, live, gone: state.gone, p,
     more: live ? moreLine(state.open) : null,
@@ -129,9 +139,10 @@ export const stillOpen = state => (state?.open ?? 0) > 0;
 // ---- when it asks ----
 
 // Every 5 s while a card is open, or while the dashboard lists one this page could
-// answer; else as often as the Chat tab's badge does.
-export const cardPollDelay = (state, waits) =>
-  (state.paired && (state.open > 0 || (Array.isArray(waits) ? waits : []).some(w => w?.chat === true)) ? CARD_POLL_MS : POLL_MS);
+// answer, or one that is about to refuse itself; else as often as the Chat tab's badge does.
+export const cardPollDelay = (state, waits, now = Date.now()) =>
+  (state.paired && (state.open > 0 || (Array.isArray(waits) ? waits : []).some(w => w?.chat === true || Number.isFinite(w?.refusesAt))
+    || (Number.isFinite(state.card?.refusesAt) && now - state.card.refusesAt < NO_WORD_MS)) ? CARD_POLL_MS : POLL_MS);
 const waitsKey = waits => (Array.isArray(waits) ? waits : []).map(w => `${w?.since}:${w?.chat === true}`).join(' ');
 
 // `api` is chatApi's pairStatus, chatStatus and answerPermission. It reads only between
@@ -164,7 +175,7 @@ export function createHomeCard({ api, onState = () => {}, onAnswered = () => {},
       if (mine !== turn) return;
       put(applyFailure(state, err));
     }
-    later(read, cardPollDelay(state, waits));
+    later(read, cardPollDelay(state, waits, clock()));
   }
 
   // The Chat tab's verdict (useChat.js), with its words: the hash of the copy the tap was
@@ -204,6 +215,8 @@ export function createHomeCard({ api, onState = () => {}, onAnswered = () => {},
       if (changed && running) read();
     },
     verdict,
+    // After a tap on the line about a refused card: what stands now.
+    again: () => { read(); },
     dismiss: requestId => put(applyDismiss(state, requestId))
   };
 }

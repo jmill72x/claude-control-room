@@ -28,6 +28,7 @@ import { badRef } from './refs.mjs';
 import { PLAIN_SAY } from './ref-note.mjs';
 import { SWAP_SAY, STORY_PART_MAX } from './story-note.mjs';
 import { badStory } from './story-question.mjs';
+import { LINES_MAX as REFUSED_LINES_MAX } from './refused-cards.mjs';
 import { denyOnlyGroups, denyOnlyLine } from './deny-only-log.mjs';
 import { REASONS, CONVERSIONS_PER_WINDOW, CONVERSIONS_PER_DAY } from './heic-convert.mjs';
 import { withoutMetadata } from './jpeg-clean.mjs';
@@ -113,7 +114,7 @@ const readRaw = (req, limit) => new Promise((resolve, reject) => {
 const LOGGED_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']);
 const CHAT_ROUTES = new Set([
   '/api/pair/start', '/api/pair/approve', '/api/pair/status', '/api/devices',
-  '/api/chat/messages', '/api/chat/attachments', '/api/chat/stream', '/api/chat/search', '/api/chat/status', '/api/chat/speech',
+  '/api/chat/messages', '/api/chat/attachments', '/api/chat/stream', '/api/chat/search', '/api/chat/status', '/api/chat/speech', '/api/chat/refused',
   '/api/push/key', '/api/push/subscription',
   '/api/stepup/status', '/api/stepup/register/options', '/api/stepup/register',
   '/api/recover', '/api/recover/status', '/api/recover/challenge'
@@ -158,7 +159,11 @@ export function chatState({ socket, store, now, approvals = null }) {
   else if (lastJeff && (!lastJarvis || lastJarvis < lastJeff) && now - lastJeff >= SLOW_AFTER_MS) { state = 'slow'; since = lastJeff; }
   else { state = 'online'; since = socket.helloAt; }
   const pub = p => (approvals ? { ...store.publicPermission(p), ...approvals.view(p, now) } : store.publicPermission(p));
+  // Neither is there with a channel that refuses no card (NEXT §180): `cardLimit`, how long one
+  // waits before it refuses itself, and `refused`, the lines about those that did.
+  const lines = store.refusedLines?.() ?? [];
   return {
+    ...(Number.isFinite(store.cardLimit) ? { cardLimit: store.cardLimit } : {}), ...(lines.length > 0 ? { refused: lines } : {}),
     state, since: since ?? null, channelConnected: socket.channelConnected, lastHeartbeatAt: socket.lastHeartbeatAt, lastJarvisMessageAt: lastJarvis,
     openPermission: open.length > 0 ? pub(open[0]) : null, openPermissions: open.length,
     approvals: approvals ? approvals.status(now) : { mode: 'off', denyOnlyUntil: null }
@@ -316,6 +321,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   const sendStatus = (entry, s) => { writeEvent(entry.res, 'status', null, s); entry.approvals = s?.approvals ?? null; };
   // An ask that opens or ends reaches every open page at once, not at its next ping.
   machineAsks?.subscribe(() => { const s = state(); for (const entry of streams) sendStatus(entry, s); });
+  // So does a line about a card that refused itself.
+  store.subscribe?.(event => { if (event.type === 'refused-cards') { const s = state(); for (const entry of streams) sendStatus(entry, s); } });
   // Every time a card goes out Deny only on a page, the log says on which and why, in
   // fixed words (lib/deny-only-log.mjs; board 135a8fd5). `entries` are the streams it
   // went to; none means no page had the chat open.
@@ -669,6 +676,26 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           explain?.release();
           told?.release();
         }
+      }
+      // A tap on the line about cards that refused themselves (NEXT §180): `ask` tells the lead that
+      // the owner is here, in the server's own words, and `leave` only ends the line. Neither
+      // answers a card. A route of its own, so a server from before it takes neither. A tap that
+      // took over five minutes to get here says he is here when he may not be: he taps again.
+      if (req.method === 'POST' && path === '/api/chat/refused') {
+        writeAsOwner(req);
+        const device = requireDevice(req);
+        const body = await readBody(req);
+        if (!isObject(body) || (body.act !== 'ask' && body.act !== 'leave')) throw new HttpError(400, 'act must be ask or leave');
+        if (!Array.isArray(body.cards) || body.cards.length === 0 || body.cards.length > REFUSED_LINES_MAX || !body.cards.every(c => isObject(c) && isRequestId(c.id) && Number.isSafeInteger(c.relayedAt))) throw new HttpError(400, 'cards must be the ones the line showed, each { id, relayedAt }');
+        const timeProblem = badTime(body);
+        if (timeProblem) throw new HttpError(400, timeProblem);
+        const at = now();
+        const composedAt = composedAtOf(body, at);
+        if (staleSend({ composedAt, confirmed: false }, at)) return json(res, 409, { error: 'that tap reached the server only now, so nothing was done with it; tap again', stale: true });
+        const r = await store.answerRefused(body.cards.map(c => ({ id: c.id, relayedAt: c.relayedAt })), body.act, device.name, { meta: sendMeta(composedAt, at) });
+        if (!r.ok) return json(res, 409, { error: 'this was answered already, on this device or another', over: true });
+        log(`chat: the line about a card that refused itself was answered by ${device.name} (${body.act === 'ask' ? 'ask me again' : 'left'})`);
+        return json(res, 200, { ok: true, connected: socket.status().channelConnected === true });
       }
       if (req.method === 'POST' && path === '/api/chat/attachments') {
         // Raw bytes, so no JSON to require: the origin rule alone, like a DELETE.

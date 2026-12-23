@@ -61,7 +61,8 @@ export function okWaits(payload) {
     row: fresh && typeof w.row === 'string' && w.row !== '' ? w.row : null,
     chat: fresh ? w.chat === true : null,
     ...(fresh && answerOf(w.answer) ? { answer: answerOf(w.answer) } : {}),
-    ...(fresh && noCardWords(w.noCard) ? { noCard: w.noCard } : {})
+    ...(fresh && noCardWords(w.noCard) ? { noCard: w.noCard } : {}),
+    ...(fresh && Number.isFinite(w.refusesAt) ? { refusesAt: w.refusesAt } : {})
   })).sort((a, b) => a.since - b.since);
 }
 
@@ -83,6 +84,10 @@ export const AT_THE_MINI = 'the terminal at the Mac mini';
 export const noCardWords = at => (at === 'discord' ? `It has no card here. Answer it in Discord, or in ${AT_THE_MINI}.` : at === 'terminal' ? `It has no card here. Answer it in ${AT_THE_MINI}.` : null);
 // What is known of an answer that has not been seen to arrive.
 export const unsureWords = (name, a) => `You ${HOWS[a.how]} it at ${clock(a.at)}, but it is not known that the answer reached ${name}. If the prompt is still there, answer it in ${AT_THE_MINI}.`;
+
+// What a card costs that nobody answers, where the channel refuses it by itself (`refusesAt`; NEXT
+// §180). Null for a card that waits until it is answered, and once the time is past.
+export const refusesWords = (w, now) => (Number.isFinite(w?.refusesAt) && w.refusesAt > now ? `It refuses itself at ${clock(w.refusesAt)}` : null);
 
 // "Ultron is waiting on your OK (Bash) 2 h 05 min": whose prompt (the subagent's, else the
 // session's), its tool's label, and how long since its card.

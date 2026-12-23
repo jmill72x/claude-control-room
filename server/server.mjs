@@ -448,7 +448,7 @@ const needsYou = createNeedsYouStore({
   cardsFor: sid => answeredHere?.cards(sid) ?? [],
   bareFor: (sid, at) => answeredHere?.bare(sid, at) ?? false,
   markOk: ans => answeredHere?.taken(ans) ?? false,
-  onAnswered: a => console.log(oneLine(`needs-you: a permission wait (${a.tool ?? 'no tool known'}${a.run ? `, ${a.run}` : ''}) was answered in JarvisOS (${a.how}); it no longer counts as waiting`))
+  onAnswered: a => console.log(oneLine(`needs-you: a permission wait (${a.tool ?? 'no tool known'}${a.run ? `, ${a.run}` : ''}) ${a.how === 'refused' ? 'ended as its card refused itself' : `was answered in JarvisOS (${a.how})`}; it no longer counts as waiting`))
 });
 // The lead's approval cards now (lib/approval-wait.mjs): for the reminders, the answer
 // watch's file and the idle wake-up. The hooks' waits, and the subagents' cards the chat
@@ -1193,7 +1193,10 @@ if (chatSettings.on && socketsReady) {
     isLead: id => LEAD_NAME !== null && (sessionAgents.get(id) ?? null) === LEAD_NAME,
     waitParts: () => ({ leadName: LEAD_NAME, pastOf: r => threadPast(threadsNow, r, endedNow.get(r.sessionId)) === true, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName })
   });
+  chatStore.setCardRun(p => answeredHere.runName(p));
   chatStore.subscribe(e => { if (e?.type === 'verdict-taken') needsYou.settle(Date.now()); else answeredHere.note(e); });
+  // A card that refused itself ends its prompt's wait too (NEXT §180).
+  chatStore.subscribe(e => { if (e?.type === 'refused-cards') needsYou.settle(Date.now()); });
   // Every 2 s while a card is open: the new bytes of the lead's transcripts, and a card
   // closes once every call of its tool in its window has its answer there.
   createCardWatch({

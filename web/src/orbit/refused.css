@@ -1,0 +1,11 @@
+/* The line about a card that refused itself (RefusedCards.jsx), in the open card's place in Needs
+   you: the page's own tokens, so it follows the dark page. */
+.o-refused { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 16px; border: 1px solid var(--rule-strong); border-radius: 14px; color: var(--ink); }
+.o-refused-title { min-width: 0; margin: 0; font-size: 16px; font-weight: 700; line-height: 1.35; color: var(--heading); overflow-wrap: anywhere; }
+.o-refused-rows { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-height: 40vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; font-size: 14px; line-height: 1.4; }
+.o-refused-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.o-refused .o-btn:disabled { opacity: 0.55; }
+.o-refused-note { min-width: 0; margin: 0; font-size: 13px; line-height: 1.4; color: var(--sub); }
+.o-refused-bad { font-size: 14px; font-weight: 700; color: var(--c-bad); }
+.o-refused-said { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 10px 14px; font-size: 14px; }
+.o-refused-said p { flex: 1 1 260px; min-width: 0; margin: 0; }

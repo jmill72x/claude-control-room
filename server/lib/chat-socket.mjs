@@ -54,6 +54,7 @@ import { json, readBody, HttpError } from '../routes.mjs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { publicMessage, isMessageId, isClientId, isAttachmentId, MAX_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
 import { isRoutineMessage } from './routine-chat.mjs';
+import { cardLimit, readRefusal } from './refused-cards.mjs';
 import { leadTimes, leadText } from './chat-late.mjs';
 import { fitCatchUp } from './chat-catchup.mjs';
 import { secretShapes } from './secret-shape.mjs';
@@ -388,7 +389,11 @@ export function createSocketRouter({
         // 94b380fd): the page answers for that long, less a minute, at most 12 hours;
         // a channel that doesn't say (0.4.10 and older) gets the old 10 minutes.
         store.noteChannelAlive?.(at);
-        const windowMs = store.setPermissionHold?.(body.permHoldMs);
+        // From 0.4.16 it can be the limit after which the channel refuses the card itself (NEXT §180).
+        const refuses = cardLimit(body.version, body.permHoldMs);
+        const before = store.cardLimit ?? null;
+        const windowMs = store.setPermissionHold?.(body.permHoldMs, { refuses });
+        if (refuses !== before) log(refuses === null ? 'chat: the channel no longer refuses a card that nobody answers' : `chat: the channel refuses a card that nobody answers within ${Math.round(refuses / 60e3)} min`);
         if (approvals && Number.isFinite(windowMs)) log(`chat: the page can answer a permission request for ${Math.round(windowMs / 60e3)} min (${Number.isSafeInteger(body.permHoldMs) && body.permHoldMs > 0 ? 'the channel holds one that long, less a minute' : 'the channel does not say how long it holds one'})`);
         // What the channel says its permission relay does (off, deny or allow); one
         // that doesn't say counts as unknown, and the page then offers Deny only.
@@ -717,6 +722,22 @@ export function createSocketRouter({
           onEvent({ kind: 'permission-opened', requestId: p.requestId, tool: p.tool, state: p.state });
         }
         return json(res, 200, { requestId: p.requestId, state: p.state, openedAt: p.openedAt });
+      }
+      // The channel refused a card because nobody answered it in its limit (channel 0.4.16; the
+      // contract is in the README, "A card that refuses itself"). Also taken while approvals are
+      // off: the card was relayed before. 200 for an id not known here, one closed already and a
+      // repeat; 503 when it could not be written, since the channel then says it again.
+      if (req.method === 'POST' && path === '/v1/permission-refused') {
+        const read = readRefusal(await readBody(req, 4096), now());
+        if (!read.ok) throw new HttpError(400, read.error);
+        requireHolder(req);
+        const { is, saved } = await store.refusePermission(read.word);
+        if (is === 'new') {
+          log(`chat: the channel refused card ${read.word.id}: ${read.word.unanswered ? `no answer in ${Math.round(read.word.limitMs / 60e3)} min` : 'it gave no reason this server knows'}${read.word.restored ? ' (relayed by the channel process before this one)' : ''}`);
+          approvals?.noteOpenCount?.(store.openPermissions().length);
+        } else if (is === 'closed') log(`chat: the channel refused card ${read.word.id}, which was closed here as answered somewhere else: no line for it`);
+        if (!saved) throw new HttpError(503, 'it could not be written; say it again');
+        return json(res, 200, { ok: true });
       }
       return json(res, 404, { error: 'not found' });
     }

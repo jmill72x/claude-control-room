@@ -88,6 +88,12 @@ export const PASS_FRESH_MS = 3 * 60e3;
 // threads by tool and time (board 71bdc8ad, Ultron's M1 and L1): a call line can reach the
 // transcript well after its prompt opens (25 s on 2026-12-17).
 export const LATE_WRITE_GRACE_MS = 90e3;
+// A card the channel refused because nobody answered (NEXT §180): how long after it a pass may
+// first say that its call ended there and then, how long after it a call still open means it had
+// been answered at the terminal, and when a card no pass could tell of is left as it is.
+export const REFUSED_LOOK_MS = 15e3;
+export const REFUSED_RAN_MS = 90e3;
+export const REFUSED_GIVE_UP_MS = 10 * 60e3;
 
 // `store` is the chat store. `note({ event, sessionId, at })` takes a needs-you event as
 // lib/needs-you.mjs checked it and answers how many cards it closed; `pass({ threads,
@@ -218,7 +224,8 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
     let cards = [];
     try { cards = store.closablePermissions() ?? []; } catch { return 0; }
     lastPassAt = passAt;
-    const live = new Set(cards.map(p => p.requestId));
+    judgeRefused(threads, stopped, before);
+    const live = new Set([...cards, ...toJudge()].map(p => p.requestId));
     for (const id of refs.keys()) if (!live.has(id)) refs.delete(id);
     for (const id of deferred.keys()) if (!live.has(id)) deferred.delete(id);
     const past = new Set(), byEvent = new Map(), kept = [];
@@ -262,6 +269,28 @@ export function createAnsweredElsewhere({ store, isLeadSession = () => false, no
     let n = close(past, 'its own thread', 'its own thread moved past it');
     for (const [event, ids] of byEvent) n += close(ids, event, `the lead's session moved on: ${event}`);
     return n;
+  }
+
+  // The refused cards that no pass has judged yet (NEXT §180). The channel says "refused" for any
+  // card it never saw an answer to, and an answer given at the terminal is one. The Deny reaches the
+  // call at once, so its thread is past it at the next pass: `sure`. A call found by its own
+  // command that is still open well after the refusal is running, so it had been allowed: `ran`.
+  // Neither is said of a card whose thread was never found.
+  const toJudge = () => { try { return store.refusedToJudge?.() ?? []; } catch { return []; } };
+  function judgeRefused(threads, stopped, before) {
+    for (const p of toJudge()) {
+      if (!(p.refusedAt + REFUSED_LOOK_MS <= before)) continue;
+      const ref = refs.get(p.requestId);
+      const known = Array.isArray(ref) ? ref : [];
+      const states = known.map(r => { try { return threadPast(threads, r, stopped instanceof Map ? stopped.get(r.sessionId) : null); } catch { return null; } });
+      let what;
+      if (known.length > 0 && states.every(s => s === true)) what = 'sure';
+      else if (known.length === 1 && typeof known[0].key === 'string' && states[0] === false && p.refusedAt + REFUSED_RAN_MS <= before) what = 'ran';
+      else if (known.length === 0 || p.refusedAt + REFUSED_GIVE_UP_MS <= before) what = null;
+      if (what === undefined) continue;
+      store.judgeRefused(p.requestId, p.relayedAt, what);
+      if (what === 'ran') log(`chat: card ${p.requestId} was said to have refused itself, and its call is still running: it had been answered at the terminal, so its line goes`);
+    }
   }
 
   // The held-back cards from before a restart (the header): each one the store put back

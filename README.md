@@ -2926,6 +2926,36 @@ run's row, Needs you, counts and alerts, reminders and pushes, the idle wake-up'
 - Display, counts and reminders only: who may answer, the relay and an approval's own path read
   none of it. Tests: `server/test/after-allow.test.mjs`, `web/test/orbit-after-allow.test.js`.
 
+### A card that refuses itself (single-pane build 26; built 2026-12-23, on once a channel that refuses cards says so)
+
+An approval card that nobody answers holds the session that asked. Channel 0.4.16 can end that: with its rule on
+(a flag file of its own, 5 to 240 minutes; the channel's docs), it gives Claude Code a Deny once a card has waited that long. This is
+the page's half. **This server and the page never refuse a card, never work it out from a clock, and change nothing with a
+channel that has no such rule.**
+
+- **Whether the rule is on** comes from the channel's hello: version 0.4.16 or later, and a `permHoldMs` of 5 to 240 whole minutes (`cardLimit`,
+  `server/lib/refused-cards.mjs`). It says hello again when that changes, so no restart is needed here. The log says
+  `chat: the channel refuses a card that nobody answers within N min`, and when it no longer does.
+- **While a card waits** it says "Refuses itself at 2:13 AM. You can answer it here until 2:12 AM." The page's window is the channel's limit less one
+  minute, so an answer taken here always has time to arrive. In that last minute the buttons are gone: "Too late to answer here. It refuses itself at 2:13 AM."
+- **`POST /v1/permission-refused`** on the channel's socket, with the session token: `{ requestId, reason: "unanswered", refusedAt, relayedAt,
+  limitMs, restored }`. 200 for a card taken, unknown, closed or said again; 400 for a body it can't read; 409 when the channel must say hello first, or while a tap is being written; 503 when it could not be stored.
+  The channel says it again after each hello on no connection, 409 or 5xx, for up to 12 hours.
+- **The card's state is then `refused`,** at once and for good: a tap on it is a 409, "this card has refused itself, and this tap allowed nothing", also from a device that slept through it, and after a restart of this server. If an Allow
+  had been taken but did not arrive in time, the thread and the line say that it came too late.
+- **The line in Needs you:** "A card refused itself at 2:13 AM. Nothing in it ran.", one line for all of them, on every paired device until one of them taps it. It is not in the count of what needs him.
+- **How sure the line is.** The channel can't see an answer given at the terminal and reports that card too. So a card this server had already closed as answered elsewhere gets no line,
+  and any other says "unless you had already answered it at the Mac mini" until the transcripts bear the refusal out, which takes about a quarter of a minute. If they show that the call ran on, the line
+  goes (`judgeRefused`, `server/lib/answered-elsewhere.mjs`). One the channel held over its own restart says that it may have been gone before.
+- **Ask me again** (`POST /api/chat/refused`, `{ act: "ask" | "leave", cards: [{ id, relayedAt }], composedAt }`, a paired device) sends one chat message in the server's own words: "I'm here now. If that step is still needed, ask me
+  again with a new card. This is not an OK for it." The lead reads it under a line that approves nothing and says that only the answer on a new card is the OK (`server/lib/refused-note.mjs`). **Leave it** sends nothing. The first tap on any device ends the line everywhere; the second gets a 409.
+- **Reminders** say it: "It refuses itself at 2:13 am." They and the re-sends stop with the card, as for any card that is over. There is no push at the refusal.
+- **Before bed** and **Stepping out** say what a missed card costs: while the rule is on, that nothing in it runs then and the work goes on without it; while it is off, what they said before.
+- **On file:** `server/data/chat/refused-cards.json` (0600): ids, times, the tool's name, who asked and how the line ended, never a command. A finished record stays 24 hours, so that a repeat makes no second line.
+
+**To switch it off:** the channel's own off switch; the page follows within seconds. A line that stands stays until it is tapped. **To take this half out:** revert the commit, restart and build. The channel then gets a 404 once per refusal and stops
+saying it, and the card on the page ends as expired. Tests: `server/test/refused-cards.test.mjs`, `web/test/orbit-refused.test.js`.
+
 ### Approvals as buttons (Jarvis OS; live since 2026-11-11, parity since 2026-11-12, off by default)
 
 Design and decisions: `docs/design/2026-11-11-jarvis-os-approvals.md` (with Ultron's 11-11
@@ -3001,7 +3031,8 @@ hello (`permHoldMs`), and expiry is that less a minute, at most 12 hours, from `
 (when the channel got the prompt); a channel that names none (0.4.10 and older, which forget
 a request after 11 minutes) gets 10 minutes. The start log says which: `chat: the page can
 answer a permission request for <N> min (…)`. A request keeps the window in force when it
-opened. A request more than 2 minutes old on arrival is `late`, shown with "answer at the
+opened, but for a card limit switched on or off while it waits ("A card that refuses itself").
+A request more than 2 minutes old on arrival is `late`, shown with "answer at the
 terminal" and no buttons. Requests are keyed by the channel session and id: a hello from a
 new channel process, or the channel's bye, expires every open one (the holder's own
 re-hello keeps them, and the same process meeting a restarted server gets them back, held
@@ -6348,7 +6379,7 @@ He changes it if he likes and taps Send. Nothing is sent, muted or decided by it
 | Row, in this order | Opens |
 |---|---|
 | the lead is offline | the restart card |
-| each approval card, the lead's own first. That one says that he reads nothing sent to him until it is answered | the card, or the Alerts |
+| each approval card, the lead's own first. That one says that he reads nothing sent to him until it is answered; one that refuses itself says when | the card, or the Alerts |
 | a session that waits on an answer in its terminal; a restart card that waits for a tap | Needs you |
 | each ask that waits on his own word, the longest asked first | its card |
 | everything marked next waits on him; something of his due today | its card, or Due soon |
@@ -6376,7 +6407,7 @@ device's clock: from two hours before the reminders' quiet hours start to four h
 | Row, in this order | Shown when | Opens |
 |---|---|---|
 | ... is offline | the lead is down, by the same alert as the restart card at the top. Not said when that couldn't be read: the approval cards come with the same read, and say so | the restart card |
-| ... is waiting on your OK | an approval card waits (the lead's own first, then the oldest). Says where to answer one that has no card here, and what the quiet hours do to its reminder (`approvalReminders.night`) | the card, or the Alerts |
+| ... is waiting on your OK | an approval card waits (the lead's own first, then the oldest). Says where to answer one that has no card here, and what the quiet hours do to its reminder (`approvalReminders.night`), or, for one that refuses itself, when it does and that nothing in it runs then | the card, or the Alerts |
 | the session's stop | the session is at the percent where JarvisOS asks for no new build, or reaches it more than ten minutes before its reset **at the last hour's pace** (above). No pace to go by: nothing | Usage |
 | Everything marked next waits on you | every open item with a `next` mark asks him something he hasn't answered | the first one's card |
 | This iPhone gets no notifications | they are off or blocked here, the page is a browser tab where only the home-screen app can have them, or the server has none set up. Not asked on a Mac | the chat's settings |

@@ -15,7 +15,7 @@ import { localToday } from '../due.js';
 import { clock } from './page.js';
 import { BACK_MS, OLD_MS } from './awake.js';
 import { cardTitle } from './board.js';
-import { okWaits, okWords, isSent, unsureWords, noCardWords, AT_THE_MINI } from './live.js';
+import { okWaits, okWords, isSent, unsureWords, noCardWords, refusesWords, AT_THE_MINI } from './live.js';
 import { homeCard, besideCard } from './home-card.js';
 import { waits, askTime } from './waiting.js';
 import { isWord } from './your-word.js';
@@ -93,7 +93,7 @@ export function cardsUp({ payload, home = null, now }) {
   if (card?.live && finite(card.since) && !raw.some(w => w?.cardSince === card.since)) {
     const open = raw.filter(w => finite(w?.since) && !finite(w.cardSince));
     const bare = open.length === 1 && (open[0].run ?? null) === null ? open[0] : null;
-    raw = bare ? raw.map(w => (w === bare ? { ...w, cardSince: card.since } : w)) : [...raw, { since: card.since, cardSince: card.since, chat: true }];
+    raw = bare ? raw.map(w => (w === bare ? { ...w, cardSince: card.since } : w)) : [...raw, { since: card.since, cardSince: card.since, chat: true, refusesAt: card.p.refusesAt }];
   }
   return raw.flatMap(w => okWaits({ approvalWaits: [w] }).map(o => ({ ...o, prompt: w.since, card: finite(w.cardSince) ? w.cardSince : null })))
     .filter(w => !isSent(w)).sort((a, b) => (a.run !== null) - (b.run !== null) || a.since - b.since);
@@ -114,7 +114,10 @@ function cardRow(cards, night, now) {
   const name = w.run ?? w.who ?? 'A session';
   const where = w.answer ? unsureWords(w.run ?? w.who ?? 'the session', w.answer) : w.chat === true ? null : noCardWords(w.noCard) ?? `Answer it in ${AT_THE_MINI}.`;
   const more = cards.length === 1 ? null : `${cards.length - 1} more card${cards.length === 2 ? ' waits' : 's wait'} too.`;
-  return { key: 'card', line: `${name} is waiting on your OK`, text: `${okWords(w, now)}.`, sub: [where, more, reminderWords(night, now)].filter(Boolean).join(' ') || null, to: { place: 'card' } };
+  // One that refuses itself waits for no morning, so its reminders are not the point.
+  const over = refusesWords(w, now);
+  const cost = over ? `${over}. Nothing in it runs then, and ${name} goes on without it.` : null;
+  return { key: 'card', line: `${name} is waiting on your OK`, text: `${okWords(w, now)}.`, sub: [where, cost, more, over ? null : reminderWords(night, now)].filter(Boolean).join(' ') || null, to: { place: 'card' } };
 }
 
 // The session against the stop the wake-up keeps (`sessionBar`): reached, or when it would be at the

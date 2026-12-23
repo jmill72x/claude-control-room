@@ -347,7 +347,7 @@ export function cardWaits(cards, { threadsOf, leadName, pastOf = () => false, ty
       try { name = safeName(rosterName(type)); } catch { name = null; }
       return name ?? 'a subagent';
     }))];
-    const base = { key: `${CARD_KEY}${p.requestId}`, requestId: p.requestId, who: leadName, tool: toolLabel(p.tool), since: p.relayedAt, runs };
+    const base = { key: `${CARD_KEY}${p.requestId}`, requestId: p.requestId, who: leadName, tool: toolLabel(p.tool), since: p.relayedAt, runs, ...refusesOf(p) };
     if (subs.length < known.length) out.push({ ...base, run: null, own: true });
     else out.push({ ...base, run: runs.length === 1 ? runs[0] : 'a subagent', own: false });
   }
@@ -401,6 +401,9 @@ const answerOf = w => {
   if (!isObject(a) || !Number.isFinite(a.at) || (a.how !== 'allow' && a.how !== 'deny')) return {};
   return { answer: { at: a.at, how: a.how, ...(ANSWER_STATES.includes(a.state) ? { state: a.state } : {}) } };
 };
+// When the channel refuses a wait's card if nobody answers it (`refusesAt`; NEXT §180): nothing for
+// a wait whose card never refuses itself, or with no card.
+const refusesOf = w => (Number.isFinite(w?.refusesAt) ? { refusesAt: w.refusesAt } : {});
 // Every id a wait goes by: its own, and its pair's.
 const idsOf = w => (typeof w.twin === 'string' ? [waitId(w), w.twin] : [waitId(w)]);
 export function mergeCardWaits(hookWaits, cardList) {
@@ -413,7 +416,7 @@ export function mergeCardWaits(hookWaits, cardList) {
   const mayBe = (c, run) => c.run === run || (Array.isArray(c.runs) && c.runs.includes(run));
   const named = h => h.thread === 'sub' || h.thread === 'own' || (h.thread === undefined && typeof h.run === 'string');
   const out = new Map(); // hooks wait -> the wait kept for it
-  const pair = (h, c, keep) => { used.add(c); out.set(h, { ...keep, twin: waitId(keep === h ? c : h), cardSince: c.since, ...answerOf(c), ...answerOf(h) }); };
+  const pair = (h, c, keep) => { used.add(c); out.set(h, { ...keep, twin: waitId(keep === h ? c : h), cardSince: c.since, ...refusesOf(c), ...answerOf(c), ...answerOf(h) }); };
   for (const h of hooks) {
     if (h.noCard === true) { out.set(h, h); continue; }
     const c = typeof h.card === 'string' ? free(x => waitId(x) === h.card) : undefined;
@@ -515,6 +518,7 @@ export function pageWaits(waits, { view = [], leadName = null, rowOf = () => nul
       row: ref ? rowFor(ref) : null,
       chat: tryOr(() => chatFor(w), false) === true,
       ...answerOf(w),
+      ...refusesOf(w),
       ...(w.noCard === true ? { noCard: tryOr(() => discord(), false) === true ? 'discord' : 'terminal' } : {})
     };
   }).sort((a, b) => a.since - b.since);
@@ -545,7 +549,7 @@ export const REMINDER_TAIL_NO_CARD = 'Answer it in the terminal at the Mac mini.
 // The same for a prompt that never had a card here (`noCard`), until Discord is switched off: its
 // permission messages still work, and the owner may be out (Ultron's L5 on board 383b8656).
 export const REMINDER_TAIL_DISCORD = 'Answer it in Discord, or in the terminal at the Mac mini.';
-const REMINDER_SHAPE = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39} has waited (?:\d{1,2} min|\d{1,3} h(?: \d{1,2} min)?) on an approval card\.(?: Stopped since (?:[1-9]|1[0-2]):[0-5]\d [ap]m\.)?(?: \d{1,2} more cards? (?:is|are) waiting too\.)? Answer it in (?:Needs you in JarvisOS|the terminal at the Mac mini|Discord, or in the terminal at the Mac mini)\.$/;
+const REMINDER_SHAPE = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39} has waited (?:\d{1,2} min|\d{1,3} h(?: \d{1,2} min)?) on an approval card\.(?: Stopped since (?:[1-9]|1[0-2]):[0-5]\d [ap]m\.)?(?: It refuses itself at (?:[1-9]|1[0-2]):[0-5]\d [ap]m\.)?(?: \d{1,2} more cards? (?:is|are) waiting too\.)? Answer it in (?:Needs you in JarvisOS|the terminal at the Mac mini|Discord, or in the terminal at the Mac mini)\.$/;
 // A wait's length as the push says it: "42 min" under an hour, then "7 h 55 min" (or
 // "2 h"), so a card left all night reads at a glance (board e7427be1, the 12-18 night:
 // the 07:00 reminder said "475 min").
@@ -572,7 +576,8 @@ export function reminderBody(waits, now, { card = false, discord = false } = {})
   const mins = Math.min(9999, minutesOf(now - first.since));
   const more = Math.min(99, list.length - 1);
   const since = mins >= 60 ? ` Stopped since ${clockOf(first.since)}.` : '';
-  const body = `${name} has waited ${waitedWords(mins)} on an approval card.${since}${more > 0 ? ` ${more} more card${more === 1 ? ' is' : 's are'} waiting too.` : ''} ${card === true ? REMINDER_TAIL : discord === true && first.noCard === true ? REMINDER_TAIL_DISCORD : REMINDER_TAIL_NO_CARD}`;
+  const over = Number.isFinite(first.refusesAt) && first.refusesAt > now ? ` It refuses itself at ${clockOf(first.refusesAt)}.` : '';
+  const body = `${name} has waited ${waitedWords(mins)} on an approval card.${since}${over}${more > 0 ? ` ${more} more card${more === 1 ? ' is' : 's are'} waiting too.` : ''} ${card === true ? REMINDER_TAIL : discord === true && first.noCard === true ? REMINDER_TAIL_DISCORD : REMINDER_TAIL_NO_CARD}`;
   return isReminderPush(body) ? body : null;
 }
 export const isReminderPush = body => typeof body === 'string' && REMINDER_SHAPE.test(body);

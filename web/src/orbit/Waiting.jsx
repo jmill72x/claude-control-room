@@ -10,6 +10,7 @@ import { RunbookLink } from './Runbook.jsx';
 import { approveHeal, declineHeal } from './healApi.js';
 import { homeCard, besideCard, stillOpen } from '../lib/orbit/home-card.js';
 import { HomeCard } from './HomeCard.jsx';
+import { RefusedCards } from './RefusedCards.jsx';
 import { StoryQuestion } from './StoryQuestion.jsx';
 import { tellNeeds } from './needsCount.js';
 import { AnswerBox, KeptAnswers } from './AnswerBox.jsx';
@@ -401,6 +402,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
       {picks && <PicksScreen view={picks} picks={state.picks} setPicks={next => setState(s => ({ ...s, picks: next(s.picks ?? null) }))} cards={cards} list={picked} items={board.todos} answers={answers} approvals={approvalLine(cards)} onCard={toPickCard}
         onClose={() => setState(s => ({ ...s, picks: null }))} onApprovals={() => { toApproval.current = true; setState(s => ({ ...s, start: null, filter: null, open: null, all: false, picks: pausePicks(s.picks) })); }} />}
       {card && !covered && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
+      {!covered && home?.state && <RefusedCards list={home.state.refused} now={now} onDone={home.readAgain} />}
       {!covered && <StoryQuestion now={now} still={state.open !== null} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
         <>
@@ -441,7 +443,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
           )}
           <div className="o-wcards">
             {view.shown.map(draw)}
-            {view.empty && (
+            {view.empty && !(home?.state?.refused?.length > 0) && (
               <div className="o-wempty">
                 {!view.unsure && <svg className="o-wempty-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>}
                 <span>{view.empty}</span>

@@ -425,7 +425,7 @@ export function useChat({ active }) {
       if (typeof copy !== 'string') return { ok: false, error: 'this card cannot say what it showed; reload' };
       const shown = await sha256Hex(copy);
       const r = await api.answerPermission(requestId, behavior, shown);
-      setPermissions(map => { const p = map.get(requestId); return p ? upsertPermission(map, { ...p, state: r.state, answeredBy: device?.name ?? p.answeredBy ?? null, answeredAt: r.answeredAt ?? Date.now() }) : map; });
+      setPermissions(map => { const p = map.get(requestId); return p && p.state !== 'refused' ? upsertPermission(map, { ...p, state: r.state, answeredBy: device?.name ?? p.answeredBy ?? null, answeredAt: r.answeredAt ?? Date.now() }) : map; });
       return { ok: true };
     } catch (err) {
       if (err?.status === 401) unpaired();

@@ -8,7 +8,7 @@
 import { localToday } from '../due.js';
 import { BACK_MS, OLD_MS } from './awake.js';
 import { cardTitle } from './board.js';
-import { unsureWords, noCardWords, AT_THE_MINI, isSent } from './live.js';
+import { unsureWords, noCardWords, refusesWords, AT_THE_MINI, isSent } from './live.js';
 import { healCards } from './loops.js';
 import { waits, plain } from './waiting.js';
 import { isWord, askedAt } from './your-word.js';
@@ -60,9 +60,10 @@ const SOURCES = { cards: 'the approval cards', board: 'the board', session: 'the
 function cardRow(w, lead, now) {
   const name = w.run ?? w.who ?? 'A session';
   const where = w.answer ? unsureWords(name, w.answer) : w.chat === true ? null : noCardWords(w.noCard) ?? `Answer it in ${AT_THE_MINI}.`;
-  const held = w.run === null && w.who === lead ? `${lead} reads nothing you send until it is answered.` : null;
+  const over = refusesWords(w, now);
+  const held = w.run === null && w.who === lead ? `${lead} reads nothing you send until ${over ? 'then, unless you answer it first' : 'it is answered'}.` : null;
   return { kind: 'card', key: `card:${w.prompt}:${w.card}`, card: { prompt: w.prompt, card: w.card }, text: `${name} is waiting on your OK${w.tool ? ` (${w.tool})` : ''}`,
-    sub: [`Since ${askedAt(new Date(w.since).toISOString(), now)}.`, where, held].filter(Boolean).join(' '), to: { place: 'card' } };
+    sub: [`Since ${askedAt(new Date(w.since).toISOString(), now)}.`, where, over && `${over}, and nothing in it runs then.`, held].filter(Boolean).join(' '), to: { place: 'card' } };
 }
 const more = r => ({ ...r, kind: 'more' });
 
@@ -137,7 +138,8 @@ export function outView({ now, since, opened, payload, payloadAt, down = null, h
   const beside = told === null ? null : found.length > 0 ? `Before bed lists ${told.n} more.` : `Before bed lists ${plural(told.n, 'thing')}.`;
   const tail = unread.length > 0 ? 'not everything could be checked.' : checking.length > 0 ? 'still checking.' : null;
   const first = [found.length > 0 && `${list(found)}.`, beside].filter(Boolean).join(' ');
-  const line = `Before you go: ${first === '' ? tail ?? 'nothing found that would stop the work. An approval card can still come up.' : tail === null ? first : `${first} ${tail[0].toUpperCase()}${tail.slice(1)}`}`;
+  const limit = Number.isFinite(home?.cardLimit) ? `: one you don't answer in ${Math.round(home.cardLimit / MIN)} minutes refuses itself, and the work goes on without it` : '';
+  const line = `Before you go: ${first === '' ? tail ?? `nothing found that would stop the work. An approval card can still come up${limit}.` : tail === null ? first : `${first} ${tail[0].toUpperCase()}${tail.slice(1)}`}`;
   const status = [unread.length > 0 && `Couldn't check ${list(unread.map(k => SOURCES[k]))}.`, checking.length > 0 && `Still checking ${list(checking.map(k => SOURCES[k]))}.`].filter(Boolean).join(' ') || null;
   return { line, rows, status, silent: [...unread, ...checking, ...(needs === null ? ['needs'] : [])],
     told: held === null ? null : told === null ? { text: 'Before bed', sub: `${inHours ? '' : 'Its hours are over. '}What still waits is listed here.`, to: null } : { text: 'Open Before bed', sub: 'Its line on the Overview names them.', to: {} } };

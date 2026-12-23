@@ -93,6 +93,6 @@ const CARD = /^card:[A-Za-z0-9_-]{1,64}:\d{1,16}$/;
 const LABEL = /^[A-Za-z ]{1,20}$/;
 const NAME = /^[A-Za-z][A-Za-z0-9 ._'-]{0,39}$/;
 export function checkAnswer(a, until) {
-  if (!isObject(a) || typeof a.card !== 'string' || !CARD.test(a.card) || !Number.isSafeInteger(a.at) || a.at > until || (a.how !== 'allow' && a.how !== 'deny')) return null;
+  if (!isObject(a) || typeof a.card !== 'string' || !CARD.test(a.card) || !Number.isSafeInteger(a.at) || a.at > until || !['allow', 'deny', 'refused'].includes(a.how)) return null;
   return { card: a.card, at: a.at, how: a.how, tool: typeof a.tool === 'string' && LABEL.test(a.tool) ? a.tool : null, run: typeof a.run === 'string' && NAME.test(a.run) ? a.run : null };
 }

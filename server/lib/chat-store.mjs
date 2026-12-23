@@ -23,6 +23,8 @@ import { capField, parsePreview, shownHash, isWhyLine, markerReasons, TOOL_MAX, 
 import { MATCH_TOOL, commandKey } from './call-match.mjs';
 import { secretShapes } from './secret-shape.mjs';
 import { isRoutineMessage, ROUTINE_ID_PREFIX } from './routine-chat.mjs';
+import { createRefusedCards, REFUSED_FILE, SAME_CARD_MS } from './refused-cards.mjs';
+import { ASK_AGAIN_SAY, askAgainRef } from './refused-note.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
 // `event` (lib/events.mjs): a templated line from `system` for the lead's session.
@@ -74,6 +76,9 @@ export const PERMISSIONS_FILE = 'permissions.json';
 export const PERMISSIONS_FILE_VERSION = 1;
 export const PERMISSIONS_FILE_MAX_BYTES = 16 * 1024 * 1024;
 export const RESTORE_JUDGE_MS = 3 * 60e3;
+// What a tap hears that came after its card had refused itself.
+export const REFUSED_ALREADY = 'too late: this card has refused itself, and this tap allowed nothing';
+const LATE_TAP = { allow: 'That Allow came too late: the card had refused itself, and nothing in it ran.', deny: 'That Deny came after the card had refused itself. Nothing in it ran.' };
 // What the chat log keeps in place of a description that looks like it holds a secret.
 export const SECRET_STAND_IN = 'Jarvis asked for a permission (its summary looked like it held a secret, so it is not kept)';
 export const UNANSWERED_WINDOW_MS = DAY;
@@ -201,6 +206,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
   const cursorPath = join(dir, 'cursor.json');
   const filesDir = join(dir, 'files');
+  const refused = createRefusedCards({ path: join(dir, REFUSED_FILE), now, log }); // NEXT §180
 
   const emit = event => { for (const fn of listeners) { try { fn(event); } catch { /* a listener's problem */ } } };
 
@@ -276,6 +282,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     // the process that relayed them is still the one connected (channelHello). Nothing is
     // written to the file before that hello, so a start that never gets one keeps it.
     pendingSnapshot = await readPermissionSnapshot();
+    await refused.load();
     return { messages: messages.length, seq, epoch, deliveredSeq, permissionsOnFile: pendingSnapshot ? pendingSnapshot.cards.length : 0 };
   }
 
@@ -453,9 +460,13 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // here or held back after a restart too), `stray` for one only the terminal can answer (late,
   // repeated, crowded out, its channel gone), `over` for one closed because its thread moved on
   // (no prompt waits on it; it only says that a command report had its card). The answered ones come from the chat log, so a restart keeps them.
+  // One the channel refused because nobody answered is `taken` too, with `how` 'refused': its
+  // prompt has the channel's Deny. An answer tapped here that came too late for it is not listed.
   function requestStates() {
     prunePermissions();
     const at = now();
+    const gone = refused.states(at - PERMISSION_HOLD_MAX_MS);
+    const isGone = (id, relayedAt) => gone.some(r => r.requestId === id && Math.abs(r.relayedAt - relayedAt) <= SAME_CARD_MS);
     const byMessage = new Map([...permissions.values()].filter(p => p.messageId !== null).map(p => [p.messageId, p]));
     const out = [], logged = new Set();
     for (let i = messages.length - 1; i >= 0 && at - messages[i].at <= PERMISSION_HOLD_MAX_MS; i--) {
@@ -465,8 +476,11 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       const fate = fates.get(m.id) ?? null;
       const state = fate?.taken === true ? 'taken' : fate === null && m.seq > deliveredSeq && at - m.meta.answeredAt <= VERDICT_FRESH_MS ? 'sent' : 'unsure';
       const missed = state === 'unsure' && (fate !== null || m.seq > deliveredSeq);
-      out.push({ requestId: m.meta.requestId, tool: m.meta.tool ?? null, missed, here: relayedHere(m.meta.requestId), relayedAt: fate?.relayedAt ?? byMessage.get(m.replyTo)?.relayedAt ?? byId.get(m.replyTo).at, state, answeredAt: m.meta.answeredAt, how: m.meta.behavior });
+      const relayedAt = fate?.relayedAt ?? byMessage.get(m.replyTo)?.relayedAt ?? byId.get(m.replyTo).at;
+      if (isGone(m.meta.requestId, relayedAt)) continue;
+      out.push({ requestId: m.meta.requestId, tool: m.meta.tool ?? null, missed, here: relayedHere(m.meta.requestId), relayedAt, state, answeredAt: m.meta.answeredAt, how: m.meta.behavior });
     }
+    for (const r of gone) out.push({ requestId: r.requestId, tool: r.tool, missed: false, here: relayedHere(r.requestId), relayedAt: r.relayedAt, state: 'taken', answeredAt: r.refusedAt, how: 'refused' });
     for (const p of permissions.values()) {
       const base = { requestId: p.requestId, tool: p.tool, relayedAt: p.relayedAt };
       if (p.state === 'open' || (p.state === 'expired' && p.timedOut === true)) out.push({ ...base, state: 'open' });
@@ -499,6 +513,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   let permSessionAt = null;
   let permUid = 0;
   let permWindow = PERMISSION_TTL_MS; // for requests opened from now on
+  let permRefuses = null;             // the channel's limit in ms while it refuses a card nobody answers, else null
+  let runOf = () => null;             // which subagent a card is, for a refused one's line (setCardRun, server.mjs)
   let channelSeenAt = null;           // the channel's last hello or heartbeat
   const latest = new Map();   // requestId -> uid of its newest entry
   const seenIds = new Set();  // `${session}:${requestId}`, this session's only
@@ -754,13 +770,14 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       const r = restoring.get(rid);
       if (!r) continue;
       restoring.delete(rid);
+      if (keep !== true && permRefuses !== null) noteElsewhere([r]);
       const windowMs = Math.min(r.windowMs, permWindow);
       const newer = findPermission(rid);
       const openCount = [...permissions.values()].filter(q => q.state === 'open').length;
       if (keep !== true || at - r.relayedAt >= windowMs || (newer && newer.openedAt >= r.openedAt) || openCount >= OPEN_PERMISSIONS_MAX) { dropped.push(rid); continue; }
       const p = {
         requestId: r.requestId, tool: r.tool, description: r.description, inputPreview: r.inputPreview, cut: r.cut,
-        openedAt: r.openedAt, relayedAt: r.relayedAt, session: permSession, windowMs, state: 'open',
+        openedAt: r.openedAt, relayedAt: r.relayedAt, session: permSession, windowMs, refuses: permRefuses, state: 'open',
         answeredBy: null, answeredAt: null, messageId: r.messageId, denyOnly: [], why: r.why ?? null, exact: null, restored: true
       };
       // The gate's Deny-only reasons are worked out again; its "why it is asking" line is
@@ -784,10 +801,28 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // From the channel's hello: how long it holds a request (`permHoldMs`; anything but
   // a positive whole number means it doesn't say). Applies to requests opened from now
   // on. Answers the page's window.
-  function setPermissionHold(holdMs) {
+  // `refuses` is the channel's limit in ms while it refuses a card that nobody answers
+  // (lib/refused-cards.mjs, cardLimit), else null. It can come on, change and go off in a
+  // running channel, whose sweep then judges the open cards by it too, so they follow: each
+  // open one gets the window that goes with the new limit, and is sent to every page again.
+  // One past its window stays so: only what it says of its end changes.
+  function setPermissionHold(holdMs, { refuses = null } = {}) {
     permWindow = permissionWindow(holdMs);
+    if (refuses === permRefuses) return permWindow;
+    if (permRefuses === null) noteElsewhere([...permissions.values()].filter(p => p.state === 'elsewhere'));
+    permRefuses = refuses;
+    prunePermissions();
+    for (const p of permissions.values()) {
+      if (p.state === 'open') { p.refuses = refuses; p.windowMs = permWindow; redrawPermission(p); }
+      else if (closable(p)) { p.refuses = refuses; emit({ type: 'permission-closed', request: p }); }
+    }
+    prunePermissions();
+    permChanged();
     return permWindow;
   }
+  // The cards closed as answered elsewhere, kept while the rule is on: the channel is not told
+  // of such an answer, so it reports them at their time all the same, also after a restart here.
+  const noteElsewhere = list => refused.noteClosed(list.map(p => ({ id: p.requestId, relayedAt: p.relayedAt })));
   // The channel said hello or sent a heartbeat (lib/chat-socket.mjs).
   function noteChannelAlive(at = now()) { channelSeenAt = at; }
 
@@ -829,7 +864,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     const p = {
       requestId, tool: t.text, description: d.text, inputPreview: ip.text,
       cut: Boolean(cut) || t.cut || d.cut || ip.cut,
-      openedAt: at, relayedAt: ra, session: permSession, windowMs: permWindow,
+      openedAt: at, relayedAt: ra, session: permSession, windowMs: permWindow, refuses: permRefuses,
       state: repeat ? 'repeat' : late ? 'late' : 'open',
       answeredBy: null, answeredAt: null, messageId: null, denyOnly: [], why: null, exact: null
     };
@@ -891,9 +926,97 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     prunePermissions();
     return [...permissions.values()].filter(closable).map(p => {
       const match = cardMatch(p);
-      return { requestId: p.requestId, tool: p.tool, relayedAt: p.relayedAt, ...(match !== undefined ? { match } : {}) };
+      return { requestId: p.requestId, tool: p.tool, relayedAt: p.relayedAt, ...(match !== undefined ? { match } : {}), ...(refusesAt(p) !== null ? { refusesAt: refusesAt(p) } : {}) };
     });
   };
+  // When the channel refuses a card if nobody answers it, or null.
+  const refusesAt = p => (Number.isFinite(p.refuses) ? p.relayedAt + p.refuses : null);
+
+  // The channel's word that it refused a card because nobody had answered (single-pane build 26,
+  // NEXT §180): the one way a card gets the state `refused`. `word` is lib/refused-cards.mjs's
+  // readRefusal's. Whatever this server took it for, open, timed out, held back since a restart,
+  // or answered here by a tap that came too late, the card is over and nothing can answer it: no
+  // state leads from `refused` to an answer. Not one that was closed as answered elsewhere: the
+  // channel can't know of that answer. A card this process of the channel never relayed
+  // (`restored`) gets a line and keeps its state, since its Deny may have reached no prompt.
+  // Answers { is, saved } as the records do; `saved` false means: say it again.
+  async function refusePermission(word) {
+    prunePermissions();
+    const same = q => q.requestId === word.id && Math.abs(q.relayedAt - word.relayedAt) <= SAME_CARD_MS;
+    let p = [...permissions.values()].findLast(same) ?? null;
+    const held = restoring.get(word.id);
+    if (p === null && held && same(held) && !word.restored) {
+      const { restoredAt: _restoredAt, ...card } = held;
+      restoring.delete(word.id);
+      p = { ...card, session: permSession, refuses: permRefuses, state: 'expired', ended: 'timeout', timedOut: true, answeredBy: null, answeredAt: null, denyOnly: [], exact: null, restored: true };
+      const uid = ++permUid;
+      permissions.set(uid, p);
+      latest.set(word.id, uid);
+      permChanged();
+    }
+    // One that no process here holds any more: its message says what it was, and its answer's
+    // whether he had tapped.
+    const m = byId.get(p?.messageId) ?? messages.find(x => x.kind === 'permission' && x.from === 'jarvis' && x.meta?.requestId === word.id && x.at >= word.relayedAt - SAME_CARD_MS) ?? null;
+    const tap = m === null ? null : messages.findLast(x => isVerdict(x) && x.replyTo === m.id) ?? null;
+    const tapped = p?.state === 'allowed' ? 'allow' : p?.state === 'denied' ? 'deny' : tap?.meta.behavior ?? null;
+    if (p?.state === 'elsewhere') noteElsewhere([p]);
+    let run = null;
+    try { run = p === null ? null : runOf(p); } catch { run = null; }
+    const out = refused.add(word, { tool: p?.tool ?? m?.meta?.tool ?? null, run, tapped });
+    if (out.is === 'new') {
+      if (p !== null && !word.restored) {
+        p.state = 'refused';
+        p.refusedAt = word.refusedAt;
+        p.refusedAs = word.unanswered ? 'unless' : 'other'; // as the records' lines say it
+        p.tapped = tapped;
+        p.judged = false;
+        emit({ type: 'permission-closed', request: p });
+        permChanged();
+      }
+      emit({ type: 'refused-cards' });
+      // The thread says "Allowed" where he tapped, and it was not.
+      if (tapped !== null && !word.restored) await append({ from: 'system', kind: 'notice', text: LATE_TAP[tapped], meta: { event: 'card-refused' } }).catch(err => log(`chat: that a tap came too late was not noted (${err?.code ?? err?.name ?? 'error'})`));
+    }
+    return { is: out.is, saved: await out.saved };
+  }
+  // The refused cards that no sessions pass has judged yet, for lib/answered-elsewhere.mjs, and
+  // its word on one: `sure` (its call ended there and then), `ran` (it went on, so it had been
+  // answered at the terminal: no refused card), or null, not to be known.
+  const refusedToJudge = () => [...permissions.values()].filter(p => p.state === 'refused' && p.judged === false).map(p => ({ requestId: p.requestId, relayedAt: p.relayedAt, refusedAt: p.refusedAt }));
+  function judgeRefused(requestId, relayedAt, what) {
+    const p = [...permissions.values()].findLast(q => q.state === 'refused' && q.requestId === requestId && q.relayedAt === relayedAt);
+    if (!p) return;
+    p.judged = true;
+    if (what === null) return;
+    refused.settle(requestId, relayedAt, what);
+    if (what === 'ran') {
+      p.state = 'elsewhere';
+      p.closedAt = now();
+      p.closedBy = 'its call ran on';
+    } else if (p.refusedAs === 'unless') p.refusedAs = 'sure';
+    emit({ type: 'permission-closed', request: p });
+    emit({ type: 'refused-cards' });
+  }
+  // A tap on the line about them (`cards`, [{ id, relayedAt }], the ones it showed). `ask` sends the
+  // lead the server's own words, once, whichever device or second tap asks; `leave` sends nothing.
+  // Answers { ok: true, message } or { ok: false } when none of them still had its line.
+  function answerRefused(cards, how, by, { meta = null } = {}) {
+    const next = askQueue.then(async () => {
+      const list = refused.open(cards);
+      if (list.length === 0) return { ok: false };
+      let message = null;
+      if (how === 'ask') {
+        const id = createHash('sha256').update(JSON.stringify(list.map(r => [r.id, r.relayedAt]))).digest('hex').slice(0, 32);
+        message = await append({ from: 'jeff', kind: 'chat', text: ASK_AGAIN_SAY, device: by, clientId: `refused:${id}`, state: 'queued', meta: { ...meta, ref: askAgainRef(list) } });
+      }
+      await refused.finish(list, how, by);
+      emit({ type: 'refused-cards' });
+      return { ok: true, message };
+    });
+    askQueue = next.catch(() => {});
+    return next;
+  }
+  let askQueue = Promise.resolve();
 
   // The lead's session moved on (lib/answered-elsewhere.mjs): every request the channel
   // relayed before `upTo` that is still open here, or timed out here unanswered, was
@@ -905,7 +1028,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // the ids it closed.
   function closePermissionsElsewhere({ upTo = now(), event = null, ids = null } = {}) {
     prunePermissions();
-    const closed = [];
+    const closed = [], over = [];
     for (const p of permissions.values()) {
       if (!closable(p)) continue;
       if (ids !== null && !(ids instanceof Set && ids.has(p.requestId))) continue;
@@ -915,11 +1038,13 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       p.closedAt = now();
       p.closedBy = typeof event === 'string' ? event.slice(0, 40) : null;
       closed.push(p.requestId);
+      over.push(p);
       emit({ type: 'permission-closed', request: p });
     }
     // Every card at once (the lead's SessionEnd, or his turn with no pass to say whose a
     // card is): the held-back ones go too, unseen.
-    if (ids === null && typeof upTo === 'number') for (const [rid, r] of restoring) if (r.relayedAt < upTo) restoring.delete(rid);
+    if (ids === null && typeof upTo === 'number') for (const [rid, r] of restoring) if (r.relayedAt < upTo) { restoring.delete(rid); over.push(r); }
+    if (permRefuses !== null) noteElsewhere(over);
     permChanged();
     return closed;
   }
@@ -930,9 +1055,13 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   async function answerPermission(requestId, behavior, by, { shown = null, requireShown = false, allowProblem = () => null } = {}) {
     prunePermissions();
     const p = findPermission(requestId);
+    // One this server no longer holds, after a restart: the records still know that it refused itself.
+    if (!p && refused.states(now() - PERMISSION_HOLD_MAX_MS).some(r => r.requestId === requestId)) return { ok: false, status: 409, error: REFUSED_ALREADY };
     if (!p) return { ok: false, status: 404, error: 'no such request' };
     if (p.state === 'repeat' || p.state === 'late') return { ok: false, status: 409, error: 'this one can only be answered at the terminal' };
     if (p.state === 'elsewhere') return { ok: false, status: 409, error: 'already answered somewhere else, or no longer asked: Jarvis has moved on' };
+    if (p.state === 'refused') return { ok: false, status: 409, error: REFUSED_ALREADY };
+    if (closable(p) && p.state !== 'open' && refusesAt(p) !== null) return { ok: false, status: 409, error: 'too late to answer here: this card refuses itself' };
     if (p.state !== 'open') return { ok: false, status: 409, error: `already ${p.state}${p.answeredBy ? ` by ${p.answeredBy}` : ''}` };
     if (behavior !== 'allow' && behavior !== 'deny') return { ok: false, status: 400, error: 'behavior must be allow or deny' };
     const hash = shownHash(p.tool, p.description, p.inputPreview, p.exact, p.exactNote);
@@ -964,6 +1093,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     p.answeredBy = typeof by === 'string' ? by.slice(0, 40) : null;
     p.answeredAt = now();
     await append({ from: 'jeff', kind: 'verdict', text: behavior, replyTo: p.messageId, device: p.answeredBy, meta: { requestId, behavior, answeredAt: p.answeredAt, tool: p.tool, shown: tapped, ...(tapped !== hash ? { onPreMark: true } : {}), denyOnly: p.denyOnly.length > 0 } });
+    // The channel's word came while the tap was being written: the card had refused itself.
+    if (p.state === 'refused') return { ok: false, status: 409, error: REFUSED_ALREADY };
     emit({ type: 'permission-closed', request: p });
     permChanged();
     return { ok: true, request: p };
@@ -988,7 +1119,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   const cardPermissions = () => {
     prunePermissions();
     const at = now();
-    return [...permissions.values()].filter(p => p.state === 'open' || (p.state === 'expired' && p.timedOut === true && at - (p.relayedAt + p.windowMs) < CARD_REPLAY_MS));
+    // One that refused itself goes too, so a page that slept through it doesn't call it answered.
+    return [...permissions.values()].filter(p => p.state === 'open' || (p.state === 'expired' && p.timedOut === true && at - (p.relayedAt + p.windowMs) < CARD_REPLAY_MS) || (p.state === 'refused' && at - p.refusedAt < CARD_REPLAY_MS));
   };
   const publicPermission = p => {
     const parsed = parsePreview(p.inputPreview);
@@ -1000,6 +1132,9 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       state: p.state, answeredBy: p.answeredBy, answeredAt: p.answeredAt, messageId: p.messageId,
       ...(p.state === 'elsewhere' ? { closedAt: p.closedAt ?? null } : {}),
       ...(p.state === 'expired' ? { ended: p.ended ?? null } : {}),
+      // Only while the channel refuses a card nobody answers, and once it has.
+      ...(refusesAt(p) !== null ? { refusesAt: refusesAt(p) } : {}),
+      ...(p.state === 'refused' ? { refusedAt: p.refusedAt, refusedAs: p.refusedAs, tapped: p.tapped } : {}),
       // A card put back after a restart of this server (settleRestored): the page marks it
       // (board 88c1d4ec, Ultron's L6). A mark only: it changes neither what Allow needs nor
       // the hash a verdict is checked against.
@@ -1112,6 +1247,10 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     setRelayMode(fn) { relayMode = fn; },
     openPermission, answerPermission, openPermissions, redrawPermission, publicPermission, newPermissionSession, closePermissionsElsewhere, closablePermissions, cardPermissions,
     setPermissionHold, noteChannelAlive, channelHello, restoringPermissions, settleRestored,
+    // The cards that refused themselves (NEXT §180): `cardLimit` is the channel's limit in ms, or null.
+    refusePermission, refusedToJudge, judgeRefused, answerRefused, refusedLines: () => refused.lines(), flushRefused: () => refused.flush(),
+    setCardRun(fn) { runOf = fn; },
+    get cardLimit() { return permRefuses; },
     // The last write of permissions.json done (tests, and a clean stop).
     flushPermissions: () => permSaveChain,
     permission: id => { prunePermissions(); return findPermission(id); },

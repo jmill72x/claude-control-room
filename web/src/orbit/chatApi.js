@@ -48,6 +48,9 @@ export const searchMessages = (q, limit = 20) => get(`/api/chat/search?q=${encod
 export const sendMessage = body => post('/api/chat/messages', body);
 // `shown` is the sha256 of what the card showed (lib/orbit/chat.js, shownInput).
 export const answerPermission = (requestId, behavior, shown) => post(`/api/chat/permission/${encodeURIComponent(requestId)}`, { behavior, shown });
+// A tap on the line about cards that refused themselves (server/lib/refused-cards.mjs): `act` is
+// ask or leave, `cards` the ones it named. Not an answer to a card, and never one.
+export const answerRefused = (act, cards) => post('/api/chat/refused', { act, cards, composedAt: Date.now() });
 
 // A photo's bytes, raw, with its type and name; the answer is `{id, name, type, bytes}`.
 export const uploadAttachment = (blob, name) =>

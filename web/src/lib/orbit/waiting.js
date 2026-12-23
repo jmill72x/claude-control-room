@@ -16,7 +16,7 @@ import { placeOf, placeLine, placeChips, pickedPlace, placeFilter, startLine } f
 import { linksFit } from './links.js';
 import { isWord, askedAt, NONE_RECORDED } from './your-word.js';
 import { ageState, sureCount, unsureEmpty, asOfLine } from './list-age.js';
-import { isSent, unsureWords, noCardWords, AT_THE_MINI } from './live.js';
+import { isSent, unsureWords, noCardWords, refusesWords, AT_THE_MINI } from './live.js';
 
 export const WAIT_SHOWN = 9;
 export const DUE_SOON_DAYS = 7;
@@ -238,6 +238,7 @@ export function okCard(w, now) {
   const where = w?.answer
     ? unsureWords(plain(w?.run) ?? (who === 'A session' ? 'the session' : who), w.answer)
     : w?.chat === true ? 'Answer it on the Chat tab.' : noCardWords(w?.noCard) ?? `It can't be allowed on this page, so answer it in ${AT_THE_MINI}.`;
+  const over = refusesWords(w, now);
   return {
     key: `wait:ok:${w.since}:${plain(w?.who) ?? ''}:${plain(w?.run) ?? ''}:${plain(w?.tool) ?? ''}`,
     group: 'alerts',
@@ -246,7 +247,7 @@ export function okCard(w, now) {
     chip: 'Waiting',
     title: approvalTitle(w),
     what: `${where} Waiting ${ago(now - w.since)}.`,
-    why: plain(w?.run) ? 'Until you answer, that run sits idle.' : 'Until you answer, that session sits idle.',
+    why: `Until you answer${over ? ' or it refuses itself' : ''}, that ${plain(w?.run) ? 'run' : 'session'} sits idle.${over ? ` ${over}, and nothing in it runs then.` : ''}`,
     owner: null,
     fallback: (plain(w?.run) ?? who)[0] ?? '?',
     meta: `since ${clock(w.since)}`,
