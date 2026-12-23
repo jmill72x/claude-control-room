@@ -67,6 +67,9 @@ export function routeHash({ tab, item = null, archived = false }) {
   return item === null || item === undefined || item === '' ? '#board' : `#board/${archived ? ARCHIVED : ''}${encodeURIComponent(String(item))}`;
 }
 
+// The id of a Needs you card's body on the page; its head's ends in "-head".
+export const cardDomId = key => `o-wait-${String(key).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+
 // ---- "Updated N s ago" ----
 
 // Past this, the figures on the page are not current, and the line turns amber.

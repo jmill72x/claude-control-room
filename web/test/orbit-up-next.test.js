@@ -43,6 +43,20 @@ test('100% or more says when it would be full, to five minutes; just before the 
   assert.match(full(200, 224), /pace it would be full between 4:20 PM and 4:45 PM\.$/);
 });
 
+test('no time in the line is after the session\'s end, whatever minute it ends on', () => {
+  const minutes = s => [...s.matchAll(/(\d+):(\d\d) (AM|PM)/g)].map(([, h, m]) => (Number(h) % 12) * 60 + Number(m));
+  let ran = 0;
+  for (let ends = 180; ends < 190; ends++) for (let by = ends - 40; by <= ends; by++) for (const from of [by, by - 25, by - 60]) {
+    const line = said({ endsAt: at(ends) + 20e3, low: 100, high: 100, fullFrom: at(from), fullBy: at(by) });
+    const [end, ...times] = minutes(line);
+    assert.ok(times.every(t => t <= end), line);
+    ran += times.length;
+  }
+  assert.ok(ran > 1000);
+  assert.match(said({ endsAt: at(178), low: 100, high: 100, fullFrom: at(145), fullBy: at(178) }), /ends at 3:58 PM\. .* between 3:25 PM and 3:58 PM\.$/);
+  assert.match(said({ endsAt: at(178), high: 100, fullFrom: at(178) }), /as early as 3:58 PM\.$/);
+});
+
 test('with no build running, the pace is of builds that are over, and it says so; not when nothing rises, or the count is not known', () => {
   assert.match(said({}, { builds: 0 }), /about 45%\. No build is running now, so it may end lower\.$/);
   assert.match(said({ low: 100, high: 100, fullFrom: at(131), fullBy: at(131) }, { builds: 0 }), /3:10 PM\. No build is running now/);

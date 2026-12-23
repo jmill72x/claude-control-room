@@ -131,7 +131,9 @@ test('in those first minutes a service this pass reads as up is over; down, unkn
   const views = [{ key: 'launchd:x', state: 'running' }, { key: 'launchd:y', state: 'down' }, { key: 'launchd:z', state: 'unknown' }, { key: 'pi:n', state: 'warning' }, { key: 'self:s', state: 'up' }, null];
   const kept = (snapshot, upMs) => Object.keys(prune(told, [], observableSources(snapshot, { upMs }))).map(k => k.slice('service:'.length));
   assert.deepEqual(kept(health(views), 0), ['launchd:y', 'launchd:z', 'pi:n', 'launchd:gone']);
-  assert.deepEqual(kept(health(views), SERVICE_SEEN_MS), []);
+  assert.deepEqual(kept(health(views), SERVICE_SEEN_MS), ['launchd:z'], 'after them only one that reads unknown');
+  assert.deepEqual(kept(health(views), undefined), ['launchd:z']);
+  assert.deepEqual(kept(health([{ key: 'launchd:x', state: 'unknown' }, { key: 'launchd:xx', state: 'up' }]), SERVICE_SEEN_MS), ['launchd:x'], 'the others are not listed any more');
   // A panel that is not current says nothing, though it still holds its last reading.
   assert.deepEqual(kept({ health: { status: 'stale', data: { services: views } } }, 0), keys);
   for (const data of [null, undefined, {}, { services: 'x' }]) assert.deepEqual(kept({ health: { status: 'ok', data } }, 0), keys);

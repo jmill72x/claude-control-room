@@ -70,6 +70,9 @@ function stopWords(h, name, now) {
   return null;
 }
 
+// A time worked out from a pace, to the nearest five minutes, and never one after the session's end.
+export const nearFive = (t, endsAt) => clock(Math.min(endsAt, Math.round(t / FIVE_MIN) * FIVE_MIN));
+
 // Where the session is heading at its last hour's pace, by the server's `heading` (server/lib/
 // pace.mjs, sessionHeading, which decides between a figure, a range and nothing); null without
 // one, or once a time in it has passed. A figure is said to the nearest 5, never under what is
@@ -78,7 +81,7 @@ function stopWords(h, name, now) {
 export function headingWords(h, { now, builds = null, resetSaid = false }) {
   if (!isObject(h) || ![h.endsAt, h.pct, h.low, h.high].every(finite) || h.endsAt <= now) return null;
   if ([h.fullFrom, h.fullBy].some(t => finite(t) && t <= now)) return null;
-  const at = t => clock(Math.round(t / FIVE_MIN) * FIVE_MIN);
+  const at = t => nearFive(t, h.endsAt);
   const it = resetSaid ? 'the session' : 'it';
   const least = p => Math.max(h.pct, p);
   let goes;

@@ -114,9 +114,13 @@ export function newKeys(alerts, alreadySent) {
 // is not over (Ultron's 12-22 L5: it was told again as new). The lead's own session is told again:
 // a restart may have been meant to bring him back. A service this pass reads as up is over at once
 // (12-22 M1): kept until then, its next outage was never told if it came within those minutes, or
-// if the server was started again before they passed. Unknown says nothing either way, so it is kept.
+// if the server was started again before they passed. Unknown says nothing either way, so it is kept,
+// at any uptime (`HOLD` before its key): one minute of it in an outage told the outage again.
 const servicesUp = health => (Array.isArray(health?.services) ? health.services : [])
   .filter(s => s?.state === 'up' || s?.state === 'running').map(s => `service:${s.key}`);
+const HOLD = '!';
+const servicesUnknown = health => (Array.isArray(health?.services) ? health.services : [])
+  .filter(s => s?.state === 'unknown').map(s => `${HOLD}service:${s.key}`);
 export const SERVICE_SEEN_MS = SERVICE_DOWN_ALERT_MS + 5 * 60e3;
 export function observableSources(snapshot, { upMs = Infinity } = {}) {
   const status = k => snapshot?.[k]?.status;
@@ -126,7 +130,7 @@ export function observableSources(snapshot, { upMs = Infinity } = {}) {
     ...(ok('crons') ? ['cron:launchd'] : []),
     ...(ok('ingestCrons') ? ['cron:ingest'] : []),
     ...(ok('board') ? ['board'] : []),
-    ...(!ok('health') ? [] : upMs >= SERVICE_SEEN_MS ? ['service'] : ['service:session', ...servicesUp(snapshot.health.data)]),
+    ...(!ok('health') ? [] : upMs >= SERVICE_SEEN_MS ? ['service', ...servicesUnknown(snapshot.health.data)] : ['service:session', ...servicesUp(snapshot.health.data)]),
     // The waits live in this server's own memory (lib/needs-you.mjs), so they are
     // always observable: a wait that is gone has been cleared or has lapsed.
     'needs-you',
@@ -141,6 +145,7 @@ export function observableSources(snapshot, { upMs = Infinity } = {}) {
 
 const ownedBy = (key, prefixes) => {
   const k = String(key);
+  if (prefixes.includes(`${HOLD}${k}`)) return false;
   for (const p of prefixes) if (k === p || k.startsWith(p + ':')) return true;
   return false;
 };

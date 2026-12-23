@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDashboard } from '../hooks/useDashboard.js';
 import { useClock } from '../hooks/useTick.js';
 import { useBoard } from './useBoard.js';
-import { parseRoute, routeHash, freshness, headerDate } from '../lib/orbit/page.js';
+import { parseRoute, routeHash, freshness, headerDate, cardDomId } from '../lib/orbit/page.js';
 import { boardTotals } from '../lib/orbit/board.js';
 import { defaultDeviceName } from '../lib/orbit/chat.js';
 import { firstPlace } from '../lib/orbit/places.js';
@@ -28,6 +28,8 @@ import { morningView, noBriefView, keepWhileReading, fullLink } from '../lib/orb
 import { useHeadsUp } from './useHeadsUp.js';
 import { useUnseen, useVisible } from './useUnseen.js';
 import { useSince } from './useSince.js';
+import { useBeforeBed } from './useBeforeBed.js';
+import { bedNight } from '../lib/orbit/before-bed.js';
 import { closeRun } from '../lib/orbit/question-run.js';
 import { okWaits, isSent, SENT_POLL_MS } from '../lib/orbit/live.js';
 import { useHomeCard } from './useHomeCard.js';
@@ -84,6 +86,14 @@ function useStuckNav() {
     return () => io.disconnect();
   }, []);
   return [slotRef, stuck];
+}
+
+// Brings a place into sight, with the focus on it.
+function showPlace(el, block) {
+  if (!el) return;
+  el.scrollIntoView({ block });
+  if (el.tagName !== 'BUTTON') el.tabIndex = -1;
+  el.focus({ preventScroll: true });
 }
 
 export function OrbitApp() {
@@ -176,6 +186,10 @@ export function OrbitApp() {
   const overviewShown = useVisible() && isOverview;
   // Since he was last here (useSince.js): he is here on any tab; the strip is the Overview's.
   const away = useSince({ serverTime: payload?.serverTime ?? null, receivedAt });
+  // Before bed (useBeforeBed.js), in the evening hours. The chat opens on its settings from there.
+  const bed = bedNight(now);
+  const bedState = useBeforeBed({ active: isOverview, night: bed?.night ?? null });
+  const [chatSettings, setChatSettings] = useState(false);
   const readBefore = receivedAt !== null;
   useEffect(() => { if (overviewShown && readBefore) refresh(); }, [overviewShown]); // not on readBefore: the first read is the hook's own
   const onItsWay = overviewShown && okWaits(payload).some(isSent);
@@ -205,13 +219,16 @@ export function OrbitApp() {
     if (to === 'runs') setAgentsTab('recent');
     if (to === 'alerts' || to === 'asks') setWaiting(s => ({ ...s, start: null, filter: to === 'alerts' ? 'alerts' : null, open: null, all: to === 'asks', run: closeRun(s.run) }));
     const id = { runs: 'o-agents', live: 'o-whatslive', alerts: 'o-wait', asks: 'o-wait', usage: 'o-limits' }[to];
-    requestAnimationFrame(() => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.scrollIntoView({ block: 'start' });
-      el.tabIndex = -1;
-      el.focus({ preventScroll: true });
-    });
+    requestAnimationFrame(() => showPlace(document.getElementById(id), 'start'));
+  };
+  // The same for Before bed's rows. An approval card with no card on this page is among the alerts.
+  const goBed = ({ place, id }) => {
+    if (place === 'push') { setChatSettings(true); go({ tab: 'chat' }); return; }
+    const approval = () => document.querySelector('.o-wait-ok');
+    if (place === 'usage' || (place === 'card' && !approval())) { goSince(place === 'usage' ? 'usage' : 'alerts'); return; }
+    const card = place === 'item' ? `item:${id}` : null;
+    setWaiting(s => ({ ...s, start: null, filter: place === 'due' ? 'due' : null, open: card, all: card !== null, run: closeRun(s.run) }));
+    requestAnimationFrame(() => showPlace(place === 'card' ? approval() : document.getElementById(card ? `${cardDomId(card)}-head` : 'o-wait'), place === 'due' ? 'start' : 'center'));
   };
   const focusWhy = route.item !== null && route.item === focusFrom?.id ? focusFrom.why : 'link';
   // A result of Find's, opened by its address. One he is on already needs no move: the sheet's
@@ -276,14 +293,14 @@ export function OrbitApp() {
 
       {find.open !== null && <Find find={find} onOpen={openFound} />}
 
-      {isChat && <ChatTab chat={chat} now={now} lead={lead} at={route.at ?? null} onAt={atMessage} />}
+      {isChat && <ChatTab chat={chat} now={now} lead={lead} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} />}
       {isFeed && <FeedTab feed={feed} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} />}
       {isOverview && <Overview payload={payload} payloadAt={readAt} since={since} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onOpenArchived={id => openItem(id, 'archived')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
-            away={away} onGo={goSince}
+            away={away} onGo={goSince} bed={bed} bedState={bedState} onBed={goBed}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} findings={findings} answers={answers} home={home} posts={posts} />}
     </div>
     </RecoverProvider>

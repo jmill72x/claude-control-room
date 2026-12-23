@@ -2,6 +2,7 @@ import {
   inferWindowMs, computePace, recentBaseline, sessionHeading, WEEKLY_FALLBACK_MS, limitsOf, MIN_PLAUSIBLE_WINDOW_MS, MAX_ROLLOVER_LATENESS_MS
 } from './pace.mjs';
 import { RETENTION_MS } from '../history.mjs';
+import { IDLE } from './proactive-text.mjs';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -111,8 +112,9 @@ export function buildUsagePanel({ parsed, records, now, historyStatus = null }) 
       .map(r => ({ t: r.t, pct: limitsOf(r).find(l => l?.label === limit.label)?.pct }))
       .filter(p => Number.isFinite(p.pct));
     const last = lastWindowPct(records, limit, now);
-    // Where this session is heading, for the Now tab (lib/build-room.mjs hands it on).
-    const heading = weekly ? null : sessionHeading(records, limit, { now, windowMs });
+    // Where this session is heading, for the Now tab and Before bed (lib/build-room.mjs hands it
+    // on, beside the same stop, `sessionBar`).
+    const heading = weekly ? null : sessionHeading(records, limit, { now, windowMs, stopPct: IDLE.sessionPct });
     return {
       ...limit,
       pace: computePace({ pct: limit.pct, resetsAt: limit.resetsAt, windowMs, now, baseline }),

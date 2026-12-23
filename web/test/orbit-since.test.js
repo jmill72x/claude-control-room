@@ -153,7 +153,9 @@ test('every place a part opens is on the page, and nothing in the strip acts', (
   for (const id of new Set(Object.values(ids))) assert.match(page, new RegExp(`id="${id}"`));
   assert.match(app, /if \(to === 'runs'\) setAgentsTab\('recent'\);/);
   assert.match(app, /start: null, filter: to === 'alerts' \? 'alerts' : null, open: null, all: to === 'asks', run: closeRun\(s\.run\)/);
-  assert.equal(src('orbit/Since.jsx').match(/onClick=/g).length, 4, 'unfold, close, a part, check again');
-  assert.doesNotMatch(src('orbit/Since.jsx'), /fetch|Api|Listen/);
+  assert.equal(src('orbit/Strip.jsx').match(/onClick=/g).length, 4, 'unfold, close, a part, check again');
+  assert.match(src('orbit/Strip.jsx'), /className="o-since-close"[^\n]* onClick=\{onClose\}>/);
+  for (const f of ['Since', 'Strip']) assert.doesNotMatch(src(`orbit/${f}.jsx`), /fetch|Api|Listen/);
+  assert.match(src('orbit/Since.jsx'), /onClose=\{state\.close\} onAgain=\{view\.unchecked \? state\.again : null\}/);
   assert.match(src('orbit/Overview.jsx'), /\{away && <Since state=\{away\}[^\n]*\n\s*\{homeSections\(/, 'over everything else');
 });

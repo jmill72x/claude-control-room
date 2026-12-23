@@ -199,8 +199,10 @@ export const HEADING_GAP_MS = 12 * MINUTE;
 //   low, high          the percent at the reset, `low === high` when it is one figure; at most 100
 //   fullFrom, fullBy   when it would be full before the reset: the two are one time when it is
 //                      one figure, `fullBy` null when only the fastest third gets there
+//   stopFrom, stopBy   with a `stopPct` (where the wake-up asks for no new build), the same for
+//                      reaching that percent; both null when it is reached already
 // `records` are in ascending `t` order and `limit` is the reading of `now`.
-export function sessionHeading(records, limit, { now, windowMs }) {
+export function sessionHeading(records, limit, { now, windowMs, stopPct = null }) {
   const end = Date.parse(limit?.resetsAt ?? '');
   const pct = limit?.pct;
   if (!Number.isFinite(end) || !Number.isFinite(pct) || pct >= 100 || !(windowMs > 0) || now >= end) return null;
@@ -231,19 +233,25 @@ export function sessionHeading(records, limit, { now, windowMs }) {
   const mean = rate(first, hour[0]);
   const slow = Math.min(...thirds), fast = Math.max(...thirds);
   const reach = r => Math.min(100, pct + r * left);
-  const full = r => now + (100 - pct) / r;
-  const heading = { endsAt: end, pct, low: reach(slow), high: reach(fast), fullFrom: null, fullBy: null };
+  const [low, high] = [reach(slow), reach(fast)];
+  if (high - low > HEADING_RANGE_PTS) return null;
+  const figure = high - low <= HEADING_FIGURE_PTS;
 
-  if (heading.high - heading.low > HEADING_RANGE_PTS) return null;
-  if (heading.high - heading.low <= HEADING_FIGURE_PTS) heading.low = heading.high = reach(mean);
-  if (heading.low >= 100) {
-    // Every third fills it (or the figure does): one time while the two are close, else both.
-    const [from, by] = slow > 0 && pct + slow * left >= 100 ? [full(fast), full(slow)] : [full(mean), full(mean)];
-    const one = by - from <= HOUR / 3;
-    return { ...heading, fullFrom: one ? full(mean) : from, fullBy: one ? full(mean) : by };
-  }
-  if (heading.high >= 100) heading.fullFrom = full(fast);
-  return heading;
+  // When it gets to `mark` percent before the reset, as [from, by].
+  const reached = mark => {
+    const gets = r => pct + r * left >= mark;
+    const at = r => now + (mark - pct) / r;
+    if (pct >= mark) return [null, null];
+    // Every third gets there: one time while the two are close, else both.
+    if (gets(slow)) return at(slow) - at(fast) <= HOUR / 3 ? [at(mean), at(mean)] : [at(fast), at(slow)];
+    if (figure) return gets(mean) ? [at(mean), at(mean)] : [null, null];
+    return [gets(fast) ? at(fast) : null, null];
+  };
+  const [fullFrom, fullBy] = reached(100);
+  const heading = { endsAt: end, pct, low: figure ? reach(mean) : low, high: figure ? reach(mean) : high, fullFrom, fullBy };
+  if (!Number.isFinite(stopPct)) return heading;
+  const [stopFrom, stopBy] = reached(stopPct);
+  return { ...heading, stopFrom, stopBy };
 }
 
 // How a projection's basis is said, wherever the projection is: "at the last 24 h

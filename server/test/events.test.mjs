@@ -180,7 +180,9 @@ test('a new outage soon after a restart is told, as a push and as an event: down
     ['up at the third minute, then down again', ['dddddddd', 'dduddddddd'], 2],
     ['up across three restarts nine minutes apart, then down', ['dddddddd', 'uuuuuuuuu', 'uuuuuuuuu', 'uuuuuuuuu', 'ddddddd'], 2],
     ['down all along, over two restarts', ['dddddddd', 'ddddddddddddddd', 'ddddddddddddddd'], 1],
-    ['unknown for a while after the start, then down still', ['dddddddd', '????dddddddddd'], 1]
+    ['unknown for a while after the start, then down still', ['dddddddd', '????dddddddddd'], 1],
+    ['a minute of unknown in an outage, long after the start', ['uuuuuuuuuuuudddddddd?dddddddd?dddddddd'], 1],
+    ['unknown after an outage, then up, then down again', ['uuuuuuuuuuuudddddddd??uudddddddd'], 2]
   ];
   for (const [name, servers, told] of runs) {
     const env = await setup();

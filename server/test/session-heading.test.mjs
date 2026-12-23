@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { sessionHeading, HEADING_GAP_MS } from '../lib/pace.mjs';
 import { buildUsagePanel } from '../lib/usage-panel.mjs';
 import { buildRoom } from '../lib/build-room.mjs';
+import { IDLE } from '../lib/proactive-text.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, W = 5 * HOUR;
 const START = Date.UTC(2026, 9, 21, 9, 0), END = START + W;
@@ -104,6 +105,31 @@ test('100% or more: when it would fill, as one time while the hour ran evenly, e
   assert.deepEqual([near(77).low, near(77).fullBy], [100, 295]);
 });
 
+test('the stop: when it gets to that percent before the reset, by the same rules as full; both null when it is there already, or never gets there', () => {
+  const step = (at, ...pts) => m => pts.reduce((p, x, i) => p + x * Math.min(1, Math.max(0, m - at - i * 20) / 20), 0);
+  const stop = (records, stopPct) => { const l = records.at(-1).limits[1]; const h = sessionHeading(records, l, { now: records.at(-1).t, windowMs: W, stopPct }); return [h.stopFrom, h.stopBy].map(t => t && Math.round((t - START) / MIN)); };
+  // 60% at 2.5 hours, 24 points an hour: 75 is 37.5 minutes on.
+  const even = run(150, m => m / 2.5);
+  assert.deepEqual(stop(even, 75), [188, 188]);
+  assert.deepEqual([stop(even, 60), stop(even, 59)], [[null, null], [null, null]], 'reached');
+  const { stopFrom, stopBy, ...rest } = sessionHeading(even, even.at(-1).limits[1], { now: START + 150 * MIN, windowMs: W, stopPct: 75 });
+  assert.deepEqual(rest, heading(even), 'the rest is as it is without one');
+  assert.ok(stopFrom === stopBy && !('stopFrom' in heading(even)));
+  // Thirds of 10, 10 and 20 points: 85 is 25 off, so 25 to 50 minutes on.
+  const uneven = run(150, m => (m < 90 ? 20 : m <= 130 ? 20 + (m - 90) / 2 : 40 + (m - 130)));
+  assert.deepEqual(stop(uneven, 85), [175, 200]);
+  assert.deepEqual(stop(uneven, 75), [173, 173], '15 minutes apart is one time, by the whole hour');
+  // Only the fastest third gets there: the earliest time alone.
+  const some = run(210, m => 40 + Math.max(0, m - 150) / 4 + Math.max(0, m - 190) / 2);
+  assert.deepEqual(stop(some, 95), [250, null]);
+  assert.deepEqual(stop(some, 80), [230, 270], '65 and 15 more, at .75 a minute and at .25 (270)');
+  // One figure that falls short of the stop says nothing of it, though its fastest third would not.
+  const short = run(240, m => 70 + step(180, 1, 1, 3)(m));
+  assert.deepEqual([stop(short, 84), stop(short, 79)], [[null, null], [288, 288]]);
+  assert.deepEqual(stop(run(150, () => 22), 75), [null, null], 'flat');
+  assert.deepEqual(stop(run(210, m => 20 + Math.max(0, m - 150) / 8 + Math.max(0, m - 190) / 4), 75), [null, null], 'a range that ends under it');
+});
+
 test('the usage panel gives it for the session alone and leaves the session\'s pace as it was; the Now tab\'s answer hands it on, from a current reading only', () => {
   const past = [rec(START - 5 * MIN, 50, START), ...run(150, m => m / 5)];
   const parsed = { limits: past.at(-1).limits };
@@ -114,6 +140,10 @@ test('the usage panel gives it for the session alone and leaves the session\'s p
   assert.equal(Object.hasOwn(buildUsagePanel({ parsed, records: past.slice(-3), now: past.at(-1).t }).limits[1], 'heading'), false);
   const room = (status, limits) => buildRoom({ sessions: null, usage: { status, data: { limits } }, now: past.at(-1).t }).heading;
   assert.deepEqual(room('ok', [week, session]), session.heading);
+  assert.ok(session.pct < IDLE.sessionPct && session.heading.stopFrom === null && session.heading.stopBy === null, 'and its stop is the wake-up\'s own, not reached here');
+  const steep = run(150, m => m / 2.5);
+  const [, up] = buildUsagePanel({ parsed: { limits: steep.at(-1).limits }, records: [rec(START - 5 * MIN, 50, START), ...steep], now: steep.at(-1).t }).limits;
+  assert.equal(Math.round((up.heading.stopFrom - START) / MIN), Math.round(IDLE.sessionPct * 2.5));
   assert.equal(room('stale', [week, session]), null);
   assert.equal(room('ok', [week, { ...session, heading: undefined }]), null);
 });

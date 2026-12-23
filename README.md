@@ -259,6 +259,8 @@ words for a person and nothing else: no alert, push, event or wake-up reads it, 
   before its printed time, at 100% already, or while the usage panel is not current.
 - **With no build running** it adds "No build is running now, so it may end lower": the hour's pace was of builds that are over. When the line
   above has just given the session's reset (the 75% stop), the end is not said again.
+- **When it reaches that stop** is in the same answer (`stopFrom`, `stopBy`, by the same rules as full; both null when it is there already or doesn't get there).
+  The Now tab doesn't say it; Before bed does. No time in either is later than the session's end.
 
 Tests: `server/test/session-heading.test.mjs`, `web/test/orbit-up-next.test.js`.
 
@@ -6183,8 +6185,37 @@ away, and it doesn't come back for that stretch. Nothing in it acts.
   A service that was already down before a restart is not new after it: the time it was first told counts
   (but for the lead's session and an acknowledged outage, which are told again and so count as new).
 - Code: `server/lib/since.mjs` (the counts), `starts.mjs`, `ask-log.mjs`; on the page `web/src/orbit/Since.jsx`,
-  `useSince.js`, `sinceApi.js`, and the rules in `web/src/lib/orbit/since.js`. Tests: `server/test/since.test.mjs` and
+  `Strip.jsx`, `useSince.js`, `sinceApi.js`, and the rules in `web/src/lib/orbit/since.js`. Tests: `server/test/since.test.mjs` and
   `web/test/orbit-since.test.js`.
+
+### Before bed (built 2026-12-22, on whenever the chat is)
+
+From 8 PM to 2 AM one folded line stands at the top of the Overview when something could stop the night's
+work: "Before bed: Jarvis is waiting on your OK, and 2 more things." A tap unfolds it, one row a thing, and each row
+opens its place. It decides nothing, sends nothing and alerts nobody. The hours are `BED` in `web/src/lib/orbit/before-bed.js`, by the
+device's clock: from two hours before the reminders' quiet hours start to four hours into them.
+
+| Row, in this order | Shown when | Opens |
+|---|---|---|
+| ... is waiting on your OK | an approval card waits (the lead's own first, then the oldest). Says where to answer one that has no card here, and what the quiet hours do to its reminder (`approvalReminders.night`) | the card, or the Alerts |
+| the session's stop | the session is at the percent where JarvisOS asks for no new build, or reaches it more than ten minutes before its reset **at the last hour's pace** (above). No pace to go by: nothing | Usage |
+| Everything marked next waits on you | every open item with a `next` mark asks him something he hasn't answered | the first one's card |
+| This iPhone gets no notifications | they are off or blocked here, the page is a browser tab where only the home-screen app can have them, or the server has none set up. Not asked on a Mac | the chat's settings |
+| Yours tomorrow | an open question or task of his is due the day the night ends on; after midnight it says today | its card, or Due soon |
+
+- **It never says that all is well.** No line means only that nothing was found. A check that couldn't be made is named, "Couldn't check the
+  session limit", after half a minute of trying; until then the line waits, so it is said once.
+- **The cross closes it for that night on that device** (`jos.bed.closed` in the browser's storage; a night runs over midnight). An approval card that comes
+  after that brings it back, and it goes again once that card is answered. Nothing else brings it back.
+- **What he put off with Not now** is not brought up: an item put off is neither due nor the only thing marked next.
+- **Not said: that nothing is marked next.** The lead starts work that carries no mark too, so that stops nothing. Nor the weekly limit, nor that the
+  wake-up is switched off: neither can be put right in the evening from here, and Up next says both.
+- **Which comes first:** Before bed (what can still be put right), then Since you were last here (what is over), each one folded
+  line; then Needs you, with This device first in it, and This morning under it.
+- **A device that isn't paired** sees nothing of it. The server's part is `night` in `builds` (`server/lib/build-room.mjs`): the reminders' setting and the quiet hours. An
+  older server has none, and the line then says that it couldn't check the session limit.
+- Code: `web/src/orbit/BeforeBed.jsx`, `useBeforeBed.js`, `Strip.jsx` (the folded line, shared with Since). Tests: `web/test/orbit-before-bed.test.js`,
+  `server/test/build-room.test.mjs`, `server/test/session-heading.test.mjs`.
 
 ### This morning: the brief at a glance on the Overview (board 5afa1e99; built 2026-12-21, page only)
 
@@ -7744,7 +7775,7 @@ quoted:
 | `board` | full text — e.g. `The board is at 89% of its save limit`; it is built from two numbers, never from an item; one a step and board day (see "The board's size" under "The board's items") |
 | `usage-gate` | said by its key alone, never the alert's own text: `The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read` (`usage:no-all-models-week`) or `The usage panel has no session limit, so the idle wake-up holds until one is read` (`usage:no-session`); and, to the paired devices too, `Claude usage readings have stopped, …` and what to do about a poll that hangs (`usage:not-read`; "The usage readings have stopped" below); an alert of this kind with any other key is only counted (boards 6deb4fa8, 01c73164; `lib/usage-gate.mjs`, `GATE_WORDS`; "The idle wake-up" below). ntfy's title is "Needs attention" |
 | `cron` | **counted, never quoted** — `1 job failed — open the dashboard for detail`. A launchd job's verdict is job-status's when it answers (`crons[]` above) |
-| `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. A job told down before this server restarted is not told again after it while it stays down (`SERVICE_SEEN_MS`); once it is read as up, its next outage is new. Two are told again: the lead's session, and an outage that was acknowledged, since a restart gives it a new start time and an ack covers one. Never for the NAS, whose watch pages on every change itself, and never for this server |
+| `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. A job told down before this server restarted is not told again after it while it stays down (`SERVICE_SEEN_MS`); once it is read as up, its next outage is new. A minute in which its state can't be read ends nothing. Two are told again: the lead's session, and an outage that was acknowledged, since a restart gives it a new start time and an ack covers one. Never for the NAS, whose watch pages on every change itself, and never for this server |
 | heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart waits for your tap: Needs you in JarvisOS.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
 | anything else | **counted, never quoted** — e.g. `1 item needs attention — open the dashboard for detail` |
 

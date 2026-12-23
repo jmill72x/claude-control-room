@@ -42,9 +42,11 @@ import { handPaste, pasteInto, readClip, takeOut, takesCopy } from '../lib/orbit
 // no 'unsafe-inline', and the few sizes set at runtime go through the CSSOM.
 
 // `at` is the message the address names ({ seq, id }: a result of Find's), or null; `onAt` is
-// told once the thread is there, or can't be.
-export function ChatTab({ chat, now, lead, at = null, onAt = null }) {
-  const [settings, setSettings] = useState(false);
+// told once the thread is there, or can't be. `settingsFirst` opens it on its settings, once:
+// `onSettingsShown` is told, so the next visit opens on the thread.
+export function ChatTab({ chat, now, lead, at = null, onAt = null, settingsFirst = false, onSettingsShown = null }) {
+  const [settings, setSettings] = useState(settingsFirst);
+  useEffect(() => { if (settingsFirst) onSettingsShown?.(); }, [settingsFirst, onSettingsShown]);
   if (chat.phase === 'checking') return <div className="o-wrap o-chat o-chat-note" role="status">Opening the chat…</div>;
   if (chat.phase === 'unpaired') return <Pairing chat={chat} now={now} />;
   if (chat.phase === 'off') return <div className="o-wrap o-chat o-chat-note">The chat isn't switched on on this server yet.</div>;

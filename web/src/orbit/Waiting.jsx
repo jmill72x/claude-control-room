@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { localToday } from '../lib/due.js';
+import { cardDomId as domId } from '../lib/orbit/page.js';
 import { waitingCards, waitingView } from '../lib/orbit/waiting.js';
 import { tapDone, RESTART_ACTION, RESTART_RELOAD_MS } from '../lib/orbit/loops.js';
 import { Avatar } from './Avatar.jsx';
@@ -74,8 +75,6 @@ const ICONS = {
   heals: <><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 4v5h-5" /></>,
   posts: <><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6" /><path d="M8 13h8M8 17h5" /></>
 };
-
-const domId = key => `o-wait-${String(key).replace(/[^A-Za-z0-9_-]/g, '_')}`;
 
 // An alert card's one action: Acknowledge, which opens the same form as the strip.
 function AckAction({ alert, now, onChanged, quiet = false }) {

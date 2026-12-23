@@ -32,14 +32,18 @@ const SOME_WORK = Object.freeze([{ lane: 'idea' }]);
 //   heading    where the session is heading at its last hour's pace (lib/pace.mjs,
 //              sessionHeading), as of the last reading, or null: nothing fair to say
 //   askedAt, askAgainAt   when the wake-up last went and, while it waits, when it may again
-export function buildRoom({ sessions, usage, approvals = [], idle = null, stopped = false, orderAt = null, now }) {
+//   night      { reminders, from, until }: what the quiet hours going on, or the next ones, do to
+//              an approval card's reminder ('hold' | 'awake' | 'always', `reminders`;
+//              lib/approval-wait.mjs, readReminderConfig), and when they start and end. For
+//              Before bed on the Overview; nothing here reminds anyone
+export function buildRoom({ sessions, usage, approvals = [], idle = null, stopped = false, orderAt = null, reminders = 'hold', now }) {
   const asIs = idleCheck({ sessions, usage, todos: SOME_WORK, now, approvals: [] }).state;
   const enough = asIs === 'running' ? true : asIs === 'sessions-not-current' || asIs === 'sessions-partial' ? null : false;
   // A card answered in JarvisOS, its answer on the way, waits on nobody.
   const waits = (Array.isArray(approvals) ? approvals : []).filter(w => w?.answer?.state !== 'sent');
   const next = idleCheck({ sessions: NO_RUNS, usage, todos: SOME_WORK, now, approvals: waits });
   const gate = readGate(usage);
-  const out = { floor: IDLE.builds, enough, hold: null, limits: null, heading: null, askedAt: null, askAgainAt: null, orderAt: Number.isFinite(orderAt) ? orderAt : null };
+  const out = { floor: IDLE.builds, enough, hold: null, limits: null, heading: null, askedAt: null, askAgainAt: null, orderAt: Number.isFinite(orderAt) ? orderAt : null, night: { reminders, ...quietSpan(now) } };
   if (gate.state === 'ok') out.heading = gate.session.heading ?? null;
   if (gate.state === 'ok') out.limits = { session: Math.floor(gate.session.pct), week: Math.floor(gate.all.pct), sessionBar: IDLE.sessionPct, weekBar: IDLE.weekPct };
   const stops = {
@@ -59,6 +63,13 @@ export function buildRoom({ sessions, usage, approvals = [], idle = null, stoppe
     if (idle?.state === 'waiting' && Number.isFinite(idle.nextAt) && idle.nextAt > now) out.askAgainAt = idle.nextAt;
   }
   return out;
+}
+
+// The quiet hours going on at `now`, or the next ones, by this machine's calendar.
+function quietSpan(now) {
+  const d = new Date(now), day = d.getDate() - (d.getHours() < QUIET_END_HOUR ? 1 : 0);
+  const at = (date, hour) => new Date(d.getFullYear(), d.getMonth(), date, hour).getTime();
+  return { from: at(day, QUIET_START_HOUR), until: at(day + 1, QUIET_END_HOUR) };
 }
 
 // The reset of the all-models weekly limit readGate took: the highest, should there be two.

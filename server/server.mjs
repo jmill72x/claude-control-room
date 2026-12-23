@@ -1612,11 +1612,12 @@ const proactive = createProactive({
 // (lib/build-room.mjs, lib/next-order.mjs; board 93133dbf), for the Now tab. View only: a
 // failure here costs the page this part, never Heads up.
 const nextOrder = createNextOrder({ readBoard: () => readFile(TODOS_PATH, 'utf8'), store: createSentStore(join(HERE, 'data', 'next-order.json')) });
+const reminderNight = readReminderConfig(config).night;
 const buildRoomNow = check => {
   try {
     const now = Date.now();
     const { sessions, usage } = cache.snapshot(now);
-    return buildRoom({ sessions, usage, approvals: approvalWaitsNow(now), idle: check.status === 'on' || check.status === 'killed' ? check.idle : null, stopped: proactiveOff() || idleOff(), orderAt: nextOrder.at(), now });
+    return buildRoom({ sessions, usage, approvals: approvalWaitsNow(now), idle: check.status === 'on' || check.status === 'killed' ? check.idle : null, stopped: proactiveOff() || idleOff(), orderAt: nextOrder.at(), reminders: reminderNight, now });
   } catch (err) {
     console.error(`build room: not read (${err?.code ?? err?.name ?? 'error'})`);
     return null;

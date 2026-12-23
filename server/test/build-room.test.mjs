@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { buildRoom } from '../lib/build-room.mjs';
 import { idleCheck } from '../lib/proactive.mjs';
 import { IDLE } from '../lib/proactive-text.mjs';
@@ -86,6 +87,31 @@ test('when it last asked, and when it may again, only while nothing holds it', (
   const held = room({ idle: waiting, stopped: true });
   assert.deepEqual([held.askedAt, held.askAgainAt], [null, null]);
   assert.equal(room({ idle: { ...waiting, nextAt: now - 1 } }).askAgainAt, null);
+});
+
+test('the night: what config does to a card\'s reminder, and the quiet hours going on or the next ones', () => {
+  const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime();
+  const night = (t, o = {}) => room({ now: t, ...o }).night;
+  const tonight = { reminders: 'hold', from: at(22, 22), until: at(23, 7) };
+  for (const t of [at(22, 7), at(22, 21, 59), at(22, 22), at(23, 0), at(23, 6, 59)]) assert.deepEqual(night(t), tonight, new Date(t).toString());
+  assert.deepEqual(night(at(23, 7)), { reminders: 'hold', from: at(23, 22), until: at(24, 7) });
+  assert.equal(night(now, { reminders: 'awake' }).reminders, 'awake');
+  assert.deepEqual(night(now, { usage: { status: 'unavailable', data: null } }), tonight, 'said without the usage too');
+});
+
+test('the quiet hours over both changes of the clocks', () => {
+  const code = `import { buildRoom } from ${JSON.stringify(new URL('../lib/build-room.mjs', import.meta.url).href)};
+    const say = iso => { const n = buildRoom({ sessions: null, usage: null, now: Date.parse(iso) }).night; return [n.from, n.until].map(t => new Date(t).toISOString()); };
+    console.log(JSON.stringify([say('2027-03-13T20:30:00-05:00'), say('2027-03-14T03:30:00-04:00'), say('2026-10-31T20:30:00-04:00'), say('2026-11-01T01:30:00-05:00')]));`;
+  const got = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, TZ: 'America/New_York' }, encoding: 'utf8' }));
+  const spring = ['2027-03-14T03:00:00.000Z', '2027-03-14T11:00:00.000Z'], autumn = ['2026-11-01T02:00:00.000Z', '2026-11-01T12:00:00.000Z'];
+  assert.deepEqual(got, [spring, spring, autumn, autumn]);
+});
+
+test('server.mjs hands on the reminders\' own setting', async () => {
+  const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(src, /const reminderNight = readReminderConfig\(config\)\.night;/);
+  assert.match(src, /return buildRoom\(\{[^\n]* reminders: reminderNight, now \}\);/);
 });
 
 test('no title, id or name of the board or a run is in it', () => {
