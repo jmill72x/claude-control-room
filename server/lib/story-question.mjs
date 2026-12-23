@@ -72,12 +72,12 @@ export function queueOf(text) {
   if (!isObject(raw) || raw.version !== 1 || !Array.isArray(raw.questions)) return null;
   const all = new Map();
   let open = null;
-  for (const q of raw.questions) {
+  for (const [i, q] of raw.questions.entries()) {
     if (!isObject(q) || typeof q.id !== 'string' || !STORY_ID.test(q.id) || all.has(q.id) || !STATES.has(q.state) || typeof q.text !== 'string') return null;
     const words = shownText(q.text);
     if (words === '' || words.length > 500) return null;
     const asked = Date.parse(q.askedAt ?? '');
-    const e = { id: q.id, text: words, print: questionPrint(words), state: q.state, askedAt: Number.isFinite(asked) ? asked : null };
+    const e = { id: q.id, no: i + 1, text: words, print: questionPrint(words), state: q.state, askedAt: Number.isFinite(asked) ? asked : null };
     all.set(e.id, e);
     if (e.state !== 'open') continue;
     if (open !== null) return null;
@@ -285,11 +285,11 @@ export function createStoryQuestion({ file, read, chat, push = async () => ({ tr
       const state = it.state === 'open' ? 'open' : it.state === 'answered' ? 'filed' : 'other';
       if (story.swap === true) {
         if (stand(q, now()).mode !== 'ask' || it !== q.open) { release(); return no(409, STORY_MOVED, 'not today\'s question any more', { story: view(q) }); }
-        return { ok: true, release, ref: { type: 'story', id: it.id, swap: true, state } };
+        return { ok: true, release, ref: { type: 'story', id: it.id, no: it.no, swap: true, state } };
       }
       const part = story.part ?? 1, parts = story.parts ?? 1;
       const had = answers.has(it.id);
-      return { ok: true, release, ref: { type: 'story', id: it.id, swap: false, state, changed: story.shown !== it.print, more: part === 1 && had, part, parts } };
+      return { ok: true, release, ref: { type: 'story', id: it.id, no: it.no, swap: false, state, changed: story.shown !== it.print, more: part === 1 && had, part, parts } };
     } catch (err) { release(); throw err; }
   }
 

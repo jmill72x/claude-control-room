@@ -81,8 +81,9 @@ export function StoryQuestion({ now, still = false, desk = story }) {
   const top = useRef(null);
   useEffect(() => {
     if (!visible) return undefined;
-    desk.load();
-    const look = () => { desk.load(); };
+    // The words first: out of sight this page heard nothing of what another one wrote.
+    const look = () => { desk.sync(); desk.load(); };
+    look();
     const other = e => { if (e.key === STORY_KEY || e.key === null) desk.sync(); };
     const timer = setInterval(look, STORY_POLL_MS);
     window.addEventListener('focus', look);

@@ -250,7 +250,7 @@ test('the card\'s fixed words, and where the page draws it', async () => {
   // A revoke the server only asked for is said in Settings, and revokes nothing on this page.
   assert.match(chat, /const waits = revokeAsked\(r\);\n\s*if \(waits\) \{ setAsked\(waits\); return; \}/);
   const hookSrc = await readFile(new URL('../src/orbit/useChat.js', import.meta.url), 'utf8');
-  assert.match(hookSrc, /const r = await api\.revokeDevice\(id, opts\);\n\s*if \(r\?\.pending === true\) return r;\n\s*if \(device && id === device\.id\) unpaired\(\);/);
+  assert.match(hookSrc, /const r = await api\.revokeDevice\(id, opts\);\n\s*if \(r\?\.pending === true\) return r;\n\s*if \(device && id === device\.id\) \{ story\.forget\(\); unpaired\(\); \}/);
   assert.match(chat, /askSeenRef\.current = noteAsk\(askSeenRef\.current, machineAsk, now\);\n\s*const askElapsed = askSeenRef\.current \? now - askSeenRef\.current\.at : 0;/);
   // With the permission cards, above the composer, and there with no permission card too.
   assert.match(chat, /const cardsUp = cards\.length > 0 \|\| askShown \|\| Boolean\(askLostText\);/);

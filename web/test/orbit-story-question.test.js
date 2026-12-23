@@ -177,6 +177,50 @@ test('a long answer goes in parts: what is stored leaves the box, a failure keep
   assert.deepEqual([...stored.values()].map(b => [b.ref.part, b.ref.parts]), Array.from({ length: n }, (_, i) => [i + 1, n]));
 });
 
+test('an answer that fits in eight full parts fits: short parts are cut fuller where they must be, and what goes on after a failure is cut the same', async () => {
+  const para = n => `${'Then the kite went up. '.repeat(Math.ceil(n / 23)).slice(0, n - 3)}.\n\n`;
+  const limit = PART_MAX * PARTS_MAX;
+  // Paragraphs of 3,400 letters made parts of one each, so Send stopped at about 27,200.
+  const text = para(3400).repeat(12).slice(0, limit);
+  assert.equal(text.length, limit);
+  for (const n of [27_201, 30_000, 34_001, 38_500, limit]) {
+    const some = text.slice(0, n), parts = splitParts(some);
+    assert.ok(parts.length <= PARTS_MAX && parts.join('') === some && parts.every(p => p.length <= PART_MAX), String(n));
+  }
+  // The cuts stay at a paragraph as long as they can.
+  assert.ok(splitParts(text.slice(0, 27_201 + 3400)).slice(0, 4).every(p => p.endsWith('\n\n')));
+  assert.deepEqual(splitParts(para(3400).repeat(5)), Array(5).fill(para(3400)), 'and one that fits as it was is cut as it was');
+  // It fails at each part in turn; a long blank stretch in it is no part and changes no cut.
+  const gap = `${para(3400).repeat(2)}${' '.repeat(5600)}Short.\n\n${para(3400).repeat(7)}`.slice(0, limit);
+  for (const whole of [text, gap]) {
+    const n = splitParts(whole).length;
+    assert.ok(n <= PARTS_MAX);
+    for (let at = 1; at <= n; at++) {
+      const d = device();
+      const p = d.open();
+      await p.desk.load();
+      p.type(KITE, whole);
+      assert.equal(p.box('kite').canSend, true);
+      const stored = new Map();
+      let calls = 0;
+      d.send = async b => { calls += 1; if (!stored.has(b.clientId)) stored.set(b.clientId, b.text); if (calls === at) throw fail(undefined); return { id: 'm_1' }; };
+      await p.send('kite');
+      assert.equal(p.box('kite').canSend, true, 'and the rest fits too');
+      await p.send('kite');
+      assert.deepEqual([stored.size, [...stored.values()].join('').replace(/ {9,}/g, '') === whole.replace(/ {9,}/g, ''), d.kept()], [n, true, []], String(at));
+    }
+  }
+});
+
+test('blanks after the last word are no part of their own, and are gone with it', async () => {
+  const d = device();
+  const p = d.open();
+  await p.desk.load();
+  p.type(KITE, `${'x'.repeat(PART_MAX)}${' '.repeat(7000)}`);
+  await p.send('kite');
+  assert.deepEqual([d.sent.length, d.kept(), p.box('kite').text], [1, [], '']);
+});
+
 test('longer than an answer can be: Send is off, it says so, and the words stay', async () => {
   const d = device();
   const p = d.open();
@@ -202,6 +246,183 @@ test('two pages of one device show the same words, and one that was sent in the 
   assert.deepEqual([p.box('kite').text, d.sent.length], ['', 1]);
 });
 
+test('words go in the box while the time is on its way, and any other tap; only the send of the same answer shuts it', async () => {
+  const d = device({ story: said({ time: null }) });
+  const p = d.open();
+  await p.desk.load();
+  for (const tap of [{ time: '09:00' }, { skip: true }, { on: false }]) {
+    let done;
+    d.set = () => new Promise(ok => { done = ok; });
+    d.settle();
+    const going = p.desk.tap(tap);
+    assert.equal(p.view().held, true, 'the buttons wait');
+    for (const text of ['It', 'It fell', 'It fell in the sea.']) { p.type(KITE, text); assert.deepEqual([p.box('kite').text, d.kept()[0].text], [text, text]); }
+    d.story = said({ time: '09:00' });
+    done({ story: d.story });
+    await going;
+    assert.deepEqual([p.box('kite').text, d.kept()[0].text], ['It fell in the sea.', 'It fell in the sea.']);
+    d.settle();
+  }
+  // An older answer goes in parts; what he says into today's box meanwhile stays, and so does a refusal's.
+  d.story = said({ question: CANOE });
+  p.type(KITE, LONG);
+  await p.desk.load(); d.settle();
+  const gates = [];
+  d.send = () => new Promise((ok, no) => { gates.push({ ok, no }); });
+  const going = p.desk.send('kite');
+  p.type(CANOE, 'It sank');
+  p.type(KITE, 'lost?');
+  assert.equal(p.box('kite').text, LONG, 'the box of the one that goes takes nothing');
+  gates[0].ok({}); await tick();
+  p.type(CANOE, 'It sank at once.');
+  assert.deepEqual([p.box('canoe').text, d.kept().find(k => k.id === 'canoe').text, p.box('canoe').canSend], ['It sank at once.', 'It sank at once.', false]);
+  gates[1].no(fail(undefined)); await going;
+  assert.deepEqual([p.box('canoe').text, p.box('kite').text, d.kept().length], ['It sank at once.', splitParts(LONG).slice(2 - 1).join(''), 2]);
+});
+
+test('a question called tap, or null, is a question like any other', async () => {
+  for (const id of ['tap', 'null']) {
+    const it = { ...KITE, id };
+    const d = device({ story: said({ question: it }) });
+    const p = d.open();
+    await p.desk.load();
+    p.type(it, 'It fell.');
+    let done;
+    d.set = () => new Promise(ok => { done = ok; });
+    const going = p.desk.tap({ time: '09:00' });
+    p.type(it, 'It fell twice.');
+    p.desk.sync();
+    assert.deepEqual([p.box(id).text, p.box(id).sending], ['It fell twice.', false], id);
+    done({ story: d.story }); await going;
+    const q = d.open();
+    await q.desk.load();
+    q.type(it, 'It rose.');
+    p.desk.sync();
+    assert.equal(p.box(id).text, 'It rose.');
+    p.type(it, 'It fell twice.');
+    await p.send(id);
+    assert.deepEqual([d.sent.map(s => s.text), d.kept()], [['It fell twice.'], []]);
+  }
+});
+
+test('a page that was out of sight shows what the device has now, and a tap or a letter there costs none of it', async () => {
+  const d = device();
+  const [p, q] = [d.open(), d.open()];
+  await p.desk.load(); await q.desk.load();
+  p.type(KITE, 'It');
+  q.desk.sync();
+  // q goes out of sight; he goes on in p.
+  p.type(KITE, 'It fell in the sea, and we swam.');
+  p.type(CANOE, 'It sank.');
+  // A tap that came before q read again does nothing but show the words.
+  await q.desk.send('kite');
+  assert.deepEqual([d.sent.length, q.box('kite').text, q.view().held], [0, 'It fell in the sea, and we swam.', true]);
+  d.settle();
+  p.type(KITE, 'It fell in the sea, and we swam home.');
+  q.desk.discard('kite');
+  assert.deepEqual([d.kept().length, q.box('kite').text], [2, 'It fell in the sea, and we swam home.']);
+  d.settle();
+  p.type(KITE, 'It fell in the sea, and we swam home wet.');
+  q.desk.sync();
+  q.type(KITE, `${q.box('kite').text}!`);
+  assert.deepEqual(d.kept().map(k => k.text).sort(), ['It fell in the sea, and we swam home wet.!', 'It sank.']);
+  // Words for another question that only the other page knows are never written over.
+  p.type(CANOE, 'It sank at once.');
+  q.type(KITE, 'Short.');
+  assert.deepEqual(d.kept().map(k => k.text).sort(), ['It sank at once.', 'Short.']);
+  // What the one sent is not sent again by the other.
+  p.desk.sync();
+  await p.send('kite');
+  await q.send('kite');
+  assert.deepEqual([d.sent.length, q.box('kite').text], [1, '']);
+});
+
+test('reading the storage again loses nothing typed here: not with a full disk, a damaged storage, a send on its way, or the note of a closed page', async () => {
+  // The disk is full: what stands in the storage is older than what is in the box.
+  const d = device();
+  const p = d.open();
+  await p.desk.load();
+  p.type(KITE, 'It fell.');
+  d.full = true;
+  p.type(KITE, 'It fell in the sea.');
+  p.desk.sync();
+  assert.deepEqual([p.box('kite').text, p.view().unkept, d.kept()[0].text], ['It fell in the sea.', true, 'It fell.']);
+  p.type(CANOE, 'It sank.');
+  p.desk.sync();
+  assert.deepEqual(Object.values(p.desk.get().drafts).map(x => x.text).sort(), ['It fell in the sea.', 'It sank.']);
+  d.full = false;
+  p.type(CANOE, 'It sank at once.');
+  assert.deepEqual([p.view().unkept, d.kept().map(k => k.text).sort()], [false, ['It fell in the sea.', 'It sank at once.']]);
+  // Stored again, it is the device's: what another page makes of it counts here too.
+  const other = d.open();
+  await other.desk.load();
+  other.type(KITE, 'It fell in the lake.');
+  p.desk.sync();
+  assert.equal(p.box('kite').text, 'It fell in the lake.');
+  other.type(KITE, 'It fell in the sea.');
+  p.desk.sync();
+  for (const how of ['broken', 'damaged']) {
+    if (how === 'broken') d.broken = true; else d.raw('{');
+    p.desk.sync();
+    assert.equal(p.box('kite').text, 'It fell in the sea.', how);
+    d.broken = false;
+  }
+  // A send on its way.
+  let done;
+  d.send = () => new Promise(ok => { done = ok; });
+  d.settle();
+  p.type(KITE, 'It fell.');
+  const going = p.desk.send('kite');
+  p.desk.sync();
+  assert.deepEqual([p.box('kite').text, p.box('kite').sending], ['It fell.', true]);
+  // Another page of the device, opened meanwhile, says what it knows, and says it still when read again.
+  const q = d.open();
+  await q.desk.load();
+  q.desk.sync();
+  assert.equal(q.box('kite').note, INTERRUPTED);
+  done({}); await going;
+  q.desk.sync();
+  assert.equal(q.box('kite').text, '');
+  // A note is about the words it was said of.
+  d.send = async () => { throw fail(undefined); };
+  p.type(KITE, 'Once more.');
+  await p.send('kite');
+  q.desk.sync();
+  q.type(KITE, 'Once more, then.');
+  p.desk.sync();
+  assert.deepEqual([p.box('kite').text, p.box('kite').note], ['Once more, then.', null]);
+  // The storage is emptied while parts are on their way: the rest still goes, from here.
+  p.type(KITE, LONG);
+  const gates = [];
+  d.send = () => new Promise(ok => { gates.push(ok); });
+  d.settle();
+  const n = d.sent.length, long = p.desk.send('kite');
+  d.raw('{"v":1,"drafts":[]}');
+  p.desk.sync();
+  assert.equal(p.box('kite').text, LONG);
+  for (let i = 0; i < splitParts(LONG).length; i++) { gates[i]({}); await tick(); }
+  await long;
+  assert.equal(d.sent.slice(n).map(s => s.text).join(''), LONG);
+  // Words this page could not store go when the pairing does, and stand against nothing after it.
+  const e = device();
+  const [a, b] = [e.open(), e.open()];
+  await a.desk.load(); await b.desk.load();
+  e.full = true;
+  a.type(KITE, 'It fell.');
+  a.desk.hide();
+  e.full = false;
+  await a.desk.load();
+  b.type(KITE, 'It rose.');
+  a.desk.sync();
+  assert.equal(a.box('kite').text, 'It rose.');
+});
+
+test('the card reads the storage before the server each time it comes in sight, and each minute there', () => {
+  const jsx = src('orbit/StoryQuestion.jsx');
+  assert.match(jsx, /if \(!visible\) return undefined;\n[^\n]*\n\s*const look = \(\) => \{ desk\.sync\(\); desk\.load\(\); \};\n\s*look\(\);/);
+  assert.match(jsx, /readOnly=\{box\.sending\}/);
+});
+
 test('not paired: nothing is drawn and the words wait for the pairing; taken off by the owner, they go for good', async () => {
   const d = device();
   const p = d.open();
@@ -213,7 +434,7 @@ test('not paired: nothing is drawn and the words wait for the pairing; taken off
     await p.desk.load();
     assert.deepEqual([p.view(), Object.keys(p.desk.get().drafts).length, d.kept().length], [null, 0, 1], String(status));
     p.type(KITE, 'x'); p.desk.sync();
-    assert.deepEqual([p.view(), d.kept()[0].text], [null, 'It fell.']);
+    assert.deepEqual([p.view(), Object.keys(p.desk.get().drafts), d.kept()[0].text], [null, [], 'It fell.']);
     d.get = get;
     await p.desk.load();
     assert.equal(p.box('kite').text, 'It fell.');
@@ -355,7 +576,8 @@ test('each state in a line of its own, and nothing at night, at the weekend or w
   assert.equal(l({ sent, next: '2026-06-08' }, 'answered'), 'Your answer went to Jarvis at 9:41 AM. The next question comes on Monday at 9:30 AM.');
   assert.equal(l({ sent: waiting, online: false, next: '2026-06-02', time: null }, 'answered'), 'Your answer went to Jarvis at 9:41 AM. Jarvis is away and gets it when he is back. The next question comes tomorrow.');
   assert.equal(l({ next: '2026-06-02' }, 'skipped'), 'Not today. The next question comes tomorrow at 9:30 AM.');
-  assert.equal(l({ sent }, 'filing'), 'Jarvis still has to save your answer from Monday. The next question comes after that.');
+  assert.equal(l({ sent }, 'filing'), 'Jarvis still has to save your answer from Monday. The next question comes after that. If this stays here, tell him in the Chat.');
+  assert.equal(l({ sent: waiting, online: false }, 'filing'), 'Jarvis still has to save your answer from Monday. The next question comes after that. Jarvis is away and gets it when he is back.');
   assert.equal(l({ sent: waiting, online: false }, 'swapping'), 'Jarvis is picking another question. Jarvis is away and gets it when he is back.');
   assert.equal(l({}, 'empty'), 'There is no question yet today. Jarvis puts the next one here.');
   assert.equal(l({}, 'unread'), 'Today\'s question can\'t be read just now.');
@@ -369,7 +591,10 @@ test('each state in a line of its own, and nothing at night, at the weekend or w
 test('the card: the time is asked for first, the fourth Not today says what the fifth does, and a swap nobody carried out is said', () => {
   const v = over => storyView({ ...NO_STORY, can: true, said: cleanStory(said(over)) }, NOW);
   assert.deepEqual([v({ time: null }).time.first, v({}).time.first, v({}).time.line], [true, false, 'Weekdays at 9:30 AM']);
-  for (const mode of ['answered', 'skipped']) assert.deepEqual([v({ mode, question: null, time: null, next: '2026-06-02' }).time.first, v({ mode, question: null, time: null, next: '2026-06-02' }).time.show], [true, true], 'also once he has answered without picking one');
+  // An answer that is never filed holds the next question back: the time, and Turn it off, are there.
+  const stuck = v({ mode: 'filing', question: null, sent: { at: NOW, queued: false } });
+  assert.deepEqual([stuck.time.show, stuck.time.first, stuck.time.line, stuck.held], [true, false, 'Weekdays at 9:30 AM', false]);
+  for (const mode of ['answered', 'skipped', 'filing']) assert.deepEqual([v({ mode, question: null, time: null, next: '2026-06-02' }).time.first, v({ mode, question: null, time: null, next: '2026-06-02' }).time.show], [true, true], 'also once he has answered without picking one');
   assert.deepEqual([v({ skips: 3 }).pause, v({ skips: 4 }).pause], [null, 'One more "Not today" pauses the questions.']);
   assert.deepEqual([v({}).again, v({ kept: true }).again], [null, 'Jarvis has not put another question here yet, so this one is back.']);
   assert.equal(v({ mode: 'closed', question: null }), null);
@@ -407,7 +632,9 @@ test('unpaired: the explanations and the story go with the pairing, and only a d
   const chat = src('orbit/useChat.js');
   assert.match(chat, /plainDesk\.clear\(\);\n\s*story\.hide\(\);\n\s*outBox\.forget\(\);/);
   assert.match(chat, /addEventListener\('revoked', \(\) => \{ story\.forget\(\); unpaired\(\); \}\);/);
-  assert.equal(chat.match(/story\.forget\(\)/g).length, 1);
+  // One that takes itself off may close its stream before the event comes.
+  assert.match(chat, /if \(device && id === device\.id\) \{ story\.forget\(\); unpaired\(\); \}/);
+  assert.equal(chat.match(/story\.forget\(\)/g).length, 2);
 });
 
 test('the plain-words desk forgets all it read, and an answer on its way is not kept either', async () => {

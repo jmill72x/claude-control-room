@@ -488,7 +488,7 @@ export function useChat({ active }) {
   const revoke = useCallback(async (id, opts) => {
     const r = await api.revokeDevice(id, opts);
     if (r?.pending === true) return r;
-    if (device && id === device.id) unpaired();
+    if (device && id === device.id) { story.forget(); unpaired(); } // the stream may close before its `revoked`
     return r;
   }, [device, unpaired]);
   const approve = useCallback(code => api.pairApprove(code), []);

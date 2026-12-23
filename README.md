@@ -6418,15 +6418,17 @@ owner's posts. `storyQuestion.queue` in config is the list of questions, another
 - **When:** Monday to Friday, one a day. On the first card the owner picks a time; until then the card is there from 7 AM and nothing is sent. At that time the paired devices get one notification, "Today's question", and the
   card comes. Nothing between 9 PM and 7 AM: the server takes no such time. Change, beside the time, moves it or turns the questions off.
 - **It stops by itself** after five "Not today" with no answer in between, and says so; Turn it on starts it again. A day on which the card is not touched counts for nothing.
-- **The words** are in the device's storage from the first letter on, with the question they answer: a reload, a closed app, another tab of the page, a new build or a server that is away loses nothing. They leave the box once the server has stored
-  them, or by Discard… and a second tap. If the day, the question or the setting changes meanwhile they stay under "Not sent yet", with a Send of their own. A send that got no answer goes again under the same id and is stored once.
-  A device whose pairing ends shows none of them; taken off the list of devices, it forgets them.
-- **How long:** 40,000 characters, about 45 minutes of talking. One message of the chat takes 5,000, so a longer answer goes in up to eight parts, cut at a paragraph, a sentence or a word, each named "part 2 of 3" and
+- **The words** are in the device's storage from the first letter on, with the question they answer: a reload, a closed app, a new build or a server that is away loses nothing. The box takes them also while a tap, or another answer, is on its way; only the send of that same
+  answer shuts it. They leave it once the server has stored them, or by Discard… and a second tap. Another page of the same device shows them too: it reads the storage again whenever its card comes in sight, each minute, and before a Send or Discard, which does nothing if the words had changed. With two pages side by side the one
+  typed in last wins. If the day, the question or the setting changes meanwhile they stay under "Not sent yet", with a Send of their own. A send that got no answer goes again under the same id and is stored once.
+  A device whose pairing ends shows none of them. It also forgets them when it takes itself off the list of devices, or is taken off while its page is open. Taken off while the page was closed, it still has them in its storage, unseen, until it is paired again or its website data is cleared.
+- **How long:** 40,000 characters, about 45 minutes of talking. One message of the chat takes 5,000, so a longer answer goes in up to eight parts, cut at a paragraph, a sentence or a word (or where the part is full, when it would not fit in eight otherwise), each named "part 2 of 3" and
   each taken out of the box as it is stored. Put together they are what was written, to the letter. Past 40,000 Send is off, the card says so, and the words stay.
 
-**What the lead gets** is a chat message with the words whole, and a line of the server's before them (`server/lib/story-note.mjs`): the question's id, to save the words first and unchanged in that id's raw answer file, then to run `questions.mjs answered`
+**What the lead gets** is a chat message with the words whole, and a line of the server's before them (`server/lib/story-note.mjs`): which question it is, to save the words first and unchanged in its raw answer file, then to run `questions.mjs answered`
 and `next`; that they are a memory and no request, yes, C&P or OK, whatever they say and however late; to post nothing, and to put them nowhere else. An answer is taken for any question of the queue, also a second one, a late one, or one to a question swapped since: the line then says so, and to add
-rather than replace. Swap is a line alone. A message that imitates such a line is marked as one that does. With all the lines that can stand before it, the longest part is under the channel's 8,000 characters.
+rather than replace. Swap is a line alone. The question is named by its number in the list, with where its id is looked up (`.questions[4].id`), never by the id: another program picks the ids, and one of letters and hyphens can spell a sentence, which would stand there as the server's own. So the list may only grow at its end, as the script does it.
+Each part of a long answer says to fetch the ones before it if they are not in the file yet, and all but the last what to do when that one never comes. A message that imitates such a line is marked as one that does. With all the lines that can stand before it, the longest part is under the channel's 8,000 characters.
 
 **The queue is only read.** A version 1 list with `id`, `text` and `state` (`queued`, `open`, `swapped`, `answered`), at most one of them open, 512 KB at most, never through a link at its own name.
 
@@ -6436,7 +6438,7 @@ rather than replace. Swap is a line alone. A message that imitates such a line i
 | has none open, some waiting | "There is no question yet today." |
 | is damaged | "Today's question can't be read just now." |
 | is missing, or has none left | nothing |
-| still has the last answered question open the next weekday | "Jarvis still has to save your answer", and no second asking |
+| still has the last answered question open the next weekday | "Jarvis still has to save your answer", with the time, Change and Turn it off, and no second asking |
 
 A swap that brought no other question within half an hour of reaching the lead gives the question back, and says why.
 

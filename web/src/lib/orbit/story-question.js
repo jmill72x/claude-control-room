@@ -6,6 +6,10 @@
 // His words are never lost here:
 // - Every change of the box is in this device's storage before the next one, with the question it
 //   answers, so a reload, a closed tab or a new build has them. A page that can't store says so.
+//   The box takes them whatever else is on its way, but for the send of that same answer.
+// - The storage is the device's, not the page's: another page of it may have written since. So it is
+//   read again when the card comes in sight and before each write, Send and Discard, and only what
+//   this page could not store there stands against it.
 // - They leave the box only when the server has said that it stored them, or when he taps Discard
 //   twice. Whatever becomes of the question meanwhile (another day, a swap, an answer from another
 //   device), words not sent stay in sight with a Send of their own.
@@ -32,23 +36,32 @@ const ID = /^[a-z0-9][a-z0-9-]{0,63}$/, PRINT = /^[0-9a-f]{16}$/, DAY = /^\d{4}-
 // Cut at the end of a paragraph, else of a sentence, else between two words, in the last third of
 // what fits; a text with none of those is cut where it must be, never inside a character. The
 // parts joined are the text. A part of nothing but blanks is left out.
-export function splitParts(text) {
-  const parts = [];
-  let rest = String(text);
-  while (rest.length > PART_MAX) {
-    const from = Math.floor(PART_MAX * 2 / 3);
-    const room = rest.slice(from, PART_MAX);
+//
+// `left` is how many parts there may still be. Short parts could need more of them than that, so a
+// part is never shorter than what the ones after it, all full, could not hold: a text that fits in
+// full parts fits. A cut hangs on nothing but the text from there on and the parts left, so an
+// answer sent on after a failure is cut where it was the first time.
+function chunks(whole, left = PARTS_MAX) {
+  const text = String(whole), out = [];
+  let at = 0;
+  const add = end => { if (text.slice(at, end).trim() !== '') out.push({ text: text.slice(at, end), end }); at = end; };
+  while (text.length - at > PART_MAX) {
+    const must = text.length - at - (left - 1 - out.length) * PART_MAX;
+    const from = Math.max(Math.floor(PART_MAX * 2 / 3), must <= PART_MAX ? must : 0);
+    const room = text.slice(at + from, at + PART_MAX);
     let cut = -1;
     for (const at of [/\n\s*\n/g, /[.!?…]["'”’)]*\s+/g, /\s+/g]) {
       for (const m of room.matchAll(at)) cut = from + m.index + m[0].length;
       if (cut !== -1) break;
     }
-    if (cut === -1) cut = /[\uD800-\uDBFF]/.test(rest[PART_MAX - 1]) ? PART_MAX - 1 : PART_MAX;
-    parts.push(rest.slice(0, cut));
-    rest = rest.slice(cut);
+    if (cut === -1) cut = /[\uD800-\uDBFF]/.test(text[at + PART_MAX - 1]) ? PART_MAX - 1 : PART_MAX;
+    add(at + cut);
   }
-  return [...parts, rest].filter(p => p.trim() !== '');
+  add(text.length);
+  if (out.length > 0) out.at(-1).end = text.length;
+  return out;
 }
+export const splitParts = (text, left) => chunks(text, left).map(c => c.text);
 
 // ---- what the server says ----
 
@@ -91,7 +104,7 @@ export function storyLine(said, here = null) {
     case 'stopped': return { line: said.why === 'skips' ? `The question of the day is paused, after ${SKIPS_MAX} times "Not today" in a row.` : 'The question of the day is off.', act: 'on' };
     case 'answered': return { line: `Your answer went to Jarvis at ${clock(said.sent?.at)}.${waits(said)} ${said.next ? nextWords(said) : ''}`.trim(), time: true };
     case 'skipped': return { line: `Not today. ${said.next ? nextWords(said) : ''}`.trim(), act: 'back', time: true };
-    case 'filing': return { line: `Jarvis still has to save your answer from ${sentDay(said, here)}. The next question comes after that.${waits(said)}` };
+    case 'filing': return { line: `Jarvis still has to save your answer from ${sentDay(said, here)}. The next question comes after that.${waits(said) || ' If this stays here, tell him in the Chat.'}`, time: true };
     case 'swapping': return { line: `Jarvis is picking another question.${waits(said)}` };
     case 'empty': return { line: 'There is no question yet today. Jarvis puts the next one here.' };
     case 'unread': return { line: 'Today\'s question can\'t be read just now.' };
@@ -119,7 +132,7 @@ export function storyMark(m) {
 
 // ---- the card ----
 
-const partsLeft = d => splitParts(d.text).length;
+const partsLeft = d => chunks(d.text, PARTS_MAX - d.done).length;
 function boxOf(d, q, { today, off, busy, held }) {
   const text = d?.text ?? '';
   const blank = text.trim() === '';
@@ -163,6 +176,7 @@ export function storyView(state, now = Date.now()) {
 
 // ---- the desk ----
 
+const TAP = '*'; // `busy` while a tap other than Send is on its way; else it is the id of the answer being sent
 export const NO_STORY = Object.freeze({ can: null, off: false, said: null, drafts: Object.freeze({}), saved: true, busy: null, held: false, note: null, mine: 0 });
 
 // A draft as it is kept, or null for one that is not whole.
@@ -184,18 +198,39 @@ export function createStoryDesk({ api, store, now = Date.now, zone = () => Intl.
   let taps = 0, holds = 0, reading = null;
   let hidden = true; // no word of his is drawn until the server has said that this device is paired
   let gone = 0;      // moves on at each hide(): a send or a read from before it changes nothing
+  const unkept = new Set(); // ids whose last change here is not in the storage
   const listeners = new Set();
   const set = patch => { state = { ...state, ...patch }; for (const fn of [...listeners]) fn(); };
   const hold = () => { holds += 1; set({ held: true }); setTimer(() => { holds -= 1; set({ held: holds > 0 }); }, HOLD_MS); };
 
+  // What the storage has: {} for nothing, null when it can't be read or is damaged.
   function kept() {
-    let raw = null;
-    try { raw = JSON.parse(store().getItem(STORY_KEY)); } catch { /* none, or not to be read */ }
-    const list = isObject(raw) && raw.v === 1 && Array.isArray(raw.drafts) ? raw.drafts.map(draftOf).filter(Boolean) : [];
-    return Object.fromEntries(list.map(d => [d.id, d]));
+    try {
+      const text = store().getItem(STORY_KEY);
+      if (text === null) return {};
+      const raw = JSON.parse(text);
+      if (!isObject(raw) || raw.v !== 1 || !Array.isArray(raw.drafts)) return null;
+      return Object.fromEntries(raw.drafts.map(draftOf).filter(Boolean).map(d => [d.id, d]));
+    } catch { return null; }
   }
-  // The box and the storage together, every time.
-  function put(drafts, patch = {}) {
+  // The drafts as they are now: the storage's, with this page's own where it could not store, and
+  // of the answer it is sending. A note that stands here on the same words stays.
+  function current() {
+    const there = kept();
+    if (there === null) return { ...state.drafts };
+    const out = Object.fromEntries(Object.entries(there).map(([id, d]) => {
+      const was = state.drafts[id];
+      return [id, d.note === null && was?.note && was.text === d.text && was.key === d.key ? { ...d, note: was.note } : d];
+    }));
+    for (const id of state.busy === null ? unkept : [...unkept, state.busy]) {
+      if (state.drafts[id]) out[id] = state.drafts[id]; else delete out[id];
+    }
+    return out;
+  }
+  // One draft, or null to take it out. The box and the storage together, every time.
+  function put(id, draft, patch = {}) {
+    const drafts = current();
+    if (draft === null) delete drafts[id]; else drafts[id] = draft;
     let saved = true;
     try {
       const list = Object.values(drafts);
@@ -206,16 +241,16 @@ export function createStoryDesk({ api, store, now = Date.now, zone = () => Intl.
         saved = store().getItem(STORY_KEY) === text;
       }
     } catch { saved = false; }
+    if (saved) unkept.clear(); else unkept.add(id);
     set({ drafts, saved, ...patch });
   }
-  const change = (id, patch, more) => put({ ...state.drafts, [id]: { ...state.drafts[id], ...patch } }, more);
-  const without = id => { const { [id]: out, ...rest } = state.drafts; void out; return rest; };
+  const change = (id, patch, more) => put(id, { ...state.drafts[id], ...patch }, more);
 
   function take(raw, { own = false } = {}) {
     const said = cleanStory(raw);
     if (said === null) return false;
     const was = state.said;
-    if (hidden) { hidden = false; set({ drafts: interrupted(kept()) }); }
+    if (hidden) { hidden = false; set({ drafts: interrupted(kept() ?? {}) }); }
     set({ can: true, off: false, said, ...(own ? { mine: state.mine + 1 } : {}) });
     if (was !== null && (was.mode !== said.mode || was.question?.id !== said.question?.id)) hold();
     return true;
@@ -226,7 +261,7 @@ export function createStoryDesk({ api, store, now = Date.now, zone = () => Intl.
   // Unpaired, or not known to be paired any more: nothing is drawn. The words stay in this device's
   // storage and come back with the pairing, since a damaged list of devices on the server looks
   // the same from here.
-  function hide() { gone += 1; hidden = true; set({ ...NO_STORY, can: false, mine: state.mine, held: state.held }); }
+  function hide() { gone += 1; hidden = true; unkept.clear(); set({ ...NO_STORY, can: false, mine: state.mine, held: state.held }); }
   // Taken off the list of devices by the owner: they go for good.
   function forget() { try { store().removeItem(STORY_KEY); } catch { /* nothing kept */ } hide(); }
 
@@ -247,24 +282,38 @@ export function createStoryDesk({ api, store, now = Date.now, zone = () => Intl.
   }
   const load = () => (reading ??= read().finally(() => { reading = null; }));
 
-  // Another tab of this page changed the words.
-  function sync() { if (!hidden && state.busy === null) set({ drafts: kept(), saved: true }); }
+  // Another page of this device may have changed the words, now or while this one was out of sight.
+  function sync() {
+    if (hidden) return;
+    const drafts = current();
+    if (JSON.stringify(drafts) !== JSON.stringify(state.drafts)) set({ drafts });
+  }
+  // Whether the box still shows what the device has; if not it does now, and the tap was for other
+  // words than those, so nothing happens on it.
+  function stands(id) {
+    const text = state.drafts[id]?.text;
+    if (text === undefined) return false;
+    sync();
+    if (state.drafts[id]?.text === text) return true;
+    hold();
+    return false;
+  }
 
   // `q` is the box: { id, shown, question }.
   function write(q, text) {
-    if (state.busy !== null || hidden) return;
+    if (state.busy === q.id || hidden) return;
     const was = state.drafts[q.id] ?? null;
-    if (text === '' && !(was?.done > 0)) { put(without(q.id)); return; }
+    if (text === '' && !(was?.done > 0)) { put(q.id, null); return; }
     // Other words are another message: a new id, and no note about the last try.
     const fresh = was === null || was.text !== text ? { key: null, at: null, tried: false, note: null } : {};
     const base = was ?? { id: q.id, shown: q.shown, question: q.question, done: 0, parts: 0 };
-    put({ ...state.drafts, [q.id]: { ...base, text, edited: now(), ...fresh } });
+    put(q.id, { ...base, text, edited: now(), ...fresh });
   }
 
   async function send(id) {
+    if (state.busy !== null || state.held || !stands(id)) return;
     let d = state.drafts[id];
-    if (state.busy !== null || state.held || !d) return;
-    const parts = splitParts(d.text);
+    const whole = d.text, parts = chunks(whole, PARTS_MAX - d.done);
     if (parts.length === 0 || d.done + parts.length > PARTS_MAX) return;
     const begun = gone, again = d.tried;
     const at = d.at ?? now();
@@ -274,12 +323,12 @@ export function createStoryDesk({ api, store, now = Date.now, zone = () => Intl.
       for (let i = 0; i < parts.length; i++) {
         d = state.drafts[id];
         await api.send({
-          clientId: `${d.key}_${d.done + 1}`, text: parts[i], composedAt: at, confirmed: again,
+          clientId: `${d.key}_${d.done + 1}`, text: parts[i].text, composedAt: at, confirmed: again,
           ref: { type: 'story', id, shown: d.shown, ...(d.parts > 1 ? { part: d.done + 1, parts: d.parts } : {}) }
         });
-        if (begun !== gone) { dropStored(d, parts.slice(i + 1).join('')); return; }
-        const rest = parts.slice(i + 1).join('');
-        if (rest === '') put(without(id));
+        const rest = whole.slice(parts[i].end);
+        if (begun !== gone) { dropStored(d, rest); return; }
+        if (rest === '') put(id, null);
         else change(id, { text: rest, done: d.done + 1 });
       }
       set({ busy: null });
@@ -296,20 +345,20 @@ export function createStoryDesk({ api, store, now = Date.now, zone = () => Intl.
   // A part that was stored although the page was hidden meanwhile: it must not come back.
   function dropStored(d, rest) {
     const all = kept();
-    if (!all[d.id]) return;
+    if (!all?.[d.id]) return;
     const { [d.id]: was, ...others } = all;
     const list = Object.values(rest === '' ? others : { ...others, [d.id]: { ...was, text: rest, done: d.done + 1 } });
     try { if (list.length === 0) store().removeItem(STORY_KEY); else store().setItem(STORY_KEY, JSON.stringify({ v: 1, drafts: list })); } catch { /* it is stored once all the same */ }
   }
 
-  const discard = id => { if (state.busy === null && !state.held) { put(without(id), { mine: state.mine + 1 }); hold(); } };
+  const discard = id => { if (state.busy === null && !state.held && stands(id)) { put(id, null, { mine: state.mine + 1 }); hold(); } };
 
   // His other taps: { time }, { on }, { skip }, { swap }. Answers whether it went.
   async function tap(what) {
     if (state.busy !== null || state.held || state.said === null) return false;
     const begun = gone;
     taps += 1;
-    set({ busy: 'tap', note: null, mine: state.mine + 1 });
+    set({ busy: TAP, note: null, mine: state.mine + 1 });
     let went = false;
     try {
       const at = now();
