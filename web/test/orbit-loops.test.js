@@ -177,23 +177,33 @@ import { RESTART_ACTION, RESTART_RELOAD_MS } from '../src/lib/orbit/loops.js';
 
 const restartProposal = (extra = {}) => ({
   id: 'b'.repeat(32), name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', merges: 2, files: 3,
-  from: 'a1a1a1a', to: 'b2b2b2b', actions: ['restart-control-room'], state: 'waiting', proposedAt: NOW - MIN, announcedAt: at(11, 23, 0),
+  from: 'a1a1a1a', to: 'b2b2b2b', updates: ['The feed opens on the day'], putInAt: at(11, 21, 42), page: false, actions: ['restart-control-room'], state: 'waiting', proposedAt: NOW - MIN, announcedAt: at(11, 23, 0),
   expiresAt: null, canAct: true, blocked: null, ...extra
 });
 
-test('the Restart card: its merges, the commits, one Restart button, and its state', () => {
+test('the update card: what is in it, when it was put in, one Restart button, and its state', () => {
   const [c] = healCards({ proposals: [restartProposal()] }, NOW);
-  assert.deepEqual([c.key, c.group, c.chip, c.title], [`heal:${'b'.repeat(32)}`, 'heals', 'Restart due', 'Restart the JarvisOS server (2 merges)']);
-  assert.match(c.what, /again on b2b2b2b\. The page drops/);
-  assert.match(c.why, /^2 merges since this server started \(on a1a1a1a\) change files the server runs, and it only runs new code after a restart\.$/);
+  assert.deepEqual([c.key, c.group, c.chip, c.title], [`heal:${'b'.repeat(32)}`, 'heals', 'Update ready', 'An update is ready, put in at 9:42 PM']);
+  assert.equal(c.what, 'Tap Restart it when it suits you: Jarvis carries on working until then, and after it. The page drops for a few seconds, and anything being sent goes first. Not now leaves it until the next change.');
+  assert.equal(c.why, 'In it: “The feed opens on the day”, and 1 more change. The server runs new code only after a restart (from a1a1a1a to b2b2b2b).');
+  // The page waits for a build as well: he has nothing to tap for that.
+  const both = healCards({ proposals: [restartProposal({ page: true })] }, NOW)[0];
+  assert.match(both.what, / The page has an update too: Jarvis puts that in after the restart, with no tap\. Not now /);
+  assert.deepEqual(both.heal.actions, [RESTART_ACTION], 'one button');
+  const why = extra => healCards({ proposals: [restartProposal(extra)] }, NOW)[0].why;
+  assert.match(why({ merges: 5, updates: ['A', 'B', 'C'] }), /^In it: “A”, “B”, “C”, and 2 more changes\. The server/);
+  assert.match(why({ merges: 1, updates: ['A'] }), /^In it: “A”\. The server/);
+  for (const updates of [[], undefined, 'A', [7, '  ']]) assert.match(why({ updates }), /^2 changes to the files the server runs\. The server/);
+  assert.match(why({ merges: 1, updates: [] }), /^1 change to the files the server runs\./);
+  const title = extra => healCards({ proposals: [restartProposal(extra)] }, NOW)[0].title;
+  assert.equal(title({ putInAt: at(10, 21, 42) }), 'An update is ready, put in Tue 9:42 PM', 'the day, when it is not today');
+  for (const putInAt of [undefined, null, 'noon']) assert.equal(title({ putInAt }), 'An update is ready');
   assert.deepEqual(c.heal.actions, [RESTART_ACTION]);
   assert.deepEqual(RESTART_ACTION, { action: 'restart-control-room', label: 'Restart it' });
   assert.equal(c.meta, 'T2 · pushed 11:00 PM');
-  assert.equal(healCards({ proposals: [restartProposal({ merges: 1 })] }, NOW)[0].title, 'Restart the JarvisOS server (1 merge)');
-  assert.equal(healCards({ proposals: [restartProposal({ merges: 0 })] }, NOW)[0].title, 'Restart the JarvisOS server');
   assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'night' })] }, NOW)[0].meta, 'T2 · no push at night: it waits for the morning');
   assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'cap' })] }, NOW)[0].meta, 'T2 · not pushed: restart pushes are capped at 1 an hour and 3 a day');
-  assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'blocked' })] }, NOW)[0].meta, "T2 · not pushed: it can't be restarted as the checkout stands");
+  assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'blocked' })] }, NOW)[0].meta, 'T2 · not pushed: its button is off for now');
   assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'toString' })] }, NOW)[0].meta, 'T2 · not pushed yet');
   // A blocked card (Ultron's M1): the button off, with the reason the server gives.
   const blocked = healCards({ proposals: [restartProposal({ canAct: false, blocked: "the checkout isn't on main (a feature branch, a rebase or a detached HEAD)" })] }, NOW)[0];
@@ -202,6 +212,7 @@ test('the Restart card: its merges, the commits, one Restart button, and its sta
   assert.equal(healCards({ proposals: [restartProposal({ canAct: false, canDecline: true, blocked: 'x' })] }, NOW)[0].heal.canDecline, true, 'option b: Not now on while blocked');
   const going = healCards({ proposals: [restartProposal({ state: 'restarting', canAct: false })] }, NOW)[0];
   assert.deepEqual([going.meta, going.heal.canAct, going.heal.blocked], ['T2 · restarting…', false, 'it is restarting now']);
+  assert.equal(healCards({ proposals: [restartProposal({ state: 'restarting', canAct: false, sending: true })] }, NOW)[0].heal.blocked, 'it restarts once what is being sent is in');
   assert.equal(healCards({ proposals: [restartProposal({ canAct: false, blocked: 'the kill switch is on (the heal-off file is there)' })] }, NOW)[0].heal.blocked, 'the kill switch is on (the heal-off file is there)');
   // A missed-run card never offers Restart, and a restart card offers nothing else.
   const [mixed] = healCards({ proposals: [restartProposal({ actions: ['rerun-job', 'restart-control-room'] })] }, NOW);
@@ -211,8 +222,8 @@ test('the Restart card: its merges, the commits, one Restart button, and its sta
   assert.deepEqual(job.heal.actions.map(a => a.action), ['rerun-job']);
   // Only 7 hex characters show as a commit.
   const odd = healCards({ proposals: [restartProposal({ from: 'not-a-hash', to: 'b2b2b2b2b2' })] }, NOW)[0];
-  assert.match(odd.what, /again on the new commit\./);
-  assert.ok(!odd.why.includes('not-a-hash'));
+  assert.ok(odd.why.endsWith('The server runs new code only after a restart.'), odd.why);
+  assert.ok(!JSON.stringify(odd).includes('not-a-hash'));
 });
 
 test("loop 3 on the Loops panel: restarting, the new server's check, and the closed loop with both commits", () => {

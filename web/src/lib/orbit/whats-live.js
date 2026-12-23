@@ -45,8 +45,14 @@ function leadPart({ payload, now }) {
 
 const changes = n => `${n} change${n === 1 ? '' : 's'}`;
 
-function serverPart(s, card) {
-  if (s?.state === 'current') return { text: 'up to date', waits: false };
+// When the last tapped restart was checked and done, today's or yesterday's only, or null.
+function updatedAt(loops, now) {
+  const last = (Array.isArray(loops?.recent) ? loops.recent : []).find(r => r?.class === 'restart-due' && (r.outcome === 'healed' || r.outcome === 'escalated'));
+  return last?.outcome === 'healed' && finite(last.at) && now - last.at < 24 * HOUR ? last.at : null;
+}
+
+function serverPart(s, card, updated, now) {
+  if (s?.state === 'current') return { text: updated === null ? 'up to date' : `up to date (updated at ${when(updated, now)})`, waits: false };
   if (s?.state === 'behind' && finite(s.behind)) return { text: `${changes(s.behind)} behind, restart due${card ? ' (its card is in Needs you)' : ''}`, waits: true };
   if (s?.state === 'elsewhere') return { text: "runs code that isn't on main", waits: true };
   return { text: UNKNOWN, waits: false };
@@ -79,7 +85,7 @@ export function whatsLiveView({ payload, roster, fresh, mine = null, now }) {
   const age = finite(live?.at) && finite(payload.serverTime) ? payload.serverTime - live.at : Infinity;
   const seen = Math.abs(age) <= LOOK_OLD_MS ? live : null;
   const card = (Array.isArray(payload.loops?.proposals) ? payload.loops.proposals : []).some(p => p?.class === 'restart-due');
-  const server = serverPart(seen?.server, card), page = pagePart(seen?.page, mine);
+  const server = serverPart(seen?.server, card, updatedAt(payload.loops, now), now), page = pagePart(seen?.page, mine);
   const times = [...lead.times, ...(server.text === UNKNOWN && page.text === UNKNOWN ? [] : [seen.at])];
   return {
     parts: [{ key: 'lead', label: label.lead, text: lead.text, waits: false }, { key: 'server', label: label.server, ...server }, { key: 'page', label: label.page, ...page }],

@@ -266,7 +266,7 @@ test('no socket source may be named discord or discord-anything, in config or at
   const r = readEventsConfig({ events: { sources } });
   assert.deepEqual([...r.sources.keys()], ['discordx', 'nas-discord']);
   assert.deepEqual(r.problems, ['discord', 'discord-switch', 'discord-x'].map(n =>
-    `events.sources: "${n}" is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, card, card-anything, discord, discord-anything or presence)`));
+    `events.sources: "${n}" is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, card, card-anything, discord, discord-anything, server, server-anything or presence)`));
   for (const n of ['discord', 'discord-feed-disagrees']) assert.equal(isReservedSource(n), true, n);
   const s = await setup(t);
   const forged = createEvents({ store: s.store, sources: new Map([['discord', { title: 'Discord', failure: true }]]), clock: () => T0, setTimer: () => 0 });

@@ -22,8 +22,9 @@ import { createHealLedger } from './lib/heal-ledger.mjs';
 import { createHealRunner } from './lib/heal-runner.mjs';
 import { createMissedRunLoops } from './lib/heal-missed.mjs';
 import { runCatalogProgram, runMissedRuns, runSelfRestart, createCheckoutReader } from './lib/heal-programs.mjs';
-import { createRestartLoop, CHECK_EVERY_MS as RESTART_CHECK_MS } from './lib/heal-restart.mjs';
+import { createRestartLoop, TELL_GRACE_MS, CHECK_EVERY_MS as RESTART_CHECK_MS } from './lib/heal-restart.mjs';
 import { createHealTaps } from './lib/heal-routes.mjs';
+import { createOpenWrites } from './lib/open-writes.mjs';
 import { createWhatsLive, readBuildStamp, LOOK_EVERY_MS, FIRST_LOOK_MS } from './lib/whats-live.mjs';
 import { matchingAck, applyAcks, ackLogLine, ackNotice } from './lib/acks.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -291,7 +292,13 @@ const starts = createStarts({ on: Boolean(toPushSettings.gitRead), store: starts
 // It reads heal-off itself too (`killed`, the switch's `.read`: whether the file is there
 // or could not be read), only to tell the owner's switch from a heals problem when a tap's
 // restart is called off (Ultron's 12-07 re-read of L3; his 12-08 L2: an unreadable file
-// is no switch of the owner's).
+// is no switch of the owner's). A restart waits for what the page is still sending
+// (lib/open-writes.mjs) and isn't made while an approval card he can allow is open; the lead is
+// told of it before and after (lib/events.mjs, restart).
+const openWrites = createOpenWrites();
+// Set once the chat is on and the events' ledger is read; before that no card is open here, and a
+// line is offered again a minute later.
+const restartHooks = { openCard: () => false, tell: async () => ({ status: 'off' }) };
 const restartLoop = createRestartLoop({
   settings: healSettings,
   ledger: healLedger,
@@ -305,6 +312,10 @@ const restartLoop = createRestartLoop({
   failingNow: () => Object.entries(cache.snapshot()).filter(([, v]) => v.error).map(([k]) => k),
   startedAt: STARTED_AT,
   onCommit: starts.note,
+  openCard: () => restartHooks.openCard(),
+  sending: () => openWrites.count(),
+  pageBuild: () => whatsLive.view().page,
+  tell: line => restartHooks.tell(line),
   notify: async (message, { priority = 'default', ntfyTitle = null } = {}) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority })
 });
 if (restartLoop.catalogProblem()) console.error(`heal: loop 3's catalog entry was refused (${restartLoop.catalogProblem()}); no restart cards`);
@@ -1137,6 +1148,11 @@ if (chatSettings.on && socketsReady) {
   bundleStore = chatStore;
   // What the board token's first read had to tell, from before there were events.
   flushBoardTold(boardTold, what => events.board(what));
+  restartHooks.tell = async line => {
+    const r = await events.restart(line);
+    if (line.kind === 'going' && r.status === 'made') await new Promise(ok => { setTimeout(ok, TELL_GRACE_MS); });
+    return r;
+  };
   // Each other holder of the events module gets only the call it uses (Ultron's 12-16 L3).
   const eventsFor = {
     channel: { deliverable: (m, at) => events.deliverable(m, at) },
@@ -1298,6 +1314,8 @@ if (chatSettings.on && socketsReady) {
   // is known (untaken; board 383b8656).
   chatCardWaits = () => [...cardWaits(chatStore.closablePermissions(), { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, pastOf: r => threadPast(threadsNow, r) === true, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName, sessionAt: chatStore.permissionSessionAt }), ...answeredHere.untaken()];
   pageHasCard = hasCard;
+  // A card he could allow now, by the chat's own list, so one counts from the moment it opens.
+  restartHooks.openCard = () => chatStore.openPermissions().some(p => approvals.view(p).canAllow);
   alertCovered = waitsCovered({ waitThread: key => needsYou.permissionThread(key, Date.now()), openCards: () => chatStore.openPermissions(), canAllow: p => approvals.view(p).canAllow, threadsOf: id => answeredElsewhere?.threadsOf(id) ?? null, reachedSince: at => push.approvalReached(at) });
   // What quiet hours do to a reminder (config's `approvalReminders.night`; the 12-18 night):
   // 'hold' (the default) waits for 07:00, 'awake' goes while a push-taking device was seen
@@ -1774,6 +1792,7 @@ const server = createServer(async (req, res) => {
 // The limit on receiving a whole request, set here and not left to Node's default:
 // longer than a Shortcut form's own two minutes, so its answer always comes first.
 server.requestTimeout = SERVER_REQUEST_TIMEOUT_MS;
+openWrites.watch(server);
 
 const selfCheck = () => new Promise((resolve, reject) => {
   const req = get({ host: '127.0.0.1', port: PORT, path: '/api/health', timeout: 5000, agent: false }, res => {

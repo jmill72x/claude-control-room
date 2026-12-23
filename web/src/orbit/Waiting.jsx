@@ -114,6 +114,8 @@ function HealActions({ heal, onChanged }) {
       setTimeout(() => onChanged?.(), action === RESTART_ACTION.action ? RESTART_RELOAD_MS : HEAL_RELOAD_MS);
     } catch (err) {
       setSaid({ ok: false, text: `Not done: ${err.message}` });
+      // A refusal can mean the card changed under the tap: what it is now, at once.
+      if (action === RESTART_ACTION.action) onChanged?.();
     } finally {
       setBusy(null);
     }

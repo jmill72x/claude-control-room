@@ -126,7 +126,7 @@ const capital = s => (typeof s === 'string' && s ? s[0].toUpperCase() + s.slice(
 // buttons it offers, and whether they work now. A server from before loop 2 sends none.
 export function healCards(loops, now) {
   return list(loops?.proposals).filter(p => typeof p?.id === 'string' && typeof p.name === 'string').map(p => {
-    if (p.class === RESTART_CLASS) return restartCard(p);
+    if (p.class === RESTART_CLASS) return restartCard(p, now);
     const offered = HEAL_ACTIONS.filter(a => list(p.actions).includes(a.action));
     const runs = offered.some(a => a.action === 'rerun-job');
     const more = Number.isInteger(p.missedCount) && p.missedCount > 1 ? ` (${p.missedCount - 1} more before it)` : '';
@@ -165,15 +165,25 @@ export function healCards(loops, now) {
 const RESTART_WAIT = {
   night: 'no push at night: it waits for the morning',
   cap: 'not pushed: restart pushes are capped at 1 an hour and 3 a day',
-  blocked: "not pushed: it can't be restarted as the checkout stands"
+  blocked: 'not pushed: its button is off for now'
 };
 
-// Loop 3's card: a restart of this server, due after merges that change server/.
-function restartCard(p) {
+// What the update says it is: its commits' first lines, quoted, and how many more there are.
+// They are the words of whoever wrote the commit, so they are only ever shown as that.
+function inIt(updates, n) {
+  const said = list(updates).filter(u => typeof u === 'string' && u.trim() !== '').map(u => `“${u}”`);
+  const more = n === null ? 0 : Math.max(0, n - said.length);
+  if (said.length === 0) return n === null ? 'Changes to the files the server runs.' : `${plural(n, 'change', 'changes')} to the files the server runs.`;
+  return `In it: ${said.join(', ')}${more > 0 ? `, and ${plural(more, 'more change', 'more changes')}` : ''}.`;
+}
+
+// Loop 3's card: a restart of this server, due after merges that change server/. It says what
+// the update is and when it was put in; the lead works on whether it is tapped or not.
+function restartCard(p, now) {
   const n = Number.isInteger(p.merges) && p.merges > 0 ? p.merges : null;
   const short = v => (typeof v === 'string' && /^[0-9a-f]{7}$/.test(v) ? v : null);
   const from = short(p.from), to = short(p.to);
-  const onto = to ? ` on ${to}` : ' on the new commit';
+  const putIn = !Number.isFinite(p.putInAt) ? '' : `, put in ${new Date(p.putInAt).toDateString() === new Date(now).toDateString() ? 'at ' : ''}${when(p.putInAt, now)}`;
   const meta = p.state === 'acting' ? 'answering…'
     : p.state === 'restarting' ? 'restarting…'
     : Number.isFinite(p.announcedAt) ? `pushed ${clock(p.announcedAt)}`
@@ -182,10 +192,10 @@ function restartCard(p) {
     key: `heal:${p.id}`,
     group: 'heals',
     look: 'alert',
-    chip: 'Restart due',
-    title: `Restart the JarvisOS server${n ? ` (${n} merge${n === 1 ? '' : 's'})` : ''}`,
-    what: `Restart it starts the JarvisOS server again${onto}. The page drops for a few seconds; the new server checks it came back${onto} with a clean first pass, and the Loops panel shows the result. Not now leaves it until the next merge.`,
-    why: `${n ? `${n} merge${n === 1 ? '' : 's'}` : 'Merges'} since this server started${from ? ` (on ${from})` : ''} change files the server runs, and it only runs new code after a restart.`,
+    chip: 'Update ready',
+    title: `An update is ready${putIn}`,
+    what: `Tap Restart it when it suits you: Jarvis carries on working until then, and after it. The page drops for a few seconds, and anything being sent goes first.${p.page === true ? ' The page has an update too: Jarvis puts that in after the restart, with no tap.' : ''} Not now leaves it until the next change.`,
+    why: `${inIt(p.updates, n)} The server runs new code only after a restart${from && to ? ` (from ${from} to ${to})` : ''}.`,
     owner: null,
     fallback: '⟳',
     meta: `${p.tier ?? 'T2'} · ${meta}`,
@@ -199,7 +209,7 @@ function restartCard(p) {
       actions: list(p.actions).includes(RESTART_ACTION.action) ? [RESTART_ACTION] : [],
       canAct: p.canAct === true,
       canDecline: p.canDecline === true,
-      blocked: p.canAct === true ? null : p.state === 'restarting' ? 'it is restarting now' : (typeof p.blocked === 'string' && p.blocked ? p.blocked : 'heals are off')
+      blocked: p.canAct === true ? null : p.state === 'restarting' ? (p.sending === true ? 'it restarts once what is being sent is in' : 'it is restarting now') : (typeof p.blocked === 'string' && p.blocked ? p.blocked : 'heals are off')
     }
   };
 }

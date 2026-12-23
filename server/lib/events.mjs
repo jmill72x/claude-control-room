@@ -36,6 +36,10 @@
 //   request. Source `card`, type `heads-up`, once a card and across a restart, at any
 //   hour, six an hour and 24 a day of its own; delivered only while that card still waits
 //   (board 8057522c).
+// - A tapped restart of this server (lib/heal-restart.mjs; `restart`): that it is happening now,
+//   and how it ended, in lib/restart-text.mjs's fixed words with commits, times and a count.
+//   Never what a commit says of itself. Source `server`, type `heads-up`, each once for a tap
+//   and across a restart, at any hour, under caps of its own.
 // The words come from fixed templates with typed fields only. A job is named only by
 // config's own `jobs` entry for its label (Ultron's M1, 11-11: a launchd label is a plist
 // file name any same-user program can choose); otherwise "a launchd job". A cron's `last`
@@ -71,6 +75,7 @@ import { KIND as LIMIT_STEP, WARNING_BODY } from './limit-warnings.mjs';
 import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from './proactive-text.mjs';
 import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
 import { BOARD_STEPS } from './alerts.mjs';
+import { checkRestart, restartText } from './restart-text.mjs';
 import { ROW_ID, TOOL_LABELS, cardId, minutesOf, waitedWords } from './approval-wait.mjs';
 import { PRESSURE_HIGH_SHARE } from '../todos.mjs';
 
@@ -189,6 +194,17 @@ export const CARD_HOURLY = PER_SOURCE_HOURLY;
 export const CARD_DAILY = 24;
 // How long a told card is remembered: past the 7 days the chat store keeps one at most.
 export const CARD_KEEP_MS = 8 * DAY;
+// A tapped restart of this server (lib/heal-restart.mjs): an in-process source, with a type the
+// lead's channel already knows, as a card's. Two lines a restart and 20 restarts a day
+// (heal.mjs, RESTARTS_PER_DAY) stay under the day's cap; both are only the floor whoever asks.
+export const SERVER_SOURCE = 'server';
+export const RESTART_LEDGER = 'server-restart';
+export const RESTART_HOURLY = 20;
+export const RESTART_DAILY = 60;
+// How long a told restart is remembered: past the hour the loop goes on offering one.
+export const RESTART_KEEP_MS = 2 * DAY;
+// The line that it is happening now is worth nothing once the next one is due (its `by`).
+export const RESTART_GOING_TTL_MS = 10 * 60e3;
 // Claude Code's own request ids: five letters, never an l. Any other id a channel relays
 // stays out of the words.
 const SHORT_CARD_ID = /^[a-km-z]{5}$/;
@@ -198,7 +214,8 @@ const reservedSource = name => Object.hasOwn(ALERT_SOURCES, name) || name === PR
   // Run B's (lib/bundle-text.mjs): `bundle-due` is made in this process only, by the one
   // caller server.mjs hands the maker to (takeBundleDue, below).
   || name === BUNDLE_SOURCE || name.startsWith(`${BUNDLE_SOURCE}-`)
-  || name === CARD_SOURCE || name.startsWith(`${CARD_SOURCE}-`);
+  || name === CARD_SOURCE || name.startsWith(`${CARD_SOURCE}-`)
+  || name === SERVER_SOURCE || name.startsWith(`${SERVER_SOURCE}-`);
 // For the socket's post (below) and the tests.
 export const isReservedSource = name => typeof name !== 'string' || reservedSource(name);
 // What a limit warning's event says when its words are not in the fixed shape.
@@ -439,7 +456,7 @@ export function readEventsConfig(config) {
   if (!isObject(raw)) { problems.push('events is not an object'); return out; }
   if (raw.sources !== undefined && !isObject(raw.sources)) problems.push('events.sources is not an object');
   for (const [name, s] of Object.entries(isObject(raw.sources) ? raw.sources : {})) {
-    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, card, card-anything, discord, discord-anything or presence)`); continue; }
+    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, card, card-anything, discord, discord-anything, server, server-anything or presence)`); continue; }
     const title = safeName(s?.title);
     if (!title) { problems.push(`events.sources.${name}: title must be a plain name of at most 60 characters`); continue; }
     out.sources.set(name, { title, failure: s.failure === true });
@@ -469,7 +486,7 @@ export function checkEventBody(body, sources) {
 
 // ---- the ledger and the limiter ----
 
-const emptyLedger = () => ({ v: 1, keys: {}, refs: {}, cards: {}, made: [], held: {}, quiet: [], quietOver: {}, suppressed: { n: 0, since: null, lineAt: null }, triage: { day: null, used: 0 } });
+const emptyLedger = () => ({ v: 1, keys: {}, refs: {}, cards: {}, restarts: {}, made: [], held: {}, quiet: [], quietOver: {}, suppressed: { n: 0, since: null, lineAt: null }, triage: { day: null, used: 0 } });
 
 // One candidate's entry under its alert's key: when it went in, and of the failure the event
 // tells of, when it began (`began`), a job's exit code and which run it was (each only when the
@@ -484,6 +501,7 @@ function cleanLedger(raw) {
   if (isObject(raw.keys)) for (const [k, v] of Object.entries(raw.keys)) if (Number.isFinite(v?.at)) l.keys[k] = { at: v.at, ...(Number.isFinite(v.since) ? { since: v.since } : {}), ...failureFields(v) };
   if (isObject(raw.refs)) for (const [k, v] of Object.entries(raw.refs)) if (Number.isFinite(v)) l.refs[k] = v;
   if (isObject(raw.cards)) for (const [k, v] of Object.entries(raw.cards)) if (Number.isFinite(v)) l.cards[k] = v;
+  if (isObject(raw.restarts)) for (const [k, v] of Object.entries(raw.restarts)) if (Number.isFinite(v)) l.restarts[k] = v;
   if (Array.isArray(raw.made)) l.made = raw.made.filter(e => isObject(e) && typeof e.source === 'string' && Number.isFinite(e.at)).map(e => ({ source: e.source, at: e.at }));
   if (isObject(raw.held)) for (const [s, h] of Object.entries(raw.held)) if (Number.isInteger(h?.n) && h.n > 0 && Number.isFinite(h.since)) l.held[s] = { n: h.n, since: h.since };
   if (Array.isArray(raw.quiet)) l.quiet = raw.quiet.filter(c => isObject(c) && typeof c.source === 'string').slice(0, QUIET_MAX);
@@ -510,6 +528,7 @@ export function createEvents({
   // (an empty one reads as "no such file").
   killed = () => typeof killSwitchPath === 'string' && killFileThere(killSwitchPath)
 }) {
+  const bornAt = clock();
   let ledger = emptyLedger();
   const lastAt = new Map();      // source -> when its last event was made (this run)
   const pending = new Map();     // source -> { items, timer } waiting out a coalesce window
@@ -547,8 +566,8 @@ export function createEvents({
     if (hour >= PER_SOURCE_HOURLY) return true;
     const own = source === PROACTIVE_SOURCE;
     // The idle wake-ups, the partial-read heads-ups (every `proactive-` name), the
-    // board's, the switch's and the cards' are counted under names of their own.
-    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
+    // board's, the switch's, the cards' and the restarts' are counted under names of their own.
+    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -558,11 +577,11 @@ export function createEvents({
   // `countAs` is the name it is counted under in the ledger, when not its source.
   // `offer` is a bundle offer's id (bundleDue, below), kept in the event's meta so a claim
   // finds its ledger line by it; no other event carries one. `card` is a stuck card's hash
-  // (cards, below), which its delivery is judged by.
-  async function append({ source, type, text, items = [], state = null, counted = true, countAs = source, offer = null, card = null }) {
+  // (cards, below), which its delivery is judged by, and `restart` which line of a restart it is.
+  async function append({ source, type, text, items = [], state = null, counted = true, countAs = source, offer = null, card = null, restart = null }) {
     const at = clock();
     const keys = items.map(c => c.key).filter(Boolean).map(keyHash);
-    const meta = { event: { v: 1, source, type, count: type === 'count' ? items.reduce((s, c) => s + (c.count ?? 0), 0) : items.length, keys, live: keys.length > 0, ...(offer === null ? {} : { offer }), ...(card === null ? {} : { card }) } };
+    const meta = { event: { v: 1, source, type, count: type === 'count' ? items.reduce((s, c) => s + (c.count ?? 0), 0) : items.length, keys, live: keys.length > 0, ...(offer === null ? {} : { offer }), ...(card === null ? {} : { card }), ...(restart === null ? {} : { restart }) } };
     // Live before it is stored: the channel's stream checks liveness as the store
     // announces it, which is now. If the store refuses it, those keys go again, so the
     // next pass tries anew rather than deduping a failure nobody heard of (Ultron's L2).
@@ -913,7 +932,41 @@ export function createEvents({
     try { return [...store.closablePermissions(), ...store.restoringPermissions()].some(p => keyHash(cardId(p)) === key); } catch { return false; }
   };
 
-  const isPending = key => [...pending.values()].some(p => p.items.some(c => c.key === key));
+  // ---- a tapped restart of this server (lib/heal-restart.mjs) ----
+
+  // One line of one restart (lib/restart-text.mjs, checkRestart): `made`, or `known` when this
+  // ledger has it, which a later process finds too. As for the cards, the ledger has it before
+  // the event is stored, and one not made is offered again by the loop: `off` with the kill
+  // switch on, `held` past its caps, `failed` when the store refused it. `refused`: not one.
+  function restart(fields) {
+    return serial(async () => {
+      const at = clock();
+      const c = checkRestart(fields, at);
+      if (c === null) return { status: 'refused' };
+      const key = `${c.ref}:${['going', 'off'].includes(c.kind) ? c.kind : 'end'}`;
+      for (const [k, t] of Object.entries(ledger.restarts)) if (at - t >= RESTART_KEEP_MS) delete ledger.restarts[k];
+      if (Object.hasOwn(ledger.restarts, key)) return { status: 'known' };
+      if (killed()) return { status: 'off' };
+      trimMade(at);
+      const made = ledger.made.filter(e => e.source === RESTART_LEDGER);
+      if (made.length >= RESTART_DAILY || made.filter(e => at - e.at < HOUR).length >= RESTART_HOURLY) return { status: 'held' };
+      ledger.restarts[key] = at;
+      await save();
+      try {
+        await append({ source: SERVER_SOURCE, type: 'heads-up', text: restartText(fields, at), items: [{ source: SERVER_SOURCE, failure: false, since: c.at }], countAs: RESTART_LEDGER, restart: c.kind });
+      } catch (err) {
+        delete ledger.restarts[key];
+        await save();
+        log(`events: a restart's event failed (${err?.code ?? err?.name ?? 'error'})`);
+        return { status: 'failed' };
+      }
+      await save();
+      log(`events: one made for the lead: the server's restart (${c.kind}, ${c.from} to ${c.to})`);
+      return { status: 'made' };
+    });
+  }
+
+  const isPending = key =>[...pending.values()].some(p => p.items.some(c => c.key === key));
 
   // The notifier's pass: `alerts` after acks, `observable` the sources it could see.
   function fromAlerts(alerts, { observable = new Set(), jobNames = {}, serviceNames = new Set(), excludeKeys = new Set() } = {}) {
@@ -1134,8 +1187,11 @@ export function createEvents({
     const ev = m.meta?.event;
     const ttl = ev?.source === PROACTIVE_SOURCE && ev.type === 'idle' ? IDLE_EVENT_TTL_MS
       : ev?.source === BUNDLE_SOURCE && ev.type === BUNDLE_EVENT ? BUNDLE_EVENT_TTL_MS
+      : ev?.source === SERVER_SOURCE && ev.restart === 'going' ? RESTART_GOING_TTL_MS
       : EVENT_TTL_MS;
     if (!(at - m.at < ttl)) return false;
+    // "Being restarted now" from the process before this one is over: how it ended is next.
+    if (ev?.source === SERVER_SOURCE && ev.restart === 'going' && m.at < bornAt) return false;
     // A card answered since says nothing true: the lead would stop a run that went on.
     if (ev?.source === CARD_SOURCE && !cardStillWaits(ev.card)) return false;
     if (ev?.live) {
@@ -1158,7 +1214,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, deliverable, takeTriage, killed, takeBundleDue,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deliverable, takeTriage, killed, takeBundleDue,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

@@ -16,9 +16,10 @@ import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import {
-  createRestartLoop, restartPush, notRestartedPush, RESTART_PAGE, RESTART, CLASS, KICK_DELAY_MS, NO_RESTART_MS, VERIFY_MS, CHECK_EVERY_MS
+  createRestartLoop, restartPush, notRestartedPush, RESTART_PAGE, RESTART, CLASS, KICK_DELAY_MS, NO_RESTART_MS, VERIFY_MS, CHECK_EVERY_MS,
+  SEND_LOOK_MS, SEND_WAIT_MS, TELL_FOR_MS, PAGE_WAIT_MS, TELL_WAIT_MS, TELL_GRACE_MS
 } from '../lib/heal-restart.mjs';
-import { runSelfRestart, createCheckoutReader, SERVER_PATHS, RESTART_TIMEOUT_MS, parseCheckoutStatus, MAIN_BRANCH } from '../lib/heal-programs.mjs';
+import { runSelfRestart, createCheckoutReader, SERVER_PATHS, RESTART_TIMEOUT_MS, parseCheckoutStatus, MAIN_BRANCH, updateLine, updatesArgs, UPDATES_MAX, UPDATE_CHARS } from '../lib/heal-programs.mjs';
 import { parseLaunchdPid } from '../lib/health.mjs';
 import { createHealRunner } from '../lib/heal-runner.mjs';
 import { createHealLedger } from '../lib/heal-ledger.mjs';
@@ -65,6 +66,11 @@ function fakeGit(env) {
       env.gitCalls.push(`changed ${String(from).slice(0, 2)}..${String(to).slice(0, 2)}`);
       if (env.changedFails) throw Object.assign(new Error('nope'), { code: 'exit-3' });
       return env.changes[to] ?? { files: 1, merges: 1 };
+    },
+    async updates(from, to) {
+      env.gitCalls.push(`updates ${String(from).slice(0, 2)}..${String(to).slice(0, 2)}`);
+      if (env.updatesFail) throw Object.assign(new Error('nope'), { code: 'exit-3' });
+      return env.updates[to] ?? [];
     }
   };
 }
@@ -74,7 +80,8 @@ async function setup({ at = NOW, dir = null, head = START, changes = {}, self = 
   const env = {
     dir: home, clock: { t: at }, head, changes, logs: [], pushes: [], ntfyTitles: [], programs: [], gitCalls: [], timers: [], killed: false,
     headFails: false, changedFails: false, headGates: [], programFails: null, programAnswer: null,
-    why: null, checkoutFrom: [], pid: SELF_PID, printFails: false, failing: [], prints: []
+    why: null, checkoutFrom: [], pid: SELF_PID, printFails: false, failing: [], prints: [],
+    updates: {}, updatesFail: false, cardOpen: false, sending: 0, page: { state: 'current', behind: null }, told: [], tellAnswer: 'made'
   };
   env.firstPass = firstPass ?? Promise.resolve({ failed: [] });
   env.ledger = createHealLedger({ path: join(home, 'data', 'heals.json'), now: () => env.clock.t });
@@ -111,6 +118,10 @@ async function setup({ at = NOW, dir = null, head = START, changes = {}, self = 
     startedAt: at,
     now: () => env.clock.t,
     log: l => env.logs.push(l),
+    openCard: () => { if (env.cardOpen === 'throws') throw new Error('x'); return env.cardOpen; },
+    sending: () => { if (env.sending === 'throws') throw new Error('x'); return env.sending; },
+    pageBuild: () => env.page,
+    tell: async line => { env.told.push({ ...line, ranThen: env.programs.length }); env.onTell?.(); return env.tellAnswer === 'throws' ? Promise.reject(new Error('x')) : { status: env.tellAnswer }; },
     notify: async (m, o) => { env.pushes.push([m, o?.priority]); env.ntfyTitles.push(o?.ntfyTitle); },
     defer: (fn, ms) => { const t = { fn, at: env.clock.t + ms, ms, done: false }; env.timers.push(t); return t; }
   });
@@ -311,7 +322,19 @@ test('the checkout reader on a scratch repo: merges of web/ or docs/ only change
   assert.equal((await reader.changed(start, undone)).files, 0);
 
   // Fit to restart onto (M1): main, clean, and descended from the running commit.
+  assert.deepEqual(await reader.checkout(s2), { head: undone, why: 'not-pushed' }, 'main follows nothing: nothing says it is pushed');
+  const push = () => git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('config', 'remote.origin.url', 'https://example.test/x.git');
+  git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*');
+  git('config', 'branch.main.remote', 'origin');
+  git('config', 'branch.main.merge', 'refs/heads/main');
+  assert.equal((await reader.checkout(s2)).why, 'not-pushed', 'no origin/main to compare with');
+  git('update-ref', 'refs/remotes/origin/main', s2);
+  assert.equal((await reader.checkout(s2)).why, 'not-pushed', 'two commits ahead of it');
+  push();
   assert.deepEqual(await reader.checkout(s2), { head: undone, why: null });
+  // What the commits on the way say they are: the server's only, newest first.
+  assert.deepEqual(await reader.updates(web, s2), ["Merge branch 'jos/s2'", "Merge branch 'jos/s1'"]);
   assert.deepEqual(await reader.checkout(undone), { head: undone, why: null }, 'HEAD is the running commit');
   await writeFile(join(dir, 'server/server.mjs'), 'edited\n');
   assert.equal((await reader.checkout(start)).why, 'dirty-tree', 'a tracked change not committed');
@@ -338,6 +361,8 @@ test('the checkout reader on a scratch repo: merges of web/ or docs/ only change
   try { git('merge', '-q', 'jos/left'); } catch { /* the conflict is the point */ }
   assert.deepEqual(await reader.checkout(start), { head: right, why: 'dirty-tree' }, 'unmerged entries');
   git('merge', '--abort');
+  assert.equal((await reader.checkout(start)).why, 'not-pushed', 'committed on main, and not pushed');
+  push();
   assert.equal((await reader.checkout(start)).why, null);
   // A reset to an older commit: the running commit is no longer an ancestor.
   git('reset', '-q', '--hard', web);
@@ -346,8 +371,16 @@ test('the checkout reader on a scratch repo: merges of web/ or docs/ only change
 });
 
 test('parseCheckoutStatus and checkout(): the fields, the order of the reasons, and full hashes only', async () => {
-  const st = lines => [`# branch.oid ${H2}`, '# branch.head main', ...lines].join('\n');
-  assert.deepEqual(parseCheckoutStatus(st([])), { head: H2, branch: 'main', entries: 0, partial: false });
+  const bare = lines => [`# branch.oid ${H2}`, '# branch.head main', ...lines].join('\n');
+  const st = lines => bare(['# branch.upstream origin/main', '# branch.ab +0 -0', ...lines]);
+  assert.deepEqual(parseCheckoutStatus(st([])), { head: H2, branch: 'main', entries: 0, partial: false, pushed: true });
+  // Pushed only when git says so, in full: main follows origin/main and is ahead by none.
+  for (const [lines, pushed] of [
+    [['# branch.upstream origin/main', '# branch.ab +0 -3'], true], [['# branch.upstream origin/main', '# branch.ab +1 -0'], false],
+    [['# branch.upstream origin/main', '# branch.ab +10 -0'], false], [['# branch.upstream origin/main'], false], [['# branch.ab +0 -0'], false],
+    [['# branch.upstream fork/main', '# branch.ab +0 -0'], false], [['# branch.upstream origin/main2', '# branch.ab +0 -0'], false],
+    [['# branch.upstream origin/main', '# branch.ab +0 -0 x'], false], [['# branch.upstream origin/main', '# branch.ab ? ?'], false], [[], false]
+  ]) assert.equal(parseCheckoutStatus(bare(lines)).pushed, pushed, lines.join(' | '));
   assert.deepEqual(parseCheckoutStatus(st(['1 .M N... 100644 100644 100644 a b server/x.mjs', '2 R. N... 1 2 3 a b R100 y\tz', 'u UU N... 1 2 3 4 a b c w', '? untracked', '! ignored'])).entries, 3);
   assert.equal(parseCheckoutStatus(st(['[git-read: output cut at 200000 characters]'])).partial, true);
   assert.equal(parseCheckoutStatus('# branch.oid (initial)\n# branch.head (detached)').branch, '(detached)');
@@ -361,6 +394,10 @@ test('parseCheckoutStatus and checkout(): the fields, the order of the reasons, 
   assert.equal((await c.checkout(START)).why, 'not-ancestor');
   answers.push(st([]));
   assert.deepEqual(await c.checkout(H2), { head: H2, why: null }, 'on the running commit: no ancestry read');
+  answers.push(bare(['# branch.upstream origin/main', '# branch.ab +1 -0']), '0\n');
+  assert.deepEqual(await c.checkout(START), { head: H2, why: 'not-pushed' });
+  answers.push(bare([]), '1\n');
+  assert.equal((await c.checkout(START)).why, 'not-ancestor', 'the ancestry before the push');
   answers.push(st(['1 M. N... x']));
   assert.equal((await c.checkout(START)).why, 'dirty-tree');
   answers.push(st(['[git-read: output cut]']));
@@ -398,7 +435,7 @@ test('a merge that touches only web/ or docs/ opens no card; one that touches se
   assert.deepEqual([c.name, c.class, c.tier, c.merges, c.from, c.to, c.actions, c.state, c.canAct, c.expiresAt], ['JarvisOS', CLASS, 'T2', 2, START.slice(0, 7), H3.slice(0, 7), [RESTART], 'waiting', true, null]);
   assert.deepEqual(env.pushes, [[restartPush(2), 'default']]);
   assert.deepEqual(env.ntfyTitles, ['Server restart waiting'], 'ntfy gets only its title (lib/ntfy-note.mjs)');
-  assert.equal(restartPush(1), 'A JarvisOS server restart waits for your tap (1 merge since it started): Needs you in JarvisOS.');
+  assert.equal(restartPush(1), 'An update is ready for JarvisOS (1 change to its server). Restart it from Needs you when it suits you; nothing waits on it.');
   // Another merge: the same card, its count and commit brought up to date, no second push.
   env.head = H4;
   env.changes[H4] = { files: 4, merges: 3 };
@@ -416,7 +453,7 @@ test('a merge that touches only web/ or docs/ opens no card; one that touches se
   await env.loop.pass();
   assert.equal(env.card(), null);
   assert.deepEqual(env.outcomes(), [['cleared', 'back-on-start']]);
-  assert.equal(CHECK_EVERY_MS, 5 * MIN);
+  assert.equal(CHECK_EVERY_MS, MIN, 'the checkout is looked at every minute');
   // A server/ change taken back by a later merge: the open card closes as cleared too.
   env.head = H3;
   await env.loop.pass();
@@ -746,6 +783,7 @@ test('a reason key that names an inherited member reads as no key: the fallback 
   const env = await setup();
   t.after(env.done);
   env.head = H2;
+  await env.loop.pass();
   env.why = 'toString';
   await env.loop.pass();
   const c = env.card();
@@ -769,20 +807,26 @@ test('launchctl fails, or answers while this process stays: T3 with a page, and 
   assert.equal(env.lines()[1].ref, env.lines()[0].ref);
   await env.loop.pass();
   assert.equal(env.card(), null, 'one attempt per instance');
+  // Nor is a later commit: this process can't restart itself, so it offers nothing more.
   env.head = H3;
   env.programFails = null;
-  await env.loop.pass();
-  assert.ok(env.card(), 'a new HEAD is a new instance');
-  await tapThrough(env);
-  assert.equal(env.programs.length, 2);
-  assert.deepEqual(env.outcomes().at(-1), ['verifying', 'tapped']);
-  env.clock.t += NO_RESTART_MS - 1;
-  await env.runDue();
-  assert.deepEqual(env.outcomes().at(-1), ['verifying', 'tapped'], 'still waiting to be killed');
-  env.clock.t += 1;
-  await env.runDue();
-  assert.deepEqual(env.outcomes().at(-1), ['escalated', 'no-restart']);
-  assert.deepEqual(env.pushes.at(-1), [RESTART_PAGE, 'high']);
+  for (let i = 0; i < 3; i++) { env.clock.t += CHECK_EVERY_MS; await env.loop.pass(); }
+  assert.equal(env.card(), null, 'trouble stops the offers');
+  assert.equal(env.logs.filter(l => l === `heal: a restart is due for ${H3.slice(0, 7)}, but no card is offered: ${WHY_WORDS.trouble}`).length, 1, 'and says so, once');
+  const slow = await setup();
+  t.after(slow.done);
+  slow.head = H2;
+  await slow.loop.pass();
+  await tapThrough(slow);
+  assert.equal(slow.programs.length, 1);
+  assert.deepEqual(slow.outcomes().at(-1), ['verifying', 'tapped']);
+  slow.clock.t += NO_RESTART_MS - 1;
+  await slow.runDue();
+  assert.deepEqual(slow.outcomes().at(-1), ['verifying', 'tapped'], 'still waiting to be killed');
+  slow.clock.t += 1;
+  await slow.runDue();
+  assert.deepEqual(slow.outcomes().at(-1), ['escalated', 'no-restart']);
+  assert.deepEqual(slow.pushes.at(-1), [RESTART_PAGE, 'high']);
   // A program refused for not-self reads as such.
   const ns = await setup();
   t.after(ns.done);
@@ -814,10 +858,11 @@ test('Not now parks the card until HEAD moves', async t => {
   assert.ok(!env.loop.has(id));
 });
 
-test(`at most ${RESTARTS_PER_DAY} restarts in 24 hours, and the day's ${PER_DAY} T2 actions across the loops`, async t => {
+test(`at most 20 restarts in 24 hours, and the day's ${PER_DAY} T2 actions across the loops`, async t => {
   const env = await setup();
   t.after(env.done);
-  for (let i = 0; i < RESTARTS_PER_DAY; i++) await env.ledger.append({ at: NOW - HOUR * (i + 1), class: CLASS, action: RESTART, tier: 'T2', target: 'control-room', since: 1, outcome: 'verifying', why: 'tapped', ref: `${i}`.repeat(16) });
+  assert.equal(RESTARTS_PER_DAY, 20);
+  for (let i = 0; i < RESTARTS_PER_DAY; i++) await env.ledger.append({ at: NOW - HOUR * (i + 1), class: CLASS, action: RESTART, tier: 'T2', target: 'control-room', since: 1, outcome: 'verifying', why: 'tapped', ref: String(i).padStart(16, '0') });
   env.head = H2;
   await env.loop.pass();
   const r = await env.loop.approve(env.card().id, RESTART, 'iPhone');
@@ -964,10 +1009,10 @@ test('an older open verifying line is closed as never checked, and the newest is
   assert.equal(env.pushes.length, 1);
 });
 
-test('a HEAD that keeps changing costs cards, never restarts: each needs a tap, and the day holds 3', async t => {
+test('a HEAD that keeps changing costs cards, never restarts: each needs a tap, and the day holds 20', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'heal-restart-loop-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
-  const heads = ['e5', 'f6', '17', '28', '39'].map(h => h.repeat(20));
+  const heads = Array.from({ length: 23 }, (_, i) => (0x20 + i).toString(16).repeat(20));
   let at = NOW, from = START, restarts = 0, refused = 0;
   for (const head of heads) {
     const p = await setup({ dir, at, head: from });
@@ -989,7 +1034,7 @@ test('a HEAD that keeps changing costs cards, never restarts: each needs a tap, 
     at = next.clock.t;
     from = head;
   }
-  assert.deepEqual([restarts, refused], [RESTARTS_PER_DAY, 1]);
+  assert.deepEqual([restarts, refused], [20, 1]);
 });
 
 // ---- the page's words, and the first pass ----
@@ -1048,7 +1093,12 @@ test('server.mjs: loop 3 shares the ledger and the switch, reads git through git
     [/failingNow: \(\) => Object\.entries\(cache\.snapshot\(\)\)\.filter\(\(\[, v\]\) => v\.error\)\.map\(\(\[k\]\) => k\),/, 'the collectors failing now'],
     [/firstPass: \(\) => registry\.whenFirstPass\(\),/, "the registry's first pass"],
     [/await heal\.load\(\);\s*restartLoop\.start\(\)\.catch\(/, 'started after the ledger is read, not awaited'],
-    [/setInterval\(\(\) => \{ restartLoop\.pass\(\)\.catch\([^\n]*\}, RESTART_CHECK_MS\)\.unref\(\);/, 'every 5 minutes'],
+    [/setInterval\(\(\) => \{ restartLoop\.pass\(\)\.catch\([^\n]*\}, RESTART_CHECK_MS\)\.unref\(\);/, 'every minute (CHECK_EVERY_MS)'],
+    [/const openWrites = createOpenWrites\(\);/, 'what is being sent'],
+    [/openCard: \(\) => restartHooks\.openCard\(\),\s*sending: \(\) => openWrites\.count\(\),\s*pageBuild: \(\) => whatsLive\.view\(\)\.page,\s*tell: line => restartHooks\.tell\(line\),/, 'an open card, a send, the page and the lead'],
+    [/restartHooks\.openCard = \(\) => chatStore\.openPermissions\(\)\.some\(p => approvals\.view\(p\)\.canAllow\);/, "an open card he could allow, by the chat's own list"],
+    [/flushBoardTold\(boardTold, what => events\.board\(what\)\);\s*restartHooks\.tell = async line => \{\s*const r = await events\.restart\(line\);\s*if \(line\.kind === 'going' && r\.status === 'made'\) await new Promise\(ok => \{ setTimeout\(ok, TELL_GRACE_MS\); \}\);\s*return r;\s*\};/, 'told only once the ledger of events is read, and only through its own call'],
+    [/server\.requestTimeout = SERVER_REQUEST_TIMEOUT_MS;\s*openWrites\.watch\(server\);/, "the page's port is watched"],
     [/loops: \{ missed, restart: restartLoop \}/, 'its taps go through the chat']
   ];
   for (const [re, what] of wired) assert.ok(re.test(src), what);
@@ -1060,13 +1110,26 @@ test('server.mjs: loop 3 shares the ledger and the switch, reads git through git
 
 // ---- Ultron's 11-15 review: M1 and the lows ----
 
-test('M1: a checkout unfit to run (a branch, changes, a reset) shows the card blocked, unpushed and untappable', async t => {
+test('M1: a checkout unfit to run (a branch, changes, a reset, not pushed) opens no card, and turns an open one off', async t => {
   const env = await setup();
   t.after(env.done);
   env.head = H2;
+  for (const why of ['not-main', 'dirty-tree', 'not-ancestor', 'not-pushed']) {
+    env.why = why;
+    await env.loop.pass();
+    await env.loop.pass();
+    assert.equal(env.card(), null, why);
+    assert.equal(env.logs.filter(l => l === `heal: a restart is due for ${H2.slice(0, 7)}, but no card is offered: ${WHY_WORDS[why]}`).length, 1, why);
+  }
+  assert.deepEqual(env.checkoutFrom.at(-1), START, 'checked against the running commit');
+  // Fit: the card opens. At night, so nothing is pushed yet.
+  env.why = null;
+  env.clock.t = NOW + 13 * HOUR;
+  await env.loop.pass();
+  assert.deepEqual([env.card().canAct, env.card().pushWait], [true, 'night']);
+  env.clock.t = NOW + DAY;
   env.why = 'not-main';
   await env.loop.pass();
-  assert.deepEqual(env.checkoutFrom.at(-1), START, 'checked against the running commit');
   let c = env.card();
   assert.deepEqual([c.canAct, c.blocked, c.pushWait, c.announcedAt], [false, WHY_WORDS['not-main'], 'blocked', null]);
   assert.equal(c.canDecline, true, 'Not now stays on while blocked (Jeff, option b)');
@@ -1076,9 +1139,9 @@ test('M1: a checkout unfit to run (a branch, changes, a reset) shows the card bl
   const r = await env.loop.approve(c.id, RESTART, 'iPhone');
   assert.deepEqual([r.status, r.error], [409, `not restarted: ${WHY_WORDS['dirty-tree']}`]);
   assert.deepEqual([env.card().state, env.card().blocked, env.lines(), env.timers], ['waiting', WHY_WORDS['dirty-tree'], [], []]);
-  env.why = 'not-ancestor';
+  env.why = 'not-pushed';
   await env.loop.pass();
-  assert.equal(env.card().blocked, WHY_WORDS['not-ancestor']);
+  assert.equal(env.card().blocked, WHY_WORDS['not-pushed']);
   // Fit again: the button comes on, and the card is pushed then.
   env.why = null;
   await env.loop.pass();
@@ -1294,6 +1357,7 @@ test('option b: a blocked card can be declined, and stays parked until HEAD move
   const env = await setup();
   t.after(env.done);
   env.head = H2;
+  await env.loop.pass();
   env.why = 'dirty-tree';
   await env.loop.pass();
   const c = env.card();
@@ -1303,4 +1367,308 @@ test('option b: a blocked card can be declined, and stays parked until HEAD move
   env.why = null;
   await env.loop.pass();
   assert.equal(env.card(), null, 'fit again on the same HEAD: still parked');
+});
+
+// ---- updates that don't hold the lead (NEXT.md, §181) ----
+
+// The time, moved on in `step`s with the timers due at each.
+async function runFor(env, ms, step = SEND_LOOK_MS) {
+  for (let left = ms; left > 0; left -= step) { env.clock.t += Math.min(step, left); await env.runDue(); }
+}
+const settle = () => new Promise(r => setImmediate(r));
+
+test('the card says what the update is and when it was put in: the first look that saw it, not a commit\'s own time', async t => {
+  const env = await setup();
+  t.after(env.done);
+  env.page = { state: 'behind', behind: 2 };
+  env.head = H2;
+  env.updates[H2] = ['The feed opens on the day', 'Photos send in order'];
+  env.changes[H2] = { files: 2, merges: 2 };
+  await env.loop.pass();
+  const put = env.clock.t;
+  assert.deepEqual([env.card().updates, env.card().putInAt, env.card().page, env.card().sending], [['The feed opens on the day', 'Photos send in order'], put, true, false]);
+  // Read once for a HEAD: what is between two commits doesn't change.
+  const calls = () => env.gitCalls.filter(c => c.startsWith('changed') || c.startsWith('updates')).length;
+  assert.equal(calls(), 2);
+  env.clock.t += CHECK_EVERY_MS;
+  await env.loop.pass();
+  assert.equal(calls(), 2, 'one status read a minute and nothing else');
+  assert.equal(env.card().putInAt, put);
+  // A landing that leaves the server's files alone moves HEAD, not when the update was put in.
+  env.head = H3;
+  env.changes[H3] = env.changes[H2];
+  env.page = { state: 'current', behind: null };
+  await env.loop.pass();
+  assert.deepEqual([env.card().putInAt, env.card().to, env.card().page], [put, H3.slice(0, 7), false]);
+  // One more change to the server's: put in now.
+  env.head = H4;
+  env.changes[H4] = { files: 3, merges: 3 };
+  env.updates[H4] = ['A third'];
+  env.clock.t += CHECK_EVERY_MS;
+  await env.loop.pass();
+  assert.deepEqual([env.card().putInAt, env.card().updates, env.card().merges], [env.clock.t, ['A third'], 3]);
+  // What it says can't be read: the card is there all the same.
+  const mute = await setup();
+  t.after(mute.done);
+  mute.updatesFail = true;
+  mute.head = H2;
+  await mute.loop.pass();
+  assert.deepEqual([mute.card().canAct, mute.card().updates], [true, []]);
+});
+
+test("a commit's own words on the card: one line, what can be seen of it, cut", async () => {
+  assert.equal(updateLine('  Two\t spaces \u202eand a flip\u200b  '), 'Two spaces and a flip');
+  assert.equal([...updateLine('\u{1F4F7}'.repeat(200))].length, UPDATE_CHARS);
+  assert.ok(updateLine('x'.repeat(200)).endsWith('…'));
+  assert.equal(updateLine('x'.repeat(UPDATE_CHARS)).length, UPDATE_CHARS);
+  assert.deepEqual(updatesArgs(START, H2), ['log', '--first-parent', '--format=%s', '--max-count=3', `${START}..${H2}`, '--', ...SERVER_PATHS]);
+  const answers = [Array.from({ length: 9 }, (_, i) => `line ${i}`).join('\n')];
+  const asked = [];
+  const c = createCheckoutReader({ gitRead: 'g', repo: '/r', run: async (_, __, { args }) => { asked.push(args); return answers.shift(); } });
+  assert.equal((await c.updates(START, H2)).length, UPDATES_MAX);
+  for (const [a, b] of [['HEAD', H2], [START, '--all'], [START, undefined]]) await assert.rejects(c.updates(a, b), err => err.code === 'not-a-commit');
+  assert.equal(asked.length, 1, 'nothing but two full hashes reaches git-read');
+});
+
+test('the same commit is offered once after a success, by every later process too', async t => {
+  const { two } = await restartedOnto(t, H2);
+  await two.loop.start();
+  assert.deepEqual(two.outcomes().at(-1), ['healed', 'restarted']);
+  // A server that starts on the old commit again, its checkout already on H2 (a rollback that
+  // was put right by hand): the tap on H2 was spent.
+  const three = await setup({ dir: two.dir, at: two.clock.t + MIN, head: START });
+  three.head = H2;
+  await three.loop.pass();
+  assert.equal(three.card(), null, 'no second card for the same commit');
+  three.head = H3;
+  await three.loop.pass();
+  assert.ok(three.card(), 'a later commit is offered');
+});
+
+test('trouble stops the offers, for a later process too, until one that started after the tap is through its first pass and what failed works', async t => {
+  let ended;
+  const { two } = await restartedOnto(t, H2, { firstPass: Promise.resolve({ failed: ['crons'] }) });
+  two.failing = ['crons'];
+  await two.loop.start();
+  assert.deepEqual(two.outcomes().at(-1), ['escalated', 'first-pass']);
+  two.head = H3;
+  await two.loop.pass();
+  assert.equal(two.card(), null, 'crons still fails');
+  // The next process: held until its first pass has ended, however clean it looks before.
+  const three = await setup({ dir: two.dir, at: two.clock.t + MIN, head: H2, firstPass: new Promise(r => { ended = r; }) });
+  three.head = H3;
+  await three.loop.pass();
+  assert.equal(three.card(), null, 'its first pass has not ended');
+  three.failing = ['crons'];
+  ended({ failed: ['crons'] });
+  await settle();
+  await three.loop.pass();
+  assert.equal(three.card(), null, 'and the collector fails in this one as well');
+  three.failing = ['usage'];
+  await three.loop.pass();
+  assert.ok(three.card(), 'what failed then works again; another failure is not that trouble');
+  // Back while the card is open: the button goes off, and a tap is refused with the reason.
+  three.failing = ['crons'];
+  assert.deepEqual([three.card().canAct, three.card().blocked, three.card().canDecline], [false, WHY_WORDS.trouble, true]);
+  const r = await three.loop.approve(three.card().id, RESTART, 'iPhone');
+  assert.deepEqual([r.status, r.error, three.programs], [409, WHY_WORDS.trouble, []]);
+});
+
+test('a collector that failed before the tap too does not hold the offers', async t => {
+  const { two } = await restartedOnto(t, H2, { failing: ['usage'], firstPass: Promise.resolve({ failed: ['usage', 'crons'] }) });
+  two.failing = ['usage'];
+  await two.loop.start();
+  assert.deepEqual(two.outcomes().at(-1), ['escalated', 'first-pass']);
+  two.head = H3;
+  await two.loop.pass();
+  assert.ok(two.card(), 'crons works now; usage never did');
+});
+
+test('a restart waits for what is being sent, tells the lead only then, and is given up before the send is', async t => {
+  const env = await setup();
+  t.after(env.done);
+  env.head = H2;
+  await env.loop.pass();
+  env.sending = 2;
+  await tapThrough(env);
+  assert.deepEqual([env.programs, env.told, env.card().sending], [[], [], true]);
+  const reads = env.gitCalls.length;
+  await runFor(env, 30e3);
+  assert.deepEqual([env.programs, env.told], [[], []], 'half a minute on it still waits');
+  assert.equal(env.gitCalls.length, reads, 'with no git read at each look');
+  env.sending = 0;
+  await runFor(env, SEND_LOOK_MS);
+  assert.equal(env.programs.length, 1, 'and goes as soon as it is in');
+  assert.equal(env.told.length, 1);
+  assert.ok(SEND_LOOK_MS <= 500);
+  // One that never ends, and one that can't be counted: no restart, and he is told.
+  for (const stuck of [1, 'throws']) {
+    const no = await setup();
+    t.after(no.done);
+    no.head = H2;
+    await no.loop.pass();
+    no.sending = stuck;
+    await tapThrough(no);
+    await runFor(no, SEND_WAIT_MS + SEND_LOOK_MS);
+    assert.deepEqual([no.programs, no.told], [[], []], String(stuck));
+    assert.deepEqual(no.outcomes().at(-1), ['cleared', 'sending']);
+    assert.deepEqual(no.pushes.at(-1), [notRestartedPush('sending'), 'default']);
+    no.sending = 0;
+    await no.loop.pass();
+    assert.equal(no.card().canAct, true, 'the card is back, and the commit was not spent');
+  }
+  assert.ok(SEND_WAIT_MS + KICK_DELAY_MS < VERIFY_MS / 2, 'the new server has time left to check itself');
+});
+
+test('a send that begins while the checkout is read is waited for too', async t => {
+  const env = await setup();
+  t.after(env.done);
+  env.head = H2;
+  await env.loop.pass();
+  assert.equal((await env.loop.approve(env.card().id, RESTART, 'iPhone')).status, 202);
+  let go;
+  env.headGates.push(new Promise(r => { go = r; }));
+  env.clock.t += KICK_DELAY_MS;
+  const due = env.runDue();
+  await settle();
+  env.sending = 1;
+  go();
+  await due;
+  assert.deepEqual(env.programs, []);
+  env.sending = 0;
+  await runFor(env, SEND_LOOK_MS);
+  assert.equal(env.programs.length, 1);
+});
+
+test('an open approval card keeps the button off, a tap refused and a tapped restart back: its Allow would not survive', async t => {
+  for (const open of [true, 'throws']) {
+    const env = await setup();
+    t.after(env.done);
+    env.head = H2;
+    env.cardOpen = open;
+    await env.loop.pass();
+    const c = env.card();
+    assert.deepEqual([c.canAct, c.canDecline, c.blocked, c.pushWait], [false, true, WHY_WORDS['card-open'], 'blocked']);
+    assert.deepEqual(env.pushes, [], 'not pushed while it can not be tapped');
+    const r = await env.loop.approve(c.id, RESTART, 'iPhone');
+    assert.deepEqual([r.status, r.error, env.lines()], [409, WHY_WORDS['card-open'], []]);
+    env.cardOpen = false;
+    assert.equal(env.card().canAct, true, 'on again at once, with no pass between');
+    await env.loop.pass();
+    assert.equal(env.pushes.length, 1);
+    // One that opens in the seconds after the tap.
+    assert.equal((await env.loop.approve(c.id, RESTART, 'iPhone')).status, 202);
+    env.cardOpen = open;
+    env.clock.t += KICK_DELAY_MS;
+    await env.runDue();
+    assert.deepEqual([env.programs, env.told], [[], []]);
+    assert.deepEqual(env.outcomes().at(-1), ['cleared', 'card-open']);
+    assert.deepEqual(env.pushes.at(-1), [notRestartedPush('card-open'), 'default']);
+    env.cardOpen = false;
+    await env.loop.pass();
+    assert.equal(env.card().canAct, true, 'the same commit is offered again: nothing was tried');
+  }
+});
+
+test('the lead is told before the restart, by when to expect the next line; a failure or no answer never holds it', async t => {
+  for (const answer of ['made', 'off', 'throws']) {
+    const env = await setup();
+    t.after(env.done);
+    env.head = H2;
+    env.tellAnswer = answer;
+    await env.loop.pass();
+    const tappedAt = env.clock.t;
+    await tapThrough(env);
+    assert.equal(env.programs.length, 1, answer);
+    assert.deepEqual(env.told, [{ kind: 'going', ref: env.lines()[0].ref, tappedAt, at: tappedAt + KICK_DELAY_MS, by: tappedAt + VERIFY_MS, from: START, to: H2, ranThen: 0 }], 'before launchctl');
+  }
+});
+
+test('one that begins while the lead is told: the send is waited for, a card calls it off, and then he is told that too', async t => {
+  const start = async () => {
+    const env = await setup();
+    t.after(env.done);
+    env.head = H2;
+    await env.loop.pass();
+    return env;
+  };
+  const env = await start();
+  env.onTell = () => { env.sending = 1; };
+  await tapThrough(env);
+  assert.deepEqual([env.programs.length, env.told.map(l => l.kind)], [0, ['going']]);
+  env.onTell = null;
+  env.sending = 0;
+  await runFor(env, SEND_LOOK_MS);
+  assert.equal(env.programs.length, 1);
+  assert.deepEqual(env.told.map(l => l.kind), ['going'], 'told once');
+  for (const [change, why] of [[e => { e.cardOpen = true; }, 'card-open'], [e => { e.head = H3; }, 'moved'], [e => { e.why = 'dirty-tree'; }, 'dirty-tree'], [e => { e.killed = true; }, 'heals-off']]) {
+    const no = await start();
+    no.onTell = () => { no.onTell = null; change(no); };
+    await tapThrough(no);
+    await settle();
+    assert.deepEqual([no.programs, no.outcomes().at(-1)], [[], ['cleared', why]]);
+    assert.deepEqual([no.told.map(l => l.kind), no.told[1].why, no.told[1].ref], [['going', 'off'], why, no.told[0].ref]);
+    if (why !== 'heals-off') assert.deepEqual(no.pushes.at(-1), [notRestartedPush(why), 'default']);
+  }
+  assert.ok(TELL_GRACE_MS < TELL_WAIT_MS, 'the wait for his channel fits in the wait for the line');
+});
+
+test('the lead is told how it ended: back on which commit and what the page needs, or why it needs a look; once each', async t => {
+  const { two } = await restartedOnto(t, H2);
+  two.page = { state: 'unknown', behind: null };
+  await two.loop.start();
+  await settle();
+  assert.deepEqual(two.told, [], 'waits for the page\'s build to be known');
+  two.page = { state: 'behind', behind: 2 };
+  two.tellAnswer = 'off';
+  await two.loop.pass();
+  await settle();
+  two.tellAnswer = 'made';
+  await two.loop.pass();
+  await settle();
+  await two.loop.pass();
+  await settle();
+  const [tap, end] = [two.lines()[0], two.lines().at(-1)];
+  assert.equal(two.told.length, 2, 'offered again after an off, and not after it was made');
+  assert.deepEqual(two.told[1], { kind: 'back', ref: tap.ref, tappedAt: tap.at, at: end.at, from: START, to: H2, got: H2, page: { state: 'behind', behind: 2 }, ranThen: 0 });
+  // The page never known: said without it, after two minutes.
+  const blind = (await restartedOnto(t, H2)).two;
+  blind.page = null;
+  await blind.loop.start();
+  await settle();
+  assert.equal(blind.told.length, 0);
+  blind.clock.t += PAGE_WAIT_MS;
+  await blind.loop.pass();
+  await settle();
+  assert.deepEqual([blind.told.length, blind.told[0].page], [1, null]);
+  // Trouble: at once, by its key and nothing else, and not for longer than an hour.
+  const bad = (await restartedOnto(t, H3)).two;
+  bad.tellAnswer = 'throws';
+  await bad.loop.start();
+  await settle();
+  assert.deepEqual([bad.told[0].kind, bad.told[0].why, bad.told[0].to, bad.told[0].got], ['trouble', 'wrong-commit', H2, H3]);
+  bad.clock.t += TELL_FOR_MS;
+  await bad.loop.pass();
+  await settle();
+  assert.equal(bad.told.length, 1, 'an hour on it is old news');
+});
+
+test('back on the right commit with the next one committed and not pushed yet: healed, not a page', async t => {
+  let pass;
+  const { two } = await restartedOnto(t, H2, { firstPass: new Promise(r => { pass = r; }) });
+  let go;
+  two.headGates.push(null, new Promise(r => { go = r; }));
+  const started = two.loop.start();
+  await settle();
+  two.head = H3;
+  two.why = 'not-pushed';
+  go();
+  pass({ failed: [] });
+  await started;
+  assert.deepEqual(two.outcomes().at(-1), ['healed', 'restarted']);
+  // The commit it runs itself, not on GitHub: that is one.
+  const own = (await restartedOnto(t, H2)).two;
+  own.why = 'not-pushed';
+  await own.loop.start();
+  assert.deepEqual(own.outcomes().at(-1), ['escalated', 'not-pushed']);
 });

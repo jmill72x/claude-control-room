@@ -266,7 +266,7 @@ test('the other things Before bed looks for, at any hour: offline, the session, 
 
 test('a session waiting on an answer, and a restart card that waits for his tap', () => {
   const v = view({ payload: { approvalWaits: [], needsYou: [{ key: 'a', who: 'Quill', kind: 'question', since: NOW - MIN }, { key: 'b', who: 'Quill', kind: 'idle', since: NOW - MIN }, { key: 'c', who: 'Quill', kind: 'permission', since: NOW - MIN }], loops: { proposals: [{ id: 'p1', class: 'restart-due', name: 'x', merges: 2 }, { id: 'p2', class: 'restart-due', name: 'x', state: 'restarting' }, { id: 'p3', class: 'missed', name: 'x' }] } } });
-  assert.deepEqual(v.rows.map(r => [r.text, r.to]), [['Quill is waiting on an answer', { place: 'heal' }], ['Restart the JarvisOS server (2 merges)', { place: 'heal' }]]);
+  assert.deepEqual(v.rows.map(r => [r.text, r.to]), [['Quill is waiting on an answer', { place: 'heal' }], ['An update is ready', { place: 'heal' }]]);
   assert.equal(v.line, 'Before you go: 2 things.');
   // The page has no place of that name: Needs you itself is where it goes.
   assert.match(src('orbit/OrbitApp.jsx'), /: document\.getElementById\(card \? `\$\{cardDomId\(card\)\}-head` : 'o-wait'\)/);

@@ -4976,6 +4976,11 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   source `card`, type `heads-up`, one event a card once it has waited 10 minutes, at most 6
   an hour and 24 a day, counted toward nobody else's caps and told at any hour (see "The lead
   is told of a subagent's card" under "Approval cards left waiting").
+- **A tapped restart of this server is a seventh kind** (2026-12-23): source `server`, type
+  `heads-up`, two events a restart (three if it is called off late): that it is happening now, and how it ended. At most 20 an
+  hour and 60 a day, counted toward nobody else's caps, told at any hour (see "The lead is told
+  of a restart" under "Self-healing loops"). No socket source may be named `server` or
+  `server-` anything.
 - **Presence is a second kind** (2026-11-12): a paired Shortcut's `arrived-home` report
   (see "Shortcut keys") is an event of source `presence`, made at once at any hour, with
   the same caps, staleness rule and kill switch.
@@ -5307,22 +5312,29 @@ T2 loops run, and loop 3's checkout reader), the first pass in
 - **Loop 3, a restart of this server due after a merge (T2: only a tap acts).** At start
   the server reads its checkout's HEAD (the folder above `server/`) through git-read
   (config's `toPush.gitRead`, already vetted at start; `rev-list --max-count=1 HEAD`):
-  the commit this process runs. Every 5 minutes it reads the checkout again (`status
-  --porcelain=v2 --branch --untracked-files=no`: HEAD, the branch, tracked changes), and
-  when `diff --name-only <start> <HEAD> -- <the server's files>` lists files, a restart is
-  due: one card in Needs you, **Restart the JarvisOS server (N merges)** (N = `rev-list
-  --first-parent --count <start>..<HEAD> -- <the server's files>`), with **Restart it**
-  and **Not now**. The server's files (`SERVER_PATHS` in `server/lib/heal-programs.mjs`)
+  the commit this process runs. Every minute it reads the checkout again (`status
+  --porcelain=v2 --branch --untracked-files=no`: HEAD, the branch, tracked changes, what is
+  pushed), and when `diff --name-only <start> <HEAD> -- <the server's files>` lists files, a restart is
+  due: one card in Needs you, **An update is ready, put in at 11:42 AM**, with **Restart it**
+  and **Not now**. The time is when this server first saw the newest change to its files (up to a
+  minute after it landed), since a commit's own time can be days before. The card quotes the first
+  lines of the newest three commits that touch those files (`log --first-parent --format=%s`,
+  hidden characters taken out, 140 characters each) and counts the rest: they are shown, and
+  nothing acts on them. The server's files (`SERVER_PATHS` in `server/lib/heal-programs.mjs`)
   are `server` and the two page files read aloud runs inside the server,
   `web/src/lib/orbit/speech.js` and `web/src/lib/orbit/markdown.js`; they count whether
   `chat.speech` is on or not, and a test ties the list to the server's real imports. A
   merge that touches only the rest of `web/`, or `docs/`, opens nothing (the page is read
   from disk on every request). **Fit to run:** a restart is offered only when the checkout is on `main`, has
   no changed, staged or unmerged tracked file (untracked files don't count; output
-  git-read cut short does), and HEAD descends from the running commit (`rev-list --count
-  <HEAD>..<start>` is 0). Otherwise (a feature branch, a rebase, a conflicted merge, a
-  reset) the card shows with its buttons off and the reason, and isn't pushed. A
-  tappable card is pushed once, counted, never from 22:00 to 07:00, and at most 1 an hour
+  git-read cut short does), HEAD descends from the running commit (`rev-list --count
+  <HEAD>..<start>` is 0), and every commit is pushed: `main` follows `origin/main` and is ahead
+  of it by none, by git's own count in that status, which reads what this machine last saw of the
+  remote. Otherwise (a feature branch, a rebase, a conflicted merge, a reset, a commit not pushed
+  yet) no card opens, and the log says why once; a card already open stays, with Restart off and
+  the reason. **While an approval card he can allow is open** Restart is off too, with the reason: a
+  command's card comes back from a restart as Deny only ("Approvals"), so its Allow would be
+  lost. Not now works all the while. A tappable card is pushed once, counted, never from 22:00 to 07:00, and at most 1 an hour
   and 3 a day across cards (counted by `proposed` marks in the ledger, so a restart
   doesn't reset them); it doesn't expire; it closes when HEAD is back on the start commit
   or the change under `server/` is gone; Not now parks it until HEAD moves. It needs
@@ -5334,9 +5346,13 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   was drawn: 409 "it moved", the card brought up to date); `launchctl print
   gui/<uid>/<label>` (read-only) must give this process's pid; a `verifying` ledger line
   is written (the expected commit, the start commit, a one-time `ref`, the device, and
-  the collectors failing at that moment); the tap is answered (202); and 3 s later (so
-  the answer, its log line and its alert go out first) the checkout is read once more
-  (moved, unfit or unreadable: no restart, the tap closes as `cleared`, the card comes
+  the collectors failing at that moment); the tap is answered (202); 3 s later (so
+  the answer, its log line and its alert go out first) **whatever is still being sent is let
+  finish**: `lib/open-writes.mjs` counts the requests on the page's port that write (a message, a
+  photo, an answer to a card, a save of the board), from their first byte to their answer and a
+  second on, and the loop looks four times a second; after 2 minutes the restart is given up and not
+  the send. Then the checkout is read once more
+  (moved, unfit or unreadable, an approval card opened, or the send never ended: no restart, the tap closes as `cleared`, the card comes
   back, and one push at default priority, outside the card cap, says so: `The JarvisOS
   server was not restarted after your tap: HEAD moved before the restart ran. Needs you
   shows the card again while a restart is due.`, ntfy's title `Server not restarted`;
@@ -5362,17 +5378,39 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   names are on the Loops panel. The old process pages too if launchctl fails, or if it is
   still running a minute after launchctl said yes or timed out (a timeout leaves the tap
   open; nothing in the server catches SIGTERM, which a test pins). **Limits:** one attempt
-  per HEAD; at most 3 restarts in 24 hours, and the day's 20 T2 actions across the loops
-  (one count, `t2ActsToday` in `lib/heal.mjs`); no card while a restart is being checked;
+  per HEAD, whatever came of it and whichever process asks (the ledger's lines hold it; a tap that
+  was called off is no attempt). **After a restart that needs a look no other is offered**, and an
+  open card's button is off, until a process that started after that tap has ended its first pass
+  and the collectors that failed then work: a server that can't start, or an old one that can't
+  restart itself, never asks again. At most 20 restarts in 24 hours, inside the day's 20 T2 actions
+  across the loops (one count, `t2ActsToday` in `lib/heal.mjs`, so a missed run he answers
+  takes one of them); no card while a restart is being checked;
   only a tap ever restarts, so a HEAD that keeps moving costs cards, never restarts. The
   check runs while the kill switch is on (it reports on a restart already made); a tap
   does not, and a kill in the 3 s before the restart cancels it. Restarts are left out of
   the weekly "keeps happening" counts.
+- **The lead is told of a restart** (`lib/restart-text.mjs`, `events.restart`), so he can land a
+  change, carry on, and know when it is live. *Now:* just before launchd is asked, "the JarvisOS
+  server is being restarted now onto commit X (from Y), tapped at HH:MM … A line says when it is
+  back and checked, by HH:MM at the latest; with none by then, it did not come back". It is the one line that
+  can reach him when no server comes back; it gets a second to reach his channel, and the next server
+  never sends it. *Called off:* rarely, a send or an approval card that began in that second stops the
+  restart after all. *Back:* on which commit, and whether the page waits for a build (from "What is live", once
+  known, 2 minutes at most). *Needs a look:* why, by one of the loop's own keys, and which commit runs.
+  Each is told once for a tap, across restarts, and offered again each minute for an hour while the
+  events' kill switch or a cap holds it. **It is data:** two or three short hashes, times, a count
+  and words fixed in that file. A commit's message, a branch, a file, a collector's name or a
+  device's never gets in; a field that is not what it should be drops the line.
+- **A page build is not part of the tap.** A landing that changes only the page has no card: the
+  lead builds at once. One that changes both has one card, which says the page has an update too;
+  after his tap the *back* line tells the lead that the page waits, and he builds. The server never runs
+  `npm run build`: that would run the build tool and all of `web/node_modules`, which no commit
+  on `main` holds, on the strength of a tap that is for the server's own code.
 - **Off by default.** Nothing runs unless config's `heal.enabled` is `true` and
   `heal.targets` lists the job (Configuration, "Self-healing loops"); loop 2 also needs
   `heal.missedRuns`, and loop 3 a `self` target and `toPush.gitRead`. The service log says `heal: on|off|killed|unset (…), N targets;
   missed-runs set|not set` at start, and one `heal:` line per card, tap and closed loop.
-- **Not built yet:** web builds and channel releases after a merge (loop 3 restarts the
+- **Not built yet:** web builds (above; a design is in `NEXT.md`, §181) and channel releases after a merge (loop 3 restarts the
   server only), the `heal-done` and
   `heal-proposed` events for the lead (an event wakes the lead's session, and the released
   channel names only the event types it knows), and a loop count on the health strip. The
@@ -5667,7 +5705,7 @@ when all is well; a part that waits is amber. It is words only: nothing there re
   since a model can be switched with no answer yet to show it.
 - **Server:** the commit this process started from (read at start for the restart card, "Self-healing loops") against the
   branch `main` in the checkout, by the files a restart is due for. "2 changes behind, restart due", and that its card
-  is in Needs you when there is one.
+  is in Needs you when there is one. For a day after a tapped restart: "up to date (updated at 11:42 AM)", the time it was checked.
 - **Page:** the commit the served build was made from against `main`, by what the build reads (`PAGE_PATHS` in
   `server/lib/heal-programs.mjs`, the same list as `BUILD_PATHS` in `web/scripts/build-source.mjs`; the page's tests are not in it).
   `vite build` writes that commit, and whether those files were unchanged from it, into `web/dist/build.json`. It is a
@@ -8073,6 +8111,7 @@ quoted:
 | `cron` | **counted, never quoted** — `1 job failed — open the dashboard for detail`. A launchd job's verdict is job-status's when it answers (`crons[]` above) |
 | `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. A job told down before this server restarted is not told again after it while it stays down (`SERVICE_SEEN_MS`); once it is read as up, its next outage is new. A minute in which its state can't be read ends nothing. Two are told again: the lead's session, and an outage that was acknowledged, since a restart gives it a new start time and an ack covers one. Never for the NAS, whose watch pages on every change itself, and never for this server |
 | heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart waits for your tap: Needs you in JarvisOS.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
+| restart card (loop 3) | **counted, never quoted** — `An update is ready for JarvisOS (1 change to its server). Restart it from Needs you when it suits you; nothing waits on it.`, at most 1 an hour and 3 a day; its page after a restart that needs a look says only that it does (ntfy priority `high`). Sent by the loop, not the notifier |
 | anything else | **counted, never quoted** — e.g. `1 item needs attention — open the dashboard for detail` |
 
 Each counted kind goes out as its own message, so a new failure of one kind doesn't

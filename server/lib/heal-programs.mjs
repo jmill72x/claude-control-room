@@ -18,12 +18,13 @@
 //   process is still here, which normally never happens.
 // - `createCheckoutReader({ gitRead, repo })` (loop 3): the checkout's HEAD, whether it
 //   is fit to restart onto (`checkout`, Ultron's M1), and what changed in the server's
-//   code (SERVER_PATHS) between two commits, through the lead's read-only git-read (config's
-//   `toPush.gitRead`, checked at start), never git itself.
+//   code (SERVER_PATHS) between two commits and in what words (`updates`), through the lead's
+//   read-only git-read (config's `toPush.gitRead`, checked at start), never git itself.
 import { execFile, spawn as nodeSpawn } from './child-process.mjs';
 import { programArgs } from './heal.mjs';
 import { PYTHON, pythonArgs, programEnv } from './program-check.mjs';
 import { runGitRead, STATUS_ARGS } from '../collectors/to-push.mjs';
+import { stripHiddenChars } from './hidden-chars.mjs';
 
 export const KICKSTART_TIMEOUT_MS = 10e3;
 export const MISSED_RUNS_TIMEOUT_MS = 60e3;
@@ -126,24 +127,38 @@ export const headArgs = () => ['rev-list', '--max-count=1', 'HEAD'];
 export const mainArgs = () => ['rev-list', '--max-count=1', `refs/heads/${MAIN_BRANCH}`, '--'];
 export const filesArgs = (from, to, paths = SERVER_PATHS) => ['diff', '--name-only', from, to, '--', ...paths];
 export const mergesArgs = (from, to, paths = SERVER_PATHS) => ['rev-list', '--first-parent', '--count', `${from}..${to}`, '--', ...paths];
+// What the server's commits since `from` say they are: their first lines, newest first.
+export const UPDATES_MAX = 3;
+export const UPDATE_CHARS = 140;
+export const updatesArgs = (from, to) => ['log', '--first-parent', '--format=%s', `--max-count=${UPDATES_MAX}`, `${from}..${to}`, '--', ...SERVER_PATHS];
+// One such line as the card may show it: one line of what can be seen, cut at UPDATE_CHARS.
+export function updateLine(raw) {
+  const text = [...stripHiddenChars(String(raw ?? '').replace(/\s+/g, ' ')).text.trim()];
+  return text.length > UPDATE_CHARS ? `${text.slice(0, UPDATE_CHARS - 1).join('').trimEnd()}…` : text.join('');
+}
 // Commits in `from` that HEAD doesn't have: 0 when the running commit is HEAD's ancestor.
 export const behindArgs = (head, from) => ['rev-list', '--count', `${head}..${from}`];
-// The branch a restart may load from.
+// The branch a restart may load from, and what it is pushed to.
 export const MAIN_BRANCH = 'main';
+export const MAIN_UPSTREAM = 'origin/main';
 
 // What `git status --porcelain=v2 --branch --untracked-files=no` says, for a restart:
 // HEAD's commit, the branch (git's "(detached)" during a rebase or on a bare commit),
-// and how many tracked entries are changed, renamed or unmerged. Output git-read cut
-// short counts as changed: it can't be read whole.
+// how many tracked entries are changed, renamed or unmerged, and whether every commit is
+// pushed: the branch follows origin/main and holds none that origin/main, as this machine last
+// saw it, lacks. git leaves out the count when it can't compare, so no count is not pushed.
+// Output git-read cut short counts as changed: it can't be read whole.
 export function parseCheckoutStatus(raw) {
-  let head = null, branch = null, entries = 0, partial = false;
+  let head = null, branch = null, entries = 0, partial = false, upstream = null, ahead = null;
   for (const line of String(raw ?? '').split('\n')) {
     if (line.startsWith('# branch.oid ')) head = line.slice('# branch.oid '.length).trim();
     else if (line.startsWith('# branch.head ')) branch = line.slice('# branch.head '.length).trim();
+    else if (line.startsWith('# branch.upstream ')) upstream = line.slice('# branch.upstream '.length).trim();
+    else if (line.startsWith('# branch.ab ')) ahead = /^\+(\d+) -\d+$/.exec(line.slice('# branch.ab '.length).trim())?.[1] ?? null;
     else if (line.startsWith('1 ') || line.startsWith('2 ') || line.startsWith('u ')) entries++;
     else if (line.startsWith('[git-read: output cut')) partial = true;
   }
-  return { head, branch, entries, partial };
+  return { head, branch, entries, partial, pushed: upstream === MAIN_UPSTREAM && ahead !== null && Number(ahead) === 0 };
 }
 
 const notCommit = what => Object.assign(new Error(`${what} is not a commit`), { code: 'not-a-commit' });
@@ -175,8 +190,9 @@ export function createCheckoutReader({ gitRead, repo, run = runGitRead }) {
       return out;
     },
     // Whether HEAD is fit to restart onto (M1): `{ head, why }`, `why` null when it is on
-    // main, has no tracked change or conflict, and descends from `from` (the running
-    // commit); else 'not-main', 'dirty-tree' or 'not-ancestor', in that order.
+    // main, has no tracked change or conflict, descends from `from` (the running commit)
+    // and is on origin/main too; else 'not-main', 'dirty-tree', 'not-ancestor' or
+    // 'not-pushed', in that order.
     async checkout(from) {
       if (!COMMIT.test(from ?? '')) throw notCommit('from');
       const st = parseCheckoutStatus(await read([...STATUS_ARGS]));
@@ -184,7 +200,15 @@ export function createCheckoutReader({ gitRead, repo, run = runGitRead }) {
       if (st.branch !== MAIN_BRANCH) return { head: st.head, why: 'not-main' };
       if (st.entries > 0 || st.partial) return { head: st.head, why: 'dirty-tree' };
       if (st.head !== from && (await count(behindArgs(st.head, from))) !== 0) return { head: st.head, why: 'not-ancestor' };
-      return { head: st.head, why: null };
+      return { head: st.head, why: st.pushed ? null : 'not-pushed' };
+    },
+    // Between two full hashes: the first lines of the newest commits on the first-parent line
+    // that touch the server's files. A commit's author wrote them: words to show the owner,
+    // never a reason to act, and never in an event (lib/restart-text.mjs).
+    async updates(from, to) {
+      if (!COMMIT.test(from ?? '')) throw notCommit('from');
+      if (!COMMIT.test(to ?? '')) throw notCommit('to');
+      return String(await read(updatesArgs(from, to))).split('\n').map(updateLine).filter(l => l !== '').slice(0, UPDATES_MAX);
     },
     // Between two full hashes: how many of the server's files (SERVER_PATHS, or `paths`, one
     // of this file's two lists) differ, and how many commits on the first-parent line (the

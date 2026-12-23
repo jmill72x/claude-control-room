@@ -57,6 +57,18 @@ test('the Server: behind says a restart is due, and points to the card only when
   assert.deepEqual([server({ whatsLive: live('unknown') }).text, server({ whatsLive: live('unknown') }).waits], ['not known', false]);
 });
 
+test('the Server, up to date after a tapped restart: when, for a day, and never after one that needs a look', () => {
+  const server = (recent, w = live()) => part('server', { whatsLive: w, loops: { recent } }).text;
+  const done = { class: 'restart-due', outcome: 'healed', at: NOW - 18 * MIN };
+  assert.equal(server([done]), 'up to date (updated at 2:42 PM)');
+  assert.equal(server([{ ...done, at: NOW - 23 * HOUR }]), 'up to date (updated at Nov 9, 4:00 PM)');
+  assert.equal(server([{ ...done, at: NOW - 24 * HOUR }]), 'up to date');
+  for (const other of [{ ...done, outcome: 'cleared' }, { ...done, outcome: 'declined' }, { ...done, class: 'missed-run' }]) assert.equal(server([other, done]), 'up to date (updated at 2:42 PM)', 'the last restart that ended');
+  assert.equal(server([{ ...done, outcome: 'escalated' }, done]), 'up to date');
+  for (const recent of [undefined, null, 'x', [null], [{ ...done, at: null }]]) assert.equal(server(recent), 'up to date');
+  assert.equal(server([done], live('behind')), '2 changes behind, restart due', 'behind again: when it was updated is no news');
+});
+
 test('the page: what waits for a build, and a page that is itself an old one', () => {
   const page = (w, mine = MINE) => { const p = part('page', { whatsLive: w }, { mine }); return [p.text, p.waits]; };
   assert.deepEqual(page(live('current', 'behind')), ['3 changes waiting for a build', true]);

@@ -113,8 +113,9 @@ export const pastQuietCeiling = (since, maxAgeHours, at) => !Number.isFinite(sin
 export const PER_TARGET_DAY = 3;
 export const PER_DAY = 20;
 export const COMEBACK_MS = HOUR;
-// Loop 3: at most this many restarts of this server by a tap in 24 hours.
-export const RESTARTS_PER_DAY = 3;
+// Loop 3: at most this many restarts of this server by a tap in 24 hours. As many as PER_DAY,
+// so in practice the day's count of every loop's taps is what ends it.
+export const RESTARTS_PER_DAY = 20;
 // Loop 2's proposals (design §5.5): a card waits 2 hours after its push for a tap,
 // and between 22:00 and 07:00 (the server's own time) it waits without a push.
 export const PROPOSAL_MS = 2 * HOUR;
@@ -428,6 +429,10 @@ export const WHY_WORDS = Object.freeze({
   'not-main': "the checkout isn't on main (a feature branch, a rebase or a detached HEAD)",
   'dirty-tree': 'the checkout has changes not committed, or a merge with conflicts',
   'not-ancestor': "HEAD isn't a descendant of the commit this server runs (a reset or a rewrite)",
+  'not-pushed': "the checkout has commits that aren't on GitHub's main yet",
+  'card-open': 'an approval card is open. Answer it first: a restart would take its Allow away',
+  sending: 'a message or a file was still being sent',
+  trouble: 'the last restart needs a look first',
   moved: 'HEAD moved before the restart ran',
   'not-own-pid': "launchd's record of the job doesn't name this process"
 });
