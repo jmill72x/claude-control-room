@@ -39,27 +39,28 @@ const words = (s, max = LINE_MAX) => cut(plain(parseInline(s.trim())).replace(/\
 
 // A line without its hidden characters; the ones that part words are a space.
 const HIDDEN = new RegExp(HIDDEN_CHAR.source, 'gu');
-const visible = s => s.replace(HIDDEN, c => (/[\t\v\f\u0085\u2028\u2029]/.test(c) ? ' ' : ''));
+export const visible = s => s.replace(HIDDEN, c => (/[\t\v\f\u0085\u2028\u2029]/.test(c) ? ' ' : ''));
 
-const HEADING = /^(?:\*\*([^*]+)\*\*|#{1,6} (.+))$/;
-const ITEM = /^[-*] +(.*)$/;
+// The exported ones are the fold's in Chat too (brief-fold.js).
+export const HEADING = /^(?:\*\*([^*]+)\*\*|#{1,6} (.+))$/;
+export const ITEM = /^[-*] +(.*)$/;
 // "All 25 jobs ran clean.", "23 of 25 jobs ran clean.", "All 25 jobs: 24 ran clean."
-const RAN = /\b\d+ jobs?\b[^.]*\bran clean\b/;
+export const RAN = /\b\d+ jobs?\b[^.]*\bran clean\b/;
 // The first line when nobody could tell how they ran.
-const UNKNOWN = /^(?:- )?Couldn't (?:tell|work out) how the jobs ran\b/;
+export const UNKNOWN = /^(?:- )?Couldn't (?:tell|work out) how the jobs ran\b/;
 // Every one of them: no other number may come first ("All quiet — 23 of 25 jobs ran clean.").
 const ALL_RAN = /^All (?:quiet\b\D*)?\d+ jobs? ran clean\b/;
 // What a run that failed left out, said by the routine near the top: "Claude's news and post
 // ideas are missing today (the run timed out)."
-const GAP = /^(?:Claude's [a-z ]+ (?:is|are) missing today\b|This failed its own check\b)/;
-const SINCE = / *\(listed since (\d{4}-\d\d-\d\d)\) *$/;
-const DATED = /^(?:(?:Overdue|Due) )?\d{4}-\d\d-\d\d:/;
-const UPDATE = /^(macOS updates? to install|Homebrew upgrades? waiting|Pi updates? to apply)\b[^:(]*(?:\((\d+)\))?/;
-const REBOOT = /^The Pi needs a reboot\b/;
-const OTHER = /^(?:\d+ LinkedIn drafts?\b|The LinkedIn token\b|\d+ more dates?\b)/;
+export const GAP = /^(?:Claude's [a-z ]+ (?:is|are) missing today\b|This failed its own check\b)/;
+export const SINCE = / *\(listed since (\d{4}-\d\d-\d\d)\) *$/;
+export const DATED = /^(?:(?:Overdue|Due) )?\d{4}-\d\d-\d\d:/;
+export const UPDATE =/^(macOS updates? to install|Homebrew upgrades? waiting|Pi updates? to apply)\b[^:(]*(?:\((\d+)\))?/;
+export const REBOOT = /^The Pi needs a reboot\b/;
+export const OTHER =/^(?:\d+ LinkedIn drafts?\b|The LinkedIn token\b|\d+ more dates?\b)/;
 // The board items the post counts and doesn't list: "80 more waiting on you, on the board:
 // 22 P1, 58 lower; 1 new today".
-const REST = /^(\d+) more waiting on you\b/;
+export const REST = /^(\d+) more waiting on you\b/;
 const REST_NEW = /; (\d+) new today$/;
 // What isn't an item and still says something: counted as a line of the post.
 const PROSE = /^(?:Heads-up|Agents' work):/;
@@ -221,7 +222,9 @@ export function noBriefView({ feed, phase }, words, now) {
 // brief and a failed read of the feed, a device no longer let in, midnight): without it there
 // is no Stop, and the page would cut the voice off. Stop alone, with nothing of the brief on it.
 const PLAYING_VIEW = Object.freeze({ id: null, name: null, sub: 'Reading aloud', called: 'brief', lead: null, allRan: null, rows: [], foot: null });
-export const keepWhileReading = (view, speaking) => view ?? (isMorningId(speaking) ? PLAYING_VIEW : null);
+// The things for today (TodayThree.jsx) are not on that one: they would come and go with the voice.
+export const takesThree = view => view !== PLAYING_VIEW;
+export const keepWhileReading =(view, speaking) => view ?? (isMorningId(speaking) ? PLAYING_VIEW : null);
 
 // The card read on this device: the post's id, so the next one opens by itself. Storage can be
 // missing or throw (a private window), and then the card simply stays open.

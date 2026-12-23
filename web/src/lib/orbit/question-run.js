@@ -15,6 +15,9 @@
 // - A question passed by is passed under the words he saw: reworded, it comes up again.
 // - With a place picked (places.js; NEXT §161) the run is that place's list and says so. At the
 //   end it offers one other place, and only his tap there goes on to it.
+// - It can be of a few questions alone (`only`, their ids in the order to ask them): the things
+//   for today, from the brief (today-three.js; NEXT §182). Nothing else comes up in it, one that was
+//   answered or cleared meanwhile is passed over, and the end says how many others wait.
 // - What waits on his own words (your-word.js) has no answer to give here, so it is left out of
 //   the run and of its counts, and the end says how many there are and where they are answered.
 import { waitingView } from './waiting.js';
@@ -50,7 +53,14 @@ function nextPlace(cards, place, answers, now) {
 // to the first nine). `answers` is the desk's state. `boxless` counts the asks there that take no
 // answer on this page (an odd id), and `words` those that wait on his own words; `place` is the
 // picked one, and `next` the one after it.
-export function runList(cards, { filter = null, answers, now }) {
+// With `only` they are those of its ids that are still open, whatever is picked, and `others`
+// counts the open ones beside them.
+export function runList(cards, { filter = null, answers, now, only = null }) {
+  if (only !== null) {
+    const every = openOf(asksOf(cards, null), answers, now);
+    const open = every.filter(c => only.includes(c.itemId)).sort((a, b) => only.indexOf(a.itemId) - only.indexOf(b.itemId));
+    return { open, boxless: 0, words: 0, place: null, next: null, others: every.length - open.length };
+  }
   const all = asksOf(cards, filter);
   const asks = all.filter(c => c.word !== true);
   const place = pickedPlace(filter);
@@ -58,7 +68,8 @@ export function runList(cards, { filter = null, answers, now }) {
 }
 
 // What the run is called: on the button that starts it, and to a screen reader.
-export const runName = place => (place ? `${place.label}, one at a time` : 'Answer one at a time');
+const TODAY = 'For today';
+export const runName = (place, only = null) => (only !== null ? `${TODAY}, one at a time` : place ? `${place.label}, one at a time` : 'Answer one at a time');
 
 // ---- moving ----
 
@@ -68,7 +79,8 @@ export const runName = place => (place ? `${place.label}, one at a time` : 'Answ
 // with its steps asked for), `skips` and `away` (put off) its counts;
 // `last` the newest answer sent ({ id, title, choice }) and `back` whether he is looking at that one;
 // `skipped` the ids skipped since the page was loaded, the oldest first: they come last,
-// also when he closes this and starts again.
+// also when he closes this and starts again;
+// `only` the ids this run is of, null for all.
 const unseen = (run, open) => {
   const left = open.filter(c => run.seen[c.itemId] !== c.answer.question);
   const at = c => run.skipped.indexOf(c.itemId);
@@ -79,9 +91,13 @@ const pick = (run, open) => {
   return { ...run, back: false, current: c ? { id: c.itemId, question: c.answer.question, title: c.title } : null };
 };
 
-export function startRun(was, open) {
-  return pick({ open: true, current: null, seen: {}, passed: 0, sent: 0, done: 0, asked: 0, skips: 0, away: 0, last: null, back: false, skipped: was?.skipped ?? [] }, open);
+export function startRun(was, open, only = null) {
+  return pick({ open: true, only, current: null, seen: {}, passed: 0, sent: 0, done: 0, asked: 0, skips: 0, away: 0, last: null, back: false, skipped: was?.skipped ?? [] }, open);
 }
+// The ids of a run that is on the screen. One that was closed is over: the panel's own button
+// starts one of every question again. From the end's button, another round is of the same ones.
+export const onlyOf = run => (run?.open ? run.only ?? null : null);
+export const againRun = (run, open) => startRun(run, open, onlyOf(run));
 export const closeRun = run => (run?.open ? { ...run, open: false, back: false } : run);
 
 const passed = (run, question) => ({
@@ -139,6 +155,12 @@ function stillWords(left, boxless, place, words, unsure) {
   return `${n} ${n === 1 ? 'is' : 'are'} still open${place ? ` ${place.showing}` : ''}.${odd}${own && ` ${own}`}`;
 }
 
+// The same at the end of a run of a few.
+function onlyWords(left, others, unsure) {
+  if (left > 0) return `${left} of these ${left === 1 ? 'is' : 'are'} still open.`;
+  return others > 0 ? `None of these is open now. ${others} more ${others === 1 ? 'waits' : 'wait'} in Needs you.` : unsure ?? 'Nothing is open now.';
+}
+
 // What became of a question whose card is gone: put off on another device, finished, removed,
 // it asks nothing now, or (`word`) it waits on his own words now.
 export function goneWords(id, back, answers, now, word) {
@@ -162,16 +184,17 @@ export function goneWords(id, back, answers, now, word) {
 // `question` and `asked` what moveOn takes from it. At the end `did` and `still` are its words,
 // `left` what one more round has, and `next` the place he can go on to. `unsure` is said there in
 // place of "nothing" while the board is old (list-age.js).
-export function runView(run, cards, { open, boxless = 0, words = 0, place = null, next = null, answers, now, unsure = null }) {
+export function runView(run, cards, { open, boxless = 0, words = 0, place = null, next = null, others = 0, answers, now, unsure = null }) {
   if (!run?.open) return null;
   const rest = unseen(run, open).filter(c => c.itemId !== run.current?.id).length;
   const sent = run.last && !run.back ? { line: `${sentWords(run.last)}${answers.online ? '' : ', queued until Jarvis is back'}`, title: run.last.title } : null;
   const end = run.current === null && !run.back;
   const spot = end ? 'The end' : run.back ? 'Your last answer' : `${run.passed + 1} of ${run.passed + 1 + rest}`;
-  const base = { name: runName(place), place, where: place ? `${place.label} · ${spot}` : spot, back: run.back, sent, card: null, gone: null, changed: false, question: null, asked: false };
+  const only = onlyOf(run), list = only !== null ? TODAY : place?.label;
+  const base = { name: runName(place, only), place, where: list ? `${list} · ${spot}` : spot, back: run.back, sent, card: null, gone: null, changed: false, question: null, asked: false };
   if (end) {
     return { ...base, phase: 'end', id: null, title: 'That was the last one', go: null, wait: answers.held[END] === true,
-      left: open.length, did: didWords(run), still: stillWords(open.length, boxless, place, words, unsure), next };
+      left: open.length, did: didWords(run), still: only !== null ? onlyWords(open.length, others, unsure) : stillWords(open.length, boxless, place, words, unsure), next };
   }
   const at = run.back ? run.last : run.current;
   // Among all the asks, not only the picked place's: a new label does not take it away.

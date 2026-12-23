@@ -28,7 +28,7 @@ import { placeFilter, settleStart } from '../lib/orbit/places.js';
 import { wordLine } from '../lib/orbit/your-word.js';
 import { WordLine, WordBody } from './YourWord.jsx';
 import { listAge, unsureEmpty } from '../lib/orbit/list-age.js';
-import { RUN_MIN, runList, runName, runView, startRun, closeRun, approvalLine } from '../lib/orbit/question-run.js';
+import { RUN_MIN, runList, runName, runView, startRun, againRun, onlyOf, closeRun, approvalLine } from '../lib/orbit/question-run.js';
 import { PicksLine, PicksScreen } from './Picks.jsx';
 import { openPicks, pausePicks, picksList, picksView } from '../lib/orbit/picks.js';
 
@@ -277,7 +277,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
   // Answer one at a time. While it is on the screen no card behind it is open, and the
   // approval card is taken down, so on the way back that one is held anew for its first
   // second (HomeCard) and no button can be under a finger that was on the run's.
-  const list = answers && !loading ? runList(cards, { filter: state.filter, answers: answers.state, now }) : { open: [] };
+  const list = answers && !loading ? runList(cards, { filter: state.filter, answers: answers.state, now, only: onlyOf(state.run) }) : { open: [] };
   const run = answers && !loading ? runView(state.run ?? null, cards, { ...list, answers: answers.state, now, unsure: unsureEmpty(age, 'decide') }) : null;
   const running = run !== null;
   // Jarvis's picks, whatever tile or place is picked. The same holds under it as under the run.
@@ -298,7 +298,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
     showing.current.focus({ preventScroll: true });
   });
   const showAll = () => { wentAll.current = true; setState(s => ({ ...s, start: null, filter: null, open: null, all: true })); };
-  const setRun = next => setState(s => ({ ...s, open: null, run: next === 'again' ? startRun(s.run, list.open) : next(s.run) }));
+  const setRun = next => setState(s => ({ ...s, open: null, run: next === 'again' ? againRun(s.run, list.open) : next(s.run) }));
   const panel = useRef(null);
   const start = useRef(null);
   const picksLine = useRef(null);

@@ -5,12 +5,13 @@ import { createAnswerDesk, questionsOf, NO_ANSWERS, ANSWERS_POLL_MS } from '../l
 
 // Answers on the Needs you cards (src/lib/orbit/answers.js has the rules). Made in OrbitApp,
 // so words typed on a card stay while another tab is open. It reads which asks are answered
-// when the Overview shows, every 30 s while it stays in view, and when the page, its window
+// when the Overview or Chat shows, every 30 s while it stays in view, and when the page, its window
 // or the network comes back: that is how a second device's card turns to "Answered". It
 // sends through the chat's own route and never opens the chat's stream, which would tell
 // the server this device is looking at the chat and stop its pushes. `items` is the board's
 // list; `onChanged` reads the board again when the server says a question changed.
-export function useAnswers({ active, items, onChanged }) {
+// `at` is the tab he is on: a change of it reads at once.
+export function useAnswers({ active, at, items, onChanged }) {
   const visible = useVisible();
   const [state, setState] = useState(NO_ANSWERS);
   const changedRef = useRef(onChanged);
@@ -29,7 +30,7 @@ export function useAnswers({ active, items, onChanged }) {
     window.addEventListener('focus', look);
     window.addEventListener('online', look);
     return () => { clearInterval(timer); window.removeEventListener('focus', look); window.removeEventListener('online', look); };
-  }, [desk, active, visible]);
+  }, [desk, active, visible, at]);
 
   return useMemo(() => ({ state, setDraft: desk.setDraft, send: desk.send, discard: desk.discard, hold: desk.hold, again: desk.again, keepAnswer: desk.keepAnswer, notNow: desk.notNow, bringBack: desk.bringBack }), [desk, state]);
 }

@@ -13,6 +13,7 @@ import { holdReload } from './buildWatch.js';
 import { takeBox } from './chatBox.js';
 import { draft, useDraft } from './chatDraft.js';
 import { AboutLine, AboutStrip, WasStrip } from './AskAbout.jsx';
+import { BriefBubble } from './BriefBubble.jsx';
 import { SetAside } from './SetAside.jsx';
 import { outBox, useOutBox } from './outBox.js';
 import { canDropRef, REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
@@ -533,7 +534,7 @@ function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoa
               : <span key={a.id ?? i} className="o-chat-file">{a.type === PDF_TYPE && <PdfIcon />}{a.name} · {fileSize(a.bytes)}{pending && !m.failed ? ' · uploading…' : ''}</span>))}
           </div>
         )}
-        {m.text && <Markdown text={m.text} className="o-chat-text o-md" tools={tools} />}
+        {m.text && (routineWord(m) ? <BriefBubble m={m} list={list} found={found} onGrow={onGrow} /> : <Markdown text={m.text} className="o-chat-text o-md" tools={tools} />)}
         {!m.text && onCard?.tap && <div className="o-chat-text">{onCard.tap}</div>}
         <div className="o-chat-meta">
           {!mine && !pending && m.kind === 'chat' && m.text && <SpeakButton m={m} speaking={speaking} loading={speechLoading} canSpeak={canSpeak} />}

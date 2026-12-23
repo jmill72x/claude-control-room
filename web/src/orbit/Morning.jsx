@@ -5,7 +5,8 @@
 // back finds the card folded.) Listen reads the short version aloud, folded or not, and is
 // Stop while it does; on a day with no brief the card is that button and a line.
 import { useLayoutEffect, useRef, useState } from 'react';
-import { readMark, writeMark, openWords, listenView, wordsToday } from '../lib/orbit/morning.js';
+import { readMark, writeMark, openWords, listenView, wordsToday, takesThree } from '../lib/orbit/morning.js';
+import { TodayThree } from './TodayThree.jsx';
 import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechLoading, useStopSpeechWhenAway } from './useSpeaker.js';
 
 const storage = () => { try { return globalThis.localStorage; } catch { return null; } };
@@ -72,6 +73,7 @@ export function Morning({ view, href, words: answer = null, now }) {
         </ul>
       )}
       {view.foot && <p className="o-note">{view.foot}</p>}
+      {takesThree(view) && <TodayThree />}
       <div className="o-morning-acts">
         <Listen view={listen} words={words} />
         {view.id !== null && <a className="o-btn o-morning-open" href={href} onClick={() => writeMark(storage(), view.id)}>{openWords(view, href)}</a>}

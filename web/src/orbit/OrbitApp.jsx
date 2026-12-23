@@ -31,7 +31,8 @@ import { useUnseen, useVisible } from './useUnseen.js';
 import { useSince } from './useSince.js';
 import { useBeforeBed } from './useBeforeBed.js';
 import { bedNight } from '../lib/orbit/before-bed.js';
-import { closeRun } from '../lib/orbit/question-run.js';
+import { closeRun, startRun } from '../lib/orbit/question-run.js';
+import { TodayProvider, useThree } from './useToday.js';
 import { pausePicks } from '../lib/orbit/picks.js';
 import { okWaits, isSent, SENT_POLL_MS } from '../lib/orbit/live.js';
 import { useHomeCard } from './useHomeCard.js';
@@ -210,14 +211,16 @@ export function OrbitApp() {
   }, [onItsWay, receivedAt, refresh]);
   // The post drafts that wait on the review page, for Needs you: read while the Overview shows.
   const posts = useReviewQueue({ active: isOverview });
-  // Answers typed on the Needs you cards (useAnswers.js): read while the Overview shows; the
-  // words typed and not sent are kept here across tab changes.
-  const answers = useAnswers({ active: isOverview, items: board.todos, onChanged: board.reload });
+  // Answers typed on the Needs you cards (useAnswers.js): read while the Overview shows, and
+  // in Chat for the brief's things for today, and again on the way from one to the other (`at`), so
+  // that what another device answered shows at once; the words typed and not sent are kept here
+  // across tab changes.
+  const answers = useAnswers({ active: isOverview || isChat, at: route.tab, items: board.todos, onChanged: board.reload });
   // The reminders he set on the board's items (useReminders.js), for the Board and Needs you. A
   // tapped notification (route.remind) is looked up in a fresh read, once the board is here too:
   // Needs you then opens at its item, or says that the reminder is done with. A read that failed
   // leaves him at Needs you, which says nothing it does not know.
-  const reminders = useReminders({ active: isOverview || isBoard });
+  const reminders = useReminders({ active: isOverview || isBoard || isChat, at: route.tab });
   const [reminderRead, setReminderRead] = useState(null);
   const [reminderGone, setReminderGone] = useState(false);
   const [landing, setLanding] = useState(null);
@@ -252,7 +255,13 @@ export function OrbitApp() {
     setFocusFrom(why === 'added' || why === 'waiting' || why === 'back' || why === 'archived' ? { id, why } : null);
     go({ tab: 'board', item: id, archived: why === 'archived' });
   };
-  // A part of the strip opens the place that shows it: set as it needs to be, then in sight.
+  // The things for today, under the brief in Chat and on This morning (useToday.js). The button opens
+  // Answer one at a time on the Overview with the ones he saw; it answers nothing.
+  const three = useThree({ on: isOverview || isChat, board, answers: answers.state, reminders: reminders.state, roster, since, now, onAnswer: ({ open, ids }) => {
+    setWaiting(s => ({ ...s, start: null, filter: null, open: null, all: false, run: startRun(s.run, open, ids), picks: pausePicks(s.picks) }));
+    go({ tab: 'overview' });
+  } });
+  // A part of the strip opens the place that shows it:set as it needs to be, then in sight.
   const goSince = to => {
     if (to === 'runs') setAgentsTab('recent');
     if (to === 'alerts' || to === 'asks') setWaiting(s => ({ ...s, start: null, filter: to === 'alerts' ? 'alerts' : null, open: null, all: to === 'asks', run: closeRun(s.run), picks: pausePicks(s.picks) }));
@@ -283,6 +292,7 @@ export function OrbitApp() {
 
   return (
     <RecoverProvider down={down}>
+    <TodayProvider value={three}>
     <div className={`o-page${isChat ? ' o-page-chat' : ''}${isFeed ? ' o-page-feed' : ''}${navIsStuck ? ' o-page-stuck' : ''}`}>
       <header className={`o-band${isBoard ? ' o-band-board' : ''}`}>
         <div className="o-wrap o-band-inner">
@@ -342,6 +352,7 @@ export function OrbitApp() {
             away={away} onGo={goSince} down={down} bed={bed} bedState={bedState} onBed={goBed}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} reminders={reminders} reminderGone={reminderGone} onReminderGone={() => setReminderGone(false)} findings={findings} answers={answers} home={home} posts={posts} />}
     </div>
+    </TodayProvider>
     </RecoverProvider>
   );
 }
