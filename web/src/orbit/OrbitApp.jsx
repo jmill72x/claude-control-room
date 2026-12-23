@@ -32,6 +32,7 @@ import { useSince } from './useSince.js';
 import { useBeforeBed } from './useBeforeBed.js';
 import { bedNight } from '../lib/orbit/before-bed.js';
 import { closeRun } from '../lib/orbit/question-run.js';
+import { pausePicks } from '../lib/orbit/picks.js';
 import { okWaits, isSent, SENT_POLL_MS } from '../lib/orbit/live.js';
 import { useHomeCard } from './useHomeCard.js';
 import { useReviewQueue } from './useReviewQueue.js';
@@ -234,7 +235,7 @@ export function OrbitApp() {
     const id = itemOfRef(known, wanted);
     const card = id !== null && board.todos.some(t => t.id === id && t.lane !== 'done') ? `item:${id}` : null;
     setReminderGone(card === null && reminderRead.ok && known.can === true);
-    setWaiting(s => ({ ...s, start: null, filter: null, open: card, all: false, run: closeRun(s.run) }));
+    setWaiting(s => ({ ...s, start: null, filter: null, open: card, all: false, run: closeRun(s.run), picks: pausePicks(s.picks) }));
     setLanding({ to: card === null ? 'o-wait' : `${cardDomId(card)}-head` });
     atReminder();
   }, [wanted, reminderRead, board.loaded, board.todos, known, atReminder]);
@@ -254,7 +255,7 @@ export function OrbitApp() {
   // A part of the strip opens the place that shows it: set as it needs to be, then in sight.
   const goSince = to => {
     if (to === 'runs') setAgentsTab('recent');
-    if (to === 'alerts' || to === 'asks') setWaiting(s => ({ ...s, start: null, filter: to === 'alerts' ? 'alerts' : null, open: null, all: to === 'asks', run: closeRun(s.run) }));
+    if (to === 'alerts' || to === 'asks') setWaiting(s => ({ ...s, start: null, filter: to === 'alerts' ? 'alerts' : null, open: null, all: to === 'asks', run: closeRun(s.run), picks: pausePicks(s.picks) }));
     const id = { runs: 'o-agents', live: 'o-whatslive', alerts: 'o-wait', asks: 'o-wait', usage: 'o-limits' }[to];
     requestAnimationFrame(() => showPlace(document.getElementById(id), 'start'));
   };
@@ -265,7 +266,7 @@ export function OrbitApp() {
     const approval = () => document.querySelector('.o-wait-ok');
     if (place === 'usage' || (place === 'card' && !approval())) { goSince(place === 'usage' ? 'usage' : 'alerts'); return; }
     const card = place === 'item' ? `item:${id}` : null;
-    setWaiting(s => ({ ...s, start: null, filter: place === 'due' ? 'due' : null, open: card, all: card !== null, run: closeRun(s.run) }));
+    setWaiting(s => ({ ...s, start: null, filter: place === 'due' ? 'due' : null, open: card, all: card !== null, run: closeRun(s.run), picks: pausePicks(s.picks) }));
     requestAnimationFrame(() => showPlace(place === 'card' ? approval() : document.getElementById(card ? `${cardDomId(card)}-head` : 'o-wait'), place === 'due' ? 'start' : 'center'));
   };
   const focusWhy = route.item !== null && route.item === focusFrom?.id ? focusFrom.why : 'link';

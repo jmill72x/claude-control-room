@@ -28,6 +28,8 @@ import { wordLine } from '../lib/orbit/your-word.js';
 import { WordLine, WordBody } from './YourWord.jsx';
 import { listAge, unsureEmpty } from '../lib/orbit/list-age.js';
 import { RUN_MIN, runList, runName, runView, startRun, closeRun, approvalLine } from '../lib/orbit/question-run.js';
+import { PicksLine, PicksScreen } from './Picks.jsx';
+import { openPicks, pausePicks, picksList, picksView } from '../lib/orbit/picks.js';
 
 // Needs you, at the top of the Overview (Orbit plan, Phase 4 as Waiting on you;
 // Jarvis OS Phase 1b widened it): the count, four tiles that each show only their
@@ -72,6 +74,9 @@ import { RUN_MIN, runList, runName, runView, startRun, closeRun, approvalLine } 
 // off or not and with an ask or not, with Clear reminder and Remind me in 1 hour under its head
 // (RemindMe.jsx). Not now on it, on the card or in the run, is an answer to the reminder too, so
 // that goes with it.
+// "21 decisions have a pick from Jarvis" (picks.js; board a72807fe) opens them as one list over the
+// whole screen, with a button each. Its state is in `state` too (`picks`), so it is found as it was
+// left on the way back from a card he opened from it, which has a button back, and from the chat.
 
 const ICONS = {
   word: <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5z" />,
@@ -155,7 +160,7 @@ function PostBody({ post }) {
 
 // `services` and `leadName` pick out "<lead> is not running", whose card also offers
 // "Bring Jarvis Back" (lib/orbit/runbook.js).
-function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, leadName, answers = null, findings = null, placed = null, reminders = null, onReminded }) {
+function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, leadName, answers = null, findings = null, placed = null, reminders = null, onReminded, onPicks = null }) {
   const bodyId = domId(card.key);
   const tone = card.look === 'hot' ? 'night' : 'day';
   // Answered from this card or another device's: said on the closed card too.
@@ -236,6 +241,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
               </a>
             )}
+            {onPicks && <button type="button" className="o-btn o-wcard-board" onClick={onPicks}>Back to Jarvis&apos;s picks</button>}
             {card.itemId !== null && !card.word && (
               <button type="button" className="o-btn o-wcard-board" onClick={() => onOpenItem(card.itemId)}>
                 Open on the board
@@ -271,6 +277,10 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
   const list = answers && !loading ? runList(cards, { filter: state.filter, answers: answers.state, now }) : { open: [] };
   const run = answers && !loading ? runView(state.run ?? null, cards, { ...list, answers: answers.state, now, unsure: unsureEmpty(age, 'decide') }) : null;
   const running = run !== null;
+  // Jarvis's picks, whatever tile or place is picked. The same holds under it as under the run.
+  const picked = answers && !loading ? picksList(cards, { answers: answers.state, reminders: reminders?.state ?? null, now }) : [];
+  const picks = answers && !loading ? picksView(state.picks ?? null, cards, { answers: answers.state, reminders: reminders?.state ?? null, now }) : null;
+  const covered = running || picks !== null;
   // Before the first paint with the board, so the whole list never shows for a moment. Not
   // under a run: it is the picked place's, and would become another's.
   useLayoutEffect(() => {
@@ -288,20 +298,21 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
   const setRun = next => setState(s => ({ ...s, open: null, run: next === 'again' ? startRun(s.run, list.open) : next(s.run) }));
   const panel = useRef(null);
   const start = useRef(null);
-  const was = useRef(running);
+  const picksLine = useRef(null);
+  const was = useRef(running ? 'run' : covered ? 'picks' : null);
   const toApproval = useRef(false);
   useEffect(() => {
-    if (was.current === running) return;
-    was.current = running;
-    if (running) return;
+    const from = was.current;
+    was.current = running ? 'run' : covered ? 'picks' : null;
+    if (from === null || covered) return;
     // The focus goes back to the button, or to what he closed it for.
-    const el = toApproval.current ? panel.current.querySelector('.o-wait-ok') ?? panel.current.querySelector('.o-wcard-head') : start.current ?? panel.current.querySelector('h2');
+    const el = toApproval.current ? panel.current.querySelector('.o-wait-ok') ?? panel.current.querySelector('.o-wcard-head') : (from === 'picks' ? picksLine.current : start.current) ?? panel.current.querySelector('h2');
     toApproval.current = false;
     if (!el) return;
     if (el.tagName !== 'BUTTON') el.setAttribute('tabindex', '-1');
     el.scrollIntoView({ block: 'center' });
     el.focus({ preventScroll: true });
-  }, [running]);
+  }, [running, covered]);
   // A card put off from here takes the focus with it: it goes to the folded line, without a scroll.
   const awayLine = useRef(null);
   const wentAway = useRef(false);
@@ -338,6 +349,13 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
     el.focus({ preventScroll: true });
   }, [goTo]);
   const onWord = to => { setGoTo({ ...to }); setState(s => ({ ...s, start: null, filter: null, all: false, open: to.key ?? null })); };
+  const toPicks = () => setState(s => ({ ...s, open: null, run: closeRun(s.run), picks: openPicks(s.picks ?? null, picked) }));
+  // A row's own card, open in the whole list: its buttons are held, as whenever they come under a finger.
+  const toPickCard = id => {
+    answers.hold(id);
+    setGoTo({ key: `item:${id}` });
+    setState(s => ({ ...s, start: null, filter: null, all: true, open: `item:${id}`, picks: { ...pausePicks(s.picks), card: id } }));
+  };
   // What To push could not count, and why, shows when its tile is picked.
   const notes = [...(state.filter === 'push' ? cards.pushNotes : []), ...view.notes];
   // Words typed for an item whose card is gone (finished, removed, or it asks nothing now).
@@ -346,7 +364,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
   const lost = findings && payload ? lostFindings(findings.state, cards.alerts.filter(c => c.alert).map(c => c.alert.key)) : [];
   const draw = c => (
     <WaitCard key={c.key} card={c} open={state.open === c.key} onOpenItem={onOpenItem} now={now} onChanged={onChanged} answers={onCards} findings={findings}
-      services={payload?.health?.data?.services ?? null} leadName={roster?.agents?.[0]?.name ?? null} placed={view.place?.id ?? null} reminders={reminders} onReminded={onReminded}
+      services={payload?.health?.data?.services ?? null} leadName={roster?.agents?.[0]?.name ?? null} placed={view.place?.id ?? null} reminders={reminders} onReminded={onReminded} onPicks={c.itemId !== null && state.picks?.open === false && state.picks.card === c.itemId ? toPicks : null}
       onToggle={() => setState(s => ({ ...s, open: s.open === c.key ? null : c.key }))} />
   );
 
@@ -376,11 +394,14 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
       {reminders && reminders.state.lost !== null && <div className="o-remind-said" role="alert"><p>{lostLine(reminders.state.lost)}</p><button type="button" className="o-btn o-btn-quiet" disabled={reminders.state.lostBusy} onClick={reminders.readLost}>OK</button></div>}
       {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={asked} now={now} approvals={approvalLine(cards)}
         onPlace={to => setState(s => ({ ...s, start: null, filter: placeFilter(to.id), open: null, all: false, run: startRun(s.run, to.open) }))}
-        onClose={() => setRun(closeRun)} onApprovals={() => { toApproval.current = true; setState(s => ({ start: null, filter: null, open: null, all: false, run: closeRun(s.run) })); }} />}
-      {card && !running && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
+        onClose={() => setRun(closeRun)} onApprovals={() => { toApproval.current = true; setState(s => ({ ...s, start: null, filter: null, open: null, all: false, run: closeRun(s.run) })); }} />}
+      {picks && <PicksScreen view={picks} picks={state.picks} setPicks={next => setState(s => ({ ...s, picks: next(s.picks ?? null) }))} cards={cards} list={picked} items={board.todos} answers={answers} approvals={approvalLine(cards)} onCard={toPickCard}
+        onClose={() => setState(s => ({ ...s, picks: null }))} onApprovals={() => { toApproval.current = true; setState(s => ({ ...s, start: null, filter: null, open: null, all: false, picks: pausePicks(s.picks) })); }} />}
+      {card && !covered && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
         <>
           {view.asOf && <p className="o-wait-asof">{view.asOf}</p>}
+          <PicksLine n={picked.length} on={state.picks?.open === false} still={[...view.elsewhere, ...view.shown].some(c => c.key === state.open)} line={picksLine} onOpen={toPicks} />
           {view.places.length > 0 && (
             <div role="group" aria-label="Show by place" className="o-wplaces">
               {view.places.map(p => (

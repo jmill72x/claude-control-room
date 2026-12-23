@@ -141,7 +141,7 @@ function stillWords(left, boxless, place, words, unsure) {
 
 // What became of a question whose card is gone: put off on another device, finished, removed,
 // it asks nothing now, or (`word`) it waits on his own words now.
-function goneWords(id, back, answers, now, word) {
+export function goneWords(id, back, answers, now, word) {
   if (back) return word ? 'Your answer was sent. The item now waits on your own words, in Chat.' : 'Your answer was sent, and the question is off your list.';
   const away = answers.away?.items[id] ?? null;
   if (away !== null && now < away.back) return `This question was put off until ${shortDay(away.until)}.${(answers.drafts[id] ?? '').trim() !== '' ? ' What you typed was not sent. It is kept in Needs you.' : ''}`;

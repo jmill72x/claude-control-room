@@ -259,7 +259,7 @@ test('any pick ends the start, it is settled before the first paint and never un
   const jsx = readFileSync(new URL('../src/orbit/Waiting.jsx', import.meta.url), 'utf8');
   const code = jsx.replace(/^\s*\/\/.*$/gm, '');
   const sets = code.match(/setState\(s => \(\{[^\n]*filter:[^\n]*/g);
-  assert.equal(sets.length, 5, 'a tile or place, Show all, the word line, the next place, the approvals');
+  assert.equal(sets.length, 7, 'a tile or place, Show all, the word line, a pick\'s card, the next place, the approvals from the run and from the picks');
   for (const s of sets) assert.match(s, /start: null/);
   assert.match(code, /useLayoutEffect\(\(\) => \{\s*if \(!loading && !running && settleStart\(state, view\.places\) !== state\) setState\(s => settleStart\(s, view\.places\)\);/);
   assert.match(code, /start: Boolean\(state\.start\)/);

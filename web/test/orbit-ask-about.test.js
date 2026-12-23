@@ -205,9 +205,10 @@ test('where the buttons are: an open card on the board, a post, an opened file; 
   assert.match(board, /askItem\(item, \{ archived: true \}\)/);
   assert.match(src('orbit/Papers.jsx'), /const ask = paper \? askFile\(paper\) : null;/);
   assert.match(src('orbit/Feed.jsx'), /short name="Ask Jarvis about this post"/);
-  // Beside an answer box a question could be typed into the wrong one.
+  // Beside an answer box a question could be typed into the wrong one. Jarvis's picks (Picks.jsx) has none.
   const users = readdirSync(new URL('../src/orbit/', import.meta.url)).filter(f => f.endsWith('.jsx') && f !== 'AskAbout.jsx' && /<AskButton\b/.test(src(`orbit/${f}`)));
-  assert.deepEqual(users.sort(), ['Board.jsx', 'Feed.jsx', 'Papers.jsx']);
+  assert.deepEqual(users.sort(), ['Board.jsx', 'Feed.jsx', 'Papers.jsx', 'Picks.jsx']);
+  assert.doesNotMatch(src('orbit/Picks.jsx'), /<textarea|<input|<AnswerBox/);
   const ui = src('orbit/AskAbout.jsx') + src('lib/orbit/ask-about.js');
   assert.doesNotMatch(ui, /dangerouslySetInnerHTML|innerHTML|style=/);
   // Over the box, and over the cards while a request waits there, so no Allow or Deny moves.

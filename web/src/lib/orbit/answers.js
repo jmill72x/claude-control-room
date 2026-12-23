@@ -62,16 +62,19 @@ export function questionText(t) {
 }
 
 const TAIL = new Set([' ', '\t', '\n', '\r', ',', ';', '/']);
-// A label without what joins it to the next choice: "keep it, or" is "keep it". A scan
+// A choice's words without what joins them to the next one: "keep it, or" is "keep it". A scan
 // from the end, so a long run of spaces costs one pass.
-function labelOf(piece) {
+export function joinless(piece) {
   let end = piece.length;
   const back = () => { while (end > 0 && TAIL.has(piece[end - 1])) end--; };
   back();
   for (const word of ['or', 'and']) {
     if (end > word.length && piece.slice(end - word.length, end).toLowerCase() === word && TAIL.has(piece[end - word.length - 1])) { end -= word.length; back(); break; }
   }
-  const cps = Array.from(piece.slice(0, end).trim());
+  return piece.slice(0, end).trim();
+}
+function labelOf(piece) {
+  const cps = Array.from(joinless(piece));
   return cps.length > CHOICE_LABEL_MAX ? `${cps.slice(0, CHOICE_LABEL_MAX - 1).join('').trimEnd()}…` : cps.join('');
 }
 // The (a)/(b) choices in an ask's words: each marker in order from (a), two to six of them.
