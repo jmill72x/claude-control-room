@@ -41,10 +41,10 @@ function urlFor(tag) {
 self.addEventListener('install', event => {
   self.skipWaiting();
   // Best effort: a worker without its screen still takes over, and still shows pushes.
-  if (SCREEN_ON) event.waitUntil(keepScreen().catch(() => {}));
+  if (SCREEN_ON) event.waitUntil(within(15_000, keepScreen()).catch(() => {}));
 });
 self.addEventListener('activate', event => {
-  event.waitUntil(Promise.all([self.clients.claim(), dropOldScreens().catch(() => {})]));
+  event.waitUntil(Promise.all([self.clients.claim(), within(3_000, dropOldScreens()).catch(() => {})]));
 });
 
 self.addEventListener('push', event => {
@@ -95,21 +95,33 @@ const SCREEN_ON = true;
 // answers a missing file with the app's own page, which must never end up here.
 const SCREEN_FILES = {
   '/offline.html': '49debf8a9d4e21b5cd6477b606a7d69486eeda5980b5c848c6aad0e99ae3b437',
-  '/offline.js': 'c5e20e89911dfa644043491c66b392726f15db7e5cf3ae96baa6d4bd27abfb26',
+  '/offline.js': 'c5fbda26822745a242b30cb1c4fe0830eacc4b563e82171e67801639d4d8ed7e',
   '/offline.css': 'c7d1d1a17739ba00a05b7aa8c1e7226e379e04c4ce47a0250eb86c3a1b93f822'
 };
 const SCREEN_CACHES = 'jos-unreachable-';
 const SCREEN_CACHE = SCREEN_CACHES + Object.values(SCREEN_FILES).map(h => h.slice(0, 8)).join('-');
 
-// One of the three as a new answer, or null unless it is whole and carries the page's policy.
+// The headers they are shown with, written here so that a kept copy can't carry old ones: the
+// page's own policy and types (server/lib/static.mjs; a test holds them equal).
+const SCREEN_POLICY = "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+const SCREEN_TYPES = { '/offline.html': 'text/html', '/offline.js': 'text/javascript', '/offline.css': 'text/css' };
+
+// Cache Storage that never answers must hold up nothing: not a page opening, not a new worker.
+const within = (ms, work) => {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('took too long')), ms); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+};
+
+// One of the three as a new answer, or null unless it is whole and came from this server
+// (every answer of its own carries a policy).
 async function screenFile(path, res) {
-  const policy = res?.headers.get('Content-Security-Policy');
-  if (res?.status !== 200 || !policy) return null;
+  if (res?.status !== 200 || !res.headers.has('Content-Security-Policy')) return null;
   const body = await res.arrayBuffer();
   const hash = Array.from(new Uint8Array(await self.crypto.subtle.digest('SHA-256', body)), b => b.toString(16).padStart(2, '0')).join('');
   if (hash !== SCREEN_FILES[path]) return null;
   return new Response(body, {
-    headers: { 'Content-Type': res.headers.get('Content-Type'), 'Content-Security-Policy': policy, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
+    headers: { 'Content-Type': SCREEN_TYPES[path], 'Content-Security-Policy': SCREEN_POLICY, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
   });
 }
 
@@ -149,7 +161,7 @@ async function openPage(request) {
   let failed = null;
   try { res = await fetch(request); } catch (err) { failed = err; }
   if (res && !fromProxy(res)) return res;
-  const screen = await kept('/offline.html').catch(() => null);
+  const screen = await within(3_000, kept('/offline.html')).catch(() => null);
   if (!screen && failed) throw failed; // no screen: the browser's own error, as without this
   return screen ?? res;
 }
@@ -162,10 +174,10 @@ function onFetch(event) {
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
     const opening = openPage(request);
     event.respondWith(opening);
-    event.waitUntil(opening.then(keepScreen).catch(() => {}));
+    event.waitUntil(opening.then(() => within(15_000, keepScreen())).catch(() => {}));
   } else if (url.pathname === '/offline.js' || url.pathname === '/offline.css') {
     // The screen's own script and style, which it asks for when no server is there.
-    event.respondWith(kept(url.pathname).catch(() => null).then(res => res ?? fetch(request)));
+    event.respondWith(within(3_000, kept(url.pathname)).catch(() => null).then(res => res ?? fetch(request)));
   }
 }
 if (SCREEN_ON) self.addEventListener('fetch', onFetch);

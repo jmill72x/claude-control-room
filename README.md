@@ -7537,11 +7537,22 @@ pushes do, and a device has it from its first opening of a build that carries it
   neither keeps nor shows any other bytes. That matters because the server
   answers a missing file with the app's own page. If one of the three is missing or broken, the
   browser's own error shows, as with no worker, and the next opening that reaches the server mends it.
+- **Its headers are written in the worker** (`SCREEN_POLICY`, `SCREEN_TYPES`), so a copy kept long ago can't carry
+  old ones. A test holds them equal to what the server sends.
+- **A browser store that never answers** (Cache Storage) holds up nothing for more than a few seconds: not a page
+  opening, not a new worker.
 - After changing one of the three files, put its new hash in `SCREEN_FILES`; the test prints it.
 
 **The screen** asks for `/build.json` every 5 s in the first minute and every 15 s after it, only while in
 view, and at once when it comes back into view or the network returns. Once the server itself answers, whatever it answers, it loads the
 address again. A 404 is a page build being written, so it waits for the next try.
+
+It reloads **once**. If that brings the screen back, the server went away again, or the worker can't reach a
+server that the page can. From then on the screen starts JarvisOS where it is: with its own requests, which the worker leaves alone, it
+fetches the page afresh, adds the page's style and script, and takes itself away only when both have loaded (`startHere` in
+`offline.js`). So it never goes round, the address, the tab and Back stay as they were, and a server that drops out half-way
+leaves the screen there, trying on, with the help after its minute. It needs the app to be one script
+and `index.html` to be one `#root`; a test fails if either changes.
 
 **The way back.** Set `SCREEN_ON` to `false` in `web/public/sw.js` and build the page; no restart.
 The new worker has no fetch handler, takes over at once and deletes the kept screen.
@@ -7554,7 +7565,9 @@ resort for one iPhone: delete the home-screen app and add it again, then pair it
 Its pushes are the same under either worker: same registration, subscription and permission.
 
 **Known limit:** a server that takes the connection and never answers, or a Mac that is asleep, is no failure until the
-browser gives up, so the page can stay blank for up to about a minute first, as before.
+browser gives up, so the page stays blank until then, as before. On an iPhone or iPad that can be well over a minute, and may end in the
+browser's own error instead of the screen: after 70 s WebKit stops waiting for the worker and opens the page
+without it, and it sets no limit of its own on that request (read in its source on 2026-12-22, not tried).
 
 Tests: `web/test/orbit-unreachable.test.js`.
 

@@ -1,15 +1,23 @@
 // The one screen for when JarvisOS can't be reached (offline.html, shown by sw.js at the
 // address that was being opened). It asks the server for one small file, at a gentle
 // pace and only while the screen is in view; once the server itself answers, it loads
-// that same address again. It holds no data and knows nothing of the page behind it.
+// that same address again, once, and if that brings this screen back it starts JarvisOS
+// right here. It holds no data and keeps nothing of the page.
 (() => {
   const EVERY_MS = 5_000; // in the first minute: a restart takes seconds
   const LATER_MS = 15_000; // after it
   const HELP_MS = 60_000;
   const LIMIT_MS = 10_000; // one try; the Mac asleep never answers at all
   const opened = Date.now();
+  // Loaded by a reload, and still this screen: the server went away again, or the worker
+  // can't reach it though this page can. A second reload could go round for good. (Asked in
+  // two ways, the older one too: all of this rests on it.)
+  const again = performance.getEntriesByType('navigation')[0]?.type === 'reload' || performance.navigation?.type === 1;
   let timer = null;
   let trying = null;
+  let starting = false; // and stays so once JarvisOS runs here
+  let starts = 0;
+  let running = false;
 
   // Whether the server answered. Every answer of its own carries the page's policy
   // header; the proxy in front of it (Tailscale Serve) sends a bare 502 while the server is
@@ -28,6 +36,48 @@
     if (help.childElementCount === 0) help.append(document.getElementById('help-words').content.cloneNode(true));
   }
 
+  const loaded = el => new Promise((ok, no) => { el.addEventListener('load', ok); el.addEventListener('error', no); });
+
+  // JarvisOS in this same page, at this same address: its page as the server sends it now,
+  // asked for by this page (the worker leaves these requests alone), then its style and its
+  // script. The screen stays until both are in, so a server that drops out half-way leaves
+  // it here, trying on. False when it didn't start.
+  async function startHere() {
+    let page;
+    try {
+      const res = await fetch(window.location.href, { cache: 'no-store', signal: AbortSignal.timeout(LIMIT_MS) });
+      if (res.status !== 200 || !res.headers.has('Content-Security-Policy')) return false;
+      page = new DOMParser().parseFromString(await res.text(), 'text/html');
+    } catch {
+      return false;
+    }
+    const src = page.querySelector('script[type="module"][src]')?.getAttribute('src');
+    if (!src || !page.getElementById('root')) return false;
+    const root = document.importNode(page.getElementById('root'), true);
+    const links = [...page.querySelectorAll('link')].map(l => document.importNode(l, true));
+    const app = document.createElement('script');
+    app.type = 'module';
+    // A browser remembers for the page's whole life that a module's address failed. (The
+    // app is one file, so no other file asks for it by its plain name.)
+    app.src = starts === 0 ? src : `${src}?try=${starts}`;
+    starts++;
+    try {
+      const styled = Promise.all(links.filter(l => l.rel === 'stylesheet').map(loaded));
+      document.head.append(...links);
+      document.body.append(root);
+      await styled;
+      const ran = loaded(app);
+      document.head.append(app);
+      await ran;
+    } catch {
+      for (const el of [...links, root, app]) el.remove();
+      return false;
+    }
+    running = true;
+    for (const el of document.querySelectorAll('body > main, #help-words, link[href="/offline.css"]')) el.remove();
+    return true;
+  }
+
   function rest() {
     clearTimeout(timer);
     trying?.abort();
@@ -35,6 +85,7 @@
   }
 
   async function look() {
+    if (starting) return;
     rest();
     if (document.visibilityState === 'hidden') return;
     const mine = trying = new AbortController();
@@ -43,16 +94,22 @@
     clearTimeout(limit);
     if (trying !== mine) return; // a newer try, or out of view
     trying = null;
-    const waited = Date.now() - opened;
-    if (up) {
+    if (up && window.location.pathname === '/offline.html') return window.location.replace('/');
+    if (up && !again) {
       // The address is still the one that was being opened, its #tab too.
       // No next try is set: one landing on a slow load would start it over, for good.
-      if (window.location.pathname === '/offline.html') window.location.replace('/');
-      else window.location.reload();
-      return;
+      return window.location.reload();
     }
-    if (waited >= HELP_MS) showHelp();
-    timer = setTimeout(look, waited >= HELP_MS ? LATER_MS : EVERY_MS);
+    if (up) {
+      starting = true;
+      const slow = setTimeout(showHelp, HELP_MS - (Date.now() - opened));
+      starting = await startHere();
+      clearTimeout(slow);
+      if (starting) return;
+    }
+    const long = Date.now() - opened >= HELP_MS;
+    if (long) showHelp();
+    timer = setTimeout(look, long ? LATER_MS : EVERY_MS);
   }
 
   // Each of these ends the try under way; out of view, `look` then stops there.
@@ -62,7 +119,7 @@
   // A notification tapped while this screen is open: go to its tab once the page is back.
   navigator.serviceWorker?.addEventListener('message', e => {
     const hash = { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type];
-    if (hash) window.location.replace(hash);
+    if (hash && !running) window.location.replace(hash);
   });
   timer = setTimeout(look, EVERY_MS);
 })();

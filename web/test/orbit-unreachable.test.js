@@ -4,17 +4,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, webcrypto } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
 import { RUNBOOK_URL, RUNBOOK_LABEL } from '../src/lib/orbit/runbook.js';
+import { CONTENT_SECURITY_POLICY, createStaticHandler } from '../../server/lib/static.mjs';
 
 const read = f => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
 const SW = read('sw.js');
 const PATHS = ['/offline.html', '/offline.js', '/offline.css'];
 const FILES = Object.fromEntries(PATHS.map(p => [p, read(p.slice(1))]));
 const ORIGIN = 'https://jos.example.test';
-const POLICY = "default-src 'self'";
+const POLICY = CONTENT_SECURITY_POLICY;
 const APP = '<!doctype html>the app of this build';
+// A built page, as Vite writes index.html.
+const BUILT = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  .replace('    <script type="module" src="/src/orbit/main.jsx"></script>\n', '')
+  .replace('  </head>', '    <script type="module" crossorigin src="/assets/index-abc.js"></script>\n    <link rel="stylesheet" crossorigin href="/assets/index-abc.css">\n  </head>');
 
 // Cache Storage as far as the worker uses it; one Map per name, bodies as text.
 function fakeCaches() {
@@ -36,9 +42,10 @@ function fakeCaches() {
 
 // A server as the static handler answers: the three files, else the app's page, each with
 // the policy header. `state` makes it down (no network), proxied down (Tailscale Serve's
-// empty 502) or answering an error of its own.
-function world({ src = SW, caches = fakeCaches(), files = FILES } = {}) {
-  const w = { caches, state: 'up', app: APP, asked: [], listeners: {}, claimed: 0, skipped: 0, shown: [] };
+// empty 502) or answering an error of its own. `cut`: the worker's own requests all fail,
+// whatever the server does. `pace` shortens the worker's time limits.
+function world({ src = SW, caches = fakeCaches(), files = FILES, cut = false, pace = 1 } = {}) {
+  const w = { caches, state: 'up', app: APP, cut, asked: [], opts: [], limits: [], listeners: {}, claimed: 0, skipped: 0, shown: [] };
   w.answer = path => {
     if (w.state === 'down') throw new TypeError('Load failed');
     if (w.state === 'proxy') return new Response(null, { status: 502 });
@@ -54,12 +61,15 @@ function world({ src = SW, caches = fakeCaches(), files = FILES } = {}) {
     navigator: { setAppBadge: async () => {} },
     clients: { claim: async () => { w.claimed++; }, matchAll: async () => [], openWindow: async () => {} }
   };
-  const fetch = async what => {
+  const fetch = async (what, opts) => {
     const path = new URL(what.url ?? what, ORIGIN).pathname;
     w.asked.push(path);
+    w.opts.push([what, opts]);
+    if (w.cut) throw new TypeError('Load failed');
     return w.answer(path);
   };
-  vm.runInNewContext(src, { self, caches, fetch, URL, Response, AbortSignal, Uint8Array, Array, Promise, String, Number, JSON, Object });
+  const signals = { timeout: ms => { w.limits.push(ms); return AbortSignal.timeout(ms); } };
+  vm.runInNewContext(src, { self, caches, fetch, URL, Response, AbortSignal: signals, Uint8Array, Array, Promise, String, Number, JSON, Object, Error, setTimeout: (fn, ms) => setTimeout(fn, ms * pace), clearTimeout });
   w.fire = async (type, event = {}) => {
     const waited = [];
     let given = null;
@@ -227,6 +237,59 @@ test('a new version of the screen replaces the old one whole', async () => {
   await isScreen(await w.open('/'));
 });
 
+test('its own requests: a page opening goes on exactly as it came, and the screen\'s files are asked for afresh, with no cookie and a limit', async () => {
+  const w = world({ files: {} });
+  await w.start();
+  assert.deepEqual(w.opts.map(([what]) => what).sort(), [...PATHS].sort());
+  for (const [, o] of w.opts) {
+    assert.deepEqual([o.cache, o.credentials], ['no-store', 'omit']);
+    assert.ok(o.signal instanceof AbortSignal);
+  }
+  assert.deepEqual(w.limits, [10_000, 10_000, 10_000]);
+  w.opts.length = 0;
+  const request = { method: 'GET', mode: 'navigate', url: `${ORIGIN}/x?y=1` };
+  await w.fire('fetch', { request });
+  assert.equal(w.opts[0][0], request, 'the browser\'s own request: its cookies, its redirect and cache rules');
+  assert.equal(w.opts[0][1], undefined);
+});
+
+test('the headers of the kept screen are this build\'s own, whatever the server once sent with it', async () => {
+  const w = world();
+  const plain = w.answer;
+  w.answer = path => { const r = plain(path); r.headers.set('Content-Security-Policy', "default-src 'none'"); r.headers.set('Content-Type', 'text/plain'); return r; };
+  await w.start();
+  // One kept by an earlier version with headers of that day, too.
+  for (const f of [...w.caches.all.values()][0].values()) f.headers = { 'content-security-policy': "img-src 'none'", 'content-type': 'text/plain' };
+  w.state = 'down';
+  const serve = createStaticHandler(fileURLToPath(new URL('../public', import.meta.url)));
+  for (const p of PATHS) {
+    const shown = await (p.endsWith('.html') ? w.open('/') : w.load(p));
+    let head;
+    await serve({ url: p }, { writeHead: (_, h) => { head = h; }, end: () => {} });
+    for (const h of ['Content-Type', 'Content-Security-Policy', 'X-Content-Type-Options']) assert.equal(shown.headers.get(h), head[h], `${p}: ${h}, as the server sends it now (SCREEN_POLICY and SCREEN_TYPES in public/sw.js)`);
+  }
+});
+
+test('Cache Storage that never answers holds up nothing: the page opens, a new worker takes over, and with no server the browser\'s own error comes', { timeout: 20_000 }, async () => {
+  const never = () => new Promise(() => {});
+  const opens = { all: new Map(), keys: async () => ['jos-unreachable-old'], delete: never, open: async () => ({ match: never, put: never }) };
+  for (const caches of [{ all: new Map(), keys: never, delete: never, open: never }, opens]) {
+    const w = await started({ caches, pace: 0.01 });
+    assert.deepEqual([w.skipped, w.claimed], [1, 1]);
+    // The page itself waits for no cache at all.
+    let page = null;
+    for (const fn of w.listeners.fetch) fn({ request: { method: 'GET', mode: 'navigate', url: `${ORIGIN}/` }, waitUntil: () => {}, respondWith: p => { page = p; } });
+    assert.equal(await (await page).text(), APP);
+    assert.equal(await (await w.load('/offline.js')).text(), FILES['/offline.js'], 'from the server');
+    w.state = 'down';
+    assert.ok(await w.open('/') instanceof TypeError);
+    w.state = 'proxy';
+    assert.equal((await w.open('/')).status, 502);
+    const off = await started({ src: SW.replace('const SCREEN_ON = true;', 'const SCREEN_ON = false;'), caches, pace: 0.01 });
+    assert.deepEqual([off.skipped, off.claimed], [1, 1], 'nor the way back');
+  }
+});
+
 test('no preload: WebKit once answered it with an empty page in the home-screen app (bug 236483)', () => {
   assert.doesNotMatch(SW, /navigationPreload|preloadResponse|addRoutes/);
 });
@@ -266,21 +329,48 @@ test('light and dark: every pair of colours reads (4.5 to 1 or more)', () => {
   }
 });
 
-// offline.js with a clock moved by hand. `answer` is what /build.json gives each time.
-function screen({ path = '/', hidden = false, answer = () => { throw new TypeError('Load failed'); } } = {}) {
-  const s = { now: 1e12, tries: [], timers: new Map(), went: [], help: 0, answer, on: {} };
+// offline.js with a clock moved by hand. `answer` is what each request gives. `reloaded`: how
+// the browser says this page was loaded ('entry', the older 'number', or false). `part` is
+// what becomes of each style or script it adds: 'load', 'error', or null for nothing yet.
+function screen({ path = '/', hidden = false, reloaded = false, part = () => 'load', answer = () => { throw new TypeError('Load failed'); } } = {}) {
+  const s = { now: 1e12, tries: [], timers: new Map(), went: [], help: 0, answer, part, on: {}, body: ['main', 'template'], head: ['/offline.css'], added: [] };
   let id = 0;
+  // Just enough of a page: an element is what it was made from, and where it sits.
+  const node = (tag, attrs) => ({ tag, ...attrs, heard: {}, addEventListener(type, fn) { this.heard[type] = fn; }, getAttribute(n) { return this[n]; }, remove() { for (const at of [s.head, s.body]) { const i = at.indexOf(this); if (i >= 0) at.splice(i, 1); } } });
+  const settleNode = el => { const says = el.tag === 'script' || el.rel === 'stylesheet' ? s.part(el) : null; if (says) Promise.resolve().then(() => el.heard[says]?.({})); };
+  const into = at => (...els) => { for (const el of els) { at.push(el); s.added.push(el.src ?? el.href ?? el.id); settleNode(el); } };
+  const attrsOf = t => Object.fromEntries([...t.matchAll(/([a-z-]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
+  class DOMParser {
+    parseFromString(html, type) {
+      assert.equal(type, 'text/html');
+      const script = html.match(/<script type="module"[^>]*\ssrc="[^>]*>/)?.[0];
+      return {
+        querySelector: q => { assert.equal(q, 'script[type="module"][src]'); return script ? node('script', attrsOf(script)) : null; },
+        querySelectorAll: q => { assert.equal(q, 'link'); return [...html.matchAll(/<link[^>]*>/g)].map(m => node('link', attrsOf(m[0]))); },
+        getElementById: n => (html.includes(`id="${n}"`) ? node('div', { id: n }) : null)
+      };
+    }
+  }
+  const performance = { getEntriesByType: t => (reloaded === 'number' ? [] : [{ type: t === 'navigation' && reloaded ? 'reload' : 'navigate' }]), navigation: { type: reloaded === 'number' ? 1 : 0 } };
   const on = where => (type, fn) => { (s.on[`${where}:${type}`] ??= []).push(fn); };
   const document = {
     visibilityState: hidden ? 'hidden' : 'visible',
     addEventListener: on('document'),
+    head: { append: into(s.head) }, body: { append: into(s.body) },
+    createElement: tag => node(tag, {}),
+    importNode: (el, deep) => { assert.equal(deep, true); return el; },
+    querySelectorAll: q => {
+      assert.equal(q, 'body > main, #help-words, link[href="/offline.css"]');
+      return [['main', s.body], ['template', s.body], ['/offline.css', s.head]].map(([what, at]) => ({ remove: () => { at.splice(at.indexOf(what), 1); } }));
+    },
     getElementById: name => (name === 'help' ? { get childElementCount() { return s.help; }, append: () => { s.help++; } } : { content: { cloneNode: () => ({}) } })
   };
-  const window = { location: { pathname: path, reload: () => s.went.push('reload'), replace: to => s.went.push(to) }, addEventListener: on('window') };
+  const window = { location: { pathname: path, href: `${ORIGIN}${path}?x=1#chat`, reload: () => s.went.push('reload'), replace: to => s.went.push(to) }, addEventListener: on('window') };
   class FakeDate extends Date { static now() { return s.now; } }
-  const fetch = (url, opts) => { s.tries.push([url, opts.cache, s.now]); return new Promise((ok, no) => { opts.signal.addEventListener('abort', () => no(new Error('aborted'))); Promise.resolve().then(() => s.answer()).then(r => { if (r) ok(r); }, no); }); };
+  const signals = { timeout: ms => { const c = new AbortController(); s.timers.set(++id, { at: s.now + ms, fn: () => c.abort() }); return c.signal; } };
+  const fetch = (url, opts) => { s.tries.push([url, opts.cache, s.now]); return new Promise((ok, no) => { opts.signal.addEventListener('abort', () => no(new Error('aborted'))); Promise.resolve().then(() => s.answer(url)).then(r => { if (r) ok(r); }, no); }); };
   vm.runInNewContext(FILES['/offline.js'], {
-    document, window, fetch, AbortController, Date: FakeDate, Promise,
+    document, window, fetch, performance, DOMParser, AbortController, AbortSignal: signals, Date: FakeDate, Promise,
     navigator: { serviceWorker: { addEventListener: on('worker') } },
     setTimeout: (fn, ms) => { s.timers.set(++id, { at: s.now + ms, fn }); return id; },
     clearTimeout: i => { s.timers.delete(i); }
@@ -382,4 +472,122 @@ test('a notification tapped while the screen is open: its tab opens once JarvisO
   const map = /\{ 'open-chat': '#chat', 'open-feed': '#feed' \}\[e\.data\?\.type\]/;
   assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), map);
   assert.match(FILES['/offline.js'], map);
+});
+
+// ---- loaded by a reload, and still the screen: JarvisOS starts right here ----
+
+const page = (text = BUILT, status = 200) => new Response(text, { status, headers: { 'Content-Security-Policy': POLICY, 'Content-Type': 'text/html' } });
+// The server is up for this page: the small file, and the app's page at any other address.
+const serving = url => (url === '/build.json' ? ours() : page());
+const isRunning = s => { assert.deepEqual(s.body.map(e => e.id ?? e), ['root']); assert.ok(!s.head.includes('/offline.css')); assert.deepEqual(s.went, [], 'and it went nowhere'); };
+const isWaiting = s => { assert.deepEqual(s.body, ['main', 'template']); assert.deepEqual(s.head, ['/offline.css']); assert.deepEqual(s.went, []); };
+
+test('the worker\'s own requests always fail while the server is up: one reload, then JarvisOS, never a loop', async () => {
+  const w = await started();
+  Object.assign(w, { cut: true, app: BUILT });
+  let reloaded = false;
+  let reloads = 0;
+  for (;;) {
+    await isScreen(await w.open('/#chat'));
+    const s = screen({ reloaded, answer: serving });
+    await s.pass(5_000);
+    if (s.went.length === 0) { isRunning(s); break; }
+    assert.deepEqual(s.went, ['reload']);
+    assert.ok(++reloads < 5, 'round and round');
+    reloaded = 'entry';
+  }
+  assert.equal(reloads, 1);
+});
+
+test('it starts JarvisOS at the same address: the page asked for afresh, then its style, then its script, and only then does the screen go', async () => {
+  for (const reloaded of ['entry', 'number']) {
+    const s = screen({ reloaded, answer: serving, part: () => null });
+    await s.pass(5_000);
+    assert.deepEqual(s.tries.map(t => t.slice(0, 2)), [['/build.json', 'no-store'], [`${ORIGIN}/?x=1#chat`, 'no-store']]);
+    assert.deepEqual(s.added, ['/manifest.webmanifest', '/apple-touch-icon.png', '/assets/index-abc.css', 'root'], 'no script before the style is in');
+    assert.ok(s.body.includes('main'), 'the screen still up');
+    s.head.at(-1).heard.load();
+    await s.pass(0);
+    assert.equal(s.added.at(-1), '/assets/index-abc.js');
+    assert.ok(s.body.includes('main'));
+    // Whatever happens meanwhile, never a second start beside the first.
+    await s.show(false); await s.show(true); await s.say('window', 'online');
+    assert.equal(s.tries.length, 2);
+    // Slow for a minute: the help comes, and it can still arrive.
+    await s.pass(60_000);
+    assert.equal(s.help, 1);
+    s.head.at(-1).heard.load();
+    await s.pass(0);
+    isRunning(s);
+    // From here on this script is silent: JarvisOS has its own.
+    const n = s.tries.length;
+    await s.show(false); await s.show(true); await s.say('window', 'online');
+    await s.say('worker', 'message', { data: { type: 'open-chat' } });
+    await s.pass(300_000);
+    assert.equal(s.tries.length, n);
+    assert.equal(s.timers.size, 0);
+    isRunning(s);
+  }
+});
+
+test('the server drops again while it starts: the screen stays, tries on, and the help comes at a minute', async () => {
+  const drops = [
+    { answer: url => { if (url === '/build.json') return ours(); throw new TypeError('Load failed'); } },
+    { answer: url => (url === '/build.json' ? ours() : new Response(null, { status: 502 })) },
+    { answer: url => (url === '/build.json' ? ours() : page('', 500)) },
+    { answer: url => (url === '/build.json' ? ours() : new Response(BUILT)) }, // not this server's
+    { answer: url => (url === '/build.json' ? ours() : page('<!doctype html><div id="root"></div>')) },
+    { answer: url => (url === '/build.json' ? ours() : page(BUILT.replace('id="root"', ''))) },
+    { answer: serving, part: el => (el.tag === 'script' ? 'load' : 'error') },
+    { answer: serving, part: el => (el.tag === 'script' ? 'error' : 'load') }
+  ];
+  for (const [i, d] of drops.entries()) {
+    const s = screen({ reloaded: 'entry', ...d });
+    await s.pass(59_000);
+    isWaiting(s);
+    assert.equal(s.help, 0, String(i));
+    assert.equal(s.tries.filter(t => t[0] === '/build.json').length, 11, `${i}: every five seconds`);
+    await s.pass(60_000);
+    isWaiting(s);
+    assert.equal(s.help, 1, `${i}: the help`);
+    Object.assign(s, { answer: serving, part: () => 'load' });
+    await s.pass(15_000);
+    isRunning(s);
+  }
+  // A page that never comes is given up after ten seconds.
+  const s = screen({ reloaded: 'entry', answer: url => (url === '/build.json' ? ours() : null) });
+  await s.pass(21_000);
+  assert.deepEqual(s.tries.map(t => (t[2] - 1e12) / 1000), [5, 5, 20, 20]);
+  isWaiting(s);
+});
+
+test('a script that didn\'t come is asked for under a new address: the browser holds the first failure for good', async () => {
+  let n = 0;
+  const s = screen({ reloaded: 'entry', answer: serving, part: el => (el.tag === 'script' && ++n < 3 ? 'error' : 'load') });
+  await s.pass(15_000);
+  assert.deepEqual(s.added.filter(a => a.endsWith('.js') || a.includes('?')), ['/assets/index-abc.js', '/assets/index-abc.js?try=1', '/assets/index-abc.js?try=2']);
+  isRunning(s);
+});
+
+test('up, down and up again: after the one reload it waits where it is, and the screen\'s own address still opens the app', async () => {
+  const s = screen({ reloaded: 'entry' });
+  await s.pass(30_000);
+  isWaiting(s);
+  s.answer = serving;
+  await s.pass(5_000);
+  isRunning(s);
+  const own = screen({ path: '/offline.html', reloaded: 'entry', answer: serving });
+  await own.pass(5_000);
+  assert.deepEqual(own.went, ['/']);
+});
+
+test('what starting here needs of the app\'s page (index.html): one script, one root, and nothing in its head that the screen lacks', () => {
+  const app = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(app, /<body>\s*<div id="root"><\/div>\s*<script type="module" src="\/src\/orbit\/main\.jsx"><\/script>\s*<\/body>/, 'changed: see startHere in public/offline.js');
+  const metas = html => [...html.matchAll(/<meta[^>]*>/g)].map(m => m[0]);
+  assert.deepEqual(metas(HTML), metas(app));
+  assert.equal(HTML.match(/<html[^>]*>/)[0], app.match(/<html[^>]*>/)[0]);
+  assert.match(HTML, /<main>[\s\S]*<template id="help-words">/, 'what it takes away');
+  const src = new URL('../src/', import.meta.url);
+  for (const f of readdirSync(src, { recursive: true }).filter(n => /\.jsx?$/.test(n))) assert.doesNotMatch(readFileSync(new URL(f, src), 'utf8'), /\bimport\(/, `${f}: a second file of the app would break the ?try= address in startHere`);
 });
