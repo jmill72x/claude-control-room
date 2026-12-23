@@ -1,5 +1,5 @@
 import {
-  inferWindowMs, computePace, recentBaseline, WEEKLY_FALLBACK_MS, limitsOf, MIN_PLAUSIBLE_WINDOW_MS, MAX_ROLLOVER_LATENESS_MS
+  inferWindowMs, computePace, recentBaseline, sessionHeading, WEEKLY_FALLBACK_MS, limitsOf, MIN_PLAUSIBLE_WINDOW_MS, MAX_ROLLOVER_LATENESS_MS
 } from './pace.mjs';
 import { RETENTION_MS } from '../history.mjs';
 
@@ -111,12 +111,15 @@ export function buildUsagePanel({ parsed, records, now, historyStatus = null }) 
       .map(r => ({ t: r.t, pct: limitsOf(r).find(l => l?.label === limit.label)?.pct }))
       .filter(p => Number.isFinite(p.pct));
     const last = lastWindowPct(records, limit, now);
+    // Where this session is heading, for the Now tab (lib/build-room.mjs hands it on).
+    const heading = weekly ? null : sessionHeading(records, limit, { now, windowMs });
     return {
       ...limit,
       pace: computePace({ pct: limit.pct, resetsAt: limit.resetsAt, windowMs, now, baseline }),
       series: decimate(series),
       // Left out, not zero, when it isn't known.
-      ...(last === null ? {} : { lastWindowPct: last })
+      ...(last === null ? {} : { lastWindowPct: last }),
+      ...(heading === null ? {} : { heading })
     };
   });
   // Carried onto the panel so the UI can distinguish "no readings yet" (wait and

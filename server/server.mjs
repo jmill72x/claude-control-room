@@ -274,7 +274,9 @@ const missed = createMissedRunLoops({
 if (missed.catalogProblem()) console.error(`heal: loop 2's catalog entries were refused (${missed.catalogProblem()}); no missed-run cards`);
 // Each start is kept with its commit (lib/starts.mjs; board f2de89a1): how the page can say that
 // something went live while the owner was away.
-const starts = createStarts({ on: Boolean(toPushSettings.gitRead), store: createSentStore(join(HERE, 'data', 'starts.json')), startedAt: STARTED_AT });
+const startsFile = createSentStore(join(HERE, 'data', 'starts.json'));
+await startsFile.sweep(); // what a cut-short write left
+const starts = createStarts({ on: Boolean(toPushSettings.gitRead), store: startsFile, startedAt: STARTED_AT });
 // Loop 3 (lib/heal-restart.mjs): a merge that changes server/ gets a Restart card, and only
 // a tap acts: the catalog's `kickstart -k` on config's self target, which must be the job
 // launchd started this process as. The checkout is read through git-read (toPush.gitRead,
@@ -650,6 +652,7 @@ registry.register('notifier', async () => {
     readSent: sentStore.read,
     writeSent: sentStore.write,
     acks: await ackStore.read(now),
+    startedAt: STARTED_AT,
     // A limit's full line names #jarvis as its feed (lib/limit-warnings.mjs); every
     // other alert goes to #pepper. ntfy gets only the entry's ntfy title, in fixed words
     // (notify.mjs, entryAlert; lib/ntfy-note.mjs): never a command, a link or a label.
@@ -893,7 +896,9 @@ const putOff = createPutOff({ store: putOffFile, board: () => todos.readState() 
 await putOff.load();
 // When each question on the board was first seen (lib/ask-log.mjs; board f2de89a1): looked at
 // every few minutes, and whenever a page asks what is new since the owner was last here.
-const askLog = createAskLog({ readBoard: () => readFile(TODOS_PATH, 'utf8'), store: createSentStore(join(HERE, 'data', 'asks-seen.json')), putOff: putOff.holds });
+const asksFile = createSentStore(join(HERE, 'data', 'asks-seen.json'));
+await asksFile.sweep(); // what a cut-short write left
+const askLog = createAskLog({ readBoard: () => readFile(TODOS_PATH, 'utf8'), store: asksFile, putOff: putOff.holds });
 const lookAtAsks = () => { askLog.pass().catch(err => console.error(`asks seen: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
 lookAtAsks();
 setInterval(lookAtAsks, PROACTIVE_EVERY_MS).unref();
@@ -1532,7 +1537,8 @@ const since = createSince({
     alerts: async at => applyAcks([...localAlerts.view(at), ...buildAlerts(cache.snapshot(at), config, at)], await ackStore.read(at), at),
     told: sentStore.read,
     history: from => ({ ok: history.status().ok, readings: history.recent(from) })
-  }
+  },
+  startedAt: STARTED_AT
 });
 const sinceRoutes = createSinceRoutes({ since, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The page's board writes while the write token is on (boardAuth, above): the same rule.

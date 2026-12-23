@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { createSince, SINCE_MAX_MS, READING_GAP_MS } from '../lib/since.mjs';
 import { createSinceRoutes, SINCE_PATH } from '../lib/since-routes.mjs';
 import { createStarts, STARTS_KEEP_MS } from '../lib/starts.mjs';
-import { createAskLog } from '../lib/ask-log.mjs';
+import { createAskLog, GONE_KEEP_MS } from '../lib/ask-log.mjs';
 import { finishedRuns, FUTURE_MAX_MS } from '../lib/live-agents.mjs';
 import { createRestartLoop } from '../lib/heal-restart.mjs';
 import { createSentStore } from '../lib/sent-store.mjs';
@@ -43,7 +43,7 @@ function world(over = {}) {
     ...over
   };
   const lines = [];
-  return { lines, make: (from = FROM) => createSince({ reads, now: () => NOW, log: l => lines.push(l) }).make(from) };
+  return { reads, lines, make: (from = FROM) => createSince({ reads, now: () => NOW, log: l => lines.push(l) }).make(from) };
 }
 
 test('each part counts what came after the time given, up to now and over midnight', async () => {
@@ -63,6 +63,24 @@ test('an alert nobody was told of yet is new; one told of before he left is not'
   const alerts = async () => ({ alerts: [{ kind: 'credits', key: 'credits:promo' }] });
   assert.equal((await world({ alerts, told: async () => ({}) }).make()).alerts.n, 1);
   assert.equal((await world({ alerts, told: async () => ({ 'credits:promo': FROM - 1 }) }).make()).alerts.n, 0);
+});
+
+test('a service down since before he left is no new alert after a restart, which sees it down afresh; a job keeps its last run', async () => {
+  const old = { kind: 'service', key: 'service:launchd:x', since: NOW - HOUR };
+  const n = async (alerts, told) => { const { alerts: a, jobs } = await world({ alerts: async () => ({ alerts }), told: async () => told }).make(); return [a.n, jobs.n]; };
+  assert.deepEqual(await n([old], { 'service:launchd:x': FROM - DAY }), [0, 0]);
+  assert.deepEqual(await n([{ ...old, since: FROM - 1 }], { 'service:launchd:x': FROM + 1 }), [0, 0], 'the earlier of the two');
+  assert.deepEqual(await n([old], {}), [1, 0], 'not told yet');
+  assert.deepEqual(await n([old], { 'service:launchd:x': NOW - MIN }), [1, 0]);
+  assert.deepEqual(await n([{ kind: 'cron', key: 'cron:launchd:a', since: FROM + HOUR }], { 'cron:launchd:a': FROM - DAY }), [0, 1]);
+});
+
+test('a restart since he left may have lost a hand-made alert: at least, and none found is not "could not check"', async () => {
+  const make = (startedAt, alerts) => createSince({ reads: { ...world().reads, alerts }, startedAt, now: () => NOW }).make(FROM);
+  const one = async () => ({ alerts: [{ kind: 'service', key: 'service:x', since: NOW - HOUR }] });
+  assert.deepEqual((await make(FROM + 1, one)).alerts, { state: 'ok', n: 1, part: true });
+  assert.deepEqual((await make(FROM, one)).alerts, { state: 'ok', n: 1, part: false });
+  assert.deepEqual((await make(FROM + 1, none)).alerts, { state: 'ok', n: 0, part: true });
 });
 
 test('more than seven days back is counted from seven days, and the answer says from when', async () => {
@@ -87,6 +105,7 @@ for (const [what, over, parts] of [
   ['posted jobs whose feed is old, and nothing found', { alerts: none, panels: panels({ ingestCrons: { status: 'stale' } }) }, ['jobs']],
   ['a health panel that is not there, and nothing found', { alerts: none, panels: panels({ health: undefined }) }, ['alerts']],
   ['a board panel that is old, and nothing found', { alerts: none, panels: panels({ board: { status: 'stale' } }) }, ['alerts']],
+  ['a credits panel that is not there, and nothing found', { alerts: none, panels: panels({ accountCredits: { status: 'unavailable' } }) }, ['alerts']],
   ['the questions', { asks: boom }, ['asks']],
   ['the usage history', { history: boom }, ['session']],
   ['a usage history with no reading in it', { history: () => ({ ok: true, readings: [] }) }, ['session']],
@@ -156,6 +175,28 @@ test('went live: a start on another commit than the one before; the same commit 
     assert.deepEqual(s.since(FROM + 3 * HOUR), { state: 'ok', n: 0, part: false });
     assert.equal((await stat(path)).mode & 0o777, 0o600);
   });
+});
+
+test('went live: a rollback is no update, and is said; one taken back is not counted either', async () => {
+  const after = async (before, later) => {
+    let out;
+    await withStore('starts.json', async path => {
+      let s, at = FROM - before.length;
+      for (const c of [...before, ...later]) { s = await startAt(path, at, c === '?' ? null : sha(c)); at = at < FROM - 1 ? at + 1 : Math.max(at, FROM) + 1; }
+      out = s.since(FROM);
+    });
+    return out;
+  };
+  const said = (n, back = false, part = false) => ({ state: 'ok', n, part, ...(back ? { back } : {}) });
+  assert.deepEqual(await after('ab', 'a'), said(0, true), 'a rollback alone');
+  assert.deepEqual(await after('a', 'ba'), said(0, true), 'an update and its rollback');
+  assert.deepEqual(await after('a', 'bcb'), said(1, true));
+  assert.deepEqual(await after('a', 'bab'), said(1), 'and on again');
+  assert.deepEqual(await after('aba', 'a'), said(0), 'he left on the older one, and only a restart since');
+  assert.deepEqual(await after('aba', 'b'), said(0), 'a version he had before');
+  assert.deepEqual(await after('aba', 'c'), said(1));
+  assert.deepEqual(await after('ab', '?a'), UNREAD);
+  assert.deepEqual(await after('ab', 'a?a'), said(0, true, true));
 });
 
 test('went live: the first start ever, one with no commit and the one after it can\'t be told', async () => {
@@ -235,7 +276,44 @@ test('a question is new when it is first seen after he left, on an old item too,
     e.board = [ask('old')];
     assert.equal((await e.make().since(FROM)).n, 0, 'answered ones are gone');
     e.board = [ask('old'), ask('later')];
-    assert.equal((await e.make().since(FROM + 2 * HOUR)).n, 1, 'asked again');
+    assert.equal((await e.make().since(FROM + 2 * HOUR)).n, 0, 'the same one back within a day');
+    e.board = [ask('old')];
+    await e.make().pass();
+    e.now = NOW + GONE_KEEP_MS;
+    e.board = [ask('old'), ask('later')];
+    const late = e.make();
+    await late.pass();
+    assert.equal((await late.since(FROM + 2 * HOUR)).n, 1, 'asked again a day later');
+  });
+});
+
+test('a board written without its questions and put back makes none of them new, over a restart too; another question on an item is new', async () => {
+  await withAsks(async e => {
+    const all = Array.from({ length: 30 }, (_, i) => ask(`q${i}`));
+    const shape = async () => Object.keys(JSON.parse(await readFile(e.path, 'utf8')).gone).length;
+    e.board = all;
+    const log = e.make();
+    await log.pass();
+    e.now = FROM + HOUR;
+    for (const [bad, make] of [[[], () => log], [all.map(({ ask: _ask, ...t }) => t), () => log], [[], e.make]]) {
+      e.board = bad;
+      const l = make();
+      await l.pass();
+      assert.equal(await shape(), 30);
+      e.board = all;
+      assert.deepEqual(await make().since(FROM), { state: 'ok', n: 0, part: false });
+      assert.equal(await shape(), 0);
+    }
+    await writeFile(e.path, JSON.stringify({ began: 1, seen: { x: 'y' }, gone: { a: 5, b: ['x', 1], c: [1], d: null } }));
+    e.board = [];
+    await e.make().pass();
+    assert.deepEqual(JSON.parse(await readFile(e.path, 'utf8')), { began: 1, seen: {}, gone: {} }, 'a damaged file is read for what is sound');
+    await log.pass();
+    e.board = [ask('q1'), ask('q2', { ask: { what: 'Pick a moss', kind: 'decide' } })];
+    assert.equal((await log.since(FROM)).n, 1, 'answered, and then asked something else');
+    e.now += GONE_KEEP_MS;
+    await log.pass();
+    assert.equal(await shape(), 0, 'a day later the rest are dropped');
   });
 });
 
@@ -321,6 +399,12 @@ test('server.mjs: the same guard as the Feed, every read this server\'s own, and
   assert.match(src, /finishedNow = \{ list: finishedRuns\(\{ transcripts, closedSessions, roster, now \}\), whole: !sessionsMissedSome\(\{ unreadablePaths, unavailableRoots \}\) \};/);
   assert.match(src, /startedAt: STARTED_AT,\s*onCommit: starts\.note,/);
   assert.match(src, /createStarts\(\{ on: Boolean\(toPushSettings\.gitRead\),/);
+  assert.match(src, /history\.recent\(from\) \}\)\s*\},\s*startedAt: STARTED_AT\s*\}\);/);
+  // What a cut-short write left goes at start, before either store's first write.
+  for (const [file, made] of [['startsFile', 'createStarts({'], ['asksFile', 'createAskLog({']]) {
+    const at = src.indexOf(`await ${file}.sweep();`);
+    assert.ok(at > 0 && at < src.indexOf(made), file);
+  }
   assert.ok(src.indexOf("['toPush.gitRead', toPushSettings, 'gitRead']") < src.indexOf('createStarts({'), 'once the program is checked');
   assert.match(src, /setInterval\(lookAtAsks, PROACTIVE_EVERY_MS\)\.unref\(\);/);
   assert.match(src, /panels: at => cache\.snapshot\(at\),\s*runs: \(\) => finishedNow,\s*live: starts\.since,\s*asks: askLog\.since,/);

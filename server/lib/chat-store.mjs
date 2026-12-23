@@ -216,9 +216,11 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // a second line for an id it has, so the first of the two is the one nobody was ever shown.
   // It goes as the second is read. Only a true copy does: any other field differing (all but
   // its seq, id and time; a state or an edit it got counts), or a reply to the first, keeps both.
+  // Nor does its meta's `composedAt` count: a message stored over five minutes after it was
+  // written gets one (chat-late.mjs, lateMeta), so a late second try has it and the first has not.
   function dropUnsaid(m, named) {
     const first = m.clientId ? byClientId.get(m.clientId) : undefined;
-    const body = ({ seq: _seq, id: _id, at: _at, ...rest }) => JSON.stringify(rest);
+    const body = ({ seq: _seq, id: _id, at: _at, meta, ...rest }) => JSON.stringify([rest, meta && { ...meta, composedAt: undefined }]);
     if (!first || named.has(first.id) || body(first) !== body(m)) return;
     messages.splice(messages.indexOf(first), 1);
     byId.delete(first.id);

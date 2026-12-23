@@ -223,7 +223,7 @@ On the same readings that is 64% and 78%.
 - **The fallback is the straight line**: until a reading of this window is 24 hours old
   (the first day of the week, and after a reset), and when the history does not reach
   back. Under 10% of the window there is still no projection.
-- **The session limit keeps the straight line.**
+- **The session limit keeps the straight line** here. The Now tab's line on it is the next section's.
 - **The basis travels with the number.** `pace.basis` is `recent` or `window` and
   `pace.basisMs` the span the rate covers; `basisWords` says it ("at the last 24 h rate",
   "at the week's average rate"). The alert line, the Heads up row, the lead's heads-up
@@ -239,6 +239,28 @@ On the same readings that is 64% and 78%.
   projection: they read the percent itself.
 
 Tests: `server/test/pace-recent.test.mjs`, `web/test/orbit-overview.test.js`.
+
+### Where the session is heading, from its last hour (2026-12-22)
+
+The Now tab says, under Up next, "This session ends at 4:50 PM. At the last hour's pace it gets to about
+45%." (`sessionHeading` in `server/lib/pace.mjs`, `heading` on the session's entry of the usage panel.) It is
+words for a person and nothing else: no alert, push, event or wake-up reads it, and the session's own `pace` is as it was.
+
+- **The rate** is the last hour's: from the newest reading at least an hour old to the one now. A fall is a rate of 0.
+- **How sure it is comes from the hour itself.** Its three thirds each have a rate. Carried to the reset, the slowest and the
+  fastest end within 10 points of each other: one figure, to the nearest 5 (`HEADING_FIGURE_PTS`). Within 40: a range,
+  "between 35% and 60%" (`HEADING_RANGE_PTS`). Further apart: nothing. A replay over the history's finished sessions set
+  these: a single figure was close when the hour ran evenly, and far off when it didn't.
+- **At 100% or more** it says about when: "it would be full at about 3:10 PM", from when to when if the thirds are over 20 minutes apart, and
+  "could be full as early as" when only the fastest gets there. It takes the pace as going on past the 75% stop, where JarvisOS asks for
+  no more builds, so the session may well end short of full. The line below it gives that stop.
+- **Nothing is said** in the first hour of a window (nor its first tenth, should windows get longer): the pace of an hour the
+  window doesn't have would be a guess. Nor with no known window length or reset, with two polls in a row missed in the hour, after a reset
+  before its printed time, at 100% already, or while the usage panel is not current.
+- **With no build running** it adds "No build is running now, so it may end lower": the hour's pace was of builds that are over. When the line
+  above has just given the session's reset (the 75% stop), the end is not said again.
+
+Tests: `server/test/session-heading.test.mjs`, `web/test/orbit-up-next.test.js`.
 
 Two further honesty rules on the sparklines. A series is **decimated
 server-side** to `MAX_SERIES_POINTS` (240) before it goes on the wire: the line
@@ -1799,7 +1821,7 @@ three pieces, each with its own router:
   append-only and fsynced, loaded at start, with one writer, this server. A write that fails
   (a full disk) takes its own bytes back off the end, and only those, so a message told as "not
   sent" is normally not there after a restart either. A whole line that can't be taken back is there
-  after the next restart, as sent; if he sent it again meanwhile, a start keeps only the one that
+  after the next restart, as sent; if he sent it again meanwhile, however much later, a start keeps only the one that
   went. Half a line found at the end of a file (the Mac stopped during a write, or
   the bytes could not be taken back) is never cut or mended: a start steps over it, and the
   next message begins on a line of its own. Every message has a `seq` that is never reused
@@ -5637,9 +5659,10 @@ there starts a build or changes the order.
   and no open item without an ask are said only below 2 builds, since only then would it have asked.
 - **No reason is guessed.** A device that isn't paired, a server from before this, or an answer older than 5 minutes gives the count
   and the titles alone. A run with no known kind, or a list cut short, gives no count.
+- **Where the session is heading** stands above the two percents: "Where the session is heading, from its last hour", above.
 - **"This order last changed Sun at 11:21 AM."** once it is 12 hours old. `server/lib/next-order.mjs` looks at the
   board's file every 5 minutes and keeps one hash and one time in `server/data/next-order.json`. The first look ever has no time.
-- **Nothing of it is in `/api/dashboard`,** which needs no paired device.
+- **Nothing of it is in `/api/dashboard`,** which needs no paired device, but the session's heading, with the usage percents it is made from.
 
 Tests: `server/test/build-room.test.mjs`, `web/test/orbit-up-next.test.js`.
 
@@ -6135,7 +6158,7 @@ away, and it doesn't come back for that stretch. Nothing in it acts.
   | Part | Counted | Opens |
   |---|---|---|
   | builds, reviews | runs of the roster's agents that ended on a final answer (`finishedRuns`, the sessions pass) | the runs |
-  | went live | starts of this server on another commit than the start before (`data/starts.json`) | What is live |
+  | went live | commits this server first started on since, up to the one it runs now (`data/starts.json`). A rollback is none: "JarvisOS went back to an earlier version" | What is live |
   | jobs failed | jobs whose last run, after that time, failed or was missed, and that haven't run clean since | Needs you's Alerts |
   | new alerts | other alerts raised since and still up (not the limits: the peak says those) | Needs you's Alerts |
   | new questions | open items that ask him or wait on his word, first seen since (`data/asks-seen.json`), less those he put off | Needs you |
@@ -6148,14 +6171,17 @@ away, and it doesn't come back for that stretch. Nothing in it acts.
 - **Two small files,** both in `server/data/`, 0600. `starts.json` has the time and commit of each start, for
   30 days; the commit is read by `toPush.gitRead`, and without that setting the part is left out.
   `asks-seen.json` has the id and the time of each open question, looked for every five minutes and at each
-  count. The first start and the first look have nothing before them, so on the day this goes live
+  count. One that went keeps its time for a day, so a board written without its questions and put back makes none of them new;
+  another question on the same item is new, unless this server restarted in between: the words are never kept. The first start and the first look have nothing before them, so on the day this goes live
   the line may say that it couldn't check what went live, or "at least" for the questions.
 - **The route** (`server/lib/since-routes.mjs`): `GET /api/since`, the time in the `X-Since` header (ms), not
   in the address, where a proxy could log it. A paired device only, like the Feed. The answer holds counts, roster
   keys and times: no title, task, path, commit or job name. It goes back 7 days at most ("In the last 7 days").
 - **Not counted:** a run that was stopped or cut off; a run taken up again counts once, at its last end; a job
   that failed and then ran clean; an alert or a question that came and went; a new page build with no restart;
-  a hand-made alert from before a restart (those are in memory only).
+  a hand-made alert from before a restart (those are in memory only, so after one the alerts are "at least").
+  A service that was already down before a restart is not new after it: the time it was first told counts
+  (but for the lead's session and an acknowledged outage, which are told again and so count as new).
 - Code: `server/lib/since.mjs` (the counts), `starts.mjs`, `ask-log.mjs`; on the page `web/src/orbit/Since.jsx`,
   `useSince.js`, `sinceApi.js`, and the rules in `web/src/lib/orbit/since.js`. Tests: `server/test/since.test.mjs` and
   `web/test/orbit-since.test.js`.
@@ -7718,7 +7744,7 @@ quoted:
 | `board` | full text — e.g. `The board is at 89% of its save limit`; it is built from two numbers, never from an item; one a step and board day (see "The board's size" under "The board's items") |
 | `usage-gate` | said by its key alone, never the alert's own text: `The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read` (`usage:no-all-models-week`) or `The usage panel has no session limit, so the idle wake-up holds until one is read` (`usage:no-session`); and, to the paired devices too, `Claude usage readings have stopped, …` and what to do about a poll that hangs (`usage:not-read`; "The usage readings have stopped" below); an alert of this kind with any other key is only counted (boards 6deb4fa8, 01c73164; `lib/usage-gate.mjs`, `GATE_WORDS`; "The idle wake-up" below). ntfy's title is "Needs attention" |
 | `cron` | **counted, never quoted** — `1 job failed — open the dashboard for detail`. A launchd job's verdict is job-status's when it answers (`crons[]` above) |
-| `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. Never for the NAS, whose watch pages on every change itself, and never for this server |
+| `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. A job told down before this server restarted is not told again after it while it stays down (`SERVICE_SEEN_MS`); once it is read as up, its next outage is new. Two are told again: the lead's session, and an outage that was acknowledged, since a restart gives it a new start time and an ack covers one. Never for the NAS, whose watch pages on every change itself, and never for this server |
 | heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart waits for your tap: Needs you in JarvisOS.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
 | anything else | **counted, never quoted** — e.g. `1 item needs attention — open the dashboard for detail` |
 

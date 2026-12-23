@@ -177,6 +177,75 @@ export function recentBaseline(records, limit, { now, windowMs, lookbackMs = RAT
 }
 
 const HOUR = 60 * MINUTE;
+
+// ---- where the session window is heading, from its last hour ("Room in this session") ----
+//
+// The Now tab's one line on the session limit. It is its own answer and never `pace`: the
+// alerts read `pace.projectedPct`, and an hour is too jumpy to warn anyone from.
+//
+// Replayed over finished sessions (2026-12-22, README), one figure is close when the hour ran
+// evenly and far off when it didn't. So the hour is cut into thirds, and the spread between the
+// slowest and the fastest third, carried to the reset, decides what is said: a figure, a range,
+// or nothing.
+export const HEADING_FIGURE_PTS = 10; // up to this spread, one figure
+export const HEADING_RANGE_PTS = 40;  // up to this one, a range; over it, nothing
+// Two readings further apart than this (a poll every five minutes, so more than one missed)
+// leave the hour too thin.
+export const HEADING_GAP_MS = 12 * MINUTE;
+
+// { endsAt, pct, low, high, fullFrom, fullBy }, or null when there is nothing fair to say: no
+// known window or reset, less than an hour of this window (or a tenth of it) gone, readings too
+// thin, a reset inside the hour, the limit already full, or an hour too uneven.
+//   low, high          the percent at the reset, `low === high` when it is one figure; at most 100
+//   fullFrom, fullBy   when it would be full before the reset: the two are one time when it is
+//                      one figure, `fullBy` null when only the fastest third gets there
+// `records` are in ascending `t` order and `limit` is the reading of `now`.
+export function sessionHeading(records, limit, { now, windowMs }) {
+  const end = Date.parse(limit?.resetsAt ?? '');
+  const pct = limit?.pct;
+  if (!Number.isFinite(end) || !Number.isFinite(pct) || pct >= 100 || !(windowMs > 0) || now >= end) return null;
+  if (now - (end - windowMs) < MIN_ELAPSED_FOR_PROJECTION * windowMs) return null;
+
+  // The hour's readings, newest first, back to the first one at least an hour old. All of them are
+  // this window's, so its first hour has none.
+  const hour = [{ t: now, pct }];
+  for (let i = (records?.length ?? 0) - 1; i >= 0 && hour.at(-1).t > now - HOUR; i--) {
+    const r = records[i];
+    if (!Number.isFinite(r?.t) || r.t >= now) continue; // this reading itself, or one ahead of the clock
+    const seen = limitsOf(r).find(l => l?.label === limit.label);
+    if (!Number.isFinite(seen?.pct)) continue;
+    const newer = hour.at(-1);
+    const sameWindow = Math.abs(Date.parse(seen.resetsAt ?? '') - end) <= MIN_PLAUSIBLE_WINDOW_MS;
+    if (!sameWindow || seen.pct - newer.pct > RESET_DROP_PCT || newer.t - r.t > HEADING_GAP_MS) return null;
+    hour.push({ t: r.t, pct: seen.pct });
+  }
+  const first = hour.at(-1);
+  if (first.t > now - HOUR) return null;
+
+  const left = end - now;
+  const near = at => hour.reduce((a, b) => (Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a));
+  const marks = [first, near(now - (2 * HOUR) / 3), near(now - HOUR / 3), hour[0]];
+  // Percent per ms; a fall is a rate of 0.
+  const rate = (a, b) => Math.max(0, b.pct - a.pct) / (b.t - a.t);
+  const thirds = marks.slice(1).map((m, i) => rate(marks[i], m));
+  const mean = rate(first, hour[0]);
+  const slow = Math.min(...thirds), fast = Math.max(...thirds);
+  const reach = r => Math.min(100, pct + r * left);
+  const full = r => now + (100 - pct) / r;
+  const heading = { endsAt: end, pct, low: reach(slow), high: reach(fast), fullFrom: null, fullBy: null };
+
+  if (heading.high - heading.low > HEADING_RANGE_PTS) return null;
+  if (heading.high - heading.low <= HEADING_FIGURE_PTS) heading.low = heading.high = reach(mean);
+  if (heading.low >= 100) {
+    // Every third fills it (or the figure does): one time while the two are close, else both.
+    const [from, by] = slow > 0 && pct + slow * left >= 100 ? [full(fast), full(slow)] : [full(mean), full(mean)];
+    const one = by - from <= HOUR / 3;
+    return { ...heading, fullFrom: one ? full(mean) : from, fullBy: one ? full(mean) : by };
+  }
+  if (heading.high >= 100) heading.fullFrom = full(fast);
+  return heading;
+}
+
 // How a projection's basis is said, wherever the projection is: "at the last 24 h
 // rate" for a recent rate (its true span, in whole hours); for the straight line "at
 // the week's average rate" (a weekly limit's, `weekly`) or "at this window's average

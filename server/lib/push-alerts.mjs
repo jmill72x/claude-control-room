@@ -1,6 +1,7 @@
 import { RECOVER_LINE } from './recover-command.mjs';
 import { KIND as LIMIT_STEP, ruleFor, keyParts, resetLabels, NO_RESET_KEEP_MS } from './limit-warnings.mjs';
 import { NTFY } from './ntfy-note.mjs';
+import { SERVICE_DOWN_ALERT_MS } from './alerts.mjs';
 import { GATE_KIND, GATE_WORDS, NOT_READ_KEY } from './usage-gate.mjs';
 
 // Each entry's ntfy title (lib/ntfy-note.mjs): ntfy gets that title in fixed words and
@@ -108,7 +109,16 @@ export function newKeys(alerts, alreadySent) {
 // identical to every alert having cleared, and the whole notified set is wiped
 // and re-pushed. Per SOURCE, not per kind: launchd and the ingest poster both
 // produce `cron` alerts, and one being readable says nothing about the other.
-export function observableSources(snapshot) {
+// `upMs` is how long this server has been up: a service is an alert once it has been seen down for
+// five minutes, by this server, so one that was down before a restart has none for that long and
+// is not over (Ultron's 12-22 L5: it was told again as new). The lead's own session is told again:
+// a restart may have been meant to bring him back. A service this pass reads as up is over at once
+// (12-22 M1): kept until then, its next outage was never told if it came within those minutes, or
+// if the server was started again before they passed. Unknown says nothing either way, so it is kept.
+const servicesUp = health => (Array.isArray(health?.services) ? health.services : [])
+  .filter(s => s?.state === 'up' || s?.state === 'running').map(s => `service:${s.key}`);
+export const SERVICE_SEEN_MS = SERVICE_DOWN_ALERT_MS + 5 * 60e3;
+export function observableSources(snapshot, { upMs = Infinity } = {}) {
   const status = k => snapshot?.[k]?.status;
   const ok = k => status(k) === 'ok';
   return new Set([
@@ -116,7 +126,7 @@ export function observableSources(snapshot) {
     ...(ok('crons') ? ['cron:launchd'] : []),
     ...(ok('ingestCrons') ? ['cron:ingest'] : []),
     ...(ok('board') ? ['board'] : []),
-    ...(ok('health') ? ['service'] : []),
+    ...(!ok('health') ? [] : upMs >= SERVICE_SEEN_MS ? ['service'] : ['service:session', ...servicesUp(snapshot.health.data)]),
     // The waits live in this server's own memory (lib/needs-you.mjs), so they are
     // always observable: a wait that is gone has been cleared or has lapsed.
     'needs-you',

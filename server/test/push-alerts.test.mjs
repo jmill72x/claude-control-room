@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pushableFrom, newKeys, prune, observableSources } from '../lib/push-alerts.mjs';
+import { readFile } from 'node:fs/promises';
+import { pushableFrom, newKeys, prune, observableSources, SERVICE_SEEN_MS } from '../lib/push-alerts.mjs';
+import { runNotifier } from '../collectors/notifier.mjs';
 
 const cron = (key, text) => ({ kind: 'cron', key, text });
 const limit = (key, text) => ({ kind: 'limit', key, text });
@@ -99,6 +101,40 @@ test('observableSources treats launchd and ingested crons as separate sources', 
   assert.deepEqual([...observableSources({ crons: { status: 'ok' } })].filter(k => k.startsWith('cron')), ['cron:launchd']);
   assert.deepEqual([...observableSources({ ingestCrons: { status: 'ok' } })].filter(k => k.startsWith('cron')), ['cron:ingest']);
   assert.deepEqual([...observableSources({ crons: { status: 'unavailable' }, ingestCrons: { status: 'stale' } })].filter(k => k.startsWith('cron')), []);
+});
+
+test('a service told down before a restart is not told again while this server has not seen it down for long enough; the lead is', async () => {
+  const told = { 'service:launchd:x': 1, 'service:session:Lead': 1, 'service:launchd:over': 1 };
+  const down = { health: { status: 'ok', data: { services: [] } } };
+  assert.deepEqual(prune(told, [], observableSources(down, { upMs: SERVICE_SEEN_MS - 1 })), { 'service:launchd:x': 1, 'service:launchd:over': 1 });
+  assert.deepEqual(prune(told, [], observableSources(down, { upMs: SERVICE_SEEN_MS })), {});
+  assert.deepEqual(prune(told, [], observableSources(down)), {});
+  assert.deepEqual(prune(told, [], observableSources({}, { upMs: 0 })), told);
+  // The notifier, over a restart: down at 0, told, restarted at 1 h, down still.
+  const HOUR = 3600e3, MIN = 60e3, start = 10 * HOUR;
+  let sent = { 'service:launchd:x': start - HOUR };
+  const went = [];
+  for (let up = 0; up <= 20 * MIN; up += 5 * MIN) {
+    const now = start + up;
+    await runNotifier({ snapshot: { health: { status: 'ok', data: { services: [{ kind: 'launchd', name: 'X', key: 'launchd:x', state: 'down', downSince: start + 20e3 }] } } }, config: {}, now, startedAt: start,
+      readSent: async () => sent, writeSent: async v => { sent = v; }, send: async e => { went.push(e.keys); return { sent: true }; } });
+  }
+  assert.deepEqual([went, sent], [[], { 'service:launchd:x': start - HOUR }], 'and the time it was told stays');
+  const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(src, /runNotifier\(\{[\s\S]{0,600}?\n {4}startedAt: STARTED_AT,\n/);
+});
+
+test('in those first minutes a service this pass reads as up is over; down, unknown, one not listed and the rest are kept', () => {
+  const health = services => ({ health: { status: 'ok', data: { services } } });
+  const keys = ['launchd:x', 'launchd:y', 'launchd:z', 'pi:n', 'self:s', 'launchd:gone'];
+  const told = Object.fromEntries(keys.map(k => [`service:${k}`, 1]));
+  const views = [{ key: 'launchd:x', state: 'running' }, { key: 'launchd:y', state: 'down' }, { key: 'launchd:z', state: 'unknown' }, { key: 'pi:n', state: 'warning' }, { key: 'self:s', state: 'up' }, null];
+  const kept = (snapshot, upMs) => Object.keys(prune(told, [], observableSources(snapshot, { upMs }))).map(k => k.slice('service:'.length));
+  assert.deepEqual(kept(health(views), 0), ['launchd:y', 'launchd:z', 'pi:n', 'launchd:gone']);
+  assert.deepEqual(kept(health(views), SERVICE_SEEN_MS), []);
+  // A panel that is not current says nothing, though it still holds its last reading.
+  assert.deepEqual(kept({ health: { status: 'stale', data: { services: views } } }, 0), keys);
+  for (const data of [null, undefined, {}, { services: 'x' }]) assert.deepEqual(kept({ health: { status: 'ok', data } }, 0), keys);
 });
 
 test('prune keeps an ingested cron key while launchd alone is readable, and forgets a cleared launchd key', () => {

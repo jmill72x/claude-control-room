@@ -28,7 +28,8 @@ const okPanel = p => p?.status === 'ok';
 // is taken from `panels()`, the cache's snapshot; `live(from)` lib/starts.mjs; `asks(from)`
 // lib/ask-log.mjs; `alerts(at)` { alerts } after acks, thrown when either can't be read;
 // `told()` the notifier's file (a key's time first told); `history(from)` { ok, readings }.
-export function createSince({ reads, now = Date.now, log = console.error }) {
+// `startedAt` is this server's start: an alert posted by hand to the one before it is lost.
+export function createSince({ reads, startedAt = 0, now = Date.now, log = console.error }) {
   let failSaid = '';
 
   function runs(from, to, panels) {
@@ -46,16 +47,24 @@ export function createSince({ reads, now = Date.now, log = console.error }) {
 
   // The jobs failing now whose last run was after `from`, and the other alerts raised after it
   // that still stand. One with no time of its own (a credit's end, the board's size) has the
-  // time it was first told; one not told yet came in the last few minutes.
+  // time it was first told; one not told yet came in the last few minutes. A service is seen
+  // down from this server's start at the earliest (health.mjs, stampDown), so the time it was
+  // told counts when that is before.
   async function broken(from, to, panels) {
     const { alerts } = await reads.alerts(to);
     const told = await reads.told();
-    const at = a => a.since ?? (Number.isFinite(told[a.key]) ? told[a.key] : to);
+    const at = a => {
+      const first = Number.isFinite(told[a.key]) ? told[a.key] : to;
+      return a.kind === 'service' ? Math.min(a.since ?? to, first) : a.since ?? first;
+    };
     const fresh = alerts.filter(a => at(a) > from);
+    // Credit warnings need their own panel, where there is one.
+    const seen = counted(fresh.filter(a => !OWN_PART.has(a.kind)).length, !okPanel(panels.health) || !okPanel(panels.board) || (panels.accountCredits !== undefined && !okPanel(panels.accountCredits)));
     return {
       // The posted jobs (ingestCrons) are read when there are any; their feed may be old.
       jobs: counted(fresh.filter(a => a.kind === 'cron').length, !okPanel(panels.crons) || panels.ingestCrons?.status === 'stale'),
-      alerts: counted(fresh.filter(a => !OWN_PART.has(a.kind)).length, !okPanel(panels.health) || !okPanel(panels.board))
+      // After a restart it is "at least", and none found is still none: a restart is no failed read.
+      alerts: startedAt > from ? { ...seen, part: true } : seen
     };
   }
 

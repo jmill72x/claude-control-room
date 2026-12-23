@@ -11,6 +11,7 @@ import { duration, isSent, okWaits, runKinds } from './live.js';
 import { itemName } from './headsup.js';
 import { envelopeOf } from '../format.js';
 
+const FIVE_MIN = 5 * 60e3;
 const HOUR = 60 * 60e3, DAY = 24 * HOUR;
 // The page asks once a minute; an answer older than this is not about now.
 export const ANSWER_OLD_MS = 5 * 60e3;
@@ -69,6 +70,30 @@ function stopWords(h, name, now) {
   return null;
 }
 
+// Where the session is heading at its last hour's pace, by the server's `heading` (server/lib/
+// pace.mjs, sessionHeading, which decides between a figure, a range and nothing); null without
+// one, or once a time in it has passed. A figure is said to the nearest 5, never under what is
+// used already. `resetSaid` is whether the line above gave the reset; `builds` how many run, or
+// null: with none, the pace is of builds that are over.
+export function headingWords(h, { now, builds = null, resetSaid = false }) {
+  if (!isObject(h) || ![h.endsAt, h.pct, h.low, h.high].every(finite) || h.endsAt <= now) return null;
+  if ([h.fullFrom, h.fullBy].some(t => finite(t) && t <= now)) return null;
+  const at = t => clock(Math.round(t / FIVE_MIN) * FIVE_MIN);
+  const it = resetSaid ? 'the session' : 'it';
+  const least = p => Math.max(h.pct, p);
+  let goes;
+  if (finite(h.fullBy)) {
+    goes = h.endsAt - h.fullFrom < 2 * FIVE_MIN ? 'would be full just before it ends'
+      : h.fullFrom < h.fullBy ? `would be full between ${at(h.fullFrom)} and ${at(h.fullBy)}` : `would be full at about ${at(h.fullBy)}`;
+  } else if (h.low === h.high) {
+    goes = h.low - h.pct < 1 ? `stays at about ${h.pct}%` : `gets to about ${least(Math.min(95, Math.round(h.low / 5) * 5))}%`;
+  } else {
+    goes = `gets to between ${least(Math.floor(h.low / 5) * 5)}% and ${Math.min(100, Math.ceil(h.high / 5) * 5)}%${finite(h.fullFrom) ? `, and could be full as early as ${at(h.fullFrom)}` : ''}`;
+  }
+  const less = builds === 0 && h.high - h.pct >= 1 ? ' No build is running now, so it may end lower.' : '';
+  return `${resetSaid ? '' : `This session ends ${atWords(h.endsAt, now)}. `}At the last hour's pace ${it} ${goes}.${less}`;
+}
+
 // What keeps only the wake-up from asking, said while fewer builds run than it keeps going.
 function quietWords(h, name) {
   switch (h?.why) {
@@ -81,7 +106,7 @@ function quietWords(h, name) {
   }
 }
 
-// The part: { count, why, tone, limits, next, note }, each a line or null; `next` is
+// The part: { count, why, tone, heading, limits, next, note }, each a line or null; `next` is
 // nextItems' or null while the board has not been read.
 export function upNextView({ payload, answer = null, board, roster, now }) {
   const name = roster?.agents?.[0]?.name ?? 'the lead';
@@ -107,10 +132,11 @@ export function upNextView({ payload, answer = null, board, roster, now }) {
   const l = b?.limits;
   const limits = !isObject(l) || ['session', 'week', 'usage'].includes(hold?.why) || ![l.session, l.week, l.sessionBar, l.weekBar].every(finite) ? null
     : `Session ${l.session}%, week ${l.week}%. JarvisOS stops asking at ${l.sessionBar}% and ${l.weekBar}%.`;
+  const heading = b ? headingWords(b.heading, { now, builds, resetSaid: stop !== null && !down && hold?.why === 'session' && finite(hold.resetsAt) }) : null;
   const next = board?.loaded === true ? nextItems(board.todos) : null;
   const notes = [];
   if (next?.items.length > 0 && next.left > 0) notes.push(`${next.left} more ${next.left === 1 ? 'is' : 'are'} marked with a wrong or repeated number, so left out.`);
   if (next?.items.length > 0 && finite(b?.orderAt) && now - b.orderAt >= ORDER_OLD_MS) notes.push(`This order last changed ${atWords(b.orderAt, now)}.`);
   const none = !next || next.items.length > 0 ? null : next.left > 0 ? 'The next builds are marked with wrong or repeated numbers on the board, so none is shown.' : `${Name} hasn't picked the next builds.`;
-  return { count: countWords(kinds, live), why, tone, limits, items: next?.items ?? [], none, note: notes.length > 0 ? notes.join(' ') : null };
+  return { count: countWords(kinds, live), why, tone, heading, limits, items: next?.items ?? [], none, note: notes.length > 0 ? notes.join(' ') : null };
 }

@@ -127,8 +127,9 @@ async function retryDevices(send, entry, debt, now, log) {
 // runs in its own try, so a failed push and a failed event never block each other.
 // `eventKnown(key)` (optional): whether that hook's ledger already has the key.
 // `limitReset` (optional): `() => Promise<{ status }>`, the lead's "limit reset" event
-// (lib/events.mjs), called once when every limit told full has reset.
-export async function runNotifier({ snapshot, config, now, readSent, writeSent, send, acks = [], events = null, eventKnown = () => false, limitReset = null, log = console.error }) {
+// (lib/events.mjs), called once when every limit told full has reset. `startedAt` is this
+// server's start (observableSources).
+export async function runNotifier({ snapshot, config, now, readSent, writeSent, send, acks = [], events = null, eventKnown = () => false, limitReset = null, startedAt = 0, log = console.error }) {
   // An acknowledged alert (lib/acks.mjs) is not pushed. Its key is then forgotten
   // by the rule below, so when the ack lapses with the condition still live, the
   // alert is new again and pushed again: an expiry re-notifies, which is its job.
@@ -139,7 +140,7 @@ export async function runNotifier({ snapshot, config, now, readSent, writeSent, 
   const { alerts } = applyAcks(raised, acks, now);
   // The raw snapshot, not okOnly(snapshot): observability is about whether a
   // source reported this run at all, which okOnly's blanking already erases.
-  const observable = observableSources(snapshot);
+  const observable = observableSources(snapshot, { upMs: now - startedAt });
   // Pruned with every live alert, held ones included, so a hold never forgets a key.
   const { [LIMIT_STATE]: rawLimitState, ...sentKeys } = (await readSent()) ?? {};
   // A limit read under the reset mark forgets its told warnings (one line a limit, its

@@ -7,6 +7,7 @@ import { mkdtemp, rm, open, readdir, readFile, writeFile, appendFile } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createChatStore } from '../lib/chat-store.mjs';
+import { sendMeta } from '../lib/chat-late.mjs';
 
 const NOW = Date.UTC(2026, 11, 22, 20, 0);
 const PHOTO = { id: 'a'.repeat(32), name: 'leaf.jpg', type: 'image/jpeg', bytes: 12, sha256: 'b'.repeat(64) };
@@ -103,10 +104,10 @@ test('a half line found at start is left as it is and stepped over; a whole one 
 });
 
 // A message that failed with its whole line on file, bytes and all, and was then sent again.
-const twice = async ({ store, proto, real }, again = {}) => {
+const twice = async ({ store, proto, real }, again = {}, first = {}) => {
   proto.sync = async function () { proto.sync = real.sync; throw Object.assign(new Error('io'), { code: 'EIO' }); };
   proto.truncate = async () => { throw Object.assign(new Error('io'), { code: 'EIO' }); };
-  await assert.rejects(store.append({ from: 'jeff', text: 'water the ferns', device: 'Phone', clientId: 'p_1' }), { code: 'EIO' });
+  await assert.rejects(store.append({ from: 'jeff', text: 'water the ferns', device: 'Phone', clientId: 'p_1', ...first }), { code: 'EIO' });
   await store.append({ from: 'jarvis', text: 'in between' });
   return store.append({ from: 'jeff', text: 'water the ferns', device: 'Phone', clientId: 'p_1', ...again });
 };
@@ -122,6 +123,19 @@ test('a failed line that could not be taken back and went the second time is the
     assert.equal(again.byClientId('p_1').id, went.id);
     assert.equal(again.get(JSON.parse((await env.text()).split('\n')[0]).id) ?? null, null, 'nothing finds the first');
   });
+});
+
+test('the same with the page\'s own meta: sent again a minute later or six, it is there once; written at another time, or with other meta, twice', async () => {
+  const meta = after => sendMeta(NOW - 1000, NOW + after);
+  assert.equal(meta(6 * 60e3).composedAt, NOW - 1000, 'late enough to be marked');
+  for (const [again, n] of [[meta(60e3), 1], [meta(6 * 60e3), 1], [sendMeta(NOW, NOW), 2], [{ ...meta(0), about: 'x' }, 2], [null, 2]]) {
+    await withStore(async env => {
+      const went = await twice(env, { meta: again }, { meta: meta(0) });
+      const back = await env.make();
+      assert.equal(words(back).filter(w => w === 'water the ferns').length, n, JSON.stringify(again));
+      assert.deepEqual(back.get(went.id).meta, again, 'the one that went, as it was stored');
+    });
+  }
 });
 
 test('only a true copy goes: another word, another photo, or a first one that something named, and both stay', async () => {

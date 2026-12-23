@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextItems, upNextView, atWords, ANSWER_OLD_MS, ORDER_OLD_MS } from '../src/lib/orbit/up-next.js';
+import { nextItems, upNextView, headingWords, atWords, ANSWER_OLD_MS, ORDER_OLD_MS } from '../src/lib/orbit/up-next.js';
 
 const MIN = 60e3, HOUR = 60 * MIN;
 const now = new Date(2026, 11, 22, 13, 0).getTime();
@@ -14,6 +14,59 @@ const payloadOf = ({ runs = [], more = 0, waits = [], health = null } = {}) => (
 const room = (more = {}) => ({ floor: 2, enough: false, hold: null, limits: { session: 41, week: 63, sessionBar: 75, weekBar: 90 }, askedAt: null, askAgainAt: null, orderAt: null, ...more });
 const view = ({ todos = [], loaded = true, builds = room(), at = now, answer, ...rest } = {}) => upNextView({
   payload: payloadOf(rest), answer: answer === undefined ? { generatedAt: at, builds } : answer, board: { todos, loaded }, roster, now
+});
+
+const HEAD = { endsAt: now + 3 * HOUR + 50 * MIN, pct: 22, low: 44.2, high: 44.2, fullFrom: null, fullBy: null };
+const said = (h = {}, o = {}) => headingWords({ ...HEAD, ...h }, { now, builds: 2, ...o });
+const at = min => now + min * MIN;
+
+test('where the session is heading: its end, one figure to the nearest 5, and what it rests on', () => {
+  assert.equal(said(), "This session ends at 4:50 PM. At the last hour's pace it gets to about 45%.");
+  assert.match(said({ low: 98, high: 98 }), /about 95%\.$/, 'about 100% is a claim of its own');
+  assert.match(said({ pct: 46, low: 47.1, high: 47.1 }), /about 46%\.$/, 'never under what is used');
+  assert.equal(said({ low: 22, high: 22 }), "This session ends at 4:50 PM. At the last hour's pace it stays at about 22%.");
+  assert.match(said({ endsAt: new Date(2026, 11, 23, 0, 30).getTime() }), /^This session ends Wed at 12:30 AM\./);
+});
+
+test('an uneven hour is a range, rounded outward, and never under what is used', () => {
+  assert.match(said({ low: 36, high: 58.5 }), /it gets to between 35% and 60%\.$/);
+  assert.match(said({ low: 22, high: 41 }), /between 22% and 45%\.$/);
+  assert.match(said({ low: 68, high: 100, fullFrom: at(162) }), /between 65% and 100%, and could be full as early as 3:40 PM\.$/);
+});
+
+test('100% or more says when it would be full, to five minutes; just before the end only when all of it is there', () => {
+  const full = (from, by) => said({ low: 100, high: 100, fullFrom: at(from), fullBy: at(by) });
+  assert.match(full(131, 131), /pace it would be full at about 3:10 PM\.$/);
+  assert.match(full(100, 175), /pace it would be full between 2:40 PM and 3:55 PM\.$/);
+  assert.match(full(224, 224), /pace it would be full just before it ends\.$/);
+  assert.match(full(100, 224), /pace it would be full between 2:40 PM and 4:45 PM\.$/, 'the first of the two is hours away');
+  assert.match(full(200, 224), /pace it would be full between 4:20 PM and 4:45 PM\.$/);
+});
+
+test('with no build running, the pace is of builds that are over, and it says so; not when nothing rises, or the count is not known', () => {
+  assert.match(said({}, { builds: 0 }), /about 45%\. No build is running now, so it may end lower\.$/);
+  assert.match(said({ low: 100, high: 100, fullFrom: at(131), fullBy: at(131) }, { builds: 0 }), /3:10 PM\. No build is running now/);
+  assert.doesNotMatch(said({ low: 22, high: 22 }, { builds: 0 }), /No build/);
+  assert.doesNotMatch(said({}, { builds: null }), /No build/);
+});
+
+test('nothing without a heading, with half of one, or once a time in it has passed', () => {
+  assert.equal(headingWords(undefined, { now }), null);
+  for (const h of [{ pct: null }, { low: 'x' }, { endsAt: now }, { low: 100, fullFrom: at(-1), fullBy: at(-1) }, { high: 100, fullFrom: at(-1) }]) assert.equal(said(h), null, JSON.stringify(h));
+});
+
+test('the part has the line from a current answer alone, and does not say the reset twice', () => {
+  const builds = room({ heading: HEAD });
+  assert.equal(view({ builds }).heading, "This session ends at 4:50 PM. At the last hour's pace it gets to about 45%. No build is running now, so it may end lower.");
+  assert.equal(view({ builds, runs: [run('1', 'build')] }).heading, "This session ends at 4:50 PM. At the last hour's pace it gets to about 45%.");
+  assert.equal(view({ builds, runs: [run('1', undefined)] }).heading, "This session ends at 4:50 PM. At the last hour's pace it gets to about 45%.");
+  assert.equal(view().heading, null, 'an older server');
+  assert.equal(view({ answer: { generatedAt: now - ANSWER_OLD_MS, builds } }).heading, null);
+  const high = { heading: { ...HEAD, pct: 78, low: 90, high: 90 }, hold: { why: 'session', pct: 78, bar: 75, resetsAt: HEAD.endsAt } };
+  const two = [run('1', 'build'), run('2', 'build')];
+  assert.equal(view({ builds: room(high), runs: two }).heading, "At the last hour's pace the session gets to about 90%.");
+  assert.match(view({ builds: room({ ...high, hold: { ...high.hold, resetsAt: null } }), runs: two }).heading, /^This session ends at 4:50 PM\./);
+  assert.match(view({ builds: room(high), runs: two, health: { state: 'down' } }).heading, /^This session ends at 4:50 PM\./, 'the line above says he is offline');
 });
 
 test('the marked items, in order, however the board lists them', () => {

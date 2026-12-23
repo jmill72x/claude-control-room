@@ -74,7 +74,10 @@ export function sinceView({ answer, failed = false, from, now, roster }) {
   }
   if (unread(builds)) missed.push('the builds');
   if (unread(reviews)) missed.push('the reviews');
-  if (found(live)) add('live', `${some(live, 'JarvisOS update', 'JarvisOS updates')} went live`, 'live');
+  // `back`: this server runs an older version again than one that ran before (server/lib/starts.mjs).
+  const back = live?.state === 'ok' && live.back === true;
+  if (found(live)) add('live', `${some(live, 'JarvisOS update', 'JarvisOS updates')} went live${back ? ' and a later one was taken back' : ''}`, 'live');
+  else if (back) add('live', 'JarvisOS went back to an earlier version', 'live');
   if (unread(live)) missed.push('what went live');
   if (found(jobs)) add('jobs', `${some(jobs, 'job', 'jobs')} failed`, 'alerts', 'Not run clean since');
   if (unread(jobs)) missed.push('the jobs');

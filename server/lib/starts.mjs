@@ -26,19 +26,26 @@ export function createStarts({ on, store, startedAt, log = console.error }) {
         log(`starts: this start was not saved (${err?.code ?? err?.name ?? 'error'}); after the next one, the page can't tell that it went live`);
       }
     },
-    // How many starts after `from` ran another commit than the start before them. A start with
-    // no commit, or with none before it to compare with, can't be told: `unsure` counts those.
+    // How many commits first ran after `from` and are live now, or came before what is: one that
+    // was taken back is none, and running a commit from before again (a rollback) is no update.
+    // `back` when that is how it stands: he left on a newer one, or a newer one came and went. A
+    // start with no commit, or with none before it to compare with, can't be told: `unsure`.
     since(from) {
       if (!on) return { state: 'off' };
       if (starts === null) return { state: 'unread' };
-      let n = 0, unsure = 0;
+      const order = [...new Set(starts.map(s => s.commit).filter(c => c !== null))]; // as each first ran
+      const place = s => (s?.commit ? order.indexOf(s.commit) : -1);
+      const now = place(starts.at(-1));
+      let n = 0, unsure = 0, older = false;
       starts.forEach((s, i) => {
         if (s.at <= from) return;
-        const before = starts[i - 1]?.commit ?? null;
-        if (s.commit === null || before === null) unsure++;
-        else if (s.commit !== before) n++;
+        const at = place(s), was = place(starts[i - 1]);
+        if (at < 0 || was < 0) unsure++;
+        else if (at < was) older = true;
+        else if (at > was && at <= now && starts.findIndex(o => o.commit === s.commit) === i) n++;
       });
-      return n === 0 && unsure > 0 ? { state: 'unread' } : { state: 'ok', n, part: unsure > 0 };
+      const back = older && now < order.length - 1;
+      return n === 0 && !back && unsure > 0 ? { state: 'unread' } : { state: 'ok', n, part: unsure > 0, ...(back ? { back } : {}) };
     }
   };
 }

@@ -19,6 +19,7 @@ import {
 } from '../lib/events.mjs';
 import { createEventSocketRouter, EVENT_BODY_MAX } from '../lib/event-socket.mjs';
 import { runNotifier } from '../collectors/notifier.mjs';
+import { stampDown } from '../lib/health.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN;
 // 09:14 local on an invented day, so the words read the same in any time zone.
@@ -169,6 +170,43 @@ test('through the notifier: an acked alert emits nothing; the push ledger and th
     assert.ok('cron:launchd:com.example.backup' in sentStore, 'the push went on its own ledger');
     assert.ok(!('cron:launchd:com.example.backup' in JSON.parse(await readFile(join(env.dir, 'events.json'), 'utf8')).made), 'sanity');
   } finally { await env.done(); }
+});
+
+test('a new outage soon after a restart is told, as a push and as an event: down again three minutes in, or up over three restarts; one that went on is not', async () => {
+  // Each run is its servers in turn, one state a minute: d down, u running, ? unknown. The first
+  // server tells the outage at its fifth minute down. `told` is how many tellings in all.
+  const runs = [
+    ['down again three minutes after the start', ['dddddddd', 'uuudddddddd'], 2],
+    ['up at the third minute, then down again', ['dddddddd', 'dduddddddd'], 2],
+    ['up across three restarts nine minutes apart, then down', ['dddddddd', 'uuuuuuuuu', 'uuuuuuuuu', 'uuuuuuuuu', 'ddddddd'], 2],
+    ['down all along, over two restarts', ['dddddddd', 'ddddddddddddddd', 'ddddddddddddddd'], 1],
+    ['unknown for a while after the start, then down still', ['dddddddd', '????dddddddddd'], 1]
+  ];
+  for (const [name, servers, told] of runs) {
+    const env = await setup();
+    try {
+      let sent = {};
+      const pushes = [];
+      for (const states of servers) {
+        // A new server: its own start, no memory of the down times, the ledgers from their files.
+        const events = env.make();
+        await events.load();
+        const startedAt = env.clock.t;
+        let seen = new Map();
+        for (const s of states) {
+          const { views, downSince } = stampDown([{ kind: 'launchd', name: 'Tunnel', key: 'launchd:Tunnel', state: { d: 'down', u: 'running', '?': 'unknown' }[s] }], seen, env.clock.t);
+          seen = downSince;
+          await runNotifier({
+            snapshot: { health: { status: 'ok', data: { services: views } } }, config: {}, now: env.clock.t, startedAt,
+            readSent: async () => sent, writeSent: async next => { sent = next; }, send: async e => { pushes.push(e.keys); return { sent: true }; },
+            events: (alerts, info) => events.fromAlerts(alerts, { ...env.ctx, ...info })
+          });
+          env.clock.t += MIN;
+        }
+      }
+      assert.deepEqual([pushes.length, env.eventsOf().length], [told, told], name);
+    } finally { await env.done(); }
+  }
 });
 
 test('a failed push and a failed event never block each other', async () => {

@@ -29,6 +29,8 @@ const SOME_WORK = Object.freeze([{ lane: 'idea' }]);
 //              or, only the wake-up being held (`asks: false`; the lead may still start one):
 //                { why: 'off' | 'stopped' | 'quiet' (`until`, an hour) | 'runs' | 'no-work' }
 //   limits     { session, week, sessionBar, weekBar } when both were read, else null
+//   heading    where the session is heading at its last hour's pace (lib/pace.mjs,
+//              sessionHeading), as of the last reading, or null: nothing fair to say
 //   askedAt, askAgainAt   when the wake-up last went and, while it waits, when it may again
 export function buildRoom({ sessions, usage, approvals = [], idle = null, stopped = false, orderAt = null, now }) {
   const asIs = idleCheck({ sessions, usage, todos: SOME_WORK, now, approvals: [] }).state;
@@ -37,7 +39,8 @@ export function buildRoom({ sessions, usage, approvals = [], idle = null, stoppe
   const waits = (Array.isArray(approvals) ? approvals : []).filter(w => w?.answer?.state !== 'sent');
   const next = idleCheck({ sessions: NO_RUNS, usage, todos: SOME_WORK, now, approvals: waits });
   const gate = readGate(usage);
-  const out = { floor: IDLE.builds, enough, hold: null, limits: null, askedAt: null, askAgainAt: null, orderAt: Number.isFinite(orderAt) ? orderAt : null };
+  const out = { floor: IDLE.builds, enough, hold: null, limits: null, heading: null, askedAt: null, askAgainAt: null, orderAt: Number.isFinite(orderAt) ? orderAt : null };
+  if (gate.state === 'ok') out.heading = gate.session.heading ?? null;
   if (gate.state === 'ok') out.limits = { session: Math.floor(gate.session.pct), week: Math.floor(gate.all.pct), sessionBar: IDLE.sessionPct, weekBar: IDLE.weekPct };
   const stops = {
     'approval-wait': () => ({ why: 'card', since: next.wait.since, ...(typeof next.wait.tool === 'string' ? { tool: next.wait.tool } : {}) }),

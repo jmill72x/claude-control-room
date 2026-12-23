@@ -91,6 +91,15 @@ test('one line with what there is, and a row for each part with the place it ope
   assert.equal(view({ ...full, from: LEFT + DAY }).line.slice(0, 19), 'In the last 7 days:');
 });
 
+test('back on an earlier version is said, alone or after an update, and is no update', () => {
+  const live = (n, back, part = false) => view({ ...zero, live: { ...ok(n, part), back } })?.line;
+  assert.equal(live(0, true), 'Since 11:40 PM: JarvisOS went back to an earlier version, session peaked at 4%.');
+  assert.equal(live(0, true, true), live(0, true));
+  assert.equal(live(1, true), 'Since 11:40 PM: 1 JarvisOS update went live and a later one was taken back, session peaked at 4%.');
+  assert.equal(live(0, undefined), undefined);
+  assert.equal(view({ ...zero, live: { ...UNREAD, back: true } }).line, "Since 11:40 PM: session peaked at 4%, couldn't check what went live.");
+});
+
 test('nothing found and all of it checked is no strip, and the peak alone is no news', () => {
   assert.equal(view(zero), null);
   assert.equal(view({ ...zero, live: { state: 'off' }, session: { state: 'ok', pct: 99, part: true } }), null);
