@@ -61,7 +61,7 @@ test('the page and the home-screen icon are named JarvisOS', () => {
 const shownFiles = () => [
   ...walk(serverDir, ['.mjs']).filter(f => !f.startsWith(join(serverDir, 'test')) && !f.startsWith(join(serverDir, 'data')) && !f.includes('node_modules')),
   ...walk(join(webDir, 'src'), ['.js', '.jsx']),
-  join(webDir, 'public', 'sw.js'),
+  ...['sw.js', 'offline.html', 'offline.js', 'offline.css'].map(f => join(webDir, 'public', f)),
   join(webDir, 'public', 'manifest.webmanifest'),
   join(webDir, 'index.html'),
   ...walk(join(modDir, 'hooks'), ['.js']),

@@ -5619,3 +5619,40 @@ taking the needless code out; all caught now. The real `server.mjs` started twic
 data at 390, 820 and 1440 px, light and dark (`check-bed.mjs`, about 180 checks: every row opens its place, the edges of the hours with a shifted clock, eight states of the notifications, closing, a later card, reads that fail);
 `check-since.mjs` and `check-up-next.mjs` again on the same build.
 **Not checked:** a real iPhone, iPad or Safari, so the notifications' row against real ones; the line on the live server's data; a service really down.
+
+## 172. When JarvisOS can't be reached: one fixed screen in place of a blank page or the browser's error ("single pane" build 20; built 2026-12-22 on `pepper/unreachable-1222`, base 1ff3060, not committed; page only, so a web build and no restart)
+
+How it works, and the way back: README, "When JarvisOS can't be reached".
+
+**A decision this changes.** `sw.js` had no fetch handler on purpose, because a cached page once saved an old board over a newer one. It now has one that keeps a
+single fixed screen with no board code, checked by its bytes, and never the app, its assets or an API answer.
+
+**Choices**
+
+- **Tailscale Serve's bare 502 counts as "no server".** The brief said "only when the network itself fails". But with this server stopped, Serve still answers, with
+  Go's stock 502: no body and none of our headers. So the network never fails in a restart, the case Jeff meets several times a day. A 502 that carries the server's policy header is the server's own and passes.
+- **The three files are checked by hash, when kept and when shown.** The server answers a missing file with the app's page, so a plain "cache /offline.html" against an
+  older build would have kept the app itself: the very thing the old rule was there to prevent.
+- **Three files, not one,** because the page's policy allows no inline script or style. The worker answers the two extra ones only by their exact paths.
+- **No navigation preload:** WebKit bug 236483 had it opening home-screen apps on an empty page. A test holds it out.
+- **No time limit in the worker.** One would turn a slow connection into "isn't answering". A hung connection stays blank until the browser gives up, as before.
+- **The screen sets no next try once it starts to load the page,** or a slow load would be started over every 5 seconds, for good.
+- **A tapped notification with the screen open** moves its address to that tab, so the chat is what opens.
+
+**The iPhone, from WebKit's own code and bug list (read 2026-12-22, not tried on a device).** For a page opening, WebKit gives a worker a limited time and then goes to the network
+without it, and the same when the worker is stopped before it has answered: a stuck worker can't hold the page shut. The old bugs with home-screen apps and workers (225083, 211018, 256219) are closed. Bug 319985, files
+sent empty from pages under a worker, isn't settled as the worker's fault, and the page already sends a copy from memory.
+
+**Owed on the iPhone, after the build is live**
+
+- Open JarvisOS once, wait ten seconds, close it. Turn Tailscale off and open it: the screen. Turn Tailscale on: it opens by itself.
+- After a minute with Tailscale off, Bring Jarvis Back opens, and coming back to JarvisOS works.
+- A push arrives and its tap opens the chat; a photo goes up; VoiceOver reads the two lines that come after a minute.
+
+**Left:** no offline board or chat, and no queued sends, as planned. Build 21 also touches `sw.js`, so it goes on top of this.
+
+**Checked.** Web 914/914 (20 new), also in `TZ=Asia/Tokyo` and `America/New_York`. Server 3,592 tests, 81 failing in the sandbox, the same names as at 1ff3060 there. 62 deliberate breakages, all caught; five got through at first, closed by
+stronger tests or by taking the needless line out. The real `server.mjs` on a scratch home, port and board behind a stand-in for Tailscale Serve, with headless Chrome: stopped and started, no network, its own 404, 500 and refusal, a new build
+while up and while down, a device with the old worker, a broken screen, real pushes with the server up and down, both ways back, a worker that answers every page wrongly, and the
+minute at 320, 390, 820 and 1440 px, light and dark.
+**Not checked:** a real iPhone or iPad, Safari, VoiceOver itself, and the live Tailscale Serve's 502 (read in its source and seen in a report by someone else, not tried here).

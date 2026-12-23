@@ -77,9 +77,8 @@ function loadWorker() {
   return { listeners, shown, opened, posted, badges, clients, fire };
 }
 
-test('sw.js: no fetch handler, and every push shows a notification inside waitUntil, even one it cannot read', async () => {
+test('sw.js: every push shows a notification inside waitUntil, even one it cannot read', async () => {
   const w = loadWorker();
-  assert.equal(w.listeners.fetch, undefined, 'no fetch handler: no caching, ever');
   const data = obj => ({ json: () => obj });
   assert.equal(await w.fire('push', { data: data({ web_push: 8030, notification: { title: 'Jarvis', body: 'New message', navigate: 'https://mini.example.ts.net/#chat', app_badge: 1 } }) }), 1, 'inside waitUntil');
   await w.fire('push', { data: data({ web_push: 8030, notification: { title: 'Jarvis', body: 'Jarvis needs an approval', navigate: 'https://evil.example/', app_badge: 1 } }) });

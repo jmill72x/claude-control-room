@@ -1,0 +1,30 @@
+/* The one screen for when JarvisOS can't be reached (offline.html). The colours are the
+   page's own (src/orbit/orbit.css), written out, because that file isn't here then. */
+:root {
+  color-scheme: light dark;
+  --bg: #F8F7F3; --ink: #2B3652; --heading: #0D2045; --sub: #4E5872; --rule: #DEDAD0;
+  --button: #C2410C; --button-ink: #FFFFFF; --focus: #C2410C;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0B1324; --ink: #E4E8F1; --heading: #F8F7F3; --sub: #A9B4CB; --rule: rgba(228, 232, 241, 0.14);
+    --button: #FF7A45; --button-ink: #0B1324; --focus: #FF9F6E;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 system-ui, -apple-system, sans-serif; }
+main {
+  max-width: 30em; margin: 0 auto;
+  padding: calc(18vh + env(safe-area-inset-top, 0px)) 24px calc(32px + env(safe-area-inset-bottom, 0px));
+}
+p { margin: 0 0 8px; }
+h1 { margin: 0 0 12px; font-size: 1.65em; line-height: 1.2; color: var(--heading); }
+.name { margin-bottom: 20px; font-weight: 700; color: var(--sub); }
+.quiet { color: var(--sub); }
+#help:not(:empty) { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--rule); }
+#help a {
+  display: inline-flex; align-items: center; min-height: 48px; margin-top: 8px; padding: 0 20px; gap: 0.3em;
+  border-radius: 999px; background: var(--button); color: var(--button-ink); font-weight: 600; text-decoration: none;
+}
+#help a:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }

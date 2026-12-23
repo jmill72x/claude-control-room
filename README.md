@@ -2248,8 +2248,8 @@ drops a verdict for a request that is no longer open.
   or undoes a newer live edit. Stuck outranks slow but not offline, and not "waiting on
   you", since an open permission request proves the channel relays; (3) "Delivered N m ago, no answer yet" (ten minutes, the run sheet's
   "running but silent") ends with a quiet "Silent too long? Bring Jarvis Back" link. The
-  page can do nothing when the Control Room itself is down (no service-worker cache, on
-  purpose), so the pinned claude.ai page stays the fallback. Logic tested by
+  page itself is gone when the Control Room is down; the screen in "When JarvisOS can't be
+  reached" then carries the link after a minute (a test holds its copy of the address equal). Logic tested by
   `web/test/orbit-runbook.test.js`.
 - **Read aloud and search in the Chat tab** (2026-11-15). Each of the lead's chat bubbles
   has a speaker button at the start of its time line. A tap reads the message in the
@@ -2479,13 +2479,14 @@ drops a verdict for a request that is no longer open.
   "notification": {"title": "Jarvis", "body", "navigate": "<origin>/#chat" or "/#chat", "app_badge":
   1}}`). A 404 or 410 from the push service deletes that subscription (logged with the
   device's name, never the endpoint); a 403 (the key or JWT refused) is logged and alerted
-  like a refused channel, at most once per 10 minutes. `sw.js` is push only: a `push`
+  like a refused channel, at most once per 10 minutes. For pushes, `sw.js` has a `push`
   handler that always calls `showNotification` inside `waitUntil` (for iOS before 18.4,
   which ignores the declarative form; an unreadable payload still shows "Jarvis") and sets
   the badge, and a `notificationclick` that brings an open page forward and switches it to
   `#chat`, or opens `/#chat` (`#feed` for a project's alert, known by the exact shape of its tag;
-  no other address in a payload is followed); it has no `fetch` handler and caches nothing, so no stale
-  page can ever be served (the old board-tab bug). The page registers it on every load
+  no other address in a payload is followed). It keeps no page, asset or API answer, so no stale
+  page can ever be served (the old board-tab bug); the one thing it does keep is the fixed screen of "When
+  JarvisOS can't be reached". The page registers it on every load
   (`/sw.js`, scope `/`; `default-src 'self'` covers a same-origin worker, so the policy is
   unchanged). The settings sheet's Notifications part fetches the key first, then a tap on
   "Turn on notifications" asks `Notification.requestPermission()` and calls
@@ -6569,8 +6570,8 @@ something typed in it: then it looks again every 5 s. It notes the id it reloade
 session storage and never reloads twice for one id, so a cached old page can't loop. The
 dev server has no id and never reloads. The static handler sends `Cache-Control: no-cache`
 on every file outside `assets/` (whose names carry their content's hash), so a reload
-fetches the new page. `web/public/sw.js` has no fetch handler, so it never serves an old
-one.
+fetches the new page. `web/public/sw.js` hands every page opening to the server and keeps
+no page, so it never serves an old one ("When JarvisOS can't be reached").
 
 (`server/package.json` also exposes `npm run build` as a convenience alias that runs
 the web build from the server directory.)
@@ -7475,6 +7476,51 @@ exercised.
 ```bash
 tailscale serve --http=80 off
 ```
+
+#### When JarvisOS can't be reached (built 2026-12-22, page only)
+
+Opening the page while the server restarts, or with Tailscale off, shows one plain screen
+in place of a blank page or the browser's error: "JarvisOS isn't answering. It may be
+restarting. Trying again." It opens by itself, at the address and tab that were being opened. After a
+minute it adds "Check that Tailscale is on." and **Bring Jarvis Back**, a claude.ai page that
+needs the internet but not this server. The screen can't tell a restart from Tailscale being off, so it says "may".
+
+It is `web/public/offline.html`, `offline.js` and `offline.css`, kept on the device and shown
+by the service worker (`sw.js`). It holds no data and names no host. It needs `https`, as
+pushes do, and a device has it from its first opening of a build that carries it.
+
+**What the worker answers, and what it never does**
+
+- **Only page openings, and only when no server answered.** Every opening goes to the server
+  first. The screen comes when the network fails, or on the bare 502 that Tailscale Serve
+  sends for a server that is down: a 502 without the policy header that every answer
+  of this server's own carries (`setBaseHeaders`). An error from the server itself passes through.
+- **Never the app, its assets or `/api`:** those requests are left to the browser. A page that is
+  already open works, and fails, as before.
+- **Only the exact screen is kept.** The worker holds the SHA-256 of the three files and
+  neither keeps nor shows any other bytes. That matters because the server
+  answers a missing file with the app's own page. If one of the three is missing or broken, the
+  browser's own error shows, as with no worker, and the next opening that reaches the server mends it.
+- After changing one of the three files, put its new hash in `SCREEN_FILES`; the test prints it.
+
+**The screen** asks for `/build.json` every 5 s in the first minute and every 15 s after it, only while in
+view, and at once when it comes back into view or the network returns. Once the server itself answers, whatever it answers, it loads the
+address again. A 404 is a page build being written, so it waits for the next try.
+
+**The way back.** Set `SCREEN_ON` to `false` in `web/public/sw.js` and build the page; no restart.
+The new worker has no fetch handler, takes over at once and deletes the kept screen.
+Reverting the commit works too, but leaves the three small files behind, unused.
+Either reaches a device a few seconds after its next opening with the server up; the browser
+looks for a new worker by itself, even when the one it has answers every page wrongly. Last
+resort for one iPhone: delete the home-screen app and add it again, then pair it and turn notifications on again.
+
+**A device with an older worker** sees what it saw before, until it has opened JarvisOS once.
+Its pushes are the same under either worker: same registration, subscription and permission.
+
+**Known limit:** a server that takes the connection and never answers, or a Mac that is asleep, is no failure until the
+browser gives up, so the page can stay blank for up to about a minute first, as before.
+
+Tests: `web/test/orbit-unreachable.test.js`.
 
 #### Alternative: Cloudflare Tunnel + Access
 

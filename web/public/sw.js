@@ -1,7 +1,7 @@
-// The Control Room's service worker: Web Push for the chat, nothing else
-// (jarvis-os-chat-spec.md, §3). No fetch handler and no caching, on purpose: a
-// cached page is how an old board tab once saved over a newer board, so every
-// request keeps going to the server.
+// The Control Room's service worker: Web Push for the chat (jarvis-os-chat-spec.md, §3),
+// and one fixed screen for when a page opening reaches no server (at the end of this file).
+// It keeps no page, no asset and no /api answer, on purpose: a cached page is how an
+// old board tab once saved over a newer board, so every request keeps going to the server.
 //
 // The server sends Declarative Web Push JSON ({web_push: 8030, notification:
 // {title, body, navigate, app_badge}}), with generic text only. iOS 18.4 and later
@@ -38,8 +38,14 @@ function urlFor(tag) {
   return new URL(PROJECT_TAG.test(String(tag)) ? '/#feed' : '/#chat', self.location.origin).href;
 }
 
-self.addEventListener('install', () => { self.skipWaiting(); });
-self.addEventListener('activate', event => { event.waitUntil(self.clients.claim()); });
+self.addEventListener('install', event => {
+  self.skipWaiting();
+  // Best effort: a worker without its screen still takes over, and still shows pushes.
+  if (SCREEN_ON) event.waitUntil(keepScreen().catch(() => {}));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil(Promise.all([self.clients.claim(), dropOldScreens().catch(() => {})]));
+});
 
 self.addEventListener('push', event => {
   const n = readPayload(event.data);
@@ -72,3 +78,94 @@ self.addEventListener('notificationclick', event => {
     return self.clients.openWindow(url);
   })());
 });
+
+// ---- the one screen for when JarvisOS can't be reached (NEXT.md §172) ----
+//
+// A page opening that reaches no server gets offline.html in place of the browser's error.
+// Nothing else is ever answered here: the app, its assets and /api always go to the server,
+// and an answer of the server's own, an error too, is passed on as it came.
+//
+// THE WAY BACK: set SCREEN_ON to false and build the page. The next worker then has no
+// fetch handler at all, takes over at once and deletes the kept screen (README, "When
+// JarvisOS can't be reached").
+const SCREEN_ON = true;
+
+// The screen's three files by their SHA-256 (web/test/orbit-unreachable.test.js prints the
+// new ones when a file changes). Only these exact bytes are ever kept or shown: the server
+// answers a missing file with the app's own page, which must never end up here.
+const SCREEN_FILES = {
+  '/offline.html': '49debf8a9d4e21b5cd6477b606a7d69486eeda5980b5c848c6aad0e99ae3b437',
+  '/offline.js': 'c5e20e89911dfa644043491c66b392726f15db7e5cf3ae96baa6d4bd27abfb26',
+  '/offline.css': 'c7d1d1a17739ba00a05b7aa8c1e7226e379e04c4ce47a0250eb86c3a1b93f822'
+};
+const SCREEN_CACHES = 'jos-unreachable-';
+const SCREEN_CACHE = SCREEN_CACHES + Object.values(SCREEN_FILES).map(h => h.slice(0, 8)).join('-');
+
+// One of the three as a new answer, or null unless it is whole and carries the page's policy.
+async function screenFile(path, res) {
+  const policy = res?.headers.get('Content-Security-Policy');
+  if (res?.status !== 200 || !policy) return null;
+  const body = await res.arrayBuffer();
+  const hash = Array.from(new Uint8Array(await self.crypto.subtle.digest('SHA-256', body)), b => b.toString(16).padStart(2, '0')).join('');
+  if (hash !== SCREEN_FILES[path]) return null;
+  return new Response(body, {
+    headers: { 'Content-Type': res.headers.get('Content-Type'), 'Content-Security-Policy': policy, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
+  });
+}
+
+// Fetch whichever of the three isn't kept, or isn't whole: at install, and after each page
+// opening, so a missing or broken copy mends itself.
+async function keepScreen() {
+  const cache = await caches.open(SCREEN_CACHE);
+  await Promise.all(Object.keys(SCREEN_FILES).map(async path => {
+    if (await screenFile(path, await cache.match(path))) return;
+    const fresh = await screenFile(path, await fetch(path, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(10_000) }));
+    if (fresh) await cache.put(path, fresh);
+  }));
+}
+
+// One of the three from the kept copy, or null: all three must be whole, since the screen
+// without its script would never open JarvisOS again.
+async function kept(path) {
+  const cache = await caches.open(SCREEN_CACHE);
+  const files = Object.keys(SCREEN_FILES);
+  const whole = await Promise.all(files.map(async p => screenFile(p, await cache.match(p))));
+  return whole.every(Boolean) ? whole[files.indexOf(path)] : null;
+}
+
+async function dropOldScreens() {
+  for (const name of await caches.keys()) {
+    if (name.startsWith(SCREEN_CACHES) && !(SCREEN_ON && name === SCREEN_CACHE)) await caches.delete(name);
+  }
+}
+
+// While the server is down or restarting, Tailscale Serve still answers for it: an empty
+// 502. Every answer of the server's own carries a policy header (setBaseHeaders in
+// server/lib/static.mjs), so a 502 without one never came from it.
+const fromProxy = res => res.status === 502 && !res.headers.has('Content-Security-Policy');
+
+async function openPage(request) {
+  let res = null;
+  let failed = null;
+  try { res = await fetch(request); } catch (err) { failed = err; }
+  if (res && !fromProxy(res)) return res;
+  const screen = await kept('/offline.html').catch(() => null);
+  if (!screen && failed) throw failed; // no screen: the browser's own error, as without this
+  return screen ?? res;
+}
+
+function onFetch(event) {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (request.mode === 'navigate') {
+    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
+    const opening = openPage(request);
+    event.respondWith(opening);
+    event.waitUntil(opening.then(keepScreen).catch(() => {}));
+  } else if (url.pathname === '/offline.js' || url.pathname === '/offline.css') {
+    // The screen's own script and style, which it asks for when no server is there.
+    event.respondWith(kept(url.pathname).catch(() => null).then(res => res ?? fetch(request)));
+  }
+}
+if (SCREEN_ON) self.addEventListener('fetch', onFetch);
