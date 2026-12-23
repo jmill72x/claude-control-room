@@ -7,7 +7,8 @@
 // - Nothing is stored but that message: the hash of the item's words then, and when the item was
 //   made (`meta.plain`). What an item shows is worked out from the chat at each read.
 // - A reply is an item's explanation when it is the lead's own chat message (never a routine's),
-//   it names the request (`replyTo`), and it starts with PLAIN_MARK. Of it only the first
+//   it names the request (`replyTo`), and it starts with PLAIN_MARK (a heading or a greeting may
+//   stand before it, HELLO). Of it only the first
 //   paragraph is taken, as it reads now, so an edit counts and what follows a blank line does not.
 //   Of several the newest counts. A reply that names the request without the mark is said to be
 //   there, with where to read it, and none of its words; one that names nothing is not known here.
@@ -16,7 +17,7 @@
 //   that time and keeps it (todos.mjs), whatever a writer sends.
 // - It can go stale: `changed` says that the item reads otherwise than when he asked, or was
 //   finished or opened again since.
-// - A bare "On it." to a request is no answer: the wait goes on.
+// - A bare "On it, sir." to a request is no answer: the wait goes on.
 // - Each request costs the lead a turn. One for an item waits at a time, for WAIT_MS, and longer
 //   while his channel has not taken it; after that he may ask again. At most WAITING_MAX wait at
 //   once. An item whose explanation still fits it takes one only from a tap that names those very
@@ -34,18 +35,36 @@ export const ASKED_ALREADY = 'You asked already, and Jarvis hasn\'t answered yet
 export const EXPLAINED_ALREADY = 'Jarvis explained this already, and the item hasn\'t changed since.';
 export const TOO_MANY = `${WAITING_MAX} items wait for Jarvis's words already. Ask again when one has come.`;
 
-// The explanation in a reply, or null for one that does not start with the mark, which may be in
-// bold, alone or with all that follows (its other "**" goes too). `cut`: only its start is here; `more`: other paragraphs follow it.
-const MARK = new RegExp(`^\\s*(\\*\\*|__)?${PLAIN_MARK.slice(0, -1)}(?::(\\*\\*|__)?|(\\*\\*|__):)`, 'i');
-// "On it." and the like: a word on the way, no answer, so the wait goes on.
-const BARE = /^\W*(?:ok(?:ay)?|on it|got it|will do|looking|checking|one (?:moment|sec(?:ond)?))\W*$/i;
+// The explanation in a reply, or null for one that does not start with the mark. The mark may be a
+// heading (then on a line of its own it needs no colon), in bold or italics, alone or with all that
+// follows (the end of that goes too), and after one of these few greetings, which are no part of it.
+// `cut`: only its start is here; `more`: other paragraphs follow it.
+const HELLO = /^\s*(?:(?:ok(?:ay)?|on it|got it|sure|certainly|of course|hello|hi|good (?:morning|afternoon|evening)|here (?:it is|you (?:are|go))|sir)\b[.,!:]*\s+){0,4}/i;
+const NAME = PLAIN_MARK.slice(0, -1);
+const MARK = new RegExp(`^(#{1,6}[ \\t]+)?(\\*\\*|__|\\*|_)?${NAME}(?::(\\2)|(\\2):|:|(\\2)[ \\t]*(?=\\n))`, 'i');
+// Where a bold or italic text that began before the mark ends.
+const ENDS = { '**': /\*\*/, __: /__/, '*': /(?<![\s*])\*(?!\*)/, _: /(?<![\s_])_(?![\p{L}\p{N}_])/u };
+// "On it, sir." and the like: only words on the way, no answer, so the wait goes on.
+const ON_THE_WAY = /^(?:ok(?:ay)?|sure|certainly|on it|got it|will do|looking(?: into it)?|checking|working on it|one (?:moment|sec(?:ond)?)|i['\u2019]?m|i am|right away|now|sir)(?: |$)/;
+const BARE_MAX = 120;
+function isBare(text) {
+  if (text.length > BARE_MAX || text.trim() === '') return false;
+  let left = text.toLowerCase().replace(/[^\p{L}\p{N}'\u2019]+/gu, ' ').trim();
+  for (let m; (m = ON_THE_WAY.exec(left)) !== null;) left = left.slice(m[0].length);
+  return left === '';
+}
 export function explanationOf(text) {
-  const m = typeof text === 'string' ? MARK.exec(text) : null;
+  if (typeof text !== 'string') return null;
+  const from = HELLO.exec(text)[0].length;
+  const m = MARK.exec(text.slice(from));
   if (!m) return null;
-  const lines = text.slice(m[0].length).trim().split('\n');
+  const [mark, heading, opened, after, before, alone] = m;
+  if (alone !== undefined && !heading) return null; // no colon, and no heading: only the words
+  const closed = opened === undefined || Boolean(after || before || alone);
+  const lines = text.slice(from + mark.length).trim().split('\n');
   const end = lines.findIndex(l => l.trim() === '');
   const para = (end === -1 ? lines : lines.slice(0, end)).join('\n');
-  const said = (m[1] && !m[2] && !m[3] ? para.replace(m[1], '') : para).trim();
+  const said = (closed ? para : para.replace(ENDS[opened], '')).trim();
   if (said === '') return null;
   const all = Array.from(said);
   return { text: all.length > EXPLAIN_MAX ? `${all.slice(0, EXPLAIN_MAX - 1).join('').trimEnd()}…` : said, cut: all.length > EXPLAIN_MAX, more: end !== -1 };
@@ -77,7 +96,7 @@ export function createPlainWords({ store, copy, online = () => true, now = () =>
     }
     return null;
   }
-  const answers = m => (replies.get(m.id) ?? []).filter(r => !BARE.test(r.text));
+  const answers = m => (replies.get(m.id) ?? []).filter(r => !isBare(String(r.text ?? '')));
   const waits = m => answers(m).length === 0 && (m.state === 'queued' || now() - m.at < WAIT_MS);
   const waiting = () => [...asks.values()].filter(list => waits(list.at(-1))).length;
 

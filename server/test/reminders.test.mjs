@@ -467,9 +467,9 @@ test('a change of the clocks in between leaves the time he chose on the wall, bo
   const [out, hour, morning, last] = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', src], { env: { ...process.env, TZ: NY }, encoding: 'utf8' }));
   assert.deepEqual(out[0], [24, 'Sun, Mar 14, 3:00 PM', 'Sun, Mar 14, 3:00 PM', '3:00 PM']);
   assert.deepEqual(out[1], [26, 'Sun, Nov 7, 3:00 PM', 'Sun, Nov 7, 3:00 PM', '3:00 PM']);
-  // 2:30 AM does not happen that night: the page says 3:30, which is when it goes. 1:30 AM twice: the first.
+  // 2:30 AM does not happen that night: the page says 3:30, which is when it goes. 1:30 AM twice: the first, and it says which.
   assert.deepEqual([out[2][1], out[2][2]], ['Sun, Mar 14, 3:30 AM', 'Sun, Mar 14, 3:30 AM']);
-  assert.deepEqual([out[3][1], out[3][0]], ['Sun, Nov 7, 1:30 AM', 11.5]);
+  assert.deepEqual([out[3][1], out[3][0]], ['Sun, Nov 7, 1:30 AM EDT', 11.5]);
   assert.equal(hour, 1, 'In 1 hour is an hour, also in the hour that comes twice');
   assert.deepEqual(morning, ['Sun, Mar 14, 8:00 AM', 'Sun, Nov 7, 8:00 AM']);
   // The last time the page offers is one the server takes, on either side of a change.

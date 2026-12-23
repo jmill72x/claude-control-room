@@ -63,7 +63,7 @@ test('the draft: kept as it is when a reference is set or replaced; a card that 
   d.setText('Half a thought'); d.setFiles(have => [...have, { name: 'a.jpg' }]); d.setReplyTo('m_abc123');
   d.setRef({ type: 'item', id: A });
   d.setRef({ type: 'post', id: POST });
-  assert.deepEqual(d.get(), { text: 'Half a thought', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: { type: 'post', id: POST } });
+  assert.deepEqual(d.get(), { text: 'Half a thought', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: { type: 'post', id: POST }, was: null });
   assert.equal(told, 5);
   d.setText('Half a thought');
   assert.equal(told, 5, 'nothing changed, nobody told');
@@ -103,10 +103,20 @@ test('every try carries the same reference: one that failed, one held for a tap,
 
 // Ultron's M1: "yes, go ahead" about a post that went, sent bare, would answer something else.
 test('one whose thing is gone goes back in the box without it, and only his own Send sends it', () => {
-  const m = { text: 'Yes, go ahead', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: { type: 'post', id: POST }, failed: true, refGone: true };
+  const m = { text: 'Yes, go ahead', at: 5000, files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: { type: 'post', id: POST, title: 'The bins' }, failed: true, refGone: true };
   const d = createDraft();
   d.set(backInBox(d.get(), m));
-  assert.deepEqual(d.get(), { text: 'Yes, go ahead', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: null });
+  assert.deepEqual(d.get(), { text: 'Yes, go ahead', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: null, was: { title: 'The bins', at: 5000 } });
+  // What it was about, and when he wrote it, stand over the box until it is sent or cleared, or is about something again.
+  d.setText('Yes, go ahead then');
+  assert.equal(d.get().was.title, 'The bins', 'a word more does not make it a new message');
+  const sent = createDraft(); sent.set(d.get()); sent.setText(''); assert.equal(sent.get().was.title, 'The bins', 'its file is there still'); sent.setFiles([]);
+  assert.equal(sent.get().was, null);
+  const other = createDraft(); other.set(d.get()); other.setRef({ type: 'item', id: A });
+  assert.equal(other.get().was, null);
+  assert.match(src('orbit/chatDraft.js'), /export function takeBack\(m\) \{\n\s*if \(!outBox\.takeBack\(m\)\) return false;\n\s*wantBox\(\);\n\s*return true;/, 'by the box\'s own way in, which holds Send and the cards');
+  assert.match(src('orbit/Chat.jsx'), /\{was && <WasStrip was=\{was\} now=\{Date\.now\(\)\} \/>\}/);
+  assert.match(src('orbit/AskAbout.jsx'), /<bdi className="o-ask-title">\{was\.title \|\| 'something'\}<\/bdi>/);
   assert.deepEqual(backInBox(EMPTY_DRAFT, {}), EMPTY_DRAFT);
   for (const full of [{ text: 'x' }, { files: [{}] }, { ref: { type: 'item', id: A } }, { replyTo: 'm_x' }]) assert.equal(backInBox({ ...EMPTY_DRAFT, ...full }, m), null, 'nothing is written over');
   assert.match(BACK_LABEL, /^Back to the box/);
@@ -126,8 +136,11 @@ test('Open Chat with nothing written lets go of the reply too; with something wr
   d.setRef({ type: 'item', id: A });
   assert.deepEqual(forWord(d.get()), EMPTY_DRAFT);
   d.setText('Which one');
-  assert.deepEqual(forWord(d.get()), { text: 'Which one', files: [], replyTo: 'm_abc123', ref: { type: 'item', id: A } });
-  assert.match(src('orbit/chatDraft.js'), /export function openForWord\(\) \{\n\s*draft\.set\(forWord\(draft\.get\(\)\)\);\n\s*wantBox\(\);/);
+  assert.deepEqual(forWord(d.get()), { text: 'Which one', files: [], replyTo: 'm_abc123', ref: { type: 'item', id: A }, was: null });
+  // A photo still being made ready is a message begun, so what it is about stays in sight too.
+  d.setText('');
+  assert.equal(forWord(d.get(), true), d.get());
+  assert.match(src('orbit/chatDraft.js'), /export function openForWord\(\) \{\n\s*draft\.set\(forWord\(draft\.get\(\), outBox\.get\(\)\.adding > 0\)\);\n\s*wantBox\(\);/);
 });
 
 // Ultron's L2: a send that ended while he was on another tab left its bubble on Sending.

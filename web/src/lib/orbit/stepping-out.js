@@ -6,7 +6,6 @@
 // The drafted words are the three below, and only the time in them changes. They give no OK for
 // anything: what needs one is to wait for him.
 import { localToday } from '../due.js';
-import { clock } from './page.js';
 import { BACK_MS, OLD_MS } from './awake.js';
 import { cardTitle } from './board.js';
 import { unsureWords, noCardWords, AT_THE_MINI, isSent } from './live.js';
@@ -16,66 +15,33 @@ import { isWord, askedAt } from './your-word.js';
 import { shortDay } from './put-off.js';
 import { ANSWER_OLD_MS } from './up-next.js';
 import { cardsUp, sessionRow, boardRows, pushRow, closeBed, isClosed, UNREAD, CHECKING } from './before-bed.js';
+import { HOUR, MAX_DAYS, MIN, clockWords, dayLabel, laterTimes, whyNot } from './day-times.js';
 
-const MIN = 60e3, HOUR = 60 * MIN;
-const pad = n => String(n).padStart(2, '0');
+export { boxValue, dayTime, pickedAt } from './day-times.js';
+
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const list = words => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // ---- when he is back ----
 
-// The hours are Remind me's: the morning is the next one he wakes to, and the evening is
-// tomorrow's once today's is an hour away or less. The hour runs with the clock, to the next five
-// minutes; the other two are fixed when the sheet opens, so no button turns into another one.
-const MORNING = 8, EVENING = 19, FIVE = 5 * MIN;
-const onDay = (now, days, h) => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h).getTime(); };
-export function outTimes(opened) {
-  const evening = onDay(opened, 0, EVENING);
-  const later = [
-    { key: 'evening', at: evening - opened > HOUR ? evening : onDay(opened, 1, EVENING) },
-    { key: 'morning', at: onDay(opened, new Date(opened).getHours() < 5 ? 0 : 1, MORNING) }
-  ];
-  return [{ key: 'hour', at: null }, ...later.sort((a, b) => a.at - b.at)];
-}
+// The evening and the morning are Remind me's too (day-times.js). The hour runs with the clock, to
+// the next five minutes; the other two are fixed when the sheet opens, so no button turns into
+// another one.
+const FIVE = 5 * MIN;
+export const outTimes = opened => [{ key: 'hour', at: null }, ...laterTimes(opened)];
 export const timeOf = (t, now) => (t.key === 'hour' ? Math.ceil((now + HOUR) / FIVE) * FIVE : t.at);
-export function timeLabel(t, now) {
-  if (t.key === 'hour') return '1 hour';
-  return `${localToday(new Date(t.at)) === localToday(new Date(now)) ? 'This' : 'Tomorrow'} ${t.key}`;
-}
+export const timeLabel = (t, now) => (t.key === 'hour' ? '1 hour' : dayLabel(t, now));
 
-// The clock's time, with the zone beside it in the hour that comes twice when the clocks go back.
-function clockWords(at) {
-  if (clock(at) !== clock(at - HOUR) && clock(at) !== clock(at + HOUR)) return clock(at);
-  const zone = new Intl.DateTimeFormat('en-US', { hour: 'numeric', timeZoneName: 'short' }).formatToParts(at).find(p => p.type === 'timeZoneName')?.value;
-  return zone ? `${clock(at)} ${zone}` : clock(at);
-}
-const dayOf = at => shortDay(localToday(new Date(at)));
-// "Tue, Dec 22, 6:00 PM", the same moment on the button and in the draft.
-export const dayTime = at => `${dayOf(at)}, ${clockWords(at)}`;
-
-// The date and time box: its text for a time, and back (null for a half-typed one). A time that a
-// change of the clocks skips comes back as the one an hour on, which is what the button then says.
-export const MAX_DAYS = 30;
-export const boxValue = t => { const d = new Date(t); return `${localToday(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+// The last time the box takes: the whole of the last day.
 export const lastDayAt = now => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + MAX_DAYS, 23, 59).getTime(); };
-export function pickedAt(value) {
-  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(String(value ?? ''));
-  if (!m) return null;
-  const [, y, mo, d, h, mi] = m.map(Number);
-  return new Date(y, mo - 1, d, h, mi).getTime();
-}
-export function pickProblem(t, now) {
-  if (t === null) return 'Pick a day and a time';
-  if (t <= now) return 'That time has passed';
-  return t > lastDayAt(now) ? `${MAX_DAYS} days ahead at most` : null;
-}
+export const pickProblem = (t, now) => whyNot(t, now, lastDayAt(now));
 
 // ---- the draft ----
 
 export const KEEP = 'Keep building.';
 export const SAVE = 'Save any step that needs my OK until I\'m back.';
-export const outText = at => `I'm out until ${clockWords(at)} on ${dayOf(at)}. ${KEEP} ${SAVE}`;
+export const outText = at => `I'm out until ${clockWords(at)} on ${shortDay(localToday(new Date(at)))}. ${KEEP} ${SAVE}`;
 
 // ---- what waits ----
 
@@ -83,7 +49,11 @@ export const outText = at => `I'm out until ${clockWords(at)} on ${dayOf(at)}. $
 // not say it again: { n, keys, mark, night }, or null. Its cards are one row there and are counted
 // one by one here. They are known as its own mark knows them, so one that comes later is said here.
 export const bedTold = (view, night, now) => (view === null || view.rows.length === 0 ? null
-  : { n: view.rows.reduce((n, r) => n + (r.key === 'card' ? view.cards.length : 1), 0), keys: view.rows.map(r => r.key), mark: closeBed(null, night, view.cards, now), night });
+  : { n: countOf(view.rows, view.cards), keys: view.rows.map(r => r.key), mark: closeBed(null, night, view.cards, now), night });
+const countOf = (rows, cards) => rows.reduce((n, r) => n + (r.key === 'card' ? cards.length : 1), 0);
+// How many of those its line still names, by the line as it is now.
+const stillTold = (told, line) => (line === null ? 0
+  : countOf(line.rows.filter(r => told.keys.includes(r.key)), line.cards.filter(c => isClosed(told.mark, told.night, [c]))));
 
 const SOURCES = { cards: 'the approval cards', board: 'the board', session: 'the session limit', push: 'this device\'s notifications', needs: 'Needs you' };
 
@@ -98,15 +68,14 @@ const more = r => ({ ...r, kind: 'more' });
 
 // { line, rows, status, silent, told }: the line over the list, the rows ({ kind, key, of, text, sub, to }, `of`
 // the source each came from), and what could not be read, or not yet. `since` is when this page last
-// came back or was opened, `opened` when the sheet was, `told` bedTold's, `needs` the number Needs you
+// came back or was opened, `opened` when the sheet was, `told` bedTold's with `line` Before bed's as
+// it is now (`told.over`: it named none of those any more), `needs` the number Needs you
 // itself shows, null while that is a dash (needsCount.js); the rest are beforeBedView's.
-export function outView({ now, since, opened, payload, payloadAt, down = null, home = null, board, answers = null, answer = null, roster, mine, bed = null, told: held = null, needs = null }) {
+export function outView({ now, since, opened, payload, payloadAt, down = null, home = null, board, answers = null, answer = null, roster, mine, bed = null, told: held = null, line: bedNow = null, needs = null }) {
   const missing = from => (now - from < BACK_MS ? CHECKING : UNREAD);
   const fresh = at => Math.abs(now - at) <= OLD_MS;
   const name = roster?.agents?.[0]?.name ?? 'the lead';
   const got = {};
-  // Before bed says it only in its hours: past them all it held is said here.
-  const told = held !== null && bed?.night === held.night ? held : null;
 
   if (!fresh(payloadAt) || !Array.isArray(payload?.approvalWaits)) got.cards = missing(since);
   else {
@@ -144,6 +113,14 @@ export function outView({ now, since, opened, payload, payloadAt, down = null, h
   got.needs = needs === null ? (Array.isArray(got.cards) && Array.isArray(got.board) ? missing(since) : [])
     : needs === 0 ? [] : [{ kind: 'count', key: 'count', text: needs === 1 ? '1 thing waits in Needs you' : `${needs} things wait in Needs you`, to: { place: 'heal' } }];
 
+  // Before bed says it only in its hours, and while its line is there: after either, all it held is
+  // said here. How much it still names is not known while something can't be read, or not yet: then
+  // the number stands as it was.
+  const inHours = held !== null && bed?.night === held.night;
+  const partly = Object.keys(SOURCES).some(k => got[k] === UNREAD || got[k] === CHECKING);
+  const left = !inHours || held.over === true ? 0 : partly ? held.n : stillTold(held, bedNow);
+  const told = left > 0 ? { ...held, n: left } : null;
+
   const isTold = r => told !== null && (r.card ? isClosed(told.mark, told.night, [r.card]) : told.keys.includes(r.key));
   const rows = Object.keys(SOURCES).filter(k => Array.isArray(got[k])).flatMap(of => got[of].map(r => ({ ...r, of }))).filter(r => !isTold(r))
     .map((r, _, all) => (r.kind === 'count' ? { ...r, sub: all.some(o => o.of === 'cards' || o.of === 'board') ? 'Some of them may be listed here too.' : 'Decisions, things to do and the rest of its list.' } : r));
@@ -163,7 +140,7 @@ export function outView({ now, since, opened, payload, payloadAt, down = null, h
   const line = `Before you go: ${first === '' ? tail ?? 'nothing found that would stop the work. An approval card can still come up.' : tail === null ? first : `${first} ${tail[0].toUpperCase()}${tail.slice(1)}`}`;
   const status = [unread.length > 0 && `Couldn't check ${list(unread.map(k => SOURCES[k]))}.`, checking.length > 0 && `Still checking ${list(checking.map(k => SOURCES[k]))}.`].filter(Boolean).join(' ') || null;
   return { line, rows, status, silent: [...unread, ...checking, ...(needs === null ? ['needs'] : [])],
-    told: held === null ? null : told === null ? { text: 'Before bed', sub: 'Its hours are over. What still waits is listed here.', to: null } : { text: 'Open Before bed', sub: 'Its line on the Overview names them.', to: {} } };
+    told: held === null ? null : told === null ? { text: 'Before bed', sub: `${inHours ? '' : 'Its hours are over. '}What still waits is listed here.`, to: null } : { text: 'Open Before bed', sub: 'Its line on the Overview names them.', to: {} } };
 }
 
 // The rows as they stand on the open sheet: each keeps its place, a new one goes under the last,

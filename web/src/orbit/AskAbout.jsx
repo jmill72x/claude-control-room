@@ -5,6 +5,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { askAbout } from './chatDraft.js';
 import { looks } from './refLooks.js';
 import { cleanLook, refKey, refLine, refNote, refOn } from '../lib/orbit/ask-about.js';
+import { askedAt } from '../lib/orbit/your-word.js';
 import './ask-about.css';
 
 const Bubble = () => (
@@ -30,6 +31,18 @@ export function AboutStrip({ about, onDrop }) {
         <span className="o-ask-note">{refNote(about)}</span>
       </span>
       <button type="button" className="o-chat-iconbtn" aria-label="Send it without this" onClick={onDrop}>×</button>
+    </div>
+  );
+}
+
+// Over the message box, for a message that came back without its thing (chat-draft.js, backInBox).
+export function WasStrip({ was, now }) {
+  return (
+    <div className="o-ask-strip o-ask-was" role="group" aria-label="What this message was about">
+      <span className="o-ask-strip-words">
+        <span className="o-ask-strip-top"><span className="o-chat-quote-who">Was about</span> <bdi className="o-ask-title">{was.title || 'something'}</bdi></span>
+        <span className="o-ask-note">{Number.isFinite(was.at) ? `Written ${askedAt(new Date(was.at).toISOString(), now)}. ` : ''}Jarvis won&apos;t be told what it was about.</span>
+      </span>
     </div>
   );
 }

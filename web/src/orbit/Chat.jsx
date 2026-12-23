@@ -12,7 +12,7 @@ import * as push from './pushApi.js';
 import { holdReload } from './buildWatch.js';
 import { takeBox } from './chatBox.js';
 import { draft, useDraft } from './chatDraft.js';
-import { AboutLine, AboutStrip } from './AskAbout.jsx';
+import { AboutLine, AboutStrip, WasStrip } from './AskAbout.jsx';
 import { SetAside } from './SetAside.jsx';
 import { outBox, useOutBox } from './outBox.js';
 import { canDropRef, REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
@@ -727,13 +727,11 @@ const { setText, setFiles, setRef } = draft;
 // to, a paste, the room left) then goes into `above`, over the cards, and a pasted result
 // leaves the box as tall as it was: a tap in the thread must not move an Allow or a Deny.
 function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteRef, cardsUp, above }) {
-  const { text, files, ref } = useDraft();
-  const [preparing, setPreparing] = useState(0);
+  const { text, files, ref, was } = useDraft();
+  const { adding: preparing } = useOutBox(); // the page's, so they are counted on after he left this tab
   const [fileNote, setFileNote] = useState(null);
   const areaRef = useRef(null);
   const fileRef = useRef(null);
-  // Opened from a card that waits on his own words: the cursor in the box, and nothing in it.
-  useEffect(() => { if (takeBox()) areaRef.current?.focus({ preventScroll: true }); }, [text, files]);
   const offline = chat.status?.state === 'offline';
   // A voice note (lib/orbit/voice.js): the microphone shows where the server can
   // transcribe (the status's `voice`) and this browser can record MP4 audio.
@@ -751,6 +749,16 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
 
   // The box grows with its lines, up to a third of the screen (a CSSOM size).
   const still = useRef(false);
+  const cardsRef = useRef(false);
+  cardsRef.current = cardsUp;
+  const [folded, setFolded] = useState(false); // the same, for the words
+  // Opened from a card that waits on his own words: the cursor in the box, and nothing in it. A
+  // message back from its bubble (held, and not Stepping out's) leaves the cards where they are.
+  useEffect(() => {
+    if (!takeBox()) return;
+    if (outBox.get().held && outBox.get().made === null && cardsRef.current) { still.current = true; setFolded(true); }
+    areaRef.current?.focus({ preventScroll: true });
+  }, [text, files]);
   const fit = useCallback(() => {
     const el = areaRef.current;
     if (!el || still.current) return;
@@ -761,7 +769,6 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   // Stepping out's hold (lib/orbit/out-box.js) is counted from when the box is first drawn.
   useEffect(() => { outBox.drawn(); });
   // His own hand in the box, or the last card gone: it grows again.
-  const [folded, setFolded] = useState(false); // the same, for the words
   const loosen = useCallback(() => { if (!still.current) return; still.current = false; setFolded(false); fit(); }, [fit]);
   useEffect(() => { if (!cardsUp) loosen(); }, [cardsUp, loosen]);
 
@@ -772,8 +779,6 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   textRef.current = text;
   const reads = useRef(0);
   const movedAt = useRef(-Infinity);
-  const cardsRef = useRef(false);
-  cardsRef.current = cardsUp;
   const pasteResult = async (id, command) => {
     reads.current += 1;
     const mine = reads.current;
@@ -796,6 +801,11 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   }, [pasted]);
   const undo = pasted !== null && pasted.added !== null ? takeOut(text, pasted.added) : null;
   const said = pasted !== null && (pasted.added === null || undo !== null) ? `${pasted.note}${folded ? ' Tap the box to see all of it.' : ''}` : null;
+  // A box that kept its height may hide some of what was put back in it.
+  const [hides, setHides] = useState(false);
+  useLayoutEffect(() => { const el = areaRef.current; setHides(folded && el !== null && el.scrollHeight > el.clientHeight + 1); }, [folded, text]);
+  const noting = note.phase !== 'idle';
+  useEffect(() => { outBox.noting(noting); return () => outBox.noting(false); }, [noting]);
   // A new build's reload (buildWatch.js) waits while anything here is unsent.
   const unsent = text !== '' || files.length > 0 || preparing > 0 || note.phase !== 'idle';
   useEffect(() => {
@@ -821,6 +831,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   };
   const held = files.length + preparing + (noteHeld ? 1 : 0);
   const onKey = e => {
+    // The second Enter of a quick pair on the button that filled the box: no Send, and no new line either.
+    if (e.key === 'Enter' && outBox.get().held) { e.preventDefault(); return; }
     // Enter sends where there is a keyboard; on a phone the button does, and
     // Enter makes a new line. Shift+Enter is a new line everywhere.
     if (e.key === 'Enter' && !e.shiftKey && !coarse && !e.nativeEvent?.isComposing) {
@@ -840,17 +852,16 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     setFileNote(left);
     if (take.length === 0) return;
     heldRef.current += take.length;
-    setPreparing(n => n + take.length);
+    const pairing = outBox.pairing();
     outBox.adding(take.length);
     for (const { file, kind } of take) {
       try {
         const ready = await prepareFile(file, kind);
-        setFiles(have => (have.length < MAX_FILES ? [...have, ready] : have));
+        if (outBox.pairing() === pairing) setFiles(have => (have.length < MAX_FILES ? [...have, ready] : have));
       } catch (err) {
         setFileNote(`Couldn't read ${file.name}: ${err?.message ?? err}`);
       } finally {
-        setPreparing(n => n - 1);
-        outBox.adding(-1);
+        outBox.adding(-1, pairing);
       }
     }
   }, []);
@@ -882,6 +893,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     <>
       <SetAside busy={preparing > 0 || note.phase !== 'idle'} messages={chat.messages} onBack={() => { still.current = cardsRef.current; setFolded(still.current); }} />
       {ref && <AboutStrip about={ref} onDrop={() => { setRef(null); areaRef.current?.focus({ preventScroll: true }); }} />}
+      {was && <WasStrip was={was} now={Date.now()} />}
       {replyTo && (
         <div className="o-chat-replying">
           <span className="o-chat-quote-who">Replying to {replyTo.from === 'jeff' ? 'yourself' : 'Jarvis'}</span>
@@ -895,6 +907,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
           {undo !== null && <button type="button" className="o-cbtn o-cbtn-small" aria-label="Take the pasted result out of the box" onClick={() => { setText(undo); setPasted(null); areaRef.current?.focus({ preventScroll: true }); }}>Take it out</button>}
         </div>
       )}
+      {hides && said === null && <p className="o-chat-sub">Tap the box to see all of it.</p>}
       {text.length > room - 500 && <p className="o-chat-sub">{text.length > room ? `${text.length - room} characters too long` : `${room - text.length} characters left`}</p>}
     </>
   );

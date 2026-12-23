@@ -11,6 +11,7 @@ import { ASIDE_WAITS, asideLine, createOutBox, HOLD_MS } from '../src/lib/orbit/
 import { createDraft, EMPTY_DRAFT } from '../src/lib/orbit/chat-draft.js';
 import { beforeBedView, bedNight } from '../src/lib/orbit/before-bed.js';
 import { NO_ANSWERS } from '../src/lib/orbit/answers.js';
+import { waitingView } from '../src/lib/orbit/waiting.js';
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const MIN = 60e3, HOUR = 60 * MIN;
@@ -39,6 +40,7 @@ test('while the sheet is open no choice turns into another: only the hour moves,
   assert.deepEqual(kinds(at(18, 1)).slice(1), kinds(at(17, 59)).slice(1));
   assert.equal(kinds(at(18, 1))[0][1], at(19, 5));
   assert.deepEqual(said(at(23, 50), at(0, 10, 15)).map(x => x[0]), ['1 hour', 'This morning', 'This evening']);
+  assert.deepEqual(said(at(17, 59), at(0, 10, 15)).map(x => x[0]), ['1 hour', 'Evening', 'This morning'], 'one whose day is over is not tomorrow\'s');
 });
 
 test('both changes of the clocks: the wall\'s time, and the zone in the hour that comes twice', () => {
@@ -147,7 +149,7 @@ test('another time takes the place of a draft he has not touched', () => {
 
 test('set aside whole, and back only by his tap: into an empty box or over the untouched draft', () => {
   const { draft, box } = rig();
-  const mine = { text: 'Half a thought', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: { type: 'item', id: ID(1), title: 'Ferns' } };
+  const mine = { text: 'Half a thought', files: [{ name: 'a.jpg' }], replyTo: 'm_abc123', ref: { type: 'item', id: ID(1), title: 'Ferns' }, was: null };
   assert.equal(box.putBack(), false, 'nothing is set aside');
   assert.deepEqual(draft.get(), EMPTY_DRAFT);
   draft.set(mine);
@@ -182,6 +184,39 @@ test('the strip names what is set aside, also when it has no words', () => {
   assert.match(src('orbit/SteppingOut.jsx'), /'Another message is set aside already\. Open this one and send or clear it, then come back here\.'/);
 });
 
+test('a message back from its bubble comes in under the same hold, and into an empty box only: a file or a voice note under way counts', () => {
+  const m = { text: 'Yes, go ahead', at: NOW - HOUR, ref: { type: 'post', id: 'x', title: 'The bins' } };
+  const { box, draft, timers } = rig();
+  let atChange = null;
+  const off = draft.subscribe(() => { atChange ??= box.get().held; });
+  assert.equal(box.takeBack(m), true); off();
+  assert.deepEqual([atChange, box.get().held, timers.size], [true, true, 0], 'Send, Enter and the cards wait for the box to be drawn');
+  assert.deepEqual(draft.get(), { ...EMPTY_DRAFT, text: 'Yes, go ahead', was: { title: 'The bins', at: NOW - HOUR } });
+  assert.equal(box.put(DRAFT), false, 'and it is his message then');
+  for (const busy of [b => b.adding(1), b => b.noting(true)]) {
+    const r = rig(); busy(r.box);
+    assert.deepEqual([r.box.takeBack(m), r.draft.get(), r.box.get().held], [false, EMPTY_DRAFT, false]);
+    assert.equal(r.box.used(), true);
+  }
+  const r = rig(); r.box.noting(true); r.box.noting(false);
+  assert.equal(r.box.takeBack(m), true);
+  // What it was about goes along when it is set aside, and back.
+  assert.equal(r.box.setAside(DRAFT), true);
+  assert.equal(r.draft.get().was, null);
+  r.box.putBack();
+  assert.equal(r.draft.get().was.title, 'The bins');
+});
+
+test('files picked before the pairing ended are nobody\'s: they come into no later draft, and no count', () => {
+  const { box } = rig();
+  const of = box.pairing();
+  box.adding(2, of); box.forget();
+  assert.equal(box.get().adding, 0);
+  box.adding(1); box.adding(-1, of); box.adding(-1, of);
+  assert.equal(box.get().adding, 1, 'the new pairing\'s own file is still counted');
+  assert.notEqual(box.pairing(), of);
+});
+
 test('the hold: from the tap until a second after the box is drawn, however long that takes', () => {
   const { box, draft, timers, ring } = rig();
   box.drawn();
@@ -210,13 +245,23 @@ test('Send, Enter and the approval cards keep to the hold, and the box put back 
   assert.match(chat, /const \{ held \} = useOutBox\(\);/);
   assert.match(chat, /cards\.map\(p => <PermissionCard key=\{p\.requestId\} p=\{p\} chat=\{chat\} now=\{now\} hold=\{held\} \/>\)/);
   assert.match(chat, /<SetAside [^\n]*onBack=\{\(\) => \{ still\.current = cardsRef\.current; setFolded\(still\.current\); \}\} \/>/);
+  assert.match(chat, /const onKey = e => \{[^{}]*if \(e\.key === 'Enter' && outBox\.get\(\)\.held\) \{ e\.preventDefault\(\); return; \}/);
+  // Nor does it for a message back from its bubble; and one line says that the box shows part of it.
+  assert.match(chat, /if \(outBox\.get\(\)\.held && outBox\.get\(\)\.made === null && cardsRef\.current\) \{ still\.current = true; setFolded\(true\); \}\n\s*areaRef\.current\?\.focus/);
+  assert.ok(chat.indexOf('if (!takeBox()) return;') < chat.indexOf('useEffect(fit, [text, fit]);'), 'before the box takes its height');
+  assert.match(chat, /setHides\(folded && el !== null && el\.scrollHeight > el\.clientHeight \+ 1\);/);
+  assert.match(chat, /\{hides && said === null && <p className="o-chat-sub">Tap the box to see all of it\.<\/p>\}/);
   assert.match(src('orbit/SetAside.jsx'), /onClick=\{\(\) => \{ onBack\(\); outBox\.putBack\(\); \}\}/);
 });
 
 test('the page: files being made ready are counted, a message set aside holds a new build back and goes with the pairing, and nothing here sends', () => {
   const chat = src('orbit/Chat.jsx');
-  assert.match(chat, /setPreparing\(n => n \+ take\.length\);\n\s*outBox\.adding\(take\.length\);/);
-  assert.match(chat, /setPreparing\(n => n - 1\);\n\s*outBox\.adding\(-1\);/);
+  // Counted by the page and not by the tab: he can leave the tab and come back while one is made ready.
+  assert.match(chat, /const \{ adding: preparing \} = useOutBox\(\);/);
+  assert.match(chat, /const pairing = outBox\.pairing\(\);\n\s*outBox\.adding\(take\.length\);/);
+  assert.match(chat, /if \(outBox\.pairing\(\) === pairing\) setFiles\(/);
+  assert.match(chat, /finally \{\n\s*outBox\.adding\(-1, pairing\);/);
+  assert.match(chat, /useEffect\(\(\) => \{ outBox\.noting\(noting\); return \(\) => outBox\.noting\(false\); \}, \[noting\]\);/);
   assert.match(chat, /<SetAside busy=\{preparing > 0 \|\| note\.phase !== 'idle'\} /);
   assert.match(src('orbit/outBox.js'), /outBox\.subscribe\(\(\) => holdReload\('chat-aside', outBox\.get\(\)\.aside !== null\)\);/);
   assert.match(src('orbit/useChat.js'), /outBox\.forget\(\);\n\s*draft\.clear\(\);\n\s*looks\.clear\(\);\n\s*setPhase\('unpaired'\);/);
@@ -328,7 +373,14 @@ test('the rest of what waits is one row, with the number Needs you itself shows'
   // One count: Waiting.jsx tells the number it draws, a dash as null, and the sheet makes none.
   const list = src('orbit/Waiting.jsx');
   assert.match(list, /<span className="o-wait-big">\{loading \|\| view\.count === null \? '\u2014' : view\.count\}<\/span>/);
-  assert.match(list, /useEffect\(\(\) => tellNeeds\(loading \? null : view\.count\)\);/);
+  assert.match(list, /useEffect\(\(\) => tellNeeds\(loading \? null : view\.sure\)\);/);
+  // And no zero while the drafts or the repos could not be read; a number above it stands.
+  const none = { due: [], decide: [], push: [], pushKnown: true };
+  assert.equal(waitingView(none).sure, 0);
+  for (const lost of [{ postsUnsure: true }, { pushKnown: false }]) {
+    assert.deepEqual([waitingView({ ...none, ...lost }).sure, waitingView({ ...none, ...lost }).count], [null, 0]);
+    assert.equal(waitingView({ ...none, ...lost, heals: [{ key: 'h' }] }).sure, 1);
+  }
   assert.match(src('orbit/SteppingOut.jsx'), /needs: useNeeds\(\) \}\);/);
 });
 
@@ -384,24 +436,45 @@ test('from 8 PM the sheet leaves to Before bed what its line says, and a card th
   const now = at(21), old = card({ since: now - HOUR, cardSince: now - HOUR + 300 });
   const o = { now, payload: { approvalWaits: [old] }, mine: { pair: 'yes', push: 'off', device: 'iPhone' }, board: { loaded: true, readAt: now, todos: [word(1, now, { next: 1 }), item(2, { due: '2026-10-15', ask: { kind: 'do', what: 'x' } })] } };
   const bed = q => beforeBedView({ ...quiet(q), back: now - HOUR, mark: q.mark ?? null });
+  const seen = q => view({ ...q, line: bed(q) });
   const line = bed(o);
   assert.deepEqual(line.rows.map(r => r.key), ['card', 'next', 'push', 'due']);
   const told = bedTold(line, '2026-10-14', now);
-  const v = view({ ...o, told });
+  const v = seen({ ...o, told });
   assert.deepEqual(v.rows.map(r => r.key), [`word:${ID(1)}`]);
   assert.equal(v.line, 'Before you go: 1 thing waiting on your word. Before bed lists 4 more.');
   assert.deepEqual([v.told.text, v.told.to], ['Open Before bed', {}]);
   assert.equal(view(o).told, null);
-  assert.equal(view({ ...o, told, board: { loaded: true, readAt: now, todos: [] } }).line, 'Before you go: Before bed lists 4 things.');
-  assert.equal(view({ ...o, told, board: { loaded: false } }).line, 'Before you go: Before bed lists 4 things. Not everything could be checked.');
+  // What is over by now is not counted; while something can't be read, its number stands.
+  const empty = { loaded: true, readAt: now, todos: [] };
+  assert.equal(seen({ ...o, told, board: empty }).line, 'Before you go: Before bed lists 2 things.');
+  assert.equal(seen({ ...o, told, board: { loaded: false } }).line, 'Before you go: Before bed lists 4 things. Not everything could be checked.');
+  assert.equal(seen({ ...o, told, payload: { approvalWaits: [] }, board: empty }).line, 'Before you go: Before bed lists 1 thing.');
+  // Its line gone while the sheet is open, all of it answered or closed on another tab: no way there, and what waits is here.
+  const answered = { ...o, told, payload: { approvalWaits: [] }, board: empty, mine: { pair: 'yes', push: 'on', device: 'iPhone' } };
+  assert.equal(bed(answered), null);
+  assert.deepEqual([seen(answered).told, seen(answered).rows, seen(answered).line], [{ text: 'Before bed', sub: 'What still waits is listed here.', to: null }, [], 'Before you go: nothing found that would stop the work. An approval card can still come up.']);
+  const shut = view({ ...o, told, line: null });
+  assert.deepEqual([shut.told.to, shut.rows.map(r => r.key)], [null, view(o).rows.map(r => r.key)]);
+  // Only things that came since are on it: they are said here, and none is counted there.
+  const other = card({ run: 'Moss', since: now + MIN, cardSince: now + MIN });
+  const fresh = seen({ ...answered, now: now + 2 * MIN, payload: { approvalWaits: [other] } });
+  assert.deepEqual([fresh.told.to, fresh.line], [null, 'Before you go: 1 approval card.']);
+  // Something else of its own that it did not name then is not counted: it is said here.
+  const less = bedTold(bed({ ...o, mine: { pair: 'yes', push: 'on', device: 'iPhone' } }), '2026-10-14', now);
+  const grown = seen({ ...o, told: less });
+  assert.deepEqual([grown.line, grown.rows.map(r => r.key)], ['Before you go: 1 thing waiting on your word and 1 more thing. Before bed lists 3 more.', [`word:${ID(1)}`, 'push']]);
+  // Once over it stays so while the sheet is open: a row he sees here is not sent back there.
+  assert.equal(seen({ ...o, told: { ...told, over: true } }).rows.length, 5);
+  assert.match(src('orbit/SteppingOut.jsx'), /told: over\.current \? \{ \.\.\.told, over: true \} : told, line, needs: useNeeds\(\) \}\);\n\s*if \(view\.told\?\.to === null\) over\.current = true;/);
   const later = card({ run: 'Moss', since: now + MIN, cardSince: now + MIN });
-  assert.deepEqual(view({ ...o, told, now: now + 2 * MIN, payload: { approvalWaits: [old, later] } }).rows.map(r => r.text)[0], 'Moss is waiting on your OK (Bash)');
+  assert.deepEqual(seen({ ...o, told, now: now + 2 * MIN, payload: { approvalWaits: [old, later] } }).rows.map(r => r.text)[0], 'Moss is waiting on your OK (Bash)');
   // His line closed, or nothing on it: the sheet has it all.
   assert.equal(bedTold(null, '2026-10-14', now), null);
   assert.equal(bedTold({ rows: [], cards: [] }, '2026-10-14', now), null);
   assert.equal(view(o).rows.length, 5);
   assert.equal(view(o).rows.find(r => r.key === 'due').text, 'Yours tomorrow: Invented 2', 'the day is Before bed\'s own');
-  assert.match(src('orbit/SteppingOut.jsx'), /useState\(\(\) => \(bed === null \? null : bedTold\(bedLine\(/, 'as its line stood when the sheet opened');
+  assert.match(src('orbit/SteppingOut.jsx'), /useState\(\(\) => \(bed === null \? null : bedTold\(line, /, 'as its line stood when the sheet opened');
 });
 
 test('three cards are one row of Before bed\'s and three things here; past its hours the sheet says them itself', () => {
@@ -410,11 +483,12 @@ test('three cards are one row of Before bed\'s and three things here; past its h
   const line = beforeBedView({ ...quiet(o), back: now - HOUR, mark: null });
   const told = bedTold(line, '2026-10-14', now);
   assert.equal(line.rows.length, 2);
-  assert.equal(view({ ...o, told }).line, 'Before you go: Before bed lists 4 things.');
-  const first = keepRows([], view({ ...o, told }));
+  assert.equal(view({ ...o, told, line }).line, 'Before you go: Before bed lists 4 things.');
+  assert.equal(view({ ...o, told, line: { ...line, cards: line.cards.slice(1) } }).line, 'Before you go: Before bed lists 3 things.', 'one of the three was answered');
+  const first = keepRows([], view({ ...o, told, line }));
   assert.deepEqual(first, []);
   // 1:59 AM, still its night. 2:00 AM, its line is gone.
-  const on = t => view({ ...o, told, now: t, payloadAt: t, board: { loaded: true, readAt: t, todos: [] }, answer: { generatedAt: t, builds: builds() } });
+  const on = t => view({ ...o, told, line, now: t, payloadAt: t, board: { loaded: true, readAt: t, todos: [] }, answer: { generatedAt: t, builds: builds() } });
   assert.equal(on(at(1, 59, 15)).told.text, 'Open Before bed');
   const over = on(at(2, 0, 15));
   assert.deepEqual(over.told, { text: 'Before bed', sub: 'Its hours are over. What still waits is listed here.', to: null });

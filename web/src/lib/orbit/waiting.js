@@ -446,6 +446,9 @@ export function waitingView(cards, { filter = null, all = false, unsent = [], ag
   return {
     total,
     count: sureCount(total, age, null),
+    // For Stepping out's sheet, which has no line beside the number: no zero while the drafts or the
+    // repos could not be read.
+    sure: total === 0 && (cards.postsUnsure === true || !cards.pushKnown) ? null : sureCount(total, age, null),
     asOf: total > 0 ? asOfLine(age) : null,
     unsure: unsure !== null,
     tiles: [

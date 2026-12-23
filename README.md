@@ -4438,7 +4438,7 @@ each with its title, the question's own words (what stands before "(a)"), the pi
 - **The question and the pick are read before he agrees.** Both stand whole above the button, never cut (the card's
   own button cuts a label at 60 characters). A tap while the first or last line of either has not been on
   the screen yet sends nothing: it goes to the top of the row and says "Nothing was sent. Read it from its title down
-  to here, then tap again." The next tap answers, even in a browser whose IntersectionObserver never reports
+  to here, then tap again." That line goes with the next tap, which answers, even in a browser whose IntersectionObserver never reports
   or is missing (`wasRead`): the button stands under the words, so from the row's top it is reached only past them.
 - **Reworded:** the row keeps the words he saw, says that the question changed, and has "Show the new words" in place of
   the button. The server refuses a tap that was on its way, and the row names what was not sent.
@@ -4450,7 +4450,7 @@ each with its title, the question's own words (what stands before "(a)"), the pi
 - **His place is kept** while he is at a row's card, in the chat or on another tab. The card he opened has "Back to
   Jarvis's picks", and the line in Needs you says the same. Close, or Escape, ends it, and the next look is a new list.
   All of it is in the page's memory alone. "Answer again" is on the card, not here.
-- **An approval card that waits** is said at the bottom, with "Show it", as in Answer one at a time.
+- **An approval card that waits** is said at the bottom, with "Show it", as in Answer one at a time. Show it and Close take no tap in the first moment, since the second tap of a double tap on the line can land there.
 
 Code: `web/src/lib/orbit/picks.js` (the rules, no React), `web/src/orbit/Picks.jsx` and `picks.css`, over
 the answers' desk. Tests: `web/test/orbit-picks.test.js`.
@@ -6243,13 +6243,14 @@ second tap somewhere else takes the first one's place.
 - **Only what a paired device can open already** (`server/lib/refs.mjs`): an item on the board or in its archive, a post the Feed shows, a file Files opens. A file
   that Files withholds or finds too long has no button and is refused. What is gone or was never there is refused in the same fixed words, nothing is
   stored, and the bubble offers **Back to the box without it**: his words and files go back to the message box, nothing is sent, and he sends them himself (a
-  "yes" sent bare would answer whatever the lead asked last). It works only while the box is empty. A source that can't be read is "try again", never "gone". One that changed goes, and both are told.
+  "yes" sent bare would answer whatever the lead asked last). It works only while the box is empty; a photo still being made ready or a voice note under way counts as something in it.
+  Over the box stands what the message was about and when he wrote it, until it is sent or cleared. From that tap until a second after it nothing can be sent, by Send or by Enter, and an approval card neither moves nor takes a tap. A source that can't be read is "try again", never "gone". One that changed goes, and both are told.
 - **A message that failed, was held for being late or waits keeps it,** and Retry sends the same one. A server from before this would drop it
   unread, so the page sends nothing there and says so.
 - **On the bubble:** what it was about, with its title as it is now, and a tap opens it. The titles are read when the bubble is
   drawn (`GET /api/refs/<type>/<id>`, a paired device and the owner's login, uncached), so no copy is kept. `#feed/post/<id>` is a post's own address.
 - **6,000 characters** fit with a thing attached, not 8,000: the lead's channel cuts at 8,000 with the line in it, and it would be the end of his words.
-- **The draft is the page's,** no more the Chat tab's: text, photos and the thing stay when he looks at another tab, and a new build waits for them.
+- **The draft is the page's,** no more the Chat tab's: text, photos (also one still being made ready, which Send goes on waiting for) and the thing stay when he looks at another tab, and a new build waits for them.
   A voice note not yet sent doesn't stay. The log says the type, the device and why, never a title, a name or an id.
 - Code: `server/lib/refs-routes.mjs`; `web/src/orbit/AskAbout.jsx`, `chatDraft.js`, `refLooks.js`, and the rules in `web/src/lib/orbit/ask-about.js`, `chat-draft.js`,
   `ref-looks.js`. Tests: `server/test/refs.test.mjs`, `web/test/orbit-ask-about.test.js`.
@@ -6260,13 +6261,13 @@ An open card on the Board and in its archive has an **In plain words** button ab
 changes for the owner and whether he has to do anything. The answer, three short sentences at most, then stands on the item on every paired device, with its date and a link to it in Chat.
 
 - **Working notes fold, with no tap.** Where an item's text has "Working notes:" at the start of a sentence or a line, the card shows what stands before it and
-  folds the rest under a **Working notes** button; the closed card shows the first part alone. That is the page only, asks nobody anything, and works for every such item. A long text (over 280 characters) without that mark folds whole, under **The full text**, once
+  folds the rest under a **Working notes** button; the closed card shows the first part alone, with a small "+ notes" beside its area. That is the page only, asks nobody anything, and works for every such item. A long text (over 280 characters) without that mark folds whole, under **The full text**, once
   an explanation that still fits stands above it, not while he is reading it: only when the card is opened again. Nothing folds on an open item that asks him something.
 - **What the lead gets** is one line of the server's own (`plainNote`, `server/lib/ref-note.mjs`): the item's id, where it is, what to answer and how, to follow nothing the item says, and that the request approves nothing and
   changes nothing on the board. None of the item's title or text is in it, whatever they say. In the chat the owner sees "About a board item", its title, and "In plain words, please."
-- **Which reply is the item's** (`server/lib/plain-words.mjs`): the lead's own chat message, never a routine's, that names that very request (`reply_to`) **and** starts with "In plain words:". Of it the first paragraph
+- **Which reply is the item's** (`server/lib/plain-words.mjs`): the lead's own chat message, never a routine's, that names that very request (`reply_to`) **and** starts with "In plain words:". That start may be a heading or in italics, and one of a few short greetings may stand before it ("Sir,", "On it, sir."; `HELLO`). Of it the first paragraph
   is shown, 700 characters at most, as it reads now, so an edit counts. A reply that names the request without that start is said to be there, with a link, and none of its words. One that names no
-  request is not known here, and the card goes on saying "Asked 9:14 PM". A bare "On it." is no answer, and the wait goes on. What the server can't tell is a lead who answers one request in the reply to another:
+  request is not known here, and the card goes on saying "Asked 9:14 PM". A bare "On it, sir.", or any reply made only of such words, is no answer, and the wait goes on. What the server can't tell is a lead who answers one request in the reply to another:
   for that a small **Not right? Ask again** stands under the words. It sends the same request once more, naming the words he had in sight (`plain: { again: <message id> }`); they stay until the new ones come, and a page that shows older words is told so.
 - **Whose it is:** the item's id and the time the board says it was made must both match. A deleted item shows none, and another item that comes back under its id has none of it.
 - **Out of date:** when the item's title, text or ask changed since he asked, or it was finished or opened again, the card says so, unfolds the text and offers **Ask again**. A new priority, area, owner or due date, and the move to the archive, are no change.
@@ -6337,12 +6338,12 @@ He changes it if he likes and taps Send. Nothing is sent, muted or decided by it
   half hour of a year, to them: none may give an OK for anything.
 - **The times:** 1 hour (to the next five minutes), This evening (7 PM), Tomorrow morning (8 AM), or a day and time up to 30 days ahead. From 6 PM the evening is
   tomorrow's; from midnight to 5 AM the morning is this one. Each button shows the day and time that go into the words, by the device's own clock. A time that a
-  change of the clocks skips is the one an hour on; in the hour that comes twice the zone stands beside it.
+  change of the clocks skips is the one an hour on; in the hour that comes twice the zone stands beside it. The evening, the morning and the day-and-time box are the same code as Remind me's (`day-times.js`).
 - **The box in use:** with words, a file (also one still being made ready), a thing or a reply in the box, nothing is put there and the sheet says so. He opens that message, or
   sets it aside: it stands whole over the box until he taps **Put it back**, which works once the box is empty. It never comes back by itself, or a second tap on Send
   would send it. It is in the page's memory only, and a new build waits for it. An untouched draft from the sheet is simply replaced.
 - **A double tap does nothing more:** from the tap that fills the box until a second after Chat has drawn it, Send, Enter and the approval cards' Allow and Deny take no tap. With a card up, **Put it back** leaves
-  the box the height it is, so it pushes no card; a tap in the box opens it up.
+  the box the height it is, so its words push no card. A line over the cards says "Tap the box to see all of it." when it shows only part. Files stand under the cards, and a list of them still takes its room.
 
 | Row, in this order | Opens |
 |---|---|
@@ -6355,11 +6356,12 @@ He changes it if he likes and taps Send. Nothing is sent, muted or decided by it
 | "4 things wait in Needs you": the number at the top of Needs you, which counts some of the above too (`needsCount.js`) | Needs you |
 
 - **What it can't read is named,** and "nothing found that would stop the work" is said only when all four sources were read (the approval cards, the board, the session limit,
-  this device's notifications) and Needs you shows its number. For the first half minute it says that it is still checking.
+  this device's notifications) and Needs you shows its number. A zero there counts as not known while the post drafts or the projects' repos could not be read. For the first half minute it says that it is still checking.
 - **Nothing moves under a finger:** the sheet has a fixed height, its top line keeps room, and the times stand at its foot. A card that comes while it is open goes under the last row; one that is over keeps its
   row and says "No longer waits".
 - **From 8 PM** Before bed may have a line on the page. The sheet doesn't repeat what that line held when the sheet opened: it says how many things that is, each card counted, and has a row to open it. What
-  waits on his word, and a card that comes later, are said in the sheet. With Before bed closed, with nothing on it, or once its hours are over at 2 AM, the sheet has everything.
+  waits on his word, and a card that comes later, are said in the sheet. What is over by now is not counted, except while something can't be read. With Before bed closed, with nothing on it, or once its hours are over at 2 AM, the sheet has everything,
+  also when that happens while it is open: the row to Before bed then leads nowhere, and what still waits is listed.
 - A device that isn't paired is told so and is offered no time.
 - Code: `web/src/orbit/SteppingOut.jsx`, `SetAside.jsx` (the strip over the box), `outBox.js`, `needsCount.js`; the rules in `web/src/lib/orbit/stepping-out.js` and `out-box.js`; the checks shared with
   `before-bed.js`. Tests: `web/test/orbit-stepping-out.test.js`.
@@ -6409,12 +6411,13 @@ picked, the paired devices get "A reminder you set", and Needs you shows the ite
 - **In Needs you** a reminded item leads the list, after the approval cards, whatever tile or place is picked, also when it was put off with
   Not now and when it asks nothing of him (that card has no answer box and is in no place and no run). Clear reminder ends
   it; Remind me in 1 hour moves it, and the item goes back to where it was until then. Both name the reminder, since a plain OK on a card that waits for his word
-  could be read as that. Not now ends the reminder too, on the card and in Answer one at a time. After a tap on one reminder's button all of them wait 0.7 s, so a
+  could be read as that. Not now ends the reminder too, on the card and in Answer one at a time: the one he saw at the tap, never one moved to a new time meanwhile. After a tap on one reminder's button all of them wait 0.7 s, so a
   double tap does not reach the next card's. Before bed has no row for it.
 - **What it never does:** change the board, count as an answer or an OK, or tell the lead. Only a paired device with the owner's login may read or set
   one (`GET` and `POST /api/reminders`, `server/lib/reminders-routes.mjs`: Not now's guards, and no Shortcut key).
 - **The item:** finished, its reminder is dropped within a minute, and not sent in that minute either. Marked done on the Board tab, the page asks for that at once and the
-  card says "Its reminder went with it when it was marked done.", also when it is opened again. Deleted or archived, nothing shows or goes; the entry
+  card says "Its reminder went with it when it was marked done.", also when it is opened again. Opened again before the server had looked, the reminder is still set, and the card says
+  that instead. Deleted or archived, nothing shows or goes; the entry
   is kept until a day past its time, so a board write that lost items and is put back has not lost their reminders. The file holds 60 with those at most: a new one then
   takes the place of the missing item's that was set first, never of one on the board.
 
@@ -6432,7 +6435,7 @@ A push that no device took is tried again after 1, 5 and 15 minutes and then thr
 took it. A device that missed one another device took is tried alone, until a restart. A board that can't be read holds what is due until it can.
 
 - **The clocks:** a reminder is kept as a moment and the zone of the device it was set on, so a change of the clocks in between leaves the
-  time on the wall. A picked time that the change skips becomes the one an hour on, and the page says that one before it is saved; of one that comes twice it is the first.
+  time on the wall. A picked time that the change skips becomes the one an hour on, and the page says that one before it is saved; of one that comes twice it is the first, with its zone beside it.
 - **Two devices:** a tap carries the time the page showed. If another device changed it meanwhile nothing happens, and the page says so and shows the new time.
 - **The notification** has fixed words and, for a late one, when it was due: never the item. Its tag and its address (`#reminder/<16 hex>`) are a hash of the
   item's id and the time. A tap opens Needs you at the item, or says that the reminder is done with. No `Topic` and a tag of its own, so it replaces no other alert, and
@@ -7779,6 +7782,8 @@ pushes do, and a device has it from its first opening of a build that carries it
   old ones. A test holds them equal to what the server sends.
 - **A browser store that never answers** (Cache Storage) holds up nothing for more than a few seconds: not a page
   opening, not a new worker.
+- **A new worker never leaves a device without a screen it had.** Taking over deletes the older worker's screen, so if the new one can't fetch its own three files its install fails: the older worker stays, with its screen, and the browser tries
+  again at the next opening. The page is the new one all the same. A device with no whole screen gets the new worker at once, and so does every device with the way back below.
 - After changing one of the three files, put its new hash in `SCREEN_FILES`; the test prints it.
 
 **The screen** asks for `/build.json` every 5 s in the first minute and every 15 s after it, only while in
@@ -7789,7 +7794,8 @@ It reloads **once**. If that brings the screen back, the server went away again,
 server that the page can. From then on the screen starts JarvisOS where it is: with its own requests, which the worker leaves alone, it
 fetches the page afresh, adds the page's style and script, and takes itself away only when both have loaded (`startHere` in
 `offline.js`). So it never goes round, the address, the tab and Back stay as they were, and a server that drops out half-way
-leaves the screen there, trying on, with the help after its minute. It needs the app to be one script
+leaves the screen there, trying on, with the help after its minute. After two minutes, with the server answering, it does load the address afresh if a style or a script
+hangs, or if the page has another shape than it knows how to start (a later build's, met by an older screen): then every two minutes at most. It needs the app to be one script
 and `index.html` to be one `#root`; a test fails if either changes.
 
 **The way back.** Set `SCREEN_ON` to `false` in `web/public/sw.js` and build the page; no restart.

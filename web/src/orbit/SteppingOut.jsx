@@ -39,8 +39,12 @@ function Sheet({ page, onClose }) {
   const dialog = useRef(null);
   const [opened] = useState(() => Date.now());
   const { mine } = useMine(true);
-  const [told] = useState(() => (bed === null ? null : bedTold(bedLine({ ...reads, now, since, bed, state: bedState }), bed.night, now)));
-  const view = outView({ ...reads, now, since, opened, mine, bed, told, needs: useNeeds() });
+  const line = bed === null ? null : bedLine({ ...reads, now, since, bed, state: bedState });
+  const [told] = useState(() => (bed === null ? null : bedTold(line, bed.night, now)));
+  // Once Before bed names none of it any more, what waits is listed here for as long as this is open.
+  const over = useRef(false);
+  const view = outView({ ...reads, now, since, opened, mine, bed, told: over.current ? { ...told, over: true } : told, line, needs: useNeeds() });
+  if (view.told?.to === null) over.current = true;
   // The rows keep their places while the sheet is open (keepRows); the same view twice changes nothing.
   const kept = useRef([]);
   kept.current = keepRows(kept.current, view);

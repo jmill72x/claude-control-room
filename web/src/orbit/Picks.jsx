@@ -5,7 +5,7 @@ import { Linked } from './Linked.jsx';
 import { askItem } from '../lib/orbit/ask-about.js';
 import { STILL_ASKS } from '../lib/orbit/answers.js';
 import { lineRoom } from '../lib/orbit/question-run.js';
-import { GO, PICK_HOLD_MS, READ_FIRST, cardNow, foldRow, growPicks, pickLine, pickTap, placeAt, sentPick, showNewWords, wasRead } from '../lib/orbit/picks.js';
+import { PICK_HOLD_MS, READ_FIRST, cardNow, foldRow, growPicks, pickLine, pickTap, placeAt, sentPick, showNewWords, goTap } from '../lib/orbit/picks.js';
 import './question-run.css';
 import './picks.css';
 
@@ -22,7 +22,8 @@ import './picks.css';
 //   goes to the row's top, says so and sends nothing; the next tap answers (wasRead).
 // - His place is saved as the list goes, whatever takes it away (its card, Ask Jarvis, Back), and
 //   found again when it comes back.
-// - Close takes no tap for the first PICK_HOLD_MS either: it may lie where the line was tapped.
+// - Close and Show it take no tap for the first PICK_HOLD_MS either: they may lie where the line was
+//   tapped.
 // - The line about an approval card sits at the bottom, over the scrolling part, and keeps its room
 //   when it goes: a list scrolled to its end would slide otherwise.
 
@@ -60,7 +61,7 @@ function useHeld(shape) {
 function Row({ row, held, about, onFold, onGo, onShow, onCard }) {
   const words = useRef(null);
   const seen = useRef(new Set());
-  const [shown, setShown] = useState(false);
+  const [{ shown, said }, setTapped] = useState({ shown: false, said: false }); // goTap's
   const edgesOf = () => words.current.querySelectorAll('.o-pick-edge');
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return undefined;
@@ -71,9 +72,9 @@ function Row({ row, held, about, onFold, onGo, onShow, onCard }) {
     return () => io.disconnect();
   }, []);
   const go = () => {
-    if (wasRead({ edges: edgesOf().length, seen: seen.current.size, shown })) return onGo(row, null);
-    setShown(true);
-    return onGo(row, words.current);
+    const tap = goTap({ edges: edgesOf().length, seen: seen.current.size, shown });
+    setTapped(tap);
+    return onGo(row, tap.sends ? null : words.current);
   };
   const { act } = row;
   const named = `o-pick-${row.id}`;
@@ -108,7 +109,7 @@ function Row({ row, held, about, onFold, onGo, onShow, onCard }) {
       )}
       <div role="status" className="o-pick-say">
         {row.say.map((s, i) => (row.done && i === 0 ? <p key={s} className="o-answer-line"><Check /><span>{s}</span></p> : <p key={s} className="o-answer-note o-answer-note-bad">{s}</p>))}
-        {shown && act?.label === GO && <p className="o-answer-note o-answer-note-bad">{READ_FIRST}</p>}
+        {said && act?.kind === 'go' && <p className="o-answer-note o-answer-note-bad">{READ_FIRST}</p>}
       </div>
       {(act || row.card) && (
         <div className="o-pick-go">
@@ -192,9 +193,9 @@ export function PicksScreen({ view, picks, setPicks, cards, list, items, answers
   };
   const about = row => { const t = row.ask ? items.find(i => i.id === row.id) : null; return t ? askItem(t) : null; };
 
-  // The second tap of a double tap on the line can land on Close, at the bottom of the screen.
+  // The second tap of a double tap on the line can land on Close or Show it, at the bottom of the screen.
   const opened = useRef(performance.now());
-  const close = () => { if (performance.now() - opened.current >= PICK_HOLD_MS) onClose(); };
+  const late = act => () => { if (performance.now() - opened.current >= PICK_HOLD_MS) act(); };
 
   const room = useRef(null);
   room.current = lineRoom(room.current, 'picks', approvals);
@@ -217,10 +218,10 @@ export function PicksScreen({ view, picks, setPicks, cards, list, items, answers
         {room.current && (
           <div key={room.current.gone ? 'gone' : 'line'} className={`o-run-ok${room.current.gone ? ' o-run-ok-gone' : ''}`} role={room.current.gone ? undefined : 'alert'}>
             <span>{room.current.text}</span>
-            <button type="button" className="o-btn o-btn-accent" onClick={onApprovals}>Show it</button>
+            <button type="button" className="o-btn o-btn-accent" onClick={late(onApprovals)}>Show it</button>
           </div>
         )}
-        <div className="o-run-go"><button type="button" className="o-btn" onClick={close}>Close</button></div>
+        <div className="o-run-go"><button type="button" className="o-btn" onClick={late(onClose)}>Close</button></div>
       </div>
     </dialog>
   );

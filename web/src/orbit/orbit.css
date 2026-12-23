@@ -913,6 +913,8 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 }
 .o-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .o-card-tag { font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--sub); }
+/* On a closed card whose notes are left out (plain-words.js, moreMark). */
+.o-card-notes { font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--sub); }
 .o-due { padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; border: 1px solid var(--rule-strong); color: var(--heading); }
 .o-due-overdue { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
 .o-due-soon { border-color: var(--accent); color: var(--accent-deep); }

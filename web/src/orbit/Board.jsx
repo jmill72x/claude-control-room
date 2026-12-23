@@ -13,7 +13,7 @@ import { askItem } from '../lib/orbit/ask-about.js';
 import { AskButton } from './AskAbout.jsx';
 import { reminderOf, WENT_LINE } from '../lib/orbit/reminders.js';
 import { RemindMe } from './RemindMe.jsx';
-import { asks, opening } from '../lib/orbit/plain-words.js';
+import { asks, moreMark, opening } from '../lib/orbit/plain-words.js';
 import { ItemWords } from './PlainWords.jsx';
 import { newId, fetchArchive } from './useBoard.js';
 
@@ -111,6 +111,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
         {!open && detail && <span className="o-card-snippet">{asks(item) ? detail : opening(detail)}</span>}
         <span className="o-card-meta">
           <span className="o-mono o-card-tag">{item.tag || 'No area'}</span>
+          {!open && moreMark(item, detail) && <span className="o-mono o-card-notes">{moreMark(item, detail)}</span>}
           {marked && <span className="o-mono o-card-marked">For agents</span>}
           {due && <span className={`o-mono o-due o-due-${due.tone}`} title={due.title}>{due.label}</span>}
         </span>
@@ -449,9 +450,10 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
   // Change one item; `change` returns the new item, or null for no change. Marked done, its reminder
   // goes at the server's next look at the board, and does not come back when it is opened again: so
   // that look is asked for at once, and the card says it (`went`, for as long as this tab is open).
+  // One opened again before that look has its reminder still: then nothing went, and nothing is said.
   const [went, setWent] = useState({});
   const update = async (id, change) => {
-    let finished = false;
+    let finished = false, reopened = false;
     const ok = await board.save(list => {
       let changed = false;
       const next = list.map(t => {
@@ -460,13 +462,17 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
         if (!u || u === t) return t;
         changed = true;
         finished = u.lane === 'done' && t.lane !== 'done';
+        reopened = u.lane !== 'done' && t.lane === 'done';
         return u;
       });
       return changed ? next : null;
     });
     if (ok && finished && reminderOf(reminders?.state, id, now) !== null) {
       setWent(w => ({ ...w, [id]: true }));
-      reminders.load();
+      reminders.look();
+    }
+    if (ok && reopened && went[id] === true) {
+      reminders.look().then(state => { if (state && reminderOf(state, id, now) !== null) setWent(w => ({ ...w, [id]: false })); });
     }
     return ok;
   };

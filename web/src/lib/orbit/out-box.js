@@ -1,5 +1,5 @@
-// The message box's side of Stepping out (stepping-out.js): how its draft gets into the one message
-// being written (chat-draft.js). Nothing here sends or stores.
+// What a tap puts in the message box (chat-draft.js): Stepping out's draft (stepping-out.js), and a
+// message back from its bubble. Nothing here sends or stores.
 // Checked by web/test/orbit-stepping-out.test.js.
 //
 // Two rules. What is in the box already is never lost and never mixed with this: with anything
@@ -7,20 +7,23 @@
 // And the tap that filled the box does nothing else: Send, or an approval card's Allow or Deny, can
 // stand where that button was, and Enter may have pressed it. So from that tap until a second
 // after the box is drawn none of them takes a tap (`held`).
-import { EMPTY_DRAFT, hasDraft } from './chat-draft.js';
+import { backInBox, EMPTY_DRAFT, hasDraft } from './chat-draft.js';
 
 export const HOLD_MS = 1000;
 
 // `draft` is the page's (createDraft).
 export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = t => clearTimeout(t) }) {
-  let state = { made: null, aside: null, adding: 0, held: false }; // made: the draft's text, as it left the sheet
+  // made: the draft's text, as it left the sheet. adding: files still being made ready, whatever tab
+  // he is on. noting: a voice note under way.
+  let state = { made: null, aside: null, adding: 0, noting: false, held: false };
   let timer = null;
+  let pairing = 0; // each one's files are its own
   const listeners = new Set();
   const set = patch => { state = { ...state, ...patch }; for (const fn of [...listeners]) fn(); };
   // His own words, a file (also one still being made ready), a thing or a reply over the box.
   // Not this sheet's own draft as it left it: a tap makes that again.
   const isMade = d => d.text === state.made && d.files.length === 0 && d.ref === null && d.replyTo === null;
-  const isUsed = d => state.adding > 0 || (!isMade(d) && (hasDraft(d) || d.ref !== null || d.replyTo !== null));
+  const isUsed = d => state.adding > 0 || state.noting || (!isMade(d) && (hasDraft(d) || d.ref !== null || d.replyTo !== null));
   // The hold stands before the box changes, so nothing is drawn moved and not held.
   const fill = (next, patch) => {
     if (timer !== null) clearTimer(timer);
@@ -57,14 +60,26 @@ export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms),
       fill(state.aside, { made: null, aside: null });
       return true;
     },
+    // A message back from its bubble, into an empty box only: a file still being made ready or a voice
+    // note under way is a message already.
+    takeBack(m) {
+      const next = state.adding > 0 || state.noting ? null : backInBox(draft.get(), m);
+      if (next === null) return false;
+      fill(next, { made: null });
+      return true;
+    },
     // The box was drawn: the first time since it was filled, its second starts.
     drawn() {
       if (!state.held || timer !== null) return;
       timer = setTimer(() => { timer = null; set({ held: false }); }, HOLD_MS);
     },
-    adding: n => set({ adding: Math.max(0, state.adding + n) }),
+    // Files being made ready: `n` more, or fewer. `of` is the pairing they were picked in, and once
+    // that is over they are nobody's.
+    pairing: () => pairing,
+    adding: (n, of = pairing) => { if (of === pairing) set({ adding: Math.max(0, state.adding + n) }); },
+    noting: on => { if (on !== state.noting) set({ noting: on }); },
     // The device is no longer paired: nothing of his stays in the page.
-    forget: () => set({ made: null, aside: null })
+    forget: () => { pairing += 1; set({ made: null, aside: null, adding: 0 }); }
   };
 }
 export const ASIDE = 'Your earlier message is set aside';

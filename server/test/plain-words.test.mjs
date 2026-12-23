@@ -249,11 +249,11 @@ test('only the lead\'s own reply that names the request and starts with the mark
 test('an edited reply shows as it reads now, and one edited into something else shows no more', async t => {
   const { e, ask, view, reply } = await make(t);
   const m = await reply((await ask()).json.id, 'On it.');
-  for (const bare of ['On it.', 'ok', '**Looking\u2026**', 'One moment!', 'Got it \u{1f44d}']) {
+  for (const bare of ['On it.', 'ok', '**Looking\u2026**', 'One moment!', 'Got it \u{1f44d}', 'On it, sir.', 'Certainly, sir. Looking into it now.', 'Okay, I\u2019m on it \u2014 one sec.', '\u{1f44d}', '...']) {
     await e.store.edit(m.id, bare);
     assert.deepEqual([(await view()).asked.reply, (await view()).asked.again], [null, false], bare);
   }
-  for (const more of ['On it, but that item is not there.', 'Looking good.']) {
+  for (const more of ['On it, but that item is not there.', 'Looking good.', 'No, sir.', 'Sure, it is not there.', '\u597d', 'Okra.', ' ', `On it. ${'Sir. '.repeat(40)}`]) {
     await e.store.edit(m.id, more);
     assert.deepEqual([(await view()).asked.reply.id, (await view()).asked.again], [m.id, true], more);
   }
@@ -267,15 +267,17 @@ test('an edited reply shows as it reads now, and one edited into something else 
 test('the mark, the paragraph and the length', () => {
   const x = (text, cut = false, more = false) => ({ text, cut, more });
   for (const t of ['In plain words: Yes.', '  in plain words:Yes.', '**In plain words:** Yes.', '**In plain words**: Yes.', 'In plain words:\n\nYes.', '__In plain words:__\nYes.\n']) assert.deepEqual(explanationOf(t), x('Yes.'), t);
+  for (const t of ['# In plain words\n\nYes.', '### In plain words:\nYes.', '## **In plain words**\nYes.', '## **In plain words:**\n\nYes.', '*In plain words:* Yes.', '_In plain words_: Yes.', 'Sir, in plain words: Yes.', 'On it, sir.\n\nIn plain words: Yes.', 'Good evening, sir. **In plain words:** Yes.', 'Here you go:\n## In plain words\nYes.']) assert.deepEqual(explanationOf(t), x('Yes.'), t);
+  for (const t of ['In plain words\nYes.', '**In plain words**\nYes.', '## In plain words Yes.', '## In plain words', '#In plain words: Yes.', 'Sir in charge: in plain words: Yes.', 'No. In plain words: Yes.', 'Sure thing. In plain words: Yes.', '**In plain words__: Yes.']) assert.equal(explanationOf(t), null, t);
   for (const t of ['', null, 7, 'In plain words', 'In plain words:', 'In plain words:\n \n', 'In plain words, please.', 'So, in plain words: Yes.', '> In plain words: Yes.', 'In plain wordsmith: Yes.']) assert.equal(explanationOf(t), null, String(t));
   assert.deepEqual(explanationOf('In plain words: One.\nTwo.\n \t\nThree.'), x('One.\nTwo.', false, true));
-  for (const [t, said] of [['**In plain words: Yes.**', 'Yes.'], ['**In plain words: Yes.** And **more**.', 'Yes. And **more**.'], ['__In plain words: Yes.__', 'Yes.'], ['**In plain words:** Yes, **both**.', 'Yes, **both**.'], ['In plain words: **Yes.**', '**Yes.**']]) assert.equal(explanationOf(t).text, said, t);
+  for (const [t, said] of [['**In plain words: Yes.**', 'Yes.'], ['**In plain words: Yes.** And **more**.', 'Yes. And **more**.'], ['__In plain words: Yes.__', 'Yes.'], ['**In plain words:** Yes, **both**.', 'Yes, **both**.'], ['In plain words: **Yes.**', '**Yes.**'], ['*In plain words: Yes, **both**.*', 'Yes, **both**.'], ['_In plain words: the red_shed one._ Fine.', 'the red_shed one. Fine.'], ['*In plain words: 2 * 3 is six.*', '2 * 3 is six.'], ['In plain words:**Yes.**', '**Yes.**'], ['## **In plain words**\nYes, **both**.', 'Yes, **both**.']]) assert.equal(explanationOf(t).text, said, t);
   const bee = '\u{1f41d}';
   const long = explanationOf(`In plain words: ${bee.repeat(EXPLAIN_MAX + 1)}`);
   assert.deepEqual([long.text, long.cut], [`${bee.repeat(EXPLAIN_MAX - 1)}…`, true], 'never half of a character');
   assert.equal(explanationOf(`In plain words: ${'a'.repeat(EXPLAIN_MAX)}`).cut, false);
   const at = performance.now();
-  explanationOf(`In plain words:${' \n'.repeat(16000)}x`); explanationOf(' '.repeat(32000));
+  explanationOf(`In plain words:${' \n'.repeat(16000)}x`); explanationOf(' '.repeat(32000)); explanationOf('sir '.repeat(8000)); explanationOf(`*In plain words: ${'* '.repeat(16000)}`); explanationOf(`_In plain words: ${'_a'.repeat(16000)}`);
   assert.ok(performance.now() - at < 500);
 });
 

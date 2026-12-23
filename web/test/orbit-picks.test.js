@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { pickOf, leadOf, wasRead, isStep, READ_FIRST, picksList, pickLine, openPicks, growPicks, pausePicks, placeAt, foldRow, sentPick, showNewWords, picksView, pickTap, cardNow, GO, STEP_LINE, NO_PICK_NOW, TYPED_THERE, LEFT_THERE, AGAIN_THERE, CANT_SEND, PICK_HOLD_MS } from '../src/lib/orbit/picks.js';
+import { pickOf, leadOf, wasRead, goTap, isStep, READ_FIRST, picksList, pickLine, openPicks, growPicks, pausePicks, placeAt, foldRow, sentPick, showNewWords, picksView, pickTap, cardNow, GO, STEP_LINE, NO_PICK_NOW, TYPED_THERE, LEFT_THERE, AGAIN_THERE, CANT_SEND, PICK_HOLD_MS } from '../src/lib/orbit/picks.js';
 import { createAnswerDesk, questionsOf, questionText, askChoices, answerFor, QUESTION_CHANGED, QUESTION_HOLD_MS, SENT_BEFORE_CHANGE } from '../src/lib/orbit/answers.js';
 import { waitingCards } from '../src/lib/orbit/waiting.js';
 import { splitAway } from '../src/lib/orbit/put-off.js';
@@ -131,6 +131,10 @@ test('a tap before the question and the pick were on the screen shows them; the 
   assert.equal(wasRead({ edges: 0, seen: 0, shown: false }), false, 'nothing watched is nothing seen');
   assert.equal(wasRead({ edges: 4, seen: 0, shown: true }), true);
   assert.match(READ_FIRST, /^Nothing was sent\./);
+  // The line stands from the tap that sent nothing to the next one, which sends: not beside "Sending…".
+  assert.deepEqual(goTap({ edges: 4, seen: 1, shown: false }), { sends: false, shown: true, said: true });
+  assert.deepEqual(goTap({ edges: 4, seen: 1, shown: true }), { sends: true, shown: true, said: false });
+  assert.deepEqual(goTap({ edges: 4, seen: 4, shown: false }), { sends: true, shown: false, said: false });
 });
 
 test('the list: decisions with one pick, past the first nine, urgent first, whatever place is picked; the rest stay out', async () => {
@@ -403,14 +407,16 @@ test('the screen: every button waits for the hold, a pick not yet seen is shown 
   assert.match(jsx, /disabled=\{held \|\| row\.off\} onClick=\{go\}/);
   assert.match(jsx, /disabled=\{held\} onClick=\{\(\) => onShow\(row\)\}/);
   assert.match(jsx, /disabled=\{held\} onClick=\{\(\) => onCard\(row\.id\)\}/);
-  assert.match(jsx, /if \(wasRead\(\{ edges: edgesOf\(\)\.length, seen: seen\.current\.size, shown \}\)\) return onGo\(row, null\);\s*setShown\(true\);\s*return onGo\(row, words\.current\);/);
+  assert.match(jsx, /const tap = goTap\(\{ edges: edgesOf\(\)\.length, seen: seen\.current\.size, shown \}\);\s*setTapped\(tap\);\s*return onGo\(row, tap\.sends \? null : words\.current\);/);
+  assert.match(jsx, /\{said && act\?\.kind === 'go' && <p [^>]*>\{READ_FIRST\}<\/p>\}/);
   assert.equal((jsx.match(/<span className="o-pick-edge" \/>/g) ?? []).length, 4, 'both ends of the question and of the pick');
   assert.match(jsx, /<Linked text=\{row\.unfolded \? row\.what : row\.lead\} [^\n]*\n\s*<span className="o-pick-edge" \/>\s*<\/div>\s*\{row\.pick && \(/, 'the question over the pick, in every row');
   assert.match(jsx, /if \(unread\) \{\s*setMoves\(n => n \+ 1\);\s*rowEl\(row\.id\)\.scrollIntoView\(\{ block: 'start' \}\);\s*unread\.focus[^\n]*\s*return;\s*\}\s*const tap = pickTap\(row, cards\);\s*if \(tap === null\) return;/);
   assert.equal((jsx.match(/answers\.send\(/g) ?? []).length, 1);
   assert.match(jsx, /key=\{`\$\{row\.id\} \$\{row\.question\}`\}/, 'new words are unread words');
-  assert.match(jsx, /if \(performance\.now\(\) - opened\.current >= PICK_HOLD_MS\) onClose\(\);/, 'a double tap on the line does not open and close it');
-  assert.match(jsx, /onClick=\{close\}>Close/);
+  assert.match(jsx, /const late = act => \(\) => \{ if \(performance\.now\(\) - opened\.current >= PICK_HOLD_MS\) act\(\); \};/, 'a double tap on the line does not open and close it');
+  assert.deepEqual([...jsx.slice(jsx.indexOf('o-run-foot')).matchAll(/onClick=\{([^}]*)\}/g)].map(m => m[1]), ['late(onApprovals)', 'late(onClose)'], 'nor any button at the bottom');
+  assert.match(jsx, /onClick=\{late\(onClose\)\}>Close/);
   assert.match(jsx, /aria-modal="true"/);
   assert.match(jsx, /\{STILL_ASKS\}/);
   assert.doesNotMatch(jsx, /fetch\(|localStorage|sessionStorage|dangerouslySetInnerHTML|type="checkbox"|forEach\([^)]*send|autoFocus/);

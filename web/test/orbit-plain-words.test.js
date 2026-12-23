@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { asks, cleanPlain, createPlainDesk, dateOf, EARLY_MS, foldText, LONG_TEXT, REDO, opening, plainKey, plainView, splitNotes, timeOf, TOO_LATE } from '../src/lib/orbit/plain-words.js';
+import { asks, cleanPlain, createPlainDesk, dateOf, EARLY_MS, foldText, LONG_TEXT, moreMark, REDO, opening, plainKey, plainView, splitNotes, timeOf, TOO_LATE } from '../src/lib/orbit/plain-words.js';
 
 const A = '0a1b2c3d-1111-4222-8333-000000000001', B = '0a1b2c3d-1111-4222-8333-000000000002';
 const MADE = '2026-05-01T08:00:00.000Z';
@@ -23,6 +23,11 @@ test('a text whose notes are set apart folds them, with no tap and no request', 
   for (const t of ['', null, 'Plain.', 'Look at the Working notes: they are long.', 'Done. working notes: x', 'Done. Working notes:', 'Done. Working notes:  \n', 'Done.Working notes: x', 'Done. Working notes x']) assert.equal(splitNotes(t), null, String(t));
   assert.equal(opening('Working notes: x'), 'Working notes: x');
   assert.equal(opening(null), '');
+  // A closed card says that notes follow only where it leaves them out.
+  assert.equal(moreMark(shed(), text), '+ notes');
+  assert.equal(moreMark(shed({ lane: 'done', ask: { what: 'Which colour?' } }), text), '+ notes');
+  assert.equal(moreMark(shed({ ask: { what: 'Which colour?' } }), text), null, 'one that asks him shows its text from the start');
+  for (const t of ['Working notes: x', 'Plain.', '', null]) assert.equal(moreMark(shed(), t), null, String(t));
   const at = performance.now();
   splitNotes('see Working notes:'.repeat(5000)); splitNotes(`${' '.repeat(60000)}Working notes: x`);
   assert.ok(performance.now() - at < 2000);
@@ -245,6 +250,7 @@ test('the board: both kinds of card draw it, the words go through the chat\'s Ma
   assert.equal(board.match(/<ItemWords item=\{item\} detail=\{detail\} now=\{now\} \/>/g).length, 2);
   assert.ok(!/<p className="o-card-detail">/.test(board));
   assert.ok(board.includes('{asks(item) ? detail : opening(detail)}</span>'), 'a closed card that asks shows the start of its whole text');
+  assert.ok(board.includes('{!open && moreMark(item, detail) && <span className="o-mono o-card-notes">{moreMark(item, detail)}</span>}'));
   assert.match(part, /<Markdown text=\{view\.words\} className="o-md" \/>/);
   assert.ok(!/dangerouslySetInnerHTML|innerHTML/.test(part));
   assert.match(part, /<p className="o-card-detail">\{first\}<\/p>/);

@@ -42,6 +42,9 @@ export function splitNotes(text) {
 }
 // What a closed card shows of a text: the part before its notes, when there is one.
 export const opening = text => splitNotes(text)?.first || String(text ?? '');
+// Its mark, so that nobody takes that part for all of it; null where the text is shown from its start.
+export const NOTES_MORE = '+ notes';
+export const moreMark = (t, text) => (!asks(t) && splitNotes(text)?.first ? NOTES_MORE : null);
 
 // What of an open item's text folds: its notes, or all of a long one that has an explanation
 // which still fits it. `first` stays in sight; `notes` null for nothing folded. Nothing folds on

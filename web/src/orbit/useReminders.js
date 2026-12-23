@@ -30,5 +30,5 @@ export function useReminders({ active }) {
     window.addEventListener('online', look);
     return () => { clearInterval(timer); window.removeEventListener('focus', look); window.removeEventListener('online', look); };
   }, [desk, active, visible]);
-  return useMemo(() => ({ state, load: desk.load, save: desk.save, end: desk.end, readLost: desk.readLost }), [desk, state]);
+  return useMemo(() => ({ state, load: desk.load, look: desk.look, save: desk.save, end: desk.end, readLost: desk.readLost }), [desk, state]);
 }

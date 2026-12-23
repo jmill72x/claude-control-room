@@ -122,7 +122,7 @@ test('a double tap on one reminder leaves the next one alone, which moves up int
   assert.equal(await d.save(ID(2), null), false, 'refused');
   assert.equal(d.state().held, true, 'a refusal may bring another list, so it holds too');
   // Not now that went through is no reminder button: the hold does not stop it, and it holds the others.
-  assert.equal(await d.end(ID(2)), true);
+  assert.equal(await d.end(ID(2), on(15)), true);
   timers.shift()[0]();
   assert.equal(d.state().held, true, 'the newer hold stands');
   timers.shift()[0]();
@@ -144,6 +144,42 @@ test('refused: what is set now shows, with the server\'s words, and the old time
   await d.load();
   assert.equal(await d.save(ID(1), null), false);
   assert.deepEqual([d.state().items[ID(1)].at, d.state().notes[ID(1)]], [on(17), 'Not saved: This reminder was changed on another device. Look again.']);
+});
+
+test('Not now ends the reminder he saw and no other: one moved meanwhile stands, and nothing is said of it', async () => {
+  // Moved on this device's list before Not now went through: not even asked.
+  const a = desk({ list: [LIST([[1, on(17)]])], send: [] });
+  await a.d.load();
+  assert.equal(await a.d.end(ID(1), on(15)), false);
+  assert.deepEqual([a.sent, a.d.state().held, a.d.state().items[ID(1)].at], [[], false, on(17)]);
+  // Moved on another device: the server refuses it by the time he saw, and the new one shows.
+  const b = desk({ list: [LIST([[1, on(15)]])], send: [fail(409, { error: 'This reminder was changed on another device. Look again.', reminders: LIST([[1, on(17)]]) })] });
+  await b.d.load();
+  assert.equal(await b.d.end(ID(1), on(15)), false);
+  assert.deepEqual([b.sent[0].at, b.sent[0].was, b.d.state().items[ID(1)].at, b.d.state().notes], [null, on(15), on(17), {}]);
+  // One that did not go for another reason is said, as ever.
+  const c = desk({ list: [LIST([[1, on(15)]])], send: [fail(500, { error: 'It could not be written.' })] });
+  await c.d.load();
+  await c.d.end(ID(1), on(15));
+  assert.equal(c.d.state().notes[ID(1)], 'Not saved: It could not be written.');
+});
+
+test('a look is a read begun after it was asked for, and says when it could not be made', async () => {
+  const waiting = [];
+  const d = createReminderDesk({ api: { list: () => new Promise((ok, no) => { waiting.push({ ok, no }); }), send: async () => ({}) }, zone: () => 'UTC' });
+  const tick = () => new Promise(ok => setTimeout(ok, 1));
+  const load = d.load(), look = d.look();
+  await tick();
+  assert.equal(waiting.length, 1, 'the one under way first');
+  waiting[0].ok({ reminders: LIST([[1, on(15)]]) });
+  await load; await tick();
+  assert.equal(waiting.length, 2, 'then its own');
+  waiting[1].ok({ reminders: LIST() });
+  assert.deepEqual((await look).items, {});
+  const lost = d.look();
+  await tick();
+  waiting[2].no(new TypeError('Load failed'));
+  assert.equal(await lost, null);
 });
 
 test('no answer: said, and read again, since it may have landed', async () => {
@@ -270,7 +306,11 @@ test('the wiring: on open items only, no fifth button in the board card\'s row, 
 test('marked done on the Board, its card says that the reminder went with it, also once it is opened again', () => {
   const board = read('Board.jsx');
   assert.match(board, /finished = u\.lane === 'done' && t\.lane !== 'done';/);
-  assert.match(board, /if \(ok && finished && reminderOf\(reminders\?\.state, id, now\) !== null\) \{\n\s*setWent\(w => \(\{ \.\.\.w, \[id\]: true \}\)\);\n\s*reminders\.load\(\);/);
+  assert.match(board, /if \(ok && finished && reminderOf\(reminders\?\.state, id, now\) !== null\) \{\n\s*setWent\(w => \(\{ \.\.\.w, \[id\]: true \}\)\);\n\s*reminders\.look\(\);/);
+  // Opened again before the server looked: the reminder is there still, so the line goes.
+  assert.match(board, /reopened = u\.lane !== 'done' && t\.lane === 'done';/);
+  assert.match(board, /if \(ok && reopened && went\[id\] === true\) \{\n\s*reminders\.look\(\)\.then\(state => \{ if \(state && reminderOf\(state, id, now\) !== null\) setWent\(w => \(\{ \.\.\.w, \[id\]: false \}\)\); \}\);/);
+  assert.match(read('useReminders.js'), / look: desk\.look,/);
   assert.match(board, /\{went && \(done \|\| reminderOf\(reminders\?\.state, item\.id, now\) === null\) && <p className="o-note" role="status">\{WENT_LINE\}<\/p>\}/);
   assert.equal((board.match(/ went=\{went\[(t|focusItem)\.id\] === true\}/g) ?? []).length, 2, 'the lanes and the one opened by its address');
 });

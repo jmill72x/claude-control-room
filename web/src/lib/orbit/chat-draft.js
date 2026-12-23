@@ -3,14 +3,18 @@
 // board and back, or tapping Ask Jarvis there, leaves it as it was. Never written to the
 // device, and let go when the device is no longer paired (useChat.js). A voice note being made
 // is not kept: its recording ends with the tab. Checked by web/test/orbit-ask-about.test.js.
-export const EMPTY_DRAFT = Object.freeze({ text: '', files: Object.freeze([]), replyTo: null, ref: null });
+// `was` is only for a message that came back from its bubble without its thing (backInBox): what
+// that was and when he wrote it, { title, at }, said over the box until it is sent or cleared, or
+// is about something again.
+export const EMPTY_DRAFT = Object.freeze({ text: '', files: Object.freeze([]), replyTo: null, ref: null, was: null });
 
 export function createDraft() {
   let state = EMPTY_DRAFT;
   const listeners = new Set();
   const put = patch => {
     const next = { ...state, ...patch };
-    if (Object.keys(patch).every(k => Object.is(next[k], state[k]))) return;
+    if (next.was && (next.ref !== null || !hasDraft(next))) next.was = null;
+    if (Object.keys(next).every(k => Object.is(next[k], state[k]))) return;
     state = next;
     for (const fn of [...listeners]) fn();
   };
@@ -29,11 +33,12 @@ export const hasDraft = d => d.text !== '' || d.files.length > 0;
 // nothing written yet would make that word a question, and a reply left there would tie it to
 // another message, so both go. With something written both stay, in sight over the box: without
 // them his words about that thing would read as the word he is asked for here.
-export const forWord = d => (hasDraft(d) ? d : { ...d, ref: null, replyTo: null });
+// So they do while a file is still being made ready for it (`adding`).
+export const forWord = (d, adding = false) => (hasDraft(d) || adding ? d : { ...d, ref: null, replyTo: null });
 // A message whose thing is gone, back in the box without it, to be read and sent again by his own
 // Send: never sent bare from the bubble, where "yes, go ahead" would answer whatever the lead
 // asked last. Its words, its files (a voice note's recording is one of them) and its reply. Null
 // when the box holds anything already: nothing of either is lost or mixed.
-export const backInBox = (d, m) => (hasDraft(d) || d.ref !== null || d.replyTo !== null ? null : { text: m.text ?? '', files: m.files ?? [], replyTo: m.replyTo ?? null, ref: null });
+export const backInBox = (d, m) => (hasDraft(d) || d.ref !== null || d.replyTo !== null ? null : { text: m.text ?? '', files: m.files ?? [], replyTo: m.replyTo ?? null, ref: null, was: m.ref ? { title: m.ref.title ?? null, at: m.at ?? null } : null });
 export const BACK_LABEL = 'Back to the box without it';
 export const BOX_FULL = 'The message box is not empty. Send or clear what is there first, then this one can go back to it.';

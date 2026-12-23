@@ -47,8 +47,7 @@ function urlFor(tag) {
 
 self.addEventListener('install', event => {
   self.skipWaiting();
-  // Best effort: a worker without its screen still takes over, and still shows pushes.
-  if (SCREEN_ON) event.waitUntil(within(15_000, keepScreen()).catch(() => {}));
+  if (SCREEN_ON) event.waitUntil(newScreen());
 });
 self.addEventListener('activate', event => {
   event.waitUntil(Promise.all([self.clients.claim(), within(3_000, dropOldScreens()).catch(() => {})]));
@@ -103,7 +102,7 @@ const SCREEN_ON = true;
 // answers a missing file with the app's own page, which must never end up here.
 const SCREEN_FILES = {
   '/offline.html': '49debf8a9d4e21b5cd6477b606a7d69486eeda5980b5c848c6aad0e99ae3b437',
-  '/offline.js': 'c5fbda26822745a242b30cb1c4fe0830eacc4b563e82171e67801639d4d8ed7e',
+  '/offline.js': '1bcff4f4f11c1269417b2681e42f1e799d094508c94101d642a0704687dbdbae',
   '/offline.css': 'c7d1d1a17739ba00a05b7aa8c1e7226e379e04c4ce47a0250eb86c3a1b93f822'
 };
 const SCREEN_CACHES = 'jos-unreachable-';
@@ -142,6 +141,28 @@ async function keepScreen() {
     const fresh = await screenFile(path, await fetch(path, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(10_000) }));
     if (fresh) await cache.put(path, fresh);
   }));
+}
+
+// At install. A worker without its screen still takes over, and still shows pushes, but not over
+// one that has an older screen: taking over deletes that one, and a device whose worker reaches no
+// server would then get the browser's error at every opening, with the server up too. So this
+// install fails, the older worker stays with its screen, and the browser tries again at the next
+// opening. A store that can't be read counts as none, so it holds up no new worker.
+async function newScreen() {
+  const older = await within(3_000, olderScreen()).catch(() => false);
+  await within(15_000, keepScreen()).catch(() => {});
+  if (older && !(await within(3_000, kept('/offline.html')).catch(() => null))) throw new Error('no new screen yet: the older one stays');
+}
+
+// Whether another version's screen is kept, all three files of it.
+async function olderScreen() {
+  for (const name of await caches.keys()) {
+    if (!name.startsWith(SCREEN_CACHES) || name === SCREEN_CACHE) continue;
+    const cache = await caches.open(name);
+    const files = await Promise.all(Object.keys(SCREEN_FILES).map(path => cache.match(path)));
+    if (files.every(Boolean)) return true;
+  }
+  return false;
 }
 
 // One of the three from the kept copy, or null: all three must be whole, since the screen
@@ -184,8 +205,9 @@ function onFetch(event) {
     event.respondWith(opening);
     event.waitUntil(opening.then(() => within(15_000, keepScreen())).catch(() => {}));
   } else if (url.pathname === '/offline.js' || url.pathname === '/offline.css') {
-    // The screen's own script and style, which it asks for when no server is there.
-    event.respondWith(within(3_000, kept(url.pathname)).catch(() => null).then(res => res ?? fetch(request)));
+    // The screen's own script and style, which it asks for when no server is there. No page
+    // opening waits on them, and without its script the screen would never try again: a longer limit.
+    event.respondWith(within(15_000, kept(url.pathname)).catch(() => null).then(res => res ?? fetch(request)));
   }
 }
 if (SCREEN_ON) self.addEventListener('fetch', onFetch);

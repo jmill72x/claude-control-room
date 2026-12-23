@@ -272,7 +272,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
   // An old list is said to be one, and never reads as an empty one (list-age.js; NEXT §166).
   const age = loading ? null : listAge({ boardAt: board.readAt, dashAt: payloadAt, since, now });
   const view = waitingView(cards, { filter: state.filter, all: state.all, unsent: unsentItems(answers?.state), age, start: Boolean(state.start) });
-  useEffect(() => tellNeeds(loading ? null : view.count));
+  useEffect(() => tellNeeds(loading ? null : view.sure));
   const pick = id => setState(s => ({ ...s, start: null, filter: s.filter === id ? null : id, open: null, all: false }));
   // Answer one at a time. While it is on the screen no card behind it is open, and the
   // approval card is taken down, so on the way back that one is held anew for its first

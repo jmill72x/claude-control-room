@@ -7,6 +7,7 @@ import { createHash, webcrypto } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { reminderHash } from '../src/lib/orbit/page.js';
 import { RUNBOOK_URL, RUNBOOK_LABEL } from '../src/lib/orbit/runbook.js';
 import { CONTENT_SECURITY_POLICY, createStaticHandler } from '../../server/lib/static.mjs';
 
@@ -43,8 +44,8 @@ function fakeCaches() {
 // A server as the static handler answers: the three files, else the app's page, each with
 // the policy header. `state` makes it down (no network), proxied down (Tailscale Serve's
 // empty 502) or answering an error of its own. `cut`: the worker's own requests all fail,
-// whatever the server does. `pace` shortens the worker's time limits.
-function world({ src = SW, caches = fakeCaches(), files = FILES, cut = false, pace = 1 } = {}) {
+// whatever the server does. `pace` shortens the worker's time limits, and `waits` is told them.
+function world({ src = SW, caches = fakeCaches(), files = FILES, cut = false, pace = 1, waits = [] } = {}) {
   const w = { caches, state: 'up', app: APP, cut, asked: [], opts: [], limits: [], listeners: {}, claimed: 0, skipped: 0, shown: [] };
   w.answer = path => {
     if (w.state === 'down') throw new TypeError('Load failed');
@@ -69,7 +70,7 @@ function world({ src = SW, caches = fakeCaches(), files = FILES, cut = false, pa
     return w.answer(path);
   };
   const signals = { timeout: ms => { w.limits.push(ms); return AbortSignal.timeout(ms); } };
-  vm.runInNewContext(src, { self, caches, fetch, URL, Response, AbortSignal: signals, Uint8Array, Array, Promise, String, Number, JSON, Object, Error, setTimeout: (fn, ms) => setTimeout(fn, ms * pace), clearTimeout });
+  vm.runInNewContext(src, { self, caches, fetch, URL, Response, AbortSignal: signals, Uint8Array, Array, Promise, String, Number, JSON, Object, Error, setTimeout: (fn, ms) => { waits.push(ms); return setTimeout(fn, ms * pace); }, clearTimeout });
   w.fire = async (type, event = {}) => {
     const waited = [];
     let given = null;
@@ -210,6 +211,68 @@ test('a worker put in while the server is away still takes over, and pushes stil
   assert.deepEqual(w.shown, ['Jarvis']);
 });
 
+// ---- a new worker that can't fetch its screen (NEXT §179) ----
+
+const sha = s => createHash('sha256').update(s).digest('hex');
+// The worker and the screen of an earlier version, on a device that opened JarvisOS then.
+const OLD_FILES = { ...FILES, '/offline.js': `${FILES['/offline.js']}// the version before\n` };
+const OLD_SW = SW.replace(sha(FILES['/offline.js']), sha(OLD_FILES['/offline.js']));
+const olds = async () => { const caches = fakeCaches(); return { caches, old: await started({ caches, src: OLD_SW, files: OLD_FILES }) }; };
+// As the browser does it: a worker whose install fails never takes over, and the one before stays.
+async function offered(opts) {
+  const w = world(opts);
+  const took = await w.fire('install').then(() => true, () => false);
+  if (took) await w.fire('activate');
+  return { w, took };
+}
+const shows = async (w, files) => { const was = w.state; w.state = 'down'; const res = await w.open('/'); w.state = was; assert.ok(res instanceof Response, String(res)); assert.equal(await res.text(), files['/offline.html']); assert.equal(await (await w.load('/offline.js')).text(), files['/offline.js']); };
+
+test('a new worker that can\'t fetch its screen fails its install: the older one stays, with its own', async () => {
+  const part = { ...FILES }; delete part['/offline.css'];
+  for (const [what, how] of [['its requests all fail', { cut: true }], ['the server has none of the three', { files: {} }], ['one of the three is missing', { files: part }], ['the older files are still served', { files: OLD_FILES }]]) {
+    const { caches, old } = await olds();
+    const { w, took } = await offered({ caches, ...how });
+    assert.deepEqual([took, w.claimed], [false, 0], what);
+    await shows(old, OLD_FILES);
+    // The browser tries again at a later opening: then it has them, takes over and drops the old ones.
+    const again = await offered({ caches });
+    assert.equal(again.took, true, what);
+    assert.deepEqual([...caches.all.keys()].length, 1, what);
+    await shows(again.w, FILES);
+  }
+});
+
+test('with no whole older screen it takes over without one, as before, and the way back never waits for a file', async () => {
+  const cut = { cut: true };
+  assert.equal((await offered(cut)).took, true, 'a new device');
+  for (const spoil of [m => m.delete('/offline.js'), m => m.clear()]) {
+    const { caches } = await olds();
+    spoil([...caches.all.values()][0]);
+    assert.equal((await offered({ caches, ...cut })).took, true, 'the older one is broken: nothing to keep');
+  }
+  // The same version again, with its screen already kept: nothing to fetch.
+  const same = fakeCaches();
+  await started({ caches: same });
+  assert.equal((await offered({ caches: same, ...cut })).took, true);
+  // Another part of the site keeps something of its own.
+  const other = fakeCaches();
+  const box = await other.open('someone-elses');
+  for (const p of PATHS) await box.put(p, new Response('x'));
+  assert.equal((await offered({ caches: other, ...cut })).took, true);
+  // SCREEN_ON = false from an older screen, with every request of the worker's failing.
+  const { caches } = await olds();
+  const { w, took } = await offered({ caches, ...cut, src: SW.replace('const SCREEN_ON = true;', 'const SCREEN_ON = false;') });
+  assert.deepEqual([took, w.claimed, caches.all.size, w.asked, w.listeners.fetch], [true, 1, 0, [], undefined]);
+});
+
+test('a store that stops answering half-way keeps the older worker; one that never answered holds up nothing', { timeout: 20_000 }, async () => {
+  const { caches } = await olds();
+  const never = () => new Promise(() => {});
+  const half = { ...caches, open: async name => (name === [...caches.all.keys()][0] ? caches.open(name) : { match: never, put: never }) };
+  assert.equal((await offered({ caches: half, pace: 0.01 })).took, false);
+  assert.equal((await offered({ caches: { all: new Map(), keys: never, delete: never, open: never }, pace: 0.01 })).took, true);
+});
+
 test('the way back: SCREEN_ON = false leaves no fetch handler, takes over at once, deletes the kept screen and nothing else', async () => {
   const off = SW.replace('const SCREEN_ON = true;', 'const SCREEN_ON = false;');
   assert.notEqual(off, SW, 'the one line the README names');
@@ -229,7 +292,6 @@ test('the way back: SCREEN_ON = false leaves no fetch handler, takes over at onc
 test('a new version of the screen replaces the old one whole', async () => {
   const caches = fakeCaches();
   const old = FILES['/offline.html'].replace('It may be', 'It might be');
-  const sha = s => createHash('sha256').update(s).digest('hex');
   await started({ caches, src: SW.replace(sha(FILES['/offline.html']), sha(old)), files: { ...FILES, '/offline.html': old } });
   const w = await started({ caches });
   assert.equal(caches.all.size, 1);
@@ -285,6 +347,14 @@ test('Cache Storage that never answers holds up nothing: the page opens, a new w
     assert.ok(await w.open('/') instanceof TypeError);
     w.state = 'proxy';
     assert.equal((await w.open('/')).status, 502);
+    // Its script and its style have a longer limit than a page opening, which waits for its copy.
+    const waits = [];
+    const slow = world({ caches, pace: 0.01, waits });
+    slow.state = 'proxy';
+    await slow.open('/');
+    assert.deepEqual(waits.splice(0).slice(0, 1), [3_000]);
+    await slow.load('/offline.js');
+    assert.deepEqual(waits, [15_000]);
     const off = await started({ src: SW.replace('const SCREEN_ON = true;', 'const SCREEN_ON = false;'), caches, pace: 0.01 });
     assert.deepEqual([off.skipped, off.claimed], [1, 1], 'nor the way back');
   }
@@ -469,6 +539,10 @@ test('a notification tapped while the screen is open: its tab opens once JarvisO
   await s.say('worker', 'message', { data: { type: 'other' } });
   await s.say('worker', 'message', {});
   assert.deepEqual(s.went, ['#chat', '#feed']);
+  // A reminder's goes to its item, by its mark only, and the question of the day's to its card.
+  for (const ref of ['0123456789abcdef', '../x', '0123456789ABCDEF', '0123456789abcdef0', undefined]) await s.say('worker', 'message', { data: { type: 'open-reminder', ref } });
+  await s.say('worker', 'message', { data: { type: 'open-question' } });
+  assert.deepEqual(s.went.slice(2), [reminderHash('0123456789abcdef'), '#question']);
   const map = /\{ 'open-chat': '#chat', 'open-feed': '#feed' \}\[e\.data\?\.type\]/;
   assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), map);
   assert.match(FILES['/offline.js'], map);
@@ -536,8 +610,6 @@ test('the server drops again while it starts: the screen stays, tries on, and th
     { answer: url => (url === '/build.json' ? ours() : new Response(null, { status: 502 })) },
     { answer: url => (url === '/build.json' ? ours() : page('', 500)) },
     { answer: url => (url === '/build.json' ? ours() : new Response(BUILT)) }, // not this server's
-    { answer: url => (url === '/build.json' ? ours() : page('<!doctype html><div id="root"></div>')) },
-    { answer: url => (url === '/build.json' ? ours() : page(BUILT.replace('id="root"', ''))) },
     { answer: serving, part: el => (el.tag === 'script' ? 'load' : 'error') },
     { answer: serving, part: el => (el.tag === 'script' ? 'error' : 'load') }
   ];
@@ -559,6 +631,48 @@ test('the server drops again while it starts: the screen stays, tries on, and th
   await s.pass(21_000);
   assert.deepEqual(s.tries.map(t => (t[2] - 1e12) / 1000), [5, 5, 20, 20]);
   isWaiting(s);
+});
+
+test('a page of a shape it can\'t start: the screen and the help as ever, and after two minutes a real reload, never sooner', async () => {
+  for (const html of ['<!doctype html><div id="root"></div>', BUILT.replace('id="root"', '')]) {
+    const s = screen({ reloaded: 'entry', answer: url => (url === '/build.json' ? ours() : page(html)) });
+    await s.pass(119_000);
+    isWaiting(s);
+    assert.equal(s.help, 1);
+    await s.pass(16_000);
+    assert.deepEqual([s.went, s.timers.size], [['reload'], 0], 'once: the page it brings has a clock of its own');
+  }
+  // Only for that: a server that sends no page at all is waited for where he is.
+  for (const answer of [url => (url === '/build.json' ? ours() : page('', 500)), url => { if (url === '/build.json') return ours(); throw new TypeError('Load failed'); }]) {
+    const s = screen({ reloaded: 'entry', answer });
+    await s.pass(600_000);
+    isWaiting(s);
+  }
+});
+
+test('a style or a script that never comes: a real reload after two minutes, only while the server answers, and never over JarvisOS', async () => {
+  for (const hangs of ['link', 'script']) {
+    const s = screen({ reloaded: 'entry', answer: serving, part: el => (el.tag === hangs ? null : 'load') });
+    await s.pass(5_000 + 119_000);
+    assert.deepEqual([s.went, s.help], [[], 1], hangs);
+    // The Mac asleep: nothing to load, so the screen stays and asks on.
+    s.answer = () => { throw new TypeError('Load failed'); };
+    await s.pass(60_000);
+    assert.deepEqual(s.went, [], hangs);
+    s.answer = serving;
+    await s.pass(15_000);
+    assert.deepEqual(s.went, ['reload'], hangs);
+    assert.equal(s.added.filter(a => a.endsWith('.js')).length, hangs === 'script' ? 1 : 0, 'never a second one beside it');
+  }
+  // It comes in the very moment the server is asked: JarvisOS runs, and nothing reloads it.
+  const s = screen({ reloaded: 'entry', answer: serving, part: el => (el.tag === 'script' ? null : 'load') });
+  await s.pass(5_000 + 119_000);
+  s.answer = () => null;
+  await s.pass(1_000);
+  s.head.at(-1).heard.load();
+  await s.pass(300_000);
+  isRunning(s);
+  assert.equal(s.timers.size, 0);
 });
 
 test('a script that didn\'t come is asked for under a new address: the browser holds the first failure for good', async () => {

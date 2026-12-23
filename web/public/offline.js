@@ -8,6 +8,9 @@
   const LATER_MS = 15_000; // after it
   const HELP_MS = 60_000;
   const LIMIT_MS = 10_000; // one try; the Mac asleep never answers at all
+  // A real reload again, once the help has stood a minute: for a style or a script that never comes,
+  // and for a page that can't be started here. Long, so that a slow line gets all of the app in.
+  const AFRESH_MS = 120_000;
   const opened = Date.now();
   // Loaded by a reload, and still this screen: the server went away again, or the worker
   // can't reach it though this page can. A second reload could go round for good. (Asked in
@@ -41,7 +44,8 @@
   // JarvisOS in this same page, at this same address: its page as the server sends it now,
   // asked for by this page (the worker leaves these requests alone), then its style and its
   // script. The screen stays until both are in, so a server that drops out half-way leaves
-  // it here, trying on. False when it didn't start.
+  // it here, trying on. False when it didn't start, null for a page of another shape than this
+  // knows how to start (a later build's, met by an older kept screen).
   async function startHere() {
     let page;
     try {
@@ -52,7 +56,7 @@
       return false;
     }
     const src = page.querySelector('script[type="module"][src]')?.getAttribute('src');
-    if (!src || !page.getElementById('root')) return false;
+    if (!src || !page.getElementById('root')) return null;
     const root = document.importNode(page.getElementById('root'), true);
     const links = [...page.querySelectorAll('link')].map(l => document.importNode(l, true));
     const app = document.createElement('script');
@@ -61,6 +65,15 @@
     // app is one file, so no other file asks for it by its plain name.)
     app.src = starts === 0 ? src : `${src}?try=${starts}`;
     starts++;
+    // One that hangs is not taken out and asked for again: it could come late, and start a second
+    // JarvisOS. The page is loaded afresh, and only while the server answers.
+    let over = false;
+    let hung = setTimeout(async function afresh() {
+      const up = await reached(AbortSignal.timeout(LIMIT_MS));
+      if (over) return;
+      if (up) window.location.reload();
+      else hung = setTimeout(afresh, LATER_MS);
+    }, AFRESH_MS);
     try {
       const styled = Promise.all(links.filter(l => l.rel === 'stylesheet').map(loaded));
       document.head.append(...links);
@@ -72,6 +85,9 @@
     } catch {
       for (const el of [...links, root, app]) el.remove();
       return false;
+    } finally {
+      over = true;
+      clearTimeout(hung);
     }
     running = true;
     for (const el of document.querySelectorAll('body > main, #help-words, link[href="/offline.css"]')) el.remove();
@@ -103,9 +119,11 @@
     if (up) {
       starting = true;
       const slow = setTimeout(showHelp, HELP_MS - (Date.now() - opened));
-      starting = await startHere();
+      const started = await startHere();
+      starting = started === true;
       clearTimeout(slow);
       if (starting) return;
+      if (started === null && Date.now() - opened >= AFRESH_MS) return window.location.reload();
     }
     const long = Date.now() - opened >= HELP_MS;
     if (long) showHelp();
@@ -116,9 +134,11 @@
   document.addEventListener('visibilitychange', look);
   window.addEventListener('pageshow', e => { if (e.persisted) look(); });
   window.addEventListener('online', look);
-  // A notification tapped while this screen is open: go to its tab once the page is back.
+  // A notification tapped while this screen is open: go to its place once the page is back. The
+  // same words as the page's own (src/orbit/pushApi.js); a reminder's mark is 16 letters and digits.
+  const markOf = ref => (/^[0-9a-f]{16}$/.test(ref) ? `#reminder/${ref}` : null);
   navigator.serviceWorker?.addEventListener('message', e => {
-    const hash = { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type];
+    const hash = { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type] ?? (e.data?.type === 'open-question' ? '#question' : e.data?.type === 'open-reminder' ? markOf(e.data.ref) : null);
     if (hash && !running) window.location.replace(hash);
   });
   timer = setTimeout(look, EVERY_MS);

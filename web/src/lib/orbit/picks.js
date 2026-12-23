@@ -174,6 +174,10 @@ export const READ_FIRST = 'Nothing was sent. Read it from its title down to here
 // under the words, so from the row's top it is only reached by way of them.
 export const wasRead = ({ edges, seen, shown }) => shown || (edges > 0 && seen >= edges);
 
+// What a tap on a row's button does to what the row keeps: `shown` (above), and `said`, whether
+// READ_FIRST stands there. Only until the next tap: that one sends, and the words are then not so.
+export const goTap = ({ edges, seen, shown }) => (wasRead({ edges, seen, shown }) ? { sends: true, shown, said: false } : { sends: false, shown: true, said: true });
+
 // What one row says and offers. `say` are its lines, under the pick; `act` its one button: the
 // answer (`go`, with `confirmed` for a second try of a send that did not go) or the new words
 // (`show`), or null; `card` whether its card can be opened; `ask` whether Ask Jarvis is there;

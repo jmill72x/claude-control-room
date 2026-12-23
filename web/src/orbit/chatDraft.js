@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from 'react';
-import { backInBox, createDraft, forWord } from '../lib/orbit/chat-draft.js';
+import { createDraft, forWord } from '../lib/orbit/chat-draft.js';
 import { sha256Hex } from '../lib/orbit/chat.js';
+import { createOutBox } from '../lib/orbit/out-box.js';
 import { wantBox } from './chatBox.js';
 
-// The page's one draft (lib/orbit/chat-draft.js).
+// The page's one draft (lib/orbit/chat-draft.js), and what fills its box (outBox.js has the rest).
 export const draft = createDraft();
+export const outBox = createOutBox({ draft });
 export const useDraft = () => useSyncExternalStore(draft.subscribe, draft.get, draft.get);
 
 // Ask Jarvis was tapped: what it is about (ask-about.js askItem, askPost, askFile) goes over
@@ -25,14 +27,12 @@ export async function askAbout({ saw, ...about }) {
   window.location.hash = '#chat';
 }
 export function openForWord() {
-  draft.set(forWord(draft.get()));
+  draft.set(forWord(draft.get(), outBox.get().adding > 0));
   wantBox();
 }
 // A bubble's message back in the box without what it was about; false when the box is not empty.
 export function takeBack(m) {
-  const next = backInBox(draft.get(), m);
-  if (next === null) return false;
-  draft.set(next);
+  if (!outBox.takeBack(m)) return false;
   wantBox();
   return true;
 }
