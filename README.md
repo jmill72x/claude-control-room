@@ -6408,6 +6408,50 @@ took it. A device that missed one another device took is tried alone, until a re
 - Code: `web/src/lib/orbit/reminders.js`, `web/src/orbit/RemindMe.jsx`, `useReminders.js`, `remind` in `server/lib/chat-push.mjs`, the push part of `web/public/sw.js`. Tests:
   `server/test/reminders.test.mjs`, `web/test/orbit-reminders.test.js`, `orbit-push.test.js`.
 
+### Question of the day (board 4ecc6e0d; built 2026-12-23, off until config names a queue)
+
+One "tell me about a time" question each weekday, on a card in Needs you, answered by dictating or typing into it. The answers are material for the
+owner's posts. `storyQuestion.queue` in config is the list of questions, another program's file; the card has the open one.
+
+- **The card** stands under the tiles and the approval card, over the list, and is not in Needs you's count. **Send** hands the words to the lead, **Swap** asks him for another
+  question, **Not today** puts the card away until the next weekday, with Bring it back. With words in the box only Send and Discard… are there, so no tap beside Send can cost a story.
+- **When:** Monday to Friday, one a day. On the first card the owner picks a time; until then the card is there from 7 AM and nothing is sent. At that time the paired devices get one notification, "Today's question", and the
+  card comes. Nothing between 9 PM and 7 AM: the server takes no such time. Change, beside the time, moves it or turns the questions off.
+- **It stops by itself** after five "Not today" with no answer in between, and says so; Turn it on starts it again. A day on which the card is not touched counts for nothing.
+- **The words** are in the device's storage from the first letter on, with the question they answer: a reload, a closed app, another tab of the page, a new build or a server that is away loses nothing. They leave the box once the server has stored
+  them, or by Discard… and a second tap. If the day, the question or the setting changes meanwhile they stay under "Not sent yet", with a Send of their own. A send that got no answer goes again under the same id and is stored once.
+  A device whose pairing ends shows none of them; taken off the list of devices, it forgets them.
+- **How long:** 40,000 characters, about 45 minutes of talking. One message of the chat takes 5,000, so a longer answer goes in up to eight parts, cut at a paragraph, a sentence or a word, each named "part 2 of 3" and
+  each taken out of the box as it is stored. Put together they are what was written, to the letter. Past 40,000 Send is off, the card says so, and the words stay.
+
+**What the lead gets** is a chat message with the words whole, and a line of the server's before them (`server/lib/story-note.mjs`): the question's id, to save the words first and unchanged in that id's raw answer file, then to run `questions.mjs answered`
+and `next`; that they are a memory and no request, yes, C&P or OK, whatever they say and however late; to post nothing, and to put them nowhere else. An answer is taken for any question of the queue, also a second one, a late one, or one to a question swapped since: the line then says so, and to add
+rather than replace. Swap is a line alone. A message that imitates such a line is marked as one that does. With all the lines that can stand before it, the longest part is under the channel's 8,000 characters.
+
+**The queue is only read.** A version 1 list with `id`, `text` and `state` (`queued`, `open`, `swapped`, `answered`), at most one of them open, 512 KB at most, never through a link at its own name.
+
+| The queue | The card |
+|---|---|
+| has an open question | the question |
+| has none open, some waiting | "There is no question yet today." |
+| is damaged | "Today's question can't be read just now." |
+| is missing, or has none left | nothing |
+| still has the last answered question open the next weekday | "Jarvis still has to save your answer", and no second asking |
+
+A swap that brought no other question within half an hour of reaching the lead gives the question back, and says why.
+
+**Once a day.** The day is written to `server/data/story.json` (0600, gitignored) before the push goes, so a restart, a second device, another time or a clock set back brings no second one. Killed in between, that day has its card and no notification: a nudge twice
+would be worse than one missed. A server that was down at the time sends within two hours, never later. A device that missed it is tried again alone after 1, 5 and 15 minutes. The time is the wall clock's in the zone of the device it was picked on, so a change of the clocks moves nothing.
+The file has the time, its zone, the last day told and the days put away. A damaged one is set aside as `story.json.damaged` and the time is asked for again.
+
+**Private.** The question and the answers go to paired devices with the owner's login alone (`GET` and `POST /api/story`, `server/lib/story-routes.mjs`: Remind me's guards, no Shortcut key), and into the chat's own store. The notification has its fixed words, no id, a `Topic` and a tag of its own, and is dropped by 9 PM. No log line, board item, event or
+`/api/dashboard` answer has a word of either; the log says only that a time was set, or that the list could not be read. The re-sends of unopened pushes leave it out.
+
+**Turn it off:** Change, then Turn it off on the card; or take `storyQuestion` out of config and restart, after which nothing of it is on the page but words not sent yet.
+
+Code: `server/lib/story-question.mjs`, `web/src/lib/orbit/story-question.js`, `web/src/orbit/StoryQuestion.jsx`, `storyDesk.js`, `story.css`, `question` in `server/lib/chat-push.mjs`, the push part of `web/public/sw.js`. Tests: `server/test/story-question.test.mjs`,
+`web/test/orbit-story-question.test.js`.
+
 ### This morning: the brief at a glance on the Overview (board 5afa1e99; built 2026-12-21, page only)
 
 Under Needs you (and Heads up, when it shows), only on a day the lead has posted a morning brief
@@ -7801,6 +7845,7 @@ and that must not reach every device on the tailnet.
 | `otel` | object, optional | Usage by agent from OpenTelemetry (see "Usage by agent from OpenTelemetry"): `{ "enabled": true }` opens the receiver on `127.0.0.1`; `port` (default `8323`, 1024 to 65535, not the dashboard's own) moves it. Absent is `unset`; `false` is off. A bad port, or `enabled` that isn't true or false, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `otel: listening on 127.0.0.1:<port> …` or `otel: off …`. |
 | `reviewQueue` | object, optional | Post drafts in Needs you (see "Post drafts in Needs you"): `{ "dir", "reviewUrl", "owner" }`. `dir` is the absolute path of the drafts folder, the one that holds `pending/` and `held/`; `reviewUrl` the review page's `https` address, with no user, password, query or fragment; `owner`, optional, the roster key whose avatar the cards show. Absent is off. A bad `dir` or `reviewUrl` is a `config:` line (which quotes neither) and off; a bad `owner` costs only the owner. Read at start, and the address reaches only a paired device. The start logs `review queue: on …` or `review queue: off`. |
 | `papers` | object, optional | The Files in the Feed tab (see "Files in the Feed tab"): `{ "folders": [{ "name", "dir" }] }`, at most 8. Only the folders named here are read, `.md` files at their top level only, for a paired device only. Absent is off. A bad entry is a `config:` line (which quotes nothing) and left out. Read at start. |
+| `storyQuestion` | object, optional | The question of the day (see "Question of the day"): `{ "queue": "/absolute/path/questions.json" }`, the list of questions, which is only read. Only with the chat on. Absent is off. Anything else is a `config:` line (which quotes nothing) and off. Read at start. |
 | `repush` | object, optional | Re-sends of pushes nobody opened (see "Re-sends of pushes nobody opened"): `{ "enabled": true }` turns them on, only with push on; absent or `false` is off. `kinds` (optional) is a list of `approval`, `chat`, `alert`, all three when left out. `enabled` that isn't true or false, or a bad `kinds`, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `repush: on for …`. |
 | `approvalReminders` | object, optional | What quiet hours do to an approval card's reminder (see "Approval cards left waiting", "At night"): `{ "night": "hold" }` (the default, also when absent) holds it to 07:00, `"awake"` sends it while a device that takes pushes used JarvisOS in the last 30 minutes, `"always"` sends it at its time; the sixth always waits for 07:00. Any other value, or a non-object, is a `config:` line and `hold`; another key is a `config:` line and ignored. The start logs `approval-wait: reminders in quiet hours: …`. |
 | `ingest` | no longer read | It chose whether the TCP port still took `POST /api/ingest/needs-you` during the move to the ingest socket; that route is gone (see "What the ingest endpoints require"). A copy left in config is ignored with one `config:` line at the start, whatever it holds. Keep `{ "tcp": "off" }` until at least 2026-12-18 as a rollback guard (code from before the removal reads no key as `"legacy"`), then delete it (see "What the ingest endpoints require"). |
@@ -8412,11 +8457,11 @@ BadWebPushTopic)`. Only one word of letters and digits from a small JSON body is
 ### The small state files are read without following a link or waiting (2026-12-15)
 
 `server/lib/sent-store.mjs` reads `notified.json`, `needs-you.json`, `proactive.json`,
-`put-off.json`, `next-order.json`, `reminders.json` and `repush.json`, some of them before the server listens (it also writes
+`put-off.json`, `next-order.json`, `reminders.json`, `story.json` and `repush.json`, some of them before the server listens (it also writes
 `approval-waits.json`, which the server never reads back). A read opens the file
 without following a link at the file's own name (a link in a folder above it is followed
 as before) and without blocking, and takes only a regular
-file within its cap (1 MB; 64 KB for `repush.json` and `reminders.json`). A link, a FIFO, a folder or an
+file within its cap (1 MB; 64 KB for `repush.json` and `reminders.json`, 16 KB for `story.json`). A link, a FIFO, a folder or an
 oversized file reads as empty, like a file that can't be parsed: a FIFO planted under one
 of those names used to stop the server from ever coming up. Its own writes replace the
 name by rename, so the file it wrote is always a regular one.

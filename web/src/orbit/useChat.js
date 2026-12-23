@@ -12,6 +12,8 @@ import { REF_OLD, canDropRef, refTaken } from '../lib/orbit/ask-about.js';
 import { draft, takeBack, useDraft } from './chatDraft.js';
 import { outBox } from './outBox.js';
 import { looks } from './refLooks.js';
+import { desk as plainDesk } from './plainWords.js';
+import { story } from './storyDesk.js';
 import { POLL_MS, POLL_MAX_MS } from '../lib/orbit/voice.js';
 import { prepareFile } from './photo.js';
 
@@ -97,6 +99,8 @@ export function useChat({ active }) {
     setPermissions(new Map());
     setStatus(null);
     setHasOlder(false);
+    plainDesk.clear();
+    story.hide();
     outBox.forget();
     draft.clear();
     looks.clear();
@@ -151,7 +155,7 @@ export function useChat({ active }) {
     es.addEventListener('state', e => { const s = parse(e); if (s) setMessages(list => applyState(list, s)); });
     es.addEventListener('permission', e => { const p = parse(e); if (p && keepCard(p, dismissedRef.current)) setPermissions(map => upsertPermission(map, p)); });
     es.addEventListener('permission-closed', e => { const p = parse(e); if (p && keepCard(p, dismissedRef.current)) setPermissions(map => upsertPermission(map, p)); });
-    es.addEventListener('revoked', () => unpaired());
+    es.addEventListener('revoked', () => { story.forget(); unpaired(); });
     es.addEventListener('error', () => {
       // The browser retries by itself while the connection merely dropped; once it
       // gives up (an HTTP error, such as 401 after a revoke), ask the status route

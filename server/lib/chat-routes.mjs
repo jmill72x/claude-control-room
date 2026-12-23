@@ -26,6 +26,8 @@ import { createRefusalCounts } from './refusal-counts.mjs';
 import { askFields } from './machine-asks.mjs';
 import { badRef } from './refs.mjs';
 import { PLAIN_SAY } from './ref-note.mjs';
+import { SWAP_SAY, STORY_PART_MAX } from './story-note.mjs';
+import { badStory } from './story-question.mjs';
 import { denyOnlyGroups, denyOnlyLine } from './deny-only-log.mjs';
 import { REASONS, CONVERSIONS_PER_WINDOW, CONVERSIONS_PER_DAY } from './heic-convert.mjs';
 import { withoutMetadata } from './jpeg-clean.mjs';
@@ -197,7 +199,7 @@ export function notificationOrigin(raw, allowedHosts) {
 // (lib/plain-words.mjs, `plain`).
 // `convertHeic` makes a HEIC photo's bytes a JPEG's (lib/heic-convert.mjs), the Shortcut
 // routes' own converter; without one, a HEIC upload is refused in words that say what to do.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, convertHeic = null }) {
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -506,7 +508,11 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         // Look again (`again`; board d6cc41df) is a button alone: the lead reads the server's
         // line, so one that came with words of its own is refused.
         const again = isObject(finding) && finding.again === true;
-        const tapped = (isObject(about) && typeof about.choice === 'string') || (isObject(finding) && finding.go === true) || again || (body.plain ?? null) !== null;
+        // An answer to the question of the day, or a part of a long one, or Swap (board 4ecc6e0d;
+        // lib/story-question.mjs). It comes under `ref`, so that a server from before this, which
+        // knows no such type, refuses it and never takes his words as a plain message.
+        const asked = isObject(body.ref) && body.ref.type === 'story' ? body.ref : null;
+        const tapped = (isObject(about) && typeof about.choice === 'string') || (isObject(finding) && finding.go === true) || again || (body.plain ?? null) !== null || asked?.swap === true;
         if (again && body.text.trim() !== '') throw new HttpError(400, 'Look again is sent with no words');
         // So is Send me the steps: the words in the box are his answer, still to be given.
         if (isObject(about) && about.choice === 'steps' && body.text.trim() !== '') throw new HttpError(400, 'Send me the steps is sent with no words');
@@ -522,7 +528,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         // What the message is about (build 19; lib/refs.mjs): `ref` names a board item, a Feed
         // post or a file by its type and id. Any chat message may carry one, with files, a voice
         // note or a reply too, but not one made from a card, which names its thing already.
-        const ref = body.ref === undefined || body.ref === null ? null : body.ref;
+        const ref = body.ref === undefined || body.ref === null || asked ? null : body.ref;
         if (ref !== null) {
           if (!refs) throw new HttpError(400, 'asking about a thing is off on this server');
           if (about !== null || finding !== null) throw new HttpError(400, 'a message from a card can\'t be about something else too');
@@ -538,6 +544,15 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           if ((body.plain !== true && plainAgain === null) || ref?.type !== 'item') throw new HttpError(400, 'plain must be true, or { again } with a message\'s id, on a message about a board item');
           if (!plain) throw new HttpError(400, 'In plain words is off on this server');
           if (body.text.trim() !== '' || ids.length > 0 || (body.voice ?? null) !== null || (body.replyTo ?? null) !== null) throw new HttpError(400, 'In plain words is sent with no words, file, voice note or reply');
+        }
+        // His words and nothing else, and for Swap not even those.
+        if (asked) {
+          if (!story) throw new HttpError(400, 'the question of the day is off on this server');
+          const storyProblem = badStory(asked);
+          if (storyProblem) throw new HttpError(400, storyProblem);
+          if (about !== null || finding !== null || wantsPlain || ids.length > 0 || (body.voice ?? null) !== null || (body.replyTo ?? null) !== null) throw new HttpError(400, 'an answer to the question of the day is text only: no file, voice note, reply or other thing');
+          if (asked.swap === true && body.text.trim() !== '') throw new HttpError(400, 'Swap is sent with no words');
+          if (body.text.length > STORY_PART_MAX) throw new HttpError(400, `one part of an answer has at most ${STORY_PART_MAX} characters`);
         }
         const timeProblem = badTime(body);
         if (timeProblem) throw new HttpError(400, timeProblem);
@@ -611,7 +626,20 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
             return json(res, explain.status, explain.body);
           }
         }
+        // Any question of the queue takes his words, also one that is not open any more (story.take);
+        // Swap is taken for today's open one alone.
+        let told = null;
+        if (asked) {
+          told = await story.take(asked);
+          if (!told.ok) {
+            log(`chat: ${asked.swap === true ? 'a swap of the question' : 'an answer to the question'} of the day from ${device.name} was not stored (${told.status}, ${told.why})`);
+            return json(res, told.status, told.body);
+          }
+        }
         try {
+          // The same send, stored while this one looked.
+          const twin = told && store.byClientId(body.clientId);
+          if (twin) return json(res, 200, { id: twin.id, seq: twin.seq, duplicate: true });
           if (staleSend({ composedAt, confirmed: body.confirmed === true }, at)) {
             log(`chat: a message from ${device.name} written ${lateBy(at - composedAt)} ago was held for a tap, not stored`);
             return json(res, 409, { error: `this message was written at ${when(composedAt, at)} and reached the server only now, so it was not sent; send it again if it still holds`, stale: true, composedAt });
@@ -619,11 +647,11 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           // The tap's time is kept on every send (sendMeta: meta.tappedAt), so the lead's copy
           // is judged late from the tap, not the arrival (Ultron's L2, board 52301e7b).
           const sent = referred ? { ...sendMeta(composedAt, at), ref: referred.ref, ...(explain ? { plain: explain.plain } : {}) } : sendMeta(composedAt, at);
-          const meta = voiceMeta ? { ...sent, voice: voiceMeta } : answer ? { ...sent, about: answer.about } : found ? { ...sent, finding: found.finding } : sent;
+          const meta = voiceMeta ? { ...sent, voice: voiceMeta } : answer ? { ...sent, about: answer.about } : found ? { ...sent, finding: found.finding } : told ? { ...sent, ref: told.ref } : sent;
           ids.forEach((id, i) => { pendingUploads.delete(id); savingUploads.set(id, { up: ups[i], saves: (savingUploads.get(id)?.saves ?? 0) + 1 }); });
           let m;
           try {
-            m = await store.append({ from: 'jeff', kind: 'chat', text: explain ? PLAIN_SAY : body.text, replyTo: body.replyTo ?? null, device: device.name, clientId: body.clientId, attachments, state: 'queued', meta });
+            m = await store.append({ from: 'jeff', kind: 'chat', text: explain ? PLAIN_SAY : told?.ref.swap ? SWAP_SAY : body.text, replyTo: body.replyTo ?? null, device: device.name, clientId: body.clientId, attachments, state: 'queued', meta });
           } finally {
             for (const id of ids) {
               const s = savingUploads.get(id);
@@ -639,6 +667,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
           answer?.release();
           found?.release();
           explain?.release();
+          told?.release();
         }
       }
       if (req.method === 'POST' && path === '/api/chat/attachments') {

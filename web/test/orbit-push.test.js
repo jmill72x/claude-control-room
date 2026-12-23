@@ -149,6 +149,23 @@ test('sw.js: each reminder has its own tag, takes the same one\'s place without 
   assert.deepEqual(msgs, [{ type: 'open-reminder', ref }]);
 });
 
+test('sw.js: the question of the day has one tag of its own, sounds, and a tap opens its card', async () => {
+  const w = loadWorker();
+  const at = 'https://mini.example.ts.net/#question';
+  const push = tag => w.fire('push', { data: { json: () => ({ web_push: 8030, notification: { title: 'JarvisOS', body: 'Today\'s question', navigate: 'https://evil.example/', tag } }) } });
+  await push('jos-question');
+  assert.deepEqual([w.shown[0].tag, w.shown[0].renotify, w.shown[0].body, w.shown[0].data.url], ['jos-question', true, 'Today\'s question', at]);
+  for (const bad of ['jos-questions', 'jos-question\n', ['jos-question']]) { await push(bad); assert.equal(w.shown.at(-1).tag, 'jos-chat', String(bad)); }
+  const tap = () => w.fire('notificationclick', { notification: { tag: 'jos-question', close: () => {} } });
+  await tap();
+  assert.deepEqual(w.opened, [at]);
+  const msgs = [];
+  w.clients.push({ url: 'https://mini.example.ts.net/#chat', postMessage: m => msgs.push(m.type), focus: async () => {} });
+  await tap();
+  assert.deepEqual(msgs, ['open-question']);
+  assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), /e\.data\?\.type === 'open-question' \? '#question' :/);
+});
+
 test('sw.js: a tap opens /#chat, or brings an open page forward and tells it to switch tabs', async () => {
   const w = loadWorker();
   let closed = 0;

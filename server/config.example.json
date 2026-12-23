@@ -12,6 +12,7 @@
   "board": { "archiveDays": null },
   "reviewQueue": { "dir": "/absolute/path/to/a/drafts/folder", "reviewUrl": "https://review.example.com", "owner": "writer" },
   "papers": { "folders": [{ "name": "Plans", "dir": "/absolute/path/to/plans" }, { "name": "Reports", "dir": "/absolute/path/to/reports" }] },
+  "storyQuestion": { "queue": "/absolute/path/to/a/questions.json" },
   "plan": {
     "price": "$0 / month",
     "renews": "2026-01-01",

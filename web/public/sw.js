@@ -27,8 +27,10 @@ const REMINDER_TAIL = ' on an approval card.';
 const PROJECT_TAG = /^jos-project-[0-9a-f]{16}$/;
 // A reminder's (chat-push.mjs, remind): one each, and its last part is where a tap goes.
 const REMIND_TAG = /^jos-remind-([0-9a-f]{16})$/;
+// The question of the day's: one tag, so today's takes the place of one still there.
+const QUESTION_TAG = 'jos-question';
 function tagFor(n) {
-  if (typeof n.tag === 'string' && (PROJECT_TAG.test(n.tag) || REMIND_TAG.test(n.tag))) return n.tag;
+  if (typeof n.tag === 'string' && (PROJECT_TAG.test(n.tag) || REMIND_TAG.test(n.tag) || n.tag === QUESTION_TAG)) return n.tag;
   const title = String(n.title || '');
   if (title === 'Local alert' || title.startsWith('Local alert: ')) return 'jos-local';
   const body = String(n.body || '');
@@ -39,6 +41,7 @@ function tagFor(n) {
 function urlFor(tag) {
   const ref = REMIND_TAG.exec(String(tag))?.[1];
   if (ref) return new URL(`/#reminder/${ref}`, self.location.origin).href;
+  if (tag === QUESTION_TAG) return new URL('/#question', self.location.origin).href;
   return new URL(PROJECT_TAG.test(String(tag)) ? '/#feed' : '/#chat', self.location.origin).href;
 }
 
@@ -60,7 +63,7 @@ self.addEventListener('push', event => {
     // An approval or its reminder that takes an older one's place still sounds (board
     // e7427be1): a second card 18 s after the first must not land silently. So does a
     // project's alert that comes round again after its ten minutes.
-    ...(tag === 'jos-approval' || PROJECT_TAG.test(tag) ? { renotify: true } : {}),
+    ...(tag === 'jos-approval' || tag === QUESTION_TAG || PROJECT_TAG.test(tag) ? { renotify: true } : {}),
     data: { url: urlFor(tag) }
   });
   const badge = typeof self.navigator?.setAppBadge === 'function' ? self.navigator.setAppBadge(Number(n.app_badge) || 1).catch(() => {}) : Promise.resolve();
@@ -76,7 +79,7 @@ self.addEventListener('notificationclick', event => {
       if (new URL(client.url).origin !== self.location.origin) continue;
       // An open page: bring it forward and let it switch to the Chat or Feed tab.
       const ref = REMIND_TAG.exec(String(event.notification.tag))?.[1];
-      client.postMessage(ref ? { type: 'open-reminder', ref } : { type: url.endsWith('#feed') ? 'open-feed' : 'open-chat' });
+      client.postMessage(ref ? { type: 'open-reminder', ref } : { type: url.endsWith('#feed') ? 'open-feed' : url.endsWith('#question') ? 'open-question' : 'open-chat' });
       if ('focus' in client) return client.focus();
       return undefined;
     }

@@ -20,7 +20,8 @@
 // - Each request costs the lead a turn. One for an item waits at a time, for WAIT_MS, and longer
 //   while his channel has not taken it; after that he may ask again. At most WAITING_MAX wait at
 //   once. An item whose explanation still fits it takes one only from a tap that names those very
-//   words (`again`, the message he had in sight): Not right? Ask again. They stay until new ones come.
+//   words (`again`, the message he had in sight): Not right? Ask again. They stay until new ones come,
+//   and the lead is told which reply it was (`not`).
 // The log says a refusal's kind and the device, never an id or a word.
 import { PLAIN_MARK, plainOf } from './ref-note.mjs';
 import { isMessageId } from './finding-note.mjs';
@@ -120,10 +121,11 @@ export function createPlainWords({ store, copy, online = () => true, now = () =>
     const as = stand(id, c);
     const refuse = (status, error, why, more = {}) => ({ ok: false, status, why, body: { error, ...more, plain: { item: id, state: 'ok', ...as, ...lead() } } });
     if (taking.has(id) || (as.asked !== null && !as.asked.again)) return refuse(409, ASKED_ALREADY, 'asked already', { asked: true });
-    if (as.asked === null && as.explained !== null && as.explained.changed === null && as.explained.id !== again) return refuse(409, EXPLAINED_ALREADY, 'explained already', { explained: true });
+    const fits = as.asked === null && as.explained !== null && as.explained.changed === null;
+    if (fits && as.explained.id !== again) return refuse(409, EXPLAINED_ALREADY, 'explained already', { explained: true });
     if (waiting() + taking.size >= WAITING_MAX) return refuse(429, TOO_MANY, 'too many wait');
     taking.add(id);
-    return { ok: true, plain: { shown: c.shown, made: c.made }, release: () => { taking.delete(id); } };
+    return { ok: true, plain: { shown: c.shown, made: c.made, ...(fits ? { not: again } : {}) }, release: () => { taking.delete(id); } };
   }
 
   return { view, take };

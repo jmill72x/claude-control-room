@@ -156,6 +156,7 @@ export function createPlainDesk({ api, hash, now = Date.now, online = () => true
   const known = new Map();  // key -> { said, read, since, busy, note }
   const turns = new Map();  // key -> { asked, shown }: which read's answer is the newest one drawn
   const listeners = new Set();
+  let era = 0;              // moves on at each clear()
   const turn = key => { if (!turns.has(key)) turns.set(key, { asked: 0, shown: 0 }); return turns.get(key); };
   const tell = () => { for (const fn of [...listeners]) fn(); };
   const put = (key, patch) => { known.set(key, { said: null, read: null, since: null, busy: false, note: null, ...known.get(key), ...patch }); tell(); };
@@ -170,18 +171,17 @@ export function createPlainDesk({ api, hash, now = Date.now, online = () => true
   async function load(t) {
     const key = plainKey(t);
     if (key === null) return;
-    const at = turn(key);
-    const mine = ++at.asked;
+    const at = turn(key), mine = ++at.asked, begun = era;
     const read = copyOf(t);
     let body;
     try { body = await api.get(t.id, await hash(itemText(t))); } catch (err) {
       // Not paired, not the owner, or a server from before this: nothing is shown. Any other
       // failure leaves what was known.
-      if ([401, 403, 404].includes(err?.status) && mine > at.shown) { at.shown = mine; if (known.delete(key)) tell(); }
+      if (begun === era && [401, 403, 404].includes(err?.status) && mine > at.shown) { at.shown = mine; if (known.delete(key)) tell(); }
       return;
     }
     const said = cleanPlain(body, t);
-    if (said === null || mine <= at.shown) return;
+    if (said === null || begun !== era || mine <= at.shown) return;
     at.shown = mine;
     take(key, said, read);
   }
@@ -192,24 +192,35 @@ export function createPlainDesk({ api, hash, now = Date.now, online = () => true
     const key = plainKey(t);
     if (key === null || !known.get(key)?.said || known.get(key).busy) return;
     put(key, { busy: true, note: null });
-    const at = turn(key);
-    const settle = (said, read, note = null) => { at.shown = ++at.asked; if (said) take(key, said, read); put(key, { busy: false, note }); };
+    const at = turn(key), begun = era;
+    const settle = (said, read, note = null) => { if (begun !== era) return; at.shown = ++at.asked; if (said) take(key, said, read); put(key, { busy: false, note }); };
     // A send whose answer was lost may have landed: the read after it says so, and drops the note.
     try {
       const again = known.get(key).said.explained?.id;
       const shown = await hash(itemText(t));
+      if (begun !== era) return;
       const composedAt = now();
       await api.send({ clientId: newClientId(composedAt), text: '', composedAt, ref: { type: 'item', id: t.id, shown }, plain: again ? { again } : true });
+      if (begun !== era) return;
       settle({ ...known.get(key).said, asked: { at: composedAt, queued: true, again: false, reply: null } }, known.get(key).read);
     } catch (err) {
       const said = isObject(err?.body?.plain) ? cleanPlain(err.body.plain, t) : null;
       settle(said, copyOf(t), said && (err.body.asked || err.body.explained) ? null : refusal(err, online()));
     }
-    await load(t);
+    if (begun === era) await load(t);
+  }
+
+  // The device is no longer paired: nothing read before that is kept or drawn, and an answer still
+  // on its way is not either.
+  function clear() {
+    era += 1;
+    known.clear();
+    turns.clear();
+    tell();
   }
 
   return {
-    load, ask,
+    load, ask, clear,
     get: key => (key === null ? null : known.get(key)?.said ? known.get(key) : null),
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); }
   };

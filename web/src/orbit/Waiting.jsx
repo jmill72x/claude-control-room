@@ -10,6 +10,7 @@ import { RunbookLink } from './Runbook.jsx';
 import { approveHeal, declineHeal } from './healApi.js';
 import { homeCard, besideCard, stillOpen } from '../lib/orbit/home-card.js';
 import { HomeCard } from './HomeCard.jsx';
+import { StoryQuestion } from './StoryQuestion.jsx';
 import { tellNeeds } from './needsCount.js';
 import { AnswerBox, KeptAnswers } from './AnswerBox.jsx';
 import { answerView, keptDrafts, unsentItems, questionText } from '../lib/orbit/answers.js';
@@ -398,6 +399,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
       {picks && <PicksScreen view={picks} picks={state.picks} setPicks={next => setState(s => ({ ...s, picks: next(s.picks ?? null) }))} cards={cards} list={picked} items={board.todos} answers={answers} approvals={approvalLine(cards)} onCard={toPickCard}
         onClose={() => setState(s => ({ ...s, picks: null }))} onApprovals={() => { toApproval.current = true; setState(s => ({ ...s, start: null, filter: null, open: null, all: false, picks: pausePicks(s.picks) })); }} />}
       {card && !covered && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
+      {!covered && <StoryQuestion now={now} still={state.open !== null} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
         <>
           {view.asOf && <p className="o-wait-asof">{view.asOf}</p>}

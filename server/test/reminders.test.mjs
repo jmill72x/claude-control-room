@@ -520,7 +520,7 @@ test('its own kind: no Topic, kept as long as an alert, and the re-sends of unop
   await s.pass();
   assert.deepEqual([m.p.sent[0].init.headers.Topic, m.p.sent[0].init.headers.TTL], [undefined, String(ALERT_TTL_S)]);
   const src = await readFile(new URL('../lib/chat-push.mjs', import.meta.url), 'utf8');
-  const fn = src.slice(src.indexOf('  async function remind('), src.indexOf('  // A local alert (lib/local-alerts.mjs) to every paired device'));
+  const fn = src.slice(src.indexOf('  async function toAll('), src.indexOf('  // A local alert (lib/local-alerts.mjs) to every paired device'));
   assert.ok(fn.length > 100 && !/pushed\(|onPushed/.test(fn), 'it tells the re-sends nothing');
 });
 

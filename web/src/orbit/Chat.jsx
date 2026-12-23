@@ -36,6 +36,7 @@ import { noteQueued } from '../lib/orbit/runbook.js';
 import { MachineAskCard } from './MachineAsk.jsx';
 import { askCard, askLostWords, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
 import { answerMark } from '../lib/orbit/answers.js';
+import { storyMark } from '../lib/orbit/story-question.js';
 import { findingMark } from '../lib/orbit/findings.js';
 import { unsentLine } from '../lib/orbit/send-files.js';
 import { handPaste, pasteInto, readClip, takeOut, takesCopy } from '../lib/orbit/copy.js';
@@ -541,6 +542,7 @@ function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoa
           {written && <span className="o-chat-via o-chat-written">{written}</span>}
           {m.meta?.voice && <span className="o-chat-via o-chat-voicemark">voice note{m.meta.voice.edited === true ? ', edited' : ''}</span>}
           {onCard && <span className="o-chat-via o-chat-oncard">{onCard.asked ? 'asked from a card' : onCard.again ? 'answered a card again' : 'answered a card'}{m.text && onCard.tap ? `: ${onCard.tap}` : ''}</span>}
+          {mine && storyMark(m) && <span className="o-chat-via">{storyMark(m)}</span>}
           {mine && viaWords(m) && <span className="o-chat-via">via {viaWords(m)}</span>}
           {routineWord(m) && <span className="o-chat-via o-chat-routine">{routineWord(m)}</span>}
           {tick && <span className={`o-chat-tick o-chat-tick-${tick}`} role="img" aria-label={TICK_WORDS[tick]}>{TICK_MARKS[tick]}</span>}

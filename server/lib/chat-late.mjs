@@ -33,6 +33,7 @@
 import { answerNote, imitationNote } from './answers.mjs';
 import { findingNote, findingImitationNote } from './finding-note.mjs';
 import { plainOf, refNote, refImitationNote } from './ref-note.mjs';
+import { storyOf, storyNote, storyImitationNote } from './story-note.mjs';
 
 export const STALE_SEND_MS = 5 * 60e3;
 
@@ -253,6 +254,9 @@ export function tappedAtOf(m) {
 // page's send only after the server found the thing, lib/refs.mjs) carries refNote the same way:
 // which thing, by its id, and nothing of what it says; with an imitation note of its own. One
 // that asks for an item In plain words (`meta.plain`) is that line alone: its text is the server's.
+//
+// An answer to the question of the day (lib/story-note.mjs; board 4ecc6e0d) carries storyNote: save
+// it first, and it approves nothing. A tap on Swap is that line alone.
 export function leadText(m, sentAt = m?.at, standing = null) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
   const { at, composedAt } = leadTimes(m, sentAt);
@@ -266,12 +270,14 @@ export function leadText(m, sentAt = m?.at, standing = null) {
   if (finding) notes.push(finding);
   const about = refNote(m);
   if (about) notes.push(about);
+  const story = storyNote(m);
+  if (story) notes.push(story);
   const voice = voiceNote(m);
   if (voice) notes.push(voice);
   // Every line that is real before any note on one that is not, so a note never stands first.
-  for (const fake of [imitationNote(m, answer !== null), findingImitationNote(m, finding !== null), refImitationNote(m, about !== null)]) if (fake) notes.push(fake);
+  for (const fake of [imitationNote(m, answer !== null), findingImitationNote(m, finding !== null), refImitationNote(m, about !== null), storyImitationNote(m, story !== null)]) if (fake) notes.push(fake);
   if (notes.length === 0) return m.text;
-  return [...notes, ...(m.text && plainOf(m) === null ? [m.text] : [])].join('\n\n');
+  return [...notes, ...(m.text && plainOf(m) === null && storyOf(m)?.swap !== true ? [m.text] : [])].join('\n\n');
 }
 
 // The line in front of a voice note's text on the lead's side, or null when the message
