@@ -4,15 +4,18 @@
 // device's cookie, and the owner's tailnet login when config's `chat.login` is set. It says no
 // more than the board, the Feed and Files already show that device, and never a text or a path.
 // Not in /api/dashboard. The log never says a title or an id.
+// GET /api/refs/item/<id>/plain?shown=<hash>: the item In plain words (lib/plain-words.mjs, board
+// 76738d41), under the same rule: the lead's explanation of the copy the page shows, and a request
+// that still waits. A server from before it answers 404, and the page then has no button.
 import { json, HttpError } from '../routes.mjs';
 import { deviceReadGuard } from './feed-routes.mjs';
-import { REF_ID } from './ref-note.mjs';
+import { REF_ID, REF_PRINT } from './ref-note.mjs';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 export const REFS_PATH = '/api/refs';
 
 // `refs` is a function: the service is made with the chat, and with the chat off there is none.
-export function createRefsRoutes({ refs = () => null, devices = null, login = null, log = console.error }) {
+export function createRefsRoutes({ refs = () => null, plain = () => null, devices = null, login = null, log = console.error }) {
   const requireReader = deviceReadGuard({ devices, login });
 
   async function handler(req, res) {
@@ -21,7 +24,12 @@ export function createRefsRoutes({ refs = () => null, devices = null, login = nu
       requireReader(req);
       const service = refs();
       if (!service) throw new HttpError(404, 'asking about a thing is off on this server');
-      const [, type = '', id = '', ...rest] = new URL(req.url, 'http://localhost').pathname.slice(REFS_PATH.length).split('/');
+      const url = new URL(req.url, 'http://localhost');
+      const [, type = '', id = '', ...rest] = url.pathname.slice(REFS_PATH.length).split('/');
+      if (type === 'item' && rest.length === 1 && rest[0] === 'plain' && REF_ID.item.test(id) && plain()) {
+        const shown = url.searchParams.get('shown');
+        return json(res, 200, await plain().view(id, shown !== null && REF_PRINT.test(shown) ? shown : null), NO_STORE);
+      }
       if (rest.length > 0 || !Object.hasOwn(REF_ID, type) || !REF_ID[type].test(id)) throw new HttpError(404, 'no such thing');
       return json(res, 200, await service.look(type, id), NO_STORE);
     } catch (err) {

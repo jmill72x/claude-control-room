@@ -13,6 +13,8 @@ import { askItem } from '../lib/orbit/ask-about.js';
 import { AskButton } from './AskAbout.jsx';
 import { reminderOf, WENT_LINE } from '../lib/orbit/reminders.js';
 import { RemindMe } from './RemindMe.jsx';
+import { asks, opening } from '../lib/orbit/plain-words.js';
+import { ItemWords } from './PlainWords.jsx';
 import { newId, fetchArchive } from './useBoard.js';
 
 const BAR = { P0: '#FF6B5C', P1: '#FF7A45', P2: '#F8F7F3', P3: '#A9B4CB', none: 'rgba(248, 247, 243, 0.3)' };
@@ -106,7 +108,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
           <span className="o-card-title">{title.text || '(no text)'}</span>
           <span className={`o-mono o-pri o-pri-${pri ?? 'none'}`} title={pri ? `Priority ${pri}` : 'No priority'}>{pri ?? '–'}</span>
         </span>
-        {!open && detail && <span className="o-card-snippet">{detail}</span>}
+        {!open && detail && <span className="o-card-snippet">{asks(item) ? detail : opening(detail)}</span>}
         <span className="o-card-meta">
           <span className="o-mono o-card-tag">{item.tag || 'No area'}</span>
           {marked && <span className="o-mono o-card-marked">For agents</span>}
@@ -123,7 +125,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
         : <button type="button" className="o-card-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>{head}</button>}
       {open && (
         <div className="o-card-body" id={bodyId}>
-          {detail && <p className="o-card-detail">{detail}</p>}
+          <ItemWords item={item} detail={detail} now={now} />
           <span className="o-card-owner">{agent ? agent.name : 'No owner'} · {item.tag || 'No area'} · {done ? 'Done' : item.lane === 'doing' ? 'Doing' : 'Ideas'}{addedLine(item) ? ` · ${addedLine(item)}` : ''}</span>
           {/* A marked item (Run B): the server takes only an unmark, a move to Done or an
               ask from the page, and says "unmark it first" for anything else. */}
@@ -189,7 +191,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
 
 // ---- an archived item (board 17924110): read-only, with Bring back ----
 
-function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack, standalone = false }) {
+function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack, now, standalone = false }) {
   const [busy, setBusy] = useState(false);
   const ask = open ? askItem(item, { archived: true }) : null;
   const title = cardTitle(item);
@@ -220,7 +222,7 @@ function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack, stand
         : <button type="button" className="o-card-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>{head}</button>}
       {open && (
         <div className="o-card-body" id={bodyId}>
-          {detail && <p className="o-card-detail">{detail}</p>}
+          <ItemWords item={item} detail={detail} now={now} />
           <span className="o-card-owner">{agent ? agent.name : 'No owner'} · {item.tag || 'No area'}{addedLine(item) ? ` · ${addedLine(item)}` : ''}</span>
           <div className="o-actions">
             <button type="button" className="o-btn o-btn-quiet" disabled={busy} onClick={back}>Bring back to Done</button>
@@ -235,7 +237,7 @@ function ArchivedCard({ item, bodyId, roster, open, onToggle, onBringBack, stand
 // The item an address names when the board does not hold it, or when the address asks for the
 // archive's copy: read from the archive by its id (GET /api/todos/archive?id=). `onBoard` is
 // the board's own card for that id, shown when the archive has none.
-function FocusArchived({ id, board, roster, onBoard, onBack }) {
+function FocusArchived({ id, board, roster, onBoard, onBack, now }) {
   const [{ items, error }, setState] = useState({ items: null, error: null });
   useEffect(() => {
     let live = true;
@@ -245,7 +247,7 @@ function FocusArchived({ id, board, roster, onBoard, onBack }) {
   if (items === null && error === null) return <p className="o-note" role="status">Looking in the archive…</p>;
   if (items?.length > 0) {
     const bringBack = async () => { if (await board.bringBack([id])) onBack(id); };
-    return items.map((t, i) => <ArchivedCard key={i} item={t} bodyId={`focus-archived-${i}`} roster={roster} open standalone onBringBack={bringBack} />);
+    return items.map((t, i) => <ArchivedCard key={i} item={t} bodyId={`focus-archived-${i}`} roster={roster} open standalone now={now} onBringBack={bringBack} />);
   }
   const note = notInArchive({ error, onBoard: onBoard !== null });
   return (
@@ -257,7 +259,7 @@ function FocusArchived({ id, board, roster, onBoard, onBack }) {
 }
 
 // The Done lane's archive, read when it is opened (GET /api/todos/archive).
-function ArchivePanel({ board, roster, onClose, onBack }) {
+function ArchivePanel({ board, roster, onClose, onBack, now }) {
   const [state, setState] = useState({ loading: true, error: null, days: null, total: 0, items: [] });
   const [openId, setOpenId] = useState(null);
   const [note, setNote] = useState(null);
@@ -310,7 +312,7 @@ function ArchivePanel({ board, roster, onClose, onBack }) {
       {note && <span className="o-lane-note" role="status">{note}</span>}
       {view.shown.map((t, i) => (
         // The body's DOM id goes by position: an id cleaned for the DOM can clash ("a b", "a_b").
-        <ArchivedCard key={keys[i]} item={t} bodyId={`archive-body-${i}`} roster={roster} open={openId === keys[i]}
+        <ArchivedCard key={keys[i]} item={t} bodyId={`archive-body-${i}`} roster={roster} now={now} open={openId === keys[i]}
           onToggle={() => setOpenId(k => (k === keys[i] ? null : keys[i]))} onBringBack={bringBack} />
       ))}
       {view.more && (
@@ -530,7 +532,7 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
           {!board.loaded && <p className="o-note">Loading the board…</p>}
           {board.loaded && (focusItem && !archived
             ? focusCard
-            : <FocusArchived key={focus} id={focus} board={board} roster={roster} onBoard={focusCard} onBack={id => onOpen(String(id), 'back')} />)}
+            : <FocusArchived key={focus} id={focus} board={board} roster={roster} onBoard={focusCard} now={now} onBack={id => onOpen(String(id), 'back')} />)}
         </section>
       )}
 
@@ -565,7 +567,7 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
       )}
       {board.loaded && archiveOpen && (
         <div id="o-archive-panel">
-          <ArchivePanel board={board} roster={roster} onClose={() => setArchiveOpen(false)} onBack={id => onOpen(String(id), 'back')} />
+          <ArchivePanel board={board} roster={roster} now={now} onClose={() => setArchiveOpen(false)} onBack={id => onOpen(String(id), 'back')} />
         </div>
       )}
     </main>

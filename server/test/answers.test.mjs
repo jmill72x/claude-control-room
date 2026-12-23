@@ -590,7 +590,7 @@ test('an answer is never a verdict: no request is opened, answered or read, and 
   // The send takes an answer only through answers.take, and lets go of the item whatever happens.
   const post = routes.slice(routes.indexOf("if (req.method === 'POST' && path === '/api/chat/messages')"), routes.indexOf("if (req.method === 'POST' && path === '/api/chat/attachments')"));
   assert.match(post, /answer = await answers\.take\(about\);/);
-  assert.match(post, /\} finally \{\n\s+answer\?\.release\(\);\n\s+found\?\.release\(\);\n\s+\}/);
+  assert.match(post, /\} finally \{\n\s+answer\?\.release\(\);\n\s+found\?\.release\(\);\n\s+explain\?\.release\(\);\n\s+\}/);
   assert.ok(post.indexOf('answers.take(about)') < post.indexOf('store.append('), 'checked before anything is stored');
 });
 

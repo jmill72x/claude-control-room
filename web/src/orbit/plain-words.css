@@ -1,0 +1,18 @@
+/* In plain words, and an item's folded notes (PlainWords.jsx; board 76738d41), on a card of the
+   Board and of its archive. The page's own tokens, so both follow the dark page. */
+.o-plain { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.o-plain:focus { outline: none; }
+.o-plain-said { padding: 2px 0 2px 12px; border-left: 3px solid var(--rule-strong); }
+.o-plain h4 { margin: 0; }
+.o-plain-words { min-width: 0; max-width: 100%; font-size: 15px; line-height: 1.5; color: var(--heading); overflow-wrap: anywhere; }
+.o-plain .o-note { min-width: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.o-plain .o-note a { color: var(--heading); font-weight: 600; text-underline-offset: 2px; }
+.o-plain .o-plain-stale { font-weight: 600; color: var(--ink); }
+.o-plain .o-btn:disabled { opacity: 0.55; }
+.o-plain .o-plain-redo { min-height: 44px; padding: 0; border: 0; background: none; font-size: 13px; font-weight: 500; color: var(--sub); text-decoration: underline; text-underline-offset: 2px; }
+.o-notes { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.o-notes .o-notes-btn { gap: 8px; }
+.o-notes-btn svg { transition: transform 0.15s; }
+.o-notes-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+.o-card-body:has(> .o-plain-moved) :is(.o-btn, .o-chip, .o-input) { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .o-notes-btn svg { transition: none; } }

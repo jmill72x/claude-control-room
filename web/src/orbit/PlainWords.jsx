@@ -1,0 +1,79 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import Markdown from './Markdown.jsx';
+import { desk, usePlain } from './plainWords.js';
+import { asks, EARLY_MS, foldText, FULL_LABEL, NOTES_LABEL, plainView, SETTLE_MS } from '../lib/orbit/plain-words.js';
+import './plain-words.css';
+
+// An open item's words (board 76738d41; src/lib/orbit/plain-words.js has the rules): In plain words,
+// as its button or as Jarvis's explanation, then the item's text, its notes folded. Jarvis's words
+// may quote anything, so they are drawn by the chat's own Markdown; the item's are text.
+
+function Explained({ view, onAsk }) {
+  // The tapped button goes: the focus stays on what took its place.
+  const top = useRef(null);
+  const tapped = useRef(false);
+  useEffect(() => {
+    if (!tapped.current || view.busy) return;
+    tapped.current = false;
+    if (document.activeElement === document.body) top.current.focus({ preventScroll: true });
+  });
+  const word = view.button ?? view.redo;
+  const ask = word !== null && <button type="button" className={`o-btn o-btn-quiet${view.button === null ? ' o-plain-redo' : ''}`} disabled={view.busy} onClick={() => { tapped.current = true; onAsk(); }}>{word}</button>;
+  return (
+    <div className={`o-plain${view.words !== null || view.line !== null ? ' o-plain-said' : ''}`} aria-live="polite" ref={top} tabIndex={-1}>
+      {view.words !== null && (
+        <>
+          <h4 className="o-mono o-field-label">In plain words</h4>
+          <div className="o-plain-words" dir="auto"><Markdown text={view.words} className="o-md" /></div>
+          <p className="o-note"><span>{view.when}</span> · <a href={view.chat.href}>{view.chat.text}</a></p>
+          {view.stale && <p className="o-note o-plain-stale">{view.stale}</p>}
+        </>
+      )}
+      {view.line !== null && <p className="o-note">{view.line}{view.link && <> <a href={view.link.href}>{view.link.text}</a></>}</p>}
+      {ask}
+      {view.note && <p className="o-note o-plain-stale" role="alert">{view.note}</p>}
+    </div>
+  );
+}
+
+// What is drawn here moves the card's other buttons, so they take no tap for a moment after it
+// changed (plain-words.css, .o-plain-moved): a second tap, or one on its way to them, lands on none.
+function useMoved(shape) {
+  const [moved, setMoved] = useState({ shape, on: false });
+  if (moved.shape !== shape) setMoved({ shape, on: true });
+  useEffect(() => {
+    if (!moved.on) return undefined;
+    const id = setTimeout(() => setMoved(was => ({ ...was, on: false })), SETTLE_MS);
+    return () => clearTimeout(id);
+  }, [moved]);
+  return moved.on;
+}
+
+// The linked card stays in place while its item changes, so each item has its own (what was opened).
+export const ItemWords = props => <Words key={props.item.id} {...props} />;
+
+function Words({ item, detail, now }) {
+  const entry = usePlain(item);
+  const [openedAt] = useState(() => Date.now());
+  const [picked, setPicked] = useState(null); // whether he opened or folded the notes himself
+  const notesId = useId();
+  const view = plainView(entry, item, now);
+  const { first, notes, whole } = foldText(detail, view?.fits === true, asks(item));
+  const open = picked ?? (whole && entry.since > openedAt + EARLY_MS);
+  const moved = useMoved(JSON.stringify([view && [view.words, view.stale, view.line, view.button, view.note], notes !== null]));
+  return (
+    <>
+      {moved && <span className="o-plain-moved" hidden />}
+      {view && <Explained view={view} onAsk={() => desk.ask(item)} />}
+      {first && <p className="o-card-detail">{first}</p>}
+      {notes !== null && (
+        <div className="o-notes">
+          <button type="button" className="o-btn o-btn-quiet o-notes-btn" aria-expanded={open} aria-controls={notesId} onClick={() => setPicked(!open)}>
+            {whole ? FULL_LABEL : NOTES_LABEL}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
+          <p className="o-card-detail" id={notesId} hidden={!open}>{notes}</p>
+        </div>
+      )}
+    </>
+  );
+}

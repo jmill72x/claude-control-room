@@ -75,6 +75,15 @@ export function createRefs({ board, archived, feed, papers, log = console.error 
   }
   const file = id => read('files', () => papers().get(id));
 
+  // An item as lib/plain-words.mjs needs it: where it is, the hash of its words, and when it was
+  // made, which tells it from another that has its id. Null when it is gone, 'unread' when that
+  // can't be told.
+  const copyOf = ({ t, place }) => ({ place, shown: itemPrint(t), made: typeof t.createdAt === 'string' ? t.createdAt : null });
+  async function copy(id, shown = null) {
+    const got = await item(id, shown);
+    return got === UNREAD ? 'unread' : got === null ? null : copyOf(got);
+  }
+
   const refuse = (status, error, more = {}) => ({ ok: false, status, body: { error, ...more } });
 
   // A send's reference, already of the right shape (badRef): { ok, ref } with what is stored,
@@ -86,7 +95,7 @@ export function createRefs({ board, archived, feed, papers, log = console.error 
     if (type === 'item') {
       const asks = got.place === 'open' ? (needsWord(got.t) ? 'word' : asksOwner(got.t) ? 'question' : null) : null;
       const changed = itemPrint(got.t) !== shown;
-      return { ok: true, ref: { type, id, place: got.place, asks, changed, ...(asks === 'question' && !changed ? { question: questionPrint(got.t) } : {}) } };
+      return { ok: true, copy: copyOf(got), ref: { type, id, place: got.place, asks, changed, ...(asks === 'question' && !changed ? { question: questionPrint(got.t) } : {}) } };
     }
     if (type === 'post') return { ok: true, ref: { type, id, agent: got.agent, at: got.at } };
     if (typeof got.text !== 'string') return refuse(409, REF_SHUT[got.state] ?? REF_GONE.file, { refGone: true });
@@ -105,5 +114,5 @@ export function createRefs({ board, archived, feed, papers, log = console.error 
   }
   const cut = v => (typeof v === 'string' ? v.trim().slice(0, 300).toWellFormed() : '');
 
-  return { take, look };
+  return { take, look, copy };
 }

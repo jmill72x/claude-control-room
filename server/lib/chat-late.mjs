@@ -32,7 +32,7 @@
 // slow would need a tap on every send (iOS sets its clock from the network).
 import { answerNote, imitationNote } from './answers.mjs';
 import { findingNote, findingImitationNote } from './finding-note.mjs';
-import { refNote, refImitationNote } from './ref-note.mjs';
+import { plainOf, refNote, refImitationNote } from './ref-note.mjs';
 
 export const STALE_SEND_MS = 5 * 60e3;
 
@@ -251,7 +251,8 @@ export function tappedAtOf(m) {
 //
 // A message sent with Ask Jarvis on a board item, a Feed post or a file (`meta.ref`, set by the
 // page's send only after the server found the thing, lib/refs.mjs) carries refNote the same way:
-// which thing, by its id, and nothing of what it says; with an imitation note of its own.
+// which thing, by its id, and nothing of what it says; with an imitation note of its own. One
+// that asks for an item In plain words (`meta.plain`) is that line alone: its text is the server's.
 export function leadText(m, sentAt = m?.at, standing = null) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
   const { at, composedAt } = leadTimes(m, sentAt);
@@ -270,7 +271,7 @@ export function leadText(m, sentAt = m?.at, standing = null) {
   // Every line that is real before any note on one that is not, so a note never stands first.
   for (const fake of [imitationNote(m, answer !== null), findingImitationNote(m, finding !== null), refImitationNote(m, about !== null)]) if (fake) notes.push(fake);
   if (notes.length === 0) return m.text;
-  return [...notes, ...(m.text ? [m.text] : [])].join('\n\n');
+  return [...notes, ...(m.text && plainOf(m) === null ? [m.text] : [])].join('\n\n');
 }
 
 // The line in front of a voice note's text on the lead's side, or null when the message
