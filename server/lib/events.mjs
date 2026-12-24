@@ -86,6 +86,7 @@ import { checkRestart, restartText } from './restart-text.mjs';
 import { checkReport, reportText } from './device-check-text.mjs';
 import { triedText } from './tried-text.mjs';
 import { ROW_ID, TOOL_LABELS, cardId, minutesOf, waitedWords } from './approval-wait.mjs';
+import { CHANGE_WORDS, MORE_WORDS, SIGNS_MAX } from './card-line.mjs';
 import { PRESSURE_HIGH_SHARE } from '../todos.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
@@ -396,9 +397,22 @@ export function checkCard(c, at) {
   return {
     key: keyHash(c.card), id: typeof c.id === 'string' && SHORT_CARD_ID.test(c.id) ? c.id : null,
     run: safeName(c.run) ?? 'a subagent', tool: TOOL_LABELS.includes(c.tool) ? c.tool : 'a tool', since: c.since,
-    runs, row: runs === 1 && typeof c.row === 'string' && ROW_ID.test(c.row) ? c.row : null
+    runs, row: runs === 1 && typeof c.row === 'string' && ROW_ID.test(c.row) ? c.row : null,
+    ...markOf(c)
   };
 }
+// What the card is by its exact command (lib/card-line.mjs; NEXT §187): `kind` only as
+// 'reads' or 'changes', and for the second the signs the table knows. "Can't tell" and
+// anything else is left out, and the line then reads as it did before.
+function markOf(c) {
+  if (c.kind === 'reads') return { kind: 'reads' };
+  const given = c.kind === 'changes' && Array.isArray(c.what) ? c.what : [];
+  const what = given.filter(k => typeof k === 'string' && Object.hasOwn(CHANGE_WORDS, k)).slice(0, SIGNS_MAX);
+  // `more`: the line holds more than the named signs say (or a sign was dropped here).
+  return what.length > 0 ? { kind: 'changes', what, ...(c.more === true || what.length < given.length ? { more: true } : {}) } : {};
+}
+// The mark in words. A mark, not an answer: the lead still can't allow a card.
+const markWords = c => (c.kind === 'reads' ? ' By its exact command the card only reads.' : c.kind === 'changes' ? ` By its exact command the card changes something: ${c.what.map(k => CHANGE_WORDS[k]).join(', ')}${c.more === true ? `, ${MORE_WORDS}` : ''}.` : '');
 // Which run a card is, in words: how many it may be, or the one's row id. "The transcripts
 // show": the count is what the last sessions pass read, not what Claude Code said.
 const whichRun = c => {
@@ -412,7 +426,7 @@ const whichRun = c => {
 // given anywhere but JarvisOS is not known here even then, until its call has ended
 // (lib/answered-elsewhere.mjs, "What this can't do"): he may be about to stop a run that is
 // working.
-export const cardText = (c, at) => `Waiting run: ${c.run}'s approval card${c.id === null ? '' : ` ${c.id}`} (${c.tool}) has gone unanswered for ${waitedWords(minutesOf(at - c.since))}, since ${clockTime(c.since)}, as of ${clockTime(at)}. ${whichRun(c)} An answer on the page since then isn't in this line, and one given anywhere else shows only once the call ends, so the call may be running by now. This line is a status, not an answer to the card.`;
+export const cardText = (c, at) => `Waiting run: ${c.run}'s approval card${c.id === null ? '' : ` ${c.id}`} (${c.tool}) has gone unanswered for ${waitedWords(minutesOf(at - c.since))}, since ${clockTime(c.since)}, as of ${clockTime(at)}.${markWords(c)} ${whichRun(c)} An answer on the page since then isn't in this line, and one given anywhere else shows only once the call ends, so the call may be running by now. This line is a status, not an answer to the card.`;
 
 export function boardSizeFields(a) {
   if (!wholeIn(a?.step, 1, 100) || !wholeIn(a?.pct, 0, 1000) || !wholeIn(a?.kb, 0, 1e7) || !wholeIn(a?.capKb, 1, 1e7)) return null;

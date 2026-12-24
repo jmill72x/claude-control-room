@@ -11,6 +11,12 @@
 //   push). One the send queue drops (below) starts no window and is held the same
 //   way, tried again every 15 s while a request is open, so a request left open
 //   is announced as soon as the queue has room.
+//   With `cardWords` (lib/card-line.mjs; NEXT §187) the body says what the open card is
+//   instead: fixed words, a roster name and a time of day ("Only reads. It refuses itself
+//   at 1:51 pm."), never a word of the command or its description; a body not in that
+//   shape (isCardPush) goes as "Jarvis needs an approval". So that it can say the kind, a
+//   new Bash card's push waits for the hook's exact text: until the card is drawn again
+//   with it, and never past `cardWords.wait(card)` (2 s from the relay at most).
 // - An approval reminder (lib/approval-wait.mjs; board e7427be1): "Jarvis has waited 10
 //   min on an approval card. Answer it in ...", to every device at once, urgent, looking
 //   or not, when a card of the lead's has waited 10 minutes, then each 30 (at most six,
@@ -104,6 +110,7 @@ import { readStoredKey, runSecurity, keychainReadable, LOGIN_KEYCHAIN } from './
 import { isLimitPush, NOT_READ_TEXT } from './limit-warnings.mjs';
 import { RECOVER_LINE } from './recover-command.mjs';
 import { isReminderPush, cardId } from './approval-wait.mjs';
+import { isCardPush } from './card-line.mjs';
 import { REPUSH_BODIES } from './repush.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from './board-token-push.mjs';
 import { ntfyNote, NTFY_HEADER_TITLE } from './ntfy-note.mjs';
@@ -113,6 +120,8 @@ import { STORY_WORDS, STORY_TAG } from './story-question.mjs';
 export const CHAT_QUIET_MS = 10e3;
 export const CHAT_REPEAT_MS = 60e3;
 export const APPROVAL_REPEAT_MS = 15e3;
+// The longest an approval push ever waits for a card's exact text, whatever `cardWords.wait` says.
+export const CARD_TEXT_MAX_MS = 2000;
 // How many cards `cardLanded` remembers; far more than can be open at once.
 export const LANDED_MAX = 500;
 export const SEND_CONCURRENCY = 4;
@@ -290,6 +299,8 @@ export function payloadFor(kind, origin, body = null) {
   const navigate = `${site}/#chat`;
   // An approval reminder: its body only in the fixed shape, else the approval's line.
   if (kind === 'reminder') return { web_push: 8030, notification: { title: 'Jarvis', body: isReminderPush(body) ? body : BODIES.approval, navigate, app_badge: 1 } };
+  // An approval: what the card is, only in the fixed shape (lib/card-line.mjs), else its old line.
+  if (kind === 'approval') return { web_push: 8030, notification: { title: 'Jarvis', body: isCardPush(body) ? body : BODIES.approval, navigate, app_badge: 1 } };
   return { web_push: 8030, notification: { title: 'Jarvis', body: BODIES[kind], navigate, app_badge: 1 } };
 }
 
@@ -298,8 +309,14 @@ export function createPushService({
   now = () => Date.now(), fetchImpl = fetch, log = console.log, onEvent = () => {},
   testHosts = null, startedAt = now(), setTimer = setTimeout, clearTimer = clearTimeout,
   checkMs = OFFLINE_CHECK_MS, sendConcurrency = SEND_CONCURRENCY, sendQueueMax = SEND_QUEUE_MAX,
-  onPushed = () => {}, countedDevices = []
+  onPushed = () => {}, countedDevices = [], cardWords = null
 }) {
+  // What the approval push says of the cards open now, and how long a new card's push may
+  // wait for its exact text (lib/card-line.mjs). Either one failing costs the new words or
+  // the wait, never the push.
+  const cardBody = () => { try { return cardWords?.body?.() ?? null; } catch { return null; } };
+  const cardWait = p => { try { const ms = cardWords?.wait?.(p); return Number.isFinite(ms) && ms > 0 ? Math.min(ms, CARD_TEXT_MAX_MS) : 0; } catch { return 0; } };
+  const heldForText = new Map();      // card id -> the timer of a push that waits for the card's exact text
   // A list, or a function asked at each send: a device counted from its own page counts at once.
   const countedIds = typeof countedDevices === 'function' ? countedDevices : () => countedDevices;
   // An approval, reminder or chat push reached a device (`{ kind: 'approval' | 'reminder'
@@ -545,7 +562,7 @@ export function createPushService({
       holdApproval(target, last + APPROVAL_REPEAT_MS - at);
       return;
     }
-    const sent = enqueue(target, 'approval');
+    const sent = enqueue(target, 'approval', cardBody());
     if (sent) {
       lastApprovalPush.set(target.id, at);
       // The cards this push tells of: every one open as it is queued (a burst held by the cap
@@ -598,8 +615,30 @@ export function createPushService({
     } else if (event.type === 'permission') {
       // Only a request the page can answer: a late or repeated one is the terminal's.
       // A redraw of a card already pushed (lib/chat-store.mjs) pushes nothing more.
-      if (event.request?.state !== 'open' || event.redraw === true) return;
-      for (const target of devices.pushTargets()) considerApproval(target);
+      const p = event.request;
+      if (p?.state !== 'open') return;
+      const id = cardId(p);
+      const go = () => { for (const target of devices.pushTargets()) considerApproval(target); };
+      if (event.redraw === true) {
+        // The redraw of a card whose push waits for its exact text: the text is here, or
+        // will not come. The push goes now.
+        const held = heldForText.get(id);
+        if (held === undefined) return;
+        clearTimer(held);
+        heldForText.delete(id);
+        go();
+        return;
+      }
+      if (heldForText.has(id)) return;
+      const ms = cardWait(p);
+      if (ms === 0) { go(); return; }
+      const timer = setTimer(() => {
+        heldForText.delete(id);
+        // Still open: one answered or ended in the meantime needs no push.
+        if (store.openPermissions().some(q => cardId(q) === id)) go();
+      }, ms);
+      timer?.unref?.();
+      heldForText.set(id, timer);
     }
   }
 
@@ -638,6 +677,6 @@ export function createPushService({
     cardLanded,
     resend,
     idle: async () => { while (sending.size) await Promise.allSettled([...sending]); },
-    stop: () => { unsubscribe(); clearInterval(offlineTimer); for (const w of waiting.values()) clearTimer(w.timer); waiting.clear(); for (const t of heldApproval.values()) clearTimer(t); heldApproval.clear(); }
+    stop: () => { unsubscribe(); clearInterval(offlineTimer); for (const w of waiting.values()) clearTimer(w.timer); waiting.clear(); for (const t of heldApproval.values()) clearTimer(t); heldApproval.clear(); for (const t of heldForText.values()) clearTimer(t); heldForText.clear(); }
   };
 }

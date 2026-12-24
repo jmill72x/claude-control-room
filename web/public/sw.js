@@ -24,6 +24,9 @@ function readPayload(data) {
 // another's place (server/lib/project-alerts.mjs); an approval is the server's own line under the title "Jarvis", and so is
 // an approval reminder (server/lib/approval-wait.mjs: its body ends with REMINDER_TAIL).
 const REMINDER_TAIL = ' on an approval card.';
+// An approval that says what its card is (server/lib/card-line.mjs, pushWords; NEXT §187):
+// one of its fixed openings, still under the title "Jarvis".
+const CARD_PUSH = /^(?:Only reads\. |Changes something: |Can't tell from here what it does\. |\d{1,2} approvals wait\.)/;
 const PROJECT_TAG = /^jos-project-[0-9a-f]{16}$/;
 // A reminder's (chat-push.mjs, remind): one each, and its last part is where a tap goes.
 const REMIND_TAG = /^jos-remind-([0-9a-f]{16})$/;
@@ -37,7 +40,7 @@ function tagFor(n) {
   const title = String(n.title || '');
   if (title === 'Local alert' || title.startsWith('Local alert: ')) return 'jos-local';
   const body = String(n.body || '');
-  return title === 'Jarvis' && (body === 'Jarvis needs an approval' || body.includes(REMINDER_TAIL)) ? 'jos-approval' : 'jos-chat';
+  return title === 'Jarvis' && (body === 'Jarvis needs an approval' || body.includes(REMINDER_TAIL) || CARD_PUSH.test(body)) ? 'jos-approval' : 'jos-chat';
 }
 
 // Only this site's own #chat, or its #feed for a project's alert, whatever a payload says.

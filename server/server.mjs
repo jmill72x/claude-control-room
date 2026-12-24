@@ -44,6 +44,7 @@ import { NTFY } from './lib/ntfy-note.mjs';
 import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
 import { createAnsweredHere } from './lib/answered-here.mjs';
 import { createCardWatch, createHoldAlert, seedOf, leadFiles, askWindow } from './lib/card-watch.mjs';
+import { createCardLines, goingNow, whoNow } from './lib/card-line.mjs';
 import { createAckNotices } from './lib/ack-notice-limit.mjs';
 import { createTodoStore } from './todos.mjs';
 import { createAckStore } from './acks.mjs';
@@ -119,7 +120,7 @@ import { aggregate } from './lib/aggregate.mjs';
 import { buildHourly } from './lib/hourly.mjs';
 import { buildAgentWork, agentHours } from './lib/agent-work.mjs';
 import { readOtelConfig, createOtelStore, createOtelReceiver, buildOtelPanel, createCheckLog } from './lib/otel.mjs';
-import { buildLiveAgents, endedThreads, finishedRuns, runIds, sessionsMissedSome } from './lib/live-agents.mjs';
+import { buildLiveAgents, endedThreads, finishedRuns, runIds, sessionsMissedSome, sessionsMayHideRun } from './lib/live-agents.mjs';
 import { pathIds, newSalt, unreadLine } from './lib/path-id.mjs';
 import { createStepUp, deviceEvent, passkeyStartLine } from './lib/stepup.mjs';
 import { createMachineAsks, readNamedEnd, writeNamedEnd } from './lib/machine-asks.mjs';
@@ -695,6 +696,9 @@ registry.register('notifier', async () => {
 // kill file beside the sockets, and the classifier-block window fed by the needs-you
 // ingest. Made once the chat is on; until then a block is only logged.
 let approvals = null;
+// What each card is (lib/card-line.mjs; NEXT §187). Made with the chat, as `approvals` is.
+let cardLines = null;
+const CARD_LINE_LOOK_MS = 5000;
 const onBlock = value => approvals?.noteBlock(value) ?? false;
 // A Bash command's exact text from the report-only hook (lib/exact-commands.mjs). Its time alone
 // also says that a prompt was there, card or none (lib/answered-here.mjs, noteReport).
@@ -1222,6 +1226,30 @@ if (chatSettings.on && socketsReady) {
   });
   chatStore.setCardRun(p => answeredHere.runName(p));
   chatStore.subscribe(e => { if (e?.type === 'verdict-taken') needsYou.settle(Date.now()); else answeredHere.note(e); });
+  // What each card is, in three lines on the card and one in its push (lib/card-line.mjs;
+  // NEXT §187): a mark, never a guard. Whose it is comes from the chat's own wait for the
+  // card, so not before the sessions pass that finds its threads; a subagent's kind from its
+  // live row, when the card is exactly one run's. What goes on meanwhile comes from the
+  // sessions panel, only while its count is whole. `ownLabel`: this server's own launchd
+  // label, so a restart of it is named as one.
+  const liveRunsNow = () => cache.get('sessions', Date.now())?.data?.liveAgents?.runs ?? [];
+  const cardRunKind = p => {
+    const subs = (answeredElsewhere?.refsOf(p.requestId) ?? []).filter(t => typeof t?.agent === 'string' && t.agent !== '');
+    const row = subs.length === 1 ? runIdsNow.get(subs[0].sessionId)?.get(subs[0].agent) ?? null : null;
+    return row === null ? null : liveRunsNow().find(r => r?.id === row)?.kind ?? null;
+  };
+  cardLines = createCardLines({
+    store: chatStore, lead: LEAD_NAME,
+    who: p => whoNow(cardWaits([p], { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName })[0], { kindOf: () => cardRunKind(p) }),
+    going: () => goingNow(cache.get('sessions', Date.now()), { mayHide: sessionsMayHideRun }),
+    exactMode: () => approvals.bashMode === 'exact' && approvals.serverMode() !== 'off',
+    ownLabel: process.ppid === 1 ? process.env.XPC_SERVICE_NAME ?? null : null
+  });
+  // One log line as a card ends: its kind, whose it was and how long it waited, no text of it.
+  chatStore.subscribe(e => { if (e?.type === 'permission-closed') cardLines.ended(e.request); });
+  // While a card is open: once a sessions pass has found whose it is, it is drawn again
+  // with that (a redraw: no second push).
+  setInterval(() => { try { if (chatStore.openPermissions().length > 0) cardLines.refresh(); } catch { /* the next look */ } }, CARD_LINE_LOOK_MS).unref();
   // A card that refused itself ends its prompt's wait too (NEXT §180).
   chatStore.subscribe(e => { if (e?.type === 'refused-cards') needsYou.settle(Date.now()); });
   // Every 2 s while a card is open: the new bytes of the lead's transcripts, and a card
@@ -1268,7 +1296,7 @@ if (chatSettings.on && socketsReady) {
   }
   // An approval or chat push that reached a device starts (or moves) its re-send entry; an
   // approval reminder only moves one that exists (lib/repush.mjs). Null with the flag off.
-  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, countedDevices, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
+  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, countedDevices, cardWords: { body: () => cardLines.pushBody(), wait: p => cardLines.pushWait(p) }, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
   // With `only`: a later try goes to the devices the first one missed, not to all again.
   limitPush = (body, opts) => push.limitWarning(body, opts);
   remindPush = (body, opts) => push.remind(body, opts);
@@ -1371,7 +1399,9 @@ if (chatSettings.on && socketsReady) {
   const stuckParts = {
     refsOf: id => answeredElsewhere?.refsOf(id) ?? answeredHere?.refsOf(id) ?? null,
     pastOf: r => threadPast(threadsNow, r, endedNow.get(r.sessionId)) === true,
-    rowOf: r => runIdsNow.get(r.sessionId)?.get(r.agent) ?? null
+    rowOf: r => runIdsNow.get(r.sessionId)?.get(r.agent) ?? null,
+    // What the card is by its exact command, for the event's own check (NEXT §187).
+    kindOf: id => { const p = chatStore.openPermissions().find(q => q.requestId === id); return p ? cardLines.kindOf(p) : null; }
   };
   setInterval(async () => {
     const now = Date.now();
@@ -1503,7 +1533,7 @@ if (chatSettings.on && socketsReady) {
     storyQuestion = made;
     console.log('story question: on');
   }
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, deviceChecks, switches: switchRoutes, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, deviceChecks, switches: switchRoutes, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }

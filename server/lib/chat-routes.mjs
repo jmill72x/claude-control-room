@@ -151,8 +151,16 @@ export const LOGIN_REFUSAL_WORDS = Object.freeze({
   other: (count, total, first, maxKeys) => `chat: refused ${nRequests(count)} to other routes ${LOGIN_REFUSAL_REASON} ${first ? 'past the first' : 'since the last such line'} (${total} since the start; the log names ${maxKeys} routes at most)`
 });
 
+// What an open card is, as its `line` (lib/card-line.mjs; NEXT §187): a mark beside the card,
+// never part of what a verdict is checked against. Nothing for a closed card, with no
+// `cardLines`, or when the line can't be made: the card goes as it always did.
+export function cardLineOf(cardLines, p) {
+  if (!cardLines || p?.state !== 'open') return {};
+  try { const line = cardLines.lineOf(p); return line !== null && typeof line === 'object' ? { line } : {}; } catch { return {}; }
+}
+
 // The chat status (§2.6): online, waiting on you, offline or slow, and since when.
-export function chatState({ socket, store, now, approvals = null }) {
+export function chatState({ socket, store, now, approvals = null, cardLines = null }) {
   const open = store.openPermissions();
   const lastJarvis = store.lastJarvisAt();
   const lastJeff = store.lastJeffAt();
@@ -161,7 +169,7 @@ export function chatState({ socket, store, now, approvals = null }) {
   else if (open.length > 0) { state = 'waiting on you'; since = Math.min(...open.map(p => p.openedAt)); }
   else if (lastJeff && (!lastJarvis || lastJarvis < lastJeff) && now - lastJeff >= SLOW_AFTER_MS) { state = 'slow'; since = lastJeff; }
   else { state = 'online'; since = socket.helloAt; }
-  const pub = p => (approvals ? { ...store.publicPermission(p), ...approvals.view(p, now) } : store.publicPermission(p));
+  const pub = p => ({ ...(approvals ? { ...store.publicPermission(p), ...approvals.view(p, now) } : store.publicPermission(p)), ...cardLineOf(cardLines, p) });
   // Neither is there with a channel that refuses no card (NEXT §180): `cardLimit`, how long one
   // waits before it refuses itself, and `refused`, the lines about those that did.
   const lines = store.refusedLines?.() ?? [];
@@ -207,7 +215,7 @@ export function notificationOrigin(raw, allowedHosts) {
 // (lib/plain-words.mjs, `plain`).
 // `convertHeic` makes a HEIC photo's bytes a JPEG's (lib/heic-convert.mjs), the Shortcut
 // routes' own converter; without one, a HEIC upload is refused in words that say what to do.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, backup = null, deviceChecks = null, switches = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null }) {
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, backup = null, deviceChecks = null, switches = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null, cardLines = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -316,8 +324,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
 
   // A request as the page gets it: the store's fields plus the gate's view (mode, the
   // reasons it is Deny-only now, whether Allow may be offered).
-  const pubPermission = p => (approvals ? { ...store.publicPermission(p), ...approvals.view(p, now()) } : { ...store.publicPermission(p), mode: 'off', canAllow: false });
-  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true, refs: refs !== null });
+  const pubPermission = p => ({ ...(approvals ? { ...store.publicPermission(p), ...approvals.view(p, now()) } : { ...store.publicPermission(p), mode: 'off', canAllow: false }), ...cardLineOf(cardLines, p) });
+  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals, cardLines }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true, refs: refs !== null });
   // A status to one open page. Each stream keeps the approvals part of the last status it
   // was sent: that is what its page judges a card by (web/src/lib/orbit/chat.js,
   // permissionView), so the Deny-only line below can say what each page shows.

@@ -28,6 +28,8 @@ import { langLabel, MINI, SAMPLE_ID } from '../lib/orbit/speech.js';
 import { reachProblem, watchJump } from '../lib/orbit/chat-search.js';
 import { pushView } from '../lib/orbit/push.js';
 import { clock } from '../lib/orbit/page.js';
+import { CardLines } from './CardLines.jsx';
+import { cardLines, answerUntilLine } from '../lib/orbit/card-line.js';
 import {
   threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, armedCopy, ALLOW_ARM_MS, sentLine, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
@@ -611,6 +613,7 @@ export function PermissionCard({ p, chat, now, hold = false }) {
   const noEnter = e => { if (e.key === 'Enter') e.preventDefault(); };
   const fields = cardFields(p);
   const exact = exactRows(p.exact);
+  const lines = cardLines(p, now);
   const label = p.state === 'elsewhere' ? 'Answered elsewhere' : p.state === 'refused' ? 'Refused itself' : ({ open: 'Jarvis asks', expired: 'Too late to answer here', terminal: 'Answer at the terminal', closed: 'Answered here' }[p.view] ?? 'Jarvis asks');
   return (
     <section className={`o-chat-card${p.view !== 'open' ? ' o-chat-card-expired' : ''}`} aria-label={`Permission request: ${p.tool}`} onKeyDown={noEnter}>
@@ -619,6 +622,8 @@ export function PermissionCard({ p, chat, now, hold = false }) {
         <span className="o-chat-sub">{ageLine(age)}</span>
       </div>
       <h3 className="o-chat-card-tool o-mono">{p.tool}</h3>
+      {/* What it is, before the command itself: a mark, never a gate (NEXT §187). */}
+      <CardLines lines={lines} />
       {p.why && <p className="o-chat-card-why">{p.why}</p>}
       {exact.length > 0 && (
         // The command's exact text, from Claude Code's hook: one row per line, each
@@ -689,7 +694,10 @@ export function PermissionCard({ p, chat, now, hold = false }) {
               {p.notApprover && <ApproverHow id={chat.device?.id} />}
             </div>
           )}
-          {refusesLine(p, now) && <p className="o-chat-sub o-chat-card-refuses">{refusesLine(p, now)}</p>}
+          {/* The time a card refuses itself is in "If you leave it" above when that line is drawn. */}
+          {lines?.timed
+            ? <>{answerUntilLine(p, now) && <p className="o-chat-sub o-chat-card-refuses">{answerUntilLine(p, now)}</p>}</>
+            : <>{refusesLine(p, now) && <p className="o-chat-sub o-chat-card-refuses">{refusesLine(p, now)}</p>}</>}
           {staleAskLine(age) && <p className="o-chat-sub o-chat-card-stale">{staleAskLine(age)}</p>}
           <div className="o-chat-card-actions">
             <button type="button" className="o-cbtn o-cbtn-deny" disabled={hold || busy !== null} onClick={() => answer('deny', shown)}>{busy === 'deny' ? 'Denying…' : 'Deny'}</button>

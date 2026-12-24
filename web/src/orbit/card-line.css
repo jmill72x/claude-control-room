@@ -1,0 +1,11 @@
+/* What an approval card is (CardLines.jsx; NEXT §187): three short lines above the command,
+   in the card's own tokens, so they follow the dark page in the Chat tab and in Needs you. */
+.o-cline { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--c-quote); }
+.o-cline-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 2px 10px; align-items: baseline; min-width: 0; }
+.o-cline dt { font-size: 0.75em; font-weight: 600; letter-spacing: 0.02em; color: var(--c-sub); }
+.o-cline dd { min-width: 0; margin: 0; font-size: 0.92em; line-height: 1.4; overflow-wrap: anywhere; }
+.o-cline-kind { font-weight: 700; }
+.o-cline-changes .o-cline-kind { color: var(--c-amber); }
+.o-cline-said { font-style: italic; }
+/* A narrow phone: each label over its line. */
+@media (max-width: 420px) { .o-cline-row { grid-template-columns: minmax(0, 1fr); } }

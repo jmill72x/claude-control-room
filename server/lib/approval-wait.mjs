@@ -804,7 +804,9 @@ export const STUCK_AFTER_MS = 10 * MIN;
 // transcript path, which the page and a stop tag carry already. The lead matches it to his
 // own runs with the channel's stop-match.mjs. A card all of whose threads are past it is
 // none of these: the pass closes it.
-export function stuckCards(waits, now, { refsOf = () => null, pastOf = () => false, rowOf = () => null } = {}) {
+// `kindOf(id)`: what the card is by its exact command ({ kind, what }; lib/card-line.mjs,
+// NEXT §187), passed on as it is for the event to check; nothing when it gives none.
+export function stuckCards(waits, now, { refsOf = () => null, pastOf = () => false, rowOf = () => null, kindOf = () => null } = {}) {
   const out = [];
   for (const w of Array.isArray(waits) ? waits : []) {
     if (!isObject(w) || w.own !== false || w.answer?.state === 'sent' || !Number.isFinite(w.cardSince) || !(now - w.cardSince >= STUCK_AFTER_MS)) continue;
@@ -817,7 +819,9 @@ export function stuckCards(waits, now, { refsOf = () => null, pastOf = () => fal
     if (left.length === 0 && Array.isArray(refs) && refs.length > 0) continue;
     const runs = left.length > 0 && left.every(t => t.agent !== null) ? left.length : null;
     if (runs === 1) try { row = rowOf(left[0]); } catch { row = null; }
-    out.push({ card, id, run: w.run, tool: w.tool, since: w.cardSince, runs, row: typeof row === 'string' && ROW_ID.test(row) ? row : null });
+    let mark = null;
+    try { mark = kindOf(id); } catch { mark = null; }
+    out.push({ card, id, run: w.run, tool: w.tool, since: w.cardSince, runs, row: typeof row === 'string' && ROW_ID.test(row) ? row : null, ...(isObject(mark) && typeof mark.kind === 'string' ? { kind: mark.kind, what: Array.isArray(mark.what) ? mark.what : [], ...(mark.more === true ? { more: true } : {}) } : {}) });
   }
   return out;
 }
