@@ -309,7 +309,7 @@ test('the wiring: on open items only, no fifth button in the board card\'s row, 
   assert.match(board, /<RemindMe item=\{item\} reminders=\{reminders\} now=\{now\} label \/>\n {10}\{draft && \(/);
   assert.match(jsx, /if \(!canRemind\(state, item\)\) return null;/);
   assert.match(panel, /\{card\.reminder && <RemindDue id=\{card\.itemId\}/);
-  assert.match(panel, /keptDrafts\(answers\.state, \[\.\.\.cards\.due, \.\.\.cards\.decide\]\.filter\(c => !c\.noAsk\)/);
+  assert.match(panel, /keptDrafts\(answers\.state, \[\.\.\.every\.due, \.\.\.every\.decide\]\.filter\(c => !c\.noAsk\)/);
   assert.match(app, /useReminders\(\{ active: isOverview \|\| isBoard \|\| isChat, at: route\.tab \}\)/);
   assert.equal(/board\.save|update\(|sendAnswer|\/api\/(?!reminders)/.test(jsx + hook + readFileSync(new URL('../src/lib/orbit/reminders.js', import.meta.url), 'utf8')), false);
 });

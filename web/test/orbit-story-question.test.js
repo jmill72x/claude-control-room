@@ -619,7 +619,7 @@ test('in the Chat his message says what it is, and no page reads its reference a
 
 test('it stands under the approval card and over the list, on every tile, and an open card holds it still', () => {
   const w = src('orbit/Waiting.jsx');
-  const at = w.search(/\{!(?:running|covered) && <StoryQuestion now=\{now\} still=\{state\.open !== null\} \/>\}/);
+  const at = w.search(/\{!(?:running|covered) && whole && <StoryQuestion now=\{now\} still=\{state\.open !== null\} \/>\}/);
   assert.ok(at > w.indexOf('<HomeCard key=') && at < w.indexOf('{loading ? <p className="o-note">'));
   const jsx = src('orbit/StoryQuestion.jsx');
   assert.match(jsx, /if \(!still \|\| drawn\.current\.mine !== state\.mine \|\| state\.can !== true\) drawn\.current = /);

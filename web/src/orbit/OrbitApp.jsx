@@ -7,6 +7,9 @@ import { boardTotals } from '../lib/orbit/board.js';
 import { defaultDeviceName } from '../lib/orbit/chat.js';
 import { firstPlace } from '../lib/orbit/places.js';
 import { Overview } from './Overview.jsx';
+import { Desk } from './Desk.jsx';
+import { needsOf } from '../lib/orbit/needs.js';
+import { useDesk } from './useDesk.js';
 import { HealthChips, HealthDetail } from './Health.jsx';
 import { NowChip, NowDetail, WhatsLive } from './Now.jsx';
 import { nowFromPayload } from '../lib/orbit/now.js';
@@ -52,7 +55,7 @@ import { badgeText, chatTabLabel } from '../lib/orbit/unseen.js';
 
 const EMPTY_ROSTER = { agents: [], tagOwners: {} };
 
-// The tab lives in the address (#overview, #board, #board/<id>, #chat, #feed, #feed/files, #reminder/<ref>; all of
+// The tab lives in the address (#overview, #board, #board/<id>, #chat, #feed, #feed/files, #desk/<key>, #reminder/<ref>; all of
 // them in lib/orbit/page.js), so Back works and a link can open the board on one item.
 function useRoute() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
@@ -268,6 +271,10 @@ export function OrbitApp() {
     setFocusFrom(why === 'added' || why === 'waiting' || why === 'back' || why === 'archived' ? { id, why } : null);
     go({ tab: 'board', item: id, archived: why === 'archived' });
   };
+  // What waits on him, worked out once: Needs you, the row of desks and a desk's page all draw from it.
+  const needs = isOverview ? needsOf({ board, payload, payloadAt: readAt, since, roster, now, home, posts, answers, reminders }) : null;
+  // The desk that is open (Desk.jsx): what is open and picked on it, and the way back to its chip.
+  const desk = useDesk({ at: isOverview ? route.desk ?? null : null, home: isOverview, go, showPlace });
   // The things for today, under the brief in Chat and on This morning (useToday.js). The button opens
   // Answer one at a time on the Overview with the ones he saw; it answers nothing.
   const three = useThree({ on: isOverview || isChat, board, answers: answers.state, reminders: reminders.state, roster, since, now, onAnswer: ({ open, ids }) => {
@@ -361,7 +368,9 @@ export function OrbitApp() {
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} reminders={reminders} now={now} />}
-      {isOverview && <Overview payload={payload} payloadAt={readAt} since={since} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
+      {desk.at !== null && <Desk key={desk.at} desk={desk} needs={needs} payload={payload} payloadAt={readAt} since={since} now={now} roster={roster} board={board} filters={filters}
+            onOpenItem={id => openItem(id, 'waiting')} onOpenLinked={id => openItem(id, 'link')} onChanged={refresh} reminders={reminders} findings={findings} answers={answers} home={home} posts={posts} />}
+      {isOverview && desk.at === null && <Overview payload={payload} payloadAt={readAt} since={since} now={now} needs={needs} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onOpenArchived={id => openItem(id, 'archived')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
             away={away} onGo={goSince} down={down} bed={bed} bedState={bedState} onBed={goBed} tries={tries} onTry={goTry}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} reminders={reminders} reminderGone={reminderGone} onReminderGone={() => setReminderGone(false)} findings={findings} answers={answers} home={home} posts={posts} />}

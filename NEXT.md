@@ -6484,6 +6484,34 @@ What the mark says now: README, "What this card is". Only `server/lib/card-line.
 
 **Checked.** Only stricter: 300,000 random lines, old rules beside new, not one moved to "Only reads", lost its "and more" or lost a sign. Replay of 216 cards: "Only reads" 5 before, 4 now (a grep of a file by its name), "changes" 131 and "and more" 83 as before. 31 of 31 new deliberate breakages caught. In the older list (`-e`), three now survive: the guard for `-e` and `-f` in `takesFolder`, which the grep rule covers.
 
+## 194. Desks: one screen for each project ("single pane" build 37, board 28e6f7ed; built 2026-12-23, moved onto main 9727752, not committed; page only, so a web build and no restart)
+
+A row of chips under Needs you, one for each project ("Garden · 3 for you", "Shed · nothing for you"), the ones with something first. A tap opens that desk (`#desk/<key>`): **For you**, the same cards as in Needs you; **Coming up**, 14 days; **Done this week**, first sentences only; **Its jobs**; **Open its board** and **Ask about this desk**. A desk is an agent of config's roster, named by the areas `tagOwners` gives it. What is nobody's is on the last desk, "Everything else" (`#desk/_rest`). README, "Desks", has the rules.
+
+**How it is built.** `lib/orbit/needs.js` works out what waits, once; it was the top of `Waiting.jsx`. `lib/orbit/desks.js` says which desk a card is on, and makes the row and the page's lists. `Waiting.jsx` takes `needs`, and `desk` on a desk's page: the same cards and buttons, without the tiles, the places and the whole list's own lines. `useDesk.js` keeps what is open on a desk, and the way back to its chip. The owners were in the page's data already, so the server is untouched. §195's rules stand on a desk too: one tap allows, and nothing under the card takes a tap for a second after it moves (`data-still`, on the page's `main`).
+
+**What the first look found, now fixed.** With the drafts or the repos not read, a chip gave its name alone but the desk said "0 for you", and only the last desk said why. Now a desk's number is its chip's (a dash there), and every desk that could have one of the unread things gives the reason.
+
+**Traps:**
+- The number is `deskCount`, over `waitingView`'s. A second count anywhere breaks the rule this build is for.
+- `keptDrafts` and `lostFindings` are asked with ALL cards and then narrowed to the desk. With the desk's cards alone, words typed on another desk's card read as lost.
+- `useDesk` closes the open card once he is back on the Overview, not when he goes to the board.
+- "Ask about this desk" may fill the box again over its own words while they are untouched (`out-box.js`, `isMade`); it never does over his.
+- "Try it once" is at its cap of eight rows, so this adds none (as §189).
+
+**Left:**
+- Most of what nobody owns has an area with no line in config's `tagOwners`, so the last desk is the fullest until config gets those lines. Config only, with a restart.
+- Not built: the count of opened screens that build 40 wants (day counts per fixed name, no device, no text). It needs a server file and a route, so it goes with build 40.
+
+**To take it out:** the row is one line in `Overview.jsx` (`desks`); all of it goes by reverting the commit.
+
+**Checked.**
+- **Suites.** Web 1,309 of 1,309 (the desks' 23 tests also in `TZ=Asia/Tokyo`). Server 4,060 tests, 81 failing in the sandbox, the same names as the base's list.
+- **Deliberate breakages.** 55, 54 caught. The one left takes out `Object.hasOwn` in `ownerOfJob`, which changes no answer.
+- **Headless Chrome** with an invented board, roster, jobs, repo and drafts, at 320, 390, 820 and 1440 px, light and dark: the row, a full desk, a desk with the longest name an area can have, an empty one. The chips add up to Needs you, 44 px, contrast 4.5, nothing sideways. At 390 px: an unknown desk, the ways back, the board's filter, the message box empty and with words, a run on one desk and "Show it" for an approval card, one tap for that card on the last desk, sources not read. Two devices: an answer shows on both, and an item dealt with is one less on the desk, its chip and the total.
+
+**Not checked:** a real iPhone or iPad (Safari), Jeff's own board and config, a live server.
+
 ## 195. An approval card takes one tap, not three (built 2026-12-23 over 91c8901 with §192 and its addition; merged as main ef2d639, live since 22:04 ET 12-23 per Jarvis's brief; page only, so a web build and no restart; Ultron's second read is §197)
 
 Jeff: "It's already 3 clicks to approve. Approve, are you really sure, and dismiss." Three trees, each on the one before, to land one by one: **A** `fb94f1cb4d855dfc44c163127c50f0a47d714e43` (§192's addition, server), **B** `e0becfaef0934db8c616dfd80829fc343d909af3` no more Dismiss, **C** `3f52f078a2859e2dd2c27c8bce7dfaefdc5e3c20` one tap for Allow; then **D**, the fixes after Ultron's read, at the end of this section (this tree).

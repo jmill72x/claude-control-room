@@ -1003,7 +1003,7 @@ test('the wiring: read while the Overview shows, drawn as text, beside the answe
   assert.match(card, /\{view\.offer && <button[^\n]*>Go ahead<\/button>\}/);
   assert.match(read('OrbitApp.jsx'), /const findings = useFindings\(\{ active: isOverview, onChanged: refresh \}\);/);
   assert.match(read('OrbitApp.jsx'), /findings=\{findings\} answers=\{answers\} home=\{home\} posts=\{posts\} \/>/);
-  assert.match(read('Overview.jsx'), /findings=\{findings\} answers=\{answers\} home=\{home\} posts=\{posts\} \/>/);
+  assert.match(read('Overview.jsx'), /findings=\{findings\} answers=\{answers\} home=\{home\} \/>/);
   assert.match(read('Waiting.jsx'), /const found = card\.alert \? findingView\(findings\?\.state, card\.alert, now\) : null;/);
   assert.match(read('findingsApi.js'), /fetch\('\/api\/findings', \{ cache: 'no-store'/);
   assert.ok(!/EventSource|api\/chat\/stream/.test(read('useFindings.js')));

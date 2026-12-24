@@ -1,25 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { localToday } from '../lib/due.js';
 import { cardDomId as domId } from '../lib/orbit/page.js';
-import { waitingCards, waitingView } from '../lib/orbit/waiting.js';
+import { waitingView } from '../lib/orbit/waiting.js';
 import { tapDone, RESTART_ACTION, RESTART_RELOAD_MS } from '../lib/orbit/loops.js';
+import { NOTHING, NOTHING_ON_BOARD } from '../lib/orbit/desks.js';
 import { Avatar } from './Avatar.jsx';
 import { AckForm } from './Acks.jsx';
 import { isLeadDownAlert } from '../lib/orbit/runbook.js';
 import { RunbookLink } from './Runbook.jsx';
 import { approveHeal, declineHeal } from './healApi.js';
-import { homeCard, besideCard, stillOpen, SETTLE_MS } from '../lib/orbit/home-card.js';
+import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { HomeCard } from './HomeCard.jsx';
 import { useHeld } from './useLeaving.js';
 import { RefusedCards } from './RefusedCards.jsx';
 import { StoryQuestion } from './StoryQuestion.jsx';
 import { tellNeeds } from './needsCount.js';
 import { AnswerBox, KeptAnswers } from './AnswerBox.jsx';
-import { answerView, keptDrafts, unsentItems, questionText } from '../lib/orbit/answers.js';
-import { splitAway } from '../lib/orbit/put-off.js';
+import { answerView, keptDrafts, unsentItems } from '../lib/orbit/answers.js';
 import { PutOffList } from './PutOff.jsx';
 import { RemindMe, RemindDue } from './RemindMe.jsx';
-import { answersEnding, dueReminders, lostLine, GONE_LINE } from '../lib/orbit/reminders.js';
+import { answersEnding, lostLine, GONE_LINE } from '../lib/orbit/reminders.js';
 import { Outcomes } from './Outcomes.jsx';
 import { outcomesView } from '../lib/orbit/outcomes.js';
 import { Linked } from './Linked.jsx';
@@ -29,7 +28,7 @@ import { QuestionRun } from './QuestionRun.jsx';
 import { placeFilter, settleStart } from '../lib/orbit/places.js';
 import { wordLine } from '../lib/orbit/your-word.js';
 import { WordLine, WordBody } from './YourWord.jsx';
-import { listAge, unsureEmpty } from '../lib/orbit/list-age.js';
+import { unsureEmpty } from '../lib/orbit/list-age.js';
 import { RUN_MIN, runList, runName, runView, startRun, againRun, onlyOf, closeRun, approvalLine } from '../lib/orbit/question-run.js';
 import { PicksLine, PicksScreen } from './Picks.jsx';
 import { openPicks, pausePicks, picksList, picksView } from '../lib/orbit/picks.js';
@@ -260,24 +259,23 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
   );
 }
 
-export function Waiting({ board, payload, payloadAt = null, since = 0, roster, now, state, setState, onOpenItem, onOpenArchived, onChanged, home = null, posts = null, answers = null, findings = null, reminders = null, reminderGone = false, onReminderGone }) {
-  // The open approval card, and the list without the wait it stands for.
-  const card = homeCard(home?.state, now);
-  const beside = besideCard(payload?.approvalWaits ?? null, card, now, home?.state?.answered);
+// `needs` is the page's one answer to what waits on him (lib/orbit/needs.js). `desk` is a desk's own
+// page (Desk.jsx): its half of that answer, over the same cards, buttons and rules as here, without
+// the tiles, the places and the lines that are the whole list's. null for Needs you itself.
+export function Waiting({ needs, desk = null, board, payload, payloadAt = null, since = 0, roster, now, state, setState, onOpenItem, onOpenArchived, onChanged, home = null, answers = null, findings = null, reminders = null, reminderGone = false, onReminderGone }) {
+  const { reminded, beside, age } = needs;
+  const { cards, away } = desk ?? needs;
+  // The open approval card is the last desk's.
+  const card = desk && !desk.rest ? null : needs.card;
   // The card comes, ends and goes by itself, and all that is under it on the page moves then: nothing
   // there takes a tap for that second (orbit.css, data-still), from the paint that moves it on.
   const still = useHeld(card ? `${card.key} ${card.gone} ${card.p.view}` : '', SETTLE_MS, { first: false });
-  const reminded = dueReminders(reminders?.state, now);
-  const { here, away } = splitAway(board.todos, answers?.state, questionText, now, reminded);
-  const cards = waitingCards({
-    items: here, reminded, today: localToday(new Date(now)), roster, toPushEnv: payload?.toPush,
-    alerts: payload?.alerts, acked: payload?.acked, needsYou: payload?.needsYou, approvalWaits: beside.waits, openCard: beside.count, stillOpen: stillOpen(home?.state), loops: payload?.loops, posts, now
-  });
   const loading = !board.loaded;
-  // An old list is said to be one, and never reads as an empty one (list-age.js; NEXT §166).
-  const age = loading ? null : listAge({ boardAt: board.readAt, dashAt: payloadAt, since, now });
   const view = waitingView(cards, { filter: state.filter, all: state.all, unsent: unsentItems(answers?.state), age, start: Boolean(state.start) });
-  useEffect(() => tellNeeds(loading ? null : view.sure));
+  // Only Needs you tells the number: a desk's is a part of it.
+  const whole = desk === null;
+  const number = whole ? view.count : desk.count; // a desk's is its chip's (desks.js, deskCount)
+  useEffect(() => { if (whole) tellNeeds(loading ? null : view.sure); });
   const pick = id => setState(s => ({ ...s, start: null, filter: s.filter === id ? null : id, open: null, all: false }));
   // Answer one at a time. While it is on the screen no card behind it is open, and the
   // approval card is taken down, so on the way back that one is held anew for its first
@@ -371,11 +369,21 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
     setState(s => ({ ...s, start: null, filter: null, all: true, open: `item:${id}`, picks: { ...pausePicks(s.picks), card: id } }));
   };
   // What To push could not count, and why, shows when its tile is picked.
-  const notes = [...(state.filter === 'push' ? cards.pushNotes : []), ...view.notes];
-  // Words typed for an item whose card is gone (finished, removed, or it asks nothing now).
-  const kept = answers && board.loaded ? keptDrafts(answers.state, [...cards.due, ...cards.decide].filter(c => !c.noAsk).map(c => c.itemId), away.map(a => a.item)) : [];
+  const notes = [...(state.filter === 'push' || (desk?.unread === true && !cards.pushKnown) ? cards.pushNotes : []), ...view.notes];
+  // Words typed for an item whose card is gone (finished, removed, or it asks nothing now). One whose
+  // card is on another desk is not gone, so the whole list is asked, and a desk says its own.
+  const every = needs.cards;
+  const kept = answers && board.loaded ? keptDrafts(answers.state, [...every.due, ...every.decide].filter(c => !c.noAsk).map(c => c.itemId), needs.away.map(a => a.item)).filter(k => whole || desk.mine(k.item)) : [];
   // The same for a failure whose card is gone, a Go ahead that did not go included.
-  const lost = findings && payload ? lostFindings(findings.state, cards.alerts.filter(c => c.alert).map(c => c.alert.key)) : [];
+  const lost = findings && payload ? lostFindings(findings.state, every.alerts.filter(c => c.alert).map(c => c.alert.key)).filter(l => whole || desk.mineAlert(l.key)) : [];
+  // The line under the run and the picks, and where it goes: on a desk with no approval card, to Needs you.
+  const approvals = approvalLine(every);
+  const onApprovals = close => {
+    if (desk && !desk.rest) { setState(close); desk.onApprovals(); return; }
+    toApproval.current = true;
+    setState(s => ({ ...close(s), start: null, filter: null, open: null, all: false }));
+  };
+  const refused = (whole || desk.rest) && home?.state?.refused?.length > 0;
   const draw = c => (
     <WaitCard key={c.key} card={c} open={state.open === c.key} onOpenItem={onOpenItem} now={now} onChanged={onChanged} answers={onCards} findings={findings}
       services={payload?.health?.data?.services ?? null} leadName={roster?.agents?.[0]?.name ?? null} placed={view.place?.id ?? null} reminders={reminders} onReminded={onReminded} onPicks={c.itemId !== null && state.picks?.open === false && state.picks.card === c.itemId ? toPicks : null}
@@ -384,13 +392,13 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
 
   return (
     <section aria-labelledby="o-wait" className="o-panel o-wait" ref={panel}>
-      <WordLine line={line} onGo={onWord} />
+      {whole && <WordLine line={line} onGo={onWord} />}
       <div className="o-wait-head">
         <div className="o-wait-count">
-          <span className="o-wait-big">{loading || view.count === null ? '—' : view.count}</span>
-          <h2 id="o-wait" ref={title} tabIndex={-1} className="o-h2 o-h2-accent o-wait-title">Needs<br />you</h2>
+          <span className="o-wait-big">{loading || number === null ? '—' : number}</span>
+          <h2 id="o-wait" ref={title} tabIndex={-1} className="o-h2 o-h2-accent o-wait-title">{whole ? 'Needs' : 'For'}<br />you</h2>
         </div>
-        <div role="group" aria-label="Show only" className="o-wait-tiles">
+        {whole && <div role="group" aria-label="Show only" className="o-wait-tiles">
           {view.tiles.map(t => (
             <button key={t.id} type="button" aria-pressed={state.filter === t.id} className={`o-wtile o-wtile-${t.id}`} onClick={() => pick(t.id)}>
               <span className="o-wtile-icon" aria-hidden="true">
@@ -402,23 +410,23 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
               </span>
             </button>
           ))}
-        </div>
+        </div>}
       </div>
-      {reminderGone && <div className="o-remind-said" role="status"><p>{GONE_LINE}</p><button type="button" className="o-btn o-btn-quiet" onClick={onReminderGone}>OK</button></div>}
-      {reminders && reminders.state.lost !== null && <div className="o-remind-said" role="alert"><p>{lostLine(reminders.state.lost)}</p><button type="button" className="o-btn o-btn-quiet" disabled={reminders.state.lostBusy} onClick={reminders.readLost}>OK</button></div>}
-      {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={asked} now={now} approvals={approvalLine(cards)}
+      {whole && reminderGone && <div className="o-remind-said" role="status"><p>{GONE_LINE}</p><button type="button" className="o-btn o-btn-quiet" onClick={onReminderGone}>OK</button></div>}
+      {whole && reminders && reminders.state.lost !== null && <div className="o-remind-said" role="alert"><p>{lostLine(reminders.state.lost)}</p><button type="button" className="o-btn o-btn-quiet" disabled={reminders.state.lostBusy} onClick={reminders.readLost}>OK</button></div>}
+      {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={asked} now={now} approvals={approvals}
         onPlace={to => setState(s => ({ ...s, start: null, filter: placeFilter(to.id), open: null, all: false, run: startRun(s.run, to.open) }))}
-        onClose={() => setRun(closeRun)} onApprovals={() => { toApproval.current = true; setState(s => ({ ...s, start: null, filter: null, open: null, all: false, run: closeRun(s.run) })); }} />}
-      {picks && <PicksScreen view={picks} picks={state.picks} setPicks={next => setState(s => ({ ...s, picks: next(s.picks ?? null) }))} cards={cards} list={picked} items={board.todos} answers={answers} approvals={approvalLine(cards)} onCard={toPickCard}
-        onClose={() => setState(s => ({ ...s, picks: null }))} onApprovals={() => { toApproval.current = true; setState(s => ({ ...s, start: null, filter: null, open: null, all: false, picks: pausePicks(s.picks) })); }} />}
+        onClose={() => setRun(closeRun)} onApprovals={() => onApprovals(s => ({ ...s, run: closeRun(s.run) }))} />}
+      {picks && <PicksScreen view={picks} picks={state.picks} setPicks={next => setState(s => ({ ...s, picks: next(s.picks ?? null) }))} cards={cards} list={picked} items={board.todos} answers={answers} approvals={approvals} onCard={toPickCard}
+        onClose={() => setState(s => ({ ...s, picks: null }))} onApprovals={() => onApprovals(s => ({ ...s, picks: pausePicks(s.picks) }))} />}
       {card && !covered && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
-      {!covered && home?.state && <RefusedCards list={home.state.refused} now={now} onDone={home.readAgain} />}
-      {!covered && <StoryQuestion now={now} still={state.open !== null} />}
+      {!covered && (whole || desk.rest) && home?.state && <RefusedCards list={home.state.refused} now={now} onDone={home.readAgain} />}
+      {!covered && whole && <StoryQuestion now={now} still={state.open !== null} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
         <>
           {view.asOf && <p className="o-wait-asof">{view.asOf}</p>}
           <PicksLine n={picked.length} on={state.picks?.open === false} still={[...view.elsewhere, ...view.shown].some(c => c.key === state.open)} line={picksLine} onOpen={toPicks} />
-          {view.places.length > 0 && (
+          {whole && view.places.length > 0 && (
             <div role="group" aria-label="Show by place" className="o-wplaces">
               {view.places.map(p => (
                 <button key={p.id} type="button" aria-pressed={state.filter === p.filter} className={`o-chip o-wplace${state.filter === p.filter ? ' o-chip-on' : ''}`} onClick={() => pick(p.filter)}>
@@ -436,7 +444,7 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
               {view.start.all && <button type="button" className="o-btn o-btn-quiet" onClick={showAll}>{view.start.all}</button>}
             </div>
           )}
-          {view.total > 0 && !view.start && (
+          {whole && view.total > 0 && !view.start && (
             <div className="o-showing">
               <span ref={showing} tabIndex={-1}>{view.showing}</span>
               <span>Tap a card for details. Tap a tile to show only those.</span>
@@ -453,10 +461,10 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
           )}
           <div className="o-wcards">
             {view.shown.map(draw)}
-            {view.empty && !(home?.state?.refused?.length > 0) && (
+            {view.empty && !refused && (
               <div className="o-wempty">
-                {!view.unsure && <svg className="o-wempty-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>}
-                <span>{view.empty}</span>
+                {!view.unsure && !desk?.unread && <svg className="o-wempty-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>}
+                <span>{whole || view.unsure ? view.empty : desk.unread ? NOTHING_ON_BOARD : NOTHING}</span>
               </div>
             )}
           </div>
@@ -466,8 +474,8 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
             </button>
           )}
           {answers && <PutOffList away={away} answers={answers} line={awayLine} />}
-          <Outcomes view={answers ? outcomesView(answers.state, board.todos, away.map(a => a.item), now) : null} past={state.past ?? null}
-            setPast={past => setState(s => ({ ...s, past }))} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} />
+          {whole && <Outcomes view={answers ? outcomesView(answers.state, board.todos, away.map(a => a.item), now) : null} past={state.past ?? null}
+            setPast={past => setState(s => ({ ...s, past }))} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} />}
           {notes.map(n => <p key={n} className="o-note">{n}</p>)}
         </>
       )}

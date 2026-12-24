@@ -91,10 +91,10 @@ test('only a board item\'s card has Not now; its days are off when the card is, 
   assert.match(jsx, /disabled=\{!view\.later\} onClick=\{\(\) => put\(c\.until\)\}/);
   assert.match(jsx, /disabled=\{!view\.later \|\| !inRange\(day, choices\)\} onClick=\{\(\) => put\(day\)\}/);
   assert.match(jsx, /if \(away === null\) return <p className="o-answer-note">\{card\.answer\.task \? 'Done, Send me the steps and Not now come' : 'Not now comes'\} \{NO_NOT_NOW\}<\/p>;/);
-  assert.match(panel, /const \{ here, away \} = splitAway\(board\.todos, answers\?\.state, questionText, now, reminded\);\s*const cards = waitingCards\(\{\s*items: here,/);
+  assert.match(readFileSync(new URL('../src/lib/orbit/needs.js', import.meta.url), 'utf8'), /const \{ here, away \} = splitAway\(board\.todos, answers\?\.state, questionText, now, reminded\);\s*const cards = waitingCards\(\{\s*items: here,/);
   // The whole list twice more: for the titles of what he answered (outcomes.js) and for what Ask Jarvis
   // takes along from a pick's row (Picks.jsx). Neither counts a card.
-  assert.equal((panel.match(/board\.todos/g) ?? []).length, 3);
+  assert.equal((panel.match(/board\.todos/g) ?? []).length, 2);
   assert.match(panel, /<PicksScreen [^\n]* items=\{board\.todos\}/);
   assert.match(panel, /<Outcomes view=\{answers \? outcomesView\(answers\.state, board\.todos, away\.map\(a => a\.item\), now\) : null\}/);
   assert.match(panel, /\{answers && <PutOffList away=\{away\} answers=\{answers\} line=\{awayLine\} \/>\}/);

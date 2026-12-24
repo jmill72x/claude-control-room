@@ -10,6 +10,7 @@ import { homeSections, usageFoldLabel, scheduleSub, loopsLine, FOLD_KEYS } from 
 import { Note } from './Note.jsx';
 import { AgentsCard } from './Agents.jsx';
 import { Waiting } from './Waiting.jsx';
+import { Desks } from './Desks.jsx';
 import { RoutinesList } from './Routines.jsx';
 import { Loops, LoopsFold } from './Loops.jsx';
 import { HeadsUp } from './HeadsUp.jsx';
@@ -284,7 +285,7 @@ function HeatMap({ payload }) {
 // Usage and Today's schedule share a row, as Usage limits and Today's routines did.
 // Nothing folds by width any more: the tabs and the two folds keep a phone's first
 // screens short, and each fold remembers its state per viewer.
-export function Overview({ payload, payloadAt = null, since = 0, now, roster, board, waiting, setWaiting, onOpenItem, onOpenArchived, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningWords = null, morningHref = '#feed', answers = null, findings = null, away = null, onGo, down = null, bed = null, bedState = null, onBed, reminders = null, reminderGone = false, onReminderGone, tries = null, onTry }) {
+export function Overview({ needs, payload, payloadAt = null, since = 0, now, roster, board, waiting, setWaiting, onOpenItem, onOpenArchived, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningWords = null, morningHref = '#feed', answers = null, findings = null, away = null, onGo, down = null, bed = null, bedState = null, onBed, reminders = null, reminderGone = false, onReminderGone, tries = null, onTry }) {
   // Heads up (the proactive check): its answer comes from its own read (useHeadsUp).
   const heads = headsUpView(headsUp, { todos: board.todos, now });
   // "Try it once": Listen's row only while its button is on the page.
@@ -292,7 +293,7 @@ export function Overview({ payload, payloadAt = null, since = 0, now, roster, bo
   const parts = {
     tryonce: trying && <TryOnce key="tryonce" view={trying} desk={tries} onShow={onTry} />,
     headsup: <HeadsUp key="headsup" view={heads} onOpenItem={onOpenLinked} />,
-    waiting: <Waiting key="waiting" board={board} payload={payload} payloadAt={payloadAt} since={since} roster={roster} now={now} state={waiting} setState={setWaiting} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} onChanged={onChanged} reminders={reminders} reminderGone={reminderGone} onReminderGone={onReminderGone} findings={findings} answers={answers} home={home} posts={posts} />,
+    waiting: <Waiting key="waiting" needs={needs} board={board} payload={payload} payloadAt={payloadAt} since={since} roster={roster} now={now} state={waiting} setState={setWaiting} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} onChanged={onChanged} reminders={reminders} reminderGone={reminderGone} onReminderGone={onReminderGone} findings={findings} answers={answers} home={home} />,
     morning: <Morning key="morning" view={morning} href={morningHref} words={morningWords} now={now} />,
     agents: <AgentsCard key="agents" payload={payload} now={now} roster={roster} tab={agentsTab} onTab={setAgentsTab} board={board} answer={headsUp} onOpenItem={onOpenLinked} />,
     usage: (
@@ -304,6 +305,9 @@ export function Overview({ payload, payloadAt = null, since = 0, now, roster, bo
     schedule: null, // drawn in Usage's row
     loops: <Loops key="loops" payload={payload} now={now} />
   };
+  // The row of desks, right under Needs you (lib/orbit/desks.js; NEXT §194). Without this line the
+  // page is as it was.
+  const desks = <Desks key="desks" needs={needs} payload={payload} roster={roster} posts={posts} />;
   // The run sheet's link closes the page (board 52ee3f17): always there, never in the way.
   return (
     <main className="o-wrap o-main">
@@ -311,7 +315,7 @@ export function Overview({ payload, payloadAt = null, since = 0, now, roster, bo
       {/* What he can still put right comes before what is over. */}
       {bed && <BeforeBed bed={bed} state={bedState} since={since} now={now} payload={payload} payloadAt={payloadAt} down={down} home={home?.state} board={board} answers={answers?.state} answer={headsUp} roster={roster} onGo={onBed} />}
       {away && <Since state={away} now={now} roster={roster} onGo={onGo} />}
-      {homeSections(payload?.loops, heads !== null, morning !== null, trying !== null).map(k => parts[k])}
+      {homeSections(payload?.loops, heads !== null, morning !== null, trying !== null).flatMap(k => (k === 'waiting' ? [parts[k], desks] : [parts[k]]))}
       <RunbookFoot />
     </main>
   );

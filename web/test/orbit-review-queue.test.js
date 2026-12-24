@@ -165,6 +165,6 @@ test('the page shows the words as text, links out safely, and has no way to answ
   assert.equal(/method:|\b(POST|PUT|PATCH|DELETE)\b/.test(api), false);
   assert.match(read('OrbitApp.jsx'), /const posts = useReviewQueue\(\{ active: isOverview \}\);/);
   assert.match(read('OrbitApp.jsx'), /home=\{home\} posts=\{posts\} \/>/);
-  assert.match(read('Overview.jsx'), /<Waiting [^\n]*home=\{home\} posts=\{posts\} \/>/);
-  assert.match(jsx, /loops: payload\?\.loops, posts, now\n/);
+  assert.match(read('Overview.jsx'), /<Waiting [^\n]*needs=\{needs\} [^\n]*home=\{home\} \/>/);
+  assert.match(readFileSync(new URL('../src/lib/orbit/needs.js', import.meta.url), 'utf8'), /loops: payload\?\.loops, posts, now\n/);
 });

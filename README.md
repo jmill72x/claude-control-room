@@ -4421,6 +4421,31 @@ field. So: this server first, then the other writers, then the labels. To go bac
 labels off first, Done items included (one save of every ask without `where`; the same save works right after going
 back too, and until then every other save is refused).
 
+### Desks: one screen for each project (single-pane build 37; built 2026-12-23, on once config's `tagOwners` names an area; page only)
+
+A row of chips under Needs you, one for each project: "Garden · 3 for you", "Shed · nothing for you", the ones
+with something first. A tap opens that desk, at an address of its own (`#desk/<agent key>`), so Back works:
+
+- **For you:** the cards Needs you has for that project, with the same buttons and Answer one at a time.
+- **Coming up:** what is dated from overdue to 14 days on: its board items, its post drafts, its jobs' next runs.
+- **Done this week:** the first sentence of each item finished in the last 7 days.
+- **Its jobs:** each with its last verdict, the failed ones first.
+- **Open its board** (the Board with that owner picked), and **Ask about this desk**, which writes "About the
+  Garden desk: " in the message box and sends nothing. A box with words of the owner's in it is left as it is.
+
+**Whose is what.** A desk is an agent of config's `roster`, named by the areas `tagOwners` gives it; the code names
+none. A card goes to its item's, repo's or draft's owner, and a failed job's to the job's. What is nobody's is on the
+last desk, "Everything else" (`#desk/_rest`): an area with no owner, no area, an alert with no owner, and the open
+approval card. An agent with no area has a chip only while something waits on it. With no area in `tagOwners` there is
+no row.
+
+**One count.** `lib/orbit/needs.js` works out what waits once, and Needs you, the row and a desk all draw from it, so
+the chips add up to the number over Needs you. When the drafts or the repos could not be read, a desk with no card
+shows its name alone on the row, and a dash and the reason on its page, never "nothing for you".
+
+Which desk, the row and the lists are `lib/orbit/desks.js`; the row is `orbit/Desks.jsx`, a page `orbit/Desk.jsx`,
+and its cards are `orbit/Waiting.jsx`'s own (`desk`).
+
 ### Waiting on your word (board c7492856; built 2026-12-22, on once the server and the page have it)
 
 Some things go ahead only on the owner's own words in the chat: a commit and push, a restart, a

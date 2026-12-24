@@ -519,6 +519,7 @@ test('the card is the Chat tab\'s own, in one fixed place, and takes no tap for 
   const panel = src('Waiting.jsx');
   const at = panel.indexOf('{card && !covered && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}');
   assert.ok(at > panel.indexOf('view.tiles.map') && at < panel.indexOf('{loading ? <p') && at < panel.indexOf('view.shown.map'), 'after the tiles, before the list, board loaded or not');
-  assert.match(panel, /besideCard\(payload\?\.approvalWaits \?\? null, card, now, home\?\.state\?\.answered\)/);
-  assert.match(panel, /approvalWaits: beside\.waits, openCard: beside\.count, stillOpen: stillOpen\(home\?\.state\),/);
+  const needs = src('../lib/orbit/needs.js');
+  assert.match(needs, /besideCard\(payload\?\.approvalWaits \?\? null, card, now, home\?\.state\?\.answered\)/);
+  assert.match(needs, /approvalWaits: beside\.waits, openCard: beside\.count, stillOpen: stillOpen\(home\?\.state\),/);
 });

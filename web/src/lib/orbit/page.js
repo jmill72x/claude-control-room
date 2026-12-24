@@ -64,11 +64,19 @@ export function parseRoute(hash) {
   // A reminder's notification (server lib/chat-push.mjs, remind): Needs you, at its item.
   const remind = /^reminder\/([0-9a-f]{16})$/.exec(raw);
   if (remind) return { tab: 'overview', item: null, remind: remind[1] };
+  // One project's desk (lib/orbit/desks.js), a page of the Overview's; '' for an address that is none's.
+  const desk = /^desk(?:\/(.*))?$/.exec(raw);
+  if (desk) return { tab: 'overview', item: null, desk: DESK_KEY.test(desk[1] ?? '') ? desk[1] : '' };
   // A test notification of the device check's (chat-push.mjs, checkPush). The check itself takes
   // it from here (orbit/deviceCheck.js); under it is the Chat, whose settings it started in.
   if (checkRef(raw) !== null) return { tab: 'chat', item: null };
   return { tab: 'overview', item: null };
 }
+// The last desk, of what is nobody's: no agent's key can be this, since theirs begin with a letter
+// or a digit (server/lib/roster.mjs, AGENT_KEY).
+export const REST = '_rest';
+const DESK_KEY = /^(?:_rest|[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?)$/;
+export const deskHash = key => `#desk/${key}`;
 export const checkRef = hash => /^#?check\/([0-9a-f]{16})$/.exec(String(hash ?? ''))?.[1] ?? null;
 export const checkHash = ref => (/^[0-9a-f]{16}$/.test(String(ref ?? '')) ? `#check/${ref}` : null);
 export const reminderHash = ref => (/^[0-9a-f]{16}$/.test(String(ref ?? '')) ? `#reminder/${ref}` : null);

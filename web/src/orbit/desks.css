@@ -1,0 +1,49 @@
+/* Desks: the row of chips under Needs you, and a desk's own page (Desks.jsx, Desk.jsx). Only the
+   page's own tokens, which the dark page points at its own colours. */
+.o-desks { min-width: 0; margin: 0 calc(-1 * var(--gutter)); }
+.o-desks-row {
+  display: flex; gap: 8px; margin: 0; padding: 4px var(--gutter); list-style: none; overflow-x: auto; scroll-padding: 0 var(--gutter);
+  scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
+}
+.o-desks-row::-webkit-scrollbar { display: none; }
+.o-desks-row > li { flex: none; max-width: min(320px, 82vw); }
+.o-desk-chip {
+  box-sizing: border-box; display: inline-flex; align-items: center; max-width: 100%; min-height: 44px; padding: 0 16px; border: 1px solid var(--rule); border-radius: 22px;
+  background: var(--card); color: var(--sub); font-size: 14px; line-height: 1.3; text-decoration: none; white-space: nowrap;
+}
+.o-desk-chip b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--heading); }
+.o-desk-chip span { flex: none; white-space: pre; }
+.o-desk-chip-on { border-color: var(--rule-strong); }
+.o-desk-chip-on span { font-weight: 650; color: var(--accent-ink); }
+.o-desks-all { flex-wrap: wrap; padding: 4px 0; overflow: visible; }
+
+.o-desk-back {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: -6px 0 -10px; padding: 0 8px 0 0;
+  color: var(--heading); font-size: 15px; font-weight: 600; text-decoration: none;
+}
+.o-desk-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.o-desk-head > div { min-width: 0; }
+.o-desk-name { margin: 0; font-size: clamp(24px, 5vw, 32px); line-height: 1.15; font-weight: 750; letter-spacing: -0.02em; color: var(--heading); overflow-wrap: anywhere; }
+.o-desk-name:focus, .o-desk-none-here h2:focus { outline: none; }
+.o-desk-who { margin: 2px 0 0; font-size: 14px; color: var(--sub); }
+.o-desk-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); align-items: start; gap: 24px; }
+.o-desk-none { margin: 0; font-size: 14.5px; color: var(--sub); }
+.o-desk-list { margin: 0; padding: 0; list-style: none; }
+.o-desk-list > li + li { border-top: 1px solid var(--rule); }
+.o-desk-line {
+  box-sizing: border-box; width: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 44px; margin: 0; padding: 9px 0; border: 0; background: none;
+  color: var(--ink); font: inherit; font-size: 14.5px; line-height: 1.45; text-align: left;
+}
+.o-desk-when { font-size: 13px; color: var(--sub); }
+.o-desk-late { font-weight: 650; color: var(--accent-ink); }
+.o-desk-text { overflow-wrap: anywhere; color: var(--heading); }
+.o-desk-text em { font-style: normal; font-size: 13px; font-weight: 650; color: var(--accent-ink); white-space: nowrap; }
+button.o-desk-line:hover .o-desk-text { text-decoration: underline; text-underline-offset: 3px; }
+.o-desk-job { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; margin: 0; padding: 9px 0; font-size: 14.5px; line-height: 1.45; }
+.o-desk-job b { min-width: 0; font-weight: 600; color: var(--heading); overflow-wrap: anywhere; }
+.o-desk-job span { color: var(--sub); }
+.o-desk-job-bad span { font-weight: 650; color: var(--accent-ink); }
+.o-desk-go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.o-desk-go > a { text-decoration: none; }
+.o-desk-full { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.o-desk-full p { margin: 0; font-size: 14.5px; color: var(--ink); }

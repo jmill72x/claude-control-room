@@ -159,7 +159,7 @@ test('the picked place stays in memory: the page saves, sends and links nothing 
 
 test('the panel draws the row, the short list above and the place on a card', () => {
   const jsx = readFileSync(new URL('../src/orbit/Waiting.jsx', import.meta.url), 'utf8');
-  assert.match(jsx, /\{view\.places\.length > 0 && \(/);
+  assert.match(jsx, /\{whole && view\.places\.length > 0 && \(/);
   assert.match(jsx, /aria-pressed=\{state\.filter === p\.filter\}/);
   assert.match(jsx, /onClick=\{\(\) => pick\(p\.filter\)\}/);
   assert.ok(jsx.indexOf('view.elsewhere.map(draw)') > 0 && jsx.indexOf('view.elsewhere.map(draw)') < jsx.indexOf('view.shown.map(draw)'), 'the urgent ones come first');
@@ -259,7 +259,7 @@ test('any pick ends the start, it is settled before the first paint and never un
   const jsx = readFileSync(new URL('../src/orbit/Waiting.jsx', import.meta.url), 'utf8');
   const code = jsx.replace(/^\s*\/\/.*$/gm, '');
   const sets = code.match(/setState\(s => \(\{[^\n]*filter:[^\n]*/g);
-  assert.equal(sets.length, 7, 'a tile or place, Show all, the word line, a pick\'s card, the next place, the approvals from the run and from the picks');
+  assert.equal(sets.length, 6, 'a tile or place, Show all, the word line, a pick\'s card, the next place, the approvals from the run or the picks');
   for (const s of sets) assert.match(s, /start: null/);
   assert.match(code, /useLayoutEffect\(\(\) => \{\s*if \(!loading && !running && settleStart\(state, view\.places\) !== state\) setState\(s => settleStart\(s, view\.places\)\);/);
   assert.match(code, /start: Boolean\(state\.start\)/);

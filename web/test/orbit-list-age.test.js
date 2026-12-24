@@ -79,9 +79,9 @@ test('the end of Answer one at a time does not say "nothing" from an old board e
 
 test('the panel hands both reads over and draws a dash, the line and no tick', () => {
   const jsx = readFileSync(new URL('../src/orbit/Waiting.jsx', import.meta.url), 'utf8');
-  assert.match(jsx, /const age = loading \? null : listAge\(\{ boardAt: board\.readAt, dashAt: payloadAt, since, now \}\);/);
-  assert.match(jsx, /\{loading \|\| view\.count === null \? '—' : view\.count\}/);
+  assert.match(readFileSync(new URL('../src/lib/orbit/needs.js', import.meta.url), 'utf8'), /const age = loading \? null : listAge\(\{ boardAt: board\.readAt, dashAt: payloadAt, since, now \}\);/);
+  assert.match(jsx, /\{loading \|\| number === null \? '—' : number\}/);
   assert.match(jsx, /\{view\.asOf && <p className="o-wait-asof">\{view\.asOf\}<\/p>\}/);
-  assert.match(jsx, /\{!view\.unsure && <svg className="o-wempty-ok"/);
+  assert.match(jsx, /\{!view\.unsure && !desk\?\.unread && <svg className="o-wempty-ok"/);
   assert.match(jsx, /unsure: unsureEmpty\(age, 'decide'\) \}\)/);
 });

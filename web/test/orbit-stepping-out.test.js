@@ -379,8 +379,9 @@ test('the rest of what waits is one row, with the number Needs you itself shows'
   assert.equal(keepRows(v.rows, view({ needs: 0 }))[0].sub, 'No longer waits.');
   // One count: Waiting.jsx tells the number it draws, a dash as null, and the sheet makes none.
   const list = src('orbit/Waiting.jsx');
-  assert.match(list, /<span className="o-wait-big">\{loading \|\| view\.count === null \? '\u2014' : view\.count\}<\/span>/);
-  assert.match(list, /useEffect\(\(\) => tellNeeds\(loading \? null : view\.sure\)\);/);
+  assert.match(list, /const number = whole \? view\.count : desk\.count;/);
+  assert.match(list, /<span className="o-wait-big">\{loading \|\| number === null \? '\u2014' : number\}<\/span>/);
+  assert.match(list, /useEffect\(\(\) => \{ if \(whole\) tellNeeds\(loading \? null : view\.sure\); \}\);/);
   // And no zero while the drafts or the repos could not be read; a number above it stands.
   const none = { due: [], decide: [], push: [], pushKnown: true };
   assert.equal(waitingView(none).sure, 0);

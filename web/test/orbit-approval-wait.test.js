@@ -103,7 +103,7 @@ test('Needs you: with approvalWaits, each prompt is one card (the hooks\' permis
 });
 
 test('the Needs you panel hands the page\'s approvalWaits to its cards, less the one the open card stands for', () => {
-  const src = readFileSync(new URL('../src/orbit/Waiting.jsx', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../src/lib/orbit/needs.js', import.meta.url), 'utf8');
   assert.match(src, /const beside = besideCard\(payload\?\.approvalWaits \?\? null, card, now, home\?\.state\?\.answered\);/);
   assert.match(src, /needsYou: payload\?\.needsYou, approvalWaits: beside\.waits, openCard: beside\.count, stillOpen: stillOpen\(home\?\.state\), loops: payload\?\.loops, posts, now/);
 });

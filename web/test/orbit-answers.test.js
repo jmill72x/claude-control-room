@@ -1305,7 +1305,7 @@ test('the page reads answers on their own route, sends them as chat messages, an
   const app = read('OrbitApp.jsx');
   assert.match(app, /const answers = useAnswers\(\{ active: isOverview \|\| isChat, at: route\.tab, items: board\.todos, onChanged: board\.reload \}\);/);
   assert.match(app, /answers=\{answers\} home=\{home\} posts=\{posts\} \/>/);
-  assert.match(read('Overview.jsx'), /<Waiting [^\n]*answers=\{answers\} home=\{home\} posts=\{posts\} \/>/);
+  assert.match(read('Overview.jsx'), /<Waiting [^\n]*answers=\{answers\} home=\{home\} \/>/);
   assert.match(read('useBoard.js'), /const reload = useCallback\(\(\) => refreshRef\.current\(\), \[\]\);/);
   const chat = read('Chat.jsx');
   assert.match(chat, /\{!m\.text && onCard\?\.tap && <div className="o-chat-text">\{onCard\.tap\}<\/div>\}/);

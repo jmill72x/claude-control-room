@@ -181,8 +181,8 @@ test('Ask me again is never called an OK, and a tap that failed says so', () => 
   const jsx = src('orbit/RefusedCards.jsx');
   assert.doesNotMatch(jsx, /verdict|answerPermission/);
   assert.match(src('orbit/chatApi.js'), /answerRefused = \(act, cards\) => post\('\/api\/chat\/refused', \{ act, cards, composedAt: Date\.now\(\) \}\)/);
-  assert.match(src('orbit/Waiting.jsx'), /\{!covered && home\?\.state && <RefusedCards list=\{home\.state\.refused\}/);
-  assert.match(src('orbit/Waiting.jsx'), /view\.empty && !\(home\?\.state\?\.refused\?\.length > 0\)/);
+  assert.match(src('orbit/Waiting.jsx'), /\{!covered && \(whole \|\| desk\.rest\) && home\?\.state && <RefusedCards list=\{home\.state\.refused\}/);
+  assert.match(src('orbit/Waiting.jsx'), /const refused = \(whole \|\| desk\.rest\) && home\?\.state\?\.refused\?\.length > 0;[\s\S]*\{view\.empty && !refused && \(/);
 });
 
 // ---- the other words ----
