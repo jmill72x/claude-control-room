@@ -15,13 +15,14 @@ const panelName = () => document.getElementById('o-wait');
 // that has just taken its place takes no tap for a second (SETTLE_MS): the page may have
 // moved under a finger. One the server no longer lists says so and goes by itself, as an
 // answered one does (NEXT §195).
-export function HomeCard({ card, own, home, now }) {
+// `rest` gives what takes the focus when the card has gone, where that is not Needs you (Stand.jsx).
+export function HomeCard({ card, own, home, now, rest = panelName }) {
   const [settled, setSettled] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setSettled(true), SETTLE_MS);
     return () => clearTimeout(t);
   }, []);
-  const over = useLeaving({ ms: card.gone ? MOVED_SHOWN_MS : null, leave: () => home.dismissPermission(card.id), line: card.gone, rest: panelName });
+  const over = useLeaving({ ms: card.gone ? MOVED_SHOWN_MS : null, leave: () => home.dismissPermission(card.id), line: card.gone, rest });
   return (
     <div ref={over.card} {...over.mark} className="o-chat o-wait-ok" role="region" aria-label="An approval card">
       {card.live && (
@@ -40,7 +41,7 @@ export function HomeCard({ card, own, home, now }) {
             </div>
           </section>
         )
-        : <PermissionCard p={card.p} chat={home} now={now} hold={!settled} rest={panelName} />}
+        : <PermissionCard p={card.p} chat={home} now={now} hold={!settled} rest={rest} />}
     </div>
   );
 }

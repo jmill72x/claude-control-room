@@ -308,7 +308,8 @@ test('the card leaves by its own timer, with no Dismiss; only one that stays has
   // The line comes into a region that was there before it, so a screen reader says it.
   assert.match(own, /<div role="status" className=\{p\.view === 'closed' \? 'o-chat-card-expired-note' : undefined\}>\s*\{p\.view === 'closed' && <span ref=\{said\} tabIndex=\{-1\}>\{sentLine\(p\)\}<\/span>\}/);
   const home = src('HomeCard.jsx');
-  assert.match(home, /useLeaving\(\{ ms: card\.gone \? MOVED_SHOWN_MS : null, leave: \(\) => home\.dismissPermission\(card\.id\), line: card\.gone, rest: panelName \}\)/);
+  assert.match(home, /useLeaving\(\{ ms: card\.gone \? MOVED_SHOWN_MS : null, leave: \(\) => home\.dismissPermission\(card\.id\), line: card\.gone, rest \}\)/);
+  assert.match(home, /export function HomeCard\(\{ card, own, home, now, rest = panelName \}\)/, 'the panel, but on the screen that has none');
   assert.doesNotMatch(home, /Dismiss</);
   assert.ok(GONE_LINE.length < 100);
 });

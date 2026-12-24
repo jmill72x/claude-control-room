@@ -382,7 +382,7 @@ test('both screens read the same hooks: a desk is the Overview\'s own tab, and e
   assert.match(app, /const isOverview = !isBoard && !isChat && !isFeed;/);
   assert.match(app, /const desk = useDesk\(\{ at: isOverview \? route\.desk \?\? null : null,/);
   assert.match(app, /\{desk\.at !== null && <Desk /);
-  assert.match(app, /\{isOverview && desk\.at === null && <Overview /);
+  assert.match(app, /\{isOverview && desk\.at === null && !onStand && <Overview /);
   assert.match(app, /onChanged=\{refresh\} reminders=\{reminders\} findings=\{findings\} answers=\{answers\} home=\{home\} posts=\{posts\} \/>\}\n {6}\{isOverview && desk/);
 });
 

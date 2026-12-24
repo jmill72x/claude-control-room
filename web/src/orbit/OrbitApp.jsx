@@ -10,6 +10,7 @@ import { Overview } from './Overview.jsx';
 import { Desk } from './Desk.jsx';
 import { needsOf } from '../lib/orbit/needs.js';
 import { useDesk } from './useDesk.js';
+import { Stand, StandButton } from './Stand.jsx';
 import { HealthChips, HealthDetail } from './Health.jsx';
 import { NowChip, NowDetail, WhatsLive } from './Now.jsx';
 import { nowFromPayload } from '../lib/orbit/now.js';
@@ -58,7 +59,7 @@ import { badgeText, chatTabLabel } from '../lib/orbit/unseen.js';
 
 const EMPTY_ROSTER = { agents: [], tagOwners: {} };
 
-// The tab lives in the address (#overview, #board, #board/<id>, #chat, #feed, #feed/files, #desk/<key>, #reminder/<ref>; all of
+// The tab lives in the address (#overview, #board, #board/<id>, #chat, #feed, #feed/files, #desk/<key>, #stand, #reminder/<ref>; all of
 // them in lib/orbit/page.js), so Back works and a link can open the board on one item.
 function useRoute() {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash));
@@ -306,6 +307,23 @@ export function OrbitApp() {
     setWaiting(s => ({ ...s, start: null, filter: place === 'due' ? 'due' : null, open: card, all: card !== null, run: closeRun(s.run), picks: pausePicks(s.picks) }));
     requestAnimationFrame(() => showPlace(place === 'card' ? approval() : document.getElementById(card ? `${cardDomId(card)}-head` : 'o-wait'), place === 'due' ? 'start' : 'center'));
   };
+  // On the desk (Stand.jsx): the Overview's own reads, over the whole screen. A tap there opens the
+  // page at what was tapped, in the stand's own place in the history, so Back does not return to it.
+  const onStand = route.stand === true;
+  const [offStand, setOffStand] = useState(null);
+  const leaveStand = place => { setOffStand({ place }); window.location.replace('#overview'); };
+  const goPlace = useRef(null);
+  goPlace.current = place => {
+    if (place === 'needs') { goSince('asks'); return; }
+    if (place === 'session') { goSince('usage'); return; }
+    if (place === 'now') setAgentsTab('now');
+    requestAnimationFrame(() => showPlace(document.getElementById({ now: 'o-agents', next: 'o-schedule' }[place] ?? 'o-stand-open'), place === 'page' ? 'nearest' : 'start'));
+  };
+  useEffect(() => {
+    if (onStand || offStand === null) return;
+    setOffStand(null);
+    goPlace.current(offStand.place);
+  }, [onStand, offStand]);
   const focusWhy = route.item !== null && route.item === focusFrom?.id ? focusFrom.why : 'link';
   // A result of Find's, opened by its address. One he is on already needs no move: the sheet's
   // own history entry goes, and that is all.
@@ -322,7 +340,7 @@ export function OrbitApp() {
     <RecoverProvider down={down}>
     <TodayProvider value={three}>
     <BellProvider value={bells}>
-    <div className={`o-page${isChat ? ' o-page-chat' : ''}${isFeed ? ' o-page-feed' : ''}${navIsStuck ? ' o-page-stuck' : ''}`}>
+    <div className={`o-page${isChat ? ' o-page-chat' : ''}${isFeed ? ' o-page-feed' : ''}${navIsStuck ? ' o-page-stuck' : ''}${onStand ? ' o-page-stand' : ''}`}>
       <header className={`o-band${isBoard ? ' o-band-board' : ''}`}>
         <div className="o-wrap o-band-inner">
           <div className="o-titlebar">
@@ -348,6 +366,7 @@ export function OrbitApp() {
           <div className="o-statusrow" role="group" aria-label="System health">
             <HealthChips env={payload?.health} fresh={fresh} open={chip} detailId="o-health-detail"
               onToggle={key => setChip(open => (open === key ? null : key))} />
+            {isOverview && <StandButton />}
             <span className={`o-mono o-updated o-updated-${fresh.tone}`} role="status">
               <span className="o-dot" aria-hidden="true" />{fresh.label}
             </span>
@@ -378,9 +397,10 @@ export function OrbitApp() {
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} reminders={reminders} now={now} />}
+      {onStand && <Stand needs={needs} chip={nowChip} roster={roster} payload={payload} answer={headsUp} fresh={fresh} home={home} now={now} onLeave={leaveStand} />}
       {desk.at !== null && <Desk key={desk.at} desk={desk} needs={needs} payload={payload} payloadAt={readAt} since={since} now={now} roster={roster} board={board} filters={filters}
             onOpenItem={id => openItem(id, 'waiting')} onOpenLinked={id => openItem(id, 'link')} onChanged={refresh} reminders={reminders} findings={findings} answers={answers} home={home} posts={posts} />}
-      {isOverview && desk.at === null && <Overview payload={payload} payloadAt={readAt} since={since} now={now} needs={needs} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
+      {isOverview && desk.at === null && !onStand && <Overview payload={payload} payloadAt={readAt} since={since} now={now} needs={needs} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onOpenArchived={id => openItem(id, 'archived')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
             away={away} onGo={goSince} down={down} bed={bed} bedState={bedState} onBed={goBed} tries={tries} onTry={goTry}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} reminders={reminders} reminderGone={reminderGone} onReminderGone={() => setReminderGone(false)} findings={findings} answers={answers} home={home} posts={posts} />}

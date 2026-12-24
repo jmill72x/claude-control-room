@@ -512,7 +512,7 @@ test('the card is the Chat tab\'s own, in one fixed place, and takes no tap for 
   assert.match(chat, /const \{ held \} = useOutBox\(\);/, 'the Chat tab holds for the second after Stepping out filled its box');
   assert.match(chat, /const moved = useHeld\(`\$\{cards\.map\(p => `\$\{p\.requestId\}:\$\{p\.view\}`\)\.join\(' '\)\} \$\{askShown\} \$\{Boolean\(askLostText\)\}`, SETTLE_MS\);/, 'and after any card came, ended or went');
   const home = src('HomeCard.jsx');
-  assert.match(home, /<PermissionCard p=\{card\.p\} chat=\{home\} now=\{now\} hold=\{!settled\} rest=\{panelName\} \/>/);
+  assert.match(home, /<PermissionCard p=\{card\.p\} chat=\{home\} now=\{now\} hold=\{!settled\} rest=\{rest\} \/>/);
   assert.match(home, /setTimeout\(\(\) => setSettled\(true\), SETTLE_MS\)/);
   assert.equal(SETTLE_MS, 1000);
   assert.match(home, /className="o-chat o-wait-ok"/);

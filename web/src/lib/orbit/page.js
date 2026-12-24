@@ -67,6 +67,8 @@ export function parseRoute(hash) {
   // One project's desk (lib/orbit/desks.js), a page of the Overview's; '' for an address that is none's.
   const desk = /^desk(?:\/(.*))?$/.exec(raw);
   if (desk) return { tab: 'overview', item: null, desk: DESK_KEY.test(desk[1] ?? '') ? desk[1] : '' };
+  // On the desk (lib/orbit/stand.js): the Overview's counts, filling the screen.
+  if (raw === 'stand') return { tab: 'overview', item: null, stand: true };
   // A test notification of the device check's (chat-push.mjs, checkPush). The check itself takes
   // it from here (orbit/deviceCheck.js); under it is the Chat, whose settings it started in.
   if (checkRef(raw) !== null) return { tab: 'chat', item: null };

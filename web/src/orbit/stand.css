@@ -1,0 +1,121 @@
+/* On the desk (Stand.jsx; NEXT §200). A phone held in one hand comes first: one column, the way back
+   at the thumb. A wide screen gets two columns, and larger type from across a room. Its colours are
+   the chat's (it is .o-chat too), which follow light and dark; the night's are its own, on black. */
+.o-page-stand > *:not(.o-stand) { display: none; }
+.o-stand {
+  position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--c-bg); color: var(--c-ink);
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); cursor: pointer; -webkit-tap-highlight-color: transparent;
+  --s-count: clamp(42px, 14vw, 72px); --s-words: clamp(22px, 6vw, 30px); --s-pic: 52px;
+}
+/* Its own buttons only: the card's keep the look they have everywhere, Allow's hot colour with it. */
+.o-stand-count, .o-stand-part, .o-stand-back { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; text-align: left; cursor: pointer; }
+/* The list scrolls when it is too long; no part of it gives way. */
+.o-stand-in > *, .o-stand-rest > * { flex: none; }
+.o-stand-in { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 22px; padding: 22px 20px 18px; }
+.o-stand-name { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.o-stand-name:focus { outline: none; }
+.o-stand-clock { margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; color: var(--c-sub); font-size: 17px; }
+.o-stand-clock b { font-size: 26px; font-weight: 600; color: var(--c-heading); }
+.o-stand .o-stand-count { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 44px; font-size: var(--s-count); font-weight: 750; line-height: 1.06; letter-spacing: -0.025em; color: var(--c-heading); text-wrap: balance; }
+.o-stand .o-stand-some { color: var(--c-bad); }
+.o-stand .o-stand-unsure { font-size: calc(var(--s-count) * 0.62); color: var(--c-sub); line-height: 1.15; }
+.o-stand-count small { font-size: 16px; font-weight: 500; letter-spacing: 0; line-height: 1.35; color: var(--c-sub); }
+.o-stand-old { margin: 0; font-size: 16px; font-weight: 600; color: var(--c-amber); }
+.o-stand-rest { display: flex; flex-direction: column; gap: 4px; }
+.o-stand .o-stand-part { display: flex; flex-direction: column; gap: 6px; min-height: 44px; padding: 16px 0; border-top: 1px solid var(--c-rule); }
+.o-stand-tag { font-size: 14px; font-weight: 600; color: var(--c-sub); }
+.o-stand-words { font-size: var(--s-words); font-weight: 600; line-height: 1.2; color: var(--c-heading); overflow-wrap: anywhere; }
+.o-stand-small { font-size: calc(var(--s-words) * 0.72); line-height: 1.35; }
+.o-stand-warn .o-stand-words { color: var(--c-amber); }
+.o-stand-bad .o-stand-words { color: var(--c-bad); }
+.o-stand-agents { display: flex; flex-wrap: wrap; gap: 14px 18px; padding-top: 8px; }
+.o-stand-agent { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; max-width: 110px; font-size: 14px; line-height: 1.25; text-align: center; }
+.o-stand-agent > .o-avatar { flex: none; margin-bottom: 4px; width: var(--s-pic) !important; height: var(--s-pic) !important; font-size: calc(var(--s-pic) * 0.42); }
+.o-stand-agent b { font-weight: 600; color: var(--c-heading); overflow-wrap: anywhere; }
+.o-stand-agent small { font-size: 13px; color: var(--c-sub); }
+.o-stand-held > .o-avatar { box-shadow: 0 0 0 3px var(--c-bg), 0 0 0 5px var(--c-amber); }
+.o-stand-held small { font-weight: 600; color: var(--c-amber); }
+/* The card keeps its own size and cursor: it is read, not looked at from across the room. */
+.o-stand-ask { display: flex; flex-direction: column; gap: 12px; cursor: auto; }
+.o-stand-asks { --s-count: clamp(28px, 9vw, 44px); }
+.o-stand-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 10px 20px max(14px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--c-rule); font-size: 14px; color: var(--c-sub); }
+.o-stand .o-stand-back { min-height: 48px; padding: 0 20px; border: 1px solid var(--c-input-border); border-radius: 12px; font-size: 16px; font-weight: 600; color: var(--c-heading); }
+
+/* The page's own colours in the dark, as .o-main has them (orbit.css), for the card and the line
+   about one that refused itself. */
+@media (prefers-color-scheme: dark) {
+  .o-stand {
+    color-scheme: dark; --card: var(--c-theirs); --lane: var(--c-card); --rule: var(--c-rule); --rule-strong: var(--c-input-border); --ink: var(--c-ink);
+    --heading: var(--c-heading); --sub: var(--c-sub); --chip-soft: var(--c-quote); --accent: var(--c-bad); --accent-deep: var(--c-bad); --accent-ink: var(--c-bad); --accent-soft: rgba(255, 122, 69, 0.16);
+  }
+}
+
+/* A phone on its side: little height, so the two halves stand beside each other. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .o-stand { --s-count: clamp(32px, 5.4vw, 48px); --s-words: 22px; --s-pic: 40px; }
+  .o-stand-in { padding-top: 14px; gap: 12px 32px; }
+  .o-stand-foot { padding-top: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)); }
+  .o-stand .o-stand-back { min-height: 44px; }
+  /* Each part's name beside it, not over it. */
+  .o-stand .o-stand-part { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: baseline; }
+  .o-stand-part > * { grid-column: 2; }
+  .o-stand-part > .o-stand-tag { grid-column: 1; }
+}
+@media (min-width: 700px) {
+  .o-stand { --s-count: clamp(64px, 9vw, 120px); --s-words: clamp(30px, 3.6vw, 44px); --s-pic: 76px; }
+  .o-stand-in { padding: 40px 48px 24px; gap: 34px; }
+  .o-stand-clock { font-size: 24px; }
+  .o-stand-clock b { font-size: 40px; }
+  .o-stand-count small, .o-stand-old, .o-stand-tag { font-size: 20px; }
+  .o-stand-agent { max-width: 150px; font-size: 18px; }
+  .o-stand-agent small { font-size: 16px; }
+  .o-stand-foot { padding-left: 48px; padding-right: 48px; font-size: 16px; }
+  .o-stand-asks { --s-count: clamp(44px, 6vw, 72px); }
+  .o-stand-ask { max-width: 760px; }
+}
+/* Tall, an iPad upright: there is room, so all of it is larger. */
+@media (min-width: 700px) and (orientation: portrait) {
+  .o-stand:not(.o-stand-asks) { --s-count: clamp(68px, 10vw, 120px); --s-words: clamp(36px, 5vw, 56px); --s-pic: 100px; }
+  .o-stand:not(.o-stand-asks, .o-stand-dim) .o-stand-in { gap: 56px; }
+  .o-stand:not(.o-stand-asks) .o-stand-part { padding: 28px 0; }
+}
+/* Wide: the count (and an open card under it) on the left, the rest of the day on the right. */
+@media (min-width: 700px) and (orientation: landscape) {
+  .o-stand:not(.o-stand-dim) .o-stand-in { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; column-gap: 56px; align-content: start; }
+  .o-stand:not(.o-stand-dim) .o-stand-in > * { grid-column: 1; }
+  .o-stand:not(.o-stand-dim) .o-stand-clock { grid-column: 1 / -1; }
+  .o-stand:not(.o-stand-dim) .o-stand-rest { grid-column: 2; grid-row: 2 / span 4; align-self: start; }
+  .o-stand { --s-count: clamp(56px, 7vw, 104px); --s-words: clamp(26px, 2.6vw, 40px); }
+  .o-stand-asks { --s-count: clamp(40px, 4.4vw, 64px); }
+}
+@media (min-width: 700px) and (orientation: landscape) and (max-height: 500px) {
+  .o-stand, .o-stand-asks { --s-count: clamp(32px, 5.4vw, 48px); --s-words: 22px; --s-pic: 40px; }
+  .o-stand-in { padding: 12px 24px 8px; gap: 10px 32px; }
+  .o-stand-clock b { font-size: 26px; }
+  .o-stand-clock, .o-stand-count small, .o-stand-old, .o-stand-tag { font-size: 16px; }
+  .o-stand .o-stand-part { padding: 8px 0; gap: 2px; }
+  .o-stand-agent { font-size: 14px; }
+  .o-stand-agent small { font-size: 13px; }
+  .o-stand-foot { padding: 6px 24px max(6px, env(safe-area-inset-bottom, 0px)); font-size: 14px; }
+}
+
+/* The night, 10 PM to 7 AM with no card up: the clock and the one count, dim on black in light and
+   dark alike. The page behind goes black too, or a phone on its side has bright edges. */
+:root:has(.o-stand-dim), :root:has(.o-stand-dim) body, .o-stand.o-stand-dim { background: #000000; }
+.o-stand.o-stand-dim { --c-rule: transparent; color: #8E97A8; }
+.o-stand-dim .o-stand-in { align-items: center; justify-content: center; gap: 18px; text-align: center; }
+.o-stand-dim .o-stand-clock { flex-direction: column; align-items: center; gap: 4px; color: #7F8899; }
+.o-stand-dim .o-stand-clock b { font-size: clamp(64px, 19vmin, 200px); font-weight: 300; letter-spacing: -0.03em; line-height: 1; color: #8E97A8; }
+.o-stand .o-stand-in .o-stand-count { text-align: inherit; }
+.o-stand-dim .o-stand-in .o-stand-count { align-items: center; font-size: clamp(20px, 5vmin, 34px); font-weight: 500; letter-spacing: 0; color: #8E97A8; }
+.o-stand-dim .o-stand-in .o-stand-some { color: #C08A5E; }
+.o-stand-ended { margin: 0; font-size: 16px; }
+.o-stand-dim .o-stand-old { color: #A98B4A; }
+.o-stand-dim .o-stand-foot { color: #7F8899; }
+.o-stand-dim .o-stand-foot .o-stand-back { color: #8E97A8; border-color: #3A4150; }
+
+/* The way in, in the header, beside the health chips. */
+.o-stand-open {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid rgba(248, 247, 243, 0.3); color: var(--paper); font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap;
+}
