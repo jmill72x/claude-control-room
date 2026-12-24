@@ -83,5 +83,5 @@ test('the panel hands both reads over and draws a dash, the line and no tick', (
   assert.match(jsx, /\{loading \|\| number === null \? '—' : number\}/);
   assert.match(jsx, /\{view\.asOf && <p className="o-wait-asof">\{view\.asOf\}<\/p>\}/);
   assert.match(jsx, /\{!view\.unsure && !desk\?\.unread && <svg className="o-wempty-ok"/);
-  assert.match(jsx, /unsure: unsureEmpty\(age, 'decide'\) \}\)/);
+  assert.match(jsx, /unsure: unsureEmpty\(age, 'decide'\) \?\? \(whole \? null : NO_ASKS_HERE\) \}\)/);
 });

@@ -1304,7 +1304,7 @@ test('the page reads answers on their own route, sends them as chat messages, an
   assert.match(hook, /if \(!active \|\| !visible\) return undefined;/, 'only while the Overview is open and in view');
   const app = read('OrbitApp.jsx');
   assert.match(app, /const answers = useAnswers\(\{ active: isOverview \|\| isChat, at: route\.tab, items: board\.todos, onChanged: board\.reload \}\);/);
-  assert.match(app, /answers=\{answers\} home=\{home\} posts=\{posts\} \/>/);
+  assert.match(app, /<Overview (?:(?!\/>)[\s\S])* answers=\{answers\} home=\{home\} posts=\{posts\} \/>/, 'the Overview\'s own line, not a desk\'s');
   assert.match(read('Overview.jsx'), /<Waiting [^\n]*answers=\{answers\} home=\{home\} \/>/);
   assert.match(read('useBoard.js'), /const reload = useCallback\(\(\) => refreshRef\.current\(\), \[\]\);/);
   const chat = read('Chat.jsx');

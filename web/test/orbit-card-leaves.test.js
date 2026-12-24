@@ -352,7 +352,7 @@ test('the Chat tab: the tap is on the card before it is sent, every way out of i
 
 test('the Overview: what lies under the card takes no tap for the second after it moved', () => {
   const panel = src('Waiting.jsx');
-  assert.match(panel, /const still = useHeld\(card \? `\$\{card\.key\} \$\{card\.gone\} \$\{card\.p\.view\}` : '', SETTLE_MS, \{ first: false \}\);/);
+  assert.match(panel, /const still = useHeld\(card \? `\$\{card\.key\} \$\{card\.gone\} \$\{card\.p\.view\}` : elsewhere \? 'line' : '', SETTLE_MS, \{ first: false \}\);/, 'and under the line about it on a desk');
   assert.match(panel, /useLayoutEffect\(\(\) => \{\s*const page = panel\.current\?\.closest\('main'\);\s*if \(!still \|\| !page\) return undefined;\s*page\.setAttribute\('data-still', ''\);\s*return \(\) => page\.removeAttribute\('data-still'\);\s*\}, \[still\]\);/);
   const css = readFileSync(new URL('../src/orbit/orbit.css', import.meta.url), 'utf8');
   assert.match(css, /\[data-still\] :is\(button, a, summary, label, input, textarea, select\) \{ pointer-events: none; \}/);

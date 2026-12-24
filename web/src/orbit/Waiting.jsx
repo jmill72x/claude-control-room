@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cardDomId as domId } from '../lib/orbit/page.js';
 import { waitingView } from '../lib/orbit/waiting.js';
 import { tapDone, RESTART_ACTION, RESTART_RELOAD_MS } from '../lib/orbit/loops.js';
-import { NOTHING, NOTHING_ON_BOARD } from '../lib/orbit/desks.js';
+import { NOTHING, NOTHING_ON_BOARD, NO_ASKS_HERE } from '../lib/orbit/desks.js';
+import { ApprovalLine } from './ApprovalLine.jsx';
 import { Avatar } from './Avatar.jsx';
 import { AckForm } from './Acks.jsx';
 import { isLeadDownAlert } from '../lib/orbit/runbook.js';
@@ -269,9 +270,14 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   const { cards, away } = desk ?? needs;
   // The open approval card is the last desk's.
   const card = desk && !desk.rest ? null : needs.card;
+  // The line about an approval card: under the run and the picks, and by itself on a desk that has none
+  // of the cards it counts. It refuses itself after a while, so no page may keep quiet about one.
+  const approvals = approvalLine(needs.cards);
+  const elsewhere = desk !== null && approvals !== null && approvalLine({ ...cards, stillOpen: false }) === null;
   // The card comes, ends and goes by itself, and all that is under it on the page moves then: nothing
-  // there takes a tap for that second (orbit.css, data-still), from the paint that moves it on.
-  const still = useHeld(card ? `${card.key} ${card.gone} ${card.p.view}` : '', SETTLE_MS, { first: false });
+  // there takes a tap for that second (orbit.css, data-still), from the paint that moves it on. The
+  // same for that line.
+  const still = useHeld(card ? `${card.key} ${card.gone} ${card.p.view}` : elsewhere ? 'line' : '', SETTLE_MS, { first: false });
   const loading = !board.loaded;
   const view = waitingView(cards, { filter: state.filter, all: state.all, unsent: unsentItems(answers?.state), age, start: Boolean(state.start) });
   // Only Needs you tells the number: a desk's is a part of it.
@@ -283,11 +289,12 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   // approval card is taken down, so on the way back that one is held anew for its first
   // second (HomeCard) and no button can be under a finger that was on the run's.
   const list = answers && !loading ? runList(cards, { filter: state.filter, answers: answers.state, now, only: onlyOf(state.run) }) : { open: [] };
-  const run = answers && !loading ? runView(state.run ?? null, cards, { ...list, answers: answers.state, now, unsure: unsureEmpty(age, 'decide') }) : null;
+  // The run and the picks look a question up in the whole list: one that went to another desk is not gone.
+  const run = answers && !loading ? runView(state.run ?? null, needs.cards, { ...list, answers: answers.state, now, unsure: unsureEmpty(age, 'decide') ?? (whole ? null : NO_ASKS_HERE) }) : null;
   const running = run !== null;
   // Jarvis's picks, whatever tile or place is picked. The same holds under it as under the run.
   const picked = answers && !loading ? picksList(cards, { answers: answers.state, reminders: reminders?.state ?? null, now }) : [];
-  const picks = answers && !loading ? picksView(state.picks ?? null, cards, { answers: answers.state, reminders: reminders?.state ?? null, now }) : null;
+  const picks = answers && !loading ? picksView(state.picks ?? null, needs.cards, { answers: answers.state, reminders: reminders?.state ?? null, now }) : null;
   const covered = running || picks !== null;
   // Before the first paint with the board, so the whole list never shows for a moment. Not
   // under a run: it is the picked place's, and would become another's.
@@ -365,23 +372,24 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   const onWord = to => { setGoTo({ ...to }); setState(s => ({ ...s, start: null, filter: null, all: false, open: to.key ?? null })); };
   const toPicks = () => setState(s => ({ ...s, open: null, run: closeRun(s.run), picks: openPicks(s.picks ?? null, picked) }));
   // A row's own card, open in the whole list: its buttons are held, as whenever they come under a finger.
+  // One that is another desk's by now opens on the board.
   const toPickCard = id => {
     answers.hold(id);
+    if (![...cards.due, ...cards.decide].some(c => c.itemId === id)) { onOpenItem(id); return; }
     setGoTo({ key: `item:${id}` });
     setState(s => ({ ...s, start: null, filter: null, all: true, open: `item:${id}`, picks: { ...pausePicks(s.picks), card: id } }));
   };
-  // What To push could not count, and why, shows when its tile is picked.
-  const notes = [...(state.filter === 'push' || (desk?.unread === true && !cards.pushKnown) ? cards.pushNotes : []), ...view.notes];
+  // What To push could not count, and why, shows when its tile is picked, and on a desk always.
+  const notes = [...(desk ? desk.pushGaps : state.filter === 'push' ? cards.pushNotes : []), ...view.notes];
   // Words typed for an item whose card is gone (finished, removed, or it asks nothing now). One whose
   // card is on another desk is not gone, so the whole list is asked, and a desk says its own.
   const every = needs.cards;
   const kept = answers && board.loaded ? keptDrafts(answers.state, [...every.due, ...every.decide].filter(c => !c.noAsk).map(c => c.itemId), needs.away.map(a => a.item)).filter(k => whole || desk.mine(k.item)) : [];
   // The same for a failure whose card is gone, a Go ahead that did not go included.
   const lost = findings && payload ? lostFindings(findings.state, every.alerts.filter(c => c.alert).map(c => c.alert.key)).filter(l => whole || desk.mineAlert(l.key)) : [];
-  // The line under the run and the picks, and where it goes: on a desk with no approval card, to Needs you.
-  const approvals = approvalLine(every);
+  // Where that line goes: to the card, and from a desk that has none to Needs you.
   const onApprovals = close => {
-    if (desk && !desk.rest) { setState(close); desk.onApprovals(); return; }
+    if (elsewhere) { setState(close); desk.onApprovals(); return; }
     toApproval.current = true;
     setState(s => ({ ...close(s), start: null, filter: null, open: null, all: false }));
   };
@@ -419,8 +427,9 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
       {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={asked} now={now} approvals={approvals}
         onPlace={to => setState(s => ({ ...s, start: null, filter: placeFilter(to.id), open: null, all: false, run: startRun(s.run, to.open) }))}
         onClose={() => setRun(closeRun)} onApprovals={() => onApprovals(s => ({ ...s, run: closeRun(s.run) }))} />}
-      {picks && <PicksScreen view={picks} picks={state.picks} setPicks={next => setState(s => ({ ...s, picks: next(s.picks ?? null) }))} cards={cards} list={picked} items={board.todos} answers={answers} approvals={approvals} onCard={toPickCard}
+      {picks && <PicksScreen view={picks} picks={state.picks} setPicks={next => setState(s => ({ ...s, picks: next(s.picks ?? null) }))} cards={every} list={picked} items={board.todos} answers={answers} approvals={approvals} onCard={toPickCard}
         onClose={() => setState(s => ({ ...s, picks: null }))} onApprovals={() => onApprovals(s => ({ ...s, picks: pausePicks(s.picks) }))} />}
+      {elsewhere && !covered && <ApprovalLine text={approvals} onShow={desk.onApprovals} />}
       {card && !covered && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
       {!covered && (whole || desk.rest) && home?.state && <RefusedCards list={home.state.refused} now={now} onDone={home.readAgain} />}
       {!covered && whole && <StoryQuestion now={now} still={state.open !== null} />}

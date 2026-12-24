@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { needsOf } from '../src/lib/orbit/needs.js';
 import {
-  REST_NAME, COMING_DAYS, DONE_MAX, DONE_SHOWN, RUNS_SHOWN, NO_DESK, NOTHING, NOTHING_ON_BOARD,
+  REST_NAME, COMING_DAYS, DONE_MAX, DONE_SHOWN, RUNS_SHOWN, NO_DESK, NOTHING, NOTHING_ON_BOARD, NO_ASKS_HERE, pushGaps, leftDesk,
   desksOf, deskOfItem, deskOfCard, deskCards, deskCount, deskRow, waitWords, comingUp, doneThisWeek, jobRows, deskView, deskAsk, chipId
 } from '../src/lib/orbit/desks.js';
 import { parseRoute, routeHash, deskHash, REST } from '../src/lib/orbit/page.js';
 import { waitingView } from '../src/lib/orbit/waiting.js';
+import { approvalLine, runList, runView, startRun } from '../src/lib/orbit/question-run.js';
 import { firstSentence } from '../src/lib/orbit/board.js';
 import { applyPosts, NO_POSTS } from '../src/lib/orbit/review-queue.js';
 import { swipeTab } from '../src/lib/orbit/nav.js';
@@ -156,7 +157,98 @@ test('a desk\'s own number is its chip\'s, a dash where the chip gives none, and
   const lost = world({ posts: { ...applyPosts(NO_POSTS, { status: 'ok', owner: 'moss', drafts: [] }), failed: true } });
   assert.deepEqual(desksOf(ROSTER).filter(d => page(lost, d.key).cards.postsNotes.length > 0).map(d => d.key), ['moss']);
   assert.deepEqual([page(lost, 'moss').count, page(lost, 'fern').count], [null, 0]);
-  assert.match(src('orbit/Waiting.jsx'), /desk\?\.unread === true && !cards\.pushKnown\) \? cards\.pushNotes/, 'and why the repos are not known');
+  assert.match(src('orbit/Waiting.jsx'), /const notes = \[\.\.\.\(desk \? desk\.pushGaps : state\.filter === 'push' \? cards\.pushNotes : \[\]\), \.\.\.view\.notes\];/, 'and why the repos are not known');
+});
+
+test('one repo that was not read, or a list of them from an earlier check: its desk alone never says nothing', () => {
+  const lost = (name, owner) => ({ name, owner, state: 'error', why: 'timed out after 10 s', checkedAt: NOW });
+  const quiet = (name, owner) => ({ ...repo(name, owner), staged: 0 });
+  const of = (repos, more = {}) => world({ payload: payloadOf({ toPush: { ...push(repos), ...more } }) });
+  const one = of([lost('kite-app', 'fern'), quiet('orchard-app', 'moss')]);
+  assert.deepEqual(chips(one), ['Kite and Pond', 'Orchard · nothing for you']);
+  assert.deepEqual([page(one, 'fern').count, page(one, 'fern').unread, page(one, 'fern').pushGaps], [null, true, ['Not read: kite-app (timed out after 10 s).']]);
+  assert.deepEqual([page(one, 'moss').count, page(one, 'moss').unread, page(one, 'moss').pushGaps], [0, false, []]);
+  // The list from before a check that failed: each desk with a repo on it.
+  const old = of([quiet('orchard-app', 'moss')], { status: 'stale', error: 'the collector stopped' });
+  assert.deepEqual(chips(old), ['Kite and Pond · nothing for you', 'Orchard']);
+  assert.deepEqual(page(old, 'moss').pushGaps, ['What is to push here is from an earlier check: the collector stopped.']);
+  const both = of([lost('orchard-app', 'moss')], { status: 'stale' });
+  assert.deepEqual(page(both, 'moss').pushGaps, ['What is to push here is from an earlier check: the last one failed.', 'Not read: orchard-app (timed out after 10 s).']);
+  // A repo of nobody's, or of an owner who is gone, is the last desk's.
+  for (const owner of [null, 'gone']) assert.deepEqual(desksOf(ROSTER).filter(d => page(of([lost('bare', owner)]), d.key).unread).map(d => d.key), [REST]);
+  // A number above nothing stands, and the page still says what it lacks.
+  const some = of([repo('kite-app', 'fern'), lost('kite-site', 'fern')]);
+  assert.deepEqual([chips(some)[0], page(some, 'fern').pushGaps.length], ['Kite and Pond · 1 for you', 1]);
+  // No list at all: every desk, each with the reason. A branch with no upstream is no gap.
+  const none = world({ payload: payloadOf({ toPush: { status: 'unavailable', error: 'no git', data: null } }) });
+  for (const { key } of desksOf(ROSTER)) assert.match(page(none, key).pushGaps.join(' '), /no git/, key);
+  assert.deepEqual(pushGaps(push([{ ...quiet('kite-app', 'fern'), upstream: false }]), 'fern', ROSTER), []);
+  assert.deepEqual(pushGaps({ status: 'ok', data: { configured: false, repos: [] } }, 'fern', ROSTER), []);
+  // Drawn: no tick and not the plain "nothing" beside a gap.
+  assert.match(src('orbit/Waiting.jsx'), /desk\.unread \? NOTHING_ON_BOARD : NOTHING/);
+});
+
+test('an open approval card is said on every desk that does not hold it, loading or not', () => {
+  const panel = src('orbit/Waiting.jsx'), desk = src('orbit/Desk.jsx');
+  // The rule the panel draws by, over real cards.
+  const line = (w, key) => { const v = page(w, key); return approvalLine(w.needs.cards) !== null && approvalLine({ ...v.cards, stillOpen: false }) === null; };
+  assert.match(panel, /const elsewhere = desk !== null && approvals !== null && approvalLine\(\{ \.\.\.cards, stillOpen: false \}\) === null;/);
+  const w = world({ todos: [ask('Kite')] });
+  assert.deepEqual(desksOf(ROSTER).map(d => line(w, d.key)), [false, false, false, false, false], 'none waits');
+  w.needs.cards.openCard = 1;
+  assert.deepEqual(desksOf(ROSTER).map(d => line(w, d.key)), [true, true, true, true, false], 'the last desk has the card itself');
+  // One the chat still holds and no page shows: the last desk has no card for it either.
+  Object.assign(w.needs.cards, { openCard: 0, stillOpen: true });
+  assert.deepEqual(desksOf(ROSTER).map(d => line(w, d.key)), [true, true, true, true, true]);
+  // A prompt that waits with no card here is on the last desk's list.
+  Object.assign(w.needs.cards, { stillOpen: false, alerts: [{ key: 'wait:approval:1', approval: true, owner: null }] });
+  assert.deepEqual(desksOf(ROSTER).map(d => line(w, d.key)), [true, true, true, true, false]);
+  // Drawn over the list, and not a second time under a run or the picks, which have it at the bottom.
+  assert.match(panel, /\{elsewhere && !covered && <ApprovalLine text=\{approvals\} onShow=\{desk\.onApprovals\} \/>\}/);
+  assert.ok(panel.indexOf('<ApprovalLine ') < panel.indexOf('{loading ? <p'));
+  // Loading, a board that can't be read, and an address of no desk: the same line, where nothing under it moves.
+  assert.match(desk, /if \(view\.state !== 'ok'\) \{[\s\S]*?<\/section>\s*<ApprovalLine text=\{approvalLine\(needs\.cards\)\} onShow=\{desk\.toApprovals\} \/>\s*<\/main>/);
+  const jsx = src('orbit/ApprovalLine.jsx');
+  assert.match(jsx, /if \(text === null\) return null;/);
+  assert.match(jsx, /role="alert"[\s\S]*onClick=\{onShow\}>Show it<\/button>/);
+});
+
+test('a run on a desk speaks for that desk: a question that moved is still open, and the end names the desk', () => {
+  const panel = src('orbit/Waiting.jsx');
+  const id = k => `0a1b2c3d-1111-4222-8333-${String(k).padStart(12, '0')}`; // only such an id takes an answer
+  const t = ask('Kite', { id: id(1) }), other = ask('Orchard', { id: id(2) });
+  const answers = { ...NO_ANSWERS, can: true };
+  const show = (todos, run) => {
+    const w = world({ todos }), v = page(w, 'fern');
+    const list = runList(v.cards, { answers, now: NOW });
+    return { list, view: runView(run ?? startRun(null, list.open), w.needs.cards, { ...list, answers, now: NOW, unsure: NO_ASKS_HERE }) };
+  };
+  const first = show([t, other]);
+  assert.equal(first.view.id, t.id);
+  const run = startRun(null, first.list.open);
+  assert.equal(show([{ ...t, tag: 'Orchard' }, other], run).view.phase, 'ask', 'it went to another desk, and takes his answer still');
+  assert.match(show([{ ...t, lane: 'done' }, other], run).view.gone, /no longer waiting on you/);
+  const end = show([{ ...t, lane: 'done' }, other], { ...run, current: null }).view;
+  assert.deepEqual([end.phase, end.still], ['end', 'Nothing is open on this desk now.']);
+  assert.match(panel, /runView\(state\.run \?\? null, needs\.cards, \{ [^\n]*unsureEmpty\(age, 'decide'\) \?\? \(whole \? null : NO_ASKS_HERE\)/);
+  assert.match(panel, /picksView\(state\.picks \?\? null, needs\.cards, /);
+  assert.match(panel, /<PicksScreen [^\n]* cards=\{every\} /);
+  assert.match(panel, /if \(!\[\.\.\.cards\.due, \.\.\.cards\.decide\]\.some\(c => c\.itemId === id\)\) \{ onOpenItem\(id\); return; \}/, 'whose card is not on this desk now opens on the board');
+});
+
+test('back on the Overview nothing of a desk is open, and only a way back goes to its chip', () => {
+  const left = leftDesk({ filter: 'place:here', open: 'item:1', all: true, run: { open: true, current: null, back: true, skipped: ['a'] }, picks: { open: true, rows: [1] } });
+  assert.deepEqual(left, { filter: 'place:here', open: null, all: false, run: { open: false, current: null, back: false, skipped: ['a'] }, picks: { open: false, rows: [1] } });
+  assert.deepEqual(leftDesk({ filter: null, open: null, all: false }), { filter: null, open: null, all: false, run: undefined, picks: null });
+  const use = src('orbit/useDesk.js'), desk = src('orbit/Desk.jsx'), app = src('orbit/OrbitApp.jsx');
+  assert.match(use, /const wanted = to\.current \?\? \(window\.history\.state\?\.\[SEEN\] === true \? 'chip' : null\);/);
+  assert.match(use, /if \(wanted === 'chip'\) showPlace\(document\.getElementById\(chipId\(from\)\), 'center'\);/);
+  assert.ok(use.indexOf('replaceState(') > use.indexOf("const wanted = "), 'an entry is marked after it was looked at');
+  assert.match(use, /if \(home && at === null && window\.history\.state\?\.\[SEEN\] !== true\) window\.history\.replaceState\(\{ \.\.\.window\.history\.state, \[SEEN\]: true \}, ''\);/, 'and keeps what another part of the page wrote there');
+  assert.match(desk, /<a className="o-desk-back" href="#overview" onClick=\{onBack\}>/);
+  assert.equal((desk.match(/<Back onBack=\{desk\.onBack\} \/>/g) ?? []).length, 2);
+  // Show it takes the Overview's own tile, run and picks away, so the card can't be under or behind one.
+  assert.match(app, /useDesk\(\{[^\n]*\n\s*clear: \(\) => setWaiting\(s => \(\{ \.\.\.s, start: null, filter: null, open: null, all: false, run: closeRun\(s\.run\), picks: pausePicks\(s\.picks\) \}\)\) \}\);/);
 });
 
 test('a desk is called by its areas, and by its agent with none', () => {
@@ -209,6 +301,12 @@ test('Coming up: this desk\'s dates for 14 days, its drafts and its jobs\' next 
   assert.equal(at('fern', { away: [todos[1].id] }).find(r => r.title === 'Today at four').waits, false, 'put off, it is dated still and waits no more');
   assert.deepEqual(at('moss').map(r => r.title), ['Orchard round', 'Another desk\'s']);
   assert.deepEqual(at(REST).map(r => r.title), ['Spare job']);
+  // A draft of nobody's, or of an owner who is gone, is dated on the last desk, where its card is.
+  for (const owner of [null, 'gone']) {
+    const lone = applyPosts(NO_POSTS, { status: 'ok', owner, reviewUrl: null, drafts: [{ id: day(1), text: 'Nobody\'s words.' }] });
+    assert.deepEqual(at(REST, { posts: lone }).map(r => r.title), ['Spare job', 'Post draft: Nobody\'s words']);
+    assert.ok(!at('fern', { posts: lone }).some(r => r.kind === 'post'));
+  }
 });
 
 test('no date is ever behind Show all: only the jobs\' runs are cut', () => {
@@ -296,11 +394,11 @@ test('on a desk: no tiles, no whole-list lines, no number told, and the approval
   assert.ok(panel.includes('{!covered && (whole || desk.rest) && home?.state && <RefusedCards '));
   assert.match(panel, /const refused = \(whole \|\| desk\.rest\) && home\?\.state\?\.refused\?\.length > 0;/);
   // "Show it" where there is no such card leads to the Overview's, and what was open on the desk is closed there.
-  assert.match(panel, /if \(desk && !desk\.rest\) \{ setState\(close\); desk\.onApprovals\(\); return; \}/);
+  assert.match(panel, /if \(elsewhere\) \{ setState\(close\); desk\.onApprovals\(\); return; \}/);
   const use = src('orbit/useDesk.js');
-  assert.match(use, /toApprovals: \(\) => \{ approval\.current = true; go\(\{ tab: 'overview' \}\); \}/);
+  assert.match(use, /toApprovals: \(\) => \{ to\.current = 'approval'; clear\(\); go\(\{ tab: 'overview' \}\); \}/);
   assert.match(use, /if \(from === null \|\| !home\) return;/, 'gone to the board, it stays as it was');
-  assert.match(use, /\[from\]: \{ \.\.\.\(all\[from\] \?\? FRESH\), open: null, all: false \}/, 'back on the Overview, no card of it is open');
+  assert.match(use, /\[from\]: leftDesk\(all\[from\] \?\? FRESH\)/, 'back on the Overview, nothing of it is open');
   assert.match(panel, /<PutOffList away=\{away\}/);
   // Words typed for a card that is on another desk are not lost here.
   assert.match(panel, /keptDrafts\(answers\.state, \[\.\.\.every\.due, \.\.\.every\.decide\][^\n]*\)\.filter\(k => whole \|\| desk\.mine\(k\.item\)\)/);
@@ -355,5 +453,5 @@ test('the code names no desk: areas, agents and jobs come from config', () => {
     assert.doesNotMatch(code, /localStorage|sessionStorage|console\.|https?:/, f);
   }
   const lib = src('lib/orbit/desks.js').replace(/^\s*\/\/.*$/gm, '').replace(/ \/\/.*$/gm, '');
-  assert.doesNotMatch(lib, /tagOwners\[|=== '(?!_rest|done|failed|never|quiet|ok|unavailable|loading|none|job|string)[a-z]+'/, 'no area or agent written out');
+  assert.doesNotMatch(lib, /tagOwners\[|=== '(?!_rest|done|failed|never|quiet|ok|stale|unavailable|loading|none|job|string)[a-z]+'/, 'no area or agent written out');
 });

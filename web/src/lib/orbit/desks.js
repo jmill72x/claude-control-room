@@ -10,14 +10,16 @@
 //   desk, so the desks add up to the number over Needs you, whatever tile or list a card is in.
 // - Nothing vanishes for want of an owner: a tag with none, no tag, an owner the roster doesn't
 //   know, an alert and an approval card are all on the last desk.
-// - "Nothing" is said only when it is known: with an old or failed read a desk with no card says
-//   its name alone (list-age.js has the rule).
+// - "Nothing" is said only when it is known: with an old or failed read, of one of its own repos
+//   too, a desk with no card says its name alone, and its page what was not read.
 import { dayNumber, localToday } from '../due.js';
 import { firstSentence, cardTitle, ownerOf } from './board.js';
 import { clock, unavailable, REST, deskHash } from './page.js';
 import { when } from './health.js';
 import { envelopeOf } from '../format.js';
-import { waitingView, waits, askTime } from './waiting.js';
+import { waitingView, waits, askTime, pushView } from './waiting.js';
+import { closeRun } from './question-run.js';
+import { pausePicks } from './picks.js';
 import { dateWords } from './review-queue.js';
 
 // The last desk (page.js, REST).
@@ -88,14 +90,24 @@ export function deskCards(cards, key, { roster, jobs, posts = null }) {
   };
 }
 
-// Whether something that could wait here was not read: the drafts, or the repos. Repos that were
-// never set up to be checked are no gap.
-export const unreadOn = (cards, toPush) => cards.postsUnsure === true || (!cards.pushKnown && toPush?.data?.configured !== false);
+// What of the repos was not read for this desk, in lines for its page; none for no gap. With no list
+// at all every desk may have one waiting. With a list it is each desk's own repos: one that could not
+// be read, or the last list of them from before a check that failed. Repos that were never set up to
+// be checked are an empty list, and no gap.
+export function pushGaps(toPush, key, roster) {
+  const repos = toPush?.data?.repos;
+  if (!Array.isArray(repos)) return pushView(toPush, roster).notes;
+  const own = repos.filter(r => typeof r?.name === 'string' && known(r.owner, roster) === key);
+  const old = own.length > 0 && toPush.status === 'stale' ? [`What is to push here is from an earlier check: ${toPush.error ?? 'the last one failed'}.`] : [];
+  return [...old, ...pushView({ status: 'ok', data: { repos: own.filter(r => r.state !== 'ok') } }, roster).notes];
+}
+// Whether something that could wait here was not read: the drafts, or a repo (`gaps`, pushGaps').
+export const unreadOn = (cards, gaps) => cards.postsUnsure === true || gaps.length > 0;
 // How many a desk has for him, by the number over the panel it opens; null when a zero is not
 // known: from an old read (waitingView's `count`), or with something not read.
-export function deskCount(cards, { age, toPush }) {
+export function deskCount(cards, { age, gaps }) {
   const { count } = waitingView(cards, { age });
-  return count === 0 && unreadOn(cards, toPush) ? null : count;
+  return count === 0 && unreadOn(cards, gaps) ? null : count;
 }
 
 // ---- the row on the Overview ----
@@ -109,7 +121,7 @@ export const waitWords = n => (n === null ? null : n === 0 ? 'nothing for you' :
 export function deskRow({ needs, roster, jobs, posts, toPush }) {
   const all = desksOf(roster);
   if (needs.age === null || !all.some(d => d.areas.length > 0)) return [];
-  const row = all.map(d => ({ key: d.key, name: d.name, plain: d.areas.length > 0, n: deskCount(deskCards(needs.cards, d.key, { roster, jobs, posts }), { age: needs.age, toPush }) }))
+  const row = all.map(d => ({ key: d.key, name: d.name, plain: d.areas.length > 0, n: deskCount(deskCards(needs.cards, d.key, { roster, jobs, posts }), { age: needs.age, gaps: pushGaps(toPush, d.key, roster) }) }))
     .filter(d => d.plain || d.n > 0)
     .map(({ key, name, n }) => ({ key, name, n, words: waitWords(n), href: deskHash(key), id: chipId(key) }));
   return [...row.filter(d => d.n > 0), ...row.filter(d => !(d.n > 0))];
@@ -140,7 +152,8 @@ export function comingUp({ key, todos, posts, crons, jobs, roster, away = [], no
     const time = askTime(t.ask?.time);
     rows.push({ key: `item:${t.id}`, kind: 'item', day: t.due, min: minutesOf(t.ask?.time), when: `${dayWords(t.due, today)}${time ? ` ${time}` : ''}`, title: cardTitle(t).text || '(no text)', id: String(t.id), waits: waits(t) && !away.includes(t.id), late: dayNumber(t.due) < first });
   }
-  if (posts?.owner && known(posts.owner, roster) === key) {
+  // Drafts with no owner are the last desk's, as their cards are.
+  if (posts && known(posts.owner, roster) === key) {
     for (const d of posts.drafts) {
       if (dateWords(d.id, today) === null || !near(d.id)) continue;
       rows.push({ key: `post:${d.id}`, kind: 'post', day: d.id, min: -1, when: dayWords(d.id, today), title: `Post draft: ${d.title ?? firstSentence(d.text)}`, id: null, waits: true, late: dayNumber(d.id) < first });
@@ -202,6 +215,7 @@ export function deskView({ key, needs, payload, board, roster, posts, now }) {
   const todos = board.todos.filter(Boolean);
   const away = needs.away.filter(a => deskOfItem(todos.find(t => t.id === a.item), roster) === key);
   const cards = deskCards(needs.cards, key, { roster, jobs, posts });
+  const gaps = pushGaps(payload.toPush, key, roster);
   const coming = comingUp({ key, todos, posts, crons, jobs, roster, away: needs.away.map(a => a.item), now });
   const runs = coming.filter(r => r.kind === 'job').slice(0, RUNS_SHOWN);
   const done = doneThisWeek({ key, todos, roster, now });
@@ -210,8 +224,8 @@ export function deskView({ key, needs, payload, board, roster, posts, now }) {
     state: 'ok', key, name: desk.name, agent: desk.agent, rest: key === REST,
     // The panel's half: its cards, what is put off here, and whose words typed and not sent these
     // are (`mine`, an item's id), so another desk's are never said to be lost here.
-    // `count` is its chip's number.
-    cards, away, count: deskCount(cards, { age: needs.age, toPush: payload.toPush }), unread: unreadOn(cards, payload.toPush), mine: id => deskOfItem(todos.find(t => String(t.id) === id), roster) === key,
+    // `count` is its chip's number, and `pushGaps` what of its repos was not read.
+    cards, away, count: deskCount(cards, { age: needs.age, gaps }), unread: unreadOn(cards, gaps), pushGaps: gaps, mine: id => deskOfItem(todos.find(t => String(t.id) === id), roster) === key,
     mineAlert: alertKey => deskOfCard({ key: `alert:${alertKey}` }, { roster, jobs }) === key,
     coming, comingFirst: coming.filter(r => r.kind !== 'job' || runs.includes(r)),
     done, doneFirst: done.slice(0, DONE_SHOWN),
@@ -221,10 +235,16 @@ export function deskView({ key, needs, payload, board, roster, posts, now }) {
   };
 }
 
+// What is picked and open on a desk once he is back on the Overview: his place in its list, and no
+// card, run or picks list of it, so the next look at the desk is at the desk.
+export const leftDesk = state => ({ ...state, open: null, all: false, run: closeRun(state.run), picks: pausePicks(state.picks) });
+
 // ---- the words ----
 
 export const NOTHING = 'Nothing here is waiting on you.';
 export const NOTHING_ON_BOARD = 'Nothing on the board is waiting on you here.';
+// The end of Answer one at a time on a desk: other desks may have open ones.
+export const NO_ASKS_HERE = 'Nothing is open on this desk now.';
 export const NO_COMING = `Nothing is dated in the next ${COMING_DAYS} days.`;
 export const NO_DONE = `Nothing was finished in the last ${DONE_DAYS} days.`;
 export const NO_DESK = 'There is no desk at this address. The link may be old, or its owner may have left the list.';

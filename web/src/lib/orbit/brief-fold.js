@@ -46,10 +46,14 @@ const QUIET = [
 export const TOKEN_NEAR = 2;
 const TOKEN_ON = /^(?:(?:Overdue|Due) )?(\d{4}-\d\d-\d\d): the LinkedIn token\b(.*)$/i;
 const TOKEN_IN = /^The LinkedIn token expires in (\d+) days?\.?$/;
-const ENDED = /\btoken\b.*\b(?:expired|revoked|refused|failed|invalid|couldn't|can't)\b/i;
+// "token", and later on the line that it is over. In two steps: one pattern with ".*" between them
+// reads the rest of the line again from every "token" there is.
+const TOKEN = /\btoken\b/i;
+const OVER = /\b(?:expired|revoked|refused|failed|invalid|couldn't|can't)\b/i;
+const ended = item => { const at = item.search(TOKEN); return at !== -1 && OVER.test(item.slice(at)); };
 const daysTo = (day, from) => (Date.parse(`${day}T00:00Z`) - Date.parse(`${from}T00:00Z`)) / 864e5;
 function harmless(item, day) {
-  if (ENDED.test(item)) return false;
+  if (ended(item)) return false;
   const on = TOKEN_ON.exec(item);
   if (on) return on[2] === ' expires' && daysTo(on[1], day) > TOKEN_NEAR;
   return QUIET.some(r => r.test(item)) || Number(TOKEN_IN.exec(item)?.[1] ?? 0) > TOKEN_NEAR;

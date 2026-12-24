@@ -5,14 +5,16 @@
 import { useState } from 'react';
 import { deskView, deskAsk, desksOf, NO_COMING, NO_DONE, NO_DESK } from '../lib/orbit/desks.js';
 import { deskHash } from '../lib/orbit/page.js';
+import { approvalLine } from '../lib/orbit/question-run.js';
+import { ApprovalLine } from './ApprovalLine.jsx';
 import { Avatar } from './Avatar.jsx';
 import { Waiting } from './Waiting.jsx';
 import { wantBox } from './chatBox.js';
 import { outBox } from './chatDraft.js';
 import './desks.css';
 
-const Back = () => (
-  <a className="o-desk-back" href="#overview">
+const Back = ({ onBack }) => (
+  <a className="o-desk-back" href="#overview" onClick={onBack}>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5" /><path d="m11 18-6-6 6-6" /></svg>
     Overview
   </a>
@@ -57,12 +59,13 @@ export function Desk({ desk, needs, payload, payloadAt, since, now, roster, boar
     const loading = view.state === 'loading';
     return (
       <main className="o-wrap o-main o-desk">
-        <Back />
+        <Back onBack={desk.onBack} />
         <section className="o-panel o-desk-none-here">
           <h2 id="o-desk" className="o-h2 o-h2-day">{loading ? 'Desk' : 'No desk here'}</h2>
           <p className="o-note">{loading ? board.error ?? 'Loading…' : NO_DESK}</p>
           {!loading && <ul className="o-desks-row o-desks-all">{desksOf(roster).map(d => <li key={d.key}><a className="o-desk-chip" href={deskHash(d.key)}><b dir="auto">{d.name}</b></a></li>)}</ul>}
         </section>
+        <ApprovalLine text={approvalLine(needs.cards)} onShow={desk.toApprovals} />
       </main>
     );
   }
@@ -81,7 +84,7 @@ export function Desk({ desk, needs, payload, payloadAt, since, now, roster, boar
   const own = view.open && !view.rest;
   return (
     <main className="o-wrap o-main o-desk">
-      <Back />
+      <Back onBack={desk.onBack} />
       <div className="o-desk-head">
         {view.agent && <Avatar agent={view.agent} size={44} />}
         <div>

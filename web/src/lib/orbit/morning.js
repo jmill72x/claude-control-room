@@ -53,7 +53,7 @@ const ALL_RAN = /^All (?:quiet\b\D*)?\d+ jobs? ran clean\b/;
 // What a run that failed left out, said by the routine near the top: "Claude's news and post
 // ideas are missing today (the run timed out)."
 export const GAP = /^(?:Claude's [a-z ]+ (?:is|are) missing today\b|This failed its own check\b)/;
-export const SINCE = / *\(listed since (\d{4}-\d\d-\d\d)\) *$/;
+export const SINCE = /\(listed since (\d{4}-\d\d-\d\d)\) *$/;
 export const DATED = /^(?:(?:Overdue|Due) )?\d{4}-\d\d-\d\d:/;
 const UPDATE = /^(macOS updates? to install|Homebrew upgrades? waiting|Pi updates? to apply)\b[^:(]*(?:\((\d+)\))?/;
 const REBOOT = /^The Pi needs a reboot\b/;
@@ -118,7 +118,7 @@ export function readBrief({ kind, text, day }) {
     if (fixes || FAILED_PART.test(text)) { fix.push(text); return broken; }
     const since = SINCE.exec(text);
     const update = UPDATE.exec(text);
-    if (since) { if (since[1] === day) fresh.push(text.replace(SINCE, '')); }
+    if (since) { if (since[1] === day) fresh.push(text.replace(SINCE, '').trimEnd()); }
     else if (update) { updates.push(`${update[1].split(' ')[0]}${update[2] ? ` (${update[2]})` : ''}`); restart ||= /\brestarts the mini\b/.test(text); }
     else if (REBOOT.test(text)) updates.push('a Pi reboot');
     else if (broken && !DATED.test(text) && !OTHER.test(text)) { fix.push(text); return true; }

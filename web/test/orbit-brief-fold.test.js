@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { growth, GROWTH_MAX } from './growth.js';
 import { foldBrief, briefView, landBy, LAND_NEAR, FOLD_MIN, FOLD_ON } from '../src/lib/orbit/brief-fold.js';
 
 const src = f => readFileSync(new URL(`../src/orbit/${f}`, import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
@@ -80,7 +81,7 @@ test('the routine\'s own harmless lines are known whole, not by how they begin',
     '- macOS updates to install at the mini: could not be checked', '- Homebrew upgrades waiting for your go: the check failed', '- Pi updates to apply (3): one of them is broken', '- 2 more dates could not be read', '- Overdue 2026-05-01: the LinkedIn token was refused', '- Due 2026-05-30: the LinkedIn token works no more', '- Due 2026-05-08: renew the LinkedIn API token (it has expired)'])
     for (const kind of ['brief', 'digest']) assert.ok(stays(line, kind), `${kind}: ${line}`);
   for (const line of ['- 1 LinkedIn draft waits for your review on the review page', '- 370 LinkedIn drafts wait for your review on the review page.', '- The Pi needs a reboot to finish its updates.', '- macOS updates to install at the mini: Garden Tools for Sheds 27.0, macOS 27.0.1 (one restarts the mini, so log in there after)',
-    '- Homebrew upgrades waiting for your go (12): ca-moss, fern@3, lib_c++, and 9 more', '- Pi updates to apply (3): fern.io, moss, php8.2-ivy, and 1 more (2 security)', '- 1 more date, on the board', '- 4 more dates, 1 overdue, on the board', '- 2026-05-09: Renew the LinkedIn API token'])
+    '- Homebrew upgrades waiting for your go (12): ca-moss, fern@3, lib_c++, and 9 more', '- Pi updates to apply (3): fern.io, moss, php8.2-ivy, and 1 more (2 security)', '- 1 more date, on the board', '- 4 more dates, 1 overdue, on the board', '- 2026-05-09: Mend the pump that failed before the token', '- 2026-05-09: Renew the LinkedIn API token'])
     for (const kind of ['brief', 'digest']) assert.ok(!stays(line, kind), `${kind}: ${line}`);
 });
 
@@ -129,10 +130,21 @@ test('hidden characters and Windows line ends hide nothing, and hostile text is 
   assert.equal(foldBrief('brief', LONG.replace(/\n/g, '\r\n')).short, foldBrief('brief', LONG).short);
   const zero = String.fromCodePoint(0x200b);
   assert.ok(foldBrief('brief', LONG.replace('- com.garden.water', `-${zero} com.garden.water`)).short.includes('com.garden.water'));
+  // Ten times the text takes about ten times as long, not a hundred (growth.js; never by the clock
+  // alone, since the other tests run beside this one). Round the long line only what a fold needs.
+  const dates = '- 2026-05-08: gravel\n'.repeat(FOLD_MIN);
+  const brief = line => `**Morning brief**\n\n19 of 22 jobs ran clean. Jarvis is running.\n\n**Due soon**\n${dates}- ${line}`;
+  const digest = line => `**Weekly digest**\n\n**Week ahead**\n- 19 of 22 jobs ran clean. Jarvis is running.\n${dates}\n**Worth stealing**\n- ${line}`;
+  const shapes = { 'a long list of macOS': ['brief', n => brief(`macOS updates to install at the mini: ${'a1, '.repeat(n)}!`)], 'a long list of names': ['brief', n => brief(`Pi updates to apply (3): ${'a, '.repeat(n)}!`)],
+    'spaces inside a line': ['brief', n => brief(`Shed:${' '.repeat(n)}x`)] };
   for (const run of [' ', '\n ', "Agents' work: ", '*', "a'", 'token ', 'macOS updates to install at the mini: a1, ', 'Pi updates to apply (3): a, a, ']) {
-    const t = Date.now();
-    foldBrief('brief', `${LONG}\n- ${run.repeat(4000)}x`); foldBrief('brief', `${LONG}\n- macOS updates to install at the mini: ${'a1, '.repeat(9000)}!`); foldBrief('brief', `${LONG}\n- Pi updates to apply (3): ${'a, '.repeat(9000)}!`); foldBrief('digest', `${DIGEST}\n- Couldn't work out ${run.repeat(4000)}x`);
-    assert.ok(Date.now() - t < 300, JSON.stringify(run));
+    shapes[`brief ${JSON.stringify(run)}`] = ['brief', n => brief(`${run.repeat(n)}x`)];
+    shapes[`digest ${JSON.stringify(run)}`] = ['digest', n => digest(`Couldn't work out ${run.repeat(n)}x`)];
+  }
+  for (const [name, [kind, make]] of Object.entries(shapes)) {
+    assert.ok(foldBrief(kind, make(10)), `${name}: read to its end`);
+    const { ratio, samples } = growth(text => foldBrief(kind, text), make(10_000), make(1000));
+    assert.ok(ratio < GROWTH_MAX, `${name}: ${ratio.toFixed(1)} times per character, best of ${samples} samples`);
   }
 });
 

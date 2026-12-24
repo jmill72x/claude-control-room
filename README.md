@@ -4441,8 +4441,13 @@ approval card. An agent with no area has a chip only while something waits on it
 no row.
 
 **One count.** `lib/orbit/needs.js` works out what waits once, and Needs you, the row and a desk all draw from it, so
-the chips add up to the number over Needs you. When the drafts or the repos could not be read, a desk with no card
-shows its name alone on the row, and a dash and the reason on its page, never "nothing for you".
+the chips add up to the number over Needs you. A desk says "nothing for you" only when that is known. When the drafts,
+or a repo of that desk, could not be read, or its repos were last read before a check that failed, a desk with no card
+shows its name alone on the row, and a dash and the reason on its page. With no list of repos at all, every desk does.
+
+**An open approval card** is on the last desk and over Needs you. Every other desk says "An approval card is waiting."
+with a **Show it** that goes there, also while the desk is loading or the board can't be read: a card refuses itself
+after a while.
 
 Which desk, the row and the lists are `lib/orbit/desks.js`; the row is `orbit/Desks.jsx`, a page `orbit/Desk.jsx`,
 and its cards are `orbit/Waiting.jsx`'s own (`desk`).

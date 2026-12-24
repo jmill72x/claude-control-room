@@ -274,7 +274,8 @@ export function OrbitApp() {
   // What waits on him, worked out once: Needs you, the row of desks and a desk's page all draw from it.
   const needs = isOverview ? needsOf({ board, payload, payloadAt: readAt, since, roster, now, home, posts, answers, reminders }) : null;
   // The desk that is open (Desk.jsx): what is open and picked on it, and the way back to its chip.
-  const desk = useDesk({ at: isOverview ? route.desk ?? null : null, home: isOverview, go, showPlace });
+  const desk = useDesk({ at: isOverview ? route.desk ?? null : null, home: isOverview, go, showPlace,
+    clear: () => setWaiting(s => ({ ...s, start: null, filter: null, open: null, all: false, run: closeRun(s.run), picks: pausePicks(s.picks) })) });
   // The things for today, under the brief in Chat and on This morning (useToday.js). The button opens
   // Answer one at a time on the Overview with the ones he saw; it answers nothing.
   const three = useThree({ on: isOverview || isChat, board, answers: answers.state, reminders: reminders.state, roster, since, now, onAnswer: ({ open, ids }) => {
