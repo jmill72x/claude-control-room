@@ -6690,3 +6690,32 @@ A tap must never approve a card he did not mean to approve. With a card waiting 
 - The real `server.mjs` on scratch state: off, on, in hand, put away, the night, refusals, and a stopped server's owed file taken up at the start.
 
 **Not checked:** Safari, a real iPhone or iPad, a real push.
+
+## 198. Release from the phone: the card, Face ID and the holds (build 34, board 39486e01; built 2026-12-24, merged the same day onto the four builds before it (tree `f2f5b29d`, §193, §194, §196), not committed; server and page, so a restart and a web build; off until its row is on)
+
+A release of Jarvis's programs starts with two taps and Face ID in Needs you, instead of a long paste at the mini. The card shows only what the pinned script worked out itself, and the tap starts exactly that release. README "Release from the phone" has the rules and the table of endings; the contract is section 9 of the design of 2026-12-23, as rewritten on 12-24.
+
+**It does nothing yet.** Three things are needed, in this order: the script in the pinned folder (the other half, by a last release at the mini), this build live, the row **Start a release from here** on. Then an offer file makes a card.
+
+**Where the contract was open, and what was chosen**
+
+- **"In place" is said only** when the script's own ending says so, in the state file of the start made here, with the exit code that goes with it, while the pinned folder's `HEAD` is that commit. Anything else is "JarvisOS can't tell".
+- **A record without a proper `moved` or `needs_mini` is no record.** An exit 0 whose `moved` is not `finishing` is no card.
+- **Two taps, not one.** `--card` asks GitHub and can take many seconds, and Safari opens Face ID only right after a tap. The first tap looks and gets the challenge, the second is Face ID.
+- **One push for a run cut off,** sent when `--card` has said what is so, not a "cut off" first and a second one after it. Until then every hold stays.
+- **After a cut-off, `quiet` ends the wait,** at exit 0 or 1 (the script's exit-1 record has it since 12-24): with `release-pin`, `unknown` or a word this server does not know, every hold stays and it asks again each minute; anything else ends it at once. That can last, so the "stuck" push covers this wait too. The fixed 75 minutes are left only for an exit 1 without the list and for no usable answer.
+- **A release waits for a restart of this server from the moment it is taken up** until the new process has checked it, and in a new process from its first moment (`going()` in `heal-restart.mjs`). The drill's own check, which only sees an open card or check, missed the seconds of the last looks and the start. A landed update that only waits stops no release: it waits for the release instead.
+- **On the desks** the card is in Needs you, and with the desks open on the one that holds the rest, where the refused cards are.
+- **"This one needs you at the mini" holds Restart Jarvis for as long as it shows, three days at most:** a repair at the mini writes no state file, so nothing says it is done. The kill file ends it.
+- **After such an ending there is no new card** until the offer file is newer than it.
+- **"Can't tell" advises against a restart and holds nothing:** the contract has no row for it, and a wrong hold would close the way back.
+- **The two starts per commit and three a day** do not count a try that only finishes a release.
+- **40 minutes for "stuck" in the test start** is the script's author's number; the reviewer has still to confirm it.
+- **The big number in Needs you does not count the release,** as it does not count a card that refused itself.
+
+**Found by the rehearsal, not by the unit tests:** Node's `uptime()` can be refused (it is in the agents' sandbox), and every look then failed while a release was alive. When that can't be read, a live pid now counts as this start's: a wait too long, never a restart beside a release. Also, the chat's `--c-bad` and `--c-ok` are not defined on the Overview in light: the card has its own colours. RefusedCards' red note had the same gap (plain ink in light) and now falls back to the page's accent, which is that red.
+
+**Checked.** On the merged tree: server 4,153 tests, 81 failing in the sandbox, the known names; web 1,344 of 1,344. Under `TZ=Asia/Tokyo` the new server tests too. Deliberate breakages: 36 of 36 on the page; 66 of 70 on the server, the other four change nothing that can be seen. For the merge 23 more, in the holds between a release and a restart of this server and in `quiet`: 22 caught, the last after its test was tightened. The real `server.mjs` on a scratch port and home, with a fake script and a software passkey, 99 checks: off as it ships (the script is never run), a whole release with the server restarted in the middle, all the ways the contract names for it to end, the script gone while the program it waited for lives, a cut-off where the script can't tell and then can, a release that changed under the card, and Restart Jarvis and the drill held. Headless at 390, 430, 820 and 1180 px, light and dark, 258 checks: fits, 44 px, contrast 4.5, the two taps, another release between the taps, a start with no answer; and with the desks open. The holds between a release and a timed update, each way, are unit tests with the real loop, yes and release (`heal-timed.test.mjs`).
+**Not checked:** the real script (never run here, not even `--card`); Face ID on a real iPhone or iPad; a real push; a timed update beside a release on a running server.
+
+**To take out:** turn the row off, or `touch ~/.local/state/jarvis-os/release-off` at the mini; for good, revert the commit, build the page, restart. `server/data/release.json` and `server/data/release/` can then go.

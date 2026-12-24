@@ -182,7 +182,9 @@ test('Ask me again is never called an OK, and a tap that failed says so', () => 
   assert.doesNotMatch(jsx, /verdict|answerPermission/);
   assert.match(src('orbit/chatApi.js'), /answerRefused = \(act, cards\) => post\('\/api\/chat\/refused', \{ act, cards, composedAt: Date\.now\(\) \}\)/);
   assert.match(src('orbit/Waiting.jsx'), /\{!covered && \(whole \|\| desk\.rest\) && home\?\.state && <RefusedCards list=\{home\.state\.refused\}/);
-  assert.match(src('orbit/Waiting.jsx'), /const refused = \(whole \|\| desk\.rest\) && home\?\.state\?\.refused\?\.length > 0;[\s\S]*\{view\.empty && !refused && \(/);
+  assert.match(src('orbit/Waiting.jsx'), /const refused = \(whole \|\| desk\.rest\) && home\?\.state\?\.refused\?\.length > 0;[\s\S]*\{view\.empty && !refused && !releaseShown && \(/);
+  // --c-bad is the chat's own in light: on the Overview the note needs a red to fall back to.
+  assert.match(src('orbit/refused.css'), /\.o-refused-bad \{[^}]*color: var\(--c-bad, var\(--accent\)\);/);
 });
 
 // ---- the other words ----

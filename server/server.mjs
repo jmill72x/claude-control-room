@@ -144,6 +144,8 @@ import { createDrill, FILE_MAX_BYTES as DRILL_FILE_MAX_BYTES, PASS_MS as DRILL_P
 import { createDrillRoutes } from './lib/drill-routes.mjs';
 import { createFront, createOwedFile, OWED_FILE } from './lib/front.mjs';
 import { createFrontRoutes } from './lib/front-routes.mjs';
+import { createRelease, readReleaseConfig, releasePlaces, runsGoing, KILL_FILE as RELEASE_KILL_FILE, LEDGER_MAX_BYTES as RELEASE_LEDGER_MAX_BYTES, PASS_MS as RELEASE_PASS_MS } from './lib/release-run.mjs';
+import { createReleaseRoutes } from './lib/release-routes.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
 import { buildProjects } from './lib/projects.mjs';
 import { installLogStamps } from './lib/log-stamp.mjs';
@@ -317,7 +319,7 @@ const starts = createStarts({ on: Boolean(toPushSettings.gitRead), store: starts
 const openWrites = createOpenWrites();
 // Set once the chat is on and the events' ledger is read; before that no card is open here, and a
 // line is offered again a minute later.
-const restartHooks = { openCard: () => false, tell: async () => ({ status: 'off' }), timedHold: () => 'not-known', approver: () => null };
+const restartHooks = { openCard: () => false, releasing: () => false, tell: async () => ({ status: 'off' }), timedHold: () => 'not-known', approver: () => null };
 // "Let updates in until 7 AM" (lib/updates-yes.mjs; NEXT §196): the owner's yes, with Face ID, to
 // a night of these restarts without a tap on each. Its file is beside the sockets; the loop asks
 // it at each look, and until the chat is on nothing is restarted by it.
@@ -336,6 +338,7 @@ const restartLoop = createRestartLoop({
   failingNow: () => Object.entries(cache.snapshot()).filter(([, v]) => v.error).map(([k]) => k),
   startedAt: STARTED_AT,
   onCommit: starts.note,
+  releasing: () => restartHooks.releasing(),
   openCard: () => restartHooks.openCard(),
   sending: () => openWrites.count(),
   pageBuild: () => whatsLive.view().page,
@@ -1010,14 +1013,17 @@ const storySettings = readStoryConfig(config);
 for (const problem of storySettings.problems) console.error(`config: ${problem}`);
 let storyQuestion = null;
 let questionPush = null;
+// Releases from the page (lib/release-run.mjs; NEXT §198): made with the chat, off until its
+// Switches row is on.
+let releaseRun = null;
 // Switches (lib/switches.mjs; NEXT §189): the settings the owner changes from the page with
 // Face ID. Config's values are only the defaults, read here and nowhere else; every use asks
 // `switches.get(row)` at the time, so a change counts with no restart. The store is
 // switches.json beside the sockets, and the Discord row is the Discord switch's own file.
 // Guarded by a source test (test/switches.test.mjs).
-const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on', front: 'off' };
+const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on', front: 'off', release: readReleaseConfig(config).on ? 'on' : 'off' };
 let front = null; // which devices are in use (lib/front.mjs; NEXT §193), made only while push is on
-const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: switchDefaults, available: { repush: () => repush !== null, story: () => storyQuestion !== null, front: () => front !== null } });
+const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: switchDefaults, available: { repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, front: () => front !== null } });
 // The question of the day as the page and its timer see it: null while its row says paused.
 const storyNow = () => (storyQuestion !== null && switches.get('story') !== 'paused' ? storyQuestion : null);
 // Set once the Discord switch's watch is made (below): a flip from the page is seen at once.
@@ -1490,7 +1496,7 @@ if (chatSettings.on && socketsReady) {
   // wake-up read; a restart stops the lead's runs in it, so the page and the POSTs say so
   // first (board d8f27c49).
   const recoverOff = killSwitch(recoverOffPath, { name: RECOVER_KILL_FILE });
-  const recover = createRecover({ home: homedir(), dir: chatDir, stepUp, enabled: recoverSettings.on, killed: recoverOff, onEvent: chatEvents, health: () => leadHealth(cache.get('health'), leadName), liveAgents: () => cache.get('sessions', Date.now()), roster, approvalWaits: () => { const at = Date.now(); return [...pageApprovalWaits(at), ...pageApprovalsAnswered(at).map(a => ({ ...a, answered: true }))]; } });
+  const recover = createRecover({ home: homedir(), dir: chatDir, stepUp, enabled: recoverSettings.on, killed: recoverOff, onEvent: chatEvents, health: () => leadHealth(cache.get('health'), leadName), liveAgents: () => cache.get('sessions', Date.now()), roster, approvalWaits: () => { const at = Date.now(); return [...pageApprovalWaits(at), ...pageApprovalsAnswered(at).map(a => ({ ...a, answered: true }))]; }, hold: () => releaseRun?.restartHold() ?? null });
   const recoverRuns = await recover.load();
   console.log(`recover: Restart Jarvis from the page is ${recoverSettings.on ? 'on' : recoverSettings.state === 'unset' ? 'off (no recover block in config)' : 'off'}${recoverOff() ? ` (the kill file ${RECOVER_KILL_FILE} is there: every restart is refused)` : ''}; ${recoverRuns} run${recoverRuns === 1 ? '' : 's'} in its ledger`);
   // The lead's own backup on ntfy, set up from the page (lib/backup-topic.mjs): his topic in
@@ -1537,6 +1543,7 @@ if (chatSettings.on && socketsReady) {
     delivered: seq => chatStore.deliveredSeq >= seq,
     runs: () => { const live = cache.get('sessions', Date.now())?.data?.liveAgents?.runs; return Array.isArray(live) ? live.length : null; },
     ready: async () => ({ backup: (await backupTopic.status()).provenAt !== null, counted: chatDevices.list().some(d => !d.revokedAt && countedDevices().includes(d.id)), discord: discordFeedsOff() === true }),
+    release: () => releaseRun.running(),
     restart: () => restartLoop.view().open.some(o => o.restarting === true || o.step === 'verifying'),
     // A landed change that waits for its restart: the drill's return would start it (Ultron's M1).
     update: () => restartLoop.landed(),
@@ -1563,6 +1570,30 @@ if (chatSettings.on && socketsReady) {
   console.log(`drill: fire drills are ${drillChecks.launchd() ? 'on' : 'off here (launchd did not start this process as its own job, so nothing would bring it back)'}; ${drillsKept.drills} in the ledger${drillsKept.back > 0 ? ', one just ended' : ''}`);
   setInterval(() => { drill.pass().catch(err => console.error(`drill: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, DRILL_PASS_MS).unref();
   const drillRoutes = createDrillRoutes({ drill, stepUp, devices: chatDevices, log: line => console.log(oneLine(line)) });
+  // Releases from the page (lib/release-run.mjs; NEXT §198): one tap with Face ID starts the
+  // pinned release script for exactly the card shown. What must be quiet first is this server's
+  // own list here and the script's in the card; while one runs, `running` holds Restart Jarvis
+  // (recover's `hold`), a fire drill (drillChecks.release) and this server's own restart
+  // (restartHooks.releasing). The ledger is data/release.json, a run's output under
+  // data/release. Guarded by a source test (test/release-routes.test.mjs).
+  for (const problem of readReleaseConfig(config).problems) console.error(`config: ${problem}`);
+  const releaseFile = createSentStore(join(HERE, 'data', 'release.json'), { maxBytes: RELEASE_LEDGER_MAX_BYTES });
+  await releaseFile.sweep();
+  releaseRun = createRelease({
+    home: homedir(), places: releasePlaces(homedir()), outDir: join(HERE, 'data', 'release'), store: releaseFile,
+    enabled: () => switches.get('release') === 'on', killed: killSwitch(join(stateDir, RELEASE_KILL_FILE), { name: RELEASE_KILL_FILE }),
+    checks: {
+      runs: () => { const at = Date.now(); return runsGoing(cache.get('sessions', at), [...pageApprovalWaits(at), ...pageApprovalsAnswered(at)]); },
+      cards: () => drillChecks.cards(), drill: () => drill.busy(), restart: () => restartLoop.going(), recover: () => recover.going()
+    },
+    restartedAt: () => recover.lastGoodAt(), tell: fields => events.releaseNews(fields), log: line => console.log(oneLine(line)),
+    alert: async message => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle: NTFY.release, priority: 'high' })
+  });
+  restartHooks.releasing = () => releaseRun.running();
+  const releasesKept = await releaseRun.load();
+  console.log(`release: releases from the page are ${releaseRun.on() ? 'on' : releaseRun.there() ? 'off' : 'off (the pinned release folder has no bin/release)'}; ${releasesKept} in the ledger${releaseRun.running() ? '; one is running' : ''}`);
+  setInterval(() => { releaseRun.pass().catch(err => console.error(`release: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, RELEASE_PASS_MS).unref();
+  const releaseRoutes = createReleaseRoutes({ release: releaseRun, stepUp, devices: chatDevices, onEvent: chatEvents, log: line => console.log(oneLine(line)) });
   // Voice notes (lib/chat-voice.mjs; board 0b4ca0a2): off unless config has
   // `chat.voice`. A note the page records is transcribed here by Apple's on-device
   // engine, through the helper bin/build-voice-helper builds, under sandbox-exec; the
@@ -1603,7 +1634,7 @@ if (chatSettings.on && socketsReady) {
     storyQuestion = made;
     console.log('story question: on');
   }
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, release: releaseRoutes, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }

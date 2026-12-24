@@ -81,7 +81,7 @@ async function setup({ at = NOW, dir = null, head = START, changes = {}, self = 
     dir: home, clock: { t: at }, head, changes, logs: [], pushes: [], ntfyTitles: [], programs: [], gitCalls: [], timers: [], killed: false,
     headFails: false, changedFails: false, headGates: [], programFails: null, programAnswer: null,
     why: null, checkoutFrom: [], pid: SELF_PID, printFails: false, failing: [], prints: [],
-    updates: {}, updatesFail: false, cardOpen: false, sending: 0, page: { state: 'current', behind: null }, told: [], tellAnswer: 'made'
+    updates: {}, updatesFail: false, cardOpen: false, releasing: false, sending: 0, page: { state: 'current', behind: null }, told: [], tellAnswer: 'made'
   };
   env.firstPass = firstPass ?? Promise.resolve({ failed: [] });
   env.ledger = createHealLedger({ path: join(home, 'data', 'heals.json'), now: () => env.clock.t });
@@ -118,6 +118,7 @@ async function setup({ at = NOW, dir = null, head = START, changes = {}, self = 
     startedAt: at,
     now: () => env.clock.t,
     log: l => env.logs.push(l),
+    releasing: () => { if (env.releasing === 'throws') throw new Error('x'); return env.releasing; },
     openCard: () => { if (env.cardOpen === 'throws') throw new Error('x'); return env.cardOpen; },
     sending: () => { if (env.sending === 'throws') throw new Error('x'); return env.sending; },
     pageBuild: () => env.page,
@@ -1667,6 +1668,34 @@ test('an open approval card keeps the button off, a tap refused and a tapped res
     env.cardOpen = false;
     await env.loop.pass();
     assert.equal(env.card().canAct, true, 'the same commit is offered again: nothing was tried');
+  }
+});
+
+test('a release that runs keeps the button off, a tap refused, and calls off one already tapped, up to the last moment', async t => {
+  for (const on of [true, 'throws']) {
+    const env = await setup();
+    t.after(env.done);
+    env.head = H2;
+    env.releasing = on;
+    await env.loop.pass();
+    const c = env.card();
+    assert.deepEqual([c.canAct, c.blocked], [false, WHY_WORDS.release]);
+    const r = await env.loop.approve(c.id, RESTART, 'iPhone');
+    assert.deepEqual([r.status, r.error], [409, WHY_WORDS.release]);
+    env.releasing = false;
+    assert.equal(env.card().canAct, true);
+    // One that begins after the tap, and one that begins while the lead is told.
+    for (const late of [false, true]) {
+      assert.equal((await env.loop.approve(env.card().id, RESTART, 'iPhone')).status, 202);
+      if (late) env.onTell = () => { env.releasing = on; env.onTell = null; }; else env.releasing = on;
+      env.clock.t += KICK_DELAY_MS;
+      await env.runDue();
+      assert.deepEqual(env.programs, [], 'launchctl was never asked');
+      assert.deepEqual(env.outcomes().at(-1), ['cleared', 'release']);
+      assert.deepEqual(env.pushes.at(-1), [notRestartedPush('release'), 'default']);
+      env.releasing = false;
+      await env.loop.pass();
+    }
   }
 });
 

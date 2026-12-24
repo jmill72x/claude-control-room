@@ -314,7 +314,8 @@ export function createRecover({
   now = () => Date.now(), spawn = nodeSpawn, isAlive = defaultIsAlive, exists = path => access(path, constants.R_OK).then(() => true, () => false),
   onEvent = () => {}, log: logLine = console.log, watchMs = WATCH_MS, setTimer = setTimeout, clearTimer = clearTimeout,
   setRepeat = setInterval, clearRepeat = clearInterval, env = process.env,
-  health = () => 'unknown', stopped = null, liveAgents = () => null, roster = null, approvalWaits = null
+  health = () => 'unknown', stopped = null, liveAgents = () => null, roster = null, approvalWaits = null,
+  hold = () => null
 }) {
   const ledgerPath = join(dir, 'recover.json');
   const outDir = join(dir, 'recover');
@@ -446,6 +447,9 @@ export function createRecover({
     try { off = killed() === true; } catch { off = false; }
     if (off) return { why: `Restart Jarvis from the page is off: the kill file ${KILL_FILE} is there`, status: 503, nextAt: null };
     if (current) return { why: `a restart is already going (asked from ${current.by} at ${new Date(current.startedAt).toISOString().slice(11, 16)} UTC)`, status: 409, nextAt: null };
+    // A release that runs, or one in place that would not start (lib/release-run.mjs, restartHold).
+    const held = hold();
+    if (typeof held === 'string') return { why: held, status: 409, nextAt: null };
     const hour = runs.filter(r => at - r.startedAt < HOUR_MS);
     const day = runs.filter(r => at - r.startedAt < DAY_MS);
     if (hour.length >= RUNS_PER_HOUR) return { why: `${RUNS_PER_HOUR} restarts in the last hour already; paste the command in a terminal, or wait`, status: 429, nextAt: hour[0].startedAt + HOUR_MS };
@@ -582,5 +586,8 @@ export function createRecover({
   }
 
   const stop = () => { for (const t of timers) clearTimer(t); timers.clear(); for (const t of repeats) clearRepeat(t); repeats.clear(); };
-  return { load, start, view, blocked, owns, handle, stop, idle: () => queue, program };
+  // Whether a run is going now, and when the last good one began: a release asks both.
+  const going = () => current !== null;
+  const lastGoodAt = () => [...runs].reverse().find(r => r.finishedAt !== null && (r.verdict === 'ok' || r.verdict === 'degraded'))?.startedAt ?? null;
+  return { load, start, view, blocked, owns, handle, stop, going, lastGoodAt, idle: () => queue, program };
 }

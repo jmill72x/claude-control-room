@@ -846,7 +846,7 @@ test('the events: an ask and a result are alerted, in one line each', () => {
 test('server.mjs: the restart is made with the stop\'s passkeys, the chat folder, the kill file and the chat\'s events, and served by the chat router; it spawns nothing itself', async () => {
   const src = (await readFile(join(HERE, '..', 'server.mjs'), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
   assert.match(src, /const recoverOff = killSwitch\(recoverOffPath, \{ name: RECOVER_KILL_FILE \}\);/);
-  assert.match(src, /const recover = createRecover\(\{ home: homedir\(\), dir: chatDir, stepUp, enabled: recoverSettings\.on, killed: recoverOff, onEvent: chatEvents, health: \(\) => leadHealth\(cache\.get\('health'\), leadName\), liveAgents: \(\) => cache\.get\('sessions', Date\.now\(\)\), roster, approvalWaits: \(\) => \{ const at = Date\.now\(\); return \[\.\.\.pageApprovalWaits\(at\), \.\.\.pageApprovalsAnswered\(at\)\.map\(a => \(\{ \.\.\.a, answered: true \}\)\)\]; \} \}\);/);
+  assert.match(src, /const recover = createRecover\(\{ home: homedir\(\), dir: chatDir, stepUp, enabled: recoverSettings\.on, killed: recoverOff, onEvent: chatEvents, health: \(\) => leadHealth\(cache\.get\('health'\), leadName\), liveAgents: \(\) => cache\.get\('sessions', Date\.now\(\)\), roster, approvalWaits: \(\) => \{ const at = Date\.now\(\); return \[\.\.\.pageApprovalWaits\(at\), \.\.\.pageApprovalsAnswered\(at\)\.map\(a => \(\{ \.\.\.a, answered: true \}\)\)\]; \}, hold: \(\) => releaseRun\?\.restartHold\(\) \?\? null \}\);/);
   // The lead's name is the roster's first agent's, as on the page, and is set before the restart is made.
   assert.ok(src.indexOf('const leadName = roster.agents[0]?.name ?? null;') > -1 && src.indexOf('const leadName = roster.agents[0]?.name ?? null;') < src.indexOf('const recover = createRecover('));
   assert.match(src, /const recoverOffPath = join\(stateDir, RECOVER_KILL_FILE\);/);
@@ -1153,6 +1153,35 @@ test('the restart sheet: a run stuck on a card is listed and must be named, with
     throwing.stop();
     // Made with no waits (as before this): the live list alone, known.
     assert.deepEqual(env.makeRecover().view().agents, { known: true, runs: [] });
+  } finally { await env.close(); }
+});
+
+// A release from the page (lib/release-run.mjs; NEXT §198) holds Restart Jarvis while it runs.
+test('while a release holds it nothing restarts, not even one that begins while Face ID is up, and the sheet says why', async () => {
+  let held = null;
+  const env = await setup({ recoverOpts: { hold: () => held } });
+  try {
+    const dev = await env.approver('iPhone');
+    const auth = await env.enrol(dev);
+    held = 'A release is running. Restart Jarvis can go once it has ended.';
+    assert.equal((await env.status(dev)).json.blocked, held);
+    const no = await env.restart(dev, auth);
+    assert.deepEqual([no.status, no.json.error], [409, held]);
+    held = null;
+    assert.equal((await env.status(dev)).json.blocked, null);
+    const c = await env.post(ROUTES.challenge, dev.cookie);
+    assert.equal(c.status, 200);
+    held = 'A release is running.';
+    assert.equal((await env.post(ROUTES.run, dev.cookie, auth.get({ challenge: c.json.publicKey.challenge }))).status, 409);
+    assert.equal(env.spawn.calls.length, 0);
+    held = null;
+    assert.deepEqual([env.recover.going(), env.recover.lastGoodAt()], [false, null]);
+    assert.equal((await env.restart(dev, auth)).status, 202);
+    assert.equal(env.recover.going(), true, 'and a release waits for it');
+    const at = env.recover.view().running.startedAt;
+    env.spawn.children[0].end(0);
+    await env.settle();
+    assert.deepEqual([env.recover.going(), env.recover.lastGoodAt()], [false, at]);
   } finally { await env.close(); }
 });
 

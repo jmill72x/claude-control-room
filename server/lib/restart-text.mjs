@@ -44,6 +44,7 @@ const TROUBLE_TIMED = Object.freeze({
 // Why one was called off that late.
 const OFF = Object.freeze({
   sending: 'something was still being sent',
+  release: 'a release was running',
   'card-open': 'an approval card opened, and a restart would have taken its Allow away',
   moved: 'main moved before it ran',
   'git-unreadable': 'the checkout could not be read',

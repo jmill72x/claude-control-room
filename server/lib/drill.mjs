@@ -71,13 +71,14 @@ const errorOf = err => err?.code ?? err?.name ?? 'error';
 const isAnswer = v => v === 'yes' || v === 'no';
 const time = v => (Number.isFinite(v) ? v : null);
 
-export const HOLDS = Object.freeze(['planned', 'today', 'often', 'young', 'launchd', 'restart', 'update', 'unread', 'card', 'channel']);
+export const HOLDS = Object.freeze(['planned', 'today', 'often', 'young', 'launchd', 'release', 'restart', 'update', 'unread', 'card', 'channel']);
 export const DRILL_WORDS = Object.freeze({
   planned: 'A fire drill is already about to start.',
   today: 'One fire drill a day. The next can start tomorrow.',
   often: 'That is a lot of starts for one hour. Try again later.',
   young: 'JarvisOS has only just started. Try again in two minutes.',
   launchd: 'This server was not started by the Mac itself, so nothing would bring it back. No drill from here.',
+  release: 'A release is running. Try again once it has ended.',
   restart: 'A restart of JarvisOS is under way. Try again once it is done.',
   update: 'An update is waiting. Restart first.',
   unread: "Whether an update is waiting can't be told right now. Try again in a minute.",
@@ -123,6 +124,7 @@ function recordOf(d) {
 //   delivered(seq)  whether his channel took the message with that seq
 //   runs()       how many agent runs are live, or null when that is not known
 //   ready()      { backup, counted, discord }, each true when in place (may be async)
+//   release()    whether a release started from the page runs (lib/release-run.mjs)
 //   restart()    whether a restart of this server is under way
 //   update()     whether a landed server change waits for its restart: 'none', 'waiting', or
 //                anything else for "can't tell", as `lookUpdate()` last found it (async; asked
@@ -184,6 +186,7 @@ export function createDrill({
     if (starts.filter(t => at - t < HOUR).length >= STARTS_HOURLY) out.push('often');
     if (!(at - startedAt >= START_MIN_UP_MS)) out.push('young');
     if (ask('launchd', false) !== true) out.push('launchd');
+    if (ask('release', true) !== false) out.push('release');
     if (ask('restart', true) !== false) out.push('restart');
     const landed = updateHold();
     if (landed !== null) out.push(landed);
@@ -200,6 +203,7 @@ export function createDrill({
 
   // What stops a planned drill at the dark time, or null. Nothing here waits.
   function standing(p) {
+    if (ask('release', true) !== false) return 'release';
     if (ask('restart', true) !== false) return 'restart';
     const landed = updateHold();
     if (landed !== null) return landed;

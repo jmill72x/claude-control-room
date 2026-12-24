@@ -5568,7 +5568,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
     a fire drill's return; it ends as trouble, while a tapped restart leaves such a line and keeps it), or when the owner turns it off: **Turn off** on the Overview, one tap, no Face ID, on any paired device (`POST /api/updates/stop`).
   - **It restarts only when** two looks in a row, a minute apart, found the same commit, and: the card's own rules allow a tap (above: fit to
     run, no trouble, the day's limits, one attempt per commit), HEAD is exactly `refs/remotes/origin/main` as this Mac last saw it, no approval
-    card or prompt of any kind is open, nothing is being sent, no fire drill is announced, under way or waiting for its answers, no Restart Jarvis is running,
+    card or prompt of any kind is open, nothing is being sent, no fire drill is announced, under way or waiting for its answers, no Restart Jarvis is running, no release of the lead's programs runs (see "Release from the phone"),
     **the lead's channel is connected** (what `GET /api/health` says of it), and no pairing, passkey set-up or Face ID check is open (`timedHoldOf` in
     `server/lib/heal-restart.mjs`). It begins none past 12 restarts in 24 hours, tapped ones counted, so 4 of the 16 are left for taps. All of it is asked
     again in the last moment before launchd is asked; what has begun by then calls it off, which is no attempt, and it looks again ten minutes on.
@@ -8125,6 +8125,7 @@ and that must not reach every device on the tailnet.
 | `storyQuestion` | object, optional | The question of the day (see "Question of the day"): `{ "queue": "/absolute/path/questions.json" }`, the list of questions, which is only read. Only with the chat on. Absent is off. Anything else is a `config:` line (which quotes nothing) and off. With it set, the Switches' "Question of the day" row pauses it and turns it on again with no restart (see "Switches"). Read at start. |
 | `repush` | object, optional | Re-sends of pushes nobody opened (see "Re-sends of pushes nobody opened"): `{ "enabled": true }` is the default of their row in Switches (see "Switches"), which turns them on and off with no restart, only with push on; absent or `false` is off until that row says on. `kinds` (optional) is a list of `approval`, `chat`, `alert`, all three when left out. `enabled` that isn't true or false, or a bad `kinds`, is a `config:` line and off; another key is a `config:` line and ignored. With config off and the row on, all three kinds are re-sent. The start logs `repush: on; …` or `repush: off (…)`. |
 | `approvalReminders` | object, optional | What quiet hours do to an approval card's reminder (see "Approval cards left waiting", "At night"): the default of the Switches' night row (see "Switches"), which changes it with no restart. `{ "night": "hold" }` (the default, also when absent) holds it to 07:00, `"awake"` sends it while a device that takes pushes used JarvisOS in the last 30 minutes, `"always"` sends it at its time; the sixth always waits for 07:00. Any other value, or a non-object, is a `config:` line and `hold`; another key is a `config:` line and ignored. The start logs `approval-wait: reminders in quiet hours: …`. |
+| `release` | object, optional | A release of the lead's programs started from the page (see "Release from the phone"): `{ "enabled": true }` is the default of its row in Switches (see "Switches"), which turns it on and off with no restart; absent is off. Anything else is a `config:` line and off; another key is a `config:` line and ignored. The start logs `release: releases from the page are …`. |
 | `ingest` | no longer read | It chose whether the TCP port still took `POST /api/ingest/needs-you` during the move to the ingest socket; that route is gone (see "What the ingest endpoints require"). A copy left in config is ignored with one `config:` line at the start, whatever it holds. Keep `{ "tcp": "off" }` until at least 2026-12-18 as a rollback guard (code from before the removal reads no key as `"legacy"`), then delete it (see "What the ingest endpoints require"). |
 | `hostCheck` | `"log"` \| `"enforce"`, default `"log"` | What happens to a request whose `Host` is not on that list: `log` writes one `host:` line per distinct value (the first 20) and serves it; `enforce` refuses it with 421. Run a day on `log`, read the lines, then switch. Any other value is logged as a `config:` problem and **enforces**, so a typo never leaves the check off. |
 | `plan.price` | string, optional | Plan price, shown as free text (e.g. `"$200 / month"`). Hand-entered — no API exposes it. Omit the field and the price line simply doesn't render; it is never invented. |
@@ -8543,6 +8544,7 @@ choices as buttons. A tap and Face ID changes one at once: no command at the Mac
 | Question of the day | on, paused | on, when config has `storyQuestion` | the card's route and its timer |
 | Feeds and alerts | Discord and JarvisOS, JarvisOS only | the Discord switch's own file | the lead's poster and this server's alerts, as before |
 | Tell the device in my hand first | off, on | off (it has no setting in config) | each approval card's push, and each mark a page sends (next section) |
+| Start a release from here | off, on | config's `release.enabled` | the release card, its routes and its pass ("Release from the phone") |
 
 - **A fixed list in code** (`SWITCH_ROWS` in `server/lib/switches.mjs`, and the page's copy in `web/src/lib/orbit/switches.js`; a test
   holds them equal). A row is never an approval rule, a host, a folder, a path, a user or a limit, and there is no general editor.
@@ -8715,6 +8717,76 @@ for anything that is not a drill under way, and takes the words away a minute af
 `GET /api/drill`, `POST /api/drill/challenge`, `/start`, `/cancel`, `/answer` and `/tail`, never in `/api/dashboard`. Code:
 `server/lib/drill-gate.mjs` (the marker and the wait), `drill-first.mjs`, `drill.mjs`, `drill-text.mjs`, `drill-routes.mjs`,
 the `drill` maker in `events.mjs`; `web/src/lib/orbit/fire-drill.js`, `web/src/orbit/FireDrill.jsx`, `useFireDrill.js`.
+
+### Release from the phone: a release of the lead's programs, started with Face ID (built 2026-12-24, off by default)
+
+The lead's own programs run from a pinned folder (`~/Projects/.worktrees/jarvis-release`). Moving that folder on to a newer
+reviewed commit is a release. With this on, a release that is ready shows as a card in Needs you, and two taps start it: **Start
+it**, which has the Mac look at it once more, then **Start with Face ID**. Nothing restarts: Restart Jarvis stays a tap of its own.
+
+**Who does what.** The pinned folder's own script, `bin/release`, does the work and all the judging: `--card <commit>` checks
+the review, the commit and the folder and prints one JSON record; `--start` with four ids moves it. This server never works out
+a verdict, whether something moved, or an id. It shows what the script said, holds what must wait, and starts that one program.
+
+**When there is a card.** Only with the row **Start a release from here** on (Chat's settings, Switches; default from config's
+`release.enabled`), the script there in the pinned folder, and an offer file (`~/.local/state/jarvis-os/release/offer`, one
+commit id) that the script answers with a card. No offer, no switch: no card, no request to the script, nothing on the page.
+
+**What a tap starts is what the card showed.**
+
+1. A request names a card by its `bound` and nothing else: the script's own SHA-256 over the commit, the tree, the chat's
+   code, the release in place, the review with its counts and its file, the titles, and what else changes. This server never
+   rebuilds it.
+2. The Face ID challenge is made for that `bound` (`release:start:<bound>`), for that device, for two minutes and one use.
+3. After Face ID the script is asked for the card **again**. Another `bound`, or a field under it that differs from the card
+   this server showed, starts nothing ("The release changed. Look again.").
+4. The start carries the four ids of that second card, and the script checks them once more itself.
+
+The program is `/Library/Developer/CommandLineTools/usr/bin/python3 -I <pinned folder>/bin/release`, with no shell, in its own session and process
+group, its output to a file under `server/data/release/`, and only `HOME`, `USER`, `LOGNAME`, `TMPDIR` and `xcrun_nocache` in
+its environment. This server never ends it, and it goes on when this server restarts.
+
+**What waits for what.**
+
+| Before a start | While one runs, or was cut off and is not judged yet |
+|---|---|
+| no agent run going, and every one of them could be seen; no approval card or prompt open; no fire drill; no restart of this server under way, tapped or let in until 7 AM, from the moment one is taken up until the new process has checked it, and none of the lead; nothing on the script's own `quiet` list (its own tool, a start of the lead, a change landing, the Mac's load, 1:30 to 7:45 at night) | Restart Jarvis, a fire drill, a tap on this server's own restart and a second release are refused and say why. An update let in until 7 AM waits, says so on its card, and goes in once the release has ended |
+| two starts of one commit, three in a day; a try that only finishes a release is not counted | |
+
+A check that fails or can't tell counts as not quiet. All reasons show on the card.
+
+**Running, cut off, ended.** The script writes `~/.local/state/jarvis-os/release/state.json` whole at each step. A release runs
+while its state has no ending and the script, or the program the script waits for (`child`), is alive since the Mac's last start.
+If neither is, it was cut off, which is not "nothing moved": the script is asked with `--card`, and what it says decides.
+While its `quiet` names `release-pin`, or says it can't tell (`unknown`, or any word this server does not know), at exit 0 or 1,
+that program may still be at work: every hold stays and it is asked again each minute. Only an exit 1 with no `quiet` at all (a script from
+before 2026-12-24), or no usable answer, leaves a fixed wait: 75 minutes, and only when the state says that `release-pin` had begun and names no program.
+
+| How it ended | The page says | Button | Restart Jarvis |
+|---|---|---|---|
+| ready | In place, and its test start passed | Restart Jarvis, or "No restart needed" | free |
+| its test start could not tell | In place, but its test start could not tell | Try the test start again | free |
+| its test start failed | In place, but its test start failed. Don't restart | Try the test start again | held |
+| stopped, nothing moved | Stopped at the checks (or the tests). Nothing moved | Try again | free |
+| stopped after the move | Stopped after the move. Don't restart | Finish it | held |
+| the script says it needs the Mac, or can't tell whether it moved | This one needs you at the mini | none | held |
+| no state file from this start | It didn't start. Nothing was changed | the card's | free |
+| the parts disagree (say "ready", but the folder stands on another commit) | JarvisOS can't tell whether it is in place. Don't restart | none | free (the words only advise: the way back must stay open) |
+
+"In place" is said only of an ending the script wrote itself, in the state file of the start this server made, with the exit
+code that goes with it, while the pinned folder's `HEAD` is that commit. Every ending is one notification and one line in the Feed; so
+is a step that takes too long (75 minutes in the tests, 40 in the test start, 30 in any other), which stops nothing. The lead gets
+the events `release-started`, `release-done` and `release-stuck`: ids and a code, data only. The script's own words go to this
+server's log at most.
+
+**To stop it without the page:** `touch ~/.local/state/jarvis-os/release-off`. No card, no start, and Restart Jarvis is no longer
+held by a release that ended badly. One that runs goes on, and still holds.
+
+`GET /api/release`, `POST /api/release/challenge` and `POST /api/release/start` (`server/lib/release-routes.mjs`), never in
+`/api/dashboard`: a paired device reads, an approver with Face ID starts, and no Shortcut key or event can. The ledger is
+`server/data/release.json`. Code: `server/lib/release-card.mjs` (reads the script's records, the offer and the state),
+`release-run.mjs` (the rules), `release-text.mjs` (every word); `web/src/lib/orbit/release.js`, `web/src/orbit/Release.jsx`,
+`useRelease.js`, `releaseApi.js`.
 
 ### The Discord switch: alerts to the devices when Discord is off (board e5157761; built 2026-12-18, inert until the file exists)
 

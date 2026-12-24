@@ -26,6 +26,8 @@ import { agentFor } from '../lib/orbit/feed.js';
 import { DiscordBanner } from './DiscordBanner.jsx';
 import { FireDrillBar } from './FireDrill.jsx';
 import { useFireDrillWatch } from './useFireDrill.js';
+import { ReleaseLine } from './Release.jsx';
+import { useReleaseWatch } from './useRelease.js';
 import { useFeed } from './useFeed.js';
 import { usePapers } from './usePapers.js';
 import { useMorningWords } from './useMorningWords.js';
@@ -256,6 +258,8 @@ export function OrbitApp() {
   const tries = useTried({ active: isOverview });
   // The fire drill (useFireDrill.js): asked at the start, and often while one is planned or dark.
   useFireDrillWatch();
+  // A release started from the page (useRelease.js): asked seldom while that is off.
+  useReleaseWatch();
   const goTry = to => {
     if (to === 'find') { find.start('new'); return; }
     if (to === 'settings') { setChatSettings(true); go({ tab: 'chat' }); return; }
@@ -353,6 +357,7 @@ export function OrbitApp() {
           )}
           {chip === 'now' && nowChip && <NowDetail chip={nowChip} now={now} id="o-now-detail" />}
           {nowChip && <WhatsLive payload={payload} roster={roster} fresh={fresh} now={now} />}
+          <ReleaseLine />
           {isBoard && <BoardBand board={board} roster={roster} totals={totals} filters={filters} />}
         </div>
       </header>

@@ -21,7 +21,7 @@ import { isQuiet } from '../lib/events.mjs';
 import { SWITCH_VIEW } from '../../web/src/lib/orbit/switches.js';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
-const DEFAULTS = Object.freeze({ night: 'hold', repush: 'off', story: 'on', front: 'off' });
+const DEFAULTS = Object.freeze({ night: 'hold', repush: 'off', story: 'on', front: 'off', release: 'off' });
 const MIN = 60e3;
 
 const folders = [];
@@ -48,7 +48,8 @@ test('the list is five rows, each with its own short list of values, and the pag
     ['repush', ['off', 'on']],
     ['story', ['on', 'paused']],
     ['discord', ['both', 'jarvisos']],
-    ['front', ['off', 'on']]
+    ['front', ['off', 'on']],
+    ['release', ['off', 'on']]
   ]);
   assert.ok(Object.isFrozen(SWITCH_ROWS) && SWITCH_ROWS.every(r => Object.isFrozen(r) && Object.isFrozen(r.values)));
   // No row is an approval rule, a host, a folder, a path, a user or a limit.
@@ -96,7 +97,7 @@ test('no file means config, quietly; a saved row is read at every use and across
   assert.equal(m.sw.get('night'), 'always');
   // A second row keeps the first.
   assert.equal((await m.sw.set('repush', 'on', { from: 'off', by: 'iPad' })).ok, true);
-  assert.deepEqual(values(m.sw), { night: 'always', repush: 'on', story: 'on', discord: 'both', front: 'off' });
+  assert.deepEqual(values(m.sw), { night: 'always', repush: 'on', story: 'on', discord: 'both', front: 'off', release: 'off' });
   rmSync(m.dir, { recursive: true });
 });
 
@@ -158,7 +159,7 @@ test('a file that is there and can\'t be read as written means config, and says 
   writeFileSync(n.path, 'not json', { mode: 0o600 });
   assert.equal((await n.sw.set('story', 'paused', { from: 'on', by: 'iPhone' })).ok, true);
   assert.equal(n.sw.read().store, 'read');
-  assert.deepEqual(values(n.sw), { night: 'hold', repush: 'off', story: 'paused', discord: 'both', front: 'off' });
+  assert.deepEqual(values(n.sw), { night: 'hold', repush: 'off', story: 'paused', discord: 'both', front: 'off', release: 'off' });
   rmSync(m.dir, { recursive: true });
   rmSync(n.dir, { recursive: true });
 });
@@ -321,7 +322,8 @@ scenario('a tap and Face ID changes one row at once; the Feed and the lead each 
     { id: 'repush', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'story', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'discord', value: 'both', from: 'file', at: null, by: null, odd: false, can: true },
-    { id: 'front', value: 'off', from: 'config', at: null, by: null, odd: false, can: true }
+    { id: 'front', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
+    { id: 'release', value: 'off', from: 'config', at: null, by: null, odd: false, can: true }
   ], notReady: [] });
   const r = await env.flip(phone, { row: 'night', value: 'always', from: 'hold' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -603,7 +605,7 @@ test('re-sends ask their switch at every note and pass: off notes nothing and fo
 test('server.mjs: config is only the default; every use of a switched setting asks the one reader', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
   // The defaults are read from config in one statement, and handed to the one store.
-  const defaults = "const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on', front: 'off' };";
+  const defaults = "const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on', front: 'off', release: readReleaseConfig(config).on ? 'on' : 'off' };";
   assert.ok(src.includes(defaults));
   const rest = src.replace(defaults, '');
   // Outside it, config's own values of the switched settings are read nowhere.

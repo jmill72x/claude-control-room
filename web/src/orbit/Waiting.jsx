@@ -14,6 +14,7 @@ import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { HomeCard } from './HomeCard.jsx';
 import { useHeld } from './useLeaving.js';
 import { RefusedCards } from './RefusedCards.jsx';
+import { ReleaseCard, useReleaseShown } from './Release.jsx';
 import { StoryQuestion } from './StoryQuestion.jsx';
 import { tellNeeds } from './needsCount.js';
 import { AnswerBox, KeptAnswers } from './AnswerBox.jsx';
@@ -296,6 +297,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   const picked = answers && !loading ? picksList(cards, { answers: answers.state, reminders: reminders?.state ?? null, now }) : [];
   const picks = answers && !loading ? picksView(state.picks ?? null, needs.cards, { answers: answers.state, reminders: reminders?.state ?? null, now }) : null;
   const covered = running || picks !== null;
+  const releaseShown = useReleaseShown() && (whole || desk.rest);
   // Before the first paint with the board, so the whole list never shows for a moment. Not
   // under a run: it is the picked place's, and would become another's.
   useLayoutEffect(() => {
@@ -432,6 +434,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
       {elsewhere && !covered && <ApprovalLine text={approvals} onShow={desk.onApprovals} />}
       {card && !covered && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
       {!covered && (whole || desk.rest) && home?.state && <RefusedCards list={home.state.refused} now={now} onDone={home.readAgain} />}
+      {!covered && (whole || desk.rest) && <ReleaseCard />}
       {!covered && whole && <StoryQuestion now={now} still={state.open !== null} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
         <>
@@ -472,7 +475,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
           )}
           <div className="o-wcards">
             {view.shown.map(draw)}
-            {view.empty && !refused && (
+            {view.empty && !refused && !releaseShown && (
               <div className="o-wempty">
                 {!view.unsure && !desk?.unread && <svg className="o-wempty-ok" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>}
                 <span>{whole || view.unsure ? view.empty : desk.unread ? NOTHING_ON_BOARD : NOTHING}</span>

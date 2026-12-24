@@ -206,6 +206,8 @@ export function createRestartLoop({
   // (lib/starts.mjs). Its failure is its own: a restart is checked all the same.
   onCommit = async () => {},
   openCard = () => false,
+  // Whether a release started from the page runs (lib/release-run.mjs, running): a restart waits.
+  releasing = () => false,
   sending = () => 0,
   pageBuild = () => null,
   tell = async () => ({ status: 'off' }),
@@ -292,9 +294,10 @@ export function createRestartLoop({
     return startedAt > tap.at && passed && works ? null : last.why;
   }
   const cardOpen = () => { try { return openCard() !== false; } catch { return true; } };
+  const releaseGoing = () => { try { return releasing() !== false; } catch { return true; } };
   const stillSending = () => { try { return sending() !== 0; } catch { return true; } };
   // What keeps the card's button off now, past the checkout: a WHY_WORDS key or null.
-  const heldBy = () => (troubleNow() !== null ? 'trouble' : cardOpen() ? 'card-open' : null);
+  const heldBy = () => (troubleNow() !== null ? 'trouble' : releaseGoing() ? 'release' : cardOpen() ? 'card-open' : null);
 
   // ---- the timed yes ----
 
@@ -585,6 +588,7 @@ export function createRestartLoop({
     if (!isLevel) return callOff('not-level');
     const stop = r.yes ? timedStop(r) : null;
     if (stop !== null) return callOff(stop);
+    if (releaseGoing()) return callOff('release');
     if (cardOpen()) return callOff('card-open');
     // One that began during that read: again from the top.
     if (stillSending()) return again();
@@ -720,6 +724,10 @@ export function createRestartLoop({
 
   return {
     letInUntil: () => letInUntil(now()),
+    // Whether a restart of this server is under way, tapped or timed: from the moment one is taken
+    // up (its last looks included) until the new process has checked it, and in a new process from
+    // its first moment, before it has read whether it has one to check. A release waits for it.
+    going: () => !checked || (card !== null && card.state !== 'waiting'),
     lookLanded,
     landed: () => (now() - landed.at < LANDED_FRESH_MS ? landed.state : 'unknown'),
     // Told of a yes just given or ended: the lead hears of it now, not at the next pass.

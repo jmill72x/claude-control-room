@@ -6,6 +6,6 @@
 .o-refused-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .o-refused .o-btn:disabled { opacity: 0.55; }
 .o-refused-note { min-width: 0; margin: 0; font-size: 13px; line-height: 1.4; color: var(--sub); }
-.o-refused-bad { font-size: 14px; font-weight: 700; color: var(--c-bad); }
+.o-refused-bad { font-size: 14px; font-weight: 700; color: var(--c-bad, var(--accent)); }
 .o-refused-said { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 10px 14px; font-size: 14px; }
 .o-refused-said p { flex: 1 1 260px; min-width: 0; margin: 0; }

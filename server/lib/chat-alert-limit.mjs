@@ -24,6 +24,7 @@ export const LIMITED_KINDS = Object.freeze({
   // refused Jarvis restart (lib/jarvis-recover.mjs; Ultron's L4, 11-20).
   'heal-tap-refused': 'refused heal taps',
   'recover-refused': 'refused Jarvis restarts',
+  'release-refused': 'refused starts of a release',
   // What the admin socket is refused outright (a pairing code once a device is paired,
   // a Shortcut code with no Face ID to confirm it, a passkey's code once a device has
   // Face ID; boards 14c24c04 and 0a4fdfbb): a process that keeps trying would loop.

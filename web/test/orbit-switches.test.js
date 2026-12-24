@@ -12,12 +12,13 @@ const rows = over => [
   { id: 'repush', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
   { id: 'story', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
   { id: 'discord', value: 'both', from: 'file', at: null, by: null, odd: false, can: true },
-  { id: 'front', value: 'off', from: 'config', at: null, by: null, odd: false, can: true }
+  { id: 'front', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
+  { id: 'release', value: 'off', from: 'config', at: null, by: null, odd: false, can: true }
 ].map(r => ({ ...r, ...(over?.[r.id] ?? {}) }));
 const s = (over = {}, rowsOver) => ({ store: 'none', approver: true, passkey: true, rows: rows(rowsOver), notReady: [], ...over });
 
-test('five rows, each a plain sentence with its state and the other choices', () => {
-  assert.deepEqual(SWITCH_VIEW.map(r => r.id), ['night', 'repush', 'story', 'discord', 'front']);
+test('six rows, each a plain sentence with its state and the other choices', () => {
+  assert.deepEqual(SWITCH_VIEW.map(r => r.id), ['night', 'repush', 'story', 'discord', 'front', 'release']);
   const v = switchesView(s());
   assert.equal(v.note, null);
   assert.equal(v.no, null);
@@ -26,14 +27,15 @@ test('five rows, each a plain sentence with its state and the other choices', ()
     ['Send a notification again when I haven\'t opened it', 'off', ['on']],
     ['Question of the day', 'on', ['paused']],
     ['Feeds and alerts', 'Discord and JarvisOS', ['JarvisOS only']],
-    ['Tell the device in my hand first', 'off', ['on']]
+    ['Tell the device in my hand first', 'off', ['on']],
+    ['Start a release from here', 'off', ['on']]
   ]);
-  assert.deepEqual(v.rows.map(r => r.source), ['As the Mac mini is set up. Not changed from here yet.', 'As the Mac mini is set up. Not changed from here yet.', 'As the Mac mini is set up. Not changed from here yet.', null, 'Off until you turn it on here.']);
+  assert.deepEqual(v.rows.map(r => r.source), ['As the Mac mini is set up. Not changed from here yet.', 'As the Mac mini is set up. Not changed from here yet.', 'As the Mac mini is set up. Not changed from here yet.', null, 'Off until you turn it on here.', 'As the Mac mini is set up. Not changed from here yet.']);
   assert.match(INTRO, /Face ID.*at once.*Nothing restarts/);
   const labels = v.rows.flatMap(r => r.choices.map(c => choiceLabel(r, c)));
-  assert.deepEqual(labels, ['Change to: only if I used JarvisOS in the last 30 minutes', 'Change to: always', 'Turn it on', 'Pause it', 'Move them off Discord…', 'Turn it on']);
-  const other = switchesView(s({}, { repush: { value: 'on' }, story: { value: 'paused' }, discord: { value: 'jarvisos' }, front: { value: 'on', from: 'store' } }));
-  assert.deepEqual(other.rows.slice(1).flatMap(r => r.choices.map(c => choiceLabel(r, c))), ['Turn it off', 'Turn it on', 'Send them to Discord again', 'Turn it off']);
+  assert.deepEqual(labels, ['Change to: only if I used JarvisOS in the last 30 minutes', 'Change to: always', 'Turn it on', 'Pause it', 'Move them off Discord…', 'Turn it on', 'Turn it on']);
+  const other = switchesView(s({}, { repush: { value: 'on' }, story: { value: 'paused' }, discord: { value: 'jarvisos' }, front: { value: 'on', from: 'store' }, release: { value: 'on', from: 'store' } }));
+  assert.deepEqual(other.rows.slice(1).flatMap(r => r.choices.map(c => choiceLabel(r, c))), ['Turn it off', 'Turn it on', 'Send them to Discord again', 'Turn it off', 'Turn it off']);
 });
 
 test('where a value comes from is said: this page, the Mac mini, or config', () => {
@@ -58,17 +60,17 @@ test('a store that can\'t be read, a saved value off the list and a thing not se
   assert.ok(broken.rows.every(r => r.choices.length > 0), 'a tap still saves them afresh');
   const v = switchesView(s({}, { night: { odd: true }, story: { can: false }, discord: { odd: true } }));
   assert.deepEqual([v.rows[0].source, v.rows[2].source, v.rows[3].source], [ODD_VALUE, NOT_SET_UP, ODD_DISCORD]);
-  assert.deepEqual(v.rows.map(r => r.choices.length), [2, 1, 0, 0, 1]);
+  assert.deepEqual(v.rows.map(r => r.choices.length), [2, 1, 0, 0, 1, 1]);
   // A row or a value this page does not know is not drawn; nothing is made up for it.
   const odd = switchesView({ ...s(), rows: [...rows({ night: { value: 'sometimes' } }), { id: 'approvals', value: 'off', from: 'store', can: true }] });
-  assert.deepEqual(odd.rows.map(r => r.id), ['repush', 'story', 'discord', 'front']);
+  assert.deepEqual(odd.rows.map(r => r.id), ['repush', 'story', 'discord', 'front', 'release']);
   assert.deepEqual(switchesView({ approver: true, passkey: true }).rows, []);
 });
 
 test('a device that may not change them sees the states and no button', () => {
   const guest = switchesView(s({ approver: false, passkey: false }));
   assert.equal(guest.no, NOT_APPROVER);
-  assert.ok(guest.rows.length === 5 && guest.rows.every(r => r.choices.length === 0));
+  assert.ok(guest.rows.length === 6 && guest.rows.every(r => r.choices.length === 0));
   // Face ID on a device that may not approve is not enough.
   const keyOnly = switchesView(s({ approver: false }));
   assert.ok(keyOnly.no === NOT_APPROVER && keyOnly.rows.every(r => r.choices.length === 0));

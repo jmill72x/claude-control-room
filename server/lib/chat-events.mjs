@@ -59,6 +59,8 @@ export const ALERTED_KINDS = Object.freeze(['client-refused', 'client-replaced',
   'heal-tap', 'heal-tap-refused',
   // Restart Jarvis with Face ID (lib/jarvis-recover.mjs): it restarts the lead, so the ask, its result and a refused one are reported.
   'recover-asked', 'recover-done', 'recover-refused',
+  // A release from the page (lib/release-routes.mjs): a refused one, as a refused restart is. Its end has a push of its own.
+  'release-refused',
   // The admin socket (lib/machine-asks.mjs, board 14c24c04): any process of this user can reach it, so what it asks an
   // approver's Face ID for, and what it is refused outright, are reported (each at most once per 10 minutes, lib/chat-alert-limit.mjs).
   // An ask's end is a log line: what was done alerts itself.
@@ -203,6 +205,11 @@ export function chatEventLine(event) {
       : event.why === 'not-approver'
         ? `a Jarvis restart from ${event.device ?? 'a device'} was refused: that device is not marked approver`
         : `a Jarvis restart from ${event.device ?? 'a device'} was refused: Face ID did not pass (${event.error ?? 'no reason given'})`,
+    'release-refused': event.why === 'key'
+      ? 'a start of a release carried a Shortcut key and was refused'
+      : event.why === 'not-approver'
+        ? `a start of a release from ${event.device ?? 'a device'} was refused: that device is not marked approver`
+        : `a start of a release from ${event.device ?? 'a device'} was refused: Face ID did not pass (${event.error ?? 'no reason given'})`,
     // The script's own last line, already one line, cleaned and capped (lib/jarvis-recover.mjs, cleanLine).
     'recover-done': `the Jarvis restart asked from ${event.device ?? 'a device'} ended: ${event.verdict === 'ok' || event.verdict === 'degraded' ? 'OK' : event.verdict === 'unknown' ? 'no verdict' : 'NOT OK'}. Its last line: ${event.line ?? '(none)'}`,
     // The Mac's admin socket (chat-pair, or any process of this user), or a paired device's page: an ask waits for Face ID on an approver device.

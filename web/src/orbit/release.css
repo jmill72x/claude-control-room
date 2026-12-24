@@ -1,0 +1,25 @@
+/* A release of the lead's programs (Release.jsx; NEXT §198): the card in Needs you, in the page's
+   paper tokens, and the one line under the Now chip, on the navy band. */
+/* Its own three colours: the chat's (--c-ok, --c-bad) are not there on the Overview in light. */
+.o-release { --r-ok: #1E7A4B; --r-warn: #A16207; --r-bad: #C2410C; }
+@media (prefers-color-scheme: dark) { .o-release { --r-ok: #3FCB82; --r-warn: #F5C860; --r-bad: #FF7A45; } }
+.o-release { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 14px 16px; border: 1px solid var(--rule-strong); border-radius: 14px; color: var(--ink); }
+.o-release-ok { border-left: 4px solid var(--r-ok); }
+.o-release-warn { border-left: 4px solid var(--r-warn); }
+.o-release-bad.o-release { border-left: 4px solid var(--r-bad); }
+.o-release-ended, .o-release-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.o-release-ended + .o-release-card { padding-top: 14px; border-top: 1px solid var(--rule); }
+.o-release p, .o-release h3 { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.o-release .o-release-title { font-size: 16px; font-weight: 700; line-height: 1.35; color: var(--heading); font-variant-numeric: tabular-nums; }
+.o-release-titles { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-height: 40vh; margin: 0; padding-left: 1.2em; overflow-y: auto; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.o-release-line { font-size: 14px; line-height: 1.45; }
+.o-release-sub { font-size: 13px; line-height: 1.4; color: var(--sub); }
+.o-release-hold { font-size: 14px; font-weight: 600; line-height: 1.4; }
+.o-release p.o-release-bad { font-size: 14px; font-weight: 700; line-height: 1.4; color: var(--r-bad); }
+.o-release-buttons { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.o-release-buttons .o-btn { min-height: 44px; max-width: 100%; white-space: normal; }
+.o-release-buttons .o-btn:disabled { opacity: 0.55; }
+
+.o-release-band { margin: -10px 0 0; font-size: 13px; line-height: 1.5; color: var(--night-sub); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.o-release-band b { font-weight: 600; }
+.o-release-band-warn { color: var(--amber); }

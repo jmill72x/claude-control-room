@@ -14,6 +14,10 @@ import { createHealLedger } from '../lib/heal-ledger.mjs';
 import { createCheckoutReader, upstreamArgs } from '../lib/heal-programs.mjs';
 import { readHealConfig, RESTARTS_PER_DAY, TIMED_RESTARTS_PER_DAY, WHY_WORDS, withLoopParts } from '../lib/heal.mjs';
 import { checkRestart } from '../lib/restart-text.mjs';
+import { EventEmitter } from 'node:events';
+import { createRelease, releasePlaces } from '../lib/release-run.mjs';
+import { HOLD_WORDS } from '../lib/release-text.mjs';
+import { createSentStore } from '../lib/sent-store.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN;
 const LABEL = 'com.example.control-room', PID = 4321, PHONE = 'phone-0001';
@@ -26,7 +30,7 @@ async function world(t, { at = EVE } = {}) {
   t.after(async () => { await chmod(join(dir, 'data'), 0o700).catch(() => {}); await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
   const settings = readHealConfig({ heal: { enabled: true, targets: { 'control-room': { label: LABEL, actions: [RESTART] } } } });
   // What every process sees: the machine.
-  const w = { dir, clock: { t: at }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false };
+  const w = { dir, clock: { t: at }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false };
   w.path = join(dir, YES_FILE);
   w.start = async ({ firstPass = Promise.resolve({ failed: [] }), self = {}, headFails = false } = {}) => {
     const p = { timers: [] };
@@ -45,12 +49,12 @@ async function world(t, { at = EVE } = {}) {
         changed: async (from, to) => w.changes[to] ?? { files: w.files, merges: 1 },
         updates: async (from, to) => w.updates[to] ?? []
       },
-      launchctlPrint: async () => `\tpid = ${w.pid}\n`,
+      launchctlPrint: async () => { await w.onPrint?.(p); return `\tpid = ${w.pid}\n`; },
       runProgram: async () => { w.runs.push(w.head); if (w.programFails) throw w.programFails; },
       self: { label: LABEL, launchd: true, pid: PID, ...self },
       firstPass: () => firstPass, failingNow: () => w.failing, startedAt: w.clock.t, now: () => w.clock.t, log: l => w.logs.push(l),
       openCard: () => w.cardOpen, sending: () => w.sending, pageBuild: () => ({ state: 'current', behind: null }),
-      yes: p.yes, timedHold: () => { if (w.hold === 'throws') throw new Error('x'); return w.hold; },
+      yes: p.yes, releasing: () => { if (w.releasing === 'throws') throw new Error('x'); return w.releasing; }, timedHold: () => { if (w.hold === 'throws') throw new Error('x'); return w.hold; },
       // The events' ledger: one it has made is known to every later process.
       tell: async line => {
         const key = `${line.ref}:${line.kind}`;
@@ -80,6 +84,7 @@ async function world(t, { at = EVE } = {}) {
     // One look a minute, as the server has it, with what falls due in between.
     p.looks = async (n = 1) => { for (let i = 0; i < n; i++) { await p.loop.pass(); await p.run(MIN); } };
     p.allow = async () => { const r = await p.yes.grant({ device: PHONE, until: endOf(w.clock.t) }); assert.equal(r.ok, true, JSON.stringify(r)); return r.yes; };
+    w.last = p; w.goingAtFirst = p.loop.going();
     await p.loop.start();
     return p;
   };
@@ -212,7 +217,7 @@ test('what must be quiet, one check at a time: only the plain quiet answer lets 
 });
 
 test('the same holds at the last moment: called off, he alone is told, and tried again ten minutes on', async t => {
-  const cases = { 'card-open': w => { w.hold = 'card-open'; }, drill: w => { w.hold = 'drill'; }, recover: w => { w.hold = 'recover'; }, 'no-channel': w => { w.hold = 'no-channel'; }, 'face-id': w => { w.hold = 'face-id'; }, 'not-level': w => { w.upstream = C; }, 'not-pushed': w => { w.why = 'not-pushed'; }, moved: w => { w.head = C; } };
+  const cases = { 'card-open': w => { w.hold = 'card-open'; }, release: w => { w.releasing = true; }, drill: w => { w.hold = 'drill'; }, recover: w => { w.hold = 'recover'; }, 'no-channel': w => { w.hold = 'no-channel'; }, 'face-id': w => { w.hold = 'face-id'; }, 'not-level': w => { w.upstream = C; }, 'not-pushed': w => { w.why = 'not-pushed'; }, moved: w => { w.head = C; } };
   for (const [why, spoil] of Object.entries(cases)) {
     for (const when of ['before he is told', 'after']) {
       const w = await world(t);
@@ -226,13 +231,80 @@ test('the same holds at the last moment: called off, he alone is told, and tried
       assert.deepEqual([w.runs, p.outcomes().at(-1)], [[], ['cleared', why]], `${why} ${when}`);
       assert.deepEqual(w.kinds(), when === 'after' ? ['open', 'going', 'off'] : ['open'], `${why} ${when}`);
       assert.deepEqual(w.pushes, [], 'no push: nobody tapped');
-      w.onTell = null; w.hold = null; w.upstream = null; w.why = null; w.head = B;
+      w.onTell = null; w.hold = null; w.releasing = false; w.upstream = null; w.why = null; w.head = B;
       const again = w.clock.t;
       while (w.runs.length === 0 && w.clock.t < again + HOUR) await p.looks();
       assert.deepEqual(w.runs, [B]);
       assert.ok(w.clock.t - again >= TIMED_AGAIN_MS - MIN && w.clock.t - again < TIMED_AGAIN_MS + 5 * MIN, `${why}: ${(w.clock.t - again) / MIN} minutes`);
     }
   }
+});
+
+// ---- a release (lib/release-run.mjs; NEXT §198): neither starts beside the other ----
+
+// The real release over the same machine, with a stand-in for the script's process. Its `restart`
+// check and the loop's `releasing` are server.mjs's own (test/release-routes.test.mjs pins them).
+function releaseBeside(w) {
+  const places = releasePlaces(w.dir), spawned = [];
+  const release = createRelease({
+    home: w.dir, places, outDir: join(w.dir, 'out'), store: createSentStore(join(w.dir, 'release.json')), enabled: () => true, there: () => true,
+    checks: { runs: () => ({ known: true, n: 0 }), cards: () => 0, drill: () => false, restart: () => w.last.loop.going(), recover: () => false },
+    now: () => w.clock.t, bootAt: () => 0, isAlive: () => false, pinNow: () => null, runCard: async () => ({ exit: null, stdout: '' }), log: () => {},
+    spawn: () => { const c = Object.assign(new EventEmitter(), { pid: 777, unref() {} }); spawned.push(c); return c; }
+  });
+  const card = { commit: D, tree: A, chat: 'e5'.repeat(32), was: A, finishing: false, tests_seconds: 60, quiet: [] };
+  return { release, spawned, start: () => release.start({ card, by: 'A phone' }) };
+}
+
+test('while a release runs no timed update restarts the server, however long it takes; the page says why, and it goes in once that has ended', async t => {
+  for (const on of [true, 'throws']) {
+    const w = await world(t);
+    const { p } = await w.ready();
+    w.releasing = on;
+    await p.looks(45);
+    assert.deepEqual([w.runs, p.lines(), w.kinds(), p.card().state], [[], [], ['open'], 'waiting'], 'not begun, not called off: it waits');
+    assert.equal(p.card().timedWaits, WHY_WORDS.release);
+    assert.equal(p.night().on, true, 'the yes stands');
+    w.releasing = false;
+    await p.looks(2);
+    assert.deepEqual(w.runs, [B]);
+  }
+});
+
+test('a release does not start while an update is going in, nor while the server that came back is being watched', async t => {
+  const w = await world(t);
+  const { p } = await w.ready();
+  const r = releaseBeside(w);
+  const refused = async what => { const a = await r.start(); assert.deepEqual([a.ok === true, a.code, a.error, r.spawned.length], [false, 'restart', HOLD_WORDS.restart, 0], what); };
+  // A change that only waits, for its moment or for a tap, stops no release: the release then holds it.
+  assert.equal(p.loop.going(), false);
+  // Taken up: its last looks are still being read, then the seconds before launchd is asked.
+  w.onPrint = async o => { w.onPrint = null; assert.equal(o.card().state, 'acting'); await refused('taken up'); w.seen = true; };
+  await p.loop.pass();
+  assert.equal(w.seen, true);
+  assert.equal(p.card().state, 'restarting');
+  await refused('about to restart');
+  await p.run(KICK_DELAY_MS);
+  assert.deepEqual(w.runs, [B]);
+  await refused('launchd was asked');
+  // The new process: before it has read anything, then until its first pass is through.
+  let passed;
+  const starting = w.start({ firstPass: new Promise(ok => { passed = ok; }) });
+  for (let i = 0; i < 200 && w.last === p; i++) await new Promise(ok => setImmediate(ok));
+  assert.equal(w.goingAtFirst, true, 'from its first moment');
+  await refused('just back');
+  await settle();
+  assert.equal(w.last.loop.view().open[0].step, 'verifying');
+  await refused('watched');
+  passed({ failed: [] });
+  const q = await starting;
+  assert.deepEqual(q.outcomes().at(-1), ['healed', 'restarted']);
+  // Now it starts, and from then on it is the update that waits.
+  assert.deepEqual([(await r.start()).ok, r.spawned.length, r.release.running()], [true, 1, true]);
+  w.releasing = r.release.running();
+  w.land(C);
+  await q.looks(20);
+  assert.deepEqual([w.runs, q.card().timedWaits], [[B], WHY_WORDS.release]);
 });
 
 test('turned off, or 7 o\'clock, in the seconds before it runs: nothing restarts', async t => {
