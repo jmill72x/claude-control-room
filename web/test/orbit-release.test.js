@@ -101,6 +101,18 @@ test('each ending in its own words: "in place" only for the three that are, "not
   assert.deepEqual(Object.keys(CODE_WORDS).sort(), [...CODES].sort());
   assert.equal(of({ outcome: 'before', code: 'left-running' }).why, CODE_WORDS['left-running']);
   for (const code of ['brand-new', 'constructor', '']) assert.equal(of({ outcome: 'before', code }).why, null);
+  // A release from before that still holds Restart Jarvis is said beside it, by itself too, and alone keeps the card there.
+  for (const outcome of ['failed', 'after', 'mini', 'brand-new', 'constructor']) {
+    const both = releaseView(s({ card: null, ended: ended({ outcome: 'before', step: 'tests', code: 'tests' }), still: { commit: 'bbbbbbb', outcome } }));
+    assert.equal(both.ended.title, 'Stopped at the tests. Nothing moved.');
+    assert.match(both.still, /^Release bbbbbbb .*\. Don't restart Jarvis\.$/);
+    assert.equal(/still not right/.test(both.still), !['failed', 'after', 'mini'].includes(outcome), outcome);
+  }
+  const alone = s({ card: null, ended: null, still: { commit: 'bbbbbbb', outcome: 'failed' } });
+  assert.equal(releaseView(alone).still, "Release bbbbbbb is still in place, and its test start failed. Don't restart Jarvis.");
+  assert.equal(paceOf(alone, false), POLL_MS.open);
+  for (const still of [null, undefined, 'x']) assert.equal(releaseView(s({ still })).still, null);
+  assert.equal(of({ outcome: 'mini', code: 'verdict' }).why, 'The review does not allow this release.');
   // The card that goes on from there stands under it.
   const v = releaseView(s({ ended: ended({ outcome: 'failed', code: 'dry-failed' }), card: card({ button: 'retest', finishing: true }) }));
   assert.deepEqual([v.ended.tone, v.card.button.label], ['bad', 'Try the test start again']);

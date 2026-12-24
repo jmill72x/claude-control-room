@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bootTime, createRelease, outcomeOf, readReleaseConfig, releaseEnv, releasePlaces, runsGoing, ORPHAN_MS, PASS_MS, SHOWN_MS, STUCK_MS, STUCK_START_MS, STUCK_TESTS_MS, CARD_EVERY_MS, TELL_FOR_MS } from '../lib/release-run.mjs';
+import { bootTime, createRelease, outcomeOf, readReleaseConfig, releaseEnv, releasePlaces, runsGoing, ORPHAN_MS, PASS_MS, STANDING_ASKED_MS, STANDING_EVERY_MS, SHOWN_MS, STUCK_MS, STUCK_START_MS, STUCK_TESTS_MS, CARD_EVERY_MS, TELL_FOR_MS } from '../lib/release-run.mjs';
 import { BOUND_KEYS, parseCard, pinnedCommit, readOffer, readState } from '../lib/release-card.mjs';
 import { HOLD_WORDS, OUTCOMES, RELEASE_WORDS, RESTART_WORDS, STUCK_PUSH, endedPush } from '../lib/release-text.mjs';
 import { createSentStore } from '../lib/sent-store.mjs';
@@ -47,7 +47,7 @@ function world(x = {}) {
   writeFileSync(join(pin, '.git'), `gitdir: ${gitdir}\n`);
   const w = {
     dir, t: T0, boot: T0 - 10 * HOUR, on: true, killed: false, alive: new Set(), nextPid: 4100, calls: [], children: [], alerts: [], told: [], logs: [], tellStatus: 'made',
-    runs: { known: true, n: 0 }, cards: 0, drill: false, restart: false, recover: false, restarted: null, record: record(), exit: 0, raw: null, onCard: null, spawnThrows: false, onSave: null,
+    runs: { known: true, n: 0 }, cards: 0, drill: false, restart: false, recover: false, restarted: null, table: new Map(), says: {}, record: record(), exit: 0, raw: null, onCard: null, spawnThrows: false, onSave: null,
     ...x
   };
   w.places = { file: '/bin/false', script: join(pin, 'bin', 'release'), cwd: dir, pin, offer: join(folder, 'offer'), state: join(folder, 'state.json') };
@@ -61,7 +61,8 @@ function world(x = {}) {
     renameSync(`${w.places.state}.new`, w.places.state);
   };
   const file = createSentStore(join(dir, 'release.json'));
-  w.store = { read: file.read, write: async v => { if (w.saveFails) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); await file.write(v); await w.onSave?.(); } };
+  w.writing = 0;
+  w.store = { read: file.read, write: async v => { if (w.saveFails) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); w.writing++; try { await file.write(v); } finally { w.writing--; } await w.onSave?.(); } };
   w.ledger = () => { try { return JSON.parse(readFileSync(join(dir, 'release.json'), 'utf8')); } catch { return {}; } };
   w.spawn = (f, args, opts) => {
     if (w.spawnThrows) throw Object.assign(new Error('no'), { code: 'EAGAIN' });
@@ -79,18 +80,24 @@ function world(x = {}) {
     w.asked = (w.asked ?? 0) + 1;
     w.lastAsk = o;
     await w.onCard?.(w.asked);
+    const own = w.says[o.args.at(-1)]; // what it says of one commit alone, whatever it says of the rest
+    if (own !== undefined) { (w.askedOf ??= []).push(o.args.at(-1)); return own; }
     return { exit: w.exit, stdout: w.raw ?? `${JSON.stringify(w.record)}\n` };
   };
   w.no = (code, over = {}) => { w.exit = 1; w.raw = `${JSON.stringify({ v: 1, commit: NEW, stopped: code, words: 'words', detail: SECRET, moved: false, needs_mini: false, ...over })}\n`; };
   w.yes = (over = {}) => { w.exit = 0; w.raw = null; w.record = record(over); };
+  // `--card` on one commit: no card, and where that release is now.
+  w.stands = (commit, over = {}) => { w.says[commit] = { exit: 1, stdout: `${JSON.stringify({ v: 1, commit, stopped: 'not-ahead', words: 'words', detail: SECRET, moved: false, needs_mini: false, quiet: [], ...over })}\n` }; };
   w.make = () => createRelease({
     home: dir, places: w.places, outDir: join(dir, 'out'), store: w.store, enabled: () => w.on, killed: () => w.killed,
     checks: { runs: () => w.runs, cards: () => w.cards, drill: () => w.drill, restart: () => w.restart, recover: () => w.recover },
     now: () => w.t, bootAt: () => w.boot, isAlive: p => w.alive.has(p), spawn: w.spawn, runCard: w.runCard, env: { USER: 'someone', LOGNAME: 'someone', TMPDIR: '/tmp/x/', PATH: '/x', SECRET_TOKEN: 'x' },
+    processes: async () => { if (w.table === null) throw new Error('ps failed'); return w.table; },
     tell: async f => { w.told.push(f); return { status: w.tellStatus }; }, alert: async m => { w.alerts.push(m); }, restartedAt: () => w.restarted, waitMs: x.waitMs ?? 2000, log: l => w.logs.push(l)
   });
   w.release = w.make();
-  w.until = async (f, what = 'it') => { for (let i = 0; i < 400; i++) { if (f()) return; await new Promise(ok => setTimeout(ok, 5)); } assert.fail(`${what} never came`); };
+  // What the file shows is there a moment before the server's own save is through: then it is, too.
+  w.until = async (f, what = 'it') => { for (let i = 0; i < 400; i++) { if (w.writing === 0 && f()) { await new Promise(ok => setImmediate(ok)); return; } await new Promise(ok => setTimeout(ok, 5)); } assert.fail(`${what} never came`); };
   // What the page sees once a look that was due has been made.
   w.see = async () => { w.release.view(); await w.release.looked(); return w.release.view(); };
   // The page's whole way: it shows the card, then Face ID passes and the start is asked for.
@@ -102,11 +109,13 @@ function world(x = {}) {
     return g.ok ? w.release.start({ card: g.card, by: 'Kitchen iPhone' }) : g;
   };
   // A run started by a tap; its state file as the script would leave it, then its exit.
-  w.run = async (over = {}, exit = 0) => {
+  // `says`: what --card says of it from its end on, there before the first look.
+  w.run = async (over = {}, exit = 0, says = null) => {
     const r = await w.tap();
     assert.equal(r.ok, true, r.code);
     const child = w.children.at(-1);
     if (over !== null) w.state({ pid: child.pid, ...over });
+    if (says !== null) w.stands(NEW, says);
     child.end(exit);
     return child;
   };
@@ -200,7 +209,7 @@ test('with no offer, no script, the switch off or the kill file there: one word,
   assert.deepEqual(await w.see(), bare, 'a script others can write is no script');
   chmodSync(w.places.script, 0o755);
   unlinkSync(w.places.offer);
-  assert.deepEqual(await w.see(), { ...bare, on: true });
+  assert.deepEqual(await w.see(), { ...bare, on: true, still: null });
   assert.equal(w.asked, undefined);
   assert.deepEqual([readReleaseConfig({}).on, readReleaseConfig({ release: { enabled: true } }).on, readReleaseConfig({ release: { enabled: 'yes' } }).on, readReleaseConfig({ release: true }).on], [false, true, false, false]);
   assert.equal(readReleaseConfig({ release: { enabled: 'yes', dir: '/x' } }).problems.length, 2);
@@ -584,9 +593,7 @@ test('one begun at the machine and cut off holds everything until the script has
   w.yes({ finishing: true });
   await w.release.pass();
   assert.equal(w.release.running(), false);
-  assert.equal(w.release.restartHold(), null, 'the release folder stands on another commit');
-  w.pinAt(NEW);
-  assert.equal(w.release.restartHold(), RESTART_WORDS.after);
+  assert.equal(w.release.restartHold(), RESTART_WORDS.after, 'also with another commit in the folder: only the script can say that nothing is left');
   // The child's end and the timer's look at the same time: one end, one push.
   const x = world();
   await x.tap();
@@ -630,6 +637,20 @@ test('cut off, by what the script then says: moved, not moved, can\'t tell, the 
     w.state({ step: 'chat' });
     set(w);
     w.children[0].end(null);
+    if (parseCard(w.raw ?? JSON.stringify(w.record), w.exit, NEW).kind === 'none') {
+      // One look that failed is no verdict (Ultron's L2): asked three times, a minute apart.
+      for (const n of [1, 2]) {
+        await w.until(() => w.ledger().judged?.tries === n);
+        assert.deepEqual([w.release.running(), w.alerts.length], [true, 0], `after look ${n}: every hold stays`);
+        w.t += 30e3;
+        await w.release.pass();
+        assert.equal(w.asked - 3, n, 'not again within the minute');
+        w.t += 31e3;
+        // A look at the same moment as the one before it is still writing does nothing: again.
+        await w.until(() => { w.release.pass(); return w.asked - 3 > n; }, 'the next look');
+      }
+      assert.equal(w.asked - 3, 3);
+    }
     await w.ended();
     const e = w.ledger().starts[0];
     assert.deepEqual([e.outcome, e.cut, w.alerts], [outcome, true, [endedPush({ outcome, cut: true })]]);
@@ -646,9 +667,8 @@ test('cut off, by what the script then says: moved, not moved, can\'t tell, the 
     w.t += ORPHAN_MS - 10 * MIN;
     await w.release.pass();
     assert.equal(w.release.running(), true);
-    w.t += 11 * MIN;
-    await w.release.pass();
-    await w.ended();
+    w.t += 10 * MIN;
+    await w.until(() => { w.t += MIN; w.release.pass(); return w.ledger().starts[0].toldAt > 0; }, 'the end');
     assert.equal(w.release.running(), false);
   }
 });
@@ -770,9 +790,14 @@ test('Restart Jarvis waits after each ending that left a restart that may not co
     const w = world();
     w.pinAt(over.moved === false || over.moved === undefined ? OLD : NEW);
     w.state({ pid: 999, ...over });
-    assert.equal(w.release.restartHold(), held === null ? null : RESTART_WORDS[held], over.code);
-    w.t += SHOWN_MS.mini;
-    assert.equal(w.release.restartHold() === null, held === null || held === 'mini', 'the machine\'s for as long as the page shows it');
+    const words = held === null ? null : RESTART_WORDS[held];
+    w.yes({ finishing: true });
+    if (held === 'mini') w.no('move', { moved: null, needs_mini: true, quiet: [] });
+    assert.equal(w.release.restartHold(), words, over.code);
+    await w.see();
+    w.t += SHOWN_MS.failed + HOUR;
+    assert.equal(w.release.restartHold(), words, 'for as long as it is so');
+    if (held !== null) assert.equal((await w.see()).ended.outcome, held, 'and shown for as long');
     w.killed = true;
     assert.equal(w.release.restartHold(), null);
   }
@@ -780,18 +805,383 @@ test('Restart Jarvis waits after each ending that left a restart that may not co
   w.pinAt(NEW);
   await w.run({ ending: 'in-place-failed', step: 'end', code: 'dry-failed', moved: true }, 5);
   await w.ended();
-  assert.match(w.release.restartHold(), /failed its test start.*Try the test start again/);
+  assert.match(w.release.restartHold(), /failed its test start.*Try the test start again first/);
   w.on = false;
   assert.notEqual(w.release.restartHold(), null, 'the switch does not make it start');
   w.killed = true;
   assert.equal(w.release.restartHold(), null, 'the kill file is the way out at the machine');
   w.killed = false;
-  w.pinAt(OLD);
-  assert.equal(w.release.restartHold(), null, 'rolled back');
+  w.state({ run: hex('6', 16), ending: 'in-place-untested', step: 'end' });
+  const git = readFileSync(join(w.places.pin, '.git'));
   writeFileSync(join(w.places.pin, '.git'), 'x');
   assert.notEqual(w.release.restartHold(), null, 'a folder that can not be read lifts nothing');
-  w.state({ ending: 'in-place-untested', step: 'end' });
+  writeFileSync(join(w.places.pin, '.git'), git);
+  assert.equal(w.release.restartHold(), null, 'and it does once it can be read');
+});
+
+// ---- what holds Restart Jarvis is what is there now (Ultron's M1 on §198, M2 on the script) ----
+
+const BADLY = {
+  failed: [{ ending: 'in-place-failed', step: 'end', code: 'dry-failed', moved: true }, 5, { moved: true }],
+  after: [{ ending: 'stopped', step: 'chat', code: 'chat', moved: true }, 1, { moved: true }],
+  mini: [{ ending: 'stopped', step: 'tests', code: 'move', moved: null, needs_mini: true }, 1, { moved: null, needs_mini: true }]
+};
+// Release A (NEW) ended badly; then B (OTHER) is offered and started, and ends as `over` says.
+async function thenB(w, over, exit, says = null) {
+  w.t += HOUR;
+  w.offer(OTHER);
+  w.says[OTHER] = { exit: 0, stdout: `${JSON.stringify(record({ commit: OTHER, was: NEW }))}\n` };
+  const r = await w.tap();
+  assert.equal(r.ok, true, r.code);
+  w.state({ pid: w.children.at(-1).pid, commit: OTHER, run: hex('2', 16), ...over });
+  if (says !== null) w.stands(OTHER, says);
+  w.children.at(-1).end(exit);
+  await w.until(() => w.ledger().starts?.at(-1)?.commit === OTHER && w.ledger().starts.at(-1).toldAt > 0, "B's end");
+}
+
+test('a second release that stops before its move never lifts the hold the first one left, and the page says both', async () => {
+  for (const [bad, ending] of Object.entries(BADLY)) {
+    for (const stop of [{ ending: 'stopped', step: 'checks', code: 'not-quiet', moved: false }, { ending: 'stopped', step: 'tests', code: 'tests', moved: false }]) {
+      const what = `A ${bad}, B at its ${stop.step}`;
+      const w = world();
+      w.pinAt(NEW);
+      await w.run(...ending);
+      await w.ended();
+      const words = bad === 'mini' ? RESTART_WORDS.mini : RESTART_WORDS[`${bad}-ask`];
+      await thenB(w, stop, 1);
+      const check = async (rel, when) => {
+        assert.equal(rel.restartHold(), words, `${what}, ${when}`);
+        const v = rel.view();
+        assert.deepEqual([v.ended.commit, v.ended.outcome, v.still], [OTHER.slice(0, 7), 'before', { commit: NEW.slice(0, 7), outcome: bad }], `${what}, ${when}`);
+      };
+      await check(w.release, 'at once');
+      await w.until(() => w.ledger().standing[0].seen !== null, 'its answer');
+      await check(w.release, 'once asked');
+      // The state file has forgotten A; the ledger has not, over a restart of this server too.
+      const next = w.make();
+      await next.load();
+      await check(next, 'after a restart of the server');
+      // The first try of B ended before its tests or in them, so its card is there again.
+      assert.equal((await w.see()).card.button, 'again');
+      w.killed = true;
+      assert.equal(next.restartHold(), null, 'the kill file is the way out at the machine');
+    }
+  }
+});
+
+test('the hold ends when the script finds nothing of that release left, and only then', async () => {
+  for (const [bad, [over, exit, says0]] of Object.entries(BADLY)) {
+    const w = world();
+    w.pinAt(NEW);
+    await w.run(over, exit, says0);
+    await w.ended();
+    unlinkSync(w.places.offer);
+    const held = () => w.release.restartHold();
+    const nextLook = () => { w.t += STANDING_EVERY_MS; return w.until(() => { w.release.pass(); return w.ledger().standing[0]?.askedAt === w.t; }, 'the look'); };
+    // Each of these keeps it: moved, can't tell, needs the machine, no usable answer, or
+    // release-pin at work (or perhaps at work) again.
+    const keep = [[{ moved: true }, bad === 'failed' ? 'failed-ask' : 'after-ask'], [{ moved: null }, 'mini'], [{ moved: false, needs_mini: true }, 'mini'], [{ moved: true, needs_mini: true }, 'mini'], [{ moved: true, stopped: 'verdict' }, 'mini']];
+    for (const [says, key] of keep) {
+      w.stands(NEW, says);
+      await nextLook();
+      assert.equal(held(), RESTART_WORDS[key], `${bad}: ${JSON.stringify(says)}`);
+      const v = w.release.view();
+      assert.deepEqual([v.ended?.outcome, v.still], [key.replace('-ask', ''), null], 'the page says what is so now');
+      assert.equal(v.ended.code, says.stopped === 'verdict' ? 'verdict' : over.code);
+    }
+    for (const set of [() => { w.says[NEW] = { exit: 1, stdout: 'Traceback\n' }; }, () => { w.says[NEW] = { exit: null, stdout: '' }; }, () => w.stands(NEW, { quiet: ['release-pin'] }), () => w.stands(NEW, { quiet: ['unknown'] })]) {
+      set();
+      await nextLook();
+      assert.equal(held(), RESTART_WORDS.mini, 'as it was');
+    }
+    // Rolled back, or put right, at the machine: the state file says what it always said.
+    w.stands(NEW, { quiet: ['load'] });
+    w.t += STANDING_ASKED_MS;
+    assert.notEqual(held(), null, 'asked, and held until the answer is there');
+    await w.until(() => { held(); return w.ledger().standing.length === 0; }, 'its end');
+    assert.equal(held(), null);
+    const v = w.release.view();
+    assert.deepEqual([v.ended, v.still], [null, null], 'and the page has nothing left to say of it');
+    const next = w.make();
+    await next.load();
+    assert.deepEqual([next.restartHold(), next.view().ended], [null, null], 'also after a restart of the server');
+  }
+});
+
+test('a release that ends in place ends every older hold; one that says so while the folder says something else ends none', async () => {
+  for (const [end, exit] of [['ready', 0], ['in-place-untested', 4]]) {
+    const w = world();
+    w.pinAt(NEW);
+    await w.run(...BADLY.after);
+    await w.ended();
+    w.pinAt(OTHER);
+    await thenB(w, { ending: end, step: 'end', moved: true }, exit);
+    assert.deepEqual([w.release.restartHold(), w.release.view().still, w.release.view().ended.commit], [null, null, OTHER.slice(0, 7)], end);
+    // Taken back at the machine to the one before, that one counts again, also after a restart of
+    // the server; and it is A that is asked about.
+    w.pinAt(NEW);
+    const next = w.make();
+    await w.until(() => w.ledger().standing[0]?.under === OTHER, 'the ledger');
+    await next.load();
+    for (const rel of [w.release, next]) assert.deepEqual([rel.restartHold(), rel.view().still], [RESTART_WORDS['after-ask'], { commit: NEW.slice(0, 7), outcome: 'after' }], end);
+    w.pinAt(OTHER);
+    assert.equal(next.restartHold(), null);
+    writeFileSync(join(w.places.pin, '.git'), 'x');
+    assert.notEqual(next.restartHold(), null, 'a folder that can not be read lifts nothing');
+    w.pinAt(NEW);
+    const x = world();
+    x.pinAt(NEW);
+    await x.run(...BADLY.after);
+    await x.ended();
+    await thenB(x, { ending: end, step: 'end', moved: true }, exit); // the folder still stands on A
+    assert.notEqual(x.release.restartHold(), null, `${end}, says the script alone`);
+    // Nor does the same release end its own hold so.
+    x.pinAt(OLD);
+    x.state({ run: hex('7', 16), pid: 999, ending: end, step: 'end', moved: true });
+    assert.notEqual(x.release.restartHold(), null, `${end} of the same one, with the folder elsewhere`);
+  }
+  // The same release, tried again: finished, it holds nothing; failed again, it does.
+  const w = world();
+  w.pinAt(NEW);
+  await w.run(...BADLY.failed);
+  await w.ended();
+  delete w.says[NEW];
+  w.offer(NEW, w.t);
+  w.yes({ finishing: true });
+  assert.equal((await w.see()).card.button, 'retest');
+  assert.equal(w.release.restartHold(), RESTART_WORDS.failed, 'with its card there, the words send him to it');
+  w.on = false;
+  assert.equal(w.release.restartHold(), RESTART_WORDS['failed-ask'], 'without one they don\'t');
+  w.on = true;
+  w.state({ run: hex('3', 16), pid: 999, ending: 'in-place-failed', step: 'end', moved: true });
+  assert.equal(w.release.restartHold(), RESTART_WORDS.failed);
+  w.state({ run: hex('4', 16), pid: 999, ending: 'in-place-untested', step: 'end', moved: true });
   assert.equal(w.release.restartHold(), null);
+});
+
+test('two that moved are both remembered: the second put right leaves the first one\'s hold', async () => {
+  const w = world();
+  w.pinAt(NEW);
+  await w.run(...BADLY.after);
+  await w.ended();
+  await thenB(w, ...BADLY.mini);
+  assert.deepEqual([w.release.restartHold(), w.release.view().ended.outcome, w.release.view().still?.outcome], [RESTART_WORDS.mini, 'mini', 'after']);
+  w.stands(OTHER);
+  w.t += STANDING_EVERY_MS;
+  await w.until(() => w.release.restartHold() !== RESTART_WORDS.mini, "B's end");
+  assert.deepEqual([w.release.restartHold(), w.release.view().ended, w.release.view().still], [RESTART_WORDS['after-ask'], null, { commit: NEW.slice(0, 7), outcome: 'after' }]);
+});
+
+test('a second one cut off in its tests: held while it is not known, then the first one again, and never the second in its place', async () => {
+  const w = world();
+  w.pinAt(NEW);
+  await w.run(...BADLY.after);
+  await w.ended();
+  w.t += HOUR;
+  w.offer(OTHER);
+  w.says[OTHER] = { exit: 0, stdout: `${JSON.stringify(record({ commit: OTHER, was: NEW }))}\n` };
+  assert.equal((await w.tap()).ok, true);
+  w.state({ pid: w.children.at(-1).pid, commit: OTHER, run: hex('2', 16), step: 'tests', moved: null });
+  assert.equal(w.release.restartHold(), RESTART_WORDS.running);
+  w.stands(OTHER, { quiet: ['release-pin'] });
+  w.children.at(-1).end(null);
+  await w.until(() => w.ledger().judged?.over === false, 'the look');
+  assert.equal(w.release.restartHold(), RESTART_WORDS.running, 'release-pin may still move it');
+  w.stands(OTHER);
+  w.t += MIN;
+  await w.until(() => { w.release.pass(); return w.ledger().starts.at(-1).toldAt > 0; }, "B's end");
+  const next = w.make();
+  await next.load();
+  for (const rel of [w.release, next]) assert.deepEqual([rel.restartHold(), rel.view().ended.outcome, rel.view().still], [RESTART_WORDS['after-ask'], 'before', { commit: NEW.slice(0, 7), outcome: 'after' }]);
+});
+
+test('with no usable answer, or release-pin at work, it is asked again after a minute, and not sooner', async () => {
+  for (const set of [w => { w.says[NEW] = { exit: 1, stdout: 'Traceback\n' }; }, w => w.stands(NEW, { quiet: ['release-pin'] }), w => w.stands(NEW, { quiet: ['unknown'] }), w => w.stands(NEW, { quiet: undefined })]) {
+    const w = world();
+    w.pinAt(NEW);
+    await w.run(...BADLY.after);
+    await w.ended();
+    await w.until(() => { w.release.pass(); return w.ledger().standing[0]?.askedAt === w.t; }, 'the first look');
+    set(w);
+    w.t += STANDING_EVERY_MS;
+    await w.until(() => { w.release.pass(); return w.ledger().standing[0].askedAt === w.t; }, 'the look');
+    assert.notEqual(w.release.restartHold(), null, 'it keeps the hold');
+    const n = w.askedOf.length;
+    w.t += MIN - 1000;
+    await w.release.pass(); await new Promise(ok => setTimeout(ok, 20));
+    assert.equal(w.askedOf.length, n);
+    w.t += 1000;
+    await w.until(() => { w.release.pass(); return w.askedOf.length === n + 1; }, 'the next look');
+  }
+});
+
+test('of two that hold it, the one that needs the machine is spoken of first, also when it is the older', async () => {
+  const w = world();
+  w.pinAt(NEW);
+  await w.run(...BADLY.mini);
+  await w.ended();
+  await thenB(w, ...BADLY.after);
+  assert.equal(w.release.restartHold(), RESTART_WORDS.mini);
+  await w.until(() => w.ledger().standing.length === 2, 'the ledger');
+});
+
+test('how often it is asked: every ten minutes by itself, each minute while somebody asks for the hold, never while a release runs or with the kill file there', async () => {
+  const w = world();
+  w.pinAt(NEW);
+  await w.run(...BADLY.after);
+  await w.ended();
+  const looks = () => w.askedOf.length;
+  const settled = async () => { await new Promise(ok => setTimeout(ok, 20)); await w.until(() => true); };
+  await w.release.pass(); await settled();
+  assert.equal(looks(), 1, 'at once after its end');
+  w.askedOf = [];
+  w.t += STANDING_EVERY_MS;
+  await w.release.pass(); await settled();
+  assert.equal(looks(), 1);
+  w.t += STANDING_EVERY_MS - MIN;
+  await w.release.pass(); await settled();
+  assert.equal(looks(), 1);
+  w.release.restartHold(); w.release.restartHold(); await settled();
+  w.release.restartHold(); await settled();
+  assert.equal(looks(), 2);
+  w.t += STANDING_EVERY_MS;
+  w.killed = true;
+  await w.release.pass(); await settled();
+  w.killed = false;
+  chmodSync(w.places.script, 0o777);
+  await w.release.pass(); await settled();
+  chmodSync(w.places.script, 0o755);
+  w.state({ pid: 777, commit: OTHER, run: hex('5', 16), step: 'tests' });
+  w.alive.add(777);
+  await w.release.pass(); await settled();
+  assert.equal(looks(), 2);
+});
+
+test('after a move, a review that refuses the release now sends him to the mini, with no button that can\'t work (E-L4)', async () => {
+  const w = world();
+  w.pinAt(NEW);
+  await w.run({ ending: 'stopped', step: 'checks', code: 'verdict', moved: true }, 1);
+  await w.ended();
+  const v = await w.see();
+  assert.deepEqual([v.ended.outcome, v.ended.code, v.card], ['mini', 'verdict', null]);
+  assert.equal(w.release.restartHold(), RESTART_WORDS.mini);
+  // The same found out after a cut-off.
+  const x = world();
+  await x.tap();
+  x.state({ step: 'chat', moved: true });
+  x.no('verdict', { moved: true, quiet: [] });
+  x.children[0].end(null);
+  await x.ended();
+  assert.deepEqual([x.ledger().starts[0].outcome, x.ledger().starts[0].code, x.release.view().ended.code], ['mini', 'verdict', 'verdict']);
+  assert.equal(outcomeOf({ ending: 'stopped', code: 'verdict', moved: false, mini: false }), 'before', 'before the move it is a plain stop');
+});
+
+test('a state file nobody can read holds a fire drill and this server\'s own restart too, until the kill file is there', () => {
+  const w = world();
+  assert.equal(w.release.mayRun(), false);
+  writeFileSync(w.places.state, '{"v": 2}', { mode: 0o600 });
+  assert.deepEqual([w.release.running(), w.release.mayRun()], [false, true]);
+  w.killed = true;
+  assert.equal(w.release.mayRun(), false);
+  w.state({ step: 'tests' });
+  w.alive.add(4100);
+  assert.deepEqual([w.release.running(), w.release.mayRun()], [true, true], 'a release that runs is no matter of the kill file');
+});
+
+test('a pid that belongs to another program by now is no release that runs', async () => {
+  for (const [began, runs] of [[2 * MIN - 1000, true], [2 * MIN, false], [2 * HOUR, false], [null, true]]) {
+    const w = world();
+    w.state({ pid: 777, step: 'tests' });
+    w.alive.add(777);
+    w.table = new Map([[777, { startedAt: began === null ? null : T0 + began }]]);
+    w.no('origin');
+    await w.release.pass();
+    assert.equal(w.release.running(), runs, String(began));
+  }
+  // The program it waited for, by the time that one began; and what can't be told is the run.
+  const w = world();
+  w.state({ pid: 777, step: 'tests', moved: null, child: { pid: 778, started: T0 / 1000 + 600, what: 'release-pin' } });
+  w.alive.add(778);
+  w.table = null;
+  await w.release.pass();
+  assert.equal(w.release.running(), true, 'ps failed');
+  w.t += 2 * MIN;
+  w.table = new Map([[778, { startedAt: T0 + 601e3 }]]);
+  await w.release.pass();
+  assert.equal(w.release.running(), true);
+  w.t += 2 * MIN;
+  w.table = new Map([[778, { startedAt: T0 + 3 * HOUR }]]);
+  w.no('origin', { quiet: [] });
+  await w.release.pass();
+  assert.equal(w.release.running(), false);
+  // One of ours, looked at again after a restart of this server.
+  const x = world();
+  await x.tap();
+  x.table = new Map([[4100, { startedAt: T0 + 2 * HOUR }]]);
+  const next = x.make();
+  await next.load();
+  await x.ended();
+  assert.equal(next.running(), false);
+});
+
+test('that a release began is offered to the lead again, each minute while it runs, until he has it', async () => {
+  const w = world({ tellStatus: 'failed' });
+  await w.tap();
+  const n = () => w.told.filter(f => f.kind === 'started').length;
+  assert.equal(n(), 1);
+  await w.release.pass();
+  assert.equal(n(), 1, 'not at every look');
+  w.t += MIN;
+  await w.release.pass();
+  assert.equal(n(), 2);
+  w.t += MIN;
+  w.tellStatus = 'made';
+  const next = w.make(); // the server restarted, and he still does not know
+  await next.load();
+  await w.until(() => w.ledger().starts[0].startTold === true, 'it');
+  assert.equal(n(), 3);
+  w.t += MIN;
+  await next.pass();
+  assert.equal(n(), 3);
+  assert.ok(w.told.every(f => f.kind !== 'started' || f.at === T0), 'with the time it began');
+  // Two within one minute: each has its own line at once.
+  const x = world();
+  await x.run({ ending: 'stopped', step: 'checks', code: 'not-quiet', moved: false }, 1);
+  await x.ended();
+  await x.tap();
+  assert.equal(x.told.filter(f => f.kind === 'started').length, 2);
+});
+
+test('a try that tested nothing is none of the two a release has, and one of the three a day', async () => {
+  const w = world();
+  for (const [over, exit] of [[{ ending: 'stopped', step: 'checks', code: 'not-quiet', moved: false }, 1], [null, 2]]) {
+    await w.run(over, exit);
+    await w.ended();
+    assert.equal((await w.see()).holds.length, 0, 'it can be started again');
+    if (over !== null) unlinkSync(w.places.state);
+  }
+  await w.run({ ending: 'stopped', step: 'tests', code: 'tests', moved: false }, 1);
+  await w.ended();
+  assert.deepEqual((await w.see()).holds.map(h => h.key), ['day']);
+  w.t += 25 * HOUR;
+  assert.deepEqual((await w.see()).holds, [], 'one of its two is spent');
+  await w.run({ ending: 'stopped', step: 'tests', code: 'tests', moved: false }, 1);
+  await w.ended();
+  assert.deepEqual((await w.see()).holds.map(h => h.key), ['tries']);
+});
+
+test('switched off, a run that was cut off is still asked about, by a script only this user can write', async () => {
+  const w = world();
+  w.on = false;
+  w.state({ pid: 999, step: 'chat', moved: true });
+  chmodSync(w.places.script, 0o777);
+  await w.release.pass();
+  assert.deepEqual([w.asked, w.release.running()], [undefined, true]);
+  chmodSync(w.places.script, 0o755);
+  w.yes({ finishing: true });
+  w.t += MIN;
+  await w.release.pass();
+  assert.deepEqual([w.asked, w.release.running(), w.lastAsk.args.includes('--card')], [1, false, true]);
 });
 
 test('stuck: one push and one line for each step that stands still too long, and nothing is ended', async () => {

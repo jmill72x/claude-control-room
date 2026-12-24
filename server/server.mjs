@@ -1543,7 +1543,7 @@ if (chatSettings.on && socketsReady) {
     delivered: seq => chatStore.deliveredSeq >= seq,
     runs: () => { const live = cache.get('sessions', Date.now())?.data?.liveAgents?.runs; return Array.isArray(live) ? live.length : null; },
     ready: async () => ({ backup: (await backupTopic.status()).provenAt !== null, counted: chatDevices.list().some(d => !d.revokedAt && countedDevices().includes(d.id)), discord: discordFeedsOff() === true }),
-    release: () => releaseRun.running(),
+    release: () => releaseRun.mayRun(),
     restart: () => restartLoop.view().open.some(o => o.restarting === true || o.step === 'verifying'),
     // A landed change that waits for its restart: the drill's return would start it (Ultron's M1).
     update: () => restartLoop.landed(),
@@ -1589,7 +1589,7 @@ if (chatSettings.on && socketsReady) {
     restartedAt: () => recover.lastGoodAt(), tell: fields => events.releaseNews(fields), log: line => console.log(oneLine(line)),
     alert: async message => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle: NTFY.release, priority: 'high' })
   });
-  restartHooks.releasing = () => releaseRun.running();
+  restartHooks.releasing = () => releaseRun.mayRun();
   const releasesKept = await releaseRun.load();
   console.log(`release: releases from the page are ${releaseRun.on() ? 'on' : releaseRun.there() ? 'off' : 'off (the pinned release folder has no bin/release)'}; ${releasesKept} in the ledger${releaseRun.running() ? '; one is running' : ''}`);
   setInterval(() => { releaseRun.pass().catch(err => console.error(`release: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, RELEASE_PASS_MS).unref();

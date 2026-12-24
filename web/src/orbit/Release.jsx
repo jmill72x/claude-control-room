@@ -45,9 +45,9 @@ export function ReleaseCard() {
   const { status, readAt, fresh, tap } = useRelease();
   const v = releaseView(status, { fresh, readAt, clock });
   if (v === null) return tap.error === null ? null : <section className="o-release" aria-label="Release"><p className="o-release-bad" role="alert">{tap.error}</p><div className="o-release-buttons"><button type="button" className="o-btn o-btn-quiet" onClick={leaveTap}>OK</button></div></section>;
-  const { run, ended, card } = v;
+  const { run, ended, still, card } = v;
   return (
-    <section className={`o-release${ended ? ` o-release-${ended.tone}` : ''}`} aria-label="Release">
+    <section className={`o-release${still ? ' o-release-bad' : ended ? ` o-release-${ended.tone}` : ''}`} aria-label="Release">
       {run && (
         <>
           <h3 className="o-release-title" role="status">Release: {run.step}</h3>
@@ -55,6 +55,7 @@ export function ReleaseCard() {
           {run.notes.map(n => <p key={n} className="o-release-line">{n}</p>)}
         </>
       )}
+      {still && <h3 className="o-release-title" role="status">{still}</h3>}
       {ended && (
         <div className="o-release-ended">
           <h3 className="o-release-title" role="status">{ended.title}</h3>

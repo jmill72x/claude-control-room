@@ -433,7 +433,7 @@ export const WHY_WORDS = Object.freeze({
   'dirty-tree': 'the checkout has changes not committed, or a merge with conflicts',
   'not-ancestor': "HEAD isn't a descendant of the commit this server runs (a reset or a rewrite)",
   'not-pushed': "the checkout has commits that aren't on GitHub's main yet",
-  release: 'a release is running. It can restart once that has ended',
+  release: "a release is running, or the Mac can't tell whether one is. It can restart once that is over",
   'card-open': 'an approval card is open. Answer it first: a restart would take its Allow away',
   sending: 'a message or a file was still being sent',
   trouble: 'the last restart needs a look first',

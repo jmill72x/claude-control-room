@@ -250,8 +250,8 @@ test('server.mjs: the release is made with the pinned places, this server\'s own
     [/runs: \(\) => \{ const at = Date\.now\(\); return runsGoing\(cache\.get\('sessions', at\), \[\.\.\.pageApprovalWaits\(at\), \.\.\.pageApprovalsAnswered\(at\)\]\); \},\s*cards: \(\) => drillChecks\.cards\(\), drill: \(\) => drill\.busy\(\), restart: \(\) => restartLoop\.going\(\), recover: \(\) => recover\.going\(\)/, 'what must be quiet'],
     [/tell: fields => events\.releaseNews\(fields\),/, 'the lead, not the events\' own release'],
     [/hold: \(\) => releaseRun\?\.restartHold\(\) \?\? null/, 'Restart Jarvis waits'],
-    [/release: \(\) => releaseRun\.running\(\),\s*restart: \(\) => restartLoop/, 'a fire drill waits'],
-    [/restartHooks\.releasing = \(\) => releaseRun\.running\(\);/, 'this server\'s own restart waits'],
+    [/release: \(\) => releaseRun\.mayRun\(\),\s*restart: \(\) => restartLoop/, 'a fire drill waits'],
+    [/restartHooks\.releasing = \(\) => releaseRun\.mayRun\(\);/, 'this server\'s own restart waits'],
     [/releasing: \(\) => restartHooks\.releasing\(\),/, 'and asks for it'],
     [/setInterval\(\(\) => \{ releaseRun\.pass\(\)\.catch\([^\n]*\}, RELEASE_PASS_MS\)\.unref\(\);/, 'watched'],
     [/const releaseRoutes = createReleaseRoutes\(\{ release: releaseRun, stepUp, devices: chatDevices, onEvent: chatEvents,/, 'the chat\'s Face ID and devices'],
@@ -259,7 +259,7 @@ test('server.mjs: the release is made with the pinned places, this server\'s own
     [/title: 'JarvisOS', message, ntfyTitle: NTFY\.release, priority: 'high' \}\)/, 'one push, in fixed words']
   ];
   for (const [re, what] of wired) assert.match(src, re, what);
-  assert.deepEqual([...src.matchAll(/\breleaseRun\??\.(\w+)\(/g)].map(m => m[1]).filter(n => !['running', 'restartHold', 'there', 'on', 'load', 'pass'].includes(n)), [], 'server.mjs starts none');
+  assert.deepEqual([...src.matchAll(/\breleaseRun\??\.(\w+)\(/g)].map(m => m[1]).filter(n => !['running', 'mayRun', 'restartHold', 'there', 'on', 'load', 'pass'].includes(n)), [], 'server.mjs starts none');
   const callers = [];
   const lib = new URL('../lib/', import.meta.url);
   for (const name of await readdir(lib)) if (name.endsWith('.mjs') && /\brelease\.start\(/.test(code(await readFile(new URL(name, lib), 'utf8')))) callers.push(name);

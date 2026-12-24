@@ -78,7 +78,7 @@ export const DRILL_WORDS = Object.freeze({
   often: 'That is a lot of starts for one hour. Try again later.',
   young: 'JarvisOS has only just started. Try again in two minutes.',
   launchd: 'This server was not started by the Mac itself, so nothing would bring it back. No drill from here.',
-  release: 'A release is running. Try again once it has ended.',
+  release: "A release is running, or the Mac can't tell whether one is. Try again once that is over.",
   restart: 'A restart of JarvisOS is under way. Try again once it is done.',
   update: 'An update is waiting. Restart first.',
   unread: "Whether an update is waiting can't be told right now. Try again in a minute.",

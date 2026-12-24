@@ -51,7 +51,7 @@ export const CODE_WORDS = Object.freeze({
   'pin-state': 'The release folder is not as the last release left it.',
   objects: 'Its files could not be checked.',
   ids: 'It is not the release that was shown.',
-  verdict: 'The review does not cover this release.',
+  verdict: 'The review does not allow this release.',
   'rolled-back': 'It was taken back once. It needs a new review first.',
   'chat-version': "The chat's code changed under the same version number.",
   'chat-shape': "The chat's code is not laid out as expected.",
@@ -88,6 +88,15 @@ const CUT = Object.freeze({
   unsure: `Cut off, and JarvisOS can't tell whether anything moved. ${DONT}`
 });
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// A release from before the newest that is still not right, whatever came of the newest: it is what
+// holds Restart Jarvis (server/lib/release-run.mjs, standing).
+const STILL = Object.freeze({
+  failed: 'is still in place, and its test start failed',
+  after: 'is still half in place: it stopped after the move',
+  mini: 'still needs you at the mini'
+});
+const stillPart = v => (isObject(v) ? `Release ${v.commit} ${has(STILL, v.outcome) ? STILL[v.outcome] : 'is still not right'}. ${DONT}` : null);
 
 function endedPart(e) {
   if (!isObject(e)) return null;
@@ -153,14 +162,14 @@ function runPart(r) {
 export function releaseView(s, { fresh = true, readAt = null, clock = () => '' } = {}) {
   if (!isObject(s)) return null;
   const old = fresh ? null : `JarvisOS can't be reached. This is from ${readAt === null ? 'before' : clock(readAt)}.`;
-  if (isObject(s.run)) return { kind: 'run', run: runPart(s.run), ended: null, card: null, old };
+  if (isObject(s.run)) return { kind: 'run', run: runPart(s.run), ended: null, still: null, card: null, old };
   if (s.on !== true) return null;
-  const ended = endedPart(s.ended);
+  const ended = endedPart(s.ended), still = stillPart(s.still);
   const holds = Array.isArray(s.holds) ? s.holds : [];
   const card = isObject(s.card) ? cardPart(s.card, holds, { approver: s.approver === true, passkey: s.passkey === true }) : null;
-  if (card === null && ended === null) return null;
+  if (card === null && ended === null && still === null) return null;
   // One that stopped with nothing moved and has no card: only the ending is left to say.
-  return { kind: 'card', run: null, ended, card: card === null ? null : { ...card, can: card.can && fresh }, old };
+  return { kind: 'card', run: null, ended, still, card: card === null ? null : { ...card, can: card.can && fresh }, old };
 }
 
 // The line in the band on every tab while one runs; nothing otherwise.
@@ -169,7 +178,7 @@ export function releaseLine(s, { fresh = true } = {}) {
   return { text: runPart(s.run).step, warn: s.run.stuck === true || s.run.early === true, old: !fresh };
 }
 
-export const paceOf = (s, busy) => (busy || isObject(s?.run) ? POLL_MS.busy : s?.on === true && (s.card || s.ended || s.checking) ? POLL_MS.open : POLL_MS.off);
+export const paceOf = (s, busy) => (busy || isObject(s?.run) ? POLL_MS.busy : s?.on === true && (s.card || s.ended || s.still || s.checking) ? POLL_MS.open : POLL_MS.off);
 
 // ---- the two taps ----
 // The first asks the Mac to look at the release once more (seconds: it asks GitHub) and gets

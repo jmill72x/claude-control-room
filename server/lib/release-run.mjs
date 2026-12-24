@@ -25,6 +25,11 @@
 //             that release-pin is done: still running, for every hold
 //   cut       no ending, and `--card` has said so
 //   ended     it has an ending
+//
+// What holds Restart Jarvis after an ending is not the last run but what is there now
+// (`standing`): each release that moved and did not end well is remembered, apart from the state
+// file, which the next start replaces, and `--card` is asked about it until it says that nothing
+// of it is left. A later release that stops before its own move changes none of that.
 import { randomBytes } from 'node:crypto';
 import { lstatSync } from 'node:fs';
 import { mkdir, open, readdir, unlink } from 'node:fs/promises';
@@ -35,6 +40,7 @@ import { PYTHON, pythonArgs } from './program-check.mjs';
 import { oneLine } from './chat-events.mjs';
 import { goingNow } from './card-line.mjs';
 import { sessionsMayHideRun } from './live-agents.mjs';
+import { parsePs, runPs } from './chat-verify.mjs';
 import { CARD_MAX_BYTES, QUIET_NAMES, isBound, isCommit, parseCard, pinnedCommit, readOffer, readState, sameCard, shownTitles } from './release-card.mjs';
 import { HOLD_WORDS, OUTCOMES, RELEASE_WORDS, RESTART_WORDS, STUCK_PUSH, endedPush } from './release-text.mjs';
 
@@ -47,7 +53,15 @@ export const PASS_MS = 5 * SEC;
 export const CARD_EVERY_MS = MIN;            // at most this often while nobody asks to start
 export const CARD_END_MS = 5 * MIN;          // `--card` changes nothing, so it may be ended
 export const CARD_WAIT_MS = 45 * SEC;        // how long a tap waits for its own fresh card
-export const JUDGE_EVERY_MS = 30 * SEC;
+export const JUDGE_EVERY_MS = MIN;
+export const JUDGE_TRIES = 3;                // so many looks with no usable answer before "the machine"
+// How often `--card` is asked about a release that holds Restart Jarvis: by itself, and while
+// somebody asks whether he can be restarted.
+export const STANDING_EVERY_MS = 10 * MIN;
+export const STANDING_ASKED_MS = MIN;
+export const STANDING_MAX = 8;
+// A process with a run's pid that began this much later than the run is another program.
+export const SAME_PROGRAM_MS = 2 * MIN;
 export const STUCK_TESTS_MS = 75 * MIN;
 export const STUCK_START_MS = 40 * MIN;      // the script ends its own wait for the test start at 30
 export const STUCK_MS = 30 * MIN;
@@ -59,6 +73,12 @@ export const SHOWN_MS = Object.freeze({ ready: 12 * HOUR, before: DAY, unstarted
 const ENTRY_ID = /^[0-9a-f]{16}$/;
 const EXITS = Object.freeze({ ready: 0, stopped: 1, 'in-place-untested': 4, 'in-place-failed': 5 });
 const MINI_CODES = Object.freeze(['move', 'old-pin']);
+// Whether a stop with this code can't be finished from here: after a move the review refuses it
+// now (`verdict`), every try would stop there again.
+const atMini = (code, moved) => MINI_CODES.includes(code) || (code === 'verdict' && moved === true);
+// The steps before the tests: a run that ended there has tried nothing yet.
+const EARLY = Object.freeze(['lock', 'checks']);
+const BAD = Object.freeze(['failed', 'after', 'mini']);
 const stuckAfter = step => (step === 'tests' ? STUCK_TESTS_MS : step === 'test-start' ? STUCK_START_MS : STUCK_MS);
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const num = v => (Number.isFinite(v) ? v : null);
@@ -97,7 +117,7 @@ export function outcomeOf({ ending, code = '', moved = null, mini = true }) {
   if (ending === 'ready') return 'ready';
   if (ending === 'in-place-untested') return 'untested';
   if (ending === 'in-place-failed') return 'failed';
-  if (mini !== false || MINI_CODES.includes(code)) return 'mini';
+  if (mini !== false || atMini(code, moved)) return 'mini';
   return moved === true ? 'after' : moved === false ? 'before' : 'mini';
 }
 
@@ -119,8 +139,16 @@ function entryOf(e) {
     id: e.id, commit: e.commit, by: typeof e.by === 'string' ? e.by.slice(0, 80) : '', at: e.at, finishing: e.finishing === true,
     testsSeconds: num(e.testsSeconds), pid: Number.isSafeInteger(e.pid) ? e.pid : null, endedAt: num(e.endedAt), exit: Number.isInteger(e.exit) ? e.exit : null,
     outcome: OUTCOMES.includes(e.outcome) ? e.outcome : null, cut: e.cut === true, code: typeof e.code === 'string' ? e.code.slice(0, 32) : '', step: typeof e.step === 'string' ? e.step.slice(0, 16) : null,
-    toldAt: num(e.toldAt)
+    toldAt: num(e.toldAt), startTold: e.startTold !== false
   };
+}
+// One release that moved and did not end well, as the ledger has it. `seen` is the last usable
+// word of `--card` on it: { moved, mini, code }, or null. `under` is the later release that ended
+// well over it: with the folder on that one it holds nothing, rolled back from it, it does again.
+function standingOf(e) {
+  if (!isObject(e) || typeof e.run !== 'string' || !ENTRY_ID.test(e.run) || !isCommit(e.commit) || !BAD.includes(e.outcome) || !Number.isFinite(e.at)) return null;
+  const s = isObject(e.seen) ? { moved: typeof e.seen.moved === 'boolean' ? e.seen.moved : null, mini: e.seen.mini !== false, code: typeof e.seen.code === 'string' ? e.seen.code.slice(0, 32) : '' } : null;
+  return { run: e.run, commit: e.commit, outcome: e.outcome, at: e.at, askedAt: num(e.askedAt) ?? 0, soon: e.soon === true, seen: s, under: isCommit(e.under) ? e.under : null };
 }
 
 // When this Mac started, in ms: a pid written down before that is another program's by now. If
@@ -145,14 +173,16 @@ export function createRelease({
   home, places, outDir, store, enabled = () => false, killed = () => false, checks = {},
   now = Date.now, bootAt = bootTime, isAlive = defaultIsAlive, there = defaultThere,
   spawn = nodeSpawn, runCard = defaultRunCard, pinNow = () => pinnedCommit(places.pin), env = process.env,
-  tell = async () => ({ status: 'off' }), alert = async () => {}, restartedAt = () => null,
+  tell = async () => ({ status: 'off' }), alert = async () => {}, restartedAt = () => null, processes = async () => parsePs(await runPs()),
   waitMs = CARD_WAIT_MS, newId = () => randomBytes(8).toString('hex'), log: logLine = console.log
 }) {
   const log = line => logLine(oneLine(line));
   const program = { file: places.file, cwd: places.cwd, env: releaseEnv(home, env) };
   let starts = [];
   let claim = null;       // the start of ours that has not been seen to end
-  let judged = null;      // { run, over, moved, mini, at }: what --card said of a run cut off
+  let judged = null;      // { run, over, moved, mini, code, tries, at }: what --card said of a run cut off
+  let standing = [];      // the releases that moved and did not end well (standingOf), oldest first
+  let counted = null;     // the run whose end `standing` has taken in
   let stuck = null;       // { run, step }: the step the "stuck" push went out for
   let latest = null;      // { commit, at, res }: the newest --card, for the page
   let asking = null;      // the page's own look, while it runs
@@ -160,13 +190,32 @@ export function createRelease({
   let said = '';
 
   const quietly = (fn, other) => { try { return fn(); } catch { return other; } };
-  const save = () => store.write({ v: 1, starts: starts.slice(-KEEP_STARTS), ...(judged === null ? {} : { judged }), ...(stuck === null ? {} : { stuck }) });
+  const save = () => store.write({ v: 1, starts: starts.slice(-KEEP_STARTS), standing, ...(counted === null ? {} : { counted }), ...(judged === null ? {} : { judged }), ...(stuck === null ? {} : { stuck }) });
   const saveQuietly = () => save().catch(err => log(`release: the ledger could not be written (${errorOf(err)})`));
 
   // ---- the state file ----
   const stateNow = () => readState(places.state);
   const thisBoot = t => t >= bootAt() - 5 * SEC;
-  const lives = s => thisBoot(s.started) && (isAlive(s.pid) || (s.child !== null && thisBoot(s.child.started) && isAlive(s.child.pid)));
+  // A pid is written down with the time its run began. The Mac may have given it to another
+  // program since, which would hold everything until it ends: `sameProgram` looks at that.
+  const others = new Set();
+  const alive = (pid, since) => thisBoot(since) && isAlive(pid) && !others.has(`${pid}:${since}`);
+  const lives = s => alive(s.pid, s.started) || (s.child !== null && alive(s.child.pid, s.child.started));
+  let compared = -Infinity;
+  async function sameProgram(pairs) {
+    const live = pairs.filter(([pid, since]) => pid !== null && alive(pid, since));
+    if (live.length === 0 || now() - compared < MIN) return;
+    compared = now();
+    let table;
+    // What can't be told is the run itself: too long a wait.
+    try { table = await processes(); } catch { return; }
+    for (const [pid, since] of live) {
+      const began = table.get(pid)?.startedAt;
+      if (!Number.isFinite(began) || began - since < SAME_PROGRAM_MS) continue;
+      others.add(`${pid}:${since}`);
+      log(`release: pid ${pid} is another program's by now, begun ${Math.round((began - since) / MIN)} minutes after the run`);
+    }
+  }
   const verdictOn = s => (judged !== null && judged.run === s.run ? judged : null);
   function phase(r = stateNow()) {
     if (r.kind !== 'state') return r.kind;
@@ -178,12 +227,19 @@ export function createRelease({
   // The hold on everything else. Never waits, never throws, and doesn't ask whether releases
   // are switched on: one that runs holds all the same.
   const running = () => claim !== null || ['running', 'limbo'].includes(phase());
+  // The same for a fire drill and this server's own restart, which also wait while the state file
+  // says nothing usable: a release started at the machine, or by a newer script, may be running.
+  // The kill file is the way out of that.
+  const mayRun = () => running() || (phase() === 'unreadable' && !quietly(() => killed() === true, false));
 
   // ---- --card ----
   let queue = Promise.resolve();
   const look = commit => {
     const next = queue.then(async () => {
       let out;
+      // Also with releases switched off, for a run or a release that holds something: only a script
+      // nobody else can write is ever run.
+      if (!hasScript()) { log('release: --card was not asked: the release folder has no script that only this user can write'); return { kind: 'none' }; }
       try { out = await runCard({ ...program, args: pythonArgs(places.script, ['--card', commit]) }); } catch (err) { log(`release: --card could not be run (${errorOf(err)})`); return { kind: 'none' }; }
       return parseCard(out?.stdout, out?.exit, commit);
     });
@@ -213,7 +269,7 @@ export function createRelease({
     const r = stateNow();
     if (r.kind !== 'state' || r.state.commit !== offer.commit) return offer;
     if (r.state.ending === 'ready') return null;
-    return endOf(r.state)?.outcome === 'mini' && !(offer.at > r.state.updated + SEC) ? null : offer;
+    return endNow(r.state)?.outcome === 'mini' && !(offer.at > r.state.updated + SEC) ? null : offer;
   }
   // Looks again in the background, at most once a minute for the same offer.
   function refresh() {
@@ -228,7 +284,8 @@ export function createRelease({
     if (card !== null && card.finishing) return [];
     const real = starts.filter(e => !e.finishing && e !== claim);
     return [
-      ...(card !== null && real.filter(e => e.commit === card.commit).length >= TRIES_PER_COMMIT ? ['tries'] : []),
+      // One that never began, or stopped at the checks, has tried nothing of the release yet.
+      ...(card !== null && real.filter(e => e.commit === card.commit && e.outcome !== 'unstarted' && !EARLY.includes(e.step)).length >= TRIES_PER_COMMIT ? ['tries'] : []),
       ...(real.filter(e => at - e.at < DAY).length >= STARTS_PER_DAY ? ['day'] : [])
     ];
   }
@@ -288,7 +345,7 @@ export function createRelease({
   async function start({ card, by }) {
     const held = holds(card);
     if (held.length > 0) return refusal(409, held[0].key, HOLD_WORDS[held[0].key]);
-    const e = { id: newId(), commit: card.commit, by: oneLine(by, 80), at: now(), finishing: card.finishing, testsSeconds: card.tests_seconds, pid: null, endedAt: null, exit: null, outcome: null, cut: false, code: '', step: null, toldAt: null };
+    const e = { id: newId(), commit: card.commit, by: oneLine(by, 80), at: now(), finishing: card.finishing, testsSeconds: card.tests_seconds, pid: null, endedAt: null, exit: null, outcome: null, cut: false, code: '', step: null, toldAt: null, startTold: false };
     claim = e;
     starts = [...starts, e].slice(-KEEP_STARTS);
     let fh = null;
@@ -326,9 +383,19 @@ export function createRelease({
     await fh.close().catch(() => {});
     await saveQuietly();
     log(`release: ${e.by} started the release of ${e.commit.slice(0, 7)} with Face ID${e.finishing ? ' (to finish it)' : ''}; run ${e.id}${e.pid === null ? '' : `, pid ${e.pid}`}`);
-    await tellLead({ kind: 'started', id: e.id, commit: e.commit, at: e.at, finishing: e.finishing });
+    startNext = 0;
+    await tellStart(e);
     sweepOuts().catch(() => {});
     return { ok: true, id: e.id };
+  }
+
+  // Offered again at each minute while it runs: nothing else keeps him from starting an agent
+  // or landing something beside it.
+  let startNext = 0;
+  async function tellStart(e) {
+    if (e.startTold || now() < startNext) return;
+    startNext = now() + MIN;
+    if (await tellLead({ kind: 'started', id: e.id, commit: e.commit, at: e.at, finishing: e.finishing })) { e.startTold = true; await saveQuietly(); }
   }
 
   async function tellLead(fields) {
@@ -342,27 +409,87 @@ export function createRelease({
   // it says so: the "stuck" push tells of a long one. An answer with no such list can't rule it
   // out: then a run that says release-pin was begun (`moved` null) and names no program waits
   // until release-pin must have given up its own tests, after an hour. No readable answer means
-  // the pinned script itself may be half written: the machine.
+  // the pinned script itself may be half written: the machine, once JUDGE_TRIES looks a minute
+  // apart have had none. A busy Mac alone is no reason to send anybody there.
   async function judge(s) {
     const known = verdictOn(s);
     if (known !== null && (known.over || now() - known.at < JUDGE_EVERY_MS)) return known;
     const res = await look(s.commit);
     const quiet = res.kind === 'card' ? res.card.quiet : res.kind === 'no' ? res.quiet : null;
-    const busy = quiet !== null ? quiet.includes('release-pin') || quiet.includes('other') : s.moved === null && s.child === null && now() - s.updated < ORPHAN_MS;
+    const tries = res.kind === 'none' ? (known?.tries ?? 0) + 1 : 0;
+    const busy = tries > 0 && tries < JUDGE_TRIES ? true : quiet !== null ? quiet.includes('release-pin') || quiet.includes('other') : s.moved === null && s.child === null && now() - s.updated < ORPHAN_MS;
     judged = {
-      run: s.run, over: !(thisBoot(s.started) && busy), at: now(),
+      run: s.run, over: !(busy && (thisBoot(s.started) || tries > 0)), at: now(), tries,
+      code: res.kind === 'no' && atMini(res.code, res.moved) ? res.code : '',
       moved: res.kind === 'card' ? res.card.finishing : res.kind === 'no' ? res.moved : null,
-      mini: res.kind === 'card' ? false : res.kind === 'no' ? res.mini || MINI_CODES.includes(res.code) : true
+      mini: res.kind === 'card' ? false : res.kind === 'no' ? res.mini || atMini(res.code, res.moved) : true
     };
     await saveQuietly();
     return judged;
+  }
+
+  // ---- what is still there ----
+  // Takes in the end of the newest run, once: one that ended with "moved", or could not tell, is
+  // remembered; one that ended well in place, by the release folder's own word too, stands over
+  // all the others. One that ended before its move changes nothing. It goes by the end alone:
+  // `moved` is null through the tests of every run, those too that then refuse.
+  function countEnd() {
+    const r = stateNow();
+    if (claim !== null || r.kind !== 'state' || r.state.run === counted) return;
+    const s = r.state, end = endOf(s);
+    if (end === null) return;
+    const well = end.outcome === 'ready' || end.outcome === 'untested', pin = well ? quietly(pinNow, null) : null;
+    if (well && pin === null) return; // the folder can't be read now: taken in once it can
+    counted = s.run;
+    if (well && pin === s.commit) standing = standing.filter(e => e.commit !== s.commit).map(e => ({ ...e, under: s.commit }));
+    else if (BAD.includes(end.outcome)) standing = [...standing.filter(e => e.commit !== s.commit), { run: s.run, commit: s.commit, outcome: end.outcome, at: s.updated, askedAt: end.cut ? judged.at : 0, soon: false, seen: null, under: null }].slice(-STANDING_MAX);
+    saveQuietly();
+  }
+  // Those that count now.
+  const active = () => { const pin = standing.some(e => e.under !== null) ? quietly(pinNow, null) : null; return standing.filter(e => e.under === null || e.under !== pin); };
+  // How one stands now: the script's newest word on it, else how its run ended.
+  const standsAs = e => (e.seen === null ? e.outcome : e.seen.mini || e.seen.moved === null || atMini(e.seen.code, e.seen.moved) ? 'mini' : e.outcome === 'failed' ? 'failed' : 'after');
+  // Asks `--card` about each that is due. Only "it has not moved, and nobody is needed at the
+  // machine", with release-pin not at work, ends one, and what was there before it counts again; no
+  // usable answer changes nothing. That, and release-pin at work, is asked again after a minute.
+  let standAsking = null;
+  function askStanding(every) {
+    if (standAsking !== null || standing.length === 0 || running() || !hasScript() || quietly(() => killed() === true, false)) return standAsking ?? Promise.resolve();
+    const due = active().filter(e => now() - e.askedAt >= (e.soon ? Math.min(every, MIN) : every));
+    if (due.length === 0) return Promise.resolve();
+    standAsking = (async () => {
+      for (const e of due) {
+        const res = await look(e.commit);
+        if (running() || !standing.includes(e)) return;
+        e.askedAt = now();
+        const quiet = res.kind === 'card' ? res.card.quiet : res.kind === 'no' ? res.quiet : null;
+        e.soon = quiet === null || quiet.includes('release-pin') || quiet.includes('other');
+        if (quiet === null) continue;
+        const moved = res.kind === 'card' ? res.card.finishing : res.moved, mini = res.kind === 'no' && res.mini;
+        if (moved === false && !mini) {
+          if (e.soon) continue;
+          standing = standing.filter(x => x !== e);
+          log(`release: ${e.commit.slice(0, 7)} is not in the release folder any more, and nothing of it is left: it holds Restart Jarvis no longer`);
+        } else e.seen = { moved, mini, code: res.kind === 'no' ? res.code : '' };
+      }
+      await saveQuietly();
+    })().catch(err => log(`release: what is left of a release could not be asked (${errorOf(err)})`)).finally(() => { standAsking = null; });
+    return standAsking;
+  }
+  // The end of the newest run as it stands now, or null when nothing of it is left.
+  function endNow(s) {
+    countEnd();
+    const end = endOf(s);
+    if (end === null || !BAD.includes(end.outcome) || counted !== s.run) return end;
+    const e = standing.find(x => x.run === s.run);
+    return e === undefined ? null : { ...end, outcome: standsAs(e), ...(e.seen !== null && atMini(e.seen.code, e.seen.moved) ? { code: e.seen.code } : {}) };
   }
 
   // { outcome, cut } of a state whose run is over, or null while that can't be said yet.
   function endOf(s) {
     if (s.ending !== null) return { outcome: outcomeOf(s), cut: false };
     const j = verdictOn(s);
-    return j?.over === true && !lives(s) ? { outcome: outcomeOf({ ending: null, moved: j.moved, mini: j.mini }), cut: true } : null;
+    return j?.over === true && !lives(s) ? { outcome: outcomeOf({ ending: null, moved: j.moved, mini: j.mini }), cut: true, ...(j.code ? { code: j.code } : {}) } : null;
   }
   const inPlace = o => o === 'ready' || o === 'untested' || o === 'failed';
   const mineOf = (e, s) => e.pid !== null && s.pid === e.pid && s.commit === e.commit && s.started >= e.at - 5 * SEC;
@@ -385,7 +512,7 @@ export function createRelease({
         // "In place" takes the script's exit code and the release folder's own word as well.
         if (inPlace(end.outcome) && ((e.exit !== null && e.exit !== EXITS[s.ending]) || quietly(pinNow, null) !== s.commit)) end = { outcome: 'unsure', cut: false };
       }
-      Object.assign(e, { endedAt: now(), outcome: end.outcome, cut: end.cut, code: s?.code ?? '', step: s?.step ?? null });
+      Object.assign(e, { endedAt: now(), outcome: end.outcome, cut: end.cut, code: end.code ?? s?.code ?? '', step: s?.step ?? null });
       claim = null;
       latest = null;
       await saveQuietly();
@@ -416,14 +543,19 @@ export function createRelease({
     if (passing) return;
     passing = true;
     try {
+      const was = stateNow(), s = was.kind === 'state' && was.state.ending === null ? was.state : null;
+      await sameProgram([...(s === null ? [] : [[s.pid, s.started], ...(s.child === null ? [] : [[s.child.pid, s.child.started]])]), ...(claim === null || claim.child === true ? [] : [[claim.pid, claim.at]])]);
       const r = stateNow();
       const p = phase(r);
       if (p === 'running') await watchStep(r.state);
+      if (claim !== null && claim.pid !== null) await tellStart(claim);
       if (claim !== null) {
         // One this process started says its own end; one from before a restart is watched here.
-        if (claim.gone === true || (claim.child !== true && claim.pid !== null && !(isAlive(claim.pid) && thisBoot(claim.at)))) await settle(claim);
+        if (claim.gone === true || (claim.child !== true && claim.pid !== null && !alive(claim.pid, claim.at))) await settle(claim);
       } else if (r.kind === 'state' && ['limbo', 'cut'].includes(p) && endOf(r.state) === null && now() - r.state.updated < 14 * DAY) await judge(r.state);
       if (phase(r) === 'limbo') await watchStep(r.state);
+      countEnd();
+      askStanding(STANDING_EVERY_MS); // not waited for: it may take the script minutes
       const last = starts.at(-1);
       if (last && last.endedAt !== null && last.toldAt === null && now() >= tellNext) { tellNext = now() + MIN; await tellDone(last); }
     } finally { passing = false; }
@@ -433,7 +565,9 @@ export function createRelease({
     const kept = await store.read();
     starts = (Array.isArray(kept.starts) ? kept.starts : []).map(entryOf).filter(Boolean).slice(-KEEP_STARTS);
     const j = kept.judged;
-    if (isObject(j) && typeof j.run === 'string' && ENTRY_ID.test(j.run) && Number.isFinite(j.at)) judged = { run: j.run, over: j.over === true, at: j.at, moved: typeof j.moved === 'boolean' ? j.moved : null, mini: j.mini !== false };
+    if (isObject(j) && typeof j.run === 'string' && ENTRY_ID.test(j.run) && Number.isFinite(j.at)) judged = { run: j.run, over: j.over === true, at: j.at, tries: Number.isSafeInteger(j.tries) ? j.tries : 0, code: typeof j.code === 'string' ? j.code.slice(0, 32) : '', moved: typeof j.moved === 'boolean' ? j.moved : null, mini: j.mini !== false };
+    standing = (Array.isArray(kept.standing) ? kept.standing : []).map(standingOf).filter(Boolean).slice(-STANDING_MAX);
+    if (typeof kept.counted === 'string' && ENTRY_ID.test(kept.counted)) counted = kept.counted;
     if (isObject(kept.stuck) && typeof kept.stuck.run === 'string' && typeof kept.stuck.step === 'string') stuck = { run: kept.stuck.run, step: kept.stuck.step };
     const open_ = starts.at(-1);
     if (open_ && open_.endedAt === null) {
@@ -448,20 +582,21 @@ export function createRelease({
     return starts.length;
   }
 
-  // Why Restart Jarvis has to wait, in words, or null: a release that runs, or one whose end
-  // left a restart that may not come up. The switch being off changes neither. The second is
-  // over when a later run ends well, when the release folder stands on another commit, or with
-  // the kill file, for someone at the machine; where only the machine could tell what the
-  // folder is, it is said for as long as the page shows that ending.
+  // Why Restart Jarvis has to wait, in words, or null: a release that runs, or one that moved
+  // and is not right (`standing`), whatever ran after it. The switch being off changes neither.
+  // The second is over when a release is in place that ended well, when `--card` finds nothing of
+  // it left (asked again here, at most each minute), or with the kill file, for someone at the
+  // machine. The words send nobody to a button that isn't there.
   function restartHold() {
     if (running()) return RESTART_WORDS.running;
-    const r = stateNow();
-    if (r.kind !== 'state' || quietly(() => killed() === true, false)) return null;
-    const outcome = endOf(r.state)?.outcome;
-    if (outcome === 'mini') return now() - r.state.updated < SHOWN_MS.mini ? RESTART_WORDS.mini : null;
-    if (outcome !== 'failed' && outcome !== 'after') return null;
-    const pin = quietly(pinNow, null);
-    return pin === null || pin === r.state.commit ? RESTART_WORDS[outcome] : null;
+    countEnd();
+    const held = active();
+    if (held.length === 0 || quietly(() => killed() === true, false)) return null;
+    askStanding(STANDING_ASKED_MS);
+    // The one to speak of: one that needs the machine before one that can be finished from here.
+    const e = [...held].reverse().find(x => standsAs(x) === 'mini') ?? held.at(-1);
+    const as = standsAs(e);
+    return as === 'mini' || (on() && offerNow()?.commit === e.commit) ? RESTART_WORDS[as] : RESTART_WORDS[`${as}-ask`];
   }
 
   // ---- the page's picture ----
@@ -483,13 +618,15 @@ export function createRelease({
     let v = null;
     if (alone) v = { commit: last.commit, outcome: last.outcome, cut: last.cut, code: last.code, step: last.step, at: last.endedAt, restartNeeded: s?.restartNeeded ?? null };
     else if (s !== null && ['ended', 'cut'].includes(phase(r))) {
-      const end = endOf(s);
-      if (end === null) return { checking: true };
-      v = { commit: s.commit, ...end, code: s.code, step: s.step, at: s.updated, restartNeeded: s.restartNeeded };
+      if (endOf(s) === null) return { checking: true };
+      const end = endNow(s);
+      if (end === null) return null; // nothing of it is left
+      v = { commit: s.commit, ...end, code: end.code ?? s.code, step: s.step, at: s.updated, restartNeeded: s.restartNeeded };
       const pin = quietly(pinNow, null);
       if (inPlace(v.outcome) && pin !== s.commit) { if (pin !== null) return null; v = { ...v, outcome: 'unsure' }; }
     }
-    if (v === null || at - v.at >= SHOWN_MS[v.outcome]) return null;
+    // One that still holds Restart Jarvis is shown for as long as it does.
+    if (v === null || (at - v.at >= SHOWN_MS[v.outcome] && !(BAD.includes(v.outcome) && s !== null && standing.some(e => e.run === s.run)))) return null;
     if (v.outcome === 'ready' && quietly(restartedAt, null) > v.at) return null;
     return { ...v, commit: v.commit.slice(0, 7) };
   }
@@ -504,6 +641,9 @@ export function createRelease({
     refresh();
     const e = endedView(at);
     const ended = e?.checking ? null : e;
+    // A release from before that still holds Restart Jarvis, whatever came of the newest.
+    const held = standing.length === 0 || quietly(() => killed() === true, false) ? null : active().reverse().find(x => x.commit.slice(0, 7) !== ended?.commit) ?? null;
+    const still = held === null ? null : { commit: held.commit.slice(0, 7), outcome: standsAs(held) };
     const offer = offerNow();
     const known = offer !== null && latest !== null && latest.commit === offer.commit ? latest : null;
     const c = known?.res.kind === 'card' && !known.res.card.complete ? known.res.card : null;
@@ -514,8 +654,8 @@ export function createRelease({
       testsSeconds: c.tests_seconds, lastPinHours: c.last_pin_hours, at: known.at,
       button: c.finishing ? (same && (ended.outcome === 'untested' || ended.outcome === 'failed') ? 'retest' : 'finish') : same ? 'again' : 'start'
     };
-    return { on: true, run: null, ended, card, holds: card === null ? [] : holds(c), checking: e?.checking === true || (offer !== null && known === null) };
+    return { on: true, run: null, ended, still, card, holds: card === null ? [] : holds(c), checking: e?.checking === true || (offer !== null && known === null) };
   }
 
-  return { load, pass, view, fresh, start, running, restartHold, holds, on, there: hasScript, looked: () => asking ?? queue };
+  return { load, pass, view, fresh, start, running, mayRun, restartHold, holds, on, there: hasScript, looked: () => asking ?? queue };
 }

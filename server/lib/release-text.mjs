@@ -44,7 +44,10 @@ export const RESTART_WORDS = Object.freeze({
   running: 'A release is running. Restart Jarvis can go once it has ended.',
   failed: 'The release in place failed its test start, so a restart would not come up. Try the test start again first, in Needs you.',
   after: 'The last release stopped after the move, so a restart would come up half changed. Finish it first, in Needs you.',
-  mini: 'The last release stopped where it needs you at the mini. Look there before Jarvis is restarted.'
+  mini: 'A release stopped where it needs you at the mini. Look there before Jarvis is restarted. This ends by itself, some minutes after the mini is right again.',
+  // The same two with no card in Needs you: releases switched off, or that one not offered now.
+  'failed-ask': 'The release in place failed its test start, so a restart would not come up. Needs you has no card for it now: ask Jarvis to offer it again.',
+  'after-ask': 'The last release stopped after the move, so a restart would come up half changed. Needs you has no card to finish it now: ask Jarvis to offer it again.'
 });
 
 // How a run ended, by the script's own fields (lib/release-run.mjs, outcomeOf):
