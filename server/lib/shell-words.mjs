@@ -2,19 +2,22 @@
 // (lib/card-line.mjs, NEXT §187). Never a guard: nothing is allowed or refused by this.
 // Checked by test/card-line.test.mjs.
 //
-// shellCommands(text) answers { whole, rest, commands, writes }:
+// shellCommands(text) answers { whole, rest, commands, writes, piped }:
 //
 //   commands  each a list of words ({ text, glob, dim }): the word with its quotes taken
 //             off, whether it held a wildcard outside quotes, and whether a part of it
 //             could not be read (a variable, a substitution: that part is U+0000 in
 //             `text`, so no name ever equals it)
+//   piped     a Set of those commands (the same lists) that stand right after a single `|`.
+//             To be relied on for a `whole` line only, or one with `rest`
 //   whole     true only when every character was read in the plain way below. "Only
 //             reads" is said of a `whole` line and of no other.
 //   writes    the files a `>` sends output into, each as it was written (quotes and
 //             variables included; '' for one whose name could not be read)
 //   rest      true when the line would be `whole` but for its `>file` and `>>file`,
-//             whatever the file's name holds (that is in `writes`, as written): what
-//             "writes a scratch file" is said of
+//             also with a plain `$NAME` or `${NAME}` in the file's name (that is in
+//             `writes`, as written): what "writes a scratch file" is said of. Anything
+//             else after a `$` there, and a backtick, can run a command of its own.
 //
 // The plain way: words, single quotes, double quotes with no `$` and no backtick in them,
 // wildcards, and parts joined by `;`, `&&`, `||`, `|` or a line break (after one of the
@@ -36,11 +39,16 @@ const NO_WRITE = /^(?:[ \t]*\/dev\/null|&[12])(?=[ \t\n;|&]|$)/;
 const ENDS_WORD = ' \t\n;|&<>()';
 export const DIM = '\u0000';
 
+// How many `$(…)`, `${…}` and quotes may stand one inside the other: these four functions
+// call each other once for each, so a line of nothing else would use up the stack. What is
+// nested deeper is taken as never closed.
+export const NESTED_MAX = 50;
+
 // The index just past a `$…` that starts at `i`, or -1 when it never closes.
-function pastDollar(text, i) {
+function pastDollar(text, i, deep = 0) {
   const c = text[i + 1];
-  if (c === '(') return pastGroup(text, i + 2, '(', ')');
-  if (c === '{') return pastGroup(text, i + 2, '{', '}');
+  if (c === '(') return pastGroup(text, i + 2, '(', ')', deep + 1);
+  if (c === '{') return pastGroup(text, i + 2, '{', '}', deep + 1);
   if (c === '\'') {
     for (let k = i + 2; k < text.length; k++) { if (text[k] === '\\') k++; else if (text[k] === '\'') return k + 1; }
     return -1;
@@ -50,12 +58,12 @@ function pastDollar(text, i) {
   return i + 1;
 }
 // Past a double-quoted string whose opening quote is at `i`, or -1.
-function pastDouble(text, i) {
+function pastDouble(text, i, deep = 0) {
   for (let k = i + 1; k < text.length; k++) {
     const ch = text[k];
     if (ch === '\\') k++;
     else if (ch === '"') return k + 1;
-    else if (ch === '$') { const j = pastDollar(text, k); if (j < 0) return -1; k = j - 1; }
+    else if (ch === '$') { const j = pastDollar(text, k, deep); if (j < 0) return -1; k = j - 1; }
     else if (ch === '`') { const j = pastTick(text, k); if (j < 0) return -1; k = j - 1; }
   }
   return -1;
@@ -97,16 +105,17 @@ function pastBodies(text, i, waiting) {
 // Past a `$(…)` or `${…}` whose inside starts at `i`, or -1: quotes, nested ones,
 // comments and here-documents in it are passed over, so a bracket in any of them is not
 // counted.
-function pastGroup(text, i, open, close) {
+function pastGroup(text, i, open, close, deep = 0) {
+  if (deep > NESTED_MAX) return -1;
   let depth = 1;
   let waiting = [];
   for (let k = i; k < text.length; k++) {
     const ch = text[k];
     if (ch === '\\') { k++; continue; }
     if (ch === '\'') { const j = text.indexOf('\'', k + 1); if (j < 0) return -1; k = j; continue; }
-    if (ch === '"') { const j = pastDouble(text, k); if (j < 0) return -1; k = j - 1; continue; }
+    if (ch === '"') { const j = pastDouble(text, k, deep); if (j < 0) return -1; k = j - 1; continue; }
     if (ch === '`') { const j = pastTick(text, k); if (j < 0) return -1; k = j - 1; continue; }
-    if (ch === '$') { const j = pastDollar(text, k); if (j < 0) return -1; k = j - 1; continue; }
+    if (ch === '$') { const j = pastDollar(text, k, deep); if (j < 0) return -1; k = j - 1; continue; }
     if (open === '(' && ch === '#' && (k === i || ' \t\n;('.includes(text[k - 1]))) { const j = text.indexOf('\n', k); if (j < 0) return -1; k = j - 1; continue; }
     if (open === '(' && ch === '<' && text[k + 1] === '<') {
       const h = hereWord(text, k);
@@ -126,9 +135,11 @@ export function shellCommands(text, depth = 0) {
   let par = 0;          // subshells open
   const writes = [];
   const inside = [];    // the commands found inside substitutions
+  const piped = new Set();
+  let fromPipe = false; // the next command stands after a single `|`
   let pipeFrom = 0;     // where in `commands` the pipeline being read began
   let rest = true;      // whole, but for `>file` and `>>file`
-  const out = () => ({ whole, rest, commands: inside.length > 0 ? [...inside, ...commands] : commands, writes });
+  const out = () => ({ whole, rest, commands: inside.length > 0 ? [...inside, ...commands] : commands, writes, piped });
   if (typeof text !== 'string' || text === '' || !exactTextOk(text)) { whole = false; rest = false; return out(); }
   let words = [];
   let i = 0;
@@ -156,16 +167,18 @@ export function shellCommands(text, depth = 0) {
   const endCommand = (pipe = false) => {
     endWord(); noFile();
     const had = words.length > 0;
-    if (had) { commands.push(words); words = []; needs = false; }
+    // (After a `|` a line break may come before its command: nothing has ended there yet.)
+    if (had) { if (fromPipe) piped.add(words); commands.push(words); words = []; needs = false; fromPipe = pipe; }
     if (!pipe) pipeFrom = commands.length;
     return had;
   };
   // The end of the reading: the words complete before it are kept, the one cut is not.
   const stop = () => { whole = false; rest = false; noFile(); if (words.length > 0) commands.push(words); return out(); };
   const loose = () => { whole = false; rest = false; };
-  // A variable or a substitution: in the name of a file written to (`> $TMPDIR/x`) it is
-  // no part of the rest, since that name is judged as it was written (`writes`).
-  const dollar = () => { if (drop !== 'file') loose(); };
+  // A variable or a substitution, from `at` to just before `end`. Only a plain variable in
+  // the name of a file written to (`> $TMPDIR/x`) is no part of the rest, since that name is
+  // judged as it was written (`writes`).
+  const dollar = (at, end) => { if (drop !== 'file' || !/^\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})$/.test(text.slice(at, end))) loose(); };
   // The commands inside a `$(…)` or between backticks run too: read for the signs of a
   // change, as commands of their own (`at`: where it starts, `end`: just past it). Not
   // `$((…))`, which is arithmetic.
@@ -266,7 +279,7 @@ export function shellCommands(text, depth = 0) {
         if (ch === '$' || ch === '`') {
           const j = ch === '$' ? pastDollar(text, k) : pastTick(text, k);
           if (j < 0) return stop();
-          dollar(); dim = true; s += DIM;
+          dollar(k, j); dim = true; s += DIM;
           readInside(k, j);
           k = j - 1;
           continue;
@@ -287,7 +300,7 @@ export function shellCommands(text, depth = 0) {
     if (c === '$' || c === '`') {
       const j = c === '$' ? pastDollar(text, i) : pastTick(text, i);
       if (j < 0) return stop();
-      dollar();
+      dollar(i, j);
       // `$"…"` is a double-quoted string after its `$`.
       if (c === '$' && text[i + 1] === '"') continue;
       add(DIM, { bare: false, dim: true });

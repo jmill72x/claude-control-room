@@ -29,13 +29,16 @@
 //   unknown  everything else
 //
 // The way to make the mark safer is a wider "unknown", never a cleverer reading: no
-// wildcard, no tmux, and a folder named by `cd` or `git -C` is carried to the words after it.
+// wildcard, no tmux, no search through a folder's files (so no `grep` but of a pipe), no `..`, and a folder named by `cd`
+// or `git -C` is carried to the words after it. Before any such folder every place on the
+// line has to be written in full, since the shell may stand anywhere (NEXT §192).
 //
 // What "only reads" can't see, said in the README too: what the shell's own profile makes
-// of a name (an alias for `cat`), what a repo's git settings run for a `git diff`, and a
-// private file that a link or a wide search reaches without naming it.
+// of a name (an alias for `cat`), what a repo's git settings run for a `git diff`, what a
+// repo itself keeps (a `git diff`, `git show` or `git grep` of a tracked private file), and
+// a link that points at a private file.
 import { parsePreview, markerReasons, revealHidden, plainAscii } from './approvals.mjs';
-import { EXACT_WINDOW_AFTER_MS } from './exact-commands.mjs';
+import { EXACT_MAX_CHARS, EXACT_WINDOW_AFTER_MS } from './exact-commands.mjs';
 import { shellCommands } from './shell-words.mjs';
 import { secretShapes } from './secret-shape.mjs';
 import { clockOf } from './approval-wait.mjs';
@@ -73,29 +76,41 @@ const PRIVATE = [
   /(^|\/)\.ssh(\/|$)/, /(^|\/)\.env(\.[^/]*)?$/, /\.dev\.vars/, /(^|\/)id_/,
   // The shell's own files, a repo's config (a remote's address may hold a token),
   // everything under a `.config` folder (each tool keeps its logins there), and `.claude`
-  // as a whole (a wide search of it reaches the channels folder).
-  /(^|\/)\.(zshrc|zprofile|zshenv|zlogin|bashrc|bash_profile|profile)$/, /(^|\/)\.git\/config$/, /(^|\/)\.config(\/|$)/,
+  // as a whole (a wide search of it reaches the channels folder). A name with more after it
+  // is a copy of the same file (`.zshrc.bak-20260102`), here and for `server/config.json`.
+  /(^|\/)\.(zshrc|zprofile|zshenv|zlogin|bashrc|bash_profile|profile)[^/]*$/, /(^|\/)\.git\/config[^/]*$/, /(^|\/)\.config(\/|$)/,
   /(^|\/)\.claude\/?$/,
-  /\.(pem|key|p12|pfx|keychain|keychain-db)$/, /(^|\/)\.(netrc|npmrc|pypirc|gitconfig|vault-token)$/,
+  /\.(pem|key|p12|pfx|keychain|keychain-db)$/, /(^|\/)\.(netrc|npmrc|pypirc|gitconfig|vault-token)[^/]*$/,
   /(^|\/)\.claude\.json/,
   /(^|\/)\.(cloudflared|aws|docker|gnupg|wrangler|azure|okta|kube)(\/|$)/, /_history$/,
   /(^|\/)\.claude\/channels(\/|$)/, /(^|\/)\.local\/state\/jarvis-os(\/|$)/,
   /library\/(keychains|cookies|messages|mail|application support)(\/|$)/,
-  /(^|\/)server\/config\.json$/, /(^|\/)server\/data\/chat(\/|$)/, /browser-profile/,
+  /(^|\/)server\/config\.json[^/]*$/, /(^|\/)server\/data\/chat(\/|$)/, /browser-profile/,
   /secret/, /token/, /passw/, /credential/, /vapid/, /keychain/, /device-keys/, /sealed/
 ];
-// A whole disk or a whole home folder as the place to look: it holds all of the above.
-const WIDE = /^(?:\/|~\/?|\/users(?:\/[^/]+)?\/?)$/;
-// The word as a whole, and each part of it that a colon, an equals sign or a comma sets
-// apart (`HEAD:.env`, `--file=.env`).
-export const privateWord = w => {
-  const t = String(w ?? '').toLowerCase();
-  return [t, ...t.split(/[:=,]/)].some(x => WIDE.test(x) || PRIVATE.some(re => re.test(x)));
+// A whole disk or a whole home folder as the place to look: it holds all of the above. So
+// may a `~` with anything but a slash after it: another way to write a home (`~name`), or a
+// folder that is on no line (`~-`, `~1`, a name the shell's profile gave).
+const WIDE = /^(?:\/|~|~[^/].*|\/users(?:\/[^/]+)?)$/s;
+// A path without its spare parts: `a//b/./c/.` is `a/b/c`.
+const tidy = p => { const t = p.split('/').filter((x, i) => x !== '.' && (x !== '' || i === 0)).join('/'); return t === '' && p.startsWith('/') ? '/' : t; };
+// Each part of a word that may be a place of its own: what a colon, an equals sign or a comma
+// sets apart (`HEAD:.env`, `--file=.env`), and what is glued to a short option or to a few
+// of them (`-f.env`, `-nf.env`: after each of the first letters, seven at most).
+const partsOf = word => {
+  const parts = word.split(/[:=,]/);
+  const letters = /^-[A-Za-z0-9]+/.exec(parts[0])?.[0].length ?? 0;
+  for (let k = 2; k <= Math.min(letters, 8); k++) parts.push(parts[0].slice(k));
+  return parts;
 };
-// A word as it reads from inside a folder a `cd` or a `git -C` named: `gh/hosts.yml` in
-// `~/.config`. Null for a word that is a place of its own (`/…`, `~…`) or an option.
-const under = (dir, word) => (/^[/~-]/.test(word) || word === '' ? null : `${dir.replace(/\/+$/, '')}/${word.replace(/^(?:\.\/)+/, '')}`);
-const climbs = word => word.split(/[/:=,]/).includes('..');
+export const privateWord = w => partsOf(String(w ?? '').toLowerCase()).some(x => { const t = tidy(x); return WIDE.test(t) || PRIVATE.some(re => re.test(t)); });
+// A place written in full: from the disk's root, or from the asker's own home.
+const inFull = word => word === '~' || word.startsWith('/') || word.startsWith('~/');
+// A word as it reads from inside a folder: `gh/hosts.yml` in `~/.config`. Null for a place
+// written in full and for an option.
+const under = (dir, word) => (/^[/~-]/.test(word) || word === '' ? null : `${dir}/${word}`);
+// A `..` anywhere in it: where it ends up is not worked out.
+const climbs = word => partsOf(word).some(x => x.split('/').includes('..'));
 
 // ---- commands that only read ----
 
@@ -112,11 +127,17 @@ function nameOf(word) {
 }
 
 // Commands none of whose options writes a file or starts a program, on macOS and in
-// GNU's versions: any arguments pass (but a wildcard or a private word, see commandReads).
-const LOOSE = new Set(['cat', 'head', 'wc', 'ls', 'stat', 'du', 'df', 'grep', 'egrep', 'fgrep', 'basename', 'dirname', 'realpath', 'readlink',
+// GNU's versions: any arguments pass (but a wildcard, a private word or a `..`, see
+// commandReads). `diff` and `rg` are on no list: given a folder they read every file in it,
+// a private one too, and a word does not say whether it is a folder.
+const LOOSE = new Set(['cat', 'head', 'wc', 'ls', 'stat', 'du', 'df', 'basename', 'dirname', 'realpath', 'readlink',
   'echo', 'printf', 'true', 'false', 'pwd', 'test', 'whoami', 'id', 'uname', 'uptime', 'sw_vers', 'which', 'type', 'whence',
   'cut', 'tr', 'nl', 'rev', 'fold', 'column', 'paste', 'comm', 'cmp', 'expand', 'od', 'hexdump', 'strings', 'shasum', 'sha256sum', 'md5',
-  'md5sum', 'cksum', 'pgrep', 'diff', 'cd', 'seq']);
+  'md5sum', 'cksum', 'pgrep', 'cd', 'seq']);
+// Those that open no file by a name on the line, or say nothing of what is in it: they read
+// the same whatever folder the shell stands in.
+const NO_FOLDER = new Set(['df', 'basename', 'dirname', 'echo', 'printf', 'true', 'false', 'pwd', 'test', 'whoami', 'id', 'uname', 'uptime', 'sw_vers', 'which', 'type', 'whence',
+  'tr', 'pgrep', 'seq', 'date', 'hostname', 'sleep', 'ps', 'launchctl', 'crontab', 'sysctl', 'command', 'node', 'npm', 'python3', 'claude']);
 
 const texts = args => args.map(a => a.text);
 // A long option given whole or cut short (git and GNU take any prefix nobody else has):
@@ -154,7 +175,8 @@ function sedReads(args) {
 
 // awk: -F and -v, and a program with no way out of it: no `system`, no `>` (a file), no
 // `|` (a program), no `@` (gawk's load and include), no ENVIRON or PROCINFO (the
-// environment, as `env` prints it), and none read from a file (-f).
+// environment, as `env` prints it), no ARGV (it can name a file to read inside the
+// program's own text), and none read from a file (-f).
 function awkReads(args) {
   let program = null;
   for (let i = 0; i < args.length; i++) {
@@ -165,7 +187,7 @@ function awkReads(args) {
       return false;
     }
     if (args[i].glob) return false;
-    if (program === null) { program = t; if (/system|[>|@`]|getline|close|ENVIRON|PROCINFO/.test(t)) return false; }
+    if (program === null) { program = t; if (/system|[>|@`]|getline|close|ENVIRON|PROCINFO|ARGV/.test(t)) return false; }
   }
   return program !== null;
 }
@@ -179,7 +201,8 @@ const findReads = args => args.every(a => !a.glob && (!a.text.startsWith('-') ||
 // (xargs is on no list: the names it hands on come from what it read, so a private file
 // could be among them unnamed, and an option among them could write.)
 
-const GIT_BAD = ['--output', '--ext-diff', '--textconv', '--filters', '--open-files-in-pager', '--exec', '--upload-pack', '--receive-pack', '--paginate', '--lost-found'];
+// (`--no-index` and `--untracked` search or compare files that the repo does not keep.)
+const GIT_BAD = ['--no-index', '--untracked', '--output', '--ext-diff', '--textconv', '--filters', '--open-files-in-pager', '--exec', '--upload-pack', '--receive-pack', '--paginate', '--lost-found'];
 const GIT_READS = new Set(['status', 'diff', 'log', 'show', 'rev-parse', 'rev-list', 'ls-files', 'ls-tree', 'blame', 'shortlog', 'describe', 'merge-base',
   'cat-file', 'for-each-ref', 'show-ref', 'count-objects', 'name-rev', 'check-ignore', 'grep', 'diff-tree', 'diff-index', 'diff-files', 'show-branch',
   'cherry', 'range-diff', 'whatchanged', 'version', 'fsck']);
@@ -201,6 +224,8 @@ function gitReads(args) {
   if (sub === '--version') return rest.length === 0;
   if (rest.some(t => longIs(t, GIT_BAD))) return false;
   if (sub === 'grep') return !rest.some(t => shortHas(t, 'O'));
+  // Of two places written in full, git may compare the folders themselves (`--no-index` unsaid).
+  if (sub === 'diff' && rest.some(inFull)) return false;
   if (GIT_READS.has(sub)) return true;
   if (sub === 'branch') return all(rest, ['-a', '-r', '-v', '-vv', '-l', '--list', '--all', '--remotes', '--show-current', '--no-color', '--merged', '--no-merged']);
   if (sub === 'tag') return rest.length === 0 || ((rest[0] === '-l' || rest[0] === '--list') && rest.slice(1).every(t => !t.startsWith('-')));
@@ -213,8 +238,37 @@ function gitReads(args) {
   return false;
 }
 
+// grep: only one that reads a pipe, with its pattern and no place on the line at all. In
+// Claude Code's own shell `grep` is a function that runs ugrep, and that searches the files
+// of a folder it is given, private ones too, with no -r said (NEXT §192); a word doesn't say
+// whether it is a folder. Its options are the plain ones here, each written out: ugrep has
+// others that read the names of files out of a file (--from), run a program (--filter,
+// --pager), write a file (--save-config), or go down into folders (a bare number, `-2`).
+const GREP_SHORT = /^-[abcEFGhHilLnoPqsvwxy]*(?:[ABCm]\d*)?$/;
+const GREP_LONG = new Set(['--count', '--ignore-case', '--line-number', '--invert-match', '--only-matching', '--word-regexp', '--line-regexp', '--quiet', '--silent',
+  '--no-messages', '--fixed-strings', '--extended-regexp', '--basic-regexp', '--perl-regexp', '--text', '--no-filename', '--with-filename', '--files-with-matches', '--files-without-match',
+  '--line-buffered', '--color', '--colour']);
+const GREP_VALUE = /^--(?:(?:after-context|before-context|context|max-count)=\d+|colou?r=(?:never|always|auto))$/;
+function grepReads(args, { piped = false } = {}) {
+  if (!piped) return false;
+  let patterns = 0, options = true;
+  for (let i = 0; i < args.length; i++) {
+    const t = args[i].text;
+    if (!options || t === '' || !t.startsWith('-')) { patterns++; continue; }
+    if (t === '--') { options = false; continue; }
+    if (GREP_LONG.has(t) || GREP_VALUE.test(t)) continue;
+    if (t === '-' || !GREP_SHORT.test(t)) return false;
+    // `-A 3`: the number is that option's.
+    if (/[ABCm]$/.test(t) && !/^\d+$/.test(args[++i]?.text ?? '')) return false;
+  }
+  return patterns === 1;
+}
+
 // Each other command on the list, with the uses of it that only read.
 const STRICT = {
+  grep: grepReads,
+  egrep: grepReads,
+  fgrep: grepReads,
   // No -f or -F: a tail that follows never ends, and the session waits on it.
   tail: args => !texts(args).some(t => shortHas(t, 'fF') || longIs(t, ['--follow', '--retry', '--pid'])),
   // No -C, which writes a compiled magic file.
@@ -223,18 +277,17 @@ const STRICT = {
   date: args => { const t = texts(args); return t.some(x => /^-[a-zA-Z]*j/.test(x)) || t.every((x, i) => x === '-u' || x === '-R' || x.startsWith('+') || x.startsWith('-I') || x === '-r' || x === '-v' || t[i - 1] === '-r' || t[i - 1] === '-v'); },
   hostname: args => all(texts(args), ['-s', '-f']),
   sleep: args => args.length === 1 && /^\d+(?:\.\d+)?$/.test(args[0].text),
-  // No -o (the file it writes), no -T (where it writes its work files) and no --compress-program.
-  sort: args => !texts(args).some(t => shortHas(t, 'oT') || longIs(t, ['--output', '--compress-program', '--temporary-directory'])),
+  // No -o (the file it writes), no -T (where it writes its work files), no --compress-program
+  // and no --files0-from (it prints files whose names stand in another file).
+  sort: args => !texts(args).some(t => shortHas(t, 'oT') || longIs(t, ['--output', '--compress-program', '--temporary-directory', '--files0-from'])),
   // Its second file is the one it writes: options only, from a pipe.
   uniq: args => texts(args).every(t => /^-[cdiu]+$/.test(t)),
   sed: sedReads,
   awk: awkReads,
   find: findReads,
-  // No --pre and no --hostname-bin, which name a program to run, and no -z, which starts
-  // the unpacking programs.
-  rg: args => !texts(args).some(t => longIs(t, ['--pre', '--hostname-bin', '--search-zip']) || shortHas(t, 'z')),
-  // A filter that can neither write nor run; `env` and `$ENV` would print the environment.
-  jq: args => !texts(args).some(t => /env|input_filename|\$__/i.test(t) || shortHas(t, 'f') || longIs(t, ['--from-file'])),
+  // A filter that can neither write nor run; `env` and `$ENV` would print the environment,
+  // and `import` and `include` read a file named inside the filter.
+  jq: args => !texts(args).some(t => /env|input_filename|\$__|import|include/i.test(t) || shortHas(t, 'f') || longIs(t, ['--from-file'])),
   // No E, and no `e` among BSD's bare letters (`ps eww`): both print each program's environment.
   ps: args => { const t = texts(args); return t.every((x, i) => (x.startsWith('-') ? !shortHas(x, 'E') : ['-o', '-p', '-u', '-U', '-g', '-t'].includes(t[i - 1]) || !/e/i.test(x))); },
   git: gitReads,
@@ -250,23 +303,26 @@ const STRICT = {
   claude: args => args.length === 1 && ['-v', '--version'].includes(args[0].text)
 };
 
-// One simple command: does it only read? A wildcard is never taken: what it matches is
-// on no line (a private file, or a name that becomes an option).
-function commandReads(words, depth = 0) {
+// `timeout N command` as its command, once; any other command as it is.
+function pastTimeout(words) {
+  if (nameOf(words[0]) !== 'timeout') return words;
+  let i = 1;
+  while (i < words.length && (words[i].text === '-k' || words[i].text === '-s')) i += 2;
+  if (i + 1 >= words.length || !/^\d+(?:\.\d+)?[smh]?$/.test(words[i].text)) return words;
+  return words.slice(i + 1);
+}
+// One simple command (past its `timeout`): does it only read, as far as its own words say?
+// (`piped`: its input is what the command before it on the line prints.)
+function commandReads(words, piped) {
   const name = nameOf(words[0]);
   if (name === null) return false;
   const args = words.slice(1);
-  if (args.some(a => a.glob || privateWord(a.text))) return false;
-  // timeout N command: as its command.
-  if (name === 'timeout' && depth === 0) {
-    let i = 0;
-    while (i < args.length && (args[i].text === '-k' || args[i].text === '-s')) i += 2;
-    if (i >= args.length || !/^\d+(?:\.\d+)?[smh]?$/.test(args[i].text) || i + 1 >= args.length) return false;
-    return commandReads(args.slice(i + 1), 1);
-  }
+  if (args.some(a => privateWord(a.text) || climbs(a.text))) return false;
+  // (Only the shell's own `cd` moves the shell. Where to: foldersFrom.)
+  if (name === 'cd') return words[0].text === 'cd' && args.length === 1;
   if (LOOSE.has(name)) return true;
   if (!Object.hasOwn(STRICT, name)) return false;
-  try { return STRICT[name](args) === true; } catch { return false; }
+  try { return STRICT[name](args, { piped }) === true; } catch { return false; }
 }
 
 // ---- sure signs of a change ----
@@ -359,29 +415,108 @@ const scratchFile = raw => typeof raw === 'string' && SCRATCH.test(raw) && !raw.
 // How many signs are named at most; a line with more says so (`more`).
 export const SIGNS_MAX = 4;
 
+// Does a command that only reads count on the folder the shell stands in? It does when it
+// looks at that folder itself (`ls` with no place), or when a word of it may be a place that
+// is not written in full (any git does: its subcommand is such a word). A plain number and a
+// word of signs alone (`-n 5`, `-d ' '`) are no places, nor is the first word of a command
+// that begins with its pattern or its program.
+const FIRST_IS_TEXT = new Set(['grep', 'egrep', 'fgrep', 'sed', 'awk', 'jq']);
+const LOOKS_AROUND = new Set(['ls', 'du', 'find']);
+function takesFolder(name, args) {
+  if (NO_FOLDER.has(name)) return false;
+  // find's places come before its first test.
+  const test = name === 'find' ? args.findIndex(t => t.startsWith('-') && !/^-[LHPEsx]+$/.test(t)) : -1;
+  const given = test < 0 ? args : args.slice(0, test);
+  let named = given.filter(t => !t.startsWith('-'));
+  // (`du -d 1` and `ls 5` name none: a number may be an option's, or a folder's own name.)
+  if (LOOKS_AROUND.has(name) && !named.some(inFull)) return true;
+  // (With -e or -f the pattern stands there, and the first word is a file.)
+  if (FIRST_IS_TEXT.has(name) && !given.some(t => shortHas(t, 'ef') || longIs(t, ['--regexp', '--file']))) named = named.slice(1);
+  if (named.some(t => !inFull(t) && !/^(?:[+-]?\d+[A-Za-z]?|[^A-Za-z0-9.]*)$/.test(t))) return true;
+  // A place glued to an option, or after its `=`.
+  const glued = given.filter(t => t.startsWith('-')).map(t => (!t.startsWith('--') ? t.slice(2) : t.includes('=') ? t.slice(t.indexOf('=') + 1) : ''));
+  return glued.some(t => /[./]/.test(t) && !inFull(t));
+}
+// How much of a line is judged at most; past any of these it can't be told. Every part of a
+// word is read under every folder, and folders grow out of one another, so without a bound a
+// line of a few thousand characters takes seconds, and the page's server waits (Ultron, on
+// NEXT §192). A real line has one or two folders and a few dozen words.
+export const JUDGED_MAX = Object.freeze({ parts: 400, folders: 8, folder: 300 });
+// A folder as the words after it are read under it: its last three names. All of it was
+// judged as it was named, and no private place above is spread over more names than that, so
+// a long path is not read again for every word. Null for one with names too long.
+const folderEnd = d => {
+  const end = tidy(d).split('/').slice(-3).join('/');
+  return end.length > JUDGED_MAX.folder ? null : end;
+};
+// The folder `to` names, seen from each of `dirs`; null when it can't be placed, or when
+// they come to too many together with `had` others.
+function foldersFrom(dirs, to, had) {
+  const ends = (inFull(to) ? [to] : dirs.map(d => under(d, to))).map(d => (d === null ? null : folderEnd(d)));
+  return ends.length === 0 || ends.includes(null) || ends.length + had > JUDGED_MAX.folders ? null : ends;
+}
+// The folders git's own -C options name, one inside the other, from each of `dirs`; null as
+// above.
+function gitFolders(args, dirs) {
+  let at = dirs;
+  const named = [];
+  for (let i = 0; i < args.length && args[i].startsWith('-'); i++) {
+    if (args[i] !== '-C') continue;
+    at = foldersFrom(at, args[++i], dirs.length + named.length);
+    if (at === null) return null;
+    named.push(...at);
+  }
+  return named;
+}
+
 // Do these commands, in their order, only read? Each one by itself (commandReads), and
 // each word once more as it reads from inside every folder an earlier `cd`, or its own
 // `git -C`, named: `cd ~/.config && cat gh/hosts.yml` reads a private place that no single
-// word names. A `cd` whose folder is on no line (none, `-`, an option, `..`) and a `..`
-// after any `cd` end it: can't tell. `skip(words)`: the commands not asked about.
-function lineReads(commands, skip = () => false) {
-  let dirs = [];
-  const privateIn = (here, t) => here.some(d => t.split(/[:=,]/).some(piece => { const j = under(d, piece); return j !== null && privateWord(j); }));
-  for (const words of commands) {
-    if (skip(words)) continue;
-    if (!commandReads(words)) return false;
+// word names. A `cd` whose folder is on no line (none, `-`, an option) ends it: can't tell.
+// So does a command that counts on the shell's folder before any is known: the shell keeps
+// the folder of an earlier call's `cd`, and nothing that comes with the card says which
+// (NEXT §192). `skip(words)`: the commands not asked about; `piped`: those that read a pipe.
+function lineReads(commands, piped, skip = () => false) {
+  let dirs = [];        // every folder named so far: a `cd` may fail, and leave the one before
+  let left = JUDGED_MAX.parts;
+  const privateIn = (here, t) => partsOf(t).some(piece => here.some(d => { const j = under(d, piece); return j !== null && privateWord(j); }));
+  for (const line of commands) {
+    if (skip(line)) continue;
+    // A wildcard is never taken: what it matches is on no line (a private file, or a name
+    // that becomes an option).
+    if (line.some(w => w.glob)) return false;
+    for (const w of line) { left -= partsOf(w.text).length; if (left < 0) return false; }
+    const words = pastTimeout(line);
+    if (!commandReads(words, piped.has(line))) return false;
     const name = nameOf(words[0]);
     const args = texts(words.slice(1));
-    const own = name === 'git' ? args.filter((t, i) => args[i - 1] === '-C') : [];
-    const here = [...dirs, ...own, ...own.flatMap(t => dirs.map(d => under(d, t)).filter(j => j !== null))];
-    if (here.length > 0 && args.some(t => climbs(t) || privateIn(here, t))) return false;
+    // (`timeout 5 cd x` moves nothing.)
+    if (name === 'cd' && words !== line) return false;
+    const own = name === 'git' ? gitFolders(args, dirs) : [];
+    if (own === null) return false;
+    const here = [...dirs, ...own];
+    if (here.length === 0 && takesFolder(name, args)) return false;
+    if (args.some(t => privateIn(here, t))) return false;
     if (name === 'cd') {
-      if (args.length !== 1 || args[0].startsWith('-') || climbs(args[0])) return false;
-      dirs = [...dirs, args[0], ...dirs.map(d => under(d, args[0])).filter(j => j !== null)];
-      if (dirs.length > 12) return false;
+      const now = foldersFrom(dirs, args[0], dirs.length);
+      if (now === null) return false;
+      dirs = [...dirs, ...now];
     }
   }
   return true;
+}
+// Does a command that shows a sign carry something besides? find's other actions, a further
+// command in a tmux line, and git settings given on the line, which can name a program. And
+// any `NAME=value` in front of it, for the same reason (`GIT_EDITOR=./tool git commit`).
+function carriesMore(words) {
+  const w = unwrap(words);
+  if (words.slice(0, words.length - w.length).some(a => ASSIGNS.test(a.text))) return true;
+  const name = nameOf(w[0]);
+  const args = w.slice(1);
+  if (name === 'find') return !findReads(args.filter(a => a.text !== '-delete'));
+  if (name === 'tmux') return args.some(a => /;|#\(/.test(a.text));
+  if (name === 'git') { const t = texts(args); return t.slice(0, t.length - gitSub(args).rest.length).some(x => x === '-c' || longIs(x, ['--config-env', '--exec-path'])); }
+  return false;
 }
 
 // The kind of a Bash command, from its exact text: { kind, what, more } (`what`: the signs
@@ -389,13 +524,15 @@ function lineReads(commands, skip = () => false) {
 // something that is neither a named sign nor known to only read. Both empty and false for
 // the other two kinds).
 export function commandKind(exact, { ownLabel = null } = {}) {
-  if (typeof exact !== 'string' || exact === '') return UNKNOWN;
-  const { whole, rest, commands, writes } = shellCommands(exact);
+  // (No longer text gets here: the hook's report is refused past EXACT_MAX_CHARS.)
+  if (typeof exact !== 'string' || exact === '' || exact.length > EXACT_MAX_CHARS) return UNKNOWN;
+  const { whole, rest, commands, writes, piped } = shellCommands(exact);
   const signed = new Map(commands.map(words => [words, signsOf(words, { ownLabel })]));
   const signs = new Set([...signed.values()].flat());
   // Is all of the line accounted for: read whole (but for `>file`), and every command
-  // that shows no sign only reads?
-  const plain = (whole || rest) && lineReads(commands, words => signed.get(words).length > 0);
+  // that shows no sign only reads, and none that shows one carries more?
+  const shows = words => signed.get(words).length > 0;
+  const plain = (whole || rest) && lineReads(commands, piped, shows) && !commands.some(words => shows(words) && carriesMore(words));
   // "Writes a scratch file" reads as harmless, so it is said only when every file written
   // is the asker's own scratch and all the rest is accounted for. Else it is a file like
   // any other.
@@ -404,17 +541,18 @@ export function commandKind(exact, { ownLabel = null } = {}) {
     const what = SIGN_ORDER.filter(k => signs.has(k));
     return { kind: 'changes', what: what.slice(0, SIGNS_MAX), more: !plain || what.length > SIGNS_MAX };
   }
-  if (!whole || commands.length === 0) return UNKNOWN;
-  return lineReads(commands) ? { kind: 'reads', what: [] } : UNKNOWN;
+  // No sign: `plain` says that every command only reads.
+  return whole && commands.length > 0 && plain ? { kind: 'reads', what: [] } : UNKNOWN;
 }
 
-const READ_TOOLS = new Set(['Read', 'Glob', 'Grep']);
+const READ_TOOLS = new Set(['Read', 'Glob']);
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 // The kind of a card. Bash: from the hook's exact text alone (`p.exact`). The tools whose
-// own name says what they do: Read, Glob and Grep read, unless a part of the preview is
-// hidden or cut, or one of its words names a private place; Edit, Write, MultiEdit and
-// NotebookEdit write a file. The tool's name is Claude Code's, never the asker's words.
-// Every other tool: can't tell.
+// own name says what they do: Read and Glob read (Glob only lists names), unless a part of
+// the preview is hidden or cut, one of its words names a private place or climbs with a
+// `..`, or its place is not written in full; Edit, Write, MultiEdit and NotebookEdit write a
+// file. The tool's name is Claude Code's, never the asker's words. Every other tool can't be
+// told, Grep too: it searches every file of a folder, and its path doesn't say it is one.
 export function cardKind(p, { ownLabel = null } = {}) {
   if (!isObject(p)) return UNKNOWN;
   if (p.tool === 'Bash') return typeof p.exact === 'string' ? commandKind(p.exact, { ownLabel }) : UNKNOWN;
@@ -424,8 +562,10 @@ export function cardKind(p, { ownLabel = null } = {}) {
     const parsed = parsePreview(p.inputPreview);
     if (!parsed || parsed.hidden) return UNKNOWN;
     const v = parsed.raw;
-    const where = [v.file_path, v.path, v.pattern, v.glob].filter(x => x !== undefined);
-    if (where.length === 0 || where.some(x => typeof x !== 'string' || !plainAscii(x) || privateWord(x) || x.split(/\s+/).some(privateWord))) return UNKNOWN;
+    const where = [v.file_path, v.path, v.pattern].filter(x => x !== undefined);
+    if (where.length === 0 || where.some(x => typeof x !== 'string' || !plainAscii(x) || climbs(x) || privateWord(x) || x.split(/\s+/).some(privateWord))) return UNKNOWN;
+    // (Glob with no path lists the folder its session stands in, which is on no card.)
+    if ([v.file_path, v.path].every(x => x === undefined) || [v.file_path, v.path].some(x => x !== undefined && !inFull(x))) return UNKNOWN;
     return { kind: 'reads', what: [] };
   }
   return UNKNOWN;

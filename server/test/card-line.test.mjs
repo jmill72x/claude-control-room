@@ -2,12 +2,17 @@
 // is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { commandKind, cardKind, forText, pushWords, isCardPush, endLine, createCardLines, privateWord, CHANGE_WORDS, FOR_MAX } from '../lib/card-line.mjs';
+import { commandKind, cardKind, forText, pushWords, isCardPush, endLine, createCardLines, privateWord, CHANGE_WORDS, FOR_MAX, JUDGED_MAX } from '../lib/card-line.mjs';
 import { shellCommands } from '../lib/shell-words.mjs';
-import { EXACT_WINDOW_AFTER_MS } from '../lib/exact-commands.mjs';
+import { EXACT_MAX_CHARS, EXACT_WINDOW_AFTER_MS } from '../lib/exact-commands.mjs';
 
-const kind = (c, o) => commandKind(c, o).kind;
-const what = (c, o) => commandKind(c, o).what;
+// Each line is read in a folder that is known (a `cd` before it), so that it is judged by
+// what it does: with no folder known, any name not written in full is "can't tell" by itself
+// (`bare`, and the test of that rule).
+const inApp = c => `cd /srv/app\n${c}`;
+const kind = (c, o) => commandKind(inApp(c), o).kind;
+const what = (c, o) => commandKind(inApp(c), o).what;
+const bare = c => commandKind(c).kind;
 const reads = c => assert.equal(kind(c), 'reads', c);
 const cant = c => assert.equal(kind(c), 'unknown', c);
 const changes = (c, signs, o) => { assert.equal(kind(c, o), 'changes', c); assert.deepEqual(what(c, o), signs, c); };
@@ -16,7 +21,7 @@ test('only reads: plain commands from the list, joined by ; && || | and line bre
   reads('cat notes.txt');
   reads('cd /srv/app && git status --short | head -5');
   reads('git -C /srv/app log --oneline -5; git -C /srv/app diff --cached --stat');
-  reads('grep -rn "needle" src | sort -u | uniq -c');
+  reads('cat src/main.c | grep -n "needle" | sort -u | uniq -c');
   reads('ls -la build\nwc -l build/out.txt\ndate');
   reads('tail -n 40 /var/log/app.log || echo none');
   reads('cat a.txt &&\n  head -3 b.txt');
@@ -25,7 +30,7 @@ test('only reads: plain commands from the list, joined by ; && || | and line bre
   reads('awk -F, \'{print $2}\' data.csv');
   reads('find src -name \'*.js\' -type f -mtime -2 | wc -l');
   reads('ps aux | grep -c node');
-  reads('/usr/bin/grep -c x file.txt');
+  reads('/usr/bin/wc -l file.txt | /usr/bin/grep -c x');
   reads('timeout 20 git -C /srv/app fsck --no-dangling');
   reads('git branch --show-current; git stash list; git remote; git worktree list');
   reads('echo done; pwd; uptime; sleep 2');
@@ -36,7 +41,7 @@ test('only reads: plain commands from the list, joined by ; && || | and line bre
 test('the redirects that write nothing are taken, and no other', () => {
   reads('ls missing 2>/dev/null');
   reads('ls missing 2> /dev/null | head');
-  reads('grep x f 2>&1 | tail -3');
+  reads('cat f 2>&1 | grep x 2>/dev/null | tail -3');
   reads('cat f >/dev/null');
   assert.deepEqual(what('ls > listing.txt'), ['write']);
   assert.deepEqual(what('ls >> listing.txt'), ['write']);
@@ -55,7 +60,7 @@ test('the redirects that write nothing are taken, and no other', () => {
   assert.deepEqual(what('ls > $HOME/out.txt'), ['write']);
   assert.deepEqual(what('ls > /tmp/a; ls > keep.txt'), ['write']);
   // A quoted `>` is text, and `>&2` writes no file.
-  reads('grep "a > b" notes.txt');
+  reads('cat notes.txt | grep "a > b"');
   cant('echo warn >&2; cat <notes.txt');
   cant('[[ a > b ]]');
   assert.deepEqual(what('ls >'), ['write']);
@@ -88,7 +93,7 @@ test('reads that write or run are never "only reads"', () => {
   // substitutions, here-documents, variables, backgrounding, grouping
   for (const c of ['cat $(ls)', 'cat `ls`', 'diff <(ls a) <(ls b)', 'cat <<EOF\nrm x\nEOF', 'cat <<< "x"', 'cat $FILE', 'cat "$FILE"', 'cat f &', '(cat f)', '{ cat f; }', 'cat f\\\n g', 'cat f # note', 'cat =ls', 'F=x cat f', 'F=x; cat f', 'cat f |& head', 'cat f; ;', 'cat f &&', '| cat', 'cat "f']) cant(c);
   // other ways out
-  for (const c of ['jq -n env', 'jq -r \'$ENV.HOME\' f', 'jq -f prog.jq f', 'rg --pre evil x', 'rg --pre=evil x', 'rg --hostname-bin evil x', 'rg -z x', 'rg -nz x', 'rg --search-zip x', 'file -C -m magic', 'date 010112002030', 'hostname new-name', 'sysctl -w a=1', 'sysctl a=1', 'ps eww', 'ps -E', 'launchctl remove x',
+  for (const c of ['jq -n env', 'jq -r \'$ENV.HOME\' f', 'jq -f prog.jq f', 'rg --pre evil x', 'sort --files0-from=list.txt', 'file -C -m magic', 'date 010112002030', 'hostname new-name', 'sysctl -w a=1', 'sysctl a=1', 'ps eww', 'ps -E', 'launchctl remove x',
     'tmux capture-pane -p', 'command ls', 'node -e 1', 'python3 -c 1', './cat f', '~/bin/cat f', '/srv/bin/cat f', 'c*t f', 'curl -s http://127.0.0.1:1/x', 'tee out.txt', 'open f', 'less f', 'crontab -r', 'crontab -l -r', 'timeout 5 timeout 5 cat f', 'timeout 5 rm f', 'arch -x86_64 cat f']) assert.notEqual(kind(c), 'reads', c);
   // a wildcard is never taken: what it matches is on no line
   for (const c of ['ls src/*.js', 'cat *.env', 'cat notes/id_*', 'wc -l conf?g.json', 'head -1 [a-z]*.txt','cat */notes.txt', 'cat .*', 'cat src/.e*', 'sort *.txt', 'find * -name x', 'sed -n 1p *.c', 'tail -n 1 *.log', 'jq . *.json', 'rg x *']) cant(c);
@@ -173,7 +178,7 @@ test('a look-only word switches a sign off only as the first word after the prog
 });
 
 test('"changes something" says when the line holds more than its signs', () => {
-  const more = (c, o) => commandKind(c, o).more;
+  const more = (c, o) => commandKind(inApp(c), o).more;
   // The sign is sure; what stands beside it is not.
   assert.deepEqual(commandKind('rm -f /tmp/a && ./deploy.sh --prod'), { kind: 'changes', what: ['delete'], more: true });
   for (const c of ['rm x; ./tool', 'rm x && curl -s http://127.0.0.1:1/x', 'git push origin main; node run.mjs', 'rm "$F"; ls', 'rm x; cat $(ls)', 'rm x &', 'x=$(rm y)', '(cd /srv/app && rm x)', 'rm x; cat <<EOF\nhello\nEOF',
@@ -182,7 +187,7 @@ test('"changes something" says when the line holds more than its signs', () => {
   for (const c of ['rm -f build/a', 'rm x && ls -la && git status', 'git -C /srv/app push origin main', 'cat notes.txt; rm y; wc -l other.txt', 'ls > keep.txt', 'ls > $TMPDIR/out.txt', 'cd /srv/app && rm x && ls',
     'launchctl kickstart -k gui/501/com.example.me 2>&1 | tail -1']) assert.equal(more(c), false, c);
   // More signs than are named: the rest is "more".
-  const many = commandKind('launchctl bootout gui/501/x; kill 12; npm i; git push; rm y; ~/Projects/jarvis/bin/board-write x.json; ls > keep.txt');
+  const many = commandKind('launchctl bootout gui/501/x; kill 12; npm i; git push; rm y; ~/Projects/jarvis/bin/board-write x.json; ls /srv/app > keep.txt');
   assert.deepEqual([many.what, many.more], [['restart', 'stop', 'install', 'commit'], true]);
   // The other kinds carry no such word.
   assert.equal(more('cat notes.txt'), undefined);
@@ -199,7 +204,7 @@ test('a folder named by `cd` or `git -C` is carried forward: a private place no 
   // A folder that is on no line, or a way back up out of one: can't tell.
   for (const c of ['cd && cat notes.txt', 'cd - && cat notes.txt', 'cd -P /srv/app && ls', 'cd /srv/app/x/.. && ls', 'cd /srv/app && cat ../notes.txt', 'cd /srv/app && cd .. && ls', 'cd /srv/a /srv/b && ls']) cant(c);
   // And where nothing private comes of it, a `cd` changes nothing.
-  for (const c of ['cd /srv/app && cat notes.txt', 'cd /srv/app && git status && git -C web log -1', 'cd /srv/app; cd web; ls -la src', 'cd /srv/app && grep -rn word src | head -5']) reads(c);
+  for (const c of ['cd /srv/app && cat notes.txt', 'cd /srv/app && git status && git -C web log -1', 'cd /srv/app; cd web; ls -la src', 'cd /srv/app && cat src/main.c | grep -n word | head -5']) reads(c);
 });
 
 test('more private places, and a private name behind a colon, an equals sign or a wildcard', () => {
@@ -212,6 +217,150 @@ test('more private places, and a private name behind a colon, an equals sign or 
   // The tools that read: the same places.
   for (const input of [{ path: '/Users/someone/.claude', pattern: 'word' }, { path: '~/.config', pattern: 'word' }, { file_path: '/Users/someone/.zshrc' }, { file_path: '/srv/app/.git/config' }, { path: '/srv/app', pattern: 'x', glob: '.env' }]) {
     assert.equal(cardKind({ tool: 'file_path' in input ? 'Read' : 'Grep', inputPreview: JSON.stringify(input) }).kind, 'unknown', JSON.stringify(input));
+  }
+});
+
+test('a search through a folder\'s files is never "only reads": a private file in it is named nowhere on the line', () => {
+  for (const c of ['grep -r word src', 'grep -rn word /srv/app', 'grep -R word .', 'grep -nR word src', 'grep --recursive word src', 'grep --rec word src', 'grep --dereference-recursive word src', 'grep -d recurse word src', 'grep --directories=recurse word src', 'egrep -r word src', 'fgrep -rl word src', '/usr/bin/grep -r word src', 'timeout 9 grep -r word src', 'grep word src -r',
+    'rg word', 'rg word src', 'rg -l word /srv/app', 'rg word src/main.c', 'diff -r a b', 'diff -ru /srv/a /srv/b', 'diff --recursive a b', 'diff /srv/a /srv/b', 'git grep --no-index word', 'git grep --no-ind word', 'git grep --untracked word', 'git diff --no-index a b', 'git diff /srv/a /srv/b', 'git diff ~/a ~/b']) cant(c);
+  // A repo's own files, and a list of names.
+  for (const c of ['git grep word', 'git diff HEAD~1 -- src/main.c', 'cmp a b', 'find src -name main.c', 'ls -R src', 'du -a src']) reads(c);
+});
+
+test('a grep only reads when it reads a pipe: with a place on the line it may be a folder, whose files it then searches', () => {
+  // (In Claude Code's shell `grep` is ugrep: it searches a folder it is given with no -r said.)
+  for (const c of ['grep -n word src', 'grep word /srv/app', 'grep -c word src/main.c', 'egrep -c "a|b" src/main.c', 'fgrep -A3 word src', '/usr/bin/grep word src', 'timeout 9 grep word src', 'grep word', 'grep -c word; cat notes.txt',
+    'cat a.txt | grep word src', 'cat a.txt | grep word b.txt', 'cat a.txt | grep word -', 'cat a.txt | grep -- word src', 'cat a.txt | grep -A 3 word src', 'cat a.txt | grep -A word src', 'cat a.txt; grep word', 'cat a.txt && grep word', 'cat a.txt || grep word', 'cat a.txt\ngrep word', 'cat a.txt | head -5; grep word', 'grep word | cat a.txt']) { cant(c); assert.equal(bare(c.replaceAll('src', '/srv/app/src')), 'unknown', c); }
+  // Options that name a file or a program, go down into folders, or are not on the list.
+  for (const o of ['-e word', '-eword', '-ne word', '--regexp=word', '-f words.txt', '-fwords.txt', '--file=words.txt', '--from=names.txt', '--fro=names.txt', '-2 word', '-9 word', 'word -2', '-n2 word', '-r word', 'word -r', '-R word', '-d recurse word', '-d word', '--depth=2 word', '--filter=x word', '--pager=x word', '--pager word', '--view word', '--save-config=x word',
+    '--config=x word', '---x word', '-z word', '-Z word', '-Q word', '-O js word', '-t c word', '-g x word', '--include=x word', '--exclude-from=x word', '--color=x word', '-m x word', '-A', '-n', '', '--', '- word', 'word other']) cant(`cat a.txt | grep ${o}`);
+  for (const c of ['ps aux | grep word', 'ps aux | egrep -c "a|b"', 'ps aux | fgrep -A3 word', 'ps aux | grep -vi -A 3 word', 'ps aux | grep -A 3 word', 'ps aux | grep -nm1 word', 'ps aux | grep word -c', 'ps aux | grep -- -x', 'ps aux | grep --color=never --max-count=3 word', 'ps aux | grep --ignore-case word', 'ps aux |\n grep word', 'ps aux | timeout 5 grep word', 'ps aux | grep a | grep -v b', 'uptime && ps aux | grep word', 'ps aux | grep ""']) reads(c);
+  // Beside a sign: such a grep is "and more", one that reads a pipe is not.
+  assert.equal(commandKind('rm /srv/app/x; grep word /srv/app/y').more, true);
+  assert.equal(commandKind('rm /srv/app/x; ps aux | grep word').more, false);
+});
+
+test('a copy of a private file is private: a date or a .bak after its name', () => {
+  for (const c of ['cat server/config.json.bak-20260102-101010', 'cat /srv/app/server/config.json~', 'cd /srv/app/server && cat config.json.old', 'cat ~/.zshrc.bak-20260102', 'cat ~/.zprofile.old', 'cat ~/.bashrc~', 'cat ~/.profile-old', 'cat .git/config.bak', 'cat /srv/app/.git/config.worktree', 'cd /srv/app/.git; cat config~', 'cat ~/.netrc.bak', 'cat ~/.npmrc-old']) cant(c);
+  reads('cat server/config.example.json');
+  reads('cat .git/description');
+});
+
+test('a program\'s own text that names a file to read, and a list of names with no place in full, can\'t be told', () => {
+  for (const c of ['awk \'BEGIN{ARGV[1]="config.json";ARGC=2}1\'', 'awk \'{print ARGV[0]}\' a.txt', 'jq \'import "a" as a; .\' a.json', 'jq \'include "a" {search: "server"}; .\' a.json']) cant(c);
+  for (const c of ['ls 5', 'du -d 1', 'ls -la 2026', 'du -d 1 app', 'ls /srv/app web', 'find 5 -name x']) assert.equal(bare(c), 'unknown', c);
+  for (const c of ['du -d 1 /srv/app', 'ls -la /srv/app', 'cd /srv/app; ls 5', 'cd /srv/app; du -d 1', 'find /srv/app -name x']) assert.equal(bare(c), 'reads', c);
+});
+
+test('a path is judged without its spare parts, and a `..` anywhere can\'t be told', () => {
+  for (const c of ['cat /srv/app//server///config.json', 'cat /srv/app/server/./config.json', 'cat ./server/././config.json', 'cat .git//config', 'ls /srv/app/.config/.', 'ls ~/Library//Cookies', 'ls ~/.claude/.', 'ls ~/.', 'ls ~//', 'ls //', 'ls /.', 'ls /Users/someone/.', 'ls /Users//someone', 'ls /Users/./someone/',
+    // Another way to write a home, or a folder that is on no line.
+    'ls ~someone', 'ls ~someone/notes', 'cat ~someone/.config/x', 'cat ~+/notes.txt', 'cat ~-/notes.txt', 'cat ~1/notes.txt',
+    'cd /srv/app/server/. && cat config.json', 'cd /srv/app//server; cat ./config.json']) { cant(c); assert.equal(bare(c), 'unknown', c); }
+  for (const c of ['cat /srv/app/../other/notes.txt', 'cat ../notes.txt', 'ls ..', 'ls /srv/app/..', 'git -C /srv/app/.. status', 'git show HEAD:../notes.txt', 'grep -c x --file=../words.txt notes.txt', 'grep -c -f../words.txt notes.txt', 'timeout 5 cat /srv/../notes.txt']) { cant(c); assert.equal(bare(c), 'unknown', c); }
+  for (const c of ['cat /srv//app/./notes.txt', 'cat ./notes.txt', 'ls /srv/app/.', 'git log main..topic', 'git diff HEAD~2 HEAD', 'cat ~/notes.txt']) reads(c);
+  for (const w of ['//', '/./', '~/.', '~someone', '~+', '/users/x//', 'a//.env', '-f.env', '-nf.env', '-f~/.ssh/x', '-xf/srv/.git/config']) assert.equal(privateWord(w), true, w);
+  for (const w of ['HEAD~1', '-n5', '-rn', '.', './x', '', '-']) assert.equal(privateWord(w), false, w);
+});
+
+test('a folder is carried through `timeout`, through more than one -C, and into a value glued to an option', () => {
+  for (const c of ['timeout 20 git -C /srv/app/server show HEAD:config.json', 'timeout -k 5 20 git -C /srv/app/server log -1 -- config.json', '/usr/bin/timeout 20 git -C /srv/app/server show HEAD:config.json', 'git -C /srv/app -C server show HEAD:config.json', 'git -C /srv --no-pager -C app -C server show HEAD:config.json', 'cd /srv; git -C app -C server show HEAD:config.json',
+    'wc -c -f.netrc notes.txt', 'wc -cf.netrc notes.txt', 'cd /srv/app/server; wc -c -fconfig.json notes.txt', 'cd /srv/app/server; wc -cfconfig.json notes.txt', 'git -C \'\' status', 'git -C /srv/app -C -x status',
+    // Only the shell's own `cd` moves the shell.
+    'timeout 5 cd /srv/other', '/usr/bin/cd /srv/other', 'cd \'\'']) cant(c);
+  for (const c of ['timeout -k 5 -s INT 20 git -C /srv/app status', 'timeout 20 git -C /srv/app show HEAD:src/main.c', 'git -C /srv -C app log -1', 'git -C /srv/app/server -C /srv/web show HEAD:main.c', 'head -c5 notes.txt', 'cut -d: -f1 notes.txt', 'git log -C -1']) reads(c);
+  // A long path is carried by its last names, and a private place spread over folder and word is still seen.
+  for (const c of ['cd /a/b/c/d/server/data && cat chat/x', 'cd /a/b/c/d/e/server && cat data/chat/x', 'cd /a/b/c/d/e/.local/state; ls jarvis-os', 'cd /a/b/c/d/e/.local; cd state; ls jarvis-os', 'git -C /a/b/c/d/e/server/data log -- chat', 'cd /a/b/c/d/e; cd .local; git -C state log -- jarvis-os/x', 'cd /users; ls someone', 'cd /srv/a/b/c/library && cat mail/x', 'git -C /a/b/c/d/server show HEAD:./config.json']) cant(c);
+  for (const c of ['cd /a/b/c/users && ls someone', 'cd /a/b/c/d/e/f && cat server/notes.txt', 'git -C /a/b/c/d/e -C f show HEAD:main.c']) reads(c);
+  // An option of the subcommand's own is no folder: `git log -C` finds copies.
+  assert.equal(bare('git log -C /srv/app'), 'unknown');
+});
+
+test('what is judged of one line is bounded by its shape: past the bound it can\'t be told', () => {
+  const C = n => '-C a '.repeat(n);
+  // Folders: the ones a `cd` leaves and git's own, all together.
+  assert.deepEqual(JUDGED_MAX, { parts: 400, folders: 8, folder: 300 });
+  for (const c of ['cd /srv; cd a; cd b; cd c; cat notes.txt', `cd /srv; git ${C(7)}log`, `git -C /srv ${C(7)}log`, 'cd /srv; cd a; cd b; git -C x status', `git ${'-C /srv '.repeat(8)}log`]) assert.equal(bare(c), 'reads', c);
+  for (const c of ['cd /srv; cd a; cd b; cd c; cd d; cat notes.txt', `cd /srv; git ${C(8)}log`, `git -C /srv ${C(8)}log`, 'cd /srv; cd a; cd b; git -C x -C y status', `git ${'-C /srv '.repeat(9)}log`, `${'cd /srv; '.repeat(9)}ls`]) assert.equal(bare(c), 'unknown', c);
+  // Parts of words, over the whole line, the commands' names among them.
+  assert.equal(bare(`cat ${'/a '.repeat(399)}`), 'reads');
+  assert.equal(bare(`cat ${'/a '.repeat(400)}`), 'unknown');
+  assert.equal(bare(`cat /a${':a'.repeat(398)}`), 'reads');
+  assert.equal(bare(`cat /a${':a'.repeat(399)}`), 'unknown');
+  assert.equal(bare(`${'pwd;'.repeat(401)}`), 'unknown');
+  // The end of a folder's path.
+  assert.equal(bare(`cd /srv/a/${'x'.repeat(296)}/b; ls`), 'reads');
+  assert.equal(bare(`cd /srv/a/${'x'.repeat(297)}/b; ls`), 'unknown');
+  assert.equal(bare(`cd /srv/${'x'.repeat(400)}/a/b/c; ls`), 'reads');
+  // And a folder with no known one before it, or with no name, can't be placed.
+  for (const c of ['cd 5 && pwd', 'cd /srv && cd \'\' && pwd', 'cd /srv && cd - && pwd', 'git -C \'\' -C /srv log', 'git -C 5 -C /srv log']) assert.equal(bare(c), 'unknown', c);
+  // A sign is still found past the bound, and says it is not the whole story.
+  assert.deepEqual(commandKind(`git ${'-C /srv '.repeat(9)}log; rm /srv/x`), { kind: 'changes', what: ['delete'], more: true });
+  // One inside the other: what comes after 50 is still read, and after more nothing is.
+  for (const [open, close] of [['$(', ')'], ['"$(', ')"'], ['${a:-', '}'], ['"${a:-', '}"']]) {
+    const nest = n => `echo ${open.repeat(n)}a${close.repeat(n)}; rm /srv/x`;
+    assert.deepEqual([bare(nest(50)), bare(nest(51))], ['changes', 'unknown'], open);
+  }
+  // The text itself: no longer than what the hook may report.
+  assert.equal(bare(`cat /${'a'.repeat(EXACT_MAX_CHARS - 5)}`), 'reads');
+  assert.equal(bare(`cat /${'a'.repeat(EXACT_MAX_CHARS - 4)}`), 'unknown');
+});
+
+test('the longest line the hook may report is read in a moment, whatever its shape', () => {
+  const to = (head, bit, tail = '') => head + bit.repeat(Math.floor((EXACT_MAX_CHARS - head.length - tail.length) / bit.length)) + tail;
+  const deep = 'cd ~/a && cd b && cd c && ';
+  const ends = `cd /x/y/${'a'.repeat(95)}/${'b'.repeat(95)}/${'c'.repeat(90)}; cd d; cd e; cd f; `;
+  const lines = [to('cd ~/a && git ', '-C a ', 'log'), to(`${deep}git `, '-C a ', 'log'), to(`${deep}cd d && git `, '-C a ', 'log'), to('cd ~/a && git ', '-C /a ', 'log'), to('git -C /srv ', '-C a/a/a/a/a ', 'log'), to('cd /a; ', 'git -C a -C b log;'),
+    to('cd /a;', 'cd a;', 'ls'), to('', 'cd /a;', 'ls'), to(`cd /${'a'.repeat(2000)}; cat `, 'a '), `${ends}cat ${'aaaaaaa '.repeat(380)}`, `${ends}cat ${'aaaaaaa:'.repeat(380)}`, `${ends}cat ${`-abcdefgh${'x/'.repeat(33)} `.repeat(45)}`,
+    to(`${deep}cat `, '-abcdefgh '), to(`${deep}cat -abcdefgh`, '/a'), to(`${deep}cat `, 'a:'), to(`${deep}cat `, 'a'), to('cat /a', '/.'), to('cat /a', '//'), to('cat ', '../'), to('cd /a;', 'ls;'), to('cd /a && ', 'ls && ', 'ls'), to('cat /a', '|cat'), to('', 'rm a;'), to('', 'sudo ', 'rm x'), to('git ', '-c a ', 'push'),
+    to('cat ', '"a"'), to('cat ', '\'a\' '), to('', '$('), `${'$('.repeat(1330)}rm x${')'.repeat(1330)}`, `${'"$('.repeat(790)}rm x${')"'.repeat(790)}`, `${'${a:-'.repeat(660)}x${'}'.repeat(660)}`, to('', '${'), to('', '('), to('', 'a('), to('', '`a`'), to('cat ', '<<a ', '\na'), to('ls ', '>$TMPDIR/a '), to('ls ', '>'), to('cat ', '\\'), to('cat ', '~'), to('sed -n \'', '/a/,/b/p;', 'x\' /a'), to('sed -n \'/', '\\a', '\' /a')];
+  for (const c of lines) {
+    assert.ok(c.length <= EXACT_MAX_CHARS && c.length > 2000, c.slice(0, 60));
+    const t = performance.now();
+    bare(c);
+    // (It takes a few milliseconds. The time allowed is for a busy machine: unbounded, the first
+    // lines took from 100 ms to minutes.)
+    assert.ok(performance.now() - t < 400, `${Math.round(performance.now() - t)} ms: ${c.slice(0, 60)}`);
+  }
+});
+
+test('with no folder known, every place on the line has to be written in full: the shell may stand anywhere', () => {
+  for (const c of ['cat hosts.yml', 'cat ./hosts.yml', 'head -5 hosts.yml', 'head -n 5 hosts.yml', 'ls', 'ls -la', 'ls web', 'ls .', 'du -sh', 'du -sh .', 'find . -name x', 'find -name x', 'find web -name x', 'git status', 'git show HEAD:hosts.yml', 'git -C web status', 'cd web', 'cd web && ls', 'cd web; cat /srv/app/notes.txt',
+    'grep word hosts.yml', 'grep -n word /srv/app/a.txt hosts.yml', 'grep -e word hosts.yml', 'grep -ne word hosts.yml', 'grep --regexp=word hosts.yml', 'grep -f /srv/app/words.txt hosts.yml', 'grep -c word --file=hosts.yml /srv/app/a.txt', 'grep -c word -fhosts.yml /srv/app/a.txt', 'grep -c -fhosts.yml /srv/app/a.txt', 'grep -c --file=hosts.yml /srv/app/a.txt', 'sed -n 1p hosts.yml', 'awk \'{print}\' hosts.yml', 'jq .a hosts.json',
+    'cat /srv/app/a.txt; cat hosts.yml', 'cat hosts.yml; cd /srv/app', 'cat /srv/app/a.txt | cmp - hosts.yml', 'timeout 5 cat hosts.yml', 'stat .', 'wc -c --files0-from=hosts.yml /srv/app/a.txt', 'wc -c -Fhosts.yml /srv/app/a.txt', 'stat hosts.yml', 'wc -l 1.txt', 'cat _hosts',
+    // (The pattern after -e might be a file for all this rule knows: on the cautious side.)
+    'grep -e word /srv/app/a.txt']) assert.equal(bare(c), 'unknown', c);
+  for (const c of ['cat /srv/app/notes.txt', 'cat ~/notes.txt | head -5; date', 'head -n 5 /srv/app/a.txt', 'tail -n +5 /srv/app/a.txt', 'ls -la /srv/app', 'du -sh /srv/app', 'find /srv/app -name x -type f | wc -l', 'find -L /srv/app -maxdepth 2', 'cat /srv/app/a.txt | grep -n "a word" | cut -c1-80 | sort -u', 'sed -n 1,5p /srv/app/a.txt', 'awk \'{print $2}\' /srv/app/a.txt', 'cat /srv/app/a.json | jq .name',
+    'cat /srv/app/a.txt | cut -d \' \' -f 2', 'cat /srv/app/a.txt | cmp - /srv/app/b.txt', 'git -C /srv/app status', 'git -C /srv/app -C web log -1 -- main.c', 'timeout 9 git -C ~/app show HEAD:main.c', 'cd /srv/app && cat notes.txt', 'cd ~/app; cd web; git status; ls src',
+    'uptime; sleep 2; echo done; pwd', 'ps aux | grep -c node', 'launchctl list | grep example', 'test -f notes.txt && echo yes', 'command -v node; which git', 'df -h', 'printf %s x', 'pgrep -f node']) assert.equal(bare(c), 'reads', c);
+  // Beside a sign: the rest can't be told, so "and more", and a file is no scratch file.
+  assert.deepEqual(commandKind('rm /srv/app/x; cat hosts.yml'), { kind: 'changes', what: ['delete'], more: true });
+  assert.deepEqual(commandKind('rm /srv/app/x; cat /srv/app/hosts.yml'), { kind: 'changes', what: ['delete'], more: false });
+  assert.deepEqual(commandKind('ls > $TMPDIR/out.txt'), { kind: 'changes', what: ['write'], more: true });
+  assert.deepEqual(commandKind('ls /srv/app > $TMPDIR/out.txt'), { kind: 'changes', what: ['scratch'], more: false });
+});
+
+test('a signed command says when it carries something besides its sign', () => {
+  const of = c => commandKind(c);
+  for (const c of ['sudo find /srv/app -fprint /srv/list.txt -delete', 'find /srv/app -name x -delete -exec ./tool {} +', 'find /srv/app -exec ./tool {} + -delete', 'find /srv/app -fprint /srv/list.txt -delete', 'find /srv/app -name \'*.tmp\' -delete -ok ls']) assert.deepEqual([of(c).kind, of(c).what.includes('delete'), of(c).more], ['changes', true, true], c);
+  for (const c of ['tmux kill-session -t main \';\' run-shell ./tool', 'tmux kill-window -t \'main;\' send-keys x', 'tmux kill-pane -t \'#(date)\'']) assert.deepEqual(of(c), { kind: 'changes', what: ['stop'], more: true }, c);
+  for (const c of ['git -c core.pager=./tool push', 'git -C /srv/app -c core.hooksPath=/srv/hooks commit -m x', 'git --config-env=core.editor=X commit', 'git --exec-path=/srv/bin push']) assert.deepEqual(of(c), { kind: 'changes', what: ['commit'], more: true }, c);
+  // A setting in front of it can name a program too.
+  for (const c of ['GIT_EDITOR=./tool git commit', 'A=1 B=2 git push', 'env GIT_EDITOR=./tool git commit', 'sudo env A=1 timeout 60 git push', 'timeout 60 env A+=1 git push']) assert.deepEqual(of(c), { kind: 'changes', what: ['commit'], more: true }, c);
+  for (const [c, sign] of [['timeout 60 git push', 'commit'], ['find /srv/app -name \'*.tmp\' -type f -delete', 'delete'], ['tmux kill-session -t main', 'stop'], ['git -C /srv/app commit -m "one; two"', 'commit'], ['git commit -c HEAD', 'commit'], ['sudo rm /srv/app/x', 'delete']]) assert.deepEqual(of(c), { kind: 'changes', what: [sign], more: false }, c);
+});
+
+test('a written file\'s name that can run something is not "the rest only reads"', () => {
+  for (const c of ['ls /srv/app > "$TMPDIR/$(cat /srv/name.txt)"', 'ls /srv/app > $TMPDIR/`date`', 'ls /srv/app > ${TMPDIR:-$(date)}/x', 'ls /srv/app > "$TMPDIR/${X:-y}"', 'ls /srv/app > $1', 'ls /srv/app > $TMPDIR/$((1 + 1))', 'ls /srv/app > $\'x\'', 'ls /srv/app > "$TMPDIR/$(ls)" 2>>$TMPDIR/err']) {
+    assert.deepEqual(commandKind(c), { kind: 'changes', what: ['write'], more: true }, c);
+    assert.equal(shellCommands(c).rest, false, c);
+  }
+  // What runs in the name is read for its signs too.
+  assert.deepEqual(commandKind('ls /srv/app > "$TMPDIR/$(rm /srv/x; date)"'), { kind: 'changes', what: ['delete', 'write'], more: true });
+  // A plain variable is judged as it is written.
+  for (const [c, sign] of [['ls /srv/app > $TMPDIR/x', 'scratch'], ['ls /srv/app > "${TMPDIR}/x"', 'scratch'], ['ls /srv/app >> $OTHER/x', 'write'], ['ls /srv/app > "${OTHER}"', 'write']]) {
+    assert.deepEqual(commandKind(c), { kind: 'changes', what: [sign], more: false }, c);
+    assert.equal(shellCommands(c).rest, true, c);
   }
 });
 
@@ -281,20 +430,23 @@ test('the reader: quotes, here-documents and substitutions are not commands', ()
 });
 
 test('the kind of a card: Bash by its exact text alone, other tools by their name', () => {
-  const bash = extra => ({ tool: 'Bash', description: 'Only looks at a file', inputPreview: JSON.stringify({ command: 'cat notes.txt', description: 'Only looks at a file' }), ...extra });
-  assert.equal(cardKind(bash({ exact: 'cat notes.txt' })).kind, 'reads');
+  const bash = extra => ({ tool: 'Bash', description: 'Only looks at a file', inputPreview: JSON.stringify({ command: 'cat /srv/app/notes.txt', description: 'Only looks at a file' }), ...extra });
+  assert.equal(cardKind(bash({ exact: 'cat /srv/app/notes.txt' })).kind, 'reads');
   // No exact text from the hook: the preview and the description are never read for it.
   assert.equal(cardKind(bash({ exact: null })).kind, 'unknown');
   assert.equal(cardKind(bash({})).kind, 'unknown');
   assert.equal(cardKind(bash({ exact: 'rm -rf build' })).kind, 'changes');
-  assert.equal(cardKind({ tool: 'Bash', description: 'cat notes.txt', inputPreview: '{"command":"cat notes.txt"}', exact: 'curl -s http://127.0.0.1:1/x' }).kind, 'unknown');
+  assert.equal(cardKind({ tool: 'Bash', description: 'cat /srv/app/notes.txt', inputPreview: '{"command":"cat /srv/app/notes.txt"}', exact: 'curl -s http://127.0.0.1:1/x' }).kind, 'unknown');
   assert.equal(cardKind({ tool: 'Read', inputPreview: '{"file_path":"/srv/app/a.txt"}' }).kind, 'reads');
   assert.equal(cardKind({ tool: 'Read', inputPreview: '{"file_path":"/home/x/.ssh/id_rsa"}' }).kind, 'unknown');
   assert.equal(cardKind({ tool: 'Read', inputPreview: '{"file_path":"/srv/a.txt"}', cut: true }).kind, 'unknown');
   assert.equal(cardKind({ tool: 'Read', inputPreview: '{"file_path":"/srv/a \u22ef 12 code points elided \u22ef"}' }).kind, 'unknown');
   assert.equal(cardKind({ tool: 'Read', inputPreview: 'not json' }).kind, 'unknown');
-  assert.equal(cardKind({ tool: 'Grep', inputPreview: '{"pattern":"x","path":"/srv/app"}' }).kind, 'reads');
-  assert.equal(cardKind({ tool: 'Grep', inputPreview: '{"pattern":"x","path":"/srv/app","glob":".env"}' }).kind, 'unknown');
+  // Glob lists names. Grep searches every file of a folder, and its path doesn't say it is one.
+  assert.equal(cardKind({ tool: 'Glob', inputPreview: '{"pattern":"**/*.js","path":"/srv/app"}' }).kind, 'reads');
+  for (const input of [{ pattern: 'x', path: '/srv/app' }, { pattern: 'x', path: '/srv/app/main.c' }, { pattern: 'x' }, { pattern: 'x', path: '/srv/app', glob: '*.js', output_mode: 'content' }]) assert.equal(cardKind({ tool: 'Grep', inputPreview: JSON.stringify(input) }).kind, 'unknown', JSON.stringify(input));
+  // A place with a `..`, one not written in full, and a private one under spare slashes.
+  for (const [tool, input] of [['Glob', { pattern: '**/*.js' }], ['Glob', { pattern: '/srv/app/*.js' }], ['Read', { file_path: '/srv/app/../other/a.txt' }], ['Read', { file_path: 'hosts.yml' }], ['Read', { file_path: '/srv/app//.config/./x' }], ['Glob', { pattern: '../*' }], ['Glob', { pattern: '*', path: 'web' }], ['Glob', { pattern: '*', path: '/Users/someone/' }], ['Read', {}], ['Read', { file_path: 7 }]]) assert.equal(cardKind({ tool, inputPreview: JSON.stringify(input) }).kind, 'unknown', JSON.stringify(input));
   assert.deepEqual(cardKind({ tool: 'Write', inputPreview: '{"file_path":"/srv/a.txt"}' }), { kind: 'changes', what: ['write'] });
   for (const tool of ['WebFetch', 'WebSearch', 'Agent', 'mcp__x__y', '', undefined]) assert.equal(cardKind({ tool, inputPreview: '{}' }).kind, 'unknown');
   assert.equal(cardKind(null).kind, 'unknown');
@@ -363,7 +515,7 @@ function fakeStore(cards) {
   const redrawn = [];
   return { redrawn, openPermissions: () => cards.filter(p => p.state === 'open'), publicPermission: p => ({ refusesAt: p.refusesAt }), redrawPermission: p => { redrawn.push(p.requestId); return true; } };
 }
-const card = extra => ({ requestId: 'abcde', tool: 'Bash', description: 'Look at a file', inputPreview: '{"command":"cat notes.txt","description":"Look at a file"}', exact: 'cat notes.txt', relayedAt: 1000, state: 'open', messageId: 'm1', ...extra });
+const card = extra => ({ requestId: 'abcde', tool: 'Bash', description: 'Look at a file', inputPreview: '{"command":"cat notes.txt","description":"Look at a file"}', exact: 'cat /srv/app/notes.txt', relayedAt: 1000, state: 'open', messageId: 'm1', ...extra });
 
 test('a card\'s line: kind, who asks, what for, and what goes on meanwhile', () => {
   const p = card();
