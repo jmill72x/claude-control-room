@@ -317,6 +317,8 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
       const retried = !d && unwritten.has(id);
       if (retried) d = devices.find(x => x.id === id);
       if (!d) return { ok: false, status: 404, error: 'no such device' };
+      // Said in the revoke's own line: with it goes what held the ntfy backup back.
+      const counted = !retried && d.counted === true;
       if (!retried) {
         d.revokedAt = now();
         // A revoke clears the approver mark too: a device paired again starts without it.
@@ -333,10 +335,10 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
       try { await save(d.id); } catch (err) {
         const repeat = unwritten.has(d.id);
         if (!repeat) unwritten.set(d.id, by);
-        onEvent({ kind: 'revoked', device, by, unwritten: true, ...(repeat ? { repeat: true } : {}) });
+        onEvent({ kind: 'revoked', device, by, unwritten: true, ...(repeat ? { repeat: true } : {}), ...(counted ? { counted } : {}) });
         return { ok: false, status: 507, unwritten: true, device, error: revokeUnwrittenWords(err) };
       }
-      onEvent({ kind: 'revoked', device, by, ...(retried ? { retried: true } : {}) });
+      onEvent({ kind: 'revoked', device, by, ...(retried ? { retried: true } : {}), ...(counted ? { counted } : {}) });
       return { ok: true };
     });
   }
@@ -447,17 +449,38 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // "Count this iPhone" (lib/backup-routes.mjs, which lets only an iPhone's own page ask): the
   // device whose taking a push proves that the owner was reached. The mark is the row's, so
   // it goes with a revoke, and a device paired again starts without it.
-  function setCounted(id, on) {
+  //
+  // One at a time (Ultron's 12-23 M1): counting one takes the mark off any other. `instead`
+  // is the ids the page said would lose it: when those are no longer the ones that would,
+  // nothing changes (`stale`). `ended` names the ones that lost it.
+  //
+  // Taking a mark off is always let through, a closed store included, and holds for this run
+  // even when the write fails (`unwritten`): fewer counted only means that the backup goes
+  // out as well. The next write of the list, whatever it is for, puts it on file.
+  function setCounted(id, on, { instead = null } = {}) {
     return serial(async () => {
-      const no = shut();
+      const no = on === true ? shut() : null;
       if (no) return no;
       const d = active().find(x => x.id === id);
       if (!d) return { ok: false, status: 404, error: 'no such device' };
+      if (on !== true) {
+        if (d.counted !== true) return { ok: true, changed: false, ended: [] };
+        d.counted = false;
+        try { await persist(); } catch (err) { return { ok: true, changed: true, ended: [], unwritten: true, code: String(err?.code ?? 'not written') }; }
+        return { ok: true, changed: true, ended: [] };
+      }
+      const others = active().filter(x => x !== d && x.counted === true);
+      if (Array.isArray(instead) && (instead.length !== others.length || !others.every(x => instead.includes(x.id)))) return { ok: false, stale: true };
+      if (d.counted === true && others.length === 0) return { ok: true, changed: false, ended: [] };
       const before = d.counted;
-      if ((before === true) === (on === true)) return { ok: true, changed: false };
-      d.counted = on === true;
-      try { await persist(); } catch (err) { d.counted = before; throw err; }
-      return { ok: true, changed: true };
+      d.counted = true;
+      for (const x of others) x.counted = false;
+      try { await persist(); } catch (err) {
+        d.counted = before;
+        for (const x of others) x.counted = true;
+        throw err;
+      }
+      return { ok: true, changed: true, ended: others.map(x => x.name) };
     });
   }
   const countedIds = () => active().filter(d => d.counted === true).map(d => d.id);

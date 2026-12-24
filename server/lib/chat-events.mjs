@@ -140,8 +140,9 @@ export function chatEventLine(event) {
     // `unwritten`: the device list could not be written (lib/chat-devices.mjs, revoke);
     // `retried`: a revoke held that way, written on a later try; `landed`: written by
     // another write of the list (board 70cb9658). `repeat`: a try again that failed as
-    // well, logged only (REPEAT_WORDS, board 55d78cd7).
-    revoked: `a chat device was revoked: ${event.device?.name ?? '?'}${event.unwritten === true ? '; the device list could not be written, so this holds for this run only, and the device is paired again after a restart unless the revoke is made again' : event.retried === true ? ' (written to the device list on a second try)' : event.landed === true ? ' (written to the device list with a later change: the revoke that had held for this run only is on file now)' : ''}${event.repeat === true ? `; ${REPEAT_WORDS} by ${event.by ?? '?'}` : ''}`,
+    // well, logged only (REPEAT_WORDS, board 55d78cd7). `counted`: it was the iPhone that
+    // counts (setCounted), and nothing takes its place by itself.
+    revoked: `a chat device was revoked: ${event.device?.name ?? '?'}${event.counted === true ? ', the iPhone that counted: it no longer does' : ''}${event.unwritten === true ? '; the device list could not be written, so this holds for this run only, and the device is paired again after a restart unless the revoke is made again' : event.retried === true ? ' (written to the device list on a second try)' : event.landed === true ? ' (written to the device list with a later change: the revoke that had held for this run only is on file now)' : ''}${event.repeat === true ? `; ${REPEAT_WORDS} by ${event.by ?? '?'}` : ''}`,
     'pairing-failed': 'a chat pairing failed on three wrong codes',
     'permission-opened': `the lead asked for a permission (${event.tool ?? 'a tool'})`,
     verdict: `a permission was ${event.behavior} from ${event.device ?? 'a device'} (${event.tool ?? 'a tool'})`,

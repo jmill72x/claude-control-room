@@ -16,13 +16,16 @@ const post = (what, body = {}) => fetch(`${BASE}/${what}`, { method: 'POST', cac
 export const backupStatus = () => fetch(BASE, { cache: 'no-store' }).then(answer);
 export const sendTest = () => post('test');
 export const answerTest = (id, arrived) => post('answer', { id, arrived });
-export const countThis = on => post('count', { on });
+export const stopCounting = () => post('count', { on: false });
 
-// Face ID, then `act` ('make', 'show' or 'replace'): the private name. `version` is the one
-// the page showed, for a replace.
-export async function withFaceId(act, version = null) {
-  const extra = act === 'replace' ? { version } : {};
+// Face ID for `act`, then the act itself. `extra` goes with both.
+async function faced(act, extra) {
   const { publicKey } = await post('challenge', { do: act, ...extra });
   const cred = await navigator.credentials.get({ publicKey: requestOptions(publicKey) });
-  return (await post(act, { ...assertion(cred), ...extra })).topic;
+  return post(act, { ...assertion(cred), ...extra });
 }
+// 'make', 'show' or 'replace': the private name. `version` is the one the page showed, for a
+// replace.
+export const nameWithFaceId = async (act, version = null) => (await faced(act, act === 'replace' ? { version } : {})).topic;
+// Count this iPhone. `instead`: the ids of the ones the page said would stop counting.
+export const countThis = instead => faced('count', { on: true, instead });

@@ -76,6 +76,8 @@ const NTFY_PRIORITIES = new Set(['min', 'low', 'default', 'high', 'urgent']);
 // hanging can't hold up what waits on it (the notifier's run, the board token's pushes;
 // board 53607d86, Ultron's 12-17 L4). A post ntfy takes but answers after that counts as
 // failed, so a caller that retries may put it on the phone twice (B5).
+// A redirect is never followed (Ultron's 12-23 L1): one turns the POST into a GET, and the
+// page it lands on would read as "sent". It is not sent: `HTTP 302`.
 export const NTFY_TIMEOUT_MS = 20 * 1000;
 export async function publish({ topic, ntfyTitle = null, priority = 'default', fetchImpl = fetch, timeoutMs = NTFY_TIMEOUT_MS }) {
   if (!topic) return { sent: false, reason: 'no topic configured' };
@@ -86,6 +88,7 @@ export async function publish({ topic, ntfyTitle = null, priority = 'default', f
       method: 'POST',
       headers: { Title: NTFY_HEADER_TITLE, Priority: NTFY_PRIORITIES.has(priority) ? priority : 'default' },
       body: ntfyNote(ntfyTitle),
+      redirect: 'manual',
       signal: AbortSignal.timeout(timeoutMs)
     });
     return { sent: res.ok, reason: res.ok ? null : `HTTP ${res.status}` };

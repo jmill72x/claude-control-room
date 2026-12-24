@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { answerTest, backupStatus, countThis, sendTest, withFaceId } from './backupApi.js';
-import { backupView, countTitle, countView, INTRO, NAME_WARNING, NOT_ARRIVED, REPLACE_ASK, SHOWN_MS, steps, YES_HOLD_MS } from '../lib/orbit/backup-alerts.js';
+import { flushSync } from 'react-dom';
+import { answerTest, backupStatus, countThis, nameWithFaceId, sendTest, stopCounting } from './backupApi.js';
+import { awayNote, backupView, CLIP_LEFT, countTitle, countView, INTRO, NAME_WARNING, NOT_ARRIVED, REPLACE_ASK, SHOWN_MS, steps, YES_HOLD_MS } from '../lib/orbit/backup-alerts.js';
 import { faceIdError } from '../lib/orbit/stop.js';
 import { writeClip } from '../lib/orbit/copy.js';
 import { holdReload } from './buildWatch.js';
@@ -9,15 +10,18 @@ import './backup-alerts.css';
 // "If JarvisOS is down" and "Count this iPhone", in Chat's settings ("single pane" build 29;
 // src/lib/orbit/backup-alerts.js has the words). The private name lives in this component's
 // state alone: never in storage, the address or a message, and gone when the settings close.
+// The clipboard keeps a copy he made, so Hide it and Yes, both taps, write a blank over it.
 
 const LABELS = { again: 'Look again', make: 'Set up backup alerts', test: 'Send a test', yes: 'Yes, it arrived', no: 'No', show: 'Show the name', replace: 'Replace it' };
 const MAIN = new Set(['make', 'yes', 'test']);
+const FACE = new Set(['make', 'show', 'replace', 'count']);
 
-function PrivateName({ name, replaced, onHide }) {
+function PrivateName({ name, replaced, onCopied, onHide }) {
   const code = useRef(null);
   const [said, setSaid] = useState(null);
   const copy = async () => {
     const ok = await writeClip(window.navigator, name);
+    if (ok) onCopied();
     if (!ok && code.current) window.getSelection()?.selectAllChildren(code.current);
     setSaid(ok ? 'Copied' : 'Not copied. The name is selected, so you can copy it by hand.');
   };
@@ -42,8 +46,10 @@ export function BackupAlerts() {
   const [note, setNote] = useState(null);
   const [asking, setAsking] = useState(null); // the version a Replace was asked for
   const [shown, setShown] = useState(null);   // { name, replaced, until }
-  const [heldFor, setHeldFor] = useState(null); // the test whose Yes and No wait a moment
-  const load = useCallback(() => backupStatus().then(setStatus, err => setError(String(err?.message ?? err))), []);
+  const [ready, setReady] = useState(null);   // the test whose Yes and No have waited their moment
+  const copied = useRef(false);               // the name is on the clipboard, by this page
+  // One that fails after an act leaves that act's own words up.
+  const load = useCallback(() => backupStatus().then(setStatus, err => setError(was => was ?? (err?.status ? String(err.message) : 'JarvisOS did not answer. Look again in a moment.'))), []);
   useEffect(() => {
     load();
     // Back from the ntfy app: what it says now, and a name whose time ran out while away.
@@ -51,38 +57,53 @@ export function BackupAlerts() {
     document.addEventListener('visibilitychange', onSee);
     return () => document.removeEventListener('visibilitychange', onSee);
   }, [load]);
-  // While the name is up: it goes by itself, and a new build doesn't take it away before.
+  // While the name is up: it goes by itself, and a new build doesn't take it away before. Once
+  // copied, it is taken off as he leaves for the other app, before the phone keeps its
+  // picture of this page for the app switcher.
   useEffect(() => {
     if (shown === null) return undefined;
     holdReload('backup-name', true);
     const t = setTimeout(() => setShown(null), Math.max(0, shown.until - Date.now()));
-    return () => { clearTimeout(t); holdReload('backup-name', false); };
+    const onLeave = () => { if (document.visibilityState === 'hidden' && copied.current) flushSync(() => { setShown(null); setNote(awayNote(shown.replaced)); }); };
+    document.addEventListener('visibilitychange', onLeave);
+    return () => { clearTimeout(t); document.removeEventListener('visibilitychange', onLeave); holdReload('backup-name', false); };
   }, [shown]);
+  // Yes and No are held from the first time a test is drawn, not from an effect after it.
   const test = status?.test?.id ?? null;
+  const held = ready !== test;
   useEffect(() => {
     if (test === null) return undefined;
-    setHeldFor(test);
-    const t = setTimeout(() => setHeldFor(null), YES_HOLD_MS);
+    const t = setTimeout(() => setReady(test), YES_HOLD_MS);
     return () => clearTimeout(t);
   }, [test]);
+  // In the tap itself: a browser gives its clipboard to nothing later.
+  const wipe = () => {
+    if (!copied.current) return;
+    copied.current = false;
+    writeClip(window.navigator, ' ').then(ok => { if (!ok) setNote(CLIP_LEFT); });
+  };
 
   const act = async (what, version = null) => {
     if (busy !== null) return;
     setBusy(what);
     setError(null);
     setNote(null);
+    if (what === 'yes') wipe();
     try {
       if (what === 'make' || what === 'show' || what === 'replace') {
-        const name = await withFaceId(what, version);
+        const name = await nameWithFaceId(what, version);
+        if (what !== 'show') copied.current = false; // what he copied before was another name
         setShown({ name, replaced: what === 'replace', until: Date.now() + SHOWN_MS });
       } else if (what === 'test') await sendTest();
       else if (what === 'yes' || what === 'no') {
         await answerTest(test, what === 'yes');
         if (what === 'no') setNote(NOT_ARRIVED);
         else setShown(null);
-      } else if (what === 'count' || what === 'uncount') await countThis(what === 'count');
+      } else if (what === 'count') await countThis(count.instead);
+      else if (what === 'uncount') await stopCounting();
     } catch (err) {
-      setError(err?.status ? String(err.message) : what === 'make' || what === 'show' || what === 'replace' ? faceIdError(err) : 'JarvisOS did not answer. Nothing changed that this page knows of. Try again.');
+      // A TypeError is a request that got no answer, not Face ID's own.
+      setError(err?.status ? String(err.message) : FACE.has(what) && err?.name !== 'TypeError' ? faceIdError(err) :'JarvisOS did not answer. Nothing changed that this page knows of. Try again.');
     } finally {
       setAsking(null);
       await load();
@@ -103,12 +124,12 @@ export function BackupAlerts() {
       {view !== null && (
         <>
           <p className={`o-backup-line o-backup-${view.state}`} role="status">{view.line}</p>
-          {shown !== null && <PrivateName key={shown.name} name={shown.name} replaced={shown.replaced} onHide={() => setShown(null)} />}
+          {shown !== null && <PrivateName key={shown.until} name={shown.name} replaced={shown.replaced} onCopied={() => { copied.current = true; }} onHide={() => { wipe(); setShown(null); }} />}
           {view.no && <p className="o-chat-sub">{view.no}</p>}
           {asking === null ? (
             <div className="o-backup-row">
               {view.actions.filter(a => a !== 'show' || shown === null).map(a => (
-                <button key={a} type="button" className={`o-cbtn${MAIN.has(a) ? ' o-cbtn-primary' : ''}`} disabled={busy !== null || ((a === 'yes' || a === 'no') && heldFor === test)} onClick={() => tap(a)}>{words(a)}</button>
+                <button key={a} type="button" className={`o-cbtn${MAIN.has(a) ? ' o-cbtn-primary' : ''}`} disabled={busy !== null || ((a === 'yes' || a === 'no') && held)} onClick={() => tap(a)}>{words(a)}</button>
               ))}
             </div>
           ) : (
@@ -128,7 +149,9 @@ export function BackupAlerts() {
         <>
           <h3 className="o-chat-label">{countTitle(status)}</h3>
           <p className="o-backup-line" role="status">{count.line}</p>
-          {count.action && <div className="o-backup-row"><button type="button" className={`o-cbtn${count.action === 'count' ? ' o-cbtn-primary' : ''}`} disabled={busy !== null} onClick={() => act(count.action)}>{count.action === 'count' ? 'Count this iPhone' : 'Stop counting it'}</button></div>}
+          {count.also && <p className="o-backup-line">{count.also}</p>}
+          {count.before && <p className="o-backup-line">{count.before}</p>}
+          {count.action && <div className="o-backup-row"><button type="button" className={`o-cbtn${count.action === 'count' ? ' o-cbtn-primary' : ''}`} disabled={busy !== null} onClick={() => act(count.action)}>{busy === 'count' ? 'Waiting for Face ID…' : count.action === 'count' ? 'Count this iPhone' : 'Stop counting it'}</button></div>}
         </>
       )}
     </section>

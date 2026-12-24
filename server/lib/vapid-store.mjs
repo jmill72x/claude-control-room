@@ -58,6 +58,7 @@ export async function missingMeansNone(keychain, readable = keychainReadable) {
 const SECURITY = '/usr/bin/security';
 // An absolute path `security -i` reads as one word: no space, quote or backslash.
 const KEYCHAIN_PATH = /^\/[^\s"'\\]+$/;
+export const keychainPathOk = keychain => typeof keychain === 'string' && KEYCHAIN_PATH.test(keychain);
 
 // Run `security` with argv and optional stdin; resolve { code, stderr }, plus
 // `stdout` only when asked (`capture`, for a read with -w). Otherwise stdout is
@@ -84,7 +85,7 @@ export function runSecurity(args, input = null, { capture = false, timeoutMs = n
 
 const ITEM = ['-s', KEYCHAIN_SERVICE, '-a', KEYCHAIN_ACCOUNT];
 const checkPath = keychain => {
-  if (typeof keychain !== 'string' || !KEYCHAIN_PATH.test(keychain)) throw new Error('the keychain path must be absolute, with no spaces or quotes');
+  if (!keychainPathOk(keychain)) throw new Error('the keychain path must be absolute, with no spaces or quotes');
 };
 
 // The words for an exit 44 with a keychain file that is missing or can't be read.

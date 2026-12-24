@@ -20,10 +20,10 @@
 // at the Mac or by anything else has another version, so the proof no longer counts. Not a
 // hash of the topic: a short one somebody chose could be guessed from it.
 //
-// State is data/backup-alerts.json (0600): the proof, and the last test still waiting for an
-// answer. It holds no topic.
+// State is data/backup-alerts.json (0600): the proof, the last test still waiting for an
+// answer, and when the last day's tests went. It holds no topic.
 import { createHash, randomBytes } from 'node:crypto';
-import { LOGIN_KEYCHAIN, NOT_FOUND, keychainReadable, missingMeansNone, runSecurity } from './vapid-store.mjs';
+import { LOGIN_KEYCHAIN, NOT_FOUND, keychainPathOk, keychainReadable, missingMeansNone, runSecurity } from './vapid-store.mjs';
 import { NTFY } from './ntfy-note.mjs';
 
 export const BACKUP_SERVICE = 'ntfy-topic';
@@ -32,12 +32,25 @@ const ITEM = Object.freeze(['-s', BACKUP_SERVICE, '-a', BACKUP_ACCOUNT]);
 // As long as the lead's own code waits: a Keychain that wants a password at the Mac shows a
 // prompt nobody sees, and `security` waits on it for ever.
 export const KEYCHAIN_TIMEOUT_MS = 20e3;
+// What one act may take in all, from its request on (Ultron's 12-23 L8): a make or a replace
+// asks the Keychain four or five times, and a phone gives up long before all of those have
+// timed out. The wait behind another act counts too.
+export const ACT_MS = 30e3;
+// A new name is written, and a test posted, only with this much of it left, so that what
+// came of it can still be said.
+export const ACT_RESERVE_MS = 8e3;
 // What ntfy takes, and what jarvis/ntfy.py checks before it sends.
 const TOPIC = /^[A-Za-z0-9_-]{1,64}$/;
 export const TESTS_PER_WINDOW = 5;
 export const TEST_WINDOW_MS = 10 * 60e3;
+// And in any 24 hours, kept across a restart (Ultron's 12-23 L2): ntfy.sh gives a home
+// address a daily allowance, which the lead's real alerts share.
+export const TESTS_PER_DAY = 12;
+export const TEST_DAY_MS = 24 * 60 * 60e3;
 // How long "Did it arrive?" waits. Past it he sends another: an old test proves little.
 export const ANSWER_MS = 60 * 60e3;
+// An answer sooner than this after the test went is a double tap, not his word (L3).
+export const ANSWER_MIN_MS = 3000;
 
 // 130 random bits in letters and digits that survive being read aloud or typed. The first
 // word tells it apart in the ntfy app from any other topic there.
@@ -56,6 +69,8 @@ export const WORDS = Object.freeze({
   asBefore: 'No new name was saved: backup alerts are as they were before.',
   unsure: 'The Keychain may or may not hold the new name. Close this, open it again, and send a test before you rely on it.',
   many: 'That is enough tests for now. Wait ten minutes, then send another.',
+  day: `That was ${TESTS_PER_DAY} tests in one day, the most there can be. Nothing was sent. Send another tomorrow.`,
+  soon: 'That answer came sooner than a message can. It was not counted. Look in the ntfy app, then answer.',
   network: 'The Mac mini got no answer from ntfy: its network may be down, or ntfy is. The test most likely did not go out.',
   busy: 'ntfy is turning messages away for now (too many from this address). Nothing was sent. Try again later.',
   noTest: 'That test is no longer waiting for an answer. Send another.',
@@ -65,14 +80,29 @@ const refusedWords = status => `ntfy refused the test (${status}). Nothing was s
 
 const fail = (status, error, code) => ({ ok: false, status, error, code });
 
-// `file` is a sent store (lib/sent-store.mjs). `run`, `readable`, `publish`, `now` and `make`
-// are for tests, which pass stand-ins: never the real `security` or ntfy.
-export function createBackupTopic({ file, publish, run = runSecurity, keychain = LOGIN_KEYCHAIN, readable = keychainReadable, now = () => Date.now(), make: makeTopic = newTopic }) {
-  let state = { proof: null, test: null };
-  let tests = []; // when each test went, the last ten minutes
+// `file` is a sent store (lib/sent-store.mjs). `run`, `readable`, `publish`, `now`, `mono` (a
+// clock that only runs forward, for the acts' limit) and `make` are for tests, which pass
+// stand-ins: never the real `security` or ntfy.
+export function createBackupTopic({ file, publish, run = runSecurity, keychain = LOGIN_KEYCHAIN, readable = keychainReadable, now = () => Date.now(), mono = () => performance.now(), make: makeTopic = newTopic }) {
+  let state = { proof: null, test: null, tests: [] }; // `tests`: when each went, the last day's
   let queue = Promise.resolve();
-  const serial = fn => { const next = queue.then(fn, fn); queue = next.catch(() => {}); return next; };
-  const security = (args, input = null) => run(args, input, { capture: true, timeoutMs: KEYCHAIN_TIMEOUT_MS });
+  // `fn` gets `left()`: what is left of its act's time, in ms.
+  const serial = fn => {
+    const end = mono() + ACT_MS, left = () => end - mono();
+    const next = queue.then(() => fn(left));
+    queue = next.catch(() => {});
+    return next;
+  };
+  // `security -i` reads the path as a word of its line, so one that is not a single word is
+  // never handed to it (L6). Past the act's time nothing more is started.
+  const pathOk = keychainPathOk(keychain);
+  const security = async (left, args, input = null) => {
+    if (!pathOk) return { code: null };
+    const ms = Math.min(KEYCHAIN_TIMEOUT_MS, Math.floor(left()));
+    return ms > 0 ? run(args, input, { capture: true, timeoutMs: ms }) : { code: null, timedOut: true };
+  };
+  // Not a moment that can't be: a clock set back would hold tests up for as long.
+  const within = (list, at, ms) => list.filter(t => t <= at && at - t < ms);
 
   const isAt = v => Number.isSafeInteger(v) && v > 0;
   const isVersion = v => typeof v === 'string' && /^[0-9a-f]{16}$/.test(v);
@@ -81,7 +111,8 @@ export function createBackupTopic({ file, publish, run = runSecurity, keychain =
     const p = raw?.proof, t = raw?.test;
     state = {
       proof: isVersion(p?.version) && isAt(p.at) ? { version: p.version, at: p.at } : null,
-      test: isVersion(t?.version) && isAt(t.at) && isVersion(t.id) ? { id: t.id, version: t.version, at: t.at } : null
+      test: isVersion(t?.version) && isAt(t.at) && isVersion(t.id) ? { id: t.id, version: t.version, at: t.at } : null,
+      tests: Array.isArray(raw?.tests) ? raw.tests.filter(isAt).slice(-TESTS_PER_DAY) : []
     };
   }
   // On disk first: a proof that would be gone after a restart is not one.
@@ -99,8 +130,8 @@ export function createBackupTopic({ file, publish, run = runSecurity, keychain =
   }
 
   // Whether the item is there, and which version of it. No -w: the value is not read.
-  async function look() {
-    const r = await security(['find-generic-password', ...ITEM, keychain]);
+  async function look(left) {
+    const r = await security(left, ['find-generic-password', ...ITEM, keychain]);
     if (r.code === NOT_FOUND) return (await missingMeansNone(keychain, readable)) ? { ok: true, here: false, version: null } : trouble(r);
     if (r.code !== 0) return trouble(r);
     const about = String(r.stdout ?? '');
@@ -108,8 +139,8 @@ export function createBackupTopic({ file, publish, run = runSecurity, keychain =
     if (about.trim() === '') return trouble({ code: null });
     return { ok: true, here: true, version: createHash('sha256').update(about).digest('hex').slice(0, 16) };
   }
-  async function read() {
-    const r = await security(['find-generic-password', ...ITEM, '-w', keychain]);
+  async function read(left) {
+    const r = await security(left, ['find-generic-password', ...ITEM, '-w', keychain]);
     if (r.code === NOT_FOUND) return (await missingMeansNone(keychain, readable)) ? fail(409, WORDS.gone, 'gone') : trouble(r);
     if (r.code !== 0) return trouble(r);
     const topic = String(r.stdout ?? '').trim();
@@ -119,17 +150,19 @@ export function createBackupTopic({ file, publish, run = runSecurity, keychain =
   // A new topic into the Keychain, read back before it is shown: `security -i` exits 0 even
   // when the command inside it failed. Without `over` there is no -U, so an item that came
   // to be there meanwhile makes `security` refuse and is never written over.
-  async function store(over) {
+  async function store(left, over) {
     const topic = makeTopic();
     if (!TOPIC.test(topic)) return fail(500, WORDS.notStored, 'made badly');
-    const w = await security(['-i'], `add-generic-password ${over ? '-U ' : ''}${ITEM.join(' ')} -w ${topic} ${keychain}\n`);
-    const back = await read();
+    if (left() < ACT_RESERVE_MS) return fail(503, `${WORDS.silent} ${WORDS.asBefore}`, 'silent');
+    // Time is kept back for the look at what came of it.
+    const w = await security(() => left() - ACT_RESERVE_MS / 2, ['-i'], `add-generic-password ${over ? '-U ' : ''}${ITEM.join(' ')} -w ${topic} ${keychain}\n`);
+    looking = null; // what a status asked before this says nothing of it
+    const back = await read(left);
     if (back.ok && back.topic === topic) {
-      const after = await look();
       // A new name is unproven whatever its version reads as: any proof was another's.
-      const none = { proof: null, test: null };
+      const none = { ...state, proof: null, test: null };
       await save(none).catch(() => { state = none; });
-      return { ok: true, topic, version: after.ok ? after.version : null };
+      return { ok: true, topic };
     }
     if (back.ok && !over) return fail(409, WORDS.exists, 'exists');
     if (back.ok || back.code === 'gone') {
@@ -140,10 +173,16 @@ export function createBackupTopic({ file, publish, run = runSecurity, keychain =
   }
 
   // What the page shows, without the topic. `test`: one that waits for his answer. A test or
-  // a proof of another version of the item is neither.
+  // a proof of another version of the item is neither. Statuses asked for at the same time
+  // share one `security`: a Keychain that hangs holds one of them, however often a page asks.
+  let looking = null;
   async function status() {
     const at = now();
-    const seen = await look();
+    if (looking === null) {
+      const mine = look(() => KEYCHAIN_TIMEOUT_MS).finally(() => { if (looking === mine) looking = null; });
+      looking = mine;
+    }
+    const seen = await looking;
     if (!seen.ok) return { topic: 'unknown', why: seen.error, version: null, provenAt: null, test: null };
     const { proof, test } = state;
     const live = seen.here && test !== null && test.version === seen.version && at - test.at < ANSWER_MS;
@@ -154,38 +193,42 @@ export function createBackupTopic({ file, publish, run = runSecurity, keychain =
     };
   }
 
-  const make = () => serial(async () => {
-    const seen = await look();
+  const make = () => serial(async left => {
+    const seen = await look(left);
     if (!seen.ok) return seen;
     if (seen.here) return fail(409, WORDS.exists, 'exists');
-    return store(false);
+    return store(left, false);
   });
   // `version` is the one the page showed when he chose Replace.
-  const replace = version => serial(async () => {
-    const seen = await look();
+  const replace = version => serial(async left => {
+    const seen = await look(left);
     if (!seen.ok) return seen;
     if (!seen.here) return fail(409, WORDS.gone, 'gone');
     if (seen.version !== version) return fail(409, WORDS.changed, 'changed');
     // A locked Keychain still answers `look`: found out here, before anything is written.
-    const old = await read();
+    const old = await read(left);
     if (!old.ok && old.code !== 'invalid') return old;
-    return store(true);
+    return store(left, true);
   });
   const show = () => serial(read);
 
   // The fixed words of notify.mjs's publish, loud as the lead's own alerts are.
-  const test = () => serial(async () => {
-    const at = now();
-    tests = tests.filter(t => at - t < TEST_WINDOW_MS);
-    if (tests.length >= TESTS_PER_WINDOW) return fail(429, WORDS.many, 'many');
+  const test = () => serial(async left => {
+    const day = within(state.tests, now(), TEST_DAY_MS);
+    if (day.length >= TESTS_PER_DAY) return fail(429, WORDS.day, 'the day\'s tests');
+    if (within(day, now(), TEST_WINDOW_MS).length >= TESTS_PER_WINDOW) return fail(429, WORDS.many, 'many');
     // Looked at first: one replaced between the two reads makes this test the old one's.
-    const seen = await look();
+    const seen = await look(left);
     if (!seen.ok) return seen;
     if (!seen.here) return fail(409, WORDS.gone, 'gone');
-    const has = await read();
+    const has = await read(left);
     if (!has.ok) return has;
-    tests.push(at);
-    const sent = await publish({ topic: has.topic, ntfyTitle: NTFY.backupTest, priority: 'high' });
+    if (left() < ACT_RESERVE_MS) return fail(503, WORDS.silent, 'silent');
+    // Written down before it goes, whatever becomes of it: a restart doesn't give it back.
+    const counted = { ...state, tests: [...day, now()] };
+    await save(counted).catch(() => { state = counted; });
+    const sent = await publish({ topic: has.topic, ntfyTitle: NTFY.backupTest, priority: 'high', timeoutMs: Math.min(KEYCHAIN_TIMEOUT_MS, Math.floor(left())) });
+    const at = now();
     if (sent?.sent !== true) {
       const http = /^HTTP (\d{3})$/.exec(sent?.reason ?? '')?.[1] ?? null;
       if (http === '429') return fail(502, WORDS.busy, 'HTTP 429');
@@ -198,21 +241,22 @@ export function createBackupTopic({ file, publish, run = runSecurity, keychain =
   });
 
   // His word on one test. Yes proves the version it went to, if that is still the one there;
-  // No takes any earlier proof away too.
-  const answer = (id, arrived) => serial(async () => {
+  // No takes any earlier proof away too. Its age is the one it had when he tapped.
+  const answer = (id, arrived) => { const tapped = now(); return serial(async left => {
     const t = state.test;
-    if (t === null || t.id !== id || now() - t.at >= ANSWER_MS) return fail(409, WORDS.noTest, 'no test');
-    const seen = await look();
+    if (t === null || t.id !== id || tapped - t.at >= ANSWER_MS) return fail(409, WORDS.noTest, 'no test');
+    if (tapped - t.at < ANSWER_MIN_MS) return fail(409, WORDS.soon, 'too soon');
+    const seen = await look(left);
     if (!seen.ok) return seen;
     if (!seen.here || seen.version !== t.version) return fail(409, WORDS.changed, 'changed');
-    const next = { proof: arrived ? { version: t.version, at: now() } : null, test: null };
+    const next = { ...state, proof: arrived ? { version: t.version, at: now() } : null, test: null };
     try { await save(next); } catch (err) {
       // A No holds for this run all the same.
       if (!arrived) state = next;
       return fail(507, WORDS.notSaved, String(err?.code ?? 'not written'));
     }
     return { ok: true, provenAt: next.proof?.at ?? null };
-  });
+  }); };
 
   return { load, status, make, replace, show, test, answer };
 }

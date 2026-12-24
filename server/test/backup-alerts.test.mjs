@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeChatEnv } from './helpers/chat-env.mjs';
@@ -14,8 +15,10 @@ import { makePushEnv } from './helpers/push-env.mjs';
 import { createStepUp } from '../lib/stepup.mjs';
 import { createChatRoutes, chatRouteName } from '../lib/chat-routes.mjs';
 import { createSentStore } from '../lib/sent-store.mjs';
-import { createBackupTopic, newTopic, BACKUP_SERVICE, BACKUP_ACCOUNT, KEYCHAIN_TIMEOUT_MS, TESTS_PER_WINDOW, TEST_WINDOW_MS, ANSWER_MS, WORDS } from '../lib/backup-topic.mjs';
-import { createBackupRoutes, BACKUP_ROUTES, COUNT_WORDS, isIphone } from '../lib/backup-routes.mjs';
+import { createBackupTopic, newTopic, BACKUP_SERVICE, BACKUP_ACCOUNT, KEYCHAIN_TIMEOUT_MS, ACT_MS, ACT_RESERVE_MS, TESTS_PER_WINDOW, TEST_WINDOW_MS, TESTS_PER_DAY, TEST_DAY_MS, ANSWER_MS, ANSWER_MIN_MS, WORDS } from '../lib/backup-topic.mjs';
+import { createBackupRoutes, BACKUP_ROUTES, countLine, COUNT_WORDS, isIphone } from '../lib/backup-routes.mjs';
+import { createDeviceStore, PAIR_COOKIE_NAME } from '../lib/chat-devices.mjs';
+import { chatEventLine } from '../lib/chat-events.mjs';
 import { publish, TOPIC_ARGS } from '../notify.mjs';
 import { NTFY, ntfyNote } from '../lib/ntfy-note.mjs';
 
@@ -87,6 +90,7 @@ async function setup() {
   env.sent = [];
   env.ntfy = { sent: true, reason: null };
   env.logs = [];
+  env.feed = []; // the lines the Feed would get
   env.statePath = join(env.dir, 'backup-alerts.json');
   env.newTopicModule = async () => {
     const t = createBackupTopic({ file: createSentStore(env.statePath), run: env.keychain.run, keychain: KC, now: env.now, publish: async m => { env.sent.push(m); return env.ntfy; } });
@@ -96,12 +100,13 @@ async function setup() {
   env.topic = await env.newTopicModule();
   env.configured = [];
   env.mount = () => {
-    const backup = createBackupRoutes({ topic: env.topic, stepUp, devices: env.devices, configured: env.configured, log: l => env.logs.push(l) });
+    const backup = createBackupRoutes({ topic: env.topic, stepUp, devices: env.devices, configured: env.configured, tell: l => env.feed.push(l), log: l => env.logs.push(l) });
     env.routes = createChatRoutes({ store: env.store, devices: env.devices, socket: env.socket, config: { allowedHosts: [HOST] }, now: env.now, onEvent: e => env.events.push(e), log: l => env.logs.push(l), pingMs: 60e3, backup });
   };
   env.mount();
   env.extra.push(async (req, res) => { await env.routes.handler(req, res); return true; });
-  env.post = (path, dev, body = {}, headers = {}) => env.call({ method: 'POST', path: `/api/backup-alerts/${path}`, headers: { ...PAGE, 'user-agent': IPHONE, cookie: dev?.cookie ?? '', ...headers }, body });
+  // His answer comes as soon as one may, unless the test says `quick`.
+  env.post = (path, dev, body = {}, headers = {}) => { if (path === 'answer' && !env.quick) env.clock.t += ANSWER_MIN_MS; return env.call({ method: 'POST', path: `/api/backup-alerts/${path}`, headers: { ...PAGE, 'user-agent': IPHONE, cookie: dev?.cookie ?? '', ...headers }, body }); };
   env.view = async (dev, ua = IPHONE) => (await env.call({ method: 'GET', path: '/api/backup-alerts', headers: { host: HOST, 'user-agent': ua, cookie: dev?.cookie ?? '' } })).json;
   env.phone = async (name = 'iPhone', { approver = true, faceId = true, push = true } = {}) => {
     const d = await env.pair(name);
@@ -122,6 +127,9 @@ async function setup() {
     if (c.status !== 200) return c;
     return env.post(as, dev, { ...dev.auth.get(c.json.publicKey.challenge), ...(version ? { version } : {}), ...extra });
   };
+  // Count this iPhone, as its page does: `instead` is what the page said would stop counting.
+  env.count = async (dev, { instead } = {}) => env.withFaceId(dev, 'count', { extra: { on: true, instead: instead ?? (await env.view(dev)).others.filter(o => !o.fixed).map(o => o.id) } });
+  env.uncount = dev => env.post('count', dev, { on: false });
   return env;
 }
 const scenario = (name, fn) => test(name, async () => { const env = await setup(); try { await fn(env); } finally { await env.close(); } });
@@ -137,7 +145,7 @@ scenario('set up from the phone: Face ID makes a name under the lead\'s own item
   assert.equal((await env.view(dev)).provenAt, null, 'made is not set up');
   const sent = await env.post('test', dev);
   assert.equal(sent.status, 200, sent.text);
-  assert.deepEqual(env.sent, [{ topic: made.json.topic, ntfyTitle: NTFY.backupTest, priority: 'high' }]);
+  assert.deepEqual(env.sent, [{ topic: made.json.topic, ntfyTitle: NTFY.backupTest, priority: 'high', timeoutMs: KEYCHAIN_TIMEOUT_MS }]);
   let v = await env.view(dev);
   assert.equal(v.provenAt, null, 'ntfy taking it is not proof');
   assert.deepEqual(v.test, sent.json.test);
@@ -407,6 +415,186 @@ scenario('tests are few: past the window\'s count they wait', async env => {
   assert.equal((await env.post('test', dev)).status, 200);
 });
 
+scenario('and at most 12 in a day, which a restart does not give back, whatever ntfy said to them', async env => {
+  assert.equal(TESTS_PER_DAY, 12);
+  const dev = await env.phone();
+  await env.withFaceId(dev, 'make');
+  const restart = async () => { env.topic = await env.newTopicModule(); env.mount(); };
+  const from = env.clock.t;
+  for (let i = 0; i < TESTS_PER_DAY; i++) {
+    env.ntfy = i % 2 ? { sent: false, reason: 'request failed' } : { sent: true, reason: null };
+    assert.equal((await env.post('test', dev)).status, i % 2 ? 502 : 200, String(i));
+    env.clock.t += TEST_WINDOW_MS;
+    if (i === 5) await restart();
+  }
+  env.ntfy = { sent: true, reason: null };
+  // His answers and a new name in between don't either.
+  const t = (await env.view(dev)).test;
+  assert.equal(t.at, from + (TESTS_PER_DAY - 2) * TEST_WINDOW_MS);
+  await env.post('answer', dev, { id: t.id, arrived: true });
+  await env.withFaceId(dev, 'replace', { version: (await env.view(dev)).version });
+  await restart();
+  let r = await env.post('test', dev);
+  assert.deepEqual([r.status, r.json.error, env.sent.length], [429, WORDS.day, TESTS_PER_DAY]);
+  env.clock.t = from + TEST_DAY_MS;
+  r = await env.post('test', dev);
+  assert.equal(r.status, 200, 'the first is a day old');
+  assert.equal((await env.post('test', dev)).json.error, WORDS.day);
+  // A clock that was ahead and is put right holds nothing up.
+  writeFileSync(env.statePath, JSON.stringify({ tests: Array(TESTS_PER_DAY).fill(env.clock.t + 365 * TEST_DAY_MS) }));
+  await restart();
+  assert.equal((await env.post('test', dev)).status, 200);
+});
+
+scenario('a test the disk can\'t write down still counts for this run', async env => {
+  const dev = await env.phone();
+  env.keychain.put(newTopic());
+  env.topic = createBackupTopic({ file: { read: async () => ({}), write: async () => { throw new Error('full'); } }, run: env.keychain.run, keychain: KC, now: env.now, publish: async m => { env.sent.push(m); return env.ntfy; } });
+  env.mount();
+  for (let i = 0; i < TESTS_PER_DAY; i++) { assert.equal((await env.post('test', dev)).status, 200); env.clock.t += TEST_WINDOW_MS; }
+  assert.equal((await env.post('test', dev)).json.error, WORDS.day);
+});
+
+scenario('an answer sooner than a message can come is a double tap: refused, and the question stands', async env => {
+  const dev = await env.phone();
+  await env.withFaceId(dev, 'make');
+  env.quick = true;
+  // The time runs from ntfy's answer: a slow post does not use it up.
+  env.topic = createBackupTopic({ file: createSentStore(env.statePath), run: env.keychain.run, keychain: KC, now: env.now, publish: async () => { env.clock.t += 9000; return env.ntfy; } });
+  env.mount();
+  const t = (await env.post('test', dev)).json.test;
+  assert.equal(t.at, env.clock.t);
+  for (const arrived of [true, false]) for (const late of [0, ANSWER_MIN_MS - 1]) {
+    env.clock.t = t.at + late;
+    const r = await env.post('answer', dev, { id: t.id, arrived });
+    assert.deepEqual([r.status, r.json.error], [409, WORDS.soon]);
+  }
+  assert.deepEqual([(await env.view(dev)).provenAt, (await env.view(dev)).test], [null, t]);
+  env.clock.t = t.at + ANSWER_MIN_MS;
+  assert.equal((await env.post('answer', dev, { id: t.id, arrived: true })).status, 200);
+});
+
+scenario('a Yes counts only from a device that has a passkey, and takes no Face ID; a No may come from any that may approve', async env => {
+  const dev = await env.phone();
+  const mini = await env.phone('Mac mini', { faceId: false });
+  await env.withFaceId(dev, 'make');
+  const t = (await env.post('test', mini)).json.test;
+  const r = await env.post('answer', mini, { id: t.id, arrived: true });
+  assert.deepEqual([r.status, r.json.error], [403, COUNT_WORDS.yes]);
+  assert.equal((await env.view(dev)).provenAt, null);
+  assert.ok(env.logs.some(l => /a Yes from Mac mini did not go through/.test(l)));
+  assert.equal((await env.post('answer', dev, { id: t.id, arrived: true })).status, 200);
+  const again = (await env.post('test', dev)).json.test;
+  assert.equal((await env.post('answer', mini, { id: again.id, arrived: false })).status, 200);
+  assert.equal((await env.view(dev)).provenAt, null);
+});
+
+// ---- one limit for an act ----
+
+// A Keychain and an ntfy that each take a while, on a clock the test moves.
+function slow({ take, publishTakes = 0, value = newTopic(), keychain = KC }) {
+  const s = { t: 0, calls: [], posts: [], value };
+  const step = ms => { s.t += ms; };
+  const run = async (args, input, { timeoutMs }) => {
+    const kind = args[0] === '-i' ? 'write' : args.includes('-w') ? 'read' : 'look';
+    s.calls.push({ kind, timeoutMs, at: s.t });
+    const ms = take[kind] ?? 0;
+    if (ms >= timeoutMs) { step(timeoutMs); return { code: 1, stdout: '', timedOut: true }; }
+    step(ms);
+    if (kind === 'write') { s.value = / -w (\S+) /.exec(input)[1]; return { code: 0, stdout: '' }; }
+    if (s.value === null) return { code: 44, stdout: '' };
+    return { code: 0, stdout: kind === 'read' ? s.value : 'attributes' };
+  };
+  s.topic = createBackupTopic({ file: { read: async () => ({}), write: async () => {} }, run, keychain, readable: async () => true, mono: () => s.t, publish: async m => { s.posts.push(m); step(Math.min(publishTakes, m.timeoutMs)); return publishTakes >= m.timeoutMs ? { sent: false, reason: 'request failed' } : { sent: true }; } });
+  return s;
+}
+
+test('one act takes about 30 seconds at the most, however slow the Keychain and ntfy are', async () => {
+  const forever = 1e9;
+  const { version } = await slow({ take: {} }).topic.status();
+  for (const [what, value, act] of [['make', null, t => t.make()], ['replace', 'an-old-name', t => t.replace(version)], ['show', 'an-old-name', t => t.show()], ['test', 'an-old-name', t => t.test()], ['test', 'an-old-name', t => t.test(), 15e3]]) {
+    for (const take of [{ look: 19e3, read: 19e3, write: 19e3 }, { look: 9e3, read: 9e3, write: 9e3 }, { look: forever }, { read: forever }, { write: forever }, { look: 10e3, write: forever, read: 1 }, {}]) {
+      const s = slow({ take, value, publishTakes: forever });
+      await act(s.topic);
+      assert.ok(s.t <= ACT_MS, `${what} ${JSON.stringify(take)}: ${s.t}`);
+      const w = s.calls.findIndex(c => c.kind === 'write');
+      if (w >= 0) assert.ok(s.calls.slice(w + 1).some(c => c.kind === 'read' && c.timeoutMs >= ACT_RESERVE_MS / 2), 'a write always leaves time to look at it');
+    }
+  }
+});
+
+test('with too little time left nothing is written or sent, and it says so', async () => {
+  const s = slow({ take: { look: 12e3, read: 12e3 }, value: 'an-old-name' });
+  const { version } = await s.topic.status();
+  s.t = 0;
+  assert.deepEqual(await s.topic.replace(version), { ok: false, status: 503, error: `${WORDS.silent} ${WORDS.asBefore}`, code: 'silent' });
+  assert.equal(s.value, 'an-old-name');
+  assert.equal((await s.topic.test()).error, WORDS.silent);
+  assert.equal(s.posts.length, 0);
+});
+
+test('the wait behind another act counts: the second one ends when it would have, and starts nothing after that', async () => {
+  const s = slow({ take: { look: 1e9 }, value: null });
+  const both = await Promise.all([s.topic.make(), s.topic.make(), s.topic.make()]);
+  assert.deepEqual(both.map(r => r.error), [WORDS.silent, WORDS.silent, WORDS.silent]);
+  assert.ok(s.t <= ACT_MS, String(s.t));
+  // An act asked for later has its own time.
+  s.calls.length = 0;
+  await s.topic.make();
+  assert.equal(s.calls[0].timeoutMs, KEYCHAIN_TIMEOUT_MS);
+});
+
+test('statuses asked for together share one look; one asked for after a write looks again', async () => {
+  let calls = 0, go = () => {}, value = null;
+  const wait = new Promise(ok => { go = ok; });
+  const run = async (args, input) => {
+    if (args[0] === '-i') { value = / -w (\S+) /.exec(input)[1]; return { code: 0 }; }
+    if (args.includes('-w')) return { code: 0, stdout: value };
+    const was = value;
+    if (calls++ === 0) await wait;
+    return was === null ? { code: 44, stdout: '' } : { code: 0, stdout: `attributes of ${was}` };
+  };
+  const t = createBackupTopic({ file: { read: async () => ({}), write: async () => {} }, run, keychain: KC, readable: async () => true, publish: async () => ({ sent: true }) });
+  const early = [t.status(), t.status(), t.status()];
+  await new Promise(ok => setImmediate(ok));
+  assert.equal(calls, 1);
+  assert.equal((await t.make()).ok, true);
+  const after = await t.status();
+  assert.equal(after.topic, 'here', 'not the look that began before the name was made');
+  go();
+  assert.deepEqual((await Promise.all(early)).map(s => s.topic), ['none', 'none', 'none']);
+  const n = calls;
+  await t.status();
+  assert.equal(calls, n + 1, 'and nothing is kept');
+});
+
+test('a Keychain path that is not one word is never handed to `security`', async () => {
+  for (const keychain of ['/Users/a b/login.keychain-db', '/tmp/x\ndelete-keychain y', 'login.keychain-db', '/tmp/"x"', '']) {
+    let ran = 0;
+    const t = createBackupTopic({ file: { read: async () => ({}), write: async () => {} }, run: async () => { ran++; return { code: 0, stdout: 'x' }; }, keychain, readable: async () => true, publish: async () => { ran++; return { sent: true }; } });
+    assert.deepEqual([(await t.status()).topic, (await t.status()).why], ['unknown', WORDS.failed]);
+    for (const r of [await t.make(), await t.show(), await t.replace('a'.repeat(16)), await t.test()]) assert.equal(r.error, WORDS.failed);
+    assert.equal(ran, 0);
+  }
+});
+
+test('ntfy answering with a redirect: not followed, and not sent', async () => {
+  let followed = 0;
+  const server = createServer((req, res) => {
+    if (req.url === '/elsewhere') { followed++; res.end('a page'); return; }
+    res.writeHead(Number(req.url.slice(1)), { Location: '/elsewhere' });
+    res.end();
+  });
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok));
+  try {
+    for (const code of [301, 302, 303, 307, 308]) {
+      const r = await publish({ topic: newTopic(), ntfyTitle: NTFY.backupTest, fetchImpl: (url, init) => fetch(`http://127.0.0.1:${server.address().port}/${code}`, init) });
+      assert.deepEqual(r, { sent: false, reason: `HTTP ${code}` });
+    }
+    assert.equal(followed, 0);
+  } finally { server.closeAllConnections(); await new Promise(ok => server.close(ok)); }
+});
+
 test('the test on his phone is fixed, harmless words: no topic, no link, no order', async () => {
   let got = null;
   const topic = newTopic();
@@ -521,46 +709,202 @@ scenario('only an iPhone that takes notifications is counted, from its own page,
   const phone = await env.phone('iPhone', { push: false });
   const pad = await env.phone('iPad');
   for (const ua of [IPAD, IPAD_AS_MAC]) {
-    const r = await env.post('count', pad, { on: true }, { 'user-agent': ua });
-    assert.deepEqual([r.status, r.json.error], [403, COUNT_WORDS.iphone]);
+    // Before Face ID is asked for, and with an answer to one that an iPhone's page got.
+    const c = await env.post('challenge', pad, { do: 'count' });
+    for (const r of [await env.post('challenge', pad, { do: 'count' }, { 'user-agent': ua }), await env.post('count', pad, { on: true, ...pad.auth.get(c.json.publicKey.challenge) }, { 'user-agent': ua })]) assert.deepEqual([r.status, r.json.error], [403, COUNT_WORDS.iphone]);
   }
-  assert.deepEqual([(await env.post('count', phone, { on: true })).json.error, env.devices.countedIds()], [COUNT_WORDS.push, []]);
+  for (const r of [await env.post('challenge', phone, { do: 'count' }), await env.post('count', phone, { on: true })]) assert.deepEqual([r.status, r.json.error, env.devices.countedIds()], [409, COUNT_WORDS.push, []]);
   await env.devices.setPush(phone.id, { endpoint: 'https://push.example.test/p', keys: { p256dh: 'x', auth: 'y' }, origin: ORIGIN });
   assert.equal((await env.post('count', phone, { on: 'yes' })).status, 400);
-  assert.deepEqual((await env.post('count', phone, { on: true })).json, { counted: true });
+  assert.deepEqual((await env.count(phone)).json, { counted: true });
   assert.deepEqual(env.devices.countedIds(), [phone.id]);
-  assert.deepEqual((await env.view(phone)).device, { iphone: true, push: true, counted: true, fixed: false });
+  assert.deepEqual((await env.view(phone)).device, { name: 'iPhone', iphone: true, push: true, counted: true, fixed: false });
   const v = await env.view(pad, IPAD_AS_MAC);
-  assert.deepEqual([v.device, v.others], [{ iphone: false, push: true, counted: false, fixed: false }, [{ name: 'iPhone', push: true }]]);
-  assert.deepEqual((await env.post('count', phone, { on: false })).json, { counted: false });
+  assert.deepEqual([v.device, v.others], [{ name: 'iPad', iphone: false, push: true, counted: false, fixed: false }, [{ id: phone.id, name: 'iPhone', push: true, fixed: false, at: env.devices.list().find(d => d.id === phone.id).createdAt }]]);
+  assert.deepEqual((await env.uncount(phone)).json, { counted: false });
   assert.deepEqual(env.devices.countedIds(), []);
+});
+
+scenario('a count takes Face ID for that act: a cookie with no passkey, whatever it calls itself, can\'t count itself', async env => {
+  const mini = await env.phone('Mac mini', { faceId: false });
+  for (const r of [await env.post('challenge', mini, { do: 'count' }), await env.post('count', mini, { on: true, instead: [] })]) assert.ok([400, 403].includes(r.status), r.text);
+  const phone = await env.phone();
+  assert.equal((await env.post('count', phone, { on: true, instead: [] })).status, 400, 'the iPhone\'s own cookie alone does not either');
+  // Another act's answer, a second use, and another device's.
+  assert.equal((await env.withFaceId(phone, 'show', { as: 'count', extra: { on: true, instead: [] } })).status, 403);
+  assert.equal((await env.withFaceId(phone, 'count', { as: 'show' })).status, 403, 'nor does a count\'s answer show the name');
+  const c = await env.post('challenge', phone, { do: 'count' });
+  const answer = { ...phone.auth.get(c.json.publicKey.challenge), on: true, instead: [] };
+  assert.equal((await env.post('count', mini, answer)).status, 403);
+  assert.equal((await env.post('count', phone, answer)).status, 403, 'spent on the other device');
+  assert.deepEqual([env.devices.countedIds(), env.feed], [[], []]);
+  const c2 = await env.post('challenge', phone, { do: 'count' });
+  const good = { ...phone.auth.get(c2.json.publicKey.challenge), on: true, instead: [] };
+  assert.equal((await env.post('count', phone, good)).status, 200);
+  await env.uncount(phone);
+  assert.equal((await env.post('count', phone, good)).status, 403, 'not twice');
+  assert.deepEqual(env.devices.countedIds(), []);
+});
+
+scenario('one iPhone counts at a time: counting one ends the other, only as the page said, and every page lists who counts', async env => {
+  const old = await env.phone('iPhone');
+  const phone = await env.phone('New iPhone');
+  const pad = await env.phone('iPad');
+  await env.count(old);
+  assert.deepEqual((await env.view(phone)).others.map(o => [o.id, o.fixed]), [[old.id, false]], 'an iPhone that isn\'t counted is told who is');
+  // A page that said nothing of it, or another's name: nothing changes.
+  for (const instead of [[], [pad.id], [old.id, pad.id]]) {
+    const r = await env.count(phone, { instead });
+    assert.deepEqual([r.status, r.json.error, env.devices.countedIds()], [409, COUNT_WORDS.changed, [old.id]]);
+  }
+  assert.equal((await env.withFaceId(phone, 'count', { extra: { on: true } })).status, 409, 'a page that sends no list said nothing');
+  assert.equal((await env.count(phone)).status, 200);
+  assert.deepEqual(env.devices.countedIds(), [phone.id]);
+  assert.deepEqual([(await env.view(old)).device.counted, (await env.view(old)).others.map(o => o.name)], [false, ['New iPhone']]);
+  assert.deepEqual((await env.view(pad)).others.map(o => o.name), ['New iPhone']);
+  // Kept so on disk, for the next start.
+  await env.devices.load();
+  assert.deepEqual(env.devices.countedIds(), [phone.id]);
+  // Two on file, from before there could be one alone: each page lists the other, and a count ends it.
+  const rows = JSON.parse(await readFile(join(env.dir, 'devices.json'), 'utf8'));
+  for (const d of rows) d.counted = [old.id, phone.id].includes(d.id);
+  writeFileSync(join(env.dir, 'devices.json'), JSON.stringify(rows));
+  await env.devices.load();
+  assert.deepEqual([(await env.view(old)).device.counted, (await env.view(old)).others.map(o => o.name)], [true, ['New iPhone']]);
+  assert.equal((await env.count(old)).status, 200);
+  assert.deepEqual(env.devices.countedIds(), [old.id]);
+});
+
+scenario('each change is one line in the Feed, and nothing else is; a Feed that can\'t be written stops nothing', async env => {
+  const old = await env.phone('Old iPhone');
+  const phone = await env.phone('iPhone');
+  await env.count(old);
+  await env.count(old); // already so
+  await env.count(phone);
+  await env.uncount(phone);
+  await env.uncount(phone);
+  await new Promise(ok => setImmediate(ok));
+  assert.deepEqual(env.feed, [
+    'Old iPhone is the iPhone that counts now, set with Face ID: an alert it takes is one that reached you.',
+    'iPhone is the iPhone that counts now, set with Face ID: an alert it takes is one that reached you. Old iPhone no longer counts.',
+    'iPhone no longer counts. No iPhone does now, so the backup by ntfy goes out with every alert that has one.'
+  ]);
+  assert.ok(env.logs.some(l => l === 'backup alerts: iPhone is counted now, with Face ID (1 counted in all); no longer counted: Old iPhone'), env.logs.join('\n'));
+  assert.equal(countLine({ name: 'A', on: true, ended: ['B', 'C'], left: [{ name: 'D', fixed: true }, { name: 'E', fixed: false }] }), 'A is the iPhone that counts now, set with Face ID: an alert it takes is one that reached you. B, C no longer count. Still counted: D (by a setting on the Mac mini), E.');
+  for (const tell of [() => { throw new Error('x'); }, async () => { throw new Error('x'); }, () => new Promise(() => {})]) {
+    const backup = createBackupRoutes({ topic: env.topic, stepUp: env.stepUp, devices: env.devices, tell, log: () => {} });
+    env.routes = createChatRoutes({ store: env.store, devices: env.devices, socket: env.socket, config: { allowedHosts: [HOST] }, now: env.now, log: () => {}, pingMs: 60e3, backup });
+    assert.equal((await env.count(phone)).status, 200);
+    assert.equal((await env.uncount(phone)).status, 200);
+  }
+});
+
+scenario('a counted iPhone can always stop counting itself: with no approver mark, no passkey, no notifications, or a page that says it is no iPhone', async env => {
+  const phone = await env.phone();
+  await env.count(phone);
+  await env.devices.setApprover(phone.id, false);
+  await env.stepUp.forget(phone.id);
+  await env.devices.setPush(phone.id, null);
+  assert.equal((await env.view(phone)).device.counted, true, 'it still counts until he says so');
+  assert.equal((await env.post('count', phone, { on: true })).status, 403);
+  // The gate that is left: its own cookie, the login, and its own page.
+  assert.equal((await env.post('count', phone, { on: false }, { origin: 'https://evil.example' })).status, 403);
+  assert.equal((await env.post('count', null, { on: false })).status, 401);
+  assert.equal((await env.post('count', phone, { on: false }, { authorization: 'Bearer x' })).status, 403);
+  assert.deepEqual(env.devices.countedIds(), [phone.id]);
+  assert.deepEqual((await env.post('count', phone, { on: false }, { 'user-agent': IPAD_AS_MAC })).json, { counted: false });
+  assert.deepEqual(env.devices.countedIds(), []);
+  // One device can't stop another.
+  const two = await env.phone('Two');
+  await env.count(two);
+  await env.uncount(phone);
+  assert.deepEqual(env.devices.countedIds(), [two.id]);
+});
+
+test('an uncount whose write fails holds for the run and says so; a count whose write fails changes nothing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ccr-count-'));
+  let shut = null;
+  const store = createDeviceStore({ path: join(dir, 'devices.json'), closed: () => shut });
+  await store.load();
+  const pair = async name => { const st = await store.start(name); await store.approve(st.code); return (await store.status(`${PAIR_COOKIE_NAME}=${st.pairToken}`)).device.id; };
+  const a = await pair('A phone'), b = await pair('B phone');
+  await store.setCounted(a, true);
+  chmodSync(dir, 0o500);
+  try {
+    await assert.rejects(store.setCounted(b, true, { instead: [a] }));
+    assert.deepEqual(store.countedIds(), [a], 'both as they were');
+    const r = await store.setCounted(a, false);
+    assert.deepEqual([r.ok, r.changed, r.unwritten, store.countedIds()], [true, true, true, []]);
+  } finally { chmodSync(dir, 0o700); }
+  assert.equal(JSON.parse(readFileSync(join(dir, 'devices.json'), 'utf8')).find(d => d.id === a).counted, true, 'the file still says so');
+  await store.setPush(b, null); // any other write puts it on file
+  assert.equal(JSON.parse(readFileSync(join(dir, 'devices.json'), 'utf8')).find(d => d.id === a).counted, false);
+  // Pairing closed for the run: no count, and an uncount all the same.
+  await store.setCounted(a, true);
+  shut = 'closed';
+  assert.equal((await store.setCounted(b, true, { instead: [a] })).ok, false);
+  assert.deepEqual([(await store.setCounted(a, false)).ok, store.countedIds()], [true, []]);
+});
+
+scenario('a revoke says when it was the iPhone that counted', async env => {
+  const phone = await env.phone();
+  const pad = await env.phone('iPad');
+  await env.count(phone);
+  await env.devices.revoke(phone.id, 'iPad');
+  await env.devices.revoke(pad.id, 'a test');
+  const [one, two] = env.events.filter(e => e.kind === 'revoked');
+  assert.equal(chatEventLine(one), 'a chat device was revoked: iPhone, the iPhone that counted: it no longer does');
+  assert.equal(chatEventLine(two), 'a chat device was revoked: iPad');
 });
 
 scenario('a re-paired iPhone is counted again by hand, never by itself', async env => {
   const phone = await env.phone();
-  await env.post('count', phone, { on: true });
+  await env.count(phone);
+  assert.deepEqual(env.devices.countedIds(), [phone.id]);
   await env.devices.revoke(phone.id, 'a test');
   assert.deepEqual(env.devices.countedIds(), []);
   const again = await env.phone();
   assert.equal((await env.view(again)).device.counted, false);
   assert.deepEqual(env.devices.countedIds(), []);
-  await env.post('count', again, { on: true });
+  await env.count(again);
   assert.deepEqual(env.devices.countedIds(), [again.id]);
   const file = JSON.parse(await readFile(join(env.dir, 'devices.json'), 'utf8').catch(() => 'null'));
   if (file) assert.equal(file.find(d => d.id === phone.id).counted, false, 'the revoked row holds no count');
 });
 
-scenario('a count that can\'t be saved changes nothing, and config\'s list counts beside the mark', async env => {
+scenario('a device config lists counts beside the marked one, whatever the page does, and the page can say so', async env => {
+  const fixed = await env.phone('Desk phone');
   const phone = await env.phone();
-  env.configured = [phone.id];
+  env.configured = [fixed.id];
   env.mount();
-  assert.deepEqual((await env.view(phone)).device, { iphone: true, push: true, counted: true, fixed: true });
-  env.configured = [];
-  const devices = Object.assign(Object.create(env.devices), { ...env.devices, setCounted: async () => { throw Object.assign(new Error('x'), { code: 'ENOSPC' }); } });
-  env.devices = devices;
+  assert.deepEqual((await env.view(fixed)).device, { name: 'Desk phone', iphone: true, push: true, counted: true, fixed: true });
+  assert.deepEqual((await env.view(phone)).others.map(o => [o.name, o.fixed]), [['Desk phone', true]]);
+  assert.equal((await env.count(phone)).status, 200);
+  assert.deepEqual([(await env.view(fixed)).device.counted, (await env.view(phone)).device.counted], [true, true]);
+  await env.uncount(phone);
+  // Nothing it does to its own mark changes whether it counts, so the Feed is not told that it does.
+  await env.count(fixed);
+  await new Promise(ok => setImmediate(ok));
+  const before = env.feed.length;
+  await env.uncount(fixed);
+  await new Promise(ok => setImmediate(ok));
+  assert.equal((await env.view(fixed)).device.counted, true);
+  assert.equal(env.feed.length, before);
+  assert.match(env.feed[0], /Still counted: Desk phone \(by a setting on the Mac mini\)\.$/);
+  assert.equal(env.feed[1], 'iPhone no longer counts. Still counted: Desk phone (by a setting on the Mac mini).');
+});
+
+scenario('a count that can\'t be saved is said, and so is an uncount that holds only for now', async env => {
+  const phone = await env.phone();
+  let answer = async () => { throw Object.assign(new Error('x'), { code: 'ENOSPC' }); };
+  env.devices = Object.assign(Object.create(env.devices), { ...env.devices, setCounted: (...a) => answer(...a) });
   env.mount();
-  const r = await env.post('count', phone, { on: true });
-  assert.deepEqual([r.status, r.json.error], [507, COUNT_WORDS.notSaved]);
+  let r = await env.count(phone);
+  assert.deepEqual([r.status, r.json.error, env.feed], [507, COUNT_WORDS.notSaved, []]);
+  answer = async () => ({ ok: true, changed: true, ended: [], unwritten: true, code: 'ENOSPC' });
+  r = await env.uncount(phone);
+  await new Promise(ok => setImmediate(ok));
+  assert.deepEqual([r.status, r.json.error, env.feed.length], [507, COUNT_WORDS.notKept, 1]);
 });
 
 test('an iPhone counted while the server runs counts from the next alert on', async () => {
@@ -581,7 +925,7 @@ test('server.mjs counts both, gives the page\'s module the real ntfy way out, an
   assert.match(src, /const countedDevices = \(\) => \[\.\.\.counted\.ids, \.\.\.chatDevices\.countedIds\(\)\];/);
   assert.match(src, /createBackupTopic\(\{ file: backupFile, publish \}\)/);
   assert.match(src, /createSentStore\(join\(HERE, 'data', 'backup-alerts\.json'\)/);
-  assert.match(src, /createBackupRoutes\(\{ topic: backupTopic, stepUp, devices: chatDevices, configured: counted\.ids,/);
+  assert.match(src, /createBackupRoutes\(\{ topic: backupTopic, stepUp, devices: chatDevices, configured: counted\.ids, tell: line => sendFeedAlert\(\{ title: 'JarvisOS', message: oneLine\(line\) \}\),/);
   assert.match(src, /chat = createChatRoutes\(\{[^}]*\bbackup, agentStop,/);
   assert.equal(existsSync(KC), true);
 });

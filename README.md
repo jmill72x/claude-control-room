@@ -1442,14 +1442,15 @@ sends its own ntfy unless `devices.reached` is 1 or more, so every doubt here an
   "devices": { "tried", "reached" } }`. `push` is `on` (it went; `reached` may be 0),
   `pending` (still going), `capped`, `killed`, `off` or `failed`; all but `on` count 0.
 - **Counted devices.** The push goes to every paired device, but `tried` and `reached` count
-  only the ones that are counted: an iPhone whose owner tapped **Count this iPhone** in Chat's
-  settings ("Backup alerts, set up from the phone"), and any id listed in config's
+  only the ones that are counted: the one iPhone whose owner tapped **Count this iPhone** in Chat's
+  settings, with Face ID ("Backup alerts, set up from the phone"), and any id listed in config's
   `push.countedDevices`. **Count the owner's phone and nothing else, never his iPad:** one
   counted device is enough for `reached`, so an iPad at home would hold back the ntfy while the
   phone got nothing. **With none counted the count is always 0** and the caller's ntfy always
   goes too. A device paired again has a new id, so it must be counted again. The page's count
   works at once; the list is read at start (`bin/chat-pair --devices` shows the ids, which open
-  nothing), and an id in it stays counted whatever the page says. The start line says how many
+  nothing), and an id in it stays counted whatever is tapped: the page says that it comes from a
+  setting on the Mac mini. The start line says how many
   match, and with the phone alone counted it reads `push: 1 of 2 devices with notifications on
   are counted (Count this iPhone, or push.countedDevices)`.
 - **Duplicates,** by source and ref, for 10 minutes from the push: `"duplicate": true` with
@@ -8232,22 +8233,39 @@ and `backup-routes.mjs`, and on the page `BackupAlerts.jsx` and `lib/orbit/backu
 - **The name is the only lock on that topic:** whoever has it can send alerts there and read them.
   It is in the body of the three answers behind Face ID (`make`, `show`, `replace`), sent
   `no-store`, and nowhere else: no log line, file, event, push, address or error. `security` gets it
-  on stdin, never in its arguments. On the page it lives in memory alone and goes after five
-  minutes, with **Hide it**, or when the settings close.
+  on stdin, never in its arguments, and is not started at all for a Keychain path that isn't one
+  plain word. On the page it lives in memory alone and goes after five minutes, with **Hide it**,
+  when the settings close, or, once copied, as the page is left for another app. **Hide it** and
+  **Yes, it arrived** also write a blank over the copy on the clipboard; the page says to copy
+  something else when neither was tapped.
 - **Nothing is overwritten unsaid.** Set up is refused when there is a name, and `security` runs
   without `-U` there, so a race can't overwrite one either. Replace works only on the very version
   the page showed. Every write is read back before it is said to have worked.
 - **Proof belongs to one version of the item,** known by a hash of its attributes (its dates),
   never of the name. A name changed at the Mac, or replaced, is unproven again. The proof and the
   test that waits for an answer (an hour at most) are in `server/data/backup-alerts.json` (0600,
-  gitignored). At most 5 tests in 10 minutes.
-- **What went wrong is said:** ntfy refused (with its number), no answer from ntfy, the Keychain is
-  locked, or it didn't answer. A `security` that hangs is killed after 20 s. A locked Keychain is
-  never read as "not set up".
-- **Count this iPhone** marks this device's row in `devices.json`; see "Counted devices" under
-  Project alerts. The server takes it only from a page whose User-Agent is an iPhone's, with
-  notifications on. It takes no Face ID: it shows nothing and can be undone. A revoke ends it.
-- **Who may:** every write needs the owner's login, a paired device that may approve, and the
+  gitignored). A Yes takes a device where Face ID is set up, though no Face ID sheet. Yes and No are
+  held for 3.3 seconds after a test, and the server refuses an answer in the first 3.
+- **Tests:** at most 5 in 10 minutes and 12 in any 24 hours, whatever became of them. The times are
+  in the same file, so a restart gives none back. ntfy.sh's daily allowance is shared with the
+  real alerts.
+- **What went wrong is said:** ntfy refused (with its number; a redirect is one, and is never
+  followed), no answer from ntfy, the Keychain is locked, or it didn't answer. A `security` that
+  hangs is killed after 20 s, and one act ends within about 30 s in all, the wait behind another act
+  included. Nothing is written or sent when too little of that is left to see what came of it. A
+  locked Keychain is never read as "not set up".
+- **Count this iPhone** decides whether the ntfy backup is held back ("Counted devices" under
+  Project alerts), so only the owner can do it: Face ID for that act alone, on an iPhone's page (by
+  its User-Agent), with notifications on. A cookie with no passkey, such as the Mac mini's own
+  browser's, can't count itself. **One iPhone counts at a time.** The page names the one a tap would
+  end, and the server refuses a page whose list is out of date. The mark is on the device's row in
+  `devices.json`; a revoke ends it, and says so.
+- **Who counts is on every page's row,** by name, with the day it was paired beside a name that
+  comes twice and a note beside one that config counts. Each change is one line in the Feed, by
+  #pepper's way and never by ntfy.
+- **Stop counting it** takes only the counted iPhone's own page: no Face ID, no approver mark. It
+  holds even when the disk is full, which it says, until a restart.
+- **Who may:** every other write needs the owner's login, a paired device that may approve, and the
   page's own origin; a Shortcut key is refused. Any paired device can read the state, never the
   name.
 

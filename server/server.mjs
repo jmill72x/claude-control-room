@@ -1416,7 +1416,9 @@ if (chatSettings.on && socketsReady) {
   await backupFile.sweep();
   const backupTopic = createBackupTopic({ file: backupFile, publish });
   await backupTopic.load();
-  const backup = createBackupRoutes({ topic: backupTopic, stepUp, devices: chatDevices, configured: counted.ids, log: line => console.log(oneLine(line)) });
+  // A change of the iPhone that counts is one line in the Feed, by the way every #pepper line
+  // takes: no ntfy, whose place the count decides.
+  const backup = createBackupRoutes({ topic: backupTopic, stepUp, devices: chatDevices, configured: counted.ids, tell: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }), log: line => console.log(oneLine(line)) });
   // Voice notes (lib/chat-voice.mjs; board 0b4ca0a2): off unless config has
   // `chat.voice`. A note the page records is transcribed here by Apple's on-device
   // engine, through the helper bin/build-voice-helper builds, under sandbox-exec; the
