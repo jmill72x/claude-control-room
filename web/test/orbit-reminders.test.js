@@ -306,7 +306,7 @@ test('a tapped notification\'s address: Needs you, with the item\'s mark only, a
 test('the wiring: on open items only, no fifth button in the board card\'s row, and nothing of it goes to the board or the chat', () => {
   const board = read('Board.jsx'), panel = read('Waiting.jsx'), app = read('OrbitApp.jsx'), jsx = read('RemindMe.jsx'), hook = read('useReminders.js');
   assert.equal((board.match(/<RemindMe /g) ?? []).length, 1);
-  assert.match(board, /<RemindMe item=\{item\} reminders=\{reminders\} now=\{now\} label \/>\n {10}\{draft && \(/);
+  assert.match(board, /<RemindMe item=\{item\} reminders=\{reminders\} now=\{now\} label \/>\n {10}<Bell kind="item" refId=\{item\.id\} about="this item" offer=\{!done\} label \/>\n {10}\{draft && \(/);
   assert.match(jsx, /if \(!canRemind\(state, item\)\) return null;/);
   assert.match(panel, /\{card\.reminder && <RemindDue id=\{card\.itemId\}/);
   assert.match(panel, /keptDrafts\(answers\.state, \[\.\.\.every\.due, \.\.\.every\.decide\]\.filter\(c => !c\.noAsk\)/);

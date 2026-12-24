@@ -209,6 +209,8 @@ export function liveRows({ live, roster, now, waits = [], answered = [] }) {
       // A Stop button may show (war room slice 2): the lead's background agent, by the server's mark.
       id: typeof r.id === 'string' ? r.id : null,
       stoppable: r.stoppable === true && typeof r.id === 'string',
+      // "Tell me when it's done" (Bell.jsx): a roster agent's run, never the lead's, as the server takes it.
+      bell: agent.index > 0 && typeof r.id === 'string',
       agent,
       name: agent.name,
       // "Build" or "Review" beside the name, from the server's kind; null for any other run

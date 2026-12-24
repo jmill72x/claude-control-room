@@ -737,6 +737,9 @@ export function createTodoStore(path, {
   lockPath = `${path}.lock`,
   lockWaitMs = LOCK_WAIT_MS,
   maxBytes = BOARD_MAX_BODY,
+  // Told of the list each save() put on disk, after it (lib/tell-when.mjs): an item finished and
+  // opened again between two looks at the board was still finished. It never fails a save.
+  onSaved = () => {},
   log = line => console.error(line)
 } = {}) {
   const keepCopy = async (prefix = 'todos-') => {
@@ -1207,7 +1210,9 @@ export function createTodoStore(path, {
           const current = await currentRevision();
           if (!wanted.includes(current)) throw new StaleRevisionError(wanted[0], current);
         }
-        return writeUnlocked(todos, { markerBy: { by } });
+        const saved = await writeUnlocked(todos, { markerBy: { by } });
+        try { onSaved(saved.todos); } catch { /* the hook's own trouble */ }
+        return saved;
       });
     },
 

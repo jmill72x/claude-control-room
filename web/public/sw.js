@@ -35,8 +35,19 @@ const QUESTION_TAG = 'jos-question';
 // A test notification of the device check's (chat-push.mjs, checkPush): one each, and its last
 // part is how the check knows that this one was tapped.
 const CHECK_TAG = /^jos-check-([0-9a-f]{16})$/;
+// The end of something he set a bell on (chat-push.mjs, bell): one each. A tap opens the Overview or
+// the board item, the one address here that comes with the push: these two shapes of it alone.
+const BELL_TAG = /^jos-bell-([0-9a-f]{16})$/;
+const BELL_AT = /^#(?:overview|board\/[0-9a-z-]{8,40})$/;
+function bellAt(address) {
+  try {
+    const { hash } = new URL(String(address), self.location.origin);
+    if (BELL_AT.test(hash)) return hash;
+  } catch { /* no address: the Overview */ }
+  return '#overview';
+}
 function tagFor(n) {
-  if (typeof n.tag === 'string' && (PROJECT_TAG.test(n.tag) || REMIND_TAG.test(n.tag) || CHECK_TAG.test(n.tag) || n.tag === QUESTION_TAG)) return n.tag;
+  if (typeof n.tag === 'string' && (BELL_TAG.test(n.tag) || PROJECT_TAG.test(n.tag) || REMIND_TAG.test(n.tag) || CHECK_TAG.test(n.tag) || n.tag === QUESTION_TAG)) return n.tag;
   const title = String(n.title || '');
   if (title === 'Local alert' || title.startsWith('Local alert: ')) return 'jos-local';
   const body = String(n.body || '');
@@ -44,7 +55,8 @@ function tagFor(n) {
 }
 
 // Only this site's own #chat, or its #feed for a project's alert, whatever a payload says.
-function urlFor(tag) {
+function urlFor(tag, address) {
+  if (BELL_TAG.test(String(tag))) return new URL(`/${bellAt(address)}`, self.location.origin).href;
   const ref = REMIND_TAG.exec(String(tag))?.[1];
   if (ref) return new URL(`/#reminder/${ref}`, self.location.origin).href;
   const check = CHECK_TAG.exec(String(tag))?.[1];
@@ -71,16 +83,16 @@ self.addEventListener('push', event => {
     // e7427be1): a second card 18 s after the first must not land silently. So does a
     // project's alert that comes round again after its ten minutes.
     ...(tag === 'jos-approval' || tag === QUESTION_TAG || PROJECT_TAG.test(tag) ? { renotify: true } : {}),
-    data: { url: urlFor(tag) }
+    data: { url: urlFor(tag, n.navigate) }
   });
-  // The check's test is no news, so it leaves the badge as it is.
-  const badge = !CHECK_TAG.test(tag) && typeof self.navigator?.setAppBadge === 'function' ? self.navigator.setAppBadge(Number(n.app_badge) || 1).catch(() => {}) : Promise.resolve();
+  // The check's test is no news, and a bell's end no message, so they leave the badge as it is.
+  const badge = !CHECK_TAG.test(tag) && !BELL_TAG.test(tag) && typeof self.navigator?.setAppBadge === 'function' ? self.navigator.setAppBadge(Number(n.app_badge) || 1).catch(() => {}) : Promise.resolve();
   event.waitUntil(Promise.all([shown, badge]));
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const url = urlFor(event.notification.tag);
+  const url = urlFor(event.notification.tag, event.notification.data?.url);
   event.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of all) {
@@ -88,7 +100,7 @@ self.addEventListener('notificationclick', event => {
       // An open page: bring it forward and let it switch to the Chat or Feed tab.
       const ref = REMIND_TAG.exec(String(event.notification.tag))?.[1];
       const check = CHECK_TAG.exec(String(event.notification.tag))?.[1];
-      client.postMessage(ref ? { type: 'open-reminder', ref } : check ? { type: 'open-check', ref: check } : { type: url.endsWith('#feed') ? 'open-feed' : url.endsWith('#question') ? 'open-question' : 'open-chat' });
+      client.postMessage(BELL_TAG.test(String(event.notification.tag)) ? { type: 'open-bell', at: new URL(url).hash } : ref ? { type: 'open-reminder', ref } : check ? { type: 'open-check', ref: check } : { type: url.endsWith('#feed') ? 'open-feed' : url.endsWith('#question') ? 'open-question' : 'open-chat' });
       if ('focus' in client) return client.focus();
       return undefined;
     }

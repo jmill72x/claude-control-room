@@ -75,6 +75,13 @@
 //   it takes no other push's place; kept ALERT_TTL_S. A tap opens Needs you at the item, by the
 //   tag's hash, which says nothing of it. It goes once: it is no kind of the re-sends' and tells
 //   `onPushed` nothing, so it neither starts one nor moves another's.
+// - The end of something he set a bell on (lib/tell-when.mjs; NEXT §199; it calls bell): one of its
+//   fixed lines (isBellPush), with a roster name and a length of time at most, titled "JarvisOS",
+//   to every device at once, looking or not; never from 22:00 to 07:00 (its own rule). Normal
+//   urgency, no Topic, and a tag of its own for each, so it takes no other push's place; no badge;
+//   kept ALERT_TTL_S. A tap opens the Overview, or for a board item that item: its id is in the
+//   address, inside the encrypted push, and in nothing that is shown. It goes once and tells
+//   `onPushed` nothing.
 // - The question of the day (lib/story-question.mjs; board 4ecc6e0d; it calls question): "Today's
 //   question" and nothing of it, titled "JarvisOS", to every device at once, at the time the owner
 //   picked, or with `only` to the ones that missed it. Urgent, under a Topic and a tag of its own,
@@ -119,6 +126,8 @@ import { REPUSH_BODIES } from './repush.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from './board-token-push.mjs';
 import { ntfyNote, NTFY_HEADER_TITLE } from './ntfy-note.mjs';
 import { REMIND_WORDS, REMIND_TAG, WAS_DUE } from './reminders.mjs';
+import { BELL_TAG, FALLBACK_WORDS, isBellPush } from './tell-when.mjs';
+import { OPAQUE_ID } from './opaque-id.mjs';
 import { STORY_WORDS, STORY_TAG } from './story-question.mjs';
 import { createCardHold } from './front.mjs';
 
@@ -147,7 +156,7 @@ export const ALERT_PAYLOAD_MAX = 3072;
 // warning; Ultron's 12-21 M1), or the alert skipped for it would have outlived it. A push
 // that shares such a push's Topic replaces an undelivered one, so it is kept as long too:
 // the reminder and an approval's re-send. The rest get the hour (lib/webpush.mjs).
-const KEPT_KINDS = new Set(['alert', 'alert-copy', 'project', 'token-off', 'token-changed', 'approval', 'reminder', 'limit', 'remind']);
+const KEPT_KINDS = new Set(['alert', 'alert-copy', 'project', 'token-off', 'token-changed', 'approval', 'reminder', 'limit', 'remind', 'bell']);
 // The device check's own (above): its words, its tag, and how long it is kept.
 export const CHECK_BODY = 'A test. Tap it to go on with the check.';
 export const CHECK_TAG = /^jos-check-([0-9a-f]{16})$/;
@@ -294,6 +303,11 @@ export function payloadFor(kind, origin, body = null) {
     const was = typeof body?.was === 'string' && WAS_DUE.test(body.was) ? ` (was due ${body.was})` : '';
     return { web_push: 8030, notification: { title: 'JarvisOS', body: `${REMIND_WORDS}${was}`, navigate: `${site}/#${ref ? `reminder/${ref}` : 'overview'}`, ...(ref ? { tag: body.tag } : {}) } };
   }
+  // The end of something he set a bell on: its fixed words, and where to look.
+  if (kind === 'bell') {
+    const at = typeof body?.item === 'string' && OPAQUE_ID.test(body.item) ? `board/${body.item}` : 'overview';
+    return { web_push: 8030, notification: { title: 'JarvisOS', body: isBellPush(body?.body) ? body.body : FALLBACK_WORDS, navigate: `${site}/#${at}`, ...(BELL_TAG.test(body?.tag) ? { tag: body.tag } : {}) } };
+  }
   // The device check's test: fixed words, and the address that says it was this one that was tapped.
   if (kind === 'check') {
     const ref = CHECK_TAG.exec(body?.tag)?.[1];
@@ -434,6 +448,7 @@ export function createPushService({
     return { tried: targets.length, reached, missed };
   }
   const remind = (body, opts) => toAll('remind', 'a reminder', body, opts);
+  const bell = (body, opts) => toAll('bell', 'the end of something he waited for', body, opts);
   const question = (body, opts) => toAll('question', 'the question of the day', body, opts);
 
   // The device check's test notification, to the one device that asked. Resolves to { outcome }:
@@ -729,6 +744,7 @@ export function createPushService({
     checkOffline,
     limitWarning,
     remind,
+    bell,
     question,
     checkPush,
     localAlert,

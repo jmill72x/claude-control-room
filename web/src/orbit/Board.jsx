@@ -13,6 +13,7 @@ import { askItem } from '../lib/orbit/ask-about.js';
 import { AskButton } from './AskAbout.jsx';
 import { reminderOf, WENT_LINE } from '../lib/orbit/reminders.js';
 import { RemindMe } from './RemindMe.jsx';
+import { Bell } from './Bell.jsx';
 import { asks, moreMark, opening } from '../lib/orbit/plain-words.js';
 import { ItemWords } from './PlainWords.jsx';
 import { newId, fetchArchive } from './useBoard.js';
@@ -157,6 +158,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
           {went && (done || reminderOf(reminders?.state, item.id, now) === null) && <p className="o-note" role="status">{WENT_LINE}</p>}
           {/* A due date sends nothing; this does (RemindMe.jsx). It is no part of the item. */}
           <RemindMe item={item} reminders={reminders} now={now} label />
+          <Bell kind="item" refId={item.id} about="this item" offer={!done} label />
           {draft && (
             <div className="o-edit" onKeyDown={e => { if (e.key === 'Escape') setDraft(null); }}>
               <label htmlFor={domId(`${where}-title`, item.id)} className="o-mono o-field-label">Title</label>

@@ -13,6 +13,7 @@ import { askedNote } from '../lib/orbit/machine-ask.js';
 import { unavailable, PARTIAL } from '../lib/orbit/page.js';
 import { stepUpStatus, setUpFaceId, stopRun } from './stopApi.js';
 import { Avatar } from './Avatar.jsx';
+import { Bell } from './Bell.jsx';
 import { Note } from './Note.jsx';
 
 // What the Stop button needs of the Face ID status: a passkey, or a set-up still waiting
@@ -74,6 +75,7 @@ export function LiveList({ payload, now, roster }) {
                   ))}
                   {r.quiet && <span className={r.ok ? 'o-live-quiet o-live-ok' : 'o-live-quiet'}>{r.quiet}</span>}
                 </p>
+                {r.bell && <Bell kind="run" refId={r.id} about={`${r.name}'s run`} />}
               </div>
               {r.stoppable && step?.ok && (
                 <button type="button" className="o-live-stop" onClick={() => openSheet(r)} aria-label={`Stop ${r.name}`}>Stop</button>

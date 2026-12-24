@@ -10,6 +10,7 @@ import { isLeadDownAlert } from '../lib/orbit/runbook.js';
 import { RunbookLink } from './Runbook.jsx';
 import { approveHeal, declineHeal } from './healApi.js';
 import { LetInButton } from './LetIn.jsx';
+import { Bell } from './Bell.jsx';
 import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { HomeCard } from './HomeCard.jsx';
 import { useHeld } from './useLeaving.js';
@@ -145,6 +146,7 @@ function HealActions({ heal, onChanged }) {
       {said && <p className={`o-heal-note${said.ok ? '' : ' o-heal-note-bad'}`} role="status">{said.text}</p>}
       {heal.canAct && !said && <p className="o-heal-note">Taps count only from a device marked approver.</p>}
       {heal.letIn && said?.ok !== true && <LetInButton offer={heal.letIn} onChanged={onChanged} />}
+      {heal.actions.some(a => a.action === RESTART_ACTION.action) && <Bell kind="update" about="the update" />}
     </div>
   );
 }

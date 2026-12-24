@@ -22,7 +22,7 @@ test('duration reads as seconds, minutes, then hours and minutes', () => {
 test('a roster agent shows its name, brief line, time running, model, tokens and session', () => {
   const [row] = liveRows({ live: { runs: [run()] }, roster, now: NOW });
   assert.deepEqual({ ...row, agent: row.agent.key }, {
-    key: 'abc', id: 'abc', stoppable: false, agent: 'forge', name: 'Forge', kind: null, task: 'Build the widget', running: '12 min',
+    key: 'abc', id: 'abc', stoppable: false, bell: true, agent: 'forge', name: 'Forge', kind: null, task: 'Build the widget', running: '12 min',
     model: 'Opus', tokens: '58K tokens', session: 'in Atlas', quiet: null, ok: false, answered: false
   });
 });
@@ -34,6 +34,7 @@ test('a helper type, an unnamed session, a direct run and a missing brief each s
   ] }, roster, now: NOW });
   assert.deepEqual([rows[0].name, rows[0].session, rows[0].task, rows[0].agent.index], ['general-purpose', `in ${UNNAMED_SESSION}`, NO_BRIEF, -1]);
   assert.deepEqual([rows[1].name, rows[1].session, rows[1].task, rows[1].model], ['Atlas', DIRECT_RUN.toLowerCase(), DIRECT_RUN, null]);
+  assert.deepEqual(rows.map(r => r.bell), [false, false], 'no bell on a helper or on the lead');
 });
 
 test('a run silent for two minutes or more is marked quiet', () => {

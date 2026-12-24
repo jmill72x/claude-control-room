@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { keyBytes, sameKey, pushSupport, pushView } from '../src/lib/orbit/push.js';
+import { bellHash } from '../src/lib/orbit/page.js';
 
 const KEY = 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8';
 
@@ -147,6 +148,36 @@ test('sw.js: each reminder has its own tag, takes the same one\'s place without 
   w.clients.push({ url: 'https://mini.example.ts.net/#chat', postMessage: m => msgs.push(JSON.parse(JSON.stringify(m))), focus: async () => {} });
   await tap();
   assert.deepEqual(msgs, [{ type: 'open-reminder', ref }]);
+});
+
+test("sw.js: a bell's end has its own tag, leaves the badge alone, and opens the Overview or its board item and nothing else", async () => {
+  const w = loadWorker();
+  const site = 'https://mini.example.ts.net', tag = 'jos-bell-0123456789abcdef', item = '#board/00000000-0000-4000-8000-000000000001';
+  const push = n => w.fire('push', { data: { json: () => ({ web_push: 8030, notification: { title: 'JarvisOS', body: "Maker's run ended after 42 min.", ...n } }) } });
+  await push({ tag, navigate: `${site}/${item}` });
+  assert.deepEqual([w.shown[0].tag, w.shown[0].data.url, w.badges.length], [tag, `${site}/${item}`, 0]);
+  for (const navigate of ['https://evil.example/', `${site}/x?y=1`, `${site}/#chat`, `${site}/#board/../x`, `${site}/#board/${'a'.repeat(41)}`, 'http://[', undefined, 7]) {
+    await push({ tag, navigate });
+    assert.equal(w.shown.at(-1).data.url, `${site}/#overview`, String(navigate));
+  }
+  // Another site's address gives its hash at most: the page opened is always this one's.
+  await push({ tag, navigate: `https://evil.example/${item}` });
+  assert.equal(w.shown.at(-1).data.url, `${site}/${item}`);
+  for (const bad of ['jos-bell-', `${tag}0`, 'jos-bell-0123456789ABCDEF', [tag]]) {
+    await push({ tag: bad, navigate: `${site}/${item}` });
+    assert.deepEqual([w.shown.at(-1).tag, w.shown.at(-1).data.url], ['jos-chat', `${site}/#chat`], String(bad));
+  }
+  const tap = url => w.fire('notificationclick', { notification: { tag, data: { url }, close: () => {} } });
+  await tap(`${site}/${item}`);
+  await w.fire('notificationclick', { notification: { tag, close: () => {} } });
+  assert.deepEqual(w.opened, [`${site}/${item}`, `${site}/#overview`]);
+  const msgs = [];
+  w.clients.push({ url: `${site}/#chat`, postMessage: m => msgs.push(JSON.parse(JSON.stringify(m))), focus: async () => {} });
+  await tap(`${site}/${item}`);
+  assert.deepEqual(msgs, [{ type: 'open-bell', at: item }]);
+  // The page checks the address again before it goes there.
+  for (const ok of [item, '#overview']) assert.equal(bellHash(ok), ok);
+  for (const bad of [undefined, null, '#chat', '#board', `${item}/x`, 'https://evil.example/#overview', `${item}\n`]) assert.equal(bellHash(bad), null, String(bad));
 });
 
 test('sw.js: the question of the day has one tag of its own, sounds, and a tap opens its card', async () => {

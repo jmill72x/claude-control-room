@@ -149,6 +149,10 @@ export function createTranscriptParser(surface) {
   // agents panel and Restart Jarvis's warning still keep a stopped run until its window
   // lapses (counting one too many is their safe side).
   let stoppedAt = null;
+  // Whether that last line is Claude Code's own word that the API refused or failed (a limit, an
+  // error), which it writes with a final stop reason: such a run ended, but not with an answer.
+  // For "Tell me when it's done" alone (lib/live-agents.mjs, runState).
+  let apiFailed = false;
   // The newest response's tool uses that have no result yet, for which thread a
   // permission card is (lib/answered-elsewhere.mjs; board 28644093): a thread stopped at
   // a prompt has its tool use written and no result. A running tool looks the same, so
@@ -190,6 +194,7 @@ export function createTranscriptParser(surface) {
       if (d.type === 'assistant' && d.message && typeof d.message === 'object') {
         ended = endsRun(d.message);
         stoppedAt = ended && Number.isFinite(lineTs) ? lineTs : null;
+        apiFailed = ended && d.isApiErrorMessage === true;
         const model = d.message.model;
         if (typeof model === 'string' && model !== '' && !model.startsWith('<') && d.isSidechain !== true && Number.isFinite(lineTs) && lineTs <= Date.now() + FUTURE_MAX_MS && !(answeredOn?.at > lineTs)) {
           answeredOn = { model: model.slice(0, OPEN_TOOL_NAME_MAX), version: typeof d.version === 'string' ? d.version.slice(0, OPEN_TOOL_NAME_MAX) : null, at: lineTs };
@@ -254,7 +259,7 @@ export function createTranscriptParser(surface) {
       }
       const openTools = [...openUses].map(([id, u]) => ({ id, ...u }));
       const backgroundOpen = [...background.values()].map(b => ({ ...b }));
-      return { sessionId, title, surface, cwd, gitBranch, agentSetting, agentName, records, lastLineTs, ended, stoppedAt, openTools, openResponse, openCut, background: backgroundOpen, closed, answeredOn };
+      return { sessionId, title, surface, cwd, gitBranch, agentSetting, agentName, records, lastLineTs, ended, stoppedAt, apiFailed, openTools, openResponse, openCut, background: backgroundOpen, closed, answeredOn };
     }
   };
 

@@ -90,7 +90,7 @@ test('server.mjs: the board is read from its file, never through the board store
   const made = block(src, 'const proactive = createProactive({', '\n});');
   // One path for the board's file, the store's and the check's (Ultron's L6).
   assert.match(made, /readBoard: \(\) => readFile\(TODOS_PATH, 'utf8'\)/);
-  assert.match(src, /const TODOS_PATH = join\(HERE, 'todos\.json'\);\nconst todos = createTodoStore\(TODOS_PATH\);/);
+  assert.match(src, /const TODOS_PATH = join\(HERE, 'todos\.json'\);\nconst todos = createTodoStore\(TODOS_PATH, \{ onSaved: list => tellWhen\?\.boardSaved\(list\) \}\);/);
   assert.equal(src.match(/'todos\.json'/g).length, 1, 'the file named once');
   assert.match(made, /excludeKeys: eventsSettings\.excludeKeys,/);
   assert.ok(!/\btodos\.[a-zA-Z]+\(/.test(made), 'no board store call in the check');

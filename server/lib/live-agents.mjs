@@ -207,6 +207,39 @@ export function buildLiveAgents({ transcripts, sessionNames, closedSessions = nu
   return { windowMs: LIVE_WINDOW_MS, more: Math.max(0, live.length - MAX_LIVE), runs: kept, unplaced };
 }
 
+// How one run stands, for "Tell me when it's done" (lib/tell-when.mjs; NEXT §199): { agent (a
+// roster key or null), start, how, at }, or null with nothing to read. `how` is null while it
+// goes on, else
+//   'ended'    a final answer, an interruption mark (a stop), or its session closed
+//   'trouble'  its last word is Claude Code's own, that the API refused or failed
+//   'quiet'    none of these, and nothing written for LIVE_WINDOW_MS. Most stops write a mark (10
+//              of 11 in the two weeks to 2026-12-24); the rest, and a crash, write nothing. So
+//              does a run that waits on an approval card: the caller holds this one meanwhile.
+// A bell is told once, so this is slower than the list above, which mends itself a minute later:
+// nothing counts until SETTLE_MS without a line or a background child (its notice wakes the run
+// a moment after the child is gone), and a line well after the end means the run was woken.
+export const SETTLE_MS = 60e3;
+const TAIL_MS = 30e3; // what follows an end: the handback's own result, the session's last lines
+export function runState(t, { roster, closedSessions = null, now = Date.now() } = {}) {
+  const until = now + FUTURE_MAX_MS;
+  const records = Array.isArray(t?.records) ? t.records.filter(r => Number.isFinite(r?.ts) && r.ts <= until) : [];
+  if (records.length === 0) return null;
+  const word = fold(t.subagent ? t.meta?.agentType : t.agentSetting);
+  const agents = Array.isArray(roster?.agents) ? roster.agents : [];
+  const agent = word === null ? null : agents.find(a => fold(a.key) === word || fold(a.name) === word) ?? null;
+  const start = records.reduce((min, r) => Math.min(min, r.ts), Infinity);
+  const last = lastOf(records, t, until);
+  const is = (how, at = last) => ({ agent: agent?.key ?? null, start, how, at });
+  const stopped = Number.isFinite(t.stoppedAt) && t.stoppedAt <= until ? t.stoppedAt : null;
+  const end = () => is(t.ended && t.apiFailed === true ? 'trouble' : 'ended', stopped ?? last);
+  if (now - last < SETTLE_MS) return is(null);
+  if (t.closed === true || (t.subagent && closedSessions?.has?.(t.sessionId))) return end();
+  if (backgroundLive(t, now) > 0 || backgroundLive(t, now - SETTLE_MS) > 0) return is(null);
+  const silent = now - last > LIVE_WINDOW_MS;
+  if (stopped !== null && (silent || last - stopped <= TAIL_MS)) return end();
+  return is(silent ? 'quiet' : null);
+}
+
 // The builds and reviews that have finished, for the counts since the owner was last here
 // (lib/since.mjs; board f2de89a1): [{ agent (a roster key), kind, at }]. Kept in the server,
 // never on the page's payload. Finished is a final answer with no background child left

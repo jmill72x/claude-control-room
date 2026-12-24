@@ -102,6 +102,8 @@ import { createMorning } from './lib/morning-words.mjs';
 import { createMorningRoutes } from './lib/morning-routes.mjs';
 import { createSince } from './lib/since.mjs';
 import { createSinceRoutes } from './lib/since-routes.mjs';
+import { createTellWhen, BELLS_FILE_MAX_BYTES, PASS_MS as BELLS_PASS_MS } from './lib/tell-when.mjs';
+import { createTellWhenRoutes } from './lib/tell-when-routes.mjs';
 import { createStarts } from './lib/starts.mjs';
 import { createAskLog } from './lib/ask-log.mjs';
 import { buildAlerts } from './lib/alerts.mjs';
@@ -126,8 +128,8 @@ import { aggregate } from './lib/aggregate.mjs';
 import { buildHourly } from './lib/hourly.mjs';
 import { buildAgentWork, agentHours } from './lib/agent-work.mjs';
 import { readOtelConfig, createOtelStore, createOtelReceiver, buildOtelPanel, createCheckLog } from './lib/otel.mjs';
-import { buildLiveAgents, endedThreads, finishedRuns, runIds, sessionsMissedSome, sessionsMayHideRun } from './lib/live-agents.mjs';
-import { pathIds, newSalt, unreadLine } from './lib/path-id.mjs';
+import { buildLiveAgents, endedThreads, finishedRuns, runIds, runState, sessionsMissedSome, sessionsMayHideRun } from './lib/live-agents.mjs';
+import { pathId, pathIds, newSalt, unreadLine } from './lib/path-id.mjs';
 import { createStepUp, deviceEvent, passkeyStartLine } from './lib/stepup.mjs';
 import { createMachineAsks, readNamedEnd, writeNamedEnd } from './lib/machine-asks.mjs';
 import { createPairGuard, pairStartLine, DEVICES_FILE, PASSKEYS_FILE, SEEN_FILE } from './lib/pair-files.mjs';
@@ -193,9 +195,10 @@ for (const problem of programProblems) console.error(`config: ${problem}`);
 const otelSettings = readOtelConfig(config, { dashboardPort: PORT });
 for (const problem of otelSettings.problems) console.error(`config: ${problem}`);
 const cache = createCache();
+let tellWhen = null; // "Tell me when it's done" (below), told of each save of the board
 // The board's file: the store's, and the proactive check's read (one path, Ultron's L6).
 const TODOS_PATH = join(HERE, 'todos.json');
-const todos = createTodoStore(TODOS_PATH);
+const todos = createTodoStore(TODOS_PATH, { onSaved: list => tellWhen?.boardSaved(list) });
 // The done-lane archive (board 17924110; lib/board-archive.mjs): off unless config's
 // `board.archiveDays` is set. Its file is the store's default, data/todos-archive.json
 // beside the other runtime data (gitignored), the path restore-todos.mjs names too.
@@ -500,6 +503,9 @@ let endedNow = new Map();
 // (lib/live-agents.mjs, finishedRuns; board f2de89a1). Null before the first pass. Never sent:
 // a paired device gets counts from it (lib/since.mjs).
 let finishedNow = null;
+// How a run stands by that pass, by its row's id (lib/live-agents.mjs, runState), for the bells
+// (lib/tell-when.mjs). Null before the first pass; never sent.
+let runReads = null;
 // Whether the Chat tab can take a wait's answer now (the reminders' hasCard; set once
 // the chat is on).
 let pageHasCard = () => false;
@@ -559,6 +565,14 @@ registry.register('sessions', async () => {
   runIdsNow = runIds(transcripts, now);
   endedNow = ended;
   finishedNow = { list: finishedRuns({ transcripts, closedSessions, roster, now }), whole: !sessionsMissedSome({ unreadablePaths, unavailableRoots }) };
+  const states = new Map();
+  runReads = {
+    at: now,
+    stateOf(id) {
+      if (!states.has(id)) states.set(id, runState(transcripts.find(t => pathId(t.filePath) === id), { roster, closedSessions, now }));
+      return states.get(id);
+    }
+  };
   // The first pass puts back the last process's permission waits (board cf9b6496); the
   // confirm below judges them by these same transcripts.
   if (priorWaits !== null) {
@@ -1000,6 +1014,31 @@ let remindPush = null;
 let remindTargets = () => [];
 const reminders = createReminders({ store: remindersFile, board: () => todos.readState(), push: (body, opts) => remindPush(body, opts), targets: () => remindTargets(), killed: killSwitch(join(stateDir, REMINDERS_KILL_FILE), { name: REMINDERS_KILL_FILE }) });
 await reminders.load();
+// "Tell me when it's done" (lib/tell-when.mjs; NEXT §199): the bells he set on a run, a board item
+// or the update, read here and told once the chat's push is set up. It only reads what the rest of
+// this file keeps. Guarded by a source test (test/tell-when.test.mjs).
+const bellsFile = createReminderFile(join(HERE, 'data', 'tell-when.json'), { maxBytes: BELLS_FILE_MAX_BYTES });
+await bellsFile.sweep();
+let bellPush = null;
+tellWhen = createTellWhen({
+  store: bellsFile,
+  board: () => todos.readState(),
+  runs: () => runReads,
+  liveRuns: () => cache.get('sessions', Date.now())?.data?.liveAgents?.runs ?? [],
+  // A card whose run can't be told may be this one's.
+  waits: id => pageApprovalWaits(Date.now()).some(w => w.row === id || w.row === null),
+  update: {
+    offered: () => restartLoop.view().proposals.length > 0,
+    going: () => restartLoop.going(),
+    endSince: at => restartLoop.endSince(at),
+    newSince: at => starts.since(at).n > 0
+  },
+  agents: roster.agents,
+  push: (body, opts) => bellPush(body, opts),
+  targets: () => remindTargets(),
+  quiet: at => isQuiet(at)
+});
+await tellWhen.load();
 // "Try it once" (lib/tried.mjs, NEXT §188): what he said of each new thing, on which kind of device.
 // Guarded by a source test (test/tried.test.mjs).
 const triedFile = createReminderFile(join(HERE, 'data', 'tried.json'), { maxBytes: TRIED_FILE_MAX_BYTES });
@@ -1329,6 +1368,7 @@ if (chatSettings.on && socketsReady) {
   // With `only`: a later try goes to the devices the first one missed, not to all again.
   limitPush = (body, opts) => push.limitWarning(body, opts);
   remindPush = (body, opts) => push.remind(body, opts);
+  bellPush = (body, opts) => push.bell(body, opts);
   questionPush = (body, opts) => push.question(body, opts);
   remindTargets = () => (push.on() ? chatDevices.pushTargets() : []);
   localAlertPush = alert => push.localAlert(alert);
@@ -1767,6 +1807,8 @@ const putOffRoutes = createPutOffRoutes({ putOff, devices: chatDevicesForFeed, l
 // The owner's reminders on the board's items (lib/reminders-routes.mjs): the same rule, and never
 // in /api/dashboard.
 const remindersRoutes = createRemindersRoutes({ reminders, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// The bells of "Tell me when it's done" (lib/tell-when-routes.mjs): the same rule, and never in /api/dashboard.
+const tellWhenRoutes = createTellWhenRoutes({ tellWhen, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // What he said of the new things to try (lib/tried-routes.mjs): the same rule, and never in /api/dashboard.
 const triedRoutes = createTriedRoutes({ tried, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // Which device is in use, told by its own page (lib/front-routes.mjs): the same rule, and never in /api/dashboard.
@@ -1816,6 +1858,10 @@ if (chatSettings.on) {
   const remindersPass = () => { reminders.pass().catch(err => console.error(`reminders: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
   remindersPass();
   setInterval(remindersPass, REMINDERS_PASS_MS).unref();
+  // The same for what ended while the server was down, once its first look has read it.
+  const bellsPass = () => { tellWhen.pass().catch(err => console.error(`tell-when: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
+  bellsPass();
+  setInterval(bellsPass, BELLS_PASS_MS).unref();
 }
 // His taps on the new things to try reach the lead as one event, a while after the last.
 if (chatSettings.on) setInterval(() => { tried.pass().catch(err => console.error(`try it once: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, TRIED_PASS_MS).unref();
@@ -1952,6 +1998,7 @@ const routes = withHostGuard(async (req, res) => {
   if (answersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return answersRoutes.handler(req, res);
   if (putOffRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return putOffRoutes.handler(req, res);
   if (remindersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return remindersRoutes.handler(req, res);
+  if (tellWhenRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return tellWhenRoutes.handler(req, res);
   if (triedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return triedRoutes.handler(req, res);
   if (frontRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return frontRoutes.handler(req, res);
   if (storyRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return storyRoutes.handler(req, res);

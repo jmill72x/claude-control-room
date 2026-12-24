@@ -6730,3 +6730,29 @@ A release of Jarvis's programs starts with two taps and Face ID in Needs you, in
 **Not checked:** the real script (never run here, not even `--card`); Face ID on a real iPhone or iPad; a real push; a timed update beside a release on a running server.
 
 **To take out:** turn the row off, or `touch ~/.local/state/jarvis-os/release-off` at the mini; for good, revert the commit, build the page, restart. `server/data/release.json` and `server/data/release/` can then go.
+
+## 199. Tell me when it's done: a bell on a run, a board item and the update ("single pane" build 39; built 2026-12-24 over main `157dff2`, not committed; server and page, so a restart and a web build; the page shows no bell until the server has it)
+
+One tap on a running agent's row, an open board item's card or the update card, and one notification when that thing ends. README "Tell me when it's done" has the rules.
+
+**Where it differs from the plan, and why**
+
+- **A run's end is read from its transcript,** not from its row leaving the live list: the list drops a run after 15 silent minutes, and one that waits on an approval card is silent too. So a run that stops without a last word is told as "went quiet after 42 min, with no final answer", and never while an approval card may be what it waits on.
+- **No "Done:" before the words:** a stopped run isn't done. "Ended with trouble" needs a failed API call as the last thing in the transcript (one run in 569 of two weeks).
+- **To every device.** "The device in your hand first" (§193) is for approval cards and their reminders only.
+- **A restart by hand that brings a new commit live ends the update's bell too.**
+- **No row in Try it once:** the list is at its eight, all a day old, and "an old one goes first" would have thrown away a question he has not answered.
+
+**Choices**
+
+- Only roster agents' runs, never the lead's or a helper's. A stopped run says "ended": the server knows no more, and he stopped it himself.
+- An item that is gone from the board keeps its bell, unseen and out of the 20, until the 7 days are over, so a board put back from a copy loses none.
+- An update that ends with trouble gives its usual alert and this line: two notifications.
+- The update's bell must be set before the tap on Restart it: once the restart goes, the card offers nothing to wait for.
+- Told means one device took it. A device that missed it is tried alone for some hours; a restart ends that.
+- No kill file: Undo, the 7 days and the cap are the limits. With no push set up, a tap is refused with the reason.
+
+**Checked.** Server 4,209 tests, 81 failing in the sandbox, the known names and no other, also with the rehearsal running beside it; web 1,353 of 1,353. Deliberate breakages: 43 of 44, the last changes nothing that can be seen. Headless at 390, 820 and 1440 px, light and dark, 84 checks: 44 px, contrast 4.5, a double tap that undoes nothing, the row as high before the server's answer as after a tap. The real `server.mjs` on a scratch port and home, with invented runs and a push service that is a file, 36 checks: a run that ends, one that is stopped, one that outlives a restart, one that ends while the server is down; an item done, opened again, deleted, undone; the 21st; the night with a restart in it; an update tapped, and one restarted by hand; refusals. A run's end was told up to two minutes after its last word.
+**Not checked:** Safari, a real iPhone or iPad, a real push, a real agent's run, an update let in by the night's yes with a bell on it (the same end as the tapped one, in the loop's own record).
+
+**To take out:** revert the commit, build the page, restart. `server/data/tell-when.json` can then go.

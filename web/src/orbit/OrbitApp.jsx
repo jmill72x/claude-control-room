@@ -46,6 +46,7 @@ import { useHomeCard } from './useHomeCard.js';
 import { useReviewQueue } from './useReviewQueue.js';
 import { useAnswers } from './useAnswers.js';
 import { useReminders } from './useReminders.js';
+import { BellProvider, useTellWhen } from './useTellWhen.js';
 import { itemOfRef } from '../lib/orbit/reminders.js';
 import { useFindings } from './useFindings.js';
 import { useTried } from './useTried.js';
@@ -229,6 +230,8 @@ export function OrbitApp() {
   // Needs you then opens at its item, or says that the reminder is done with. A read that failed
   // leaves him at Needs you, which says nothing it does not know.
   const reminders = useReminders({ active: isOverview || isBoard || isChat, at: route.tab });
+  // The bells of "Tell me when it's done" (useTellWhen.js), for the running rows, the Board and the update card.
+  const bells = useTellWhen({ active: isOverview || isBoard, at: route.tab });
   const [reminderRead, setReminderRead] = useState(null);
   const [reminderGone, setReminderGone] = useState(false);
   const [landing, setLanding] = useState(null);
@@ -318,6 +321,7 @@ export function OrbitApp() {
   return (
     <RecoverProvider down={down}>
     <TodayProvider value={three}>
+    <BellProvider value={bells}>
     <div className={`o-page${isChat ? ' o-page-chat' : ''}${isFeed ? ' o-page-feed' : ''}${navIsStuck ? ' o-page-stuck' : ''}`}>
       <header className={`o-band${isBoard ? ' o-band-board' : ''}`}>
         <div className="o-wrap o-band-inner">
@@ -381,6 +385,7 @@ export function OrbitApp() {
             away={away} onGo={goSince} down={down} bed={bed} bedState={bedState} onBed={goBed} tries={tries} onTry={goTry}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} reminders={reminders} reminderGone={reminderGone} onReminderGone={() => setReminderGone(false)} findings={findings} answers={answers} home={home} posts={posts} />}
     </div>
+    </BellProvider>
     </TodayProvider>
     </RecoverProvider>
   );

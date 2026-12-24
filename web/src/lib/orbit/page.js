@@ -81,6 +81,9 @@ export const checkRef = hash => /^#?check\/([0-9a-f]{16})$/.exec(String(hash ?? 
 export const checkHash = ref => (/^[0-9a-f]{16}$/.test(String(ref ?? '')) ? `#check/${ref}` : null);
 export const reminderHash = ref => (/^[0-9a-f]{16}$/.test(String(ref ?? '')) ? `#reminder/${ref}` : null);
 
+// The address a tapped "Tell me when it's done" notification opens (public/sw.js, bellAt).
+export const bellHash = at => (/^#(?:overview|board\/[0-9a-z-]{8,40})$/.test(String(at ?? '')) ? at : null);
+
 export function routeHash({ tab, item = null, archived = false }) {
   if (tab === 'chat') return '#chat';
   if (tab === 'feed') return '#feed';

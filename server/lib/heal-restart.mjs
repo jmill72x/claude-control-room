@@ -756,6 +756,9 @@ export function createRestartLoop({
     going: () => !checked || (card !== null && card.state !== 'waiting'),
     lookLanded,
     landed: () => (now() - landed.at < LANDED_FRESH_MS ? landed.state : 'unknown'),
+    // How the first restart that ended after `at` did, tapped or timed: 'healed', 'escalated', or
+    // null while none has. For "Tell me when it's done" (lib/tell-when.mjs).
+    endSince: at => ends().find(l => l.at > at)?.outcome ?? null,
     // Told of a yes just given or ended: the lead hears of it now, not at the next pass.
     yesChanged: () => tellSoon(),
     catalogProblem: () => catalogProblem,
