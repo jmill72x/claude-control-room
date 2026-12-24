@@ -254,11 +254,14 @@ export function effectiveStatus(status, permissions, now = Date.now()) {
 //             it relayed it), on the page too; or ended by the server: `ended` says
 //             why (`timeout`, `channel` or `crowded`; `expiredLine` words it)
 //   terminal  late on arrival or a repeated id: shown, answered only at the terminal
-//   closed    allowed or denied: the "sent" line (`sentLine`) and a Dismiss; also
+//   closed    allowed or denied: the "sent" line (`sentLine`), and the card goes by
+//             itself (`leavesIn`). Also
 //             `elsewhere`: the server heard Jarvis's session move on, so the request
 //             was answered in another place (Claude Code's own prompt, Discord) or
 //             is no longer asked. Nothing was sent from here. And `refused`: the channel
-//             refused it because nobody answered (NEXT §180).
+//             refused it because nobody answered (NEXT §180): this one has a Dismiss. And
+//             `unsure`, the page's own word: his tap failed here, and the server no longer
+//             lists the card as open (afterFailedTap).
 // `approver` is this device's mark and `approvals` the status's `{ mode,
 // denyOnlyUntil }`: Allow is offered only when the server says the request may be
 // allowed, this device is an approver, and no Deny-only window is running now.
@@ -266,7 +269,7 @@ export function permissionView(p, now = Date.now(), { approver = false, approval
   if (!p) return null;
   const expiresAt = Number.isFinite(p.expiresAt) ? p.expiresAt : (p.relayedAt ?? p.openedAt) + PERMISSION_TTL_MS;
   const state = p.state === 'open' && now >= expiresAt ? 'expired' : p.state;
-  if (state === 'allowed' || state === 'denied' || state === 'elsewhere' || state === 'refused') return { ...p, view: 'closed', state, canAllow: false };
+  if (['allowed', 'denied', 'elsewhere', 'refused', 'unsure'].includes(state)) return { ...p, view: 'closed', state, canAllow: false };
   if (state === 'late' || state === 'repeat') return { ...p, view: 'terminal', state, canAllow: false };
   if (state === 'expired') return { ...p, view: 'expired', state, canAllow: false };
   const windowOn = Number.isFinite(approvals?.denyOnlyUntil) && approvals.denyOnlyUntil > now;
@@ -364,16 +367,12 @@ export async function sha256Hex(text, subtle = globalThis.crypto?.subtle) {
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-// Allow once is a two-step press: the first tap arms it for 4 seconds, and only a
-// tap while armed sends.
-export const ALLOW_ARM_MS = 4000;
-export const allowArmed = (armedAt, now = Date.now()) => Number.isFinite(armedAt) && now - armedAt >= 0 && now - armedAt < ALLOW_ARM_MS;
-// The first tap arms Allow on the card as it was then: `{ at, shown }`, `shown` being its
-// shownInput. The second tap allows only if the card still shows that same copy, within
-// the 4 s; it answers that copy (what the verdict hashes), else null (Ultron's L2, 11-13:
-// a redraw between the taps, a gained text or a mark, must be read before an Allow).
-export const armedCopy = (armed, shown, now = Date.now()) =>
-  (armed && typeof armed.shown === 'string' && armed.shown === shown && allowArmed(armed.at, now) ? armed.shown : null);
+// Everything a card says that he decides on, as one text: what the verdict hashes (shownInput),
+// the lines about what it is (the server's `line`), why it is asked, whether it came back after
+// a restart, and whether Allow is there at all. One tap allows, so
+// when this changes, the buttons take none for a second (PermissionCard): the new words must be
+// on the screen before a tap can be an answer to them. Not the lines that only follow the clock.
+export const cardWords = p => JSON.stringify([shownInput(p), p?.line ?? null, p?.why ?? null, p?.restored ?? null, p?.canAllow === true, p?.view ?? null]);
 
 // A card the channel refuses by itself when nobody answers it (`refusesAt`; NEXT §180) says so while
 // it waits. The page stops taking taps a minute earlier, so an answer still gets there in time.
@@ -388,8 +387,9 @@ export function refusesLine(p, now = Date.now()) {
 export function sentLine(p) {
   if (p?.state === 'elsewhere') {
     const when = Number.isFinite(p?.closedAt) ? ` at ${hhmm(p.closedAt)}` : '';
-    return `Jarvis moved on${when}: this was answered somewhere else, or is no longer asked. Nothing was sent from here.`;
+    return `Jarvis moved on${when}: this was answered somewhere else, or is no longer asked. ${p.failed ? failedLine(p.failed) : 'Nothing was sent from here.'}`;
   }
+  if (p?.state === 'unsure') return `${failedLine(p.failed)} If the request is still open, it comes back here.`;
   if (p?.state === 'refused') {
     const late = p.tapped === 'allow' ? ' Your Allow came too late.' : p.tapped === 'deny' ? ' Your Deny came after that.' : '';
     const what = p.refusedAs === 'other' ? 'Jarvis\'s channel refused it' : 'It refused itself';
@@ -399,8 +399,61 @@ export function sentLine(p) {
   const word = p?.state === 'allowed' ? 'Allow' : 'Deny';
   const from = p?.answeredBy ? ` from ${p.answeredBy}` : '';
   const at = Number.isFinite(p?.answeredAt) ? ` at ${hhmm(p.answeredAt)}` : '';
-  return `${word} sent${from}${at}. Claude Code uses it if the prompt was still open.`;
+  return `${word} sent${from}${at}. Claude Code uses it if the prompt was still open.${p?.failed && OUTCOME[p.failed.tap] !== p.state ? ` ${failedLine(p.failed)}` : ''}`;
 }
+
+// ---- a card that is over goes by itself (NEXT §195) ----
+
+// How long the line of a card that is over is shown before the card goes with no tap
+// (useLeaving.js): an answer taken, from this device or another, for 2 seconds; one Jarvis
+// moved on from for 4, since its line is longer and nobody here made it.
+export const SENT_SHOWN_MS = 2000;
+export const MOVED_SHOWN_MS = 4000;
+const OUTCOME = { allow: 'allowed', deny: 'denied' };
+// Those milliseconds for a card as permissionView gives it, or null for one that stays until
+// he taps Dismiss: one that ended with no answer (it refused itself, its time ran out, it can
+// only be answered at the terminal), and one his own tap failed on, unless what he tapped is
+// what became of it.
+export function leavesIn(p) {
+  if (p?.view !== 'closed') return null;
+  if (p.failed?.pending) return null; // his own tap still waits for its answer: what comes must be said here
+  if (p.state === 'elsewhere') return p.failed ? null : MOVED_SHOWN_MS;
+  if (p.state !== 'allowed' && p.state !== 'denied') return null;
+  return p.failed && OUTCOME[p.failed.tap] !== p.state ? null : SENT_SHOWN_MS;
+}
+// A tap that was not taken, kept on the card (`failed`): { tap, unsure }. `unsure` when no answer
+// came back, or one from a server in trouble: the tap may have been taken all the same.
+export const failedTap = (tap, err) => ({ tap, unsure: !(Number.isInteger(err?.status) && err.status < 500) });
+// From the tap until its answer (`pending`) the card carries it too, as one that got none so far:
+// every rule here that keeps a card his tap failed on then keeps this one (Ultron's M2, 12-23).
+export const pendingTap = tap => ({ tap, unsure: true, pending: true });
+export const failedLine = f => (f?.pending
+  ? `No answer has come to your ${f.tap === 'allow' ? 'Allow' : 'Deny'} yet.`
+  : f?.unsure === false
+  ? `Your ${f.tap === 'allow' ? 'Allow' : 'Deny'} was not taken.`
+  : `No answer came to your ${f?.tap === 'allow' ? 'Allow' : 'Deny'}, so this page can't say whether it was taken.`);
+// On the card in the map; `held` is the copy the tap was made on, put back when the card has
+// gone from the page while its answer was on the way.
+export function noteFailed(map, requestId, failed, held = null) {
+  const p = map?.get?.(requestId);
+  if (p) return upsertPermission(map, { ...p, failed });
+  return held?.requestId === requestId ? upsertPermission(map, { ...held, state: 'unsure', failed }) : map;
+}
+// The tap's answer has come, and nothing above has written it on the card (a 409 "changed" over a
+// copy no longer open, one that refused itself): it no longer waits.
+export function endPending(map, requestId, failed) {
+  const p = map?.get?.(requestId);
+  return p?.failed?.pending ? upsertPermission(map, { ...p, failed }) : map;
+}
+// The cards that outlive a stream, or a status that counts none open: those his tap failed on,
+// so that he still reads what became of it. One that was open is then 'unsure', until the server
+// sends it again. Null when a card goes.
+export function afterFailedTap(p) {
+  if (!p?.failed) return null;
+  if (p.state === 'open') return { ...p, state: 'unsure' };
+  return p.state === 'unsure' || (['allowed', 'denied', 'elsewhere'].includes(p.state) && leavesIn({ ...p, view: 'closed' }) === null) ? p : null;
+}
+export const overStream = map => new Map([...(map ?? [])].map(([id, p]) => [id, afterFailedTap(p)]).filter(([, p]) => p !== null));
 
 // A card's age, from seconds: "40 s ago", "12 min ago", then hours past two.
 export function ageLine(seconds) {
@@ -443,23 +496,40 @@ export function expiredLine(p, now = Date.now()) {
   return `This page could answer it for ${spanWords(span)}. ${ELSEWHERE_HINT}`;
 }
 
-// How long a closed card stays before it goes by itself: an answer sent from here for
-// 10 minutes (it says what was sent), one closed elsewhere for a minute. One that refused itself
-// stays as long as the server replays it (CARD_REPLAY_MS in server/lib/chat-store.mjs).
+// How long a closed card stays at most, by the page's clock. An answered one is gone long
+// before (leavesIn); this is for one nobody was there to see. One that refused itself stays as
+// long as the server replays it (CARD_REPLAY_MS in server/lib/chat-store.mjs), and one his tap
+// failed on until he dismisses it.
 export const CLOSED_CARD_MS = 10 * 60e3;
 export const ELSEWHERE_CARD_MS = 60e3;
 export const REFUSED_CARD_MS = 50 * 60e3;
 export function cardGone(p, now = Date.now()) {
   if (p?.view !== 'closed') return false;
+  if (p.state === 'unsure' || (p.failed && p.state !== 'refused' && leavesIn(p) === null)) return false;
   if (p.state === 'elsewhere') return now - (p.closedAt ?? p.openedAt) >= ELSEWHERE_CARD_MS;
   if (p.state === 'refused') return now - p.refusedAt >= REFUSED_CARD_MS;
   return now - (p.answeredAt ?? p.openedAt) >= CLOSED_CARD_MS;
 }
 
-// Whether a request the server sent belongs on the page: one the viewer dismissed
-// stays gone when a new stream replays it (a request that timed out here is replayed
-// for an hour), unless it is open, which has no Dismiss.
-export const keepCard = (p, dismissed) => Boolean(p?.requestId) && (p.state === 'open' || !dismissed?.has?.(p.requestId));
+// Whether a request the server sent belongs on the page: one that has gone (dismissed, or by
+// itself) stays gone when a new stream replays it (a request that timed out here is replayed
+// for an hour), unless it is open, which has no Dismiss. One that refused itself is news even
+// then, since his Allow may have come too late: it is asked for by a mark of its own (goneMarks).
+const refusedMark = requestId => `${requestId}:refused`;
+// A second request under an id already used, or a late one, still waits at the terminal: it is
+// never hidden either (`stillWaits`; the server sends such a one once, so a Dismiss holds).
+export const stillWaits = p => ['open', 'repeat', 'late'].includes(p?.state);
+export const keepCard = (p, dismissed) => Boolean(p?.requestId) && (stillWaits(p) ||!dismissed?.has?.(p.state === 'refused' ? refusedMark(p.requestId) : p.requestId));
+export const goneMarks = p => (p?.state === 'refused' ? [p.requestId, refusedMark(p.requestId)] : [p?.requestId]);
+// A request the server lists as open again (a restart brought it back) is a new showing: its
+// next close must reach the page.
+export function forgetDismissed(dismissed, requestId) {
+  if (!dismissed?.has?.(requestId) && !dismissed?.has?.(refusedMark(requestId))) return dismissed;
+  const next = new Map(dismissed);
+  next.delete(requestId);
+  next.delete(refusedMark(requestId));
+  return next;
+}
 
 // The dismissed cards' ids, kept only as long as a replay can bring one back (Ultron's
 // parity L7, 11-12: the list grew for as long as the page stayed open). The server
@@ -476,6 +546,15 @@ export function rememberDismissed(dismissed, requestId, now) {
   next.set(requestId, now);
   while (next.size > DISMISSED_MAX) next.delete(next.keys().next().value);
   return next;
+}
+// The same list in this device's storage, so that a reload brings none of them back: ids and
+// times, nothing of a request. Anything else found there counts for nothing.
+export const DISMISSED_KEY = 'jos.cards.gone';
+export const packDismissed = dismissed => JSON.stringify([...(dismissed ?? [])]);
+export function readDismissed(text, now) {
+  let list = [];
+  try { list = JSON.parse(text); } catch { /* none */ }
+  return new Map((Array.isArray(list) ? list : []).filter(x => Array.isArray(x) && typeof x[0] === 'string' && Number.isFinite(x[1]) && x[1] <= now + 60e3 && now - x[1] < DISMISSED_KEEP_MS).slice(-DISMISSED_MAX));
 }
 
 export const NOT_APPROVER = 'this device has no approver mark yet: a device starts without one when it is paired, or paired again';
@@ -532,21 +611,27 @@ export const DENY_ONLY_LEAD = 'This page can only deny this one. To allow it, an
 
 // The map of requests after a status: when the server counts no open request, a
 // card the page still shows as open missed its close (answered on Discord while
-// the stream was down, say) and goes. Expired and closed cards stay.
+// the stream was down, say) and goes, but for one his own tap failed on (afterFailedTap).
+// Expired and closed cards stay.
 export function withStatus(map, status, now = Date.now()) {
   if (status?.openPermissions !== 0) return map;
   const stale = [...map].filter(([, p]) => permissionView(p, now)?.view === 'open').map(([id]) => id);
   if (stale.length === 0) return map;
   const next = new Map(map);
-  for (const id of stale) next.delete(id);
+  for (const id of stale) {
+    const left = afterFailedTap(next.get(id));
+    if (left) next.set(id, left); else next.delete(id);
+  }
   return next;
 }
 
-// The map of requests after an event: a new or changed request replaces its row.
+// The map of requests after an event: a new or changed request replaces its row. What the
+// page alone knows of the same card, a tap that failed on it, goes along (`failed: null` ends it).
 export function upsertPermission(map, p) {
   if (!p?.requestId) return map;
+  const held = map?.get?.(p.requestId);
   const next = new Map(map);
-  next.set(p.requestId, p);
+  next.set(p.requestId, p.failed === undefined && held?.failed && held.relayedAt === p.relayedAt ? { ...p, failed: held.failed } : p);
   return next;
 }
 

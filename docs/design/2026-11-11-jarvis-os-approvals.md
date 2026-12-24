@@ -416,7 +416,9 @@ Plain-language rules, then the details.
   Claude Code has already neutralised direction overrides and lookalikes; the page adds nothing
   that could reinterpret them.
 - **Deny is the easy button.** Deny on the left, plain, one tap. Allow once on the right, with
-  a two-step press: the first tap turns it into "Tap again to allow" for 4 seconds. No button
+  a two-step press: the first tap turns it into "Tap again to allow" for 4 seconds. (Since
+  2026-12-23 one tap, at Jeff's word, and both buttons are held for a second when a card comes
+  up or its words change: NEXT §195. The same goes wherever this file says "two-step".) No button
   has focus when the card appears, and Enter does nothing on the card.
 - **No "always allow", ever.** The page never offers a rule, a mode change or "for this
   session". The relay has no way to send one anyway.

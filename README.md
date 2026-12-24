@@ -3100,9 +3100,11 @@ the exact text itself, never the drawing. Every field is a text node,
 never Markdown or a link. When a classifier
 block for the same tool came just before (see the hook below), the card says why it is
 asking ("Auto mode refused this Read call (Data Exfiltration), so Claude Code is asking
-you"). Deny is one tap; Allow once is a two-step press ("Tap again to allow", 4 s), armed
-on the card as drawn: a redraw between the taps disarms it, and a verdict carries the hash
-of the copy it was tapped on. A
+you"). Deny and Allow once are one tap each (Allow took a second one, "Tap again to allow",
+until 2026-12-23). In its place neither takes a tap in the first second a card is up, nor in
+the second after its words change (`cardWords` in `web/src/lib/orbit/chat.js`: the request, the
+"What this card is" lines, why it is asked, whether Allow is there), so a tap meant for something
+else answers nothing. A verdict carries the hash of the copy it was tapped on. Enter answers no card. A
 Deny-only card shows its reasons and "To allow it, answer in the terminal at the Mac mini." in
 place of Allow. After a tap it reads "Deny sent from <device> at 14:02. Claude Code uses
 it if the prompt was still open": the page never knows more, because there is no
@@ -3150,7 +3152,8 @@ page offer Allow and Deny whenever the channel's relay does:
   guards only the block window.
 - **Still applied:** the mode (`"off"`, `"deny"`, `"on"`) and the kill file; the channel's
   relay mode and its test switch (the page never offers an Allow the channel would drop);
-  the approver mark on the device; the two-step Allow; the hash of what the card showed;
+  the approver mark on the device; the second in which a new or changed card takes no tap; the
+  hash of what the card showed;
   the limits on taps and the lockout; a request that came late or repeats an id; config's
   own words in `chat.approvalsDenyOnly`; and how long a card can be answered (as long as
   the channel holds the request, up to 12 hours).
@@ -3323,7 +3326,8 @@ is not read here`. That needs the needs-you matching hooks (NEXT.md §28's scrip
   same with the 2026-11-12 hook entries and with section 28's. `PostToolUse` is not used:
   the session's other tool calls and its helpers post it while a prompt still waits.
 
-The card turns into "Answered elsewhere" and goes after a minute; no verdict is written and
+The card turns into "Answered elsewhere" and goes by itself after 4 seconds ("A card that is
+over goes by itself", below); no verdict is written and
 nothing is sent to the channel; a tap on it answers 409. What this can't do: close a card
 the moment the prompt is answered. A denial's result is written at once, but an allowed
 call's only when the tool finishes, so a card for a long command stays until it ends (or
@@ -3643,7 +3647,7 @@ typed rather than shown (an open choice):
   that can't be read is no note. The 404 of a late answer still speaks of the last end.
 - **A new ask is a new card**: the page keys the card by the ask's id, so nothing of the
   last card stays (no error left showing, no button mid-tap), and Confirm can't be tapped
-  for 2.5 s after a card appears (`ASK_ARM_MS`). Refuse is live at once.
+  for 2.5 s after a card appears (`ASK_ARM_MS`). Refuse is live after a second, and both wait a second whenever they move.
 
 An ask ends with what it was about: when a device with a Face ID set-up waiting is revoked,
 or loses its approver mark, its card goes at once (`machine-ask-ended`, "was taken back"),
@@ -3986,8 +3990,8 @@ PermissionDenied ingest in `server/test/needs-you.test.mjs`.
 The Overview's Needs you shows the chat's open approval card between the tiles and the
 list, with the Chat tab's Deny and Allow once. It is a second place to tap, not a second
 set of rules: the card is judged by the same `permissionView` (the device's approver mark,
-the server's reasons, the Deny-only window), drawn by the same `PermissionCard` (the second
-tap for Allow within 4 seconds), answered on the same route with the hash of the copy the
+the server's reasons, the Deny-only window), drawn by the same `PermissionCard` (one tap,
+and none in a card's first second), answered on the same route with the hash of the copy the
 tap was made on, and redrawn on a 409 "changed". No route was added; the server's part is
 one field, `cardSince` in `approvalWaits`.
 
@@ -3997,8 +4001,9 @@ one field, `cardSince` in `approvalWaits`.
 | open | "Waiting on your OK", who asks (from `approvalWaits`), the card, its buttons |
 | more than one | the first, with "1 of 3. The next one shows after you answer." |
 | a device that can't allow | Deny only, with the reason |
-| answered here | "Allow sent from … at …" with Dismiss, for up to 10 minutes or until the next card |
-| no longer listed (answered somewhere else, or a server restart) | "The server no longer lists this one. If it is still open, it comes back here." for at most a minute |
+| answered here | "Allow sent from … at …" for 2 seconds, then the card goes |
+| no longer listed (answered somewhere else, or a server restart) | "The server no longer lists this one. If it is still open, it comes back here." for 4 seconds, then the card goes |
+| no longer listed after a tap here that failed | "No answer came to your Allow, so this page can't say whether it was taken. …" until Dismiss; if another card comes first, that one carries the words |
 | the check failed | the card stays, with "Couldn't check this card just now. It may already be answered." |
 
 - **It never opens the chat's stream.** An open stream tells the server this device is
@@ -4009,25 +4014,59 @@ one field, `cardSince` in `approvalWaits`.
   hidden or another tab is up. A device that isn't paired asks `/api/pair/status` only,
   which answers 200 to anyone. A read with no answer in 15 seconds counts as failed.
 - **An open card is never swapped for another under a finger.** One that stops being the
-  first open card is shown closed, with no Deny or Allow, for at least 3 seconds before the
+  first open card is shown closed, with no Deny or Allow, for at least 2 seconds before the
   next comes up, and a card that has just come up takes no tap for its first second (the
-  page may have moved). Answers to a read that began before a tap are dropped.
+  page may have moved). Nor does anything else on the Overview in the second after the card
+  came, ended or went (`data-still` on the page, `Waiting.jsx`). Answers to a read that began before a tap are dropped.
 - **Counted once.** The card counts as one in the total and in the Alerts tile. Its own wait
   leaves the list and says who asks: the wait whose `cardSince` is the card's own time
   (`relayedAt`), never the nearest in time, which could be another agent's prompt. With no
   such wait (the list a poll behind, or a server from before the field), or two of them,
   nothing leaves the list and nobody is named, so a prompt can count twice for a moment and
-  is never left out. An answered card's wait stays out for a minute, and shows again after
+  is never left out. An answered card's wait stays out for a minute, the card gone or not, and shows again after
   that if it is still there: Claude Code did not take the answer.
 - **"Your list is empty" is never said while the server counts an open request,** also
   in the seconds between one card closing and the next coming up.
-- **Dismiss clears a closed card, not a request.** One the server lists as open again (it
-  came back after a restart) shows again; hidden, it would hide every card behind it.
+- **A closed card that goes is not a request that goes.** One the server lists as open again
+  (it came back after a restart) shows again; hidden, it would hide every card behind it.
 - Every other approval wait the chat can answer has an **Open the Chat tab** button.
   One it can't answer has none, and names the terminal at the Mac mini.
 - Code: `web/src/lib/orbit/home-card.js` (the rules and the timing, no React),
   `web/src/orbit/useHomeCard.js`, `web/src/orbit/HomeCard.jsx`. Tests:
   `web/test/orbit-home-card.test.js`.
+
+### A card that is over goes by itself (2026-12-23)
+
+On the Chat tab and on the Overview, with no Dismiss to tap (`leavesIn` in
+`web/src/lib/orbit/chat.js`, `web/src/orbit/useLeaving.js`):
+
+| How it ended | Its line | Then |
+|---|---|---|
+| answered, on this device or another paired one | "Allow sent from … at …" | gone after 2 seconds |
+| answered in Claude Code, at the terminal, or no longer asked | "Jarvis moved on at …" (the Overview: "The server no longer lists this one …") | gone after 4 seconds |
+| it refused itself, its time ran out, or only the terminal can answer it | as before: what it was, and that nothing ran or where to answer | stays until Dismiss; on the Overview a refused one is the line that stands until tapped |
+| his own tap on it failed, and what became of the card is not what he tapped | also "Your Allow was not taken." or "No answer came to your Allow, so this page can't say whether it was taken." | stays until Dismiss, or until the server sends it as open again |
+
+- **An answer that fails keeps the card open,** with "Couldn't answer: …" and its buttons.
+- **What has gone stays gone,** after a reload too: this device's storage keeps the ids and
+  times of the last ones for two hours (`jos.cards.gone`), nothing of what they asked. Three
+  exceptions: one the server sends as open again; a second request under the same id, or a late
+  one, which waits at the terminal; and one that refused itself although "Allow sent" had been
+  shown, since that is news.
+- **While his own tap waits for its answer the card stays,** however it ended meanwhile, and no
+  other takes its place on the Overview: "No answer has come to your Allow yet." The page waits 20
+  seconds for it (`ANSWER_TIMEOUT_MS`); then it is one that got no answer, and the card says so.
+- **No button on a card takes a tap as things move.** Deny and Allow, and a Face ID card's
+  Refuse and Confirm, wait a second whenever a card comes, ends or goes, whenever they move on
+  the screen by anything but his own scroll (a line that comes above the card, another card that
+  grows, the keyboard, a page that scrolls by itself), and when the page comes back into view.
+  Their place is measured at every change of the page, and once more at the tap itself
+  (`web/src/lib/orbit/place.js`, `web/src/orbit/usePlace.js`). The Overview's other buttons wait
+  only when the card itself comes, ends or goes.
+- **Screen readers** hear the line (a `status` region that was there before it). The focus goes
+  from the tapped button to the line, and from there to the next card, or to the message box's
+  block (the Overview: the panel's name). It is left alone where he has moved it himself.
+- Tests: `web/test/orbit-card-leaves.test.js`, `web/test/orbit-place.test.js`.
 
 ### Post drafts in Needs you (board 73fbf9a2; built 2026-12-21, off until config names the folder)
 

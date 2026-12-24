@@ -8,8 +8,9 @@ import { AckForm } from './Acks.jsx';
 import { isLeadDownAlert } from '../lib/orbit/runbook.js';
 import { RunbookLink } from './Runbook.jsx';
 import { approveHeal, declineHeal } from './healApi.js';
-import { homeCard, besideCard, stillOpen } from '../lib/orbit/home-card.js';
+import { homeCard, besideCard, stillOpen, SETTLE_MS } from '../lib/orbit/home-card.js';
 import { HomeCard } from './HomeCard.jsx';
+import { useHeld } from './useLeaving.js';
 import { RefusedCards } from './RefusedCards.jsx';
 import { StoryQuestion } from './StoryQuestion.jsx';
 import { tellNeeds } from './needsCount.js';
@@ -262,7 +263,10 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
 export function Waiting({ board, payload, payloadAt = null, since = 0, roster, now, state, setState, onOpenItem, onOpenArchived, onChanged, home = null, posts = null, answers = null, findings = null, reminders = null, reminderGone = false, onReminderGone }) {
   // The open approval card, and the list without the wait it stands for.
   const card = homeCard(home?.state, now);
-  const beside = besideCard(payload?.approvalWaits ?? null, card, now);
+  const beside = besideCard(payload?.approvalWaits ?? null, card, now, home?.state?.answered);
+  // The card comes, ends and goes by itself, and all that is under it on the page moves then: nothing
+  // there takes a tap for that second (orbit.css, data-still), from the paint that moves it on.
+  const still = useHeld(card ? `${card.key} ${card.gone} ${card.p.view}` : '', SETTLE_MS, { first: false });
   const reminded = dueReminders(reminders?.state, now);
   const { here, away } = splitAway(board.todos, answers?.state, questionText, now, reminded);
   const cards = waitingCards({
@@ -301,6 +305,12 @@ export function Waiting({ board, payload, payloadAt = null, since = 0, roster, n
   const showAll = () => { wentAll.current = true; setState(s => ({ ...s, start: null, filter: null, open: null, all: true })); };
   const setRun = next => setState(s => ({ ...s, open: null, run: next === 'again' ? againRun(s.run, list.open) : next(s.run) }));
   const panel = useRef(null);
+  useLayoutEffect(() => {
+    const page = panel.current?.closest('main');
+    if (!still || !page) return undefined;
+    page.setAttribute('data-still', '');
+    return () => page.removeAttribute('data-still');
+  }, [still]);
   const start = useRef(null);
   const picksLine = useRef(null);
   const was = useRef(running ? 'run' : covered ? 'picks' : null);

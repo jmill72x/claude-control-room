@@ -30,9 +30,12 @@ import { reachProblem, watchJump } from '../lib/orbit/chat-search.js';
 import { pushView } from '../lib/orbit/push.js';
 import { clock } from '../lib/orbit/page.js';
 import { CardLines } from './CardLines.jsx';
+import { useHeld, useLeaving } from './useLeaving.js';
+import { usePlace } from './usePlace.js';
+import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { cardLines, answerUntilLine } from '../lib/orbit/card-line.js';
 import {
-  threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, armedCopy, ALLOW_ARM_MS, sentLine, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
+  threadRows, lastSeq, tickFor, TICK_MARKS, TICK_WORDS, bannerFor, effectiveStatus, permissionView, cardFields, exactRows, spacesMark, spacesLabel, markerSegments, hasMarker, shownInput, cardWords,sentLine, leavesIn, cardGone, DENY_ONLY_LEAD, APPROVER_HOW, approverCommand,
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho, NEAR_END_PX, followsEnd,
   isPhotoType, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
@@ -321,7 +324,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
   queuedRef.current = noteQueued(queuedRef.current, messages, now, watching);
   const banner = bannerFor(effectiveStatus(chat.status, chat.permissions, now), now, messages, queuedRef.current);
   // Every card but a closed one past its time (lib/orbit/chat.js, cardGone): an
-  // answered card stays to say what was sent, until dismissed.
+  // answered card says what was sent, and goes by itself (PermissionCard).
   const approvalContext = { approver: chat.device?.approver === true, approvals: chat.status?.approvals ?? null };
   const cards = [...chat.permissions.values()].map(p => permissionView(p, now, approvalContext))
     .filter(p => p && !cardGone(p, now));
@@ -337,6 +340,9 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
   const [askLost, setAskLost] = useState(null);
   const askLostText = askLostWords(askLost, askShown ? machineAsk.id : null);
   const cardsUp = cards.length > 0 || askShown || Boolean(askLostText);
+  // A card that came, ended or went has moved the others: no button of theirs takes a tap for a second.
+  const moved = useHeld(`${cards.map(p => `${p.requestId}:${p.view}`).join(' ')} ${askShown} ${Boolean(askLostText)}`, SETTLE_MS);
+  const bottom = useRef(null);
 
   return (
     <div className={`o-chat o-chat-thread-page${dragging > 0 ? ' o-chat-dropping' : ''}`} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
@@ -376,7 +382,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
             ? <li key={row.key} className="o-chat-day"><span>{row.label}</span></li>
             : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} onResult={onResult} onGrow={onGrow} />))}
         </ol>
-        <div className="o-chat-bottom">
+        <div className="o-chat-bottom" ref={bottom} tabIndex={-1} role="group" aria-label="Write to Jarvis">
           {/* In view wherever the thread stands, and above the cards: the block grows upwards, so no button on a card moves. */}
           {jump && (
             <div className={`o-chat-jumpnote${jump.problem ? ' o-chat-jumpnote-problem' : ''}`} role="status">
@@ -396,8 +402,8 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
                 </section>
               )}
               {/* Keyed by the ask: a new ask is a new card, with none of the last one's state (MachineAsk.jsx). */}
-              {askShown && <MachineAskCard key={machineAsk.id} ask={machineAsk} approver={approvalContext.approver} deviceId={chat.device?.id ?? null} elapsed={askElapsed} onLost={setAskLost} />}
-              {cards.map(p => <PermissionCard key={p.requestId} p={p} chat={chat} now={now} hold={held} />)}
+              {askShown && <MachineAskCard key={machineAsk.id} ask={machineAsk} approver={approvalContext.approver} deviceId={chat.device?.id ?? null} elapsed={askElapsed} onLost={setAskLost} hold={held || moved} />}
+              {cards.map(p => <PermissionCard key={p.requestId} p={p} chat={chat} now={now} hold={held || moved} rest={() => bottom.current} />)}
             </div>
           )}
           <Composer chat={chat} coarse={coarse} replyTo={quoted(messages, replyTo)} onReply={draft.setReplyTo} onClearReply={() => draft.setReplyTo(null)} addRef={addRef} pasteRef={pasteRef} cardsUp={cardsUp} above={cardsUp ? slot : null} />
@@ -577,47 +583,44 @@ function FieldText({ text }) {
 // Drawn on the Overview too (HomeCard.jsx), with the same checks: `chat` is then
 // useHomeCard's `verdict`, `dismissPermission` and `device`. `hold` keeps both buttons
 // off while a card that has just come up there settles in its place, and here for a second after
-// Stepping out filled the box (outBox.js), which may have moved the cards under a finger.
-export function PermissionCard({ p, chat, now, hold = false }) {
+// Stepping out filled the box (outBox.js), or any card came, went or ended, which may have moved
+// the cards under a finger. Once its answer is taken, here or elsewhere, a card says so and goes
+// by itself (leavesIn; NEXT §195). `rest` gives the element the focus goes to when none is left.
+export function PermissionCard({ p, chat, now, hold = false, rest = null }) {
+  const goes = leavesIn(p);
+  const { card, said, mark, tapped } = useLeaving({ ms: goes, leave: () => chat.dismissPermission(p.requestId), line: p.view === 'closed', rest });
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
-  // The card as this render shows it (what a verdict hashes), and the armed Allow as
-  // { at, shown }: armed on that copy only. A redraw that changes the copy (a gained
-  // exact text, a mark) disarms it at once, here and in the effect below, so a second
-  // tap never allows a card that changed after the first (Ultron's L2, 11-13).
+  // The card as this render shows it: what a verdict hashes, so an answer is only ever to the
+  // copy the tap was made on (Ultron's L2, 11-13).
   const shown = shownInput(p);
-  const [armed, setArmed] = useState(null);
-  const armedNow = armed !== null && armed.shown === shown;
-  useEffect(() => { setArmed(null); }, [shown]);
-  // The armed Allow falls back after 4 s, re-rendered by its own timer.
-  useEffect(() => {
-    if (armed === null) return undefined;
-    const t = setTimeout(() => setArmed(null), ALLOW_ARM_MS);
-    return () => clearTimeout(t);
-  }, [armed]);
+  // One tap answers (Jeff, 12-23), so neither button takes one in the first second a card is up,
+  // nor in the second after its words change (cardWords): a tap meant for what was there before,
+  // or for a card that read otherwise, answers nothing.
+  const fresh = useHeld(cardWords(p), SETTLE_MS);
+  // The tap on its way, here or before this card was drawn anew (`failed.pending`, chat.js).
+  const sending = busy ?? (p.failed?.pending ? p.failed.tap : null);
+  // Nor in the second after the buttons moved, whatever moved them (usePlace.js; Ultron's M1).
+  const place = usePlace(SETTLE_MS);
+  const off = hold || fresh || place.held || sending !== null;
   const age = Math.max(0, Math.floor((now - (p.relayedAt ?? p.openedAt)) / 1000));
-  // `copy` is the card the tap was made on: this render's for Deny, the armed one for Allow.
   const answer = async (behavior, copy) => {
+    if (!place.free()) return;
+    tapped();
     setBusy(behavior);
     setError(null);
-    setArmed(null);
     const r = await chat.verdict(p.requestId, behavior, copy);
     setBusy(null);
     if (!r.ok) setError(r.error);
-  };
-  const onAllow = () => {
-    const copy = armedCopy(armed, shown, Date.now());
-    if (copy !== null) answer('allow', copy);
-    else setArmed({ at: Date.now(), shown });
   };
   // Enter never answers a card: only a tap (or Space) does.
   const noEnter = e => { if (e.key === 'Enter') e.preventDefault(); };
   const fields = cardFields(p);
   const exact = exactRows(p.exact);
   const lines = cardLines(p, now);
-  const label = p.state === 'elsewhere' ? 'Answered elsewhere' : p.state === 'refused' ? 'Refused itself' : ({ open: 'Jarvis asks', expired: 'Too late to answer here', terminal: 'Answer at the terminal', closed: 'Answered here' }[p.view] ?? 'Jarvis asks');
+  const label = p.state === 'elsewhere' ? 'Answered elsewhere' : p.state === 'refused' ? 'Refused itself' : p.state === 'unsure' ? 'No longer listed' : ({ open: 'Jarvis asks', expired: 'Too late to answer here', terminal: 'Answer at the terminal', closed: 'Answered here' }[p.view] ?? 'Jarvis asks');
   return (
-    <section className={`o-chat-card${p.view !== 'open' ? ' o-chat-card-expired' : ''}`} aria-label={`Permission request: ${p.tool}`} onKeyDown={noEnter}>
+    <section ref={card} tabIndex={-1} {...mark} className={`o-chat-card${p.view !== 'open' ? ' o-chat-card-expired' : ''}`} aria-label={`Permission request: ${p.tool}`} onKeyDown={noEnter}>
       <div className="o-chat-card-head">
         <span className="o-chat-label">{label}</span>
         <span className="o-chat-sub">{ageLine(age)}</span>
@@ -668,12 +671,11 @@ export function PermissionCard({ p, chat, now, hold = false }) {
           <p className="o-chat-card-desc">{p.description}</p>
         </div>
       )}
-      {p.view === 'closed' && (
-        <div className="o-chat-card-expired-note">
-          <span>{sentLine(p)}</span>
-          <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</button>
-        </div>
-      )}
+      {/* Always here, so that a screen reader says the line as it comes in. */}
+      <div role="status" className={p.view === 'closed' ? 'o-chat-card-expired-note' : undefined}>
+        {p.view === 'closed' && <span ref={said} tabIndex={-1}>{sentLine(p)}</span>}
+        {p.view === 'closed' && goes === null && (p.state === 'refused' || sending === null) && <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</button>}
+      </div>
       {p.view === 'expired' && (
         <div className="o-chat-card-expired-note">
           <span>{expiredLine(p, now)}</span>
@@ -700,17 +702,18 @@ export function PermissionCard({ p, chat, now, hold = false }) {
             ? <>{answerUntilLine(p, now) && <p className="o-chat-sub o-chat-card-refuses">{answerUntilLine(p, now)}</p>}</>
             : <>{refusesLine(p, now) && <p className="o-chat-sub o-chat-card-refuses">{refusesLine(p, now)}</p>}</>}
           {staleAskLine(age) && <p className="o-chat-sub o-chat-card-stale">{staleAskLine(age)}</p>}
-          <div className="o-chat-card-actions">
-            <button type="button" className="o-cbtn o-cbtn-deny" disabled={hold || busy !== null} onClick={() => answer('deny', shown)}>{busy === 'deny' ? 'Denying…' : 'Deny'}</button>
+          <div className="o-chat-card-actions" ref={place.row}>
+            <button type="button" className="o-cbtn o-cbtn-deny" disabled={off} onClick={() => answer('deny', shown)}>{sending === 'deny' ? 'Denying…' : 'Deny'}</button>
             {p.canAllow && (
-              <button type="button" className={`o-cbtn o-cbtn-allow${armedNow ? ' o-cbtn-armed' : ''}`} disabled={hold || busy !== null} onClick={onAllow}>
-                {busy === 'allow' ? 'Allowing…' : armedNow ? 'Tap again to allow' : 'Allow once'}
+              <button type="button" className="o-cbtn o-cbtn-allow" disabled={off} onClick={() => answer('allow', shown)}>
+                {sending === 'allow' ? 'Allowing…' : 'Allow once'}
               </button>
             )}
           </div>
         </>
       )}
-      {error && <p className="o-chat-card-error" role="alert">Couldn't answer: {error}</p>}
+      {/* (Once the card is over its own line says what became of the tap.) */}
+      {error && p.view !== 'closed' && <p className="o-chat-card-error" role="alert">Couldn't answer: {error}</p>}
     </section>
   );
 }

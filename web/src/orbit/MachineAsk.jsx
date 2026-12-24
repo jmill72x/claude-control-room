@@ -8,8 +8,9 @@
 // One card is one ask: Chat.jsx keys it by the ask's id, so a new ask is a new
 // component with nothing of the last one's (no error left showing, no button mid-tap),
 // and its Confirm can't be tapped for ASK_ARM_MS after it appears. A thumb on its way
-// to one card never lands on the next (Ultron's 12-09 M1). Refuse is live at once:
-// refusing the wrong card does nothing.
+// to one card never lands on the next (Ultron's 12-09 M1). Both buttons wait a second whenever
+// a card comes, ends or goes, or theirs move on the screen, as a permission card's do (`hold`,
+// usePlace.js; NEXT §195).
 //
 // An answer can come back after the card is gone: Face ID takes a moment, and another
 // device may refuse the card meanwhile. This component is unmounted by then, so the
@@ -18,9 +19,13 @@ import { useEffect, useState } from 'react';
 import { confirmAsk, refuseAsk } from './machineAskApi.js';
 import { askCard, askFailure, ASK_ARM_MS } from '../lib/orbit/machine-ask.js';
 import { faceIdError } from '../lib/orbit/stop.js';
+import { SETTLE_MS } from '../lib/orbit/home-card.js';
+import { usePlace } from './usePlace.js';
 
-export function MachineAskCard({ ask, approver, deviceId, elapsed, onLost }) {
+export function MachineAskCard({ ask, approver, deviceId, elapsed, onLost, hold = false }) {
   const [busy, setBusy] = useState(null);
+  const place = usePlace(SETTLE_MS);
+  const off = hold || place.held || busy !== null;
   const [error, setError] = useState(null);
   // The ask answered or put away on this page: { id, how }. The server's next status
   // drops it for every device; until then this page shows what was sent, not the buttons.
@@ -35,6 +40,7 @@ export function MachineAskCard({ ask, approver, deviceId, elapsed, onLost }) {
   if (!card) return null;
   const done = answered?.id === card.id ? answered.how : null;
   const act = async how => {
+    if (!place.free()) return;
     setBusy(how);
     setError(null);
     try {
@@ -75,9 +81,9 @@ export function MachineAskCard({ ask, approver, deviceId, elapsed, onLost }) {
       {done && <p className="o-chat-sub" role="status">{card.doneWords[done]}</p>}
       {!done && card.why && <p className="o-chat-sub">{card.why}</p>}
       {!done && card.canRefuse && (
-        <div className="o-chat-card-actions">
-          <button type="button" className="o-cbtn o-cbtn-deny" disabled={busy !== null} onClick={() => act('refuse')}>{busy === 'refuse' ? 'Refusing…' : 'Refuse'}</button>
-          {card.canConfirm && <button type="button" className="o-cbtn o-cbtn-allow" disabled={busy !== null || !armed} onClick={() => act('confirm')}>{busy === 'confirm' ? 'Waiting for Face ID…' : 'Confirm with Face ID'}</button>}
+        <div className="o-chat-card-actions" ref={place.row}>
+          <button type="button" className="o-cbtn o-cbtn-deny" disabled={off} onClick={() => act('refuse')}>{busy === 'refuse' ? 'Refusing…' : 'Refuse'}</button>
+          {card.canConfirm && <button type="button" className="o-cbtn o-cbtn-allow" disabled={off || !armed} onClick={() => act('confirm')}>{busy === 'confirm' ? 'Waiting for Face ID…' : 'Confirm with Face ID'}</button>}
         </div>
       )}
       {error && <p className="o-chat-card-error" role="alert">Couldn't answer: {error}</p>}

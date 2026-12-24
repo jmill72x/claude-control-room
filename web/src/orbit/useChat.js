@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from './chatApi.js';
 import { holdReload } from './buildWatch.js';
 import { hasUnsent } from '../lib/orbit/build.js';
-import { isStaleRefusal, sendFailure, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, intake, PAGE } from '../lib/orbit/chat.js';
+import { isStaleRefusal, sendFailure, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, forgetDismissed, goneMarks, readDismissed, packDismissed, DISMISSED_KEY, overStream, noteFailed, failedTap, pendingTap, endPending, stillWaits, intake, PAGE } from '../lib/orbit/chat.js';
 import { reachFrom, reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from '../lib/orbit/chat-search.js';
 import { askId, askEnded } from '../lib/orbit/machine-ask.js';
 import { latestReads } from '../lib/orbit/latest.js';
@@ -36,6 +36,13 @@ import { prepareFile } from './photo.js';
 const REOPEN_MS = 3000;
 const PAIR_POLL_MS = 2000;
 
+// The cards that have gone, in this device's storage (lib/orbit/chat.js, readDismissed); with
+// none to write to, the page's own list is all there is.
+const goneList = {
+  read() { try { return readDismissed(window.localStorage.getItem(DISMISSED_KEY), Date.now()); } catch { return new Map(); } },
+  write(list) { try { window.localStorage.setItem(DISMISSED_KEY, packDismissed(list)); } catch { /* memory only */ } }
+};
+
 export function useChat({ active }) {
   const [phase, setPhase] = useState('checking'); // checking | unpaired | paired | off | forbidden | error
   const [device, setDevice] = useState(null);
@@ -65,10 +72,11 @@ export function useChat({ active }) {
     return () => holdReload('chat-draft', false);
   }, [drafted]);
   const esRef = useRef(null);
-  // The cards the viewer dismissed, kept across streams: the server replays a request
-  // that timed out here for an hour, and a dismissed one must not come back. Kept two
-  // hours, at most DISMISSED_MAX of them (rememberDismissed).
-  const dismissedRef = useRef(new Map());
+  // The cards that have gone (dismissed, or by themselves once answered), kept across streams
+  // and reloads: the server replays a request that timed out here for an hour, and one that has
+  // gone must not come back. Kept two hours, at most DISMISSED_MAX of them (rememberDismissed).
+  const dismissedRef = useRef(null);
+  dismissedRef.current ??= goneList.read();
   const reopenRef = useRef(null);
   const aliveRef = useRef(true);
   const reachGateRef = useRef(null); // one jump to a search result at a time
@@ -97,6 +105,8 @@ export function useChat({ active }) {
     setDevice(null);
     setMessages([]);
     setPermissions(new Map());
+    dismissedRef.current = new Map();
+    goneList.write(dismissedRef.current);
     setStatus(null);
     setHasOlder(false);
     plainDesk.clear();
@@ -134,8 +144,9 @@ export function useChat({ active }) {
     const es = new EventSource(api.streamUrl(lastSeq(messagesRef.current)));
     esRef.current = es;
     // The server replays every open request on connect, so the cards start over
-    // with each stream: one answered while the page was away doesn't linger.
-    setPermissions(new Map());
+    // with each stream: one answered while the page was away doesn't linger. (But for one his
+    // own tap failed on: it says so until the server sends it again, or he has read it.)
+    setPermissions(overStream);
     const parse = e => { try { return JSON.parse(e.data); } catch { return null; } };
     // On every open, the browser's own reconnects included: the latest page again. A
     // resumed stream replays only newer messages and no state changes, so a message the
@@ -153,7 +164,15 @@ export function useChat({ active }) {
     es.addEventListener('message', e => { const m = parse(e); if (m) setMessages(list => mergeMessages(list, m)); });
     es.addEventListener('edit', e => { const m = parse(e); if (m) setMessages(list => applyEdit(list, m)); });
     es.addEventListener('state', e => { const s = parse(e); if (s) setMessages(list => applyState(list, s)); });
-    es.addEventListener('permission', e => { const p = parse(e); if (p && keepCard(p, dismissedRef.current)) setPermissions(map => upsertPermission(map, p)); });
+    es.addEventListener('permission', e => {
+      const p = parse(e);
+      if (!p || !keepCard(p, dismissedRef.current)) return;
+      if (stillWaits(p)) {
+        const left = forgetDismissed(dismissedRef.current, p.requestId);
+        if (left !== dismissedRef.current) { dismissedRef.current = left; goneList.write(left); }
+      }
+      setPermissions(map => upsertPermission(map, p));
+    });
     es.addEventListener('permission-closed', e => { const p = parse(e); if (p && keepCard(p, dismissedRef.current)) setPermissions(map => upsertPermission(map, p)); });
     es.addEventListener('revoked', () => { story.forget(); unpaired(); });
     es.addEventListener('error', () => {
@@ -413,19 +432,22 @@ export function useChat({ active }) {
 
   // ---- verdicts ----
   // The verdict carries the hash of the card the tap was made on (`shown`, its
-  // shownInput, from the card: for an Allow, the copy the first tap armed), never the
+  // shownInput, from the card as it was drawn at the tap), never the
   // latest copy, so a tap on a card that changed since (the request changed under the
   // same id, or the gate redrew it) is refused (Ultron's L2, 11-13).
   const permissionsRef = useRef(permissions);
   permissionsRef.current = permissions;
   const verdict = useCallback(async (requestId, behavior, copy) => {
+    const held = permissionsRef.current.get(requestId);
+    let sent = false;
     try {
-      const held = permissionsRef.current.get(requestId);
       if (!held) return { ok: false, error: 'this request is no longer on the page' };
       if (typeof copy !== 'string') return { ok: false, error: 'this card cannot say what it showed; reload' };
+      setPermissions(map => noteFailed(map, requestId, pendingTap(behavior)));
       const shown = await sha256Hex(copy);
+      sent = true;
       const r = await api.answerPermission(requestId, behavior, shown);
-      setPermissions(map => { const p = map.get(requestId); return p && p.state !== 'refused' ? upsertPermission(map, { ...p, state: r.state, answeredBy: device?.name ?? p.answeredBy ?? null, answeredAt: r.answeredAt ?? Date.now() }) : map; });
+      setPermissions(map => { const p = map.get(requestId); return p && p.state !== 'refused' ? upsertPermission(map, { ...p, state: r.state, answeredBy: device?.name ?? p.answeredBy ?? null, answeredAt: r.answeredAt ?? Date.now(), failed: null }) : endPending(map, requestId, null); });
       return { ok: true };
     } catch (err) {
       if (err?.status === 401) unpaired();
@@ -435,16 +457,24 @@ export function useChat({ active }) {
       const fresh = changedCard(err, requestId);
       if (fresh) {
         // Only over a copy that is still open: a close that came meanwhile is newer (N1).
-        if (keepCard(fresh, dismissedRef.current)) setPermissions(map => redrawChanged(map, fresh));
+        if (keepCard(fresh, dismissedRef.current)) setPermissions(map => { const next = redrawChanged(map, fresh); return endPending(next, requestId, next === map ? { tap: behavior, unsure: false } : null); });
         return { ok: false, error: 'this request changed while it was on screen; read the card again before answering' };
       }
       // Any other 409: already answered (in Discord, or on another device); the
-      // server's own event tells the card what happened.
+      // server's own event tells the card what happened. The tap that failed is kept on the
+      // card, so that it does not go by itself before he has read that (leavesIn).
+      const failed = sent ? failedTap(behavior, err) : { tap: behavior, unsure: false };
+      if (err?.status !== 401) setPermissions(map => noteFailed(map, requestId, failed, dismissedRef.current.has(requestId) ? null : held));
       return { ok: false, error: String(err?.message ?? err) };
     }
   }, [unpaired, device]);
   const dismissPermission = useCallback(requestId => {
-    dismissedRef.current = rememberDismissed(dismissedRef.current, requestId, Date.now());
+    // (Dismiss, and a card that goes by itself: useLeaving.js.) What another tab of this device
+    // wrote meanwhile stays on the list.
+    for (const id of goneMarks(permissionsRef.current.get(requestId) ?? { requestId })) {
+      dismissedRef.current = rememberDismissed(new Map([...goneList.read(), ...dismissedRef.current]), id, Date.now());
+    }
+    goneList.write(dismissedRef.current);
     setPermissions(map => { const next = new Map(map); next.delete(requestId); return next; });
   }, []);
 

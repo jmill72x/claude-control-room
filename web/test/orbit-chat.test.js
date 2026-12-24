@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newClientId, mergeMessages, applyEdit, applyState, lastSeq, oldestId, tickFor, TICK_MARKS, bannerFor,
-  fileKind, transferFiles, dragHasFiles, intake, MAX_FILES, FILE_MAX_BYTES, ACCEPT, permissionView, upsertPermission, changedCard, redrawChanged, withStatus, cardFields, exactRows, spacesMark, spacesLabel, SPACES_SHOWN, markerSegments, hasMarker, shownInput, sha256Hex, allowArmed, armedCopy, ALLOW_ARM_MS, sentLine, phaseFor, afterStreamRefusal, effectiveStatus, resizeTarget, fileSize, dayLabel, threadRows, quoted, quoteLine, PERMISSION_TTL_MS,
+  fileKind, transferFiles, dragHasFiles, intake, MAX_FILES, FILE_MAX_BYTES, ACCEPT, permissionView, upsertPermission, changedCard, redrawChanged, withStatus, cardFields, exactRows, spacesMark, spacesLabel, SPACES_SHOWN, markerSegments, hasMarker, shownInput, sha256Hex, cardWords, sentLine, phaseFor, afterStreamRefusal, effectiveStatus, resizeTarget, fileSize, dayLabel, threadRows, quoted, quoteLine, PERMISSION_TTL_MS,
   isPhotoType, fileWord, viaWords, keyLine, keyRows, keyGone, pairedSince, codeState, KEY_IDLE_DAYS
 } from '../src/lib/orbit/chat.js';
 import { parseRoute, routeHash } from '../src/lib/orbit/page.js';
@@ -367,21 +367,17 @@ test('the exact command: the hash covers it, and its rows keep every line break 
   assert.ok(shownInput({ tool: 'Bash', exact: 'rm  -rf x' }).includes('rm  -rf x'));
 });
 
-test('Allow once is armed by the first tap for 4 seconds; the "sent" line never says done', () => {
-  assert.equal(allowArmed(null, T0), false);
-  assert.equal(allowArmed(T0, T0), true);
-  assert.equal(allowArmed(T0, T0 + ALLOW_ARM_MS - 1), true);
-  assert.equal(allowArmed(T0, T0 + ALLOW_ARM_MS), false);
-  assert.equal(allowArmed(T0 + 10, T0), false, 'a clock that went back');
-  // Armed on a copy of the card (Ultron's L2): the second tap allows that copy only if
-  // the card still shows it, inside the 4 s.
-  const a = shownInput({ tool: 'Bash', description: 'd', inputPreview: '{"command":"a b"}' });
-  const b = shownInput({ tool: 'Bash', description: 'd', inputPreview: '{"command":"a b"}', exact: 'a  b' });
-  assert.equal(armedCopy({ at: T0, shown: a }, a, T0 + 1000), a);
-  assert.equal(armedCopy({ at: T0, shown: a }, b, T0 + 1000), null, 'the card changed between the taps');
-  assert.equal(armedCopy({ at: T0, shown: a }, a, T0 + ALLOW_ARM_MS), null, 'past the 4 s');
-  assert.equal(armedCopy(null, a, T0), null);
-  assert.equal(armedCopy({ at: T0 }, undefined, T0), null, 'no copy armed');
+test('the words a card holds its buttons over: all he decides on, and nothing that only follows the clock', () => {
+  const p = { tool: 'Bash', description: 'd', inputPreview: '{"command":"a b"}', canAllow: true, view: 'open', state: 'open', line: { v: 1, kind: 'reads', what: [] } };
+  const same = cardWords(p);
+  const changed = [{ exact: 'a  b' }, { exactNote: 'two copies' }, { tool: 'Write' }, { description: 'e' }, { inputPreview: '{"command":"a c"}' },
+    { line: { v: 1, kind: 'changes', what: ['deletes'] } }, { line: null }, { why: 'Auto mode refused it' }, { restored: true }, { canAllow: false }, { view: 'closed' }];
+  for (const x of changed) assert.notEqual(cardWords({ ...p, ...x }), same, JSON.stringify(x));
+  assert.equal(cardWords({ ...p, openedAt: T0, relayedAt: T0, expiresAt: T0 + 1, refusesAt: T0 + 2, failed: { tap: 'allow', unsure: true }, answeredBy: null }), same);
+  assert.doesNotThrow(() => cardWords(null));
+});
+
+test('the "sent" line never says done', () => {
   assert.equal(sentLine({ state: 'allowed', answeredBy: 'iPhone', answeredAt: T0 }), 'Allow sent from iPhone at 09:05. Claude Code uses it if the prompt was still open.');
   assert.equal(sentLine({ state: 'denied' }), 'Deny sent. Claude Code uses it if the prompt was still open.');
 });

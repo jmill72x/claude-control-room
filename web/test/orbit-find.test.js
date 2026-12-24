@@ -231,7 +231,7 @@ test("the page's own part: the note above the card, the jump given up before it 
   assert.deepEqual([await second, gate.busy()], ['found', false]);
   assert.match(chat, /const ready = at !== null && messages\.length > 0 && at\.seq <= lastSeq\(messages\);/);
   assert.match(chat, /if \(!ready \|\| watch\.over \|\| followed\.current === at\) return;/);
-  assert.match(chat, /<div className="o-chat-bottom">\s*(\{\/\*.*\*\/\}\s*)?\{jump && \(/, 'the note is in view, and over the cards');
+  assert.match(chat, /<div className="o-chat-bottom"[^>]*>\s*(\{\/\*.*\*\/\}\s*)?\{jump && \(/, 'the note is in view, and over the cards');
   assert.match(await src('useChat.js'), /if \(!aliveRef\.current \|\| givenUp\(\)\) return 'error';/);
   // In the hook that has setRoute, and handed out from there.
   const app = await src('OrbitApp.jsx');

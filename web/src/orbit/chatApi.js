@@ -47,7 +47,11 @@ export const searchMessages = (q, limit = 20) => get(`/api/chat/search?q=${encod
 // written (`composedAt`) and whether this attempt is the owner's tap (`confirmed`).
 export const sendMessage = body => post('/api/chat/messages', body);
 // `shown` is the sha256 of what the card showed (lib/orbit/chat.js, shownInput).
-export const answerPermission = (requestId, behavior, shown) => post(`/api/chat/permission/${encodeURIComponent(requestId)}`, { behavior, shown });
+// Its card stays up until the answer comes, so this waits 20 seconds at most: then it is one that
+// got no answer, which is not one that was not taken (failedTap).
+export const ANSWER_TIMEOUT_MS = 20_000;
+export const answerPermission = (requestId, behavior, shown) => fetch(`/api/chat/permission/${encodeURIComponent(requestId)}`,
+  { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ behavior, shown }), signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) }).then(answer);
 // A tap on the line about cards that refused themselves (server/lib/refused-cards.mjs): `act` is
 // ask or leave, `cards` the ones it named. Not an answer to a card, and never one.
 export const answerRefused = (act, cards) => post('/api/chat/refused', { act, cards, composedAt: Date.now() });

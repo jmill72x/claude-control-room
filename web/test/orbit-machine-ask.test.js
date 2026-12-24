@@ -229,16 +229,19 @@ test('the card\'s fixed words, and where the page draws it', async () => {
   const chat = await readFile(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8');
   assert.match(chat, /const machineAsk = chat\.status\?\.machineAsk \?\? null;/);
   // Keyed by the ask's id, so a new ask is a new component (Ultron's 12-09 M1): the one place the card is drawn.
-  assert.match(chat, /\{askShown && <MachineAskCard key=\{machineAsk\.id\} ask=\{machineAsk\} approver=\{approvalContext\.approver\} deviceId=\{chat\.device\?\.id \?\? null\} elapsed=\{askElapsed\} onLost=\{setAskLost\} \/>\}/);
+  assert.match(chat, /\{askShown && <MachineAskCard key=\{machineAsk\.id\} ask=\{machineAsk\} approver=\{approvalContext\.approver\} deviceId=\{chat\.device\?\.id \?\? null\} elapsed=\{askElapsed\} onLost=\{setAskLost\} hold=\{held \|\| moved\} \/>\}/);
   assert.equal(chat.split('<MachineAskCard ').length, 2);
   // The card: Refuse for any approver, Confirm inside it only where the passkey is; the device row; the page's own done words.
   const cardSrc = await readFile(new URL('../src/orbit/MachineAsk.jsx', import.meta.url), 'utf8');
   assert.match(cardSrc, /const card = askCard\(ask, \{ elapsed, approver, deviceId \}\);/);
   assert.match(cardSrc, /\{!done && card\.canRefuse && \(/);
-  // Confirm waits ASK_ARM_MS after the card appears; Refuse does not.
-  assert.match(cardSrc, /\{card\.canConfirm && <button type="button" className="o-cbtn o-cbtn-allow" disabled=\{busy !== null \|\| !armed\} onClick=\{\(\) => act\('confirm'\)\}>/);
+  // Confirm waits ASK_ARM_MS after the card appears; both wait as things move (usePlace.js).
+  assert.match(cardSrc, /const place = usePlace\(SETTLE_MS\);\n\s*const off = hold \|\| place\.held \|\| busy !== null;/);
+  assert.match(cardSrc, /const act = async how => \{\n\s*if \(!place\.free\(\)\) return;/);
+  assert.match(cardSrc, /className="o-chat-card-actions" ref=\{place\.row\}>/);
+  assert.match(cardSrc, /\{card\.canConfirm && <button type="button" className="o-cbtn o-cbtn-allow" disabled=\{off \|\| !armed\} onClick=\{\(\) => act\('confirm'\)\}>/);
   assert.match(cardSrc, /const \[armed, setArmed\] = useState\(false\);\n\s*useEffect\(\(\) => \{\n\s*const t = setTimeout\(\(\) => setArmed\(true\), ASK_ARM_MS\);\n\s*return \(\) => clearTimeout\(t\);\n\s*\}, \[\]\);/);
-  assert.match(cardSrc, /className="o-cbtn o-cbtn-deny" disabled=\{busy !== null\} onClick=\{\(\) => act\('refuse'\)\}>/);
+  assert.match(cardSrc, /className="o-cbtn o-cbtn-deny" disabled=\{off\} onClick=\{\(\) => act\('refuse'\)\}>/);
   assert.ok(ASK_ARM_MS >= 2000 && ASK_ARM_MS <= 3000, 'two to three seconds');
   // How the last card ended, above what this one asks.
   assert.ok(cardSrc.indexOf('{card.after && <p className="o-chat-card-why" role="note">{card.after}</p>}') > 0 && cardSrc.indexOf('{card.after && ') < cardSrc.indexOf('>{card.title}</h3>'));
@@ -355,7 +358,7 @@ test('an answer that came after its card ended is said in the chat once the card
   assert.equal(askFailure(ID, 'anything else', gone('that card timed out')).how, 'refuse');
   // The card hands it up from its one catch, and the chat keeps it until dismissed.
   const cardSrc = await readFile(new URL('../src/orbit/MachineAsk.jsx', import.meta.url), 'utf8');
-  assert.match(cardSrc, /export function MachineAskCard\(\{ ask, approver, deviceId, elapsed, onLost \}\) \{/);
+  assert.match(cardSrc, /export function MachineAskCard\(\{ ask, approver, deviceId, elapsed, onLost, hold = false \}\) \{/);
   assert.match(cardSrc, /\} catch \(err\) \{\n\s*setError\(err\?\.status \? err\.message : faceIdError\(err\)\);\n(\s*\/\/[^\n]*\n)*\s*const lost = askFailure\(card\.id, how, err\);\n\s*if \(lost\) onLost\?\.\(lost\);\n\s*\} finally \{/);
   const chat = await readFile(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8');
   assert.match(chat, /const \[askLost, setAskLost\] = useState\(null\);\n\s*const askLostText = askLostWords\(askLost, askShown \? machineAsk\.id : null\);/);

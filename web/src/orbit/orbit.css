@@ -566,6 +566,8 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 /* The open approval card, between the tiles and the list (HomeCard.jsx). It is .o-chat
    too, so the card has the Chat tab's colours, light and dark. */
 .o-wait-ok { display: flex; flex-direction: column; gap: 8px; }
+/* The second after that card came, ended or went: what is under it has moved (Waiting.jsx). */
+[data-still] :is(button, a, summary, label, input, textarea, select) { pointer-events: none; }
 .o-wait-ok-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .o-wait-ok-title { font-weight: 700; color: var(--c-heading); }
 .o-wait-ok-note { margin: 0; font-size: 0.9em; font-weight: 600; color: var(--c-amber); }
@@ -1234,6 +1236,9 @@ ul.o-md-list { list-style-type: disc; }
 /* permission cards */
 .o-chat-cards { display: flex; flex-direction: column; gap: 12px; padding: 10px 0 2px; max-height: 60dvh; overflow: auto; }
 .o-chat-card { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 16px; background: var(--c-card); border: 2px solid var(--accent); color: var(--c-ink); }
+/* The focus is put on a card's line, or on the box below, only for a screen reader. */
+.o-chat-card:focus, .o-chat-bottom:focus, .o-chat-card-expired-note span:focus { outline: none; }
+.o-chat-card [role="status"]:empty { display: none; }
 .o-chat-card-expired { border-color: var(--c-rule); opacity: 0.85; }
 .o-chat-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .o-chat-card-tool { margin: 0; font-size: 1.05em; font-weight: 700; color: var(--c-heading); overflow-wrap: anywhere; }
@@ -1266,7 +1271,6 @@ ul.o-md-list { list-style-type: disc; }
 .o-chat-card-how p { margin: 4px 0; }
 .o-chat-card-how code { display: block; padding: 6px 8px; border-radius: 6px; background: var(--c-quote); color: var(--c-ink); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
 .o-chat-card-actions > :only-child { grid-column: 1 / -1; }
-.o-chat-card-actions .o-cbtn-armed { outline: 3px solid var(--c-amber); outline-offset: 2px; }
 
 /* the composer */
 /* The bottom block sticks: an open permission card is always in view over the composer. */

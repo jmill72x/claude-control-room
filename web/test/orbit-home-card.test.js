@@ -115,7 +115,7 @@ test('the open card is never swapped for another: it closes first, for CLOSED_HO
   const next = applyStatus(closed, status(card('bbbbb')), t1 + CLOSED_HOLD_MS);
   const w = homeCard(next, t1 + CLOSED_HOLD_MS);
   assert.deepEqual([w.id, w.live, w.gone], ['bbbbb', true, false]);
-  assert.notEqual(w.key, v.key, 'a new card for React: none of the last one\'s armed Allow');
+  assert.notEqual(w.key, v.key, 'a new card for React: its buttons wait their own second');
   // The same after an answer from here.
   const answered = applyAnswer(a, 'aaaaa', { state: 'denied', answeredAt: NOW }, NOW);
   assert.equal(homeCard(applyStatus(answered, status(card('bbbbb')), NOW + CLOSED_HOLD_MS - 1), NOW).id, 'aaaaa');
@@ -430,7 +430,7 @@ test('409 "changed": the card is redrawn as it is now and nothing is answered; a
   const copy = shownInput(h.view().p);
   assert.deepEqual(await h.ctl.verdict('aaaaa', 'allow', copy), { ok: false, error: 'this request changed while it was on screen; read the card again before answering' });
   assert.deepEqual([h.view().live, h.view().p.exact, h.answered], [true, 'ls -la', 0]);
-  assert.notEqual(shownInput(h.view().p), copy, 'so an armed Allow is disarmed (PermissionCard)');
+  assert.notEqual(shownInput(h.view().p), copy, 'so its buttons wait a second (cardWords)');
   assert.equal(h.next(), CARD_POLL_MS);
   h.answer = refusal(409, { error: 'already answered' });
   assert.deepEqual(await h.ctl.verdict('aaaaa', 'deny', copy), { ok: false, error: 'already answered' });
@@ -506,18 +506,19 @@ test('the Overview never opens the chat\'s stream, so its pushes keep coming', (
 
 test('the card is the Chat tab\'s own, in one fixed place, and takes no tap for its first second', () => {
   const chat = src('Chat.jsx');
-  assert.match(chat, /export function PermissionCard\(\{ p, chat, now, hold = false \}\)/);
-  assert.equal(chat.match(/disabled=\{hold \|\| busy !== null\}/g)?.length, 2, 'Deny and Allow both');
-  assert.match(chat, /<PermissionCard key=\{p\.requestId\} p=\{p\} chat=\{chat\} now=\{now\} hold=\{held\} \/>/);
-  assert.match(chat, /const \{ held \} = useOutBox\(\);/, 'the Chat tab holds only for the second after Stepping out filled its box');
+  assert.match(chat, /export function PermissionCard\(\{ p, chat, now, hold = false, rest = null \}\)/);
+  assert.equal(chat.match(/disabled=\{off\}/g)?.length, 2, 'Deny and Allow both');
+  assert.match(chat, /<PermissionCard key=\{p\.requestId\} p=\{p\} chat=\{chat\} now=\{now\} hold=\{held \|\| moved\} rest=\{\(\) => bottom\.current\} \/>/);
+  assert.match(chat, /const \{ held \} = useOutBox\(\);/, 'the Chat tab holds for the second after Stepping out filled its box');
+  assert.match(chat, /const moved = useHeld\(`\$\{cards\.map\(p => `\$\{p\.requestId\}:\$\{p\.view\}`\)\.join\(' '\)\} \$\{askShown\} \$\{Boolean\(askLostText\)\}`, SETTLE_MS\);/, 'and after any card came, ended or went');
   const home = src('HomeCard.jsx');
-  assert.match(home, /<PermissionCard p=\{card\.p\} chat=\{home\} now=\{now\} hold=\{!settled\} \/>/);
+  assert.match(home, /<PermissionCard p=\{card\.p\} chat=\{home\} now=\{now\} hold=\{!settled\} rest=\{panelName\} \/>/);
   assert.match(home, /setTimeout\(\(\) => setSettled\(true\), SETTLE_MS\)/);
   assert.equal(SETTLE_MS, 1000);
   assert.match(home, /className="o-chat o-wait-ok"/);
   const panel = src('Waiting.jsx');
   const at = panel.indexOf('{card && !covered && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}');
   assert.ok(at > panel.indexOf('view.tiles.map') && at < panel.indexOf('{loading ? <p') && at < panel.indexOf('view.shown.map'), 'after the tiles, before the list, board loaded or not');
-  assert.match(panel, /besideCard\(payload\?\.approvalWaits \?\? null, card, now\)/);
+  assert.match(panel, /besideCard\(payload\?\.approvalWaits \?\? null, card, now, home\?\.state\?\.answered\)/);
   assert.match(panel, /approvalWaits: beside\.waits, openCard: beside\.count, stillOpen: stillOpen\(home\?\.state\),/);
 });

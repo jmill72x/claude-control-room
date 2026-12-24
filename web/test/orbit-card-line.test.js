@@ -166,8 +166,8 @@ test('the card draws the three lines above the command, and the buttons are as t
   assert.deepEqual(card.match(/\blines(?: = |=\{|\} \/>|\?\.|\.|\[|\))/g), ['lines = ', 'lines={', 'lines} />', 'lines?.']);
   const taps = card.slice(card.indexOf('const answer = async'), card.indexOf('const noEnter'));
   assert.ok(taps.length > 0 && !/\blines?\b/.test(taps));
-  assert.match(card, /<button type="button" className="o-cbtn o-cbtn-deny" disabled=\{hold \|\| busy !== null\} onClick=\{\(\) => answer\('deny', shown\)\}>/);
-  assert.match(card, /\{p\.canAllow && \(\s*<button type="button" className=\{`o-cbtn o-cbtn-allow\$\{armedNow \? ' o-cbtn-armed' : ''\}`\} disabled=\{hold \|\| busy !== null\} onClick=\{onAllow\}>/);
+  assert.match(card, /<button type="button" className="o-cbtn o-cbtn-deny" disabled=\{off\} onClick=\{\(\) => answer\('deny', shown\)\}>/);
+  assert.match(card, /\{p\.canAllow && \(\s*<button type="button" className="o-cbtn o-cbtn-allow" disabled=\{off\} onClick=\{\(\) => answer\('allow', shown\)\}>/);
   const part = readFileSync(new URL('../src/orbit/CardLines.jsx', import.meta.url), 'utf8');
   assert.ok(!/dangerouslySetInnerHTML|innerHTML|<button|onClick|href=/.test(part));
   assert.match(part, /<dt>For<\/dt>/);

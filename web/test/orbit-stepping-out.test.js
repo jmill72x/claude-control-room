@@ -243,7 +243,7 @@ test('Send, Enter and the approval cards keep to the hold, and the box put back 
   assert.match(chat, /const send = \(\) => \{\n\s*if \(!canSend \|\| outBox\.get\(\)\.held\) return;[^\n]*\n\s*chat\.send\(/);
   assert.match(chat, /useEffect\(\(\) => \{ outBox\.drawn\(\); \}\);/, 'every drawing of the box, the first one included');
   assert.match(chat, /const \{ held \} = useOutBox\(\);/);
-  assert.match(chat, /cards\.map\(p => <PermissionCard key=\{p\.requestId\} p=\{p\} chat=\{chat\} now=\{now\} hold=\{held\} \/>\)/);
+  assert.match(chat, /cards\.map\(p => <PermissionCard key=\{p\.requestId\} p=\{p\} chat=\{chat\} now=\{now\} hold=\{held \|\| moved\} rest=/);
   assert.match(chat, /<SetAside [^\n]*onBack=\{\(\) => \{ still\.current = cardsRef\.current; setFolded\(still\.current\); \}\} \/>/);
   assert.match(chat, /const onKey = e => \{[^{}]*if \(e\.key === 'Enter' && outBox\.get\(\)\.held\) \{ e\.preventDefault\(\); return; \}/);
   // Nor does it for a message back from its bubble; and one line says that the box shows part of it.
