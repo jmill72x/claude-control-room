@@ -41,6 +41,7 @@ import { useAnswers } from './useAnswers.js';
 import { useReminders } from './useReminders.js';
 import { itemOfRef } from '../lib/orbit/reminders.js';
 import { useFindings } from './useFindings.js';
+import { useTried } from './useTried.js';
 import { useSwipeTabs } from './useSwipeTabs.js';
 import { useFind } from './useFind.js';
 import { Find, FindButton } from './Find.jsx';
@@ -246,6 +247,14 @@ export function OrbitApp() {
   useEffect(() => { if (landing !== null) showPlace(document.getElementById(landing.to) ?? document.getElementById('o-wait'), 'center'); }, [landing]);
   // What Jarvis found about each failure, and what is typed on its card (useFindings.js).
   const findings = useFindings({ active: isOverview, onChanged: refresh });
+  // The new things to try once (useTried.js), and Show me on one: its place opens, nothing is done there.
+  const tries = useTried({ active: isOverview });
+  const goTry = to => {
+    if (to === 'find') { find.start('new'); return; }
+    if (to === 'settings') { setChatSettings(true); go({ tab: 'chat' }); return; }
+    if (to === 'board') { go({ tab: 'board' }); return; }
+    showPlace(document.querySelector({ needs: '#o-wait', morning: '.o-morning, .o-morning-read', out: '#o-out' }[to]), 'center');
+  };
 
   useEffect(() => {
     document.title = isBoard ? 'Board · JarvisOS' : isChat ? 'Chat · JarvisOS' : isFeed ? 'Feed · JarvisOS' : 'JarvisOS';
@@ -349,7 +358,7 @@ export function OrbitApp() {
             onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} reminders={reminders} now={now} />}
       {isOverview && <Overview payload={payload} payloadAt={readAt} since={since} now={now} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onOpenArchived={id => openItem(id, 'archived')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
-            away={away} onGo={goSince} down={down} bed={bed} bedState={bedState} onBed={goBed}
+            away={away} onGo={goSince} down={down} bed={bed} bedState={bedState} onBed={goBed} tries={tries} onTry={goTry}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} reminders={reminders} reminderGone={reminderGone} onReminderGone={() => setReminderGone(false)} findings={findings} answers={answers} home={home} posts={posts} />}
     </div>
     </TodayProvider>

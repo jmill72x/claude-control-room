@@ -14,8 +14,10 @@ import { routinesSummary } from './routines.js';
 // Heads up (the proactive check, lib/orbit/headsup.js) comes right after Needs you,
 // only while it has a hit (`headsUp` true): a new section, the others keep their order. This
 // morning (lib/orbit/morning.js) is next, only on a day with a brief (`morning` true).
-export function homeSections(loops, headsUp = false, morning = false) {
-  const keys = ['waiting', ...(headsUp === true ? ['headsup'] : []), ...(morning === true ? ['morning'] : []), 'usage', 'schedule', 'agents'];
+// "Try it once" (try-once.js) stands under all of these, never over what waits on him, and only
+// while there is something to try (`trying` true).
+export function homeSections(loops, headsUp = false, morning = false, trying = false) {
+  const keys = ['waiting', ...(headsUp === true ? ['headsup'] : []), ...(morning === true ? ['morning'] : []), ...(trying === true ? ['tryonce'] : []), 'usage', 'schedule', 'agents'];
   if (hasOpen(loops)) keys.push('loops');
   return keys;
 }

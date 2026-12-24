@@ -13,16 +13,21 @@
 //   source can't be read just now is a 503, never "gone".
 // - One that changed since he tapped goes, and both he and the lead are told (`changed`).
 // - What is stored is small and holds no title: lib/ref-note.mjs, refOf.
+// - Something new to try ("Try it once", lib/tried.mjs) is the fourth type: a row of this server's
+//   own list and the kind of device, with no text of anyone's. How many of those go in an hour is
+//   counted there, and `sent` notes one that was stored.
 // - `look` is for the page to draw what a message was about and to open it again
 //   (lib/refs-routes.mjs, a paired device only). It reads the title then, so no copy is kept.
 // The log says the type and why, never a title, a name or an id.
 import { REF_ID, REF_PRINT, itemPrint, filePrint, plainName } from './ref-note.mjs';
+import { isDevice } from './tried-text.mjs';
 import { asksOwner, needsWord, questionPrint } from './answers.mjs';
 
 export const REF_GONE = Object.freeze({
   item: 'That item is not on the board any more, so this was not sent.',
   post: 'That post is not in the Feed any more, so this was not sent.',
-  file: 'That file is not in Files any more, so this was not sent.'
+  file: 'That file is not in Files any more, so this was not sent.',
+  try: 'That is not on the list of things to try any more, so this was not sent.'
 });
 export const REF_SHUT = Object.freeze({
   withheld: 'That file is not opened here any more, because something in it looks like a password or key, so this was not sent.',
@@ -33,22 +38,25 @@ export const REF_UNREAD = Object.freeze({
   post: 'The Feed could not be read just now, so this was not sent. Try again in a moment.',
   file: 'The files could not be read just now, so this was not sent. Try again in a moment.'
 });
-const KEYS = new Set(['type', 'id', 'shown']);
+export const TRY_OFTEN = 'That is a lot of messages about new things for one hour, so this was not sent. Try again later.';
+const KEYS = new Set(['type', 'id', 'shown', 'on']);
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // Why a body's `ref` is refused before anything is looked up, or null.
 export function badRef(ref) {
   if (!isObject(ref) || Object.keys(ref).some(k => !KEYS.has(k))) return 'ref must be { type, id, shown }';
-  if (typeof ref.type !== 'string' || !Object.hasOwn(REF_ID, ref.type)) return 'ref.type must be item, post or file';
-  if (typeof ref.id !== 'string' || !REF_ID[ref.type].test(ref.id)) return `ref.id is not the id of ${ref.type === 'item' ? 'an item' : `a ${ref.type}`} that can be asked about`;
+  if (typeof ref.type !== 'string' || !Object.hasOwn(REF_ID, ref.type)) return 'ref.type must be item, post, file or try';
+  if (typeof ref.id !== 'string' || !REF_ID[ref.type].test(ref.id)) return `ref.id is not the id of ${ref.type === 'item' ? 'an item' : ref.type === 'try' ? 'a thing to try' : `a ${ref.type}`} that can be asked about`;
+  if (ref.type === 'try') return ref.shown === undefined && isDevice(ref.on) ? null : 'a thing to try is sent with ref.on, the kind of device, and no ref.shown';
+  if (ref.on !== undefined) return 'ref.on goes with a thing to try alone';
   if (ref.type === 'post' ? ref.shown !== undefined : typeof ref.shown !== 'string' || !REF_PRINT.test(ref.shown)) return ref.type === 'post' ? 'a post is sent with no ref.shown' : 'ref.shown must be the hash of what was shown';
   return null;
 }
 
 // `board` reads the board ({ todos }), `archived` its archive's items, `feed` the Feed
 // (lib/feed.mjs read) and `papers` the files (lib/papers.mjs); each a function, since the
-// server makes some of them after the chat.
-export function createRefs({ board, archived, feed, papers, log = console.error }) {
+// server makes some of them after the chat. `tried` is "Try it once" (lib/tried.mjs), null for none.
+export function createRefs({ board, archived, feed, papers, tried = null, log = console.error }) {
   const UNREAD = Symbol('unread');
   const read = async (what, fn) => {
     try { return await fn(); } catch (err) { log(`ask: the ${what} could not be read (${err?.code ?? err?.name ?? 'error'})`); return UNREAD; }
@@ -88,7 +96,11 @@ export function createRefs({ board, archived, feed, papers, log = console.error 
 
   // A send's reference, already of the right shape (badRef): { ok, ref } with what is stored,
   // or the refusal.
-  async function take({ type, id, shown = null }) {
+  async function take({ type, id, shown = null, on = null }) {
+    if (type === 'try') {
+      const may = tried?.send(id, on) ?? 'gone';
+      return may === 'ok' ? { ok: true, ref: { type, id, on } } : may === 'often' ? refuse(429, TRY_OFTEN) : refuse(409, REF_GONE.try, { refGone: true });
+    }
     const got = type === 'item' ? await item(id, shown) : type === 'post' ? await post(id) : await file(id);
     if (got === UNREAD) return refuse(503, REF_UNREAD[type]);
     if (got === null) return refuse(409, REF_GONE[type], { refGone: true });
@@ -114,5 +126,8 @@ export function createRefs({ board, archived, feed, papers, log = console.error 
   }
   const cut = v => (typeof v === 'string' ? v.trim().slice(0, 300).toWellFormed() : '');
 
-  return { take, look, copy };
+  // A message is stored with this reference.
+  const sent = async ref => { if (ref.type === 'try') await tried?.off(ref.id, ref.on); };
+
+  return { take, sent, look, copy };
 }

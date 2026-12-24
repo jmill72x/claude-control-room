@@ -17,6 +17,9 @@ import { Morning } from './Morning.jsx';
 import { Since } from './Since.jsx';
 import { BeforeBed } from './BeforeBed.jsx';
 import { SteppingOut } from './SteppingOut.jsx';
+import { TryOnce } from './TryOnce.jsx';
+import { tryView } from '../lib/orbit/try-once.js';
+import { wordsToday } from '../lib/orbit/morning.js';
 import { headsUpView } from '../lib/orbit/headsup.js';
 import { youEvents } from '../lib/orbit/waiting.js';
 import { useFold } from './useFold.js';
@@ -281,10 +284,13 @@ function HeatMap({ payload }) {
 // Usage and Today's schedule share a row, as Usage limits and Today's routines did.
 // Nothing folds by width any more: the tabs and the two folds keep a phone's first
 // screens short, and each fold remembers its state per viewer.
-export function Overview({ payload, payloadAt = null, since = 0, now, roster, board, waiting, setWaiting, onOpenItem, onOpenArchived, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningWords = null, morningHref = '#feed', answers = null, findings = null, away = null, onGo, down = null, bed = null, bedState = null, onBed, reminders = null, reminderGone = false, onReminderGone }) {
+export function Overview({ payload, payloadAt = null, since = 0, now, roster, board, waiting, setWaiting, onOpenItem, onOpenArchived, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningWords = null, morningHref = '#feed', answers = null, findings = null, away = null, onGo, down = null, bed = null, bedState = null, onBed, reminders = null, reminderGone = false, onReminderGone, tries = null, onTry }) {
   // Heads up (the proactive check): its answer comes from its own read (useHeadsUp).
   const heads = headsUpView(headsUp, { todos: board.todos, now });
+  // "Try it once": Listen's row only while its button is on the page.
+  const trying = tries && tryView({ ...tries, here: { morning: morning !== null && wordsToday(morningWords, now) !== null }, now });
   const parts = {
+    tryonce: trying && <TryOnce key="tryonce" view={trying} desk={tries} onShow={onTry} />,
     headsup: <HeadsUp key="headsup" view={heads} onOpenItem={onOpenLinked} />,
     waiting: <Waiting key="waiting" board={board} payload={payload} payloadAt={payloadAt} since={since} roster={roster} now={now} state={waiting} setState={setWaiting} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} onChanged={onChanged} reminders={reminders} reminderGone={reminderGone} onReminderGone={onReminderGone} findings={findings} answers={answers} home={home} posts={posts} />,
     morning: <Morning key="morning" view={morning} href={morningHref} words={morningWords} now={now} />,
@@ -305,7 +311,7 @@ export function Overview({ payload, payloadAt = null, since = 0, now, roster, bo
       {/* What he can still put right comes before what is over. */}
       {bed && <BeforeBed bed={bed} state={bedState} since={since} now={now} payload={payload} payloadAt={payloadAt} down={down} home={home?.state} board={board} answers={answers?.state} answer={headsUp} roster={roster} onGo={onBed} />}
       {away && <Since state={away} now={now} roster={roster} onGo={onGo} />}
-      {homeSections(payload?.loops, heads !== null, morning !== null).map(k => parts[k])}
+      {homeSections(payload?.loops, heads !== null, morning !== null, trying !== null).map(k => parts[k])}
       <RunbookFoot />
     </main>
   );

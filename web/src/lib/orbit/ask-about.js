@@ -7,12 +7,14 @@
 // jobs write it): it is shown to him here, as text on one line, and never sent as his words.
 import { cardTitle } from './board.js';
 import { clock, routeHash } from './page.js';
+import { tryName } from './try-once.js';
 
 // The ids the server takes (server/lib/ref-note.mjs, REF_ID; a server test holds them together).
 export const REF_ID = Object.freeze({
   item: /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9]{13}-[a-z0-9]{6,12})$/,
   post: /^[0-9a-f]{16}(?:-[1-9][0-9]{0,3})?$/,
-  file: /^[0-9a-f]{16}$/
+  file: /^[0-9a-f]{16}$/,
+  try: /^[a-z][a-z0-9-]{1,23}$/
 });
 export const canRef = (type, id) => Object.hasOwn(REF_ID, type) && typeof id === 'string' && REF_ID[type].test(id);
 
@@ -26,7 +28,7 @@ export function oneTitle(v) {
   const s = Array.from(str(v).replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/gu, '').trim());
   return s.length > TITLE_MAX ? `${s.slice(0, TITLE_MAX - 1).join('')}…` : s.join('');
 }
-const THING = { item: 'a board item', post: 'a Feed post', file: 'a file' };
+const THING = { item: 'a board item', post: 'a Feed post', file: 'a file', try: 'something new to try' };
 
 // What each button takes along: `saw` is the text to hash (null for a post, whose id is a hash
 // of it already), `title` what the message box shows, `asks` what an open item wants of him.
@@ -40,8 +42,9 @@ export const postTitle = (title, who, at) => oneTitle(title) || `${oneTitle(who)
 export const askPost = (p, who) => (canRef('post', p?.id) ? { type: 'post', id: p.id, saw: null, title: postTitle(p.title, who, p.at), asks: null } : null);
 export const askFile = p => (canRef('file', p?.id) && typeof p.text === 'string' ? { type: 'file', id: p.id, saw: p.text, title: oneTitle(p.title), asks: null } : null);
 
-// What goes in a send (sendBody, chat.js): never the title.
-export const refBody = r => ({ type: r.type, id: r.id, ...(typeof r.shown === 'string' ? { shown: r.shown } : {}) });
+// What goes in a send (sendBody, chat.js): never the title. `on` is the kind of device, with a new
+// thing to try alone (try-once.js, askTry).
+export const refBody = r => ({ type: r.type, id: r.id, ...(typeof r.shown === 'string' ? { shown: r.shown } : {}), ...(r.type === 'try' ? { on: r.on } : {}) });
 
 // The lead's channel hands on 8,000 characters, the server's line among them (at most 1,200), and
 // beside it a late note, a voice note's and one for each line his words may imitate. So that much
@@ -49,7 +52,7 @@ export const refBody = r => ({ type: r.type, id: r.id, ...(typeof r.shown === 's
 export const REF_TEXT_MAX = 6000;
 
 // Under the title over the message box: what sending this does not do.
-export const refNote = r => (r?.asks === 'word'
+export const refNote = r => (r?.type === 'try' ? 'Say what is off, typed or dictated, and tap Send. It approves nothing.' : r?.asks === 'word'
   ? 'Asking approves nothing. To give your word on it, take this off first.'
   : r?.asks === 'question' ? 'Asking approves nothing, and its card stays in Needs you.' : 'Asking approves nothing.');
 
@@ -67,10 +70,11 @@ export const canDropRef = m => m?.failed === true && Boolean(m.ref) && (m.refGon
 export function refOn(m) {
   const r = Number.isInteger(m?.seq) ? m?.meta?.ref : m?.ref ?? null;
   if (m?.from !== 'jeff' || r === null || typeof r !== 'object' || !canRef(r.type, r.id)) return null;
+  if (r.type === 'try') return { type: 'try', id: r.id, changed: false, title: tryName(r.id, r.on), archived: false };
   return { type: r.type, id: r.id, changed: r.changed === true, title: Number.isInteger(m.seq) ? null : str(r.title) || null, archived: r.archived === true || r.place === 'archive' };
 }
 export const refKey = r => `${r.type}/${r.id}`;
-export const refHash = (r, archived = false) => (r.type === 'item' ? routeHash({ tab: 'board', item: r.id, archived }) : r.type === 'post' ? `#feed/post/${r.id}` : `#feed/files/${r.id}`);
+export const refHash = (r, archived = false) => (r.type === 'try' ? null : r.type === 'item' ? routeHash({ tab: 'board', item: r.id, archived }) : r.type === 'post' ? `#feed/post/${r.id}` : `#feed/files/${r.id}`);
 
 // The server's answer about one (GET /api/refs/<type>/<id>), checked, or null.
 export function cleanLook(body, r) {
@@ -83,9 +87,9 @@ export function cleanLook(body, r) {
 // known. Always two lines, so the bubble keeps its height as the answer comes: the type, then
 // the title (outside text), or fixed words in its place (`say`): that it opens, or that it is
 // gone, and then a tap goes nowhere. `nameOf` makes an agent's name of its key.
-const GONE = { item: 'It isn\'t on the board any more', post: 'It isn\'t in the Feed any more', file: 'It isn\'t in Files any more' };
+const GONE = { item: 'It isn\'t on the board any more', post: 'It isn\'t in the Feed any more', file: 'It isn\'t in Files any more', try: 'It isn\'t on the list any more' };
 export function refLine(r, look, nameOf = k => k) {
-  const gone = look?.state === 'gone';
+  const gone = look?.state === 'gone' || (r.type === 'try' && r.title === null);
   let title = gone ? null : r.title;
   if (look?.state === 'ok') {
     title = r.type === 'item' ? oneTitle(cardTitle({ title: look.title, text: look.opening }).text) || '(no text)'

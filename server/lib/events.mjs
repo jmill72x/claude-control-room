@@ -44,6 +44,9 @@
 //   `deviceCheck`): which checks passed and which did not, in lib/device-check-text.mjs's fixed
 //   words with whole numbers and versions. Never the device's name or anything a page showed.
 //   Source `device`, type `heads-up`, at any hour, under caps of its own.
+// - What he tapped on "Try it once" (lib/tried.mjs; `tried`): Worked or Hide for things of a
+//   fixed list, by kind of device, in lib/tried-text.mjs's fixed words. The same source and type,
+//   under caps of its own; his own words about one go as his chat message, never here.
 // The words come from fixed templates with typed fields only. A job is named only by
 // config's own `jobs` entry for its label (Ultron's M1, 11-11: a launchd label is a plist
 // file name any same-user program can choose); otherwise "a launchd job". A cron's `last`
@@ -81,6 +84,7 @@ import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-t
 import { BOARD_STEPS } from './alerts.mjs';
 import { checkRestart, restartText } from './restart-text.mjs';
 import { checkReport, reportText } from './device-check-text.mjs';
+import { triedText } from './tried-text.mjs';
 import { ROW_ID, TOOL_LABELS, cardId, minutesOf, waitedWords } from './approval-wait.mjs';
 import { PRESSURE_HIGH_SHARE } from '../todos.mjs';
 
@@ -217,6 +221,11 @@ export const DEVICE_SOURCE = 'device';
 export const DEVICE_LEDGER = 'device-check';
 export const DEVICE_HOURLY = 6;
 export const DEVICE_DAILY = 20;
+// The taps on "Try it once", gathered (lib/tried.mjs): held ones are offered again. No other
+// program can post under it (reservedSource, by its first word).
+export const TRIED_LEDGER = 'device-try';
+export const TRIED_HOURLY = 6;
+export const TRIED_DAILY = 20;
 // Claude Code's own request ids: five letters, never an l. Any other id a channel relays
 // stays out of the words.
 const SHORT_CARD_ID = /^[a-km-z]{5}$/;
@@ -581,7 +590,7 @@ export function createEvents({
     // The idle wake-ups, the partial-read heads-ups (every `proactive-` name), the
     // board's, the switch's, the cards', the restarts' and the device checks' are counted under
     // names of their own.
-    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
+    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && e.source !== TRIED_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -1004,6 +1013,29 @@ export function createEvents({
     });
   }
 
+  // The taps on Worked and Hide of one sitting (lib/tried-text.mjs, triedText), with deviceCheck's
+  // answers; lib/tried.mjs keeps them until one is `made`.
+  function tried(fields) {
+    return serial(async () => {
+      const at = clock();
+      const text = triedText(fields);
+      if (text === null) return { status: 'refused' };
+      if (killed()) return { status: 'off' };
+      trimMade(at);
+      const made = ledger.made.filter(e => e.source === TRIED_LEDGER);
+      if (made.length >= TRIED_DAILY || made.filter(e => at - e.at < HOUR).length >= TRIED_HOURLY) return { status: 'held' };
+      try {
+        await append({ source: DEVICE_SOURCE, type: 'heads-up', text, items: [{ source: DEVICE_SOURCE, failure: false, since: at }], countAs: TRIED_LEDGER });
+      } catch (err) {
+        log(`events: an event about things he tried failed (${err?.code ?? err?.name ?? 'error'})`);
+        return { status: 'failed' };
+      }
+      await save();
+      log(`events: one made for the lead: ${fields.taps.length} tap${fields.taps.length === 1 ? '' : 's'} on Try it once`);
+      return { status: 'made' };
+    });
+  }
+
   const isPending = key =>[...pending.values()].some(p => p.items.some(c => c.key === key));
 
   // The notifier's pass: `alerts` after acks, `observable` the sources it could see.
@@ -1252,7 +1284,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, deliverable, takeTriage, killed, takeBundleDue,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, tried, deliverable, takeTriage, killed, takeBundleDue,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

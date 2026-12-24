@@ -128,6 +128,8 @@ import { createAgentStop } from './lib/agent-stop.mjs';
 import { createBackupTopic } from './lib/backup-topic.mjs';
 import { createBackupRoutes } from './lib/backup-routes.mjs';
 import { createDeviceChecks } from './lib/device-checks.mjs';
+import { createTried, FILE_MAX_BYTES as TRIED_FILE_MAX_BYTES, PASS_MS as TRIED_PASS_MS } from './lib/tried.mjs';
+import { createTriedRoutes } from './lib/tried-routes.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
 import { buildProjects } from './lib/projects.mjs';
 import { installLogStamps } from './lib/log-stamp.mjs';
@@ -968,6 +970,12 @@ let remindPush = null;
 let remindTargets = () => [];
 const reminders = createReminders({ store: remindersFile, board: () => todos.readState(), push: (body, opts) => remindPush(body, opts), targets: () => remindTargets(), killed: killSwitch(join(stateDir, REMINDERS_KILL_FILE), { name: REMINDERS_KILL_FILE }) });
 await reminders.load();
+// "Try it once" (lib/tried.mjs, NEXT §188): what he said of each new thing, on which kind of device.
+// Guarded by a source test (test/tried.test.mjs).
+const triedFile = createReminderFile(join(HERE, 'data', 'tried.json'), { maxBytes: TRIED_FILE_MAX_BYTES });
+await triedFile.sweep();
+const tried = createTried({ store: triedFile, tell: async fields => (events ? events.tried(fields) : { status: 'off' }) });
+await tried.load();
 // The question of the day (lib/story-question.mjs; board 4ecc6e0d): made with the chat, whose store
 // keeps the answers, and only with config's `storyQuestion`; null is off. Guarded by a source test
 // (test/story-question.test.mjs).
@@ -1452,7 +1460,7 @@ if (chatSettings.on && socketsReady) {
   });
   // Ask Jarvis on a board item, a Feed post or a file (lib/refs.mjs, NEXT §173): looked up in
   // the board, the Feed and Files, the two of which are made further down.
-  askRefs = createRefs({ board: () => todos.readState(), archived: async () => (await todos.archived()).items, feed: () => feedReader, papers: () => papers });
+  askRefs = createRefs({ board: () => todos.readState(), archived: async () => (await todos.archived()).items, feed: () => feedReader, papers: () => papers, tried });
   // An item In plain words (lib/plain-words.mjs, NEXT §176): asked and answered in the chat.
   plainWords = createPlainWords({ store: chatStore, copy: (id, shown) => askRefs.copy(id, shown), online: () => socketRouter.status().channelConnected === true });
   if (storySettings.queue) {
@@ -1596,6 +1604,8 @@ const putOffRoutes = createPutOffRoutes({ putOff, devices: chatDevicesForFeed, l
 // The owner's reminders on the board's items (lib/reminders-routes.mjs): the same rule, and never
 // in /api/dashboard.
 const remindersRoutes = createRemindersRoutes({ reminders, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// What he said of the new things to try (lib/tried-routes.mjs): the same rule, and never in /api/dashboard.
+const triedRoutes = createTriedRoutes({ tried, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The question of the day (lib/story-routes.mjs): the same rule, and never in /api/dashboard.
 const storyRoutes = createStoryRoutes({ story: () => storyQuestion, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // What the lead found about each failure (lib/findings-routes.mjs; board 72f95f18): the same
@@ -1642,6 +1652,8 @@ if (chatSettings.on) {
   remindersPass();
   setInterval(remindersPass, REMINDERS_PASS_MS).unref();
 }
+// His taps on the new things to try reach the lead as one event, a while after the last.
+if (chatSettings.on) setInterval(() => { tried.pass().catch(err => console.error(`try it once: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, TRIED_PASS_MS).unref();
 // Its one notification a day, at the time the owner picked.
 if (storyQuestion) {
   const storyPass = () => { storyQuestion.pass().catch(err => console.error(`story question: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
@@ -1775,6 +1787,7 @@ const routes = withHostGuard(async (req, res) => {
   if (answersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return answersRoutes.handler(req, res);
   if (putOffRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return putOffRoutes.handler(req, res);
   if (remindersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return remindersRoutes.handler(req, res);
+  if (triedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return triedRoutes.handler(req, res);
   if (storyRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return storyRoutes.handler(req, res);
   if (findingsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findingsRoutes.handler(req, res);
   if (morningRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return morningRoutes.handler(req, res);

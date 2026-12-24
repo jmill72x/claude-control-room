@@ -52,7 +52,8 @@ export function AboutLine({ m, nameOf }) {
   const r = refOn(m);
   const key = r === null ? null : refKey(r);
   const body = useSyncExternalStore(looks.subscribe, () => looks.get(key), () => null);
-  const stored = Number.isInteger(m.seq); // before that the bubble knows its title from the tap
+  // Before that the bubble knows its title from the tap. A thing to try has it from the page's list.
+  const stored = Number.isInteger(m.seq) && r?.type !== 'try';
   useEffect(() => { if (key !== null && stored) looks.ask(key); }, [key, stored]);
   if (r === null) return null;
   const line = refLine(r, cleanLook(body, r), nameOf);

@@ -8341,6 +8341,41 @@ server `device-checks.mjs` and `device-check-text.mjs`. The server keeps its own
 and words, since it may load only two of the page's files; a test holds the two equal. A new screen
 goes into `SCREENS` in both, and into `UP` and `HASH` in `checkPage.js`.
 
+### Try it once: each new thing, once on each device (built 2026-12-23, on whenever the chat is)
+
+What a build adds and only a real iPhone or iPad can prove stands on the Overview as one folded line, **New: 3 things to try**, below
+what waits on the owner, Heads up and This morning. Open, each thing has a name, one sentence on what to do, and **Show me** (opens
+its place), **Worked**, **Something's off** and **Hide**.
+
+- **It never nags.** Three at a time, in fixed groups; the next group comes on a later visit, so the count only goes down while he is
+  there. No notification, no badge, no count anywhere else. One tap ends a row on this device, Hide on every device, and nothing
+  is asked twice. With nothing to try, nothing shows. A row stops by itself 31 days after its `since`.
+- **By the kind of device** (iPhone, iPad, Mac), not by the pairing, so a phone that is paired again is asked nothing a second time. An
+  answered row says "Worked on the iPhone. Not tried on the iPad yet." and has **Undo** until he leaves the Overview or the lead has heard.
+- **Only where the thing is:** on its devices, in the app on the Home Screen when it needs that, Listen only while This morning can be read
+  aloud, and only when page and server both know the row.
+- **Something's off** sends nothing. It opens Chat with the thing over the message box, like Ask Jarvis, and his words go as his own
+  message with `ref: {type: 'try', id, on}`. The lead reads a line of the server's with the thing and the device, then his words. The row is answered once the
+  message is stored, over an earlier Worked. 12 an hour.
+- **Worked and Hide** reach the lead as one event, two minutes after the last tap, in fixed words with the rows' ids, the board items'
+  short ids and what is not tried yet (`triedText`). It is data: it approves nothing. 60 taps an hour, 6 events an hour and 20 a day, apart
+  from the day's 30 of the alerts. One that can't be made (`events-off`, a cap, a full disk) is offered again every 30 seconds.
+
+**The rule for a build.** One that adds something only a real device can prove adds a row, and the build that comes a month later takes it out.
+
+1. In `TRY_ROWS` of both `web/src/lib/orbit/try-once.js` and `server/lib/tried-text.mjs`: a new `id` (never one used before: the answers
+   are kept under it), the name on the screen, and the devices. A test holds the two equal.
+2. On the page's row: `to`, the place Show me opens (`goTry` in `OrbitApp.jsx`), or null; `app: true` when it needs the Home Screen app;
+   `since`, the day it lands; and `say`, one sentence of its own. The repo is public: never a board item's words, a figure or a name.
+3. On the server's row: `asks`, the first eight characters of the ids of the board items that ask for the same.
+4. Not a thing Check this iPhone measures, and at most eight rows in all (a test): an old one goes first.
+5. After a month, take it out of both lists. A message about it then says "row <id>" to the lead.
+
+`GET` and `POST /api/tried` (`server/lib/tried-routes.mjs`) have Remind me's guards: a paired device with the owner's login, the page's own origin, no
+Shortcut key. The answers are in `server/data/tried.json` (0600, gitignored): row, device kind, what and when, for 120 days. One that can't
+be read whole is set aside as `tried.json.damaged`, and what was lost is asked again. Code: `web/src/lib/orbit/try-once.js` (the rows and rules),
+`orbit/TryOnce.jsx`, `orbit/useTried.js`, `server/lib/tried.mjs`, and `tried` in `events.mjs`.
+
 ### The Discord switch: alerts to the devices when Discord is off (board e5157761; built 2026-12-18, inert until the file exists)
 
 Retiring Discord, Phase 1 (spec `~/.local/state/jarvis/designs/2026-12-15-retire-discord-phase1-spec.md`
@@ -8703,11 +8738,11 @@ BadWebPushTopic)`. Only one word of letters and digits from a small JSON body is
 ### The small state files are read without following a link or waiting (2026-12-15)
 
 `server/lib/sent-store.mjs` reads `notified.json`, `needs-you.json`, `proactive.json`,
-`put-off.json`, `next-order.json`, `reminders.json`, `story.json` and `repush.json`, some of them before the server listens (it also writes
+`put-off.json`, `next-order.json`, `reminders.json`, `tried.json`, `story.json` and `repush.json`, some of them before the server listens (it also writes
 `approval-waits.json`, which the server never reads back). A read opens the file
 without following a link at the file's own name (a link in a folder above it is followed
 as before) and without blocking, and takes only a regular
-file within its cap (1 MB; 64 KB for `repush.json` and `reminders.json`, 16 KB for `story.json`). A link, a FIFO, a folder or an
+file within its cap (1 MB; 64 KB for `repush.json`, `reminders.json` and `tried.json`, 16 KB for `story.json`). A link, a FIFO, a folder or an
 oversized file reads as empty, like a file that can't be parsed: a FIFO planted under one
 of those names used to stop the server from ever coming up. Its own writes replace the
 name by rename, so the file it wrote is always a regular one.

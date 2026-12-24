@@ -30,7 +30,8 @@ export function createRefsRoutes({ refs = () => null, plain = () => null, device
         const shown = url.searchParams.get('shown');
         return json(res, 200, await plain().view(id, shown !== null && REF_PRINT.test(shown) ? shown : null), NO_STORE);
       }
-      if (rest.length > 0 || !Object.hasOwn(REF_ID, type) || !REF_ID[type].test(id)) throw new HttpError(404, 'no such thing');
+      // A thing to try is said from the page's own list (web/src/lib/orbit/try-once.js).
+      if (rest.length > 0 || type === 'try' || !Object.hasOwn(REF_ID, type) || !REF_ID[type].test(id)) throw new HttpError(404, 'no such thing');
       return json(res, 200, await service.look(type, id), NO_STORE);
     } catch (err) {
       const code = err instanceof HttpError ? err.status : 500;

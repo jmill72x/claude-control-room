@@ -21,7 +21,7 @@ export function SteppingOut(page) {
   const close = () => { setOpen(false); button.current?.focus({ preventScroll: true }); };
   return (
     <div className="o-leave-row">
-      <button ref={button} type="button" className="o-btn" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <button ref={button} id="o-out" type="button" className="o-btn" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M13 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7M10 12h10m-4-4 4 4-4 4" /></svg>
         Stepping out
       </button>

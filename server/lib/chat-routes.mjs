@@ -576,7 +576,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         if (ref !== null) {
           referred = await refs.take(ref);
           if (!referred.ok) {
-            log(`chat: a message about ${ref.type === 'item' ? 'a board item' : ref.type === 'post' ? 'a Feed post' : 'a file'} from ${device.name} was not stored (${referred.status}${referred.body.refGone === true ? ', it is not there' : ', it could not be read'})`);
+            log(`chat: a message about ${ref.type === 'item' ? 'a board item' : ref.type === 'post' ? 'a Feed post' : ref.type === 'try' ? 'a new thing to try' : 'a file'} from ${device.name} was not stored (${referred.status}${referred.body.refGone === true ? ', it is not there' : referred.status === 429 ? ', too many in an hour' : ', it could not be read'})`);
             return json(res, referred.status, referred.body);
           }
           // The same send, stored while this one looked.
@@ -676,6 +676,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
             }
           }
           for (const id of ids) voice?.forget(id);
+          if (referred) await refs.sent(referred.ref);
           return json(res, 200, { id: m.id, seq: m.seq });
         } finally {
           answer?.release();

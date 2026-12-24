@@ -25,7 +25,7 @@ const WRITES = [
   ['POST', '/api/answers'], ['POST', '/api/put-off'], ['POST', '/api/agents/x/stop'], ['POST', '/api/agents/x/stop/challenge'], ['POST', '/api/chat/messages'], ['POST', '/api/chat/permission/x'],
   ['POST', '/api/chat/attachments?name=x'], ['DELETE', '/api/devices/x'], ['DELETE', '/api/shortcut/keys/x'], ['POST', '/api/acks'], ['DELETE', '/api/acks/x'], ['POST', '/api/story'],
   ['POST', '/api/push/subscription'], ['DELETE', '/api/push/subscription'], ['POST', '/api/backup-alerts/test'], ['POST', '/api/backup-alerts/count'], ['POST', '/api/backup-alerts/make'],
-  ['POST', '/api/machine-ask/x/confirm'], ['POST', '/api/reminders'], ['POST', '/api/pair/start'], ['POST', '/api/pair/approve'], ['POST', '/api/findings'], ['POST', '/api/refs'], ['PATCH', '/api/todos']
+  ['POST', '/api/machine-ask/x/confirm'], ['POST', '/api/reminders'], ['POST', '/api/tried'],['POST', '/api/pair/start'], ['POST', '/api/pair/approve'], ['POST', '/api/findings'], ['POST', '/api/refs'], ['PATCH', '/api/todos']
 ];
 
 test('a check may send two things: its own test notification and its own report', () => {
