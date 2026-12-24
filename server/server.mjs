@@ -802,6 +802,7 @@ const ackNotices = createAckNotices({
 // so what it tells waits in `boardTold` and goes once they do; with the chat off it is
 // dropped there, as every board event is.
 let boardPageWriter = null;
+let channelLine = null; // whether the lead's channel is connected, for GET /api/health
 // Run B's bundle check (made below, once the kill switches exist): in mode on, a token
 // removed, replaced or broken trips its breaker (lib/bundle-due.mjs, noteToken).
 let bundles = null;
@@ -876,6 +877,7 @@ const api = createHandler({
   loops: () => withLoopParts(heal.view(), [missed.view(), restartLoop.view()]),
   // GET /api/todos/archive says the archive's setting (null: off).
   archiveDays: archiveSettings.days,
+  channelLine: () => channelLine?.() ?? null,
   // `discordSwitch` in /api/dashboard: the Discord switch's watch's view (below).
   discordSwitch: () => discordSwitchView(),
   // `whatsLive` in /api/dashboard: the last look's answer, in memory.
@@ -1234,6 +1236,7 @@ if (chatSettings.on && socketsReady) {
   // The accepted write folders, by name, so a start shows what the page may allow writes in.
   if (approvals.configured !== 'off') console.log(`chat: approvals write folders: ${approvalSettings.writeFolders.length ? approvalSettings.writeFolders.join(', ') : 'none'}`);
   const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path), standing: m => cardFindings?.standing(m) ?? null });
+  channelLine = socketRouter.channelLine;
   // Web Push (lib/chat-push.mjs): on with config's `push.subject` and the VAPID key
   // in the Keychain; otherwise a `push:` line says why and the chat runs without it.
   const { vapid, problems: pushProblems } = await loadVapid({ config });

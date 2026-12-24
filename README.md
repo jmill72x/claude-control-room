@@ -7060,6 +7060,28 @@ happened. Every line in the log starts with its UTC time (ISO 8601), the Discord
 poster's lines included, so a restart (`control room on …`) or a watchdog exit can be
 dated; lines written before 2026-10-19 have no time.
 
+**It also says whether Jarvis can hear** (2026-12-23, `server/lib/channel-health.mjs`).
+Asked on this machine, `GET /api/health` answers
+`{"ok":true,"channel":{"connected":true,"since":"2026-12-23T12:00:00.000Z","version":"0.4.16"}}`:
+
+- `connected`: the stream his channel receives your messages on is open now, and its last
+  heartbeat is under 45 seconds old. A channel that exits or is killed reads false at once;
+  one that hangs with its stream open reads false 45 seconds after its last heartbeat (it
+  sends one every 15). This is stricter than the chat page's own "connected", which goes
+  by heartbeats.
+- `since`: when that state began. Before the first connection, when this server started.
+- `version`: the channel's own, or null while it isn't connected or gave no plain one.
+- `"channel":null` means it can't say: the chat is off or did not start.
+
+After a restart of this server it reads false until the channel has reconnected, usually
+within seconds, about 40 at most once the server answers. So one false is not yet a deaf
+Jarvis: ask twice, or look at `since`.
+
+The route needs no login, so anyone else on the tailnet gets `{"ok":true}` and nothing
+more, as before: a request with a Host that is not loopback, or with any header a proxy
+adds. `jarvis-start --hears-status` (jarvis repo) reads the longer answer; everything else
+that asks reads only the status or `"ok":true`.
+
 ### Undo a bad board write
 
 Every `PUT /api/todos` replaces `server/todos.json` whole, so a single bad write used to

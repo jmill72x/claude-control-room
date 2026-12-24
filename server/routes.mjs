@@ -11,6 +11,7 @@ import {
 import { checkNeedsYou, needsYouLogLine, BLOCK_EVENTS } from './lib/needs-you.mjs';
 import { checkExactReport, exactLogLine, exactOutcome, exactHeldLine, EXACT_LOG_MAX } from './lib/exact-commands.mjs';
 import { createLineCap } from './lib/line-cap.mjs';
+import { healthAnswer } from './lib/channel-health.mjs';
 import { checkProjectAlert, PROJECT_ALERT_ROUTE, PROJECT_ALERT_BODY_MAX } from './lib/project-alerts.mjs';
 import { checkLocalAlert, checkLocalAlertClear, proxyHeaderOf, LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, LOCAL_ALERT_BODY_MAX } from './lib/local-alerts.mjs';
 import { createRefusalCounts } from './lib/refusal-counts.mjs';
@@ -664,11 +665,13 @@ export function createIngestHandler(deps) {
 // switched off, and since when this server has seen it so), for the page's banner. Null,
 // a view that isn't that shape, or one that throws (logged once until it works) leaves
 // the key out, and the page shows no banner.
+// `channelLine()` is the channel socket's word on whether the lead hears (lib/chat-socket.mjs),
+// for GET /api/health; null, or one that throws, is "can't say" (lib/channel-health.mjs).
 // `onIngestRefusal({ route, proxied })` hears each ingest post this port refused (the
 // route, and whether a proxy header came with it; nothing of the request else): server.mjs
 // turns it into one alert a day (lib/ingest-refusal-alert.mjs). Same contract as
 // `onBoardRefusal`: not awaited, a failure logged once until it works again.
-export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, approvalsAnswered = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, discordSwitch = null, whatsLive = null, clock = () => Date.now(), setTimer = undefined }) {
+export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, approvalsAnswered = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, discordSwitch = null, whatsLive = null, channelLine = null, clock = () => Date.now(), setTimer = undefined }) {
   let switchFailed = false;
   const discordSwitchView = () => {
     if (typeof discordSwitch !== 'function') return null;
@@ -860,8 +863,9 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
 
     try {
       // The watchdog's self-check. Touches nothing but the listener itself:
-      // the question it answers is "is anyone answering this port".
-      if (req.method === 'GET' && path === '/api/health') return json(res, 200, { ok: true });
+      // the question it answers is "is anyone answering this port". A caller on this
+      // machine is also told whether the lead's channel is connected (lib/channel-health.mjs).
+      if (req.method === 'GET' && path === '/api/health') return json(res, 200, healthAnswer(req, channelLine));
 
       if (req.method === 'GET' && path === '/api/dashboard') {
         const now = Date.now();

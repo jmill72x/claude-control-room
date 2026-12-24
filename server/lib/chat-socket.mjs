@@ -280,6 +280,25 @@ export function createSocketRouter({
     return { channelConnected: fresh(at), lastHeartbeatAt: client?.lastHeartbeatAt ?? null, helloAt: client?.helloAt ?? null, version: client?.version ?? null, streaming: inbound !== null };
   };
 
+  // Whether the lead hears over this socket now, and since when (GET /api/health,
+  // lib/channel-health.mjs; NEXT §190). Stricter than `channelConnected`, which stays true
+  // for a channel that still beats with no stream open: the owner's messages go down the
+  // stream, so without one he hears nothing. A process that dies has its stream closed by
+  // the system and reads false at once; one that hangs with it open reads false
+  // HEARTBEAT_FRESH_MS (45 s) after its last heartbeat. `noteHearing` runs wherever that can
+  // change; a heartbeat running out is no event, so it is dated back to when it did.
+  let hearing = { on: false, since: now() };
+  const noteHearing = () => {
+    const at = now();
+    if (hearing.on && client !== null && at - client.lastHeartbeatAt >= HEARTBEAT_FRESH_MS) hearing = { on: false, since: client.lastHeartbeatAt + HEARTBEAT_FRESH_MS };
+    const on = inbound !== null && fresh(at);
+    if (on !== hearing.on) hearing = { on, since: at };
+  };
+  const channelLine = () => {
+    noteHearing();
+    return { connected: hearing.on, since: hearing.since, version: hearing.on ? client.version : null };
+  };
+
   function endInbound(reason) {
     if (!inbound) return;
     const old = inbound;
@@ -359,9 +378,11 @@ export function createSocketRouter({
         const bundleSent = holder && client ? client.bundleSent : new Set();
         // eventLines: the event lines written and not acked yet (noteLine, below), kept the same way.
         const eventLines = holder && client ? client.eventLines : [];
+        noteHearing();
         client = { pid, version: typeof body.version === 'string' ? body.version.slice(0, 40) : null, startedAt: Number.isFinite(body.startedAt) ? body.startedAt : null, helloAt: at, lastHeartbeatAt: at, token: newToken(), sentSeq: store.deliveredSeq, streamClosedAt: null, events, stops, bundleSent, eventLines };
         const { token } = client;
         endInbound(holder ? 'superseded' : 'replaced');
+        noteHearing();
         // A new channel process: the requests the old one relayed can't be answered
         // through this one (L7). The holder's own re-hello keeps them. A hello without
         // this server's token may also be the same process meeting a restarted server:
@@ -431,10 +452,12 @@ export function createSocketRouter({
       store.noteChannelAlive?.(now());
       if (req.method === 'POST' && path === '/v1/bye') {
         // A clean exit (stdin EOF): the place is free now, not in 45 s. Logged, not alerted.
+        noteHearing();
         byePid = client.pid;
         client = null;
         byeAt = now();
         endInbound('bye');
+        noteHearing();
         log('chat: the channel said bye');
         // Its session has ended, and the requests it relayed with it: their cards end.
         store.newPermissionSession?.();
@@ -451,7 +474,9 @@ export function createSocketRouter({
         return json(res, 200, { ok: true });
       }
       if (req.method === 'POST' && path === '/v1/heartbeat') {
+        noteHearing();
         client.lastHeartbeatAt = now();
+        noteHearing();
         // A heartbeat may carry the relay mode too, so a flag removed while the
         // channel runs reaches the page within one beat. One without it changes nothing.
         let beat = null;
@@ -473,10 +498,12 @@ export function createSocketRouter({
         const stop = () => { closed = true; clearInterval(timer); unsubscribe(); wake?.(); };
         const entry = { res, stop };
         inbound = entry;
+        noteHearing();
         // The holder stopped reading: cut the stream rather than buffer without limit.
         const cut = () => {
           const unsent = res.writableLength;
           if (inbound === entry) inbound = null;
+          noteHearing();
           stop();
           log(`chat: the inbound stream was cut with ${unsent} bytes unsent (the cap is ${inboundBufferMax}): the channel is not reading; it reconnects from its cursor`);
           res.destroy();
@@ -557,6 +584,7 @@ export function createSocketRouter({
         req.on('close', () => {
           if (inbound !== entry) return;
           inbound = null;
+          noteHearing();
           stop();
           // The channel's end closed it: if heartbeats stop too, the process is gone.
           // (After a bye or a new hello, `session` is no longer the client: harmless.)
@@ -745,5 +773,5 @@ export function createSocketRouter({
 
   // Whether a stop can go now: a fresh channel that said at hello it takes stops.
   const stopsOk = () => fresh(now()) && client?.stops === true;
-  return { handler, status, stopsOk, isAttachmentId };
+  return { handler, status, channelLine, stopsOk, isAttachmentId };
 }

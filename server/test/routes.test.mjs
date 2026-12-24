@@ -187,7 +187,8 @@ test('GET /api/health answers ok without touching the cache, todos or config', a
   const handler = createHandler({ cache: null, todos: null, config: null });
   const res = await call(handler, 'GET', '/api/health');
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(JSON.parse(res.body), { ok: true });
+  // `channel`: whether the lead's channel is connected (test/channel-health.test.mjs).
+  assert.deepEqual(JSON.parse(res.body), { ok: true, channel: null });
 });
 
 // The board's own cap (the 2026-10-21 security review): it grows by every item ever
