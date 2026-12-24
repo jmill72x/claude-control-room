@@ -22,9 +22,14 @@ export const SWITCH_VIEW = Object.freeze([
   { id: 'discord', name: 'Feeds and alerts', values: [
     { value: 'both', words: 'Discord and JarvisOS' },
     { value: 'jarvisos', words: 'JarvisOS only' }
+  ] },
+  { id: 'front', name: 'Tell the device in my hand first', values: [
+    { value: 'off', words: 'off' },
+    { value: 'on', words: 'on' }
   ] }
 ]);
 export const DISCORD_ROW = 'discord';
+export const FRONT_ROW = 'front';
 
 export const INTRO = 'A tap and Face ID changes one of these at once. Nothing restarts.';
 export const NOT_APPROVER = 'Only a device that may approve can change these.';
@@ -54,6 +59,8 @@ const wordsOf = (row, value) => row.values.find(v => v.value === value)?.words ?
 function source(row, s) {
   if (row.id === DISCORD_ROW && s.odd) return ODD_DISCORD;
   if (s.odd) return ODD_VALUE;
+  // This one has no setting on the Mac mini.
+  if (row.id === FRONT_ROW && s.from === 'config') return 'Off until you turn it on here.';
   if (s.from === 'config') return 'As the Mac mini is set up. Not changed from here yet.';
   const when = Number.isFinite(s.at) ? dayTime(s.at) : null;
   if (typeof s.by === 'string' && s.by !== '' && when) return `Changed with Face ID on ${s.by}, ${when}.`;
@@ -97,7 +104,7 @@ export function discordAsk(status) {
 }
 
 // The button for one choice, and what the page says once it is done.
-export const choiceLabel = (row, choice) => (row.id === DISCORD_ROW ? (choice.value === 'jarvisos' ? 'Move them off Discord…' : 'Send them to Discord again') : row.id === 'story' ? (choice.value === 'paused' ? 'Pause it' : 'Turn it on') : row.id === 'repush' ? (choice.value === 'on' ? 'Turn it on' : 'Turn it off') : `Change to: ${choice.words}`);
+export const choiceLabel = (row, choice) => (row.id === DISCORD_ROW ? (choice.value === 'jarvisos' ? 'Move them off Discord…' : 'Send them to Discord again') : row.id === 'story' ? (choice.value === 'paused' ? 'Pause it' : 'Turn it on') : row.id === 'repush' || row.id === FRONT_ROW ? (choice.value === 'on' ? 'Turn it on' : 'Turn it off') : `Change to: ${choice.words}`);
 export const doneNote = (rowId, value) => {
   const row = SWITCH_VIEW.find(r => r.id === rowId);
   const words = row ? wordsOf(row, value) : null;

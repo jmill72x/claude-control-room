@@ -3,13 +3,14 @@
 // routes and who may use them).
 //
 // What holds:
-// - The list is SWITCH_ROWS, fixed here: four rows, each with its own short list of values. No
+// - The list is SWITCH_ROWS, fixed here: five rows, each with its own short list of values. No
 //   row is an approval rule, a host, a folder, a path, a user or a limit, and nothing here takes
 //   a row or a value that is not on the list. There is no general editor.
-// - Three rows are kept in one small file, `switches.json` in the JarvisOS state folder
+// - All but the Discord row are kept in one small file, `switches.json` in the JarvisOS state folder
 //   (~/.local/state/jarvis-os, 0700: the agent fence guards it whole, and it is outside the
 //   agents' sandbox write roots). It is read at every use (`get`), never at start, so a change
-//   counts at once. Config is the default: a row with no saved value reads as config says.
+//   counts at once. Config is the default: a row with no saved value reads as config says. The
+//   `front` row (lib/front.mjs) has no setting in config: its default is off, always.
 // - The file is read like any file this server shows of another's making (lib/own-file.mjs):
 //   never through a link, never one that waits, only a regular file of this user's with one
 //   name that nobody else can write, and small. One that is missing means config, quietly: the
@@ -20,7 +21,7 @@
 // - A file made by hand reads right: only `{ "v": 1, "set": { "<row>": { "value": "<one of its
 //   values>" } } }` is needed. Such a row has no time and no device, and the page says it was
 //   set at the Mac mini.
-// - The fourth row is the Discord switch, and it has no value in the file: its state is the
+// - The `discord` row is the Discord switch, and it has no value in the file: its state is the
 //   file `discord-feeds-off` (lib/discord-switch.mjs), read by that module's one rule, the same
 //   the lead's poster reads. "JarvisOS only" makes that file (empty, 0600, never over anything
 //   that is there); "Discord and JarvisOS" removes it, and only when it reads as the plain file
@@ -50,7 +51,8 @@ export const SWITCH_ROWS = Object.freeze([
   { id: 'night', name: 'Remind me at night about a waiting card', values: { hold: 'no', awake: 'only if I used JarvisOS in the last 30 minutes', always: 'always' } },
   { id: 'repush', name: 'Send a notification again when I haven\'t opened it', values: { off: 'off', on: 'on' } },
   { id: 'story', name: 'Question of the day', values: { on: 'on', paused: 'paused' } },
-  { id: 'discord', name: 'Feeds and alerts', values: { both: 'Discord and JarvisOS', jarvisos: 'JarvisOS only' } }
+  { id: 'discord', name: 'Feeds and alerts', values: { both: 'Discord and JarvisOS', jarvisos: 'JarvisOS only' } },
+  { id: 'front', name: 'Tell the device in my hand first', values: { off: 'off', on: 'on' } }
 ].map(r => Object.freeze({ ...r, values: Object.freeze(r.values) })));
 export const DISCORD_ROW = 'discord';
 export const rowOf = id => (typeof id === 'string' ? SWITCH_ROWS.find(r => r.id === id) ?? null : null);
@@ -135,7 +137,7 @@ export const SET_WORDS = Object.freeze({
   unavailable: 'This switch is not set up on the Mac mini yet, so it can\'t be changed from here.'
 });
 
-// `defaults`: config's value for each of the three kept rows (server.mjs reads config once, at
+// `defaults`: config's value for each of the kept rows (server.mjs reads config once, at
 // start, and hands them over). `available[id]()`: whether the thing the row switches exists in
 // this run at all (the question of the day has no list of questions without config; re-sends
 // need notifications on). `discordPath` is the Discord switch's file, the one constant of

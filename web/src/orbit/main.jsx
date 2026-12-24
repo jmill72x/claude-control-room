@@ -8,6 +8,7 @@ import { watchBuild } from './buildWatch.js';
 import { DeviceCheck } from './DeviceCheck.jsx';
 import { watchErrors } from './checkPage.js';
 import { watchCheck } from './deviceCheck.js';
+import { watchHand } from './inHand.js';
 
 // Before anything is drawn: a script error from here on is one the device check counts.
 watchErrors();
@@ -30,6 +31,10 @@ resync();
 // The device check: one that a test notification opened the page for goes on, and one the page
 // was closed in the middle of says so.
 watchCheck();
+
+// Which device is in his hand, for the approval cards' notifications (Switches, "Tell the device
+// in my hand first").
+watchHand();
 
 // A new build reloads the page once it's safe (the home-screen app otherwise
 // keeps the old one until it's swiped away).

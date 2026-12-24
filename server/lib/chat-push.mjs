@@ -17,6 +17,10 @@
 //   shape (isCardPush) goes as "Jarvis needs an approval". So that it can say the kind, a
 //   new Bash card's push waits for the hook's exact text: until the card is drawn again
 //   with it, and never past `cardWords.wait(card)` (2 s from the relay at most).
+//   With `front` (lib/front.mjs; NEXT §193; off unless its row in Switches is on) the push goes
+//   to the device in use, and to the others a minute later at most, if the card is still open.
+//   A card brought back by a restart never waits. The reminder below goes the same way when no
+//   card it tells of has waited before. No other push here ever waits.
 // - An approval reminder (lib/approval-wait.mjs; board e7427be1): "Jarvis has waited 10
 //   min on an approval card. Answer it in ...", to every device at once, urgent, looking
 //   or not, when a card of the lead's has waited 10 minutes, then each 30 (at most six,
@@ -116,6 +120,7 @@ import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from './board-token-push.mjs';
 import { ntfyNote, NTFY_HEADER_TITLE } from './ntfy-note.mjs';
 import { REMIND_WORDS, REMIND_TAG, WAS_DUE } from './reminders.mjs';
 import { STORY_WORDS, STORY_TAG } from './story-question.mjs';
+import { createCardHold } from './front.mjs';
 
 export const CHAT_QUIET_MS = 10e3;
 export const CHAT_REPEAT_MS = 60e3;
@@ -309,7 +314,7 @@ export function createPushService({
   now = () => Date.now(), fetchImpl = fetch, log = console.log, onEvent = () => {},
   testHosts = null, startedAt = now(), setTimer = setTimeout, clearTimer = clearTimeout,
   checkMs = OFFLINE_CHECK_MS, sendConcurrency = SEND_CONCURRENCY, sendQueueMax = SEND_QUEUE_MAX,
-  onPushed = () => {}, countedDevices = [], cardWords = null
+  onPushed = () => {}, countedDevices = [], cardWords = null, front = null, owedFile = null, quiet = () => false, mono
 }) {
   // What the approval push says of the cards open now, and how long a new card's push may
   // wait for its exact text (lib/card-line.mjs). Either one failing costs the new words or
@@ -330,6 +335,13 @@ export function createPushService({
   const queued = [];                  // { target, kind, done } waiting for a free send
   const approvalLanded = new Map();   // device id -> when the last approval push it took was queued
   const landedCards = new Set();      // the cards whose approval push a counted device took, newest last
+  const openIds = () => store.openPermissions().map(cardId);
+  // The wait of the devices not in use (lib/front.mjs), or null: nothing ever waits. As one
+  // begins, the re-sends hear what this push would have told them: an entry already there moves.
+  const hold = front && owedFile && vapid ? createCardHold({ front, openIds, file: owedFile, quiet, onHeld: () => pushed('reminder', now()), now, mono, setTimer, clearTimer, log }) : null;
+  const NOBODY = new Set();
+  // The ids that wait for this push; a fault in the working out is nobody.
+  const whoWaits = push => { try { return hold?.start(push) ?? NOBODY; } catch (err) { log(`push: who waits for a card could not be told (${err?.name ?? 'error'}), so nobody does`); return NOBODY; } };
   let inFlight = 0;
   let offlinePushed = false;
   const sending = new Set();
@@ -491,18 +503,44 @@ export function createPushService({
 
   // An approval reminder (lib/approval-wait.mjs) to every paired device. Resolves to
   // `{ tried, reached, counted }`, zeros while push is off or for a body not in the fixed
-  // shape; `counted` is how many of the `reached` are counted devices.
-  async function approvalReminder(body) {
+  // shape; `counted` is how many of the `reached` are counted devices. `cards` are the ids of
+  // the cards it tells of (cardId; null for a prompt with none here): with `hold` the devices not
+  // in use wait, and one whose push comes later is not in these numbers.
+  async function approvalReminder(body, { cards = [] } = {}) {
     if (!vapid) return { tried: 0, reached: 0, counted: 0 };
     if (!isReminderPush(body)) {
       log('push: an approval reminder that is not in the fixed shape was not sent');
       return { tried: 0, reached: 0, counted: 0 };
     }
-    const targets = devices.pushTargets();
-    const results = await Promise.all(targets.map(target => enqueue(target, 'reminder', body) ?? { outcome: 'dropped' }));
+    const all = devices.pushTargets();
+    const later = whoWaits({ kind: 'reminder', cards, targets: all, send: id => lateReminder(id, body, cards) });
+    const sendTo = list => Promise.all(list.map(target => enqueue(target, 'reminder', body) ?? { outcome: 'dropped' }));
+    const targets = all.filter(target => !later.has(target.id));
+    const results = await sendTo(targets);
+    // No device in use took it: the others wait for nothing.
+    if (later.size > 0 && !results.some(r => r?.outcome === 'sent')) {
+      const spared = hold.cancel(cards);
+      const rest = all.filter(target => spared.has(target.id));
+      results.push(...await sendTo(rest));
+      targets.push(...rest);
+    }
     const reached = results.filter(r => r?.outcome === 'sent').length;
     if (reached > 0) pushed('reminder', now());
-    return { tried: targets.length, reached, counted: countedOf(targets, results).reached };
+    return { tried: all.length, reached, counted: countedOf(targets, results).reached };
+  }
+  // The reminder of a device whose wait is over. Taken by a counted device, it told him of those
+  // cards (cardLanded). False for a device that takes no push any more, or with no room for it.
+  function lateReminder(id, body, cards) {
+    const target = devices.pushTargets().find(t => t.id === id);
+    const sent = target ? enqueue(target, 'reminder', body) : null;
+    if (!sent) return false;
+    hold.queued(id, cards);
+    sent.then(r => {
+      const ok = r?.outcome === 'sent';
+      if (ok) { log(`push: an approval reminder went to ${target.name}`); noteLanded(target, cards); pushed('reminder', now()); }
+      hold.settled(id, cards, ok);
+    });
+    return true;
   }
 
   // A re-send (lib/repush.mjs) of `item`'s fixed line to every paired device: an approval's
@@ -522,11 +560,12 @@ export function createPushService({
   // Whether every device that takes pushes was reached by an approval push queued at `since`
   // or later: whether the owner has been told of a card relayed then (lib/alert-covered.mjs).
   // Kept in memory, so false for anything pushed before a restart. False with push off, with
-  // no device, for a device whose push failed, and for one paired since.
+  // no device, for a device whose push failed, and for one paired since. One whose push for such
+  // a card waits its minute (`hold`) is about to be told, so it is no reason for another ping.
   function approvalReached(since) {
     if (!vapid || !Number.isFinite(since)) return false;
     const targets = devices.pushTargets();
-    return targets.length > 0 && targets.every(t => (approvalLanded.get(t.id) ?? -Infinity) >= since);
+    return targets.length > 0 && targets.every(t => (approvalLanded.get(t.id) ?? -Infinity) >= since || hold?.owes(t.id, since) === true);
   }
 
   // Whether a counted device took an approval push queued while this very card (`id`, its
@@ -547,7 +586,8 @@ export function createPushService({
     const timer = setTimer(() => {
       heldApproval.delete(target.id);
       const fresh = devices.pushTargets().find(t => t.id === target.id);
-      if (fresh && store.openPermissions().length > 0) considerApproval(fresh);
+      // A card this device waits for (`hold`) is none to tell it of here.
+      if (fresh && openIds().some(card => hold?.waits(card, target.id) !== true)) considerApproval(fresh);
     }, ms);
     timer?.unref?.();
     heldApproval.set(target.id, timer);
@@ -567,16 +607,36 @@ export function createPushService({
       lastApprovalPush.set(target.id, at);
       // The cards this push tells of: every one open as it is queued (a burst held by the cap
       // is one push).
-      const cards = store.openPermissions().map(cardId);
+      const cards = openIds();
+      hold?.queued(target.id, cards);
       // Said when it lands (board e7427be1: on 11-26 nothing in the log could say whether
       // a card's push went); a failure has its own line in send().
-      sent.then(r => { if (r?.outcome === 'sent') { log(`push: an approval push went to ${target.name}`); approvalLanded.set(target.id, Math.max(at, approvalLanded.get(target.id) ?? 0)); noteLanded(target, cards); pushed('approval', at); } });
+      sent.then(r => { if (r?.outcome === 'sent') { log(`push: an approval push went to ${target.name}`); approvalLanded.set(target.id, Math.max(at, approvalLanded.get(target.id) ?? 0)); noteLanded(target, cards); pushed('approval', at); } hold?.settled(target.id, cards, r?.outcome === 'sent'); });
       // A retry still held from a drop is covered by this push.
       const held = heldApproval.get(target.id);
       if (held !== undefined) { clearTimer(held); heldApproval.delete(target.id); }
     } else {
       holdApproval(target, APPROVAL_REPEAT_MS);
+      hold?.dropped(target.id, openIds());
     }
+  }
+  // The push of a device whose wait is over (`hold`), under the same cap. The cap's time may lie
+  // ahead of a clock that was set back, and must not make it wait on. False for a device that
+  // takes no push any more.
+  function lateApproval(id) {
+    const target = devices.pushTargets().find(t => t.id === id);
+    if (!target) return false;
+    if ((lastApprovalPush.get(id) ?? -Infinity) > now()) lastApprovalPush.delete(id);
+    considerApproval(target);
+    return true;
+  }
+  // At a start: a push the last process still held goes now, whatever became of its card. The
+  // card itself comes back later or never (lib/chat-store.mjs), so it isn't asked.
+  function sendOwed() {
+    if (hold === null) return;
+    const ids = hold.resume();
+    if (ids.length > 0) log(`push: ${ids.length} device${ids.length === 1 ? '' : 's'} still waited for a card when the server stopped; told now`);
+    for (const id of ids) if (!lateApproval(id)) hold.forget(id);
   }
 
   // The 10 s rule for one device, `since` being when the message arrived.
@@ -618,7 +678,11 @@ export function createPushService({
       const p = event.request;
       if (p?.state !== 'open') return;
       const id = cardId(p);
-      const go = () => { for (const target of devices.pushTargets()) considerApproval(target); };
+      const go = () => {
+        const targets = devices.pushTargets();
+        const later = p.restored === true ? NOBODY : whoWaits({ cards: [id], since: p.relayedAt, targets, send: lateApproval });
+        for (const target of targets) if (!later.has(target.id)) considerApproval(target);
+      };
       if (event.redraw === true) {
         // The redraw of a card whose push waits for its exact text: the text is here, or
         // will not come. The push goes now.
@@ -676,7 +740,8 @@ export function createPushService({
     approvalReached,
     cardLanded,
     resend,
+    sendOwed,
     idle: async () => { while (sending.size) await Promise.allSettled([...sending]); },
-    stop: () => { unsubscribe(); clearInterval(offlineTimer); for (const w of waiting.values()) clearTimer(w.timer); waiting.clear(); for (const t of heldApproval.values()) clearTimer(t); heldApproval.clear(); for (const t of heldForText.values()) clearTimer(t); heldForText.clear(); }
+    stop: () => { unsubscribe(); hold?.stop(); clearInterval(offlineTimer); for (const w of waiting.values()) clearTimer(w.timer); waiting.clear(); for (const t of heldApproval.values()) clearTimer(t); heldApproval.clear(); for (const t of heldForText.values()) clearTimer(t); heldForText.clear(); }
   };
 }

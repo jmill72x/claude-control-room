@@ -1,6 +1,7 @@
 // The Switches' requests (server/lib/switches-routes.mjs). Same origin, so the device cookie
 // goes by itself; Face ID is the browser's own sheet, with the passkey a Stop uses. A request
-// names a row and a value of the fixed list, the value the page showed, and nothing else.
+// names a row and a value of the fixed list and the value the page showed. The change itself adds
+// whether the screen takes a finger: an iPad's browser calls itself a Mac, and that tells them apart.
 import { ChatError } from './chatApi.js';
 import { requestOptions, assertion } from '../lib/orbit/stop.js';
 
@@ -21,5 +22,5 @@ export async function setSwitch({ row, value, from, knowing }) {
   const change = { row, value, from, ...(knowing ? { knowing } : {}) };
   const { publicKey } = await post('challenge', change);
   const cred = await navigator.credentials.get({ publicKey: requestOptions(publicKey) });
-  return post('set', { ...change, ...assertion(cred) });
+  return post('set', { ...change, touch: window.navigator.maxTouchPoints > 1, ...assertion(cred) });
 }

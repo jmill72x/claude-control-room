@@ -142,6 +142,8 @@ import { createSwitchRoutes } from './lib/switches-routes.mjs';
 import { markerPath as drillMarkerPath } from './lib/drill-gate.mjs';
 import { createDrill, FILE_MAX_BYTES as DRILL_FILE_MAX_BYTES, PASS_MS as DRILL_PASS_MS } from './lib/drill.mjs';
 import { createDrillRoutes } from './lib/drill-routes.mjs';
+import { createFront, createOwedFile, OWED_FILE } from './lib/front.mjs';
+import { createFrontRoutes } from './lib/front-routes.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
 import { buildProjects } from './lib/projects.mjs';
 import { installLogStamps } from './lib/log-stamp.mjs';
@@ -1013,8 +1015,9 @@ let questionPush = null;
 // `switches.get(row)` at the time, so a change counts with no restart. The store is
 // switches.json beside the sockets, and the Discord row is the Discord switch's own file.
 // Guarded by a source test (test/switches.test.mjs).
-const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on' };
-const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: switchDefaults, available: { repush: () => repush !== null, story: () => storyQuestion !== null } });
+const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on', front: 'off' };
+let front = null; // which devices are in use (lib/front.mjs; NEXT §193), made only while push is on
+const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: switchDefaults, available: { repush: () => repush !== null, story: () => storyQuestion !== null, front: () => front !== null } });
 // The question of the day as the page and its timer see it: null while its row says paused.
 const storyNow = () => (storyQuestion !== null && switches.get('story') !== 'paused' ? storyQuestion : null);
 // Set once the Discord switch's watch is made (below): a flip from the page is seen at once.
@@ -1312,7 +1315,11 @@ if (chatSettings.on && socketsReady) {
   }
   // An approval or chat push that reached a device starts (or moves) its re-send entry; an
   // approval reminder only moves one that exists (lib/repush.mjs). Null with the flag off.
-  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, countedDevices, cardWords: { body: () => cardLines.pushBody(), wait: p => cardLines.pushWait(p) }, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
+  // `front`: a card goes to the device in use first, while the Switches' `front` row is on; the
+  // devices that wait are in data/owed-pushes.json meanwhile, and are told at a start (sendOwed,
+  // below). Guarded by a source test (test/front.test.mjs).
+  if (vapid) front = createFront({ devices: chatDevices, lastStream: id => chat?.lastStream(id) ?? null, enabled: () => switches.get('front') === 'on', quiet: at => isQuiet(at) });
+  const push = createPushService({ devices: chatDevices, store: chatStore, socket: socketRouter, lastStream: id => chat?.lastStream(id) ?? null, vapid, countedDevices, front, owedFile: createOwedFile(join(HERE, 'data', OWED_FILE)), quiet: at => isQuiet(at), cardWords: { body: () => cardLines.pushBody(), wait: p => cardLines.pushWait(p) }, onEvent: chatEvents, onPushed: told => (told.kind === 'reminder' ? repush?.defer('approval', told.at) : repush?.note(told)) });
   // With `only`: a later try goes to the devices the first one missed, not to all again.
   limitPush = (body, opts) => push.limitWarning(body, opts);
   remindPush = (body, opts) => push.remind(body, opts);
@@ -1366,6 +1373,7 @@ if (chatSettings.on && socketsReady) {
   } else if (switches.get('repush') === 'on') {
     console.log('repush: switched on, but push is off, so nothing is re-sent');
   }
+  push.sendOwed();
   // Approval cards left waiting (lib/approval-wait.mjs; board e7427be1). A wait of the
   // lead's whose hooks name no tool takes the tool of the chat's newest open card relayed
   // in the two minutes before it (a label only). Each minute: a reminder to the paired
@@ -1403,7 +1411,7 @@ if (chatSettings.on && socketsReady) {
   const reminderSettings = readReminderConfig(config);
   for (const problem of reminderSettings.problems) console.error(`config: ${problem}`);
   console.log(`approval-wait: reminders in quiet hours: ${NIGHT_WORDS[switches.get('night')]} (its switch: ${switches.get('night')}; config's default: ${switchDefaults.night})`);
-  const approvalReminders = createApprovalReminders({ push: body => push.approvalReminder(body), quiet: at => isQuiet(at), hasCard, night: () => switches.get('night'), seenAt: ownerSeen({ devices: () => chatDevices.list(), lastStream: id => chat?.lastStream(id) ?? null }), discord: () => !discordFeedsOff() });
+  const approvalReminders = createApprovalReminders({ push: (body, about) => push.approvalReminder(body, about), quiet: at => isQuiet(at), hasCard, night: () => switches.get('night'), seenAt: ownerSeen({ devices: () => chatDevices.list(), lastStream: id => chat?.lastStream(id) ?? null }), discord: () => !discordFeedsOff() });
   // Whether a push for a wait's own card reached a counted device, for the file's `pushed`.
   const pushed = pushedFor({ cardLanded: id => push.cardLanded(id), reminded: id => approvalReminders.told(id) });
   const approvalWaitsFile = createSentStore(join(HERE, 'data', 'approval-waits.json'));
@@ -1730,6 +1738,8 @@ const putOffRoutes = createPutOffRoutes({ putOff, devices: chatDevicesForFeed, l
 const remindersRoutes = createRemindersRoutes({ reminders, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // What he said of the new things to try (lib/tried-routes.mjs): the same rule, and never in /api/dashboard.
 const triedRoutes = createTriedRoutes({ tried, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// Which device is in use, told by its own page (lib/front-routes.mjs): the same rule, and never in /api/dashboard.
+const frontRoutes = createFrontRoutes({ front: () => front, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The question of the day (lib/story-routes.mjs): the same rule, and never in /api/dashboard.
 const storyRoutes = createStoryRoutes({ story: () => storyNow(), devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // What the lead found about each failure (lib/findings-routes.mjs; board 72f95f18): the same
@@ -1912,6 +1922,7 @@ const routes = withHostGuard(async (req, res) => {
   if (putOffRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return putOffRoutes.handler(req, res);
   if (remindersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return remindersRoutes.handler(req, res);
   if (triedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return triedRoutes.handler(req, res);
+  if (frontRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return frontRoutes.handler(req, res);
   if (storyRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return storyRoutes.handler(req, res);
   if (findingsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findingsRoutes.handler(req, res);
   if (morningRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return morningRoutes.handler(req, res);

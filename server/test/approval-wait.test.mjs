@@ -236,7 +236,7 @@ test('server.mjs: the sessions pass confirms the waits, the check reads the card
   assert.ok(sessionsPass.includes('threadsNow = threadTimes(transcripts, now);') && sessionsPass.includes('needsYou.confirm(threadsNow, now)'), 'confirm in the sessions pass');
   assert.match(src, /approvalWaits: \(\) => approvalWaitsNow\(Date\.now\(\)\)/, 'the proactive check gets the cards');
   assert.match(src, /const hasCard = hasCardFor\(\{ waitThread: key => needsYou\.permissionThread\(key, Date\.now\(\)\), openCards: \(\) => chatStore\.openPermissions\(\), canAllow: p => approvals\.view\(p\)\.canAllow, threadsOf: id => answeredElsewhere\?\.threadsOf\(id\) \?\? null \}\);/);
-  assert.match(src, /createApprovalReminders\(\{ push: body => push\.approvalReminder\(body\), quiet: at => isQuiet\(at\), hasCard, night: \(\) => switches\.get\('night'\), seenAt: ownerSeen\(\{ devices: \(\) => chatDevices\.list\(\), lastStream: id => chat\?\.lastStream\(id\) \?\? null \}\), discord: \(\) => !discordFeedsOff\(\) \}\)/);
+  assert.match(src, /createApprovalReminders\(\{ push: \(body, about\) => push\.approvalReminder\(body, about\), quiet: at => isQuiet\(at\), hasCard, night: \(\) => switches\.get\('night'\), seenAt: ownerSeen\(\{ devices: \(\) => chatDevices\.list\(\), lastStream: id => chat\?\.lastStream\(id\) \?\? null \}\), discord: \(\) => !discordFeedsOff\(\) \}\)/);
   assert.match(src, /const reminderSettings = readReminderConfig\(config\);\n\s*for \(const problem of reminderSettings\.problems\) console\.error\(`config: \$\{problem\}`\);/, 'the setting read from config, its problems said');
   assert.match(src, /approvalReminders\.step\(waits, now\)/);
   assert.match(src, /approvalWaitsFile\.write\(fileView\(waits, now, \{ hasCard, pushed \}\)\)/);

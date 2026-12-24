@@ -4,7 +4,7 @@
 //   GET  /api/switches            every row: its value, where it comes from, and what is not
 //                                 ready for the Discord row
 //   POST /api/switches/challenge  { row, value, from, knowing? }: a Face ID challenge for that change
-//   POST /api/switches/set        the same four and the Face ID answer: the change itself
+//   POST /api/switches/set        the same four, the Face ID answer and `touch` (kindOf): the change itself
 //
 // Who may change one: the owner, on an approver device, with Face ID, for that one change.
 // Every write takes the owner's login, the write guard, no Shortcut key, a paired device by
@@ -50,10 +50,15 @@ export const SWITCH_ROUTE_WORDS = Object.freeze({
 // What a Face ID answer is for: nothing else can use it.
 export const purposeOf = (row, from, value, knowing = []) => `switch:${row}:${from}>${value}${knowing.length ? `:${knowing.join('+')}` : ''}`;
 
-// The kind of device, by the page it asks from (for the lead's line only).
-export const kindOf = req => {
+// The kind of device, by the page it asks from (for the lead's line only). An iPad's browser
+// calls itself a Mac, and only the page can tell the two apart: it says `touch: true` when its
+// screen takes a finger, which no Mac's does. Without that word it is one or the other.
+export const kindOf = (req, body = {}) => {
   const ua = String(req.headers?.['user-agent'] ?? '');
-  return /\biPad\b/.test(ua) ? 'iPad' : /\biPhone\b/.test(ua) ? 'iPhone' : /\bMacintosh\b/.test(ua) ? 'Mac' : null;
+  if (/\biPad\b/.test(ua)) return 'iPad';
+  if (/\biPhone\b/.test(ua)) return 'iPhone';
+  if (!/\bMacintosh\b/.test(ua)) return null;
+  return body.touch === true ? 'iPad' : body.touch === false ? 'Mac' : null;
 };
 
 // `ready()`: `{ backup, counted }`, each true when it is in place (may be async; one that
@@ -151,7 +156,7 @@ export function createSwitchRoutes({ switches, stepUp, devices, ready = async ()
       const line = switchLine({ id: want.row.id, was: r.was, value: want.value, device: device.name, at: r.at });
       later(() => tell(line));
       if (want.row.id === DISCORD_ROW) later(() => onDiscord());
-      else later(async () => { const e = await event({ id: want.row.id, was: r.was, value: want.value, kind: kindOf(req), deviceId: device.id, at: r.at }); if (e?.status !== 'made' && e?.status !== 'off') log(`switches: no event for the lead about ${want.row.id} (${e?.status ?? 'none'})`); });
+      else later(async () => { const e = await event({ id: want.row.id, was: r.was, value: want.value, kind: kindOf(req, body), deviceId: device.id, at: r.at }); if (e?.status !== 'made' && e?.status !== 'off') log(`switches: no event for the lead about ${want.row.id} (${e?.status ?? 'none'})`); });
     }
     return json(res, 200, await view(device), NO_STORE);
   }

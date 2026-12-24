@@ -21,11 +21,14 @@ import { isQuiet } from '../lib/events.mjs';
 import { SWITCH_VIEW } from '../../web/src/lib/orbit/switches.js';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
-const DEFAULTS = Object.freeze({ night: 'hold', repush: 'off', story: 'on' });
+const DEFAULTS = Object.freeze({ night: 'hold', repush: 'off', story: 'on', front: 'off' });
 const MIN = 60e3;
 
+const folders = [];
+test.after(() => { for (const dir of folders) rmSync(dir, { recursive: true, force: true }); });
 function folder() {
   const dir = mkdtempSync(join(tmpdir(), 'ccr-sw-'));
+  folders.push(dir);
   return { dir, path: join(dir, SWITCHES_FILE), discordPath: join(dir, DISCORD_SWITCH_NAME) };
 }
 function make(opts = {}) {
@@ -39,12 +42,13 @@ const values = sw => Object.fromEntries(Object.entries(sw.read().rows).map(([k, 
 
 // ---- 1. a fixed list ----
 
-test('the list is four rows, each with its own short list of values, and the page has the same', () => {
+test('the list is five rows, each with its own short list of values, and the page has the same', () => {
   assert.deepEqual(SWITCH_ROWS.map(r => [r.id, Object.keys(r.values)]), [
     ['night', ['hold', 'awake', 'always']],
     ['repush', ['off', 'on']],
     ['story', ['on', 'paused']],
-    ['discord', ['both', 'jarvisos']]
+    ['discord', ['both', 'jarvisos']],
+    ['front', ['off', 'on']]
   ]);
   assert.ok(Object.isFrozen(SWITCH_ROWS) && SWITCH_ROWS.every(r => Object.isFrozen(r) && Object.isFrozen(r.values)));
   // No row is an approval rule, a host, a folder, a path, a user or a limit.
@@ -92,7 +96,7 @@ test('no file means config, quietly; a saved row is read at every use and across
   assert.equal(m.sw.get('night'), 'always');
   // A second row keeps the first.
   assert.equal((await m.sw.set('repush', 'on', { from: 'off', by: 'iPad' })).ok, true);
-  assert.deepEqual(values(m.sw), { night: 'always', repush: 'on', story: 'on', discord: 'both' });
+  assert.deepEqual(values(m.sw), { night: 'always', repush: 'on', story: 'on', discord: 'both', front: 'off' });
   rmSync(m.dir, { recursive: true });
 });
 
@@ -154,7 +158,7 @@ test('a file that is there and can\'t be read as written means config, and says 
   writeFileSync(n.path, 'not json', { mode: 0o600 });
   assert.equal((await n.sw.set('story', 'paused', { from: 'on', by: 'iPhone' })).ok, true);
   assert.equal(n.sw.read().store, 'read');
-  assert.deepEqual(values(n.sw), { night: 'hold', repush: 'off', story: 'paused', discord: 'both' });
+  assert.deepEqual(values(n.sw), { night: 'hold', repush: 'off', story: 'paused', discord: 'both', front: 'off' });
   rmSync(m.dir, { recursive: true });
   rmSync(n.dir, { recursive: true });
 });
@@ -270,8 +274,12 @@ test('the file is the one the lead\'s poster reads, in the folder agents can\'t 
 
 // ---- 2. only the owner: the routes ----
 
-async function setup({ ready = { backup: true, counted: true } } = {}) {
+async function setup(opts) {
   const env = await makeChatEnv();
+  // One that fails half made must not leave its server open: the file would hang.
+  try { return await setUp(env, opts); } catch (err) { await env.close(); throw err; }
+}
+async function setUp(env, { ready = { backup: true, counted: true } } = {}) {
   const f = folder();
   env.f = f;
   env.stepUp = createStepUp({ path: join(env.dir, 'passkeys.json'), now: env.now });
@@ -312,7 +320,8 @@ scenario('a tap and Face ID changes one row at once; the Feed and the lead each 
     { id: 'night', value: 'hold', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'repush', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'story', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
-    { id: 'discord', value: 'both', from: 'file', at: null, by: null, odd: false, can: true }
+    { id: 'discord', value: 'both', from: 'file', at: null, by: null, odd: false, can: true },
+    { id: 'front', value: 'off', from: 'config', at: null, by: null, odd: false, can: true }
   ], notReady: [] });
   const r = await env.flip(phone, { row: 'night', value: 'always', from: 'hold' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -534,6 +543,11 @@ test('the lead\'s line is fixed words, names no device by its label, and says it
   }
   assert.equal(kindOf({ headers: { 'user-agent': IPHONE } }), 'iPhone');
   assert.equal(kindOf({ headers: {} }), null);
+  // An iPad's browser says it is a Mac: the page's own word tells them apart, and with none it is neither.
+  const mac = { headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)' } };
+  assert.deepEqual([{ touch: true }, { touch: false }, {}, { touch: 'iPad' }].map(b => kindOf(mac, b)), ['iPad', 'Mac', null, null]);
+  assert.equal(kindOf(mac), null);
+  assert.equal(kindOf({ headers: { 'user-agent': IPHONE } }, { touch: false }), 'iPhone', 'an iPhone says so itself');
 
   // Only lib/events.mjs stores an event: this module makes the words and stores nothing.
   const lib = (await readFile(new URL('../lib/switches.mjs', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
@@ -589,7 +603,7 @@ test('re-sends ask their switch at every note and pass: off notes nothing and fo
 test('server.mjs: config is only the default; every use of a switched setting asks the one reader', async () => {
   const src = (await readFile(new URL('../server.mjs', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
   // The defaults are read from config in one statement, and handed to the one store.
-  const defaults = "const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on' };";
+  const defaults = "const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on', front: 'off' };";
   assert.ok(src.includes(defaults));
   const rest = src.replace(defaults, '');
   // Outside it, config's own values of the switched settings are read nowhere.

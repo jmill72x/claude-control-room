@@ -2460,7 +2460,8 @@ drops a verdict for a request that is no longer open.
   permission request, to every device, urgent, at most once per device each 15 s (a
   request inside that window is held and pushed at its end only if a request is still
   open then, so a burst is one push; a push the send queue drops starts no window and
-  is tried again every 15 s while a request is open); "Jarvis is offline" once after 5
+  is tried again every 15 s while a request is open; with "Tell the device in my hand first"
+  on in Switches, the devices not in use get it up to a minute later); "Jarvis is offline" once after 5
   minutes without the channel's heartbeat (counted from the server's start when there was
   none), and again only after it has come back. **One push carries numbers: a limit
   warning** (2026-11-17, see "Limit warnings" under "Push notifications"), such as "Claude
@@ -8536,6 +8537,7 @@ choices as buttons. A tap and Face ID changes one at once: no command at the Mac
 | Send a notification again when I haven't opened it | off, on | config's `repush.enabled` | each push noted and each minute's pass |
 | Question of the day | on, paused | on, when config has `storyQuestion` | the card's route and its timer |
 | Feeds and alerts | Discord and JarvisOS, JarvisOS only | the Discord switch's own file | the lead's poster and this server's alerts, as before |
+| Tell the device in my hand first | off, on | off (it has no setting in config) | each approval card's push, and each mark a page sends (next section) |
 
 - **A fixed list in code** (`SWITCH_ROWS` in `server/lib/switches.mjs`, and the page's copy in `web/src/lib/orbit/switches.js`; a test
   holds them equal). A row is never an approval rule, a host, a folder, a path, a user or a limit, and there is no general editor.
@@ -8580,6 +8582,34 @@ choices as buttons. A tap and Face ID changes one at once: no command at the Mac
 
 `GET /api/switches`, `POST /api/switches/challenge` and `POST /api/switches/set` (`server/lib/switches-routes.mjs`), never in
 `/api/dashboard`. Code: `server/lib/switches.mjs`, `web/src/orbit/Switches.jsx`, `switchesApi.js`.
+
+### Tell the device in my hand first (built 2026-12-23, off until its row in Switches says on)
+
+With it on, an approval card buzzes the device the owner is using. The others get the same push a minute later, and only if the
+card is still open. **When nobody is known to be holding a device, or anything about it is unknown, every device buzzes at once,
+as with it off.**
+
+- **What counts as in his hand.** The page says so itself (`POST /api/front`): with the first touch, then every 20 seconds at most,
+  while it is on screen and was touched (a tap, a key, a word dictated) in the last two minutes. The server believes it for 45
+  seconds. A page that is only open says nothing. The device must be a paired approver, and be able to show the card: it takes
+  notifications, or its Chat is open. A mark is two times; it is kept in memory only, the newest of each device, and never logged.
+- **What waits.** An approval card's push, and its reminder when that card has not waited before: one wait a card, 60 seconds at
+  most. Alerts, chat messages, limits, a person's own reminders and re-sends go to every device at once. So does a card that a
+  restart brought back.
+- **The wait ends early**, and the others are told at once, when the device in use is put away (its page says so as it goes), when
+  its marks stop, when the push to it fails or finds no room, when it is revoked, and when the switch goes off. A waiting device
+  that is picked up is told then. An answered card tells nobody more.
+- **Nothing waits in quiet hours** (22:00 to 07:00), and nothing waits that can't be noted in `server/data/owed-pushes.json` first
+  (0600, gitignored; ids of devices and one time). A server that stops in that minute sends what it owed as it starts.
+- **Under the row** the page says who is in hand now and who would wait. With the switch off the page asks once in ten minutes.
+- **One log line a wait:** `push: a card went to <device> first; <device> was not needed (it was over within 20 s)`, or why the
+  others were told: `it was still open 60 s later`, `no longer in use after 12 s`, `the push there failed`, `the switch went off`.
+- **The backup ping and the longer alerts** read a waiting push rightly: `pushed` (above, "Approval cards left waiting") stays false
+  until a counted device took it, and the wait is over before the backup ping first looks; a device about to be told is no reason
+  for the alert's copy.
+
+**To turn it off:** the same row. Code: `server/lib/front.mjs` (who is in hand, the wait, the file), `front-routes.mjs`, the hold in
+`chat-push.mjs`; `web/src/lib/orbit/front.js` and `orbit/inHand.js`.
 
 ### Fire drill: JarvisOS goes dark by itself, comes back, and asks what reached the owner (built 2026-12-23, on whenever the chat is)
 

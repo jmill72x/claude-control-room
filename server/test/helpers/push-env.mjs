@@ -8,7 +8,8 @@ import { makeChatEnv } from './chat-env.mjs';
 import { createPushService } from '../../lib/chat-push.mjs';
 import { vapidKeys, newVapidKeys, decrypt, b64u } from '../../lib/webpush.mjs';
 
-export async function makePushEnv({ answer = () => 201, vapid = true, queue = {}, countedDevices = null } = {}) {
+// `more(env)`: other options of the service that need the env made first (lib/front.mjs's).
+export async function makePushEnv({ answer = () => 201, vapid = true, queue = {}, countedDevices = null, more = () => ({}) } = {}) {
   const holder = { svc: null };
   const env = await makeChatEnv({ routes: { push: { on: () => holder.svc?.on() ?? false, publicKey: () => null, testHosts: null }, config: {} } });
   const sent = [], timers = [], logs = [], counted = [];
@@ -18,7 +19,7 @@ export async function makePushEnv({ answer = () => 201, vapid = true, queue = {}
     now: env.now, log: l => logs.push(l), startedAt: env.clock.t, countedDevices: countedDevices ?? counted,
     fetchImpl: async (url, init) => { sent.push({ url, init }); return { status: await answer(url), arrayBuffer: async () => new ArrayBuffer(0) }; },
     setTimer: (fn, ms) => { const t = { fn, at: env.clock.t + ms, done: false }; timers.push(t); return t; },
-    clearTimer: t => { t.done = true; }, checkMs: 3600e3, ...queue
+    clearTimer: t => { t.done = true; }, checkMs: 3600e3, ...queue, ...more(env)
   });
   const device = async name => {
     const e = createECDH('prime256v1');

@@ -669,8 +669,9 @@ export function nightThrough(night, seenAt, now) {
   return `night: awake, JarvisOS seen ${minutesOf(now - seen)} min ago`;
 }
 
-// The reminders: `push(body)` sends one to every paired device (lib/chat-push.mjs,
-// approvalReminder) and answers { tried, reached, counted }. `step(waits, now)` runs each minute
+// The reminders: `push(body, { cards })` sends one to every paired device (lib/chat-push.mjs,
+// approvalReminder) and answers { tried, reached, counted }; `cards` is each wait's card in the
+// chat by its id, or null, for "Tell the device in my hand first" (lib/front.mjs). `step(waits, now)` runs each minute
 // with approvalWaits' list. `quiet(now)` is the events module's isQuiet (server.mjs passes
 // it; not imported here, so lib/chat-push.mjs can read the shape without the events
 // module). In memory only: the waits themselves are (a restart forgets
@@ -743,7 +744,8 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
     if (!body) return { status: 'refused' };
     sending = true;
     let r;
-    try { r = await push(body); } catch { r = { tried: 0, reached: 0, failed: true }; } finally { sending = false; }
+    const told = due.map(w => idsOf(w).find(id => id.startsWith(CARD_KEY)) ?? null);
+    try { r = await push(body, { cards: told }); } catch { r = { tried: 0, reached: 0, failed: true }; } finally { sending = false; }
     const tried = Number.isInteger(r?.tried) ? r.tried : 0;
     const reached = Number.isInteger(r?.reached) ? r.reached : 0;
     if (tried === 0 && !r?.failed) {
