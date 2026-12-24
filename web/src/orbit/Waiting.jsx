@@ -36,6 +36,8 @@ import { unsureEmpty } from '../lib/orbit/list-age.js';
 import { RUN_MIN, runList, runName, runView, startRun, againRun, onlyOf, closeRun, approvalLine } from '../lib/orbit/question-run.js';
 import { PicksLine, PicksScreen } from './Picks.jsx';
 import { openPicks, pausePicks, picksList, picksView } from '../lib/orbit/picks.js';
+import { WAITED_LINE, hasWaited } from '../lib/orbit/waited.js';
+import { useWaited } from './useWaited.js';
 
 // Needs you, at the top of the Overview (Orbit plan, Phase 4 as Waiting on you;
 // Jarvis OS Phase 1b widened it): the count, four tiles that each show only their
@@ -170,7 +172,7 @@ function PostBody({ post }) {
 
 // `services` and `leadName` pick out "<lead> is not running", whose card also offers
 // "Bring Jarvis Back" (lib/orbit/runbook.js).
-function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, leadName, answers = null, findings = null, placed = null, reminders = null, onReminded, onPicks = null }) {
+function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, leadName, answers = null, findings = null, placed = null, reminders = null, onReminded, onPicks = null, waited = null }) {
   const bodyId = domId(card.key);
   const tone = card.look === 'hot' ? 'night' : 'day';
   // Answered from this card or another device's: said on the closed card too.
@@ -210,6 +212,7 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
         </span>
         <span className="o-wcard-title">{card.title}</span>
         {card.sub && <span className="o-wcard-sub">{card.sub}</span>}
+        {hasWaited(waited, card) && answered?.mode !== 'answered' && <span className="o-wcard-sub o-wcard-waited">{WAITED_LINE}</span>}
         {card.placeLine && card.place !== placed && <span className="o-wcard-sub o-wcard-place">{card.placeLine}</span>}
         {answered?.mode === 'answered' && <span className="o-wcard-sub o-wcard-answered">{answered.line}</span>}
         {!open && answered?.mode === 'ask' && answered.reply && <span className="o-wcard-sub o-wcard-answered">{answered.reply.line}</span>}
@@ -270,6 +273,8 @@ function WaitCard({ card, open, onToggle, onOpenItem, now, onChanged, services, 
 // the tiles, the places and the lines that are the whole list's. null for Needs you itself.
 export function Waiting({ needs, desk = null, board, payload, payloadAt = null, since = 0, roster, now, state, setState, onOpenItem, onOpenArchived, onChanged, home = null, answers = null, findings = null, reminders = null, reminderGone = false, onReminderGone }) {
   const { reminded, beside, age } = needs;
+  // Which cards have waited a full day (useWaited.js): one line in the card's head.
+  const waited = useWaited();
   const { cards, away } = desk ?? needs;
   // The open approval card is the last desk's.
   const card = desk && !desk.rest ? null : needs.card;
@@ -400,7 +405,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
   const refused = (whole || desk.rest) && home?.state?.refused?.length > 0;
   const draw = c => (
     <WaitCard key={c.key} card={c} open={state.open === c.key} onOpenItem={onOpenItem} now={now} onChanged={onChanged} answers={onCards} findings={findings}
-      services={payload?.health?.data?.services ?? null} leadName={roster?.agents?.[0]?.name ?? null} placed={view.place?.id ?? null} reminders={reminders} onReminded={onReminded} onPicks={c.itemId !== null && state.picks?.open === false && state.picks.card === c.itemId ? toPicks : null}
+      services={payload?.health?.data?.services ?? null} leadName={roster?.agents?.[0]?.name ?? null} placed={view.place?.id ?? null} reminders={reminders} onReminded={onReminded} waited={waited} onPicks={c.itemId !== null && state.picks?.open === false && state.picks.card === c.itemId ? toPicks : null}
       onToggle={() => setState(s => ({ ...s, open: s.open === c.key ? null : c.key }))} />
   );
 

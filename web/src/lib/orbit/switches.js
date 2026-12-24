@@ -30,10 +30,17 @@ export const SWITCH_VIEW = Object.freeze([
   { id: 'release', name: 'Start a release from here', values: [
     { value: 'off', words: 'off' },
     { value: 'on', words: 'on' }
+  ] },
+  { id: 'waited', name: 'Tell me when something has waited a day', values: [
+    { value: 'on', words: 'on' },
+    { value: 'off', words: 'off' }
   ] }
 ]);
 export const DISCORD_ROW = 'discord';
 export const FRONT_ROW = 'front';
+// "Nothing waits a day unseen" (server/lib/waited.mjs): on unless he turns it off here.
+export const WAITED_ROW = 'waited';
+export const WAITED_ABOUT = 'On until you turn it off here. One notification a day at most, between 8 AM and 9 PM, when a post or a new question has waited a day.';
 
 export const INTRO = 'A tap and Face ID changes one of these at once. Nothing restarts.';
 export const NOT_APPROVER = 'Only a device that may approve can change these.';
@@ -65,6 +72,8 @@ function source(row, s) {
   if (s.odd) return ODD_VALUE;
   // This one has no setting on the Mac mini.
   if (row.id === FRONT_ROW && s.from === 'config') return 'Off until you turn it on here.';
+  // Nor this one: it is on from the start.
+  if (row.id === WAITED_ROW && s.from === 'config') return WAITED_ABOUT;
   if (s.from === 'config') return 'As the Mac mini is set up. Not changed from here yet.';
   const when = Number.isFinite(s.at) ? dayTime(s.at) : null;
   if (typeof s.by === 'string' && s.by !== '' && when) return `Changed with Face ID on ${s.by}, ${when}.`;
@@ -108,7 +117,7 @@ export function discordAsk(status) {
 }
 
 // The button for one choice, and what the page says once it is done.
-export const choiceLabel = (row, choice) => (row.id === DISCORD_ROW ? (choice.value === 'jarvisos' ? 'Move them off Discord…' : 'Send them to Discord again') : row.id === 'story' ? (choice.value === 'paused' ? 'Pause it' : 'Turn it on') : row.id === 'repush' || row.id === FRONT_ROW || row.id === 'release' ? (choice.value === 'on' ? 'Turn it on' : 'Turn it off') : `Change to: ${choice.words}`);
+export const choiceLabel = (row, choice) => (row.id === DISCORD_ROW ? (choice.value === 'jarvisos' ? 'Move them off Discord…' : 'Send them to Discord again') : row.id === 'story' ? (choice.value === 'paused' ? 'Pause it' : 'Turn it on') : row.id === 'repush' || row.id === FRONT_ROW || row.id === 'release' || row.id === WAITED_ROW ? (choice.value === 'on' ? 'Turn it on' : 'Turn it off') : `Change to: ${choice.words}`);
 export const doneNote = (rowId, value) => {
   const row = SWITCH_VIEW.find(r => r.id === rowId);
   const words = row ? wordsOf(row, value) : null;

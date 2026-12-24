@@ -21,6 +21,7 @@ import { waitingView, waits, askTime, pushView } from './waiting.js';
 import { closeRun } from './question-run.js';
 import { pausePicks } from './picks.js';
 import { dateWords } from './review-queue.js';
+import { verdictFor } from './routines.js';
 
 // The last desk (page.js, REST).
 export const REST_NAME = 'Everything else';
@@ -187,24 +188,78 @@ function jobsOf({ key, crons, jobs, roster }) {
     .map(label => ({ label, name: jobs?.[label]?.name ?? label.split('.').pop(), cron: list.find(c => c?.label === label) ?? null }));
 }
 
+// ---- a job that says nothing ("single pane" build 42; NEXT §201) ----
+//
+// A job that finds nothing to do posts nothing, and one that never started posts nothing either.
+// Two lines tell them apart, from what the page already has: the job's last run (when its log was
+// last written) and the Feed's posts of the desk's own agent.
+
+// A post counts as that run's from an hour before the log last moved to ten minutes after: a run
+// posts while it works, and the two clocks are not one. A long run may have posted earlier than
+// that hour, so the time it was due, when that is the earlier, is where its posts start.
+export const SAID_BEFORE_MS = 60 * 60e3;
+export const SAID_AFTER_MS = 10 * 60e3;
+// Only jobs on a calendar, due at most twice a day over the week `dueAt` covers: a watcher that
+// runs every few minutes is meant to be silent, and saying so on each would be noise.
+export const SAID_MAX_DUE = 14;
+// How long after its time a job may still be on its way (the Mac asleep at that minute).
+export const LATE_AFTER_MS = 30 * 60e3;
+export const SAID_NOTHING = 'posted nothing';
+const isPost = p => p !== null && typeof p === 'object' && typeof p.agent === 'string' && Number.isFinite(p.at);
+const dues = cron => (Array.isArray(cron?.dueAt) ? cron.dueAt.filter(Number.isFinite) : []);
+
+// Whether the desk's agent posted nothing around this job's last run. True only when it is known:
+// the Feed was read whole (`feed` is GET /api/feed's answer with `readAt`, when the page got it)
+// after the run was over, it lists this agent, and what it holds of the agent reaches back past
+// the run. The Feed keeps an agent's newest posts, so a run older than all of them may have had
+// one that is no longer kept: then nothing is said. Nor when the Feed skipped a line it could
+// not read: the Feed does not say whose it was, and it may have been this run's post.
+export function saidNothing(feed, key, cron) {
+  const last = cron?.lastRunAt, due = dues(cron);
+  if (!Number.isFinite(last) || due.length === 0 || due.length > SAID_MAX_DUE) return false;
+  if (feed?.status !== 'ok' || !Array.isArray(feed.posts) || !Array.isArray(feed.agents) || !feed.agents.some(a => a?.key === key)) return false;
+  if (feed.dropped > 0 || feed.unreadable > 0 || feed.skipped > 0 || !(feed.readAt >= last + SAID_AFTER_MS)) return false;
+  const own = [...feed.posts, feed.pinned?.brief, feed.pinned?.digest].filter(p => isPost(p) && p.agent === key);
+  // The run began at the newest time it was due before its log last moved, at the earliest.
+  const began = due.filter(t => t <= last).sort((a, b) => a - b).at(-1) ?? last;
+  const from = Math.min(last - SAID_BEFORE_MS, began), to = last + SAID_AFTER_MS;
+  if (own.some(p => p.at >= from && p.at <= to)) return false;
+  return own.length === 0 || own.some(p => p.at < from);
+}
+
+// The time today this job was due and has no run since, or null: the newest of today's times
+// that is LATE_AFTER_MS old, by the Scheduled lane's own verdict (routines.js, `late`), so the
+// two never disagree. Nothing is said of a job whose run time isn't known.
+export function lateToday(cron, now) {
+  const start = new Date(now).setHours(0, 0, 0, 0);
+  const due = dues(cron).filter(t => t >= start && t <= now - LATE_AFTER_MS).sort((a, b) => a - b).at(-1);
+  return due !== undefined && verdictFor(cron, due, now) === 'late' ? due : null;
+}
+
 // Each job with its last verdict, the failed ones first. The words are job-status's own reading of
-// it (server/lib/health.mjs), as the Jobs chip has them.
-export function jobRows({ key, crons, jobs, roster, now }) {
+// it (server/lib/health.mjs), as the Jobs chip has them. One that was due today and has no run
+// since says so, and one that ran well while its desk said nothing in the Feed around that run
+// says that: silence is then a thing he can see. The last desk's jobs have no agent of their own,
+// so none of them is called silent.
+export function jobRows({ key, crons, jobs, roster, now, feed = null }) {
   const ORDER = { bad: 0, idle: 1, ok: 1 };
   return jobsOf({ key, crons, jobs, roster }).map(({ label, name, cron }) => {
     const at = Number.isFinite(cron?.lastRunAt) ? ` ${when(cron.lastRunAt, now)}` : '';
+    const late = cron?.state === 'ok' ? lateToday(cron, now) : null;
+    const silent = key !== REST && saidNothing(feed, key, cron) ? `, ${SAID_NOTHING}` : '';
     const say = cron === null ? ['not scheduled on the Mac mini now', 'idle']
       : cron.state === 'failed' ? (cron.ack ? [`failed${at}, acknowledged`, 'idle'] : [`failed${at}`, 'bad'])
         : cron.state === 'never' ? ['has not run yet', 'idle']
           : cron.state === 'quiet' ? [`ran${at}, its log is old`, 'idle']
-            : cron.state === 'ok' ? [`ran OK${at}`, 'ok'] : ['no reading of it now', 'idle'];
+            : late !== null ? [`no run yet today, due ${clock(late)}; last ran OK${at}`, 'idle']
+              : cron.state === 'ok' ? [`ran OK${at}${silent}`, 'ok'] : ['no reading of it now', 'idle'];
     return { key: label, name, words: say[0], tone: say[1] };
   }).sort((a, b) => ORDER[a.tone] - ORDER[b.tone] || a.name.localeCompare(b.name));
 }
 
 // Everything a desk's page draws but its cards, which are Waiting.jsx's over `cards`. Null for an
 // address that is no desk's, `loading` while config or the board has not come.
-export function deskView({ key, needs, payload, board, roster, posts, now }) {
+export function deskView({ key, needs, payload, board, roster, posts, now, feed = null }) {
   const config = payload?.config?.data ?? null;
   if (config === null || !board.loaded) return { state: 'loading', name: null };
   const desk = desksOf(roster).find(d => d.key === key);
@@ -219,7 +274,7 @@ export function deskView({ key, needs, payload, board, roster, posts, now }) {
   const coming = comingUp({ key, todos, posts, crons, jobs, roster, away: needs.away.map(a => a.item), now });
   const runs = coming.filter(r => r.kind === 'job').slice(0, RUNS_SHOWN);
   const done = doneThisWeek({ key, todos, roster, now });
-  const rows = jobRows({ key, crons, jobs, roster, now });
+  const rows = jobRows({ key, crons, jobs, roster, now, feed });
   return {
     state: 'ok', key, name: desk.name, agent: desk.agent, rest: key === REST,
     // The panel's half: its cards, what is put off here, and whose words typed and not sent these

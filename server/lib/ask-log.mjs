@@ -62,6 +62,12 @@ export function createAskLog({ readBoard, store, putOff = () => false, clock = (
 
   return {
     pass,
+    // The open questions, looked at now, each with when it was first seen: [{ item, at }], or
+    // null when the board can't be read (lib/waited.mjs).
+    async open() {
+      const seen = await pass();
+      return seen === null ? null : seen.open.map(t => ({ item: t, at: kept.seen.get(t.id) }));
+    },
     // The questions first seen after `from` that he hasn't answered or put off, looked at now.
     // `part` when the log is younger than `from`: an older item's question may be missing.
     async since(from) {

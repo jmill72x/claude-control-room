@@ -46,8 +46,12 @@ function bellAt(address) {
   } catch { /* no address: the Overview */ }
   return '#overview';
 }
+// Something that has waited a day (chat-push.mjs, waited): one tag, so a later one takes its place.
+// A tap opens the Overview, as a bell's does.
+const WAITED_TAG = 'jos-waited';
+const toOverview = tag => BELL_TAG.test(String(tag)) || tag === WAITED_TAG;
 function tagFor(n) {
-  if (typeof n.tag === 'string' && (BELL_TAG.test(n.tag) || PROJECT_TAG.test(n.tag) || REMIND_TAG.test(n.tag) || CHECK_TAG.test(n.tag) || n.tag === QUESTION_TAG)) return n.tag;
+  if (typeof n.tag === 'string' && (BELL_TAG.test(n.tag) || PROJECT_TAG.test(n.tag) || REMIND_TAG.test(n.tag) || CHECK_TAG.test(n.tag) || n.tag === QUESTION_TAG || n.tag === WAITED_TAG)) return n.tag;
   const title = String(n.title || '');
   if (title === 'Local alert' || title.startsWith('Local alert: ')) return 'jos-local';
   const body = String(n.body || '');
@@ -56,6 +60,7 @@ function tagFor(n) {
 
 // Only this site's own #chat, or its #feed for a project's alert, whatever a payload says.
 function urlFor(tag, address) {
+  if (tag === WAITED_TAG) return new URL('/#overview', self.location.origin).href;
   if (BELL_TAG.test(String(tag))) return new URL(`/${bellAt(address)}`, self.location.origin).href;
   const ref = REMIND_TAG.exec(String(tag))?.[1];
   if (ref) return new URL(`/#reminder/${ref}`, self.location.origin).href;
@@ -86,7 +91,7 @@ self.addEventListener('push', event => {
     data: { url: urlFor(tag, n.navigate) }
   });
   // The check's test is no news, and a bell's end no message, so they leave the badge as it is.
-  const badge = !CHECK_TAG.test(tag) && !BELL_TAG.test(tag) && typeof self.navigator?.setAppBadge === 'function' ? self.navigator.setAppBadge(Number(n.app_badge) || 1).catch(() => {}) : Promise.resolve();
+  const badge = !CHECK_TAG.test(tag) && !toOverview(tag) && typeof self.navigator?.setAppBadge === 'function' ? self.navigator.setAppBadge(Number(n.app_badge) || 1).catch(() => {}) : Promise.resolve();
   event.waitUntil(Promise.all([shown, badge]));
 });
 
@@ -100,7 +105,7 @@ self.addEventListener('notificationclick', event => {
       // An open page: bring it forward and let it switch to the Chat or Feed tab.
       const ref = REMIND_TAG.exec(String(event.notification.tag))?.[1];
       const check = CHECK_TAG.exec(String(event.notification.tag))?.[1];
-      client.postMessage(BELL_TAG.test(String(event.notification.tag)) ? { type: 'open-bell', at: new URL(url).hash } : ref ? { type: 'open-reminder', ref } : check ? { type: 'open-check', ref: check } : { type: url.endsWith('#feed') ? 'open-feed' : url.endsWith('#question') ? 'open-question' : 'open-chat' });
+      client.postMessage(toOverview(event.notification.tag) ? { type: 'open-bell', at: new URL(url).hash } : ref ? { type: 'open-reminder', ref } : check ? { type: 'open-check', ref: check } : { type: url.endsWith('#feed') ? 'open-feed' : url.endsWith('#question') ? 'open-question' : 'open-chat' });
       if ('focus' in client) return client.focus();
       return undefined;
     }

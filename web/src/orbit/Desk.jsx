@@ -2,8 +2,9 @@
 // coming, what got done this week, and its jobs. The cards are Needs you's own panel over this
 // desk's half of the same list (Waiting.jsx, `desk`), so an answer here is the one given there.
 // What is on a desk, and every word that isn't a card's, is lib/orbit/desks.js.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { deskView, deskAsk, desksOf, NO_COMING, NO_DONE, NO_DESK } from '../lib/orbit/desks.js';
+import { getFeed } from './feedApi.js';
 import { deskHash } from '../lib/orbit/page.js';
 import { approvalLine } from '../lib/orbit/question-run.js';
 import { ApprovalLine } from './ApprovalLine.jsx';
@@ -53,8 +54,25 @@ function Ask({ name }) {
   );
 }
 
+// The Feed, read when a desk opens and when he comes back to the page: whether a job's owner said
+// anything around its last run (desks.js, saidNothing), with when it was read. A read that fails,
+// or a device that may not read it, leaves what was known, and with nothing known no job says so.
+function useDeskFeed() {
+  const [feed, setFeed] = useState(null);
+  useEffect(() => {
+    let over = false;
+    const read = () => getFeed().then(body => { if (!over && body !== null && typeof body === 'object') setFeed({ ...body, readAt: Date.now() }); }, () => {});
+    const back = () => { if (document.visibilityState === 'visible') read(); };
+    read();
+    document.addEventListener('visibilitychange', back);
+    return () => { over = true; document.removeEventListener('visibilitychange', back); };
+  }, []);
+  return feed;
+}
+
 export function Desk({ desk, needs, payload, payloadAt, since, now, roster, board, filters, onOpenItem, onOpenLinked, onChanged, reminders, findings, answers, home, posts }) {
-  const view = deskView({ key: desk.at, needs, payload, board, roster, posts, now });
+  const feed = useDeskFeed();
+  const view = deskView({ key: desk.at, needs, payload, board, roster, posts, now, feed });
   if (view.state !== 'ok') {
     const loading = view.state === 'loading';
     return (

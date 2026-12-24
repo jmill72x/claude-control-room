@@ -81,6 +81,10 @@ import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
 import { createFeedRoutes, deviceReadGuard } from './lib/feed-routes.mjs';
 import { createReviewQueue, readReviewQueueConfig } from './lib/review-queue.mjs';
 import { createReviewQueueRoutes } from './lib/review-queue-routes.mjs';
+import { createWaited, WAITED_FILE_MAX_BYTES, PASS_MS as WAITED_PASS_MS } from './lib/waited.mjs';
+import { createWaitedRoutes } from './lib/waited-routes.mjs';
+import { createUsed, USED_FILE_MAX_BYTES } from './lib/used.mjs';
+import { createUsedRoutes } from './lib/used-routes.mjs';
 import { createPapers, readPapersConfig } from './lib/papers.mjs';
 import { createPapersRoutes } from './lib/papers-routes.mjs';
 import { createRefs } from './lib/refs.mjs';
@@ -1020,6 +1024,7 @@ await reminders.load();
 const bellsFile = createReminderFile(join(HERE, 'data', 'tell-when.json'), { maxBytes: BELLS_FILE_MAX_BYTES });
 await bellsFile.sweep();
 let bellPush = null;
+let waitedPush = null; // for "Nothing waits a day unseen" (lib/waited.mjs), made further down
 tellWhen = createTellWhen({
   store: bellsFile,
   board: () => todos.readState(),
@@ -1060,7 +1065,7 @@ let releaseRun = null;
 // `switches.get(row)` at the time, so a change counts with no restart. The store is
 // switches.json beside the sockets, and the Discord row is the Discord switch's own file.
 // Guarded by a source test (test/switches.test.mjs).
-const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on', front: 'off', release: readReleaseConfig(config).on ? 'on' : 'off' };
+const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on', front: 'off', release: readReleaseConfig(config).on ? 'on' : 'off', waited: 'on' };
 let front = null; // which devices are in use (lib/front.mjs; NEXT §193), made only while push is on
 const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: switchDefaults, available: { repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, front: () => front !== null } });
 // The question of the day as the page and its timer see it: null while its row says paused.
@@ -1369,6 +1374,7 @@ if (chatSettings.on && socketsReady) {
   limitPush = (body, opts) => push.limitWarning(body, opts);
   remindPush = (body, opts) => push.remind(body, opts);
   bellPush = (body, opts) => push.bell(body, opts);
+  waitedPush = body => push.waited(body);
   questionPush = (body, opts) => push.question(body, opts);
   remindTargets = () => (push.on() ? chatDevices.pushTargets() : []);
   localAlertPush = alert => push.localAlert(alert);
@@ -1765,6 +1771,29 @@ const reviewQueueRoutes = createReviewQueueRoutes({
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
+// Nothing waits a day unseen (lib/waited.mjs; NEXT §201): one notification a day, at most, when a
+// post draft or a question has waited a full day; its row in Switches turns it off. It reads the
+// review queue, the ask log, the answers and what he put off, and writes only its own file. Ids
+// to a paired device only, never in /api/dashboard. Guarded by a source test (test/waited.test.mjs).
+const waitedFile = createReminderFile(join(HERE, 'data', 'waited.json'), { maxBytes: WAITED_FILE_MAX_BYTES });
+await waitedFile.sweep();
+const waitedAnswered = async () => (cardAnswers === null ? [] : (await cardAnswers.list()).answers.map(a => a.item));
+const waited = createWaited({ store: waitedFile, asks: () => askLog.open(), drafts: () => reviewQueue.read(), answered: waitedAnswered, holds: t => putOff.holds(t), on: () => switches.get('waited') !== 'off', push: body => waitedPush(body), targets: () => remindTargets() });
+await waited.load();
+const waitedRoutes = createWaitedRoutes({ waited, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// With the chat off no device can be told, so nothing looks.
+if (chatSettings.on) {
+  const waitedPass = () => { waited.pass().catch(err => console.error(`waited: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
+  waitedPass();
+  setInterval(waitedPass, WAITED_PASS_MS).unref();
+}
+// What gets opened (lib/used.mjs; NEXT §201): a fixed name and a number for each day, sent by a
+// paired device's page and kept in a file of its own. Guarded by a source test (test/used.test.mjs).
+const usedFile = createReminderFile(join(HERE, 'data', 'used.json'), { maxBytes: USED_FILE_MAX_BYTES });
+await usedFile.sweep();
+const used = createUsed({ store: usedFile });
+await used.load();
+const usedRoutes = createUsedRoutes({ used, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The plans, reports and notes the agents keep as files (lib/papers.mjs; board 7584596d), for
 // the Feed tab's Files: only the folders config's `papers` block names, to a paired device
 // only, and never in /api/dashboard. Guarded by a source test (test/papers.test.mjs).
@@ -1992,6 +2021,8 @@ const routes = withHostGuard(async (req, res) => {
   if (chat && chat.owns(new URL(req.url, 'http://localhost').pathname)) return chat.handler(req, res);
   if (feedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return feedRoutes.handler(req, res);
   if (reviewQueueRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return reviewQueueRoutes.handler(req, res);
+  if (waitedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return waitedRoutes.handler(req, res);
+  if (usedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return usedRoutes.handler(req, res);
   if (papersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return papersRoutes.handler(req, res);
   if (refsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return refsRoutes.handler(req, res);
   if (findRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findRoutes.handler(req, res);

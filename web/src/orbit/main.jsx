@@ -9,6 +9,7 @@ import { DeviceCheck } from './DeviceCheck.jsx';
 import { watchErrors } from './checkPage.js';
 import { watchCheck } from './deviceCheck.js';
 import { watchHand } from './inHand.js';
+import { watchUsed } from './used.js';
 
 // Before anything is drawn: a script error from here on is one the device check counts.
 watchErrors();
@@ -35,6 +36,9 @@ watchCheck();
 // Which device is in his hand, for the approval cards' notifications (Switches, "Tell the device
 // in my hand first").
 watchHand();
+
+// What gets opened: a fixed name and a number a day, for the Overview's fold (lib/orbit/used.js).
+watchUsed();
 
 // A new build reloads the page once it's safe (the home-screen app otherwise
 // keeps the old one until it's swiped away).

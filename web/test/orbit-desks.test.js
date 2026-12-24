@@ -6,7 +6,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { needsOf } from '../src/lib/orbit/needs.js';
 import {
   REST_NAME, COMING_DAYS, DONE_MAX, DONE_SHOWN, RUNS_SHOWN, NO_DESK, NOTHING, NOTHING_ON_BOARD, NO_ASKS_HERE, pushGaps, leftDesk,
-  desksOf, deskOfItem, deskOfCard, deskCards, deskCount, deskRow, waitWords, comingUp, doneThisWeek, jobRows, deskView, deskAsk, chipId
+  desksOf, deskOfItem, deskOfCard, deskCards, deskCount, deskRow, waitWords, comingUp, doneThisWeek, jobRows, deskView, deskAsk, chipId,
+  SAID_NOTHING, SAID_BEFORE_MS, SAID_AFTER_MS, SAID_MAX_DUE, LATE_AFTER_MS, saidNothing, lateToday
 } from '../src/lib/orbit/desks.js';
 import { parseRoute, routeHash, deskHash, REST } from '../src/lib/orbit/page.js';
 import { waitingView } from '../src/lib/orbit/waiting.js';
@@ -356,6 +357,133 @@ test('its jobs with their last verdict, the failed first, and every job is on on
   assert.deepEqual(v.jobs.map(j => j.tone), ['idle']);
 });
 
+// ---- a job that says nothing (build 42) ----
+
+const HOUR = 3600e3;
+// A job on a calendar, due once a day at 9, for the week `dueAt` covers.
+const daily = (more = {}) => ({ label: 'test.kite-watch', state: 'ok', lastRunAt: NOW - HOUR, dueAt: [6, 5, 4, 3, 2, 1, 0].map(d => NOW - HOUR - d * 24 * HOUR), ...more });
+const post = (agent, at) => ({ id: `p-${agent}-${at}`, agent, at, text: 'Words of a post.' });
+const feedOf = (posts, more = {}) => ({ status: 'ok', posts, pinned: { brief: null, digest: null }, agents: ROSTER.agents.map(a => ({ key: a.key })), skipped: 0, unreadable: 0, dropped: 0, readAt: NOW, ...more });
+const kite = (cron, feed) => jobRows({ key: 'fern', crons: [cron], jobs: JOBS, roster: ROSTER, now: NOW, feed }).find(r => r.name === 'Kite watch').words;
+
+test('a job that ran well while its desk posted nothing says so, and only when that is known', () => {
+  const old = post('fern', NOW - 30 * HOUR);
+  assert.equal(SAID_NOTHING, 'posted nothing');
+  assert.equal(kite(daily(), feedOf([old])), 'ran OK 9:00 AM, posted nothing');
+  // An agent with no post at all in a Feed read whole.
+  assert.equal(kite(daily(), feedOf([])), 'ran OK 9:00 AM, posted nothing');
+  // Another desk's post at that minute is not this one's.
+  assert.equal(kite(daily(), feedOf([old, post('moss', NOW - HOUR)])), 'ran OK 9:00 AM, posted nothing');
+  // Its own post around the run: from an hour before the log last moved to ten minutes after.
+  for (const at of [NOW - HOUR, NOW - HOUR - SAID_BEFORE_MS, NOW - HOUR + SAID_AFTER_MS]) assert.equal(kite(daily(), feedOf([old, post('fern', at)])), 'ran OK 9:00 AM', String(at - NOW));
+  for (const at of [NOW - HOUR - SAID_BEFORE_MS - 1, NOW - HOUR + SAID_AFTER_MS + 1]) assert.equal(kite(daily(), feedOf([old, post('fern', at)])), 'ran OK 9:00 AM, posted nothing', String(at - NOW));
+  // A pinned brief is a post too.
+  assert.equal(kite(daily(), feedOf([old], { pinned: { brief: post('fern', NOW - HOUR), digest: null } })), 'ran OK 9:00 AM');
+  assert.equal(kite(daily(), feedOf([old], { pinned: { brief: null, digest: post('fern', NOW - HOUR) } })), 'ran OK 9:00 AM');
+  // Not known, so not said: no Feed yet, one that is off or was refused, one that does not list
+  // this agent, one that left posts out or skipped a line it could not read (it may have been
+  // this run's post), and one read before the run was over.
+  const unknown = [null, undefined, feedOf([old], { status: 'off' }), feedOf([old], { status: 'missing' }), { status: 'ok' }, feedOf([old], { agents: [{ key: 'moss' }] }), feedOf([old], { agents: null }),
+    feedOf([old], { dropped: 1 }), feedOf([old], { unreadable: 1 }), feedOf([old], { skipped: 1 }), feedOf([old], { readAt: NOW - HOUR + SAID_AFTER_MS - 1 }), feedOf([old], { readAt: undefined }), feedOf([old], { posts: null })];
+  for (const [i, f] of unknown.entries()) assert.equal(kite(daily(), f), 'ran OK 9:00 AM', `unknown ${i}`);
+  assert.equal(kite(daily(), feedOf([old], { readAt: NOW - HOUR + SAID_AFTER_MS })), 'ran OK 9:00 AM, posted nothing');
+  // What the Feed holds of the agent starts after the run: an older post may be gone from it.
+  assert.equal(kite(daily(), feedOf([post('fern', NOW - 20 * 60e3)])), 'ran OK 9:00 AM');
+  // A post that is no post is not one, and is not what the Feed holds of the agent either.
+  assert.equal(kite(daily(), feedOf([old, null, 'x', { agent: 'fern', at: 'soon' }, { agent: 5, at: NOW - HOUR }])), 'ran OK 9:00 AM, posted nothing');
+  assert.equal(kite(daily(), feedOf([{ agent: 'fern', at: 'soon' }])), 'ran OK 9:00 AM, posted nothing');
+  assert.deepEqual([SAID_BEFORE_MS, SAID_AFTER_MS], [60 * 60e3, 10 * 60e3]);
+});
+
+test('a long run that posted early did post: its posts count from the time it was due', () => {
+  const old = post('fern', NOW - 30 * HOUR);
+  // Due at 7, its log last moved at 9: a post five minutes into the run is two hours old by then.
+  const long = (more = {}) => daily({ dueAt: [6, 5, 4, 3, 2, 1, 0].map(d => NOW - 3 * HOUR - d * 24 * HOUR), ...more });
+  assert.equal(kite(long(), feedOf([old])), 'ran OK 9:00 AM, posted nothing');
+  for (const at of [NOW - 3 * HOUR, NOW - 3 * HOUR + 5 * 60e3, NOW - 2 * HOUR - 1]) assert.equal(kite(long(), feedOf([old, post('fern', at)])), 'ran OK 9:00 AM', String(at - NOW));
+  assert.equal(kite(long(), feedOf([old, post('fern', NOW - 3 * HOUR - 1)])), 'ran OK 9:00 AM, posted nothing', 'a post of before it was due is no post of this run');
+  // What the Feed holds of the agent must then reach back past that time, not past the hour.
+  assert.equal(kite(long(), feedOf([post('fern', NOW - 3 * HOUR + 1)])), 'ran OK 9:00 AM');
+  assert.equal(kite(daily(), feedOf([post('fern', NOW - 2 * HOUR - 1)])), 'ran OK 9:00 AM, posted nothing', 'a run on its time keeps the hour');
+  // A time it is due after the log last moved is no start of this run, in whatever order the times come.
+  assert.equal(kite(long({ dueAt: [NOW - 10 * 60e3, NOW - 27 * HOUR, NOW - 3 * HOUR] }), feedOf([old, post('fern', NOW - 2.5 * HOUR)])), 'ran OK 9:00 AM');
+  assert.equal(kite(long({ dueAt: [NOW - 10 * 60e3, NOW - 3 * HOUR, NOW - 27 * HOUR] }), feedOf([old, post('fern', NOW - 3 * HOUR - 1)])), 'ran OK 9:00 AM, posted nothing');
+  // With no time it was due before that, the hour is all there is.
+  assert.equal(kite(long({ dueAt: [NOW - 10 * 60e3] }), feedOf([post('fern', NOW - 2 * HOUR - 1)])), 'ran OK 9:00 AM, posted nothing');
+  assert.equal(kite(long({ dueAt: [NOW - 10 * 60e3] }), feedOf([old, post('fern', NOW - 2 * HOUR)])), 'ran OK 9:00 AM');
+});
+
+test('only a calendar job due at most twice a day is called silent, and never one of the last desk', () => {
+  const feed = feedOf([post('fern', NOW - 30 * HOUR), post('lead', NOW - 30 * HOUR)]);
+  // A watcher on an interval has no due times; one due every hour has too many.
+  assert.equal(kite(daily({ dueAt: [] }), feed), 'ran OK 9:00 AM');
+  assert.equal(kite(daily({ dueAt: undefined }), feed), 'ran OK 9:00 AM');
+  const times = n => Array.from({ length: n }, (_, i) => NOW - HOUR - i * 12 * HOUR);
+  assert.equal(SAID_MAX_DUE, 14);
+  assert.equal(kite(daily({ dueAt: times(14) }), feed), 'ran OK 9:00 AM, posted nothing');
+  assert.equal(kite(daily({ dueAt: times(15) }), feed), 'ran OK 9:00 AM');
+  assert.equal(kite(daily({ dueAt: [...times(14), null, 'x', NaN] }), feed), 'ran OK 9:00 AM, posted nothing', 'only times are counted');
+  // A run whose time is not known.
+  assert.equal(kite(daily({ lastRunAt: undefined }), feed), 'ran OK');
+  assert.equal(kite(daily({ lastRunAt: null }), feedOf([])), 'ran OK');
+  // Only of a run that went well: the other verdicts keep their words.
+  assert.equal(kite(daily({ state: 'failed' }), feed), 'failed 9:00 AM');
+  assert.equal(kite(daily({ state: 'quiet' }), feed), 'ran 9:00 AM, its log is old');
+  assert.equal(kite(daily({ state: 'never' }), feed), 'has not run yet');
+  // The last desk's jobs are nobody's: the Feed has no agent to look for.
+  const rest = jobRows({ key: REST, crons: [daily({ label: 'test.spare' })], jobs: JOBS, roster: ROSTER, now: NOW, feed: feedOf([], { agents: [{ key: REST }] }) });
+  assert.equal(rest.find(r => r.name === 'Spare job').words, 'ran OK 9:00 AM');
+  assert.equal(saidNothing(feed, 'fern', daily()), true);
+  assert.equal(saidNothing(feed, 'fern', null), false);
+});
+
+test('a job that was due today and has no run since says so, half an hour after its time', () => {
+  const yesterday = NOW - 25 * HOUR; // 9:00 AM the day before
+  const feed = feedOf([post('fern', NOW - 60 * HOUR)]);
+  assert.equal(LATE_AFTER_MS, 30 * 60e3);
+  assert.equal(kite(daily({ lastRunAt: yesterday }), feed), 'no run yet today, due 9:00 AM; last ran OK Tue 9:00 AM');
+  assert.equal(jobRows({ key: 'fern', crons: [daily({ lastRunAt: yesterday })], jobs: JOBS, roster: ROSTER, now: NOW }).find(r => r.name === 'Kite watch').tone, 'idle');
+  // It ran at its time, or within the lane's own grace before it.
+  assert.equal(kite(daily({ lastRunAt: NOW - HOUR - 60e3 }), null), 'ran OK 8:59 AM');
+  assert.equal(lateToday(daily({ lastRunAt: NOW - HOUR - 60e3 - 1 }), NOW), NOW - HOUR);
+  // Not yet: its time was under half an hour ago, or is still to come.
+  const at = min => daily({ lastRunAt: yesterday, dueAt: [NOW - 24 * HOUR - min * 60e3, NOW - min * 60e3] });
+  assert.equal(lateToday(at(29), NOW), null);
+  assert.equal(lateToday(at(30), NOW), NOW - 30 * 60e3);
+  assert.equal(lateToday(at(-5), NOW), null);
+  assert.equal(kite(at(29), feed), 'ran OK Tue 9:00 AM, posted nothing', 'yesterday\'s run is then the one spoken of');
+  // Yesterday's time is not today's, and midnight is where today starts.
+  const midnight = new Date(NOW).setHours(0, 0, 0, 0);
+  assert.equal(lateToday(daily({ lastRunAt: NOW - 49 * HOUR, dueAt: [midnight - 1] }), NOW), null);
+  assert.equal(lateToday(daily({ lastRunAt: NOW - 49 * HOUR, dueAt: [midnight] }), NOW), midnight);
+  // Twice today: the newest of its times that is old enough.
+  assert.equal(lateToday(daily({ lastRunAt: yesterday, dueAt: [NOW - 3 * HOUR, NOW - 2 * HOUR, NOW - 60e3] }), NOW), NOW - 2 * HOUR);
+  assert.equal(lateToday(daily({ lastRunAt: NOW - 150 * 60e3, dueAt: [NOW - 2 * HOUR, NOW - 3 * HOUR] }), NOW), NOW - 2 * HOUR, 'in any order');
+  // No run time known, an acknowledged job and a failed one are the lane's other verdicts.
+  assert.equal(lateToday(daily({ lastRunAt: undefined }), NOW), null);
+  assert.equal(lateToday(daily({ lastRunAt: yesterday, ack: { until: 1 } }), NOW), null);
+  assert.equal(kite(daily({ lastRunAt: yesterday, state: 'failed' }), feed), 'failed Tue 9:00 AM');
+  assert.equal(kite(daily({ lastRunAt: yesterday, state: 'quiet' }), feed), 'ran Tue 9:00 AM, its log is old');
+  assert.equal(kite(daily({ lastRunAt: yesterday, state: undefined }), feed), 'no reading of it now');
+  assert.equal(lateToday(null, NOW), null);
+  assert.equal(lateToday({ dueAt: 'x' }, NOW), null);
+});
+
+test('a desk reads the Feed itself, when it opens and on a way back, and keeps what it knew on a failure', () => {
+  const jsx = src('orbit/Desk.jsx').replace(/^\s*\/\/.*$/gm, '');
+  assert.match(jsx, /const feed = useDeskFeed\(\);\s*const view = deskView\(\{ key: desk\.at, needs, payload, board, roster, posts, now, feed \}\);/);
+  const hook = jsx.slice(jsx.indexOf('function useDeskFeed'), jsx.indexOf('export function Desk('));
+  assert.match(hook, /getFeed\(\)\.then\(body => \{ if \(!over && body !== null && typeof body === 'object'\) setFeed\(\{ \.\.\.body, readAt: Date\.now\(\) \}\); \}, \(\) => \{\}\)/);
+  assert.match(hook, /if \(document\.visibilityState === 'visible'\) read\(\);/);
+  assert.match(hook, /read\(\);\s*document\.addEventListener\('visibilitychange', back\);\s*return \(\) => \{ over = true; document\.removeEventListener\('visibilitychange', back\); \};\s*\}, \[\]\);/);
+  assert.doesNotMatch(hook, /setInterval|setTimeout/, 'no timer: the lines under Its jobs never move while he reads');
+  // The view hands it to the one place that words a job.
+  const w = world({ payload: payloadOf({ crons: { status: 'ok', data: [daily()] } }) });
+  const view = feed => deskView({ key: 'fern', needs: needsOf({ payload: w.payload, board: w.board, roster: ROSTER, posts: NONE_POSTS, now: NOW }), payload: w.payload, board: w.board, roster: ROSTER, posts: NONE_POSTS, now: NOW, feed });
+  assert.equal(view(feedOf([])).jobs.find(j => j.name === 'Kite watch').words, 'ran OK 9:00 AM, posted nothing');
+  assert.equal(view(undefined).jobs.find(j => j.name === 'Kite watch').words, 'ran OK 9:00 AM');
+});
+
 test('an unread item in a list, no crons and an old server\'s config break nothing', () => {
   const w = world({ todos: [null, ask('Kite')], payload: { config: { status: 'ok', data: { roster: ROSTER } } } });
   assert.equal(page(w, 'fern').state, 'ok');
@@ -453,5 +581,5 @@ test('the code names no desk: areas, agents and jobs come from config', () => {
     assert.doesNotMatch(code, /localStorage|sessionStorage|console\.|https?:/, f);
   }
   const lib = src('lib/orbit/desks.js').replace(/^\s*\/\/.*$/gm, '').replace(/ \/\/.*$/gm, '');
-  assert.doesNotMatch(lib, /tagOwners\[|=== '(?!_rest|done|failed|never|quiet|ok|stale|unavailable|loading|none|job|string)[a-z]+'/, 'no area or agent written out');
+  assert.doesNotMatch(lib, /tagOwners\[|=== '(?!_rest|done|failed|never|quiet|ok|stale|unavailable|loading|none|job|string|object|late)[a-z]+'/, 'no area or agent written out');
 });
