@@ -490,5 +490,9 @@ export function createDeviceStore({ path, now = () => Date.now(), onEvent = () =
   // Whether a device is still paired: what an open stream re-checks on every ping.
   const isActive = id => active().some(d => d.id === id);
 
-  return { load, wasRead, fileState, closed: () => shut()?.error ?? null, authenticate, start, approve, status, revoke, forgetRevoked, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, setCounted, countedIds, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
+  // Whether a pairing is under way: asked for and not yet handed its cookie. In memory only, so a
+  // restart nobody tapped for waits for it (lib/heal-restart.mjs, timedHoldOf).
+  const pairing = () => pending !== null && now() - pending.createdAt < PAIR_CODE_TTL_MS;
+
+  return { load, wasRead, fileState, closed: () => shut()?.error ?? null, authenticate, start, approve, status, revoke, forgetRevoked, list, isActive, find, setApprover, setPush, dropPush, pushTargets, hasPush, setCounted, countedIds, pairing, pendingCode: () => (pending && !pending.approved ? pending.code : null) };
 }

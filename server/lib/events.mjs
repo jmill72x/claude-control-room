@@ -991,7 +991,7 @@ export function createEvents({
       const at = clock();
       const c = checkRestart(fields, at);
       if (c === null) return { status: 'refused' };
-      const key = `${c.ref}:${['going', 'off'].includes(c.kind) ? c.kind : 'end'}`;
+      const key = `${c.ref}:${['going', 'off', 'open', 'shut'].includes(c.kind) ? c.kind : 'end'}`;
       for (const [k, t] of Object.entries(ledger.restarts)) if (at - t >= RESTART_KEEP_MS) delete ledger.restarts[k];
       if (Object.hasOwn(ledger.restarts, key)) return { status: 'known' };
       if (killed()) return { status: 'off' };
@@ -1009,7 +1009,7 @@ export function createEvents({
         return { status: 'failed' };
       }
       await save();
-      log(`events: one made for the lead: the server's restart (${c.kind}, ${c.from} to ${c.to})`);
+      log(`events: one made for the lead: the server's restart (${c.kind}${c.from === null ? '' : `, ${c.from} to ${c.to}`})`);
       return { status: 'made' };
     });
   }

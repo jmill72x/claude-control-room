@@ -116,6 +116,9 @@ export const COMEBACK_MS = HOUR;
 // Loop 3: at most this many restarts of this server by a tap in 24 hours. Fewer than PER_DAY,
 // so a day full of them leaves 4 taps for the runs a restart made a job miss.
 export const RESTARTS_PER_DAY = 16;
+// The timed yes begins none past this many in 24 hours, whoever asked for them, so a busy night
+// leaves 4 for the morning's taps.
+export const TIMED_RESTARTS_PER_DAY = 12;
 // Loop 2's proposals (design §5.5): a card waits 2 hours after its push for a tap,
 // and between 22:00 and 07:00 (the server's own time) it waits without a push.
 export const PROPOSAL_MS = 2 * HOUR;
@@ -434,7 +437,17 @@ export const WHY_WORDS = Object.freeze({
   sending: 'a message or a file was still being sent',
   trouble: 'the last restart needs a look first',
   moved: 'HEAD moved before the restart ran',
-  'not-own-pid': "launchd's record of the job doesn't name this process"
+  'not-own-pid': "launchd's record of the job doesn't name this process",
+  // The timed yes (lib/updates-yes.mjs).
+  timed: 'updates were let in until 7 AM',
+  'yes-over': 'updates were no longer let in without a tap',
+  drill: 'a fire drill is under way or announced',
+  recover: 'Restart Jarvis is running',
+  'no-channel': 'Jarvis is not connected, so he would not hear of the restart',
+  'face-id': 'a pairing or a Face ID check is open, and a restart would lose it',
+  'cap-timed': `it was already restarted ${TIMED_RESTARTS_PER_DAY} times in 24 hours, and the last ${RESTARTS_PER_DAY - TIMED_RESTARTS_PER_DAY} are kept for your taps`,
+  'not-level': "the checkout isn't exactly GitHub's main as this Mac last saw it",
+  'not-known': "what is open or being sent isn't known yet"
 });
 
 const isLine = l => isObject(l) && Number.isFinite(l.at) && typeof l.target === 'string' && OUTCOMES.includes(l.outcome) &&
@@ -585,8 +598,11 @@ export function withMissedRuns(view, part) {
 // cards, in the order given.
 export function withLoopParts(view, parts) {
   const list = (Array.isArray(parts) ? parts : []).filter(Boolean);
+  // Loop 3's alone: updates let in for a night (lib/heal-restart.mjs, view).
+  const night = list.find(p => p.night)?.night;
   return {
     ...view,
+    ...(night ? { night } : {}),
     open: [...view.open, ...list.flatMap(p => p.open ?? [])],
     proposals: list.flatMap(p => p.proposals ?? [])
   };

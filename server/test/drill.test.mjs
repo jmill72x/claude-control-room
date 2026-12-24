@@ -205,7 +205,7 @@ test('"it starts in a minute" is not delivered late or by the next process; call
 function world(x = {}) {
   const w = {
     t: T0, mono: 9_000_000, kept: {}, saveFails: false, saves: 0,
-    cards: 0, sending: 0, channel: true, restart: false, launchd: true, busy: false, runs: 2,
+    cards: 0, sending: 0, channel: true, restart: false, update: 'none', looks: 0, launchd: true, busy: false, runs: 2,
     ready: { ...ALL }, taken: true, told: [], tellStatus: 'made', seq: 40,
     feed: [], pushes: [], pushOutcome: 'sent', exits: [], markers: [], writeFails: null,
     timers: [], logs: [], order: [], ids: [ID, ID2, 'a'.repeat(16), 'b'.repeat(16), 'c'.repeat(16)], onPause: null, onSave: null,
@@ -218,7 +218,7 @@ function world(x = {}) {
   w.make = (gate = { held: false, found: 'none' }, startedAt = T0 - HOUR) => createDrill({
     store: w.store, markerPath: '/state/fire-drill.json', gate, startedAt,
     now: () => w.t, mono: () => w.mono,
-    checks: { cards: () => w.cards, sending: () => w.sending, channel: () => w.channel, delivered: seq => w.taken && seq <= w.seq, runs: () => w.runs, ready: async () => w.ready, restart: () => w.restart, launchd: () => w.launchd, busy: () => w.busy },
+    checks: { cards: () => w.cards, sending: () => w.sending, channel: () => w.channel, delivered: seq => w.taken && seq <= w.seq, runs: () => w.runs, ready: async () => w.ready, restart: () => w.restart, update: () => w.update, lookUpdate: async () => { w.looks++; w.onLook?.(); if (w.update === 'throws') throw new Error('x'); }, launchd: () => w.launchd, busy: () => w.busy },
     tell: async f => { w.told.push(f); w.order.push(`tell:${f.kind}`); if (w.tellStatus === 'throw') throw new Error('socket'); return w.tellStatus === 'made' ? { status: 'made', seq: w.noSeq ? undefined : ++w.seq } : { status: w.tellStatus }; },
     feed: l => { w.feed.push(l); }, push: async id => { w.pushes.push(id); return { outcome: w.pushOutcome }; },
     exit: code => { w.order.push('exit'); w.exits.push(code); },
@@ -316,7 +316,7 @@ test('the lead not told means no drill: events off, held, failed or throwing', a
 
 test('each thing that stands in the way refuses a start by itself, in a fixed order', async () => {
   const cases = {
-    launchd: w => { w.launchd = false; }, restart: w => { w.restart = true; }, card: w => { w.cards = 1; }, channel: w => { w.channel = false; },
+    launchd: w => { w.launchd = false; }, restart: w => { w.restart = true; }, update: w => { w.update = 'waiting'; }, unread: w => { w.update = 'unknown'; }, card: w => { w.cards = 1; }, channel: w => { w.channel = false; },
     young: w => { w.drill = w.make(undefined, w.t - START_MIN_UP_MS + 1); }
   };
   for (const [code, set] of Object.entries(cases)) {
@@ -331,12 +331,12 @@ test('each thing that stands in the way refuses a start by itself, in a fixed or
   w.drill = w.make(undefined, w.t - 1000);
   assert.deepEqual(w.drill.holds(), ['young', 'launchd', 'restart', 'card', 'channel']);
   assert.equal((await w.start()).code, 'young');
-  assert.deepEqual([...HOLDS], ['planned', 'today', 'often', 'young', 'launchd', 'restart', 'card', 'channel']);
+  assert.deepEqual([...HOLDS], ['planned', 'today', 'often', 'young', 'launchd', 'restart', 'update', 'unread', 'card', 'channel']);
   for (const k of HOLDS) assert.equal(typeof DRILL_WORDS[k], 'string', k);
   // A check that throws, or says nothing, holds: a start needs each one to say it is clear.
   const broken = createDrill({ store: w.store, markerPath: '/x', startedAt: T0 - HOUR, now: () => T0, checks: { cards: () => { throw new Error('x'); }, channel: () => undefined, restart: () => 'no', launchd: () => 1 }, log: () => {} });
-  assert.deepEqual(broken.holds(), ['launchd', 'restart', 'card', 'channel']);
-  assert.deepEqual(createDrill({ store: w.store, markerPath: '/x', startedAt: T0 - HOUR, now: () => T0, log: () => {} }).holds(), ['launchd', 'restart', 'card', 'channel'], 'with no checks at all nothing starts');
+  assert.deepEqual(broken.holds(), ['launchd', 'restart', 'unread', 'card', 'channel']);
+  assert.deepEqual(createDrill({ store: w.store, markerPath: '/x', startedAt: T0 - HOUR, now: () => T0, log: () => {} }).holds(), ['launchd', 'restart', 'unread', 'card', 'channel'], 'with no checks at all nothing starts');
   // A second start while one is planned.
   const p = world();
   await p.start();
@@ -387,7 +387,7 @@ test('the dark moment: the ledger, then the marker, then the exit, and nothing a
 });
 
 test('a card, a prompt, a restart, a lost channel or an unheard notice in the minute: called off, the lead told, nothing stopped, and the day not used', async () => {
-  const cases = { card: w => { w.cards = 1; }, restart: w => { w.restart = true; }, channel: w => { w.channel = false; }, untold: w => { w.taken = false; } };
+  const cases = { card: w => { w.cards = 1; }, restart: w => { w.restart = true; }, update: w => { w.update = 'waiting'; }, unread: w => { w.update = 'throws'; }, channel: w => { w.channel = false; }, untold: w => { w.taken = false; } };
   for (const [why, set] of Object.entries(cases)) {
     const w = world();
     await w.start();
@@ -403,11 +403,11 @@ test('a card, a prompt, a restart, a lost channel or an unheard notice in the mi
     assert.deepEqual([v.plan, v.off], [null, { id: ID, why, at: w.t }]);
     assert.equal((await w.drill.view(w.t + OFF_SHOWN_MS)).off, null);
     // Not today's drill: with the way clear he can start again.
-    w.cards = 0; w.restart = false; w.channel = true; w.taken = true;
+    w.cards = 0; w.restart = false; w.channel = true; w.taken = true; w.update = 'none';
     assert.deepEqual(w.drill.holds(), []);
     assert.equal((await w.start()).ok, true, why);
   }
-  for (const why of ['card', 'sending', 'channel', 'untold', 'restart', 'unsaved', 'owner']) assert.equal(typeof OFF_WHY[why], 'string', why);
+  for (const why of ['card', 'sending', 'channel', 'untold', 'restart', 'update', 'unread', 'unsaved', 'owner']) assert.equal(typeof OFF_WHY[why], 'string', why);
 });
 
 test('what the page still sends gets five seconds to end; past that the drill is called off', async () => {
@@ -458,7 +458,7 @@ test("what can't be told is taken for the worse: sends that can't be counted, an
 });
 
 test('the last look comes after the ledger is written: what opened meanwhile calls it off and takes the drill out of the ledger again', async () => {
-  for (const [why, set] of [['card', w => { w.cards = 1; }], ['sending', w => { w.sending = 1; }], ['channel', w => { w.channel = false; }], ['restart', w => { w.restart = true; }]]) {
+  for (const [why, set] of [['card', w => { w.cards = 1; }], ['sending', w => { w.sending = 1; }], ['channel', w => { w.channel = false; }], ['restart', w => { w.restart = true; }], ['update', w => { w.update = 'waiting'; }], ['unread', w => { w.update = undefined; }]]) {
     const w = world();
     await w.start();
     w.onSave = x => { x.onSave = null; set(x); };
@@ -467,6 +467,26 @@ test('the last look comes after the ledger is written: what opened meanwhile cal
     assert.deepEqual([w.exits.length, w.markers.length], [0, 0], why);
     assert.deepEqual(w.kept.drills, [], 'not today\'s drill');
     assert.ok(!w.drill.holds().includes('today'));
+  }
+});
+
+test('a landed change that waits for its restart: looked for afresh at the tap, for the page, and twice at the dark time', async () => {
+  // Found only by the look the start itself makes.
+  const w = world();
+  w.onLook = () => { w.update = 'waiting'; };
+  const no = await w.start();
+  assert.deepEqual([no.ok, no.status, no.code, no.error], [false, 409, 'update', 'An update is waiting. Restart first.']);
+  assert.deepEqual([w.told, w.saves], [[], 0], 'nobody was told, nothing was written');
+  w.update = 'none';
+  assert.deepEqual((await w.drill.view()).holds, ['update'], 'the page asks afresh too');
+  // Landed in the minute, seen by the first look; and after the ledger's write, by the second.
+  for (const nth of [1, 2]) {
+    const x = world();
+    assert.equal((await x.start()).ok, true);
+    const from = x.looks;
+    x.onLook = () => { if (x.looks === from + nth) x.update = 'waiting'; };
+    assert.equal(await x.minute(), 'off');
+    assert.deepEqual([x.told[1].why, x.exits, x.markers, x.kept.drills], ['update', [], [], []], `look ${nth}`);
   }
 });
 
@@ -799,7 +819,7 @@ async function setup() {
   // One clock for both.
   Object.defineProperty(w, 't', { get: () => env.clock.t, set: v => { env.clock.t = v; } });
   env.logs = [];
-  const routes = createDrillRoutes({ drill: { start: a => w.drill.start(a), cancel: a => w.drill.cancel(a), answer: a => w.drill.answer(a), tail: a => w.drill.tail(a), view: () => w.drill.view(), holds: () => w.drill.holds(), notReady: () => w.drill.notReady() }, stepUp: env.stepUp, devices: env.devices, log: l => env.logs.push(l) });
+  const routes = createDrillRoutes({ drill: { start: a => w.drill.start(a), cancel: a => w.drill.cancel(a), answer: a => w.drill.answer(a), tail: a => w.drill.tail(a), view: () => w.drill.view(), holds: () => w.drill.holds(), lookUpdate: () => w.drill.lookUpdate(), notReady: () => w.drill.notReady() }, stepUp: env.stepUp, devices: env.devices, log: l => env.logs.push(l) });
   env.routes = createChatRoutes({ store: env.store, devices: env.devices, socket: env.socket, config: { allowedHosts: [HOST], chat: { login: 'owner@example.test' } }, now: env.now, log: () => {}, pingMs: 60e3, drill: routes });
   env.extra.push(async (req, res) => { await env.routes.handler(req, res); return true; });
   const LOGIN = { 'tailscale-user-login': 'owner@example.test' };

@@ -1,0 +1,11 @@
+/* "Let updates in until 7 AM" (LetIn.jsx): the restart card's second button, and the line above
+   the sections. The page's own paper tokens, which the dark page points at its own colours. */
+.o-letin { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.o-letin .o-btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: left; }
+.o-night { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; min-width: 0; padding: 12px 16px; border: 1px solid var(--rule-strong); border-radius: 14px; background: var(--card); }
+.o-night-words { flex: 1 1 260px; min-width: 0; }
+.o-night-title { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; color: var(--heading); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.o-night-sub { margin: 2px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--sub); overflow-wrap: anywhere; }
+.o-night-said, .o-night-bad .o-night-sub { color: var(--accent-ink); font-weight: 600; }
+.o-night-said { margin: 6px 0 0; font-size: 13.5px; }
+.o-night .o-btn { min-height: 44px; }

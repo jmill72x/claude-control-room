@@ -26,8 +26,10 @@ import { createHealLedger } from './lib/heal-ledger.mjs';
 import { createHealRunner } from './lib/heal-runner.mjs';
 import { createMissedRunLoops } from './lib/heal-missed.mjs';
 import { runCatalogProgram, runMissedRuns, runSelfRestart, createCheckoutReader } from './lib/heal-programs.mjs';
-import { createRestartLoop, TELL_GRACE_MS, CHECK_EVERY_MS as RESTART_CHECK_MS } from './lib/heal-restart.mjs';
+import { createRestartLoop, timedHoldOf, TELL_GRACE_MS, CHECK_EVERY_MS as RESTART_CHECK_MS } from './lib/heal-restart.mjs';
 import { createHealTaps } from './lib/heal-routes.mjs';
+import { createUpdatesYes, YES_FILE } from './lib/updates-yes.mjs';
+import { createUpdatesRoutes } from './lib/updates-routes.mjs';
 import { createOpenWrites } from './lib/open-writes.mjs';
 import { createWhatsLive, readBuildStamp, LOOK_EVERY_MS, FIRST_LOOK_MS } from './lib/whats-live.mjs';
 import { matchingAck, applyAcks, ackLogLine, ackNotice } from './lib/acks.mjs';
@@ -313,7 +315,12 @@ const starts = createStarts({ on: Boolean(toPushSettings.gitRead), store: starts
 const openWrites = createOpenWrites();
 // Set once the chat is on and the events' ledger is read; before that no card is open here, and a
 // line is offered again a minute later.
-const restartHooks = { openCard: () => false, tell: async () => ({ status: 'off' }) };
+const restartHooks = { openCard: () => false, tell: async () => ({ status: 'off' }), timedHold: () => 'not-known', approver: () => null };
+// "Let updates in until 7 AM" (lib/updates-yes.mjs; NEXT §196): the owner's yes, with Face ID, to
+// a night of these restarts without a tap on each. Its file is beside the sockets; the loop asks
+// it at each look, and until the chat is on nothing is restarted by it.
+const updatesYes = createUpdatesYes({ path: join(homedir(), '.local', 'state', 'jarvis-os', YES_FILE), approver: id => restartHooks.approver(id), onChange: () => restartLoop.yesChanged() });
+updatesYes.load();
 const restartLoop = createRestartLoop({
   settings: healSettings,
   ledger: healLedger,
@@ -331,6 +338,8 @@ const restartLoop = createRestartLoop({
   sending: () => openWrites.count(),
   pageBuild: () => whatsLive.view().page,
   tell: line => restartHooks.tell(line),
+  yes: updatesYes,
+  timedHold: () => restartHooks.timedHold(),
   notify: async (message, { priority = 'default', ntfyTitle = null } = {}) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority })
 });
 if (restartLoop.catalogProblem()) console.error(`heal: loop 3's catalog entry was refused (${restartLoop.catalogProblem()}); no restart cards`);
@@ -1521,11 +1530,28 @@ if (chatSettings.on && socketsReady) {
     runs: () => { const live = cache.get('sessions', Date.now())?.data?.liveAgents?.runs; return Array.isArray(live) ? live.length : null; },
     ready: async () => ({ backup: (await backupTopic.status()).provenAt !== null, counted: chatDevices.list().some(d => !d.revokedAt && countedDevices().includes(d.id)), discord: discordFeedsOff() === true }),
     restart: () => restartLoop.view().open.some(o => o.restarting === true || o.step === 'verifying'),
+    // A landed change that waits for its restart: the drill's return would start it (Ultron's M1).
+    update: () => restartLoop.landed(),
+    lookUpdate: () => restartLoop.lookLanded(),
     launchd: () => process.ppid === 1 && drillOwnLabel !== null && process.env.XPC_SERVICE_NAME === drillOwnLabel,
     busy: () => process.getActiveResourcesInfo().some(name => name === 'FSReqCallback' || name === 'FSReqPromise')
   };
   const drill = createDrill({ store: drillFile, markerPath: drillMarkerPath(), gate: drillGate, startedAt: STARTED_AT, checks: drillChecks, tell: fields => events.drill(fields), feed: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }), push: id => push.checkPush(id, 'drill') });
   const drillsKept = await drill.load();
+  // Updates let in for a night (NEXT §196). A restart that nobody taps for waits for every card and
+  // prompt, as the drill does, for a drill, for a Restart Jarvis, for the lead to be there to hear
+  // it (what GET /api/health says of his channel), and for a pairing or a Face ID check, which a
+  // restart forgets; the yes counts only while the device that gave it is a paired approver.
+  // Guarded by a source test (test/updates-routes.test.mjs).
+  restartHooks.timedHold = () => timedHoldOf({
+    cards: () => drillChecks.cards(),
+    drill: () => drill.busy(),
+    recovering: () => recover.view().running !== null,
+    hears: () => socketRouter.channelLine().connected,
+    faceId: () => machineAsks.view() !== null || stepUp.waiting() || chatDevices.pairing()
+  });
+  restartHooks.approver = id => chatDevices.list().some(d => d.id === id && !d.revokedAt && d.approver === true);
+  const updatesRoutes = createUpdatesRoutes({ yes: updatesYes, offer: () => restartLoop.letInUntil(), stepUp, devices: chatDevices, feed: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }), log: line => console.log(oneLine(line)) });
   console.log(`drill: fire drills are ${drillChecks.launchd() ? 'on' : 'off here (launchd did not start this process as its own job, so nothing would bring it back)'}; ${drillsKept.drills} in the ledger${drillsKept.back > 0 ? ', one just ended' : ''}`);
   setInterval(() => { drill.pass().catch(err => console.error(`drill: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, DRILL_PASS_MS).unref();
   const drillRoutes = createDrillRoutes({ drill, stepUp, devices: chatDevices, log: line => console.log(oneLine(line)) });
@@ -1569,7 +1595,7 @@ if (chatSettings.on && socketsReady) {
     storyQuestion = made;
     console.log('story question: on');
   }
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }

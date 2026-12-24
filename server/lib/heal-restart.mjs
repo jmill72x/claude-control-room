@@ -1,5 +1,6 @@
 // Self-healing loop 3 (design §7, "Loop 3"): a restart of this server due after a merge.
-// T2: the loop proposes, and only the owner's tap acts.
+// T2: the loop proposes, and only the owner acts: with a tap on the card, or with one yes to a
+// night of updates, given with Face ID ("Let updates in until 7 AM", lib/updates-yes.mjs).
 //
 //   1. Detect. At start the server reads its checkout's HEAD (git-read, read-only): the
 //      commit this process runs. Every minute it reads the checkout again (git status:
@@ -18,7 +19,7 @@
 //      22:00 to 07:00, and at most 1 an hour and 3 a day across cards (L6). It stays until
 //      it is answered or the change is gone; a restart only gets more due, so it never
 //      expires. Not now parks it until HEAD moves.
-//   3. Act, on a tap only (lib/heal-routes.mjs checks the device). The tap names the commit
+//   3. Act, on a tap (or by the timed yes, below) only (lib/heal-routes.mjs checks the device). The tap names the commit
 //      the page showed, and one that is not the card's now is refused (staleTap): the card
 //      keeps its id when HEAD moves, so an old drawing's tap finds it. The card is taken at
 //      once (before anything waits); the checkout is read again (fit, and still the card's
@@ -45,6 +46,20 @@
 //      so: the line he got just before names the time by which it should have, and the
 //      watch on the lead's side and the NAS box's page check notice.
 //
+//   The timed yes. While it counts, each look that finds a card open restarts onto its commit by
+//   the same steps 3 and 4, with no tap, when all of this holds: the commit is exactly
+//   origin/main as this Mac last saw it and was there at the look before too; no approval card or
+//   prompt of any kind is open; nothing is being sent; no fire drill is planned or waits for its
+//   answers; no Restart Jarvis runs; the lead's channel is connected, so that he hears of it; no
+//   pairing or Face ID check is open (timedHoldOf); the last restart needs no look; the day's
+//   limits leave room, and 4 restarts for taps. All of it is asked again
+//   at the last moment, and a restart called off then is tried again ten minutes on at the
+//   earliest. A commit is restarted onto once, as with a tap. The first restart that needs a look,
+//   the yes's own or a tap's, ends it for the night; the page and the lead's lines are a tap's.
+//   So does a start of this server that no restart explains: one that finds the yes on and no open
+//   `verifying` line is a crash, a restart of the Mac, one by hand or a drill's return, and nobody
+//   has looked at why. A tap leaves such a line, so a tapped restart keeps the yes.
+//
 // Guardrails (design §4): no model and no outside text in the action path (the label is
 // config's and must be this process's own, the program is the catalog's; a commit's words
 // are only shown); a commit a tap was spent on is never offered again, by this process or a
@@ -52,16 +67,17 @@
 // needs a look none is offered until a process that started after that tap has ended its
 // first pass and the collectors that failed work again; at most 16 restarts in 24 hours,
 // inside the day's 20 T2 actions across the loops (a tap that was called off is none); a restart is never offered while a
-// restart is being checked, and only a tap ever starts one, so a HEAD that keeps moving
-// costs cards, never restarts; the kill switch and config's `heal.enabled` hold every read
+// restart is being checked, and only a tap or the timed yes ever starts one, so a HEAD that keeps
+// moving costs cards, never restarts (by the yes, at most the day's 16); the kill switch and config's `heal.enabled` hold every read
 // and every tap; "can't tell" never acts.
 import { randomBytes } from 'node:crypto';
 import { oneLine } from './chat-events.mjs';
 import { NTFY } from './ntfy-note.mjs';
 import { inQuietHours } from './heal-missed.mjs';
+import { endOf, offeredAt, CLOCK_BACK_MS } from './updates-yes.mjs';
 import { parseLaunchdPid } from './health.mjs';
 import {
-  CATALOG, loadCatalog, toolsFor, CLASS_WORDS, WHY_WORDS, PER_DAY, RESTARTS_PER_DAY, SETTLE_MAX_MS, shortCommit, t2ActsToday
+  CATALOG, loadCatalog, toolsFor, CLASS_WORDS, WHY_WORDS, PER_DAY, RESTARTS_PER_DAY, TIMED_RESTARTS_PER_DAY, SETTLE_MAX_MS, shortCommit, t2ActsToday
 } from './heal.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -88,6 +104,15 @@ export const TELL_FOR_MS = HOUR;
 export const PAGE_WAIT_MS = 2 * MIN;
 // launchctl said yes (or timed out) and this process is still here: the restart didn't happen.
 export const NO_RESTART_MS = MIN;
+// By the timed yes (lib/updates-yes.mjs): the checkout must have been on the same commit for this
+// many looks in a row, so that two landings close together make one restart; and after a restart
+// that was called off, or refused, the next try waits this long.
+export const TIMED_LOOKS = 2;
+export const TIMED_AGAIN_MS = 10 * MIN;
+// What went in by it is on the page until this long after its night.
+export const NIGHT_SHOWN_MS = 5 * HOUR;
+// What `landed` found counts for this long: past it, "can't tell".
+export const LANDED_FRESH_MS = 2 * MIN;
 // The new process must have checked the restart within this long of the tap.
 export const VERIFY_MS = SETTLE_MAX_MS;
 // Card pushes across cards (L6): at most this many an hour and a day.
@@ -106,6 +131,33 @@ export const notRestartedPush = why => `The JarvisOS server was not restarted af
 // A WHY_WORDS key's words, or null. Own keys only (Ultron's 12-07 L4): a key from a reader
 // such as `__proto__` or `toString` must never read an inherited member as words.
 const whyWords = why => (typeof why === 'string' && Object.hasOwn(WHY_WORDS, why) ? WHY_WORDS[why] : null);
+// What an update that goes in by itself waits for, on the owner's phone: git's words said plainly,
+// the rest as they are.
+export const TIMED_WAITS = Object.freeze({
+  'not-pushed': 'the newest change is not on GitHub yet',
+  'not-level': "the Mac mini's copy is not the same as GitHub's yet",
+  'dirty-tree': "the Mac mini's copy has changes that are not finished",
+  'not-main': "the Mac mini's copy is not on its main version now",
+  'not-ancestor': "the Mac mini's copy does not follow from the version that runs now",
+  'cap-day': `JarvisOS has done the day's ${PER_DAY} repairs and restarts`,
+  moved: 'another change is just coming in'
+});
+export const timedWaitsWords = why => (typeof why === 'string' && Object.hasOwn(TIMED_WAITS, why) ? TIMED_WAITS[why] : whyWords(why));
+
+// What must be over before a restart that nobody taps for, past the card's own rules: a WHY_WORDS
+// key, or null when all is quiet. The checks are server.mjs's: `cards()` how many approval cards
+// and prompts are open, `drill()` a fire drill, `recovering()` a Restart Jarvis under way (first
+// of the two: the channel is down because of it), `hears()` whether the lead's channel is there to
+// hear the line before the restart, `faceId()` a pairing, a passkey's set-up or a Face ID check,
+// all of which a restart forgets. Only the plain quiet answer counts; one that throws holds too
+// (holdNow).
+export function timedHoldOf({ cards, drill, recovering, hears, faceId }) {
+  if (cards() !== 0) return 'card-open';
+  if (drill() !== false) return 'drill';
+  if (recovering() !== false) return 'recover';
+  if (hears() !== true) return 'no-channel';
+  return faceId() !== false ? 'face-id' : null;
+}
 
 // `status()` is the heal runner's (lib/heal-runner.mjs): one switch for every loop.
 // `killed()` is the runner's own kill switch (its `killed`: the heal-off file), read
@@ -129,6 +181,9 @@ const whyWords = why => (typeof why === 'string' && Object.hasOwn(WHY_WORDS, why
 // (lib/open-writes.mjs); one that throws counts as yes, since the restart is what can wait.
 // `pageBuild()` is what lib/whats-live.mjs found of the page, `{ state, behind }`. `tell(line)`
 // hands the lead's event over (lib/restart-text.mjs, checkRestart) and answers { status }.
+// `yes` is the timed yes (lib/updates-yes.mjs), null when there is none to give; `timedHold()` is
+// what else must be quiet for a restart by it, a WHY_WORDS key or null (timedHoldOf). One that
+// throws or isn't given holds.
 export function createRestartLoop({
   settings,
   ledger,
@@ -153,7 +208,9 @@ export function createRestartLoop({
   openCard = () => false,
   sending = () => 0,
   pageBuild = () => null,
-  tell = async () => ({ status: 'off' })
+  tell = async () => ({ status: 'off' }),
+  yes = null,
+  timedHold = () => 'not-known'
 }) {
   let catalogProblem = null;
   let entry = null, tools = null;
@@ -162,7 +219,7 @@ export function createRestartLoop({
     entry = catalog.get(RESTART) ?? null;
     if (!entry) throw new Error('the catalog has no restart-control-room entry');
     tools = toolsFor(entry, {
-      'git:read': (what, from, to) => (what === 'head' ? git.head() : what === 'checkout' ? git.checkout(from) : what === 'updates' ? git.updates(from, to) : git.changed(from, to)),
+      'git:read': (what, from, to) => (what === 'head' ? git.head() : what === 'checkout' ? git.checkout(from) : what === 'upstream' ? git.upstream() : what === 'updates' ? git.updates(from, to) : git.changed(from, to)),
       'launchctl:print': label => launchctlPrint(label),
       // The only launchctl write in this file: the catalog's own arguments, filled in with
       // this user's uid and config's self target's label (lib/heal.mjs, programArgs).
@@ -184,6 +241,9 @@ export function createRestartLoop({
   let checking = false;     // a pass is reading git
   let known = null;         // the last HEAD but this process's: { head, changed, updates }
   let declinedHead = null;  // Not now parks the card until HEAD moves
+  let steady = { head: null, looks: 0 }; // the HEAD of the last looks, and how many in a row found it
+  let timedAfter = -Infinity; // no restart by the timed yes before this
+  let news = null;          // what the night's updates say they are: { key, updates, merges }
   const spentHeads = new Set(); // one attempt per instance: the HEADs a tap was spent on
   const said = new Set();   // log lines said once
 
@@ -236,6 +296,101 @@ export function createRestartLoop({
   // What keeps the card's button off now, past the checkout: a WHY_WORDS key or null.
   const heldBy = () => (troubleNow() !== null ? 'trouble' : cardOpen() ? 'card-open' : null);
 
+  // ---- the timed yes ----
+
+  // 'on', 'wait' (who may approve isn't known yet) or 'off'. The first trouble ends it, whoever
+  // started that restart, and so does the loop itself being off; both are looked for here again,
+  // from the ledger, so a process that died before it could end the yes leaves none standing.
+  function yesNow() {
+    if (yes === null) return 'off';
+    try {
+      const s = yes.look();
+      if (s !== 'on' && s !== 'wait') return 'off';
+      const y = yes.current();
+      const why = ends().some(l => l.outcome === 'escalated' && l.at >= y.at) ? 'trouble' : checked && !on() ? 'heals-off' : null;
+      if (why === null) return s;
+      endYes(why);
+    } catch { /* off */ }
+    return 'off';
+  }
+  function endYes(why) {
+    try { yes?.end(why)?.catch?.(() => {}); } catch (err) { log(`heal: the timed yes could not be ended (${err?.code ?? err?.name ?? 'error'})`); }
+  }
+  const holdNow = () => { try { const h = timedHold(); return h === null ? null : typeof h === 'string' && Object.hasOwn(WHY_WORDS, h) ? h : 'not-known'; } catch { return 'not-known'; } };
+  // Whether the commit is exactly origin/main as this Mac last saw it; "can't tell" is no.
+  async function level(head) {
+    try { return (await tools['git:read']('upstream')) === head; } catch { return false; }
+  }
+  // Why a restart begun by the yes can't go on, or null. Nothing here waits.
+  const timedStop = r => (yesNow() !== 'on' || yes.current()?.id !== r.yes ? 'yes-over' : holdNow());
+  // What keeps the yes from restarting onto the open card's commit now, or null.
+  async function timedWhy(at) {
+    const c = card;
+    const quick = () => (yesNow() !== 'on' ? (yesNow() === 'wait' ? 'not-known' : 'yes-over')
+      : card !== c || c === null || c.state !== 'waiting' ? 'moved'
+      : c.blockedWhy ?? heldBy() ?? holdNow() ?? (stillSending() ? 'sending' : null));
+    const why = quick();
+    if (why !== null) return why;
+    if (steady.head !== c.head || steady.looks < TIMED_LOOKS || at < timedAfter) return 'soon'; // no words: only a matter of time
+    const capped = tapStop(at) ?? (restartsToday(at) >= TIMED_RESTARTS_PER_DAY ? 'cap-timed' : null);
+    if (capped) return capped;
+    if (!(await level(c.head))) return 'not-level';
+    return quick();
+  }
+  // Each look with a card open: the restart, when nothing is in its way.
+  async function timedLook(at) {
+    if (card === null || yesNow() === 'off') return;
+    const c = card;
+    const why = await timedWhy(at);
+    c.timedWhy = why;
+    if (why !== null) return;
+    const r = await act(c, { at: now(), timed: yes.current().id });
+    if (r.status === 202) return;
+    timedAfter = now() + TIMED_AGAIN_MS;
+    log(`heal: ${RESTART} by the timed yes was not begun (${r.status}: ${r.error})`);
+  }
+  // The restarts a yes brought in, oldest first: { at, from, to }.
+  const wentIn = id => ends().filter(l => l.outcome === 'healed' && tapOf(l).yes === id).map(l => ({ at: l.at, from: l.from, to: l.expected }));
+  // What they say they are, for the page alone, read once for each of them.
+  async function readNews() {
+    const y = yes?.current?.() ?? null;
+    const went = y === null ? [] : wentIn(y.id);
+    if (!went.length) return;
+    const from = went[0].from, to = went.at(-1).to, key = `${from}..${to}`;
+    if (news?.key === key) return;
+    news = { key, updates: [], merges: null };
+    try {
+      const { merges } = await tools['git:read']('changed', from, to);
+      news = { key, updates: await tools['git:read']('updates', from, to), merges };
+    } catch { /* the times are there without them */ }
+  }
+  // The page's part: the yes that is on, or the last one until noon of its morning.
+  function nightView(at) {
+    const s = yesNow();
+    const y = yes?.current?.() ?? null;
+    if (y === null || (s === 'off' && !(at < y.until + NIGHT_SHOWN_MS))) return null;
+    const went = wentIn(y.id);
+    const mineNews = went.length && news?.key === `${went[0].from}..${went.at(-1).to}` ? news : null;
+    return {
+      id: y.id, on: s !== 'off', at: y.at, until: y.until,
+      ended: y.ended === null ? null : { at: y.ended.at, why: y.ended.why },
+      went: went.map(w => ({ at: w.at, to: shortCommit(w.to) })),
+      updates: mineNews?.updates ?? [], merges: mineNews?.merges ?? null
+    };
+  }
+  // The yes itself, to the lead: when it was given, and when and why it ended. Offered at each
+  // pass for an hour, like the ends below; his events keep each, so none is told twice.
+  async function tellYes() {
+    const y = yes?.current?.() ?? null;
+    if (y === null) return;
+    const line = y.ended === null ? { kind: 'open', at: y.at } : { kind: 'shut', at: y.ended.at, why: y.ended.why };
+    const key = `${y.id}:${line.kind}`;
+    if (told.has(key) || now() - line.at >= TELL_FOR_MS) return;
+    let r = null;
+    try { r = await tell({ ...line, ref: y.id, until: y.until }); } catch { r = null; }
+    if (['made', 'known', 'refused'].includes(r?.status)) told.add(key);
+  }
+
   // How the last restarts ended, to the lead: offered at once and at each pass until his
   // events have it (they keep each `ref`, so a later process never tells it twice).
   const told = new Set();
@@ -248,11 +403,11 @@ export function createRestartLoop({
       const back = l.outcome === 'healed';
       if (back && (page?.state ?? 'unknown') === 'unknown' && at - l.at < PAGE_WAIT_MS) continue;
       let r = null;
-      try { r = await tell({ kind: back ? 'back' : 'trouble', ref: l.ref, tappedAt: tapOf(l).at, at: l.at, from: l.from, to: l.expected, got: l.got ?? null, ...(back ? { page } : { why: l.why }) }); } catch { r = null; }
+      try { r = await tell({ kind: back ? 'back' : 'trouble', ref: l.ref, tappedAt: tapOf(l).at, at: l.at, from: l.from, to: l.expected, got: l.got ?? null, ...(tapOf(l).yes ? { timed: true } : {}), ...(back ? { page } : { why: l.why }) }); } catch { r = null; }
       if (['made', 'known', 'refused'].includes(r?.status)) told.add(l.ref);
     }
   }
-  const tellSoon = () => { tellEnds().catch(() => {}); };
+  const tellSoon = () => { tellEnds().then(tellYes).catch(() => {}); };
   const pageWaits = () => { try { return pageBuild()?.state === 'behind'; } catch { return false; } };
 
   // A line about the card (its marks and the closes that page no one), so always T2.
@@ -283,6 +438,8 @@ export function createRestartLoop({
     if (restarting === r) restarting = null;
     if (verifying === r) verifying = null;
     if (card?.state === 'restarting') card = null;
+    // The first trouble ends the timed yes, before anything here can fail.
+    if (outcome === 'escalated') endYes('trouble');
     log(`heal: ${RESTART} ${outcome} (${why})${outcome === 'escalated' && paged ? '; paged' : ''}`);
     const written = await append({
       at, class: CLASS, action: RESTART, tier: outcome === 'escalated' ? 'T3' : 'T2', target: r.target, since: r.since,
@@ -290,9 +447,30 @@ export function createRestartLoop({
     });
     if (outcome !== 'cleared') tellSoon();
     // Called off after he was told that it was happening: that it did not, once.
-    else if (r.told) Promise.resolve().then(() => tell({ kind: 'off', ref: r.ref, tappedAt: r.at, at, from: r.from, to: r.expected, why })).catch(() => {});
+    else if (r.told) Promise.resolve().then(() => tell({ kind: 'off', ref: r.ref, tappedAt: r.at, at, from: r.from, to: r.expected, why, ...(r.yes ? { timed: true } : {}) })).catch(() => {});
     if (outcome === 'escalated' && paged) await page(why);
     return written;
+  }
+
+  // The restarts begun and not closed, oldest first.
+  function openRestarts() {
+    const lines = ledger.lines().filter(l => l.class === CLASS && typeof l.ref === 'string');
+    const closed = new Set(lines.filter(l => l.outcome !== 'verifying').map(l => l.ref));
+    return lines.filter(l => l.outcome === 'verifying' && !closed.has(l.ref));
+  }
+
+  // The new process, before it waits for anything: does a restart of this loop explain this start?
+  // If none does, a yes that is on is over (Ultron's M2 on §196): a server that came back, was
+  // checked and then crashed left no trouble on file. One begun "later" than now means that the
+  // clock was set back in between.
+  function yesAtStart() {
+    const y = yes?.current?.() ?? null;
+    if (y === null || y.ended !== null) return;
+    const open = openRestarts();
+    if (open.length === 0) {
+      log('heal: this server was started by no restart of its own (a crash, the Mac, by hand, a fire drill), so updates wait for a tap again');
+      endYes('trouble');
+    } else if (open.some(l => l.at - now() > CLOCK_BACK_MS)) endYes('clock');
   }
 
   // The new process: the restart a tap started, if its line has no closing line yet.
@@ -300,9 +478,7 @@ export function createRestartLoop({
   // written (a full disk) is found open by every later start: then the page owed since the tap
   // is what goes out, once (heal-ledger.mjs). A line from before that has none, and pages each time.
   async function resume() {
-    const lines = ledger.lines().filter(l => l.class === CLASS && typeof l.ref === 'string');
-    const closed = new Set(lines.filter(l => l.outcome !== 'verifying').map(l => l.ref));
-    const open = lines.filter(l => l.outcome === 'verifying' && !closed.has(l.ref));
+    const open = openRestarts();
     if (!open.length) return;
     const rec = l => ({
       ref: l.ref, target: l.target, since: l.since, detectedAt: l.detectedAt, from: l.from, expected: l.expected,
@@ -370,8 +546,10 @@ export function createRestartLoop({
   // the lead's line, then the program. `since` is when this first ran for the tap.
   async function kick(r, since = now()) {
     if (restarting !== r) return;
-    // The tap was answered "restarting": say that it didn't, at default priority.
+    // The tap was answered "restarting": say that it didn't, at default priority. By the timed
+    // yes nobody was told that it was happening but the lead, so he alone is told that it isn't.
     const sayNot = async why => {
+      if (r.yes) { timedAfter = now() + TIMED_AGAIN_MS; return; }
       try { await notify(notRestartedPush(why), { priority: 'default', ntfyTitle: NTFY.restartNot }); } catch (err) { log(`heal: the not-restarted push failed (${err?.code ?? err?.name ?? 'error'})`); }
     };
     // on() holds the self check too; runSelfRestart checks the label at use.
@@ -401,8 +579,12 @@ export function createRestartLoop({
       defer(() => kick(r, since).catch(err => log(`heal: the restart failed (${err?.message ?? err})`)), SEND_LOOK_MS);
     };
     if (stillSending()) return again();
+    const isLevel = !r.yes || await level(r.expected);
     const co = await readCheckout();
     if (!co || co.head !== r.expected || co.why) return callOff(!co ? 'git-unreadable' : co.why ?? 'moved', co ? { got: co.head } : {});
+    if (!isLevel) return callOff('not-level');
+    const stop = r.yes ? timedStop(r) : null;
+    if (stop !== null) return callOff(stop);
     if (cardOpen()) return callOff('card-open');
     // One that began during that read: again from the top.
     if (stillSending()) return again();
@@ -413,7 +595,7 @@ export function createRestartLoop({
       r.told = true;
       let timer = null;
       await Promise.race([
-        Promise.resolve().then(() => tell({ kind: 'going', ref: r.ref, tappedAt: r.at, at: now(), by: r.at + VERIFY_MS, from: r.from, to: r.expected })).catch(() => {}),
+        Promise.resolve().then(() => tell({ kind: 'going', ref: r.ref, tappedAt: r.at, at: now(), by: r.at + VERIFY_MS, from: r.from, to: r.expected, ...(r.yes ? { timed: true } : {}) })).catch(() => {}),
         new Promise(ok => { timer = defer(ok, TELL_WAIT_MS); })
       ]);
       clearTimeout(timer);
@@ -437,12 +619,12 @@ export function createRestartLoop({
 
   // The rate limits for a tap (design §4.6).
   function tapStop(at) {
-    const lines = ledger.lines();
-    const acts = t2ActsToday(lines, at);
-    if (acts.filter(l => l.class === CLASS && l.outcome === 'verifying').length >= RESTARTS_PER_DAY) return 'cap-restarts';
-    if (acts.length >= PER_DAY) return 'cap-day';
+    if (restartsToday(at) >= RESTARTS_PER_DAY) return 'cap-restarts';
+    if (t2ActsToday(ledger.lines(), at).length >= PER_DAY) return 'cap-day';
     return null;
   }
+  // The restarts of 24 hours, tapped and timed; one that was called off is none.
+  const restartsToday = at => t2ActsToday(ledger.lines(), at).filter(l => l.class === CLASS && l.outcome === 'verifying').length;
 
   // Why a tap made on an older drawing of the card can't count, or null. `shown` is the short
   // commit the page showed. A page from before it was sent names none: its tap counts only while
@@ -459,13 +641,96 @@ export function createRestartLoop({
     return null;
   }
 
+  // A restart onto the card's commit, once whoever asked for it may: `by` a device's name (a tap),
+  // or `timed` the id of the yes that counts for it. Takes the card before anything waits.
+  async function act(c, { at, by = null, timed = null }) {
+    // A second tap, from any device, finds it taken, and a pass during the reads below leaves it
+    // alone (loop 2's M1).
+    c.state = 'acting';
+    const back = () => { if (card === c) c.state = 'waiting'; };
+
+    let co, changed, pid;
+    try {
+      co = await tools['git:read']('checkout', startCommit);
+      if (co.head !== startCommit) changed = await tools['git:read']('changed', startCommit, co.head);
+    } catch {
+      back();
+      return { status: 503, error: "the checkout couldn't be read, so nothing was restarted", name: NAME };
+    }
+    // launchd's own record of the job must name this process (L9). A T0 read.
+    try { pid = parseLaunchdPid(await tools['launchctl:print'](target().label)); } catch { pid = null; }
+    if (!on()) { back(); return { status: 503, error: `heals are off: ${status().why ?? 'not on'}` }; }
+    const head = co.head;
+    if (head === startCommit) {
+      await closeCard('cleared', 'back-on-start', at);
+      return { status: 409, error: 'the checkout is back on the commit this server runs, so no restart is needed', name: NAME };
+    }
+    if (changed.files === 0) {
+      await closeCard('cleared', 'no-server-change', at, { expected: head });
+      return { status: 409, error: "the new commits change none of the server's files, so no restart is needed", name: NAME };
+    }
+    // What the new commits say they are comes with the next pass, a minute on at most.
+    const moved = head !== c.head;
+    Object.assign(c, { head, merges: changed.merges, files: changed.files, blockedWhy: co.why ?? null, ...(moved ? { moved: true, updates: [], putInAt: at } : {}) });
+    if (co.why) { back(); return { status: 409, error: `not restarted: ${whyWords(co.why) ?? 'the checkout is not fit to run'}`, name: NAME }; }
+    if (moved) { back(); return { status: 409, error: 'it moved: another merge came in since the card was drawn; look again', name: NAME }; }
+    if (pid !== self.pid) { back(); return { status: 409, error: `not restarted: ${whyWords('not-own-pid')}`, name: NAME }; }
+    const r = { ref: randomBytes(8).toString('hex'), target: target().id, since: startedAt, detectedAt: c.detectedAt, from: startCommit, expected: head, at, yes: timed };
+    // The line first: the new process checks the restart by it. The collectors failing
+    // now go in it, so the new process pages only for new failures (L3).
+    const owed = await ledger.owePage();
+    let failing = [];
+    try { failing = names(Array.isArray(failingNow()) ? failingNow() : []); } catch { failing = []; }
+    if (!(await append({ ...lineOf('verifying', timed === null ? 'tapped' : 'timed', at), ref: r.ref, from: startCommit, expected: head, merges: changed.merges, by, failing, ...(timed === null ? {} : { yes: timed }), ...(owed ? { owed } : {}) }))) {
+      back();
+      // A disk that keeps no line can't keep a yes to one try a commit either.
+      if (timed !== null) endYes('unsaved');
+      return { status: 503, error: "the heal ledger couldn't be written, so nothing was restarted" };
+    }
+    spentHeads.add(head);
+    c.state = 'restarting';
+    restarting = r;
+    defer(() => kick(r).catch(err => log(`heal: the restart failed (${err?.message ?? err})`)), KICK_DELAY_MS);
+    log(oneLine(`heal: ${RESTART} ${timed === null ? `tapped by ${by}` : 'by the timed yes'}: restarting from ${shortCommit(startCommit)} onto ${shortCommit(head)} in ${KICK_DELAY_MS / 1000} s`));
+    return { status: 202, ok: true, name: NAME, action: RESTART, card: CLASS, from: shortCommit(startCommit), to: shortCommit(head), checkBy: at + VERIFY_MS };
+  }
+
+  // Whether this server's next start would run other code than it runs now, for a fire drill, whose
+  // return is such a start (Ultron's M1 on §191): 'waiting' when the checkout's HEAD differs from
+  // the running commit in the server's files, 'none' when not, 'unknown' when that can't be told:
+  // no read, or a checkout with changes or off main, where HEAD does not say what would start.
+  // Read whether heals are on or not: it only looks.
+  let landed = { state: 'unknown', at: -Infinity };
+  async function lookLanded() {
+    let state = 'unknown';
+    try {
+      const co = await tools['git:read']('checkout', startCommit);
+      if (co.why !== 'dirty-tree' && co.why !== 'not-main') state = co.head === startCommit || (await tools['git:read']('changed', startCommit, co.head)).files === 0 ? 'none' : 'waiting';
+    } catch { state = 'unknown'; }
+    landed = { state, at: now() };
+    return state;
+  }
+
+  // The end a yes given now would have, or null while none can be given: only on an open card,
+  // in its hours, and never while a restart needs a look.
+  function letInUntil(at) {
+    if (yes === null || !on() || card === null || card.state !== 'waiting' || !offeredAt(at) || troubleNow() !== null || yesNow() !== 'off') return null;
+    return endOf(at);
+  }
+
   return {
+    letInUntil: () => letInUntil(now()),
+    lookLanded,
+    landed: () => (now() - landed.at < LANDED_FRESH_MS ? landed.state : 'unknown'),
+    // Told of a yes just given or ended: the lead hears of it now, not at the next pass.
+    yesChanged: () => tellSoon(),
     catalogProblem: () => catalogProblem,
     commit: () => startCommit,
 
     // Once, at start, after the ledger is loaded: this process's commit, then any
     // restart to check. Not awaited by the server (the check waits for the first pass).
     async start() {
+      yesAtStart();
       if (git && !catalogProblem) {
         try { startCommit = await tools['git:read']('head'); } catch (err) {
           log(`heal: the checkout's commit could not be read at start (${err?.code ?? err?.name ?? 'error'}); no restart cards in this run`);
@@ -485,6 +750,7 @@ export function createRestartLoop({
 
     // Every minute: is a restart due? Nothing is read while heals are off.
     async pass() {
+      yesNow();
       tellSoon();
       // While a restart is being checked, on() is false (start() hasn't finished).
       if (!on() || restarting || checking) return;
@@ -496,6 +762,9 @@ export function createRestartLoop({
         // A tap may have taken the card while git was read (M1 of loop 2).
         if (!on() || (card && card.state !== 'waiting')) return;
         const head = co.head;
+        steady = { head, looks: steady.head === head ? steady.looks + 1 : 1 };
+        await readNews();
+        if (!on() || (card && card.state !== 'waiting')) return;
         if (head === startCommit) {
           due = null;
           if (card) await closeCard('cleared', 'back-on-start', at);
@@ -542,14 +811,17 @@ export function createRestartLoop({
           if (head !== card.head) card.moved = true;
           Object.assign(card, fields);
         }
-        // Only a card that can be tapped is pushed, and not past the caps.
-        if (card.announcedAt === null && !card.blockedWhy && heldBy() === null) {
+        // Only a card that can be tapped is pushed, and not past the caps; none while updates go in
+        // by themselves.
+        if (yesNow() !== 'off') card.pushWait = 'timed';
+        else if (card.announcedAt === null && !card.blockedWhy && heldBy() === null) {
           card.pushWait = pushWait(at);
           if (card.pushWait === null && await append(lineOf('proposed', 'due', at, { expected: head }))) {
             card.announcedAt = at;
             try { await notify(restartPush(card.merges), { priority: 'default', ntfyTitle: NTFY.restartCard }); } catch (err) { log(`heal: the card's push failed (${err?.code ?? err?.name ?? 'error'})`); }
           }
         }
+        await timedLook(at);
       } finally {
         checking = false;
       }
@@ -575,54 +847,7 @@ export function createRestartLoop({
       if (capped) return { status: 429, error: `not now: ${whyWords(capped)}`, name: NAME };
       const held = heldBy();
       if (held !== null) return { status: 409, error: whyWords(held), name: NAME };
-      // Taken here, before anything waits: a second tap, from any device, finds it taken,
-      // and a pass during the reads below leaves it alone (loop 2's M1).
-      const c = card;
-      c.state = 'acting';
-      const back = () => { if (card === c) c.state = 'waiting'; };
-
-      let co, changed, pid;
-      try {
-        co = await tools['git:read']('checkout', startCommit);
-        if (co.head !== startCommit) changed = await tools['git:read']('changed', startCommit, co.head);
-      } catch {
-        back();
-        return { status: 503, error: "the checkout couldn't be read, so nothing was restarted", name: NAME };
-      }
-      // launchd's own record of the job must name this process (L9). A T0 read.
-      try { pid = parseLaunchdPid(await tools['launchctl:print'](target().label)); } catch { pid = null; }
-      if (!on()) { back(); return { status: 503, error: `heals are off: ${status().why ?? 'not on'}` }; }
-      const head = co.head;
-      if (head === startCommit) {
-        await closeCard('cleared', 'back-on-start', at);
-        return { status: 409, error: 'the checkout is back on the commit this server runs, so no restart is needed', name: NAME };
-      }
-      if (changed.files === 0) {
-        await closeCard('cleared', 'no-server-change', at, { expected: head });
-        return { status: 409, error: "the new commits change none of the server's files, so no restart is needed", name: NAME };
-      }
-      // What the new commits say they are comes with the next pass, a minute on at most.
-      const moved = head !== c.head;
-      Object.assign(c, { head, merges: changed.merges, files: changed.files, blockedWhy: co.why ?? null, ...(moved ? { moved: true, updates: [], putInAt: at } : {}) });
-      if (co.why) { back(); return { status: 409, error: `not restarted: ${whyWords(co.why) ?? 'the checkout is not fit to run'}`, name: NAME }; }
-      if (moved) { back(); return { status: 409, error: 'it moved: another merge came in since the card was drawn; look again', name: NAME }; }
-      if (pid !== self.pid) { back(); return { status: 409, error: `not restarted: ${whyWords('not-own-pid')}`, name: NAME }; }
-      const r = { ref: randomBytes(8).toString('hex'), target: target().id, since: startedAt, detectedAt: c.detectedAt, from: startCommit, expected: head, at };
-      // The line first: the new process checks the restart by it. The collectors failing
-      // now go in it, so the new process pages only for new failures (L3).
-      const owed = await ledger.owePage();
-      let failing = [];
-      try { failing = names(Array.isArray(failingNow()) ? failingNow() : []); } catch { failing = []; }
-      if (!(await append({ ...lineOf('verifying', 'tapped', at), ref: r.ref, from: startCommit, expected: head, merges: changed.merges, by, failing, ...(owed ? { owed } : {}) }))) {
-        back();
-        return { status: 503, error: "the heal ledger couldn't be written, so nothing was restarted" };
-      }
-      spentHeads.add(head);
-      c.state = 'restarting';
-      restarting = r;
-      defer(() => kick(r).catch(err => log(`heal: the restart failed (${err?.message ?? err})`)), KICK_DELAY_MS);
-      log(oneLine(`heal: ${RESTART} tapped by ${by}: restarting from ${shortCommit(startCommit)} onto ${shortCommit(head)} in ${KICK_DELAY_MS / 1000} s`));
-      return { status: 202, ok: true, name: NAME, action: RESTART, card: CLASS, from: shortCommit(startCommit), to: shortCommit(head), checkBy: at + VERIFY_MS };
+      return act(card, { at, by });
     },
 
     // Not now: the card closes until HEAD moves again.
@@ -666,6 +891,10 @@ export function createRestartLoop({
           to: shortCommit(card.head),
           actions: [RESTART],
           state: card.state,
+          // The timed yes: until when one could be given now, or what holds the restart it allows.
+          letIn: letInUntil(at),
+          timed: yesNow() !== 'off',
+          timedWaits: yesNow() !== 'off' && card.state === 'waiting' ? timedWaitsWords(card.timedWhy) : null,
           sending: card.state === 'restarting' && stillSending(),
           proposedAt: card.detectedAt,
           announcedAt: card.announcedAt,
@@ -678,6 +907,7 @@ export function createRestartLoop({
           blocked: off ?? (why !== null ? whyWords(why) ?? 'the checkout is not fit to run' : null)
         }] : [],
         open,
+        night: nightView(at),
         generatedAt: at
       };
     }

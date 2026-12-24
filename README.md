@@ -5450,7 +5450,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   act can't disagree, and `-k` exists only as its own verb, never as a flag on
   `launchctl:kickstart`. The uid filled in is the process's own, checked again when the
   program runs (`lib/heal-programs.mjs`), and the label is config's target's.
-- **Loop 3, a restart of this server due after a merge (T2: only a tap acts).** At start
+- **Loop 3, a restart of this server due after a merge (T2: only a tap acts, or the owner's yes to one night, "Let updates in until 7 AM" below).** At start
   the server reads its checkout's HEAD (the folder above `server/`) through git-read
   (config's `toPush.gitRead`, already vetted at start; `rev-list --max-count=1 HEAD`):
   the commit this process runs. Every minute it reads the checkout again (`status
@@ -5533,7 +5533,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   restart itself, never asks again. At most 16 restarts in 24 hours, inside the day's 20 T2 actions
   across the loops (one count, `t2ActsToday` in `lib/heal.mjs`, so a missed run he answers
   takes one of them, and a day of restarts leaves 4 for those; a tap that was called off takes none); no card while a restart is being checked;
-  only a tap ever restarts, so a HEAD that keeps moving costs cards, never restarts. The
+  only a tap or the yes to a night ever restarts, so a HEAD that keeps moving costs cards, never restarts. The
   check runs while the kill switch is on (it reports on a restart already made); a tap
   does not, and a kill in the 3 s before the restart cancels it. Restarts are left out of
   the weekly "keeps happening" counts.
@@ -5549,6 +5549,30 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   events' kill switch or a cap holds it. **It is data:** two or three short hashes, times, a count
   and words fixed in that file. A commit's message, a branch, a file, a collector's name or a
   device's never gets in; a field that is not what it should be drops the line.
+- **Let updates in until 7 AM** (`NEXT.md`, §196): the restart card's second button, from 17:00 to 07:00. One tap and
+  Face ID on an approver device, and until the next 07:00 the server restarts itself onto what lands, with no tap on each.
+  - **The yes** is `~/.local/state/jarvis-os/updates-until.json` (mode 600; `server/lib/updates-yes.mjs`): `{ v, id, device, at, until, ended }`. It is
+    given only by `POST /api/updates/allow` after `/api/updates/challenge` (`server/lib/updates-routes.mjs`: device cookie, login, same origin,
+    approver mark, a passkey answer made for this end and used once; a Shortcut key is refused). `until` is worked out from `at` again at every
+    look, so a file that names another end is odd. Whatever is missing, a link, too long, writable by others, changed since this process
+    read it, or not exactly those fields counts as **off**. Nothing renews it.
+  - **It ends for good** at 07:00, at the first restart that needs a look (whoever tapped for that one), when the heals' kill switch or config turns heals off,
+    when the device that gave it is revoked or loses its approver mark, when the clock goes back past its start or by more than five minutes, when a restart
+    can't be written down, **at a start of the server that no restart of this loop explains** (no open `verifying` line: a crash, a restart of the Mac or by hand,
+    a fire drill's return; it ends as trouble, while a tapped restart leaves such a line and keeps it), or when the owner turns it off: **Turn off** on the Overview, one tap, no Face ID, on any paired device (`POST /api/updates/stop`).
+  - **It restarts only when** two looks in a row, a minute apart, found the same commit, and: the card's own rules allow a tap (above: fit to
+    run, no trouble, the day's limits, one attempt per commit), HEAD is exactly `refs/remotes/origin/main` as this Mac last saw it, no approval
+    card or prompt of any kind is open, nothing is being sent, no fire drill is announced, under way or waiting for its answers, no Restart Jarvis is running,
+    **the lead's channel is connected** (what `GET /api/health` says of it), and no pairing, passkey set-up or Face ID check is open (`timedHoldOf` in
+    `server/lib/heal-restart.mjs`). It begins none past 12 restarts in 24 hours, tapped ones counted, so 4 of the 16 are left for taps. All of it is asked
+    again in the last moment before launchd is asked; what has begun by then calls it off, which is no attempt, and it looks again ten minutes on.
+    While something holds it, the card says what, in plain words ("It waits for now: Jarvis is not connected, so he would not hear of the restart").
+  - **Who hears.** The lead: when the yes is given, when it ends and why, and the same lines as after a tap, which say it was the timed yes and no
+    tap. The owner: no push for a card that goes in by itself; a restart that needs a look pages as any does. The Overview has one line: on, with
+    **Turn off**; "Updated at 11:42 PM" with what went in; in the morning, until noon, "Overnight: updated at 11:42 PM and 1:10 AM".
+  - **The way back at the Mac mini:** remove `updates-until.json`; from the next look on it is off. A server that does not come back
+    is not started onto older code by anything here: fix or revert on `main`, as after a tapped restart. Nothing here can say that it did not come back, and
+    at night no alert wakes anybody: the lead checks for himself, from each going line of the timed yes until its "by" time (`NEXT.md`, §196).
 - **A page build is not part of the tap.** A landing that changes only the page has no card: the
   lead builds at once. One that changes both has one card, which says the page has an update too;
   after his tap the *back* line tells the lead that the page waits, and he builds. The server never runs
@@ -8614,6 +8638,7 @@ Mac's clock that only runs forward (time since it started).
 | The server is killed, or crashes over and over, while dark | Each new process finds the same marker and the same end. After the end none waits |
 | A restart from the page, or a new build landing, while dark | No card can be tapped then; a start is refused while a restart is under way. A new build's process reads the same marker; a marker of a version it does not know is no drill |
 | The disk is full | The note, the ledger and the marker are each written before the exit: one that fails means nothing goes dark ("the Mac mini could not save the drill") |
+| A server change had landed and waited for its restart, so the return would be its first start, with none of the restart card's checks (Ultron's review, 2026-12-23) | No start while one waits, by a fresh look at the checkout against the commit this process runs, and the drill is called off if one lands in the minute before. "An update is waiting. Restart first." When it can't be told (git-read fails, a checkout with changes or off main), no start either |
 | launchd does not start it again | A start is refused unless launchd started this process as its own job (its parent is launchd and `XPC_SERVICE_NAME` is the label of config's heal `self` target). A server run by hand says "fire drills are off here" at its start |
 | Anything in the look itself fails | `holdDark` catches it, removes the marker and starts |
 
@@ -8627,7 +8652,7 @@ nothing under another). A Shortcut key is refused, and so is a request with no b
 route can start one: `drill.start` is called from that one route, and a source test holds that. One drill a day went dark
 at most; three starts an hour.
 
-**It loses nothing.** A start is refused while an approval card or a prompt waits, while a restart is under way, while the
+**It loses nothing.** A start is refused while an approval card or a prompt waits, while a restart is under way or a landed change waits for one, while the
 lead's channel is not connected, and in the server's first two minutes. At the dark moment the same is asked again, and
 also whether his channel took the notice and whether the page still has a write open (waited for, up to five seconds). A
 card that opens in the minute calls the drill off: nothing stops, the lead is told why, and the day's drill is not used.

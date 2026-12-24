@@ -6,6 +6,7 @@
 // touch. Checked by web/test/orbit-loops.test.js.
 import { when } from './health.js';
 import { clock } from './page.js';
+import { letInOffer, letInWhat, LET_IN_META } from './let-in.js';
 
 export const STEPS = ['detect', 'diagnose', 'act', 'verify'];
 const STEP_INDEX = { detected: 0, diagnosing: 1, acting: 2, verifying: 3 };
@@ -163,6 +164,7 @@ export function healCards(loops, now) {
 
 // Why a restart card wasn't pushed (the server's `pushWait`).
 const RESTART_WAIT = {
+  timed: LET_IN_META,
   night: 'no push at night: it waits for the morning',
   cap: 'not pushed: restart pushes are capped at 1 an hour and 3 a day',
   blocked: 'not pushed: its button is off for now'
@@ -194,15 +196,16 @@ function restartCard(p, now) {
     look: 'alert',
     chip: 'Update ready',
     title: `An update is ready${putIn}`,
-    what: `Tap Restart it when it suits you: Jarvis carries on working until then, and after it. The page drops for a few seconds, and anything being sent goes first.${p.page === true ? ' The page has an update too: Jarvis puts that in after the restart, with no tap.' : ''} Not now leaves it until the next change.`,
+    what: p.timed === true && p.state === 'waiting' ? letInWhat(p) : `Tap Restart it when it suits you: Jarvis carries on working until then, and after it. The page drops for a few seconds, and anything being sent goes first.${p.page === true ? ' The page has an update too: Jarvis puts that in after the restart, with no tap.' : ''} Not now leaves it until the next change.`,
     why: `${inIt(p.updates, n)} The server runs new code only after a restart${from && to ? ` (from ${from} to ${to})` : ''}.`,
     owner: null,
     fallback: '⟳',
     meta: `${p.tier ?? 'T2'} · ${meta}`,
     itemId: null,
     alert: null,
-    // It waits on him until he has tapped (your-word.js counts it then).
-    restart: p.state !== 'acting' && p.state !== 'restarting',
+    // It waits on him until he has tapped (your-word.js counts it then), and not at all while
+    // updates go in by themselves.
+    restart: p.state !== 'acting' && p.state !== 'restarting' && p.timed !== true,
     heal: {
       id: p.id,
       name: p.name,
@@ -211,6 +214,8 @@ function restartCard(p, now) {
       actions: list(p.actions).includes(RESTART_ACTION.action) ? [RESTART_ACTION] : [],
       canAct: p.canAct === true,
       canDecline: p.canDecline === true,
+      // "Let updates in until 7 AM", also while the restart itself is held.
+      letIn: p.state === 'waiting' ? letInOffer(p, now) : null,
       blocked: p.canAct === true ? null : p.state === 'restarting' ? (p.sending === true ? 'it restarts once what is being sent is in' : 'it is restarting now') : (typeof p.blocked === 'string' && p.blocked ? p.blocked : 'heals are off')
     }
   };

@@ -433,7 +433,10 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
   // the code. `id` is the device id's first 6 characters, so two devices with one name
   // are told apart (board b8853fae; `chat-pair --devices` lists the whole ids).
   const pendingInfo = () => { const p = live(now()); return p && p.cred ? { name: p.deviceName, id: String(p.deviceId).slice(0, 6), at: p.at, expiresAt: untilOf(p), how: p.asked ? 'ask' : 'code' } : null; };
-  return { load, fileState, has, registerOptions, register, handOver, abandon, confirm, confirmMade, challenge, verifyAssertion, forget, pendingFor, pendingHow, pendingInfo };
+  // Whether a set-up or a Face ID check is under way on any device. Both are in memory only, so a
+  // restart nobody tapped for waits for them (lib/heal-restart.mjs, timedHoldOf).
+  const waiting = () => { const at = now(); sweep(at); return live(at) !== null || challenges.size > 0; };
+  return { load, fileState, has, registerOptions, register, handOver, abandon, confirm, confirmMade, challenge, verifyAssertion, forget, pendingFor, pendingHow, pendingInfo, waiting };
 }
 
 // The start's log line for what `load` found: how many passkeys count, and what became

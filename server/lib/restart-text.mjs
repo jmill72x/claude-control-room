@@ -10,10 +10,15 @@
 //            for a build (the restart builds nothing).
 //   off      it was called off after `going` was told: the server never stopped.
 //   trouble  it needs a look, and why. No restart is offered until the server has started cleanly.
+// `timed` on any of them: nobody tapped for it, it was the owner's yes to a night of updates
+// (lib/updates-yes.mjs). And two for that yes itself, `ref` its id:
+//   open     given, and until when: what lands on main goes live by itself while it lasts.
+//   shut     over, when and why.
 import { shortCommit } from './heal.mjs';
 import { clockTime } from './chat-socket.mjs';
+import { END_WHY } from './updates-yes.mjs';
 
-export const RESTART_KINDS = Object.freeze(['going', 'off', 'back', 'trouble']);
+export const RESTART_KINDS = Object.freeze(['going', 'off', 'back', 'trouble', 'open', 'shut']);
 const REF = /^[0-9a-f]{16}$/;
 // Why it needs a look, by the loop's own keys (heal.mjs, WHY_WORDS), said for him.
 const TROUBLE = Object.freeze({
@@ -31,6 +36,11 @@ const TROUBLE = Object.freeze({
   'restart-failed': 'launchd would not restart it, so the earlier process still runs',
   'not-self': "this server is not running as its launchd job, so it can't restart itself"
 });
+// The same for a restart nobody tapped for, where the words name the tap.
+const TROUBLE_TIMED = Object.freeze({
+  'wrong-commit': 'it came back on another commit than the one it was for',
+  'not-checked': 'it was not back and checked within 10 minutes of its start'
+});
 // Why one was called off that late.
 const OFF = Object.freeze({
   sending: 'something was still being sent',
@@ -42,7 +52,14 @@ const OFF = Object.freeze({
   'not-ancestor': 'the checkout does not follow from the commit this server runs',
   'not-pushed': "the checkout has commits that GitHub's main does not have",
   'heals-off': 'restarts by the card were switched off',
-  'heals-unready': 'restarts by the card stopped working'
+  'heals-unready': 'restarts by the card stopped working',
+  'yes-over': 'the timed yes had ended',
+  drill: 'a fire drill is under way or announced',
+  recover: 'Restart Jarvis was running',
+  'no-channel': "the lead's channel was not connected, so he would not have heard of it",
+  'face-id': 'a pairing or a Face ID check was open, and a restart would have lost it',
+  'not-level': "the checkout is not exactly GitHub's main as this Mac last saw it",
+  'not-known': 'what is open or being sent could not be told'
 });
 // The page's build against main (lib/whats-live.mjs), which no restart changes.
 const PAGE = Object.freeze({
@@ -58,10 +75,15 @@ const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 export function checkRestart(f, now) {
   if (f === null || typeof f !== 'object' || !RESTART_KINDS.includes(f.kind) || typeof f.ref !== 'string' || !REF.test(f.ref)) return null;
   const { tappedAt, at, by } = f;
+  if (f.kind === 'open' || f.kind === 'shut') {
+    const { until } = f;
+    if (!Number.isFinite(at) || at > now || !Number.isFinite(until) || (f.kind === 'open' ? !(until > at) : !own(END_WHY, f.why))) return null;
+    return { kind: f.kind, ref: f.ref, at, until, from: null, to: null, ...(f.kind === 'shut' ? { why: f.why } : {}) };
+  }
   if (!Number.isFinite(tappedAt) || !Number.isFinite(at) || tappedAt > at || at > now) return null;
   const from = shortCommit(f.from), to = shortCommit(f.to), got = shortCommit(f.got);
   if (from === null || to === null) return null;
-  const base = { kind: f.kind, ref: f.ref, tappedAt, at, from, to, got };
+  const base = { kind: f.kind, ref: f.ref, tappedAt, at, from, to, got, timed: f.timed === true };
   if (f.kind === 'going') return Number.isFinite(by) && by > at ? { ...base, by } : null;
   if (f.kind === 'off') return own(OFF, f.why) ? { ...base, why: f.why } : null;
   if (f.kind === 'trouble') return own(TROUBLE, f.why) ? { ...base, why: f.why } : null;
@@ -72,9 +94,11 @@ export function checkRestart(f, now) {
 export function restartText(f, now) {
   const c = checkRestart(f, now);
   if (c === null) return null;
-  const tapped = `tapped at ${clockTime(c.tappedAt)}`;
-  if (c.kind === 'going') return `Server restart: the JarvisOS server is being restarted now onto commit ${c.to} (from ${c.from}), ${tapped} on its card. A line says when it is back and checked, by ${clockTime(c.by)} at the latest; with none by then, it did not come back.`;
+  if (c.kind === 'open') return `Server updates: at ${clockTime(c.at)} the owner let updates in without a tap on each, with Face ID, until ${clockTime(c.until)}. Until then a server change that is on GitHub's main makes the JarvisOS server restart by itself at a quiet moment, a minute or two after it lands; each commit once, and the first trouble ends it. So land only server code whose start you have rehearsed. The page is still yours to build. It approves no commit, push or landing: the usual rules stand.`;
+  if (c.kind === 'shut') return `Server updates: since ${clockTime(c.at)} they wait for the owner's tap again: ${END_WHY[c.why]}.`;
+  const tapped = c.timed ? `by the owner's timed yes and no tap, begun at ${clockTime(c.tappedAt)}` : `tapped at ${clockTime(c.tappedAt)}`;
+  if (c.kind === 'going') return `Server restart: the JarvisOS server is being restarted now onto commit ${c.to} (from ${c.from}), ${tapped}${c.timed ? '' : ' on its card'}. A line says when it is back and checked, by ${clockTime(c.by)} at the latest; with none by then, it did not come back.`;
   if (c.kind === 'off') return `Server restart: the restart ${tapped} (from ${c.from} onto ${c.to}) was called off at the last moment: ${OFF[c.why]}. The server never stopped and still runs commit ${c.from}. While an update is due its card comes back to Needs you.`;
-  if (c.kind === 'trouble') return `Server restart: the restart ${tapped} (from ${c.from} onto ${c.to}) needs a look: ${TROUBLE[c.why]}.${c.got === null ? '' : ` It runs commit ${c.got}.`} Seen at ${clockTime(c.at)}. No restart card is offered until the server has started cleanly again; the JarvisOS log and the Loops panel have the rest.`;
+  if (c.kind === 'trouble') return `Server restart: the restart ${tapped} (from ${c.from} onto ${c.to}) needs a look: ${c.timed && own(TROUBLE_TIMED, c.why) ? TROUBLE_TIMED[c.why] : TROUBLE[c.why]}.${c.got === null ? '' : ` It runs commit ${c.got}.`} Seen at ${clockTime(c.at)}.${c.timed ? ' The timed yes is over: updates wait for a tap.' : ''} No restart card is offered until the server has started cleanly again; the JarvisOS log and the Loops panel have the rest.`;
   return `Server restart: the JarvisOS server is back on commit ${c.got ?? c.to} (was ${c.from}), ${tapped}, checked at ${clockTime(c.at)}. ${PAGE[c.page](c.pageBehind)}`;
 }

@@ -65,6 +65,7 @@ export function createDrillRoutes({ drill, stepUp, devices, log = console.log })
   async function asked(body) {
     const said = Array.isArray(body.knowing) ? body.knowing : [];
     if (said.length > READY_ITEMS.length || said.some(k => !READY_ITEMS.includes(k))) throw new HttpError(400, DRILL_ROUTE_WORDS.body);
+    await drill.lookUpdate();
     const held = drill.holds();
     if (held.length > 0) throw new HttpError(409, DRILL_WORDS[held[0]]);
     const missing = await drill.notReady();

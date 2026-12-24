@@ -7,7 +7,9 @@
 //   1. Start, by the owner's tap with Face ID. Refused while anything stands in the way
 //      (`holds`): a drill already planned, one that went dark today, three starts in an hour,
 //      a server up under two minutes, a server launchd did not start (nothing would bring it
-//      back), a restart under way, an approval card or a prompt open, the lead's channel not
+//      back), a restart under way, a landed server change that waits for its restart (the drill's
+//      return would be its first start, with none of a restart's checks; or whether one waits
+//      can't be told), an approval card or a prompt open, the lead's channel not
 //      connected. What is not ready for a drill to prove anything (`notReady`: the backup
 //      alerts tested, an iPhone counted, the feeds off Discord) does not stop it, but the
 //      request must name exactly what the page showed, and such a drill can never read "passed".
@@ -69,7 +71,7 @@ const errorOf = err => err?.code ?? err?.name ?? 'error';
 const isAnswer = v => v === 'yes' || v === 'no';
 const time = v => (Number.isFinite(v) ? v : null);
 
-export const HOLDS = Object.freeze(['planned', 'today', 'often', 'young', 'launchd', 'restart', 'card', 'channel']);
+export const HOLDS = Object.freeze(['planned', 'today', 'often', 'young', 'launchd', 'restart', 'update', 'unread', 'card', 'channel']);
 export const DRILL_WORDS = Object.freeze({
   planned: 'A fire drill is already about to start.',
   today: 'One fire drill a day. The next can start tomorrow.',
@@ -77,6 +79,8 @@ export const DRILL_WORDS = Object.freeze({
   young: 'JarvisOS has only just started. Try again in two minutes.',
   launchd: 'This server was not started by the Mac itself, so nothing would bring it back. No drill from here.',
   restart: 'A restart of JarvisOS is under way. Try again once it is done.',
+  update: 'An update is waiting. Restart first.',
+  unread: "Whether an update is waiting can't be told right now. Try again in a minute.",
   card: 'An approval card or a prompt is waiting. Answer it first: nothing can be answered here while JarvisOS is dark.',
   channel: "Jarvis is not connected to JarvisOS now, so he can't be told. Try again when he is.",
   sending: 'Something is still being sent or saved. Try again in a moment.',
@@ -120,6 +124,9 @@ function recordOf(d) {
 //   runs()       how many agent runs are live, or null when that is not known
 //   ready()      { backup, counted, discord }, each true when in place (may be async)
 //   restart()    whether a restart of this server is under way
+//   update()     whether a landed server change waits for its restart: 'none', 'waiting', or
+//                anything else for "can't tell", as `lookUpdate()` last found it (async; asked
+//                for the page, at the start and at the dark time)
 //   launchd()    whether launchd started this process, so that it starts it again
 //   busy()       whether a file write of this process is in flight, as far as Node says
 // `tell(fields)` makes the lead's event ({ status, seq }); `feed(line)` puts a line in the Feed;
@@ -136,6 +143,9 @@ export function createDrill({
   const ask = (name, fallback) => { try { const v = checks[name]?.(); return v === undefined ? fallback : v; } catch { return fallback; } };
   const cards = () => { const n = ask('cards', 1); return Number.isFinite(n) ? n : 1; };
   const sending = () => { const n = ask('sending', 1); return Number.isFinite(n) ? n : 1; };
+  // The hold a landed change makes, or null. Only a plain 'none' is none.
+  const updateHold = () => { const u = ask('update', 'unknown'); return u === 'none' ? null : u === 'waiting' ? 'update' : 'unread'; };
+  const lookUpdate = async () => { try { await checks.lookUpdate?.(); } catch { /* what update() says then */ } };
   const runs = () => { const n = ask('runs', null); return Number.isSafeInteger(n) && n >= 0 ? n : null; };
 
   let drills = [];      // the kept ones, oldest first
@@ -175,6 +185,8 @@ export function createDrill({
     if (!(at - startedAt >= START_MIN_UP_MS)) out.push('young');
     if (ask('launchd', false) !== true) out.push('launchd');
     if (ask('restart', true) !== false) out.push('restart');
+    const landed = updateHold();
+    if (landed !== null) out.push(landed);
     if (cards() > 0) out.push('card');
     if (ask('channel', false) !== true) out.push('channel');
     return out;
@@ -189,6 +201,8 @@ export function createDrill({
   // What stops a planned drill at the dark time, or null. Nothing here waits.
   function standing(p) {
     if (ask('restart', true) !== false) return 'restart';
+    const landed = updateHold();
+    if (landed !== null) return landed;
     if (cards() > 0) return 'card';
     if (ask('channel', false) !== true) return 'channel';
     // The notice he got a minute ahead: taken by his channel, or the drill is not his to meet.
@@ -213,6 +227,7 @@ export function createDrill({
     return serial(async () => {
       const p = plan;
       if (p === null) return 'none';
+      await lookUpdate();
       let why = standing(p);
       if (why === null) {
         const by = mono() + SEND_WAIT_MS;
@@ -232,6 +247,7 @@ export function createDrill({
         await callOff(p, 'unsaved');
         return 'off';
       }
+      await lookUpdate();
       const quietBy = mono() + QUIET_WAIT_MS;
       while (ask('busy', false) === true && mono() < quietBy) await pause(QUIET_LOOK_MS);
       // From here to the exit nothing is awaited: no request, card or write can come between.
@@ -322,10 +338,12 @@ export function createDrill({
     },
 
     holds,
+    lookUpdate,
     notReady,
 
     // The page's picture. `device` is the one that asks.
     async view(at = now()) {
+      await lookUpdate();
       const d = last();
       const off = lastOff !== null && at - lastOff.at < OFF_SHOWN_MS ? { id: lastOff.id, why: lastOff.why, at: lastOff.at } : null;
       return {
@@ -346,6 +364,7 @@ export function createDrill({
     // Step 1 and 2, after Face ID. `knowing` is what the page showed as not ready.
     start({ by, knowing = [] }) {
       return serial(async () => {
+        await lookUpdate();
         const at = now();
         const held = holds(at);
         if (held.length > 0) return { ok: false, status: 409, code: held[0], error: DRILL_WORDS[held[0]] };
@@ -447,6 +466,9 @@ export function createDrill({
       });
     },
 
-    planned: () => plan !== null
+    planned: () => plan !== null,
+    // Announced, or back with its questions still open (an hour at most): a restart of this server
+    // that nobody taps for waits for that (lib/heal-restart.mjs).
+    busy: () => plan !== null || (last() !== null && last().closedAt === null)
   };
 }

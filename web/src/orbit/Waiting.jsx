@@ -8,6 +8,7 @@ import { AckForm } from './Acks.jsx';
 import { isLeadDownAlert } from '../lib/orbit/runbook.js';
 import { RunbookLink } from './Runbook.jsx';
 import { approveHeal, declineHeal } from './healApi.js';
+import { LetInButton } from './LetIn.jsx';
 import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { HomeCard } from './HomeCard.jsx';
 import { useHeld } from './useLeaving.js';
@@ -141,6 +142,7 @@ function HealActions({ heal, onChanged }) {
       {!heal.canAct && <p className="o-heal-note">{(heal.canDecline ?? heal.canAct) ? 'Restart off' : 'Buttons off'}: {heal.blocked}.</p>}
       {said && <p className={`o-heal-note${said.ok ? '' : ' o-heal-note-bad'}`} role="status">{said.text}</p>}
       {heal.canAct && !said && <p className="o-heal-note">Taps count only from a device marked approver.</p>}
+      {heal.letIn && said?.ok !== true && <LetInButton offer={heal.letIn} onChanged={onChanged} />}
     </div>
   );
 }

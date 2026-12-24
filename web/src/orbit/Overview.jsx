@@ -18,6 +18,7 @@ import { Morning } from './Morning.jsx';
 import { Since } from './Since.jsx';
 import { BeforeBed } from './BeforeBed.jsx';
 import { SteppingOut } from './SteppingOut.jsx';
+import { NightLine } from './LetIn.jsx';
 import { TryOnce } from './TryOnce.jsx';
 import { tryView } from '../lib/orbit/try-once.js';
 import { wordsToday } from '../lib/orbit/morning.js';
@@ -314,6 +315,8 @@ export function Overview({ needs, payload, payloadAt = null, since = 0, now, ros
       <SteppingOut bed={bed} bedState={bedState} since={since} now={now} payload={payload} payloadAt={payloadAt} down={down} home={home?.state} board={board} answers={answers?.state} answer={headsUp} roster={roster} onGo={onBed} />
       {/* What he can still put right comes before what is over. */}
       {bed && <BeforeBed bed={bed} state={bedState} since={since} now={now} payload={payload} payloadAt={payloadAt} down={down} home={home?.state} board={board} answers={answers?.state} answer={headsUp} roster={roster} onGo={onBed} />}
+      {/* Updates let in for the night: on, with its way off, and in the morning what went in. */}
+      <NightLine night={payload?.loops?.night ?? null} now={now} onChanged={onChanged} />
       {away && <Since state={away} now={now} roster={roster} onGo={onGo} />}
       {homeSections(payload?.loops, heads !== null, morning !== null, trying !== null).flatMap(k => (k === 'waiting' ? [parts[k], desks] : [parts[k]]))}
       <RunbookFoot />

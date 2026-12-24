@@ -27,6 +27,8 @@ export const OFF_WHY = Object.freeze({
   channel: "the lead's channel was not connected",
   untold: 'the notice of it had not reached the lead',
   restart: 'a restart of the server was under way',
+  update: 'a server change had landed that waits for its restart, and the drill would have been its first start',
+  unread: 'whether a server change waits for its restart could not be told',
   unsaved: 'the Mac could not save it',
   owner: 'he called it off himself',
   stopped: 'the server was restarted in the minute before'

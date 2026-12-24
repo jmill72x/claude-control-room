@@ -441,12 +441,14 @@ test('the drill gets what the first import found, the chat\'s own Face ID and de
   const server = code(await read('../server.mjs'));
   assert.match(server, /const drill = createDrill\(\{ store: drillFile, markerPath: drillMarkerPath\(\), gate: drillGate, startedAt: STARTED_AT, checks: drillChecks, tell: fields => events\.drill\(fields\),/);
   assert.match(server, /const drillRoutes = createDrillRoutes\(\{ drill, stepUp, devices: chatDevices,/);
-  assert.match(server, /switches: switchRoutes, drill: drillRoutes, machineAsks,/);
+  assert.match(server, /switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks,/);
   assert.match(server, /launchd: \(\) => process\.ppid === 1 && drillOwnLabel !== null && process\.env\.XPC_SERVICE_NAME === drillOwnLabel,/, 'only launchd\'s own job goes dark: nothing else would start it again');
   assert.match(server, /cards: \(\) => Math\.max\(chatStore\.openPermissions\(\)\.length, approvalWaitsNow\(Date\.now\(\)\)\.length\),/);
   assert.match(server, /sending: \(\) => openWrites\.count\(\),/);
   assert.match(server, /delivered: seq => chatStore\.deliveredSeq >= seq,/);
-  assert.equal([...server.matchAll(/\bdrill\.(\w+)\(/g)].map(m => m[1]).sort().join(), 'load,pass', 'server.mjs itself only loads it and lets it look');
+  assert.equal([...server.matchAll(/\bdrill\.(\w+)\(/g)].map(m => m[1]).sort().join(), 'busy,load,pass', 'server.mjs itself only loads it, lets it look and asks whether one is under way');
+  // Ultron's M1: its return must never be the first start of a landed change.
+  assert.match(server, /update: \(\) => restartLoop\.landed\(\),\n    lookUpdate: \(\) => restartLoop\.lookLanded\(\),/);
   // The chat's router hands the drill's paths the same checks as a switch's.
   const routes = code(await read('../lib/chat-routes.mjs'));
   assert.match(routes, /if \(drill\?\.owns\(path\)\) return await drill\.handle\(req, res, path, \{ requireDevice, requireLogin, notifyHosts \}\);/);

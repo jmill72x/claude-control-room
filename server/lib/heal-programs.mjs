@@ -125,6 +125,8 @@ export const PAGE_PATHS = Object.freeze(['web/src', 'web/public', 'web/index.htm
 export const headArgs = () => ['rev-list', '--max-count=1', 'HEAD'];
 // The branch itself, whatever the checkout is on.
 export const mainArgs = () => ['rev-list', '--max-count=1', `refs/heads/${MAIN_BRANCH}`, '--'];
+// origin/main as this machine last saw it: no network.
+export const upstreamArgs = () => ['rev-list', '--max-count=1', `refs/remotes/${MAIN_UPSTREAM}`, '--'];
 export const filesArgs = (from, to, paths = SERVER_PATHS) => ['diff', '--name-only', from, to, '--', ...paths];
 export const mergesArgs = (from, to, paths = SERVER_PATHS) => ['rev-list', '--first-parent', '--count', `${from}..${to}`, '--', ...paths];
 // What the server's commits since `from` say they are: their first lines, newest first.
@@ -177,6 +179,12 @@ export function createCheckoutReader({ gitRead, repo, run = runGitRead }) {
     async main() {
       const out = String(await read(mainArgs())).trim();
       if (!COMMIT.test(out)) throw notCommit('main');
+      return out;
+    },
+    // The commit origin/main was on when this machine last saw it, a full hash.
+    async upstream() {
+      const out = String(await read(upstreamArgs())).trim();
+      if (!COMMIT.test(out)) throw notCommit('origin/main');
       return out;
     },
     // Whether `to`'s history holds `from` (both full hashes).
