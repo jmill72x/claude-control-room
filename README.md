@@ -6638,7 +6638,8 @@ told." and **Undo**; when that thing ends, every device that takes notifications
 
 - **A run** (a roster agent's; never the lead's own, nor a helper's) is over when its transcript says so, a minute after its last word: `runState` in
   `server/lib/live-agents.mjs`. "Quill's run ended after 42 min." says that it ended, not that it went well, and a stopped run reads the same. "Ended with trouble" is said only
-  when the last thing in it is a failed API call. One silent for 15 minutes "went quiet after 42 min, with no final answer", never while an approval card may be what it waits on.
+  when the last thing in it is a failed API call. One silent for 15 minutes "went quiet after 42 min, with no final answer", never while an approval card may be what it waits on, nor
+  while the command allowed on one still runs. A run that a usage limit stops "ended with trouble", and that uses up its bell: if the lead resumes the same run after the reset, tap a new one.
 - **A board item** ends in Done, seen at each save and once a minute. Opened again later, it is still told once. One that is deleted or archived first says nothing; its bell goes after the 7 days
   (put back from a copy of the board, the item has its bell again). A tap on the notification opens the item.
 - **The update** ends with the next restart of this server: "JarvisOS is back on the new version.", or "ended with trouble" when the restart's own check says so. Tapped, by the night's yes, or

@@ -102,7 +102,7 @@ import { createMorning } from './lib/morning-words.mjs';
 import { createMorningRoutes } from './lib/morning-routes.mjs';
 import { createSince } from './lib/since.mjs';
 import { createSinceRoutes } from './lib/since-routes.mjs';
-import { createTellWhen, BELLS_FILE_MAX_BYTES, PASS_MS as BELLS_PASS_MS } from './lib/tell-when.mjs';
+import { createTellWhen, cardHolds, BELLS_FILE_MAX_BYTES, PASS_MS as BELLS_PASS_MS } from './lib/tell-when.mjs';
 import { createTellWhenRoutes } from './lib/tell-when-routes.mjs';
 import { createStarts } from './lib/starts.mjs';
 import { createAskLog } from './lib/ask-log.mjs';
@@ -1025,8 +1025,8 @@ tellWhen = createTellWhen({
   board: () => todos.readState(),
   runs: () => runReads,
   liveRuns: () => cache.get('sessions', Date.now())?.data?.liveAgents?.runs ?? [],
-  // A card whose run can't be told may be this one's.
-  waits: id => pageApprovalWaits(Date.now()).some(w => w.row === id || w.row === null),
+  // The open cards, and the ones answered here whose command still runs, as the restart sheet reads them.
+  waits: id => { const at = Date.now(); return cardHolds(id, [...pageApprovalWaits(at), ...pageApprovalsAnswered(at)]); },
   update: {
     offered: () => restartLoop.view().proposals.length > 0,
     going: () => restartLoop.going(),

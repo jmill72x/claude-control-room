@@ -234,8 +234,12 @@ export function runState(t, { roster, closedSessions = null, now = Date.now() } 
   const end = () => is(t.ended && t.apiFailed === true ? 'trouble' : 'ended', stopped ?? last);
   if (now - last < SETTLE_MS) return is(null);
   if (t.closed === true || (t.subagent && closedSessions?.has?.(t.sessionId))) return end();
-  if (backgroundLive(t, now) > 0 || backgroundLive(t, now - SETTLE_MS) > 0) return is(null);
+  // With the children of a handback that did not end it, and words that have just woken it
+  // (lib/parse-transcript.mjs, `behind` and `woken`): the list above reads neither.
+  const waits = { ...t, background: [...(t.background ?? []), ...(t.behind ?? [])] };
+  if (backgroundLive(waits, now) > 0 || backgroundLive(waits, now - SETTLE_MS) > 0) return is(null);
   const silent = now - last > LIVE_WINDOW_MS;
+  if (t.woken === true && !silent) return is(null);
   if (stopped !== null && (silent || last - stopped <= TAIL_MS)) return end();
   return is(silent ? 'quiet' : null);
 }

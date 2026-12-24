@@ -168,6 +168,13 @@ export function createTranscriptParser(surface) {
   // at (when it went to the background), until (a monitor's own end, else null) }. A
   // handback or an interruption mark ends the run, and its children with it.
   const background = new Map();
+  // For "Tell me when it's done" alone, like `apiFailed`; the live list does without, since it
+  // mends itself. The children a handback put out of `background`: when the run speaks again
+  // after it (`refused`: the fence can refuse the call), they still run and it may wait on them.
+  // And whether words came in after the run's last ones (a child's notice, new orders), which
+  // wake it; the result of its handback is none.
+  const behind = new Map();
+  let refused = false, woken = false;
   // Whether the session closed: Claude Code writes a `cost-state` line as a session's very
   // last line when it exits (2,732 of 2,749 such transcripts on 2026-12-01; in the other 17
   // the session was resumed and wrote on after it), so it counts only while nothing follows.
@@ -199,17 +206,25 @@ export function createTranscriptParser(surface) {
         if (typeof model === 'string' && model !== '' && !model.startsWith('<') && d.isSidechain !== true && Number.isFinite(lineTs) && lineTs <= Date.now() + FUTURE_MAX_MS && !(answeredOn?.at > lineTs)) {
           answeredOn = { model: model.slice(0, OPEN_TOOL_NAME_MAX), version: typeof d.version === 'string' ? d.version.slice(0, OPEN_TOOL_NAME_MAX) : null, at: lineTs };
         }
-        if (handsBack(d.message)) background.clear();
+        woken = false;
+        if (handsBack(d.message)) {
+          for (const [id, b] of background) behind.set(id, b);
+          background.clear();
+          refused = false;
+        } else if (behind.size > 0) refused = true;
         noteToolUses(d.message, lineTs);
       } else if (d.type === 'user' && d.message && typeof d.message === 'object') {
-        if (Number.isFinite(lineTs) && isInterruption(d.message)) { stoppedAt = lineTs; openUses.clear(); openCut = false; background.clear(); }
+        if (Number.isFinite(lineTs) && isInterruption(d.message)) { stoppedAt = lineTs; openUses.clear(); openCut = false; background.clear(); behind.clear(); woken = false; }
         else {
           noteBackground(d.toolUseResult, d.message, lineTs);
           noteToolResults(d.message);
-          for (const text of userTexts(d.message.content)) for (const id of noticeEnds(text)) background.delete(id);
+          for (const text of userTexts(d.message.content)) {
+            woken = true;
+            for (const id of noticeEnds(text)) { background.delete(id); behind.delete(id); }
+          }
         }
       } else if (d.type === 'attachment' && d.attachment && typeof d.attachment === 'object') {
-        for (const id of noticeEnds(d.attachment.prompt)) background.delete(id);
+        for (const id of noticeEnds(d.attachment.prompt)) { background.delete(id); behind.delete(id); }
       }
 
       if (d.sessionId && !sessionId) sessionId = d.sessionId;
@@ -259,7 +274,7 @@ export function createTranscriptParser(surface) {
       }
       const openTools = [...openUses].map(([id, u]) => ({ id, ...u }));
       const backgroundOpen = [...background.values()].map(b => ({ ...b }));
-      return { sessionId, title, surface, cwd, gitBranch, agentSetting, agentName, records, lastLineTs, ended, stoppedAt, apiFailed, openTools, openResponse, openCut, background: backgroundOpen, closed, answeredOn };
+      return { sessionId, title, surface, cwd, gitBranch, agentSetting, agentName, records, lastLineTs, ended, stoppedAt, apiFailed, openTools, openResponse, openCut, background: backgroundOpen, behind: refused ? [...behind.values()].map(b => ({ ...b })) : [], woken, closed, answeredOn };
     }
   };
 
@@ -276,6 +291,7 @@ export function createTranscriptParser(surface) {
     if (typeof result.task_id === 'string' && Array.isArray(message.content)
       && message.content.some(c => c?.type === 'tool_result' && STOP_TOOLS.has(openUses.get(c.tool_use_id)?.name))) {
       background.delete(result.task_id);
+      behind.delete(result.task_id);
     }
   }
   function addBackground(id, kind, at, until) {

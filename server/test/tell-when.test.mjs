@@ -8,12 +8,13 @@ import { mkdtemp, rm, readFile, writeFile, readdir, stat, mkdir } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  createTellWhen, bellWords, lengthOf, isBellPush, AGAIN_MS, TRIES_MAX, MAX_BELLS, KEEP_MS, BOARD_EVERY_MS, BELL_TAG, UPDATE_REF,
+  createTellWhen, cardHolds, bellWords, lengthOf, isBellPush, AGAIN_MS, TRIES_MAX, MAX_BELLS, KEEP_MS, BOARD_EVERY_MS, BELL_TAG, UPDATE_REF,
   ITEM_WORDS, BACK_WORDS, UPDATE_TROUBLE_WORDS, FALLBACK_WORDS
 } from '../lib/tell-when.mjs';
 import { createTellWhenRoutes, TELL_WHEN_PATH } from '../lib/tell-when-routes.mjs';
 import { createReminderFile } from '../lib/reminders.mjs';
 import { runState, SETTLE_MS, LIVE_WINDOW_MS } from '../lib/live-agents.mjs';
+import { pageAnswered } from '../lib/approval-wait.mjs';
 import { createTranscriptParser } from '../lib/parse-transcript.mjs';
 import { createTodoStore } from '../todos.mjs';
 import { isQuiet } from '../lib/events.mjs';
@@ -121,6 +122,32 @@ test('a silent run is not called quiet while a card may be what it waits on', as
   assert.deepEqual(m.words(), ["Maker's run ended after 50 min."]);
 });
 
+test('a command he just allowed holds "went quiet" as the open card did, and the real end is told', async t => {
+  const RUN2 = RUN(2);
+  assert.deepEqual([[], [{ row: RUN(1) }], [{ row: RUN2 }], [{ row: RUN2 }, { row: null }]].map(c => cardHolds(RUN(1), c)), [false, true, false, true]);
+  // Both lists, or a card answered after 13 minutes ends the bell while its command runs.
+  const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(src, /\n {2}waits: id => \{ const at = Date\.now\(\); return cardHolds\(id, \[\.\.\.pageApprovalWaits\(at\), \.\.\.pageApprovalsAnswered\(at\)\]\); \},\n/);
+  const answered = pageAnswered([{ who: 'Lead', run: 'Maker', tool: 'Bash', since: T0, requestId: 'abcde', own: false, answer: { at: T0 + 13 * MIN, how: 'allow' } }], { rowOf: () => RUN(1), refsOf: () => [{ sessionId: 's', agent: 'a1' }], pastOf: () => false });
+  assert.equal(cardHolds(RUN(1), answered), true, JSON.stringify(answered));
+});
+
+test('the last bell told, and its file could not be written: written at the next look, so a restart tells it no second time', async t => {
+  const m = await make(t);
+  let s = await m.start();
+  await m.on(s, 'run', RUN(1));
+  m.ends(1, 'ended', 5 * MIN);
+  m.w.onPush = async () => { m.w.onPush = null; m.w.diskFails = true; };
+  await s.pass();
+  assert.deepEqual([m.words().length, await m.kept(s), (await m.file()).bells.length], [1, [], 1]);
+  m.w.diskFails = false;
+  await s.pass();
+  assert.deepEqual((await m.file()).bells, []);
+  s = await m.start();
+  await s.pass();
+  assert.equal(m.words().length, 1);
+});
+
 test('a run outlives a restart, and is told once; one that ended while the server was down is told as it comes back', async t => {
   const m = await make(t);
   await m.on(await m.start(), 'run', RUN(1));
@@ -201,6 +228,32 @@ test('a run woken after its end is going again; one that waits on its own comman
   assert.equal(stands([says(T0 - 2000, 'tool_use'), child, end], T0 - 1000 + 2 * HOUR + 30e3).how, null);
   assert.equal(stands([says(T0 - 2000, 'tool_use'), child, end], T0 - 1000 + 2 * HOUR + SETTLE_MS).how, 'ended');
   assert.equal(runState(undefined, { roster: { agents } }), null);
+});
+
+const child = (at, id = 'b1') => line('user', at, { content: [] }, { toolUseResult: { backgroundTaskId: id } });
+const hands = at => says(at, 'tool_use', { content: [{ type: 'tool_use', id: `h${at}`, name: 'SubagentHandback' }] });
+const answers = (at, error) => line('user', at, { content: [{ type: 'tool_result', tool_use_id: `h${at - 100}`, is_error: error, content: 'x' }] });
+const notice = at => line('user', at, { content: '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>' });
+
+test('a refused handback leaves its commands running: the run that then waits on one has not ended', () => {
+  const start = [says(T0 - 2000, 'tool_use'), child(T0 - 1000), hands(T0), answers(T0 + 100, true)];
+  const waiting = [...start, says(T0 + 5000, 'end_turn')];
+  assert.equal(stands(waiting, T0 + 10 * MIN).how, null);
+  // The live list and Restart Jarvis's warning read `background`, as before.
+  assert.deepEqual([parsed(waiting).background, parsed(waiting).behind.length], [[], 1]);
+  assert.equal(stands([...waiting, notice(T0 + 10 * MIN), says(T0 + 11 * MIN, 'end_turn')], T0 + 13 * MIN).how, 'ended');
+  // Handed back again and taken, or stopped: over, whatever still runs.
+  assert.equal(stands([...waiting, hands(T0 + MIN), answers(T0 + MIN + 100, false)], T0 + 3 * MIN).how, 'ended');
+  assert.equal(stands([...waiting, line('user', T0 + MIN, { content: '[Request interrupted by user]' })], T0 + 3 * MIN).how, 'ended');
+  assert.equal(stands([says(T0 - 2000, 'tool_use'), child(T0 - 1000), hands(T0), answers(T0 + 100, false)], T0 + 2 * MIN).how, 'ended', 'taken at once');
+});
+
+test('a run woken seconds after its end and thinking for minutes has not ended; one that then says nothing has', () => {
+  for (const wake of [notice(T0 + 9000), line('user', T0 + 9000, { content: 'go on' })]) {
+    assert.equal(stands([says(T0, 'end_turn'), wake], T0 + 4 * MIN).how, null);
+    assert.equal(stands([says(T0, 'end_turn'), wake, says(T0 + 5 * MIN, 'end_turn')], T0 + 7 * MIN).how, 'ended');
+    assert.equal(stands([says(T0, 'end_turn'), wake], T0 + 9000 + LIVE_WINDOW_MS + 1).how, 'ended');
+  }
 });
 
 // ---- a board item ----

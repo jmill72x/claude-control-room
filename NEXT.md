@@ -6731,9 +6731,17 @@ A release of Jarvis's programs starts with two taps and Face ID in Needs you, in
 
 **To take out:** turn the row off, or `touch ~/.local/state/jarvis-os/release-off` at the mini; for good, revert the commit, build the page, restart. `server/data/release.json` and `server/data/release/` can then go.
 
-## 199. Tell me when it's done: a bell on a run, a board item and the update ("single pane" build 39; built 2026-12-24 over main `157dff2`, not committed; server and page, so a restart and a web build; the page shows no bell until the server has it)
+## 199. Tell me when it's done: a bell on a run, a board item and the update ("single pane" build 39; built 2026-12-24, on main as `c556961`; server and page, so a restart and a web build; the page shows no bell until the server has it; second round after Ultron's read staged 12-24, not committed: server only, so a restart)
 
 One tap on a running agent's row, an open board item's card or the update card, and one notification when that thing ends. README "Tell me when it's done" has the rules.
+
+**Second round (12-24), Ultron's 1M/3L.**
+
+- **M1** "Went quiet" now also waits while the command allowed on a card still runs (`cardHolds` reads both lists, as the restart sheet does). Before, a card answered after 13 minutes could end the bell two minutes later.
+- **L2** The last bell told with its file not writable: the file is written at the next look, so a restart does not tell it again.
+- **L1** A run whose handback was refused keeps its background commands (`behind` in the parser), and words that come in after its end, a command's notice or new orders, count as a wake-up at once (`woken`). Only `runState` reads these two; the live list, the finished counts and Restart Jarvis's warning are as before. Replayed over 798 agent runs of 21 days: 11 pauses were called an end before, 5 now, and in those 5 the run had ended for good and a leftover command's notice woke it. In return a run stopped right after such words is told after 15 minutes instead of one (2 of the 798).
+- **L3** is a sentence in the README: a usage limit's stop uses up the bell.
+- Checked: server 4,213 tests with the 81 known sandbox failures and no other, web 1,353 of 1,353. Not checked: M1 on a running server.
 
 **Where it differs from the plan, and why**
 

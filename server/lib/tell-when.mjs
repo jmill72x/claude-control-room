@@ -8,7 +8,8 @@
 //     run     a roster agent's live run, never the lead's: its transcript says how it stands
 //             (lib/live-agents.mjs, runState). One gone from the live list has not always ended,
 //             since the list drops a run that was silent 15 minutes; that is told as "went quiet",
-//             and never while an approval card of the run's may be what it waits on.
+//             and never while an approval card of the run's may be what it waits on, nor while the
+//             command he allowed on one still runs (cardHolds).
 //     item    a board item in Done, seen at each save and once a minute. Opened again later, it
 //             was still finished: told once. One that is not on the board any more is not told.
 //     update  the next restart of this server that ends (lib/heal-restart.mjs, endSince), tapped
@@ -91,6 +92,9 @@ function bellOf(b) {
   }
   return { id: b.id, kind: b.kind, ref: b.ref, ...(b.kind === 'run' ? { agent: b.agent } : {}), at: b.at, end, tries: b.tries };
 }
+// Whether one of these cards (open, or allowed with its command still running) may be why run `id`
+// is silent. A card whose run can't be told may be this one's.
+export const cardHolds = (id, cards) => cards.some(c => c.row === id || c.row === null);
 const errorOf = err => err?.code ?? err?.name ?? 'error';
 const WHAT = Object.freeze({ run: 'a run', item: 'a board item', update: 'the update' });
 
@@ -290,7 +294,7 @@ export function createTellWhen({ store, board, runs = () => null, liveRuns = () 
 
   // One look, every PASS_MS and once at the start.
   async function pass() {
-    if (passing || (bells.size === 0 && late.size === 0)) return;
+    if (passing || (bells.size === 0 && late.size === 0 && !dirty)) return;
     passing = true;
     try {
       const at = now();
