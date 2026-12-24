@@ -206,6 +206,8 @@ function restartCard(p, now) {
     heal: {
       id: p.id,
       name: p.name,
+      // The commit this drawing is of, for the tap (healApi.js); undefined sends none.
+      to: to ?? undefined,
       actions: list(p.actions).includes(RESTART_ACTION.action) ? [RESTART_ACTION] : [],
       canAct: p.canAct === true,
       canDecline: p.canDecline === true,

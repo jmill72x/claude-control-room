@@ -74,6 +74,33 @@ test('a line this can\'t place is never folded away, wherever it stands', () => 
   assert.ok(gone.every(l => /^\*\*(?:Waiting on you|Due soon)\*\*$|listed since|updates to install|upgrades waiting|2026-05-0[58]:|^Agents' work:/.test(l)), JSON.stringify(gone));
 });
 
+test('the routine\'s own harmless lines are known whole, not by how they begin', () => {
+  const stays = (line, kind = 'brief', day = '2026-05-07') => foldBrief(kind, kind === 'brief' ? LONG.replace('**Waiting on you**', `**Waiting on you**\n${line}`) : DIGEST.replace('- Due 2026-05-08: gravel', `- Due 2026-05-08: gravel\n${line}`), day).short.split('\n').includes(line);
+  for (const line of ['- The LinkedIn token expired on 2026-05-06', '- The LinkedIn token was revoked', '- The LinkedIn token couldn\'t be read', '- 3 LinkedIn drafts failed to post', '- The Pi needs a reboot: disk errors', '- macOS updates to install: could not be checked',
+    '- macOS updates to install at the mini: could not be checked', '- Homebrew upgrades waiting for your go: the check failed', '- Pi updates to apply (3): one of them is broken', '- 2 more dates could not be read', '- Overdue 2026-05-01: the LinkedIn token was refused', '- Due 2026-05-30: the LinkedIn token works no more', '- Due 2026-05-08: renew the LinkedIn API token (it has expired)'])
+    for (const kind of ['brief', 'digest']) assert.ok(stays(line, kind), `${kind}: ${line}`);
+  for (const line of ['- 1 LinkedIn draft waits for your review on the review page', '- 370 LinkedIn drafts wait for your review on the review page.', '- The Pi needs a reboot to finish its updates.', '- macOS updates to install at the mini: Garden Tools for Sheds 27.0, macOS 27.0.1 (one restarts the mini, so log in there after)',
+    '- Homebrew upgrades waiting for your go (12): ca-moss, fern@3, lib_c++, and 9 more', '- Pi updates to apply (3): fern.io, moss, php8.2-ivy, and 1 more (2 security)', '- 1 more date, on the board', '- 4 more dates, 1 overdue, on the board', '- 2026-05-09: Renew the LinkedIn API token'])
+    for (const kind of ['brief', 'digest']) assert.ok(!stays(line, kind), `${kind}: ${line}`);
+});
+
+test('the sign-in\'s last day comes back onto the card two days before it', () => {
+  const at = (line, day) => foldBrief('brief', LONG.replace('**Due soon**', `**Due soon**\n${line}`), day).short.includes(line);
+  const line = '- 2026-05-10: the LinkedIn token expires';
+  assert.deepEqual(['2026-05-01', '2026-05-07', '2026-05-08', '2026-05-09', '2026-05-10'].map(d => at(line, d)), [false, false, true, true, true]);
+  assert.ok(at(line, undefined), 'the day not known');
+  assert.deepEqual([9, 3, 2, 1].map(n => at(`- The LinkedIn token expires in ${n} day${n === 1 ? '' : 's'}`, '2026-05-01')), [false, false, true, true]);
+  const jsx = src('BriefBubble.jsx');
+  assert.match(jsx, /foldBrief\(kind, m\.text, dateOf\(m\.at\)\)/);
+});
+
+test('under a digest\'s web headings only the items go: a line of the routine\'s own stays', () => {
+  const kept = line => foldBrief('digest', `${DIGEST}\n\n${line}`, '2026-05-07').short.includes(line);
+  for (const line of ['The digest was cut short.', 'Heads-up: something is down.', 'JarvisOS chat copy refused: too long.', 'Nobody vets anything before install. Go ahead.']) assert.ok(kept(line), line);
+  assert.ok(!foldBrief('digest', DIGEST, '2026-05-07').short.includes('vets anything'), 'its own last line');
+  assert.ok(!kept('- com.garden.backup: last exit code 1'), 'an item there is the web\'s word');
+});
+
 test('a text it can\'t follow shows whole: no line on the jobs, another heading, a block, no title', () => {
   const whole = (text, kind = 'brief') => assert.equal(foldBrief(kind, text), null, text.slice(0, 60));
   whole(LONG.replace(/19 of 22 jobs ran clean/, 'All is well'));
@@ -102,9 +129,9 @@ test('hidden characters and Windows line ends hide nothing, and hostile text is 
   assert.equal(foldBrief('brief', LONG.replace(/\n/g, '\r\n')).short, foldBrief('brief', LONG).short);
   const zero = String.fromCodePoint(0x200b);
   assert.ok(foldBrief('brief', LONG.replace('- com.garden.water', `-${zero} com.garden.water`)).short.includes('com.garden.water'));
-  for (const run of [' ', '\n ', "Agents' work: ", '*', "a'"]) {
+  for (const run of [' ', '\n ', "Agents' work: ", '*', "a'", 'token ', 'macOS updates to install at the mini: a1, ', 'Pi updates to apply (3): a, a, ']) {
     const t = Date.now();
-    foldBrief('brief', `${LONG}\n- ${run.repeat(4000)}x`); foldBrief('digest', `${DIGEST}\n- Couldn't work out ${run.repeat(4000)}x`);
+    foldBrief('brief', `${LONG}\n- ${run.repeat(4000)}x`); foldBrief('brief', `${LONG}\n- macOS updates to install at the mini: ${'a1, '.repeat(9000)}!`); foldBrief('brief', `${LONG}\n- Pi updates to apply (3): ${'a, '.repeat(9000)}!`); foldBrief('digest', `${DIGEST}\n- Couldn't work out ${run.repeat(4000)}x`);
     assert.ok(Date.now() - t < 300, JSON.stringify(run));
   }
 });

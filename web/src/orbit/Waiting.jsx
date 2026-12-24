@@ -130,7 +130,7 @@ function HealActions({ heal, onChanged }) {
       <div className="o-heal-buttons" role="group" aria-label={`Answer the card for ${heal.name}`}>
         {heal.actions.map((a, i) => (
           <button key={a.action} type="button" className={`o-btn ${i === 0 ? 'o-btn-accent' : 'o-btn-solid'}`} disabled={off}
-            onClick={() => tap(a.action, () => approveHeal(heal.id, a.action))}>
+            onClick={() => tap(a.action, () => approveHeal(heal.id, a.action, heal.to))}>
             {busy === a.action ? 'Sending…' : a.label}
           </button>
         ))}

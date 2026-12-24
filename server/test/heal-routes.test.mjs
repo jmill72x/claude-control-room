@@ -37,7 +37,7 @@ function fakeLoops() {
   return {
     asked,
     answer: null,
-    async approve(id, action, by) { asked.push(['approve', id, action, by]); return this.answer ?? { status: 202, ok: true, name: 'Friday alert', action, checkBy: 1 }; },
+    async approve(id, action, by, ...more) { asked.push(['approve', id, action, by, ...more]); return this.answer ?? { status: 202, ok: true, name: 'Friday alert', action, checkBy: 1 }; },
     async decline(id, by) { asked.push(['decline', id, by]); return { status: 200, ok: true, name: 'Friday alert', action: 'not-now' }; }
   };
 }
@@ -276,7 +276,7 @@ function fakeRestart(id) {
   return {
     asked,
     has: x => x === id,
-    async approve(x, action, by) { asked.push(['approve', x, action, by]); return { status: 202, ok: true, name: 'Control Room', action, card: 'restart-due', from: 'a1a1a1a', to: 'b2b2b2b', checkBy: 1 }; },
+    async approve(x, action, by, ...shown) { asked.push(['approve', x, action, by, ...shown]); return { status: 202, ok: true, name: 'Control Room', action, card: 'restart-due', from: 'a1a1a1a', to: 'b2b2b2b', checkBy: 1 }; },
     async decline(x, by) { asked.push(['decline', x, by]); return { status: 200, ok: true, name: 'Control Room', action: 'not-now', card: 'restart-due' }; }
   };
 }
@@ -293,18 +293,24 @@ test("Restart goes to loop 3, Not now to the loop whose card it is; the alert sa
     const d = await env.pair('iPhone');
     await env.devices.setApprover(d.id, true);
     const post = (path, body) => env.call({ method: 'POST', path, headers: { ...PAGE, cookie: d.cookie }, body });
-    const r = await post(`/api/loops/${RID}/approve`, { action: 'restart-control-room' });
+    const r = await post(`/api/loops/${RID}/approve`, { action: 'restart-control-room', to: 'b2b2b2b' });
     assert.equal(r.status, 202, r.text);
     assert.deepEqual(r.json, { ok: true, name: 'Control Room', action: 'restart-control-room', card: 'restart-due', from: 'a1a1a1a', to: 'b2b2b2b', checkBy: 1 });
     assert.equal((await post(`/api/loops/${RID}/decline`, {})).status, 200);
     assert.equal((await post(`/api/loops/${ID}/decline`, {})).status, 200);
     assert.equal((await post(`/api/loops/${ID}/approve`, { action: 'rerun-job' })).status, 202);
-    assert.deepEqual(restart.asked, [['approve', RID, 'restart-control-room', 'iPhone'], ['decline', RID, 'iPhone']]);
+    assert.deepEqual(restart.asked, [['approve', RID, 'restart-control-room', 'iPhone', 'b2b2b2b'], ['decline', RID, 'iPhone']]);
     assert.deepEqual(missed.asked, [['decline', ID, 'iPhone'], ['approve', ID, 'rerun-job', 'iPhone']]);
     const taps = env.events.filter(e => e.kind === 'heal-tap');
     assert.equal(chatEventLine(taps[0]), 'a restart card was answered from iPhone: Restart (Control Room)');
     assert.equal(chatEventLine(taps[1]), 'a restart card was answered from iPhone: Not now (Control Room)');
     assert.equal(chatEventLine(taps[2]), 'a missed-run card was answered from iPhone: Not now (Friday alert)');
+    // The commit the card showed is 7 characters or nothing: a page from before it sends none.
+    env.clock.t += 60e3;
+    for (const to of ['B2B2B2B', 'b2b2b2', 'b2'.repeat(20), 7, null, ['b2b2b2b']]) assert.equal((await post(`/api/loops/${RID}/approve`, { action: 'restart-control-room', to })).status, 400, String(to));
+    env.clock.t += 60e3;
+    assert.equal((await post(`/api/loops/${RID}/approve`, { action: 'restart-control-room' })).status, 202);
+    assert.deepEqual(restart.asked.slice(2), [['approve', RID, 'restart-control-room', 'iPhone', undefined]]);
     // With no loop 3 on the server, Restart finds no card.
     const only = createHealTaps({ loops: { missed }, onEvent: () => {}, log: () => {} });
     const res = { status: 0, body: '', headersSent: false, writeHead(s) { this.status = s; this.headersSent = true; }, end(b) { this.body = b ?? ''; } };

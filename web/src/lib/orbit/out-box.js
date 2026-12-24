@@ -14,8 +14,9 @@ export const HOLD_MS = 1000;
 // `draft` is the page's (createDraft).
 export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = t => clearTimeout(t) }) {
   // made: the draft's text, as it left the sheet. adding: files still being made ready, whatever tab
-  // he is on. noting: a voice note under way.
-  let state = { made: null, aside: null, adding: 0, noting: false, held: false };
+  // he is on. unread: the line on what could not be added, there when he comes back to the tab.
+  // noting: a voice note under way.
+  let state = { made: null, aside: null, adding: 0, unread: null, noting: false, held: false };
   let timer = null;
   let pairing = 0; // each one's files are its own
   const listeners = new Set();
@@ -77,9 +78,10 @@ export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms),
     // that is over they are nobody's.
     pairing: () => pairing,
     adding: (n, of = pairing) => { if (of === pairing) set({ adding: Math.max(0, state.adding + n) }); },
+    leftOut: (words, of = pairing) => { if (of === pairing && words !== state.unread) set({ unread: words }); },
     noting: on => { if (on !== state.noting) set({ noting: on }); },
     // The device is no longer paired: nothing of his stays in the page.
-    forget: () => { pairing += 1; set({ made: null, aside: null, adding: 0 }); }
+    forget: () => { pairing += 1; set({ made: null, aside: null, adding: 0, unread: null }); }
   };
 }
 export const ASIDE = 'Your earlier message is set aside';

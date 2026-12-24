@@ -1,7 +1,7 @@
 // The taps on a heal card: loop 2's (lib/heal-missed.mjs) and loop 3's
 // (lib/heal-restart.mjs); design §5.5. The only writes the loops have:
 //
-//   POST /api/loops/<id>/approve   { "action": "rerun-job" | "ack-until-next-run" | "restart-control-room" }
+//   POST /api/loops/<id>/approve   { "action": "rerun-job" | "ack-until-next-run" | "restart-control-room", "to"?: "<short commit>" }
 //   POST /api/loops/<id>/decline   {}   (Not now)
 //
 // Served by the chat's router, behind its checks, in this order: the write guard
@@ -12,7 +12,8 @@
 // alerted only once the login header has passed (board fe4d2bfe), so a caller that can
 // reach the port but isn't the owner can't raise pushes with it.
 // Then at most TAPS_PER_MINUTE taps in all. The id is the card's one-time id (32 hex
-// characters, made by the server); the body names an action and nothing else. What
+// characters, made by the server); the body names an action, and with a restart the commit
+// the card showed (`to`), which can only get the tap refused. What
 // runs, on what, comes from the catalog and config, never from the request.
 //
 // Each accepted tap is logged and alerted like an approval's verdict (lib/chat-events.mjs,
@@ -35,6 +36,7 @@ const ROUTE = /^\/api\/loops\/([a-f0-9]{32})\/(approve|decline)$/;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const TAP_BODY_MAX = 1024;
+const SHORT_COMMIT = /^[0-9a-f]{7}$/;
 
 // `loops` is { missed, restart } (either may be missing), or one loop for both (tests).
 export function createHealTaps({ loops, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log }) {
@@ -86,8 +88,10 @@ export function createHealTaps({ loops, now = () => Date.now(), onEvent = () => 
     if (verb === 'approve') {
       const action = isObject(body) ? body.action : null;
       if (!ACTIONS.includes(action)) throw new HttpError(400, `action must be one of ${ACTIONS.join(', ')}`);
+      const shown = body.to;
+      if (shown !== undefined && !(typeof shown === 'string' && SHORT_COMMIT.test(shown))) throw new HttpError(400, 'to must be the 7 characters of the commit the card showed');
       const loop = loopFor(action);
-      r = loop ? await loop.approve(id, action, device.name) : NOT_OPEN;
+      r = loop ? await loop.approve(id, action, device.name, ...(loop === restart && RESTART_ACTIONS.includes(action) ? [shown] : [])) : NOT_OPEN;
     } else {
       r = await decline(id, device.name);
     }

@@ -51,7 +51,8 @@ export function cleanReminders(raw) {
 
 // The state before a word from the server. `can`: null until then, false on a device that can't
 // have any (not paired, not him, a server from before this).
-export const NO_REMINDERS = Object.freeze({ can: null, items: {}, to: [], lost: null, held: false, notes: {}, lostBusy: false });
+// `failed`: the last read said nothing, and none before it did either.
+export const NO_REMINDERS = Object.freeze({ can: null, failed: false, items: {}, to: [], lost: null, held: false, notes: {}, lostBusy: false });
 
 // Whether an item can have one here: an open one, with an id the server takes.
 export const canRemind = (state, t) => state?.can === true && t?.lane !== 'done' && typeof t?.id === 'string' && OPAQUE_ID.test(t.id);
@@ -90,16 +91,17 @@ export function createReminderDesk({ api, onState = () => {}, zone = () => Intl.
   let reading = null;
   const set = patch => { state = { ...state, ...patch }; onState(state); };
   const drop = (o, k) => { const { [k]: gone, ...rest } = o; void gone; return rest; };
-  const take = body => { const got = cleanReminders(body?.reminders); if (got) set({ ...got, can: true }); return got !== null; };
+  const take = body => { const got = cleanReminders(body?.reminders); if (got) set({ ...got, can: true, failed: false }); return got !== null; };
 
   async function read() {
     const from = saves;
     try {
       const body = await api.list();
-      if (from === saves && !take(body)) set({ can: false });
+      if (from === saves && !take(body)) set({ can: false, failed: true });
       return true;
     } catch (err) {
       if ([401, 403, 404].includes(err?.status)) set({ ...NO_REMINDERS, held: state.held, can: false });
+      else if (state.can === null) set({ failed: true });
       return false;
     }
   }

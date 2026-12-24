@@ -4,13 +4,16 @@
 // The fold is made by leaving out, never by picking: a line goes only when it is one of the
 // routine's harmless kinds (a board item, a date, an update, the agents' count, the digest's news).
 // Everything else stays on the card as it was written, whatever it says, so a line this file does
-// not know can't be hidden by it. A text that isn't built like a brief at all (no line on how
+// not know can't be hidden by it. The routine's own lines are known whole, never by how they begin:
+// "The Pi needs a reboot: disk errors" is not the harmless one. The one place where a line goes
+// unread is under the headings with words from the web: there every "- " item goes but the known
+// failures, for those words are not the routine's. A text that isn't built like a brief at all (no line on how
 // the jobs ran, another heading, a block of code or a table) is not folded.
 //
 // The shapes are the routine's, read with This morning's own patterns (morning.js). The text is
 // data: this returns some of its own lines, and Markdown.jsx draws them as it draws the whole.
 // Checked by web/test/orbit-brief-fold.test.js.
-import { HEADING, ITEM, RAN, UNKNOWN, GAP, SINCE, DATED, UPDATE, REBOOT, OTHER, REST, visible, dateOf } from './morning.js';
+import { HEADING, ITEM, RAN, UNKNOWN, GAP, SINCE, DATED, REST, visible, dateOf } from './morning.js';
 import { KIND_LABEL } from './feed.js';
 import { clock } from './page.js';
 
@@ -25,11 +28,32 @@ const FIXES = { brief: ['needs fixing'], digest: [] };
 // Under these a digest has words from the web.
 const WEB = { brief: [], digest: [/^claude news$/, /^for [\p{L} ]+$/u, /^worth stealing$/] };
 
-// The lines that may go.
+// The lines that may go. The updates' names are the package managers', one word each; a system
+// update's ends with its version.
 const COUNTS = /^(?:Agents' work: .*|\d+ questions? put off until later\.)$/;
-const QUIET = [SINCE, DATED, UPDATE, REBOOT, OTHER, REST];
-// A date that is over and stopped something: the posting account's sign-in.
-const ENDED = /\btoken has expired\b/i;
+const NAMES = String.raw`[\w.@+:~-]+(?:, [\w.@+:~-]+)*(?:, and \d+ more)?(?: \(\d+ security\))?`;
+const RELEASES = String.raw`[^,:()]{0,80}\d[\w.]*(?:, [^,:()]{0,80}\d[\w.]*)*`;
+const QUIET = [
+  SINCE, DATED, REST,
+  new RegExp(`^macOS updates? to install at the mini: ${RELEASES}(?: \\(one restarts the mini, so log in there after\\))?$`),
+  new RegExp(`^(?:Homebrew upgrades? waiting for your go|Pi updates? to apply) \\(\\d+\\): ${NAMES}$`),
+  /^The Pi needs a reboot to finish its updates\.$/,
+  /^\d+ LinkedIn drafts? waits? for your review on the review page\.?$/,
+  /^\d+ more dates?(?:, \d+ overdue)?, on the board$/
+];
+// The posting account's sign-in, which has a line with its last day, the older one with the days
+// left. It goes while that is more than two days off. Over, or anything else said of it, it stays.
+export const TOKEN_NEAR = 2;
+const TOKEN_ON = /^(?:(?:Overdue|Due) )?(\d{4}-\d\d-\d\d): the LinkedIn token\b(.*)$/i;
+const TOKEN_IN = /^The LinkedIn token expires in (\d+) days?\.?$/;
+const ENDED = /\btoken\b.*\b(?:expired|revoked|refused|failed|invalid|couldn't|can't)\b/i;
+const daysTo = (day, from) => (Date.parse(`${day}T00:00Z`) - Date.parse(`${from}T00:00Z`)) / 864e5;
+function harmless(item, day) {
+  if (ENDED.test(item)) return false;
+  const on = TOKEN_ON.exec(item);
+  if (on) return on[2] === ' expires' && daysTo(on[1], day) > TOKEN_NEAR;
+  return QUIET.some(r => r.test(item)) || Number(TOKEN_IN.exec(item)?.[1] ?? 0) > TOKEN_NEAR;
+}
 // What the routine itself says went wrong under the web's headings, whole lines only: the
 // words around them are not its own, and must not pass for these.
 const WEB_BROKEN = [
@@ -40,22 +64,23 @@ const WEB_BROKEN = [
   /^No post ideas(?: came back this morning|: the search for news didn't work)\.$/,
   /^[A-Z][a-z]{1,20}'s scout (?:didn't post this morning|posted, but its picks couldn't be read here)\.$/
 ];
-const COPY_REFUSED = /^Jarvis ?OS chat copy refused: /;
+// The digest's own last line there. Any other line that is no item stays.
+const LAST = /^[A-Z][a-z]{1,20} vets anything before install\.$/;
 // Text whose lines can't be taken apart.
 const BLOCK = /^(?:```|~~~|\|)/;
 
 const placeOf = (kind, name) => (name === '' ? 'top' : FIXES[kind].includes(name) ? 'fix' : LISTS[kind].includes(name) ? 'list' : WEB[kind].some(r => r.test(name)) ? 'web' : null);
 
-function mayGo(line, place) {
+function mayGo(line, place, day) {
   const item = ITEM.exec(line)?.[1] ?? null;
-  if (place === 'web') return item === null ? !COPY_REFUSED.test(line) : !WEB_BROKEN.some(r => r.test(item));
+  if (place === 'web') return item === null ? LAST.test(line) : !WEB_BROKEN.some(r => r.test(item));
   if (item === null) return COUNTS.test(line);
-  return place === 'list' && !ENDED.test(item) && QUIET.some(r => r.test(item));
+  return place === 'list' && harmless(item, day);
 }
 
 // The short text, or null when the whole is to show: { short, left }, `left` being how many lines
-// are behind the fold.
-export function foldBrief(kind, text) {
+// are behind the fold. `day` is the day it was written, "YYYY-MM-DD".
+export function foldBrief(kind, text, day) {
   if (!Object.hasOwn(LISTS, kind) || typeof text !== 'string') return null;
   const [title, ...lines] = text.replace(/\r\n?/g, '\n').split('\n');
   if (visible(title).trim() !== `**${KIND_LABEL[kind]}**`) return null;
@@ -79,7 +104,7 @@ export function foldBrief(kind, text) {
   const kept = sections.map(s => {
     const stay = s.lines.filter(({ line }) => {
       if (line === '') return true;
-      const go = mayGo(line, s.place);
+      const go = mayGo(line, s.place, day);
       if (go) left += 1;
       return !go;
     });

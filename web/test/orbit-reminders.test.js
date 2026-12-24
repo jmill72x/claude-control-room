@@ -108,6 +108,17 @@ test('a tap sends the time, the zone and what the page showed; the buttons wait 
   assert.deepEqual([sent[1].was, d.state().items], [on(16), {}]);
 });
 
+test('a list never read is told from one still on its way; one read before stands', async () => {
+  const { d } = desk({ list: [fail(500), LIST([[1, on(15)]]), fail(500), undefined] });
+  assert.deepEqual([d.state().can, d.state().failed], [null, false]);
+  await d.load(); assert.deepEqual([d.state().can, d.state().failed], [null, true]);
+  await d.load(); assert.deepEqual([d.state().can, d.state().failed], [true, false]);
+  await d.load(); assert.deepEqual([d.state().can, d.state().failed, Object.keys(d.state().items)], [true, false, [ID(1)]]);
+  await d.load(); assert.deepEqual([d.state().can, d.state().failed], [false, true], 'an answer that is no list');
+  const none = desk({ list: [fail(404)] }).d;
+  await none.load(); assert.deepEqual([none.state().can, none.state().failed], [false, false], 'a server without them has none');
+});
+
 test('a double tap on one reminder leaves the next one alone, which moves up into its place', async () => {
   const { d, sent, states, timers } = desk({ list: [LIST([[1, on(15)], [2, on(15)], [3, on(15)]])], send: [LIST([[2, on(15)], [3, on(15)]]), fail(409, { error: 'No.' }), LIST([[3, on(15)]])] });
   await d.load();

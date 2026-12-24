@@ -28,6 +28,15 @@ export function withoutGone(ids, gone) {
 
 const lostFile = (indexes, words = null) => Object.assign(new Error(words ?? 'files are not here any more'), { lost: indexes, words });
 
+// Making a file ready may never end (a photo still on its way from the cloud, a browser that hangs on
+// one), and Send waits for it: past this long it is given up and said, like one that can't be read.
+export const READY_MS = 30e3;
+export function inTime(work, ms = READY_MS) {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`it took longer than ${ms / 1000} seconds. Add it again`)), ms); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 // The file's bytes, held by this page: what goes up is this copy, so an upload can't fail
 // halfway because the phone took the picked file back. null when they can't be read.
 export async function bytesOf(blob) {

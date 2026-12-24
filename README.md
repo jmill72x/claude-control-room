@@ -5376,9 +5376,14 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   config's `self` target (Configuration, "Self-healing loops"), git-read, and this process
   to be that target's launchd job: `XPC_SERVICE_NAME` equal to its label, and launchd
   (pid 1) as the parent; otherwise the start line says why and no card is made. **What a
-  tap does:** the same route and gate as loop 2's; the card is taken before anything
-  waits; the checkout is read again (unfit: 409 with the reason; HEAD moved since the card
-  was drawn: 409 "it moved", the card brought up to date); `launchctl print
+  tap does:** the same route and gate as loop 2's; **the tap names the commit the page showed** (`to`, its
+  7 characters), and one that is not the card's now is refused before anything else happens (409, "another change
+  came in since this card was drawn, so nothing was restarted"), with the card drawn again: an open card
+  keeps its id when a later merge joins it, so an old drawing's tap still finds it. A page from before
+  this names none; its tap counts only while the card has never shown another commit, and is told to
+  reload otherwise. The card is taken before anything
+  waits; the checkout is read again (unfit: 409 with the reason; HEAD moved since the
+  server's last look: 409 "it moved", the card brought up to date); `launchctl print
   gui/<uid>/<label>` (read-only) must give this process's pid; a `verifying` ledger line
   is written (the expected commit, the start commit, a one-time `ref`, the device, and
   the collectors failing at that moment); the tap is answered (202); 3 s later (so
@@ -5406,7 +5411,9 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   commit", the old and new short hashes on the Loops panel) when its HEAD is the expected
   commit, the checkout is fit, and the registry's first pass (every collector's first
   run, `whenFirstPass`) brought no failure that wasn't already there at the tap, within 10
-  minutes of the tap. Another commit, an unfit checkout, a new failure, a first pass that
+  minutes of the tap. When no line can be written (a full disk), each start of a server that keeps
+  dying finds the tap open; the page then goes out once all the same, by a file left at the tap and taken
+  away by the page (`heals.json.page`, `lib/heal-ledger.mjs`). Another commit, an unfit checkout, a new failure, a first pass that
   isn't a list, no first pass in time, more than 10 minutes, an unreadable HEAD, or heals
   that are unset or refused in the new process is T3: the lines, then one high-priority
   push for all of them ("A Control Room restart needs a look…"). The failed collectors'
@@ -5416,10 +5423,10 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   per HEAD, whatever came of it and whichever process asks (the ledger's lines hold it; a tap that
   was called off is no attempt). **After a restart that needs a look no other is offered**, and an
   open card's button is off, until a process that started after that tap has ended its first pass
-  and the collectors that failed then work: a server that can't start, or an old one that can't
-  restart itself, never asks again. At most 20 restarts in 24 hours, inside the day's 20 T2 actions
+  and the collectors that failed then work (one that isn't known by name: until such a first pass was clean): a server that can't start, or an old one that can't
+  restart itself, never asks again. At most 16 restarts in 24 hours, inside the day's 20 T2 actions
   across the loops (one count, `t2ActsToday` in `lib/heal.mjs`, so a missed run he answers
-  takes one of them); no card while a restart is being checked;
+  takes one of them, and a day of restarts leaves 4 for those; a tap that was called off takes none); no card while a restart is being checked;
   only a tap ever restarts, so a HEAD that keeps moving costs cards, never restarts. The
   check runs while the kill switch is on (it reports on a restart already made); a tap
   does not, and a kill in the 3 s before the restart cancels it. Restarts are left out of
@@ -6279,13 +6286,13 @@ second tap somewhere else takes the first one's place.
   that Files withholds or finds too long has no button and is refused. What is gone or was never there is refused in the same fixed words, nothing is
   stored, and the bubble offers **Back to the box without it**: his words and files go back to the message box, nothing is sent, and he sends them himself (a
   "yes" sent bare would answer whatever the lead asked last). It works only while the box is empty; a photo still being made ready or a voice note under way counts as something in it.
-  Over the box stands what the message was about and when he wrote it, until it is sent or cleared. From that tap until a second after it nothing can be sent, by Send or by Enter, and an approval card neither moves nor takes a tap. A source that can't be read is "try again", never "gone". One that changed goes, and both are told.
+  Over the box stands what the message was about and when he wrote it, until it is sent or cleared. From that tap until a second after it nothing can be sent, by Send or by Enter, and an approval card takes no tap, nor moves, unless a file comes back too: the list of files goes under the cards, which then stand higher. A source that can't be read is "try again", never "gone". One that changed goes, and both are told.
 - **A message that failed, was held for being late or waits keeps it,** and Retry sends the same one. A server from before this would drop it
   unread, so the page sends nothing there and says so.
 - **On the bubble:** what it was about, with its title as it is now, and a tap opens it. The titles are read when the bubble is
   drawn (`GET /api/refs/<type>/<id>`, a paired device and the owner's login, uncached), so no copy is kept. `#feed/post/<id>` is a post's own address.
 - **6,000 characters** fit with a thing attached, not 8,000: the lead's channel cuts at 8,000 with the line in it, and it would be the end of his words.
-- **The draft is the page's,** no more the Chat tab's: text, photos (also one still being made ready, which Send goes on waiting for) and the thing stay when he looks at another tab, and a new build waits for them.
+- **The draft is the page's,** no more the Chat tab's: text, photos (also one still being made ready, which Send goes on waiting for, 30 seconds at most) and the thing stay when he looks at another tab, and a new build waits for them. A file that couldn't be read is said when he is back in Chat.
   A voice note not yet sent doesn't stay. The log says the type, the device and why, never a title, a name or an id.
 - Code: `server/lib/refs-routes.mjs`; `web/src/orbit/AskAbout.jsx`, `chatDraft.js`, `refLooks.js`, and the rules in `web/src/lib/orbit/ask-about.js`, `chat-draft.js`,
   `ref-looks.js`. Tests: `server/test/refs.test.mjs`, `web/test/orbit-ask-about.test.js`.
@@ -6614,13 +6621,18 @@ and the same button.
 - **What stays on the card** (`web/src/lib/orbit/brief-fold.js`). The brief's own lines, unchanged: a card Jarvis
   waits on, how the jobs ran, everything under Needs fixing, and what the routine says it couldn't do. A line is
   left out only when it is one of the harmless kinds (a board item, a date, an update, a count, the
-  digest's news), so a line the page doesn't know stays in sight.
+  digest's news), and the routine's own lines are matched whole, never by how they begin, so a line the page doesn't
+  know stays in sight. The posting account's sign-in goes only while its last day is more than two days off, and stays
+  when anything else is said of it. **The one exception:** under a digest's headings with words from the web, every
+  "- " item goes but the known failures, for those words are not the routine's; a line there that is no item stays.
 - **A brief the page can't follow shows whole:** no line on how the jobs ran, a heading it doesn't know, a table or a
   block of code. So does one with fewer than four lines to leave out. A message Jarvis writes himself is never folded.
-- **The things for today are the board's, now** (`today-three.js`), not the brief's: P0 first, then overdue or due
-  within 7 days, then P1, three at most. One that has its answer from any device, was put off with Not now, has a
-  reminder still to come, or waits for steps he asked for is not among them. Until both the board and his answers are
-  read, none is offered. One that needs his own words is named, and opens Chat.
+- **The things for today are the board's, now** (`today-three.js`), not the brief's: P0 first, then what waits on
+  his own words whatever its priority or date, then overdue or due within 7 days, then P1, three at most (the brief's
+  own order). One that has its answer from any device, was put off with Not now, has a
+  reminder still to come, or waits for steps he asked for is not among them. Until the board, his answers
+  and his reminders are read, none is offered; when the reminders can't be read a line says that one he set aside may
+  be here. One that needs his own words is named with no answer button, and opens Chat.
 - **The button answers nothing.** It opens Answer one at a time with those alone ("For today · 1 of 3"). Closed, the
   panel's own button has every question again.
 - **Only the newest one of today has them.** An older brief is folded too, and says its day and time.

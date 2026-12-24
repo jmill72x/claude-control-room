@@ -113,9 +113,9 @@ export const pastQuietCeiling = (since, maxAgeHours, at) => !Number.isFinite(sin
 export const PER_TARGET_DAY = 3;
 export const PER_DAY = 20;
 export const COMEBACK_MS = HOUR;
-// Loop 3: at most this many restarts of this server by a tap in 24 hours. As many as PER_DAY,
-// so in practice the day's count of every loop's taps is what ends it.
-export const RESTARTS_PER_DAY = 20;
+// Loop 3: at most this many restarts of this server by a tap in 24 hours. Fewer than PER_DAY,
+// so a day full of them leaves 4 taps for the runs a restart made a job miss.
+export const RESTARTS_PER_DAY = 16;
 // Loop 2's proposals (design §5.5): a card waits 2 hours after its push for a tap,
 // and between 22:00 and 07:00 (the server's own time) it waits without a push.
 export const PROPOSAL_MS = 2 * HOUR;
@@ -448,9 +448,13 @@ export function keptLines(list, now) {
 }
 
 // The T2 actions of the last 24 hours across the loops (loop 2's runs and acks, loop 3's
-// restarts), for the day's PER_DAY (L11: one count for every loop).
+// restarts), for the day's PER_DAY (L11: one count for every loop). A restart that was called off
+// before it ran (its `ref` closed as `cleared`) is none.
 const T2_ACT_LINES = Object.freeze(['tapped', 'acked', 'verifying']);
-export const t2ActsToday = (lines, at) => lines.filter(l => T2_ACT_LINES.includes(l.outcome) && at - l.at < DAY);
+export function t2ActsToday(lines, at) {
+  const off = new Set(lines.filter(l => l.outcome === 'cleared' && typeof l.ref === 'string').map(l => l.ref));
+  return lines.filter(l => T2_ACT_LINES.includes(l.outcome) && at - l.at < DAY && !(l.outcome === 'verifying' && off.has(l.ref)));
+}
 const isCollector = n => typeof n === 'string' && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(n);
 
 // Healed lines, one per instance (target and since), the first of each: the same

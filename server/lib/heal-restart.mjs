@@ -18,9 +18,11 @@
 //      22:00 to 07:00, and at most 1 an hour and 3 a day across cards (L6). It stays until
 //      it is answered or the change is gone; a restart only gets more due, so it never
 //      expires. Not now parks it until HEAD moves.
-//   3. Act, on a tap only (lib/heal-routes.mjs checks the device). The card is taken at
-//      once (before anything waits); the checkout is read again (fit, and still the HEAD
-//      the card showed, else 409 "it moved", L5); launchd's own record of the job must
+//   3. Act, on a tap only (lib/heal-routes.mjs checks the device). The tap names the commit
+//      the page showed, and one that is not the card's now is refused (staleTap): the card
+//      keeps its id when HEAD moves, so an old drawing's tap finds it. The card is taken at
+//      once (before anything waits); the checkout is read again (fit, and still the card's
+//      HEAD, else 409 "it moved", L5); launchd's own record of the job must
 //      name this process's pid (`launchctl print`, a T0 read, L9); then a `verifying`
 //      ledger line goes in with the expected commit, a one-time ref and the collectors
 //      already failing (L3); the tap is answered; and a few seconds later (so the answer
@@ -48,8 +50,8 @@
 // are only shown); a commit a tap was spent on is never offered again, by this process or a
 // later one (the ledger's lines), unless that tap was called off; after a restart that
 // needs a look none is offered until a process that started after that tap has ended its
-// first pass and the collectors that failed work again; at most 20 restarts in 24 hours,
-// inside the day's 20 T2 actions across the loops; a restart is never offered while a
+// first pass and the collectors that failed work again; at most 16 restarts in 24 hours,
+// inside the day's 20 T2 actions across the loops (a tap that was called off is none); a restart is never offered while a
 // restart is being checked, and only a tap ever starts one, so a HEAD that keeps moving
 // costs cards, never restarts; the kill switch and config's `heal.enabled` hold every read
 // and every tap; "can't tell" never acts.
@@ -174,8 +176,9 @@ export function createRestartLoop({
   let started = false;      // start() has read it (or failed to)
   let checked = false;      // start() has dealt with any restart to check
   let passed = false;       // this process has ended its first collector pass
+  let firstFailed = null;   // the names that failed in it, null while that isn't known
   let due = null;           // what waits for a restart: { merges, at }, `at` when the newest of it was first seen here
-  let card = null;          // the one card: { id, head, merges, files, updates, putInAt, blockedWhy, state, detectedAt, announcedAt }
+  let card = null;          // the one card: { id, head, moved, merges, files, updates, putInAt, blockedWhy, state, detectedAt, announcedAt }
   let restarting = null;    // this process, after a tap: { ref, expected, at }
   let verifying = null;     // the new process, checking a restart: { ref, expected, from, at, deadline }
   let checking = false;     // a pass is reading git
@@ -223,7 +226,9 @@ export function createRestartLoop({
     try { failing = failingNow(); } catch { failing = null; }
     // One that failed before the tap too is not the restart's.
     const down = (Array.isArray(last.failed) ? last.failed : []).filter(n => !tap.failing?.includes?.(n));
-    const works = Array.isArray(failing) && !down.some(n => n === 'unknown' || failing.includes(n));
+    // Which one it was may not be known: then all of them must have come through that first pass.
+    const clean = Array.isArray(firstFailed) && firstFailed.every(n => tap.failing?.includes?.(n));
+    const works = Array.isArray(failing) && !down.some(n => (n === 'unknown' ? !clean : failing.includes(n)));
     return startedAt > tap.at && passed && works ? null : last.why;
   }
   const cardOpen = () => { try { return openCard() !== false; } catch { return true; } };
@@ -279,7 +284,7 @@ export function createRestartLoop({
     if (verifying === r) verifying = null;
     if (card?.state === 'restarting') card = null;
     log(`heal: ${RESTART} ${outcome} (${why})${outcome === 'escalated' && paged ? '; paged' : ''}`);
-    await append({
+    const written = await append({
       at, class: CLASS, action: RESTART, tier: outcome === 'escalated' ? 'T3' : 'T2', target: r.target, since: r.since,
       detectedAt: r.detectedAt, outcome, why, ref: r.ref, from: r.from, expected: r.expected, ...extra
     });
@@ -287,10 +292,13 @@ export function createRestartLoop({
     // Called off after he was told that it was happening: that it did not, once.
     else if (r.told) Promise.resolve().then(() => tell({ kind: 'off', ref: r.ref, tappedAt: r.at, at, from: r.from, to: r.expected, why })).catch(() => {});
     if (outcome === 'escalated' && paged) await page(why);
+    return written;
   }
 
   // The new process: the restart a tap started, if its line has no closing line yet.
-  // Every line it closes as escalated shares one page (L7).
+  // Every line it closes as escalated shares one page (L7). One whose closing line can't be
+  // written (a full disk) is found open by every later start: then the page owed since the tap
+  // is what goes out, once (heal-ledger.mjs). A line from before that has none, and pages each time.
   async function resume() {
     const lines = ledger.lines().filter(l => l.class === CLASS && typeof l.ref === 'string');
     const closed = new Set(lines.filter(l => l.outcome !== 'verifying').map(l => l.ref));
@@ -300,10 +308,10 @@ export function createRestartLoop({
       ref: l.ref, target: l.target, since: l.since, detectedAt: l.detectedAt, from: l.from, expected: l.expected,
       before: Array.isArray(l.failing) ? l.failing : [], at: l.at, deadline: l.at + VERIFY_MS
     });
-    let escalated = 0;
+    let escalated = 0, unwritten = false;
     const close = async (v, outcome, why, at, extra) => {
       if (outcome === 'escalated') escalated++;
-      await closeRestart(v, outcome, why, at, extra, { paged: false });
+      if (!(await closeRestart(v, outcome, why, at, extra, { paged: false }))) unwritten = true;
     };
     try {
       // Heals that can't run here can't check it: say so once, and close it (L4).
@@ -344,7 +352,9 @@ export function createRestartLoop({
       if (fresh.length) return await close(v, 'escalated', 'first-pass', end, { got: startCommit, failed: failed.length ? failed : ['unknown'] });
       return await close(v, 'healed', 'restarted', end, { got: startCommit, ...(failed.length ? { failed } : {}) });
     } finally {
-      if (escalated) await page('resume');
+      const first = escalated || !unwritten ? await ledger.takePage() : true;
+      if (escalated && (first || !unwritten || !open.some(l => l.owed === true))) await page('resume');
+      else if (escalated) log('heal: an earlier start has paged for this restart already');
     }
   }
 
@@ -428,10 +438,17 @@ export function createRestartLoop({
   // The rate limits for a tap (design §4.6).
   function tapStop(at) {
     const lines = ledger.lines();
-    if (lines.filter(l => l.class === CLASS && l.outcome === 'verifying' && at - l.at < DAY).length >= RESTARTS_PER_DAY) return 'cap-restarts';
-    if (t2ActsToday(lines, at).length >= PER_DAY) return 'cap-day';
+    const acts = t2ActsToday(lines, at);
+    if (acts.filter(l => l.class === CLASS && l.outcome === 'verifying').length >= RESTARTS_PER_DAY) return 'cap-restarts';
+    if (acts.length >= PER_DAY) return 'cap-day';
     return null;
   }
+
+  // Why a tap made on an older drawing of the card can't count, or null. `shown` is the short
+  // commit the page showed. A page from before it was sent names none: its tap counts only while
+  // the card has never shown another commit, for then whatever it drew was this one.
+  const staleTap = shown => (shown === undefined ? card.moved : shown !== shortCommit(card.head))
+    ? `another change came in since this card was drawn, so nothing was restarted. The card now shows ${shortCommit(card.head)}${shown === undefined ? '; reload the page, look again, then tap.' : ': look again, then tap.'}` : null;
 
   // Card pushes, counted by the ledger's `proposed` marks so a restart doesn't reset them (L6).
   function pushWait(at) {
@@ -455,7 +472,7 @@ export function createRestartLoop({
         }
       }
       started = true;
-      Promise.resolve().then(firstPass).then(() => { passed = true; }, () => {});
+      Promise.resolve().then(firstPass).then(r => { passed = true; firstFailed = Array.isArray(r?.failed) ? r.failed : null; }, () => {});
       Promise.resolve().then(() => onCommit(startCommit)).catch(err => log(`starts: this start was not noted (${err?.code ?? err?.name ?? 'error'})`));
       try { await resume(); } finally { checked = true; }
       const t = target();
@@ -519,9 +536,10 @@ export function createRestartLoop({
         }
         const fields = { head, merges: changed.merges, files: changed.files, updates: known.updates, putInAt: due.at, blockedWhy: co.why ?? null };
         if (!card) {
-          card = { id: randomBytes(16).toString('hex'), ...fields, state: 'waiting', detectedAt: at, announcedAt: null, pushWait: null };
+          card = { id: randomBytes(16).toString('hex'), ...fields, moved: false, state: 'waiting', detectedAt: at, announcedAt: null, pushWait: null };
           log(`heal: a restart card: ${changed.merges} merge${changed.merges === 1 ? '' : 's'} since ${shortCommit(startCommit)} touch the server's files`);
         } else {
+          if (head !== card.head) card.moved = true;
           Object.assign(card, fields);
         }
         // Only a card that can be tapped is pushed, and not past the caps.
@@ -540,8 +558,9 @@ export function createRestartLoop({
     // Whether a card with this id is this loop's (the routes ask, for Not now).
     has: id => card !== null && card.id === id,
 
-    // A tap on Restart. Answers { status, ok, error?, name?, ... } for the route.
-    async approve(id, action, by) {
+    // A tap on Restart, on a card that showed the commit `shown` (undefined: the page named none).
+    // Answers { status, ok, error?, name?, ... } for the route.
+    async approve(id, action, by, shown) {
       const at = now();
       if (catalogProblem || settings?.enabled !== true) return { status: 503, error: 'heals are not set up on this server' };
       const st = status();
@@ -550,6 +569,8 @@ export function createRestartLoop({
       if (card.state !== 'waiting') return { status: 409, error: 'that card was already answered' };
       if (action !== RESTART) return { status: 400, error: 'that card does not offer that action' };
       if (settings.off.has(RESTART)) return { status: 403, error: `${RESTART} is off in config.json` };
+      const stale = staleTap(shown);
+      if (stale !== null) return { status: 409, error: stale, name: NAME };
       const capped = tapStop(at);
       if (capped) return { status: 429, error: `not now: ${whyWords(capped)}`, name: NAME };
       const held = heldBy();
@@ -582,16 +603,17 @@ export function createRestartLoop({
       }
       // What the new commits say they are comes with the next pass, a minute on at most.
       const moved = head !== c.head;
-      Object.assign(c, { head, merges: changed.merges, files: changed.files, blockedWhy: co.why ?? null, ...(moved ? { updates: [], putInAt: at } : {}) });
+      Object.assign(c, { head, merges: changed.merges, files: changed.files, blockedWhy: co.why ?? null, ...(moved ? { moved: true, updates: [], putInAt: at } : {}) });
       if (co.why) { back(); return { status: 409, error: `not restarted: ${whyWords(co.why) ?? 'the checkout is not fit to run'}`, name: NAME }; }
       if (moved) { back(); return { status: 409, error: 'it moved: another merge came in since the card was drawn; look again', name: NAME }; }
       if (pid !== self.pid) { back(); return { status: 409, error: `not restarted: ${whyWords('not-own-pid')}`, name: NAME }; }
       const r = { ref: randomBytes(8).toString('hex'), target: target().id, since: startedAt, detectedAt: c.detectedAt, from: startCommit, expected: head, at };
       // The line first: the new process checks the restart by it. The collectors failing
       // now go in it, so the new process pages only for new failures (L3).
+      const owed = await ledger.owePage();
       let failing = [];
       try { failing = names(Array.isArray(failingNow()) ? failingNow() : []); } catch { failing = []; }
-      if (!(await append({ ...lineOf('verifying', 'tapped', at), ref: r.ref, from: startCommit, expected: head, merges: changed.merges, by, failing }))) {
+      if (!(await append({ ...lineOf('verifying', 'tapped', at), ref: r.ref, from: startCommit, expected: head, merges: changed.merges, by, failing, ...(owed ? { owed } : {}) }))) {
         back();
         return { status: 503, error: "the heal ledger couldn't be written, so nothing was restarted" };
       }

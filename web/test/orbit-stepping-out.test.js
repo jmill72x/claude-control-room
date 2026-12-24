@@ -257,16 +257,23 @@ test('Send, Enter and the approval cards keep to the hold, and the box put back 
 test('the page: files being made ready are counted, a message set aside holds a new build back and goes with the pairing, and nothing here sends', () => {
   const chat = src('orbit/Chat.jsx');
   // Counted by the page and not by the tab: he can leave the tab and come back while one is made ready.
-  assert.match(chat, /const \{ adding: preparing \} = useOutBox\(\);/);
+  assert.match(chat, /const \{ adding: preparing, unread: fileNote \} = useOutBox\(\);/);
+  assert.doesNotMatch(chat, /setFileNote/, 'nor what could not be added, which he would not hear of on another tab');
+  assert.match(chat, /setFiles\(\[\]\);\n\s*outBox\.leftOut\(null\);/, 'gone with the message it was about');
   assert.match(chat, /const pairing = outBox\.pairing\(\);\n\s*outBox\.adding\(take\.length\);/);
   assert.match(chat, /if \(outBox\.pairing\(\) === pairing\) setFiles\(/);
   assert.match(chat, /finally \{\n\s*outBox\.adding\(-1, pairing\);/);
   assert.match(chat, /useEffect\(\(\) => \{ outBox\.noting\(noting\); return \(\) => outBox\.noting\(false\); \}, \[noting\]\);/);
   assert.match(chat, /<SetAside busy=\{preparing > 0 \|\| note\.phase !== 'idle'\} /);
-  assert.match(src('orbit/outBox.js'), /outBox\.subscribe\(\(\) => holdReload\('chat-aside', outBox\.get\(\)\.aside !== null\)\);/);
+  assert.match(src('orbit/outBox.js'), /outBox\.subscribe\(\(\) => \{ const \{ aside, adding \} = outBox\.get\(\); holdReload\('chat-aside', aside !== null \|\| adding > 0\); \}\);/);
   assert.match(src('orbit/useChat.js'), /outBox\.forget\(\);\n\s*draft\.clear\(\);\n\s*looks\.clear\(\);\n\s*setPhase\('unpaired'\);/);
   const { box, draft } = rig(); draft.setText('mine'); box.setAside(DRAFT); box.forget();
   assert.deepEqual([box.get().aside, box.get().made], [null, null]);
+  // What could not be added is said until something else is, and never to the next pairing.
+  const was = box.pairing();
+  box.leftOut('Couldn\'t read a.pdf: no'); assert.equal(box.get().unread, 'Couldn\'t read a.pdf: no');
+  box.forget(); assert.equal(box.get().unread, null);
+  box.leftOut('Couldn\'t read b.pdf: no', was); assert.equal(box.get().unread, null);
   for (const f of MINE) assert.doesNotMatch(src(f), /fetch\(|sendBeacon|chatApi|\.send\(|requestSubmit|Control Room/, f);
 });
 
@@ -450,6 +457,11 @@ test('from 8 PM the sheet leaves to Before bed what its line says, and a card th
   assert.equal(seen({ ...o, told, board: empty }).line, 'Before you go: Before bed lists 2 things.');
   assert.equal(seen({ ...o, told, board: { loaded: false } }).line, 'Before you go: Before bed lists 4 things. Not everything could be checked.');
   assert.equal(seen({ ...o, told, payload: { approvalWaits: [] }, board: empty }).line, 'Before you go: Before bed lists 1 thing.');
+  // Closed there before the sheet opened again, and then something can't be read: with no line to go to, all of it is here.
+  const blind = view({ ...o, told, line: null, board: { loaded: false } });
+  assert.deepEqual([blind.told.to, blind.rows.map(r => r.key), blind.line], [null, ['card:' + old.since + ':' + old.cardSince, 'push'], 'Before you go: 1 approval card and 1 more thing. Not everything could be checked.']);
+  const reading = view({ ...o, told, line: null, since: now - 1000, board: { loaded: false } });
+  assert.deepEqual([reading.told.to, reading.line], [{}, 'Before you go: Before bed lists 4 things. Still checking.'], 'still loading, its line may yet come');
   // Its line gone while the sheet is open, all of it answered or closed on another tab: no way there, and what waits is here.
   const answered = { ...o, told, payload: { approvalWaits: [] }, board: empty, mine: { pair: 'yes', push: 'on', device: 'iPhone' } };
   assert.equal(bed(answered), null);

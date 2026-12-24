@@ -3,6 +3,7 @@
 // figure is invented.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { loopsView, statusChip, stepMarks, hasOpen, STEPS } from '../src/lib/orbit/loops.js';
 
 const MIN = 60e3;
@@ -199,6 +200,12 @@ test('the update card: what is in it, when it was put in, one Restart button, an
   assert.equal(title({ putInAt: at(10, 21, 42) }), 'An update is ready, put in Tue 9:42 PM', 'the day, when it is not today');
   for (const putInAt of [undefined, null, 'noon']) assert.equal(title({ putInAt }), 'An update is ready');
   assert.deepEqual(c.heal.actions, [RESTART_ACTION]);
+  // The tap names the commit this drawing is of, and an odd one names none.
+  assert.equal(c.heal.to, 'b2b2b2b');
+  const page = f => readFileSync(new URL(`../src/orbit/${f}`, import.meta.url), 'utf8');
+  assert.match(page('Waiting.jsx'), /approveHeal\(heal\.id, a\.action, heal\.to\)/);
+  assert.match(page('healApi.js'), /approveHeal = \(id, action, to\) =>[^;]*JSON\.stringify\(\{ action, to \}\)/);
+  for (const to of [undefined, null, 'B2B2B2B', 'b2'.repeat(20)]) assert.equal(healCards({ proposals: [restartProposal({ to })] }, NOW)[0].heal.to, undefined, String(to));
   assert.deepEqual(RESTART_ACTION, { action: 'restart-control-room', label: 'Restart it' });
   assert.equal(c.meta, 'T2 · pushed 11:00 PM');
   assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'night' })] }, NOW)[0].meta, 'T2 · no push at night: it waits for the morning');

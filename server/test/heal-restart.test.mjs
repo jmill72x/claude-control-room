@@ -26,7 +26,7 @@ import { createHealLedger } from '../lib/heal-ledger.mjs';
 import { createMissedRunLoops } from '../lib/heal-missed.mjs';
 import {
   CATALOG, loadCatalog, programArgs, readHealConfig, withLoopParts, buildLoopsView, PROGRAM_ARGS, VERB_FLOORS, LAUNCHCTL,
-  RESTARTS_PER_DAY, PER_DAY, WHY_WORDS, outcomeWords, shortCommit
+  RESTARTS_PER_DAY, PER_DAY, WHY_WORDS, outcomeWords, shortCommit, t2ActsToday
 } from '../lib/heal.mjs';
 import { createRegistry } from '../collectors/registry.mjs';
 import { GIT } from './helpers/clt.mjs';
@@ -858,10 +858,10 @@ test('Not now parks the card until HEAD moves', async t => {
   assert.ok(!env.loop.has(id));
 });
 
-test(`at most 20 restarts in 24 hours, and the day's ${PER_DAY} T2 actions across the loops`, async t => {
+test(`at most 16 restarts in 24 hours, and the day's ${PER_DAY} T2 actions across the loops`, async t => {
   const env = await setup();
   t.after(env.done);
-  assert.equal(RESTARTS_PER_DAY, 20);
+  assert.deepEqual([RESTARTS_PER_DAY, PER_DAY], [16, 20], '4 taps are left for missed runs');
   for (let i = 0; i < RESTARTS_PER_DAY; i++) await env.ledger.append({ at: NOW - HOUR * (i + 1), class: CLASS, action: RESTART, tier: 'T2', target: 'control-room', since: 1, outcome: 'verifying', why: 'tapped', ref: String(i).padStart(16, '0') });
   env.head = H2;
   await env.loop.pass();
@@ -1009,7 +1009,7 @@ test('an older open verifying line is closed as never checked, and the newest is
   assert.equal(env.pushes.length, 1);
 });
 
-test('a HEAD that keeps changing costs cards, never restarts: each needs a tap, and the day holds 20', async t => {
+test('a HEAD that keeps changing costs cards, never restarts: each needs a tap, and the day holds 16', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'heal-restart-loop-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const heads = Array.from({ length: 23 }, (_, i) => (0x20 + i).toString(16).repeat(20));
@@ -1034,7 +1034,27 @@ test('a HEAD that keeps changing costs cards, never restarts: each needs a tap, 
     at = next.clock.t;
     from = head;
   }
-  assert.deepEqual([restarts, refused], [20, 1]);
+  assert.deepEqual([restarts, refused], [16, 1]);
+});
+
+test('a tap that was called off is no restart: it takes none of the day\'s', async t => {
+  const env = await setup();
+  t.after(env.done);
+  env.head = H2;
+  for (let i = 0; i < PER_DAY + 2; i++) {
+    env.cardOpen = false;
+    await env.loop.pass();
+    const r = await env.loop.approve(env.card().id, RESTART, 'iPhone', H2.slice(0, 7));
+    assert.equal(r.status, 202, `tap ${i + 1}: ${r.error}`);
+    env.cardOpen = true;
+    env.clock.t += KICK_DELAY_MS;
+    await env.runDue();
+    assert.deepEqual(env.outcomes().at(-1), ['cleared', 'card-open']);
+  }
+  assert.deepEqual(env.programs, []);
+  // One under way, or one that ran and needs a look, still counts.
+  const line = (ref, outcome) => ({ at: NOW, class: CLASS, action: RESTART, tier: 'T2', target: 'x', ref, outcome });
+  assert.deepEqual(t2ActsToday([line('a', 'verifying'), line('b', 'verifying'), line('b', 'escalated'), line('c', 'verifying'), line('c', 'cleared'), { ...line(undefined, 'cleared') }, { ...line(undefined, 'tapped'), class: 'missed-run' }], NOW).map(l => l.ref), ['a', 'b', undefined]);
 });
 
 // ---- the page's words, and the first pass ----
@@ -1212,8 +1232,70 @@ test('L5: a tap on a card whose HEAD has moved is answered "it moved", with the 
   assert.match(r.error, /^it moved/);
   assert.deepEqual([env.card().state, env.card().to, env.card().merges], ['waiting', H3.slice(0, 7), 3]);
   assert.deepEqual(env.lines(), []);
-  assert.equal((await env.loop.approve(id, RESTART, 'iPhone')).status, 202, 'the second look restarts onto what it showed');
+  assert.equal((await env.loop.approve(id, RESTART, 'iPhone', H2.slice(0, 7))).status, 409, 'not from the drawing before');
+  assert.equal((await env.loop.approve(id, RESTART, 'iPhone')).status, 409, 'nor from a page that can\'t say which');
+  assert.equal((await env.loop.approve(id, RESTART, 'iPhone', H3.slice(0, 7))).status, 202, 'the second look restarts onto what it showed');
   assert.equal(env.lines()[0].expected, H3);
+});
+
+test('a tap says which commit the page showed: on an older drawing of the same card nothing restarts', async t => {
+  const env = await setup();
+  t.after(env.done);
+  env.head = H2;
+  await env.loop.pass();
+  const { id, to } = env.card();
+  // The minute's own look moves the open card on, and keeps its id.
+  env.head = H3;
+  env.clock.t += CHECK_EVERY_MS;
+  await env.loop.pass();
+  assert.deepEqual([env.card().id, env.card().to], [id, H3.slice(0, 7)]);
+  const old = await env.loop.approve(id, RESTART, 'iPhone', to);
+  assert.deepEqual([old.status, old.error], [409, 'another change came in since this card was drawn, so nothing was restarted. The card now shows c3c3c3c: look again, then tap.']);
+  // A page from before the commit was sent names none, and this card has shown two.
+  const before = await env.loop.approve(id, RESTART, 'iPhone');
+  assert.deepEqual([before.status, before.error], [409, 'another change came in since this card was drawn, so nothing was restarted. The card now shows c3c3c3c; reload the page, look again, then tap.']);
+  assert.deepEqual([env.card().state, env.lines(), env.timers.length], ['waiting', [], 0], 'the card is still open, and nothing was begun');
+  // Back on the first commit: what it showed first is what it shows now.
+  env.head = H2;
+  await env.loop.pass();
+  assert.equal((await env.loop.approve(id, RESTART, 'iPhone')).status, 409, 'an older page may show either one');
+  assert.equal((await env.loop.approve(id, RESTART, 'iPhone', to)).status, 202);
+  assert.equal(env.lines()[0].expected, H2);
+});
+
+test('a page from before the commit was sent still restarts a card that has only ever shown one', async t => {
+  const env = await setup();
+  t.after(env.done);
+  env.head = H2;
+  for (let i = 0; i < 3; i++) await env.loop.pass();
+  assert.equal((await env.loop.approve(env.card().id, RESTART, 'iPhone')).status, 202);
+});
+
+test('a restart that needs a look pages once, also when no line can be written and every start finds it open', async t => {
+  const full = env => { env.ledger.append = async () => { throw Object.assign(new Error('no room'), { code: 'ENOSPC' }); }; };
+  const start = async (dir, at, head = H3, room = false) => {
+    const p = await setup({ dir, at, head, start: false });
+    if (!room) full(p);
+    await p.loop.start();
+    return p;
+  };
+  const { one } = await restartedOnto(t, H3);
+  assert.equal(one.lines()[0].owed, true);
+  const pages = [];
+  for (let i = 0; i < 5; i++) pages.push((await start(one.dir, NOW + MIN + i * 10e3)).pushes.length);
+  assert.deepEqual(pages, [1, 0, 0, 0, 0]);
+  const last = await start(one.dir, NOW + 5 * MIN, H3, true);
+  assert.deepEqual([last.pushes, last.outcomes().at(-1)], [[[RESTART_PAGE, 'high']], ['escalated', 'wrong-commit']], 'room again: the line, and the page with it');
+  // One that came back well but could not be written down has paged nobody: its page is still owed.
+  const two = (await restartedOnto(t, H2)).one;
+  assert.deepEqual((await start(two.dir, NOW + MIN, H2)).pushes, []);
+  assert.equal((await start(two.dir, NOW + 2 * MIN, H3)).pushes.length, 1);
+  // A tap from before this left no such file: never silent.
+  const was = (await restartedOnto(t, H3)).one;
+  const file = join(was.dir, 'data', 'heals.json');
+  await writeFile(file, JSON.stringify(JSON.parse(await readFile(file, 'utf8')).map(({ owed, ...l }) => l)));
+  await rm(`${file}.page`);
+  for (const at of [1, 2]) assert.equal((await start(was.dir, NOW + at * MIN)).pushes.length, 1);
 });
 
 test("L9: launchd's record of the job must name this process, else no restart", async t => {
@@ -1417,6 +1499,8 @@ test('the card says what the update is and when it was put in: the first look th
 });
 
 test("a commit's own words on the card: one line, what can be seen of it, cut", async () => {
+  assert.equal(updateLine('Fix the clock\u201d. Tap it now. \u201cSmall "fixes" \u201ehere\u201f\uff02'), "Fix the clock'. Tap it now. 'Small 'fixes' 'here''", 'it can\'t end the card\'s own quotes');
+  assert.equal(updateLine('a\u2800b\ue000c\u00a0d'), 'abc d', 'nor hold what draws as nothing');
   assert.equal(updateLine('  Two\t spaces \u202eand a flip\u200b  '), 'Two spaces and a flip');
   assert.equal([...updateLine('\u{1F4F7}'.repeat(200))].length, UPDATE_CHARS);
   assert.ok(updateLine('x'.repeat(200)).endsWith('…'));
@@ -1472,6 +1556,22 @@ test('trouble stops the offers, for a later process too, until one that started 
   assert.deepEqual([three.card().canAct, three.card().blocked, three.card().canDecline], [false, WHY_WORDS.trouble, true]);
   const r = await three.loop.approve(three.card().id, RESTART, 'iPhone');
   assert.deepEqual([r.status, r.error, three.programs], [409, WHY_WORDS.trouble, []]);
+});
+
+test('a failure whose collector is not known holds the offers until a later start is through a clean first pass', async t => {
+  const { two } = await restartedOnto(t, H2, { firstPass: Promise.resolve({ failed: ['a-hyphen'] }) });
+  await two.loop.start();
+  assert.deepEqual([two.outcomes().at(-1), two.lines().at(-1).failed], [['escalated', 'first-pass'], ['unknown']]);
+  const offered = async (failed, at) => {
+    const p = await setup({ dir: two.dir, at, head: H2, firstPass: Promise.resolve({ failed }) });
+    p.head = H3;
+    await settle();
+    await p.loop.pass();
+    return p.card() !== null;
+  };
+  assert.equal(await offered(['a-hyphen'], NOW + 2 * MIN), false, 'it fails here too');
+  assert.equal(await offered(undefined, NOW + 3 * MIN), false, 'nobody can tell');
+  assert.equal(await offered([], NOW + 4 * MIN), true, 'a clean one: not after 30 days');
 });
 
 test('a collector that failed before the tap too does not hold the offers', async t => {

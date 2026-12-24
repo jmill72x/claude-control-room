@@ -195,7 +195,7 @@ export const CARD_DAILY = 24;
 // How long a told card is remembered: past the 7 days the chat store keeps one at most.
 export const CARD_KEEP_MS = 8 * DAY;
 // A tapped restart of this server (lib/heal-restart.mjs): an in-process source, with a type the
-// lead's channel already knows, as a card's. Two lines a restart and 20 restarts a day
+// lead's channel already knows, as a card's. Two lines a restart and 16 restarts a day
 // (heal.mjs, RESTARTS_PER_DAY) stay under the day's cap; both are only the floor whoever asks.
 export const SERVER_SOURCE = 'server';
 export const RESTART_LEDGER = 'server-restart';

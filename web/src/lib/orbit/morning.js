@@ -55,9 +55,9 @@ const ALL_RAN = /^All (?:quiet\b\D*)?\d+ jobs? ran clean\b/;
 export const GAP = /^(?:Claude's [a-z ]+ (?:is|are) missing today\b|This failed its own check\b)/;
 export const SINCE = / *\(listed since (\d{4}-\d\d-\d\d)\) *$/;
 export const DATED = /^(?:(?:Overdue|Due) )?\d{4}-\d\d-\d\d:/;
-export const UPDATE =/^(macOS updates? to install|Homebrew upgrades? waiting|Pi updates? to apply)\b[^:(]*(?:\((\d+)\))?/;
-export const REBOOT = /^The Pi needs a reboot\b/;
-export const OTHER =/^(?:\d+ LinkedIn drafts?\b|The LinkedIn token\b|\d+ more dates?\b)/;
+const UPDATE = /^(macOS updates? to install|Homebrew upgrades? waiting|Pi updates? to apply)\b[^:(]*(?:\((\d+)\))?/;
+const REBOOT = /^The Pi needs a reboot\b/;
+const OTHER = /^(?:\d+ LinkedIn drafts? waits?\b|The LinkedIn token expires in \d+ days?\b|\d+ more dates?\b)/;
 // The board items the post counts and doesn't list: "80 more waiting on you, on the board:
 // 22 P1, 58 lower; 1 new today".
 export const REST = /^(\d+) more waiting on you\b/;

@@ -116,10 +116,12 @@ export function outView({ now, since, opened, payload, payloadAt, down = null, h
 
   // Before bed says it only in its hours, and while its line is there: after either, all it held is
   // said here. How much it still names is not known while something can't be read, or not yet: then
-  // the number stands as it was.
+  // the number stands as it was, for as long as its line is there. Without one there is nothing to
+  // send him to; only while the page is still reading may the line yet come.
   const inHours = held !== null && bed?.night === held.night;
   const partly = Object.keys(SOURCES).some(k => got[k] === UNREAD || got[k] === CHECKING);
-  const left = !inHours || held.over === true ? 0 : partly ? held.n : stillTold(held, bedNow);
+  const gone = bedNow === null && Object.keys(SOURCES).some(k => got[k] === UNREAD);
+  const left = !inHours || held.over === true || gone ? 0 : partly ? held.n : stillTold(held, bedNow);
   const told = left > 0 ? { ...held, n: left } : null;
 
   const isTold = r => told !== null && (r.card ? isClosed(told.mark, told.night, [r.card]) : told.keys.includes(r.key));

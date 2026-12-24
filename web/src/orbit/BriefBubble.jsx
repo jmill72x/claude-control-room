@@ -3,6 +3,7 @@ import Markdown from './Markdown.jsx';
 import { TodayThree } from './TodayThree.jsx';
 import { useToday } from './useToday.js';
 import { FOLD_ON, foldBrief, briefView, landBy } from '../lib/orbit/brief-fold.js';
+import { dateOf } from '../lib/orbit/morning.js';
 
 // The morning brief or the weekly digest in Chat (NEXT §182): what is stopped or broken, the
 // things for today, and the whole text behind a button (lib/orbit/brief-fold.js has the rules). A
@@ -56,7 +57,7 @@ function stayPut() {
 export function BriefBubble({ m, list, found, onGrow }) {
   const today = useToday();
   const kind = m.meta.routine;
-  const fold = useMemo(() => (FOLD_ON ? foldBrief(kind, m.text) : null), [kind, m.text]);
+  const fold = useMemo(() => (FOLD_ON ? foldBrief(kind, m.text, dateOf(m.at)) : null), [kind, m.text, m.at]);
   const view = briefView(m, list, today?.now ?? Date.now());
   const [open, setOpen] = useState(false);
   useEffect(() => { if (found) setOpen(true); }, [found]);

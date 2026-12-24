@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { sendWithFiles, uploadsGone, withoutGone, unsentLine, withPicked, shownFiles, bytesOf, GONE_AGAIN } from '../src/lib/orbit/send-files.js';
+import { sendWithFiles, uploadsGone, withoutGone, unsentLine, withPicked, shownFiles, bytesOf, GONE_AGAIN, inTime, READY_MS } from '../src/lib/orbit/send-files.js';
 import { MAX_FILES, STALE_SEND_MS, isStaleRefusal } from '../src/lib/orbit/chat.js';
 
 const NOW = new Date(2026, 11, 22, 15, 0).getTime();
@@ -179,6 +179,14 @@ test('the bubble says what is missing, keeps the words, and has no Send now unti
   assert.equal(unsentLine(m({ lost: [1], picked: true }), NOW).action, 'Add the photo again', 'one of two is back');
   assert.deepEqual(unsentLine(m({ picked: true, at: NOW }), NOW), { line: 'Ready to send.', action: 'Send now', pick: false });
   assert.deepEqual(unsentLine(m({ error: 'Load failed' }), NOW), { line: 'Written 1:00 PM, not sent: Load failed', action: 'Send now', pick: false });
+});
+
+test('a file that is never ready is given up and said, and one that is goes through', async () => {
+  assert.equal(READY_MS, 30e3);
+  assert.equal(await inTime(Promise.resolve('jpeg')), 'jpeg');
+  await assert.rejects(inTime(Promise.reject(new Error('no such file'))), /^Error: no such file$/);
+  await assert.rejects(inTime(new Promise(() => {}), 20), /it took longer than 0\.02 seconds\. Add it again$/);
+  assert.match(readFileSync(new URL('../src/orbit/photo.js', import.meta.url), 'utf8'), /export const prepareFile = \(file, kind\) => inTime\(ready\(file, kind\)\);/);
 });
 
 test('photos picked again take the places of the lost ones; more go after them, up to the limit', () => {

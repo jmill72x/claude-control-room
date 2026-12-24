@@ -9,6 +9,7 @@ import { createAnswerDesk, questionsOf, questionText, answerFor, NO_ANSWERS } fr
 import { waitingCards } from '../src/lib/orbit/waiting.js';
 import { splitAway } from '../src/lib/orbit/put-off.js';
 import { takesThree, keepWhileReading } from '../src/lib/orbit/morning.js';
+import { createReminderDesk, NO_REMINDERS } from '../src/lib/orbit/reminders.js';
 import { OLD_MS, BACK_MS } from '../src/lib/orbit/awake.js';
 
 const NOW = new Date(2026, 9, 21, 9, 0).getTime(); // a Wednesday
@@ -40,6 +41,40 @@ test('P0 first, then overdue or due within a week by the day, then P1; three at 
   const p0 = [q(1, { priority: 'P0' }), q(2, { priority: 'P0', due: '2026-10-21' }), q(3, { priority: 'P0', lane: 'doing' }), q(4, { priority: 'P0' })];
   assert.deepEqual(titles(view(p0, state)), ['Question 2', 'Question 3', 'Question 1'], 'among the P0s the dated one, then the one being worked on, then the board\'s order');
   assert.deepEqual(titles(view([q(1, { priority: 'P0', lane: 'done' }), { ...q(2, { priority: 'P0' }), ask: undefined }], state)), [], 'only what is open and asks him');
+});
+
+test('what waits on his own words comes right after the P0s, whatever its priority and without a date, as in the brief', async () => {
+  const said = { kind: 'word', what: 'Release the gate.' };
+  const items = [q(1, { priority: 'P1' }), q(2, { due: '2026-10-19' }), q(3, { priority: 'P3' }, said), q(4, { priority: 'P0' }), q(5, { priority: 'P2' }, said), q(6, { priority: 'P1', due: '2026-10-22' }, said)];
+  const { state } = await desk(items);
+  const v = view(items, state);
+  assert.deepEqual(titles(v), ['Question 4', 'Question 6', 'Question 5']);
+  assert.deepEqual(v.rows.map(r => [r.sub, r.how]), [['P0', 'answer'], ['Thu · needs your own words, in Chat', 'word'], ['needs your own words, in Chat', 'word']]);
+  assert.deepEqual([v.go, v.ids], ['Answer 1 of these', [ID(4)]], 'named, with no answer here');
+  const alone = view([q(3, { priority: 'P3' }, said), q(7), q(8, { priority: 'P3' })], state);
+  assert.deepEqual([alone.head, titles(alone), alone.go, alone.note], ['1 thing for today', ['Question 3'], null, null], 'never "Nothing is left for today" while one waits');
+  assert.equal(view([q(9, { priority: 'P1' }, said)], state).rows[0].sub, 'P1 · needs your own words, in Chat');
+  const p0 = [q(1, { priority: 'P0', due: '2026-10-21' }), q(2, { priority: 'P0' }), q(3, { priority: 'P0' }, said)];
+  assert.deepEqual(titles(view(p0, state)), ['Question 3', 'Question 1', 'Question 2'], 'and first among the P0s');
+  assert.deepEqual(titles(view([q(1, { priority: 'P3', lane: 'done' }, said), q(2, { priority: 'P3' }, { ...said, what: '' })], state)), []);
+});
+
+test('none is picked before his reminders are read, and a line says when they can\'t be', async () => {
+  const items = [q(1, { priority: 'P0' }), q(2, { priority: 'P1' })];
+  const { state } = await desk(items);
+  const early = view(items, state, { reminders: NO_REMINDERS });
+  assert.deepEqual([early.busy, early.rows, early.go, early.note], [true, [], null, null]);
+  const answers = [new Error('x'), { reminders: { items: [], to: [] } }, new Error('x')];
+  const d = createReminderDesk({ api: { list: async () => { const a = answers.shift(); if (a instanceof Error) throw a; return a; } } });
+  await d.load();
+  const failed = view(items, state, { reminders: d.state() });
+  assert.deepEqual([failed.busy, titles(failed), failed.go, failed.note], [false, ['Question 1', 'Question 2'], 'Answer these 2', "Your reminders couldn't be read, so one you set aside until later may be here."]);
+  assert.match(view([], state, { reminders: d.state() }).note, /^Nothing is left for today/);
+  const old = view(items, state, { reminders: d.state(), board: board(items, { readAt: NOW - OLD_MS - 60e3 }), since: NOW - BACK_MS - 1 });
+  assert.match(old.note, /so this may have changed\. Your reminders couldn't be read/);
+  await d.load(); assert.equal(view(items, state, { reminders: d.state() }).note, null);
+  await d.load(); assert.equal(view(items, state, { reminders: d.state() }).note, null, 'the list read before stands');
+  assert.equal(view(items, state, { reminders: { ...NO_REMINDERS, can: false } }).busy, false, 'a server without them');
 });
 
 test('one he answered on another device is not offered, one he answers again neither; its old answer to other words does not count', async () => {

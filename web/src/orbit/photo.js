@@ -1,4 +1,5 @@
 import { resizeTarget, PHOTO_QUALITY, PDF_TYPE } from '../lib/orbit/chat.js';
+import { inTime } from '../lib/orbit/send-files.js';
 
 // A picked photo, made ready to send (jarvis-os-chat-spec.md, §2.5): decoded,
 // drawn on a canvas at a 1568 px long edge and encoded as JPEG at 0.85. No
@@ -32,8 +33,9 @@ export async function preparePhoto(file) {
 
 // A file made ready to send, by its kind (`fileKind`): a photo as above; a PDF as
 // it is, typed as a PDF even when a drag brought it with no type, so the upload's
-// Content-Type matches what the server sniffs.
-export async function prepareFile(file, kind) {
+// Content-Type matches what the server sniffs. Never waited for without end (send-files.js, inTime).
+export const prepareFile = (file, kind) => inTime(ready(file, kind));
+async function ready(file, kind) {
   if (kind !== 'pdf') return preparePhoto(file);
   return { name: file.name || 'file.pdf', blob: await held(file, PDF_TYPE), width: null, height: null, originalBytes: file.size, kind: 'pdf' };
 }

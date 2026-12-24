@@ -5940,7 +5940,7 @@ an answer to the swapped one, back to d9149e7 with a question open and an answer
 in between, two devices, the notification's address, a card of the list left open. The checks of Remind me, Ask Jarvis, In plain words, Not now, the answers, the run, one place at a time and Before bed on the same page pass too; `check-everyday.mjs` fails "Needs you says it once" and `check-out.mjs` one check at 390 px, both on the page before this one too. Merged with 8c428ae in a scratch folder: web 1,078/1,078, and this page's checks and those of Jarvis's picks (172) pass.
 **Not checked:** a real iPhone, iPad or Safari (dictation into the box, iOS's own time picker, the notification and its tap); a real answer through the channel, and so whether Jarvis does what the line says; the live config and queue beyond reading them.
 
-## 179. The small leftovers of six builds (boards 54d203c3, 6530f10f, 290f358d, a912099a, efce807b, 9f7aa46c, a6054067; built 2026-12-23 on `pepper/leftovers-1223`, base 8c428ae, not committed; server and page, so a restart and a web build, in either order)
+## 179. The small leftovers of six builds (boards 54d203c3, 6530f10f, 290f358d, a912099a, efce807b, 9f7aa46c, a6054067; built 2026-12-23 on `pepper/leftovers-1223`, base 8c428ae, landed as 854cd7e; server and page, so a restart and a web build, in either order)
 
 What Ultron's reviews of §172 to §177 had left. The features' own sections and the README say how each works now; here is what changed and why.
 
@@ -5975,8 +5975,8 @@ What Ultron's reviews of §172 to §177 had left. The features' own sections and
 - **Back to the box without it** no longer lets a second tap reach Send or an approval card's button: the hold of Stepping out's draft (a second after the box is drawn), and the box keeps its height, so the cards stay where they are. The second Enter
   of a quick pair is no new line in it either.
 - A photo still being made ready, or a voice note under way, counts as something in the box; the first is the page's now, so a look at another tab doesn't lose count of it (N3, L8).
-- Not changed. L1, a voice note is lost with a look at another tab: the page would have to keep the recording, a design of its own. L2's other half, a failed send is not said on other tabs: it needs a place there. L3, an answered prompt
-  can be shown up to ten seconds late: it needs the prompt's own id from the server. L5, a file's name reaches the lead: that is how he finds the file, and the line says that it is only a name. L7, an address made of agent, time and 64 bits
+- Not changed. L1, a voice note is lost with a look at another tab: the page would have to keep the recording, a design of its own. L2's other half, a failed send is not said on other tabs: it needs a place there. L3, Before bed can stay
+  closed for a second card that comes within ten seconds of the first, or for a run's card not listed yet (the card itself still shows): it needs the prompt's own id from the server. L5, a file's name reaches the lead: that is how he finds the file, and the line says that it is only a name. L7, an address made of agent, time and 64 bits
   could in theory name two posts: enough for one person's feed.
 
 **In plain words (§176):** "On it, sir." and the like keep the wait going; the start may be a heading, in italics or after a short greeting; a closed card says "+ notes" when working notes follow.
@@ -6032,7 +6032,7 @@ Headless Chrome with invented data at 390, 820 and 1440 px, light and dark (`che
 **The fix round** (`pepper/refused-fix-1223`, base a89d9c7, for Ultron's M1, M2, L1, L3 and L6): server 3,774 tests (5 new), 81 failing in the sandbox, the same names as on a89d9c7 there (3,769); web 1,138/1,138 (2 new). Run over a89d9c7's own code, 9 of the new and changed server tests and 4 of the page's fail, some for each fix. Headless Chrome, 390, 820 and 1440 px, light and dark, the lead's own call and an agent's, over the real store and waits (`check-refused-wait.mjs`): the refusal on its way, the wait back after 90 seconds, Chat, and the call's end. Not run for this round: breakages one by one, a second time zone, the real channel.
 **Not checked:** all of it on top of 791b4e5 or beside §179 and §181 (the changed lines don't meet; the suites were not run together); a real iPhone, iPad or Safari; Claude Code closing its own prompt on the channel's Deny (the channel's half); a real answer of the lead's to Ask me again; a night with it on.
 
-## 181. Updates that don't stop Jarvis ("single pane" build 27, without its timed part; built 2026-12-23 on `pepper/updates-1223`, base 0662af8, not committed; server and page, so a restart and a web build, in either order)
+## 181. Updates that don't stop Jarvis ("single pane" build 27, without its timed part; built 2026-12-23 on `pepper/updates-1223`, base 0662af8, landed as 7661db8; server and page, so a restart and a web build, in either order)
 
 How it works: README, "Self-healing loops" (loop 3, "The lead is told of a restart", "A page build is not part of the tap").
 
@@ -6055,9 +6055,9 @@ Between the restart and the build an open page is the old one on the new server,
 - **"Pushed" is git's own count** in the status it reads anyway (`# branch.ab`), against `origin/main` as this Mac last saw it. No network, no second read.
 - **Trouble holds every offer, not that commit's alone.** So a fix for a server that came back broken is not offered by the card: Jarvis lands it and asks for the restart the old way, with an approval card. A commit whose restart was called off (moved, a send, a card) is offered again.
 - **An open approval card holds the restart.** A command's card comes back as Deny only, and the run behind it waits for an Allow nobody can give. Every kind counts, also those that would survive: a rule he can keep in his head.
-- **A send is never cut.** Reads and the page's live stream don't count, nor do the sockets of Jarvis and his programs: they hold what they send until the server is back.
+- **A send is waited for, not cut.** What is on its way at the last look goes first; a message that begins after it, in the moment before launchd ends the server, can still be lost, and so can one that begins more than a second after its photo went up (the photo is kept). Reads and the page's live stream don't count, nor do the sockets of Jarvis and his programs: they hold what they send until the server is back.
 - **The lead's lines are type `heads-up`,** which his channel already knows, so no channel release. They carry no commit message on purpose: the card shows those as quotes, to Jeff alone.
-- **The day's 20 is shared** with the missed-run cards. Card pushes stay at 1 an hour, 3 a day and none at night: the card is there without one.
+- **The day's 20 is shared** with the missed-run cards (16 restarts at most since §184). Card pushes stay at 1 an hour, 3 a day and none at night: the card is there without one.
 
 **The page build: a design, not built.** One tap can't safely do both today. `npm run build` runs vite and what is in `web/node_modules`, which no commit on `main` holds, and it would run inside the server's own rights. A way that would do:
 
@@ -6083,13 +6083,13 @@ sent half before the tap and half 12 s after it, a second tap, the restart, both
 The channel's own event-name test passes on this code. 0662af8 reads the two files this one leaves.
 **Not checked:** launchd itself. In that run two answers were invented: what launchd says of the process, and the restart, which there kills the process at once as `kickstart -k` does. No tap on this card has ever restarted the live server, so the first one is the test. Nor a real iPhone, iPad or Safari, a real push, or a photo sent across the tap.
 
-## 182. The morning in one screen: the brief folded in Chat, and "Answer these 3" ("single pane" build 28; built 2026-12-23 on `pepper/morning-1223`, base 791b4e5, not committed; page only, so a web build and no restart)
+## 182. The morning in one screen: the brief folded in Chat, and "Answer these 3" ("single pane" build 28; built 2026-12-23 on `pepper/morning-1223`, base 791b4e5, landed as fa8cb8c; page only, so a web build and no restart)
 
 The brief is about 80 lines on a full day. In Chat it is now one card: what stopped or broke, in the brief's own words, then "3 things for today" with **Answer these 3**, then **Read the whole brief**. The same three and the same button are on This morning. README: "The morning in one screen".
 
 **How it is made.** `lib/orbit/brief-fold.js` makes the short text, `today-three.js` picks the things, `useToday.js` hands them to both places, `TodayThree.jsx` and `BriefBubble.jsx` draw them, and `question-run.js` has a run of a few questions alone (`only`). Chat.jsx has one line for it.
 - **The fold leaves out, it never picks.** A line goes only when it is one of the routine's harmless kinds: a board line, a date, an update, a count, the digest's news. A line it does not know stays, wherever it stands. No line on how the jobs ran, a heading it does not know, a table or a block of code: the brief shows whole.
-- **The three are the board's, as it is when he looks,** never the brief's. P0, then overdue or due within 7 days, then P1. Not offered: answered on any device, put off with Not now, a reminder of his still to come, steps asked for and not here yet. Nothing is offered before both the board and his answers are read. One that needs his own words is named and opens Chat.
+- **The three are the board's, as it is when he looks,** never the brief's. P0, then what waits on his own words (since §184), then overdue or due within 7 days, then P1. Not offered: answered on any device, put off with Not now, a reminder of his still to come, steps asked for and not here yet. Nothing is offered before the board, his answers and his reminders are read. One that needs his own words is named and opens Chat.
 - **Nothing there answers.** The button opens Answer one at a time on the Overview with the ones he saw. Under the title it says "The routine's words, shortened", and over the things "From the board now, not from the brief."
 - **Only today's newest brief or digest has the things under it.** An older one is folded, with its day and time.
 - A brief taller than the screen opens at its top, not at its end, until he touches the page.
@@ -6138,3 +6138,39 @@ How it works: README, "Backup alerts, set up from the phone", and "Counted devic
 **Checked.** Web 1,108/1,108 (9 new). Server 3,754 tests (27 new), 81 failing in the sandbox, the same names as at 854cd7e there. The changed test files also in `TZ=Asia/Tokyo` and `America/Los_Angeles`. Deliberate breakages, 71: 69 caught; the other two sit behind a second guard and change nothing.
 The real `server.mjs` on a scratch home and port, with a stand-in `security` and ntfy and a software authenticator (`backup-real.mjs`, 21 checks): set up, test, Yes, restart, a locked and a silent Keychain, ntfy down and refusing, replace, back to 854cd7e over the same files and forward again, and neither name in the log, the files or `security`'s arguments. Headless Chrome over the real routes with invented data at 390, 820 and 1440 px, light and dark (`check-backup.mjs`, 137 checks), and two neighbours (`check-about.mjs`, `check-copy.mjs`).
 **Not checked:** a real Keychain write by the service, a real ntfy post, a real iPhone, iPad or Safari, real Face ID. In the real-server run push was off, so its start line about counted devices wasn't seen there.
+
+## 184. What the reviews left on the morning card, the update card and the leftovers (boards f11c81f1, 58537bba, 0a0fba85; Ultron's 2026-12-23 reviews of §182, §181 and §179; built 2026-12-23 on `pepper/small-1223`, base fa8cb8c, not committed; server and page, so a restart and a web build, in either order)
+
+**The morning card (§182)**
+
+- **What waits on his own words is one of the things for today** whatever its priority and without a date, right after the P0s (first among them when it is one), as the brief has it. Before, an undated P2 or P3 of that kind was nowhere on the card, which could then say that nothing was left. It is named, with no answer button. Three of them fill the card: Answer these is then not there, and Needs you has the rest.
+- The routine's own harmless lines are matched whole (`QUIET` in `brief-fold.js`), so "The Pi needs a reboot: disk errors" stays. The posting account's sign-in comes back onto the card two days before its end, and at once when it is expired, refused or unreadable. This morning calls such a line in a digest a problem too.
+- Under a digest's web headings a line that is no "- " item stays, but for its last one.
+- No thing is offered before his reminders are read. When they can't be, a line says that one he set aside may be here.
+
+**The update card (§181)**
+
+- **A tap says which commit the page showed** (`to`), and an older drawing restarts nothing: "Not done: another change came in since this card was drawn, so nothing was restarted. The card now shows …". The card is drawn again under it, and a second tap goes through.
+- **A page from before this names no commit.** Its tap counts while the card has only ever shown one commit, for then that is the one it drew. Once a second one joined the card it is refused, and he is told to reload. The new page on the old server: that one ignores the commit, so it does as before. So either order is safe, and the first tap after this lands is still the old server's.
+- A commit's own double quotes become single ones on the card, and blank braille and private characters go.
+- A failure nobody could name (`unknown`) is over with the next server whose first pass is clean, not after 30 days.
+- **A tap that was called off is no restart.** 16 real ones a day (20 before), so that 4 of the day's 20 taps are left for missed runs.
+- With a full disk a server that keeps dying pages once a tap, not at every start: the tap leaves an empty file, `server/data/heals.json.page`, and the first page takes it away. A tap made by the old server has none, and pages as before.
+
+**The leftovers (§179)**
+
+- A new build waits for a photo still being made ready also when he has left the Chat tab. One that couldn't be read is said when he is back there. After 30 seconds it is given up and said, so Send is never off for good.
+- Stepping out no longer sends him to a Before bed line that isn't there while something can't be read: everything is in the sheet then.
+- Two sentences put right: §179's on what Before bed can miss, and the README's on cards that don't move.
+
+**Left**
+
+- **Not now on an older drawing** still parks the newer commit too, until the next change. Nothing restarts, and the next landing brings the card back.
+- L5 of the update card: anything that reaches the page's port can put off a restart by sending slowly. It can only delay.
+- `brief-fold.js` follows the lines `jarvis/routine.py` prints today. New wording there stays on the card until a pattern here knows it.
+- The page owed at the tap goes out once: should that push itself fail, on a full disk, the next start does not try again.
+
+**Checked:** the web suite (1,127) and the server's, whose only failures are the sandbox's own 81, the same on the base; 66 deliberate breakages, each caught by a test; `check-small.mjs` (74 checks at 390 and 1440 px, light and dark: the word ask, reminders late and unread, a tap on an older drawing over the real loop and route, a photo with a new build), `check-updates.mjs`, `check-brief.mjs` and `check-out.mjs`; the 30 briefs and digests of the feed all still fold, with 5 more lines kept in all; on top of a89d9c7 (§180) it merges with no conflict and passes the same.
+**Not checked:** a real restart, and one with the real `server.mjs` and a stand-in for launchd (the agent fence refused the line that starts it); a real iPhone, iPad or Safari; a disk that is really full.
+
+**To take it out:** revert the commit, restart, build. fa8cb8c reads the same `heals.json` (it ignores `owed`), and `heals.json.page` can stay or go.

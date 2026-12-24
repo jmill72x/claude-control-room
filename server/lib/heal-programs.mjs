@@ -131,9 +131,11 @@ export const mergesArgs = (from, to, paths = SERVER_PATHS) => ['rev-list', '--fi
 export const UPDATES_MAX = 3;
 export const UPDATE_CHARS = 140;
 export const updatesArgs = (from, to) => ['log', '--first-parent', '--format=%s', `--max-count=${UPDATES_MAX}`, `${from}..${to}`, '--', ...SERVER_PATHS];
-// One such line as the card may show it: one line of what can be seen, cut at UPDATE_CHARS.
+// One such line as the card may show it: one line of what can be seen, cut at UPDATE_CHARS. The
+// card puts it in double quotes, so its own become single ones and can't end them.
+const DOUBLE_QUOTES = /["\u201c-\u201f\u2033\u2036\u275d\u275e\u301d-\u301f\uff02]/g;
 export function updateLine(raw) {
-  const text = [...stripHiddenChars(String(raw ?? '').replace(/\s+/g, ' ')).text.trim()];
+  const text = [...stripHiddenChars(String(raw ?? '').replace(/\s+/g, ' '), { card: true }).text.replace(DOUBLE_QUOTES, "'").trim()];
   return text.length > UPDATE_CHARS ? `${text.slice(0, UPDATE_CHARS - 1).join('').trimEnd()}…` : text.join('');
 }
 // Commits in `from` that HEAD doesn't have: 0 when the running commit is HEAD's ancestor.

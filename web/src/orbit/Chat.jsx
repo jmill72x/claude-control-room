@@ -731,8 +731,7 @@ const { setText, setFiles, setRef } = draft;
 // leaves the box as tall as it was: a tap in the thread must not move an Allow or a Deny.
 function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteRef, cardsUp, above }) {
   const { text, files, ref, was } = useDraft();
-  const { adding: preparing } = useOutBox(); // the page's, so they are counted on after he left this tab
-  const [fileNote, setFileNote] = useState(null);
+  const { adding: preparing, unread: fileNote } = useOutBox(); // the page's, so they are counted on after he left this tab
   const areaRef = useRef(null);
   const fileRef = useRef(null);
   const offline = chat.status?.state === 'offline';
@@ -827,6 +826,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     setText('');
     setPasted(null);
     setFiles([]);
+    outBox.leftOut(null);
     clearNote();
     onClearReply();
     setRef(null);
@@ -852,7 +852,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   heldRef.current = held;
   const addFiles = useCallback(async list => {
     const { take, note: left } = intake(list, heldRef.current);
-    setFileNote(left);
+    outBox.leftOut(left);
     if (take.length === 0) return;
     heldRef.current += take.length;
     const pairing = outBox.pairing();
@@ -862,7 +862,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
         const ready = await prepareFile(file, kind);
         if (outBox.pairing() === pairing) setFiles(have => (have.length < MAX_FILES ? [...have, ready] : have));
       } catch (err) {
-        setFileNote(`Couldn't read ${file.name}: ${err?.message ?? err}`);
+        outBox.leftOut(`Couldn't read ${file.name}: ${err?.message ?? err}`, pairing);
       } finally {
         outBox.adding(-1, pairing);
       }

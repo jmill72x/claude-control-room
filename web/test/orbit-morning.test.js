@@ -215,6 +215,7 @@ test('only what the brief calls a problem is one', () => {
   assert.deepEqual(kinds('All 9 jobs ran clean.\n**Waiting on you**\n- Something the page has not met'), []);
   assert.deepEqual(kinds('**Week ahead**\n- All 9 jobs ran clean.\n- Due 2026-05-08: seeds\n- Something', 'digest'), []);
   assert.deepEqual(kinds('**Week ahead**\n- All 9 jobs ran clean.\n- 3 LinkedIn drafts wait\n- Something', 'digest'), []);
+  assert.deepEqual(kinds('**Week ahead**\n- All 9 jobs ran clean.\n- 3 LinkedIn drafts failed to post\n- The LinkedIn token was revoked', 'digest'), ['fix', 'fix'], 'a known opening alone is not a known line');
   assert.equal(read('- All 9 jobs ran clean.').more, 0, 'the first line is not one of the rest');
 });
 
