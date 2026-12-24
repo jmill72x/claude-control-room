@@ -137,6 +137,7 @@ export function shellCommands(text, depth = 0) {
   const inside = [];    // the commands found inside substitutions
   const piped = new Set();
   let fromPipe = false; // the next command stands after a single `|`
+  let redirected = false; // a redirect was read since the last command ended
   let pipeFrom = 0;     // where in `commands` the pipeline being read began
   let rest = true;      // whole, but for `>file` and `>>file`
   const out = () => ({ whole, rest, commands: inside.length > 0 ? [...inside, ...commands] : commands, writes, piped });
@@ -167,8 +168,11 @@ export function shellCommands(text, depth = 0) {
   const endCommand = (pipe = false) => {
     endWord(); noFile();
     const had = words.length > 0;
-    // (After a `|` a line break may come before its command: nothing has ended there yet.)
-    if (had) { if (fromPipe) piped.add(words); commands.push(words); words = []; needs = false; fromPipe = pipe; }
+    // (After a `|` a line break may come before its command: nothing has ended there yet. But a
+    // redirect with no program, `| 2>/dev/null`, is a command: the pipe is its own.)
+    if (had) { if (fromPipe) piped.add(words); commands.push(words); words = []; needs = false; }
+    if (had || redirected) fromPipe = pipe;
+    redirected = false;
     if (!pipe) pipeFrom = commands.length;
     return had;
   };
@@ -207,6 +211,7 @@ export function shellCommands(text, depth = 0) {
     if (c === '&' || c === '|') {
       const two = text[i + 1] === c;
       if (c === '&' && text[i + 1] === '>') {
+        redirected = true;
         // `&>file`: both streams into a file.
         loose(); endWord(); noFile(); drop = 'file';
         i += text[i + 2] === '>' ? 2 : 1;
@@ -222,6 +227,7 @@ export function shellCommands(text, depth = 0) {
     if (c === '>') {
       // `[[ a > b ]]` compares, and writes nothing.
       if (words[0]?.text === '[[') { loose(); add(c); continue; }
+      redirected = true;
       const fd = cur !== null && cur.bare && /^\d$/.test(cur.text);
       const m = (cur === null || (fd && (cur.text === '1' || cur.text === '2'))) ? NO_WRITE.exec(text.slice(i + 1)) : null;
       if (m) { cur = null; i += m[0].length; continue; }
@@ -248,6 +254,7 @@ export function shellCommands(text, depth = 0) {
     }
     if (c === '<') {
       loose();
+      redirected = true;
       // `<(…)`: a program that runs, read as a subshell is.
       if (text[i + 1] === '(') { endWord(); continue; }
       if (cur !== null && cur.bare && /^\d$/.test(cur.text)) cur = null; else endWord();

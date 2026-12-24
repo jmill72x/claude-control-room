@@ -17,7 +17,7 @@
 // CLOSED_HOLD_MS; and a card that has just come up takes no tap for SETTLE_MS. A card that is
 // over goes by itself (HomeCard.jsx), but not one his own tap failed on (NEXT §195).
 import { readRefused, isRefused } from './refused.js';
-import { permissionView, cardGone, changedCard, sha256Hex, ELSEWHERE_CARD_MS, SENT_SHOWN_MS, afterFailedTap, failedTap, pendingTap, failedLine } from './chat.js';
+import { permissionView, cardGone, changedCard, sha256Hex, ELSEWHERE_CARD_MS, SENT_SHOWN_MS, afterFailedTap, failedTap, pendingTap, failedLine, tapAnswer } from './chat.js';
 import { POLL_MS } from './unseen.js';
 
 export const CARD_POLL_MS = 5000;
@@ -227,7 +227,7 @@ export function createHomeCard({ api, onState = () => {}, onAnswered = () => {},
     try {
       const shown = await hash(copy);
       sent = true;
-      const r = await api.answerPermission(requestId, behavior, shown);
+      const r = tapAnswer(await api.answerPermission(requestId, behavior, shown));
       turn++;
       put(applyAnswer(state, requestId, r, clock()));
       later(read, CLOSED_HOLD_MS);

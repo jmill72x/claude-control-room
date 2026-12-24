@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   permissionView, sentLine, cardGone, keepCard, rememberDismissed, forgetDismissed, goneMarks, readDismissed, packDismissed, DISMISSED_KEEP_MS, DISMISSED_MAX,
-  leavesIn, SENT_SHOWN_MS, MOVED_SHOWN_MS, failedTap, pendingTap, endPending, failedLine, noteFailed, afterFailedTap, overStream, withStatus, upsertPermission
+  leavesIn, SENT_SHOWN_MS, MOVED_SHOWN_MS, failedTap, pendingTap, endPending, failedLine, noteFailed, afterFailedTap, overStream, withStatus, upsertPermission, tapAnswer, tapErrorLine
 } from '../src/lib/orbit/chat.js';
 import { NO_CARD, CLOSED_HOLD_MS, SETTLE_MS, ANSWERED_WAIT_MS, READ_TIMEOUT_MS, CARD_POLL_MS, applyStatus, applyAnswer, applyDismiss, applyFailedTap, homeCard, besideCard, createHomeCard, beforeLine, GONE_LINE } from '../src/lib/orbit/home-card.js';
 
@@ -173,6 +173,30 @@ test('the Overview: what the server said to the tap is what the card keeps, and 
   assert.equal(await run(Object.assign(http(409), { body: { changed: true, request: card('aaaaa', { exact: 'ls -la' }) } })), undefined);
   assert.equal(await run(http(401)), undefined);
   assert.deepEqual(await run(null, async () => { throw new Error('no secure context'); }), { tap: 'allow', unsure: false }, 'never sent');
+});
+
+test('an answer whose words were lost on the way is no answer: the tap may have been taken', async () => {
+  for (const got of [{}, null, undefined, { state: 'open' }, { state: 'elsewhere' }]) {
+    const ctl = createHomeCard({ api: { pairStatus: async () => ({ state: 'paired' }), chatStatus: async () => status(card()), answerPermission: async () => got }, hash: async () => 'h', clock: () => NOW, setTimer: () => 1, clearTimer: () => {} });
+    ctl.start();
+    for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+    const said = await ctl.verdict('aaaaa', 'allow', 'copy');
+    assert.deepEqual([said.ok, ctl.state().card.state, ctl.state().card.failed, ctl.state().open], [false, 'open', LOST, 1], JSON.stringify(got));
+    const p = homeCard(ctl.state(), NOW).p;
+    assert.equal(tapErrorLine(p, said.error), 'No answer came to your Allow, so this page can\'t say whether it was taken.');
+  }
+  for (const state of ['allowed', 'denied']) assert.deepEqual(tapAnswer({ state, answeredAt: 5 }), { state, answeredAt: 5 });
+  assert.match(src('useChat.js'), /const r = tapAnswer\(await api\.answerPermission\(requestId, behavior, shown\)\);/);
+});
+
+test('a card still open says what the page knows of a failed tap: the server\'s reason, or that it can\'t say', () => {
+  const said = (extra, error) => tapErrorLine(view(extra), error);
+  assert.equal(said({ failed: failedTap('allow', new DOMException('signal timed out', 'TimeoutError')) }, 'signal timed out'), 'No answer came to your Allow, so this page can\'t say whether it was taken.');
+  assert.equal(said({ failed: { tap: 'deny', unsure: true } }, null), 'No answer came to your Deny, so this page can\'t say whether it was taken.', 'drawn anew, after another tab');
+  assert.equal(said({ failed: NO }, 'too many tries'), 'Couldn\'t answer: too many tries');
+  assert.equal(said({}, 'this request changed'), 'Couldn\'t answer: this request changed');
+  assert.deepEqual([said({}, null), said({ failed: NO }, null), said({ failed: pendingTap('allow') }, 'an old one'), said({ state: 'denied', failed: LOST }, 'x'), tapErrorLine(null, 'x')], [null, null, null, null, null]);
+  assert.match(src('Chat.jsx'), /const problem = tapErrorLine\(p, error\);[\s\S]*?\{problem && <p className="o-chat-card-error" role="alert">\{problem\}<\/p>\}/);
 });
 
 // ---- his own tap still waits for its answer (Ultron's M2, 12-23) ----

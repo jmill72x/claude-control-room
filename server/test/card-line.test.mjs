@@ -240,6 +240,17 @@ test('a grep only reads when it reads a pipe: with a place on the line it may be
   assert.equal(commandKind('rm /srv/app/x; ps aux | grep word').more, false);
 });
 
+test('a redirect with no program after a pipe takes the pipe: what stands after it reads none', () => {
+  const pipes = c => { const s = shellCommands(c); return s.commands.map(w => s.piped.has(w)); };
+  for (const c of ['cat a.txt | 2>/dev/null\ngrep word', 'cat a.txt | >/dev/null\ngrep word', 'cat a.txt | 2>/dev/null; grep word', 'cat a.txt | 2>/dev/null && grep word', 'cat a.txt | 2>/dev/null || grep word', 'cat a.txt | >x.txt\ngrep word', 'cat a.txt | <x.txt\ngrep word', 'cat a.txt | &>x.txt\ngrep word', 'cat a.txt |\n2>/dev/null\ngrep word']) {
+    if (!c.includes('>x.txt')) cant(c); // (that one writes a file)
+    assert.deepEqual(pipes(c), [false, false], c);
+  }
+  // The command's own redirect, one before its name, one at the end of a pipe that goes on, and a line break or a comment after the pipe.
+  for (const c of ['ps aux | grep word 2>/dev/null', 'ps aux | 2>/dev/null grep word', 'ps aux 2>/dev/null | grep word', 'ps aux 2>/dev/null |\n grep word', 'ps aux | 2>/dev/null | grep word', 'ps aux | # why\n grep word']) assert.deepEqual(pipes(c), [false, true], c);
+  for (const c of ['ps aux | grep word 2>/dev/null', 'ps aux 2>/dev/null |\n grep word']) reads(c);
+});
+
 test('a copy of a private file is private: a date or a .bak after its name', () => {
   for (const c of ['cat server/config.json.bak-20260102-101010', 'cat /srv/app/server/config.json~', 'cd /srv/app/server && cat config.json.old', 'cat ~/.zshrc.bak-20260102', 'cat ~/.zprofile.old', 'cat ~/.bashrc~', 'cat ~/.profile-old', 'cat .git/config.bak', 'cat /srv/app/.git/config.worktree', 'cd /srv/app/.git; cat config~', 'cat ~/.netrc.bak', 'cat ~/.npmrc-old']) cant(c);
   reads('cat server/config.example.json');

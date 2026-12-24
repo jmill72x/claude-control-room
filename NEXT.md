@@ -6484,7 +6484,7 @@ What the mark says now: README, "What this card is". Only `server/lib/card-line.
 
 **Checked.** Only stricter: 300,000 random lines, old rules beside new, not one moved to "Only reads", lost its "and more" or lost a sign. Replay of 216 cards: "Only reads" 5 before, 4 now (a grep of a file by its name), "changes" 131 and "and more" 83 as before. 31 of 31 new deliberate breakages caught. In the older list (`-e`), three now survive: the guard for `-e` and `-f` in `takesFolder`, which the grep rule covers.
 
-## 195. An approval card takes one tap, not three (built 2026-12-23 over 91c8901 with §192 and its addition, not committed; page only, so a web build and no restart)
+## 195. An approval card takes one tap, not three (built 2026-12-23 over 91c8901 with §192 and its addition; merged as main ef2d639, live since 22:04 ET 12-23 per Jarvis's brief; page only, so a web build and no restart; Ultron's second read is §197)
 
 Jeff: "It's already 3 clicks to approve. Approve, are you really sure, and dismiss." Three trees, each on the one before, to land one by one: **A** `fb94f1cb4d855dfc44c163127c50f0a47d714e43` (§192's addition, server), **B** `e0becfaef0934db8c616dfd80829fc343d909af3` no more Dismiss, **C** `3f52f078a2859e2dd2c27c8bce7dfaefdc5e3c20` one tap for Allow; then **D**, the fixes after Ultron's read, at the end of this section (this tree).
 
@@ -6516,7 +6516,7 @@ Jeff: "It's already 3 clicks to approve. Approve, are you really sure, and dismi
 - **M2, a card that left while his own tap waited.** The tap is on the card from the moment it is sent (`pendingTap`), as one with no answer so far, so every rule that keeps a failed one keeps it. On the Overview the next card waits for it too, and a visit to another tab and back does not lose it. For that wait to end, the request is given 20 seconds (it had no limit).
 - **Low 3:** a second request under an id that has gone, and a late one, are shown (`stillWaits`). **Low 4:** the hold starts anew when the page comes back into view. **Low 6:** Refuse and Confirm on the Face ID card wait as the others do.
 
-**Left on purpose (lows 5 and 7):**
+**Left on purpose (lows 5 and 7; what became of them is in §197):**
 - **5:** the note of a failed tap lives in the page's memory; a reload clears it, and so does leaving the Overview once its answer has failed. He has seen the error once on the card.
 - **7:** in `cat /srv/a | 2>/dev/null; grep word` the `grep` counts as reading a pipe (`shell-words.mjs`: the flag should be cleared at `;`, `&&`, `||` and a line break). It names no file, and the old rules were no stricter.
 
@@ -6524,3 +6524,26 @@ Jeff: "It's already 3 clicks to approve. Approve, are you really sure, and dismi
 **Not checked (D):** a real iPhone or iPad (its own scrolling, its keyboard, coming back from the lock screen); the Face ID card in a browser (its hold is read in the source and in the watcher's own tests).
 
 **To take out:** D, C, or C and B: revert the commit, build the page. The storage entry is then unused and harmless.
+
+## 197. One tap, second round: what lies over a card and is closed (on §195; Ultron's read of `cf80bdc6`, a GO with 1M/3L; board fe71e614; built 2026-12-23 over ef2d639, not committed; page only, so a web build and no restart)
+
+A tap must never approve a card he did not mean to approve. With a card waiting behind an open photo, a double tap on the photo closed it with the first tap and could land the second on Allow: the buttons had not moved, so nothing held them.
+
+**What he gets.** When anything that lay over a card's buttons goes, they take no tap for a second, on both tabs and on the Face ID card. A tap with no answer, on a card that is still open, says "No answer came to your Allow, so this page can't say whether it was taken." and not the browser's words for a timeout.
+
+**Choices**
+
+- **What a tap would hit is asked of the browser** (`elementFromPoint` in `lib/orbit/place.js`, over the row's middle and each button's), not a list of overlays: a new full-screen layer is then covered with nothing to remember. Waiting for `aria-modal` to go would miss one that has no such mark.
+- **Also looked at as a tap or a key begins,** before it does its work. A layer that slides in tells of itself only before it is over the buttons; the tap that closes it finds it there.
+- **His own scroll still holds nothing:** a row that comes out from under the edge of its list was not laid bare. That is so only if the row moved with his scroll and what covered it is still on the page. A photo closed while his finger moves is held.
+- **Low, his scroll and the page's own:** keys typed in a text field are no scroll of his, and only a scroll of what the row is in makes the 300 ms last on (the thread that follows an answer coming in did). Small drifts under his scroll now add up to a move.
+- **Low, a 200 whose words were lost** counts as no answer (`tapAnswer` in `chat.js`, both tabs): the card keeps the tap, and says so.
+
+**Left on purpose:** the note of a failed tap is still gone after a reload. The one that matters is on a card that has closed meanwhile; the server no longer sends that card, so the note could only name it by keeping its words on the device.
+
+**Checked.** Web 1,288 of 1,288 (9 new). 68 of 68 deliberate breakages caught (29 new, and §195's 39). Headless with raw touches, 390 and 820 px wide, light and dark, 76 of 76: the photo, Settings and Search over a card in Chat, Find and Stepping out over one on the Overview; the first touch closes it, the second lands on Allow and answers nothing, the buttons are free again about a second later, and then one tap allows; a 200 with no words. On the page of `cf80bdc6` the second touch allowed the card under all five. §195's check of moves and waiting taps again on this page, 104 of 104.
+**Not checked:** a real iPhone or iPad. **Not covered:** the iPhone's own layers, which a page can't see (its keyboard closing with nothing moving, a system sheet); coming back from another app is held as before.
+
+**To take out:** revert the commit, build the page. Nothing is stored.
+
+**A tree of its own on top (§195's low 7; server only, so a restart; no web build).** In `cat /srv/a | 2>/dev/null` and then, on the next line, `grep word`, the `grep` was taken for one that reads the pipe, and the card could say "Only reads". A redirect with no program is a command, and the pipe is its own: what stands after it reads none (`shell-words.mjs`). A mark on the card, never a gate. **Checked:** server 4,009 tests (1 new), 81 failing in the sandbox, the same names as on the tree below it; 8 of 8 deliberate breakages caught; old rules against new over 200,000 invented lines: none read less carefully. **To take out:** revert the commit, restart.

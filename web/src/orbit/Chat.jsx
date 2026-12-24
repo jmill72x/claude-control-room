@@ -39,7 +39,7 @@ import {
   quoted, quoteLine, fileSize, hhmm, MAX_TEXT,
   MAX_FILES, PDF_TYPE, ACCEPT, intake, transferFiles, dragHasFiles, defaultDeviceName, eventLine, quoteWho, NEAR_END_PX, followsEnd,
   isPhotoType, fileWord, viaWords, routineWord, writtenWords, keyLine, keyRows, keyGone, codeState, KEY_IDLE_DAYS, ageLine, expiredLine, refusesLine, restoredLine, staleAskLine,
-  deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, revokeAgainStale
+  deviceRows, revokedToggle, REVOKED_FORGET_HINT, isHeld, heldDeviceLine, revokeAgainStale, tapErrorLine
 } from '../lib/orbit/chat.js';
 import { RunbookLink } from './Runbook.jsx';
 import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
@@ -618,6 +618,7 @@ export function PermissionCard({ p, chat, now, hold = false, rest = null }) {
   const fields = cardFields(p);
   const exact = exactRows(p.exact);
   const lines = cardLines(p, now);
+  const problem = tapErrorLine(p, error);
   const label = p.state === 'elsewhere' ? 'Answered elsewhere' : p.state === 'refused' ? 'Refused itself' : p.state === 'unsure' ? 'No longer listed' : ({ open: 'Jarvis asks', expired: 'Too late to answer here', terminal: 'Answer at the terminal', closed: 'Answered here' }[p.view] ?? 'Jarvis asks');
   return (
     <section ref={card} tabIndex={-1} {...mark} className={`o-chat-card${p.view !== 'open' ? ' o-chat-card-expired' : ''}`} aria-label={`Permission request: ${p.tool}`} onKeyDown={noEnter}>
@@ -713,7 +714,7 @@ export function PermissionCard({ p, chat, now, hold = false, rest = null }) {
         </>
       )}
       {/* (Once the card is over its own line says what became of the tap.) */}
-      {error && p.view !== 'closed' && <p className="o-chat-card-error" role="alert">Couldn't answer: {error}</p>}
+      {problem && <p className="o-chat-card-error" role="alert">{problem}</p>}
     </section>
   );
 }

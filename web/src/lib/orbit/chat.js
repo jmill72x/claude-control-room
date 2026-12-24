@@ -424,6 +424,12 @@ export function leavesIn(p) {
 // A tap that was not taken, kept on the card (`failed`): { tap, unsure }. `unsure` when no answer
 // came back, or one from a server in trouble: the tap may have been taken all the same.
 export const failedTap = (tap, err) => ({ tap, unsure: !(Number.isInteger(err?.status) && err.status < 500) });
+// An answer that says what became of the request. One whose words were lost on the way (the line
+// dropped after its first bytes) says nothing: it is no answer, and the tap may have been taken.
+export function tapAnswer(r) {
+  if (r?.state !== 'allowed' && r?.state !== 'denied') throw new Error('no answer came');
+  return r;
+}
 // From the tap until its answer (`pending`) the card carries it too, as one that got none so far:
 // every rule here that keeps a card his tap failed on then keeps this one (Ultron's M2, 12-23).
 export const pendingTap = tap => ({ tap, unsure: true, pending: true });
@@ -432,6 +438,13 @@ export const failedLine = f => (f?.pending
   : f?.unsure === false
   ? `Your ${f.tap === 'allow' ? 'Allow' : 'Deny'} was not taken.`
   : `No answer came to your ${f?.tap === 'allow' ? 'Allow' : 'Deny'}, so this page can't say whether it was taken.`);
+// What a card that is not over says of it (one that is has its own line). With no answer it says so, not the browser's words for it: "timed
+// out" alone reads as if nothing had been done. Else the server's reason (`error`).
+export function tapErrorLine(p, error) {
+  if (!p || p.view === 'closed' || p.failed?.pending) return null;
+  if (p.failed?.unsure) return failedLine(p.failed);
+  return error ? `Couldn't answer: ${error}` : null;
+}
 // On the card in the map; `held` is the copy the tap was made on, put back when the card has
 // gone from the page while its answer was on the way.
 export function noteFailed(map, requestId, failed, held = null) {
