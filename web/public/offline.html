@@ -17,11 +17,21 @@
       <h1>JarvisOS isn't answering.</h1>
       <p>It may be restarting. Trying again.</p>
       <p class="quiet">It opens by itself when it's back.</p>
+      <div id="drill" role="status"></div>
       <div id="help" role="status"></div>
     </main>
     <template id="help-words">
       <p>Check that Tailscale is on.</p>
       <a href="https://claude.ai/artifact/NSRZHmezuvqUUQmhfwmARm" target="_blank" rel="noopener noreferrer" aria-label="Bring Jarvis Back, the run sheet (opens in a new tab)">Bring Jarvis Back<span aria-hidden="true"> ↗</span></a>
+    </template>
+    <template id="drill-words">
+      <p class="drill-head">This is your fire drill. JarvisOS is dark until <span class="until"></span> and comes back by itself.</p>
+      <ol>
+        <li>Wait for the backup alert on your phone. It takes about five minutes.</li>
+        <li>Open the Claude app and write to Jarvis.</li>
+        <li>Ask him there for one harmless thing that needs your OK, and allow it in the Claude app.</li>
+      </ol>
+      <p class="quiet">When it is back, JarvisOS asks what reached you.</p>
     </template>
   </body>
 </html>

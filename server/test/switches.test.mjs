@@ -609,7 +609,7 @@ test('server.mjs: config is only the default; every use of a switched setting as
   assert.match(src, /const storyRoutes = createStoryRoutes\(\{ story: \(\) => storyNow\(\), /);
   assert.match(src, /const storyPass = \(\) => \{ if \(storyNow\(\) === null\) return; storyQuestion\.pass\(\)/);
   // The routes: made with the chat, behind its guards, with the Feed, the event and the watch.
-  assert.match(src, /chat = createChatRoutes\(\{[^}]*\bdeviceChecks, switches: switchRoutes, machineAsks,/);
+  assert.match(src, /chat = createChatRoutes\(\{[^}]*\bdeviceChecks, switches: switchRoutes, drill: drillRoutes, machineAsks,/);
   assert.match(src, /const switchRoutes = createSwitchRoutes\(\{\s*switches, stepUp, devices: chatDevices,\s*ready: async \(\) => \(\{ backup: \(await backupTopic\.status\(\)\)\.provenAt !== null, counted: chatDevices\.list\(\)\.some\(d => !d\.revokedAt && countedDevices\(\)\.includes\(d\.id\)\) \}\),\s*tell: line => sendFeedAlert\(\{ title: 'JarvisOS', message: oneLine\(line\) \}\),\s*onDiscord: \(\) => lookAtDiscordSwitch\(\),/);
   assert.match(src, /lookAtDiscordSwitch = \(\) => \{ switchWatch\.pass\(\)\.catch\(\(\) => \{\}\); \};/);
   // Never in /api/dashboard: the dashboard's routes know nothing of them.

@@ -9,6 +9,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { reminderHash } from '../src/lib/orbit/page.js';
 import { RUNBOOK_URL, RUNBOOK_LABEL } from '../src/lib/orbit/runbook.js';
+import { DRILL_KEY, STEPS, MAX_DARK_MS, localText } from '../src/lib/orbit/fire-drill.js';
 import { CONTENT_SECURITY_POLICY, createStaticHandler } from '../../server/lib/static.mjs';
 
 const read = f => readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
@@ -387,7 +388,9 @@ test('the screen obeys the page\'s policy: no inline script or style, and nothin
   assert.deepEqual([...HTML.matchAll(/<script[^>]*>([^<]*)<\/script>/g)].map(m => m[0]), ['<script src="/offline.js" defer></script>']);
   assert.deepEqual([...HTML.matchAll(/<link[^>]*>/g)].map(m => m[0]), ['<link rel="stylesheet" href="/offline.css" />']);
   assert.doesNotMatch(FILES['/offline.css'], /url\(|@import/);
-  assert.doesNotMatch(FILES['/offline.js'], /innerHTML|insertAdjacentHTML|eval\(|Function\(|Storage|caches|indexedDB/);
+  assert.doesNotMatch(FILES['/offline.js'], /innerHTML|insertAdjacentHTML|eval\(|Function\(|sessionStorage|setItem|removeItem|caches|indexedDB/);
+  // One thing is read from the device and nothing is written: a fire drill's two times.
+  assert.deepEqual(FILES['/offline.js'].match(/\b\w*Storage\b[.\w]*\([^)]*\)/g), [`localStorage.getItem('${DRILL_KEY}')`]);
 });
 
 const lum = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
@@ -402,8 +405,10 @@ test('light and dark: every pair of colours reads (4.5 to 1 or more)', () => {
 // offline.js with a clock moved by hand. `answer` is what each request gives. `reloaded`: how
 // the browser says this page was loaded ('entry', the older 'number', or false). `part` is
 // what becomes of each style or script it adds: 'load', 'error', or null for nothing yet.
-function screen({ path = '/', hidden = false, reloaded = false, part = () => 'load', answer = () => { throw new TypeError('Load failed'); } } = {}) {
-  const s = { now: 1e12, tries: [], timers: new Map(), went: [], help: 0, answer, part, on: {}, body: ['main', 'template'], head: ['/offline.css'], added: [] };
+// `kept`: what the device's storage holds under the fire drill's key (undefined: a browser
+// with no storage at all); `s.drill` is what stands in the drill's place, `s.until` its time.
+function screen({ path = '/', hidden = false, reloaded = false, part = () => 'load', answer = () => { throw new TypeError('Load failed'); }, kept } = {}) {
+  const s = { now: 1e12, tries: [], timers: new Map(), went: [], help: 0, answer, part, on: {}, body: ['main', 'template'], head: ['/offline.css'], added: [], drill: [], until: null, classes: new Set(), read: [] };
   let id = 0;
   // Just enough of a page: an element is what it was made from, and where it sits.
   const node = (tag, attrs) => ({ tag, ...attrs, heard: {}, addEventListener(type, fn) { this.heard[type] = fn; }, getAttribute(n) { return this[n]; }, remove() { for (const at of [s.head, s.body]) { const i = at.indexOf(this); if (i >= 0) at.splice(i, 1); } } });
@@ -430,12 +435,17 @@ function screen({ path = '/', hidden = false, reloaded = false, part = () => 'lo
     createElement: tag => node(tag, {}),
     importNode: (el, deep) => { assert.equal(deep, true); return el; },
     querySelectorAll: q => {
-      assert.equal(q, 'body > main, #help-words, link[href="/offline.css"]');
+      assert.equal(q, 'body > main, body > template, link[href="/offline.css"]');
       return [['main', s.body], ['template', s.body], ['/offline.css', s.head]].map(([what, at]) => ({ remove: () => { at.splice(at.indexOf(what), 1); } }));
     },
-    getElementById: name => (name === 'help' ? { get childElementCount() { return s.help; }, append: () => { s.help++; } } : { content: { cloneNode: () => ({}) } })
+    querySelector: q => { assert.equal(q, 'main'); return s.body.includes('main') ? { classList: { add: c => s.classes.add(c), remove: c => s.classes.delete(c) } } : null; },
+    getElementById: name => (name === 'help' ? { get childElementCount() { return s.help; }, append: () => { s.help++; } }
+      : name === 'drill' ? (s.body.includes('main') ? { append: el => { s.drill.push(el); }, replaceChildren: () => { s.drill.length = 0; } } : null)
+        : name === 'drill-words' ? { content: { cloneNode: deep => { assert.equal(deep, true); return { querySelector: q => { assert.equal(q, '.until'); s.until = { textContent: '' }; return s.until; } }; } } }
+          : { content: { cloneNode: () => ({}) } })
   };
   const window = { location: { pathname: path, href: `${ORIGIN}${path}?x=1#chat`, reload: () => s.went.push('reload'), replace: to => s.went.push(to) }, addEventListener: on('window') };
+  if (kept !== undefined) window.localStorage = { getItem: key => { s.read.push(key); return typeof kept === 'function' ? kept() : kept; } };
   class FakeDate extends Date { static now() { return s.now; } }
   const signals = { timeout: ms => { const c = new AbortController(); s.timers.set(++id, { at: s.now + ms, fn: () => c.abort() }); return c.signal; } };
   const fetch = (url, opts) => { s.tries.push([url, opts.cache, s.now]); return new Promise((ok, no) => { opts.signal.addEventListener('abort', () => no(new Error('aborted'))); Promise.resolve().then(() => s.answer(url)).then(r => { if (r) ok(r); }, no); }); };
@@ -704,4 +714,80 @@ test('what starting here needs of the app\'s page (index.html): one script, one 
   assert.match(HTML, /<main>[\s\S]*<template id="help-words">/, 'what it takes away');
   const src = new URL('../src/', import.meta.url);
   for (const f of readdirSync(src, { recursive: true }).filter(n => /\.jsx?$/.test(n))) assert.doesNotMatch(readFileSync(new URL(f, src), 'utf8'), /\bimport\(/, `${f}: a second file of the app would break the ?try= address in startHere`);
+});
+
+// ---- a fire drill under way (NEXT.md §191) ----
+
+const AT = 1e12; // the screen's clock at its start
+const drillAt = (from, len = 8 * 60_000) => localText({ id: '0123456789abcdef', darkAt: AT + from, until: AT + from + len });
+
+test('a fire drill under way: the screen says what to do until its time, and the help waits', async () => {
+  const s = screen({ kept: drillAt(-30_000) });
+  assert.deepEqual(s.read, [DRILL_KEY], 'read once, under the page\'s own key');
+  assert.equal(s.drill.length, 1);
+  assert.equal(s.until.textContent, new Date(AT + 450_000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  assert.deepEqual([...s.classes], ['drill']);
+  // The retries go on as ever, and "check Tailscale" does not come up over a drill.
+  await s.pass(120_000);
+  assert.deepEqual(s.tries.slice(0, 3).map(t => (t[2] - AT) / 1000), [5, 10, 15]);
+  assert.equal(s.help, 0);
+  assert.deepEqual(s.read, [DRILL_KEY]);
+  // A minute after its end the words go, whether JarvisOS is back or not, and the help comes.
+  await s.pass(450_000 - 120_000 + 59_000);
+  assert.equal(s.drill.length, 1);
+  await s.pass(1_000);
+  assert.deepEqual([s.drill.length, [...s.classes]], [0, []]);
+  await s.pass(15_000);
+  assert.equal(s.help, 1);
+});
+
+test('a fire drill: the server back means the same address opens, as without one', async () => {
+  const s = screen({ kept: drillAt(-60_000), answer: () => ours() });
+  assert.equal(s.drill.length, 1);
+  await s.pass(5_000);
+  assert.deepEqual(s.went, ['reload']);
+  // Started in this page (a reload that met the worker's screen again): the drill's place goes
+  // with the screen, and its timer finds nothing and breaks nothing.
+  const again = screen({ kept: drillAt(-60_000), reloaded: 'entry', answer: url => (url === '/build.json' ? ours() : new Response(BUILT, { headers: { 'Content-Security-Policy': POLICY } })) });
+  await again.pass(5_000);
+  assert.deepEqual(again.body.filter(x => typeof x === 'string'), []);
+  await again.pass(10 * 60_000);
+  assert.deepEqual(again.went, []);
+});
+
+test('nothing kept, something else kept, a drill that is over, too long or not yet near: the plain screen', async () => {
+  const cases = {
+    'no storage': undefined, 'nothing': null, 'empty': '', 'not JSON': '{', 'a word': '"drill"', 'a list': '[]', 'null': 'null',
+    'over': drillAt(-9 * 60_000), 'just over': drillAt(-8 * 60_000), 'far ahead': drillAt(5 * 60_000),
+    'too long': drillAt(-60_000, MAX_DARK_MS + 1), 'a day long': drillAt(-60_000, 24 * 3600_000), 'ends before it starts': drillAt(-60_000, -1),
+    'times as words': JSON.stringify({ id: 'x', darkAt: String(AT - 1000), until: String(AT + 60_000) }), 'no times': JSON.stringify({ id: '0123456789abcdef' }),
+    'storage that throws': () => { throw new Error('denied'); }
+  };
+  for (const [name, kept] of Object.entries(cases)) {
+    const s = screen({ kept });
+    assert.deepEqual([s.drill.length, [...s.classes], s.until], [0, [], null], name);
+    // And the screen is whole: it tries, and the help comes at a minute.
+    await s.pass(60_000);
+    assert.equal(s.tries.length, 12, name);
+    assert.equal(s.help, 1, name);
+  }
+  // In the minute before it goes dark (the page reloaded just then) the words are up already.
+  assert.equal(screen({ kept: drillAt(59_000) }).drill.length, 1);
+  assert.equal(screen({ kept: drillAt(61_000) }).drill.length, 0);
+  // No kept time holds the words for longer than ten minutes and one more.
+  const long = screen({ kept: drillAt(0, MAX_DARK_MS) });
+  assert.equal(long.drill.length, 1);
+  await long.pass(MAX_DARK_MS + 60_000);
+  assert.equal(long.drill.length, 0);
+});
+
+test('the drill\'s words on the kept screen are the page\'s own three steps, and name no address', () => {
+  const words = HTML.split('<template id="drill-words">')[1];
+  assert.match(HTML, /<div id="drill" role="status"><\/div>\s*<div id="help" role="status"><\/div>/, 'there from the start, so VoiceOver says what is put in it');
+  assert.deepEqual([...words.matchAll(/<li>([^<]+)<\/li>/g)].map(m => m[1]), [...STEPS]);
+  assert.match(words, /<p class="drill-head">This is your fire drill\. JarvisOS is dark until <span class="until"><\/span> and comes back by itself\.<\/p>/);
+  assert.match(words, /<p class="quiet">When it is back, JarvisOS asks what reached you\.<\/p>/);
+  assert.doesNotMatch(words, /https?:|claude\.ai|<a\b/);
+  assert.match(FILES['/offline.css'], /main\.drill h1 \+ p \{ display: none; \}/, '"It may be restarting" is not said over a drill');
+  assert.match(FILES['/offline.js'], /if \(drilling\) return;/);
 });

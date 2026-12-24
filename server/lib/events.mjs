@@ -47,6 +47,10 @@
 // - What he tapped on "Try it once" (lib/tried.mjs; `tried`): Worked or Hide for things of a
 //   fixed list, by kind of device, in lib/tried-text.mjs's fixed words. The same source and type,
 //   under caps of its own; his own words about one go as his chat message, never here.
+// - A fire drill of this server (lib/drill.mjs; `drill`): that one starts in a minute, that it
+//   was called off, and its result, in lib/drill-text.mjs's fixed words with times, a count and
+//   keys of fixed lists. Never a device's name. Source `server`, type `heads-up`, at any hour,
+//   under caps of its own; the line that it is about to start is never delivered by a later process.
 // The words come from fixed templates with typed fields only. A job is named only by
 // config's own `jobs` entry for its label (Ultron's M1, 11-11: a launchd label is a plist
 // file name any same-user program can choose); otherwise "a launchd job". A cron's `last`
@@ -83,6 +87,7 @@ import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from 
 import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
 import { BOARD_STEPS } from './alerts.mjs';
 import { checkRestart, restartText } from './restart-text.mjs';
+import { checkDrill, drillText } from './drill-text.mjs';
 import { checkReport, reportText } from './device-check-text.mjs';
 import { triedText } from './tried-text.mjs';
 import { ROW_ID, TOOL_LABELS, cardId, minutesOf, waitedWords } from './approval-wait.mjs';
@@ -215,6 +220,12 @@ export const RESTART_DAILY = 60;
 export const RESTART_KEEP_MS = 2 * DAY;
 // The line that it is happening now is worth nothing once the next one is due (its `by`).
 export const RESTART_GOING_TTL_MS = 10 * 60e3;
+// A fire drill of this server (lib/drill.mjs): the same source, counted under a name of its own
+// (its first word is `server`, so no other program can post under it). A drill is three lines
+// at most and one a day goes dark; the caps are a floor against a page gone wrong.
+export const DRILL_LEDGER = 'server-drill';
+export const DRILL_HOURLY = 6;
+export const DRILL_DAILY = 12;
 // A device's own check of the page (lib/device-checks.mjs): an in-process source, with a type
 // the lead's channel already knows. Each is a tap and a minute's wait, so the caps are a floor
 // against a page gone wrong; none counts toward anyone else's.
@@ -604,7 +615,7 @@ export function createEvents({
     // The idle wake-ups, the partial-read heads-ups (every `proactive-` name), the
     // board's, the switch's, the cards', the restarts' and the device checks' are counted under
     // names of their own.
-    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && e.source !== TRIED_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
+    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && e.source !== TRIED_LEDGER && e.source !== DRILL_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -615,10 +626,10 @@ export function createEvents({
   // `offer` is a bundle offer's id (bundleDue, below), kept in the event's meta so a claim
   // finds its ledger line by it; no other event carries one. `card` is a stuck card's hash
   // (cards, below), which its delivery is judged by, and `restart` which line of a restart it is.
-  async function append({ source, type, text, items = [], state = null, counted = true, countAs = source, offer = null, card = null, restart = null }) {
+  async function append({ source, type, text, items = [], state = null, counted = true, countAs = source, offer = null, card = null, restart = null, drill = null }) {
     const at = clock();
     const keys = items.map(c => c.key).filter(Boolean).map(keyHash);
-    const meta = { event: { v: 1, source, type, count: type === 'count' ? items.reduce((s, c) => s + (c.count ?? 0), 0) : items.length, keys, live: keys.length > 0, ...(offer === null ? {} : { offer }), ...(card === null ? {} : { card }), ...(restart === null ? {} : { restart }) } };
+    const meta = { event: { v: 1, source, type, count: type === 'count' ? items.reduce((s, c) => s + (c.count ?? 0), 0) : items.length, keys, live: keys.length > 0, ...(offer === null ? {} : { offer }), ...(card === null ? {} : { card }), ...(restart === null ? {} : { restart }), ...(drill === null ? {} : { drill }) } };
     // Live before it is stored: the channel's stream checks liveness as the store
     // announces it, which is now. If the store refuses it, those keys go again, so the
     // next pass tries anew rather than deduping a failure nobody heard of (Ultron's L2).
@@ -1050,6 +1061,32 @@ export function createEvents({
     });
   }
 
+  // One line of a fire drill (lib/drill-text.mjs, checkDrill): `made`, with the stored message's
+  // `seq`, so lib/drill.mjs can see whether the lead's channel took it; `refused` when it is no
+  // such line; `off` with the kill switch on, `held` past its caps, `failed` when the store
+  // refused it. Nothing is kept to try later: the drill itself decides what a line not made means.
+  function drill(fields) {
+    return serial(async () => {
+      const at = clock();
+      const c = checkDrill(fields, at);
+      if (c === null) return { status: 'refused' };
+      if (killed()) return { status: 'off' };
+      trimMade(at);
+      const made = ledger.made.filter(e => e.source === DRILL_LEDGER);
+      if (made.length >= DRILL_DAILY || made.filter(e => at - e.at < HOUR).length >= DRILL_HOURLY) return { status: 'held' };
+      let m = null;
+      try {
+        m = await append({ source: SERVER_SOURCE, type: 'heads-up', text: drillText(c), items: [{ source: SERVER_SOURCE, failure: false, since: c.at }], countAs: DRILL_LEDGER, drill: c.kind });
+      } catch (err) {
+        log(`events: a fire drill's event failed (${err?.code ?? err?.name ?? 'error'})`);
+        return { status: 'failed' };
+      }
+      await save();
+      log(`events: one made for the lead: a fire drill (${c.kind})`);
+      return { status: 'made', seq: Number.isInteger(m?.seq) ? m.seq : null };
+    });
+  }
+
   const isPending = key =>[...pending.values()].some(p => p.items.some(c => c.key === key));
 
   // The notifier's pass: `alerts` after acks, `observable` the sources it could see.
@@ -1271,11 +1308,12 @@ export function createEvents({
     const ev = m.meta?.event;
     const ttl = ev?.source === PROACTIVE_SOURCE && ev.type === 'idle' ? IDLE_EVENT_TTL_MS
       : ev?.source === BUNDLE_SOURCE && ev.type === BUNDLE_EVENT ? BUNDLE_EVENT_TTL_MS
-      : ev?.source === SERVER_SOURCE && ev.restart === 'going' ? RESTART_GOING_TTL_MS
+      : ev?.source === SERVER_SOURCE && (ev.restart === 'going' || ev.drill === 'going') ? RESTART_GOING_TTL_MS
       : EVENT_TTL_MS;
     if (!(at - m.at < ttl)) return false;
     // "Being restarted now" from the process before this one is over: how it ended is next.
-    if (ev?.source === SERVER_SOURCE && ev.restart === 'going' && m.at < bornAt) return false;
+    // And so is "a fire drill starts in a minute": the process that reads this came after it.
+    if (ev?.source === SERVER_SOURCE && (ev.restart === 'going' || ev.drill === 'going') && m.at < bornAt) return false;
     // A card answered since says nothing true: the lead would stop a run that went on.
     if (ev?.source === CARD_SOURCE && !cardStillWaits(ev.card)) return false;
     if (ev?.live) {
@@ -1298,7 +1336,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, tried, deliverable, takeTriage, killed, takeBundleDue,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, tried, drill, deliverable, takeTriage, killed, takeBundleDue,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

@@ -22,6 +22,12 @@ p { margin: 0 0 8px; }
 h1 { margin: 0 0 12px; font-size: 1.65em; line-height: 1.2; color: var(--heading); }
 .name { margin-bottom: 20px; font-weight: 700; color: var(--sub); }
 .quiet { color: var(--sub); }
+/* A fire drill under way (offline.js): what to do meanwhile, in place of "It may be restarting". */
+#drill:not(:empty) { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--rule); }
+#drill ol { margin: 8px 0 12px; padding-left: 1.3em; }
+#drill li { margin-bottom: 6px; }
+.drill-head { font-weight: 600; color: var(--heading); }
+main.drill h1 + p { display: none; }
 #help:not(:empty) { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--rule); }
 #help a {
   display: inline-flex; align-items: center; min-height: 48px; margin-top: 8px; padding: 0 20px; gap: 0.3em;

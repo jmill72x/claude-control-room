@@ -21,6 +21,8 @@ import { useChat } from './useChat.js';
 import { FeedTab } from './Feed.jsx';
 import { agentFor } from '../lib/orbit/feed.js';
 import { DiscordBanner } from './DiscordBanner.jsx';
+import { FireDrillBar } from './FireDrill.jsx';
+import { useFireDrillWatch } from './useFireDrill.js';
 import { useFeed } from './useFeed.js';
 import { usePapers } from './usePapers.js';
 import { useMorningWords } from './useMorningWords.js';
@@ -249,6 +251,8 @@ export function OrbitApp() {
   const findings = useFindings({ active: isOverview, onChanged: refresh });
   // The new things to try once (useTried.js), and Show me on one: its place opens, nothing is done there.
   const tries = useTried({ active: isOverview });
+  // The fire drill (useFireDrill.js): asked at the start, and often while one is planned or dark.
+  useFireDrillWatch();
   const goTry = to => {
     if (to === 'find') { find.start('new'); return; }
     if (to === 'settings') { setChatSettings(true); go({ tab: 'chat' }); return; }
@@ -347,6 +351,7 @@ export function OrbitApp() {
 
       <AlertStrip alerts={alerts} now={now} onChanged={refresh} services={services} leadName={lead?.name ?? null} />
       <RecoverCard now={now} />
+      <FireDrillBar now={now} />
       {(isOverview || isFeed) && <DiscordBanner sw={payload?.discordSwitch ?? null} now={now} onFeed={isFeed} />}
 
       {find.open !== null && <Find find={find} onOpen={openFound} />}

@@ -1,3 +1,7 @@
+// First, before any other import: while a fire drill's marker holds, this process waits here,
+// dark, and nothing below has run (lib/drill-first.mjs; NEXT §191). Guarded by a source test
+// (test/drill-gate.test.mjs): a merge must keep this the first import.
+import { drillGate } from './lib/drill-first.mjs';
 import { createServer } from 'node:http';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -133,6 +137,9 @@ import { createTried, FILE_MAX_BYTES as TRIED_FILE_MAX_BYTES, PASS_MS as TRIED_P
 import { createTriedRoutes } from './lib/tried-routes.mjs';
 import { createSwitches, SWITCHES_FILE } from './lib/switches.mjs';
 import { createSwitchRoutes } from './lib/switches-routes.mjs';
+import { markerPath as drillMarkerPath } from './lib/drill-gate.mjs';
+import { createDrill, FILE_MAX_BYTES as DRILL_FILE_MAX_BYTES, PASS_MS as DRILL_PASS_MS } from './lib/drill.mjs';
+import { createDrillRoutes } from './lib/drill-routes.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
 import { buildProjects } from './lib/projects.mjs';
 import { installLogStamps } from './lib/log-stamp.mjs';
@@ -1493,6 +1500,35 @@ if (chatSettings.on && socketsReady) {
     onDiscord: () => lookAtDiscordSwitch(),
     log: line => console.log(oneLine(line))
   });
+  // Fire drill (lib/drill.mjs; NEXT §191): on the owner's tap with Face ID this server goes
+  // dark for eight minutes and comes back by itself. What it looks at before it does: an
+  // approval card or a prompt open (the chat's cards and the waits both), what the page still
+  // sends, the lead's channel and whether it took the notice, a restart of loop 3 under way,
+  // and whether launchd started this process as its own job, since only launchd brings it
+  // back. `busy`: a file write of this process in flight, as far as Node says. The ledger is
+  // data/drill.json; the marker is beside the sockets. Guarded by a source test
+  // (test/drill-gate.test.mjs): the drill gets what the first import found, and the routes
+  // the chat's own Face ID and devices. Its optional test notification is the device check's
+  // (chat-push.mjs, checkPush), with a mark that is no check's, so a tap on it opens Chat.
+  const drillFile = createSentStore(join(HERE, 'data', 'drill.json'), { maxBytes: DRILL_FILE_MAX_BYTES });
+  await drillFile.sweep();
+  const drillOwnLabel = [...healSettings.targets.values()].find(t => t.kind === 'self')?.label ?? null;
+  const drillChecks = {
+    cards: () => Math.max(chatStore.openPermissions().length, approvalWaitsNow(Date.now()).length),
+    sending: () => openWrites.count(),
+    channel: () => socketRouter.status().channelConnected === true,
+    delivered: seq => chatStore.deliveredSeq >= seq,
+    runs: () => { const live = cache.get('sessions', Date.now())?.data?.liveAgents?.runs; return Array.isArray(live) ? live.length : null; },
+    ready: async () => ({ backup: (await backupTopic.status()).provenAt !== null, counted: chatDevices.list().some(d => !d.revokedAt && countedDevices().includes(d.id)), discord: discordFeedsOff() === true }),
+    restart: () => restartLoop.view().open.some(o => o.restarting === true || o.step === 'verifying'),
+    launchd: () => process.ppid === 1 && drillOwnLabel !== null && process.env.XPC_SERVICE_NAME === drillOwnLabel,
+    busy: () => process.getActiveResourcesInfo().some(name => name === 'FSReqCallback' || name === 'FSReqPromise')
+  };
+  const drill = createDrill({ store: drillFile, markerPath: drillMarkerPath(), gate: drillGate, startedAt: STARTED_AT, checks: drillChecks, tell: fields => events.drill(fields), feed: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }), push: id => push.checkPush(id, 'drill') });
+  const drillsKept = await drill.load();
+  console.log(`drill: fire drills are ${drillChecks.launchd() ? 'on' : 'off here (launchd did not start this process as its own job, so nothing would bring it back)'}; ${drillsKept.drills} in the ledger${drillsKept.back > 0 ? ', one just ended' : ''}`);
+  setInterval(() => { drill.pass().catch(err => console.error(`drill: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, DRILL_PASS_MS).unref();
+  const drillRoutes = createDrillRoutes({ drill, stepUp, devices: chatDevices, log: line => console.log(oneLine(line)) });
   // Voice notes (lib/chat-voice.mjs; board 0b4ca0a2): off unless config has
   // `chat.voice`. A note the page records is transcribed here by Apple's on-device
   // engine, through the helper bin/build-voice-helper builds, under sandbox-exec; the
@@ -1533,7 +1569,7 @@ if (chatSettings.on && socketsReady) {
     storyQuestion = made;
     console.log('story question: on');
   }
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, deviceChecks, switches: switchRoutes, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }

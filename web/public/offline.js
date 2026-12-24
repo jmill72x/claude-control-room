@@ -2,7 +2,8 @@
 // address that was being opened). It asks the server for one small file, at a gentle
 // pace and only while the screen is in view; once the server itself answers, it loads
 // that same address again, once, and if that brings this screen back it starts JarvisOS
-// right here. It holds no data and keeps nothing of the page.
+// right here. It writes nothing and holds no data. It reads one thing the page kept on the
+// device: the two times of a fire drill, to say what to do while one is under way (at the end).
 (() => {
   const EVERY_MS = 5_000; // in the first minute: a restart takes seconds
   const LATER_MS = 15_000; // after it
@@ -34,7 +35,10 @@
     }
   }
 
+  let drilling = false; // a fire drill's words are up: the help would say to check Tailscale
+
   function showHelp() {
+    if (drilling) return;
     const help = document.getElementById('help');
     if (help.childElementCount === 0) help.append(document.getElementById('help-words').content.cloneNode(true));
   }
@@ -90,7 +94,7 @@
       clearTimeout(hung);
     }
     running = true;
-    for (const el of document.querySelectorAll('body > main, #help-words, link[href="/offline.css"]')) el.remove();
+    for (const el of document.querySelectorAll('body > main, body > template, link[href="/offline.css"]')) el.remove();
     return true;
   }
 
@@ -142,4 +146,29 @@
     if (hash && !running) window.location.replace(hash);
   });
   timer = setTimeout(look, EVERY_MS);
+
+  // A fire drill (src/lib/orbit/fire-drill.js): before JarvisOS goes dark the page keeps the
+  // drill's two times on the device, and this screen says from them what to do meanwhile. Read
+  // once, never written. Anything that is not a drill still under way shows nothing, and so does
+  // a browser with no storage: the plain screen. No time kept there is believed for longer than
+  // ten minutes, and a minute after the drill's end the words go, with JarvisOS back or not.
+  const DRILL_MAX_MS = 10 * 60_000;
+  function drillOver() {
+    drilling = false;
+    // Neither is there any more once JarvisOS runs in this page.
+    document.getElementById('drill')?.replaceChildren();
+    document.querySelector('main')?.classList.remove('drill');
+  }
+  try {
+    const d = JSON.parse(window.localStorage.getItem('jos-drill'));
+    const now = Date.now();
+    if (d && Number.isFinite(d.darkAt) && Number.isFinite(d.until) && d.until > d.darkAt && d.until - d.darkAt <= DRILL_MAX_MS && now >= d.darkAt - 60_000 && now < d.until) {
+      const words = document.getElementById('drill-words').content.cloneNode(true);
+      words.querySelector('.until').textContent = new Date(d.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      document.getElementById('drill').append(words);
+      document.querySelector('main').classList.add('drill');
+      drilling = true;
+      setTimeout(drillOver, d.until - now + 60_000);
+    }
+  } catch { /* no storage, or nothing kept: the plain screen */ }
 })();

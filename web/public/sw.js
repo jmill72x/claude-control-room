@@ -111,9 +111,9 @@ const SCREEN_ON = true;
 // new ones when a file changes). Only these exact bytes are ever kept or shown: the server
 // answers a missing file with the app's own page, which must never end up here.
 const SCREEN_FILES = {
-  '/offline.html': '49debf8a9d4e21b5cd6477b606a7d69486eeda5980b5c848c6aad0e99ae3b437',
-  '/offline.js': '1bcff4f4f11c1269417b2681e42f1e799d094508c94101d642a0704687dbdbae',
-  '/offline.css': 'c7d1d1a17739ba00a05b7aa8c1e7226e379e04c4ce47a0250eb86c3a1b93f822'
+  '/offline.html': '13329a285e577a58003a91bb0b7f2f47618375356fc23462b12df36cdf745ee5',
+  '/offline.js': '0586590dd24480b0d6aa8502282254aeeee4c63207f2260d8d42abf26439c13e',
+  '/offline.css': '7983fabd174d1958c96ca70d30cb9f70c269a18c778f164230283398e190fc1c'
 };
 const SCREEN_CACHES = 'jos-unreachable-';
 const SCREEN_CACHE = SCREEN_CACHES + Object.values(SCREEN_FILES).map(h => h.slice(0, 8)).join('-');

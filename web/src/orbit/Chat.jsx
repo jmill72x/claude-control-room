@@ -17,6 +17,7 @@ import { BriefBubble } from './BriefBubble.jsx';
 import { SetAside } from './SetAside.jsx';
 import { BackupAlerts } from './BackupAlerts.jsx';
 import { Switches } from './Switches.jsx';
+import { FireDrill } from './FireDrill.jsx';
 import { DeviceCheckRow } from './DeviceCheck.jsx';
 import { useCheckBox } from './deviceCheck.js';
 import { outBox, useOutBox } from './outBox.js';
@@ -1077,6 +1078,7 @@ function SettingsSheet({ chat, now, onClose }) {
         <BackupAlerts />
         <Switches />
         <DeviceCheckRow />
+        <FireDrill now={now} />
         <VoicePicker />
         {chat.shortcutsOn && <ShortcutKeys chat={chat} when={when} />}
         <h3 className="o-chat-label">Approve another device</h3>

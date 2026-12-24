@@ -1,0 +1,25 @@
+/* Fire drill (FireDrill.jsx). The section sits in Chat's settings and takes that sheet's
+   tokens (--c-*). The band sits under the alert strip on every tab, in the quiet band's box
+   (.o-discord-off in orbit.css), so it reads in the page's paper tokens, which the dark page
+   points at its own colours. */
+.o-drill { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.o-drill h3, .o-drill p, .o-drill-bar p, .o-drill-bar h2 { margin: 0; }
+.o-drill-now, .o-drill-ask, .o-drill-tail, .o-drill-q, .o-drill-last { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.o-drill-q, .o-drill-last { gap: 6px; }
+.o-drill-line { font-size: 0.9em; line-height: 1.4; overflow-wrap: anywhere; }
+.o-drill-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 1.4em; font-size: 0.9em; line-height: 1.4; overflow-wrap: anywhere; }
+.o-drill-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.o-drill-row .o-cbtn, .o-drill-row .o-btn { max-width: 100%; white-space: normal; text-align: left; }
+.o-drill-title { font-size: 1em; font-weight: 700; line-height: 1.3; color: var(--c-heading); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.o-drill-result { font-size: 0.95em; font-weight: 600; line-height: 1.4; color: var(--c-heading); overflow-wrap: anywhere; }
+.o-drill-box { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--c-quote); }
+
+/* The band: the page's sizes and paper tokens. */
+.o-drill-bar-inner { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; padding-bottom: 12px; }
+.o-drill-kicker { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--sub); }
+.o-drill-bar .o-drill-title { font-size: 16px; color: var(--heading); }
+.o-drill-bar .o-drill-line, .o-drill-bar .o-drill-list { font-size: 14px; color: var(--ink); }
+.o-drill-bar .o-drill-result { font-size: 14px; color: var(--heading); }
+.o-drill-sub { font-size: 13px; color: var(--sub); overflow-wrap: anywhere; }
+.o-drill-error { font-size: 13.5px; font-weight: 600; color: var(--accent-ink); overflow-wrap: anywhere; }
+.o-drill-link { color: inherit; font-weight: 600; text-decoration: underline; }
