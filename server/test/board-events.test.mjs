@@ -396,6 +396,6 @@ test('no socket source may be named board or board-anything', () => {
   const r = readEventsConfig({ events: { sources } });
   assert.deepEqual([...r.sources.keys()], ['boardx', 'nas-board']);
   assert.deepEqual(r.problems, ['board', 'board-token-off', 'board-x'].map(n =>
-    `events.sources: "${n}" is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, card, card-anything, discord, discord-anything, server, server-anything or presence)`));
+    `events.sources: "${n}" is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, card, card-anything, discord, discord-anything, server, server-anything, device, device-anything or presence)`));
   for (const name of Object.values(BOARD_EVENTS)) assert.ok(name.startsWith('board-'), name);
 });

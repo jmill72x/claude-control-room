@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getAnswers, sendAnswer, sendPutOff } from './answersApi.js';
 import { useVisible } from './useUnseen.js';
-import { createAnswerDesk, questionsOf, NO_ANSWERS, ANSWERS_POLL_MS } from '../lib/orbit/answers.js';
+import { holdReload } from './buildWatch.js';
+import { cardWords } from '../lib/orbit/build.js';
+import { createAnswerDesk,questionsOf, NO_ANSWERS, ANSWERS_POLL_MS } from '../lib/orbit/answers.js';
 
 // Answers on the Needs you cards (src/lib/orbit/answers.js has the rules). Made in OrbitApp,
 // so words typed on a card stay while another tab is open. It reads which asks are answered
@@ -19,6 +21,9 @@ export function useAnswers({ active, at, items, onChanged }) {
   const deskRef = useRef(null);
   deskRef.current ??= createAnswerDesk({ api: { list: getAnswers, send: sendAnswer, putOff: sendPutOff }, onState: setState, onChanged: () => changedRef.current?.() });
   const desk = deskRef.current;
+  // Words typed on a card are in this page alone: a new build waits for them, and so does the device check.
+  const words = cardWords(state);
+  useEffect(() => { holdReload('answers', words); return () => holdReload('answers', false); }, [words]);
 
   const questions = useMemo(() => questionsOf(items), [items]);
   useEffect(() => { desk.setQuestions(questions); }, [desk, questions]);

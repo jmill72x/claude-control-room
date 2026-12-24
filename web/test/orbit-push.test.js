@@ -166,6 +166,24 @@ test('sw.js: the question of the day has one tag of its own, sounds, and a tap o
   assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), /e\.data\?\.type === 'open-question' \? '#question' :/);
 });
 
+test('sw.js: a test notification of the device check has its own tag and address, and leaves the badge alone', async () => {
+  const w = loadWorker();
+  const push = (tag, more = {}) => w.fire('push', { data: { json: () => ({ web_push: 8030, notification: { title: 'JarvisOS', body: 'A test. Tap it to go on with the check.', navigate: 'https://evil.example/', tag, ...more } }) } });
+  const ref = '0123456789abcdef', tag = `jos-check-${ref}`, at = `https://mini.example.ts.net/#check/${ref}`;
+  await push(tag, { app_badge: 5 });
+  assert.deepEqual([w.shown[0].tag, w.shown[0].data.url, w.badges], [tag, at, []]);
+  for (const bad of ['jos-check-', `${tag}0`, 'jos-check-0123456789ABCDEF', [tag]]) { await push(bad); assert.equal(w.shown.at(-1).tag, 'jos-chat', String(bad)); }
+  assert.equal(w.badges.length, 4, "the others' badge is as it was");
+  const tap = () => w.fire('notificationclick', { notification: { tag, close: () => {} } });
+  await tap();
+  assert.deepEqual(w.opened, [at]);
+  const msgs = [];
+  w.clients.push({ url: 'https://mini.example.ts.net/#chat', postMessage: m => msgs.push(JSON.parse(JSON.stringify(m))), focus: async () => {} });
+  await tap();
+  assert.deepEqual(msgs, [{ type: 'open-check', ref }]);
+  assert.match(readFileSync(new URL('../src/orbit/pushApi.js', import.meta.url), 'utf8'), /e\.data\?\.type === 'open-check' \? checkHash\(e\.data\.ref\)/);
+});
+
 test('sw.js: a tap opens /#chat, or brings an open page forward and tells it to switch tabs', async () => {
   const w = loadWorker();
   let closed = 0;

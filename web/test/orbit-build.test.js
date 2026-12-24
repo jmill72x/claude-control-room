@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseBuild, reloadDecision, hasUnsent, isTyping } from '../src/lib/orbit/build.js';
+import { parseBuild, reloadDecision, hasUnsent, isTyping, cardWords } from '../src/lib/orbit/build.js';
 import { defaultDeviceName } from '../src/lib/orbit/chat.js';
 
 test('parseBuild: the id from build.json, and nothing from the page the fallback sends', () => {
@@ -107,5 +107,13 @@ test('manifest: lists 192 and 512 px icons beside the 180, and each file is the 
     assert.match(icon.src, /^\/[a-z0-9-]+\.png$/);
     const file = readFileSync(new URL(`../public${icon.src}`, import.meta.url));
     assert.equal(pngSize(file), icon.sizes, icon.src);
+  }
+});
+
+test('words typed on a Needs you card and not sent, or an answer on its way, hold the reload', () => {
+  for (const [state, want] of [[undefined, false], [{}, false], [{ drafts: { a: '  ' }, busy: {} }, false], [{ drafts: { a: 'Water them' } }, true], [{ drafts: { a: '', b: 'x' }, busy: {} }, true], [{ drafts: {}, busy: { a: true } }, true]]) assert.equal(cardWords(state), want, JSON.stringify(state));
+  for (const [file, key] of [['useAnswers', 'answers'], ['useFindings', 'findings']]) {
+    const src = readFileSync(new URL(`../src/orbit/${file}.js`, import.meta.url), 'utf8');
+    assert.match(src, new RegExp(`const words = cardWords\\(state\\);\\n\\s*useEffect\\(\\(\\) => \\{ holdReload\\('${key}', words\\); return \\(\\) => holdReload\\('${key}', false\\); \\}, \\[words\\]\\);`));
   }
 });

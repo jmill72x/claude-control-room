@@ -16,6 +16,8 @@ import { AboutLine, AboutStrip, WasStrip } from './AskAbout.jsx';
 import { BriefBubble } from './BriefBubble.jsx';
 import { SetAside } from './SetAside.jsx';
 import { BackupAlerts } from './BackupAlerts.jsx';
+import { DeviceCheckRow } from './DeviceCheck.jsx';
+import { useCheckBox } from './deviceCheck.js';
 import { outBox, useOutBox } from './outBox.js';
 import { canDropRef, REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
 import { BACK_LABEL } from '../lib/orbit/chat-draft.js';
@@ -734,6 +736,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   const { adding: preparing, unread: fileNote } = useOutBox(); // the page's, so they are counted on after he left this tab
   const areaRef = useRef(null);
   const fileRef = useRef(null);
+  const checking = useCheckBox();
   const offline = chat.status?.state === 'offline';
   // A voice note (lib/orbit/voice.js): the microphone shows where the server can
   // transcribe (the status's `voice`) and this browser can record MP4 audio.
@@ -962,10 +965,13 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
             <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
           </button>
         )}
-        <textarea ref={areaRef} className="o-input o-chat-area" rows={1} value={text} maxLength={MAX_TEXT} placeholder={offline ? 'Message (waits for Jarvis)' : 'Message'}
+        {/* The device check's own box, in this one's place while he types a letter for it: nothing
+            typed there is the draft, and Send has nothing to send. */}
+        {checking && <textarea className="o-input o-chat-area o-check-box" rows={1} maxLength={20} autoComplete="off" placeholder="Any letter" aria-label="One letter for the check" />}
+        {!checking && <textarea ref={areaRef} className="o-input o-chat-area" rows={1} value={text} maxLength={MAX_TEXT} placeholder={offline ? 'Message (waits for Jarvis)' : 'Message'}
           aria-label="Message" enterKeyHint={coarse ? 'enter' : 'send'} onPointerDown={loosen}
-          onChange={e => { loosen(); setText(e.target.value); if (pasted?.added === null) setPasted(null); }} onKeyDown={onKey} onPaste={onPaste} />
-        <button type="button" className="o-cbtn o-cbtn-primary o-chat-send" disabled={!canSend} onClick={send} aria-label="Send">
+          onChange={e => { loosen(); setText(e.target.value); if (pasted?.added === null) setPasted(null); }} onKeyDown={onKey} onPaste={onPaste} />}
+        <button type="button" className="o-cbtn o-cbtn-primary o-chat-send" disabled={!canSend || checking} onClick={send} aria-label="Send">
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10 17 3l-3.2 14-4.3-5.2Zm7 1.8L13 15l2-9.4-9.6 4.6Z" /></svg>
           <span>Send</span>
         </button>
@@ -1060,6 +1066,7 @@ function SettingsSheet({ chat, now, onClose }) {
         )}
         <Notifications onChange={load} />
         <BackupAlerts />
+        <DeviceCheckRow />
         <VoicePicker />
         {chat.shortcutsOn && <ShortcutKeys chat={chat} when={when} />}
         <h3 className="o-chat-label">Approve another device</h3>

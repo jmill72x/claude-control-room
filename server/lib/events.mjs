@@ -40,6 +40,10 @@
 //   and how it ended, in lib/restart-text.mjs's fixed words with commits, times and a count.
 //   Never what a commit says of itself. Source `server`, type `heads-up`, each once for a tap
 //   and across a restart, at any hour, under caps of its own.
+// - A device's own check of the page, started there by a tap (lib/device-checks.mjs;
+//   `deviceCheck`): which checks passed and which did not, in lib/device-check-text.mjs's fixed
+//   words with whole numbers and versions. Never the device's name or anything a page showed.
+//   Source `device`, type `heads-up`, at any hour, under caps of its own.
 // The words come from fixed templates with typed fields only. A job is named only by
 // config's own `jobs` entry for its label (Ultron's M1, 11-11: a launchd label is a plist
 // file name any same-user program can choose); otherwise "a launchd job". A cron's `last`
@@ -76,6 +80,7 @@ import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from 
 import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
 import { BOARD_STEPS } from './alerts.mjs';
 import { checkRestart, restartText } from './restart-text.mjs';
+import { checkReport, reportText } from './device-check-text.mjs';
 import { ROW_ID, TOOL_LABELS, cardId, minutesOf, waitedWords } from './approval-wait.mjs';
 import { PRESSURE_HIGH_SHARE } from '../todos.mjs';
 
@@ -205,6 +210,13 @@ export const RESTART_DAILY = 60;
 export const RESTART_KEEP_MS = 2 * DAY;
 // The line that it is happening now is worth nothing once the next one is due (its `by`).
 export const RESTART_GOING_TTL_MS = 10 * 60e3;
+// A device's own check of the page (lib/device-checks.mjs): an in-process source, with a type
+// the lead's channel already knows. Each is a tap and a minute's wait, so the caps are a floor
+// against a page gone wrong; none counts toward anyone else's.
+export const DEVICE_SOURCE = 'device';
+export const DEVICE_LEDGER = 'device-check';
+export const DEVICE_HOURLY = 6;
+export const DEVICE_DAILY = 20;
 // Claude Code's own request ids: five letters, never an l. Any other id a channel relays
 // stays out of the words.
 const SHORT_CARD_ID = /^[a-km-z]{5}$/;
@@ -215,7 +227,8 @@ const reservedSource = name => Object.hasOwn(ALERT_SOURCES, name) || name === PR
   // caller server.mjs hands the maker to (takeBundleDue, below).
   || name === BUNDLE_SOURCE || name.startsWith(`${BUNDLE_SOURCE}-`)
   || name === CARD_SOURCE || name.startsWith(`${CARD_SOURCE}-`)
-  || name === SERVER_SOURCE || name.startsWith(`${SERVER_SOURCE}-`);
+  || name === SERVER_SOURCE || name.startsWith(`${SERVER_SOURCE}-`)
+  || name === DEVICE_SOURCE || name.startsWith(`${DEVICE_SOURCE}-`);
 // For the socket's post (below) and the tests.
 export const isReservedSource = name => typeof name !== 'string' || reservedSource(name);
 // What a limit warning's event says when its words are not in the fixed shape.
@@ -456,7 +469,7 @@ export function readEventsConfig(config) {
   if (!isObject(raw)) { problems.push('events is not an object'); return out; }
   if (raw.sources !== undefined && !isObject(raw.sources)) problems.push('events.sources is not an object');
   for (const [name, s] of Object.entries(isObject(raw.sources) ? raw.sources : {})) {
-    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, card, card-anything, discord, discord-anything, server, server-anything or presence)`); continue; }
+    if (!SOURCE_NAME.test(name) || reservedSource(name)) { problems.push(`events.sources: ${JSON.stringify(name)} is not a source name (a-z, 0-9 and -, not launchd, service, limit, proactive, proactive-anything, board, board-anything, bundle, bundle-anything, card, card-anything, discord, discord-anything, server, server-anything, device, device-anything or presence)`); continue; }
     const title = safeName(s?.title);
     if (!title) { problems.push(`events.sources.${name}: title must be a plain name of at most 60 characters`); continue; }
     out.sources.set(name, { title, failure: s.failure === true });
@@ -566,8 +579,9 @@ export function createEvents({
     if (hour >= PER_SOURCE_HOURLY) return true;
     const own = source === PROACTIVE_SOURCE;
     // The idle wake-ups, the partial-read heads-ups (every `proactive-` name), the
-    // board's, the switch's, the cards' and the restarts' are counted under names of their own.
-    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
+    // board's, the switch's, the cards', the restarts' and the device checks' are counted under
+    // names of their own.
+    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -966,6 +980,30 @@ export function createEvents({
     });
   }
 
+  // One device check's result (lib/device-check-text.mjs, checkReport): `made`; `refused` when it
+  // is no report; `off` with the kill switch on, `held` past its caps, `failed` when the store
+  // refused it. The page says each, and he can send it again: nothing is kept to try later.
+  function deviceCheck(body, userAgent = '') {
+    return serial(async () => {
+      const at = clock();
+      const report = checkReport(body);
+      if (report === null) return { status: 'refused' };
+      if (killed()) return { status: 'off' };
+      trimMade(at);
+      const made = ledger.made.filter(e => e.source === DEVICE_LEDGER);
+      if (made.length >= DEVICE_DAILY || made.filter(e => at - e.at < HOUR).length >= DEVICE_HOURLY) return { status: 'held' };
+      try {
+        await append({ source: DEVICE_SOURCE, type: 'heads-up', text: reportText(report, userAgent), items: [{ source: DEVICE_SOURCE, failure: false, since: at }], countAs: DEVICE_LEDGER });
+      } catch (err) {
+        log(`events: a device check's event failed (${err?.code ?? err?.name ?? 'error'})`);
+        return { status: 'failed' };
+      }
+      await save();
+      log('events: one made for the lead: a device checked the page');
+      return { status: 'made' };
+    });
+  }
+
   const isPending = key =>[...pending.values()].some(p => p.items.some(c => c.key === key));
 
   // The notifier's pass: `alerts` after acks, `observable` the sources it could see.
@@ -1214,7 +1252,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deliverable, takeTriage, killed, takeBundleDue,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, deliverable, takeTriage, killed, takeBundleDue,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

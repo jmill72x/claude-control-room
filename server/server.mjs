@@ -127,6 +127,7 @@ import { createPairGuard, pairStartLine, DEVICES_FILE, PASSKEYS_FILE, SEEN_FILE 
 import { createAgentStop } from './lib/agent-stop.mjs';
 import { createBackupTopic } from './lib/backup-topic.mjs';
 import { createBackupRoutes } from './lib/backup-routes.mjs';
+import { createDeviceChecks } from './lib/device-checks.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
 import { buildProjects } from './lib/projects.mjs';
 import { installLogStamps } from './lib/log-stamp.mjs';
@@ -1419,6 +1420,9 @@ if (chatSettings.on && socketsReady) {
   // A change of the iPhone that counts is one line in the Feed, by the way every #pepper line
   // takes: no ntfy, whose place the count decides.
   const backup = createBackupRoutes({ topic: backupTopic, stepUp, devices: chatDevices, configured: counted.ids, tell: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }), log: line => console.log(oneLine(line)) });
+  // "Check this iPhone" (lib/device-checks.mjs): a test notification to the device that asks, and
+  // its result as one event for the lead.
+  const deviceChecks = createDeviceChecks({ push: () => push, events: () => events, log: line => console.log(oneLine(line)) });
   // Voice notes (lib/chat-voice.mjs; board 0b4ca0a2): off unless config has
   // `chat.voice`. A note the page records is transcribed here by Apple's on-device
   // engine, through the helper bin/build-voice-helper builds, under sandbox-exec; the
@@ -1459,7 +1463,7 @@ if (chatSettings.on && socketsReady) {
     storyQuestion = made;
     console.log('story question: on');
   }
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, deviceChecks, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }

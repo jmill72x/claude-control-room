@@ -21,6 +21,12 @@ export function holdReload(key, on) {
   else holds.delete(key);
 }
 
+// Whether anything but `own` holds a reload back, or a field is being typed in: something here
+// is unsent (the device check starts only when nothing is, orbit/deviceCheck.js).
+export const somethingUnsent = own => [...holds].some(k => k !== own) || isTyping(document.activeElement);
+// This page's own build, or null in the dev server.
+export const pageBuild = MINE;
+
 function remembered() {
   try { return window.sessionStorage.getItem(KEY); } catch { return null; }
 }

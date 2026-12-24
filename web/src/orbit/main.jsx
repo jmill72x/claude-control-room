@@ -5,12 +5,20 @@ import { OrbitApp } from './OrbitApp.jsx';
 import './orbit.css';
 import { registerWorker, resync } from './pushApi.js';
 import { watchBuild } from './buildWatch.js';
+import { DeviceCheck } from './DeviceCheck.jsx';
+import { watchErrors } from './checkPage.js';
+import { watchCheck } from './deviceCheck.js';
 
+// Before anything is drawn: a script error from here on is one the device check counts.
+watchErrors();
+
+// The check's cover is beside the page, so a page that can't be drawn doesn't take it along.
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ErrorBoundary>
       <OrbitApp />
     </ErrorBoundary>
+    <DeviceCheck />
   </StrictMode>
 );
 
@@ -18,6 +26,10 @@ createRoot(document.getElementById('root')).render(
 // sent again on each launch once notifications were turned on here.
 registerWorker();
 resync();
+
+// The device check: one that a test notification opened the page for goes on, and one the page
+// was closed in the middle of says so.
+watchCheck();
 
 // A new build reloads the page once it's safe (the home-screen app otherwise
 // keeps the old one until it's swiped away).

@@ -64,8 +64,13 @@ export function parseRoute(hash) {
   // A reminder's notification (server lib/chat-push.mjs, remind): Needs you, at its item.
   const remind = /^reminder\/([0-9a-f]{16})$/.exec(raw);
   if (remind) return { tab: 'overview', item: null, remind: remind[1] };
+  // A test notification of the device check's (chat-push.mjs, checkPush). The check itself takes
+  // it from here (orbit/deviceCheck.js); under it is the Chat, whose settings it started in.
+  if (checkRef(raw) !== null) return { tab: 'chat', item: null };
   return { tab: 'overview', item: null };
 }
+export const checkRef = hash => /^#?check\/([0-9a-f]{16})$/.exec(String(hash ?? ''))?.[1] ?? null;
+export const checkHash = ref => (/^[0-9a-f]{16}$/.test(String(ref ?? '')) ? `#check/${ref}` : null);
 export const reminderHash = ref => (/^[0-9a-f]{16}$/.test(String(ref ?? '')) ? `#reminder/${ref}` : null);
 
 export function routeHash({ tab, item = null, archived = false }) {

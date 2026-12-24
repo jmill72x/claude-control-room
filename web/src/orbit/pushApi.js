@@ -2,7 +2,7 @@
 // registration, this device's subscription, and the three /api/push routes. The
 // pure parts are in ../lib/orbit/push.js.
 import { keyBytes, sameKey, pushSupport } from '../lib/orbit/push.js';
-import { reminderHash } from '../lib/orbit/page.js';
+import { checkHash, reminderHash } from '../lib/orbit/page.js';
 import { ChatError } from './chatApi.js';
 
 const answer = async res => {
@@ -15,7 +15,7 @@ const saveSubscription = sub => fetch('/api/push/subscription', { method: 'POST'
 const dropSubscription = () => fetch('/api/push/subscription', { method: 'DELETE' }).then(answer);
 
 const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+export const isStandalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
 
 export function support() {
   return pushSupport({
@@ -36,7 +36,7 @@ export function registerWorker() {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {});
   navigator.serviceWorker.addEventListener('message', e => {
-    const hash = { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type] ?? (e.data?.type === 'open-question' ? '#question' : e.data?.type === 'open-reminder' ? reminderHash(e.data.ref) : null);
+    const hash = { 'open-chat': '#chat', 'open-feed': '#feed' }[e.data?.type] ?? (e.data?.type === 'open-question' ? '#question' : e.data?.type === 'open-reminder' ? reminderHash(e.data.ref) : e.data?.type === 'open-check' ? checkHash(e.data.ref) : null);
     if (hash && window.location.hash !== hash) window.location.hash = hash;
   });
 }

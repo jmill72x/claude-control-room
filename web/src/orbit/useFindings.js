@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getFindings, sendFinding } from './findingsApi.js';
 import { useVisible } from './useUnseen.js';
-import { createFindingsDesk, NO_FINDINGS, FINDINGS_POLL_MS } from '../lib/orbit/findings.js';
+import { holdReload } from './buildWatch.js';
+import { cardWords } from '../lib/orbit/build.js';
+import { createFindingsDesk,NO_FINDINGS, FINDINGS_POLL_MS } from '../lib/orbit/findings.js';
 
 // What Jarvis found, on the failure cards (src/lib/orbit/findings.js has the rules). Made in
 // OrbitApp, so words typed on a card stay while another tab is open. Read when the Overview
@@ -15,6 +17,9 @@ export function useFindings({ active, onChanged }) {
   const deskRef = useRef(null);
   deskRef.current ??= createFindingsDesk({ api: { list: getFindings, send: sendFinding }, onState: setState, onChanged: () => changedRef.current?.() });
   const desk = deskRef.current;
+  // As in useAnswers: words typed on a card hold a new build back.
+  const words = cardWords(state);
+  useEffect(() => { holdReload('findings', words); return () => holdReload('findings', false); }, [words]);
 
   useEffect(() => {
     if (!active || !visible) return undefined;

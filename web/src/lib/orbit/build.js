@@ -53,3 +53,7 @@ export function isTyping(el) {
   const type = String(el.type ?? 'text').toLowerCase();
   return !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'range', 'color', 'hidden', 'image'].includes(type) && String(el.value ?? '') !== '';
 }
+
+// Words typed on a card of Needs you and not sent, or an answer on its way: the cards' desks
+// (answers.js, findings.js) keep both in the page alone, so a reload would lose them.
+export const cardWords = state => Object.values(state?.drafts ?? {}).some(t => typeof t === 'string' && t.trim() !== '') || Object.values(state?.busy ?? {}).some(Boolean);

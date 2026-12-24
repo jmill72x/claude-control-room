@@ -70,6 +70,12 @@
 //   picked, or with `only` to the ones that missed it. Urgent, under a Topic and a tag of its own,
 //   so one never stands beside yesterday's, and kept no longer than until the evening (`left`). A
 //   tap opens the card. It goes once and tells `onPushed` nothing.
+// - "Check this iPhone" (lib/device-checks.mjs; it calls checkPush): one test notification to the
+//   one device that asked for it by a tap, in fixed words (CHECK_BODY), titled "JarvisOS". Urgent,
+//   since he waits for it on the page, and kept only CHECK_TTL_S. No Topic, and a tag of its own
+//   for each, so it takes no other push's place; no badge. A tap opens the check where it stands,
+//   at an address no other push has. It tells `onPushed` nothing and counts as no alert that
+//   landed: it can't stand in for one.
 // - The board write token's removal (lib/board-token-push.mjs; board a56680f6; it calls
 //   boardTokenOff): its fixed words alone (BOARD_OFF_WORDS), to every device at once,
 //   urgent, looking or not, at any hour, titled "JarvisOS". No Topic, and kept there
@@ -128,7 +134,11 @@ export const ALERT_PAYLOAD_MAX = 3072;
 // that shares such a push's Topic replaces an undelivered one, so it is kept as long too:
 // the reminder and an approval's re-send. The rest get the hour (lib/webpush.mjs).
 const KEPT_KINDS = new Set(['alert', 'alert-copy', 'project', 'token-off', 'token-changed', 'approval', 'reminder', 'limit', 'remind']);
-export const ttlFor = (kind, body = null) => (kind === 'question' ? Math.max(60, Math.min(ALERT_TTL_S, Number.isFinite(body?.left) ? Math.floor(body.left) : 60)) : KEPT_KINDS.has(kind) || (kind === 'repush' && body?.item === 'approval') ? ALERT_TTL_S : PUSH_TTL_S);
+// The device check's own (above): its words, its tag, and how long it is kept.
+export const CHECK_BODY = 'A test. Tap it to go on with the check.';
+export const CHECK_TAG = /^jos-check-([0-9a-f]{16})$/;
+export const CHECK_TTL_S = 120;
+export const ttlFor = (kind, body = null) => (kind === 'check' ? CHECK_TTL_S : kind === 'question' ? Math.max(60, Math.min(ALERT_TTL_S, Number.isFinite(body?.left) ? Math.floor(body.left) : 60)) : KEPT_KINDS.has(kind) || (kind === 'repush' && body?.item === 'approval') ? ALERT_TTL_S : PUSH_TTL_S);
 // A project alert's second line, by whether the Feed has its whole text (`feed`).
 export const PROJECT_BODIES = Object.freeze({ feed: 'Details are in the Feed tab in JarvisOS.', partial: 'Its details are not all in the Feed. Ask Jarvis for the rest.' });
 // Its notification tag: this and 16 hex digits (lib/project-alerts.mjs), as web/public/sw.js
@@ -270,6 +280,11 @@ export function payloadFor(kind, origin, body = null) {
     const was = typeof body?.was === 'string' && WAS_DUE.test(body.was) ? ` (was due ${body.was})` : '';
     return { web_push: 8030, notification: { title: 'JarvisOS', body: `${REMIND_WORDS}${was}`, navigate: `${site}/#${ref ? `reminder/${ref}` : 'overview'}`, ...(ref ? { tag: body.tag } : {}) } };
   }
+  // The device check's test: fixed words, and the address that says it was this one that was tapped.
+  if (kind === 'check') {
+    const ref = CHECK_TAG.exec(body?.tag)?.[1];
+    return { web_push: 8030, notification: { title: 'JarvisOS', body: CHECK_BODY, navigate: `${site}/#${ref ? `check/${ref}` : 'chat'}`, ...(ref ? { tag: body.tag } : {}) } };
+  }
   // The question of the day: fixed words, whatever `body` holds.
   if (kind === 'question') return { web_push: 8030, notification: { title: 'JarvisOS', body: STORY_WORDS, navigate: `${site}/#question`, tag: STORY_TAG } };
   const navigate = `${site}/#chat`;
@@ -316,7 +331,7 @@ export function createPushService({
   async function send(target, kind, body = null) {
     if (!vapid) return { outcome: 'off' };
     const tokenKind = kind === 'token-off' || kind === 'token-changed';
-    const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || kind === 'remind' || kind === 'question' || tokenKind || ((kind === 'alert' || kind === 'project') && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true) || (kind === 'alert-copy' && body?.urgent === true);
+    const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || kind === 'remind' || kind === 'question' || kind === 'check' || tokenKind || ((kind === 'alert' || kind === 'project') && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true) || (kind === 'alert-copy' && body?.urgent === true);
     const topic = kind === 'repush' ? REPUSH_TOPICS[body?.item] : TOPICS[kind === 'limit' && body === NOT_READ_TEXT ? 'not-read' : kind];
     const r = await sendPush({
       subscription: target.push, payload: payloadFor(kind, target.push.origin, body), vapid,
@@ -391,6 +406,16 @@ export function createPushService({
   }
   const remind = (body, opts) => toAll('remind', 'a reminder', body, opts);
   const question = (body, opts) => toAll('question', 'the question of the day', body, opts);
+
+  // The device check's test notification, to the one device that asked. Resolves to { outcome }:
+  // 'sent' once the push service took it, 'none' when that device has no subscription, or how it
+  // failed.
+  async function checkPush(deviceId, ref) {
+    const target = vapid ? devices.pushTargets().find(t => t.id === deviceId) : null;
+    if (!target) return { outcome: vapid ? 'none' : 'off' };
+    const r = await (enqueue(target, 'check', { tag: `jos-check-${ref}` }) ?? { outcome: 'dropped' });
+    return { outcome: r.outcome };
+  }
 
   // A local alert (lib/local-alerts.mjs) to every paired device: `{ title, body,
   // severity }`, checked there. Resolves to `{ tried, reached }`, or `{ off: true }`
@@ -602,6 +627,7 @@ export function createPushService({
     limitWarning,
     remind,
     question,
+    checkPush,
     localAlert,
     alertCopy,
     projectAlert,
