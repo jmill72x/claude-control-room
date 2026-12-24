@@ -1,0 +1,93 @@
+import { useCallback, useEffect, useState } from 'react';
+import { setSwitch, switchesStatus } from './switchesApi.js';
+import { choiceLabel, discordAsk, doneNote, DISCORD_ROW, INTRO, NO_ANSWER, switchesView } from '../lib/orbit/switches.js';
+import { faceIdError } from '../lib/orbit/stop.js';
+import './switches.css';
+
+// Switches, in Chat's settings ("single pane" build 32; src/lib/orbit/switches.js has the
+// words and the list). Each row is a sentence with its state; a tap on a choice asks for Face
+// ID and changes that one row at once. Moving the feeds off Discord first shows what changes
+// and what is not ready, and takes a second tap.
+
+export function Switches() {
+  const [status, setStatus] = useState(null);
+  const [busy, setBusy] = useState(null);   // "row:value" of the change under way
+  const [error, setError] = useState(null);
+  const [note, setNote] = useState(null);
+  const [asking, setAsking] = useState(false); // the Discord row's "before you move them"
+  // One that fails after a change leaves that change's own words up.
+  const load = useCallback(() => switchesStatus().then(setStatus, err => setError(was => was ?? (err?.status ? String(err.message) : NO_ANSWER))), []);
+  useEffect(() => {
+    load();
+    // Back on the page: another device may have changed one.
+    const onSee = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onSee);
+    return () => document.removeEventListener('visibilitychange', onSee);
+  }, [load]);
+
+  const change = async (row, value, knowing = null) => {
+    if (busy !== null) return;
+    setBusy(`${row.id}:${value}`);
+    setError(null);
+    setNote(null);
+    try {
+      setStatus(await setSwitch({ row: row.id, value, from: row.value, knowing }));
+      setNote(doneNote(row.id, value));
+    } catch (err) {
+      // A TypeError is a request that got no answer, not Face ID's own.
+      setError(err?.status ? String(err.message) : err?.name !== 'TypeError' ? faceIdError(err) : NO_ANSWER);
+      await load();
+    } finally {
+      setAsking(false);
+      setBusy(null);
+    }
+  };
+  const tap = (row, choice) => {
+    if (row.id === DISCORD_ROW && choice.value === 'jarvisos') { setError(null); setNote(null); setAsking(true); return; }
+    change(row, choice.value);
+  };
+
+  const view = status === null ? null : switchesView(status);
+  const ask = status !== null && asking ? discordAsk(status) : null;
+  return (
+    <section className="o-switches" aria-labelledby="o-switches-title">
+      <h3 id="o-switches-title" className="o-chat-label">Switches</h3>
+      <p className="o-chat-sub">{INTRO}</p>
+      {view === null && error === null && <p className="o-chat-sub">Checking…</p>}
+      {view === null && error !== null && <div className="o-switches-row"><button type="button" className="o-cbtn" onClick={() => { setError(null); load(); }}>Look again</button></div>}
+      {view !== null && (
+        <>
+          {view.note && <p className="o-switches-line" role="status">{view.note}</p>}
+          {view.no && <p className="o-chat-sub">{view.no}</p>}
+          <ul className="o-switches-list">
+            {view.rows.map(row => (
+              <li key={row.id} className="o-switches-item">
+                <p className="o-switches-line"><span className="o-switches-name">{row.name}:</span> <strong className="o-switches-state">{row.state}</strong></p>
+                {row.source && <p className="o-chat-sub">{row.source}</p>}
+                {row.id === DISCORD_ROW && ask !== null ? (
+                  <div className="o-switches-ask" role="group" aria-label="Before you move them">
+                    <p className="o-switches-line">{ask.changes}</p>
+                    {ask.notReady.length > 0 && <ul className="o-switches-not">{ask.notReady.map(line => <li key={line}>{line}</li>)}</ul>}
+                    <p className="o-chat-sub">{ask.ready}</p>
+                    <div className="o-switches-row">
+                      <button type="button" className="o-cbtn o-cbtn-deny" disabled={busy !== null} onClick={() => change(row, 'jarvisos', ask.knowing)}>{busy !== null ? 'Waiting for Face ID…' : ask.go}</button>
+                      <button type="button" className="o-cbtn" disabled={busy !== null} onClick={() => setAsking(false)}>Not now</button>
+                    </div>
+                  </div>
+                ) : row.choices.length > 0 && (
+                  <div className="o-switches-row">
+                    {row.choices.map(c => (
+                      <button key={c.value} type="button" className="o-cbtn" disabled={busy !== null} onClick={() => tap(row, c)}>{busy === `${row.id}:${c.value}` ? 'Waiting for Face ID…' : choiceLabel(row, c)}</button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {note && <p className="o-switches-line" role="status">{note}</p>}
+      {error && <p className="o-chat-card-error" role="alert">{error}</p>}
+    </section>
+  );
+}

@@ -945,16 +945,17 @@ test('pushState: gone when not raised, cleared or an info alert; acked under an 
 // ---- the wiring ----
 
 // server.mjs starts `claude -p` and can't run in a test.
-test('server.mjs: nothing is made unless repush.enabled and push are on; the hooks feed the one ledger; the file is data/repush.json', async () => {
+test('server.mjs: made whenever push is on, sending only while its switch is on; the hooks feed the one ledger; the file is data/repush.json', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(src, /import \{ createRepush, readRepushConfig, acknowledgedBy, REPUSH_EVERY_MS, REPUSH_MAX, REPUSH_KILL_FILE, FILE_MAX_BYTES as REPUSH_FILE_MAX_BYTES \} from '\.\/lib\/repush\.mjs';/);
+  assert.match(src, /import \{ createRepush, readRepushConfig, acknowledgedBy, REPUSH_EVERY_MS, REPUSH_MAX, REPUSH_KILL_FILE, REPUSH_KINDS, FILE_MAX_BYTES as REPUSH_FILE_MAX_BYTES \} from '\.\/lib\/repush\.mjs';/);
   assert.match(src, /let repush = null;\nconst repushSettings = readRepushConfig\(config\);\nfor \(const problem of repushSettings\.problems\) console\.error\(`config: \$\{problem\}`\);/);
-  // The ledger is set in one place, behind the flag, after its file was read.
+  // The ledger is set in one place, after its file was read. The switch is asked at each use
+  // (lib/switches.mjs), never read here at start: config only says the default and the kinds.
   assert.deepEqual(src.match(/\brepush = [^;]+;/g), ['repush = null;', 'repush = ledger;']);
-  const block = src.slice(src.indexOf('if (repushSettings.on && vapid) {'), src.indexOf('} else if (repushSettings.on) {'));
+  const block = src.slice(src.indexOf('\n  if (vapid) {\n    const repushFile'), src.indexOf("} else if (switches.get('repush') === 'on') {"));
   assert.ok(block.length > 0);
   assert.match(block, /createSentStore\(join\(HERE, 'data', 'repush\.json'\), \{ maxBytes: REPUSH_FILE_MAX_BYTES \}\)/);
-  assert.match(block, /kinds: repushSettings\.kinds,\s*send: \(kind, opts\) => push\.resend\(kind, opts\),\s*quiet: at => isQuiet\(at\),\s*killed: killSwitch\(join\(stateDir, REPUSH_KILL_FILE\), \{ name: REPUSH_KILL_FILE \}\),/);
+  assert.match(block, /kinds: switchDefaults\.repush === 'on' \? repushSettings\.kinds : REPUSH_KINDS,\s*enabled: \(\) => switches\.get\('repush'\) === 'on',\s*send: \(kind, opts\) => push\.resend\(kind, opts\),\s*quiet: at => isQuiet\(at\),\s*killed: killSwitch\(join\(stateDir, REPUSH_KILL_FILE\), \{ name: REPUSH_KILL_FILE \}\),/);
   assert.match(block, /acknowledged: acknowledgedBy\(\{\s*devices: \(\) => chatDevices\.list\(\)\.filter\(d => !d\.revokedAt\),\s*lastStream: id => chat\?\.lastStream\(id\) \?\? null,\s*openCards: \(\) => chatStore\.openPermissions\(\)\.length,\s*alertState: key => localAlerts\.pushState\(key\)\s*\}\)/);
   assert.match(block, /await ledger\.load\(Date\.now\(\)\);\s*repush = ledger;/);
   // One timer: the ledger's pass comes after the reminders' step, in the same tick, and

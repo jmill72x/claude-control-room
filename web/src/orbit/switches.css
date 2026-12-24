@@ -1,0 +1,12 @@
+/* Switches (Switches.jsx), in Chat's settings: that sheet's own tokens (--c-*), which the
+   dark page points at its own colours. */
+.o-switches { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.o-switches h3, .o-switches p { margin: 0; }
+.o-switches-list { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.o-switches-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.o-switches-line { font-size: 0.9em; line-height: 1.4; overflow-wrap: anywhere; }
+.o-switches-state { font-weight: 600; color: var(--c-heading); }
+.o-switches-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.o-switches-row .o-cbtn { max-width: 100%; white-space: normal; text-align: left; }
+.o-switches-ask { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--c-quote); }
+.o-switches-not { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 1.3em; font-size: 0.9em; line-height: 1.4; overflow-wrap: anywhere; }

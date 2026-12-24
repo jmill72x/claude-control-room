@@ -16,6 +16,7 @@ import { AboutLine, AboutStrip, WasStrip } from './AskAbout.jsx';
 import { BriefBubble } from './BriefBubble.jsx';
 import { SetAside } from './SetAside.jsx';
 import { BackupAlerts } from './BackupAlerts.jsx';
+import { Switches } from './Switches.jsx';
 import { DeviceCheckRow } from './DeviceCheck.jsx';
 import { useCheckBox } from './deviceCheck.js';
 import { outBox, useOutBox } from './outBox.js';
@@ -1066,6 +1067,7 @@ function SettingsSheet({ chat, now, onClose }) {
         )}
         <Notifications onChange={load} />
         <BackupAlerts />
+        <Switches />
         <DeviceCheckRow />
         <VoicePicker />
         {chat.shortcutsOn && <ShortcutKeys chat={chat} when={when} />}

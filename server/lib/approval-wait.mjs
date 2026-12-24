@@ -682,7 +682,10 @@ export function nightThrough(night, seenAt, now) {
 // A wait mergeCardWaits kept for a pair carries its twin's id too (`twin`): both ids lead to
 // one schedule, so the prompt's count goes on whichever of the two is kept (board 068c7504).
 // When both had a schedule of their own, the one with more pushes sent is kept.
-// `night` (readReminderConfig) says what quiet hours do to a due reminder: 'hold' waits for
+// `night` says what quiet hours do to a due reminder, as a value of NIGHT_POLICIES or a function
+// that answers one, asked at each due reminder (server.mjs passes the Switches' `night` row,
+// lib/switches.mjs, so a change counts with no restart; one that throws or answers anything off
+// the list reads as 'hold'): 'hold' waits for
 // 07:00 (the default, as before), 'always' sends it, 'awake' sends it while `seenAt(now)`
 // (ownerSeen) is under AWAKE_MS old and holds it otherwise. A reminder sent in quiet hours
 // says why in its log line.
@@ -697,6 +700,11 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
   let quietSaid = false;
   let sending = false;
   const idOf = waitId;
+  const nightNow = () => {
+    let v = night;
+    if (typeof night === 'function') { try { v = night(); } catch { v = 'hold'; } }
+    return NIGHT_POLICIES.includes(v) ? v : 'hold';
+  };
 
   async function step(waits, now) {
     const list = (Array.isArray(waits) ? waits : []).filter(w => isObject(w) && typeof w.key === 'string' && Number.isFinite(w.since));
@@ -718,7 +726,7 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
       // The last of a card's six is kept for 07:00, so a card left all night always gets
       // its morning line ("Stopped since ...") whatever the night did.
       const last = due.some(w => cards.get(idOf(w)).count >= REMIND_MAX - 1);
-      nightWhy = last ? null : nightThrough(night, seenAt, now);
+      nightWhy = last ? null : nightThrough(nightNow(), seenAt, now);
       if (nightWhy === null) {
         if (!quietSaid) log(`approval-wait: a reminder for ${waitWords(due[0], now)} waits for the end of quiet hours`);
         quietSaid = true;

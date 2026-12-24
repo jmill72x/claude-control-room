@@ -2731,9 +2731,10 @@ his subagents'.
   time. Then every reminder time already passed but the latest counts as sent and the
   latest goes at once ("reminder 2 of 6" for a card open 45 minutes), so a restart sends
   one and the six stay six; a card past all six (190 minutes) gets none.
-- **At night** (`approvalReminders.night` in `server/config.json`, read at start; the start
-  line says which: `approval-wait: reminders in quiet hours: held to 07:00
-  (approvalReminders.night: hold)`). `"hold"`, the default, is the rule above. `"awake"`
+- **At night** (the Switches' "Remind me at night about a waiting card" row, asked at each
+  due reminder; `approvalReminders.night` in `server/config.json` is its default; the start
+  line says both: `approval-wait: reminders in quiet hours: held to 07:00 (its switch: hold;
+  config's default: hold)`). `"hold"`, the default, is the rule above. `"awake"`
   sends a reminder due in quiet hours while a device that takes pushes was using JarvisOS
   in the last 30 minutes (its Chat tab open, or a signed-in request; `ownerSeen`), and
   holds it otherwise. `"always"` sends each at its time, as the answer watch's "Jarvis is
@@ -6537,7 +6538,7 @@ The file has the time, its zone, the last day told and the days put away. A dama
 **Private.** The question and the answers go to paired devices with the owner's login alone (`GET` and `POST /api/story`, `server/lib/story-routes.mjs`: Remind me's guards, no Shortcut key), and into the chat's own store. The notification has its fixed words, no id, a `Topic` and a tag of its own, and is dropped by 9 PM. No log line, board item, event or
 `/api/dashboard` answer has a word of either; the log says only that a time was set, or that the list could not be read. The re-sends of unopened pushes leave it out.
 
-**Turn it off:** Change, then Turn it off on the card; or take `storyQuestion` out of config and restart, after which nothing of it is on the page but words not sent yet.
+**Turn it off:** Change, then Turn it off on the card; or pause it in Switches (Chat's settings), which takes the card and its notification away until it is turned on there again; or take `storyQuestion` out of config and restart, after which nothing of it is on the page but words not sent yet.
 
 Code: `server/lib/story-question.mjs`, `web/src/lib/orbit/story-question.js`, `web/src/orbit/StoryQuestion.jsx`, `storyDesk.js`, `story.css`, `question` in `server/lib/chat-push.mjs`, the push part of `web/public/sw.js`. Tests: `server/test/story-question.test.mjs`,
 `web/test/orbit-story-question.test.js`.
@@ -7989,9 +7990,9 @@ and that must not reach every device on the tailnet.
 | `otel` | object, optional | Usage by agent from OpenTelemetry (see "Usage by agent from OpenTelemetry"): `{ "enabled": true }` opens the receiver on `127.0.0.1`; `port` (default `8323`, 1024 to 65535, not the dashboard's own) moves it. Absent is `unset`; `false` is off. A bad port, or `enabled` that isn't true or false, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `otel: listening on 127.0.0.1:<port> …` or `otel: off …`. |
 | `reviewQueue` | object, optional | Post drafts in Needs you (see "Post drafts in Needs you"): `{ "dir", "reviewUrl", "owner" }`. `dir` is the absolute path of the drafts folder, the one that holds `pending/` and `held/`; `reviewUrl` the review page's `https` address, with no user, password, query or fragment; `owner`, optional, the roster key whose avatar the cards show. Absent is off. A bad `dir` or `reviewUrl` is a `config:` line (which quotes neither) and off; a bad `owner` costs only the owner. Read at start, and the address reaches only a paired device. The start logs `review queue: on …` or `review queue: off`. |
 | `papers` | object, optional | The Files in the Feed tab (see "Files in the Feed tab"): `{ "folders": [{ "name", "dir" }] }`, at most 8. Only the folders named here are read, `.md` files at their top level only, for a paired device only. Absent is off. A bad entry is a `config:` line (which quotes nothing) and left out. Read at start. |
-| `storyQuestion` | object, optional | The question of the day (see "Question of the day"): `{ "queue": "/absolute/path/questions.json" }`, the list of questions, which is only read. Only with the chat on. Absent is off. Anything else is a `config:` line (which quotes nothing) and off. Read at start. |
-| `repush` | object, optional | Re-sends of pushes nobody opened (see "Re-sends of pushes nobody opened"): `{ "enabled": true }` turns them on, only with push on; absent or `false` is off. `kinds` (optional) is a list of `approval`, `chat`, `alert`, all three when left out. `enabled` that isn't true or false, or a bad `kinds`, is a `config:` line and off; another key is a `config:` line and ignored. The start logs `repush: on for …`. |
-| `approvalReminders` | object, optional | What quiet hours do to an approval card's reminder (see "Approval cards left waiting", "At night"): `{ "night": "hold" }` (the default, also when absent) holds it to 07:00, `"awake"` sends it while a device that takes pushes used JarvisOS in the last 30 minutes, `"always"` sends it at its time; the sixth always waits for 07:00. Any other value, or a non-object, is a `config:` line and `hold`; another key is a `config:` line and ignored. The start logs `approval-wait: reminders in quiet hours: …`. |
+| `storyQuestion` | object, optional | The question of the day (see "Question of the day"): `{ "queue": "/absolute/path/questions.json" }`, the list of questions, which is only read. Only with the chat on. Absent is off. Anything else is a `config:` line (which quotes nothing) and off. With it set, the Switches' "Question of the day" row pauses it and turns it on again with no restart (see "Switches"). Read at start. |
+| `repush` | object, optional | Re-sends of pushes nobody opened (see "Re-sends of pushes nobody opened"): `{ "enabled": true }` is the default of their row in Switches (see "Switches"), which turns them on and off with no restart, only with push on; absent or `false` is off until that row says on. `kinds` (optional) is a list of `approval`, `chat`, `alert`, all three when left out. `enabled` that isn't true or false, or a bad `kinds`, is a `config:` line and off; another key is a `config:` line and ignored. With config off and the row on, all three kinds are re-sent. The start logs `repush: on; …` or `repush: off (…)`. |
+| `approvalReminders` | object, optional | What quiet hours do to an approval card's reminder (see "Approval cards left waiting", "At night"): the default of the Switches' night row (see "Switches"), which changes it with no restart. `{ "night": "hold" }` (the default, also when absent) holds it to 07:00, `"awake"` sends it while a device that takes pushes used JarvisOS in the last 30 minutes, `"always"` sends it at its time; the sixth always waits for 07:00. Any other value, or a non-object, is a `config:` line and `hold`; another key is a `config:` line and ignored. The start logs `approval-wait: reminders in quiet hours: …`. |
 | `ingest` | no longer read | It chose whether the TCP port still took `POST /api/ingest/needs-you` during the move to the ingest socket; that route is gone (see "What the ingest endpoints require"). A copy left in config is ignored with one `config:` line at the start, whatever it holds. Keep `{ "tcp": "off" }` until at least 2026-12-18 as a rollback guard (code from before the removal reads no key as `"legacy"`), then delete it (see "What the ingest endpoints require"). |
 | `hostCheck` | `"log"` \| `"enforce"`, default `"log"` | What happens to a request whose `Host` is not on that list: `log` writes one `host:` line per distinct value (the first 20) and serves it; `enforce` refuses it with 421. Run a day on `log`, read the lines, then switch. Any other value is logged as a `config:` problem and **enforces**, so a typo never leaves the check off. |
 | `plan.price` | string, optional | Plan price, shown as free text (e.g. `"$200 / month"`). Hand-entered — no API exposes it. Omit the field and the price line simply doesn't render; it is never invented. |
@@ -8398,13 +8399,70 @@ Shortcut key. The answers are in `server/data/tried.json` (0600, gitignored): ro
 be read whole is set aside as `tried.json.damaged`, and what was lost is asked again. Code: `web/src/lib/orbit/try-once.js` (the rows and rules),
 `orbit/TryOnce.jsx`, `orbit/useTried.js`, `server/lib/tried.mjs`, and `tried` in `events.mjs`.
 
+### Switches: a setting changed with a tap and Face ID (built 2026-12-23, on whenever the chat is)
+
+**Switches** in Chat's settings, under "If JarvisOS is down", is a short list of sentences, each with its state and the other
+choices as buttons. A tap and Face ID changes one at once: no command at the Mac mini, no restart. The first rows:
+
+| Row | Choices | Before it is changed here | What asks it |
+|---|---|---|---|
+| Remind me at night about a waiting card | no, only if I used JarvisOS in the last 30 minutes, always | config's `approvalReminders.night` (`hold`, `awake`, `always`) | each due reminder, and the Now tab's line |
+| Send a notification again when I haven't opened it | off, on | config's `repush.enabled` | each push noted and each minute's pass |
+| Question of the day | on, paused | on, when config has `storyQuestion` | the card's route and its timer |
+| Feeds and alerts | Discord and JarvisOS, JarvisOS only | the Discord switch's own file | the lead's poster and this server's alerts, as before |
+
+- **A fixed list in code** (`SWITCH_ROWS` in `server/lib/switches.mjs`, and the page's copy in `web/src/lib/orbit/switches.js`; a test
+  holds them equal). A row is never an approval rule, a host, a folder, a path, a user or a limit, and there is no general editor.
+  A request names a row and one of its values and nothing else; anything off the list is refused before Face ID is asked for.
+- **Only the owner.** Every change takes the owner's login, a paired approver device, the page's own https origin, no Shortcut
+  key, and Face ID for a challenge made for that device and that exact change (`switch:<row>:<from>><to>`), used once
+  (`lib/stepup.mjs`). A paired cookie with no passkey, such as the Mac mini's own browser, changes nothing. A device that may not
+  change them sees the states and no buttons.
+- **The store** is `switches.json` in the JarvisOS state folder (`~/.local/state/jarvis-os/`, 0700, which the agent fence guards
+  whole, as it does the Discord switch's file). It is read at every use, never at start: that is why no restart is
+  needed. Written whole (a temp file, then a rename), 0600.
+- **It falls back to config.** No file is the normal state before the first tap. A file that is there and can't be read as this
+  server writes it (damaged, over 4 KB, another user's, a link, a second hard link, writable by others) means config for every
+  row, with one `switches: switches.json is there, but …` line in the log per spell and a line over the rows on the page. A saved
+  value that is not on its row's list means config for that row, and says so. A change made with Face ID then saves the file afresh.
+- **A file made by hand reads right:** `{ "v": 1, "set": { "night": { "value": "awake" } } }`. Such a row shows "Set at the Mac
+  mini, not from here." To put every row back to config, remove `switches.json` at the Mac mini.
+- **Feeds and alerts** is the Discord switch (next section). "JarvisOS only" makes the file `discord-feeds-off` (empty, 0600,
+  never over anything that is there) and "Discord and JarvisOS" removes it, and only while it reads as the plain file that
+  counts: the same file, read by the same rule, as the lead's poster. Something else at its path is left alone and refused in
+  words. A file made or removed by hand shows right, with nobody's name. Before it moves the feeds off Discord the page shows
+  one line of what changes ("The feeds and alerts leave Discord and stay in JarvisOS. #jarvis stays.") and what is not ready (no
+  proven test of the backup alerts; no iPhone counted), and takes a second tap, **Move them anyway**. The server takes that
+  tap only with the very list the page showed. What is not ready does not stop the owner. Switching back is one tap and Face ID.
+- **Two devices at once:** a change carries the value the page showed, and one that no longer holds is refused ("This switch
+  changed since this page last looked").
+- **What a change says:** one line in the Feed ("Switched with Face ID on <device>, 2:10 pm. Question of the day: paused (it
+  was: on).") and one log line. A change of Feeds and alerts is also one event for the lead, the switch watch's own (next
+  section), asked for at once: data, which approves nothing. The other rows make no event yet: only `lib/events.mjs` may
+  store one, and it has no maker for them; their fixed words are ready (`switchEventText`), and the lead reads the Feed line.
+- **Unavailable rows.** Question of the day shows "Not set up on the Mac mini yet" until config names its list of questions (a
+  path, which a row may never hold); re-sends until notifications are on.
+
+**The rule for a build.** A feature that is off at first comes with a row in Switches, never with a command for the owner to paste.
+
+1. Add the row to `SWITCH_ROWS` (`server/lib/switches.mjs`) and `SWITCH_VIEW` (`web/src/lib/orbit/switches.js`): an id, the
+   sentence, and a short list of values with the words for each. Only on and off, or a pick between a few named behaviours.
+2. Give `createSwitches` its default from config in `switchDefaults` (`server.mjs`), the one place config's value is read.
+3. Ask `switches.get('<id>')` where the feature acts, each time it acts. Never keep the answer.
+4. If it can't work in some run (a missing list, push off), say so through `available`.
+5. A setting that names a path, a host, a user, an approval rule or a limit stays in config, and is the Mac mini's alone.
+
+`GET /api/switches`, `POST /api/switches/challenge` and `POST /api/switches/set` (`server/lib/switches-routes.mjs`), never in
+`/api/dashboard`. Code: `server/lib/switches.mjs`, `web/src/orbit/Switches.jsx`, `switchesApi.js`.
+
 ### The Discord switch: alerts to the devices when Discord is off (board e5157761; built 2026-12-18, inert until the file exists)
 
 Retiring Discord, Phase 1 (spec `~/.local/state/jarvis/designs/2026-12-15-retire-discord-phase1-spec.md`
 on the mini, with the reviewer's rulings). One file switches the Discord leg off for
 everything that posts through `discord-post`: `discord-feeds-off` in the JarvisOS state
 folder (`~/.local/state/jarvis-os/`, which the agent fence guards whole; the owner makes or
-removes it by hand, never an agent). While it is on, the poster keeps each post in the
+removes it, never an agent: with Face ID from the Switches' "Feeds and alerts" row, above,
+or by hand at the Mac mini). While it is on, the poster keeps each post in the
 feed log (the Feed tab) and sends nothing to Discord.
 
 - **The read rule** (`server/lib/discord-switch.mjs`), the same in the lead's Python: the
@@ -8695,10 +8753,11 @@ failing is an alert of its own.
 ### Re-sends of pushes nobody opened (board a75fa56b; built 2026-12-15, off by default)
 
 A Web Push to the paired devices goes once, and one that lands on a phone in a pocket
-sits there. With `"repush": { "enabled": true }` in config (and push on), the server keeps
+sits there. With the Switches' "Send a notification again when I haven't opened it" row on
+(its default is config's `"repush": { "enabled": true }`; push must be on), the server keeps
 a short ledger of the pushes that reached a device and that nothing has acknowledged
-(`lib/repush.mjs`), and sends each again every 10 minutes, at most 3 times. Unset, nothing
-is made and every push is as before.
+(`lib/repush.mjs`), and sends each again every 10 minutes, at most 3 times. Off, nothing
+is noted or sent and every push is as before; what was waiting when it went off is forgotten.
 
 - **What:** the approval card's push, the "New message" push and a local alert's push
   (never an info alert or a `jarvis-back` one). `"kinds": ["approval", "alert"]` narrows

@@ -3,9 +3,11 @@
 // alert's own words. A phone in a pocket, a Focus or a bad cell and it sat silently
 // until the owner happened to look. Here the server keeps a short ledger of the pushes
 // that reached a device and that nothing has acknowledged, and sends each again every
-// REPUSH_EVERY_MS until it is, at most REPUSH_MAX times. Off unless config's
-// `repush.enabled` is true (readRepushConfig): with it unset nothing here runs, no file
-// is written and no push changes.
+// REPUSH_EVERY_MS until it is, at most REPUSH_MAX times. Off unless its switch is on
+// (`enabled()`, asked at every note and every pass: lib/switches.mjs's `repush` row, whose
+// default is config's `repush.enabled`, readRepushConfig). While it is off nothing is noted and
+// nothing is sent, and what was waiting when it went off is forgotten at the next pass, so
+// turning it on later re-sends nothing old.
 //
 // What it covers (REPUSH_KINDS), one ledger entry each:
 //   - `approval`: the approval card's push (lib/chat-push.mjs). One entry while any card
@@ -190,9 +192,10 @@ export function acknowledgedBy({ devices = () => [], lastStream = () => null, op
 // reads as "not yet": the cap still ends the entry); `quiet(now)` the events module's
 // isQuiet; `kinds` the kinds switched on; `killed()` whether the kill file is there (one
 // that throws, or answers anything but false, reads as there: what a switch stops stays
-// stopped). `note`, `defer` and
+// stopped). `enabled()` is the owner's switch, asked at each use (one that throws, or answers
+// anything but true, reads as off: nothing is sent that he did not turn on). `note`, `defer` and
 // `step` take the time from their caller, so a test moves one clock.
-export function createRepush({ store, send, acknowledged = async () => null, quiet = () => false, kinds = REPUSH_KINDS, killed = () => false, log = console.log } = {}) {
+export function createRepush({ store, send, acknowledged = async () => null, quiet = () => false, kinds = REPUSH_KINDS, killed = () => false, enabled = () => true, log = console.log } = {}) {
   const entries = new Map(); // key -> { kind, key, urgent, since, lastAt, count, misses, nextAt }
   let sent = [];             // { at, key, urgent } for each re-send that reached a device, the last day's
   let dirty = false;
@@ -204,12 +207,13 @@ export function createRepush({ store, send, acknowledged = async () => null, qui
   // Entries that ended before any re-send, since `since`: "<kind>:<reason>" -> how many.
   let ended = { since: null, n: {} };
   const on = kind => kinds.includes(kind);
+  const switchedOn = () => { try { return enabled() === true; } catch { return false; } };
 
   // A push of this item reached a device: `{ kind, key (an alert's; else the kind), urgent,
   // at }`. Starts its entry, or moves the one it has an interval past this push with its
   // count kept. Answers whether it was taken.
   function note({ kind, key = kind, urgent = false, at } = {}) {
-    if (!on(kind) || !keyFits(kind, key) || !Number.isFinite(at)) return false;
+    if (!on(kind) || !keyFits(kind, key) || !Number.isFinite(at) || !switchedOn()) return false;
     const had = entries.get(key);
     if (had) {
       had.lastAt = Math.max(had.lastAt, at);
@@ -294,12 +298,22 @@ export function createRepush({ store, send, acknowledged = async () => null, qui
     dirty = true;
   }
 
+  // A pass with the switch off: what was waiting is forgotten, once, and said.
+  function forgetAll() {
+    if (entries.size > 0) {
+      log(`repush: switched off; ${entries.size} unopened push${entries.size === 1 ? '' : 'es'} will not be re-sent`);
+      entries.clear();
+      dirty = true;
+    }
+    return { status: 'switched-off' };
+  }
+
   // One pass, each minute: forget what is acknowledged or old, then send at most one
-  // re-send. Answers `{ status }`: none, off, quiet, gap, capped, sent, missed, no-devices, busy.
+  // re-send. Answers `{ status }`: none, switched-off, off, quiet, gap, capped, sent, missed, no-devices, busy.
   async function step(at) {
     if (stepping) return { status: 'busy' };
     stepping = true;
-    try { return await pass(at); } finally { await save(); stepping = false; }
+    try { return switchedOn() ? await pass(at) : forgetAll(); } finally { await save(); stepping = false; }
   }
 
   async function pass(at) {

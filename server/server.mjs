@@ -68,7 +68,7 @@ import { tellApprovalsMode } from './lib/approvals-mode-note.mjs';
 import { createEventSocketRouter } from './lib/event-socket.mjs';
 import { createChannelVerifier, readChannelServer } from './lib/chat-verify.mjs';
 import { createPushService, loadVapid, readCountedDevices } from './lib/chat-push.mjs';
-import { createRepush, readRepushConfig, acknowledgedBy, REPUSH_EVERY_MS, REPUSH_MAX, REPUSH_KILL_FILE, FILE_MAX_BYTES as REPUSH_FILE_MAX_BYTES } from './lib/repush.mjs';
+import { createRepush, readRepushConfig, acknowledgedBy, REPUSH_EVERY_MS, REPUSH_MAX, REPUSH_KILL_FILE, REPUSH_KINDS, FILE_MAX_BYTES as REPUSH_FILE_MAX_BYTES } from './lib/repush.mjs';
 import { parityStartLine, createApprovals, readApprovalsConfig } from './lib/approvals.mjs';
 import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
 import { createFeedRoutes, deviceReadGuard } from './lib/feed-routes.mjs';
@@ -130,6 +130,8 @@ import { createBackupRoutes } from './lib/backup-routes.mjs';
 import { createDeviceChecks } from './lib/device-checks.mjs';
 import { createTried, FILE_MAX_BYTES as TRIED_FILE_MAX_BYTES, PASS_MS as TRIED_PASS_MS } from './lib/tried.mjs';
 import { createTriedRoutes } from './lib/tried-routes.mjs';
+import { createSwitches, SWITCHES_FILE } from './lib/switches.mjs';
+import { createSwitchRoutes } from './lib/switches-routes.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
 import { buildProjects } from './lib/projects.mjs';
 import { installLogStamps } from './lib/log-stamp.mjs';
@@ -735,8 +737,9 @@ let discordSwitchView = () => null;
 // The board write token's removal to the paired devices (lib/chat-push.mjs, boardTokenOff):
 // set once the chat's push is made (below), and handed to boardOffPush after the chat's block.
 let boardOffDevices = null;
-// Re-sends of pushes nobody opened (lib/repush.mjs; board a75fa56b): off unless config's
-// `repush.enabled` is true. Made once the chat's push is on (below); until then, and with
+// Re-sends of pushes nobody opened (lib/repush.mjs; board a75fa56b): off unless the Switches'
+// `repush` row is on (lib/switches.mjs, read at each use); config's `repush.enabled` is that
+// row's default. Made once the chat's push is on (below); until then, and with
 // the flag unset, the hooks that would feed it find null and nothing is kept or sent.
 // Guarded by a source test (test/repush.test.mjs).
 let repush = null;
@@ -985,6 +988,17 @@ const storySettings = readStoryConfig(config);
 for (const problem of storySettings.problems) console.error(`config: ${problem}`);
 let storyQuestion = null;
 let questionPush = null;
+// Switches (lib/switches.mjs; NEXT §189): the settings the owner changes from the page with
+// Face ID. Config's values are only the defaults, read here and nowhere else; every use asks
+// `switches.get(row)` at the time, so a change counts with no restart. The store is
+// switches.json beside the sockets, and the Discord row is the Discord switch's own file.
+// Guarded by a source test (test/switches.test.mjs).
+const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on' };
+const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: switchDefaults, available: { repush: () => repush !== null, story: () => storyQuestion !== null } });
+// The question of the day as the page and its timer see it: null while its row says paused.
+const storyNow = () => (storyQuestion !== null && switches.get('story') !== 'paused' ? storyQuestion : null);
+// Set once the Discord switch's watch is made (below): a flip from the page is seen at once.
+let lookAtDiscordSwitch = () => {};
 // Run B, the bundle check (lib/bundle-due.mjs; board 2f194102). Its mode is the code
 // constant BUNDLE_MODE, shipped as soak: nothing here sets it. It makes no event in soak
 // and starts nothing in any mode. The stops: any of the four switches (each with
@@ -1276,20 +1290,22 @@ if (chatSettings.on && socketsReady) {
     read: () => readFile(modePath, 'utf8'),
     write: text => writeFile(modePath, text, { mode: 0o600 })
   });
-  // The re-sends themselves, only with `repush.enabled` and push on. The ledger is
+  // The re-sends themselves, made whenever push is on, and sending only while the Switches'
+  // `repush` row is on (`enabled`, asked at every note and pass). The ledger is
   // data/repush.json (0600): read once here (never a link, a FIFO or a file past 64 KB:
   // lib/sent-store.mjs), so a restart goes on from the counts it had, and nothing restored
   // is re-sent in the first five minutes. Its pass runs in the approval reminders' own
   // timer, after their step (below), so a reminder due the same minute moves an entry
   // before the ledger looks at it. The kill file `repush-off` beside the sockets stops
   // every re-send at once, no restart.
-  if (repushSettings.on && vapid) {
+  if (vapid) {
     const repushFile = createSentStore(join(HERE, 'data', 'repush.json'), { maxBytes: REPUSH_FILE_MAX_BYTES });
     const staleRepushTemps = await repushFile.sweep();
     if (staleRepushTemps > 0) console.log(`repush: removed ${staleRepushTemps} temp file${staleRepushTemps === 1 ? '' : 's'} an interrupted write left`);
     const ledger = createRepush({
       store: repushFile,
-      kinds: repushSettings.kinds,
+      kinds: switchDefaults.repush === 'on' ? repushSettings.kinds : REPUSH_KINDS,
+      enabled: () => switches.get('repush') === 'on',
       send: (kind, opts) => push.resend(kind, opts),
       quiet: at => isQuiet(at),
       killed: killSwitch(join(stateDir, REPUSH_KILL_FILE), { name: REPUSH_KILL_FILE }),
@@ -1302,9 +1318,9 @@ if (chatSettings.on && socketsReady) {
     });
     await ledger.load(Date.now());
     repush = ledger;
-    console.log(`repush: on for ${repushSettings.kinds.join(', ')}: a push no device has opened is sent again every ${REPUSH_EVERY_MS / 60e3} min, at most ${REPUSH_MAX} times`);
-  } else if (repushSettings.on) {
-    console.log('repush: enabled in config, but push is off, so nothing is re-sent');
+    console.log(`repush: ${switches.get('repush') === 'on' ? 'on' : 'off (its switch in Chat\'s settings turns it on, with no restart)'}; when on, a push no device has opened is sent again every ${REPUSH_EVERY_MS / 60e3} min, at most ${REPUSH_MAX} times`);
+  } else if (switches.get('repush') === 'on') {
+    console.log('repush: switched on, but push is off, so nothing is re-sent');
   }
   // Approval cards left waiting (lib/approval-wait.mjs; board e7427be1). A wait of the
   // lead's whose hooks name no tool takes the tool of the chat's newest open card relayed
@@ -1336,13 +1352,14 @@ if (chatSettings.on && socketsReady) {
   // A card he could allow now, by the chat's own list, so one counts from the moment it opens.
   restartHooks.openCard = () => chatStore.openPermissions().some(p => approvals.view(p).canAllow);
   alertCovered = waitsCovered({ waitThread: key => needsYou.permissionThread(key, Date.now()), openCards: () => chatStore.openPermissions(), canAllow: p => approvals.view(p).canAllow, threadsOf: id => answeredElsewhere?.threadsOf(id) ?? null, reachedSince: at => push.approvalReached(at) });
-  // What quiet hours do to a reminder (config's `approvalReminders.night`; the 12-18 night):
+  // What quiet hours do to a reminder (the Switches' `night` row, asked at each reminder;
+  // config's `approvalReminders.night` is its default; the 12-18 night):
   // 'hold' (the default) waits for 07:00, 'awake' goes while a push-taking device was seen
   // in the last 30 minutes, 'always' goes.
   const reminderSettings = readReminderConfig(config);
   for (const problem of reminderSettings.problems) console.error(`config: ${problem}`);
-  console.log(`approval-wait: reminders in quiet hours: ${NIGHT_WORDS[reminderSettings.night]} (approvalReminders.night: ${reminderSettings.night})`);
-  const approvalReminders = createApprovalReminders({ push: body => push.approvalReminder(body), quiet: at => isQuiet(at), hasCard, night: reminderSettings.night, seenAt: ownerSeen({ devices: () => chatDevices.list(), lastStream: id => chat?.lastStream(id) ?? null }), discord: () => !discordFeedsOff() });
+  console.log(`approval-wait: reminders in quiet hours: ${NIGHT_WORDS[switches.get('night')]} (its switch: ${switches.get('night')}; config's default: ${switchDefaults.night})`);
+  const approvalReminders = createApprovalReminders({ push: body => push.approvalReminder(body), quiet: at => isQuiet(at), hasCard, night: () => switches.get('night'), seenAt: ownerSeen({ devices: () => chatDevices.list(), lastStream: id => chat?.lastStream(id) ?? null }), discord: () => !discordFeedsOff() });
   // Whether a push for a wait's own card reached a counted device, for the file's `pushed`.
   const pushed = pushedFor({ cardLanded: id => push.cardLanded(id), reminded: id => approvalReminders.told(id) });
   const approvalWaitsFile = createSentStore(join(HERE, 'data', 'approval-waits.json'));
@@ -1434,6 +1451,18 @@ if (chatSettings.on && socketsReady) {
   // "Check this iPhone" (lib/device-checks.mjs): a test notification to the device that asks, and
   // its result as one event for the lead.
   const deviceChecks = createDeviceChecks({ push: () => push, events: () => events, log: line => console.log(oneLine(line)) });
+  // Switches (lib/switches-routes.mjs): a change takes Face ID on an approver device, and is one
+  // Feed line. The Discord row's change is also the switch watch's event for the lead, asked for at
+  // once; the other rows' event waits for a maker in lib/events.mjs (NEXT §189), so `event` is not
+  // given here. Before the feeds leave Discord the page shows what is not ready: a proven test of
+  // the backup alerts, and an iPhone that counts.
+  const switchRoutes = createSwitchRoutes({
+    switches, stepUp, devices: chatDevices,
+    ready: async () => ({ backup: (await backupTopic.status()).provenAt !== null, counted: chatDevices.list().some(d => !d.revokedAt && countedDevices().includes(d.id)) }),
+    tell: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }),
+    onDiscord: () => lookAtDiscordSwitch(),
+    log: line => console.log(oneLine(line))
+  });
   // Voice notes (lib/chat-voice.mjs; board 0b4ca0a2): off unless config has
   // `chat.voice`. A note the page records is transcribed here by Apple's on-device
   // engine, through the helper bin/build-voice-helper builds, under sandbox-exec; the
@@ -1474,7 +1503,7 @@ if (chatSettings.on && socketsReady) {
     storyQuestion = made;
     console.log('story question: on');
   }
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, deviceChecks, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, backup, agentStop, deviceChecks, switches: switchRoutes, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }
@@ -1610,7 +1639,7 @@ const remindersRoutes = createRemindersRoutes({ reminders, devices: chatDevicesF
 // What he said of the new things to try (lib/tried-routes.mjs): the same rule, and never in /api/dashboard.
 const triedRoutes = createTriedRoutes({ tried, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The question of the day (lib/story-routes.mjs): the same rule, and never in /api/dashboard.
-const storyRoutes = createStoryRoutes({ story: () => storyQuestion, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+const storyRoutes = createStoryRoutes({ story: () => storyNow(), devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // What the lead found about each failure (lib/findings-routes.mjs; board 72f95f18): the same
 // rule, and never in /api/dashboard. Guarded by a source test (test/findings.test.mjs).
 const findingsRoutes = createFindingsRoutes({
@@ -1659,7 +1688,7 @@ if (chatSettings.on) {
 if (chatSettings.on) setInterval(() => { tried.pass().catch(err => console.error(`try it once: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, TRIED_PASS_MS).unref();
 // Its one notification a day, at the time the owner picked.
 if (storyQuestion) {
-  const storyPass = () => { storyQuestion.pass().catch(err => console.error(`story question: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
+  const storyPass = () => { if (storyNow() === null) return; storyQuestion.pass().catch(err => console.error(`story question: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
   storyPass();
   setInterval(storyPass, STORY_PASS_MS).unref();
 }
@@ -1680,6 +1709,7 @@ const switchWatch = createSwitchWatch({
   feed: feedReader
 });
 discordSwitchView = () => switchWatch.view();
+lookAtDiscordSwitch = () => { switchWatch.pass().catch(() => {}); };
 switchWatch.start()
   .catch(err => console.error(`discord switch: the watch's start failed (${err?.code ?? err?.name ?? 'error'})`))
   .finally(() => { setInterval(() => { switchWatch.pass().catch(() => {}); }, SWITCH_WATCH_MS).unref(); });
@@ -1728,12 +1758,11 @@ const proactive = createProactive({
 // (lib/build-room.mjs, lib/next-order.mjs; board 93133dbf), for the Now tab. View only: a
 // failure here costs the page this part, never Heads up.
 const nextOrder = createNextOrder({ readBoard: () => readFile(TODOS_PATH, 'utf8'), store: createSentStore(join(HERE, 'data', 'next-order.json')) });
-const reminderNight = readReminderConfig(config).night;
 const buildRoomNow = check => {
   try {
     const now = Date.now();
     const { sessions, usage } = cache.snapshot(now);
-    return buildRoom({ sessions, usage, approvals: approvalWaitsNow(now), idle: check.status === 'on' || check.status === 'killed' ? check.idle : null, stopped: proactiveOff() || idleOff(), orderAt: nextOrder.at(), reminders: reminderNight, now });
+    return buildRoom({ sessions, usage, approvals: approvalWaitsNow(now), idle: check.status === 'on' || check.status === 'killed' ? check.idle : null, stopped: proactiveOff() || idleOff(), orderAt: nextOrder.at(), reminders: switches.get('night'), now });
   } catch (err) {
     console.error(`build room: not read (${err?.code ?? err?.name ?? 'error'})`);
     return null;

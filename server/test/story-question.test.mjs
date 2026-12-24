@@ -626,7 +626,7 @@ test('server.mjs: off without the setting, made with the chat before it listens,
   const at = s => { const i = src.indexOf(s); assert.ok(i > 0, s); return i; };
   assert.ok(at('  if (storySettings.queue) {') < at('  chat = createChatRoutes({'));
   assert.match(src, /chat = createChatRoutes\(\{[^}]*\bstory: storyQuestion\b[^}]*\}\);/);
-  assert.match(src, /const storyRoutes = createStoryRoutes\(\{ story: \(\) => storyQuestion, devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);
+  assert.match(src, /const storyRoutes = createStoryRoutes\(\{ story: \(\) => storyNow\(\), devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);
   assert.ok(at("if (storyRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return storyRoutes.handler(req, res);") < at("if (req.url.startsWith('/api/')) return api(req, res);"));
   assert.match(src, /if \(storyQuestion\) \{\n  const storyPass = /);
   assert.ok(!/story/i.test(JSON.stringify(pageConfig({ storyQuestion: { queue: '/x/MARKER.json' } }, null))));

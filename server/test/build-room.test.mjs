@@ -110,8 +110,9 @@ test('the quiet hours over both changes of the clocks', () => {
 
 test('server.mjs hands on the reminders\' own setting', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(src, /const reminderNight = readReminderConfig\(config\)\.night;/);
-  assert.match(src, /return buildRoom\(\{[^\n]* reminders: reminderNight, now \}\);/);
+  // Asked of the Switches at each look (lib/switches.mjs), so a change shows with no restart.
+  assert.ok(!src.includes('reminderNight'));
+  assert.match(src, /return buildRoom\(\{[^\n]* reminders: switches\.get\('night'\), now \}\);/);
 });
 
 test('no title, id or name of the board or a run is in it', () => {
