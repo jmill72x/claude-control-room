@@ -17,6 +17,12 @@ const card = (x = {}) => healCards({ proposals: [{ id: 'b'.repeat(32), name: 'Ja
 test('while it is on: that it is, until when, and what went in so far; always with its way off', () => {
   assert.deepEqual(nightLine(night(), NOW), { title: 'Updates go in by themselves until 7 AM', sub: 'JarvisOS restarts at quiet moments, with no tap. It stops at the first trouble.', stop: '0123456789abcdef', bad: false });
   assert.deepEqual(nightLine(night({ went: ONE, updates: ['An invented fix'], merges: 1 }), at(23, 23, 50)), { title: 'Updated at 11:42 PM', sub: 'In it: “An invented fix”. More may go in by themselves until 7 AM.', stop: '0123456789abcdef', bad: false });
+  // One it called off because Jarvis could not be told of it first: said here, for the card is gone till the next look.
+  const waits = 'an invented reason';
+  assert.equal(nightLine(night({ waits }), NOW).sub, 'The last try was called off: an invented reason. It tries again about every ten minutes.');
+  assert.equal(nightLine(night({ waits, went: ONE, updates: ['An invented fix'], merges: 1 }), at(23, 23, 50)).sub, 'In it: “An invented fix”. The last try was called off: an invented reason. It tries again about every ten minutes.');
+  for (const odd of [null, undefined, '', 7]) assert.equal(nightLine(night({ waits: odd }), NOW).sub, nightLine(night(), NOW).sub);
+  assert.doesNotMatch(JSON.stringify(nightLine(over('time', SEVEN, { waits }), MORNING)), /invented reason/, 'over: nothing is tried any more');
 });
 
 test('the morning: what went in and when, in one line', () => {

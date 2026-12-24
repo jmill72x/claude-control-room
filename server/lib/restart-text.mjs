@@ -58,6 +58,7 @@ const OFF = Object.freeze({
   drill: 'a fire drill is under way or announced',
   recover: 'Restart Jarvis was running',
   'no-channel': "the lead's channel was not connected, so he would not have heard of it",
+  'not-told': 'the line that says so did not reach the lead in time, so he might not have watched it come back',
   'face-id': 'a pairing or a Face ID check was open, and a restart would have lost it',
   'not-level': "the checkout is not exactly GitHub's main as this Mac last saw it",
   'not-known': 'what is open or being sent could not be told'

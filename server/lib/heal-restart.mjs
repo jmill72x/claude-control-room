@@ -203,7 +203,8 @@ export function createRestartLoop({
   notify = async () => ({ sent: false }),
   defer = (fn, ms) => setTimeout(fn, ms),
   // Told the commit this process runs once start() has read it, null when it can't
-  // (lib/starts.mjs). Its failure is its own: a restart is checked all the same.
+  // (lib/starts.mjs), and answers the starts before this one, oldest first: [{ at, commit }].
+  // Its failure is its own: a restart is checked all the same. The timed yes needs its answer.
   onCommit = async () => {},
   openCard = () => false,
   // Whether a release started from the page runs (lib/release-run.mjs, running): a restart waits.
@@ -245,6 +246,7 @@ export function createRestartLoop({
   let declinedHead = null;  // Not now parks the card until HEAD moves
   let steady = { head: null, looks: 0 }; // the HEAD of the last looks, and how many in a row found it
   let timedAfter = -Infinity; // no restart by the timed yes before this
+  let untold = null;        // the yes whose last restart was called off because the lead could not be told
   let news = null;          // what the night's updates say they are: { key, updates, merges }
   const spentHeads = new Set(); // one attempt per instance: the HEADs a tap was spent on
   const said = new Set();   // log lines said once
@@ -334,7 +336,7 @@ export function createRestartLoop({
       : c.blockedWhy ?? heldBy() ?? holdNow() ?? (stillSending() ? 'sending' : null));
     const why = quick();
     if (why !== null) return why;
-    if (steady.head !== c.head || steady.looks < TIMED_LOOKS || at < timedAfter) return 'soon'; // no words: only a matter of time
+    if (steady.head !== c.head || steady.looks < TIMED_LOOKS || at < timedAfter) return untold === yes.current()?.id ? 'not-told' : 'soon'; // 'soon' has no words: only a matter of time
     const capped = tapStop(at) ?? (restartsToday(at) >= TIMED_RESTARTS_PER_DAY ? 'cap-timed' : null);
     if (capped) return capped;
     if (!(await level(c.head))) return 'not-level';
@@ -377,6 +379,7 @@ export function createRestartLoop({
     return {
       id: y.id, on: s !== 'off', at: y.at, until: y.until,
       ended: y.ended === null ? null : { at: y.ended.at, why: y.ended.why },
+      waits: s !== 'off' && untold === y.id && due !== null ? whyWords('not-told') : null,
       went: went.map(w => ({ at: w.at, to: shortCommit(w.to) })),
       updates: mineNews?.updates ?? [], merges: mineNews?.merges ?? null
     };
@@ -474,6 +477,17 @@ export function createRestartLoop({
       log('heal: this server was started by no restart of its own (a crash, the Mac, by hand, a fire drill), so updates wait for a tap again');
       endYes('trouble');
     } else if (open.some(l => l.at - now() > CLOCK_BACK_MS)) endYes('clock');
+  }
+  // The same once this start's commit is known: the open line explains one start only (Ultron's
+  // A-L1). The start before this one must be the process that began that restart, so on the commit
+  // it was made from. On any other this is a second start since (it came back, and stopped before
+  // its check was over), and with none known it can't be told: over, both times.
+  function yesAtSecondStart(before) {
+    const y = yes?.current?.() ?? null, open = openRestarts().at(-1);
+    if (y === null || y.ended !== null || open === undefined) return;
+    if (Array.isArray(before) && typeof open.from === 'string' && before.at(-1)?.commit === open.from) return;
+    log('heal: this server started before since the restart that is being checked (or that can\'t be told), so updates wait for a tap again');
+    endYes('trouble');
   }
 
   // The new process: the restart a tap started, if its line has no closing line yet.
@@ -593,16 +607,28 @@ export function createRestartLoop({
     // One that began during that read: again from the top.
     if (stillSending()) return again();
     // The one line that can reach the lead if nothing comes back. Stored before launchd is
-    // asked, and never what keeps the restart from happening. It takes a second or two, so all
-    // of the above is asked once more after it; he is told if it is called off after all.
+    // asked. It never keeps a tapped restart from happening: the owner is there then. By the timed
+    // yes nobody is, and that line is what the lead's own watch starts from, so without it stored
+    // (his events off, past their cap, failed, or no answer in time) there is no restart (Ultron's
+    // A-M1). It takes a second or two, so all of the above is asked once more after it; he is told
+    // if it is called off after all, also when the line may still reach him.
     if (r.told !== true) {
       r.told = true;
       let timer = null;
-      await Promise.race([
-        Promise.resolve().then(() => tell({ kind: 'going', ref: r.ref, tappedAt: r.at, at: now(), by: r.at + VERIFY_MS, from: r.from, to: r.expected, ...(r.yes ? { timed: true } : {}) })).catch(() => {}),
-        new Promise(ok => { timer = defer(ok, TELL_WAIT_MS); })
+      const answer = await Promise.race([
+        Promise.resolve().then(() => tell({ kind: 'going', ref: r.ref, tappedAt: r.at, at: now(), by: r.at + VERIFY_MS, from: r.from, to: r.expected, ...(r.yes ? { timed: true } : {}) })).catch(() => null),
+        new Promise(ok => { timer = defer(() => ok(null), TELL_WAIT_MS); })
       ]);
       clearTimeout(timer);
+      if (r.yes) {
+        untold = answer?.status === 'made' || answer?.status === 'known' ? null : r.yes;
+        if (untold !== null) {
+          log(`heal: ${RESTART} by the timed yes: the lead could not be told first (${typeof answer?.status === 'string' ? answer.status : 'no answer'})`);
+          // An answer says that he has no such line, so there is nothing to take back.
+          if (typeof answer?.status === 'string') r.told = false;
+          return callOff('not-told');
+        }
+      }
       return kick(r, since);
     }
     try {
@@ -746,7 +772,9 @@ export function createRestartLoop({
       }
       started = true;
       Promise.resolve().then(firstPass).then(r => { passed = true; firstFailed = Array.isArray(r?.failed) ? r.failed : null; }, () => {});
-      Promise.resolve().then(() => onCommit(startCommit)).catch(err => log(`starts: this start was not noted (${err?.code ?? err?.name ?? 'error'})`));
+      const before = Promise.resolve().then(() => onCommit(startCommit)).catch(err => log(`starts: this start was not noted (${err?.code ?? err?.name ?? 'error'})`));
+      // Nothing goes in by the yes before `checked` is set below.
+      if (yes?.current?.()?.ended === null) yesAtSecondStart(await before);
       try { await resume(); } finally { checked = true; }
       const t = target();
       if (t && settings?.enabled === true && !catalogProblem) {

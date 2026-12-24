@@ -6568,9 +6568,9 @@ Jeff: "It's already 3 clicks to approve. Approve, are you really sure, and dismi
 
 **To take out:** D, C, or C and B: revert the commit, build the page. The storage entry is then unused and harmless.
 
-## 196. Let updates in until 7 AM: restarts without a tap, for one night ("single pane" build 27, the timed half; board e8679ef0; built 2026-12-23, over main ef2d639, not committed; server and page, so a restart and a web build)
+## 196. Let updates in until 7 AM: restarts without a tap, for one night ("single pane" build 27, the timed half; board e8679ef0; built 2026-12-23, on main as 0592cb8 and live since 2026-12-24 09:46; Ultron's last two findings built 2026-12-24 on that, not committed: server and page, so a restart and a web build)
 
-**Where it stands (2026-12-23, late evening):** Ultron read tree 6e73af45: a GO with no critical or high finding, 3 mediums, 7 lows. His M1, M2 and the lows L2 to L5 and L7 are fixed here and staged; that second round is not reviewed. How it works: README, "Let updates in until 7 AM" (under loop 3).
+**Where it stands (2026-12-24):** the first read gave 3 mediums and 7 lows; his M1, M2 and the lows L2 to L5 and L7 were fixed in a second round. He read that round on 12-24 (tree 1792eab1): GO, all of them closed, one medium and two lows. **The medium, A-M1, comes before the first night:** a restart by the yes went ahead when its going line was not stored. That and A-L1 (a second start before the first check is over) are fixed on top of main 0592cb8 and wait for his read. L6 stays accepted. How it works: README, "Let updates in until 7 AM" (under loop 3).
 
 **For Jarvis, on a night when it is on**
 
@@ -6593,6 +6593,8 @@ Jeff: "It's already 3 clicks to approve. Approve, are you really sure, and dismi
 - **A start that no restart explains ends the yes, as trouble** (M2). What explains one is an open `verifying` line in `heals.json`, so the yes survives its own restarts and **a tapped "Restart it"**, which leaves the same line. A crash, a restart of the Mac, one by hand and **a fire drill's return** end it; he can allow it again on the next card.
 - **A clock set back by more than five minutes ends it** (L2), counted from the latest time seen, so small steps add up; also when it was set back while the server restarted.
 - **A pairing, a passkey's set-up or a Face ID check that is open holds it** (L4): ten minutes at most for the first two, two for a check, five for a card that asks an approver.
+- **No restart by the yes without its going line stored** (A-M1): only `made` or `known` lets it go on; `off`, `held`, `failed`, a throw and no answer in 2 s call it off, no attempt, again ten minutes on. The card and the Overview's line say why. Where the line may still reach him (a throw, no answer), he is told that it was called off. A tap is unchanged.
+- **The open `verifying` line explains one start only** (A-L1): the start before this one, in `starts.json`, must be on the commit the restart was made from. Else, or when that can't be told, the yes is over as trouble; the restart itself is still checked. By commits and not by times, so a clock set back can't hide it.
 - **None by the yes past 12 restarts in 24 hours, taps counted** (L5), so 4 are always left for taps. Counting the yes's own alone would leave fewer after a day of taps.
 - **Accepted (L6): a file planted before the server starts counts as a yes given with Face ID.** It takes a program that runs as Jeff outside the sandbox and knows a paired approver's id, and such a program can restart the server itself. Since M2 it would also need an open restart in the ledger.
 - **No push for a card that goes in by itself.** One that is still open when the yes ends pushes as always.
@@ -6604,8 +6606,8 @@ Jeff: "It's already 3 clicks to approve. Approve, are you really sure, and dismi
 **Left**
 
 - **A change that keeps the server from starting stays down until somebody lands a fix.** It is the same after a tap; at night nobody may be looking, and **no alert wakes anybody who can fix it** (Ultron's M3): the watch on Jarvis's side sees it after about four minutes, but with Discord on it posts to #jarvis, which never wakes him, and with Discord off it sends Jeff's phone an ntfy note. The going line names a time and nothing wakes Jarvis at that time. So he runs a check of his own from each going line until its "by" time (above). His `open` line asks him to land only server code whose start was rehearsed. launchd keeps trying, so a fix or a revert on `main` comes up without a command.
-- **One crash before the first check is over is not seen.** The restart's line is still open then, so it explains the next start too, for ten minutes at most; a crash after the check ends the yes, and so does a server that isn't checked within the ten.
-- **The going line may not reach him and the restart goes on,** as after a tap: his channel is connected, but the events' kill switch or an hourly cap keeps the line back. Then his own check (M3) has nothing to start from. Holding for that too would be a few lines.
+- **A crash so early that the start was not noted is not seen as a second start:** the server notes a start once it has read its commit, in its first second. One that dies before that, again and again, is not back within the ten minutes, and that is trouble.
+- **Stored is not read.** The going line is in his events before the restart, and his channel was connected a moment before; whether he acts on it is his own (M3).
 - A landing in the few seconds between the last look and the new process's own read comes up on another commit: that counts as trouble, pages and ends the yes. Rare, and it fails to the safe side.
 - The words of what went in come up to a minute after the time does.
 

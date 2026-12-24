@@ -15,9 +15,10 @@ const isStart = s => s !== null && typeof s === 'object' && Number.isFinite(s.at
 export function createStarts({ on, store, startedAt, log = console.error }) {
   let starts = null; // until this start is noted
   return {
-    // This start's commit, once lib/heal-restart.mjs has read it (null when it could not).
+    // This start's commit, once lib/heal-restart.mjs has read it (null when it could not). Answers
+    // the starts before this one, oldest first, or null when none are kept.
     async note(commit) {
-      if (!on) return;
+      if (!on) return null;
       const { starts: was } = await store.read();
       const before = (Array.isArray(was) ? was : []).filter(isStart).map(({ at, commit: c }) => ({ at, commit: c }))
         .filter(s => s.at < startedAt && startedAt - s.at < STARTS_KEEP_MS).sort((a, b) => a.at - b.at);
@@ -25,6 +26,7 @@ export function createStarts({ on, store, startedAt, log = console.error }) {
       try { await store.write({ starts }); } catch (err) {
         log(`starts: this start was not saved (${err?.code ?? err?.name ?? 'error'}); after the next one, the page can't tell that it went live`);
       }
+      return before;
     },
     // How many commits first ran after `from` and are live now, or came before what is: one that
     // was taken back is none, and running a commit from before again (a rollback) is no update.

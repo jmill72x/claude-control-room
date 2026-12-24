@@ -89,7 +89,7 @@ test('and every way it is called off', async () => {
   const src = await readFile(new URL('../lib/heal-restart.mjs', import.meta.url), 'utf8');
   const keys = [...src.matchAll(/callOff\('([a-z-]+)'/g)].map(m => m[1]);
   assert.ok(keys.length >= 2);
-  for (const why of [...keys, 'yes-over', 'drill', 'recover', 'no-channel', 'face-id','not-known', 'moved', 'git-unreadable', 'not-main', 'dirty-tree', 'not-ancestor', 'not-pushed', 'heals-off', 'heals-unready']) {
+  for (const why of [...keys, 'yes-over', 'drill', 'recover', 'no-channel', 'not-told', 'face-id', 'not-known', 'moved', 'git-unreadable', 'not-main', 'dirty-tree', 'not-ancestor', 'not-pushed', 'heals-off', 'heals-unready']) {
     assert.ok(Object.hasOwn(WHY_WORDS, why), why);
     assert.notEqual(restartText(off({ why }), T0 + MIN), null, why);
   }

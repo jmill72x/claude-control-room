@@ -240,6 +240,11 @@ test('the restart loop hands each start its commit, or null, and a failure to no
   await loop(async () => boom(), async c => told.push(c)).start();
   assert.deepEqual(told, [sha('a'), null]);
   const lines = [];
+  // What it answers: the starts before this one, for the timed yes (lib/heal-restart.mjs).
+  const kept = { starts: [{ at: 5, commit: sha('b') }] };
+  const s = createStarts({ on: true, store: { read: async () => kept, write: async () => boom() }, startedAt: 9, log: () => {} });
+  assert.deepEqual(await s.note(sha('a')), [{ at: 5, commit: sha('b') }], 'also when this one could not be saved');
+  assert.equal(await createStarts({ on: false, store: null, startedAt: 9 }).note(sha('a')), null);
   const bad = loop(async () => sha('a'), boom, l => lines.push(l));
   await bad.start();
   assert.equal(bad.commit(), sha('a'));

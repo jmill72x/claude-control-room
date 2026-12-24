@@ -5565,13 +5565,17 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   - **It ends for good** at 07:00, at the first restart that needs a look (whoever tapped for that one), when the heals' kill switch or config turns heals off,
     when the device that gave it is revoked or loses its approver mark, when the clock goes back past its start or by more than five minutes, when a restart
     can't be written down, **at a start of the server that no restart of this loop explains** (no open `verifying` line: a crash, a restart of the Mac or by hand,
-    a fire drill's return; it ends as trouble, while a tapped restart leaves such a line and keeps it), or when the owner turns it off: **Turn off** on the Overview, one tap, no Face ID, on any paired device (`POST /api/updates/stop`).
+    a fire drill's return; it ends as trouble, while a tapped restart leaves such a line and keeps it). Such a line explains one start: when the start before this
+    one (`server/data/starts.json`) was not on the commit the restart was made from, or can't be told, the server came back and stopped again before its check was over, and that is trouble too, or when the owner turns it off: **Turn off** on the Overview, one tap, no Face ID, on any paired device (`POST /api/updates/stop`).
   - **It restarts only when** two looks in a row, a minute apart, found the same commit, and: the card's own rules allow a tap (above: fit to
     run, no trouble, the day's limits, one attempt per commit), HEAD is exactly `refs/remotes/origin/main` as this Mac last saw it, no approval
     card or prompt of any kind is open, nothing is being sent, no fire drill is announced, under way or waiting for its answers, no Restart Jarvis is running, no release of the lead's programs runs (see "Release from the phone"),
     **the lead's channel is connected** (what `GET /api/health` says of it), and no pairing, passkey set-up or Face ID check is open (`timedHoldOf` in
     `server/lib/heal-restart.mjs`). It begins none past 12 restarts in 24 hours, tapped ones counted, so 4 of the 16 are left for taps. All of it is asked
     again in the last moment before launchd is asked; what has begun by then calls it off, which is no attempt, and it looks again ten minutes on.
+    **The line that tells the lead must be stored first** (his events answer `made` or `known` within 2 s). With his events off or past their cap, a failure or no
+    answer in time, it is called off the same way: that line is what his own watch over the restart starts from. The card and the line on the Overview say so. A tapped
+    restart does not wait for it.
     While something holds it, the card says what, in plain words ("It waits for now: Jarvis is not connected, so he would not hear of the restart").
   - **Who hears.** The lead: when the yes is given, when it ends and why, and the same lines as after a tap, which say it was the timed yes and no
     tap. The owner: no push for a card that goes in by itself; a restart that needs a look pages as any does. The Overview has one line: on, with
@@ -8599,7 +8603,9 @@ as with it off.**
 - **What counts as in his hand.** The page says so itself (`POST /api/front`): with the first touch, then every 20 seconds at most,
   while it is on screen and was touched (a tap, a key, a word dictated) in the last two minutes. The server believes it for 45
   seconds. A page that is only open says nothing. The device must be a paired approver, and be able to show the card: it takes
-  notifications, or its Chat is open. A mark is two times; it is kept in memory only, the newest of each device, and never logged.
+  notifications, or its Chat is open. A mark is two times; it is kept in memory only, the newest of each device, and never logged. **The wait is:** the service
+  log names the device in use when a card goes to it first, and says after how long it was put down ("a card went to <device> first; no longer in use after 12 s").
+  Whoever can read that log, agents included, can read that.
 - **What waits.** An approval card's push, and its reminder when that card has not waited before: one wait a card, 60 seconds at
   most. Alerts, chat messages, limits, a person's own reminders and re-sends go to every device at once. So does a card that a
   restart brought back.

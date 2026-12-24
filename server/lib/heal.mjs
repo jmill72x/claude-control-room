@@ -445,6 +445,7 @@ export const WHY_WORDS = Object.freeze({
   drill: 'a fire drill is under way or announced',
   recover: 'Restart Jarvis is running',
   'no-channel': 'Jarvis is not connected, so he would not hear of the restart',
+  'not-told': 'Jarvis could not be told of it first, so nobody would have watched it come back',
   'face-id': 'a pairing or a Face ID check is open, and a restart would lose it',
   'cap-timed': `it was already restarted ${TIMED_RESTARTS_PER_DAY} times in 24 hours, and the last ${RESTARTS_PER_DAY - TIMED_RESTARTS_PER_DAY} are kept for your taps`,
   'not-level': "the checkout isn't exactly GitHub's main as this Mac last saw it",

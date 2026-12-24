@@ -25,14 +25,17 @@ const LOCAL = { headers: { host: '127.0.0.1:8322' } };
 // the same table its reader (LINE_PROBE in bin/jarvis-start) is held to. Change both together.
 const CASES = [
   { name: 'connected', body: '{"ok":true,"channel":{"connected":true,"since":"2026-12-23T12:00:00.000Z","version":"0.4.16"}}', word: 'connected' },
-  { name: 'not connected', body: '{"ok":true,"channel":{"connected":false,"since":null,"version":null}}', word: 'disconnected' },
+  { name: 'not connected, since is null', body: '{"ok":true,"channel":{"connected":false,"since":null,"version":null}}', word: 'fresh' },
   { name: 'the answer before build 0', body: '{"ok":true}', word: 'silent' },
   { name: 'channel is null', body: '{"ok":true,"channel":null}', word: 'silent' }
 ];
 // What the reader makes of an answer that was a 200: its rule, in the same few steps.
 const word = body => {
-  const connected = JSON.parse(body)?.channel?.connected;
-  return connected === true ? 'connected' : connected === false ? 'disconnected' : 'silent';
+  const { connected, since } = JSON.parse(body)?.channel ?? {};
+  if (connected !== false) return connected === true ? 'connected' : 'silent';
+  // Not connected counts only once it has lasted 90 seconds: after each restart of this server the
+  // line reads false until the channel tries again.
+  return typeof since === 'string' && Date.now() - Date.parse(since) >= 90e3 ? 'disconnected' : 'fresh';
 };
 
 const listen = handler => new Promise(resolve => { const s = createServer(handler); s.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -90,7 +93,7 @@ async function setup() {
 test('each case the server can give is byte for byte the one the reader is held to', () => {
   const given = {
     connected: healthAnswer(LOCAL, () => ({ connected: true, since: T0, version: '0.4.16' })),
-    'not connected': healthAnswer(LOCAL, () => ({ connected: false, since: null, version: null })),
+    'not connected, since is null': healthAnswer(LOCAL, () => ({ connected: false, since: null, version: null })),
     'the answer before build 0': healthAnswer({ headers: { host: 'mini.example.ts.net' } }, () => ({ connected: true, since: T0, version: '0.4.16' })),
     'channel is null': healthAnswer(LOCAL, () => null)
   };

@@ -45,9 +45,11 @@ export function nightLine(night, now) {
   // By this page's own clock too: a page that lost the server never goes on saying it is on.
   if (night.on === true && now < night.until) {
     const until = hourOf(night.until);
+    // One it began and called off, because Jarvis would not have known: nothing goes in meanwhile.
+    const waits = typeof night.waits === 'string' && night.waits ? `The last try was called off: ${night.waits}. It tries again about every ten minutes.` : null;
     return went.length > 0
-      ? { title: `Updated ${times(went)}`, sub: sub(inIt, `More may go in by themselves until ${until}.`), stop: night.id, bad: false }
-      : { title: `Updates go in by themselves until ${until}`, sub: 'JarvisOS restarts at quiet moments, with no tap. It stops at the first trouble.', stop: night.id, bad: false };
+      ? { title: `Updated ${times(went)}`, sub: sub(inIt, waits ?? `More may go in by themselves until ${until}.`), stop: night.id, bad: false }
+      : { title: `Updates go in by themselves until ${until}`, sub: waits ?? 'JarvisOS restarts at quiet moments, with no tap. It stops at the first trouble.', stop: night.id, bad: false };
   }
   const why = night.ended?.why ?? 'time', at = finite(night.ended?.at) ? night.ended.at : night.until;
   const bad = why === 'trouble';

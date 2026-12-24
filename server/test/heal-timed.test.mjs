@@ -18,6 +18,7 @@ import { EventEmitter } from 'node:events';
 import { createRelease, releasePlaces } from '../lib/release-run.mjs';
 import { HOLD_WORDS } from '../lib/release-text.mjs';
 import { createSentStore } from '../lib/sent-store.mjs';
+import { createStarts } from '../lib/starts.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN;
 const LABEL = 'com.example.control-room', PID = 4321, PHONE = 'phone-0001';
@@ -30,7 +31,7 @@ async function world(t, { at = EVE } = {}) {
   t.after(async () => { await chmod(join(dir, 'data'), 0o700).catch(() => {}); await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
   const settings = readHealConfig({ heal: { enabled: true, targets: { 'control-room': { label: LABEL, actions: [RESTART] } } } });
   // What every process sees: the machine.
-  const w = { dir, clock: { t: at }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false };
+  const w = { dir, clock: { t: at }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false, starts: 0 };
   w.path = join(dir, YES_FILE);
   w.start = async ({ firstPass = Promise.resolve({ failed: [] }), self = {}, headFails = false } = {}) => {
     const p = { timers: [] };
@@ -52,6 +53,7 @@ async function world(t, { at = EVE } = {}) {
       launchctlPrint: async () => { await w.onPrint?.(p); return `\tpid = ${w.pid}\n`; },
       runProgram: async () => { w.runs.push(w.head); if (w.programFails) throw w.programFails; },
       self: { label: LABEL, launchd: true, pid: PID, ...self },
+      onCommit: c => { if (w.onStarts) return w.onStarts(c); return p.noted = createStarts({ on: true, store: createSentStore(join(dir, 'data', 'starts.json')), startedAt: w.clock.t + ++w.starts, log: l => w.logs.push(l) }).note(c); },
       firstPass: () => firstPass, failingNow: () => w.failing, startedAt: w.clock.t, now: () => w.clock.t, log: l => w.logs.push(l),
       openCard: () => w.cardOpen, sending: () => w.sending, pageBuild: () => ({ state: 'current', behind: null }),
       yes: p.yes, releasing: () => { if (w.releasing === 'throws') throw new Error('x'); return w.releasing; }, timedHold: () => { if (w.hold === 'throws') throw new Error('x'); return w.hold; },
@@ -61,6 +63,7 @@ async function world(t, { at = EVE } = {}) {
         if (w.made.has(key)) return { status: 'known' };
         if (w.tellAnswer === 'made') w.made.add(key);
         w.told.push(line); w.onTell?.(line);
+        if (line.kind === 'going' && w.going) return w.going(key);
         return { status: w.tellAnswer };
       },
       notify: async (m, o) => { w.pushes.push([m, o?.priority]); },
@@ -77,7 +80,7 @@ async function world(t, { at = EVE } = {}) {
         if (!d) break;
         w.clock.t = Math.max(w.clock.t, d.at);
         d.done = true;
-        await d.fn();
+        await (w.hangs ? Promise.race([d.fn(), settle()]) : d.fn()); // a wait that only this clock ends
       }
       w.clock.t = end;
     };
@@ -86,6 +89,7 @@ async function world(t, { at = EVE } = {}) {
     p.allow = async () => { const r = await p.yes.grant({ device: PHONE, until: endOf(w.clock.t) }); assert.equal(r.ok, true, JSON.stringify(r)); return r.yes; };
     w.last = p; w.goingAtFirst = p.loop.going();
     await p.loop.start();
+    await p.noted?.catch(() => {}); // its own start is on disk before a test starts the next process
     return p;
   };
   // Commit `to` lands, on origin/main too.
@@ -307,6 +311,75 @@ test('a release does not start while an update is going in, nor while the server
   assert.deepEqual([w.runs, q.card().timedWaits], [[B], WHY_WORDS.release]);
 });
 
+// ---- the line before the restart, which the lead's own watch starts from (Ultron's A-M1) ----
+
+test('a timed restart goes on only once that line is stored: off, held, failed, a throw or no answer in time calls it off, and the page says why', async t => {
+  const cases = {
+    'the events switched off': { going: async () => ({ status: 'off' }) },
+    'past their cap': { going: async () => ({ status: 'held' }) },
+    failed: { going: async () => ({ status: 'failed' }) },
+    'no line at all': { going: async () => ({ status: 'refused' }) },
+    'an answer that is none': { going: async () => undefined, sent: true },
+    'a throw': { going: async () => { throw new Error('x'); }, sent: true },
+    'no answer in time': { going: () => new Promise(() => {}), sent: true, hangs: true }
+  };
+  for (const [what, { going, sent = false, hangs = false }] of Object.entries(cases)) {
+    const w = await world(t);
+    const { p } = await w.ready();
+    w.going = going; w.hangs = hangs;
+    await p.looks();
+    await settle();
+    assert.deepEqual([w.runs, p.outcomes().at(-1)], [[], ['cleared', 'not-told']], what);
+    assert.equal(p.yes.look(), 'on', `${what}: the yes stands`);
+    // Where he may have the line all the same, he hears that nothing came of it; else there is nothing to take back.
+    assert.deepEqual(w.kinds(), sent ? ['open', 'going', 'off'] : ['open', 'going'], what);
+    for (const l of w.told) assert.ok(checkRestart(l, w.clock.t) !== null, what);
+    assert.deepEqual(w.pushes, [], what);
+    assert.equal(p.night().waits, WHY_WORDS['not-told'], `${what}: on the yes's line, also before the card is back`);
+    await p.looks();
+    assert.equal(p.card().timedWaits, WHY_WORDS['not-told'], `${what}: on the card`);
+    assert.equal(p.card().canAct, true, 'and a tap still works');
+    await p.looks(7);
+    assert.equal(w.told.filter(l => l.kind === 'going').length, 1, `${what}: not again before ten minutes`);
+    // Heard again: it goes in, and nothing is said of it any more.
+    w.going = null; w.hangs = false;
+    const again = w.clock.t;
+    while (w.runs.length === 0 && w.clock.t < again + HOUR) await p.looks();
+    assert.deepEqual([w.runs, p.night().waits], [[B], null], what);
+  }
+  // Known already is as good as made.
+  const w = await world(t);
+  const { p } = await w.ready();
+  w.going = async () => ({ status: 'known' });
+  await p.looks();
+  assert.deepEqual(w.runs, [B]);
+  // Nothing is due any more: nothing is said to wait.
+  const gone = await world(t);
+  const g = (await gone.ready()).p;
+  gone.going = async () => ({ status: 'held' });
+  await g.looks(2);
+  assert.equal(g.night().waits, WHY_WORDS['not-told']);
+  gone.head = A;
+  await g.looks(1);
+  assert.deepEqual([g.night().on, g.night().waits], [true, null]);
+});
+
+test('a tapped restart does not wait for that line: whatever becomes of it, it goes on', async t => {
+  for (const on of [true, false]) {
+    for (const going of [async () => ({ status: 'off' }), async () => ({ status: 'held' }), async () => ({ status: 'failed' }), async () => { throw new Error('x'); }, () => new Promise(() => {})]) {
+      const w = await world(t);
+      const { p, y } = await w.ready();
+      if (!on) { await p.yes.stop({ id: y.id }); await settle(); }
+      w.going = going; w.hangs = true;
+      const r = await p.loop.approve(p.card().id, RESTART, 'A phone', B.slice(0, 7));
+      assert.equal(r.status, 202, JSON.stringify(r));
+      await p.run(MIN - 1); await settle();
+      assert.deepEqual([w.runs, p.outcomes().at(-1)], [[B], ['verifying', 'tapped']]);
+      assert.equal(w.told.filter(l => l.kind === 'off').length, 0);
+    }
+  }
+});
+
 test('turned off, or 7 o\'clock, in the seconds before it runs: nothing restarts', async t => {
   for (const [what, spoil, why] of [
     ['turned off', async (w, p, y) => { await p.yes.stop({ id: y.id }); }, 'owner'],
@@ -446,7 +519,7 @@ test('a process that died before it could end the yes: the next one reads the tr
   await settle();
   // The end never reached the disk, and a tap since then explains the next start.
   await writeFile(w.path, JSON.stringify(y), { mode: 0o600 });
-  await dead.ledger.append(tappedLine(w, C));
+  await dead.ledger.append(tappedLine(w, C, { from: C })); // the process that began it ran C
   const q = await w.start();
   assert.equal(q.yes.look(), 'on', 'the file alone would allow it');
   await settle();
@@ -475,6 +548,37 @@ test('a server that came back, was checked and then crashed: the start nobody as
   await r.looks(10);
   assert.deepEqual([w.runs, r.card().canAct, r.card().timed], [[B], true, false], 'the next change waits for a tap');
   assert.equal(r.loop.letInUntil(), SEVEN, 'and he may allow it again');
+});
+
+test('a server that came back and stopped before its check was over: the second start on that commit ends the yes, as does one that can\'t be told', async t => {
+  // It came back, and died while its first pass still ran; launchd started it again.
+  for (const how of ['timed', 'tapped']) {
+    const w = await world(t);
+    const { p, y } = await w.ready();
+    if (how === 'timed') await p.looks();
+    else { assert.equal((await p.loop.approve(p.card().id, RESTART, 'A phone', B.slice(0, 7))).status, 202); await p.run(MIN - 1); }
+    assert.deepEqual(w.runs, [B]);
+    w.start({ firstPass: new Promise(() => {}) });
+    await settle();
+    assert.equal(w.last.yes.look(), 'on', `${how}: the restart explains the first start`);
+    w.clock.t += MIN;
+    const q = await w.start();
+    await settle();
+    assert.deepEqual(q.outcomes().at(-1), ['healed', 'restarted'], 'the restart itself is checked as before');
+    assert.deepEqual([q.yes.current().id, q.yes.current().ended.why], [y.id, 'trouble'], how);
+    assert.equal(JSON.parse(await readFile(w.path, 'utf8')).ended.why, 'trouble');
+    assert.deepEqual([w.told.filter(l => l.kind === 'shut').length, w.logs.filter(l => /started before since the restart/.test(l)).length], [1, 1]);
+    w.land(C);
+    await q.looks(5);
+    assert.deepEqual([w.runs, q.card().canAct], [[B], true], 'the next change waits for a tap');
+  }
+  // The starts before this one can't be told: over too.
+  for (const onStarts of [async () => null, async () => [], async () => { throw new Error('x'); }, async () => [{ at: 1, commit: null }]]) {
+    const w = await world(t);
+    await (await w.ready()).p.looks();
+    w.onStarts = onStarts;
+    assert.equal((await w.start()).yes.current().ended?.why, 'trouble');
+  }
 });
 
 test('a restart of the Mac or by hand ends it too, also one after a restart that was called off; what had ended keeps its reason', async t => {
@@ -628,7 +732,7 @@ test('no push for a card that goes in by itself; one after the yes is over', asy
   const w = await world(t, { at: new Date(2026, 11, 23, 18, 0).getTime() });
   const p = await w.start();
   await writeFile(w.path, JSON.stringify({ v: 1, id: '0123456789abcdef', device: PHONE, at: w.clock.t - HOUR, until: SEVEN, ended: null }), { mode: 0o600 });
-  await p.ledger.append(tappedLine(w, A));
+  await p.ledger.append(tappedLine(w, A, { from: A })); // the process that began it ran A
   const q = await w.start();
   await settle();
   w.hold = 'drill';
