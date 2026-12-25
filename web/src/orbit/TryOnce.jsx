@@ -45,7 +45,8 @@ function Row({ row, desk, off, onShow }) {
 
 // `view` is tryView's, never null; `desk` useTried's; `onShow` opens a row's place.
 export function TryOnce({ view, desk, onShow }) {
-  const held = useHeld(view.shape);
+  // A line a row gains ("Used on the iPhone today") moves the buttons under it as much as a row does.
+  const held = useHeld(`${view.shape} ${view.rows.map(r => r.said ?? '').join('|')}`);
   const id = useId();
   const off = held || desk.busy !== null;
   return (

@@ -146,7 +146,7 @@ export function createSwitchRoutes({ switches, stepUp, devices, ready = async ()
     }
     // Revoked, or no longer an approver, while Face ID was up: nothing changes.
     if (!devices.list().some(d => d.id === device.id && !d.revokedAt && d.approver)) throw new HttpError(403, SWITCH_ROUTE_WORDS.approver);
-    const r = await switches.set(want.row.id, want.value, { from: want.from, by: device.name });
+    const r = await switches.set(want.row.id, want.value, { from: want.from, by: device.name, device: device.id });
     if (!r.ok) {
       log(oneLine(`switches: a change of ${want.row.id} from ${device.name} did not go through (${r.code})`));
       throw new HttpError(r.status, r.error);

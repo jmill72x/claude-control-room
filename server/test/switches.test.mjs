@@ -42,7 +42,8 @@ function make(opts = {}) {
 // Without `keep`: it starts off whatever config says, and its own tests hold it to that
 // (test/keep-building-routes.test.mjs). Nor `ready` and `choices`: they are on with no default from a
 // caller (STARTS_ON), and test/ready.test.mjs and test/chat-choices.test.mjs hold them to that.
-const values = sw => Object.fromEntries(Object.entries(sw.read().rows).filter(([k]) => k !== 'keep' && k !== 'ready' && k !== 'choices').map(([k, v]) => [k, v.value]));
+// Nor `day`: its state is its own yes, never this file or config (test/updates-day.test.mjs).
+const values = sw => Object.fromEntries(Object.entries(sw.read().rows).filter(([k]) => k !== 'keep' && k !== 'ready' && k !== 'choices' && k !== 'day').map(([k, v]) => [k, v.value]));
 
 // ---- 1. a fixed list ----
 
@@ -58,7 +59,8 @@ test('the list is fixed, each with its own short list of values, and the page ha
     ['release', ['off', 'on']],
     ['waited', ['on', 'off']],
     ['ready', ['on', 'off']],
-    ['choices', ['on', 'off']]
+    ['choices', ['on', 'off']],
+    ['day', ['off', 'on']]
   ]);
   assert.ok(Object.isFrozen(SWITCH_ROWS) && SWITCH_ROWS.every(r => Object.isFrozen(r) && Object.isFrozen(r.values)));
   // No row is an approval rule, a host, a folder, a path, a user or a limit.
@@ -276,9 +278,10 @@ test('the file is the one the lead\'s poster reads, in the folder agents can\'t 
   // The pinned release, when it is on this machine: the same file by name.
   const release = join(homedir(), 'Projects/.worktrees/jarvis-release/jarvis/discord_post.py');
   if (existsSync(release)) assert.match(readFileSync(release, 'utf8'), /^FEEDS_OFF = os\.path\.expanduser\("~\/\.local\/state\/jarvis-os\/discord-feeds-off"\)$/m);
-  // Nothing in a request names a file: the routes hand `set` a row, a value and the device's name.
+  // Nothing in a request names a file: the routes hand `set` a row, a value, and the device's name
+  // and id, both from the login.
   const routes = (await readFile(new URL('../lib/switches-routes.mjs', import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');
-  assert.deepEqual(routes.match(/switches\.set\([^)]*\)/g), ['switches.set(want.row.id, want.value, { from: want.from, by: device.name })']);
+  assert.deepEqual(routes.match(/switches\.set\([^)]*\)/g), ['switches.set(want.row.id, want.value, { from: want.from, by: device.name, device: device.id })']);
   assert.ok(!/\bpath\b[^\n]*body|body\.(path|file|name)/.test(routes));
 });
 
@@ -337,7 +340,9 @@ scenario('a tap and Face ID changes one row at once; the Feed and the lead each 
     { id: 'release', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'waited', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'ready', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
-    { id: 'choices', value: 'on', from: 'config', at: null, by: null, odd: false, can: true }
+    { id: 'choices', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
+    // Its own yes says, and none is wired here: off, and not to be turned on.
+    { id: 'day', value: 'off', from: 'own', at: null, by: null, odd: false, can: false }
   ], notReady: [] });
   const r = await env.flip(phone, { row: 'night', value: 'always', from: 'hold' });
   assert.equal(r.status, 200, JSON.stringify(r.json));

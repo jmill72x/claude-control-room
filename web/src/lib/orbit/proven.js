@@ -20,7 +20,7 @@
 //   moved     Show them, on what moved on the Board     newhere   Show me, on the new thing in Chat
 export const PAGE_THINGS = Object.freeze(['find', 'listen', 'out', 'stand', 'desks', 'names', 'there', 'outside', 'moved', 'newhere']);
 export const KIND_COOKIE = 'jos-on';
-// It goes with the browser's session and to this server alone.
+// It ends with the browser's session, and goes with every request to this host name.
 export const kindCookie = on => `${KIND_COOKIE}=${on}; Path=/; Secure; SameSite=Strict`;
 
 const ENDS = [401, 403, 404];

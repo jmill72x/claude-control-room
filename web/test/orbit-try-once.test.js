@@ -133,7 +133,7 @@ test("Something's off takes the thing and the device along, as Ask Jarvis does, 
 test('a tap waits its turn: none is taken just after the rows moved, or while another is on its way', () => {
   assert.ok(TRY_HOLD_MS >= 500);
   const jsx = src('orbit/TryOnce.jsx');
-  assert.match(jsx, /const held = useHeld\(view\.shape\);/);
+  assert.match(jsx, /const held = useHeld\(`\$\{view\.shape\} \$\{view\.rows\.map\(r => r\.said \?\? ''\)\.join\('\|'\)\}`\);/, 'nor after a row gained or changed its line');
   assert.match(jsx, /const off = held \|\| desk\.busy !== null;/);
   // Every button of a row, the one that opens Chat too; the fold itself takes a tap at any time.
   const buttons = jsx.match(/<button [^\n]*/g);

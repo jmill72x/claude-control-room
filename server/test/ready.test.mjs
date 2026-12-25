@@ -676,10 +676,19 @@ test('Undo inside the ten seconds sends nothing; after them it says the message 
   const s = await m.start();
   await told(s, add(1, { state: 'needs-yes' }));
   const key = await keyOf(s, 1);
+  assert.equal(s.undoRuns(), false);
   await s.tap({ what: 'yes', key, device: 'A phone', tappedAt: T0 });
   m.clock.t = T0 + 4e3;
   assert.equal((await s.view()).entries[0].tap.left, 6e3);
+  // An update by day waits for this (lib/heal-restart.mjs, dayHoldOf): a tap that Undo still takes back.
+  assert.equal(s.undoRuns(), true);
+  m.clock.t = T0 + UNDO_MS - 1;
+  assert.equal(s.undoRuns(), true);
+  m.clock.t = T0 + UNDO_MS;
+  assert.equal(s.undoRuns(), false, 'its wait is over: it is going out, and no Undo is lost');
+  m.clock.t = T0 + 4e3;
   const u = await s.undo({ key });
+  assert.equal(s.undoRuns(), false);
   assert.deepEqual([u.ok, u.changed, u.body.ready.entries[0].tap, u.body.ready.entries[0].stands], [true, true, null, 'yes']);
   await m.at(s, T0 + MIN);
   assert.deepEqual([m.w.said.length, (await m.file()).entries[0].yes, await named(s)], [0, null, '']);
@@ -859,6 +868,7 @@ test('Plan the next five: his own message in fixed words after the wait, with Un
   const r = await s.plan({ device: 'A phone', tappedAt: T0 });
   assert.deepEqual([r.ok, r.changed, r.body.ready.plan], [true, true, { tap: { what: 'plan', left: UNDO_MS }, sentAt: null, again: null }]);
   assert.equal((await s.plan({ device: 'A phone', tappedAt: T0 })).changed, false);
+  assert.equal(s.undoRuns(), true, 'the plan tap has its Undo too');
   await m.at(s, T0 + UNDO_MS - 1);
   assert.equal(m.w.said.length, 0, 'not before its wait is over');
   m.clock.t = T0;
@@ -1306,7 +1316,7 @@ test('server.mjs: off without config; the socket\'s route, the page\'s routes, t
   at('const readyRoutes = createReadyRoutes({ ready: readyList, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });');
   assert.ok(at("if (readyRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return readyRoutes.handler(req, res);") < at("if (req.url.startsWith('/api/')) return api(req, res);"));
   at('ready: () => readyList?.forEvent() ?? []');
-  assert.deepEqual(src.match(/readyList\??\.\w+/g).sort(), ['readyList.begin', 'readyList.load', 'readyList.pass', 'readyList.post', 'readyList?.forEvent'], 'the list is used for these and nothing else');
+  assert.deepEqual(src.match(/readyList\??\.\w+/g).sort(), ['readyList.begin', 'readyList.load', 'readyList.pass', 'readyList.post', 'readyList?.forEvent', 'readyList?.undoRuns'], 'the list is used for these and nothing else (undoRuns only reads: an update by day waits for a tap inside its Undo)');
   // The three files list, check and tell: no run, no card, no board write, no child process.
   for (const f of ['ready', 'ready-note', 'ready-routes']) {
     const lib = (await readFile(new URL(`../lib/${f}.mjs`, import.meta.url), 'utf8')).replace(/^\s*\/\/.*$/gm, '');

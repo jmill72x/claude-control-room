@@ -50,8 +50,17 @@ export const SWITCH_VIEW = Object.freeze([
   { id: 'choices', name: 'Answer buttons in Chat', values: [
     { value: 'on', words: 'on' },
     { value: 'off', words: 'off' }
+  ] },
+  { id: 'day', name: 'Updates go in by themselves, 7 AM to 11 PM', values: [
+    { value: 'off', words: 'off' },
+    { value: 'on', words: 'on' }
   ] }
 ]);
+// "Updates go in by themselves, by day" (server/lib/updates-day.mjs): only a tap here turns it on,
+// and nothing set up on the Mac mini does.
+export const DAY_ROW = 'day';
+export const DAY_ABOUT = 'Off until you turn it on here. While it is on, a JarvisOS update that has landed goes in by itself between 7 AM and 11 PM, at a quiet moment, with no tap on Update now. It waits while a card is open, while you are sending something or have a file or voice note attached, and while Jarvis is not connected. The first trouble stops it until you turn it back on. At night the card waits for you as before.';
+export const DAY_ON_ABOUT = 'It stays on until you turn it off, here or on the Overview\'s line, or until the first trouble stops it. At night the card waits for you as before.';
 // "Answer here" (server/lib/chat-choices.mjs): on unless he turns it off here.
 export const CHOICES_ROW = 'choices';
 export const CHOICES_ABOUT = 'On until you turn it off here. When Jarvis\'s newest message lists choices as (a), (b), (c), each is a button under it. A tap waits ten seconds, with Undo, and then goes as your letter.';
@@ -95,6 +104,8 @@ export const KEEP_ROW_ABOUT = 'Off until you turn it on here. While it is on, th
 function source(row, s) {
   if (row.id === DISCORD_ROW && s.odd) return ODD_DISCORD;
   if (s.odd) return ODD_VALUE;
+  // Its own yes on the Mac mini says, never config: on with the day it was turned on, or off.
+  if (row.id === DAY_ROW) return s.value === 'on' ? `${Number.isFinite(s.at) ? `Turned on with Face ID, ${dayTime(s.at)}. ` : ''}${DAY_ON_ABOUT}` : DAY_ABOUT;
   if (row.id === COMING_ROW && s.from === 'config') return 'On until you turn it off here.';
   // "Keep building until the reset" (server/lib/keep-building.mjs): only a tap here turns it on.
   if (row.id === 'keep' && s.from === 'config') return KEEP_ROW_ABOUT;
@@ -147,7 +158,7 @@ export function discordAsk(status) {
 }
 
 // The button for one choice, and what the page says once it is done.
-export const choiceLabel = (row, choice) => (row.id === DISCORD_ROW ? (choice.value === 'jarvisos' ? 'Move them off Discord…' : 'Send them to Discord again') : row.id === 'story' ? (choice.value === 'paused' ? 'Pause it' : 'Turn it on') : row.id === 'repush' || row.id === FRONT_ROW || row.id === 'release' || row.id === COMING_ROW || row.id === WAITED_ROW || row.id === READY_ROW || row.id === CHOICES_ROW ? (choice.value === 'on' ? 'Turn it on' : 'Turn it off') : `Change to: ${choice.words}`);
+export const choiceLabel = (row, choice) => (row.id === DISCORD_ROW ? (choice.value === 'jarvisos' ? 'Move them off Discord…' : 'Send them to Discord again') : row.id === 'story' ? (choice.value === 'paused' ? 'Pause it' : 'Turn it on') : row.id === 'repush' || row.id === FRONT_ROW || row.id === 'release' || row.id === COMING_ROW || row.id === WAITED_ROW || row.id === READY_ROW || row.id === CHOICES_ROW || row.id === DAY_ROW ? (choice.value === 'on' ? 'Turn it on' : 'Turn it off') : `Change to: ${choice.words}`);
 export const doneNote = (rowId, value) => {
   const row = SWITCH_VIEW.find(r => r.id === rowId);
   const words = row ? wordsOf(row, value) : null;

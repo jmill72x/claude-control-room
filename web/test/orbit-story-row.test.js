@@ -7,10 +7,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { asksHim, whoseTurn } from '../src/lib/orbit/chat-turn.js';
-import { ANSWER, LINE_ACTS, NOTE_GOES, NOTE_KEPT, NOTE_STAYS, OK_JARVIS, TALK_MS, answerBlock, discardWords, isAnswer, isBegun, okWritten, rowWaits, sameBox, storyRow, storySetting, stripWords } from '../src/lib/orbit/story-row.js';
+import { ANSWER, LINE_ACTS, NOTE_GOES, NOTE_KEPT, NOTE_STAYS, OK_JARVIS, TALK_MS, answerBlock, discardWords, editedAt, isAnswer, isBegun, okVoice, okWritten, rowWaits, sameBox, storyRow, storySetting, stripWords } from '../src/lib/orbit/story-row.js';
 import { isGoAhead } from '../src/lib/orbit/choice-rule.js';
 import { isOldSend, sendBody, unsentWords } from '../src/lib/orbit/chat.js';
 import { unsentLine } from '../src/lib/orbit/send-files.js';
+import { noteForSend } from '../src/lib/orbit/voice.js';
 import { composedAtOf, leadText, sendMeta, staleSend } from '../../server/lib/chat-late.mjs';
 import { OFF_NOTE, PARTS_MAX, PART_MAX, TOO_LONG, answerBox, createStoryDesk } from '../src/lib/orbit/story-question.js';
 import { STORY_IN_CHAT } from '../src/lib/orbit/story-place.js';
@@ -423,7 +424,7 @@ test('a whole answer that is an OK for Jarvis is asked about first, and nothing 
   const chat = src('orbit/Chat.jsx');
   assert.match(chat, /const okAsked = answer !== null && okFor !== null && okFor\.id === ref\.id && okFor\.text === text && canSend;/, 'gone with the next letter');
   assert.match(chat, /returned\.current = \(\) => \{ setOkFor\(null\); /, 'and when he comes back to the page');
-  assert.match(chat, /\{okAsked && <OkAsk edited=\{answer\.edited\} voice=\{noteSend !== null\} onStory=\{\(\) => sendAnswer\(true\)\} onJarvis=\{\(\) => sendAnswer\(false\)\} \/>\}/);
+  assert.match(chat, /\{okAsked && <OkAsk edited=\{answer\.edited\} voice=\{noteSend\} onStory=\{\(\) => sendAnswer\(true\)\} onJarvis=\{\(\) => sendAnswer\(false\)\} \/>\}/);
   assert.match(src('orbit/StoryRow.jsx'), /onClick=\{\(\) => \{ if \(!off && place\.free\(\)\) act\(\); \}\}>\{label\}/, 'and no second tap of a pair answers it');
   assert.equal(OK_JARVIS, 'Send to Jarvis instead');
 });
@@ -449,7 +450,21 @@ test('an OK written long before it is sent to Jarvis says when, there and to him
   const row = src('orbit/StoryRow.jsx');
   assert.match(row, /const written = edited > 0 \? okWritten\(edited, now\) : null;/);
   assert.match(row, /\{edited > 0 && button\(OK_JARVIS, onJarvis\)\}/, 'words with no time would read as new');
-  assert.match(src('orbit/storyBox.js'), /edited: d\?\.edited \?\? 0 \}/);
+  assert.match(src('orbit/storyBox.js'), /edited: editedAt\(d\?\.edited, Date\.now\(\)\) \}/);
+  assert.match(row, /\{OK_ASK\}\{edited > 0 \? okVoice\(voice\) : ''\}<\/p>/);
+});
+
+test('a time that can\'t be right is none: before 2020, or more than a minute ahead of now', () => {
+  const Y2020 = Date.UTC(2020, 0, 1);
+  for (const t of [NOW, NOW - 400 * 86400e3, NOW + 60e3, Y2020]) assert.equal(editedAt(t, NOW), t);
+  for (const t of [NOW + 60e3 + 1, NOW + 86400e3, Y2020 - 1, 0, -1, NaN, Infinity, NOW + 0.5, null, undefined, String(NOW)]) assert.equal(editedAt(t, NOW), 0, String(t));
+});
+
+test('"as a voice note" is said only of a note that was written out; else the recording alone goes along', () => {
+  const blob = {}, id = 'a'.repeat(32);
+  assert.equal(okVoice(noteForSend({ phase: 'ready', id, blob, text: 'Yes' }, 'Yes')), ' To Jarvis it goes with your recording, as a voice note.');
+  assert.equal(okVoice(noteForSend({ phase: 'failed', id, blob }, 'Yes')), ' To Jarvis it goes with your recording.');
+  assert.equal(okVoice(noteForSend({ phase: 'idle' }, 'Yes')), '');
 });
 
 test('sent to Jarvis instead, the words are no answer any more and the question is back in its row', async () => {

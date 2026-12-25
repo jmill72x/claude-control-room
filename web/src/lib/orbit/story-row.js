@@ -137,7 +137,13 @@ export const okWritten = (edited, now) => {
   const days = Math.floor((now - edited) / 86400e3);
   return `Written ${days >= 6 ? `${days} days ago` : writtenAt(edited, now)}. Jarvis is told so: it is no new OK.`;
 };
-export const OK_VOICE = 'To Jarvis it goes with your recording, as a voice note.';
+// `edited` as a time that can be right, else 0 for not known: one before 2020 the server refuses, and one
+// ahead of now (a clock that was wrong) would read as new. A minute ahead is two clocks that differ.
+const FLOOR = Date.UTC(2020, 0, 1); // as chat-late.mjs has it
+export const editedAt = (edited, now) => (Number.isSafeInteger(edited) && edited >= FLOOR && edited <= now + 60e3 ? edited : 0);
+// What goes along to Jarvis: `note` is noteForSend's (voice.js), or null. One the Mac could not write
+// out goes as the recording alone, with no voice note's mark.
+export const okVoice = note => (note === null ? '' : ` To Jarvis it goes with your recording${note.transcribed ? ', as a voice note' : ''}.`);
 export const OK_STORY = 'It is my answer';
 export const OK_JARVIS = 'Send to Jarvis instead';
 export const PUT_BACK = 'Put the question back. Your words are kept with it.';

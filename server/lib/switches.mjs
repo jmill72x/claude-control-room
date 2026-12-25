@@ -27,6 +27,9 @@
 //   that is there); "Discord and JarvisOS" removes it, and only when it reads as the plain file
 //   that counts. Something else at its path is left alone and refused in words. When and by
 //   which device is noted in switches.json, and shown only while it agrees with the file.
+// - The `day` row (OWN_ROWS) has no value in the file either, and none in config: its state is
+//   the standing yes of lib/updates-day.mjs, asked at every read and set only through it. With
+//   no such module handed in it reads off and can't be changed.
 // - A write is whole: a temp file beside it, then a rename. A failed write changes nothing.
 // - `set` takes the value the page showed (`from`): a row that changed since is refused, so two
 //   devices tapping at once can't both win.
@@ -58,9 +61,15 @@ export const SWITCH_ROWS = Object.freeze([
   { id: 'release', name: 'Start a release from here', values: { off: 'off', on: 'on' } },
   { id: 'waited', name: 'Tell me when something has waited a day', values: { on: 'on', off: 'off' } },
   { id: 'ready', name: 'Tell me when few builds are ready', values: { on: 'on', off: 'off' } },
-  { id: 'choices', name: 'Answer buttons in Chat', values: { on: 'on', off: 'off' } }
+  { id: 'choices', name: 'Answer buttons in Chat', values: { on: 'on', off: 'off' } },
+  { id: 'day', name: 'Updates go in by themselves, 7 AM to 11 PM', values: { off: 'off', on: 'on' } }
 ].map(r => Object.freeze({ ...r, values: Object.freeze(r.values) })));
 export const DISCORD_ROW = 'discord';
+// Rows whose state is another module's own, handed in as `own[id]` (`read()` and `set()`), and
+// what each reads as when nobody hands one in. Nothing in switches.json or config counts for
+// such a row, so a file made by hand can't turn one on. `day` is the standing yes to updates by
+// day (lib/updates-day.mjs): its own file, written only after Face ID.
+export const OWN_ROWS = Object.freeze({ day: 'off' });
 // Rows that start off whatever config or a caller says: only a saved tap with Face ID turns one
 // on. `keep` (lib/keep-building.mjs; NEXT §202) lets a usage card be left out, so no line of
 // config may ship it on.
@@ -156,10 +165,11 @@ export const SET_WORDS = Object.freeze({
 // this run at all (the question of the day has no list of questions without config; re-sends
 // need notifications on). `discordPath` is the Discord switch's file, the one constant of
 // lib/discord-switch.mjs unless a test says otherwise.
-export function createSwitches({ path = SWITCHES_PATH, discordPath = DISCORD_SWITCH_PATH, defaults: given = {}, available = {}, now = () => Date.now(), log = console.error, uid = process.getuid() } = {}) {
+export function createSwitches({ path = SWITCHES_PATH, discordPath = DISCORD_SWITCH_PATH, defaults: given = {}, available = {}, own = {}, now = () => Date.now(), log = console.error, uid = process.getuid() } = {}) {
   const defaults = { ...STARTS_ON, ...given, ...STARTS_OFF };
+  const isOwn = id => Object.hasOwn(OWN_ROWS, id);
   for (const row of SWITCH_ROWS) {
-    if (row.id === DISCORD_ROW) continue;
+    if (row.id === DISCORD_ROW || isOwn(row.id)) continue;
     if (!isValue(row, defaults[row.id])) throw new Error(`switches: no default from config for ${row.id}`);
   }
   let spell = null;
@@ -195,6 +205,14 @@ export function createSwitches({ path = SWITCHES_PATH, discordPath = DISCORD_SWI
         rows[row.id] = { value, from: 'file', at: noted ? kept.at : null, by: noted ? kept.by : null, odd: isOddSwitch(sw) ? sw.why : null, can: can(row.id) };
         continue;
       }
+      if (isOwn(row.id)) {
+        // Its own module says, and nothing else: what switches.json holds for it is not looked at.
+        let o = null;
+        try { o = typeof own[row.id]?.read === 'function' ? own[row.id].read() : null; } catch { o = null; }
+        const there = o !== null && typeof o === 'object' && isValue(row, o.value);
+        rows[row.id] = { value: there ? o.value : OWN_ROWS[row.id], from: 'own', at: there && Number.isFinite(o.at) ? o.at : null, by: null, odd: null, can: there && can(row.id) };
+        continue;
+      }
       if (kept !== null && kept.value !== null) rows[row.id] = { value: kept.value, from: 'store', at: kept.at, by: kept.by, odd: null, can: can(row.id) };
       else {
         if (kept !== null) oddRows.push(row.id);
@@ -215,6 +233,7 @@ export function createSwitches({ path = SWITCHES_PATH, discordPath = DISCORD_SWI
     if (row === null) throw new Error(`switches: ${String(id)} is not a switch`);
     try { return read().rows[id].value; } catch (err) {
       if (row.id === DISCORD_ROW) return 'both';
+      if (isOwn(row.id)) return OWN_ROWS[row.id];
       log(`switches: ${id} could not be read (${codeOf(err)}); config counts`);
       return defaults[id];
     }
@@ -227,6 +246,7 @@ export function createSwitches({ path = SWITCHES_PATH, discordPath = DISCORD_SWI
     const set = {};
     for (const row of SWITCH_ROWS) {
       const kept = store.set[row.id];
+      if (isOwn(row.id)) continue;
       if (kept && kept.value !== null) set[row.id] = { value: kept.value, ...(kept.at === null ? {} : { at: kept.at }), ...(kept.by === null ? {} : { by: kept.by }) };
     }
     set[id] = entry;
@@ -255,8 +275,9 @@ export function createSwitches({ path = SWITCHES_PATH, discordPath = DISCORD_SWI
   }
 
   // Set one row. `from`: the value the page showed. `by`: the device's name, for the page's
-  // "by" line. Answers `{ ok, changed, was, value, at }` or `{ ok: false, status, code, error }`.
-  function set(id, value, { from, by = null } = {}) {
+  // "by" line; `device`: its id, for a row whose own module notes who gave it. Answers
+  // `{ ok, changed, was, value, at }` or `{ ok: false, status, code, error }`.
+  function set(id, value, { from, by = null, device = null } = {}) {
     return serial(async () => {
       const row = rowOf(id);
       if (row === null) return fail(400, 'no such row', SET_WORDS.row);
@@ -266,6 +287,14 @@ export function createSwitches({ path = SWITCHES_PATH, discordPath = DISCORD_SWI
       if (!before.rows[id].can) return fail(409, 'not set up', SET_WORDS.unavailable);
       if (from !== was) return fail(409, 'changed', SET_WORDS.stale);
       if (was === value) return { ok: true, changed: false, was, value, at: before.rows[id].at };
+      if (isOwn(id)) {
+        // Its own module does it, or says in its own words why not; nothing is written here.
+        let r = null;
+        try { r = await own[id].set(value, { device }); } catch (err) { return fail(507, codeOf(err), SET_WORDS.notSaved); }
+        if (r?.ok !== true) return fail(Number.isInteger(r?.status) ? r.status : 507, typeof r?.code === 'string' ? r.code : 'refused', typeof r?.error === 'string' ? r.error : SET_WORDS.notSaved);
+        if (read().rows[id].value !== value) return fail(507, 'not as asked', SET_WORDS.notSaved);
+        return { ok: true, changed: true, was, value, at: Number.isFinite(r.at) ? r.at : now(), noted: true };
+      }
       const at = now();
       const name = typeof by === 'string' && by !== '' ? oneLine(by, BY_MAX) : null;
       const entry = { value, at, ...(name === null || name.length > BY_MAX ? {} : { by: name }) };

@@ -14,7 +14,7 @@ import { useHeld } from './useLeaving.js';
 import { usePlace } from './usePlace.js';
 import { NOT_KEPT, STORY_KEY, STORY_POLL_MS } from '../lib/orbit/story-question.js';
 import { STORY_IN_CHAT } from '../lib/orbit/story-place.js';
-import { ANOTHER, ANSWER, COME_MS, GO_ON, KEEP, LINE_ACTS, NOT_TODAY, OK_ASK, OK_JARVIS, OK_STORY, OK_VOICE, PUT_BACK, ROW_HOLD_MS, discardWords, isAnswer, okWritten, rowWaits, storyRow, storySetting, stripWords } from '../lib/orbit/story-row.js';
+import { ANOTHER, ANSWER, COME_MS, GO_ON, KEEP, LINE_ACTS, NOT_TODAY, OK_ASK, OK_JARVIS, OK_STORY, PUT_BACK, ROW_HOLD_MS, discardWords, isAnswer, okVoice, okWritten, rowWaits, storyRow, storySetting, stripWords } from '../lib/orbit/story-row.js';
 import './story-row.css';
 
 // The row as Thread needs it: `view` is storyRow's, undefined until this visit has heard of the question.
@@ -148,7 +148,7 @@ export function OkAsk({ edited, voice, onStory, onJarvis }) {
   const button = (label, act) => <button type="button" className="o-cbtn o-qrow-btn" aria-disabled={off || undefined} onClick={() => { if (!off && place.free()) act(); }}>{label}</button>;
   return (
     <div className="o-qstrip-ok" role="group" aria-label="Who is this for?">
-      <p role="alert">{written !== null && <b>{written} </b>}{OK_ASK}{voice && edited > 0 ? ` ${OK_VOICE}` : ''}</p>
+      <p role="alert">{written !== null && <b>{written} </b>}{OK_ASK}{edited > 0 ? okVoice(voice) : ''}</p>
       <div ref={place.row} className="o-qrow-buttons">{edited > 0 && button(OK_JARVIS, onJarvis)}{button(OK_STORY, onStory)}</div>
     </div>
   );

@@ -450,7 +450,11 @@ export const WHY_WORDS = Object.freeze({
   'face-id': 'a pairing or a Face ID check is open, and an update would lose it',
   'cap-timed': `JarvisOS was already updated ${TIMED_RESTARTS_PER_DAY} times in 24 hours, and the last ${RESTARTS_PER_DAY - TIMED_RESTARTS_PER_DAY} are kept for your taps`,
   'not-level': "the checkout isn't exactly GitHub's main as this Mac last saw it",
-  'not-known': "what is open or being sent isn't known yet"
+  'not-known': "what is open or being sent isn't known yet",
+  // Updates by day (lib/updates-day.mjs), and what holds one of those alone.
+  'by-day': 'updates go in by themselves from 7 AM to 11 PM',
+  upload: 'a photo, a file or a voice note is attached to a message that is not sent yet, and an update would lose it',
+  undo: 'an answer is still inside its ten seconds of Undo'
 });
 
 const isLine = l => isObject(l) && Number.isFinite(l.at) && typeof l.target === 'string' && OUTCOMES.includes(l.outcome) &&
@@ -603,9 +607,12 @@ export function withLoopParts(view, parts) {
   const list = (Array.isArray(parts) ? parts : []).filter(Boolean);
   // Loop 3's alone: updates let in for a night (lib/heal-restart.mjs, view).
   const night = list.find(p => p.night)?.night;
+  // And updates by themselves by day, while that yes stands or waits for his word after trouble.
+  const day = list.find(p => p.day)?.day;
   return {
     ...view,
     ...(night ? { night } : {}),
+    ...(day ? { day } : {}),
     open: [...view.open, ...list.flatMap(p => p.open ?? [])],
     proposals: list.flatMap(p => p.proposals ?? [])
   };

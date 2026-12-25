@@ -179,7 +179,7 @@ test('the bubble: a routine\'s message alone, the short text drawn as text, the 
   assert.equal(FOLD_ON, true);
   assert.match(src('Chat.jsx'), /\{m\.text && \(routineWord\(m\) \? <BriefBubble m=\{m\} list=\{list\} found=\{found\} onGrow=\{onGrow\} \/> : <Markdown text=\{m\.text\} className="o-chat-text o-md" tools=\{tools\} names=\{[^\n{}]*\} \/>\)\}/);
   const jsx = src('BriefBubble.jsx');
-  assert.match(jsx, /const whole = <Markdown text=\{m\.text\} className="o-chat-text o-md" names \/>;\n {2}if \(fold === null\) return <>\{whole\}/);
+  assert.match(jsx, /const whole = <Markdown text=\{m\.text\} className="o-chat-text o-md" names=\{names\} \/>;\n {2}if \(fold === null\) return <>\{whole\}/);
   assert.match(jsx, /<p className="o-three-sub">\{view\.said\}<\/p>/);
   assert.match(jsx, /useEffect\(\(\) => \{ if \(found\) setOpen\(true\); \}, \[found\]\);/);
   assert.equal((jsx.match(/\{view\.now && <TodayThree chat \/>\}/g) ?? []).length, 2);

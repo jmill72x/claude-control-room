@@ -74,8 +74,9 @@ export function yesOf(raw) {
   return { v: YES_VERSION, id: raw.id, device: raw.device, at: raw.at, until: raw.until, ended: e === null ? null : { at: e.at, why: e.why } };
 }
 
-// One look at the file: `{ state: 'none' | 'read' | 'odd', why, yes }`.
-export function readYesFile(path, { uid = process.getuid() } = {}) {
+// One look at the file: `{ state: 'none' | 'read' | 'odd', why, yes }`. `parse` is what makes a
+// yes of what it holds: this file's own, unless the day's yes asks (lib/updates-day.mjs).
+export function readYesFile(path, { uid = process.getuid(), parse = yesOf } = {}) {
   const odd = why => ({ state: 'odd', why, yes: null });
   let fd;
   try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (err) { return err?.code === 'ENOENT' ? { state: 'none', why: null, yes: null } : odd(codeOf(err)); }
@@ -102,11 +103,11 @@ export function readYesFile(path, { uid = process.getuid() } = {}) {
     try { closeSync(fd); } catch { /* nothing to do */ }
   }
   let yes = null;
-  try { yes = yesOf(JSON.parse(raw)); } catch { yes = null; }
+  try { yes = parse(JSON.parse(raw)); } catch { yes = null; }
   return yes === null ? odd('not what this server writes there') : { state: 'read', why: null, yes };
 }
 
-async function writeWhole(path, value) {
+export async function writeWhole(path, value) {
   const tmp = `${path}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
   try {
     await writeFile(tmp, `${JSON.stringify(value)}\n`, { mode: 0o600, flag: 'wx' });

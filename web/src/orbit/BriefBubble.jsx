@@ -4,6 +4,7 @@ import { TodayThree } from './TodayThree.jsx';
 import { useToday } from './useToday.js';
 import { FOLD_ON, foldBrief, briefView, landBy } from '../lib/orbit/brief-fold.js';
 import { dateOf } from '../lib/orbit/morning.js';
+import { asksIn } from '../lib/orbit/paper-names.js';
 
 // The morning brief or the weekly digest in Chat (NEXT §182): what is stopped or broken, the
 // things for today, and the whole text behind a button (lib/orbit/brief-fold.js has the rules). A
@@ -66,13 +67,14 @@ export function BriefBubble({ m, list, found, onGrow }) {
   useEffect(() => { if (size !== null) onGrow(); }, [size, onGrow]);
   const card = useRef(null);
   useLanding(card, { last: fold !== null && list[list.length - 1] === m, found, size });
-  const whole = <Markdown text={m.text} className="o-chat-text o-md" names />;
+  const names = asksIn(m.text) ? 'items' : true; // the whole text's, for the fold may leave out what asks
+  const whole = <Markdown text={m.text} className="o-chat-text o-md" names={names} />;
   if (fold === null) return <>{whole}{view.now && <TodayThree chat />}</>;
   return (
     <div className="o-brief" ref={card}>
       <h3 className="o-brief-h">{view.title}</h3>
       <p className="o-three-sub">{view.said}</p>
-      <Markdown text={fold.short} className="o-chat-text o-md" names />
+      <Markdown text={fold.short} className="o-chat-text o-md" names={names} />
       {view.now && <TodayThree chat />}
       <button type="button" className="o-cbtn o-brief-more" aria-expanded={open} onClick={() => { stayPut(); setOpen(o => !o); }}>{open ? 'Hide' : 'Read'} the whole {view.called}</button>
       {open && whole}

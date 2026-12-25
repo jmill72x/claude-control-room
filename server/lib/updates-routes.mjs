@@ -13,7 +13,8 @@
 // answer gives one, and one asked for on another night is none. It is given only on an open card
 // (`offer`), and nothing else in this server calls `grant`: no event, no socket, no timer.
 //
-// Turning it off takes any paired device: fewer restarts without a tap is never the risk.
+// Turning it off takes any paired device: fewer restarts without a tap is never the risk. The
+// same `stop` turns off the standing yes for the day (lib/updates-day.mjs), by that one's id.
 //
 // What the page shows of it is on the loops' own view (GET /api/loops, `night`), so there is no
 // read here.
@@ -41,8 +42,10 @@ export const purposeOf = until => `updates:let-in:${until}`;
 
 // `yes` is lib/updates-yes.mjs's; `offer()` the end a yes given now would have, or null while the
 // card offers none; `stepUp` lib/stepup.mjs's; `devices` the device store; `feed(line)` puts a
-// line in the Feed.
-export function createUpdatesRoutes({ yes, offer = () => null, stepUp, devices, feed = () => {}, log = console.log }) {
+// line in the Feed. `day` is the standing yes to updates by day (lib/updates-day.mjs), or null:
+// `stop` with its id turns that one off, or leaves it off once trouble has stopped it. Nothing
+// here gives one: that takes its row in Switches.
+export function createUpdatesRoutes({ yes, day = null, offer = () => null, stepUp, devices, feed = () => {}, log = console.log }) {
   const owns = path => path === BASE || path.startsWith(`${BASE}/`);
   const later = fn => { Promise.resolve().then(fn).catch(() => {}); };
 
@@ -76,6 +79,13 @@ export function createUpdatesRoutes({ yes, offer = () => null, stepUp, devices, 
 
     if (path === `${BASE}/stop`) {
       if (typeof body.id !== 'string' || !ID.test(body.id)) throw new HttpError(400, UPDATES_ROUTE_WORDS.body);
+      if (day !== null && day.current()?.id === body.id) {
+        const d = await day.stop({ id: body.id });
+        if (!d.ok) throw new HttpError(d.status, d.error);
+        log(oneLine(`updates: ${device.name} ${d.was === 'on' ? 'turned the day\'s off' : 'left the day\'s off'}`));
+        if (d.was === 'on') later(() => feed(`Updates wait for a tap again, by day too: turned off on ${device.name}.`));
+        return json(res, 200, { ok: true, ...(d.note ? { note: d.note } : {}) }, NO_STORE);
+      }
       const r = await yes.stop({ id: body.id });
       if (!r.ok) throw new HttpError(r.status, r.error);
       log(oneLine(`updates: ${device.name} turned it off`));

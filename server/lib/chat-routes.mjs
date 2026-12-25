@@ -982,7 +982,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   // null if it never had one in this run: the 10 s rule (lib/chat-push.mjs).
   const lastStream = id => ([...streams].some(s => s.deviceId === id) ? 'open' : streamClosedAt.get(id) ?? null);
 
-  return { handler, owns, streaming, lastStream, sweepUploads, chatState: () => state(), HEARTBEAT_FRESH_MS };
+  // `uploadsWaiting`: how many files wait here for their message, which a restart would forget.
+  return { handler, owns, streaming, lastStream, sweepUploads, uploadsWaiting: () => pendingUploads.size, chatState: () => state(), HEARTBEAT_FRESH_MS };
 }
 
 // The admin socket's router: `bin/chat-pair <code>` on the machine approves the

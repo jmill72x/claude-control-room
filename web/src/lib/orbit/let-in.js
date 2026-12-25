@@ -74,3 +74,43 @@ export const letInWhat = p => `This goes in by itself at a quiet moment, with no
 export const LET_IN_META = 'goes in by itself tonight';
 
 export const letInDone = until => `Allowed until ${hourOf(until)}. Jarvis is told, and the line at the top of this page turns it off.`;
+
+// ---- Updates go in by themselves, by day (server/lib/updates-day.mjs; the row in Switches) ----
+
+// The card's small line while the day's yes is what it goes by.
+export const BY_DAY_META = 'goes in by itself today';
+export const DAY_HOW = 'JarvisOS updates itself at quiet moments, with no tap. It stops at the first trouble.';
+export const DAY_REST = 'Until then an update waits for your tap.';
+export const DAY_BACK = 'Back on lets them go in by themselves again, with Face ID. Leave off keeps the card.';
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const todayOf = went => (went.length === 0 ? null : went.length === 1 ? `1 went in today, at ${clock(went[0].at)}.` : `${went.length} went in today, the last at ${clock(went.at(-1).at)}.`);
+
+// The day's line, from the server's `loops.day` (server/lib/heal-restart.mjs, dayView), or null:
+// { title, sub, stop, back, bad }. `stop` is the yes's id while Turn off (or, once something
+// stopped it, Leave off) can be tapped; `back` says that Back on is offered. Nothing here turns
+// anything on: Back on is the row in Switches, with Face ID (server/lib/switches-routes.mjs).
+export function dayLine(day, now) {
+  if (day === null || typeof day !== 'object' || typeof day.id !== 'string') return null;
+  const sub = (...parts) => parts.filter(Boolean).join(' ');
+  if (day.on === true) {
+    const today = todayOf(list(day.went).filter(w => finite(w?.at)));
+    const waits = typeof day.waits === 'string' && day.waits ? `The last try was called off: ${day.waits}. It tries again about every ten minutes.` : null;
+    // By this page's own clock too: a page that lost the server never goes on saying its hours are on.
+    const ahead = finite(day.next) && now < day.next;
+    if (day.hours === true && ahead) return { title: `Updates go in by themselves until ${hourOf(day.next)}`, sub: sub(today, waits ?? (today ? null : DAY_HOW)), stop: day.id, back: false, bad: false };
+    if (day.hours !== true && ahead) return { title: `Updates go in by themselves again at ${hourOf(day.next)}`, sub: sub(today, DAY_REST), stop: day.id, back: false, bad: false };
+    return { title: 'Updates go in by themselves by day', sub: sub(today, 'Outside its hours an update waits for your tap.'), stop: day.id, back: false, bad: false };
+  }
+  const why = day.ended?.why;
+  // Turned off by him, or nothing known of an end: nothing to tell him.
+  if (typeof why !== 'string' || why === 'owner') return null;
+  const at = day.ended.at, said = stoppedWhy(why);
+  // A day that is not today is named, and one a week or more back is dated.
+  const days = finite(at) ? Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400e3) : null;
+  const on = days === null || days <= 0 ? '' : days < 7 ? ` on ${WEEKDAYS[new Date(at).getDay()]}` : ` on ${MONTHS[new Date(at).getMonth()]} ${new Date(at).getDate()}`;
+  const head = finite(at) ? `Since ${clock(at)}${on}: ${said}` : `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+  return { title: 'Updates wait for your tap again', sub: `${head}. ${DAY_BACK}`, stop: day.id, back: true, bad: why === 'trouble' };
+}
+// What Back on says once it is done, and Leave off.
+export const DAY_BACK_DONE = 'Back on. Jarvis is told, and this line turns it off.';

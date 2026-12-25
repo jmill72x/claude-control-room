@@ -17,11 +17,11 @@ A row of [Try it once](try-it-once.md) says where its thing has been used alread
 - **One place sees the answers go out:** `watch` in `server/lib/proven.mjs`, called in `server.mjs` before any route. A request that is not in the table costs one look-up. For the others `readBody` hands over the body once it is read, of which
   only the shape and fixed words are looked at, and the note is made after the answer is out. So it can't fail, delay or change a request. An answer that is not a 2xx, or that never went out, leaves no note.
 - **An approval card's Allow or Deny is not in the table,** nor is anything that takes Face ID.
-- **Which kind of device** the page says itself, in a session cookie, `jos-on`, that goes with every request to this server and nowhere else: an iPad's browser calls itself a Mac. It gives no access: the pairing's cookie is
+- **Which kind of device** the page says itself, in a session cookie, `jos-on`, that goes with every request to this host name (a cookie knows no port, so another service there gets it too; it holds the kind and nothing more): an iPad's browser calls itself a Mac. It gives no access: the pairing's cookie is
   checked as ever, and without it nothing is noted.
 - **`POST /api/proven { things: [name] }`** is the page's word for the ends only it sees. A paired device with the owner's login, the page's own origin, no Shortcut key; names from the page's part of the table alone, or
   the send is refused whole; 30 sends an hour for a device. A name goes once a day from a page, not while Check this iPhone runs, and one that could not be sent waits for the next or for the page's coming back.
-- **Read** with Try it once: `used` in the answer to `GET /api/tried`, every name with both days. Taken at a visit's start alone, so no row grows under a finger.
+- **Read** with Try it once: `used` in the answer to `GET /api/tried`, every name with both days. Asked for at a visit's start alone. The answer can come a little later, so the rows' buttons take no tap for 700 ms after a line came or changed.
 - **Off:** `PROVEN_ON` in `server/lib/proven.mjs` to `false`, and a restart. Nothing is noted, `/api/proven` is a 404, and the rows and the line are as they were. The file can be removed with the server stopped, at any time; it starts again. One that
   can't be read is set aside as `proven.json.damaged`.
 - Code: `server/lib/proven.mjs` (the table and the rules), `proven-routes.mjs`, `web/src/lib/orbit/proven.js`, `orbit/proven.js`. Tests: `server/test/proven.test.mjs`, `web/test/orbit-proven.test.js`.

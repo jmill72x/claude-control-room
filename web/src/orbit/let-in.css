@@ -9,3 +9,5 @@
 .o-night-said, .o-night-bad .o-night-sub { color: var(--accent-ink); font-weight: 600; }
 .o-night-said { margin: 6px 0 0; font-size: 13.5px; }
 .o-night .o-btn { min-height: 44px; }
+/* The day's line may hold two: Back on and Leave off. */
+.o-night-btns { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }

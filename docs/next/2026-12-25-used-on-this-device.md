@@ -1,4 +1,4 @@
-# Used on this device (built 2026-12-25 on main 06ebc0f, staged, not committed; needs a restart and a web build)
+# Used on this device (built 2026-12-25 on main 06ebc0f, landed over 44a3f1f with a merge by hand; needs a restart and a web build)
 
 A row of Try it once says where its thing was used already, and Chat's one line a day passes over what is used on that device. How it works is in [the README's section](../readme/used-on-this-device.md).
 

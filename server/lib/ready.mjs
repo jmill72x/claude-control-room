@@ -617,7 +617,9 @@ export function createReady({ store, repos = () => [], board, worktrees, designs
     } finally { passing = false; }
   }
 
-  return { load, post, view, tap, undo, plan, undoPlan, forEvent, pass, begin: p => { parts = p; }, idle: () => queue };
+  // Whether a tap here is inside its wait, where Undo still takes it back (lib/heal-restart.mjs, dayHoldOf).
+  const undoRuns = () => { const at = now(); return [state.plan.tap, ...state.entries.map(e => e.tap)].some(t => t !== null && at < t.goesAt); };
+  return { load, post, view, tap, undo, plan, undoPlan, undoRuns, forEvent, pass, begin: p => { parts = p; }, idle: () => queue };
 }
 
 export { DESIGN_NAME, WORKTREE_NAME };

@@ -112,6 +112,13 @@ test('where he decides, a file\'s name stays as it is written: a question in Cha
   const tree = code('Markdown.jsx');
   assert.ok(tree.includes("return names === 'items' ? withNumbers(read) : names ? withPapers(withNumbers(read)) : read;"));
   assert.ok(code('Chat.jsx').includes("names={!mine && asksIn(m.text) ? 'items' : true} />"));
+  // A brief or a digest, folded and whole, by its whole text; the quote above a reply, by what it quotes; and no event line or notice.
+  const brief = code('BriefBubble.jsx');
+  assert.ok(brief.includes("const names = asksIn(m.text) ? 'items' : true;"));
+  assert.deepEqual(brief.match(/<Markdown [^\n]*? \/>/g).map(s => / names=\{names\} \/>$/.test(s)), [true, true]);
+  const chat = code('Chat.jsx');
+  assert.deepEqual(chat.match(/<Named [^\n]*? \/>/g), ['<Named text={m.text} files={false} />', '<Named text={ev.text} files={false} />', '<Named text={quoteLine(quote)} files={!asksIn(quote?.text)} />']);
+  assert.equal(asksIn(undefined), false, 'a quote whose message is not in the list');
   assert.ok(code('IdName.jsx').includes('<Named text={s.words} flat files={!asks(s.item)} />'));
   assert.ok(code('IdName.jsx').includes('(files ? paperPieces(numberPieces(text)) : numberPieces(text))'));
   const words = code('PlainWords.jsx');

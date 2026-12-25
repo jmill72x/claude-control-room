@@ -208,7 +208,7 @@ test('the sheet: the item as the board has it, else the archive\'s copy, else pl
 });
 
 test('on the page: names in Chat, the Feed and the cards; nothing to tap in a button; nothing written, and no title in an address', () => {
-  assert.equal(src('BriefBubble.jsx').match(/ names \/>/g).length, 2);
+  assert.equal(src('BriefBubble.jsx').match(/ names=\{names\} \/>/g).length, 2);
   for (const f of ['Chat.jsx', 'Outcomes.jsx', 'PlainWords.jsx', 'Feed.jsx']) assert.equal(src(f).match(/<Markdown [^\n]* names(?:=[^\n]+)? \/>/g).length, 1, f);
   assert.ok(!/ names(?:=[^\n]+)? \/>|IdName/.test(src('Papers.jsx')), 'a file is shown as it is');
   assert.ok(src('Board.jsx').includes('<Named text={asks(item) ? detail : opening(detail)} flat files={!asks(item)} /></span>'));

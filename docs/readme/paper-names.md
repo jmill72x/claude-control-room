@@ -14,7 +14,7 @@ tap opens the file in a sheet over the page. Closing the sheet leaves the page w
 - **A name with no folder says nothing of where its file is.** One in no listed folder that has a listed file's name shows the listed one's title. The sheet
   has the folder and the file's name.
 - **Where he decides, a file's name stays as it is written:** in a board item that asks him (closed, open, its explanation in plain words, and the sheet of its
-  name), in Jarvis's reply under an answer, and in a message of Jarvis's in Chat that has a question or lists choices. An item's name still shows there.
+  name), in Jarvis's reply under an answer, and in a message of Jarvis's in Chat that has a question or lists choices, a brief or a digest too, and in the quote of such a message above a reply. Chat's event lines and notices never draw one. An item's name still shows there.
   A message that wants a yes without a question mark is not known for one. Approval cards never had such names.
 - **A name never makes a path.** It picks an entry of the server's list, and the tap asks for that entry's id
   (`GET /api/papers/<id>`), which the server looks up in its own list again. Nothing written in a text is sent anywhere.

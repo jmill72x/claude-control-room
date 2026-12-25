@@ -540,11 +540,11 @@ function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoa
   // A notice carries its own time in its words ("… restarted 08:06").
   const mid = m.id ?? undefined;
   const foundClass = found ? ' o-chat-found' : '';
-  if (m.kind === 'notice') return <li data-mid={mid} className={`o-chat-notice${foundClass}`}><span><Named text={m.text} /></span></li>;
+  if (m.kind === 'notice') return <li data-mid={mid} className={`o-chat-notice${foundClass}`}><span><Named text={m.text} files={false} /></span></li>;
   // An event (server lib/events.mjs): a notice line, its words as plain text.
   if (m.kind === 'event') {
     const ev = eventLine(m);
-    return <li data-mid={mid} className={`o-chat-notice o-chat-event${foundClass}`}><span><Named text={ev.text} /></span>{ev.note && <span>{ev.note}</span>}<time className="o-mono">{hhmm(m.at)}</time></li>;
+    return <li data-mid={mid} className={`o-chat-notice o-chat-event${foundClass}`}><span><Named text={ev.text} files={false} /></span>{ev.note && <span>{ev.note}</span>}<time className="o-mono">{hhmm(m.at)}</time></li>;
   }
   if (m.kind === 'permission') {
     return <li data-mid={mid} className={`o-chat-notice${foundClass}`}><span>Jarvis asked for a permission{m.meta?.tool ? ` (${m.meta.tool})` : ''}: {m.text}</span><time className="o-mono">{hhmm(m.at)}</time></li>;
@@ -571,7 +571,7 @@ function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoa
       {!mine && <span className="o-chat-avatar"><Avatar agent={lead} fallback="J" size={28} tone="day" /></span>}
       <div className="o-chat-bubble">
         {mine && <AboutLine m={m} nameOf={nameOf} />}
-        {(m.replyTo || quote) && <blockquote className="o-chat-quote"><span className="o-chat-quote-who">{quoteWho(quote)}</span><span><Named text={quoteLine(quote)} /></span></blockquote>}
+        {(m.replyTo || quote) && <blockquote className="o-chat-quote"><span className="o-chat-quote-who">{quoteWho(quote)}</span><span><Named text={quoteLine(quote)} files={!asksIn(quote?.text)} /></span></blockquote>}
         {m.attachments?.length > 0 && (
           <div className="o-chat-photos">
             {m.attachments.map((a, i) => (a.id && !pending
@@ -1012,7 +1012,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     <>
       <SetAside busy={preparing > 0 || note.phase !== 'idle'} messages={chat.messages} onBack={() => { still.current = cardsRef.current; setFolded(still.current); }} />
       {answer && <AnswerStrip about={ref} box={answer} blocked={blocked} voice={noteHeld} mic={voiceOn} tight={cardsUp} busy={notePending(note)} onBack={() => { setPasted(null); areaRef.current?.focus({ preventScroll: true }); }} />}
-      {okAsked && <OkAsk edited={answer.edited} voice={noteSend !== null} onStory={() => sendAnswer(true)} onJarvis={() => sendAnswer(false)} />}
+      {okAsked && <OkAsk edited={answer.edited} voice={noteSend} onStory={() => sendAnswer(true)} onJarvis={() => sendAnswer(false)} />}
       {ref && !answer && <AboutStrip about={ref} onDrop={() => { setRef(null); areaRef.current?.focus({ preventScroll: true }); }} />}
       {strayed && noteFor !== null && (notePending(note) || note.id) && <p className="o-chat-sub" role="status">{notePending(note) ? NOTE_GOES : NOTE_STAYS}</p>}
       {noteKept && !answer && <p className="o-chat-sub" role="status">{NOTE_KEPT}</p>}

@@ -16,9 +16,12 @@
 // (lib/updates-yes.mjs). And two for that yes itself, `ref` its id:
 //   open     given, and until when: what lands on main goes live by itself while it lasts.
 //   shut     over, when and why.
+// `day` beside `timed`, or on `open` and `shut`: it was the owner's standing yes to updates by
+// day (lib/updates-day.mjs), which has hours and no end of its own. Only the plain true counts.
 import { shortCommit } from './heal.mjs';
 import { clockTime } from './chat-socket.mjs';
 import { END_WHY } from './updates-yes.mjs';
+import { DAY_END_WHY, DAY_FROM_HOUR, DAY_UNTIL_HOUR } from './updates-day.mjs';
 
 export const RESTART_KINDS = Object.freeze(['going', 'off', 'back', 'trouble', 'open', 'shut']);
 const REF = /^[0-9a-f]{16}$/;
@@ -63,8 +66,14 @@ const OFF = Object.freeze({
   'not-told': 'the line that says so did not reach the lead in time, so he might not have watched it come back',
   'face-id': 'a pairing or a Face ID check was open, and the update would have lost it',
   'not-level': "the checkout is not exactly GitHub's main as this Mac last saw it",
-  'not-known': 'what is open or being sent could not be told'
+  'not-known': 'what is open or being sent could not be told',
+  upload: 'a photo, a file or a voice note was attached to a message the owner had not sent yet',
+  undo: 'an answer of the owner was still inside its Undo'
 });
+// The same for one by the day's yes, where the words name the timed yes.
+const OFF_DAY = Object.freeze({ 'yes-over': "the day's hours were over, or the owner had turned it off" });
+const hourWords = h => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}`;
+const DAY_HOURS = `${hourWords(DAY_FROM_HOUR)} to ${hourWords(DAY_UNTIL_HOUR)}`;
 // The page's build against main (lib/whats-live.mjs), which no restart changes.
 const PAGE = Object.freeze({
   current: () => 'The page needs no build.',
@@ -79,6 +88,10 @@ const own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 export function checkRestart(f, now) {
   if (f === null || typeof f !== 'object' || !RESTART_KINDS.includes(f.kind) || typeof f.ref !== 'string' || !REF.test(f.ref)) return null;
   const { tappedAt, at, by } = f;
+  if ((f.kind === 'open' || f.kind === 'shut') && f.day === true) {
+    if (!Number.isFinite(at) || at > now || (f.kind === 'shut' && !own(DAY_END_WHY, f.why))) return null;
+    return { kind: f.kind, ref: f.ref, at, day: true, from: null, to: null, ...(f.kind === 'shut' ? { why: f.why } : {}) };
+  }
   if (f.kind === 'open' || f.kind === 'shut') {
     const { until } = f;
     if (!Number.isFinite(at) || at > now || !Number.isFinite(until) || (f.kind === 'open' ? !(until > at) : !own(END_WHY, f.why))) return null;
@@ -87,7 +100,7 @@ export function checkRestart(f, now) {
   if (!Number.isFinite(tappedAt) || !Number.isFinite(at) || tappedAt > at || at > now) return null;
   const from = shortCommit(f.from), to = shortCommit(f.to), got = shortCommit(f.got);
   if (from === null || to === null) return null;
-  const base = { kind: f.kind, ref: f.ref, tappedAt, at, from, to, got, timed: f.timed === true };
+  const base = { kind: f.kind, ref: f.ref, tappedAt, at, from, to, got, timed: f.timed === true, ...(f.timed === true && f.day === true ? { day: true } : {}) };
   if (f.kind === 'going') return Number.isFinite(by) && by > at ? { ...base, by } : null;
   if (f.kind === 'off') return own(OFF, f.why) ? { ...base, why: f.why } : null;
   if (f.kind === 'trouble') return own(TROUBLE, f.why) ? { ...base, why: f.why } : null;
@@ -98,11 +111,13 @@ export function checkRestart(f, now) {
 export function restartText(f, now) {
   const c = checkRestart(f, now);
   if (c === null) return null;
+  if (c.kind === 'open' && c.day) return `JarvisOS updates: at ${clockTime(c.at)} the owner turned on, with Face ID, updates that go in by themselves by day, with no tap on each: from ${DAY_HOURS} every day, until he turns it off or the first trouble stops it. In those hours a server change that is on GitHub's main goes in by itself at a quiet moment, a minute or two after it lands, and the JarvisOS server is gone for a few seconds; each commit once. So land only server code whose start you have rehearsed; land nothing in this repo between a line that says the server goes down and the line that says it is back; and start the server by no command of your own while this is on, at any hour, since a start that no update of the card or of this kind explains stops it as trouble. Outside those hours an update waits for the owner's tap. On each line that says the server goes down by this yes, wait until its "by" time and look for the line that says it is back. The page is still yours to build. It approves no commit, push or landing: the usual rules stand.`;
+  if (c.kind === 'shut' && c.day) return `JarvisOS updates: since ${clockTime(c.at)} updates no longer go in by themselves by day, and wait for the owner's tap again: ${DAY_END_WHY[c.why]}. Only the owner turns it back on, with Face ID.`;
   if (c.kind === 'open') return `JarvisOS updates: at ${clockTime(c.at)} the owner let updates in without a tap on each, with Face ID, until ${clockTime(c.until)}. Until then a server change that is on GitHub's main goes in by itself at a quiet moment, a minute or two after it lands, and the JarvisOS server is gone for a few seconds; each commit once, and the first trouble ends it. So land only server code whose start you have rehearsed. The page is still yours to build. It approves no commit, push or landing: the usual rules stand.`;
   if (c.kind === 'shut') return `JarvisOS updates: since ${clockTime(c.at)} they wait for the owner's tap again: ${END_WHY[c.why]}.`;
-  const tapped = c.timed ? `by the owner's timed yes and no tap, begun at ${clockTime(c.tappedAt)}` : `tapped at ${clockTime(c.tappedAt)}`;
+  const tapped = c.day ? `by the owner's standing yes for the day and no tap, begun at ${clockTime(c.tappedAt)}` : c.timed ? `by the owner's timed yes and no tap, begun at ${clockTime(c.tappedAt)}` : `tapped at ${clockTime(c.tappedAt)}`;
   if (c.kind === 'going') return `JarvisOS update: the JarvisOS server goes down now and comes back on commit ${c.to} (from ${c.from}), ${tapped}${c.timed ? '' : ' on its card'}. A line says when it is back and checked, by ${clockTime(c.by)} at the latest; with none by then, it did not come back.`;
-  if (c.kind === 'off') return `JarvisOS update: the update ${tapped} (from ${c.from} to ${c.to}) was called off at the last moment: ${OFF[c.why]}. The server never stopped and still runs commit ${c.from}. While an update is due its card comes back to Needs you.`;
-  if (c.kind === 'trouble') return `JarvisOS update: the update ${tapped} (from ${c.from} to ${c.to}) needs a look: ${c.timed && own(TROUBLE_TIMED, c.why) ? TROUBLE_TIMED[c.why] : TROUBLE[c.why]}.${c.got === null ? '' : ` It runs commit ${c.got}.`} Seen at ${clockTime(c.at)}.${c.timed ? ' The timed yes is over: updates wait for a tap.' : ''} No update card is offered until the server has started cleanly again; the JarvisOS log and the Loops panel have the rest.`;
+  if (c.kind === 'off') return `JarvisOS update: the update ${tapped} (from ${c.from} to ${c.to}) was called off at the last moment: ${c.day && own(OFF_DAY, c.why) ? OFF_DAY[c.why] : OFF[c.why]}. The server never stopped and still runs commit ${c.from}. While an update is due its card comes back to Needs you.`;
+  if (c.kind === 'trouble') return `JarvisOS update: the update ${tapped} (from ${c.from} to ${c.to}) needs a look: ${c.timed && own(TROUBLE_TIMED, c.why) ? TROUBLE_TIMED[c.why] : TROUBLE[c.why]}.${c.got === null ? '' : ` It runs commit ${c.got}.`} Seen at ${clockTime(c.at)}.${c.day ? ' Updates by day are stopped until the owner turns them back on: updates wait for a tap.' : c.timed ? ' The timed yes is over: updates wait for a tap.' : ''} No update card is offered until the server has started cleanly again; the JarvisOS log and the Loops panel have the rest.`;
   return `JarvisOS update: the update is in, and the JarvisOS server is back on commit ${c.got ?? c.to} (was ${c.from}), ${tapped}, checked at ${clockTime(c.at)}. ${PAGE[c.page](c.pageBehind)}`;
 }

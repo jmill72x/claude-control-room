@@ -6,7 +6,7 @@
 // touch. Checked by web/test/orbit-loops.test.js.
 import { when } from './health.js';
 import { clock } from './page.js';
-import { letInOffer, letInWhat, LET_IN_META } from './let-in.js';
+import { letInOffer, letInWhat, LET_IN_META, BY_DAY_META } from './let-in.js';
 
 export const STEPS = ['detect', 'diagnose', 'act', 'verify'];
 const STEP_INDEX = { detected: 0, diagnosing: 1, acting: 2, verifying: 3 };
@@ -168,6 +168,7 @@ export function healCards(loops, now) {
 // Why an update card wasn't pushed (the server's `pushWait`).
 const RESTART_WAIT = {
   timed: LET_IN_META,
+  'by-day': BY_DAY_META,
   night: 'no push at night: it waits for the morning',
   cap: 'not pushed: update pushes are capped at 1 an hour and 3 a day',
   blocked: 'not pushed: its button is off for now'

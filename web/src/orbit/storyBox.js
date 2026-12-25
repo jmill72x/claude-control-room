@@ -4,7 +4,7 @@ import { outBox } from './outBox.js';
 import { wantBox } from './chatBox.js';
 import { story } from './storyDesk.js';
 import { answerBox } from '../lib/orbit/story-question.js';
-import { isAnswer, isBegun } from '../lib/orbit/story-row.js';
+import { editedAt, isAnswer, isBegun } from '../lib/orbit/story-row.js';
 import { mergeTranscript } from '../lib/orbit/voice.js';
 
 // The message box while he answers the question of the day (lib/orbit/story-row.js). The draft's `ref`
@@ -74,5 +74,5 @@ export function useAnswer(ref) {
   const state = useStory();
   if (!isAnswer(ref)) return null;
   const d = state.drafts[ref.id];
-  return { ...answerBox(state, ref), unkept: !state.saved, tried: d?.done > 0 || d?.tried === true, edited: d?.edited ?? 0 };
+  return { ...answerBox(state, ref), unkept: !state.saved, tried: d?.done > 0 || d?.tried === true, edited: editedAt(d?.edited, Date.now()) };
 }

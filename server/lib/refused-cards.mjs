@@ -15,9 +15,10 @@
 // - The channel says a thing again until it is taken, for up to 12 hours: a repeat changes nothing,
 //   also after the line was answered. So a finished record stays KEEP_MS.
 // - The first tap on a line ends it on every device.
-// - None is dropped unsaid. The page lists the newest LINES_MAX; the older ones are counted, with
+// - None that is taken here is dropped unsaid. The page lists the newest LINES_MAX; the older ones are counted, with
 //   the first and the last time (`older`), and stand on file like the others. Past OPEN_MAX a word is
-//   not taken at all: the log says so and the channel says it again later.
+//   not taken at all: the log says so and the channel says it again later, for 12 hours and
+//   50 words at most; any more are dropped there and never reach this server.
 // It holds no command and no words of the card: the tool, who asked, times and the ids. In
 // `refused-cards.json` (0600) in the chat folder, which nothing else reads.
 import { createHash } from 'node:crypto';
