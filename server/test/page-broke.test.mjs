@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile, writeFile, readdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { brokeText, builtAt, checkBroke, CLASSES, HOWS, NUMBERED, NUMBER_MAX, PARTS } from '../lib/page-broke-text.mjs';
-import { createPageBroke, ENTRIES_MAX, KEEP_MS, NUMS_MAX, OWED_MS, PAGE_BROKE_FILE_MAX_BYTES, PAGE_BROKE_ON, SHOW_MS } from '../lib/page-broke.mjs';
+import { brokeText, builtAt, checkBroke, CLASSES, HOWS, NUMBERED, NUMBER_MAX, NUMS_MAX, PARTS } from '../lib/page-broke-text.mjs';
+import { createPageBroke, ENTRIES_MAX, KEEP_MS, OWED_MS, PAGE_BROKE_FILE_MAX_BYTES, PAGE_BROKE_ON, SHOW_MS } from '../lib/page-broke.mjs';
 import { createPageBrokeRoutes, PAGE_BROKE_PATH, REPORTS_HOURLY } from '../lib/page-broke-routes.mjs';
 import { createProactiveRoutes, PROACTIVE_PATH } from '../lib/proactive-routes.mjs';
 import { createReminderFile } from '../lib/reminders.mjs';
@@ -109,7 +109,7 @@ test('one event an hour for a part and a build, with the count; another part or 
   const b = await w.start();
   assert.deepEqual(await b.report(REPORT, 'iphone'), { told: true });
   w.clock.t += 10 * MIN;
-  assert.deepEqual(await b.report({ ...REPORT, n: 9, error: 'RangeError' }, 'ipad'), { told: true }, 'he has it already');
+  assert.deepEqual(await b.report({ ...REPORT, error: 'RangeError' }, 'ipad'), { told: true }, 'he has it already');
   assert.equal(w.lines().length, 1);
   await b.report({ ...REPORT, part: 'brief' }, 'iphone');
   await b.report({ ...REPORT, build: buildAt(T0 - HOUR) }, 'iphone');
@@ -118,11 +118,48 @@ test('one event an hour for a part and a build, with the count; another part or 
   await b.report(REPORT, 'iphone');
   assert.equal(w.lines().length, 3);
   w.clock.t = T0 + HOUR;
-  assert.deepEqual(await b.report(REPORT, 'iphone'), { told: true });
+  assert.deepEqual(await b.report({ ...REPORT, n: 9 }, 'iphone'), { told: true });
   assert.equal(w.lines().length, 4);
   assert.match(w.lines()[0], /^The page broke: a message in Chat couldn't be drawn on the owner's iPhone, once since Mar 5 at 11:00, in the page built Mar 5 at 07:00 \(TypeError\)\. In the chat's store it is message 7\. The page reported it by itself/);
-  assert.match(w.lines()[3], /on the owner's iPhone and iPad, 4 times since Mar 5 at 11:00, .* \(TypeError, RangeError\)\. In the chat's store they are messages 9 and 7\. .* It approves nothing\.$/);
+  assert.match(w.lines()[3], /on the owner's iPhone and iPad, 4 times since Mar 5 at 11:00, .* \(TypeError, RangeError\)\. In the chat's store they are messages 7 and 9\. .* It approves nothing\.$/);
   assert.ok(!w.lines().join().includes(BUILD.slice(9)), 'the build\'s id itself is not said');
+});
+
+test('a message the event did not name is not told of, and one update names it when the hour is up', async t => {
+  const w = await world(t);
+  let b = await w.start();
+  assert.deepEqual(await b.report(REPORT, 'iphone'), { told: true });
+  for (const n of [8, 9]) assert.deepEqual(await b.report({ ...REPORT, n }, 'iphone'), { told: false }, 'he was told of message 7 alone');
+  assert.deepEqual(await b.report(REPORT, 'ipad'), { told: true }, 'and of that one he was');
+  assert.deepEqual([b.view()[0].told, b.view()[0].owed], [T0, true]);
+  w.clock.t = T0 + HOUR - 1;
+  await b.pass();
+  assert.equal(w.lines().length, 1, 'one an hour');
+  b = await w.start();
+  await b.pass();
+  assert.equal(w.lines().length, 1, 'after a restart too');
+  w.clock.t = T0 + HOUR;
+  await b.pass(); await b.pass();
+  assert.equal(w.lines().length, 2);
+  assert.match(w.lines()[1], /iPhone and iPad, 4 times since .* they are messages 8, 9 and 7\./);
+  for (const n of [7, 8, 9]) assert.deepEqual(await b.report({ ...REPORT, n }, 'iphone'), { told: true });
+  assert.equal(b.view()[0].owed, false);
+  w.clock.t += 3 * HOUR;
+  await b.pass();
+  assert.equal(w.lines().length, 2, 'nothing new, nothing more');
+  await writeFile(w.kill, '');
+  assert.deepEqual(await b.report(REPORT, 'iphone'), { told: false }, 'broken again, and he has not heard of that');
+});
+
+test('a part without a number is told of by its kind: no second event in the hour, and none after it', async t => {
+  const w = await world(t);
+  const b = await w.start();
+  const post = { part: 'post', how: 'drawing', build: BUILD, error: 'Error' };
+  assert.deepEqual([await b.report(post, 'iphone'), await b.report(post, 'ipad')], [{ told: true }, { told: true }]);
+  assert.equal(b.view()[0].owed, false);
+  w.clock.t += HOUR;
+  await b.pass();
+  assert.equal(w.lines().length, 1);
 });
 
 test('two reports at once are one event, and both are answered told', async t => {
@@ -145,7 +182,7 @@ test('the event is data from this server, by its type and source, and is deliver
 
 test('words the lead reads are the lists\' own: an entry with anything else in it is no event', async t => {
   const w = await world(t);
-  const entry = { part: 'message', build: BUILD, n: 1, first: T0, last: T0, on: { iphone: 1 }, how: { drawing: 1 }, as: { TypeError: 1 }, nums: [7], told: null, owed: true };
+  const entry = { part: 'message', build: BUILD, n: 1, first: T0, last: T0, on: { iphone: 1 }, how: { drawing: 1 }, as: { TypeError: 1 }, nums: [7], told: null, said: [], owed: true };
   assert.notEqual(brokeText(entry, T0), null);
   for (const bad of [{ part: SECRET }, { build: SECRET }, { on: { [SECRET]: 1 } }, { on: {} }, { as: { [SECRET]: 1 } }, { how: { [SECRET]: 1 } }, { nums: [SECRET] }, { nums: SECRET }, { n: SECRET }, { first: SECRET }, { on: { iphone: SECRET } }, { on: { iphone: 0 } }, { as: { TypeError: -1 } }]) {
     assert.equal(brokeText({ ...entry, ...bad }, T0), null, JSON.stringify(bad));
@@ -153,6 +190,9 @@ test('words the lead reads are the lists\' own: an entry with anything else in i
   }
   assert.equal(brokeText(null, T0), null);
   assert.deepEqual(w.lines(), []);
+  const many = Array.from({ length: NUMS_MAX }, (_, i) => i + 1);
+  assert.match(brokeText({ ...entry, n: 40, nums: many }, T0), /store the last of them are messages 1, 2, .* and 12\./);
+  assert.match(brokeText({ ...entry, n: 40, nums: many.slice(1) }, T0), /store they are messages 2, /);
   const card = brokeText({ ...entry, part: 'approvalcard', as: { Error: 1 }, nums: [] }, T0);
   assert.match(card, /^The page broke: an approval card couldn't be drawn on the owner's iPhone, once since Mar 5 at 11:00, in the page built Mar 5 at 07:00\. The page/);
   assert.match(brokeText({ ...entry, part: 'script', how: { error: 1, promise: 1 }, nums: [], on: { other: 2 }, n: 2 }, T0), /^The page broke: a script of the page failed on the owner's device, 2 times since .* \(an error nobody caught; a promise nobody caught; TypeError\)\./);
@@ -217,11 +257,13 @@ test('counts and nothing else are kept, for 14 days, in a file of the owner\'s',
   let b = await w.start();
   await b.report(REPORT, 'iphone');
   await b.report({ ...REPORT, n: 8 }, undefined);
-  assert.deepEqual(await w.file(), { v: 1, parts: [{ part: 'message', build: BUILD, first: T0, last: T0, n: 2, on: { iphone: 1, other: 1 }, how: { drawing: 2 }, as: { TypeError: 2 }, nums: [7, 8], told: T0, owed: false }] });
+  assert.deepEqual(await w.file(), { v: 1, parts: [{ part: 'message', build: BUILD, first: T0, last: T0, n: 2, on: { iphone: 1, other: 1 }, how: { drawing: 2 }, as: { TypeError: 2 }, nums: [7, 8], told: T0, said: [7], owed: true }] });
   assert.equal((await stat(w.path)).mode & 0o777, 0o600);
   for (let n = 20; n < 30; n++) await b.report({ ...REPORT, n }, SECRET);
-  assert.deepEqual((await w.file()).parts[0].nums, [25, 26, 27, 28, 29]);
-  assert.equal(NUMS_MAX, 5);
+  assert.deepEqual((await w.file()).parts[0].nums, [7, 8, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]);
+  await b.report({ ...REPORT, n: 30 }, 'iphone');
+  assert.equal((await w.file()).parts[0].nums[0], 8);
+  assert.equal(NUMS_MAX, 12);
   assert.ok(!(await readFile(w.path, 'utf8')).includes(SECRET), 'a kind of device it does not know is "other"');
   b = await w.start();
   w.clock.t = T0 + KEEP_MS - 1;
@@ -238,7 +280,7 @@ test('counts and nothing else are kept, for 14 days, in a file of the owner\'s',
 test('at most so many are kept, and a file full of them can be read again', async t => {
   const w = await world(t);
   const b = createPageBroke({ store: createReminderFile(w.path, { maxBytes: PAGE_BROKE_FILE_MAX_BYTES }), now: () => T0 });
-  for (let i = 0; i < ENTRIES_MAX + 5; i++) for (const n of i > ENTRIES_MAX ? [9_999_991, 9_999_992, 9_999_993, 9_999_994, 9_999_995] : [7]) await b.report({ ...REPORT, build: buildAt(T0 - DAY + i * 1000), n }, 'iphone');
+  for (let i = 0; i < ENTRIES_MAX + 5; i++) for (const n of i > ENTRIES_MAX ? Array.from({ length: NUMS_MAX }, (_, k) => 9_999_900 + k) : [7]) await b.report({ ...REPORT, build: buildAt(T0 - DAY + i * 1000), n }, 'iphone');
   const { parts } = await w.file();
   assert.equal(parts.length, ENTRIES_MAX);
   assert.equal(parts[0].build, buildAt(T0 - DAY + 5000), 'the oldest went');
@@ -259,7 +301,7 @@ test('a file that can\'t be written is said once and kept in memory; one that ca
   w.fails = false;
   await b.report(REPORT, 'iphone');
   const good = (await w.file()).parts[0];
-  for (const bad of ['{', { v: 2, parts: [] }, { v: 1 }, ...[{ part: SECRET }, { build: SECRET }, { n: 0 }, { on: { [SECRET]: 1 } }, { as: {} }, { how: { x: 1 } }, { nums: [SECRET] }, { nums: [1, 2, 3, 4, 5, 6] }, { told: SECRET }, { owed: 1 }, { note: SECRET }, { first: null }].map(more => ({ v: 1, parts: [{ ...good, ...more }] }))]) {
+  for (const bad of ['{', { v: 2, parts: [] }, { v: 1 }, ...[{ part: SECRET }, { build: SECRET }, { n: 0 }, { on: { [SECRET]: 1 } }, { as: {} }, { how: { x: 1 } }, { nums: [SECRET] }, { nums: Array.from({ length: NUMS_MAX + 1 }, (_, i) => i + 1) }, { said: [SECRET] }, { said: null }, { told: SECRET }, { owed: 1 }, { note: SECRET }, { first: null }].map(more => ({ v: 1, parts: [{ ...good, ...more }] }))]) {
     w.logs.length = 0;
     await writeFile(w.path, typeof bad === 'string' ? bad : JSON.stringify(bad));
     b = await w.start();
@@ -267,6 +309,17 @@ test('a file that can\'t be written is said once and kept in memory; one that ca
     assert.equal(w.logs.length, 1);
     assert.ok((await readdir(join(w.dir, 'data'))).includes('page-broke.json.damaged'));
   }
+});
+
+test('a file from before the named numbers were kept is read, and no number in it counts as told', async t => {
+  const w = await world(t);
+  await (await w.start()).report(REPORT, 'iphone');
+  const { said, ...old } = (await w.file()).parts[0];
+  assert.deepEqual(said, [7]);
+  await writeFile(w.path, JSON.stringify({ v: 1, parts: [old] }));
+  const b = await w.start();
+  assert.deepEqual([b.view().length, w.logs], [1, []]);
+  assert.deepEqual(await b.report(REPORT, 'iphone'), { told: false });
 });
 
 test('for Heads up: the last to break first, a day long, with no id of a build and no number', async t => {

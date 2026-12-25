@@ -35,7 +35,7 @@ export function createFrontRoutes({ front, hand = () => null, here = null, devic
       if (req.headers?.authorization !== undefined) throw new HttpError(403, 'a Shortcut key is no device in a hand');
       const body = await readBody(req, BODY_MAX);
       if (!isObject(body) || !Number.isFinite(body.sent) || (body.down !== true && !(Number.isFinite(body.ago) && body.ago >= 0))) throw new HttpError(400, 'sent and ago must be numbers');
-      if (body.down === true) here?.down(device.id); else here?.touch({ id: device.id, kind: kindOf(req), approver: device.approver }, { sent: body.sent, ago: body.ago });
+      if (body.down === true) here?.down(device.id, { sent: body.sent }); else here?.touch({ id: device.id, kind: kindOf(req), approver: device.approver }, { sent: body.sent, ago: body.ago });
       const f = front();
       const hear = [f, hand()].filter(h => h !== null && h.on());
       if (hear.length === 0 || device.approver !== true) return json(res, 200, OFF, NO_STORE);

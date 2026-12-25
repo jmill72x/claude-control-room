@@ -12,7 +12,9 @@
 //   could not be sent is dropped: never kept, never tried again.
 // - Nothing in here may fail a second time: tell() never throws, and no promise of it goes uncaught, for
 //   that would be a fault to report.
-// - "Jarvis has been told" is said of a part only after the server answered that he has been.
+// - "Jarvis has been told" is said of a part only after the server answered that he has been. Of a
+//   message he was then told by its number. Of a part there can be several of, and which has no number, the
+//   words say only that he knows of its kind (toldWords).
 import { classOf, KINDS } from './net.js';
 import { clock } from './page.js';
 import { builtAt } from './whats-live.js';
@@ -33,6 +35,13 @@ const numberOf = (part, n) => (NUMBERED.includes(part) && Number.isInteger(n) &&
 export function toldKey(kind, n) {
   const part = partOf(kind);
   return part === null || UNSAID.includes(part) ? null : `${part} ${numberOf(part, n) ?? ''}`;
+}
+
+// The parts there is one of. Of any other without a number, a second one may stand beside the one he was told of.
+const ONE = ['page', 'chat', 'feed', 'board', 'overview', 'stand'];
+export function toldWords(kind, n) {
+  const part = partOf(kind);
+  return ONE.includes(part) || numberOf(part, n) !== null ? 'Jarvis has been told.' : 'Jarvis has been told that this happens.';
 }
 
 export function reportOf({ kind, how, build, error, n = null }) {
@@ -103,6 +112,6 @@ export function brokeRow(parts, now) {
     key: 'broke', rule: 'broke', itemId: null, stale: false, mark: '!', tone: 'bad',
     name: `${name[0].toUpperCase()}${name.slice(1)}`,
     line: `${p.part === 'script' ? 'failed' : "couldn't be drawn"} on ${list(on)}, ${since}, in the page built ${when(p.built, now)}${others.length === 0 ? '' : ` · and ${others.length} other${others.length === 1 ? '' : 's'}`}`,
-    state: p.owed === false && Number.isFinite(p.told) ? `Jarvis was told at ${when(p.told, now)}` : 'Jarvis is not told yet'
+    state: !Number.isFinite(p.told) ? 'Jarvis is not told yet' : p.owed === false ? `Jarvis was told at ${when(p.told, now)}` : 'Jarvis was told of some'
   };
 }

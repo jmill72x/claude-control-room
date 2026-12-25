@@ -223,12 +223,14 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
   const states = since => cards.filter(r => !r.restored && r.refusedAt >= since).map(r => ({ requestId: r.id, tool: r.tool, relayedAt: r.relayedAt, refusedAt: r.refusedAt, sure: r.sure, open: r.open }));
 
   // How many refused themselves in [from, to], whether or not he has seen to their line, and how
-  // many of them by the shorter limit (lib/without.mjs). Not one whose call turned out open; one the
-  // channel could not vouch for makes it "at least", and so does a day longer than a record is kept.
+  // many of them by the shorter limit (lib/without.mjs). Not one whose call turned out open. One that
+  // he may have answered at the terminal (not `sure`: not judged yet, or never to be known), or that
+  // the channel could not vouch for, is not counted and makes it "at least"; so does a day longer
+  // than a record is kept.
   function count(from, to) {
     if (lost !== null && from <= lost) return { state: 'unread' };
     const day = cards.filter(r => r.refusedAt >= from && r.refusedAt <= to && !r.open);
-    const sure = day.filter(r => !r.restored);
+    const sure = day.filter(r => r.sure && !r.restored);
     const part = sure.length < day.length || to - from >= KEEP_MS;
     return sure.length === 0 && part ? { state: 'unread' } : { state: 'ok', n: sure.length, away: sure.filter(r => r.away === true).length, part };
   }

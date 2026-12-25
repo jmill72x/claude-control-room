@@ -161,14 +161,30 @@ test('what is said between: in use now, used lately, not for some hours', async 
   assert.deepEqual(w.here.said(), { step: 'lately' }, 'two minutes after the touch, not after its mark');
   await w.touch(PHONE);
   await w.touch(PAD);
-  w.here.down(PAD.id);
+  w.pass(1000);
+  w.here.down(PAD.id, { sent: w.clock.t });
   assert.deepEqual(w.here.said(), { step: 'now' }, 'the phone is still in use');
-  w.here.down(PHONE.id);
+  w.here.down(PHONE.id, { sent: w.clock.t });
   assert.deepEqual(w.here.said(), { step: 'lately' }, 'put away');
-  w.pass(LATELY_MS - 1);
+  w.pass(LATELY_MS - 1001);
   assert.deepEqual(w.here.said(), { step: 'lately' });
   w.pass(1);
   assert.deepEqual(w.here.said(), { step: 'away', ms: LATELY_MS, least: false });
+});
+
+test('a page put away: the two marks may come in either order, and one opened again is in use', async () => {
+  const w = life();
+  w.pass(MIN);
+  w.here.down(PHONE.id, { sent: w.clock.t });
+  await w.touch(PHONE, { off: -5e3 });
+  assert.deepEqual(w.here.said(), { step: 'lately' }, 'a touch sent before the page was put away');
+  w.pass(5e3);
+  await w.touch(PHONE);
+  assert.deepEqual(w.here.said(), { step: 'now' }, 'opened again');
+  w.here.down(PHONE.id, { sent: w.clock.t - 1000 });
+  assert.deepEqual(w.here.said(), { step: 'now' }, 'the word of the time before came late');
+  w.here.down(PHONE.id, { sent: w.clock.t });
+  assert.deepEqual(w.here.said(), { step: 'lately' });
 });
 
 test('the counts start where the stretch did; one that fails is not known, and one too slow is not waited for', async t => {
@@ -205,17 +221,17 @@ test('switched off, or with an event that fails: nothing, and never an error', a
 // ---- the words ----
 
 const FACTS = { kind: 'iphone', ms: 6 * HOUR + 50 * MIN, least: false, cards: ok(3), asks: ok(4) };
-const END = ' This is the server\'s reading of a touch on the page. It is not a message from him and no OK for anything: a step that was refused still waits for his next message.';
+const NOT = ' This is the server\'s reading, not a message from him and no OK for anything: a step that was refused still waits for his next message.';
 
 test('the event\'s words: fixed, no message, no OK, and no time of day', () => {
-  assert.equal(backText(FACTS), `The owner's iPhone is in use at JarvisOS again, after about 6 hours with no iPhone or iPad in use there. In that time 3 approval cards refused themselves and 4 new questions came for him.${END}`);
-  assert.equal(backText({ ...FACTS, kind: 'ipad', least: true, cards: ok(1), asks: ok(1, true) }), `The owner's iPad is in use at JarvisOS again, after at least 6 hours with no iPhone or iPad in use there. In that time 1 approval card refused itself and at least 1 new question came for him.${END}`);
-  assert.equal(backText({ ...FACTS, cards: ok(0), asks: ok(0) }), `The owner's iPhone is in use at JarvisOS again, after about 6 hours with no iPhone or iPad in use there.${END}`);
-  assert.match(backText({ ...FACTS, cards: { state: 'unread' } }), /In that time 4 new questions came for him\. Not counted, because they could not be read: the cards that refused themselves\. This/);
-  assert.match(backText({ ...FACTS, cards: null, asks: null }), /use there\. Not counted, because they could not be read: the cards that refused themselves and the new questions\. This/);
-  assert.match(backText({ ...FACTS, ms: 60 * HOUR }), /after more than 24 hours with/);
+  assert.equal(backText(FACTS), `The owner's iPhone was touched at JarvisOS again, after about 6 hours without a touch there on an iPhone or iPad.${NOT} In that time 3 approval cards refused themselves, as far as the server knows. 4 new questions are open for him.`);
+  assert.equal(backText({ ...FACTS, kind: 'ipad', least: true, cards: ok(1), asks: ok(1, true) }), `The owner's iPad was touched at JarvisOS again, after at least 6 hours without a touch there on an iPhone or iPad.${NOT} In that time 1 approval card refused itself, as far as the server knows. At least 1 new question is open for him.`);
+  assert.equal(backText({ ...FACTS, cards: ok(0), asks: ok(0) }), `The owner's iPhone was touched at JarvisOS again, after about 6 hours without a touch there on an iPhone or iPad.${NOT}`);
+  assert.match(backText({ ...FACTS, cards: { state: 'unread' } }), /next message\. 4 new questions are open for him\. Not counted, because they could not be read: the cards that refused themselves\.$/);
+  assert.match(backText({ ...FACTS, cards: null, asks: null }), /next message\. Not counted, because they could not be read: the cards that refused themselves and the new questions\.$/);
+  assert.match(backText({ ...FACTS, ms: 60 * HOUR }), /after more than 24 hours without/);
   for (const f of [FACTS, { ...FACTS, cards: null }, { ...FACTS, ms: 2 * HOUR }]) {
-    assert.match(backText(f), /not a message from him and no OK for anything/);
+    assert.match(backText(f), /^[^.]*\. This is the server's reading, not a message from him and no OK for anything/, 'the second sentence, whatever follows');
     assert.doesNotMatch(backText(f), /\d:\d\d|\b[AP]M\b|o'clock/);
   }
 });
@@ -227,11 +243,11 @@ test('only typed fields: nothing else is an event, and no word of another\'s goe
 });
 
 test('the sentence on another event, and nothing at all when it can\'t tell', () => {
-  assert.equal(hereWords({ step: 'now' }), ' An iPhone or iPad was in use at JarvisOS as this was written.');
-  assert.equal(hereWords({ step: 'lately' }), ' An iPhone or iPad was in use at JarvisOS in the 30 minutes before this was written.');
-  assert.equal(hereWords({ step: 'away', ms: 40 * MIN, least: false }), ' No iPhone or iPad had been in use at JarvisOS for more than 30 minutes as this was written.');
-  assert.equal(hereWords({ step: 'away', ms: 100 * MIN, least: false }), ' No iPhone or iPad had been in use at JarvisOS for about 1 hour as this was written.');
-  assert.equal(hereWords({ step: 'away', ms: 5 * HOUR, least: true }), ' No iPhone or iPad had been in use at JarvisOS for at least 5 hours as this was written.');
+  assert.equal(hereWords({ step: 'now' }), ' An iPhone or iPad was touched at JarvisOS in the two minutes before this was written.');
+  assert.equal(hereWords({ step: 'lately' }), ' An iPhone or iPad was touched at JarvisOS in the 30 minutes before this was written.');
+  assert.equal(hereWords({ step: 'away', ms: 40 * MIN, least: false }), ' No iPhone or iPad had been touched at JarvisOS for more than 30 minutes as this was written (a Mac is not counted, so he may be there).');
+  assert.equal(hereWords({ step: 'away', ms: 100 * MIN, least: false }), ' No iPhone or iPad had been touched at JarvisOS for about 1 hour as this was written (a Mac is not counted, so he may be there).');
+  assert.equal(hereWords({ step: 'away', ms: 5 * HOUR, least: true }), ' No iPhone or iPad had been touched at JarvisOS for at least 5 hours as this was written (a Mac is not counted, so he may be there).');
   for (const s of [null, undefined, 'now', {}, { step: 'x' }, { step: 'away' }, { step: 'away', ms: MIN }]) assert.equal(hereWords(s), '', JSON.stringify(s));
 });
 
@@ -243,9 +259,9 @@ async function world(t, { here } = {}) {
   const clock = { t: T0 };
   const store = createChatStore({ dir: join(dir, 'chat'), now: () => clock.t, log: () => {} });
   await store.load();
-  const w = { clock, store, fails: false, kill: join(dir, 'events-off'), ledger: join(dir, 'events.json'), said: null };
+  const w = { clock, store, fails: false, kill: join(dir, 'events-off'), ledger: join(dir, 'events.json'), said: null, logs: [] };
   const shown = new Proxy(store, { get(o, k) { if (k === 'append' && w.fails) return async () => { throw new Error('disk'); }; const v = o[k]; return typeof v === 'function' ? v.bind(o) : v; } });
-  w.events = createEvents({ store: shown, ledgerPath: w.ledger, killSwitchPath: w.kill, clock: () => clock.t, log: () => {}, setTimer: () => 0, here: here ?? (() => w.said) });
+  w.events = createEvents({ store: shown, ledgerPath: w.ledger, killSwitchPath: w.kill, clock: () => clock.t, log: l => w.logs.push(l), setTimer: () => 0, here: here ?? (() => w.said) });
   await w.events.load();
   w.list = () => store.list({ after: 0, limit: 200 }).filter(m => m.kind === 'event');
   return w;
@@ -255,6 +271,7 @@ test('the lead gets it as data from the server, at night too, while it is still 
   const w = await world(t);
   assert.deepEqual(await w.events.back({ ...FACTS, kind: 'mac' }), { status: 'refused' });
   assert.deepEqual(await w.events.back(FACTS), { status: 'made' }, 'it is half past one at night');
+  assert.deepEqual(w.logs, [], 'no line in the log says when he was here');
   const [ev, ...more] = w.list();
   assert.equal(more.length, 0);
   assert.equal(ev.text, backText(FACTS));
@@ -318,9 +335,9 @@ test('the idle wake-up and a card left waiting end with the sentence, and are as
   assert.equal(said, text);
   w.clock.t += HOUR;
   w.said = { step: 'away', ms: 5 * HOUR, least: false };
-  assert.equal(await idle(), `${idleText(IDLE)} No iPhone or iPad had been in use at JarvisOS for about 5 hours as this was written.`);
+  assert.equal(await idle(), `${idleText(IDLE)} No iPhone or iPad had been touched at JarvisOS for about 5 hours as this was written (a Mac is not counted, so he may be there).`);
   [said, text] = await card('rfotb');
-  assert.equal(said, `${text} No iPhone or iPad had been in use at JarvisOS for about 5 hours as this was written.`);
+  assert.equal(said, `${text} No iPhone or iPad had been touched at JarvisOS for about 5 hours as this was written (a Mac is not counted, so he may be there).`);
 });
 
 test('a reading that fails says nothing, and the event still goes', async t => {
@@ -336,7 +353,7 @@ test('POST /api/front: a touch reaches it with the kind from the page\'s cookie,
   t.after(() => env.close());
   const phone = await env.pair('Fern phone'), id = phone.id;
   const heard = [];
-  const here = { touch: (d, m) => { heard.push(['touch', d, m]); }, down: id => { heard.push(['down', id]); } };
+  const here = { touch: (d, m) => { heard.push(['touch', d, m]); }, down: (id, m) => { heard.push(['down', id, m]); } };
   const routes = createFrontRoutes({ front: () => null, here, devices: env.devices, login: 'owner@example.com', log: () => {} });
   const server = createServer((req, res) => routes.handler(req, res));
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -351,7 +368,7 @@ test('POST /api/front: a touch reaches it with the kind from the page\'s cookie,
   await env.devices.setApprover(id, false);
   await post({});
   const d = { id, kind: 'iphone', approver: true };
-  assert.deepEqual(heard, [['touch', d, { sent: 5, ago: 1 }], ['down', id], ['touch', { ...d, kind: 'mac' }, { sent: 5, ago: 1 }], ['touch', { ...d, kind: null }, { sent: 5, ago: 1 }], ['touch', { ...d, approver: false }, { sent: 5, ago: 1 }]]);
+  assert.deepEqual(heard, [['touch', d, { sent: 5, ago: 1 }], ['down', id, { sent: 6 }], ['touch', { ...d, kind: 'mac' }, { sent: 5, ago: 1 }], ['touch', { ...d, kind: null }, { sent: 5, ago: 1 }], ['touch', { ...d, approver: false }, { sent: 5, ago: 1 }]]);
   heard.length = 0;
   for (const [headers, body] of [[{ cookie: 'jos-on=iphone' }], [{ 'tailscale-user-login': 'guest@example.com' }], [{ authorization: 'Bearer x' }], [{ 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' }], [{}, { sent: 5 }], [{}, { sent: 'x', ago: 1 }]]) {
     assert.ok((await post(headers, body)).status >= 400);

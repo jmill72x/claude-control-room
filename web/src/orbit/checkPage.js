@@ -33,10 +33,18 @@ let errors = 0;
 const HARMLESS = /ResizeObserver loop/; // the browser put a measurement off; nothing failed
 // One that a net caught (Net.jsx), which the window never hears of.
 export const countError = () => { errors += 1; };
-// `tell`: the page's report of one (lib/orbit/broke.js), which a harmless one has none of either.
+// `tell`: the page's report of one (lib/orbit/broke.js), which a harmless one has none of either. Counted but
+// not reported, for no part of the page failed: a request or a sound that was cut off or not allowed, and
+// an error in a script from elsewhere (a browser's extension), which the browser may name by "Script error." alone.
+const CUT_OFF = ['AbortError', 'NotAllowedError'];
+const isCutOff = reason => { try { return CUT_OFF.includes(reason?.name); } catch { return false; } };
+function isElsewhere(e, own) {
+  if (!e.filename) return !e.error && /^Script error\.?$/.test(String(e.message ?? ''));
+  try { return new URL(e.filename, own).origin !== own; } catch { return false; }
+}
 export function watchErrors(tell, win = window) {
-  win.addEventListener('error', e => { if (HARMLESS.test(String(e.message ?? ''))) return; errors += 1; tell('script', 'error', e.error); });
-  win.addEventListener('unhandledrejection', e => { errors += 1; tell('script', 'promise', e.reason); });
+  win.addEventListener('error', e => { if (HARMLESS.test(String(e.message ?? ''))) return; errors += 1; if (!isElsewhere(e, win.location.origin)) tell('script', 'error', e.error); });
+  win.addEventListener('unhandledrejection', e => { errors += 1; if (!isCutOff(e.reason)) tell('script', 'promise', e.reason); });
 }
 
 // ---- the guard ----

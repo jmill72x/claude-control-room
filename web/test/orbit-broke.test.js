@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { brokeRow, createReporter, HOWS, PAGE_HOURLY, partOf, reportOf, toldKey } from '../src/lib/orbit/broke.js';
+import { brokeRow, createReporter, HOWS, PAGE_HOURLY, partOf, reportOf, toldKey, toldWords } from '../src/lib/orbit/broke.js';
 import { CLASSES, classOf, createFaults, KINDS } from '../src/lib/orbit/net.js';
 import { headsUpView } from '../src/lib/orbit/headsup.js';
 import { watchErrors } from '../src/orbit/checkPage.js';
@@ -52,6 +52,11 @@ test('a number goes with a message alone, and an approval card says only that it
   for (const kind of ['approval', 'approvalcard', 'ask', 'nothing', null]) assert.equal(toldKey(kind, 7), null, 'and nothing is said on it');
   assert.notEqual(toldKey('message', 7), toldKey('message', 8));
   assert.equal(partOf('constructor'), null);
+});
+
+test('the words say no more than he was told: a message by its number, a tab by its name, of the rest that it happens', () => {
+  for (const [kind, n] of [['message', 7], ['brief', 7], ['choices', 7], ['page'], ['chat'], ['feed'], ['board'], ['overview'], ['stand']]) assert.equal(toldWords(kind, n), 'Jarvis has been told.', kind);
+  for (const [kind, n] of [['post'], ['post', 7], ['card'], ['name'], ['words'], ['strip'], ['desk'], ['sheet'], ['message', null], ['message', '7']]) assert.equal(toldWords(kind, n), 'Jarvis has been told that this happens.', kind);
 });
 
 // ---- when one goes ----
@@ -127,14 +132,26 @@ test('the reporter has a net of its own: whatever throws in it, nothing comes ou
 
 test('a harmless error is neither counted nor reported; the others are, by class alone', () => {
   const on = {}, told = [];
-  watchErrors((...a) => told.push(a), { addEventListener: (name, fn) => { on[name] = fn; } });
+  watchErrors((...a) => told.push(a), { location: { origin: 'https://jos.example.test' }, addEventListener: (name, fn) => { on[name] = fn; } });
   on.error({ message: 'ResizeObserver loop completed with undelivered notifications.', error: null });
   assert.deepEqual(told, []);
   const e = new TypeError(SECRET);
   on.error({ message: SECRET, error: e });
   on.unhandledrejection({ reason: e });
-  on.error({ message: 'Script error.' });
-  assert.deepEqual(told, [['script', 'error', e], ['script', 'promise', e], ['script', 'error', undefined]]);
+  on.error({ message: SECRET, error: e, filename: 'https://jos.example.test/assets/a.js' });
+  on.unhandledrejection({ reason: undefined });
+  on.unhandledrejection({ reason: { get name() { throw e; } } });
+  assert.deepEqual(told.map(x => x.slice(0, 2).join()), ['script,error', 'script,promise', 'script,error', 'script,promise', 'script,promise']);
+  assert.deepEqual([told[0][2], told[1][2]], [e, e]);
+  told.length = 0;
+  // Cut off or not allowed, and a script from elsewhere: no part of the page failed.
+  for (const name of ['AbortError', 'NotAllowedError']) { on.unhandledrejection({ reason: new DOMException(SECRET, name) }); on.unhandledrejection({ reason: Object.assign(new Error(SECRET), { name }) }); }
+  for (const filename of ['https://cdn.example/x.js', 'chrome-extension://abc/x.js', 'safari-web-extension://abc/x.js', 'webkit-masked-url://hidden/']) on.error({ message: SECRET, error: e, filename });
+  on.error({ message: 'Script error.', filename: '', error: null });
+  assert.deepEqual(told, []);
+  // Another refusal by the browser is still one.
+  on.unhandledrejection({ reason: new DOMException(SECRET, 'NotFoundError') });
+  assert.equal(told.length, 1);
   assert.deepEqual(reportOf({ kind: 'script', how: 'promise', build: BUILD, error: e }), { part: 'script', how: 'promise', build: BUILD, error: 'TypeError' });
 });
 
@@ -165,7 +182,8 @@ test('the page\'s own post: this build, the fixed route, not while a check runs,
 test('the words keep their room from the start and show only once he has been told; never on an approval card', () => {
   const told = src('orbit/Told.jsx');
   assert.match(told, /const told = useSyncExternalStore\(hear, \(\) => key !== null && isTold\(key\)\);/);
-  assert.match(told, /return key === null \? null : <span className=\{`o-net-told\$\{told \? ' o-net-told-yes' : ''\}`\} aria-hidden=\{told \? undefined : true\}> \{TOLD\}<\/span>;/);
+  assert.doesNotMatch(told, /Jarvis has been told/, 'the words are toldWords, by what he was told of');
+  assert.match(told, /return key === null \? null : <span className=\{`o-net-told\$\{told \? ' o-net-told-yes' : ''\}`\} aria-hidden=\{told \? undefined : true\}> \{toldWords\(kind, n\)\}<\/span>;/);
   const css = src('orbit/net.css');
   assert.match(css, /\.o-net-told \{ visibility: hidden; \}\n\.o-net-told-yes \{ visibility: visible; \}/);
   const net = src('orbit/Net.jsx');
@@ -188,7 +206,7 @@ test('one line: what broke last, where, how often, and whether Jarvis was told',
   assert.equal(line({ n: 1, on: ['iphone', 'ipad'] }), "couldn't be drawn on the iPhone and iPad, at 9:00 AM, in the page built 6:55 AM");
   assert.equal(line({ part: 'script', on: ['ipad', 'other'], first: at(5, 23), built: at(5, 22) }), 'failed on the iPad and another device, 3 times since Jan 5, 11:00 PM, in the page built Jan 5, 10:00 PM');
   assert.equal(brokeRow([part({ told: null, owed: true })], NOW).state, 'Jarvis is not told yet');
-  assert.equal(brokeRow([part({ owed: true })], NOW).state, 'Jarvis is not told yet');
+  assert.equal(brokeRow([part({ owed: true })], NOW).state, 'Jarvis was told of some');
   assert.match(brokeRow([part(), part({ part: 'post' })], NOW).line, / · and 1 other$/);
   assert.match(brokeRow([part(), part({ part: 'post' }), part({ part: 'feed' })], NOW).line, / · and 2 others$/);
 });

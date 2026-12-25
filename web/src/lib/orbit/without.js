@@ -27,12 +27,30 @@ const hour = h => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}`;
 
 export const LANDED_SAYS = 'JarvisOS sees that they landed, not on whose word.';
 export const AT_THE_MAC = 'This one is set at the Mac mini: Jarvis can change it, on your word.';
-// What the page says once a word is stopped, by its key.
+// What the page says once a word is stopped, by its key: that one alone, since another that lets
+// updates in may still stand.
 export const STOPPED_SAYS = Object.freeze({
-  day: 'Stopped: updates wait for your tap, by day too.',
-  night: 'Stopped: updates wait for your tap again.',
-  keep: 'Stopped: the usage card is back.'
+  day: 'Stopped: this no longer lets updates in by day.',
+  night: 'Stopped: this no longer lets updates in for the night.',
+  keep: 'Stopped: Keep building is off.'
 });
+// After a Stop that went through. `r` is the route's answer: `was: 'stopped'` when the word had ended
+// by itself before the tap, with why, as this page had not read yet.
+export function stoppedWords(key, r) {
+  if (r?.was !== 'stopped') return r?.note ?? STOPPED_SAYS[key];
+  const why = Object.hasOwn(STOPPED, r.why ?? '') ? STOPPED[r.why] : 'the Mac gave no reason';
+  return `It had already ended by itself: ${why}. It is turned on again in Switches.`;
+}
+// After one that did not. `now`: the id that word's Stop takes after a new look, null for none.
+export function notStoppedWords({ err, id, now }) {
+  if (now !== null && now !== id) return 'Not stopped: it was turned on again since. Stop is now for the new one.';
+  if (err?.status === 409) return 'It was already over.';
+  return `Not stopped: ${err?.status ? err.message : 'JarvisOS did not answer.'}`;
+}
+// The id a word's Stop takes now, and whether what was said of one ({ key, id, text }; `id`: that same,
+// when it was said) still stands: not once the word was given anew.
+export const stopOf = (words, key) => words.find(w => w.key === key)?.stop ?? null;
+export const saidStands = (said, words) => { const now = stopOf(words, said.key); return now === null || now === said.id; };
 
 // How often a word was used today, or null when that could not be read.
 const used = (w, one, many) => (!whole(w.today) ? null : w.today === 0 ? 'None today.' : `${upper(n({ n: w.today, part: w.part }, one, many))} today.`);

@@ -158,15 +158,23 @@ test('the cards that refused themselves today, his answer to their line or none,
   const c = await cardsOf(t, clock);
   const D0 = at(23, 0);
   assert.deepEqual(c.count(D0, clock.t), { state: 'ok', n: 0, away: 0, part: false });
-  for (const [id, when, opt] of [['before', D0 - 1], ['first', D0, { away: true }], ['noon', at(23, 11)], ['late', at(23, 13)]]) await c.add(refusal(id, when), opt).saved;
+  for (const [id, when, opt] of [['before', D0 - 1], ['first', D0, { away: true }], ['noon', at(23, 11)], ['late', at(23, 13)]]) { await c.add(refusal(id, when), opt).saved; c.settle(id, when - LIMIT, 'sure'); }
   assert.deepEqual(c.count(D0, clock.t), { state: 'ok', n: 2, away: 1, part: false });
   await c.finish(c.open([{ id: 'noon', relayedAt: at(23, 11) - LIMIT }]), 'leave', 'phone');
   assert.equal(c.count(D0, clock.t).n, 2, 'a line he has put away still happened');
+  // One he may have answered at the Mac mini is not counted, and makes it "at least", until the transcripts tell.
+  await c.add(refusal('maybe', at(23, 11, 30)), { away: true }).saved;
+  assert.deepEqual(c.count(D0, clock.t), { state: 'ok', n: 2, away: 1, part: true });
+  assert.deepEqual(c.count(at(23, 11, 15), clock.t), UNREAD, 'alone it is no figure');
+  c.settle('maybe', at(23, 11, 30) - LIMIT, 'sure');
+  assert.deepEqual(c.count(D0, clock.t), { state: 'ok', n: 3, away: 2, part: false });
+  c.settle('maybe', at(23, 11, 30) - LIMIT, 'open');
   // One whose call turned out open was not refused after all.
   c.settle('noon', at(23, 11) - LIMIT, 'open');
   assert.equal(c.count(D0, clock.t).n, 1);
   // One the channel could not vouch for is not counted, and makes it "at least"; alone it is no zero.
   await c.add(refusal('restored', at(23, 10), { restored: true })).saved;
+  c.settle('restored', at(23, 10) - LIMIT, 'sure');
   assert.deepEqual(c.count(D0, clock.t), { state: 'ok', n: 1, away: 1, part: true });
   assert.deepEqual(c.count(at(23, 9), clock.t), UNREAD);
   // The day the clocks go back is an hour longer than a finished record is kept.
@@ -181,6 +189,8 @@ test('a file of cards that can\'t be read is no zero, that day and after another
   const c = await cardsOf(t, clock, dir);
   assert.deepEqual(c.count(at(23, 0), clock.t), UNREAD);
   await c.add(refusal('new', clock.t)).saved;
+  c.settle('new', clock.t - LIMIT, 'sure');
+  await c.flush();
   assert.deepEqual(c.count(at(23, 0), clock.t), UNREAD, 'one more is not the whole day');
   const again = await cardsOf(t, clock, dir);
   assert.deepEqual(again.count(at(23, 0), clock.t), UNREAD, 'the file says so itself');

@@ -14,8 +14,8 @@
 //   off) starts the knowledge over, as a restart does: no event, and nothing said, until a new touch,
 //   or until two hours have gone by without one.
 // - Times are measured on the process's own running clock, so a clock that is set changes no stretch.
-// - It is kept in memory only: when each device was last touched, and since when this is known.
-//   Nothing here is logged, written to disk or sent to a page.
+// - It is kept in memory only: when each device was last touched and put away, and since when this is
+//   known. No line is logged of it, and nothing goes to a file or a page but the words below, in an event.
 // - It answers nothing. An event of it is no message of the owner's and approves nothing, and its words say so.
 import { FRESH_MS, TOUCH_MS } from './front.mjs';
 
@@ -47,13 +47,15 @@ const some = (c, one, many) => (c === null || c.n === 0 ? null : `${c.part ? 'at
 export function backText(f) {
   const c = checkBack(f);
   if (c === null) return null;
-  const counts = [some(c.cards, 'approval card refused itself', 'approval cards refused themselves'), some(c.asks, 'new question came for him', 'new questions came for him')].filter(Boolean).join(' and ');
+  const cards = some(c.cards, 'approval card refused itself', 'approval cards refused themselves'), asks = some(c.asks, 'new question is open for him', 'new questions are open for him');
   // A count that could not be made is named, so that it never reads as none.
   const unread = [c.cards === null ? 'the cards that refused themselves' : null, c.asks === null ? 'the new questions' : null].filter(Boolean).join(' and ');
-  return `The owner's ${c.kind === 'ipad' ? 'iPad' : 'iPhone'} is in use at JarvisOS again, after ${lengthWords(c.hours, c.least)} with no iPhone or iPad in use there.`
-    + (counts ? ` In that time ${counts}.` : '')
-    + (unread ? ` Not counted, because they could not be read: ${unread}.` : '')
-    + ' This is the server\'s reading of a touch on the page. It is not a message from him and no OK for anything: a step that was refused still waits for his next message.';
+  // What it is not comes before the counts: several events in one line may be cut at the end.
+  return `The owner's ${c.kind === 'ipad' ? 'iPad' : 'iPhone'} was touched at JarvisOS again, after ${lengthWords(c.hours, c.least)} without a touch there on an iPhone or iPad.`
+    + ' This is the server\'s reading, not a message from him and no OK for anything: a step that was refused still waits for his next message.'
+    + (cards ? ` In that time ${cards}, as far as the server knows.` : '')
+    + (asks ? ` ${asks[0].toUpperCase()}${asks.slice(1)}.` : '')
+    + (unread ? ` Not counted, because they could not be read: ${unread}.` : '');
 }
 
 // ---- the sentence on another event ----
@@ -62,11 +64,11 @@ export function backText(f) {
 // was written", for an event may reach the lead a while after it was made.
 export function hereWords(s) {
   if (!isObject(s)) return '';
-  if (s.step === 'now') return ' An iPhone or iPad was in use at JarvisOS as this was written.';
-  if (s.step === 'lately') return ' An iPhone or iPad was in use at JarvisOS in the 30 minutes before this was written.';
+  if (s.step === 'now') return ' An iPhone or iPad was touched at JarvisOS in the two minutes before this was written.';
+  if (s.step === 'lately') return ' An iPhone or iPad was touched at JarvisOS in the 30 minutes before this was written.';
   if (s.step !== 'away' || !Number.isFinite(s.ms) || s.ms < LATELY_MS) return '';
   const h = hoursOf(s.ms);
-  return ` No iPhone or iPad had been in use at JarvisOS for ${h === 0 ? 'more than 30 minutes' : lengthWords(h, s.least === true)} as this was written.`;
+  return ` No iPhone or iPad had been touched at JarvisOS for ${h === 0 ? 'more than 30 minutes' : lengthWords(h, s.least === true)} as this was written (a Mac is not counted, so he may be there).`;
 }
 
 // ---- who is here ----
@@ -77,7 +79,8 @@ export const COUNT_WAIT_MS = 10e3;
 export function createHere({ on = true, tell = async () => {}, cards = () => null, asks = () => null, now = () => Date.now(), mono = () => performance.now(), log = line => console.error(line) } = {}) {
   let from = mono();            // since when every touch is known of
   let last = null;              // the newest touch
-  const touched = new Map();    // device id -> its newest touch, until it is put away
+  const touched = new Map();    // device id -> its newest touch: { at, sent }, `sent` by the device's own clock
+  const away = new Map();       // device id -> when its page was last put away, by that same clock
 
   const startOver = () => { from = mono(); last = null; touched.clear(); };
   async function count(fn, since) {
@@ -98,20 +101,21 @@ export function createHere({ on = true, tell = async () => {}, cards = () => nul
       const at = mono() - ago;
       const least = last === null, start = last ?? from;
       last = Math.max(at, start);
-      touched.set(id, last);
+      touched.set(id, { at: last, sent });
       const ms = at - start;
       if (ms >= BACK_AFTER_MS) await back({ kind, ms, least }, now() - (mono() - start));
     } catch (err) { log(`here: an event could not be made (${err?.code ?? err?.name ?? 'error'})`); }
   }
-  // The page was hidden or closed: that device is in use no longer. When it was touched stays.
-  const down = id => { touched.delete(id); };
+  // The page was hidden or closed: that device is in use no longer. When it was touched stays. The two
+  // marks may arrive in either order, so said() compares when each was sent.
+  const down = (id, { sent }) => { away.set(id, sent); };
 
   // What is known now: { step: 'now' }, { step: 'lately' }, { step: 'away', ms, least }, or null for
   // "can't tell". With no touch since the start (or a doubt) it says nothing until two hours are known.
   function said() {
     if (!on) return null;
     const at = mono();
-    if ([...touched.values()].some(t => at - t < TOUCH_MS)) return { step: 'now' };
+    if ([...touched].some(([id, t]) => at - t.at < TOUCH_MS && !(away.get(id) >= t.sent))) return { step: 'now' };
     if (last === null) return at - from >= BACK_AFTER_MS ? { step: 'away', ms: at - from, least: true } : null;
     return at - last < LATELY_MS ? { step: 'lately' } : { step: 'away', ms: at - last, least: false };
   }

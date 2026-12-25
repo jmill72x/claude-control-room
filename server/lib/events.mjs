@@ -16,7 +16,7 @@
 // - Somebody at JarvisOS again after two hours or more (lib/here.mjs; `back`): the kind of device, whole
 //   hours and two counts in that module's fixed words, which say that it is no message and no OK. Never
 //   a time of day or a device's name. Source `presence`, type `heads-up`, at any hour, six a day. The
-//   idle wake-up and a card left waiting end with that module's sentence on whether a device is in use.
+//   idle wake-up and a card left waiting end with that module's sentence on when one was last touched.
 // - The event socket (lib/event-socket.mjs): a typed body from a source on config's
 //   allowlist, empty by default.
 // - The notifier, once every limit it told full has reset (`limitReset`): one fixed
@@ -610,7 +610,7 @@ export function createEvents({
   triagePerDay = TRIAGE_PER_DAY,
   clock = () => Date.now(),
   log = console.log,
-  // What is known of a device in use now (lib/here.mjs, said), or null.
+  // What is known of the last touch on an iPhone or iPad (lib/here.mjs, said), or null.
   here = () => null,
   setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; },
   // A dangling link counts as there (lib/kill-file.mjs; board e6477a55). No path, no switch
@@ -1342,7 +1342,7 @@ export function createEvents({
     });
   }
 
-  // An iPhone or iPad in use again after two hours or more (lib/here.mjs, checkBack and backText): made
+  // An iPhone or iPad touched again after two hours or more (lib/here.mjs, checkBack and backText): made
   // now or not at all, since one told later would no longer be true. `off` with the kill switch on,
   // `held` past the day's cap, `failed` when the store refused it. The source is `presence`, as for
   // his own report that he came home, so the page doesn't count it as something new for him to read.
@@ -1357,11 +1357,11 @@ export function createEvents({
       try {
         await append({ source: PRESENCE_SOURCE, type: 'heads-up', text, items: [{ source: PRESENCE_SOURCE, failure: false, since: at }], countAs: BACK_LEDGER });
       } catch (err) {
-        log(`events: an event that a device is in use again failed (${err?.code ?? err?.name ?? 'error'})`);
+        log(`events: an event of a device's touch failed (${err?.code ?? err?.name ?? 'error'})`);
         return { status: 'failed' };
       }
+      // (No line in the log: that would be one more record of when he was here.)
       await save();
-      log('events: one made for the lead: a device is in use again');
       return { status: 'made' };
     });
   }

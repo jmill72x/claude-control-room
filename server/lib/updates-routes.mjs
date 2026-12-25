@@ -80,11 +80,12 @@ export function createUpdatesRoutes({ yes, day = null, offer = () => null, stepU
     if (path === `${BASE}/stop`) {
       if (typeof body.id !== 'string' || !ID.test(body.id)) throw new HttpError(400, UPDATES_ROUTE_WORDS.body);
       if (day !== null && day.current()?.id === body.id) {
+        const over = day.current().ended; // what an older page did not know yet
         const d = await day.stop({ id: body.id });
         if (!d.ok) throw new HttpError(d.status, d.error);
         log(oneLine(`updates: ${device.name} ${d.was === 'on' ? 'turned the day\'s off' : 'left the day\'s off'}`));
         if (d.was === 'on') later(() => feed(`Updates wait for a tap again, by day too: turned off on ${device.name}.`));
-        return json(res, 200, { ok: true, ...(d.note ? { note: d.note } : {}) }, NO_STORE);
+        return json(res, 200, { ok: true, ...(d.note ? { note: d.note } : {}), ...(d.was === 'stopped' ? { was: 'stopped', why: over?.why ?? null } : {}) }, NO_STORE);
       }
       const r = await yes.stop({ id: body.id });
       if (!r.ok) throw new HttpError(r.status, r.error);

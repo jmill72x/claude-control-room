@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { withoutView, timeNow, LANDED_SAYS, AT_THE_MAC, STOPPED_SAYS, WITHOUT_POLL_MS } from '../src/lib/orbit/without.js';
+import { withoutView, timeNow, LANDED_SAYS, AT_THE_MAC, STOPPED_SAYS, WITHOUT_POLL_MS, stoppedWords, notStoppedWords, stopOf, saidStands } from '../src/lib/orbit/without.js';
 import { STOPPED } from '../src/lib/orbit/let-in.js';
 import { ENDED } from '../src/lib/orbit/keep-building.js';
 import { UPDATES_ROUTES } from '../../server/lib/updates-routes.mjs';
@@ -120,8 +120,11 @@ test('it stands under Needs you, never above a card, and one line takes it away'
 
 test('Stop is one tap by the route each word has, with no Face ID, held for a moment after a move; nothing turns one on', () => {
   const jsx = src('Without.jsx');
-  assert.match(jsx, /if \(place\.free\(\)\) onStop\(w\);/);
-  assert.match(jsx, /disabled=\{busy !== null \|\| place\.held\}/);
+  assert.match(jsx, /if \(!fresh && place\.free\(\)\) onStop\(w\);/);
+  assert.match(jsx, /disabled=\{busy !== null \|\| fresh \|\| place\.held\}/);
+  // A row just drawn has not moved, so it has a wait of its own; a word given anew is a new row.
+  assert.match(jsx, /const fresh = useHeld\(w\.stop, SETTLE_MS\);/);
+  assert.match(jsx, /<Word key=\{`\$\{w\.key\} \$\{w\.stop \?\? ''\}`\}/);
   assert.doesNotMatch(jsx + src('useWithout.js'), /credentials|letUpdatesIn|keepOn\b|setSwitch|method: 'POST'/);
   assert.match(src('letInApi.js'), /export const stopUpdates = id => post\('stop', \{ id \}\);/);
   assert.match(src('keepApi.js'), /export const keepOff = id => call\('\/stop', \{ id \}\);/);
@@ -129,4 +132,45 @@ test('Stop is one tap by the route each word has, with no Face ID, held for a mo
   assert.deepEqual(Object.keys(STOPPED_SAYS), ['day', 'night', 'keep']);
   assert.ok(src('useWithout.js').includes(`fetch('${WITHOUT_PATH}',`));
   assert.ok(WITHOUT_POLL_MS >= MIN);
+});
+
+test('after a Stop: only what was stopped, true also while the other word for updates stands', () => {
+  for (const key of ['day', 'night', 'keep']) {
+    assert.equal(stoppedWords(key, { ok: true }), STOPPED_SAYS[key]);
+    assert.match(STOPPED_SAYS[key], /^Stopped: /);
+    assert.doesNotMatch(STOPPED_SAYS[key], /wait|your tap|usage card/, 'nothing is said of what holds now');
+  }
+  assert.equal(stoppedWords('day', { ok: true, note: 'Off now, but it was not saved.' }), 'Off now, but it was not saved.');
+});
+
+test('a word that had ended by itself before the tap is said to have, with why', () => {
+  assert.equal(stoppedWords('day', { ok: true, was: 'stopped', why: 'trouble' }), `It had already ended by itself: ${STOPPED.trouble}. It is turned on again in Switches.`);
+  for (const why of [null, undefined, 'toString', 'new-one', 7]) assert.match(stoppedWords('day', { was: 'stopped', why }), /^It had already ended by itself: the Mac gave no reason\./, String(why));
+  const OLD = 'f'.repeat(16);
+  const err = Object.assign(new Error('Updates are not being let in now.'), { status: 409 });
+  // (The route's own words for it speak of updates as a whole, which the other word may still let in.)
+  assert.equal(notStoppedWords({ err, id: ID, now: null }), 'It was already over.');
+  assert.equal(notStoppedWords({ err, id: OLD, now: ID }), 'Not stopped: it was turned on again since. Stop is now for the new one.');
+  assert.equal(notStoppedWords({ err: Object.assign(new Error('not paired'), { status: 401 }), id: ID, now: ID }), 'Not stopped: not paired');
+  assert.equal(notStoppedWords({ err: new TypeError('x'), id: ID, now: ID }), 'Not stopped: JarvisOS did not answer.');
+});
+
+test('what was said of a Stop goes once that word is given anew, and when the line is folded', () => {
+  const words = (key, stop) => withoutView(answer({ landed: ok(1), words: [{ key, stop, at: at(22, 9), today: 0, ended: stop ? null : { at: NOW, why: 'owner' } }] }), NOW).words;
+  assert.equal(stopOf(words('day', ID), 'day'), ID);
+  assert.equal(stopOf(words('day', null), 'day'), null);
+  assert.equal(stopOf(words('day', ID), 'night'), null);
+  const said = { key: 'day', id: null, text: 'x' };
+  assert.ok(saidStands(said, words('day', null)) && saidStands(said, []) && saidStands(said, words('night', ID)));
+  assert.ok(!saidStands(said, words('day', ID)), 'on again: "Stopped" is no longer so');
+  assert.ok(saidStands({ ...said, id: ID }, words('day', ID)), 'one that was not stopped is still the one it speaks of');
+  assert.ok(saidStands({ ...said, id: ID }, words('day', null)), 'stopped, and only the next look shows it');
+  assert.ok(!saidStands({ ...said, id: 'f'.repeat(16) }, words('day', ID)));
+  const jsx = src('Without.jsx');
+  assert.match(jsx, /if \(said !== null && !saidStands\(said, view\.words\)\) setSaid\(null\);/);
+  assert.match(jsx, /const fold = \(\) => \{ setSaid\(null\); if \(!open\) load\(\); setOpen\(!open\); \};/, 'and unfolding reads anew');
+  assert.match(jsx, /onClick=\{fold\}/);
+  // (One that a later look overtook is not on the page, so nothing is said by it.)
+  assert.match(src('useWithout.js'), /return mine === turn\.current \? answer : null;/);
+  assert.match(jsx, /const read = await load\(\);\n\s*const id = read === null \? w\.stop : stopOf\(/, 'said after a new look');
 });

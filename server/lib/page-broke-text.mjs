@@ -25,6 +25,8 @@ export const NUMBERED = Object.freeze(['message', 'brief', 'choices']);
 // Of these a report says that it could not be drawn and nothing more.
 export const UNSAID = Object.freeze(['approvalcard', 'ask']);
 export const NUMBER_MAX = 9_999_999;
+// How many of them are kept and said for one part and build: what two devices can report in an hour.
+export const NUMS_MAX = 12;
 // A page's own kind (lib/proven.mjs, kindOf), or `other` where it does not say.
 export const ON = Object.freeze({ ...DEVICES, other: 'device' });
 
@@ -72,7 +74,7 @@ export function brokeText(e, now) {
   if (!Number.isSafeInteger(e.n) || e.n < 1 || !Number.isFinite(e.first) || !Array.isArray(e.nums) || !e.nums.every(n => Number.isInteger(n) && n >= 1 && n <= NUMBER_MAX)) return null;
   const what = e.part === 'script' ? `${PARTS.script} failed` : `${PARTS[e.part]} couldn't be drawn`;
   const kinds = [...(e.part === 'script' ? how.map(h => (h === 'promise' ? 'a promise nobody caught' : 'an error nobody caught')) : []), ...(UNSAID.includes(e.part) ? [] : [as.join(', ')])];
-  const nums = e.nums.length === 0 ? '' : ` In the chat's store ${e.nums.length === 1 ? 'it is message' : 'they are messages'} ${list(e.nums.map(String))}.`;
+  const nums = e.nums.length === 0 ? '' : ` In the chat's store ${e.nums.length >= NUMS_MAX ? 'the last of them are messages' : e.nums.length === 1 ? 'it is message' : 'they are messages'} ${list(e.nums.map(String))}.`;
   return `The page broke: ${what} on the owner's ${list(on.map(k => ON[k]))}, ${e.n === 1 ? 'once' : `${e.n} times`} since ${when(e.first)}, in the page built ${when(built)}${kinds.length === 0 ? '' : ` (${kinds.join('; ')})`}.${nums} `
     + 'The page reported it by itself, in names of fixed lists: no words of his, and no message of his. It approves nothing.';
 }

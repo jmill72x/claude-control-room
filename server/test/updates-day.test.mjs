@@ -556,7 +556,7 @@ test('Leave off: after trouble, any paired device takes the line away, and nothi
   const said = env.feed.length;
   const plain = await env.device('Old iPad', { approver: false, faceId: false });
   const r = await env.post('/api/updates/stop', plain, { id });
-  assert.deepEqual([r.status, r.json], [200, { ok: true }]);
+  assert.deepEqual([r.status, r.json], [200, { ok: true, was: 'stopped', why: 'trouble' }], 'a page that still showed it on can say so');
   assert.deepEqual([env.day.look(), env.day.current().ended.why], ['off', 'owner']);
   await flush();
   assert.equal(env.feed.length, said, 'nothing was on, so the Feed has nothing to say');
