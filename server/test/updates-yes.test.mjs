@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, readFile, readdir, chmod, symlink, link, mkdir, unlink } from 'node:fs/promises';
+import { writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createUpdatesYes, endOf, offeredAt, yesOf, readYesFile, YES_FILE, YES_WORDS, YES_MAX_BYTES, END_WHY, OPENS_HOUR, ENDS_HOUR, CLOCK_BACK_MS } from '../lib/updates-yes.mjs';
+import { createUpdatesYes, endOf, offeredAt, yesOf, goingOf, readYesFile, YES_FILE, YES_VERSION, YES_WORDS, YES_MAX_BYTES, END_WHY, OPENS_HOUR, ENDS_HOUR, CLOCK_BACK_MS } from '../lib/updates-yes.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN;
 const EVE = new Date(2026, 11, 23, 22, 10).getTime(); // local
@@ -45,7 +46,7 @@ test('with no file it is off; a grant is on until 7, on disk as this user\'s alo
   assert.equal(env.yes.current(), null);
   const y = await env.given();
   assert.equal(env.yes.look(), 'on');
-  assert.deepEqual(await env.file(), { v: 1, id: y.id, device: PHONE, at: EVE, until: SEVEN, ended: null });
+  assert.deepEqual(await env.file(), { v: 2, id: y.id, device: PHONE, at: EVE, until: SEVEN, ended: null, going: null });
   assert.deepEqual(await readdir(env.dir), [YES_FILE], 'no temp file left');
   const again = await env.yes.grant({ device: PHONE, until: SEVEN });
   assert.deepEqual([again.status, again.error], [409, YES_WORDS.on]);
@@ -92,13 +93,24 @@ test('the next process finds it on, and finds an ended one ended', async t => {
 
 test('a file that is unreadable, odd or from another night is off, and never on again by itself', async t => {
   const env = await setup(t);
-  const good = { v: 1, id: '0123456789abcdef', device: PHONE, at: EVE, until: SEVEN, ended: null };
+  const good = { v: 2, id: '0123456789abcdef', device: PHONE, at: EVE, until: SEVEN, ended: null, going: null };
   assert.deepEqual(yesOf(good), good);
+  // The witness (12-25): none, or exactly an update's ref and time and whether a start took it.
+  // A file from before there was one (v 1, without the field) is a yes with none.
+  const going = { ref: 'f'.repeat(16), at: EVE + MIN, taken: false };
+  assert.deepEqual([yesOf({ ...good, going }), yesOf({ ...good, going: { ...going, taken: true } }).going], [{ ...good, going }, { ...going, taken: true }]);
+  const { going: none, ...old } = good;
+  assert.deepEqual([none, yesOf({ ...old, v: 1 }), YES_VERSION], [null, good, 2]);
+  assert.deepEqual([goingOf(null), goingOf(going), goingOf(undefined), goingOf({ ...going, x: 1 })], [null, going, undefined, undefined]);
   const DAY = 24 * HOUR;
   const bad = {
     'not JSON': '{', empty: '', 'a list': [], 'null': null,
-    'no version': { ...good, v: undefined }, 'another version': { ...good, v: 2 }, 'a field more': { ...good, x: 1 },
-    'no ended': { v: 1, id: good.id, device: PHONE, at: EVE, until: SEVEN },
+    'no version': { ...good, v: undefined }, 'another version': { ...good, v: 3 }, 'a field more': { ...good, x: 1 },
+    'no ended': { v: 2, id: good.id, device: PHONE, at: EVE, until: SEVEN, going: null },
+    'no witness field': old, 'the version before with a witness': { ...good, v: 1 }, 'the version before with a field more': { ...old, v: 1, x: 1 }, 'a version before that': { ...old, v: 0 },
+    'a witness that is true': { ...good, going: true }, 'an empty witness': { ...good, going: {} }, 'a witness with an odd ref': { ...good, going: { ...going, ref: 'x' } },
+    'a witness with no time': { ...good, going: { ...going, at: 0 } }, 'a witness taken as a word': { ...good, going: { ...going, taken: 'no' } },
+    'a witness with a field more': { ...good, going: { ...going, yes: good.id } }, 'a witness with a field less': { ...good, going: { ref: going.ref, at: going.at } },
     'a longer end': { ...good, until: SEVEN + DAY }, 'an end off by a minute': { ...good, until: SEVEN + MIN }, 'no end': { ...good, until: null },
     'given at noon': { ...good, at: new Date(2026, 11, 23, 12, 0).getTime() }, 'a time that is text': { ...good, at: String(EVE) },
     'an odd id': { ...good, id: 'x' }, 'an odd device': { ...good, device: 'a/b' },
@@ -166,6 +178,62 @@ test('a link, a second name, a file others may write, a folder: off', async t =>
   await unlink(env.path);
   await mkdir(env.path);
   assert.deepEqual(look(), ['off', 'odd']);
+});
+
+// The witness is written while the server runs, and the rename of that write runs beside the
+// looks. A look that opened the file a moment before its replacement saw a file with no name
+// left, which read as odd and ended the yes; found 12-25 by a test that failed one run in four.
+test('a file replaced between the open and the look at it is read again, not taken for a spoilt one; and only a few times', async t => {
+  const env = await setup(t);
+  const y = await env.given();
+  const text = await readFile(env.path, 'utf8');
+  let n = 0;
+  const swap = times => () => { if (n++ >= times) return; writeFileSync(`${env.path}.new`, text, { mode: 0o600 }); renameSync(`${env.path}.new`, env.path); };
+  assert.deepEqual([readYesFile(env.path, { afterOpen: swap(1) }).state, n], ['read', 2], 'once: read again');
+  n = 0;
+  assert.deepEqual([readYesFile(env.path, { afterOpen: swap(3) }).yes.id, n], [y.id, 4]);
+  n = 0;
+  assert.deepEqual([readYesFile(env.path, { afterOpen: swap(9) }), n], [{ state: 'odd', why: 'replaced while it was read', yes: null }, 4], 'never for ever');
+  // Taken away, and nothing put there: gone, as before.
+  assert.equal(readYesFile(env.path, { afterOpen: () => { try { unlinkSync(env.path); } catch { /* gone */ } } }).state, 'none');
+  assert.equal(env.yes.look(), 'off');
+  assert.equal(env.yes.current().ended.why, 'file');
+});
+
+test('the witness: written beside the yes and read back; one that cannot be written says so; an end that comes in during the write stays an end', async t => {
+  const env = await setup(t);
+  t.after(() => chmod(env.dir, 0o700).catch(() => {}));
+  const y = await env.given();
+  const going = { ref: 'f'.repeat(16), at: EVE + MIN, taken: false };
+  assert.equal(await env.yes.mark(going), true);
+  assert.deepEqual([(await env.file()).going, env.yes.current().going, env.yes.look()], [going, going, 'on']);
+  // The next process reads it with the yes.
+  const next = env.make();
+  assert.deepEqual(next.load().going, going);
+  assert.equal(await env.yes.mark({ ...going, taken: true }), true);
+  assert.equal((await env.file()).going.taken, true);
+  assert.equal(await env.yes.mark(null), true);
+  assert.deepEqual([(await env.file()).going, env.yes.current().going], [null, null]);
+  // What is no witness is refused, and nothing is written.
+  const before = await readFile(env.path, 'utf8');
+  for (const bad of [undefined, {}, [], 'x', { ...going, ref: 'x' }, { ...going, at: 0 }, { ...going, taken: 1 }, { ...going, more: 1 }]) assert.equal(await env.yes.mark(bad), false, JSON.stringify(bad));
+  assert.equal(await readFile(env.path, 'utf8'), before);
+  // A folder that takes no file: false, said once in the log, and what this process goes by is unchanged.
+  await chmod(env.dir, 0o500);
+  assert.equal(await env.yes.mark(going), false);
+  await chmod(env.dir, 0o700);
+  assert.deepEqual([env.yes.current().going, (await env.file()).going, env.logs.filter(l => /the update under way could not be noted beside the yes \(EACCES\)/.test(l)).length], [null, null, 1]);
+  assert.equal(env.yes.look(), 'on', 'whoever asked ends it (lib/heal-restart.mjs)');
+  // An end that comes in while the witness is being written stays: the yes is not back on.
+  const m = env.yes.mark(going);
+  await Promise.resolve(); await Promise.resolve();
+  const e = env.yes.end('owner');
+  assert.deepEqual([await m, await e], [true, true]);
+  assert.deepEqual([env.yes.look(), env.yes.current().ended.why, (await env.file()).ended.why, env.yes.current().id], ['off', 'owner', 'owner', y.id]);
+  // And with no yes on there is nothing to write it beside.
+  const ended = await readFile(env.path, 'utf8');
+  assert.equal(await env.yes.mark(going), true);
+  assert.equal(await readFile(env.path, 'utf8'), ended);
 });
 
 test('while it is on, the file gone, replaced, ended or spoilt ends it for good', async t => {

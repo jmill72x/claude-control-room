@@ -72,7 +72,12 @@ test('nothing written elsewhere gets in: a field that is not a commit, a time, a
   for (const why of [ORDER, 'toString', '__proto__', undefined, 'tapped']) for (const f of [trouble, off]) assert.equal(restartText(f({ why }), now), null, String(why));
   for (const by of [ORDER, T0, undefined]) assert.equal(restartText(going({ by }), now), null);
   for (const f of [null, undefined, 'x', [], 7]) assert.equal(checkRestart(f, now), null);
-  assert.deepEqual([...RESTART_KINDS], ['going', 'off', 'back', 'trouble', 'open', 'shut']);
+  // `held` (12-25): an update that has waited to go in by a yes; test/heal-day.test.mjs has its words.
+  assert.deepEqual([...RESTART_KINDS], ['going', 'off', 'back', 'trouble', 'open', 'shut', 'held']);
+  for (const bad of [{ from: ORDER }, { to: ORDER }, { ref: ORDER }, { tappedAt: ORDER }, { at: now + 1 }, { why: ORDER }, { why: 'toString' }, { why: undefined }, { timed: 'yes' }, { timed: undefined }]) assert.equal(restartText({ ...off({ why: 'card-open', timed: true }), kind: 'held', ...bad }, now), null, JSON.stringify(bad));
+  assert.ok(!restartText({ ...off({ why: 'card-open', timed: true, ...loud }), kind: 'held' }, now).includes('ignore'));
+  assert.equal('once' in checkRestart(off({ once: true }), now), false, 'a tapped update is never the once-line');
+  for (const once of [1, 'true', {}, null]) assert.equal('once' in checkRestart(off({ timed: true, once }), now), false, String(once));
 });
 
 test("every way the loop can end a restart badly has words for him (heal-restart.mjs's own keys)", async () => {
@@ -144,6 +149,24 @@ test('the yes and its end are one event each, apart from the restarts it allows'
   assert.deepEqual(await s.events.restart({ ...shut, why: 'x', ref: refOf(3) }), { status: 'refused' });
   assert.deepEqual(s.eventsOf().map(m => m.text), [open, shut].map(f => restartText(f, w.clock.t)));
   assert.ok(s.logs.some(l => l === "events: one made for the lead: the server's restart (open)"), s.logs.join('\n'));
+});
+
+test('an update that waits, and one the checkout called off, are one event each for a ref, in this process and the next', async t => {
+  const w = await world(t);
+  const s = await w.server();
+  // The wait has its own ref; the called-off line's ref is made of the yes, the cause and the commit.
+  const held = { kind: 'held', ref: refOf(5), tappedAt: T0, at: T0 + 15 * MIN, from: A, to: B, why: 'card-open', timed: true };
+  const once = off({ ref: refOf(6), why: 'dirty-tree', timed: true, once: true });
+  w.clock.t = T0 + 16 * MIN;
+  for (const f of [held, once]) { assert.deepEqual(await s.events.restart(f), { status: 'made' }, f.kind); assert.deepEqual(await s.events.restart(f), { status: 'known' }, f.kind); }
+  const later = await w.server();
+  for (const f of [held, once, { ...held, why: 'drill', at: T0 + 16 * MIN }]) assert.deepEqual(await later.events.restart(f), { status: 'known' }, 'the next process knows it');
+  // The same ref as a restart's own lines would be another key: each kind once.
+  assert.deepEqual(await later.events.restart({ ...held, ref: refOf(6) }), { status: 'made' });
+  assert.deepEqual(await later.events.restart(back({ ref: refOf(5) })), { status: 'made' }, 'and a wait hides no update\'s end');
+  assert.deepEqual(await later.events.restart({ ...held, timed: false, ref: refOf(7) }), { status: 'refused' }, 'never for a tap');
+  assert.deepEqual(s.eventsOf().slice(0, 2).map(m => m.text), [held, once].map(f => restartText(f, w.clock.t)));
+  assert.match(restartText(once, w.clock.t), /this is said once for this commit and cause, however often it happens\.$/);
 });
 
 test('off, past the caps or not stored: not told, and offered again', async t => {

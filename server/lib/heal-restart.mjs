@@ -62,10 +62,17 @@
 //
 //   The day's yes (lib/updates-day.mjs; docs/readme/updates-go-in-by-themselves-by-day.md) is a
 //   second one, given by its row in Switches and standing until he turns it off or the first
-//   trouble does. In its hours it goes by every rule of the timed yes above, and by its own two
-//   more (dayHoldOf): nothing attached to a message that is not sent yet, and no answer inside
-//   its Undo. Where both count, the day's goes first, since it holds for more. With none given,
-//   nothing here is different.
+//   trouble does. In its hours it goes by every rule of the timed yes above. Where both count, the
+//   day's goes first. With none given, nothing here is different.
+//
+//   Since the day's yes, for both (Ultron's review of 12-25): nothing attached to a message that
+//   is not sent yet, and no answer inside its Undo (dayHoldOf); a look counts towards the two only
+//   while the checkout is fit, so pushed; the lead gets one line when a restart by a yes is called
+//   off because the checkout changed under it (CHECKOUT_OFF: once for a commit and a cause), and
+//   one when an update has waited HELD_LEAD_MS; by day the owner gets one push after
+//   HELD_OWNER_MS, never in the quiet hours. And the witness: before the server goes down, the
+//   update's ref goes into each yes's own file, and the next process keeps a yes only when its
+//   file names the open line and no start has taken it yet (`taken`, below).
 //
 // Guardrails (design §4): no model and no outside text in the action path (the label is
 // config's and must be this process's own, the program is the catalog's; a commit's words
@@ -77,12 +84,12 @@
 // restart is being checked, and only a tap or the timed yes ever starts one, so a HEAD that keeps
 // moving costs cards, never restarts (by the yes, at most the day's 16); the kill switch and config's `heal.enabled` hold every read
 // and every tap; "can't tell" never acts.
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { oneLine } from './chat-events.mjs';
 import { NTFY } from './ntfy-note.mjs';
 import { inQuietHours } from './heal-missed.mjs';
 import { endOf, offeredAt, CLOCK_BACK_MS } from './updates-yes.mjs';
-import { dayTurn } from './updates-day.mjs';
+import { dayTurn, DAY_START_WHY } from './updates-day.mjs';
 import { parseLaunchdPid } from './health.mjs';
 import {
   CATALOG, loadCatalog, toolsFor, CLASS_WORDS, WHY_WORDS, PER_DAY, RESTARTS_PER_DAY, TIMED_RESTARTS_PER_DAY, SETTLE_MAX_MS, shortCommit, t2ActsToday
@@ -117,6 +124,13 @@ export const NO_RESTART_MS = MIN;
 // that was called off, or refused, the next try waits this long.
 export const TIMED_LOOKS = 2;
 export const TIMED_AGAIN_MS = 10 * MIN;
+// A restart by a yes that is called off for one of these was fit a moment before: the checkout
+// changed under it. The lead gets one line, once for a commit and a cause (Ultron's M1 of 12-25).
+export const CHECKOUT_OFF = Object.freeze(['dirty-tree', 'not-main', 'not-ancestor', 'moved']);
+// An update that is due while a yes counts and has not gone in: the lead is told once after this
+// long, and by the day's yes the owner once after that long, outside the quiet hours.
+export const HELD_LEAD_MS = 15 * MIN;
+export const HELD_OWNER_MS = HOUR;
 // What went in by it is on the page until this long after its night.
 export const NIGHT_SHOWN_MS = 5 * HOUR;
 // What `landed` found counts for this long: past it, "can't tell".
@@ -156,6 +170,21 @@ export const TIMED_WAITS = Object.freeze({
   moved: 'another change is just coming in'
 });
 export const timedWaitsWords = why => (typeof why === 'string' && Object.hasOwn(TIMED_WAITS, why) ? TIMED_WAITS[why] : whyWords(why));
+// By the day's yes, once: an update that has waited HELD_OWNER_MS. `why` in the words above.
+const clockOf = ms => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, ' ');
+export const heldPush = (since, why) => `A JarvisOS update has waited since ${clockOf(since)} to go in by itself: ${why}. The line at the top of the Overview says so until it is in, and Jarvis is told as well.`;
+// The day's yes ended, and not by his tap or an update's trouble (that one has its own page): once.
+const DAY_STOPPED = Object.freeze({
+  start: 'JarvisOS stopped and started again with no update under way',
+  drill: 'the fire drill took JarvisOS down and brought it back, and every start like that turns this off',
+  reboot: 'the Mac mini started up again, and every start like that turns this off',
+  'heals-off': 'updates by the card were off',
+  device: 'the device that allowed it may no longer approve',
+  clock: "the Mac's clock went back",
+  file: "the Mac's note of it was gone or changed",
+  unsaved: 'the Mac could not write an update down'
+});
+export const dayStoppedPush = why => (typeof why === 'string' && Object.hasOwn(DAY_STOPPED, why) ? `Updates no longer go in by themselves by day: ${DAY_STOPPED[why]}. They wait for your tap, as before. Back on is on the line at the top of the Overview, with Face ID.` : null);
 
 // What must be over before a restart that nobody taps for, past the card's own rules: a WHY_WORDS
 // key, or null when all is quiet. The checks are server.mjs's: `cards()` how many approval cards
@@ -171,7 +200,8 @@ export function timedHoldOf({ cards, drill, recovering, hears, faceId }) {
   if (hears() !== true) return 'no-channel';
   return faceId() !== false ? 'face-id' : null;
 }
-// What else must be over before a restart by the day's yes, when he may be in the middle of
+// What else must be over before a restart by a yes, the day's first and since 12-25 the night's
+// too, when he may be in the middle of
 // something: `files()` whether a photo, a file or a voice note waits on this server for its
 // message (a restart forgets it, and the send then fails), `undo()` whether an answer he tapped is
 // inside its Undo (a restart drops an answer in Chat unsent, and the seconds the server is away
@@ -207,8 +237,9 @@ export function dayHoldOf({ files, undo }) {
 // `yes` is the timed yes (lib/updates-yes.mjs), null when there is none to give; `timedHold()` is
 // what else must be quiet for a restart by it, a WHY_WORDS key or null (timedHoldOf). One that
 // throws or isn't given holds. `day` is the day's yes (lib/updates-day.mjs), null when there is
-// none; `dayHold()` what must be quiet for a restart by that one besides (dayHoldOf), held to the
-// same.
+// none; `dayHold()` what must be quiet for a restart by either yes besides (dayHoldOf), held to
+// the same. `startWas()` says what a start that no update explains was, for the day's yes alone:
+// 'drill', 'reboot' or 'start' (lib/updates-day.mjs, startKind).
 export function createRestartLoop({
   settings,
   ledger,
@@ -240,7 +271,8 @@ export function createRestartLoop({
   yes = null,
   timedHold = () => 'not-known',
   day = null,
-  dayHold = () => 'not-known'
+  dayHold = () => 'not-known',
+  startWas = () => 'start'
 }) {
   let catalogProblem = null;
   let entry = null, tools = null;
@@ -274,6 +306,10 @@ export function createRestartLoop({
   let steady = { head: null, looks: 0 }; // the HEAD of the last looks, and how many in a row found it
   let timedAfter = -Infinity; // no restart by the timed yes before this
   let untold = null;        // the yes whose last restart was called off because the lead could not be told
+  let lastOff = null;       // the last restart by a yes that was called off: { head, why }
+  let held = null;          // an update that is due while a yes counts and is not in: { since, why, head, lead, owner }
+  const offSaid = new Set(); // the call-offs the lead has, by yes, cause and commit
+  const stopSaid = new Set(); // the day's yeses whose end the owner was pushed
   let news = null;          // what the night's updates say they are: { key, updates, merges }
   const spentHeads = new Set(); // one attempt per instance: the HEADs a tap was spent on
   const said = new Set();   // log lines said once
@@ -348,7 +384,7 @@ export function createRestartLoop({
   }
   const yesNow = () => stateOf(yes);
   function endOne(y, why) {
-    try { y?.end(why)?.catch?.(() => {}); } catch (err) { log(`heal: the timed yes could not be ended (${err?.code ?? err?.name ?? 'error'})`); }
+    try { y?.end(why)?.catch?.(() => {}); } catch (err) { log(`heal: ${y === day ? "the day's yes" : 'the timed yes'} could not be ended (${err?.code ?? err?.name ?? 'error'})`); }
   }
   // Trouble, and a restart that can't be written down, end both.
   const endYes = why => { endOne(yes, why); endOne(day, why); };
@@ -362,7 +398,74 @@ export function createRestartLoop({
     return null;
   }
   const holdOf = fn => { try { const h = fn(); return h === null ? null : typeof h === 'string' && Object.hasOwn(WHY_WORDS, h) ? h : 'not-known'; } catch { return 'not-known'; } };
-  const holdNow = byDay => holdOf(timedHold) ?? (byDay ? holdOf(dayHold) : null);
+  const holdNow = () => holdOf(timedHold) ?? holdOf(dayHold);
+  // The witness beside each yes (lib/updates-yes.mjs, markYes): the update under way before the
+  // server goes down, null once it is checked or called off. A yes it can't be written beside
+  // would not be taken by the next process, so it is over now.
+  async function witness(going) {
+    for (const y of [yes, day]) {
+      if (y === null) continue;
+      let ok = false;
+      try { ok = await y.mark(going); } catch { ok = false; }
+      if (ok !== true && going !== null) endOne(y, 'unsaved');
+    }
+  }
+  // A restart by a yes that was called off: what the update waits for in the ten minutes until the
+  // next try. And the lead's one line when the checkout changed under it (CHECKOUT_OFF), unless he
+  // was told that it was going, for then closeRestart says that it is not. `r`: { yes, day, from,
+  // expected, at }.
+  function calledOff(r, why, { said = false } = {}) {
+    lastOff = { head: r.expected, why };
+    const key = `${r.yes}:${why}:${r.expected}`;
+    if (said || !CHECKOUT_OFF.includes(why) || offSaid.has(key)) return;
+    offSaid.add(key);
+    // His events keep the ref, so a later process says it no second time either.
+    const ref = createHash('sha256').update(key).digest('hex').slice(0, 16);
+    Promise.resolve().then(() => tell({ kind: 'off', ref, tappedAt: r.at, at: now(), from: r.from, to: r.expected, why, once: true, ...howOf(r) }))
+      .then(a => { if (!['made', 'known', 'refused'].includes(a?.status)) offSaid.delete(key); }, () => { offSaid.delete(key); });
+  }
+  // An update that is due while a yes counts and is not in, noted at each look: since when it
+  // could have gone in by a yes, and what keeps it out now (`why`, a key with words or not; `off`
+  // when that is what called the last try off). Out of every yes's hours the wait is not counted;
+  // what was said of it stays said until it is in, gone, or no yes stands.
+  function noteHeld(at, head, why, off = false) {
+    if (acting() === null) {
+      if (held !== null && stands()) held.since = null;
+      else held = null;
+      return;
+    }
+    held ??= { ref: randomBytes(8).toString('hex'), since: null, why: null, off: false, head, lead: false, owner: false };
+    held.since ??= at;
+    Object.assign(held, { why, off, head });
+  }
+  // Said once for it: to the lead after HELD_LEAD_MS, at any hour; by the day's yes to the owner
+  // after HELD_OWNER_MS, outside the quiet hours. Only a wait that has words: 'soon' is minutes.
+  async function tellHeld(at) {
+    const h = held, a = acting();
+    const words = timedWaitsWords(h?.why);
+    if (h === null || h.since === null || a === null || words === null) return;
+    if (!h.lead && at - h.since >= HELD_LEAD_MS) {
+      h.lead = true;
+      let r = null;
+      try { r = await tell({ kind: 'held', ref: h.ref, tappedAt: h.since, at, from: startCommit, to: h.head, why: h.why, ...howOf({ yes: a.id, day: a.byDay }) }); } catch { r = null; }
+      if (!['made', 'known', 'refused'].includes(r?.status)) h.lead = false;
+    }
+    if (a.byDay && !h.owner && at - h.since >= HELD_OWNER_MS && !inQuietHours(at)) {
+      h.owner = true;
+      try { await notify(heldPush(h.since, words), { priority: 'default', ntfyTitle: NTFY.updateWaits }); } catch (err) { log(`heal: the push that an update waits failed (${err?.code ?? err?.name ?? 'error'})`); }
+    }
+  }
+  // The day's yes ended, by something other than his tap or an update's trouble: one push, from
+  // the process that ended it, outside the quiet hours.
+  async function tellStopped(at) {
+    let y = null;
+    try { y = day?.current?.() ?? null; } catch { y = null; }
+    if (y === null || y.ended === null || y.ended.at < startedAt || stopSaid.has(y.id) || inQuietHours(at)) return;
+    stopSaid.add(y.id);
+    const words = dayStoppedPush(y.ended.why);
+    if (words === null) return;
+    try { await notify(words, { priority: 'default', ntfyTitle: NTFY.updatesByDayOff }); } catch (err) { log(`heal: the push that updates by day stopped failed (${err?.code ?? err?.name ?? 'error'})`); }
+  }
   // Whether the commit is exactly origin/main as this Mac last saw it; "can't tell" is no.
   async function level(head) {
     try { return (await tools['git:read']('upstream')) === head; } catch { return false; }
@@ -389,17 +492,24 @@ export function createRestartLoop({
   }
   // Each look with a card open: the restart, when nothing is in its way.
   async function timedLook(at) {
-    if (card === null || acting() === null) return;
+    if (card === null) return;
     const c = card;
+    if (acting() === null) return noteHeld(at, c.head, null);
     const why = await timedWhy(at);
     c.timedWhy = why;
+    // In the ten minutes after a try was called off, what called it off is what it waits for.
+    const off = why === 'not-told' || (why === 'soon' && at < timedAfter && lastOff?.head === c.head);
+    noteHeld(at, c.head, off && why === 'soon' ? lastOff.why : why, off);
     if (why !== null) return;
     const a = acting();
     if (a?.s !== 'on') return;
-    const r = await act(c, { at: now(), timed: a.id, byDay: a.byDay });
+    const expected = c.head, begun = now();
+    const r = await act(c, { at: begun, timed: a.id, byDay: a.byDay });
     if (r.status === 202) return;
     timedAfter = now() + TIMED_AGAIN_MS;
-    log(`heal: ${RESTART} by the timed yes was not begun (${r.status}: ${r.error})`);
+    log(`heal: ${RESTART} by ${a.byDay ? "the day's yes" : 'the timed yes'} was not begun (${r.status}: ${r.error})`);
+    // The checkout was fit at this look's own read a moment ago.
+    if (typeof r.why === 'string') calledOff({ yes: a.id, day: a.byDay, from: startCommit, expected, at: begun }, r.why);
   }
   // The restarts a yes brought in, oldest first: { at, from, to }.
   const wentIn = id => ends().filter(l => l.outcome === 'healed' && tapOf(l).yes === id).map(l => ({ at: l.at, from: l.from, to: l.expected }));
@@ -440,18 +550,24 @@ export function createRestartLoop({
     const y = day.current();
     if (y === null || y.ended?.why === 'owner') return null;
     const turn = dayTurn(at);
+    const hours = s === 'on' || s === 'wait';
+    const heldWhy = hours && held !== null && held.since !== null ? timedWaitsWords(held.why) : null;
     return {
-      id: y.id, on: s !== 'off', hours: s === 'on' || s === 'wait', next: turn.next, at: y.at,
+      id: y.id, on: s !== 'off', hours, next: turn.next, at: y.at,
       ended: y.ended === null ? null : { at: y.ended.at, why: y.ended.why },
       waits: s !== 'off' && untold === y.id && due !== null ? whyWords('not-told') : null,
-      went: wentIn(y.id).filter(w => w.at >= turn.from).map(w => ({ at: w.at, to: shortCommit(w.to) }))
+      // An update that is due and not in: since when it could have gone in, and what it waits
+      // for (`off`: the last try was called off for that, and the next is ten minutes on).
+      held: heldWhy === null ? null : { since: held.since, why: heldWhy, off: held.off },
+      // What went in by itself today, under this yes or one before it.
+      went: ends().filter(l => l.outcome === 'healed' && l.at >= turn.from && tapOf(l).why === 'by-day').map(l => ({ at: l.at, to: shortCommit(l.expected) }))
     };
   }
   // Whether the day's yes may be given now: null, 'trouble' while the last update needs a look,
   // or 'unready' while this loop could not act on one.
-  // 'going' while an update of this process is on its way: its line is written, and names no yes
-  // that is given after it (see `carried`).
-  const dayMay = () => (day === null || !on() ? 'unready' : troubleNow() !== null ? 'trouble' : restarting !== null ? 'going' : null);
+  // 'going' while an update is on its way: from the moment its card is taken (its line names no
+  // yes that is given after it: `carries`) until the new process has checked it.
+  const dayMay = () => (day === null ? 'unready' : verifying !== null ? 'going' : !on() ? 'unready' : troubleNow() !== null ? 'trouble' : restarting !== null || (card !== null && card.state !== 'waiting') ? 'going' : null);
   // A yes itself, to the lead: when it was given, and when and why it ended. Offered at each
   // pass for an hour, like the ends below; his events keep each, so none is told twice.
   async function tellOne(from) {
@@ -518,8 +634,10 @@ export function createRestartLoop({
     if (restarting === r) restarting = null;
     if (verifying === r) verifying = null;
     if (card?.state === 'restarting') card = null;
-    // The first trouble ends the timed yes, before anything here can fail.
+    // The first trouble ends the timed yes, before anything here can fail. Else this update is
+    // over, and no yes's file names it any longer.
     if (outcome === 'escalated') endYes('trouble');
+    else witness(null).catch(() => {});
     log(`heal: ${RESTART} ${outcome} (${why})${outcome === 'escalated' && paged ? '; paged' : ''}`);
     const written = await append({
       at, class: CLASS, action: RESTART, tier: outcome === 'escalated' ? 'T3' : 'T2', target: r.target, since: r.since,
@@ -544,22 +662,43 @@ export function createRestartLoop({
   // checked and then crashed left no trouble on file. One begun "later" than now means that the
   // clock was set back in between.
   const stands = () => [yes, day].some(y => y?.current?.()?.ended === null);
+  // Such a start is trouble for the night's yes; for the day's it is said as what it was: a
+  // planned fire drill's return, the Mac starting, or neither (lib/updates-day.mjs, DAY_END_WHY).
+  const startWhy = () => { try { const was = startWas(); return DAY_START_WHY.includes(was) ? was : 'start'; } catch { return 'start'; } };
+  const endAtStart = () => { endOne(yes, 'trouble'); endOne(day, startWhy()); };
+  const taking = []; // the witnesses this start is marking as taken
+  const SECOND_START = 'heal: this server started before since the restart that is being checked (or that can\'t be told), so updates wait for a tap again';
   function yesAtStart() {
     if (!stands()) return;
     const open = openRestarts();
     if (open.length === 0) {
       log('heal: this server was started by no restart of its own (a crash, the Mac, by hand, a fire drill), so updates wait for a tap again');
-      endYes('trouble');
+      endAtStart();
     } else if (open.some(l => l.at - now() > CLOCK_BACK_MS)) endYes('clock');
-    else if (!carried(open)) {
-      log("heal: the day's yes on file is not the one this server had when its update began, so updates wait for a tap by day too");
-      endOne(day, 'file');
+    else for (const y of [yes, day]) takeAtStart(y, open);
+  }
+  // A yes outlives an update only as the one the process that began the update had. That process
+  // wrote the update's ref and time into the yes's own file (the witness, `going`: act), where
+  // the agents' sandbox can't write, and for the day's yes the yes's id into the update's line
+  // (`carries`). So a line written into the ledger explains no start, and a file put there while
+  // the server ran, which that process never took, is not taken by the next one either. A
+  // witness is taken once: the start that finds it taken is the second since that update, which
+  // came back and stopped before its check was over.
+  function takeAtStart(y, open) {
+    const c = y?.current?.() ?? null;
+    if (c === null || c.ended !== null) return;
+    const l = open.at(-1), g = c.going ?? null;
+    if (g === null || g.ref !== l.ref || g.at !== l.at || (y === day && !open.some(o => o.carries === c.id))) {
+      log(y === day ? "heal: the day's yes on file is not the one this server had when its update began, so updates wait for a tap by day too" : 'heal: the yes on file is not the one this server had when its update began, so updates wait for a tap again');
+      endOne(y, 'file');
+    } else if (g.taken) {
+      // An update is behind this one: it came back and did not stay up. Trouble, for both.
+      once(SECOND_START);
+      endOne(y, 'trouble');
+    } else {
+      taking.push(Promise.resolve().then(() => y.mark({ ...g, taken: true })).then(ok => { if (ok !== true) endOne(y, 'unsaved'); }, () => endOne(y, 'unsaved')));
     }
   }
-  // The day's yes outlives an update only as the one the process that began the update had: that
-  // process wrote its id into the update's line (`carries`, in act). So a file put there while the
-  // server ran, which that process never took, is not taken by the next one either.
-  const carried = open => { const d = day?.current?.() ?? null; return d === null || d.ended !== null || open.some(l => l.carries === d.id); };
   // The same once this start's commit is known: the open line explains one start only (Ultron's
   // A-L1). The start before this one must be the process that began that restart, so on the commit
   // it was made from. On any other this is a second start since (it came back, and stopped before
@@ -568,7 +707,7 @@ export function createRestartLoop({
     const open = openRestarts().at(-1);
     if (!stands() || open === undefined) return;
     if (Array.isArray(before) && typeof open.from === 'string' && before.at(-1)?.commit === open.from) return;
-    log('heal: this server started before since the restart that is being checked (or that can\'t be told), so updates wait for a tap again');
+    once(SECOND_START);
     endYes('trouble');
   }
 
@@ -648,7 +787,7 @@ export function createRestartLoop({
     // The tap was answered "restarting": say that it didn't, at default priority. By the timed
     // yes nobody was told that it was happening but the lead, so he alone is told that it isn't.
     const sayNot = async why => {
-      if (r.yes) { timedAfter = now() + TIMED_AGAIN_MS; return; }
+      if (r.yes) { timedAfter = now() + TIMED_AGAIN_MS; calledOff(r, why, { said: r.told === true }); return; }
       try { await notify(notRestartedPush(why), { priority: 'default', ntfyTitle: NTFY.restartNot }); } catch (err) { log(`heal: the not-restarted push failed (${err?.code ?? err?.name ?? 'error'})`); }
     };
     // on() holds the self check too; runSelfRestart checks the label at use.
@@ -705,7 +844,7 @@ export function createRestartLoop({
       if (r.yes) {
         untold = answer?.status === 'made' || answer?.status === 'known' ? null : r.yes;
         if (untold !== null) {
-          log(`heal: ${RESTART} by the timed yes: the lead could not be told first (${typeof answer?.status === 'string' ? answer.status : 'no answer'})`);
+          log(`heal: ${RESTART} by ${r.day ? "the day's yes" : 'the timed yes'}: the lead could not be told first (${typeof answer?.status === 'string' ? answer.status : 'no answer'})`);
           // An answer says that he has no such line, so there is nothing to take back.
           if (typeof answer?.status === 'string') r.told = false;
           return callOff('not-told');
@@ -784,8 +923,10 @@ export function createRestartLoop({
     // What the new commits say they are comes with the next pass, a minute on at most.
     const moved = head !== c.head;
     Object.assign(c, { head, merges: changed.merges, files: changed.files, blockedWhy: co.why ?? null, ...(moved ? { moved: true, updates: [], putInAt: at } : {}) });
-    if (co.why) { back(); return { status: 409, error: `not updated: ${whyWords(co.why) ?? 'the checkout is not fit to run'}`, name: NAME }; }
-    if (moved) { back(); return { status: 409, error: 'it moved: another merge came in since the card was drawn; look again', name: NAME }; }
+    // `why`, for a yes alone: what the checkout was a moment after the look that found it fit.
+    const offWhy = why => (timed === null ? {} : { why });
+    if (co.why) { back(); return { status: 409, error: `not updated: ${whyWords(co.why) ?? 'the checkout is not fit to run'}`, name: NAME, ...offWhy(co.why) }; }
+    if (moved) { back(); return { status: 409, error: 'it moved: another merge came in since the card was drawn; look again', name: NAME, ...offWhy('moved') }; }
     if (pid !== self.pid) { back(); return { status: 409, error: `not updated: ${whyWords('not-own-pid')}`, name: NAME }; }
     const r = { ref: randomBytes(8).toString('hex'), target: target().id, since: startedAt, detectedAt: c.detectedAt, from: startCommit, expected: head, at, yes: timed, day: timed !== null && byDay };
     // The line first: the new process checks the restart by it. The collectors failing
@@ -803,6 +944,9 @@ export function createRestartLoop({
       if (timed !== null) endYes('unsaved');
       return { status: 503, error: "the heal ledger couldn't be written, so nothing was updated" };
     }
+    // Then the witness beside each yes that stands, before anything is asked of launchd: the next
+    // process takes a yes only when its own file names this line.
+    await witness({ ref: r.ref, at, taken: false });
     spentHeads.add(head);
     c.state = 'restarting';
     restarting = r;
@@ -847,7 +991,9 @@ export function createRestartLoop({
     // null while none has. For "Tell me when it's done" (lib/tell-when.mjs).
     endSince: at => ends().find(l => l.at > at)?.outcome ?? null,
     // Told of a yes just given or ended: the lead hears of it now, not at the next pass.
-    yesChanged: () => tellSoon(),
+    // One given in the seconds before the server goes down for an update gets that update's
+    // witness too (the night's: the day's is not given then, dayMay), so it is kept as before.
+    yesChanged: () => { if (restarting !== null) witness({ ref: restarting.ref, at: restarting.at, taken: false }).catch(() => {}); tellSoon(); },
     catalogProblem: () => catalogProblem,
     commit: () => startCommit,
 
@@ -855,6 +1001,7 @@ export function createRestartLoop({
     // restart to check. Not awaited by the server (the check waits for the first pass).
     async start() {
       yesAtStart();
+      await Promise.all(taking);
       if (git && !catalogProblem) {
         try { startCommit = await tools['git:read']('head'); } catch (err) {
           log(`heal: the checkout's commit could not be read at start (${err?.code ?? err?.name ?? 'error'}); no restart cards in this run`);
@@ -879,6 +1026,7 @@ export function createRestartLoop({
       yesNow();
       stateOf(day);
       tellSoon();
+      await tellStopped(now());
       // While a restart is being checked, on() is false (start() hasn't finished).
       if (!on() || restarting || checking) return;
       checking = true;
@@ -889,11 +1037,14 @@ export function createRestartLoop({
         // A tap may have taken the card while git was read (M1 of loop 2).
         if (!on() || (card && card.state !== 'waiting')) return;
         const head = co.head;
-        steady = { head, looks: steady.head === head ? steady.looks + 1 : 1 };
+        // A look counts towards a yes's two only while the checkout is fit, so once the commit is
+        // pushed: one made minutes ago and pushed a moment ago waits its two looks from the push.
+        steady = { head, looks: co.why ? 0 : steady.head === head ? steady.looks + 1 : 1 };
         await readNews();
         if (!on() || (card && card.state !== 'waiting')) return;
         if (head === startCommit) {
           due = null;
+          held = null;
           if (card) await closeCard('cleared', 'back-on-start', at);
           return;
         }
@@ -909,17 +1060,22 @@ export function createRestartLoop({
         if (!on() || (card && card.state !== 'waiting')) return;
         if (changed.files === 0) {
           due = null;
+          held = null;
           if (card) await closeCard('cleared', 'no-server-change', at, { expected: head });
           return;
         }
         // Put in when this server first saw it: a commit's own time can be days before. A later
         // merge that leaves the server's files alone doesn't move it.
         if (due?.merges !== changed.merges) due = { merges: changed.merges, at };
-        if (head === declinedHead || spent(head)) return;
+        // Parked by his Not now, or tried already: nothing a yes waits to put in.
+        if (head === declinedHead || spent(head)) { held = null; return; }
         // A card opens only for what can be restarted onto now.
         const trouble = troubleNow();
         if (!card && (co.why || trouble !== null)) {
           once(`heal: a restart is due for ${shortCommit(head)}, but no card is offered: ${whyWords(co.why ?? 'trouble')}`);
+          // With no card there is nothing to say for what it waits: the day's line and the lead do.
+          noteHeld(at, head, co.why ?? 'trouble');
+          await tellHeld(at);
           return;
         }
         if (known.updates === null) {
@@ -950,6 +1106,7 @@ export function createRestartLoop({
           }
         }
         await timedLook(at);
+        await tellHeld(at);
       } finally {
         checking = false;
       }

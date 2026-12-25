@@ -314,7 +314,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   device's never gets in; a field that is not what it should be drops the line.
 - **Let updates in until 7 AM** (`NEXT.md`, §196): the update card's second button, from 17:00 to 07:00. One tap and
   Face ID on an approver device, and until the next 07:00 the server restarts itself onto what lands, with no tap on each.
-  - **The yes** is `~/.local/state/jarvis-os/updates-until.json` (mode 600; `server/lib/updates-yes.mjs`): `{ v, id, device, at, until, ended }`. It is
+  - **The yes** is `~/.local/state/jarvis-os/updates-until.json` (mode 600; `server/lib/updates-yes.mjs`): `{ v, id, device, at, until, ended, going }`. It is
     given only by `POST /api/updates/allow` after `/api/updates/challenge` (`server/lib/updates-routes.mjs`: device cookie, login, same origin,
     approver mark, a passkey answer made for this end and used once; a Shortcut key is refused). `until` is worked out from `at` again at every
     look, so a file that names another end is odd. Whatever is missing, a link, too long, writable by others, changed since this process
@@ -324,18 +324,23 @@ T2 loops run, and loop 3's checkout reader), the first pass in
     can't be written down, **at a start of the server that no restart of this loop explains** (no open `verifying` line: a crash, a restart of the Mac or by hand,
     a fire drill's return; it ends as trouble, while a tapped restart leaves such a line and keeps it). Such a line explains one start: when the start before this
     one (`server/data/starts.json`) was not on the commit the restart was made from, or can't be told, the server came back and stopped again before its check was over, and that is trouble too, or when the owner turns it off: **Turn off** on the Overview, one tap, no Face ID, on any paired device (`POST /api/updates/stop`).
-  - **It restarts only when** two looks in a row, a minute apart, found the same commit, and: the card's own rules allow a tap (above: fit to
+  - **The witness** (since the review of 2026-12-25; the same as for [the day's yes](updates-go-in-by-themselves-by-day.md)): before the server goes down for an update, the update's
+    ref and the time of its ledger line are written into this file (`going`), and a start takes the file only when it names the newest open `verifying` line. The start marks it
+    taken, so a second start before the check is over ends the yes, and the check that passes takes it out. A line written into the ledger alone therefore keeps no yes across a
+    start, and a file put there during a night is not taken by the process after the next update: both end as "the Mac's note of it was gone or changed". A file from before there
+    was a witness (`v` 1) has none, and ends at the first start. A yes given in the seconds between a tap on Update now and the server going down gets that update's witness.
+  - **It restarts only when** two looks in a row, a minute apart, found the same commit fit to run (so already pushed: a look at a commit that is not counts for nothing), and: the card's own rules allow a tap (above: fit to
     run, no trouble, the day's limits, one attempt per commit), HEAD is exactly `refs/remotes/origin/main` as this Mac last saw it, no approval
     card or prompt of any kind is open, nothing is being sent, no fire drill is announced, under way or waiting for its answers, no Restart Jarvis is running, no release of the lead's programs runs (see "Release from the phone"),
     **the lead's channel is connected** (what `GET /api/health` says of it), and no pairing, passkey set-up or Face ID check is open (`timedHoldOf` in
-    `server/lib/heal-restart.mjs`). It begins none past 12 restarts in 24 hours, tapped ones counted, so 4 of the 16 are left for taps. All of it is asked
+    `server/lib/heal-restart.mjs`); and, since the review of 2026-12-25, nothing is attached to a message that is not sent yet and no answer is inside its Undo (`dayHoldOf`, the two the day's yes waits for). It begins none past 12 restarts in 24 hours, tapped ones counted, so 4 of the 16 are left for taps. All of it is asked
     again in the last moment before launchd is asked; what has begun by then calls it off, which is no attempt, and it looks again ten minutes on.
     **The line that tells the lead must be stored first** (his events answer `made` or `known` within 2 s). With his events off or past their cap, a failure or no
     answer in time, it is called off the same way: that line is what his own watch over the restart starts from. The card and the line on the Overview say so. A tapped
     restart does not wait for it.
     While something holds it, the card says what, in plain words ("It waits for now: Jarvis is not connected, so he would not hear of the update").
   - **Who hears.** The lead: when the yes is given, when it ends and why, and the same lines as after a tap, which say it was the timed yes and no
-    tap. The owner: no push for a card that goes in by itself; a restart that needs a look pages as any does. The Overview has one line: on, with
+    tap; one line when an update has waited 15 minutes to go in, and one, once for a commit and a cause, when a try was called off because the checkout changed under it. The owner: no push for a card that goes in by itself; a restart that needs a look pages as any does. The Overview has one line: on, with
     **Turn off**; "Updated at 11:42 PM" with what went in; in the morning, until noon, "Overnight: updated at 11:42 PM and 1:10 AM".
   - **The way back at the Mac mini:** remove `updates-until.json`; from the next look on it is off. A server that does not come back
     is not started onto older code by anything here: fix or revert on `main`, as after a tapped restart. Nothing here can say that it did not come back, and

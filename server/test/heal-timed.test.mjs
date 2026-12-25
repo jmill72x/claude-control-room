@@ -31,7 +31,7 @@ async function world(t, { at = EVE } = {}) {
   t.after(async () => { await chmod(join(dir, 'data'), 0o700).catch(() => {}); await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
   const settings = readHealConfig({ heal: { enabled: true, targets: { 'control-room': { label: LABEL, actions: [RESTART] } } } });
   // What every process sees: the machine.
-  const w = { dir, clock: { t: at }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false, starts: 0 };
+  const w = { dir, clock: { t: at }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, dayHold: null, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false, starts: 0 };
   w.path = join(dir, YES_FILE);
   w.start = async ({ firstPass = Promise.resolve({ failed: [] }), self = {}, headFails = false } = {}) => {
     const p = { timers: [] };
@@ -57,6 +57,8 @@ async function world(t, { at = EVE } = {}) {
       firstPass: () => firstPass, failingNow: () => w.failing, startedAt: w.clock.t, now: () => w.clock.t, log: l => w.logs.push(l),
       openCard: () => w.cardOpen, sending: () => w.sending, pageBuild: () => ({ state: 'current', behind: null }),
       yes: p.yes, releasing: () => { if (w.releasing === 'throws') throw new Error('x'); return w.releasing; }, timedHold: () => { if (w.hold === 'throws') throw new Error('x'); return w.hold; },
+      // The two more that the night's yes waits for since 12-25 (dayHoldOf): quiet unless a test says.
+      dayHold: () => { if (w.dayHold === 'throws') throw new Error('x'); return w.dayHold; },
       // The events' ledger: one it has made is known to every later process.
       tell: async line => {
         const key = `${line.ref}:${line.kind}`;
@@ -233,7 +235,10 @@ test('the same holds at the last moment: called off, he alone is told, and tried
       await p.run(MIN);
       await settle();
       assert.deepEqual([w.runs, p.outcomes().at(-1)], [[], ['cleared', why]], `${why} ${when}`);
-      assert.deepEqual(w.kinds(), when === 'after' ? ['open', 'going', 'off'] : ['open'], `${why} ${when}`);
+      // A checkout that changed under it is said to him once, also before he was told that it goes
+      // (Ultron's M1 of 12-25; test/heal-day.test.mjs has the rest of it).
+      assert.deepEqual(w.kinds(), when === 'after' ? ['open', 'going', 'off'] : why === 'moved' ? ['open', 'off'] : ['open'], `${why} ${when}`);
+      assert.equal(w.told.at(-1).once === true, when !== 'after' && why === 'moved', `${why} ${when}`);
       assert.deepEqual(w.pushes, [], 'no push: nobody tapped');
       w.onTell = null; w.hold = null; w.releasing = false; w.upstream = null; w.why = null; w.head = B;
       const again = w.clock.t;
@@ -266,7 +271,9 @@ test('while a release runs no timed update restarts the server, however long it 
     const { p } = await w.ready();
     w.releasing = on;
     await p.looks(45);
-    assert.deepEqual([w.runs, p.lines(), w.kinds(), p.card().state], [[], [], ['open'], 'waiting'], 'not begun, not called off: it waits');
+    // Since 12-25 the lead has one line of a wait that lasts (HELD_LEAD_MS), and only one.
+    assert.deepEqual([w.runs, p.lines(), w.kinds(), p.card().state], [[], [], ['open', 'held'], 'waiting'], 'not begun, not called off: it waits');
+    assert.deepEqual([w.told.at(-1).why, w.told.at(-1).timed, 'day' in w.told.at(-1), w.pushes], ['release', true, false, []], 'and by night nobody is pushed for it');
     assert.equal(p.card().timedWaits, WHY_WORDS.release);
     assert.equal(p.night().on, true, 'the yes stands');
     w.releasing = false;
@@ -517,9 +524,11 @@ test('a process that died before it could end the yes: the next one reads the tr
   w.head = C;
   const dead = await w.start();
   await settle();
-  // The end never reached the disk, and a tap since then explains the next start.
-  await writeFile(w.path, JSON.stringify(y), { mode: 0o600 });
-  await dead.ledger.append(tappedLine(w, C, { from: C })); // the process that began it ran C
+  // The end never reached the disk, and a tap since then explains the next start: its line, and
+  // the witness of it in the yes's own file.
+  const tap = tappedLine(w, C, { from: C }); // the process that began it ran C
+  await writeFile(w.path, JSON.stringify({ ...y, going: { ref: tap.ref, at: tap.at, taken: false } }), { mode: 0o600 });
+  await dead.ledger.append(tap);
   const q = await w.start();
   assert.equal(q.yes.look(), 'on', 'the file alone would allow it');
   await settle();
@@ -731,8 +740,9 @@ test('the lead hears of the yes when it is given and when it ends, offered again
 test('no push for a card that goes in by itself; one after the yes is over', async t => {
   const w = await world(t, { at: new Date(2026, 11, 23, 18, 0).getTime() });
   const p = await w.start();
-  await writeFile(w.path, JSON.stringify({ v: 1, id: '0123456789abcdef', device: PHONE, at: w.clock.t - HOUR, until: SEVEN, ended: null }), { mode: 0o600 });
-  await p.ledger.append(tappedLine(w, A, { from: A })); // the process that began it ran A
+  const tap = tappedLine(w, A, { from: A }); // the process that began it ran A
+  await writeFile(w.path, JSON.stringify({ v: 2, id: '0123456789abcdef', device: PHONE, at: w.clock.t - HOUR, until: SEVEN, ended: null, going: { ref: tap.ref, at: tap.at, taken: false } }), { mode: 0o600 });
+  await p.ledger.append(tap);
   const q = await w.start();
   await settle();
   w.hold = 'drill';

@@ -27,6 +27,10 @@ export const NTFY = Object.freeze({
   restartCard: 'JarvisOS update ready',
   restartPage: 'JarvisOS update needs a look',
   restartNot: 'JarvisOS not updated',
+  // Updates by day (lib/heal-restart.mjs): one has waited an hour to go in by itself; and the
+  // standing yes ended by something other than the owner's tap or an update's trouble.
+  updateWaits: 'JarvisOS update waiting',
+  updatesByDayOff: 'JarvisOS updates by day off',
   ingestOff: 'Ingest socket off',
   ingestRefused: 'Ingest post refused',
   tunnel: 'Proxied request on the local port',

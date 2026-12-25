@@ -29,7 +29,7 @@ import { runCatalogProgram, runMissedRuns, runSelfRestart, createCheckoutReader 
 import { createRestartLoop, timedHoldOf, dayHoldOf, TELL_GRACE_MS, CHECK_EVERY_MS as RESTART_CHECK_MS } from './lib/heal-restart.mjs';
 import { createHealTaps } from './lib/heal-routes.mjs';
 import { createUpdatesYes, YES_FILE } from './lib/updates-yes.mjs';
-import { createUpdatesDay, DAY_FILE } from './lib/updates-day.mjs';
+import { createUpdatesDay, startKind, DAY_FILE } from './lib/updates-day.mjs';
 import { createUpdatesRoutes } from './lib/updates-routes.mjs';
 import { createKeepBuilding, KEEP_FILE, KEEP_ROW, KEEP_PASS_MS, KEEP_FRESH_MS, KEEP_LEDGER_MAX_BYTES } from './lib/keep-building.mjs';
 import { createKeepRoutes } from './lib/keep-building-routes.mjs';
@@ -349,7 +349,7 @@ const starts = createStarts({ on: Boolean(toPushSettings.gitRead), store: starts
 const openWrites = createOpenWrites();
 // Set once the chat is on and the events' ledger is read; before that no card is open here, and a
 // line is offered again a minute later.
-const restartHooks = { openCard: () => false, releasing: () => false, tell: async () => ({ status: 'off' }), dayHold: () => 'not-known', timedHold: () => 'not-known', approver: () => null };
+const restartHooks = { openCard: () => false, releasing: () => false, tell: async () => ({ status: 'off' }), passkey: () => null, dayHold: () => 'not-known', timedHold: () => 'not-known', approver: () => null };
 // "Let updates in until 7 AM" (lib/updates-yes.mjs; NEXT §196): the owner's yes, with Face ID, to
 // a night of these restarts without a tap on each. Its file is beside the sockets; the loop asks
 // it at each look, and until the chat is on nothing is restarted by it.
@@ -357,8 +357,9 @@ const updatesYes = createUpdatesYes({ path: join(homedir(), '.local', 'state', '
 updatesYes.load();
 // Updates by themselves by day (lib/updates-day.mjs): a second, standing yes with hours, in its own
 // file beside that one. Only its row in Switches gives it (`own`, below), with Face ID; no line of
-// config and no variable does. Guarded by a source test (test/updates-day.test.mjs).
-const updatesDay = createUpdatesDay({ path: join(homedir(), '.local', 'state', 'jarvis-os', DAY_FILE), approver: id => restartHooks.approver(id), mayGive: () => restartLoop.dayMay(), onChange: () => restartLoop.yesChanged() });
+// config and no variable does. Guarded by a source test (test/updates-day.test.mjs). It counts
+// only while the device that gave it is an approver that still has its passkey.
+const updatesDay = createUpdatesDay({ path: join(homedir(), '.local', 'state', 'jarvis-os', DAY_FILE), approver: id => restartHooks.approver(id) && restartHooks.passkey(id), mayGive: () => restartLoop.dayMay(), onChange: () => restartLoop.yesChanged() });
 updatesDay.load();
 const restartLoop = createRestartLoop({
   settings: healSettings,
@@ -382,6 +383,7 @@ const restartLoop = createRestartLoop({
   timedHold: () => restartHooks.timedHold(),
   day: updatesDay,
   dayHold: () => restartHooks.dayHold(),
+  startWas: () => startKind({ gate: drillGate, yes: updatesDay.current() }),
   notify: async (message, { priority = 'default', ntfyTitle = null } = {}) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority })
 });
 if (restartLoop.catalogProblem()) console.error(`heal: loop 3's catalog entry was refused (${restartLoop.catalogProblem()}); no restart cards`);
@@ -1109,7 +1111,7 @@ let releaseRun = null;
 // Guarded by a source test (test/switches.test.mjs).
 const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on', front: 'off', release: readReleaseConfig(config).on ? 'on' : 'off', waited: 'on' };
 let front = null; // which devices are in use (lib/front.mjs; NEXT §193), made only while push is on
-const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row }, available: { day: () => restartLoop.dayMay() !== 'unready', coming: () => comingHand !== null, repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, front: () => front !== null } });
+const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row }, available: { day: () => updatesDay.row.read().value === 'on' || restartLoop.dayMay() !== 'unready', coming: () => comingHand !== null, repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, front: () => front !== null } });
 // "A tap is coming" (lib/coming.mjs; NEXT §203): what the ingest socket's route is told, one line at
 // a time. Read here, before that socket listens; the chat sets up the rest (coming.begin, below). Its
 // row in Switches turns off the notification alone. `comingHand` is a second createFront, so "is a
@@ -1741,6 +1743,7 @@ if (chatSettings.on && socketsReady) {
     faceId: () => machineAsks.view() !== null || stepUp.waiting() || chatDevices.pairing()
   });
   restartHooks.approver = id => chatDevices.list().some(d => d.id === id && !d.revokedAt && d.approver === true);
+  restartHooks.passkey = id => stepUp.has(id);
   const updatesRoutes = createUpdatesRoutes({ yes: updatesYes, offer: () => restartLoop.letInUntil(), stepUp, devices: chatDevices, day: updatesDay, feed: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }), log: line => console.log(oneLine(line)) });
   console.log(`drill: fire drills are ${drillChecks.launchd() ? 'on' : 'off here (launchd did not start this process as its own job, so nothing would bring it back)'}; ${drillsKept.drills} in the ledger${drillsKept.back > 0 ? ', one just ended' : ''}`);
   setInterval(() => { drill.pass().catch(err => console.error(`drill: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, DRILL_PASS_MS).unref();

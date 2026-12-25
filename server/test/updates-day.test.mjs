@@ -12,8 +12,8 @@ import { makeChatEnv } from './helpers/chat-env.mjs';
 import { authenticator, enrol, HOST, PAGE } from './helpers/passkey.mjs';
 import { createChatRoutes } from '../lib/chat-routes.mjs';
 import { createStepUp } from '../lib/stepup.mjs';
-import { createUpdatesDay, dayOf, dayTurn, inDayHours, DAY_FILE, DAY_VERSION, DAY_FROM_HOUR, DAY_UNTIL_HOUR, DAY_ROW, DAY_END_WHY, DAY_WORDS } from '../lib/updates-day.mjs';
-import { createUpdatesYes, readYesFile, endOf, END_WHY, YES_FILE, YES_MAX_BYTES, CLOCK_BACK_MS } from '../lib/updates-yes.mjs';
+import { createUpdatesDay, dayOf, dayTurn, inDayHours, startKind, DAY_FILE, DAY_VERSION, DAY_FROM_HOUR, DAY_UNTIL_HOUR, DAY_ROW, DAY_END_WHY, DAY_START_WHY, DAY_WORDS } from '../lib/updates-day.mjs';
+import { createUpdatesYes, readYesFile, goingOf, endOf, END_WHY, YES_FILE, YES_MAX_BYTES, CLOCK_BACK_MS } from '../lib/updates-yes.mjs';
 import { createUpdatesRoutes } from '../lib/updates-routes.mjs';
 import { createSwitches, rowOf, SWITCH_ROWS, OWN_ROWS, SWITCHES_FILE } from '../lib/switches.mjs';
 import { createSwitchRoutes } from '../lib/switches-routes.mjs';
@@ -90,7 +90,7 @@ test('with no file it is off; given, it is on in its hours and rests outside the
   const env = await setup(t);
   assert.deepEqual([env.day.look(), env.day.current(), env.day.row.read()], ['off', null, { value: 'off', at: null }]);
   const y = await env.given();
-  assert.deepEqual(y, { v: 1, id: '0000000000000001', device: PHONE, at: NOON, ended: null });
+  assert.deepEqual(y, { v: 2, id: '0000000000000001', device: PHONE, at: NOON, ended: null, going: null });
   assert.deepEqual(await env.file(), y);
   assert.equal((await stat(env.path)).mode & 0o777, 0o600);
   assert.deepEqual(await readdir(env.dir), [DAY_FILE], 'and nothing beside it');
@@ -166,13 +166,25 @@ test('none is given while the loop says no, to a device with no id, or when it c
 
 test('a file that is unreadable, odd or not this server\'s is off, and never on by itself', async t => {
   const env = await setup(t);
-  const good = { v: 1, id: '0123456789abcdef', device: PHONE, at: NOON - HOUR, ended: null };
+  const good = { v: 2, id: '0123456789abcdef', device: PHONE, at: NOON - HOUR, ended: null, going: null };
   assert.deepEqual(dayOf(good), good);
-  assert.equal(DAY_VERSION, 1);
+  assert.equal(DAY_VERSION, 2);
+  // The witness (lib/updates-yes.mjs, goingOf): none, or exactly an update's ref and time and whether it was taken.
+  const going = { ref: 'f'.repeat(16), at: NOON - MIN, taken: false };
+  assert.deepEqual(dayOf({ ...good, going }), { ...good, going });
+  assert.deepEqual(dayOf({ ...good, going: { ...going, taken: true } }).going, { ...going, taken: true });
+  assert.deepEqual([goingOf(null), goingOf(going), goingOf(undefined)], [null, going, undefined]);
+  // One from before there was a witness is a yes with none (and the first start ends it: test/heal-day.test.mjs).
+  const { going: none, ...old } = good;
+  assert.deepEqual([none, dayOf({ ...old, v: 1 })], [null, good]);
   const bad = {
     'not JSON': '{', empty: '', 'a list': [], 'null': null, 'true': true, 'the word on': '"on"',
-    'no version': { ...good, v: undefined }, 'another version': { ...good, v: 2 }, 'a field more': { ...good, x: 1 }, 'the night\'s shape': { ...good, until: NOON + HOUR },
-    'no ended': { v: 1, id: good.id, device: PHONE, at: NOON }, 'a value for on': { ...good, on: true },
+    'no version': { ...good, v: undefined }, 'another version': { ...good, v: 3 }, 'a field more': { ...good, x: 1 }, 'the night\'s shape': { ...good, until: NOON + HOUR },
+    'no ended': { v: 2, id: good.id, device: PHONE, at: NOON, going: null }, 'a value for on': { ...good, on: true },
+    'no witness field': old, 'the version before with a witness': { ...good, v: 1 }, 'the version before with a field more': { ...old, v: 1, x: 1 }, 'a version before that': { ...old, v: 0 },
+    'a witness that is true': { ...good, going: true }, 'an empty witness': { ...good, going: {} }, 'a witness as a list': { ...good, going: [going.ref, going.at, false] },
+    'a witness with an odd ref': { ...good, going: { ...going, ref: 'x' } }, 'a witness with no time': { ...good, going: { ...going, at: 0 } }, 'a witness with a time that is text': { ...good, going: { ...going, at: String(NOON) } },
+    'a witness taken as a word': { ...good, going: { ...going, taken: 'no' } }, 'a witness with a field more': { ...good, going: { ...going, yes: good.id } }, 'a witness with a field less': { ...good, going: { ref: going.ref, at: going.at } },
     'a time that is text': { ...good, at: String(NOON) }, 'no time': { ...good, at: null }, 'a time of nought': { ...good, at: 0 },
     'an odd id': { ...good, id: 'x' }, 'an odd device': { ...good, device: 'a/b' },
     'an odd end': { ...good, ended: true }, 'an end for no known reason': { ...good, ended: { at: NOON, why: 'toString' } }, 'the night\'s own end': { ...good, ended: { at: NOON, why: 'time' } }, 'ended before it began': { ...good, ended: { at: good.at - 1, why: 'owner' } },
@@ -192,7 +204,45 @@ test('a file that is unreadable, odd or not this server\'s is off, and never on 
   assert.equal(y.look(), 'off');
   assert.equal(y.current().ended.why, 'clock');
   assert.equal('time' in DAY_END_WHY, false);
-  assert.deepEqual(Object.keys(DAY_END_WHY).sort(), Object.keys(END_WHY).filter(k => k !== 'time').sort());
+  // The night's reasons but its own end, and three for a start that no update explains.
+  assert.deepEqual(Object.keys(DAY_END_WHY).sort(), [...Object.keys(END_WHY).filter(k => k !== 'time'), ...DAY_START_WHY].sort());
+  for (const [k, w] of Object.entries(DAY_END_WHY)) { assert.doesNotMatch(w, /restart/i, k); if (k !== 'trouble' && !DAY_START_WHY.includes(k)) assert.equal(w, END_WHY[k], k); }
+  assert.equal(END_WHY.trouble, 'an update needed a look, or the server stopped and started again with no update under way', 'the night\'s word for both is as it was');
+});
+
+test('the witness beside the day\'s yes: written and read back; one that cannot be written says so; an end during the write stays an end', async t => {
+  const env = await setup(t);
+  const y = await env.given();
+  const going = { ref: 'f'.repeat(16), at: NOON + MIN, taken: false };
+  assert.equal(await env.day.mark(going), true);
+  assert.deepEqual([(await env.file()).going, env.day.current().going, env.day.look()], [going, going, 'on']);
+  assert.deepEqual(env.make().load().going, going, 'the next process reads it with the yes');
+  assert.equal(await env.day.mark(null), true);
+  assert.deepEqual([(await env.file()).going, env.day.current().going], [null, null]);
+  await chmod(env.dir, 0o500);
+  assert.equal(await env.day.mark(going), false);
+  await chmod(env.dir, 0o700);
+  assert.deepEqual([env.day.current().going, (await env.file()).going, env.logs.filter(l => /the update under way could not be noted beside the day's yes \(EACCES\)/.test(l)).length], [null, null, 1]);
+  const m = env.day.mark(going);
+  await Promise.resolve(); await Promise.resolve();
+  const e = env.day.end('trouble');
+  await m; await e;
+  assert.deepEqual([env.day.look(), env.day.current().ended.why, (await env.file()).ended.why, env.day.current().id], ['off', 'trouble', 'trouble', y.id]);
+});
+
+test('what a start that no update explains was: a planned drill\'s return, the Mac starting, or neither', () => {
+  const yes = { at: NOON };
+  assert.equal(startKind({ gate: { held: true, id: 'a'.repeat(16) }, bootAt: NOON - DAY_MS, yes }), 'drill', 'this server waited out a marker of its own');
+  assert.equal(startKind({ gate: { held: true }, bootAt: NOON + MIN, yes }), 'drill', 'a drill first, whatever the Mac did');
+  for (const gate of [null, undefined, { held: false, found: 'none' }, { held: false, found: 'spent', id: 'a'.repeat(16) }, { held: 'true' }, { held: 1 }, [], 'held']) {
+    assert.equal(startKind({ gate, bootAt: NOON + MIN, yes }), 'reboot', `the Mac started after the yes was given: ${JSON.stringify(gate)}`);
+    assert.equal(startKind({ gate, bootAt: NOON, yes }), 'start', 'not after it');
+    assert.equal(startKind({ gate, bootAt: NOON - HOUR, yes }), 'start', 'the Mac has been up since before the yes: the server alone stopped');
+  }
+  for (const bootAt of [null, NaN, Infinity, 'x']) assert.equal(startKind({ bootAt, yes }), 'start', `can't be told: ${bootAt}`);
+  for (const y of [null, {}, { at: 'x' }, []]) assert.equal(startKind({ bootAt: NOON + MIN, yes: y }), 'start', JSON.stringify(y));
+  assert.ok(DAY_START_WHY.includes(startKind()), 'and asked with nothing it still answers');
+  assert.ok(DAY_START_WHY.includes(startKind({ yes })), 'the Mac\'s own time since it started is read when none is given');
 });
 
 test('a link, a second name, a file others may write, another user\'s, a folder: off', async t => {
@@ -593,18 +643,22 @@ test('server.mjs: one day\'s yes, beside the sockets; only its row gives it; the
   const src = await read('../server.mjs');
   const code = src.replace(/^\s*\/\/.*$/gm, '');
   assert.equal(code.split('createUpdatesDay(').length, 2, 'made once');
-  assert.ok(code.includes("const updatesDay = createUpdatesDay({ path: join(homedir(), '.local', 'state', 'jarvis-os', DAY_FILE), approver: id => restartHooks.approver(id), mayGive: () => restartLoop.dayMay(), onChange: () => restartLoop.yesChanged() });\nupdatesDay.load();"));
-  assert.ok(code.includes('  day: updatesDay,\n  dayHold: () => restartHooks.dayHold(),\n'), 'the loop has it and asks its holds');
-  assert.ok(code.includes("dayHold: () => 'not-known', timedHold: () => 'not-known', approver: () => null };"), 'until the chat is up, the holds are not known, which holds');
+  // It counts only while its device is a paired approver that still has its passkey (Ultron's low 6
+  // of 12-25); until the chat is up neither is known, which holds everything and ends nothing.
+  assert.ok(code.includes("const updatesDay = createUpdatesDay({ path: join(homedir(), '.local', 'state', 'jarvis-os', DAY_FILE), approver: id => restartHooks.approver(id) && restartHooks.passkey(id), mayGive: () => restartLoop.dayMay(), onChange: () => restartLoop.yesChanged() });\nupdatesDay.load();"));
+  assert.ok(code.includes('  restartHooks.approver = id => chatDevices.list().some(d => d.id === id && !d.revokedAt && d.approver === true);\n  restartHooks.passkey = id => stepUp.has(id);\n'));
+  assert.ok(code.includes('  day: updatesDay,\n  dayHold: () => restartHooks.dayHold(),\n  startWas: () => startKind({ gate: drillGate, yes: updatesDay.current() }),\n'), 'the loop has it, asks its holds, and is told what an unexplained start was');
+  assert.ok(code.includes("passkey: () => null, dayHold: () => 'not-known', timedHold: () => 'not-known', approver: () => null };"), 'until the chat is up, the holds are not known, which holds');
   assert.ok(code.includes('restartHooks.dayHold = () => dayHoldOf({ files: () => chat.uploadsWaiting() !== 0, undo: () => chatChoices.view().tap !== null || readyList?.undoRuns() === true });'));
-  assert.ok(code.includes("defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row }, available: { day: () => restartLoop.dayMay() !== 'unready', coming: "), 'its row in Switches');
+  // The row can be turned off whenever it is on, also while an update is being checked (his low 4).
+  assert.ok(code.includes("defaults: { ...switchDefaults, coming: 'on' }, own: { day: updatesDay.row }, available: { day: () => updatesDay.row.read().value === 'on' || restartLoop.dayMay() !== 'unready', coming: "), 'its row in Switches');
   assert.ok(!/switchDefaults[^\n]*\bday\b/.test(code.split('\n').find(l => l.startsWith('const switchDefaults')) ?? ''), 'config gives the row no default');
   assert.ok(code.includes('createUpdatesRoutes({ yes: updatesYes, offer: () => restartLoop.letInUntil(), stepUp, devices: chatDevices, day: updatesDay,'), 'the line\'s Turn off');
   // Every use of it in server.mjs is one of those: nothing else there calls it, and nothing reads
   // config or the environment for it.
   // (The fourth is what went without him today, which only reads it: test/without.test.mjs.)
   assert.ok(code.includes('createWithout({ ledger: healLedger, day: updatesDay, '), 'what went without him reads it');
-  assert.deepEqual(code.match(/updatesDay\b[.\w]*/g).sort(), ['updatesDay', 'updatesDay', 'updatesDay', 'updatesDay', 'updatesDay.load', 'updatesDay.row'].sort());
+  assert.deepEqual(code.match(/updatesDay\b[.\w]*/g).sort(), ['updatesDay', 'updatesDay', 'updatesDay', 'updatesDay', 'updatesDay.load', 'updatesDay.row', 'updatesDay.row.read', 'updatesDay.current'].sort());
   assert.ok(!/config[\w.?]*\.(day|updatesDay|updatesByDay|byDay)\b/.test(code));
   assert.ok(!/process\.env\.[A-Z_]*(DAY|UPDATES)/.test(code));
   // In lib: only this module names the file, only the row calls grant, and only switches.mjs calls the row's set.

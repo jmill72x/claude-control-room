@@ -21,6 +21,13 @@
 //     each time it counts, and must be this user's own regular file, closed to everyone else's
 //     writes, small, and hold exactly the fields written here. The process that gave the yes, or
 //     found it at its start, takes no other in its place.
+//   - The witness stands beside the yes (`going`; Ultron's M2 of 12-25). Before an update takes
+//     the server down, the process that has this yes writes the update's one-time ref and time
+//     into this file (`mark`). The next process takes the yes only when its file names the update
+//     whose line is open in the ledger, and marks it taken; once the update is checked, or called
+//     off, it is null again. So what explains a start is not left to the ledger and the starts'
+//     file alone, which are in server/data, where more can write. A file from before there was a
+//     witness (v 1) reads as a yes with none, so the first start ends it.
 //
 // The file after the end holds what the morning's line needs: whose night, when it ended and why.
 import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
@@ -28,7 +35,7 @@ import { writeFile, rename, unlink } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 
 export const YES_FILE = 'updates-until.json';
-export const YES_VERSION = 1;
+export const YES_VERSION = 2;
 export const YES_MAX_BYTES = 2048;
 export const OPENS_HOUR = 17;
 export const ENDS_HOUR = 7;
@@ -48,9 +55,27 @@ export const END_WHY = Object.freeze({
 
 const ID = /^[0-9a-f]{16}$/;
 const DEVICE = /^[A-Za-z0-9_-]{1,64}$/;
-const FIELDS = 'at,device,ended,id,until,v';
+const FIELDS = 'at,device,ended,going,id,until,v';
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const codeOf = err => (typeof err?.code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(err.code) ? err.code : 'error');
+
+// The witness as a file holds it: null, or the update under way that the yes is to outlive,
+// `{ ref, at, taken }`: its one-time ref and the time of its line in the heal ledger, and whether
+// a start has taken it. Undefined for anything else.
+export function goingOf(raw) {
+  if (raw === null) return null;
+  if (!isObject(raw) || Object.keys(raw).sort().join() !== 'at,ref,taken') return undefined;
+  if (typeof raw.ref !== 'string' || !ID.test(raw.ref) || !Number.isSafeInteger(raw.at) || raw.at <= 0 || typeof raw.taken !== 'boolean') return undefined;
+  return { ref: raw.ref, at: raw.at, taken: raw.taken };
+}
+// The fields of a file and its witness, by its version: one from before there was a witness
+// (v 1, without the field) has none. Null for any other shape.
+export function witnessOf(raw, fields, version) {
+  if (!isObject(raw)) return undefined;
+  const keys = Object.keys(raw).sort().join();
+  if (raw.v === version - 1 && keys === fields.replace('going,', '')) return null;
+  return raw.v === version && keys === fields ? goingOf(raw.going) : undefined;
+}
 
 // The next ENDS_HOUR after `at`, on this Mac's own clock (so a night with a clock change is right).
 export function endOf(at) {
@@ -66,25 +91,37 @@ export function offeredAt(at) {
 
 // A yes as the file holds it, or null for anything that is not exactly one.
 export function yesOf(raw) {
-  if (!isObject(raw) || Object.keys(raw).sort().join() !== FIELDS || raw.v !== YES_VERSION) return null;
+  const going = witnessOf(raw, FIELDS, YES_VERSION);
+  if (going === undefined) return null;
   if (typeof raw.id !== 'string' || !ID.test(raw.id) || typeof raw.device !== 'string' || !DEVICE.test(raw.device)) return null;
   if (!Number.isSafeInteger(raw.at) || raw.at <= 0 || !offeredAt(raw.at) || raw.until !== endOf(raw.at)) return null;
   const e = raw.ended;
   if (e !== null && !(isObject(e) && Object.keys(e).sort().join() === 'at,why' && Number.isSafeInteger(e.at) && e.at >= raw.at && typeof e.why === 'string' && Object.hasOwn(END_WHY, e.why))) return null;
-  return { v: YES_VERSION, id: raw.id, device: raw.device, at: raw.at, until: raw.until, ended: e === null ? null : { at: e.at, why: e.why } };
+  return { v: YES_VERSION, id: raw.id, device: raw.device, at: raw.at, until: raw.until, ended: e === null ? null : { at: e.at, why: e.why }, going };
 }
 
 // One look at the file: `{ state: 'none' | 'read' | 'odd', why, yes }`. `parse` is what makes a
 // yes of what it holds: this file's own, unless the day's yes asks (lib/updates-day.mjs).
-export function readYesFile(path, { uid = process.getuid(), parse = yesOf } = {}) {
+// A file that was replaced between the open and the look at it (no name left: this server's own
+// write of the witness, whose rename runs beside this read) is read again, a few times at most.
+export function readYesFile(path, opts = {}) {
+  for (let i = 0; ; i++) {
+    const r = readOnce(path, opts);
+    if (r.state !== 'odd' || r.why !== REPLACED || i === 3) return r;
+  }
+}
+const REPLACED = 'replaced while it was read';
+function readOnce(path, { uid = process.getuid(), parse = yesOf, afterOpen = null } = {}) {
   const odd = why => ({ state: 'odd', why, yes: null });
   let fd;
   try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); } catch (err) { return err?.code === 'ENOENT' ? { state: 'none', why: null, yes: null } : odd(codeOf(err)); }
   let raw;
   try {
+    afterOpen?.(); // a test's hook, to replace the file at exactly this point
     const st = fstatSync(fd);
     if (!st.isFile()) return odd('not a regular file');
     if (st.uid !== uid) return odd("another user's");
+    if (st.nlink === 0) return odd(REPLACED);
     if (st.nlink !== 1) return odd('it has a second name');
     if (st.mode & 0o022) return odd('someone else may write it');
     if (st.size > YES_MAX_BYTES) return odd('too long');
@@ -116,6 +153,24 @@ export async function writeWhole(path, value) {
     await unlink(tmp).catch(() => {});
     throw err;
   }
+}
+
+// The witness into a yes's file (`going`: what goingOf takes), for this yes and the day's
+// (lib/updates-day.mjs), inside the yes's own queue of writes. True once the file has it, and
+// when there is no yes on to write it for; false when it could not be written, and then whoever
+// asked ends the yes (lib/heal-restart.mjs). An end that came in during the write stays: only
+// the witness is put into what the yes is by then.
+export async function markYes({ get, set, path, going, log, name }) {
+  const was = get();
+  if (was === null || was.ended !== null) return true;
+  const g = goingOf(going);
+  if (g === undefined) return false;
+  try { await writeWhole(path, { ...was, going: g }); } catch (err) {
+    log(`updates: the update under way could not be noted beside ${name} (${codeOf(err)})`);
+    return false;
+  }
+  if (get() !== null) set({ ...get(), going: g });
+  return true;
 }
 
 export const YES_WORDS = Object.freeze({
@@ -200,6 +255,7 @@ export function createUpdatesYes({ path, approver = () => null, onChange = () =>
     // The yes it goes by, on or ended (the page's line, and what the ledger's lines name), or null.
     current: () => (mine === null ? null : { ...mine }),
     end,
+    mark: going => serial(() => markYes({ get: () => mine, set: v => { mine = v; }, path, going, log, name: 'the yes' })),
     // Given by a tap with Face ID on `device` (its id). `until`: the end the page showed.
     grant({ device, until }) {
       return serial(async () => {
@@ -208,7 +264,7 @@ export function createUpdatesYes({ path, approver = () => null, onChange = () =>
         if (!offeredAt(at)) return no(409, 'hours');
         if (until !== endOf(at)) return no(409, 'stale');
         if (look() !== 'off') return no(409, 'on');
-        const yes = yesOf({ v: YES_VERSION, id: newId(), device, at, until, ended: null });
+        const yes = yesOf({ v: YES_VERSION, id: newId(), device, at, until, ended: null, going: null });
         if (yes === null) return no(409, 'stale');
         try { await writeWhole(path, yes); } catch (err) { log(`updates: a yes could not be written (${codeOf(err)}), so nothing changed`); return no(507, 'unsaved'); }
         // It counts once it reads back as written.

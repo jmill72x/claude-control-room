@@ -29,14 +29,15 @@ export const settle = () => new Promise(r => setTimeout(r, 60));
 // A restart somebody tapped for, begun now and not closed.
 export const tappedLine = (w, expected, x = {}) => ({ at: w.clock.t, class: CLASS, action: RESTART, tier: 'T2', target: 'control-room', outcome: 'verifying', why: 'tapped', ref: 'f'.repeat(16), from: D, expected, failing: [], ...x });
 
-// `withDay: false` makes each loop as the server made it before there was a day's yes: no `day`
-// and no `dayHold` handed in at all.
+// `withDay: false` makes each loop with no day's yes at all, as the server made it before there
+// was one. The two holds that came with the day's yes (`dayHold`) are the night's too since
+// 12-25, so they are always handed in; `w.startWas` is what a start that no update explains was.
 export async function world(t, { at: start = NOON, withDay = true } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'day-world-'));
   t.after(async () => { await chmod(join(dir, 'data'), 0o700).catch(() => {}); await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
   const settings = readHealConfig({ heal: { enabled: true, targets: { 'control-room': { label: LABEL, actions: [RESTART] } } } });
   // What every process sees: the machine.
-  const w = { dir, clock: { t: start }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, dayHold: null, dayHoldAsked: 0, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false, starts: 0, ids: 0 };
+  const w = { dir, clock: { t: start }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, dayHold: null, dayHoldAsked: 0, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false, starts: 0, ids: 0, asks: 0, startWas: 'start' };
   w.path = join(dir, YES_FILE);
   w.dayPath = join(dir, DAY_FILE);
   w.start = async ({ firstPass = Promise.resolve({ failed: [] }) } = {}) => {
@@ -53,8 +54,9 @@ export async function world(t, { at: start = NOON, withDay = true } = {}) {
     p.loop = createRestartLoop({
       settings, ledger, status: () => heal.status(), killed: () => ({ there: w.killed, why: w.killed ? 'file' : 'missing' }),
       git: {
-        head: async () => w.head,
-        checkout: async from => { if (from === null) throw new Error('x'); return { head: w.head, why: w.why }; },
+        head: async () => { w.atHead?.(); return w.head; },
+        // `w.why` may be a function, asked at each read: what the checkout is at that one.
+        checkout: async from => { if (from === null) throw new Error('x'); const why = typeof w.why === 'function' ? w.why() : w.why; return { head: w.head, why }; },
         upstream: async () => { if (w.upstreamFails) throw new Error('x'); return w.upstream ?? w.head; },
         changed: async (from, to) => w.changes[to] ?? { files: w.files, merges: 1 },
         updates: async (from, to) => w.updates[to] ?? []
@@ -66,9 +68,11 @@ export async function world(t, { at: start = NOON, withDay = true } = {}) {
       firstPass: () => firstPass, failingNow: () => w.failing, startedAt: w.clock.t, now: () => w.clock.t, log: l => w.logs.push(l),
       openCard: () => w.cardOpen, sending: () => w.sending, pageBuild: () => ({ state: 'current', behind: null }),
       yes: p.yes, releasing: () => w.releasing, timedHold: () => { if (w.hold === 'throws') throw new Error('x'); return w.hold; },
-      ...(withDay ? { day: p.day, dayHold: () => { w.dayHoldAsked++; if (w.dayHold === 'throws') throw new Error('x'); return w.dayHold; } } : {}),
+      dayHold: () => { w.dayHoldAsked++; if (w.dayHold === 'throws') throw new Error('x'); return w.dayHold; },
+      ...(withDay ? { day: p.day, startWas: () => { if (w.startWas === 'throws') throw new Error('x'); return w.startWas; } } : {}),
       // The events' ledger: one it has made is known to every later process.
       tell: async line => {
+        w.asks++; // every line offered, also one his events know already
         const key = `${line.ref}:${line.kind}`;
         if (w.made.has(key)) return { status: 'known' };
         if (w.tellAnswer === 'made') w.made.add(key);

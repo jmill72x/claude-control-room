@@ -23,24 +23,49 @@
 //     user's own regular file with one name, closed to everyone else's writes, small, and exactly
 //     the fields written here. The process that gave the yes, or found it at its start, takes no
 //     other in its place; and one found at a start counts only when the update that explains the
-//     start named it in its own ledger line (lib/heal-restart.mjs, `carries`). So a file that
-//     appears while the server runs is never taken, by this process or the next.
+//     start named it in its own ledger line (lib/heal-restart.mjs, `carries`), and when this file
+//     names that update in turn (`going`, the witness: lib/updates-yes.mjs has the rule). So a
+//     file that appears while the server runs is never taken, by this process or the next, and a
+//     line written into the ledger from outside explains no start.
 import { unlink } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { readYesFile, writeWhole, END_WHY, CLOCK_BACK_MS } from './updates-yes.mjs';
+import { uptime } from 'node:os';
+import { readYesFile, writeWhole, witnessOf, markYes, END_WHY, CLOCK_BACK_MS } from './updates-yes.mjs';
 
 export const DAY_FILE = 'updates-by-day.json';
-export const DAY_VERSION = 1;
+export const DAY_VERSION = 2;
 export const DAY_FROM_HOUR = 7;
 export const DAY_UNTIL_HOUR = 23;
 // Its row in Switches (lib/switches.mjs, OWN_ROWS).
 export const DAY_ROW = 'day';
-// Why one ended: the night's reasons and words, but its night being over.
-export const DAY_END_WHY = Object.freeze(Object.fromEntries(Object.entries(END_WHY).filter(([k]) => k !== 'time')));
+// Why one ended: the night's reasons and words, but its night being over; and three of its own
+// for a start of this server that no update explains, which the night's yes calls trouble: a
+// planned fire drill's return, the Mac itself starting, and any other (lib/heal-restart.mjs
+// ends it then; `startKind` below tells them apart).
+export const DAY_END_WHY = Object.freeze({
+  ...Object.fromEntries(Object.entries(END_WHY).filter(([k]) => k !== 'time')),
+  trouble: 'an update needed a look',
+  start: 'the server stopped and started again with no update under way',
+  drill: 'a planned fire drill took the server down and brought it back',
+  reboot: 'the Mac mini itself started up again'
+});
+// The three that are no update's trouble.
+export const DAY_START_WHY = Object.freeze(['start', 'drill', 'reboot']);
+
+// What a start that no update explains was, for the day's yes that stood until it. `gate` is what
+// the first line of this server found of a fire drill's marker (lib/drill-first.mjs): one it
+// waited out was a drill the owner started with Face ID. `bootAt` is when this Mac started: later
+// than the yes was given, this is the first such start since, for any earlier one ended the yes.
+// Anything else, and anything that can't be told, is 'start'.
+const bootTime = () => { try { return Date.now() - uptime() * 1000; } catch { return null; } };
+export function startKind({ gate = null, bootAt = bootTime(), yes = null } = {}) {
+  if (isObject(gate) && gate.held === true) return 'drill';
+  return Number.isFinite(bootAt) && isObject(yes) && Number.isFinite(yes.at) && bootAt > yes.at ? 'reboot' : 'start';
+}
 
 const ID = /^[0-9a-f]{16}$/;
 const DEVICE = /^[A-Za-z0-9_-]{1,64}$/;
-const FIELDS = 'at,device,ended,id,v';
+const FIELDS = 'at,device,ended,going,id,v';
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const codeOf = err => (typeof err?.code === 'string' && /^[A-Z][A-Z0-9_]{0,31}$/.test(err.code) ? err.code : 'error');
 
@@ -56,12 +81,13 @@ export function dayTurn(at) {
 
 // A yes as the file holds it, or null for anything that is not exactly one.
 export function dayOf(raw) {
-  if (!isObject(raw) || Object.keys(raw).sort().join() !== FIELDS || raw.v !== DAY_VERSION) return null;
+  const going = witnessOf(raw, FIELDS, DAY_VERSION);
+  if (going === undefined) return null;
   if (typeof raw.id !== 'string' || !ID.test(raw.id) || typeof raw.device !== 'string' || !DEVICE.test(raw.device)) return null;
   if (!Number.isSafeInteger(raw.at) || raw.at <= 0) return null;
   const e = raw.ended;
   if (e !== null && !(isObject(e) && Object.keys(e).sort().join() === 'at,why' && Number.isSafeInteger(e.at) && e.at >= raw.at && typeof e.why === 'string' && Object.hasOwn(DAY_END_WHY, e.why))) return null;
-  return { v: DAY_VERSION, id: raw.id, device: raw.device, at: raw.at, ended: e === null ? null : { at: e.at, why: e.why } };
+  return { v: DAY_VERSION, id: raw.id, device: raw.device, at: raw.at, ended: e === null ? null : { at: e.at, why: e.why }, going };
 }
 
 export const DAY_WORDS = Object.freeze({
@@ -144,7 +170,7 @@ export function createUpdatesDay({ path, approver = () => null, mayGive = () => 
       try { may = mayGive(); } catch { may = 'unready'; }
       if (may !== null) return no(409, may === 'trouble' || may === 'going' ? may : 'unready');
       const at = now();
-      const yes = dayOf({ v: DAY_VERSION, id: newId(), device, at, ended: null });
+      const yes = dayOf({ v: DAY_VERSION, id: newId(), device, at, ended: null, going: null });
       if (yes === null) return no(400, 'device');
       try { await writeWhole(path, yes); } catch (err) { log(`updates: the day's yes could not be written (${codeOf(err)}), so nothing changed`); return no(507, 'unsaved'); }
       // It counts once it reads back as written.
@@ -173,6 +199,8 @@ export function createUpdatesDay({ path, approver = () => null, mayGive = () => 
     // The yes it goes by, on or ended (the page's line, and what the ledger's lines name), or null.
     current: () => (mine === null ? null : { ...mine }),
     end,
+    // The witness (lib/updates-yes.mjs, markYes): the update under way that this yes is to outlive.
+    mark: going => serial(() => markYes({ get: () => mine, set: v => { mine = v; }, path, going, log, name: "the day's yes" })),
     grant,
     // His own tap on the page's line, with no Face ID. `id`: the yes the page showed. One that is
     // on is turned off; one that trouble stopped is left off, which takes its line away.
