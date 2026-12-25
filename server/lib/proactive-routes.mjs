@@ -10,14 +10,17 @@ import { deviceReadGuard } from './feed-routes.mjs';
 const NO_STORE = { 'Cache-Control': 'no-store' };
 export const PROACTIVE_PATH = '/api/proactive';
 
-export function createProactiveRoutes({ view, devices = null, login = null, log = console.error }) {
+// `broke()` is what the owner's pages could not draw (lib/page-broke.mjs, view), for one line under
+// Heads up; null while there is none, and then left out.
+export function createProactiveRoutes({ view, broke = () => null, devices = null, login = null, log = console.error }) {
   const requireReader = deviceReadGuard({ devices, login });
 
   async function handler(req, res) {
     try {
       if (req.method !== 'GET') throw new HttpError(405, 'the proactive check is read-only');
       requireReader(req);
-      return json(res, 200, view(), NO_STORE);
+      const parts = broke();
+      return json(res, 200, parts === null ? view() : { ...view(), broke: parts }, NO_STORE);
     } catch (err) {
       const code = err instanceof HttpError ? err.status : 500;
       if (code === 500) log('proactive: a read failed', err?.code ?? err?.name ?? 'error');

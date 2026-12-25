@@ -1,6 +1,7 @@
-import { Component, createContext, useLayoutEffect, useMemo } from 'react';
+import { Component, createContext, use, useLayoutEffect, useMemo } from 'react';
 import { AS_WRITTEN, AS_WRITTEN_SHORT, CARD_LOST, CARD_UNSHOWN, CARD_WRITTEN, cardWritten, lostLine, lostTap, mayWait, messageWritten, NOT_DRAWN, NOT_SENT, postWritten, SHEET_LOST, TABS, written } from '../lib/orbit/net.js';
 import { noted } from './faults.js';
+import { ToldOf } from './Told.jsx';
 import './net.css';
 
 // The nets under the parts of the page (docs/readme/when-a-part-cant-be-drawn.md; board 7b0e4167): a
@@ -9,9 +10,10 @@ import './net.css';
 
 // The nearest net around it: its kind, for a text that does not know what it is part of, and who
 // hears that something fell.
-const Around = createContext({ kind: 'words', onFall: null });
+const Around = createContext({ kind: 'words', n: null, onFall: null });
 
 //   kind      what it holds (KINDS); without one, the kind of the net around it
+//   n         a message's number, for the report (lib/orbit/broke.js); without one, the net's around it
 //   tab       it holds a whole tab: what is inside is not told as the tab
 //   reset     a value: another one, and the part is drawn anew
 //   fallback  what stands there instead, or a function that is given `again`, which tries once more
@@ -34,25 +36,27 @@ export class Net extends Component {
   }
 
   componentDidCatch(error) {
-    noted(this.kind(), error);
+    noted(this.kind(), error, this.number());
     this.fallen()?.();
   }
 
   kind() { return this.props.kind ?? this.context.kind; }
 
+  number() { return this.props.n ?? this.context.n; }
+
   fallen() { return this.props.onFall ?? this.context.onFall; }
 
   render() {
     const { fallback = null, reset, tab, last = false, children } = this.props;
-    if (!this.state.fell) return <Inside kind={tab ? 'words' : this.kind()} onFall={this.fallen()}>{children}</Inside>;
+    if (!this.state.fell) return <Inside kind={tab ? 'words' : this.kind()} n={this.number()} onFall={this.fallen()}>{children}</Inside>;
     const there = typeof fallback === 'function' ? fallback(this.again) : fallback;
     // What stands there may fail as well: a net of its own, which has one fixed line and no more.
-    return last ? there : <Net last kind={this.kind()} reset={reset} fallback={<span className="o-net-line">{NOT_DRAWN}</span>}>{there}</Net>;
+    return last ? there : <Net last kind={this.kind()} n={this.number()} reset={reset} fallback={<span className="o-net-line">{NOT_DRAWN}</span>}>{there}</Net>;
   }
 }
 
-function Inside({ kind, onFall, children }) {
-  return <Around value={useMemo(() => ({ kind, onFall }), [kind, onFall])}>{children}</Around>;
+function Inside({ kind, n, onFall, children }) {
+  return <Around value={useMemo(() => ({ kind, n, onFall }), [kind, n, onFall])}>{children}</Around>;
 }
 
 // React's own word on an error that a net caught holds the error's message, which may quote a text,
@@ -61,7 +65,11 @@ export const onCaughtError = (error, info) => { if (import.meta.env.DEV || !(inf
 
 // ---- what stands there instead ----
 
-const Line = ({ children = AS_WRITTEN }) => <p className="o-net-line">{children}</p>;
+// It stands in the net of what fell, so it knows of what it says that Jarvis has been told (Told.jsx).
+function Line() {
+  const { kind, n } = use(Around);
+  return <p className="o-net-line">{AS_WRITTEN}<ToldOf kind={kind} n={n} /></p>;
+}
 
 // A text on its own, and one in a line of others.
 export function Written({ text, className = '' }) {
@@ -167,7 +175,7 @@ export function TabNet({ kind, reset, cards = null, broken = false, children }) 
       <Net kind="approvalcard" fallback={<p className="o-net-line" role="alert">{CARD_LOST}</p>}>{cards}</Net>
       <section className="o-panel o-crash" role="alert">
         <h2 className="o-h2 o-h2-accent">{TABS[kind]} couldn't be drawn</h2>
-        <p className="o-note">Something on it is not what this page expects. The rest of JarvisOS works on.</p>
+        <p className="o-note">Something on it is not what this page expects. The rest of JarvisOS works on.<ToldOf kind={kind} /></p>
         <div className="o-net-acts">
           {again !== null && <button type="button" className="o-btn o-btn-solid" onClick={again}>Try again</button>}
           <button type="button" className="o-btn o-btn-quiet" onClick={() => window.location.reload()}>Reload the page</button>
@@ -184,7 +192,7 @@ export function SheetNet({ onClose, children }) {
   return (
     <Net kind="sheet" fallback={again => (
       <div className="o-chat o-net-sheet" role="alert">
-        <span>{SHEET_LOST}</span>
+        <span>{SHEET_LOST}<ToldOf kind="sheet" /></span>
         <button type="button" className="o-cbtn" onClick={() => { onClose(); again(); }}>Close</button>
       </div>
     )}>

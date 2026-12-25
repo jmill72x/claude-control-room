@@ -76,7 +76,7 @@ test('a card that fell: over only when it is, a tap already sent is said, and ot
   assert.match(s, /<CardNetOf key=\{card\.key\} p=\{card\.p\}/);
   assert.match(s, /<CardNetOf key=\{p\.requestId\} p=\{p\}>/);
   assert.match(s, /askCard\(ask, \{ elapsed: askSeen \? now - askSeen\.at : 0, approver: context\.approver \}\) !== null/);
-  assert.match(src('orbit/OrbitApp.jsx'), /\{nowMade === false && <span className="o-net-line">\{NOT_DRAWN\}<\/span>\}/);
+  assert.match(src('orbit/OrbitApp.jsx'), /\{nowMade === false && <span className="o-net-line">\{NOT_DRAWN\}<ToldOf kind="strip" \/><\/span>\}/);
 });
 
 test('the plain card says that spacing is not marked, and that there is no preview', () => {
@@ -131,7 +131,7 @@ test('each kind of thing has its net, and each net a kind that has words', () =>
   for (const kind of [...used, ...Object.keys(TABS)]) assert.ok(Object.hasOwn(KINDS, kind), kind);
   for (const kind of ['message', 'post', 'brief', 'card', 'name', 'choices', 'approval', 'approvaltext', 'approvalline', 'approvalcard', 'ask', 'sheet', 'strip', 'story', 'storybox', 'newthing']) assert.ok(used.has(kind), kind);
   for (const [f, line] of [['Markdown.jsx', /return <Net reset=\{props\.text\} fallback=\{<Written text=\{props\.text\}/], ['Feed.jsx', /const Post = props => <Net kind="post" reset=\{props\.post\.text\} fallback=\{<PostWritten post=\{props\.post\} \/>\}>/],
-    ['Chat.jsx', /const Row = props => <Net kind="message" reset=\{props\.m\.text\} onFall=\{props\.onGrow\} fallback=\{<MessageWritten m=\{props\.m\} \/>\}>/], ['BriefBubble.jsx', /export const BriefBubble = props => <Net kind="brief" reset=\{props\.m\.text\} fallback=\{<Written text=\{props\.m\.text\}/],
+    ['Chat.jsx', /const Row = props => <Net kind="message" n=\{props\.m\.seq\} reset=\{props\.m\.text\} onFall=\{props\.onGrow\} fallback=\{<MessageWritten m=\{props\.m\} \/>\}>/], ['BriefBubble.jsx', /export const BriefBubble = props => <Net kind="brief" reset=\{props\.m\.text\} fallback=\{<Written text=\{props\.m\.text\}/],
     ['PlainWords.jsx', /<Net kind="card" reset=\{props\.detail\} onFall=\{onFall\} fallback=\{<Written text=\{props\.detail\}/], ['IdName.jsx', /export const IdName = props => <Net kind="name" reset=\{props\.short\} fallback=\{props\.short\}>/], ['PaperName.jsx', /export const PaperName = props => <Net kind="name" reset=\{props\.path\} fallback=\{props\.path\}>/]]) assert.match(src(`orbit/${f}`), line, f);
   const app = src('orbit/OrbitApp.jsx');
   assert.match(app, /const place = onStand \? 'stand' : desk\.at !== null \? 'desk' : route\.tab;/);
@@ -140,9 +140,9 @@ test('each kind of thing has its net, and each net a kind that has words', () =>
   // A board card's buttons wait after each fall of its words, as after any other move.
   assert.match(src('orbit/PlainWords.jsx'), /\{falls > 0 && <Settling key=\{falls\} \/>\}/);
   // What stands there instead has a net too, with one fixed line and no more.
-  assert.match(src('orbit/Net.jsx'), /return last \? there : <Net last kind=\{this\.kind\(\)\} reset=\{reset\} fallback=\{<span className="o-net-line">\{NOT_DRAWN\}<\/span>\}>\{there\}<\/Net>;/);
+  assert.match(src('orbit/Net.jsx'), /return last \? there : <Net last kind=\{this\.kind\(\)\} n=\{this\.number\(\)\} reset=\{reset\} fallback=\{<span className="o-net-line">\{NOT_DRAWN\}<\/span>\}>\{there\}<\/Net>;/);
   // The page's own count of errors is what the device check sends.
-  assert.match(src('orbit/faults.js'), /createFaults\(\{ say: line => console\.error\(line\), count: countError \}\)/);
+  assert.match(src('orbit/faults.js'), /createFaults\(\{ say: line => console\.error\(line\), count: countError, tell \}\)/);
   assert.match(src('orbit/checkPage.js'), /export const countError = \(\) => \{ errors \+= 1; \};/);
 });
 

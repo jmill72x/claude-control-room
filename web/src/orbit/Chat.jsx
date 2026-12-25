@@ -539,7 +539,7 @@ function Unsent({ m, chat, onGrow }) {
 
 // A message whose words can't be drawn shows them as they were written (Markdown.jsx); one that can't be
 // drawn at all does so in a bubble of its own (Net.jsx). Either is a change of its height.
-const Row = props => <Net kind="message" reset={props.m.text} onFall={props.onGrow} fallback={<MessageWritten m={props.m} />}><Message {...props} /></Net>;
+const Row = props => <Net kind="message" n={props.m.seq} reset={props.m.text} onFall={props.onGrow} fallback={<MessageWritten m={props.m} />}><Message {...props} /></Net>;
 function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult, onGrow, choices = null }) {
   // Copy and Paste the result on his code blocks (lib/orbit/copy.js); null on anyone else's.
   const copies = takesCopy(m);

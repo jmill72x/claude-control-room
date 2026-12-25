@@ -218,7 +218,7 @@ test("the kept screen it looks for is the worker's own", async () => {
 test('the check stands beside the page, not in it, and counts script errors from the start', async () => {
   const main = await read('orbit/main.jsx');
   assert.match(main, /<\/ErrorBoundary>\s*<DeviceCheck \/>/);
-  assert.ok(main.indexOf('watchErrors();') < main.indexOf('createRoot(document'), 'before anything is drawn');
+  assert.ok(main.includes('\nwatchErrors(tell);') && main.indexOf('watchErrors(tell);') < main.indexOf('createRoot(document'), 'before anything is drawn');
   assert.match(await read('orbit/device-check.css'), /\.o-check\.o-check-through, \.o-check\.o-check-through \* \{ pointer-events: none !important; \}/);
 });
 

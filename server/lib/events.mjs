@@ -47,6 +47,10 @@
 // - What he tapped on "Try it once" (lib/tried.mjs; `tried`): Worked or Hide for things of a
 //   fixed list, by kind of device, in lib/tried-text.mjs's fixed words. The same source and type,
 //   under caps of its own; his own words about one go as his chat message, never here.
+// - A part of the page that a device could not draw (lib/page-broke.mjs; `pageBroke`): the part, the
+//   kinds of device, counts, times, the page build's time, an error's class and messages' numbers, in
+//   lib/page-broke-text.mjs's fixed words. Never an error's message, a stack or anything a page showed.
+//   The same source and type, under caps of its own.
 // - A fire drill of this server (lib/drill.mjs; `drill`): that one starts in a minute, that it
 //   was called off, and its result, in lib/drill-text.mjs's fixed words with times, a count and
 //   keys of fixed lists. Never a device's name. Source `server`, type `heads-up`, at any hour,
@@ -99,6 +103,7 @@ import { checkRelease, releaseText } from './release-text.mjs';
 import { checkKeep, keepText } from './keep-building.mjs';
 import { checkReport, reportText } from './device-check-text.mjs';
 import { triedText } from './tried-text.mjs';
+import { brokeText } from './page-broke-text.mjs';
 import { ROW_ID, TOOL_LABELS, cardId, minutesOf, waitedWords } from './approval-wait.mjs';
 import { CHANGE_WORDS, MORE_WORDS, SIGNS_MAX } from './card-line.mjs';
 import { PRESSURE_HIGH_SHARE } from '../todos.mjs';
@@ -258,6 +263,11 @@ export const DEVICE_DAILY = 20;
 export const TRIED_LEDGER = 'device-try';
 export const TRIED_HOURLY = 6;
 export const TRIED_DAILY = 20;
+// What a page could not draw (lib/page-broke.mjs): one an hour for a part and a build, held ones
+// offered again. The caps are the floor for a build that breaks many parts at once.
+export const BROKE_LEDGER = 'device-broke';
+export const BROKE_HOURLY = 6;
+export const BROKE_DAILY = 20;
 // Claude Code's own request ids: five letters, never an l. Any other id a channel relays
 // stays out of the words.
 const SHORT_CARD_ID = /^[a-km-z]{5}$/;
@@ -635,7 +645,7 @@ export function createEvents({
     // The idle wake-ups, the partial-read heads-ups (every `proactive-` name), the
     // board's, the switch's, the cards', the restarts' and the device checks' are counted under
     // names of their own.
-    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && e.source !== TRIED_LEDGER && e.source !== DRILL_LEDGER && e.source !== RELEASE_LEDGER && e.source !== KEEP_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
+    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && e.source !== TRIED_LEDGER && e.source !== BROKE_LEDGER && e.source !== DRILL_LEDGER && e.source !== RELEASE_LEDGER && e.source !== KEEP_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -1083,6 +1093,29 @@ export function createEvents({
     });
   }
 
+  // One part of one page build that could not be drawn (lib/page-broke-text.mjs, brokeText), with
+  // deviceCheck's answers; lib/page-broke.mjs offers one again until it is `made`.
+  function pageBroke(entry) {
+    return serial(async () => {
+      const at = clock();
+      const text = brokeText(entry, at);
+      if (text === null) return { status: 'refused' };
+      if (killed()) return { status: 'off' };
+      trimMade(at);
+      const made = ledger.made.filter(e => e.source === BROKE_LEDGER);
+      if (made.length >= BROKE_DAILY || made.filter(e => at - e.at < HOUR).length >= BROKE_HOURLY) return { status: 'held' };
+      try {
+        await append({ source: DEVICE_SOURCE, type: 'heads-up', text, items: [{ source: DEVICE_SOURCE, failure: false, since: at }], countAs: BROKE_LEDGER });
+      } catch (err) {
+        log(`events: an event about a part of the page failed (${err?.code ?? err?.name ?? 'error'})`);
+        return { status: 'failed' };
+      }
+      await save();
+      log(`events: one made for the lead: the page broke (${entry.part})`);
+      return { status: 'made' };
+    });
+  }
+
   // One line of a fire drill (lib/drill-text.mjs, checkDrill): `made`, with the stored message's
   // `seq`, so lib/drill.mjs can see whether the lead's channel took it; `refused` when it is no
   // such line; `off` with the kill switch on, `held` past its caps, `failed` when the store
@@ -1406,7 +1439,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, tried, drill, releaseNews, keepBuilding, deliverable, takeTriage, killed, takeBundleDue,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, tried, pageBroke, drill, releaseNews, keepBuilding, deliverable, takeTriage, killed, takeBundleDue,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

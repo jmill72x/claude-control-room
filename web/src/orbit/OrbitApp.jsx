@@ -32,6 +32,7 @@ import { NoteSign } from './NoteSign.jsx';
 import { useWriting } from './voiceDesk.js';
 import { FeedTab } from './Feed.jsx';
 import { Net, SheetNet, TabNet } from './Net.jsx';
+import { ToldOf } from './Told.jsx';
 import { SpareCards } from './SpareCards.jsx';
 import { tried } from './faults.js';
 import { agentFor } from '../lib/orbit/feed.js';
@@ -430,8 +431,8 @@ export function OrbitApp() {
           </div>
           {chip && chip !== 'now' && <HealthDetail env={payload?.health} fresh={fresh} open={chip} now={now} id="o-health-detail"
             leadName={lead?.name ?? null} onUnack={async key => { await unack(key); await refresh(); }} />}
-          <Net kind="strip" fallback={<span className="o-net-line">{NOT_DRAWN}</span>}>
-          {nowMade === false && <span className="o-net-line">{NOT_DRAWN}</span>}
+          <Net kind="strip" fallback={<span className="o-net-line">{NOT_DRAWN}<ToldOf kind="strip" /></span>}>
+          {nowMade === false && <span className="o-net-line">{NOT_DRAWN}<ToldOf kind="strip" /></span>}
           {nowChip && (
             <div className="o-nowrow">
               <NowChip chip={nowChip} open={chip === 'now'} detailId="o-now-detail" onToggle={() => setChip(open => (open === 'now' ? null : 'now'))} />
@@ -445,7 +446,7 @@ export function OrbitApp() {
         </div>
       </header>
 
-      <Net kind="strip" fallback={<p className="o-wrap o-net-line" role="alert">{NOT_DRAWN}</p>}>
+      <Net kind="strip" fallback={<p className="o-wrap o-net-line" role="alert">{NOT_DRAWN}<ToldOf kind="strip" /></p>}>
       <AlertStrip alerts={alerts} now={now} onChanged={refresh} services={services} leadName={lead?.name ?? null} />
       </Net>
       <RecoverCard now={now} />

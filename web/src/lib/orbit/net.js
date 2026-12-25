@@ -33,24 +33,33 @@ export const KINDS = Object.freeze({
   approval: 'what an approval card asks', approvaltext: 'an approval card\'s plain text', approvalline: 'an approval card\'s first lines', approvalcard: 'an approval card', ask: 'a Face ID request',
   story: 'the question of the day', storybox: 'the question over the message box', newthing: 'the line about a new thing',
   sheet: 'a sheet over the page', strip: 'a line at the top of the page', today: 'the things for today',
-  chat: 'the Chat tab', feed: 'the Feed tab', board: 'the Board tab', overview: 'the Overview', desk: 'a desk', stand: 'the desk screen'
+  chat: 'the Chat tab', feed: 'the Feed tab', board: 'the Board tab', overview: 'the Overview', desk: 'a desk', stand: 'the desk screen',
+  // No net holds these two: the page's last boundary (ErrorBoundary.jsx), and an error that nothing caught.
+  page: 'the whole page', script: 'a script of the page'
 });
 export const TABS = Object.freeze({ chat: 'Chat', feed: 'The Feed', board: 'The Board', overview: 'The Overview', desk: 'This desk', stand: 'This screen' });
 
-const CLASSES = ['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'DOMException'];
-export const faultLine = (kind, error) => {
-  let as = 'Error';
-  try { if (CLASSES.includes(error?.name)) as = error.name; } catch { /* an error that can't be read is an error */ }
-  return `JarvisOS couldn't draw ${Object.hasOwn(KINDS, kind) ? KINDS[kind] : 'a part of the page'} (${as}).`;
-};
+export const CLASSES = Object.freeze(['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'DOMException', 'Error']);
+// An error's class, as one of those. The browser's own (DOMException) carries a name of its kind.
+export function classOf(error) {
+  try {
+    const name = error?.name;
+    if (CLASSES.includes(name)) return name;
+    if (typeof DOMException === 'function' && error instanceof DOMException) return 'DOMException';
+  } catch { /* an error that can't be read is an error */ }
+  return 'Error';
+}
+export const faultLine = (kind, error) => `JarvisOS couldn't draw ${Object.hasOwn(KINDS, kind) ? KINDS[kind] : 'a part of the page'} (${classOf(error)}).`;
 
 // `say(line)` is the console, `count()` the page's own count of script errors, which "Check this
-// iPhone" sends on (orbit/checkPage.js).
-export function createFaults({ say, count }) {
+// iPhone" sends on (orbit/checkPage.js), `tell` the page's report to the server (broke.js), which
+// never throws. `n`: a message's number.
+export function createFaults({ say, count, tell = () => {} }) {
   const said = new Set();
   const tries = new Set();
-  const noted = (kind, error) => {
+  const noted = (kind, error, n = null) => {
     count();
+    tell(kind, 'drawing', error, n);
     if (said.has(kind)) return;
     said.add(kind);
     say(faultLine(kind, error));

@@ -6,6 +6,7 @@
 // by web/test/orbit-headsup.test.js.
 import { ago } from './page.js';
 import { cardTitle } from './board.js';
+import { brokeRow } from './broke.js';
 
 export const HEADS_POLL_MS = 60_000;
 // `bundle` and `bundle-soon` are Run B's (board 2f194102; server/lib/bundle-due.mjs).
@@ -143,7 +144,16 @@ export function rowOf(h, { byId = new Map(), rules = DEFAULT_RULES, now }) {
 
 // The section, or null when there is nothing to show: the check off, killed or unset,
 // no hits (and no bundle stop to say, bundleNote), or an answer that isn't one. Rows in the rules' order, as the server sent.
+// What a page of his could not draw (`broke` in the answer; broke.js, brokeRow) is one row more, over the
+// others: it needs no check to be on, so it can stand here alone.
 export function headsUpView(answer, { todos = [], now }) {
+  const broke = brokeRow(isObject(answer) ? answer.broke : null, now);
+  const view = checkView(answer, { todos, now, more: broke === null ? 0 : 1 });
+  if (broke === null) return view;
+  return view === null ? { rows: [broke], sub: plural(1, 'heads-up'), note: null } : { ...view, rows: [broke, ...view.rows] };
+}
+// `more`: rows that are not the check's own and count in its line.
+function checkView(answer, { todos, now, more }) {
   if (!isObject(answer)) return null;
   // The check stopped by its kill file (proactive-off, or the all-stop autonomy-off): no
   // hits are sent, but the stop itself is shown, by the bundle check's line.
@@ -160,7 +170,7 @@ export function headsUpView(answer, { todos = [], now }) {
   // The bundle check's line: with no hit, the section shows only for a stop.
   const note = bundleNote(answer);
   if (rows.length === 0 && note?.stop !== true) return null;
-  const parts = [rows.length === 0 ? 'no heads-up' : plural(rows.length, 'heads-up')];
+  const parts = [rows.length + more === 0 ? 'no heads-up' : plural(rows.length + more, 'heads-up')];
   if (Number.isFinite(answer.checkedAt)) parts.push(`checked ${ago(now - answer.checkedAt)}`);
   if (answer.quiet?.now === true) parts.push('quiet hours: new ones wait for 07:00');
   if (answer.events === false) parts.push('Jarvis is not told while the chat is off');

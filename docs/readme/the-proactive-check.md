@@ -73,6 +73,8 @@ on the page `web/src/lib/orbit/headsup.js` and `web/src/orbit/HeadsUp.jsx`. Test
   the page's own board and opens it. Each row says "sent", "waits for 07:00" or "not sent
   yet"; a row from a source the last pass could not read (`current: false`) is marked "as
   of <when it was read>, not read since", and a usage hit leaves once its window ends.
+  The same answer carries `broke` while [a part of the page can't be
+  drawn](the-page-says-when-it-broke.md): one more row, shown with the check off too.
 - **State.** `server/data/proactive.json` (gitignored), written whole through
   `lib/sent-store.mjs` (0600, a temp file and a rename, interrupted temp files swept at
   start), only when it changed. A file that can't be read is an empty state (every clock

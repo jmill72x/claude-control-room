@@ -3,6 +3,9 @@
 .o-net { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .o-net-text { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .o-net-line { margin: 0; font-size: 13px; font-style: italic; font-weight: 400; }
+/* "Jarvis has been told." (Told.jsx): its room is kept from the start, so nothing moves when it comes. */
+.o-net-told { visibility: hidden; }
+.o-net-told-yes { visibility: visible; }
 .o-net-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .o-net-acts { display: flex; flex-wrap: wrap; gap: 10px; }
 /* On the desk nothing but this is on the screen (stand.css), and it may be longer than that. */

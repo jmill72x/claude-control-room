@@ -1,4 +1,6 @@
 import { Component } from 'react';
+import { tell } from './broke.js';
+import { ToldOf } from './Told.jsx';
 
 // A render throw anywhere below this (a malformed ingest feed, a board body that
 // is not a list, any shape the server was not supposed to be able to produce)
@@ -21,6 +23,7 @@ export class ErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     console.error('control room render failure', error, info);
+    tell('page', 'drawing', error);
   }
 
   render() {
@@ -34,7 +37,7 @@ export class ErrorBoundary extends Component {
             The page could not draw itself, so none of the figures it would have shown are
             on screen. Nothing here is old data passed off as current: there is no data
             here at all. Reload the page. If it fails again, the server is sending
-            something this build cannot read.
+            something this build cannot read.<ToldOf kind="page" />
           </p>
           <pre className="o-mono o-crash-error">{String(this.state.error?.message ?? this.state.error)}</pre>
           <button type="button" className="o-btn o-btn-solid o-crash-reload" onClick={() => window.location.reload()}>Reload</button>

@@ -33,6 +33,6 @@ The words themselves tell the card that they are drawn, and take it back when th
 
 **The question of the day** has a second text in the message box, so what `Chat.jsx` works out for it is tried too (`tried` in `web/src/orbit/faults.js`), each with an answer that asks for nothing. When it can't be worked out how his answer stands, his words stay in the box and more can be typed, and Send is off: they can't go to Jarvis as a message by mistake.
 
-**How a fault is told.** One line in the console for each kind of thing, in fixed words with the error's class ("JarvisOS couldn't draw a message in Chat (TypeError)."), never a text and never the error's own message, which may quote one. Each also counts as a script error in [Check this iPhone](check-this-iphone.md), which is how the server hears of it. In a development build React's own report shows as well.
+**How a fault is told.** One line in the console for each kind of thing, in fixed words with the error's class ("JarvisOS couldn't draw a message in Chat (TypeError)."), never a text and never the error's own message, which may quote one. Each also counts as a script error in [Check this iPhone](check-this-iphone.md), and the page [reports it by itself](the-page-says-when-it-broke.md), which is how Jarvis hears of it. In a development build React's own report shows as well.
 
-To add a part: put `<Net kind="…" fallback={…}>` around a component of its own (a net does not catch what fails in the component that draws the net), and add the kind to `KINDS`.
+To add a part: put `<Net kind="…" fallback={…}>` around a component of its own (a net does not catch what fails in the component that draws the net), and add the kind to `KINDS` and to `PARTS` in `server/lib/page-broke-text.mjs`.

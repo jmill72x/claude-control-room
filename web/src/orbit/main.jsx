@@ -7,14 +7,16 @@ import './orbit.css';
 import { registerWorker, resync } from './pushApi.js';
 import { watchBuild } from './buildWatch.js';
 import { DeviceCheck } from './DeviceCheck.jsx';
+import { tell } from './broke.js';
 import { watchErrors } from './checkPage.js';
 import { watchCheck } from './deviceCheck.js';
 import { watchHand } from './inHand.js';
 import { watchUsed } from './used.js';
 import { watchProven } from './proven.js';
 
-// Before anything is drawn: a script error from here on is one the device check counts.
-watchErrors();
+// Before anything is drawn: a script error from here on is one the device check counts, and one the
+// page reports.
+watchErrors(tell);
 
 // The check's cover is beside the page, so a page that can't be drawn doesn't take it along.
 createRoot(document.getElementById('root'), { onCaughtError }).render(

@@ -33,14 +33,16 @@ let errors = 0;
 const HARMLESS = /ResizeObserver loop/; // the browser put a measurement off; nothing failed
 // One that a net caught (Net.jsx), which the window never hears of.
 export const countError = () => { errors += 1; };
-export function watchErrors(win = window) {
-  win.addEventListener('error', e => { if (!HARMLESS.test(String(e.message ?? ''))) errors += 1; });
-  win.addEventListener('unhandledrejection', () => { errors += 1; });
+// `tell`: the page's report of one (lib/orbit/broke.js), which a harmless one has none of either.
+export function watchErrors(tell, win = window) {
+  win.addEventListener('error', e => { if (HARMLESS.test(String(e.message ?? ''))) return; errors += 1; tell('script', 'error', e.error); });
+  win.addEventListener('unhandledrejection', e => { errors += 1; tell('script', 'promise', e.reason); });
 }
 
 // ---- the guard ----
 
 let guard = null; // while a check runs
+export const checking = () => guard !== null;
 function guardOn() {
   if (guard) return;
   const real = window.fetch;
