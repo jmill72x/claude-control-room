@@ -317,7 +317,7 @@ test('the card leaves by its own timer, with no Dismiss; only one that stays has
 test('one tap answers, with the copy that was drawn at the tap; none counts in a card\'s first second, or in the second after its words changed', () => {
   const chat = src('Chat.jsx');
   const own = chat.slice(chat.indexOf('export function PermissionCard('), chat.indexOf('function ApproverHow('));
-  assert.match(own, /const shown = shownInput\(p\);\s*const fresh = useHeld\(cardWords\(p\), SETTLE_MS\);\s*const sending = busy \?\? \(p\.failed\?\.pending \? p\.failed\.tap : null\);\s*const place = usePlace\(SETTLE_MS\);\s*const off = hold \|\| fresh \|\| place\.held \|\| sending !== null;/);
+  assert.match(own, /const shown = shownInput\(p\);\s*const words = cardWords\(p\);\s*const \[asShown, setAsShown\] = useState\(null\);\s*const fresh = useHeld\(`\$\{asShown\} \$\{words\}`, SETTLE_MS\);\s*const sending = busy \?\? \(p\.failed\?\.pending \? p\.failed\.tap : null\);\s*const place = usePlace\(SETTLE_MS\);\s*const off = hold \|\| fresh \|\| place\.held \|\| sending !== null;/);
   assert.match(own, /const answer = async \(behavior, copy\) => \{\s*if \(!place\.free\(\)\) return;/);
   assert.match(own, /<div className="o-chat-card-actions" ref=\{place\.row\}>/);
   assert.match(own, /disabled=\{off\} onClick=\{\(\) => answer\('deny', shown\)\}>/);

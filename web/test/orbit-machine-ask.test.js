@@ -229,7 +229,7 @@ test('the card\'s fixed words, and where the page draws it', async () => {
   const chat = await readFile(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8');
   assert.match(chat, /const machineAsk = chat\.status\?\.machineAsk \?\? null;/);
   // Keyed by the ask's id, so a new ask is a new component (Ultron's 12-09 M1): the one place the card is drawn.
-  assert.match(chat, /\{askShown && <MachineAskCard key=\{machineAsk\.id\} ask=\{machineAsk\} approver=\{approvalContext\.approver\} deviceId=\{chat\.device\?\.id \?\? null\} elapsed=\{askElapsed\} onLost=\{setAskLost\} hold=\{held \|\| moved\} \/>\}/);
+  assert.match(chat, /<MachineAskCard key=\{machineAsk\.id\} ask=\{machineAsk\} approver=\{approvalContext\.approver\} deviceId=\{chat\.device\?\.id \?\? null\} elapsed=\{askElapsed\} onLost=\{setAskLost\} hold=\{held \|\| moved\} \/><\/Net>\}/);
   assert.equal(chat.split('<MachineAskCard ').length, 2);
   // The card: Refuse for any approver, Confirm inside it only where the passkey is; the device row; the page's own done words.
   const cardSrc = await readFile(new URL('../src/orbit/MachineAsk.jsx', import.meta.url), 'utf8');

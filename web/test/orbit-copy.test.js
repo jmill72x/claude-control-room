@@ -174,7 +174,7 @@ test('a result that does not fit is never cut: all of it, or none and words', ()
 test('only the lead\'s messages in Chat and his reply on a card are given the buttons', () => {
   const md = src('Markdown.jsx');
   assert.match(md, /case 'code': return tools \? <CodeBlock key=\{i\} block=\{b\} tools=\{tools\} \/> : <pre key=\{i\} className="o-md-pre">/);
-  assert.match(md, /function Markdown\(\{ text, className, tools = null, names = false \}\)/);
+  assert.match(md, /function Drawn\(\{ text, className, tools = null, names = false \}\)/);
   for (const f of ['Feed.jsx', 'Papers.jsx', 'Finding.jsx', 'Morning.jsx', 'ChatSearch.jsx', 'Find.jsx']) assert.ok(!/\btools=|CodeBlock/.test(src(f)), f);
   const chat = src('Chat.jsx');
   assert.equal(chat.split('<Markdown').length, 2, 'one place in Chat draws a message');

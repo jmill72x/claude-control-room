@@ -9,9 +9,10 @@ of its own: the server's single-page fallback answers it with the same page, so 
 links and `#board/<id>` addresses keep working. `/classic.html`, the first dashboard's
 address for that last week, is now a missing path like any other: no file, no route, so
 the same fallback answers it with the Orbit page and an old bookmark lands there (not a
-404: this server answers every unknown path under the web root with the page). If the
-page itself throws while drawing, an error boundary (`web/src/orbit/ErrorBoundary.jsx`)
-says so in the page's own style, with the error's message and a Reload button, where
+404: this server answers every unknown path under the web root with the page). A part
+that throws falls back by itself ([When a part can't be drawn](when-a-part-cant-be-drawn.md)).
+If the page itself does, an error boundary (`web/src/orbit/ErrorBoundary.jsx`) says so
+in the page's own style, with the error's message and a Reload button, where
 the document would otherwise go blank. Since the home merge (board f74ca819, built
 2026-11-14 on `jos/home-merge`) its Overview has five sections where it had eleven
 (`web/src/lib/orbit/home.js`, tested by `web/test/orbit-home.test.js`): **Needs you**;

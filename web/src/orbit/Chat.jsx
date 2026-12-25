@@ -42,7 +42,10 @@ import { langLabel, MINI, SAMPLE_ID } from '../lib/orbit/speech.js';
 import { reachProblem, watchJump } from '../lib/orbit/chat-search.js';
 import { pushView } from '../lib/orbit/push.js';
 import { clock } from '../lib/orbit/page.js';
-import { CardLines } from './CardLines.jsx';
+import { CardLines, LOST_LINES } from './CardLines.jsx';
+import { CardLost, CardNet, MessageWritten, Net, useShown } from './Net.jsx';
+import { tried } from './faults.js';
+import { ASK_LOST, cardReset } from '../lib/orbit/net.js';
 import { useHeld, useLeaving } from './useLeaving.js';
 import { usePlace } from './usePlace.js';
 import { SETTLE_MS } from '../lib/orbit/home-card.js';
@@ -362,15 +365,16 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, tries, onTry, c
   // The buttons under Jarvis's newest message when it lists choices, and what became of a tap that
   // did not go (lib/orbit/chat-choices.js).
   const choiceState = useChoiceDesk();
-  const choices = choicesUnder({ state: choiceState, messages, now, cardsUp });
-  const choiceLost = choiceNote({ state: choiceState, messages, now });
+  // (Read out of a message's words: one that can't be read has no buttons, and the thread stays.)
+  const choices = tried('choices', () => choicesUnder({ state: choiceState, messages, now, cardsUp }), null);
+  const choiceLost = tried('choices', () => choiceNote({ state: choiceState, messages, now }), null);
   // A card that came, ended or went has moved the others: no button of theirs takes a tap for a second.
   const moved = useHeld(`${cards.map(p => `${p.requestId}:${p.view}`).join(' ')} ${askShown} ${Boolean(askLostText)}`, SETTLE_MS);
   const bottom = useRef(null);
   // The question of the day at the end of the thread (StoryRow.jsx) and the line about a new thing
   // (NewHere.jsx): one of them at the most, and neither before what waits for him (chat-turn.js).
   const tale = useStoryRow({ messages, now });
-  const turn = whoseTurn({ cardsUp, banner, choices, lost: choiceLost, messages, now, story: tale.view });
+  const turn = tried('story', () => whoseTurn({ cardsUp, banner, choices, lost: choiceLost, messages, now, story: tale.view }), 'reading');
   const here = chat.stream === 'open' && Boolean(chat.status) && messages.length > 0;
   const storyUp = useRowUp(turn === 'story' && !tale.waits, here && jump === null && at === null);
 
@@ -441,7 +445,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, tries, onTry, c
                 </section>
               )}
               {/* Keyed by the ask: a new ask is a new card, with none of the last one's state (MachineAsk.jsx). */}
-              {askShown && <MachineAskCard key={machineAsk.id} ask={machineAsk} approver={approvalContext.approver} deviceId={chat.device?.id ?? null} elapsed={askElapsed} onLost={setAskLost} hold={held || moved} />}
+              {askShown && <Net key={machineAsk.id} kind="ask" fallback={<p className="o-chat-card o-chat-card-hidden" role="alert">{ASK_LOST}</p>}><MachineAskCard key={machineAsk.id} ask={machineAsk} approver={approvalContext.approver} deviceId={chat.device?.id ?? null} elapsed={askElapsed} onLost={setAskLost} hold={held || moved} /></Net>}
               {cards.map(p => <PermissionCard key={p.requestId} p={p} chat={chat} now={now} hold={held || moved} rest={() => bottom.current} />)}
             </div>
           )}
@@ -533,7 +537,10 @@ function Unsent({ m, chat, onGrow }) {
   );
 }
 
-function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult, onGrow, choices = null }) {
+// A message whose words can't be drawn shows them as they were written (Markdown.jsx); one that can't be
+// drawn at all does so in a bubble of its own (Net.jsx). Either is a change of its height.
+const Row = props => <Net kind="message" reset={props.m.text} onFall={props.onGrow} fallback={<MessageWritten m={props.m} />}><Message {...props} /></Net>;
+function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult, onGrow, choices = null }) {
   // Copy and Paste the result on his code blocks (lib/orbit/copy.js); null on anyone else's.
   const copies = takesCopy(m);
   const tools = useMemo(() => (copies ? { onResult: command => onResult(m.id, command) } : null), [copies, m.id, onResult]);
@@ -627,7 +634,15 @@ function FieldText({ text }) {
 // Stepping out filled the box (outBox.js), or any card came, went or ended, which may have moved
 // the cards under a finger. Once its answer is taken, here or elsewhere, a card says so and goes
 // by itself (leavesIn; NEXT §195). `rest` gives the element the focus goes to when none is left.
+//
+// What it asks has a net under it (Net.jsx, CardNet): words that can't be laid out are shown as they were
+// sent, all of them, over the same two buttons. `asShown` is what has been drawn of them, told by the words
+// themselves ('asks' or 'written'), and null when nothing was: then there is no Allow. A card that fails
+// as a whole, its buttons' guards with it, shows what it asks and has no button that answers.
 export function PermissionCard({ p, chat, now, hold = false, rest = null }) {
+  return <Net kind="approvalcard" reset={cardReset(p)} fallback={<CardLost p={p} chat={chat} />}><AskedCard p={p} chat={chat} now={now} hold={hold} rest={rest} /></Net>;
+}
+function AskedCard({ p, chat, now, hold, rest }) {
   const goes = leavesIn(p);
   const { card, said, mark, tapped } = useLeaving({ ms: goes, leave: () => chat.dismissPermission(p.requestId), line: p.view === 'closed', rest });
   const [busy, setBusy] = useState(null);
@@ -637,8 +652,10 @@ export function PermissionCard({ p, chat, now, hold = false, rest = null }) {
   const shown = shownInput(p);
   // One tap answers (Jeff, 12-23), so neither button takes one in the first second a card is up,
   // nor in the second after its words change (cardWords): a tap meant for what was there before,
-  // or for a card that read otherwise, answers nothing.
-  const fresh = useHeld(cardWords(p), SETTLE_MS);
+  // or for a card that read otherwise, answers nothing. Nor as its words fall back to how they were sent.
+  const words = cardWords(p);
+  const [asShown, setAsShown] = useState(null);
+  const fresh = useHeld(`${asShown} ${words}`, SETTLE_MS);
   // The tap on its way, here or before this card was drawn anew (`failed.pending`, chat.js).
   const sending = busy ?? (p.failed?.pending ? p.failed.tap : null);
   // Nor in the second after the buttons moved, whatever moved them (usePlace.js; Ultron's M1).
@@ -656,9 +673,7 @@ export function PermissionCard({ p, chat, now, hold = false, rest = null }) {
   };
   // Enter never answers a card: only a tap (or Space) does.
   const noEnter = e => { if (e.key === 'Enter') e.preventDefault(); };
-  const fields = cardFields(p);
-  const exact = exactRows(p.exact);
-  const lines = cardLines(p, now);
+  const lines = tried('approvalline', () => cardLines(p, now), LOST_LINES);
   const problem = tapErrorLine(p, refused?.error, refused?.wait, now);
   const label = p.state === 'elsewhere' ? 'Answered elsewhere' : p.state === 'refused' ? 'Refused itself' : p.state === 'unsure' ? 'No longer listed' : ({ open: 'Jarvis asks', expired: 'Too late to answer here', terminal: 'Answer at the terminal', closed: 'Answered here' }[p.view] ?? 'Jarvis asks');
   return (
@@ -669,7 +684,62 @@ export function PermissionCard({ p, chat, now, hold = false, rest = null }) {
       </div>
       <h3 className="o-chat-card-tool o-mono">{p.tool}</h3>
       {/* What it is, before the command itself: a mark, never a gate (NEXT §187). */}
-      <CardLines lines={lines} />
+      <Net kind="approvalline" reset={words} fallback={<CardLines lines={LOST_LINES} />}><CardLines lines={lines} /></Net>
+      <CardNet p={p} reset={words} onShown={setAsShown}><Asks p={p} onShown={setAsShown} /></CardNet>
+      {/* Always here, so that a screen reader says the line as it comes in. */}
+      <div role="status" className={p.view === 'closed' ? 'o-chat-card-expired-note' : undefined}>
+        {p.view === 'closed' && <span ref={said} tabIndex={-1}>{sentLine(p)}</span>}
+        {p.view === 'closed' && goes === null && (p.state === 'refused' || sending === null) && <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</button>}
+      </div>
+      {p.view === 'expired' && (
+        <div className="o-chat-card-expired-note">
+          <span>{expiredLine(p, now)}</span>
+          <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</button>
+        </div>
+      )}
+      {p.view === 'terminal' && (
+        <div className="o-chat-card-expired-note">
+          <span>{p.state === 'late' ? 'This one reached the page late.' : 'This request repeats an earlier one.'} It can only be answered at the terminal.</span>
+          <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</button>
+        </div>
+      )}
+      {p.view === 'open' && (
+        <>
+          {!p.canAllow && (
+            <div className="o-chat-card-denyonly">
+              <span>{DENY_ONLY_LEAD}</span>
+              {p.denyOnly?.length > 0 && <><span className="o-chat-card-key">Why</span><ul>{p.denyOnly.map(r => <li key={r}>{r}</li>)}</ul></>}
+              {p.notApprover && <ApproverHow id={chat.device?.id} />}
+            </div>
+          )}
+          {/* The time a card refuses itself is in "If you leave it" above when that line is drawn. */}
+          {lines?.timed
+            ? <>{answerUntilLine(p, now) && <p className="o-chat-sub o-chat-card-refuses">{answerUntilLine(p, now)}</p>}</>
+            : <>{refusesLine(p, now) && <p className="o-chat-sub o-chat-card-refuses">{refusesLine(p, now)}</p>}</>}
+          {staleAskLine(age) && <p className="o-chat-sub o-chat-card-stale">{staleAskLine(age)}</p>}
+          <div className="o-chat-card-actions" ref={place.row}>
+            <button type="button" className="o-cbtn o-cbtn-deny" disabled={off} onClick={() => answer('deny', shown)}>{sending === 'deny' ? 'Denying…' : 'Deny'}</button>
+            {p.canAllow && asShown !== null && (
+              <button type="button" className="o-cbtn o-cbtn-allow" disabled={off} onClick={() => answer('allow', shown)}>
+                {sending === 'allow' ? 'Allowing…' : 'Allow once'}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {/* (Once the card is over its own line says what became of the tap.) */}
+      {problem && <p className="o-chat-card-error" role="alert">{problem}</p>}
+    </section>
+  );
+}
+
+// What the card asks, and nothing else: no button is in here, and what fails in here takes none along.
+function Asks({ p, onShown }) {
+  const fields = cardFields(p);
+  const exact = exactRows(p.exact);
+  useShown(onShown, 'asks');
+  return (
+    <>
       {p.why && <p className="o-chat-card-why">{p.why}</p>}
       {exact.length > 0 && (
         // The command's exact text, from Claude Code's hook: one row per line, each
@@ -713,50 +783,7 @@ export function PermissionCard({ p, chat, now, hold = false, rest = null }) {
           <p className="o-chat-card-desc">{p.description}</p>
         </div>
       )}
-      {/* Always here, so that a screen reader says the line as it comes in. */}
-      <div role="status" className={p.view === 'closed' ? 'o-chat-card-expired-note' : undefined}>
-        {p.view === 'closed' && <span ref={said} tabIndex={-1}>{sentLine(p)}</span>}
-        {p.view === 'closed' && goes === null && (p.state === 'refused' || sending === null) && <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</button>}
-      </div>
-      {p.view === 'expired' && (
-        <div className="o-chat-card-expired-note">
-          <span>{expiredLine(p, now)}</span>
-          <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</button>
-        </div>
-      )}
-      {p.view === 'terminal' && (
-        <div className="o-chat-card-expired-note">
-          <span>{p.state === 'late' ? 'This one reached the page late.' : 'This request repeats an earlier one.'} It can only be answered at the terminal.</span>
-          <button type="button" className="o-cbtn o-cbtn-small" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</button>
-        </div>
-      )}
-      {p.view === 'open' && (
-        <>
-          {!p.canAllow && (
-            <div className="o-chat-card-denyonly">
-              <span>{DENY_ONLY_LEAD}</span>
-              {p.denyOnly?.length > 0 && <><span className="o-chat-card-key">Why</span><ul>{p.denyOnly.map(r => <li key={r}>{r}</li>)}</ul></>}
-              {p.notApprover && <ApproverHow id={chat.device?.id} />}
-            </div>
-          )}
-          {/* The time a card refuses itself is in "If you leave it" above when that line is drawn. */}
-          {lines?.timed
-            ? <>{answerUntilLine(p, now) && <p className="o-chat-sub o-chat-card-refuses">{answerUntilLine(p, now)}</p>}</>
-            : <>{refusesLine(p, now) && <p className="o-chat-sub o-chat-card-refuses">{refusesLine(p, now)}</p>}</>}
-          {staleAskLine(age) && <p className="o-chat-sub o-chat-card-stale">{staleAskLine(age)}</p>}
-          <div className="o-chat-card-actions" ref={place.row}>
-            <button type="button" className="o-cbtn o-cbtn-deny" disabled={off} onClick={() => answer('deny', shown)}>{sending === 'deny' ? 'Denying…' : 'Deny'}</button>
-            {p.canAllow && (
-              <button type="button" className="o-cbtn o-cbtn-allow" disabled={off} onClick={() => answer('allow', shown)}>
-                {sending === 'allow' ? 'Allowing…' : 'Allow once'}
-              </button>
-            )}
-          </div>
-        </>
-      )}
-      {/* (Once the card is over its own line says what became of the tap.) */}
-      {problem && <p className="o-chat-card-error" role="alert">{problem}</p>}
-    </section>
+    </>
   );
 }
 

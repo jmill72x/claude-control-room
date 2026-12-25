@@ -3,11 +3,14 @@
 // way (IdName.jsx, id-name.css): the name as it was written is its only text, so all that a copy has,
 // and the title and the folder, which are outside text, are the stylesheet's to draw.
 import { spokenPaper } from '../lib/orbit/paper-names.js';
+import { Net } from './Net.jsx';
 import { openPaper, usePaperName } from './paperNames.js';
 import './id-name.css';
 
 // `flat`: inside a button of its own (a closed card), so nothing to tap.
-export function PaperName({ path, flat = false }) {
+// One that can't be drawn is the name as it was written (Net.jsx).
+export const PaperName = props => <Net kind="name" reset={props.path} fallback={props.path}><Chip {...props} /></Net>;
+function Chip({ path, flat = false }) {
   const view = usePaperName(path);
   if (view === null) return path;
   const written = <span className="o-idname-n" aria-hidden="true">{path}</span>;

@@ -12,7 +12,10 @@ import { useVisible } from './useUnseen.js';
 import { useScrolled } from './chatChoices.js';
 import { useHeld } from './useLeaving.js';
 import { usePlace } from './usePlace.js';
+import { tried } from './faults.js';
+import { Net } from './Net.jsx';
 import { NOT_KEPT, STORY_KEY, STORY_POLL_MS } from '../lib/orbit/story-question.js';
+import { LOST_ROW, NOT_DRAWN, OK_LOST, ROW_KEPT, ROW_LOST, STRIP_LOST, written } from '../lib/orbit/net.js';
 import { STORY_IN_CHAT } from '../lib/orbit/story-place.js';
 import { ANOTHER, ANSWER, COME_MS, GO_ON, KEEP, LINE_ACTS, NOT_TODAY, OK_ASK, OK_JARVIS, OK_STORY, PUT_BACK, ROW_HOLD_MS, discardWords, isAnswer, okVoice, okWritten, rowWaits, storyRow, storySetting, stripWords } from '../lib/orbit/story-row.js';
 import './story-row.css';
@@ -30,7 +33,7 @@ export function useStoryRow({ messages, now }) {
     if (!visible || !STORY_IN_CHAT) return undefined;
     let on = true;
     // The words first: out of sight this page heard nothing of what another one wrote.
-    const look = () => { story.sync(); story.load().then(ok => { if (!on) return; setRead(was => was === true || ok); setStale(false); }); };
+    const look = () => tried('story', () => { story.sync(); story.load().then(ok => { if (!on) return; setRead(was => was === true || ok); setStale(false); }); }, undefined);
     const other = e => { if (e.key === STORY_KEY || e.key === null) story.sync(); };
     look();
     const timer = setInterval(look, STORY_POLL_MS);
@@ -50,8 +53,8 @@ export function useStoryRow({ messages, now }) {
   const upTo = wrote?.clientId ?? wrote?.id ?? 'nothing';
   const asked = useRef(null);
   if (isAnswer(draft.ref)) asked.current = upTo;
-  const view = !STORY_IN_CHAT ? null : read === null ? undefined : read === false ? null : storyRow({ state, ref: draft.ref, spoke: asked.current === upTo, now });
-  return { view, stale, waits: rowWaits({ draft, box, messages, now }), spoke: () => { asked.current = upTo; } };
+  const view = !STORY_IN_CHAT ? null : read === null ? undefined : read === false ? null : tried('story', () => storyRow({ state, ref: draft.ref, spoke: asked.current === upTo, now }), LOST_ROW);
+  return { view, stale, waits: tried('story', () => rowWaits({ draft, box, messages, now }), true), spoke: () => { asked.current = upTo; } };
 }
 
 // Whether the row is there: it comes once all has stood still for a moment (`ready`: the thread, its
@@ -69,7 +72,15 @@ export function useRowUp(wanted, ready) {
 
 // `onGrow` hears that the thread got longer, so it keeps its end in sight when he is there, and stays
 // where it is when he is not. `rest()` gives what takes the focus when the row goes with it.
-export function StoryRow({ view, stale, spoke, onGrow, rest }) {
+// A row that can't be drawn keeps the question, and has no button: their waits are what fell with it.
+export const StoryRow = props => <Net kind="story" reset={JSON.stringify(props.view)} onFall={props.onGrow} fallback={<RowLost view={props.view} />}><Asking {...props} /></Net>;
+const RowLost = ({ view }) => (
+  <section className="o-qrow" aria-label="Question of the day" tabIndex={-1}>
+    <p className="o-net-text" dir="auto">{written(view.question)}</p>
+    <p className="o-net-line" role="alert">{ROW_LOST}{view.kind === 'kept' ? ` ${ROW_KEPT}` : ''}</p>
+  </section>
+);
+function Asking({ view, stale, spoke, onGrow, rest }) {
   const row = useRef(null);
   const [asking, setAsking] = useState(false); // Discard… was tapped
   if (view.kind !== 'line') spoke();
@@ -121,7 +132,18 @@ export function StoryRow({ view, stale, spoke, onGrow, rest }) {
 // Over the message box while he answers. `box` is useAnswer's; `blocked` answerBlock's. With an approval
 // card up (`tight`) it is as low as it can be. While a voice note is recorded or written out (`busy`) the
 // question stays, so that he sees its words arrive.
-export function AnswerStrip({ about, box, blocked, voice, mic, tight, busy, onBack }) {
+// One that can't be drawn still says whose words are in the box, and has the way out of it.
+export const AnswerStrip = props => <Net kind="storybox" reset={`${props.about.id} ${props.blocked}`} fallback={<StripLost {...props} />}><Strip {...props} /></Net>;
+const StripLost = ({ about, box, busy, onBack }) => (
+  <div className="o-qstrip" role="group" aria-label="The question you are answering">
+    <div className="o-qstrip-words">
+      <span className="o-qstrip-q o-net-text" dir="auto" tabIndex={0}>{written(about.title)}</span>
+      <span className="o-net-line" role="alert">{STRIP_LOST}</span>
+    </div>
+    <button type="button" className="o-chat-iconbtn" aria-label={PUT_BACK} disabled={box.sending || busy} onClick={() => { putBack(); onBack(); }}>×</button>
+  </div>
+);
+function Strip({ about, box, blocked, voice, mic, tight, busy, onBack }) {
   const words = stripWords({ box, blocked, voice, mic, unkept: box.unkept, notKept: NOT_KEPT });
   return (
     <div className={`o-qstrip${tight ? ' o-qstrip-tight' : ''}`} role="group" aria-label="The question you are answering">
@@ -138,7 +160,9 @@ export function AnswerStrip({ about, box, blocked, voice, mic, tight, busy, onBa
 // Under the strip, once he tapped Send on an answer that is an OK and nothing else. No button takes the
 // tap that brought it, or its double. `edited`: when the words were written. With no such time they can't
 // go to Jarvis from here, since they would read as new: he types them again.
-export function OkAsk({ edited, voice, onStory, onJarvis }) {
+// One that can't be drawn sends nothing, to nobody: Send stays off until he changes the words.
+export const OkAsk = props => <Net kind="storybox" fallback={<p className="o-chat-sub" role="alert">{OK_LOST}</p>}><AskOk {...props} /></Net>;
+function AskOk({ edited, voice, onStory, onJarvis }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
   const written = edited > 0 ? okWritten(edited, now) : null;
@@ -155,7 +179,8 @@ export function OkAsk({ edited, voice, onStory, onJarvis }) {
 }
 
 // In Chat's settings: the way to turn the questions off, and on again.
-export function StorySetting() {
+export const StorySetting = () => <Net kind="story" fallback={<p className="o-net-line">{NOT_DRAWN}</p>}><Setting /></Net>;
+function Setting() {
   const view = storySetting(useStory());
   if (!STORY_IN_CHAT || view === null) return null;
   return (

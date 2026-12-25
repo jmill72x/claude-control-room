@@ -17,6 +17,7 @@ import { askAbout } from './chatDraft.js';
 import { holdReload } from './buildWatch.js';
 import { fetchArchive } from './useBoard.js';
 import { closeName, openName, useName, useOpenName } from './idNames.js';
+import { Net, WrittenInline } from './Net.jsx';
 import { PaperName } from './PaperName.jsx';
 import { proven } from './proven.js';
 import './id-name.css';
@@ -25,7 +26,9 @@ import './id-name.css';
 // the lane are the stylesheet's to draw (id-name.css), each in a look of its own: no title can pass
 // for a lane. Not a <button>, whose words Safari leaves out of a selection. `flat`: inside a button
 // of its own (a closed card), so nothing to tap.
-export function IdName({ short, all, flat = false }) {
+// One that can't be drawn is its number, like one that names nothing (Net.jsx).
+export const IdName = props => <Net kind="name" reset={props.short} fallback={props.short}><Chip {...props} /></Net>;
+function Chip({ short, all, flat = false }) {
   const view = useName(short, all);
   if (view === null) return short;
   const number = <span className="o-idname-n" aria-hidden="true">{short}</span>;
@@ -42,7 +45,8 @@ export function IdName({ short, all, flat = false }) {
 
 // A plain text (a board item's) with its numbers named, and the files it names (PaperName.jsx), but
 // for those with `files` false: the text of an item that asks him.
-export function Named({ text, flat = false, files = true }) {
+export const Named = props => <Net reset={props.text} fallback={<WrittenInline text={props.text} />}><Pieces {...props} /></Net>;
+function Pieces({ text, flat = false, files = true }) {
   const pieces = useMemo(() => (files ? paperPieces(numberPieces(text)) : numberPieces(text)), [text, files]);
   const all = useMemo(() => numbersOf(pieces), [pieces]);
   return pieces.map((p, i) => (p.short ? <IdName key={i} short={p.short} all={all} flat={flat} /> : p.paper ? <PaperName key={i} path={p.paper} flat={flat} /> : p.text));

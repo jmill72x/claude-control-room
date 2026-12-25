@@ -240,7 +240,7 @@ test('the wiring: each status, the pairing\'s end, one message\'s row, no confir
   assert.match(hook, /setStatus\(s\);\s*choiceDesk\.heard\(s\?\.choice\);/);
   assert.match(hook, /const choosing = choiceHolds\(\{ state: useChoiceDesk\(\), messages \}\);\s*useEffect\(\(\) => \{\s*holdReload\('chat-choice', choosing\);\s*return \(\) => holdReload\('chat-choice', false\);\s*\}, \[choosing\]\);/);
   assert.match(hook, /choiceDesk\.clear\(\);\s*names\.clear\(\);/);
-  assert.match(chat, /const choices = choicesUnder\(\{ state: choiceState, messages, now, cardsUp \}\);/);
+  assert.match(chat, /const choices = tried\('choices', \(\) => choicesUnder\(\{ state: choiceState, messages, now, cardsUp \}\), null\);/);
   assert.match(chat, /choices=\{choices !== null && choices\.message === row\.message\.id \? choices : null\}/);
   assert.match(chat, /\{mine && choiceMark\(m\) && <span className="o-chat-via">\{choiceMark\(m\)\}<\/span>\}/);
   assert.match(src('orbit/chatApi.js'), /sendChoice = body => fetch\('\/api\/chat\/choice',\s*\{ method: 'POST', headers: JSON_HEADERS, body: JSON\.stringify\(body\), signal: AbortSignal\.timeout\(ANSWER_TIMEOUT_MS\) \}\)\.then\(answer\);/);

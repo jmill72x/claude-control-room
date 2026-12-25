@@ -9,6 +9,8 @@ import { useOutBox } from './outBox.js';
 import { useScrolled } from './chatChoices.js';
 import { useHeld } from './useLeaving.js';
 import { usePlace } from './usePlace.js';
+import { NOT_DRAWN } from '../lib/orbit/net.js';
+import { Net } from './Net.jsx';
 import {
   AGAIN, CLOSE, GONE, HOLD_MS, NEW_HERE_KEY, NEW_HERE_ON, NOTHING, NOT_FOR_ME, OPEN_MS, SAID_MS, SETTLE_MS, SHOW, STOP, UNDO,
   firstToRead, holdsBack, isClear, newWords, noteBack, noteClosed, noteFollowed, noteShown, noteStopped, notStopped, parseKept, pickNew, stillStopped, stoppedWords
@@ -30,7 +32,9 @@ const inBox = el => el?.tagName === 'TEXTAREA' || el?.tagName === 'INPUT';
 // `desk` is useTried's; `ready`: the thread, its status and the stream are here; `about` holdsBack's
 // facts but the message box's; `end()` how far the thread is from its end; `onShow` opens a thing's place;
 // `rest()` gives what takes the focus when the line goes with it.
-export function NewHere({ desk, ready, about, end, onShow, rest }) {
+// One that can't be drawn is not there: nothing waits on it.
+export const NewHere = props => <Net kind="newthing" fallback={null}><Line {...props} /></Net>;
+function Line({ desk, ready, about, end, onShow, rest }) {
   const visible = useVisible();
   const draft = useDraft();
   const box = useOutBox();
@@ -157,7 +161,8 @@ export function NewHere({ desk, ready, about, end, onShow, rest }) {
 }
 
 // In Chat's settings, only on a device where he stopped it: the way back.
-export function NewHereRow() {
+export const NewHereRow = () => <Net kind="newthing" fallback={<p className="o-net-line">{NOT_DRAWN}</p>}><Stopped /></Net>;
+function Stopped() {
   const [stopped, setStopped] = useState(() => NEW_HERE_ON && read().stopped);
   const [failed, setFailed] = useState(false);
   if (!stopped) return null;

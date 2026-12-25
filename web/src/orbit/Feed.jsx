@@ -7,13 +7,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Avatar } from './Avatar.jsx';
 import Markdown from './Markdown.jsx';
 import { Named } from './IdName.jsx';
+import { Net, PostWritten } from './Net.jsx';
 import { ago } from '../lib/orbit/page.js';
 import { FeedSwitch, Papers } from './Papers.jsx';
 import { AskButton } from './AskAbout.jsx';
 import { askPost, POST_GONE } from '../lib/orbit/ask-about.js';
 import { feedView, agentFor, bodyOf, isLong, dayLabel, whenLabel, emptyWords, droppedWords, discordMark, cutWords } from '../lib/orbit/feed.js';
 
-function Post({ post, roster, now, open, onToggle, pinned = false }) {
+const Post = props => <Net kind="post" reset={props.post.text} fallback={<PostWritten post={props.post} />}><PostCard {...props} /></Net>;
+function PostCard({ post, roster, now, open, onToggle, pinned = false }) {
   const agent = agentFor(post.agent, roster);
   const ask = askPost(post, agent.name);
   const body = bodyOf(post);

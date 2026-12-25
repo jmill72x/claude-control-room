@@ -24,10 +24,14 @@ import { BoardBand, BoardTab } from './Board.jsx';
 import { useBoardFilters } from './useBoardFilters.js';
 import { ChatTab } from './Chat.jsx';
 import { NameSheet } from './IdName.jsx';
-import { useMarksOf, useNamesOf } from './idNames.js';
+import { closeName, useMarksOf, useNamesOf } from './idNames.js';
+import { closePaper } from './paperNames.js';
 import { PaperSheet } from './PaperSheet.jsx';
 import { useChat } from './useChat.js';
 import { FeedTab } from './Feed.jsx';
+import { Net, SheetNet, TabNet } from './Net.jsx';
+import { SpareCards } from './SpareCards.jsx';
+import { tried } from './faults.js';
 import { agentFor } from '../lib/orbit/feed.js';
 import { DiscordBanner } from './DiscordBanner.jsx';
 import { FireDrillBar } from './FireDrill.jsx';
@@ -61,6 +65,7 @@ import { useFind } from './useFind.js';
 import { Find, FindButton } from './Find.jsx';
 import { navStuck } from '../lib/orbit/nav.js';
 import { badgeText, chatTabLabel } from '../lib/orbit/unseen.js';
+import { NOT_DRAWN } from '../lib/orbit/net.js';
 
 const EMPTY_ROSTER = { agents: [], tagOwners: {} };
 
@@ -151,7 +156,7 @@ export function OrbitApp() {
   const [feedFilter, setFeedFilter] = useState(null);
   // This morning on the Overview: today's brief, read again only for a new answer or a new day.
   const today = new Date(now).setHours(0, 0, 0, 0);
-  const brief = useMemo(() => (route.tab === 'overview' ? morningView({ feed: feed.feed, phase: feed.phase }, today) : null), [route.tab, feed.feed, feed.phase, today]);
+  const brief = useMemo(() => (route.tab === 'overview' ? tried('brief', () => morningView({ feed: feed.feed, phase: feed.phase }, today), null) : null), [route.tab, feed.feed, feed.phase, today]);
   // What its Listen button reads; on a day with no brief, the card is that button.
   const morningWords = useMorningWords({ active: route.tab === 'overview' });
   const speaking = useSpeaking();
@@ -200,7 +205,8 @@ export function OrbitApp() {
   const services = payload?.health?.data?.services ?? null;
   const down = leadDownAlert(alerts, services, lead?.name ?? null);
   // The Now chip (Now.jsx), rebuilt each tick: its ages move by the second.
-  const nowChip = isOverview ? nowFromPayload({ payload, roster, now }) : null;
+  const nowMade = isOverview ? tried('strip', () => nowFromPayload({ payload, roster, now }), false) : null; // false: it failed
+  const nowChip = nowMade || null;
   // Heads up on the Overview (the proactive check): read while the Overview shows.
   const headsUp = useHeadsUp({ active: isOverview });
   // The chat's open approval card, answered in Needs you: read while the Overview shows,
@@ -304,7 +310,7 @@ export function OrbitApp() {
     go({ tab: 'board', item: id, archived: why === 'archived' });
   };
   // What waits on him, worked out once: Needs you, the row of desks and a desk's page all draw from it.
-  const needs = isOverview ? needsOf({ board, payload, payloadAt: readAt, since, roster, now, home, posts, answers, reminders }) : null;
+  const needs = isOverview ? tried('overview', () => needsOf({ board, payload, payloadAt: readAt, since, roster, now, home, posts, answers, reminders }), null) : null;
   // The desk that is open (Desk.jsx): what is open and picked on it, and the way back to its chip.
   const desk = useDesk({ at: isOverview ? route.desk ?? null : null, home: isOverview, go, showPlace,
     clear: () => setWaiting(s => ({ ...s, start: null, filter: null, open: null, all: false, run: closeRun(s.run), picks: pausePicks(s.picks) })) });
@@ -320,7 +326,7 @@ export function OrbitApp() {
   // time left counts from when this page got the status, as there.
   const faceAsk = useRef(null);
   faceAsk.current = noteAsk(faceAsk.current, chat.status?.machineAsk ?? null, now);
-  const faceIdCard = faceAsk.current !== null && askCard(faceAsk.current.ask, { elapsed: now - faceAsk.current.at }) !== null;
+  const faceIdCard = faceAsk.current !== null && tried('ask', () => askCard(faceAsk.current.ask, { elapsed: now - faceAsk.current.at }) !== null, true);
   const inChat = isChat && chat.stream === 'open' ? [...chat.permissions.values()].filter(p => permissionView(p, now)?.view === 'open').length + (faceIdCard ? 1 : 0) : null;
   const behind = cardsBehind({ waits: okWaits(payload), inChat });
   const [cardAt, setCardAt] = useState(null);
@@ -377,6 +383,10 @@ export function OrbitApp() {
     if (hash === window.location.hash) window.history.back();
     else window.location.hash = hash;
   };
+  // The place that is open, for the net under it (Net.jsx): what fails in one leaves the tabs, the others
+  // and the approval cards.
+  const place = onStand ? 'stand' : desk.at !== null ? 'desk' : route.tab;
+  const spare = <SpareCards chat={isChat ? chat : null} home={isOverview ? home : null} now={now} askSeen={faceAsk.current} />;
   // On an address Find opened: the way back to its results, beside the item's own Close.
   const toResults = find.opened !== null && window.location.hash === find.opened ? () => find.start('back') : null;
 
@@ -417,6 +427,8 @@ export function OrbitApp() {
           </div>
           {chip && chip !== 'now' && <HealthDetail env={payload?.health} fresh={fresh} open={chip} now={now} id="o-health-detail"
             leadName={lead?.name ?? null} onUnack={async key => { await unack(key); await refresh(); }} />}
+          <Net kind="strip" fallback={<span className="o-net-line">{NOT_DRAWN}</span>}>
+          {nowMade === false && <span className="o-net-line">{NOT_DRAWN}</span>}
           {nowChip && (
             <div className="o-nowrow">
               <NowChip chip={nowChip} open={chip === 'now'} detailId="o-now-detail" onToggle={() => setChip(open => (open === 'now' ? null : 'now'))} />
@@ -424,20 +436,26 @@ export function OrbitApp() {
           )}
           {chip === 'now' && nowChip && <NowDetail chip={nowChip} now={now} id="o-now-detail" />}
           {nowChip && <WhatsLive payload={payload} roster={roster} fresh={fresh} now={now} />}
+          </Net>
           <ReleaseLine />
           {isBoard && <BoardBand board={board} roster={roster} totals={totals} filters={filters} />}
         </div>
       </header>
 
+      <Net kind="strip" fallback={<p className="o-wrap o-net-line" role="alert">{NOT_DRAWN}</p>}>
       <AlertStrip alerts={alerts} now={now} onChanged={refresh} services={services} leadName={lead?.name ?? null} />
+      </Net>
       <RecoverCard now={now} />
       <FireDrillBar now={now} />
       {(isOverview || isFeed) && <DiscordBanner sw={payload?.discordSwitch ?? null} now={now} onFeed={isFeed} />}
 
+      <SheetNet onClose={() => { find.close(); closeName(); closePaper(); }}>
       {find.open !== null && <Find find={find} onOpen={openFound} />}
       <NameSheet board={board} answers={onItem} now={now} approvals={behind.text} onApprovals={toCard} onOpen={(id, archived) => openItem(id, archived ? 'archived' : 'named')} />
       <PaperSheet now={now} approvals={behind.text} onApprovals={toCard} />
+      </SheetNet>
 
+      <TabNet key={place} kind={place} reset={desk.at} cards={spare} broken={isOverview && needs === null}>
       {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} tries={tries} onTry={goTry} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} />}
       {isFeed && <FeedTab feed={feed} at={route.post ?? null} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
@@ -450,6 +468,7 @@ export function OrbitApp() {
             onOpenItem={id => openItem(id, 'waiting')} onOpenArchived={id => openItem(id, 'archived')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
             away={away} onGo={goSince} down={down} bed={bed} bedState={bedState} onBed={goBed} tries={tries} onTry={goTry} onSettings={goSettings}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} reminders={reminders} reminderGone={reminderGone} onReminderGone={() => setReminderGone(false)} findings={findings} answers={answers} home={home} posts={posts} />}
+      </TabNet>
     </div>
     </BellProvider>
     </TodayProvider>

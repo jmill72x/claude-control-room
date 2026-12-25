@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo } from 'react';
 import { threeView } from '../lib/orbit/today-three.js';
+import { tried } from './faults.js';
 
 // The things for today (lib/orbit/today-three.js), made once in OrbitApp and drawn in two places:
 // the brief in Chat and This morning. A context, so neither tab hands it down.
@@ -15,7 +16,7 @@ export function useThree({ on, board, answers, reminders, roster, since, now, on
   const minute = Math.floor(now / MINUTE) * MINUTE;
   const { todos, loaded, error, readAt } = board;
   const view = useMemo(
-    () => (on ? threeView({ board: { todos, loaded, error, readAt }, answers, reminders, roster, since, now: minute }) : null),
+    () => (on ? tried('today', () => threeView({ board: { todos, loaded, error, readAt }, answers, reminders, roster, since, now: minute }), null) : null),
     [on, todos, loaded, error, readAt, answers, reminders, roster, since, minute]
   );
   return { view, now: minute, onAnswer };

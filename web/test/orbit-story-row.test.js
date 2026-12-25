@@ -80,7 +80,7 @@ test('the line about a new thing is held on every turn but its own, so the two a
   for (const t of ['card', 'choices', 'question', 'story']) assert.equal(holdsBack(about(t)), 'card', t);
   const chat = src('orbit/Chat.jsx');
   assert.equal(chat.match(/whoseTurn\(/g).length, 1, 'one place asks');
-  assert.match(chat, /const turn = whoseTurn\(\{ cardsUp, banner, choices, lost: choiceLost, messages, now, story: tale\.view \}\);/);
+  assert.match(chat, /const turn = tried\('story', \(\) => whoseTurn\(\{ cardsUp, banner, choices, lost: choiceLost, messages, now, story: tale\.view \}\), 'reading'\);/);
   assert.match(chat, /const storyUp = useRowUp\(turn === 'story' && !tale\.waits, here && jump === null && at === null\);/);
   assert.match(chat, /ready=\{here && turn !== 'reading'\}/);
   assert.match(chat, /about=\{\{ cardsUp: turn !== 'new' && turn !== 'reading',/);
@@ -133,7 +133,7 @@ test('a server that is not reached leaves no row: a read says whether it was hea
   const d = device(), p = d.open();
   for (const err of [new Error('offline'), fail(500)]) { d.fails = err; assert.equal(await p.desk.load(), false); assert.equal(p.row(), null); }
   for (const err of [fail(401), fail(404)]) { d.fails = err; assert.equal(await p.desk.load(), true); assert.equal(p.row(), null); }
-  assert.match(src('orbit/StoryRow.jsx'), /read === null \? undefined : read === false \? null : storyRow\(/);
+  assert.match(src('orbit/StoryRow.jsx'), /read === null \? undefined : read === false \? null : tried\('story', \(\) => storyRow\(/);
 });
 
 test('what the row says of itself: brought back, the pause that is near, and the fifth Not today', async () => {

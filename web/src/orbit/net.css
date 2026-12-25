@@ -1,0 +1,14 @@
+/* What stands where a part of the page couldn't be drawn (Net.jsx). Every class starts with o-net.
+   The words take the colour of what they stand in, so they read on every bubble, card and panel. */
+.o-net { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.o-net-text { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.o-net-line { margin: 0; font-size: 13px; font-style: italic; font-weight: 400; }
+.o-net-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.o-net-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+/* On the desk nothing but this is on the screen (stand.css), and it may be longer than that. */
+.o-net-stand { overflow-y: auto; cursor: auto; }
+.o-net-sheet {
+  position: fixed; inset: auto 0 0; z-index: 60; display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap;
+  padding: 12px max(16px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  background: var(--c-bg); color: var(--c-ink); border-top: 1px solid var(--c-rule);
+}

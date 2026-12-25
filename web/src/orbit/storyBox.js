@@ -2,7 +2,9 @@ import { useSyncExternalStore } from 'react';
 import { draft } from './chatDraft.js';
 import { outBox } from './outBox.js';
 import { wantBox } from './chatBox.js';
+import { tried } from './faults.js';
 import { story } from './storyDesk.js';
+import { answerLost } from '../lib/orbit/net.js';
 import { answerBox } from '../lib/orbit/story-question.js';
 import { editedAt, isAnswer, isBegun } from '../lib/orbit/story-row.js';
 import { mergeTranscript } from '../lib/orbit/voice.js';
@@ -25,8 +27,9 @@ export function putBack() {
 
 // He comes to Chat again, or the page back into view: a question with nothing under it yet goes back to
 // its row. Else what he types now for Jarvis would be its answer. Never while he is here: that would put
-// the words he is saying into the message box.
-export function putBackUnbegun() {
+// the words he is saying into the message box. (Called as Chat comes up: one that fails leaves it as it is.)
+export const putBackUnbegun = () => tried('storybox', unbegunBack, undefined);
+function unbegunBack() {
   const { ref } = draft.get();
   if (!isAnswer(ref)) return;
   story.sync(); // another page of this device may have words for it
@@ -44,8 +47,9 @@ function writeTo(q, v) {
   return story.write({ id: q.id, shown: q.shown, question: q.title }, typeof v === 'function' ? v(have) : v);
 }
 export const writeBox = v => writeTo(boxNow(), v);
-// A voice note's words, to `q`, which it was begun for.
-export function keepNote(q, text) {
+// A voice note's words, to `q`, which it was begun for. One that fails was not taken.
+export const keepNote = (q, text) => tried('storybox', () => noteTo(q, text), false);
+function noteTo(q, text) {
   if (q !== null) story.sync();
   return writeTo(q, have => mergeTranscript(have, text));
 }
@@ -74,5 +78,5 @@ export function useAnswer(ref) {
   const state = useStory();
   if (!isAnswer(ref)) return null;
   const d = state.drafts[ref.id];
-  return { ...answerBox(state, ref), unkept: !state.saved, tried: d?.done > 0 || d?.tried === true, edited: editedAt(d?.edited, Date.now()) };
+  return { ...tried('storybox', () => answerBox(state, ref), null) ?? answerLost(state, ref), unkept: !state.saved, tried: d?.done > 0 || d?.tried === true, edited: editedAt(d?.edited, Date.now()) };
 }

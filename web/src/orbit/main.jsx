@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
+import { onCaughtError } from './Net.jsx';
 import { OrbitApp } from './OrbitApp.jsx';
 import './orbit.css';
 import { registerWorker, resync } from './pushApi.js';
@@ -16,7 +17,7 @@ import { watchProven } from './proven.js';
 watchErrors();
 
 // The check's cover is beside the page, so a page that can't be drawn doesn't take it along.
-createRoot(document.getElementById('root')).render(
+createRoot(document.getElementById('root'), { onCaughtError }).render(
   <StrictMode>
     <ErrorBoundary>
       <OrbitApp />

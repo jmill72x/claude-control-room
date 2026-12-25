@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Markdown from './Markdown.jsx';
 import { Named } from './IdName.jsx';
+import { Net, Written } from './Net.jsx';
 import { useNamesSaid } from './idNames.js';
 import { usePapersSaid } from './paperNames.js';
 import { desk, usePlain } from './plainWords.js';
@@ -56,7 +57,24 @@ function useMoved(shape, own) {
 }
 
 // The linked card stays in place while its item changes, so each item has its own (what was opened).
-export const ItemWords = props => <Words key={props.item.id} {...props} />;
+// Words that can't be drawn show as they were written (Net.jsx). That moves the card's buttons too, so
+// they wait then as well: each fall is a new Settling.
+export const ItemWords = props => <OneItem key={props.item.id} {...props} />;
+function OneItem(props) {
+  const [falls, setFalls] = useState(0);
+  const onFall = useCallback(() => setFalls(n => n + 1), []);
+  return (
+    <>
+      <Net kind="card" reset={props.detail} onFall={onFall} fallback={<Written text={props.detail} className="o-card-detail" />}><Words {...props} /></Net>
+      {falls > 0 && <Settling key={falls} />}
+    </>
+  );
+}
+function Settling() {
+  const [on, setOn] = useState(true);
+  useEffect(() => { const id = setTimeout(() => setOn(false), SETTLE_MS); return () => clearTimeout(id); }, []);
+  return on && <span className="o-plain-moved" hidden />;
+}
 
 // A text of the item's, marked from `at` on: what was added since he last looked (board-moved.js).
 // `files` as above: none in the new words of an item that asks him either.
@@ -81,7 +99,7 @@ function Words({ item, detail, now, added = null }) {
   return (
     <>
       {moved && <span className="o-plain-moved" hidden />}
-      {view && <Explained view={view} onAsk={() => desk.ask(item)} files={files} />}
+      {view && <Net reset={view.words} fallback={<Written text={view.words} />}><Explained view={view} onAsk={() => desk.ask(item)} files={files} /></Net>}
       {first && <p className="o-card-detail"><WithNew text={first} at={at.first} files={files} /></p>}
       {notes !== null && (
         <div className="o-notes">

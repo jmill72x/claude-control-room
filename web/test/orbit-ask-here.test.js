@@ -251,7 +251,7 @@ test('the sheet says that an approval card waits behind it, and where it is', ()
   const app = src('orbit/OrbitApp.jsx');
   // One that waits for his Face ID too, for as long as Chat draws it (machine-ask.js, askCard).
   assert.match(app, /const inChat = isChat && chat\.stream === 'open' \? [^\n]*permissionView\(p, now\)\?\.view === 'open'\)\.length \+ \(faceIdCard \? 1 : 0\) : null;/);
-  assert.match(app, /faceAsk\.current = noteAsk\(faceAsk\.current, chat\.status\?\.machineAsk \?\? null, now\);\n {2}const faceIdCard = faceAsk\.current !== null && askCard\(faceAsk\.current\.ask, \{ elapsed: now - faceAsk\.current\.at \}\) !== null;/);
+  assert.match(app, /faceAsk\.current = noteAsk\(faceAsk\.current, chat\.status\?\.machineAsk \?\? null, now\);\n {2}const faceIdCard = faceAsk\.current !== null && tried\('ask', \(\) => askCard\(faceAsk\.current\.ask, \{ elapsed: now - faceAsk\.current\.at \}\) !== null, true\);/);
 });
 
 test('the marks take nothing that he types into, and a done or odd entry is no trouble', () => {

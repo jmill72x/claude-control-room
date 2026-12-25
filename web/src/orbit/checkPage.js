@@ -31,6 +31,8 @@ const all = (root, sel) => [...root.querySelectorAll(sel)];
 
 let errors = 0;
 const HARMLESS = /ResizeObserver loop/; // the browser put a measurement off; nothing failed
+// One that a net caught (Net.jsx), which the window never hears of.
+export const countError = () => { errors += 1; };
 export function watchErrors(win = window) {
   win.addEventListener('error', e => { if (!HARMLESS.test(String(e.message ?? ''))) errors += 1; });
   win.addEventListener('unhandledrejection', () => { errors += 1; });

@@ -156,18 +156,18 @@ test('the time is said once: beside the new line only how long the page still ta
 
 test('the card draws the three lines above the command, and the buttons are as they were (Chat.jsx, CardLines.jsx)', () => {
   const chat = readFileSync(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8');
-  assert.match(chat, /const lines = cardLines\(p, now\);/);
+  assert.match(chat, /const lines = tried\('approvalline', \(\) => cardLines\(p, now\), LOST_LINES\);/);
   const card = chat.slice(chat.indexOf('export function PermissionCard('), chat.indexOf('function ApproverHow('));
   const at = s => { const i = card.indexOf(s); assert.ok(i > 0, s); return i; };
   assert.ok(at('<h3 className="o-chat-card-tool o-mono">{p.tool}</h3>') < at('<CardLines lines={lines} />'));
-  assert.ok(at('<CardLines lines={lines} />') < at('{exact.length > 0 && ('));
+  assert.ok(at('<CardLines lines={lines} />') < at('<CardNet p={p} reset={words} onShown={setAsShown}><Asks p={p} onShown={setAsShown} /></CardNet>'));
   assert.match(card, /\{lines\?\.timed\s*\? <>\{answerUntilLine\(p, now\) && <p className="o-chat-sub o-chat-card-refuses">\{answerUntilLine\(p, now\)\}<\/p>\}<\/>\s*: <>\{refusesLine\(p, now\) && <p className="o-chat-sub o-chat-card-refuses">\{refusesLine\(p, now\)\}<\/p>\}<\/>\}/);
   // The line reaches no button and no answer: it is read where it is made and where it is drawn.
-  assert.deepEqual(card.match(/\blines(?: = |=\{|\} \/>|\?\.|\.|\[|\))/g), ['lines = ', 'lines={', 'lines} />', 'lines?.']);
+  assert.deepEqual(card.match(/\blines(?: = |=\{|\} \/>|\?\.|\.|\[|\))/g), ['lines = ', 'lines={', 'lines={', 'lines} />', 'lines?.']);
   const taps = card.slice(card.indexOf('const answer = async'), card.indexOf('const noEnter'));
   assert.ok(taps.length > 0 && !/\blines?\b/.test(taps));
   assert.match(card, /<button type="button" className="o-cbtn o-cbtn-deny" disabled=\{off\} onClick=\{\(\) => answer\('deny', shown\)\}>/);
-  assert.match(card, /\{p\.canAllow && \(\s*<button type="button" className="o-cbtn o-cbtn-allow" disabled=\{off\} onClick=\{\(\) => answer\('allow', shown\)\}>/);
+  assert.match(card, /\{p\.canAllow && asShown !== null && \(\s*<button type="button" className="o-cbtn o-cbtn-allow" disabled=\{off\} onClick=\{\(\) => answer\('allow', shown\)\}>/);
   const part = readFileSync(new URL('../src/orbit/CardLines.jsx', import.meta.url), 'utf8');
   assert.ok(!/dangerouslySetInnerHTML|innerHTML|<button|onClick|href=/.test(part));
   assert.match(part, /<dt>For<\/dt>/);

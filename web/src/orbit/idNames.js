@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { createNames, numbersIn, spoken } from '../lib/orbit/id-names.js';
 import { askMarks } from '../lib/orbit/ask-here.js';
+import { tried } from './faults.js';
 
 // The page's one list of what item numbers stand for (lib/orbit/id-names.js), the sheet a tap on
 // one opens (IdName.jsx), and his place on the page while a name comes in: a title is longer than
@@ -55,7 +56,7 @@ export function useNamesOf(board) {
 export function useMarksOf(board, desk) {
   const { todos } = board;
   const { can, answers, prints, away } = desk.state;
-  const marks = useMemo(() => askMarks(todos, { can, answers, prints, away }, Date.now()), [todos, can, answers, prints, away]);
+  const marks = useMemo(() => tried('name', () => askMarks(todos, { can, answers, prints, away }, Date.now()), new Map()), [todos, can, answers, prints, away]);
   useEffect(() => {
     let on = true;
     queueMicrotask(() => { if (on) names.setMarks(marks); });

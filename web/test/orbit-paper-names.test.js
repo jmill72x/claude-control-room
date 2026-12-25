@@ -122,7 +122,7 @@ test('where he decides, a file\'s name stays as it is written: a question in Cha
   assert.ok(code('IdName.jsx').includes('<Named text={s.words} flat files={!asks(s.item)} />'));
   assert.ok(code('IdName.jsx').includes('(files ? paperPieces(numberPieces(text)) : numberPieces(text))'));
   const words = code('PlainWords.jsx');
-  assert.ok(words.includes('const files = !asks(item);') && words.includes("names={files ? true : 'items'} />") && words.includes('<WithNew text={first} at={at.first} files={files} />') && words.includes('files={files} />}'));
+  assert.ok(words.includes('const files = !asks(item);') && words.includes("names={files ? true : 'items'} />") && words.includes('<WithNew text={first} at={at.first} files={files} />') && words.includes('files={files} /></Net>}'));
   assert.ok(code('Outcomes.jsx').includes('names="items" />'));
 });
 

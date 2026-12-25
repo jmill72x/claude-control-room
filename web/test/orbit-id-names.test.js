@@ -255,3 +255,16 @@ test('a copy from the message box, or any box he types in, is never replaced by 
 test('a selection with no text in it leaves the clipboard as it was', () => {
   assert.deepEqual(copy({ text: '' }), NOT_OURS);
 });
+
+test('one that was drawn without the numbers of its message is itself, and is never asked about', async () => {
+  for (const all of [undefined, null, 'dead0009', {}, [], ['dead0008']]) {
+    const s = make(); s.names.setBoard([]);
+    let stop;
+    assert.doesNotThrow(() => { stop = s.names.watch('dead0009', all); }, String(all));
+    await settle();
+    s.names.setBoard([{ id: `${A}-1111-4222-8333-000000000001`, lane: 'idea', title: 'Another board' }]);
+    await settle();
+    assert.ok(!s.asked.includes('dead0009'), String(all));
+    assert.doesNotThrow(stop);
+  }
+});

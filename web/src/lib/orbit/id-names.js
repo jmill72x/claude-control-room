@@ -201,7 +201,12 @@ export function createNames({ ask, now = Date.now, around = change => change() }
     if (said.state !== 'ok' || said.archived !== true || typeof said.id !== 'string' || !said.id.startsWith(`${short}-`)) return null;
     return same(short, { id: said.id, title: nameOf({ title: said.title, text: said.opening }), lane: laneWord('done', true), archived: true });
   }
-  const mayAsk = (short, all) => starts !== null && !starts.has(short) && all.filter(s => !starts.has(s)).indexOf(short) < LOOKS_MAX;
+  // (One that is not among the numbers it was drawn with is never asked about.)
+  const mayAsk = (short, all) => {
+    if (starts === null || starts.has(short)) return false;
+    const at = all.filter(s => !starts.has(s)).indexOf(short);
+    return at >= 0 && at < LOOKS_MAX;
+  };
 
   return {
     get,
@@ -225,10 +230,11 @@ export function createNames({ ask, now = Date.now, around = change => change() }
     },
     // Which items ask him, and which he answered (ask-here.js, askMarks): of the ones on the board alone.
     setMarks(next) { marks = next; tell(); },
-    // One on the page; `all` are the numbers of its message. Returns the way to stop.
+    // One on the page; `all` are the numbers of its message, or nothing where nobody gave them.
+    // Returns the way to stop.
     watch(short, all) {
       const uses = watched.get(short) ?? new Set();
-      const mine = [...all];
+      const mine = Array.isArray(all) ? [...all] : [];
       uses.add(mine);
       watched.set(short, uses);
       if (!shown.has(short)) shown.set(short, get(short));

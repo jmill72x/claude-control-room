@@ -8,6 +8,7 @@ import { numbersOf, withNumbers } from '../lib/orbit/id-names.js';
 import { withPapers } from '../lib/orbit/paper-names.js';
 import { CodeBlock } from './CodeBlock.jsx';
 import { IdName } from './IdName.jsx';
+import { Net, Written } from './Net.jsx';
 import { PaperName } from './PaperName.jsx';
 
 // `all`: every item number of the text, where they are shown by name (IdName.jsx).
@@ -49,7 +50,11 @@ function Blocks({ blocks, tools, all }) {
 // `names`: a board item's number shows as the item's name (lib/orbit/id-names.js), and the name of a
 // listed file as the file's title (paper-names.js): in Chat, in a Feed post and on a card, not in a file.
 // 'items': the items' names alone, in a text he decides from: a file's name stays as it is written there.
-export default function Markdown({ text, className, tools = null, names = false }) {
+// A text that can't be drawn shows as it was written, all of it (Net.jsx).
+export default function Markdown(props) {
+  return <Net reset={props.text} fallback={<Written text={props.text} className={props.className} />}><Drawn {...props} /></Net>;
+}
+function Drawn({ text, className, tools = null, names = false }) {
   const tree = useMemo(() => {
     const read = parseMarkdown(text);
     return names === 'items' ? withNumbers(read) : names ? withPapers(withNumbers(read)) : read;

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Markdown from './Markdown.jsx';
+import { Net, Written } from './Net.jsx';
 import { TodayThree } from './TodayThree.jsx';
 import { useToday } from './useToday.js';
 import { FOLD_ON, foldBrief, briefView, landBy } from '../lib/orbit/brief-fold.js';
@@ -55,7 +56,9 @@ function stayPut() {
   requestAnimationFrame(() => requestAnimationFrame(() => { page.style.overflowAnchor = ''; }));
 }
 
-export function BriefBubble({ m, list, found, onGrow }) {
+// One that can't be drawn shows its whole text as it was written (Net.jsx).
+export const BriefBubble = props => <Net kind="brief" reset={props.m.text} fallback={<Written text={props.m.text} className="o-chat-text" />}><Bubble {...props} /></Net>;
+function Bubble({ m, list, found, onGrow }) {
   const today = useToday();
   const kind = m.meta.routine;
   const fold = useMemo(() => (FOLD_ON ? foldBrief(kind, m.text, dateOf(m.at)) : null), [kind, m.text, m.at]);

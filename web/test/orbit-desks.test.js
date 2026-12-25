@@ -495,7 +495,7 @@ test('an unread item in a list, no crons and an old server\'s config break nothi
 test('needs.js is the one place that counts: Needs you, the row and a desk are handed its answer', () => {
   const app = src('orbit/OrbitApp.jsx'), over = src('orbit/Overview.jsx'), panel = src('orbit/Waiting.jsx'), desk = src('orbit/Desk.jsx');
   assert.equal((app.match(/needsOf\(\{/g) ?? []).length, 1);
-  assert.match(app, /const needs = isOverview \? needsOf\(/);
+  assert.match(app, /const needs = isOverview \? tried\('overview', \(\) => needsOf\(/);
   assert.match(over, /<Waiting key="waiting" needs=\{needs\}/);
   assert.match(over, /<Desks key="desks" needs=\{needs\}/);
   assert.match(desk, /<Waiting needs=\{needs\} desk=\{\{ \.\.\.view, /);
