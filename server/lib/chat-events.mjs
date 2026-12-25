@@ -50,7 +50,7 @@ export function oneLine(s, max = LINE_MAX, more = 0) {
 
 // The kinds that push as well as log.
 export const ALERTED_KINDS = Object.freeze(['client-refused', 'client-replaced', 'channel-silent', 'paired', 'revoked', 'pairing-failed', 'verdict', 'pairing-started', 'push-forbidden',
-  'approver-changed', 'devices-forgotten', 'approvals-mode', 'approvals-relay', 'approvals-test-channel', 'approvals-kill', 'approvals-lockout', 'approvals-anonymous', 'approvals-burst', 'approvals-flood', 'approvals-exact-conflict', 'approvals-fold-drift',
+  'approver-changed', 'devices-forgotten', 'approvals-mode', 'approvals-relay', 'approvals-test-channel', 'approvals-kill', 'approvals-lockout', 'approvals-too-fast', 'approvals-anonymous', 'approvals-burst', 'approvals-flood', 'approvals-exact-conflict', 'approvals-fold-drift',
   // Shortcut keys (lib/shortcut-keys.mjs, lib/shortcut-routes.mjs): a key can send as the owner, so its whole life is reported.
   'shortcut-code-made', 'shortcut-paired', 'shortcut-revoked', 'shortcut-pairing-failed', 'shortcut-new-address', 'shortcut-refused', 'shortcut-over-limit', 'shortcut-pair-refused', 'shortcut-expired',
   // Stops and the Face ID behind them (lib/agent-stop.mjs, lib/stepup.mjs): a stop ends work, and a passkey is what lets one through.
@@ -159,6 +159,7 @@ export function chatEventLine(event) {
     'approvals-test-channel': 'a chat channel said hello in test mode: page approvals are Deny only while it holds the socket (the lead\'s own channel never runs that way; look for JARVIS_CHANNEL_TEST in a settings env block)',
     'approvals-kill': `the approvals kill file was ${event.on ? 'created: page approvals are off' : 'removed: page approvals follow config again'}`,
     'approvals-lockout': `${event.device ?? 'a device'} was locked out of approvals for 10 minutes after 10 refused taps`,
+    'approvals-too-fast': `${event.device ?? 'a device'} sent 10 answers in 10 minutes that came too fast to be taken; none was taken and nothing is locked. If that was not you, revoke the device under Paired devices in Chat settings`,
     'approvals-anonymous': `${event.count ?? 'many'} verdicts with no paired device were refused in 10 minutes`,
     'approvals-burst': `${event.count ?? 'several'} permissions were allowed from the page in 5 minutes`,
     'approvals-flood': `${event.open ?? 'many'} permission requests were open at once: ${event.parity === true ? 'the cards keep Allow (parity with the relay), so look before tapping' : 'page approvals are Deny only for 10 minutes'}`,

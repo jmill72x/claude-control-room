@@ -3175,8 +3175,14 @@ unknown, a bad `Origin` or a body that can't be read is refused for that and cou
 not approve, a too-fast tap counts too. The answer is a 429 with `limit` (`minute`, `hour` or
 `lockout`), `retryAfter` in seconds and the `Retry-After` header. The card then says "Too many answers
 in a minute, so this tap was not taken. Try again in 12 seconds.", or the time of day when it is more
-than 90 seconds off, and "You can answer now." once that has passed; the buttons work all along. A
-locked-out device reads what it did, with the time it ends.
+than 90 seconds off, and "You can answer now." once that has passed; the buttons work all along. The
+hour's line adds "or answer on another device or at the Mac mini". A locked-out device reads what it
+did, with the time it ends, and then "The lockout is over. Try again."
+
+Ten of those uncounted taps within ten minutes are told (`approvals-too-fast`), once an hour at most
+for a device; that is an alert and locks nothing. A verdict's body is read up to 4096 bytes (a true
+one has about 100), and once it is in, the device is read again: one revoked meanwhile gets a 401,
+and one whose approver mark went may not allow.
 
 **Parity with the relay (`chat.approvalsRules`).** One request shows in three places:
 Claude Code's own prompt, Discord's DM buttons and the page. With the page's own rules
@@ -6878,8 +6884,8 @@ and `stands`: `start` (it could start now), `yes` (it waits on the owner), `held
 - **A row says what he should know before he says yes:** the repo, the worktree and the design file, and beside the buttons whatever is in the way (an item it comes after, an open question on the board item, no worktree yet).
 - **Undo for ten seconds.** After a tap nothing goes for ten seconds and **Undo** stands where the buttons were; Undo in that time sends nothing at all. Then the lead gets one chat message as the owner, in
   fixed words (`yesSay`, `noSay` in `server/lib/ready-note.mjs`), and the line in front of it says what it is and that it approves nothing. For a yes that line also tells the lead what to do first (`YES_CHECK`): "Before you start it, run `ready-build list`. Start only if the entry reads
-  'could start now', and only from a design file whose SHA-256 is the one listed." (`ready-build` is the lead's own program for the call above, kept outside this repo; "could start now" is its line for an entry that stands as `start`.) A yes is checked against the board and the design file as it is tapped and again as it goes: for an item that is no longer open, or a file that changed or is not there, nothing is
-  sent. A tap that could not go within five minutes (the chat off, a restart) is dropped and the entry waits on him as before; one found on file at a start that is older than that, or dated ahead, is dropped unread. A tap that took over five minutes to arrive is refused. Not now leaves the entry waiting, and Yes stays offered.
+  'could start now', and only from a design file whose SHA-256 is the `sha` in `ready-build list --json`." (`ready-build` is the lead's own program for the call above, kept outside this repo; "could start now" is its line for an entry that stands as `start`.) A yes is checked against the board and the design file as it is tapped and again as it goes: for an item that is no longer open, or a file that changed or is not there, nothing is
+  sent. A tap that could not go within five minutes (the chat off, a restart) is dropped and the entry waits on him as before; one found on file at a start that is older than that, or dated ahead, is dropped unread, and so is one that a clock set back leaves dated ahead. A tap that took over five minutes to arrive is refused. Not now leaves the entry waiting, and Yes stays offered.
 - **Plan the next five,** under the list, sends his own message in fixed words (`PLAN_SAY`) with the same ten seconds of Undo, once an hour at most. It asks for a plan to read. It starts and approves nothing.
 - **What the wake-up names** (`readyWords` in `server/lib/proactive-text.mjs`): entries that count as ready (the list's `ready`, or `needs-yes` with his yes), whose item is open and asks nothing of the owner on a board read at that moment, whose design file is the one that was listed and whose
   `after` is done. Never one he said Not now to. The first of each repo, three at most, in the list's order, as the last line of the event: "Ready to start, by the ready list (2): item …, repo garden-app, worktree shed-1, design plan-1.md; item …, repo notes-site,
@@ -6973,7 +6979,7 @@ Three places, one question: did the work use the session up, and if not, what wa
 
 - **The ring.** On the Now tab, beside the sentence on where the session is heading, and in large type on On the desk with "Ends 4:50 PM, heading for 80%" beside it. The arc is what is used, the
   figure stands in it, and a dashed arc runs on to where the last hour's pace takes it at the least (its rules are those of "Where the session is heading", above). All of it is one ink: the figure, the dashes and the words tell it, never a colour.
-  With no build running On the desk says "heading for 80% or lower": the pace was of builds that are over. With no current reading the ring is empty and says so.
+  With no build running On the desk says "heading for 80% or lower": the pace was of builds that are over. A figure that is not above what is used, to the nearest 5, reads "staying at about 61%", here and in the sentence. With no current reading the ring is empty and says so.
 - **The line.** "Today's sessions ended at 12%, 34% and 56%. Fewer than two builds ran for 1 h 10 min: 40 min on a card and 30 min with room, and no build started." In the evening it is a folded card under Before bed (same hours); in the
   morning it speaks of yesterday, inside This morning. A tap shows the last seven days. It names three reasons, a fourth when that is the last, and puts the rest together; the days name them all. It says what was counted and not "idle", since one build may have been running, and "At least two builds ran the whole time" only for a day that was counted whole.
 - **A session** belongs to the day it ended, by the Mac mini's calendar; one that ends at midnight is the evening's. Its figure is the last reading before its reset, from the usage history. One taken too far from the end does not stand for it:

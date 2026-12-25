@@ -457,12 +457,13 @@ export function tapWait(err, now = Date.now()) {
 }
 // Its words. They change once, when the time is up, and don't count down: a screen reader says the
 // line each time it changes. Nothing here holds the buttons; the server says no until then.
-// A time of day is the first whole minute that is not too soon.
+// A time of day is the first whole minute that is not too soon. The hour's wait can outlast the
+// card, and its limit is this device's alone, so its line names the other ways to answer.
 function waitLine(error, { limit, until, seconds }, now) {
   const at = clock(Math.ceil(until / 60e3) * 60e3);
-  if (limit === 'lockout') return now < until ? `Couldn't answer: ${error}. It ends at ${at}.` : 'The time this device was locked out is over. You can answer now.';
+  if (limit === 'lockout') return now < until ? `Couldn't answer: ${error}. It ends at ${at}.` : 'The lockout is over. Try again.';
   const when = seconds <= 90 ? `in ${seconds} second${seconds === 1 ? '' : 's'}` : `at ${at}`;
-  return `${PACE[limit]}, so this tap was not taken. ${now < until ? `Try again ${when}.` : 'You can answer now.'}`;
+  return `${PACE[limit]}, so this tap was not taken. ${now < until ? `Try again ${when}${limit === 'hour' ? ', or answer on another device or at the Mac mini' : ''}.` : 'You can answer now.'}`;
 }
 // On the card in the map; `held` is the copy the tap was made on, put back when the card has
 // gone from the page while its answer was on the way.

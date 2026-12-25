@@ -448,7 +448,7 @@ Plain-language rules, then the details.
   header is required (a verdict without one is refused, unlike other writes) and must be an
   https origin in `allowedHosts`; `Sec-Fetch-Site`, when sent, must be `same-origin`. Rate
   limits per device: 6 verdicts a minute (20 since 2026-12-24, and a tap refused only for its
-  pace no longer counts here: README "How fast a device may answer") and 30 an hour; 10 refused verdicts (400, 404, 409,
+  pace no longer counts here, ten of them alert: README "How fast a device may answer") and 30 an hour; 10 refused verdicts (400, 404, 409,
   403) in 10 minutes lock that device out of verdicts for 10 minutes and alert. More than 3
   allows in 5 minutes from any devices alerts once (a burst of allows is the stolen-phone
   pattern).

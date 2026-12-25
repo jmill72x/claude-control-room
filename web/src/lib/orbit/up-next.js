@@ -81,9 +81,9 @@ export const nearFive = (t, endsAt) => clock(Math.min(endsAt, Math.round(t / FIV
 
 // Where the session is heading at its last hour's pace, by the server's `heading` (server/lib/
 // pace.mjs, sessionHeading, which decides between a figure, a range and nothing); null without
-// one, or once a time in it has passed. A figure is said to the nearest 5, never under what is
-// used already. `resetSaid` is whether the line above gave the reset; `builds` how many run, or
-// null: with none, the pace is of builds that are over.
+// one, or once a time in it has passed. A figure is said to the nearest 5; one that is then not
+// above what is used already reads as staying there. `resetSaid` is whether the line above gave
+// the reset; `builds` how many run, or null: with none, the pace is of builds that are over.
 export function headingWords(h, { now, builds = null, resetSaid = false }) {
   if (!isObject(h) || ![h.endsAt, h.pct, h.low, h.high].every(finite) || h.endsAt <= now) return null;
   if ([h.fullFrom, h.fullBy].some(t => finite(t) && t <= now)) return null;
@@ -95,11 +95,12 @@ export function headingWords(h, { now, builds = null, resetSaid = false }) {
     goes = h.endsAt - h.fullFrom < 2 * FIVE_MIN ? 'would be full just before it ends'
       : h.fullFrom < h.fullBy ? `would be full between ${at(h.fullFrom)} and ${at(h.fullBy)}` : `would be full at about ${at(h.fullBy)}`;
   } else if (h.low === h.high) {
-    goes = h.low - h.pct < 1 ? `stays at about ${h.pct}%` : `gets to about ${least(Math.min(95, Math.round(h.low / 5) * 5))}%`;
+    const to = Math.min(95, Math.round(h.low / 5) * 5);
+    goes = h.low - h.pct < 1 || to <= h.pct ? `stays at about ${h.pct}%` : `gets to about ${to}%`;
   } else {
     goes = `gets to between ${least(Math.floor(h.low / 5) * 5)}% and ${Math.min(100, Math.ceil(h.high / 5) * 5)}%${finite(h.fullFrom) ? `, and could be full as early as ${at(h.fullFrom)}` : ''}`;
   }
-  const less = builds === 0 && h.high - h.pct >= 1 ? ' No build is running now, so it may end lower.' : '';
+  const less = builds === 0 && h.high - h.pct >= 1 && !goes.startsWith('stays') ? ' No build is running now, so it may end lower.' : '';
   return `${resetSaid ? '' : `This session ends ${atWords(h.endsAt, now)}. `}At the last hour's pace ${it} ${goes}.${less}`;
 }
 

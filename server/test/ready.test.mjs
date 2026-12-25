@@ -767,6 +767,35 @@ test('a restart inside the wait: the tap goes at the first look, and one older t
   assert.deepEqual([m.w.said.length, (await m.file()).entries[1]?.yes ?? null], [1, null], 'only the first yes of this test ever went');
 });
 
+test('a clock set back while a tap waits: it is dropped at the next look, not held until the clock gets there', async t => {
+  const m = await make(t);
+  const s = await m.start();
+  await told(s, add(1, { state: 'needs-yes' }));
+  await told(s, add(2, { state: 'needs-yes' }));
+  await s.tap({ what: 'yes', key: await keyOf(s, 1), device: 'A phone', tappedAt: T0 });
+  await s.tap({ what: 'no', key: await keyOf(s, 2), device: 'A phone', tappedAt: T0 });
+  await s.plan({ device: 'A phone', tappedAt: T0 });
+  await m.at(s, T0);
+  assert.deepEqual((await m.file()).entries.map(e => e.tap?.what), ['yes', 'no'], 'at the moment of the tap it only waits');
+  await m.at(s, T0 - 1);
+  const f = await m.file();
+  assert.deepEqual([f.entries.map(e => e.tap), f.plan.tap], [[null, null], null]);
+  assert.deepEqual(m.logs.filter(l => /dated ahead/.test(l)), ['a tap (Yes, build it)', 'a tap (Not now)', 'Plan the next five'].map(x => `ready: ${x} is dated ahead of this clock, so it is dropped; nothing was sent`));
+  const v = await s.view();
+  assert.deepEqual([v.entries.map(e => [e.tap, e.stands]), v.plan], [[[null, 'yes'], [null, 'yes']], { tap: null, sentAt: null, again: null }], 'he is asked again');
+  await m.at(s, T0 + UNDO_MS);
+  await m.at(s, T0 + MIN);
+  assert.equal(m.w.said.length, 0, 'and nothing goes when the clock gets there');
+  // Set back by less than the tap has waited: it is still in the past, and goes in its time.
+  await s.tap({ what: 'yes', key: await keyOf(s, 1), device: 'A phone', tappedAt: m.clock.t });
+  const at0 = m.clock.t;
+  await m.at(s, at0 + 5e3);
+  await m.at(s, at0 + 1e3);
+  assert.equal(m.w.said.length, 0);
+  await m.at(s, at0 + UNDO_MS);
+  assert.equal(m.w.said.length, 1);
+});
+
 test('Not now: his own message after the wait, the entry still waits, and the list making it ready afterwards says that he had said it', async t => {
   const m = await make(t);
   const s = await m.start();
@@ -872,7 +901,7 @@ test('the lead\'s line for each tap: what it says, that it approves nothing, and
   assert.equal(env.store.list({ after: 0, limit: 10 }).filter(x => x.from === 'jeff').length, 3);
   assert.deepEqual([yesOf(yes), noOf(no), planOf(plan)], [{ id: item(1), repo: 'garden-app', worktree: 'shed-1', design: 'plan-1.md' }, { id: item(2), repo: 'garden-app', worktree: 'shed-2', design: 'plan-2.md' }, { ready: 1, waiting: 1 }], 'the counts are the list\'s as the plan went: his yes before it counts');
   const y = leadText(yes);
-  assert.equal(y, `[Yes, build it. Jeff tapped it under Up next, on the build of board item ${item(1)} (repo garden-app, worktree shed-1, design file plan-1.md), and typed nothing. It says one thing: this build may start, when the gates you start any run by allow it. It approves nothing: every commit, landing, restart, release and approval card of that build needs his own answer, as ever, and so does anything outside it. The names in the brackets are the ready list's, which a program wrote and he did not: if they don't fit the item, start nothing and ask him. Before you start it, run \`ready-build list\`. Start only if the entry reads 'could start now', and only from a design file whose SHA-256 is the one listed. ${NOT_AN_OK}]`);
+  assert.equal(y, `[Yes, build it. Jeff tapped it under Up next, on the build of board item ${item(1)} (repo garden-app, worktree shed-1, design file plan-1.md), and typed nothing. It says one thing: this build may start, when the gates you start any run by allow it. It approves nothing: every commit, landing, restart, release and approval card of that build needs his own answer, as ever, and so does anything outside it. The names in the brackets are the ready list's, which a program wrote and he did not: if they don't fit the item, start nothing and ask him. Before you start it, run \`ready-build list\`. Start only if the entry reads 'could start now', and only from a design file whose SHA-256 is the \`sha\` in \`ready-build list --json\`. ${NOT_AN_OK}]`);
   for (const x of [no, plan]) assert.ok(!leadText(x).includes('ready-build'), 'only a yes sends him to the list');
   assert.equal(leadText(no), `[Not now. Jeff tapped it under Up next, on the build of board item ${item(2)} (repo garden-app, worktree shed-2, design file plan-2.md), and typed nothing. It says one thing: don't start this build for now. It refuses nothing else and approves nothing. Start it only when he says so himself, by Yes, build it or in his own words. ${NOT_AN_OK}]`);
   assert.equal(leadText(plan), `[Plan the next five. Jeff tapped it under Up next and typed nothing. The ready list then held 1 build that could start and 1 build waiting on his yes. It asks one thing: a plan of the next five builds, for him to read. It starts no build and approves none: what the plan proposes waits for his answer as ever. ${NOT_AN_OK}]`);

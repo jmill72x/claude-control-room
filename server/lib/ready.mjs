@@ -191,7 +191,7 @@ export const WENT = 'That went to Jarvis already, so it can\'t be undone here. T
 export const UNDONE = 'That was undone already, and nothing was sent.';
 export const DESIGN_CHANGED = 'Its design file changed since it was listed, so nothing was sent. Jarvis has to list it again.';
 export const DESIGN_MISSING = 'Its design file is not there, so nothing was sent. Jarvis has to list it again.';
-export const DESIGN_UNSURE ='Its design file can\'t be checked now, so nothing was sent. Try again in a moment.';
+export const DESIGN_UNSURE = 'Its design file can\'t be checked now, so nothing was sent. Try again in a moment.';
 export const PLAN_ASKED = 'You asked for a plan less than an hour ago, so nothing was sent.';
 
 // `store` is createReminderFile's (lib/reminders.mjs). `repos()` gives the repo names this server
@@ -523,11 +523,15 @@ export function createReady({ store, repos = () => [], board, worktrees, designs
   const switchedOn = () => { try { return on() === true; } catch { return false; } };
 
   // A tap whose wait is over: his message, then the note on the entry. Returns the state after it.
+  // One dated ahead of this clock (it was set back since) is dropped too, rather than held until
+  // the clock gets there: he may see Yes offered again long before that.
+  const isDue = (t, at) => t !== null && (at >= t.goesAt || t.at > at);
+  const lateWords = (t, at) => (t.at > at ? 'is dated ahead of this clock' : `could not go within ${TAP_KEEP_MS / MIN} minutes`);
   async function sendTaps(at) {
-    for (const e of state.entries.filter(x => x.tap !== null && at >= x.tap.goesAt)) {
+    for (const e of state.entries.filter(x => isDue(x.tap, at))) {
       const t = e.tap;
       const without = () => ({ ...state, entries: state.entries.map(x => (x === e ? { ...e, tap: null } : x)) });
-      if (at - t.at > TAP_KEEP_MS || parts === null) { await note(without()); log(`ready: a tap (${t.what === 'yes' ? 'Yes, build it' : 'Not now'}) could not go within ${TAP_KEEP_MS / MIN} minutes, so it is dropped; nothing was sent`); continue; }
+      if (!tapInTime(t, at) || parts === null) { await note(without()); log(`ready: a tap (${t.what === 'yes' ? 'Yes, build it' : 'Not now'}) ${lateWords(t, at)}, so it is dropped; nothing was sent`); continue; }
       if (t.what === 'yes') {
         // Looked at again as it goes: a yes for an item that was closed meanwhile says nothing.
         const items = await boardNow(true);
@@ -546,8 +550,8 @@ export function createReady({ store, repos = () => [], board, worktrees, designs
       log(`ready: ${t.what === 'yes' ? 'Yes, build it' : 'Not now'} went to the lead for ${e.id}`);
     }
     const p = state.plan.tap;
-    if (p === null || at < p.goesAt) return;
-    if (at - p.at > TAP_KEEP_MS || parts === null) { await note({ ...state, plan: { ...state.plan, tap: null } }); log(`ready: Plan the next five could not go within ${TAP_KEEP_MS / MIN} minutes, so it is dropped; nothing was sent`); return; }
+    if (!isDue(p, at)) return;
+    if (!tapInTime(p, at) || parts === null) { await note({ ...state, plan: { ...state.plan, tap: null } }); log(`ready: Plan the next five ${lateWords(p, at)}, so it is dropped; nothing was sent`); return; }
     const n = tally(await listed());
     try {
       await parts.say({ clientId: `plan-five:${p.at}`, text: PLAN_SAY, device: p.device, meta: { tappedAt: p.tappedAt, ref: planRef(n.start, n.yes) } });

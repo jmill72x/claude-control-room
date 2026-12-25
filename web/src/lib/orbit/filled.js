@@ -19,13 +19,16 @@ const arc = pct => Math.round((Math.min(100, Math.max(0, pct)) / 100) * CIRC * 1
 
 // Where it heads, in as few words as a glance takes; '' with nothing fair to say. up-next.js's
 // headingWords has the whole sentence, and the rule is the same: to the nearest 5, never under
-// what is used already, and 100 only when the server says it would be full.
+// what is used already (it stays there, then), and 100 only when the server says it would be full.
 function headingShort(h, pct, now) {
   if (!isObject(h) || ![h.endsAt, h.low, h.high].every(finite) || h.endsAt <= now) return '';
   if ([h.fullFrom, h.fullBy].some(t => finite(t) && t <= now)) return '';
   if (finite(h.fullBy)) return 'heading for 100%';
   const least = p => Math.max(pct, p);
-  if (h.low === h.high) return h.low - pct < 1 ? `staying at about ${pct}%` : `heading for ${least(Math.min(95, Math.round(h.low / 5) * 5))}%`;
+  if (h.low === h.high) {
+    const to = Math.min(95, Math.round(h.low / 5) * 5);
+    return h.low - pct < 1 || to <= pct ? `staying at about ${pct}%` : `heading for ${to}%`;
+  }
   return `heading for ${least(Math.floor(h.low / 5) * 5)}% to ${Math.min(100, Math.ceil(h.high / 5) * 5)}%`;
 }
 
@@ -54,7 +57,7 @@ export function ringOf({ payload, answer = null, builds = null, now }) {
   const mine = isObject(h) && Math.abs(h.endsAt - ends) <= 30 * 60e3 ? h : null;
   const goes = pct >= 100 ? '' : headingShort(mine, pct, now);
   // The pace was of builds that are over: up-next.js's "it may end lower", in two words.
-  const less = goes && builds === 0 && mine.high - pct >= 1;
+  const less = goes.startsWith('heading') && builds === 0 && mine.high - pct >= 1;
   const words = pct >= 100 ? `Full, ends ${clock(ends)}` : `Ends ${clock(ends)}${goes && `, ${goes}`}${less ? ' or lower' : ''}`;
   return { state: 'on', center: `${pct}%`, words, label: `Session ${pct}% used. ${words}.`, fill: [arc(pct), whole], reach: goes && mine.low > pct ? [arc(mine.low), whole] : null };
 }

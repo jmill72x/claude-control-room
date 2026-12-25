@@ -74,6 +74,11 @@ export const VERDICTS_PER_HOUR = 30;
 export const REFUSALS_FOR_LOCKOUT = 10;
 export const REFUSAL_WINDOW_MS = 10 * 60e3;
 export const LOCKOUT_MS = 10 * 60e3;
+// Taps refused for the pace alone lock nothing. This many inside the window are told once,
+// and not again for that device for an hour (NEXT §211).
+export const TOO_FAST_FOR_ALERT = 10;
+export const TOO_FAST_WINDOW_MS = 10 * 60e3;
+export const TOO_FAST_ALERT_GAP_MS = 3600e3;
 // More than this many allows in the window, from any devices: an alert (stolen phone).
 // Was 3, set before parity; under parity the owner's own approvals passed it on 8 days
 // from 2026-11-12 to 12-08 (the chat log, read 12-08: 221 verdicts, 14 burst alerts; the
@@ -878,7 +883,7 @@ export function createApprovals({
   let blockUntil = 0;
   let lastBlock = null; // { at, tool, why }
   let floodUntil = 0;
-  const perDevice = new Map(); // id -> { taps: [at], refusals: [at], lockedUntil }
+  const perDevice = new Map(); // id -> { taps: [at], refusals: [at], lockedUntil, tooFast: [at], tooFastAlertedAt }
   let anonymous = [];          // times of refusals with no device
   let anonymousAlertedAt = 0;
   let allows = [];
@@ -911,7 +916,7 @@ export function createApprovals({
   const serverMode = () => (killed() ? 'off' : configured);
   const current = () => { const m = serverMode(); return m === 'on' && (channelRelay !== 'allow' || testCapped()) ? 'deny' : m; };
   const device = id => {
-    if (!perDevice.has(id)) perDevice.set(id, { taps: [], refusals: [], lockedUntil: 0 });
+    if (!perDevice.has(id)) perDevice.set(id, { taps: [], refusals: [], lockedUntil: 0, tooFast: [], tooFastAlertedAt: 0 });
     return perDevice.get(id);
   };
   const recent = (list, ms, at) => list.filter(t => at - t < ms);
@@ -1129,6 +1134,17 @@ export function createApprovals({
         d.lockedUntil = at + LOCKOUT_MS;
         d.refusals = [];
         onEvent({ kind: 'approvals-lockout', device: name });
+      }
+    },
+    // A tap that was refused for the pace and counts toward no lockout. An alert only: nothing
+    // here is read by `check`. The list never holds more than the alert needs.
+    noteTooFast(id, name) {
+      const at = now();
+      const d = device(id);
+      d.tooFast = [...recent(d.tooFast, TOO_FAST_WINDOW_MS, at), at].slice(-TOO_FAST_FOR_ALERT);
+      if (d.tooFast.length >= TOO_FAST_FOR_ALERT && at - d.tooFastAlertedAt >= TOO_FAST_ALERT_GAP_MS) {
+        d.tooFastAlertedAt = at;
+        onEvent({ kind: 'approvals-too-fast', device: name });
       }
     },
     // A refusal with no paired device behind it (L: it can lock nobody out). Alerted

@@ -30,7 +30,10 @@ test('the ring: the percent in it, its end, and where it is heading, all in word
   assert.equal(words(62, { low: 81, high: 100, fullFrom: at(16), fullBy: null }), 'Ends 4:50 PM, heading for 80% to 100%');
   assert.equal(words(62, { low: 62.4, high: 62.4 }), 'Ends 4:50 PM, staying at about 62%');
   assert.equal(words(62, { low: 98.9, high: 98.9 }), 'Ends 4:50 PM, heading for 95%', '100% only when the server says it fills');
-  assert.equal(words(97, { low: 98.9, high: 98.9 }), 'Ends 4:50 PM, heading for 97%', 'and never under what is used');
+  assert.equal(words(97, { low: 98.9, high: 98.9 }), 'Ends 4:50 PM, staying at about 97%', 'never under what is used, nor heading for it');
+  assert.equal(words(61, { low: 62.3, high: 62.3 }), 'Ends 4:50 PM, staying at about 61%', 'the nearest 5 is not above what is used');
+  assert.equal(words(60, { low: 62.4, high: 62.4 }), 'Ends 4:50 PM, staying at about 60%');
+  assert.equal(words(61, { low: 62.5, high: 62.5 }), 'Ends 4:50 PM, heading for 65%');
   assert.equal(words(62.9, null), 'Ends 4:50 PM');
   assert.equal(ring({ pct: 62.9 }).center, '62%');
   assert.equal(ring({ pct: 62 }).reach, null);
@@ -43,6 +46,8 @@ test('with no build running it may end lower, and the ring says so, on On the de
   assert.equal(words(62, { low: 71, high: 93 }, 0), 'Ends 4:50 PM, heading for 70% to 95% or lower');
   for (const builds of [1, null, undefined]) assert.equal(words(62, h, builds), 'Ends 4:50 PM, heading for 80%', `${builds}: only when it is known that none runs`);
   assert.equal(words(62, { low: 62.4, high: 62.4 }, 0), 'Ends 4:50 PM, staying at about 62%', 'it can\'t end under what is used');
+  assert.equal(words(61, { low: 62.3, high: 62.3 }, 0), 'Ends 4:50 PM, staying at about 61%');
+  assert.equal(words(97, { low: 98.9, high: 98.9 }, 0), 'Ends 4:50 PM, staying at about 97%');
   assert.equal(words(62, null, 0), 'Ends 4:50 PM');
   assert.equal(words(100, { pct: 100, low: 100, high: 100 }, 0), 'Full, ends 4:50 PM');
   const desk = build => standView({ needs: null, chip: { lead: { state: 'up', name: 'Inventlead' }, working: [], count: build, kinds: { known: true, build, review: 0, other: 0, names: { build: [], review: [] }, held: { build: 0, review: 0, names: { build: [], review: [] } } } }, roster: null, payload: payload({ pct: 62 }), answer: answer(h), fresh: null, card: null, now: NOW }).ring.words;

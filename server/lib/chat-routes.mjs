@@ -64,6 +64,8 @@ const PENDING_UPLOAD_MS = 3600e3;
 // Uploads not yet sent with a message, per device: past this the next one is refused
 // (429), so a page can't fill the disk with files no message will ever carry.
 export const PENDING_UPLOADS_MAX = 8;
+// A verdict's body: `behavior` and a 64-character hash, about 100 bytes, and nothing else is ever in it.
+export const VERDICT_BODY_MAX = 4096;
 const UPLOAD_SWEEP_MS = 10 * 60e3;
 const MAX_ATTACHMENTS = 4;
 // A HEIC photo from a page whose browser can't read one (NEXT §166): what the page says when
@@ -890,16 +892,20 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   // The limits (20 a minute, 30 an hour) are looked at first and said last (NEXT §209): a
   // tap past one answers nothing, but it goes through every check above, and what any of
   // them refuses is refused for that and counted. Only one that had nothing against it but
-  // its pace is refused for the pace, and that counts toward nothing for a device that may
-  // approve; for one that may not, it counts as any refusal does.
+  // its pace, or a card that changed under it, is refused for the pace, and that counts
+  // toward nothing for a device that may approve; for one that may not, it counts as any
+  // refusal does. Ten of the uncounted ones in ten minutes are told, once an hour at most
+  // (`noteTooFast`, NEXT §211): an alert, and nothing is held back for it.
+  // The device is read again once the body is in: one that was revoked meanwhile gets the 401
+  // of a device that is not paired, and one whose approver mark went may not allow.
   // The owner's login comes first of all (board a12184bc, as fe4d2bfe for a heal tap;
   // before the write guard and the mode since N1): a caller that is not the owner gets
   // the login's 403, counted in the log, never toward `approvals-anonymous`.
   async function verdict(req, res, requestId) {
     writeAsOwner(req);
     if (!approvals || approvals.mode() === 'off') throw new HttpError(403, 'approvals are off on this server');
-    let device;
-    try { device = requireDevice(req); } catch (err) { approvals.noteAnonymousRefusal(); throw err; }
+    const deviceNow = () => { try { return requireDevice(req); } catch (err) { approvals.noteAnonymousRefusal(); throw err; } };
+    let device = deviceNow();
     const refuse = (status, error) => { approvals.noteRefusal(device.id, device.name); log(`chat: a verdict from ${device.name} was refused (${status}: ${error})`); return new HttpError(status, error); };
     // The page says when to try again from `limit` and `retryAfter` (lib/orbit/chat.js, tapWait).
     const sayLimit = (l, error = l.error) => json(res, l.status, { error, limit: l.limit, retryAfter: l.retryAfter }, { 'Retry-After': String(l.retryAfter) });
@@ -909,7 +915,9 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     if (originProblem) throw refuse(403, originProblem);
     if (!limited) approvals.noteTap(device.id);
     let body;
-    try { body = await readBody(req); } catch (err) { if (limited && err instanceof HttpError) refuse(err.status, err.message); throw err; }
+    try { body = await readBody(req, VERDICT_BODY_MAX); } catch (err) { if (limited && err instanceof HttpError) refuse(err.status, err.message); throw err; }
+    // Revoked, or no approver any more, while the body was on its way.
+    try { device = deviceNow(); } catch (err) { log(`chat: a verdict from ${device.name} was refused (${err.status}: ${err.message}); it was on its way when the device was revoked`); throw err; }
     // Locked out while the body was on its way (other taps of this device, refused meanwhile).
     const since = approvals.check(device.id);
     if (since?.limit === 'lockout') { refuse(since.status, since.error); return sayLimit(since); }
@@ -933,8 +941,10 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     // Past a limit: the store only judged it. What it would refuse is refused below, as ever.
     if (limited && (r.ok || r.changed === true)) {
       if (device.approver !== true) approvals.noteRefusal(device.id, device.name);
-      log(`chat: a verdict from ${device.name} was refused (429: ${limited.error}); ${device.approver === true ? 'only too fast, so not counted' : 'counted'}`);
-      return sayLimit(limited, `${limited.error}: this tap was not taken${device.approver === true ? ', and it is not counted as a wrong one' : ''}. Try again in ${limited.retryAfter < 120 ? `${limited.retryAfter} s` : `${Math.ceil(limited.retryAfter / 60)} min`}`);
+      else approvals.noteTooFast(device.id, device.name);
+      const why = r.ok ? 'only too fast, so not counted' : 'too fast, on a card that changed under it, so not counted';
+      log(`chat: a verdict from ${device.name} was refused (429: ${limited.error}); ${device.approver === true ? why : 'counted'}`);
+      return sayLimit(limited, `${limited.error}: this tap was not taken${device.approver === true ? ', and it is not counted as a wrong one' : ''}. Try again in ${limited.retryAfter < 120 ? `${limited.retryAfter} s` : `${Math.ceil(limited.retryAfter / 60)} min`}${limited.limit === 'hour' ? ', or answer on another device or at the Mac mini' : ''}`);
     }
     // A card that changed under the tap (the gate marked it after the page drew it) is
     // no wrong tap: it is not counted toward the lockout, and the answer carries the card

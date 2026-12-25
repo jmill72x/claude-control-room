@@ -23,7 +23,9 @@ const at = min => now + min * MIN;
 test('where the session is heading: its end, one figure to the nearest 5, and what it rests on', () => {
   assert.equal(said(), "This session ends at 4:50 PM. At the last hour's pace it gets to about 45%.");
   assert.match(said({ low: 98, high: 98 }), /about 95%\.$/, 'about 100% is a claim of its own');
-  assert.match(said({ pct: 46, low: 47.1, high: 47.1 }), /about 46%\.$/, 'never under what is used');
+  assert.match(said({ pct: 46, low: 47.1, high: 47.1 }), /pace it stays at about 46%\.$/, 'never under what is used, nor getting to it');
+  assert.match(said({ pct: 61, low: 62.3, high: 62.3 }), /pace it stays at about 61%\.$/);
+  assert.match(said({ pct: 61, low: 62.5, high: 62.5 }), /pace it gets to about 65%\.$/);
   assert.equal(said({ low: 22, high: 22 }), "This session ends at 4:50 PM. At the last hour's pace it stays at about 22%.");
   assert.match(said({ endsAt: new Date(2026, 11, 23, 0, 30).getTime() }), /^This session ends Wed at 12:30 AM\./);
 });
@@ -61,6 +63,8 @@ test('with no build running, the pace is of builds that are over, and it says so
   assert.match(said({}, { builds: 0 }), /about 45%\. No build is running now, so it may end lower\.$/);
   assert.match(said({ low: 100, high: 100, fullFrom: at(131), fullBy: at(131) }, { builds: 0 }), /3:10 PM\. No build is running now/);
   assert.doesNotMatch(said({ low: 22, high: 22 }, { builds: 0 }), /No build/);
+  assert.match(said({ pct: 61, low: 62.3, high: 62.3 }, { builds: 0 }), /stays at about 61%\.$/, 'it can\'t end under what is used');
+  assert.match(said({ pct: 61, low: 61, high: 68 }, { builds: 0 }), /between 61% and 70%\. No build/);
   assert.doesNotMatch(said({}, { builds: null }), /No build/);
 });
 

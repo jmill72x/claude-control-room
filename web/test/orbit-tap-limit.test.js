@@ -29,17 +29,19 @@ test('a tap past the minute\'s limit: what happened, and in how many seconds to 
 
 test('the hour\'s limit names a time of day, the first whole minute that is not too soon', () => {
   const h = retryAfter => ({ error: 'x', limit: 'hour', retryAfter });
-  assert.equal(at(h(3540)), 'Too many answers in an hour, so this tap was not taken. Try again at 2:59 PM.');
-  assert.equal(at(h(3541)), 'Too many answers in an hour, so this tap was not taken. Try again at 3:00 PM.');
-  assert.match(at(h(90)), /in 90 seconds\.$/);
-  assert.match(at(h(91)), /at 2:02 PM\.$/);
+  assert.equal(at(h(3540)), 'Too many answers in an hour, so this tap was not taken. Try again at 2:59 PM, or answer on another device or at the Mac mini.');
+  assert.equal(at(h(3541)), 'Too many answers in an hour, so this tap was not taken. Try again at 3:00 PM, or answer on another device or at the Mac mini.');
+  assert.match(at(h(90)), /Try again in 90 seconds, or answer on another device or at the Mac mini\.$/);
+  assert.match(at(h(91)), /at 2:02 PM, or answer on another device or at the Mac mini\.$/);
+  assert.equal(at(h(3540), NOW + 3540e3), 'Too many answers in an hour, so this tap was not taken. You can answer now.');
+  assert.doesNotMatch(at({ error: 'x', limit: 'minute', retryAfter: 60 }), /another device/, 'the minute is over sooner than he could change devices');
 });
 
 test('a lockout keeps the server\'s words and gains the time it ends', () => {
   const words = 'this device is locked out of approvals for a while after too many refused taps';
   const l = { error: words, limit: 'lockout', retryAfter: 540 };
   assert.equal(at(l), `Couldn't answer: ${words}. It ends at ${clock(NOW + 540e3)}.`);
-  assert.equal(at(l, NOW + 540e3), 'The time this device was locked out is over. You can answer now.');
+  assert.equal(at(l, NOW + 540e3), 'The lockout is over. Try again.');
   assert.equal(at({ error: words }), `Couldn't answer: ${words}`, 'a server that gives no time');
 });
 

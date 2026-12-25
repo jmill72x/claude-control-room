@@ -7105,7 +7105,7 @@ Checked the same way. Server, in two time zones: 4,424 tests, the same 81 known 
 **Third round, 12-24, after the second review** (go to land with the list off; one medium left before it is switched on). Built on the tree stacked over main `6f56f0f` and §208.
 
 - **No yes without the file.** The second round refused a yes for a design file that had changed and still took one for a file that was not there. Now a yes is taken, and goes, only while the file is there and reads as listed: with none, the tap is refused with the reason, a yes whose file went inside the ten seconds is dropped as it would go, and the row offers no Yes (Not now stays) and says why. A file that can't be read just then still answers "try again".
-- **The lead's line for a yes says what to do first** (`YES_CHECK` in `server/lib/ready-note.mjs`): run `ready-build list`, start only if the entry reads 'could start now', and only from a design file whose SHA-256 is the one listed. His own message (`yesSay`) is unchanged. The line quotes the lead's program, so that program's words for an entry that could start are now fixed from this side too.
+- **The lead's line for a yes says what to do first** (`YES_CHECK` in `server/lib/ready-note.mjs`): run `ready-build list`, start only if the entry reads 'could start now', and only from a design file whose SHA-256 is the `sha` in `ready-build list --json` (§211; the plain list shows no hash). His own message (`yesSay`) is unchanged. The line quotes the lead's program, so that program's words for an entry that could start are now fixed from this side too.
 - **The file is written only when something changed.** With the forty Not nows remembered, an entry over 14 days old has to stay listed, and each look wrote the file again for it.
 - **Nothing on the socket changed:** no field, value, status or text of an answer.
 
@@ -7169,5 +7169,30 @@ README "How fast a device may answer" has the rule and the words. What to say to
 
 **Checked.** Server 4,416 tests, the 81 known sandbox failures and no other in Tokyo's time zone; in local time, before the last three tests were added, the same and one more (`updates-yes.test.mjs`, "an end that cannot be written"), which this change does not touch, and which then passed in every one of 3 more runs of its share and 240 by itself. Web 1,435 of 1,435. New tests: 16 on the server (`tap-limit.test.mjs`), 6 on the page (`orbit-tap-limit.test.js`). Deliberate breakages, 56 of 56 caught: the server 37 (five only after a check was added), the page 19. Headless at 390 px, light and dark, on the Chat tab and the Overview: past the minute, its end, the tap after it, past the hour, locked out; contrast 4.5 and nothing over the side. The real `server.mjs` on a scratch port, home, sockets and store: 20 taken, 41 more told to wait, taken at the time it named, the hour, ten wrong ones past it lock, a restart.
 **Not checked:** Safari, a real iPhone or iPad, a real push of the lockout's alert.
+
+**To take out:** revert the commit, build the page, restart. Nothing is written to disk.
+
+## 211. After the looser pace, the ready list and the ring: small points of three reviews (built 2026-12-25 over the tree of §207 to §209, staged, not committed; server and page, so a restart and a web build, in either order)
+
+What to say to Jeff: how you answer cards has not changed. Past the hour's limit the card now also says that you can answer on another device or at the Mac mini, and you are told if a device sends answers far faster than they are taken. Who may approve, and every limit, are as they were.
+
+**Approval cards (§209)**
+
+- **The device is read again once the body is in** (`deviceNow` in `verdict`, `server/lib/chat-routes.mjs`). One revoked meanwhile gets the 401 of a device that is not paired, counted with those; one whose approver mark went may not allow. A new wait added to that route belongs before this look.
+- **An alert, never a lockout:** ten taps in ten minutes that were refused for the pace and counted toward nothing raise `approvals-too-fast`, once an hour at most for a device (`noteTooFast`, `server/lib/approvals.mjs`). `check` never reads what it keeps. From a device that may not approve such taps still count, so it gets the lockout's alert and not this one.
+- **A verdict's body is read up to 4096 bytes** (`VERDICT_BODY_MAX`). The page sends `behavior` and a 64-character hash, about 100 bytes; no passkey answer travels with a verdict. If one ever does, look at this limit first.
+- **Words:** after a lockout "The lockout is over. Try again.", since the hour's limit may still hold; the hour's line adds "or answer on another device or at the Mac mini", in the server's own sentence too; the log no longer says "only too fast" of a tap on a card that had changed.
+
+**Always something ready (§207)**
+
+- The line a yes sends names the `sha` in `ready-build list --json`, since the plain list shows no hash.
+- A tap, or a plan, that a clock set back leaves dated ahead is dropped at the next look, as one found so at a start already was. Nothing is sent, and he is asked again.
+
+**Used it all? (§208)**
+
+- A single figure that, to the nearest 5, is not above what is used reads "staying at about 61%" in the ring and "stays at about 61%" in the sentence on the Now tab, and neither adds that it may end lower.
+
+**Checked.** Server 4,490 tests, the 81 known sandbox failures and no other in local time. In Tokyo's time zone the same, and a few of `heal-timed.test.mjs` and `outcomes.test.mjs` when several shares ran at once; this change touches neither, and each then passed 12 of 12 runs by itself in both zones. Web 1,466 of 1,466. Deliberate breakages, 35 of 35 caught, one after a test was made stronger. The real `server.mjs` on scratch sockets and store: the alert once and in its words, the hour's sentence, a body over the limit, two taps on their way when their device was revoked, a restart. The approver mark taken away meanwhile is in the tests only.
+**Not checked:** the new words in a browser (the page was not built for this round; look at the hour's line first, on a phone, since it is now the longest), Safari, a real iPhone or iPad, a real push of the new alert, a real clock set back.
 
 **To take out:** revert the commit, build the page, restart. Nothing is written to disk.
