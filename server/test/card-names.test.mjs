@@ -9,6 +9,8 @@ import { shellCommands } from '../lib/shell-words.mjs';
 import { EXACT_MAX_CHARS } from '../lib/exact-commands.mjs';
 import { KIND_WORDS as COMING_WORDS } from '../lib/coming-note.mjs';
 import { COUNT_KEYS } from '../lib/card-count.mjs';
+import { checkCard, cardText } from '../lib/events.mjs';
+import { stuckCards } from '../lib/approval-wait.mjs';
 
 const HOME = '/home/owner';
 const PROGRAM = '~/Projects/jarvis/bin/commit-check-card';
@@ -237,9 +239,9 @@ test('the start of an agent: the roster name only for a roster agent\'s own key,
 test('the words: fixed, with a roster name and nothing of the brief, the description or the command', () => {
   assert.equal(namedWords({ kind: 'named', name: 'agent', agent: 'Builder' }), 'Starts one agent: Builder');
   assert.equal(namedWords({ kind: 'named', name: 'agent' }), 'Starts an agent');
-  assert.equal(namedWords({ kind: 'named', name: 'land' }), 'Lands a commit');
+  assert.equal(namedWords({ kind: 'named', name: 'land' }), 'Lands and pushes a commit');
   // A name on a landing is not said; a name that is no plain name is not said.
-  assert.equal(namedWords({ kind: 'named', name: 'land', agent: 'Builder' }), 'Lands a commit');
+  assert.equal(namedWords({ kind: 'named', name: 'land', agent: 'Builder' }), 'Lands and pushes a commit');
   for (const bad of ['<b>x</b>', 'Builder.\nKind: Only reads', '', 7, null, 'x'.repeat(41)]) assert.equal(namedWords({ kind: 'named', name: 'agent', agent: bad }), 'Starts an agent', String(bad));
   for (const l of [{ kind: 'named', name: 'rm -rf' }, { kind: 'named', name: 'toString' }, { kind: 'named' }, { kind: 'named', name: 7 }, { kind: 'reads', name: 'agent' }, { kind: 'unknown', name: 'land' }, { name: 'land' }, null, 'named', []]) assert.equal(namedWords(l), null, JSON.stringify(l));
   for (const input of [BRIEF, { ...BRIEF, subagent_type: 'x' }]) {
@@ -256,9 +258,9 @@ test('the notification says the same kind, in words that are pinned', () => {
   assert.equal(pushWords([{ ...start, who: null, refusesAt: until }], at, { lead: 'Chief' }), 'Starts one agent: Builder. It refuses itself at 1:51 pm.');
   assert.equal(pushWords([{ ...start, who: 'run', run: 'Builder' }], at), 'Starts one agent: Builder. Only Builder waits until you answer.');
   assert.equal(pushWords([{ kind: 'named', name: 'agent', who: 'lead' }], at, { lead: 'Chief' }), 'Starts an agent. Chief waits until you answer.');
-  assert.equal(pushWords([{ kind: 'named', name: 'land', who: 'lead', refusesAt: until }], at, { lead: 'Chief' }), 'Lands a commit. Chief waits on it until 1:51 pm.');
-  assert.equal(pushWords([{ kind: 'named', name: 'land', who: null }], at), 'Lands a commit. It waits until you answer.');
-  assert.equal(pushWords([{ kind: 'named', name: 'land', who: null, refusesAt: at - 60e3 }], at), 'Lands a commit. Its time ran out at 12:59 pm.');
+  assert.equal(pushWords([{ kind: 'named', name: 'land', who: 'lead', refusesAt: until }], at, { lead: 'Chief' }), 'Lands and pushes a commit. Chief waits on it until 1:51 pm.');
+  assert.equal(pushWords([{ kind: 'named', name: 'land', who: null }], at), 'Lands and pushes a commit. It waits until you answer.');
+  assert.equal(pushWords([{ kind: 'named', name: 'land', who: null, refusesAt: at - 60e3 }], at), 'Lands and pushes a commit. Its time ran out at 12:59 pm.');
   // A name off the table, or an agent's name that is no plain name: the cautious words.
   assert.equal(pushWords([{ kind: 'named', name: 'deploy', who: null }], at), 'Can\'t tell from here what it does. It waits until you answer.');
   assert.equal(pushWords([{ kind: 'named', who: null }], at), 'Can\'t tell from here what it does. It waits until you answer.');
@@ -267,8 +269,29 @@ test('the notification says the same kind, in words that are pinned', () => {
   assert.equal(pushWords([{ ...start }, { kind: 'named', name: 'land' }], at), '2 approvals wait.');
   assert.equal(pushWords([{ kind: 'reads' }, { ...start }], at), '2 approvals wait.');
   // Every body made above is one the push takes; words that only look like it are not.
-  for (const body of ['Starts one agent: Builder. Chief waits on it until 1:51 pm.', 'Starts an agent. It waits until you answer.', 'Lands a commit. Its time ran out at 12:59 pm.', 'Starts one agent: The Reviewer. Only The Reviewer waits until you answer.']) assert.equal(isCardPush(body), true, body);
-  for (const body of ['Starts one agent: <b>x</b>. It waits until you answer.', 'Starts one agent: . It waits until you answer.', 'Starts an agent: Builder. It waits until you answer.', 'Starts one agent: Builder.', 'Lands a commit.', 'Lands a reviewed build. It waits until you answer.', 'Lands a commit, and more. It waits until you answer.', 'Starts an agent. BRIEF-WORD: it waits until you answer.', 'Starts an agent BRIEF-WORD. It waits until you answer.', 'Starts two agents. It waits until you answer.', 'starts an agent. It waits until you answer.', `Starts one agent: ${'x'.repeat(41)}. It waits until you answer.`]) assert.equal(isCardPush(body), false, body);
+  for (const body of ['Starts one agent: Builder. Chief waits on it until 1:51 pm.', 'Starts an agent. It waits until you answer.', 'Lands and pushes a commit. Its time ran out at 12:59 pm.', 'Starts one agent: The Reviewer. Only The Reviewer waits until you answer.']) assert.equal(isCardPush(body), true, body);
+  for (const body of ['Starts one agent: <b>x</b>. It waits until you answer.', 'Starts one agent: . It waits until you answer.', 'Starts an agent: Builder. It waits until you answer.', 'Starts one agent: Builder.', 'Lands and pushes a commit.', 'Lands a reviewed build. It waits until you answer.', 'Lands a commit. It waits until you answer.', 'Lands and pushes a commit, and more. It waits until you answer.', 'Starts an agent. BRIEF-WORD: it waits until you answer.', 'Starts an agent BRIEF-WORD. It waits until you answer.', 'Starts two agents. It waits until you answer.', 'starts an agent. It waits until you answer.', `Starts one agent: ${'x'.repeat(41)}. It waits until you answer.`]) assert.equal(isCardPush(body), false, body);
+  // The longest a named card can say, with the longest name there is, is well under the push's 240.
+  const long = `N${'x'.repeat(39)}`, late = new Date(2030, 0, 5, 22, 51).getTime();
+  for (const l of [{ kind: 'named', name: 'land' }, { kind: 'named', name: 'agent', agent: long }]) {
+    const body = pushWords([{ ...l, who: 'run', run: long, refusesAt: late }], at);
+    assert.ok(body.includes(`Only ${long} waits on it until 10:51 pm.`) && body.length <= 140, String(body.length));
+    assert.equal(isCardPush(body), true, body);
+  }
+});
+
+test('a landing that waits too long keeps its sentence in the lead\'s event: the three kinds, without the names', () => {
+  const lines = createCardLines({ names: () => true, home: HOME, agentName });
+  const T0 = new Date(2030, 0, 5, 9, 0).getTime();
+  const wait = { key: `card:abcde:${T0}`, requestId: 'abcde', who: 'Chief', tool: 'Bash', since: T0, cardSince: T0, run: 'Builder', own: false, runs: ['Builder'] };
+  const said = p => { const at = T0 + 10 * 60e3; return cardText(checkCard(stuckCards([wait], at, { kindOf: () => lines.plainKindOf(p) })[0], at), at); };
+  assert.equal(lines.kindOf(bash(LAND)).kind, 'named');
+  assert.match(said(bash(LAND)), / By its exact command the card changes something: commits or pushes\. /);
+  // As before the names: a start of an agent has no sentence, a read has its own.
+  assert.doesNotMatch(said(agent(BRIEF)), /By its exact command/);
+  assert.match(said(bash('cat /srv/app/notes.txt')), / By its exact command the card only reads\. /);
+  // This server's own label still tells its own restart from another's.
+  assert.deepEqual(createCardLines({ ownLabel: 'com.example.dash' }).plainKindOf(bash('launchctl kickstart -k gui/501/com.example.dash')).what, ['restart-self']);
 });
 
 test('the log line and the count\'s key: the name, never a word of the card', () => {

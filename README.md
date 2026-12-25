@@ -3011,18 +3011,18 @@ Two things a card can be have a name of their own, which stands in the Kind row 
 ```
 Kind   Starts one agent: Ultron        an Agent card whose agent is on the roster
 Kind   Starts an agent                 any other Agent card
-Kind   Lands a commit                  a Bash card whose whole line is the landing program, run to land
+Kind   Lands and pushes a commit       a Bash card whose whole line is the landing program, run to land
 ```
 
 **Words only.** Like the three kinds it is a mark, never a guard: what is asked, who may answer, the buttons, the hold and which cards exist are what they were. A card that fits no name to the letter is read as before.
 
 - **An agent start** is any card of the tool Claude Code itself calls `Agent`, whatever its preview holds. The agent's name is added only when the preview is whole JSON with no field but the tool's known ones (`description`, `prompt`, `subagent_type`, `model`, `run_in_background`, `effort`) and its `subagent_type` is, to the letter, the key of an agent in config `roster.agents`; the name shown is that roster entry's. Nothing of the brief or the description is read for it, and none of their text is on the Kind row or in the notification. (The For row above it still quotes the asker's own words, as on every card.)
 - **A program is named only when the whole line is that one program** (`programName`, `plainWords`): written by its full path, from `~/` or from the home folder's own path; every word after it plain letters or one plain quoted text, apart by spaces; each option one the program's row lists, written out in full, with one value; the count of other words exactly the row's; the options the row needs all there. **Everything else is not named and reads as before:** a second command, a pipe, a redirect, a `$`, a backquote, a backslash, a `!`, a line break or a tab, any character that is not plain ASCII, a wildcard or a brace, a `NAME=value` in front, a relative path, a path with a spare slash or dot, a quoted program name, a shortened option, an option with `=`, an option the row does not have, a value that is empty or begins with a dash, a space at either end. The reading is this module's own and strict; where it and the three kinds' reader could differ, a test holds that no named line is one the other reads as more than one command.
-- **The words say what the line proves.** The landing row is "Lands a commit": that the commit is a reviewed build is on no line, so it is not said. "A tap is coming" (below) says "to start an agent" and "to land a build" for the same two things; there the caller says what is coming, here the line is read.
-- **The table (`NAMED_PROGRAMS`) has one row,** the landing program run with `--commit` and `--land` (and, if given, `--trailer` and `--tree`). Its other uses (a check alone, a merge, a look at its help) are not named. **A program gets a row only when it was a card's whole line three times in three days,** counted from the log and the transcripts before the row is written; when that program's options change, check the row against them. In the count that came before this build only this one program reached that.
-- **The notification:** "Starts one agent: Ultron. It waits until you answer.", "Starts an agent. Only Pepper waits until you answer.", "Lands a commit. It refuses itself at 1:51 pm." Fixed words, a roster name and a time, checked by `isCardPush` like every other; `web/public/sw.js` knows the three openings as an approval's.
+- **The words say what the line proves.** The landing row is "Lands and pushes a commit", which is what `--land` does: that the commit is a reviewed build is on no line, so it is not said. The row is in the amber of "Changes something", since a landing does. "A tap is coming" (below) says "to start an agent" and "to land a build" for the same two things; there the caller says what is coming, here the line is read.
+- **The table (`NAMED_PROGRAMS`) has one row,** the landing program run with `--commit` and `--land` (and, if given, `--trailer` and `--tree`). Its other uses (a check alone, a merge, a look at its help) are not named. **A program gets a row only when it was a card's whole line three times in three days,** counted from the log and the transcripts before the row is written; when that program's options change, check the row against them.
+- **The notification:** "Starts one agent: Ultron. It waits until you answer.", "Starts an agent. Only Pepper waits until you answer.", "Lands and pushes a commit. It refuses itself at 1:51 pm." Fixed words, a roster name and a time, checked by `isCardPush` like every other; `web/public/sw.js` knows the three openings as an approval's. The lead's event about a card left open too long goes by the three kinds and not by these names, so for a landing it says that the card "commits or pushes".
 - **The log:** `card-line: request abcde allowed after 0 min: agent (Ultron), the lead's own`, or `land`.
-- **The day's count.** Each card is counted once when it ends, by what its Kind row said: `land`, `agent`, `changes`, `reads`, `unknown` (`server/lib/card-count.mjs`; `server/data/card-count.json`, 0600, gitignored, 60 days kept; one that can't be read as written is set aside as `.damaged` and the count starts again). The first card of a later day writes the day before to the log: `card-count: 2031-03-05: 17 cards: land 9, agent 5, unknown 3`. `/api/dashboard` gives the last seven days as `cardCount.days`, and Before bed shows the night's day under its rows ("Before bed", below). Numbers only: no card, command or name is kept.
+- **The day's count.** Each card is counted once when it ends, by what its Kind row said: `land`, `agent`, `changes`, `reads`, `unknown` (`server/lib/card-count.mjs`; `server/data/card-count.json`, 0600, gitignored, 60 days kept; one that can't be read as written, or that names a day still to come, is set aside as `.damaged` and the count starts again). The first card of a later day writes the day before to the log: `card-count: 2031-03-05: 17 cards: land 9, agent 5, unknown 3`. `/api/dashboard` gives the last seven days as `cardCount.days`, and Before bed shows the night's day under its rows ("Before bed", below). Numbers only: no card, command or name is kept.
 - **To turn the names off:** `"chat": { "cardNames": false }` in `server/config.json` and a restart; cards, notifications and the log then use the three kinds again, and the count goes on. **To take it out:** revert the commit, build the page, restart; `server/data/card-count.json` can then go. **Old and new together:** an older page draws a named card's Kind row as "Can't tell from here"; this page with an older server shows no name and no count; a service worker from before the page build files a named card's notification with the chat's and not with the approvals', until the new page has been opened once.
 - Tests: `server/test/card-names.test.mjs`, `server/test/card-count.test.mjs`, `web/test/orbit-card-names.test.js`.
 
@@ -5447,7 +5447,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   `rerun-job` (its catch-up rule: a late run of yesterday's brief is no use, so a target
   can list only the ack); **Ack until its next run** when it lists
   `ack-until-next-run`; **Not now** always. A card is pushed once, counted and never
-  named ("1 scheduled run missed during a restart of the Mac mini waits for your tap: …"), except from
+  named ("1 scheduled run missed while the Mac mini was off or asleep waits for your tap: …"), except from
   22:00 to 07:00, when it waits for the morning; it closes 2 hours after its push
   (`expired`), as soon as the job runs (the counter moved: `cleared`), or on a tap.
 - **What a tap does.** `POST /api/loops/<id>/approve` with `{ "action": … }`, or
@@ -8579,7 +8579,7 @@ quoted:
 | `usage-gate` | said by its key alone, never the alert's own text: `The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read` (`usage:no-all-models-week`) or `The usage panel has no session limit, so the idle wake-up holds until one is read` (`usage:no-session`); and, to the paired devices too, `Claude usage readings have stopped, …` and what to do about a poll that hangs (`usage:not-read`; "The usage readings have stopped" below); an alert of this kind with any other key is only counted (boards 6deb4fa8, 01c73164; `lib/usage-gate.mjs`, `GATE_WORDS`; "The idle wake-up" below). ntfy's title is "Needs attention" |
 | `cron` | **counted, never quoted** — `1 job failed — open the dashboard for detail`. A launchd job's verdict is job-status's when it answers (`crons[]` above) |
 | `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. A job told down before this server restarted is not told again after it while it stays down (`SERVICE_SEEN_MS`); once it is read as up, its next outage is new. A minute in which its state can't be read ends nothing. Two are told again: the lead's session, and an outage that was acknowledged, since a restart gives it a new start time and an ack covers one. Never for the NAS, whose watch pages on every change itself, and never for this server |
-| heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart of the Mac mini waits for your tap: Needs you in JarvisOS.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
+| heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed while the Mac mini was off or asleep waits for your tap: Needs you in JarvisOS.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
 | update card (loop 3) | **counted, never quoted** — `An update is ready for JarvisOS (1 change to its server). Tap Update now in Needs you when it suits you; nothing waits on it.`, at most 1 an hour and 3 a day; its page after an update that needs a look says only that it does (ntfy priority `high`). Sent by the loop, not the notifier |
 | anything else | **counted, never quoted** — e.g. `1 item needs attention — open the dashboard for detail` |
 
@@ -9090,12 +9090,22 @@ still on"), and every paired device shows a line saying that agent starts may st
 remove at the Mac mini. The same goes for a file nobody gave that can't be ended or removed. It stops once the file is
 gone, reads ended, or no longer counts by its own time; this server tries again every 30 seconds. However often such a
 file comes and goes, that alert goes out once in 10 minutes at most; one that reached nothing is tried again after 30
-seconds, then at doubling waits up to 10 minutes. The Feed and the lead hear that it ended once the end is on disk.
+seconds, then at doubling waits up to 10 minutes, and one with no answer in 10 minutes counts as one that reached nothing.
+The alert of a file nobody gave (below) is tried again the same way.
+
+**The Feed and the lead hear of an end once each,** as soon as the file no longer reads as a yes that is on: ended, gone,
+something else in its place, or past its own time although it could not be changed. The ledger keeps what is still to be said (`unsaid`:
+the end, and which of the two has not heard). So a server that stopped before it said it, or while the file was stuck, says
+it at its next start. There it first looks for the line in the Feed, and the lead's event goes by the yes's id, so neither
+has it twice. A new yes ends what is left to say of an older one.
 
 To end it by hand at the Mac mini, remove the file. What this server could not remove, a plain `rm` may not either: then
-unlock it first (each of the first three lines undoes one thing that stops `rm`; tried on scratch files 2026-12-24).
+unlock its folder and the file first (each of the first five lines undoes one thing that stops `rm`; tried on a scratch
+folder 2026-12-24, one lock at a time and all at once).
 
 ```sh
+chflags nouchg ~/.local/state/jarvis-os
+chmod -N ~/.local/state/jarvis-os
 chmod 700 ~/.local/state/jarvis-os
 chflags nouchg ~/.local/state/jarvis-os/keep-building.json
 chmod -N ~/.local/state/jarvis-os/keep-building.json

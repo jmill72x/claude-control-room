@@ -16,7 +16,7 @@ export const YES_HOLD_MS = 3300;
 export const TEST_SAYS = 'Backup alert test';
 
 export const INTRO = 'When JarvisOS can\'t get an alert to you, Jarvis sends a short note through the ntfy app instead. It takes a private name that only that app and the Mac mini know.';
-export const NO_FACE_ID = 'This needs Face ID on this device, which isn\'t set up yet. In the Chat menu, tap Restart Jarvis: it sets Face ID up without restarting anything.';
+export const NO_FACE_ID = 'This needs Face ID on this device, which isn\'t set up yet. In the Chat menu, tap Restart Jarvis: it opens a sheet that sets Face ID up first. Nothing restarts.';
 export const NOT_APPROVER = 'Only a device that may approve can change this.';
 export const NOT_ARRIVED = 'Then it isn\'t proven. In the ntfy app, check that the name is exactly the one here (Show the name), and in the iPhone\'s Settings that ntfy may send notifications. Then send another test.';
 export const NAME_WARNING = 'Anyone who has this name can send you alerts and read them, so don\'t share it. It is shown on this device only, and goes off the screen in five minutes. A copy stays on the clipboard until you tap "Hide it" or "Yes, it arrived". If you do neither, copy something else.';
@@ -53,7 +53,7 @@ export function backupView(s) {
 
 export const countTitle = s => (s.device?.iphone ? 'Count this iPhone' : 'The iPhone that counts');
 const WHY = 'An alert this iPhone takes is then one that reached you, and Jarvis needs no backup for it.';
-const NO_COUNT_FACE_ID = 'Counting it takes Face ID, which isn\'t set up on it yet. In the Chat menu, tap Restart Jarvis: it sets Face ID up without restarting anything.';
+const NO_COUNT_FACE_ID = 'Counting it takes Face ID, which isn\'t set up on it yet. In the Chat menu, tap Restart Jarvis: it opens a sheet that sets Face ID up first. Nothing restarts.';
 // The other devices that count, by name. The day one was paired is beside a name that
 // this device or another has too: an old iPhone and a new one are both "iPhone".
 function named(others, own) {

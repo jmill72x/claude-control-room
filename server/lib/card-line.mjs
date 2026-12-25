@@ -60,11 +60,12 @@ export const KINDS = Object.freeze(['named', 'reads', 'changes', 'unknown']);
 // backslash, a `!`, a line break, a wildcard, a `NAME=value` in front, a path with anything
 // spare in it, an option the row does not list (a shortened one too): none is named. The
 // words say what the line itself proves and no more: "a commit", never "a reviewed build".
+// `--land` does push, so that is said.
 //
 // The same thing has the same words as in "a tap is coming" (lib/coming-note.mjs: "to start
 // an agent", "to land a build"). There the caller says what is coming; here the line is
 // read, so it lands "a commit": that it is a build is on no line.
-export const NAMED_WORDS = Object.freeze({ agent: 'Starts an agent', land: 'Lands a commit' });
+export const NAMED_WORDS = Object.freeze({ agent: 'Starts an agent', land: 'Lands and pushes a commit' });
 // With the agent's roster name: "Starts one agent: <name>".
 export const AGENT_ONE = 'Starts one agent: ';
 // The two switches in the code: `false` here, or an empty table, gives the words of before.
@@ -833,6 +834,8 @@ export function endLine(p, line, now) {
 //   refresh()     after a sessions pass: every open card whose line changed since a page
 //                 last got it is sent again (a redraw: no second push)
 //   ended(p)      the log line, once
+//   plainKindOf(p)  the kind without the names of NEXT §205, for the event about a stuck
+//                 card (lib/events.mjs knows the three kinds): a landing "commits or pushes"
 // For the names of NEXT §205: `names()` whether they are on at all (off: every card reads
 // as before), `home` the folder `~/` stands for, `agentName(type)` the roster name of the
 // agent whose key is exactly `type`, or null; `counted(key)` is told each card's kind once,
@@ -868,6 +871,7 @@ export function createCardLines({ store = null, lead = null, who = () => null, g
   return {
     lineOf,
     kindOf,
+    plainKindOf: p => cardKind(p, { ownLabel }),
     pushBody() {
       const open = safe(() => store?.openPermissions?.()) ?? [];
       const at = now();

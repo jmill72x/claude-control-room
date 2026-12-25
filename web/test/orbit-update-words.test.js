@@ -9,7 +9,9 @@ import { STOPPED, LET_IN_META, nightLine, letInDone } from '../src/lib/orbit/let
 import { RESTART_JARVIS, RESTART_JARVIS_SAYS } from '../src/lib/orbit/recover.js';
 import { HOLD_WORDS } from '../src/lib/orbit/release.js';
 import { HOLD_WORDS as DRILL_HOLDS } from '../src/lib/orbit/fire-drill.js';
-import { INTRO } from '../src/lib/orbit/switches.js';
+import { INTRO, NO_FACE_ID } from '../src/lib/orbit/switches.js';
+import { NO_FACE_ID as DRILL_NO_FACE_ID } from '../src/lib/orbit/fire-drill.js';
+import { NO_FACE_ID as BACKUP_NO_FACE_ID } from '../src/lib/orbit/backup-alerts.js';
 
 const NOW = new Date(2026, 11, 24, 22, 30).getTime(), MIN = 60e3, SEVEN = new Date(2026, 11, 25, 7, 0).getTime();
 const ID = '0123456789abcdef';
@@ -55,4 +57,16 @@ test('Restart Jarvis is only Jarvis: one short line under it in the Chat menu an
   assert.equal(jsx.split('{RESTART_JARVIS_SAYS}').length, 3, 'those two places only');
   assert.doesNotMatch(jsx.replace(/^\s*\/\/.*$/gm, ''), /\bUpdate (?:JarvisOS|now)\b/);
   assert.doesNotMatch(src('Waiting.jsx').replace(/^\s*(?:\/\/|\{\/\*).*$/gm, ''), /Restart (?:off|it)\b/);
+});
+
+test('where Face ID is not set up, the way there says that the sheet sets it up first and nothing restarts', () => {
+  const WAY = / In the Chat menu, tap Restart Jarvis: it opens a sheet that sets Face ID up first\. Nothing restarts\.$/;
+  const lib = f => readFileSync(new URL(`../src/lib/orbit/${f}`, import.meta.url), 'utf8');
+  for (const words of [NO_FACE_ID, DRILL_NO_FACE_ID, BACKUP_NO_FACE_ID]) assert.match(words, WAY);
+  assert.equal(lib('backup-alerts.js').split('it opens a sheet that sets Face ID up first. Nothing restarts.').length, 3, 'its own words, and the count\'s');
+  for (const f of ['switches.js', 'fire-drill.js', 'backup-alerts.js']) assert.doesNotMatch(lib(f), /without restarting anything/);
+  // And it is so: with no passkey the sheet offers the set-up, and no restart.
+  const sheet = src('Recover.jsx');
+  assert.match(sheet, /\{phase === 'setup' && \(\s*<button type="button" className="o-stop-go o-stop-setup" onClick=\{setUp\}/);
+  assert.match(sheet, /\{\(phase === 'confirm' \|\| phase === 'working'\) && \(\s*<button [^\n]*onClick=\{go\}/);
 });

@@ -106,9 +106,15 @@ test('a file that can\'t be read as written is set aside; one that can\'t be wri
     { v: 1, logged: null, days: { '2031-03-05': { land: 0 } } }, { v: 1, logged: null, days: { '2031-03-05': { land: 1.5 } } },
     { v: 1, logged: null, days: { '2031-03-05': { land: DAY_MAX + 1 } } }, { v: 1, logged: null, days: { '2031-03-05': { land: 'A WORD' } } }, { v: 1, logged: null, days: { '2031-03-05': ['land'] } },
     { v: 1, logged: null, days: { '2031-03-05': [] } }, { v: 1, logged: null, days: { '2031-03-05': null } }, { v: 1, logged: null, days: { '2031-03-05': 5 } },
+    // A day still to come (it is the 5th): counted or logged, no day this server wrote.
+    { v: 1, logged: '2031-03-06', days: { '2031-03-05': { land: 1 } } }, { v: 1, logged: null, days: { '2031-03-05': { land: 1 }, '2031-03-06': { land: 1 } } }, { v: 1, logged: '9999-12-31', days: {} },
     // A file that is there and holds no count at all: no JSON, or an empty object.
     'not json', {}
   ];
+  // Today's own count, and yesterday's line, are none of these.
+  const good = await make(t);
+  await writeFile(good.path, JSON.stringify({ v: 1, logged: dayOf(4), days: { [dayOf(4)]: { land: 2 }, [dayOf(5)]: { agent: 1 } } }));
+  assert.deepEqual([(await good.start()).view().days.length, good.lines], [2, []]);
   for (const [i, raw] of bad.entries()) {
     const m = await make(t);
     await writeFile(m.path, typeof raw === 'string' ? raw : JSON.stringify(raw));

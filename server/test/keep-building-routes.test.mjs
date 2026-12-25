@@ -367,6 +367,34 @@ test("the lead's events: a record from the server in fixed words, capped on thei
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test('an end told again after a restart is one event, by its yes; another yes\'s end is another (L1)', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'keep-events-'));
+  try {
+    const clock = { t: new Date(2026, 11, 23, 14, 0).getTime() };
+    const start = async () => {
+      const store = createChatStore({ dir: join(dir, 'chat'), now: () => clock.t, log: () => {} });
+      await store.load();
+      const events = createEvents({ store, ledgerPath: join(dir, 'events.json'), killSwitchPath: join(dir, 'off'), clock: () => clock.t, log: () => {}, setTimer: () => 0 });
+      await events.load();
+      return { events, texts: () => store.list({ after: 0, limit: 100 }).filter(m => m.kind === 'event').map(m => m.text) };
+    };
+    const end = { kind: 'ended', id: OTHER_ID, at: clock.t, until: clock.t + HOUR, why: 'owner', started: 2 };
+    const one = await start();
+    assert.deepEqual(await one.events.keepBuilding(end), { status: 'made' });
+    clock.t += 60e3;
+    const two = await start();
+    // Not even with another count of agents: the lead has that end already.
+    assert.deepEqual(await two.events.keepBuilding({ ...end, started: null }), { status: 'made' });
+    assert.deepEqual(two.texts(), [keepText(checkKeep(end, clock.t))]);
+    assert.deepEqual(await two.events.keepBuilding({ ...end, id: '0123456789abcdef' }), { status: 'made' });
+    assert.equal(two.texts().length, 2);
+    // Only an end goes by its yes: that one went on, and a file nobody gave, are events of their own.
+    const on = { kind: 'on', id: OTHER_ID, at: clock.t, until: clock.t + HOUR, device: 'abcdef0123456789', pcts: [93] };
+    for (const f of [on, { kind: 'foreign', at: clock.t, shaped: true }, { kind: 'foreign', at: clock.t, shaped: true }]) assert.deepEqual(await two.events.keepBuilding(f), { status: 'made' });
+    assert.equal(two.texts().length, 5);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 // ---- server.mjs ----
 
 test('server.mjs: one yes, its file beside the sockets, read with the chat off too; and only the route gives one', async () => {
@@ -377,6 +405,8 @@ test('server.mjs: one yes, its file beside the sockets, read with the chat off t
     [/approver: id => \(chatDevicesForFeed === null \? null : chatDevicesForFeed\.list\(\)\.some\(d => d\.id === id && !d\.revokedAt && d\.approver === true\)\),/, 'the device must still approve'],
     [/reading: \(\) => history\.recent\(Date\.now\(\) - 2 \* KEEP_FRESH_MS\)\.reduce\(\(a, r\) => \(a === null \|\| r\.t >= a\.t \? r : a\), null\),/, 'the newest reading of this server\'s own'],
     [/tell: async fields => \(events \? events\.keepBuilding\(fields\) : \{ status: 'off' \}\),/, 'the lead is told by the maker of events'],
+    [/const keepFeed = createFeedReader\(\{ dir: readFeedConfig\(config\)\.dir, agents: \['pepper'\] \}\);/, 'the feed file its lines go to'],
+    [/inFeed: async \(line, since\) => \(await keepFeed\.read\(\)\)\.posts\.some\(p => p\.at >= since && p\.text\.trim\(\) === oneLine\(line\)\),\n  feed: line => sendFeedAlert\(\{ title: 'JarvisOS', message: oneLine\(line\) \}\),/, 'a line is looked for as it is sent (L1)'],
     [/push: async body => \(limitPush \? limitPush\(body\) : null\),/, 'the ceiling goes to the devices'],
     // sendAlertOrThrow: an alert that reached nothing throws, so the "still on" one is tried again (N4).
     [/page: async \(\{ message, ntfyTitle \}\) => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message, ntfyTitle, priority: 'high' \}\),/, 'a file not this server\'s pages him'],

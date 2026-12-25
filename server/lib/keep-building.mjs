@@ -24,7 +24,8 @@
 //     is on disk, and a file that still says "on" for a yes this process ended is not left:
 //     it is tried again at every look, and while it can be neither ended nor removed and
 //     still reads as on, the owner is paged (at once, then hourly) and the page says so.
-//     The Feed and the lead are told of an end once it is on disk, not before.
+//     The Feed and the lead are told of an end once its file no longer reads as on, not
+//     before, and once each: the ledger holds what is still to be said, so a restart says it.
 //   - At KEEP_CEILING percent the yes stays as it is and the gate asks again by itself; this
 //     server then sends one notification with how many agents still run.
 //   - The file is read at every pass (KEEP_PASS_MS, far more often than the usage readings
@@ -80,7 +81,9 @@ export const KEEP_FOREIGN_GAP_MS = 10 * 60e3;
 // A file that can't be ended or removed and still reads as on pages at once, then this often.
 export const KEEP_STUCK_GAP_MS = 3600e3;
 // Whatever comes and goes at the file's place, that alert goes out once in this long at most;
-// one that did not go out is tried again after a pass, then at doubling waits up to this.
+// one that did not go out is tried again after a pass, then at doubling waits up to this, and
+// one with no answer in this long counts as not gone out (a send answers within about 7
+// minutes: notify.mjs). The alert of a file nobody gave is tried again the same way.
 export const KEEP_STUCK_AGAIN_MS = 10 * 60e3;
 export const KEEP_TELL_TRIES = 20;
 export const KEEP_LEDGER_MAX_BYTES = 4096;
@@ -327,36 +330,52 @@ const sameYes = (a, b) => a.id === b.id && a.at === b.at && a.until === b.until 
 // the one it told the ceiling of. `over` is that yes's end (`{ at, why }`) from the moment it
 // ends until its file says so too: a yes with one never counts as on again, and a start that
 // finds its file still on ends it as itself. Anything else reads as nothing, and so does a
-// yes whose `over` can't be read.
+// yes whose `over` can't be read. `unsaid` is the newest end that the Feed or the lead may
+// not have heard of (`toFeed`, `toLead`: which of the two), apart from `given` because the yes
+// is forgotten once its file is ended, said or not. A ledger from before it was kept has no
+// such field: an end that one still names is taken as unsaid.
 const givenOf = yes => ({ id: yes.id, at: yes.at, until: yes.until, device: yes.device, limits: yes.limits.map(l => ({ label: l.label, from: l.from })) });
+const BY_MAX = 100;
+const byOf = by => (typeof by === 'string' && by !== '' && by.length <= BY_MAX ? by : null);
+function unsaidOf(u) {
+  if (!isObject(u) || typeof u.id !== 'string' || !ID.test(u.id) || !whole(u.at) || u.at <= 0 || !whole(u.until) || u.until <= 0) return null;
+  if (typeof u.why !== 'string' || !Object.hasOwn(END_WHY, u.why) || (u.toFeed !== true && u.toLead !== true)) return null;
+  return { id: u.id, at: u.at, until: u.until, why: u.why, by: byOf(u.by), started: whole(u.started) && u.started >= 0 ? u.started : null, toFeed: u.toFeed === true, toLead: u.toLead === true };
+}
 function ledgerOf(raw) {
   const g = isObject(raw?.given) ? raw.given : null;
   const yes = g === null ? null : yesOf({ v: KEEP_VERSION, id: g.id, device: g.device, at: g.at, until: g.until, ceiling: KEEP_CEILING, limits: g.limits, ended: raw.over ?? null });
-  return { v: 1, given: yes === null ? null : givenOf(yes), ceiling: typeof raw?.ceiling === 'string' && ID.test(raw.ceiling) ? raw.ceiling : null, over: yes === null ? null : yes.ended };
+  const over = yes === null ? null : yes.ended;
+  const unsaid = raw?.unsaid === undefined && over !== null ? { id: yes.id, at: over.at, until: yes.until, why: over.why, toFeed: true, toLead: true } : raw?.unsaid;
+  return { v: 1, given: yes === null ? null : givenOf(yes), ceiling: typeof raw?.ceiling === 'string' && ID.test(raw.ceiling) ? raw.ceiling : null, over, unsaid: unsaidOf(unsaid) };
 }
 
 // `ledger`: a file of this server's own (lib/sent-store.mjs: read, write). `enabled()`: the
 // Switches row. `approver(id)`: whether that device is paired and may approve now; null while
 // that isn't known, which ends nothing. `reading()`: the newest usage reading. `sessions()`:
-// the sessions panel. Outward, each one optional and none awaited by a look: `feed(line)` puts
-// a line in the Feed, `tell(fields)` makes the lead's event and answers `{ status }`,
+// the sessions panel. `inFeed(line, since)`: whether the Feed has that very line from `since`
+// or later; asked only of an end that an earlier process may have said. Outward, each one
+// optional and none awaited by a look: `feed(line)` puts a line in the Feed, `tell(fields)`
+// makes the lead's event and answers `{ status }` (an end told twice is one event there:
+// lib/events.mjs, keepBuilding),
 // `push(body)` sends the ceiling's notification and answers `{ reached }`, `page({ message,
 // ntfyTitle })` is the alert that reaches him wherever he is (a title of lib/ntfy-note.mjs);
 // it throws, or answers `sent: false`, when it reached nothing.
-export function createKeepBuilding({ path, ledger, enabled = () => false, approver = () => null, reading = () => null, sessions = () => null, feed = () => {}, tell = async () => ({ status: 'off' }), push = async () => null, page = async () => null, now = () => Date.now(), uid = process.getuid(), log = console.log, newId = () => randomBytes(8).toString('hex') }) {
+export function createKeepBuilding({ path, ledger, enabled = () => false, approver = () => null, reading = () => null, sessions = () => null, inFeed = async () => false, feed = () => {}, tell = async () => ({ status: 'off' }), push = async () => null, page = async () => null, now = () => Date.now(), uid = process.getuid(), log = console.log, newId = () => randomBytes(8).toString('hex') }) {
   let mine = null;          // the yes this process goes by, on or ended
   let unsaved = false;      // its end is not on disk yet
   let seen = -Infinity;     // the latest time a look found
   let kept = ledgerOf(null);
   let oddSpell = null;      // what was last said of something there that is no file
   let foreignAt = null;     // when the owner was last paged of a file not this server's
+  let foreignOwed = null;   // the change that page has not gone out for yet
   let foreignBusy = false;
   let stuckSpell = null;    // why such a file last could not be made to go
   let stuck = null;         // { since, told }: a file that can't be ended or removed still reads as on
   let stuckPaged = null;    // when that alert last went out, whichever spell it was in
-  let stuckMissed = null;   // { at, n }: tries of it that did not go out, since the last that did
-  let stuckSending = false;
-  let unsaid = null;        // what the Feed and the lead hear of an end, once it is on disk
+  let owedBefore = null;    // the id of the end the ledger owed at the start: said or not, unknown
+  let handed = null;        // the id of the end this process has handed to the Feed and the lead
+  let another = null;       // another file stood in the yes's place: said once it is written over
   let ledgerDue = false;    // the ledger on disk is behind `kept`: written again at a look
   const owed = [];          // events the lead has not been given yet
   let telling = false;
@@ -379,10 +398,11 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
         const next = owed[0];
         let status = 'failed';
         try { status = (await tell(next.fields))?.status ?? 'failed'; } catch { status = 'failed'; }
-        if (status === 'made' || status === 'refused') { owed.shift(); continue; }
+        if (status === 'made' || status === 'refused') { owed.shift(); await said(next.end, 'toLead'); continue; }
         next.tries += 1;
         if (next.tries < KEEP_TELL_TRIES) break;
         owed.shift();
+        await said(next.end, 'toLead');
         log(`keep-building: the lead was not told of one change (${next.fields.kind}) after ${KEEP_TELL_TRIES} tries: ${String(status).slice(0, 16)}`);
       }
     } finally { telling = false; }
@@ -392,6 +412,39 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
     if (line !== null) later(() => feed(line));
     owed.push({ fields, tries: 0 });
     later(flush);
+  }
+
+  // One of the two has heard of the end `id`, so the ledger no longer owes it that. Any other
+  // id (an older yes's, or none: a change that is no end) changes nothing.
+  function said(id, whom) {
+    return serial(async () => {
+      if (kept.unsaid === null || kept.unsaid.id !== id) return;
+      const left = { ...kept.unsaid, [whom]: false };
+      kept = { ...kept, unsaid: left.toFeed || left.toLead ? left : null };
+      await writeKept();
+    });
+  }
+  // The end the ledger still owes, said (inside the queue): once a process, and never while the
+  // file reads as on, since "the usage card is back" would not be true yet (N5). It does not
+  // wait for the end to be on disk: a folder at the file's place, or a file that can't be
+  // changed and is past its own time, silences no card. Each of the two is struck off once it
+  // has heard. A server that stops before that says it at the next start, where the Feed is
+  // read first and the lead's event goes by the yes's id, so neither has it twice.
+  function sayEnd() {
+    const e = kept.unsaid;
+    if (e === null || e.id === handed) return;
+    const f = readKeepFile(path, { uid });
+    if (f.yes !== null && isOn(f.yes, now())) return;
+    handed = e.id;
+    if (e.toFeed) later(async () => {
+      const line = feedLine({ kind: 'ended', at: e.at, why: e.why, by: e.by, started: e.started });
+      try { if (!(e.id === owedBefore && await inFeed(line, e.at))) await feed(line); } catch { /* as for every line of the Feed: its sender logs a failure */ }
+      await said(e.id, 'toFeed');
+    });
+    if (e.toLead) {
+      owed.push({ fields: { kind: 'ended', id: e.id, at: e.at, until: e.until, why: e.why, started: e.started }, tries: 0, end: e.id });
+      later(flush);
+    }
   }
 
   // The ledger as it should stand now (inside the queue). One that could not be written is
@@ -412,44 +465,69 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
   // The alert's own times outlast the spell (N2), so a file that comes and goes can't have him
   // paged more than once in KEEP_STUCK_AGAIN_MS. An alert that reached nothing (`sent: false`,
   // or a throw) does not count as one (N4): it is tried again after a pass, then at doubling
-  // waits up to KEEP_STUCK_AGAIN_MS, and never two at a time.
+  // waits up to KEEP_STUCK_AGAIN_MS, and never two at a time. A send with no answer in
+  // KEEP_STUCK_AGAIN_MS counts as one that reached nothing, so it can't silence the next.
+  const within = (since, ms, at) => since !== null && at >= since && at - since < ms;
+  function sender(what) {
+    let going = null;        // { at }: the try on its way
+    let missed = null;       // { at, n }: tries that did not go out, since the last that did
+    const miss = at => {
+      if (missed === null) log(`keep-building: ${what} reached nothing; it is tried again at the next look, then less often`);
+      missed = { at, n: (missed?.n ?? 0) + 1 };
+    };
+    return {
+      ready(at) {
+        if (going !== null) {
+          if (within(going.at, KEEP_STUCK_AGAIN_MS, at)) return false;
+          miss(going.at);
+          going = null;
+        }
+        return missed === null || !within(missed.at, Math.min(KEEP_PASS_MS * 2 ** (missed.n - 1), KEEP_STUCK_AGAIN_MS), at);
+      },
+      send(at, alert, out) {
+        const mine = { at };
+        going = mine;
+        later(async () => {
+          let sent = false;
+          // (`maybe`: notify.mjs's word for a post that may have gone, which a second try would double.)
+          try { const r = await page(alert); sent = r?.sent !== false || r?.maybe === true; } catch { sent = false; }
+          const given = going !== mine;
+          if (!given) going = null;
+          // One given up on that went out after all counts; its failure was counted already.
+          if (sent) { missed = null; out(at); } else if (!given) miss(now());
+        });
+      }
+    };
+  }
+  const stuckAlert = sender('that alert');
+  const foreignAlert = sender('the alert of a file it did not write');
   function unstuck() {
     if (stuck === null) return;
     stuck = null;
     log(`keep-building: ${KEEP_FILE} is gone, reads ended or no longer counts; the usage card is back`);
   }
-  const within = (since, ms, at) => since !== null && at >= since && at - since < ms;
   function stillThere(code) {
     const at = now();
     const f = readKeepFile(path, { uid });
     if (!(f.yes !== null && isOn(f.yes, at))) { unstuck(); return; }
     if (stuck === null) stuck = { since: at, told: false };
-    if (stuckSending || within(stuckPaged, stuck.told ? KEEP_STUCK_GAP_MS : KEEP_STUCK_AGAIN_MS, at)) return;
-    if (stuckMissed !== null && within(stuckMissed.at, Math.min(KEEP_PASS_MS * 2 ** (stuckMissed.n - 1), KEEP_STUCK_AGAIN_MS), at)) return;
+    if (within(stuckPaged, stuck.told ? KEEP_STUCK_GAP_MS : KEEP_STUCK_AGAIN_MS, at) || !stuckAlert.ready(at)) return;
     const spell = stuck;
-    stuckSending = true;
     log(`keep-building: ${KEEP_FILE} can't be ended or taken away (${code}) and still reads as on, so the usage card may stay silenced; the owner is paged, and again each hour while it lasts`);
-    later(async () => {
-      let sent = false;
-      // (`maybe`: notify.mjs's word for a post that may have gone, which a second try would double.)
-      try { const r = await page({ message: KEEP_STUCK, ntfyTitle: NTFY.keepStuck }); sent = r?.sent !== false || r?.maybe === true; } catch { sent = false; }
-      stuckSending = false;
-      if (sent) { stuckPaged = at; stuckMissed = null; spell.told = true; return; }
-      if (stuckMissed === null) log('keep-building: that alert reached nothing; it is tried again at the next look, then less often');
-      stuckMissed = { at: now(), n: (stuckMissed?.n ?? 0) + 1 };
-    });
+    stuckAlert.send(at, { message: KEEP_STUCK, ntfyTitle: NTFY.keepStuck }, out => { stuckPaged = out; spell.told = true; });
   }
 
   // The end on disk: the file rewritten as ended, or taken away; a file that can be neither is
   // tried again at each look. In this process the yes is over whatever comes of it. Once it is
-  // on disk the Feed and the lead hear of it (not before: "the usage card is back" would not
-  // be true yet, N5), and the ledger forgets the yes, so a saved copy of its file put back is
-  // nothing at the next start, and is said as a file this server did not write.
+  // on disk the ledger forgets the yes, so a saved copy of its file put back is nothing at the
+  // next start, and is said as a file this server did not write. (What the Feed and the lead
+  // have not heard of its end stays in the ledger until they have: sayEnd.)
   function endSaved() {
     unsaved = false;
-    const say = unsaid;
-    unsaid = null;
-    if (say !== null) say();
+    const other = another;
+    another = null;
+    if (other !== null) sayForeign(other.at, other.shaped);
+    sayEnd();
   }
   function saveEnd() {
     return serial(async () => {
@@ -462,7 +540,7 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
           if (e?.code !== 'ENOENT') { saved = false; unsaved = true; stillThere(codeOf(e)); }
         }
       }
-      if (!saved) return false;
+      if (!saved) { sayEnd(); return false; }
       endSaved();
       if (kept.over !== null) { kept = { ...kept, given: null, over: null }; await writeKept(); }
       return true;
@@ -478,19 +556,22 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
     const started = startedOf(mine);
     const last = mine;
     log(`keep-building: over: ${END_WHY[why]}`);
-    unsaid = () => {
-      if (foreign !== null) sayForeign(foreign.at, foreign.shaped);
-      announce({ kind: 'ended', at: last.ended.at, why, by, started }, { kind: 'ended', id: last.id, at: last.ended.at, until: last.until, why, started });
-    };
+    another = foreign;
     // The ledger first (N3): were the file written first, a failure or a stop between the two
     // would leave a yes that is over named as given, and the next start would take it again.
-    kept = { ...kept, given: givenOf(last), over: last.ended };
+    kept = { ...kept, given: givenOf(last), over: last.ended, unsaid: { id: last.id, at: last.ended.at, until: last.until, why, by: byOf(by), started, toFeed: true, toLead: true } };
     serial(writeKept);
     return saveEnd();
   }
 
   // Something stood at the file's place that this server did not put there. The owner is
-  // paged, once in KEEP_FOREIGN_GAP_MS; the log has every one.
+  // paged, once in KEEP_FOREIGN_GAP_MS; the log has every one. A page that reached nothing
+  // stays owed: every look tries it again, with the waits of the alert above.
+  function pageForeign(at) {
+    if (foreignOwed === null || !foreignAlert.ready(at)) return;
+    const change = foreignOwed;
+    foreignAlert.send(at, { message: feedLine(change), ntfyTitle: NTFY.keepForeign }, out => { foreignAt = out; if (foreignOwed === change) foreignOwed = null; });
+  }
   function sayForeign(at, shaped) {
     if (foreignAt !== null && at >= foreignAt && at - foreignAt < KEEP_FOREIGN_GAP_MS) {
       log('keep-building: another file this server did not write was there, and went the same way (the owner was paged of the first)');
@@ -499,7 +580,8 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
     foreignAt = at;
     const change = { kind: 'foreign', at, shaped };
     log(`keep-building: a file this server did not write was at ${KEEP_FILE}'s place and was ${shaped ? 'ended' : 'taken away'}; the owner is paged`);
-    later(() => page({ message: feedLine(change), ntfyTitle: NTFY.keepForeign }));
+    foreignOwed = change;
+    pageForeign(at);
     owed.push({ fields: change, tries: 0 });
     later(flush);
   }
@@ -524,10 +606,12 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
         }
         stuckSpell = null;
         sayForeign(at, shaped);
+        sayEnd();
       } catch (err) {
         const code = codeOf(err);
         if (code !== 'ENOENT' && stuckSpell !== code) { stuckSpell = code; log(`keep-building: a file this server did not write could not be ended or taken away (${code}); every look tries again`); }
         if (code !== 'ENOENT') stillThere(code);
+        sayEnd();
       } finally { foreignBusy = false; }
     }).catch(() => {});
   }
@@ -563,6 +647,7 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
   // anything else at the file's place goes here, so neither is ever found and left standing.
   function look() {
     const at = now();
+    pageForeign(at);
     const f = readKeepFile(path, { uid });
     if (f.state !== 'odd') oddSpell = null;
     else if (oddSpell !== f.why) { oddSpell = f.why; log(`keep-building: ${KEEP_FILE} is there but is no file this server or the gate reads (${f.why}); it counts for nothing`); }
@@ -587,7 +672,10 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
     if (ledgerDue) serial(() => (ledgerDue ? writeKept() : null));
     if (unsaved) saveEnd().catch(() => {});
     else if (claims(f)) endForeign(at);
-    else unstuck();
+    else {
+      unstuck();
+      if (kept.unsaid !== null && kept.unsaid.id !== handed) serial(async () => sayEnd());
+    }
     return 'off';
   }
 
@@ -599,6 +687,7 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
     // the ledger names it; anything else that should not stand goes at this first look.
     async load() {
       try { kept = ledgerOf(await ledger.read()); } catch { kept = ledgerOf(null); }
+      owedBefore = kept.unsaid?.id ?? null;
       const f = readKeepFile(path, { uid });
       const g = kept.given;
       const given = g !== null && f.state === 'read' && f.yes !== null && f.yes.ended === null && sameYes(f.yes, g);
@@ -607,14 +696,12 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
       else if (given && kept.over !== null) {
         // Its end reached the ledger and not the file before the last process stopped: it is
         // ended now as what it is, this server's own, and nobody is paged of a file not its own.
-        const last = { ...f.yes, ended: kept.over };
-        mine = last;
+        mine = { ...f.yes, ended: kept.over };
         unsaved = true;
-        const started = startedOf(last);
-        unsaid = () => announce({ kind: 'ended', at: last.ended.at, why: last.ended.why, by: null, started }, { kind: 'ended', id: last.id, at: last.ended.at, until: last.until, why: last.ended.why, started });
       } else if (given && f.why === null) mine = f.yes;
       // An entry whose file is not that yes, on or being ended here, is forgotten (N3): it
-      // named nothing that counts at this start, and may not at a later one either.
+      // named nothing that counts at this start, and may not at a later one either. An end it
+      // still owes stays: the look below has it said, or a later one, once nothing reads as on.
       if (g !== null && (mine === null || mine.ended !== null) && !unsaved) {
         kept = { ...kept, given: null, over: null };
         serial(writeKept);
@@ -668,7 +755,9 @@ export function createKeepBuilding({ path, ledger, enabled = () => false, approv
         if (yes === null || !isOn(yes, at)) return no(409, 'stale');
         // The ledger first: a yes on disk that it does not name would not outlive a restart.
         const before = kept;
-        const ledgered = { v: 1, given: givenOf(yes), ceiling: null, over: null };
+        // It owes no older end from here: this process still says what it has in hand, and after
+        // a restart "it is over" would be read as said of the new one.
+        const ledgered = { v: 1, given: givenOf(yes), ceiling: null, over: null, unsaid: null };
         try { await ledger.write(ledgered); } catch (err) { log(`keep-building: the ledger could not be written (${codeOf(err)}), so nothing changed`); return no(507, 'unsaved'); }
         kept = ledgered;
         // A yes that did not reach its file is not left named as given (N3): the ledger goes

@@ -474,7 +474,7 @@ test('server.mjs offers the merged waits each minute, before the reminders and w
   assert.match(src, /answeredElsewhere\?\.searchAgain\(now\);\s*const waits = approvalWaitsNow\(now\);/);
   assert.match(src, /const waits = approvalWaitsNow\(now\);\s*events\.cards\(stuckCards\(waits, now, stuckParts\)\)\.catch\([^\n]*\);\s*try \{ await approvalReminders\.step\(waits, now\); \}/);
   assert.equal(src.match(/events\.cards\(/g).length, 1);
-  assert.match(src, /const stuckParts = \{\s*refsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? answeredHere\?\.refsOf\(id\) \?\? null,\s*pastOf: r => threadPast\(threadsNow, r, endedNow\.get\(r\.sessionId\)\) === true,\s*rowOf: r => runIdsNow\.get\(r\.sessionId\)\?\.get\(r\.agent\) \?\? null,\s*kindOf: id => \{ const p = chatStore\.openPermissions\(\)\.find\(q => q\.requestId === id\); return p \? cardLines\.kindOf\(p\) : null; \}\s*\};/);
+  assert.match(src, /const stuckParts = \{\s*refsOf: id => answeredElsewhere\?\.refsOf\(id\) \?\? answeredHere\?\.refsOf\(id\) \?\? null,\s*pastOf: r => threadPast\(threadsNow, r, endedNow\.get\(r\.sessionId\)\) === true,\s*rowOf: r => runIdsNow\.get\(r\.sessionId\)\?\.get\(r\.agent\) \?\? null,\s*kindOf: id => \{ const p = chatStore\.openPermissions\(\)\.find\(q => q\.requestId === id\); return p \? cardLines\.plainKindOf\(p\) : null; \}\s*\};/);
   assert.match(src, /\n {2}runIdsNow = runIds\(transcripts, now\);\n {2}endedNow = ended;\n/);
 });
 

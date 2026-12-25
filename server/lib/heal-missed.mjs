@@ -49,11 +49,11 @@ export const SCAN_RETRY_MS = 10 * MIN;
 // good) or a gap in the heartbeat with no run after it. "No run logged" with no outage
 // is a failure of another kind (class 1), and an "uncertain" gap may have run on wake.
 export const MISSED_WHYS = Object.freeze(['restart', 'gap']);
-export const ACK_NOTE = 'missed during a restart of the Mac mini: Ack until its next run, from the Loops card';
+export const ACK_NOTE = 'missed while the Mac mini was off or asleep: Ack until its next run, from the Loops card';
 
 // The pushes. Counted, never named (README, "Push notifications"); the page names the job.
-// These words go to #pepper; ntfy gets only each push's title (`ntfyTitle`, lib/ntfy-note.mjs).
-export const proposalPush = n => `${n} scheduled run${n === 1 ? '' : 's'} missed during a restart of the Mac mini ${n === 1 ? 'waits' : 'wait'} for your tap: Needs you in JarvisOS.`;
+// "Off or asleep" is both of MISSED_WHYS. These words go to #pepper; ntfy gets only each push's title (`ntfyTitle`, lib/ntfy-note.mjs).
+export const proposalPush = n => `${n} scheduled run${n === 1 ? '' : 's'} missed while the Mac mini was off or asleep ${n === 1 ? 'waits' : 'wait'} for your tap: Needs you in JarvisOS.`;
 export const PAGE_PUSH = "A missed-run heal needs a look: a job didn't run clean after Run it now. The Loops panel in JarvisOS says which.";
 
 // "2026-11-06T16:45" as missed-runs writes it (local time, no zone), in ms, or null.

@@ -29,7 +29,7 @@ export const KIND_WORDS = Object.freeze({ reads: 'Only reads', changes: 'Changes
 // the server's NAMED_WORDS and AGENT_ONE): the start of an agent, with its roster name when
 // the server gave one, and a line that is one named program as a whole. Fixed words: nothing
 // of a command, a brief or a description is in them.
-export const NAMED_WORDS = Object.freeze({ agent: 'Starts an agent', land: 'Lands a commit' });
+export const NAMED_WORDS = Object.freeze({ agent: 'Starts an agent', land: 'Lands and pushes a commit' });
 export const AGENT_ONE = 'Starts one agent: ';
 export const FOR_MAX = 100;
 // The same as the server's: how many signs are named, and what follows them when the line
@@ -101,6 +101,8 @@ function going(l) {
 
 // The three lines of an open card, or null when it has none to show:
 //   { for: { who, text }, kind: { key, words }, leave, timed }
+// `kind.key` is the kind, and 'land' for a landing: it changes something, so its words are in
+// that kind's colour (card-line.css).
 // `for.text` is the asker's own words (a text node on the card, in quotes), or null.
 // `leave` follows the real rule: the time only while the card really refuses itself
 // (`refusesAt`, lib/orbit/chat.js refusesLine), else that it waits until he answers.
@@ -120,7 +122,7 @@ export function cardLines(p, now = Date.now()) {
     : timed
       ? `Refuses itself at ${clock(p.refusesAt)} and nothing in it runs.${w === null ? '' : ` Until then ${w} waits${going(l)}.`}`
       : `It waits until you answer.${w === null ? '' : ` ${up(w)} waits with it${going(l)}.`}`;
-  return { for: { who: asker(l), text: l.for }, kind: { key: l.kind, words }, leave, timed };
+  return { for: { who: asker(l), text: l.for }, kind: { key: l.name === 'land' ? 'land' : l.kind, words }, leave, timed };
 }
 
 // Beside a "leave" line that already says when the card refuses itself: only how long the

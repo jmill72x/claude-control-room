@@ -646,7 +646,9 @@ export function createEvents({
   // `offer` is a bundle offer's id (bundleDue, below), kept in the event's meta so a claim
   // finds its ledger line by it; no other event carries one. `card` is a stuck card's hash
   // (cards, below), which its delivery is judged by, and `restart` which line of a restart it is.
-  async function append({ source, type, text, items = [], state = null, counted = true, countAs = source, offer = null, card = null, restart = null, drill = null }) {
+  // `clientId`: a name of the event's own; the store makes one message of it however often it is
+  // asked, a restart in between included (lib/chat-store.mjs).
+  async function append({ source, type, text, items = [], state = null, counted = true, countAs = source, offer = null, card = null, restart = null, drill = null, clientId = null }) {
     const at = clock();
     const keys = items.map(c => c.key).filter(Boolean).map(keyHash);
     const meta = { event: { v: 1, source, type, count: type === 'count' ? items.reduce((s, c) => s + (c.count ?? 0), 0) : items.length, keys, live: keys.length > 0, ...(offer === null ? {} : { offer }), ...(card === null ? {} : { card }), ...(restart === null ? {} : { restart }), ...(drill === null ? {} : { drill }) } };
@@ -657,7 +659,7 @@ export function createEvents({
     for (const c of items) if (c.key && !Object.hasOwn(ledger.keys, c.key)) { ledger.keys[c.key] = noted(c, at); added.push(c.key); }
     let m;
     try {
-      m = await store.append({ from: 'system', kind: 'event', text, meta, state });
+      m = await store.append({ from: 'system', kind: 'event', text, meta, state, ...(clientId === null ? {} : { clientId }) });
     } catch (err) {
       for (const k of added) delete ledger.keys[k];
       throw err;
@@ -1143,7 +1145,8 @@ export function createEvents({
       const made = ledger.made.filter(e => e.source === KEEP_LEDGER);
       if (made.length >= KEEP_DAILY || made.filter(e => at - e.at < HOUR).length >= KEEP_HOURLY) return { status: 'held' };
       try {
-        await append({ source: SERVER_SOURCE, type: 'heads-up', text: keepText(c), items: [{ source: SERVER_SOURCE, failure: false, since: c.at }], countAs: KEEP_LEDGER });
+        // An end goes by its yes's id: one told again after a restart is still one event.
+        await append({ source: SERVER_SOURCE, type: 'heads-up', text: keepText(c), items: [{ source: SERVER_SOURCE, failure: false, since: c.at }], countAs: KEEP_LEDGER, ...(c.kind === 'ended' ? { clientId: `keep-ended-${c.id}` } : {}) });
       } catch (err) {
         log(`events: a keep-building event failed (${err?.code ?? err?.name ?? 'error'})`);
         return { status: 'failed' };

@@ -54,7 +54,7 @@ export const WAITED_ABOUT = 'On until you turn it off here. One notification a d
 
 export const INTRO = 'A tap and Face ID changes one of these at once. Nothing stops for it.';
 export const NOT_APPROVER = 'Only a device that may approve can change these.';
-export const NO_FACE_ID = 'Changing one takes Face ID on this device, which isn\'t set up yet. In the Chat menu, tap Restart Jarvis: it sets Face ID up without restarting anything.';
+export const NO_FACE_ID = 'Changing one takes Face ID on this device, which isn\'t set up yet. In the Chat menu, tap Restart Jarvis: it opens a sheet that sets Face ID up first. Nothing restarts.';
 export const STORE_UNREADABLE = 'The saved choices can\'t be read on the Mac mini, so each of these is as the Mac mini itself is set up. Changing one here saves them afresh.';
 export const NOT_SET_UP = 'Not set up on the Mac mini yet, so it can\'t be changed from here.';
 export const ODD_VALUE = 'The saved choice could not be read, so this is as the Mac mini itself is set up.';

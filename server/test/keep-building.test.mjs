@@ -599,12 +599,12 @@ scenario('an alert that reached nothing is tried again at the next pass, then le
     assert.equal(sent, tries.length + 2);
     for (const ms of [30e3, 10 * MIN, KEEP_STUCK_GAP_MS - 1]) { r.t = out + ms; r.keep.look(); await flush(); }
     assert.equal(r.paged.length, sent);
-    // While one is on its way no second is started, however the clock moves.
+    // While one is on its way no second is started, for as long as a send may take.
     let arrive;
     r.pageAnswer = () => new Promise(ok => { arrive = ok; });
     r.t = out + KEEP_STUCK_GAP_MS; r.keep.look(); await flush();
     assert.equal(r.paged.length, sent + 1);
-    r.t += 3 * KEEP_STUCK_GAP_MS; r.keep.look(); await flush();
+    r.t += KEEP_STUCK_AGAIN_MS - 1; r.keep.look(); await flush();
     assert.equal(r.paged.length, sent + 1);
     arrive({ sent: false });
     await flush();
@@ -620,6 +620,337 @@ scenario('an alert that reached nothing is tried again at the next pass, then le
     for (const ms of [30e3, 60e3, 10 * MIN]) { r.t += ms; r.keep.look(); await flush(); }
     assert.equal(r.paged.length, sent + 3);
   } finally { chmodSync(r.dir, 0o700); }
+});
+
+scenario('an alert that never answers counts as missed after ten minutes, and silences none after it (L2)', async r => {
+  await r.grant();
+  chmodSync(r.dir, 0o500);
+  try {
+    const answers = [];
+    r.pageAnswer = () => new Promise(ok => { answers.push(ok); });
+    await r.keep.stop({ id: '00000000000000a0' });
+    await flush();
+    assert.equal(r.paged.length, 1);
+    r.t = NOW + KEEP_STUCK_AGAIN_MS - 1; r.keep.look(); await flush();
+    assert.equal(r.paged.length, 1, 'it may still be on its way');
+    r.t = NOW + KEEP_STUCK_AGAIN_MS; r.keep.look(); await flush();
+    assert.equal(r.paged.length, 2);
+    assert.equal(r.logs.filter(l => /that alert reached nothing/.test(l)).length, 1);
+    r.keep.look(); await flush();
+    assert.equal(r.paged.length, 2, 'the second is on its way now');
+    // The first one's failure, come late, was counted already: it neither frees nor delays the second.
+    answers[0]({ sent: false });
+    await flush();
+    r.t += KEEP_STUCK_AGAIN_MS - 1; r.keep.look(); await flush();
+    assert.equal(r.paged.length, 2);
+    // The second fails in its time: the third is the third try, so it waits a minute.
+    answers[1]({ sent: false });
+    await flush();
+    const failed = r.t;
+    r.t = failed + 60e3 - 1; r.keep.look(); await flush();
+    assert.equal(r.paged.length, 2);
+    r.t = failed + 60e3; r.keep.look(); await flush();
+    assert.equal(r.paged.length, 3);
+    // Given up as well, and then it went out after all: that is an alert that went out.
+    r.t += KEEP_STUCK_AGAIN_MS; r.keep.look(); await flush();
+    assert.equal(r.paged.length, 4);
+    const third = r.t - KEEP_STUCK_AGAIN_MS;
+    answers[2]({ sent: true });
+    answers[3]({ sent: false });
+    await flush();
+    r.t = third + KEEP_STUCK_GAP_MS - 1; r.keep.look(); await flush();
+    assert.equal(r.paged.length, 4, 'an hour from the one that went out');
+    r.t += 1; r.keep.look(); await flush();
+    assert.equal(r.paged.length, 5);
+  } finally { chmodSync(r.dir, 0o700); }
+});
+
+scenario('the page of a file nobody gave is tried again until it goes out, with the same waits (L3)', async r => {
+  await r.keep.load();
+  const foreign = () => r.paged.filter(p => p.ntfyTitle === NTFY.keepForeign);
+  r.pageAnswer = () => { throw new Error('down'); };
+  r.plant(plain());
+  r.keep.look(); await flush();
+  assert.equal(foreign().length, 1);
+  for (const s of [30, 90, 210]) {
+    const before = foreign().length;
+    r.t = NOW + s * 1e3 - 1; r.keep.look(); await flush();
+    assert.equal(foreign().length, before, `not before ${s} s`);
+    r.t = NOW + s * 1e3; r.keep.look(); await flush();
+    assert.equal(foreign().length, before + 1, `at ${s} s`);
+  }
+  assert.equal(new Set(foreign().map(p => p.message)).size, 1, 'the same words, with the time it was found');
+  assert.equal(r.logs.filter(l => /the alert of a file it did not write reached nothing/.test(l)).length, 1);
+  // Another one meanwhile, inside the ten minutes: logged, and no alert more. The lead has one record.
+  r.plant(plain({ at: r.t - 1, until: r.t + HOUR }));
+  r.keep.look(); await flush();
+  assert.deepEqual([foreign().length, r.told.length], [4, 1]);
+  // One that goes out is the last, and also while a yes is on it is tried.
+  assert.equal((await r.grant()).ok, true);
+  r.pageAnswer = { sent: true };
+  r.t = NOW + 450e3; assert.equal(r.keep.look(), 'on'); await flush();
+  assert.equal(foreign().length, 5);
+  for (const ms of [30e3, 5 * MIN]) { r.t = NOW + 450e3 + ms; r.keep.look(); await flush(); }
+  assert.equal(foreign().length, 5);
+  // The ten minutes run from the one that went out, not from the file it was about.
+  await r.keep.stop({ id: '00000000000000a0' });
+  for (const [ms, pages] of [[10 * MIN - 1, 5], [10 * MIN, 6]]) {
+    r.t = NOW + 450e3 + ms;
+    r.plant(plain({ at: r.t - 1, until: r.t + HOUR }));
+    r.keep.look(); await flush();
+    assert.deepEqual([ended(r).why, foreign().length], ['foreign', pages]);
+  }
+});
+
+scenario('a second file nobody gave, come while the page of the first has no answer, still has its own (L3)', async r => {
+  await r.keep.load();
+  const answers = [];
+  r.pageAnswer = () => new Promise(ok => { answers.push(ok); });
+  r.plant(plain());
+  r.keep.look(); await flush();
+  r.t = NOW + 10 * MIN;
+  r.plant(plain({ at: r.t - 1, until: r.t + HOUR }));
+  r.keep.look(); await flush();
+  assert.deepEqual([r.paged.length, r.paged[1].message], [2, r.paged[0].message], 'that look tried the first again, then found the second');
+  answers[1]({ sent: true });
+  await flush();
+  r.t += 30e3; r.keep.look(); await flush();
+  assert.equal(r.paged.length, 3, 'the first going out does not count for the second');
+  assert.notEqual(r.paged[2].message, r.paged[0].message);
+  answers[2]({ sent: true });
+  await flush();
+  r.t += HOUR; r.keep.look(); await flush();
+  assert.equal(r.paged.length, 3);
+});
+
+// ---- an end is said once (L1) ----
+
+const endsIn = r => [r.feed.filter(l => l.startsWith('Keep building ended')).length, r.told.filter(t => t.kind === 'ended').length];
+
+scenario('a folder at its file\'s place silences no card, so the end is said while it can\'t be saved, and once (L1)', apart(async r => {
+  await r.grant();
+  rmSync(r.path);
+  mkdirSync(join(r.path, 'inside'), { recursive: true });
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.deepEqual(endsIn(r), [1, 1]);
+  assert.deepEqual([r.told.at(-1).why, stuckPages(r), r.keep.view().stuck], ['file', 0, null]);
+  for (let i = 0; i < 3; i++) { r.t += 30e3; r.keep.look(); await flush(); }
+  // A restart with the folder still there, and one after it has gone: not a word more.
+  const next = r.make();
+  await next.load();
+  await flush();
+  rmSync(r.path, { recursive: true });
+  r.t += 30e3; next.look(); r.keep.look(); await flush();
+  const last = r.make();
+  await last.load();
+  await flush();
+  assert.deepEqual(endsIn(r), [1, 1]);
+  assert.deepEqual(r.paged, []);
+}));
+
+scenario('a locked file whose own time is over silences no card: the end is said then, and once (L1)', apart(async r => {
+  r.reading = reading(NOW - MIN, { [ALL]: 93 }, NOW + 5 * HOUR);
+  await r.grant();
+  chmodSync(r.dir, 0o500);
+  r.t = NOW + HOUR;
+  await r.keep.stop({ id: '00000000000000a0', by: 'Old iPad' });
+  await flush();
+  assert.deepEqual([...endsIn(r), stuckPages(r)], [0, 0, 1], 'it may still silence the card, so only the alert speaks');
+  r.t = NOW + 5 * HOUR - 1; r.keep.look(); await flush();
+  assert.deepEqual(endsIn(r), [0, 0]);
+  r.t = NOW + 5 * HOUR; r.keep.look(); await flush();
+  assert.deepEqual(endsIn(r), [1, 1]);
+  assert.match(r.feed.at(-1), /it was turned off on Old iPad/);
+  assert.deepEqual([r.told.at(-1).at, r.told.at(-1).why], [NOW + HOUR, 'owner'], 'the end it had, not the hour it could be said');
+  // Then a restart with the file as it was, and at last the end on disk.
+  const next = r.make();
+  await next.load();
+  await flush();
+  chmodSync(r.dir, 0o700);
+  r.t += 30e3; next.look(); await flush();
+  assert.deepEqual(ended(r), { at: NOW + HOUR, why: 'owner' });
+  assert.deepEqual([...endsIn(r), (await r.ledger.read()).unsaid], [1, 1, null]);
+}));
+
+scenario('a stuck file removed while the server is down: the next start says the end (L1)', apart(async r => {
+  await r.grant();
+  chmodSync(r.dir, 0o500);
+  await r.keep.stop({ id: '00000000000000a0', by: 'Old iPad' });
+  await flush();
+  assert.deepEqual(endsIn(r), [0, 0]);
+  chmodSync(r.dir, 0o700);
+  rmSync(r.path);
+  r.t = NOW + 10 * MIN;
+  const next = r.make();
+  await next.load();
+  await flush();
+  assert.deepEqual(endsIn(r), [1, 1]);
+  assert.match(r.feed.at(-1), /^Keep building ended at \d{1,2}:\d\d [AP]M: it was turned off on Old iPad\. The usage card is back\.$/);
+  assert.deepEqual([r.told.at(-1).at, r.told.at(-1).why], [NOW, 'owner']);
+  const after = r.make();
+  await after.load(); after.look();
+  await flush();
+  assert.deepEqual(endsIn(r), [1, 1], 'and the one after says nothing');
+  assert.deepEqual([(await r.ledger.read()).given, (await r.ledger.read()).unsaid], [null, null]);
+}));
+
+scenario('with another file at its place at the start, that reads as on, the end waits until that one is gone (L1)', apart(async r => {
+  await r.grant();
+  chmodSync(r.dir, 0o500);
+  await r.keep.stop({ id: '00000000000000a0' });
+  await flush();
+  chmodSync(r.dir, 0o700);
+  r.plant(plain());
+  chmodSync(r.dir, 0o500);
+  const next = r.make();
+  await next.load();
+  await flush();
+  assert.deepEqual(endsIn(r), [0, 0]);
+  chmodSync(r.dir, 0o700);
+  r.t += 30e3; next.look(); await flush();
+  assert.deepEqual(endsIn(r), [1, 1]);
+  assert.deepEqual(r.told.map(t => t.kind), ['on', 'foreign', 'ended']);
+}));
+
+scenario('an end the lead was not given yet is kept over a restart; the Feed, which had it, is not told again (L1)', async r => {
+  await r.grant();
+  await flush();
+  r.tellStatus = 'held';
+  await r.keep.stop({ id: '00000000000000a0' });
+  await flush();
+  assert.deepEqual((await r.ledger.read()).unsaid, { id: '00000000000000a0', at: NOW, until: NOW + KEEP_MAX_MS, why: 'owner', by: null, started: null, toFeed: false, toLead: true });
+  r.tellStatus = 'made';
+  const tries = r.told.length;
+  const next = r.make();
+  await next.load();
+  await flush();
+  assert.deepEqual([r.told.length, r.told.at(-1).kind, r.feed.length], [tries + 1, 'ended', 2]);
+  assert.equal((await r.ledger.read()).unsaid, null);
+  // A new yes owes no older end: after a restart that one would read as said of the new one.
+  r.tellStatus = 'held';
+  r.t += MIN; r.reading = reading(r.t, { [ALL]: 93 });
+  r.keep = next;
+  const second = (await r.grant()).yes.id;
+  await next.stop({ id: second });
+  await flush();
+  r.t += MIN; r.reading = reading(r.t, { [ALL]: 93 });
+  assert.equal((await r.grant()).ok, true);
+  await flush();
+  assert.equal((await r.ledger.read()).unsaid, null);
+  r.tellStatus = 'made';
+  const ends = endsIn(r)[1];
+  const third = r.make();
+  await third.load();
+  await flush();
+  assert.deepEqual([third.look(), endsIn(r)[1]], ['on', ends]);
+});
+
+scenario('what one end was told strikes nothing off a newer one, and the lead that has it is not told again (L1)', async r => {
+  const lines = [];
+  const slow = createKeepBuilding({ ...r.opts(), feed: l => new Promise(ok => { lines.push(ok); r.feed.push(l); }) });
+  made.push(slow);
+  r.keep = slow;
+  await r.grant();
+  await slow.stop({ id: '00000000000000a0' });
+  await flush();
+  const second = (await r.grant()).yes.id;
+  await slow.stop({ id: second });
+  await flush();
+  const owes = async () => { const u = (await r.ledger.read()).unsaid; return u && [u.id, u.toFeed, u.toLead]; };
+  assert.deepEqual(await owes(), [second, true, false]);
+  // The Feed's lines, in order: on, over, on, over. The first end's comes through only now.
+  assert.equal(lines.length, 4);
+  lines[1]();
+  await flush();
+  assert.deepEqual(await owes(), [second, true, false], 'the second is still owed to the Feed');
+  const told = r.told.length;
+  const next = r.make();
+  await next.load();
+  await flush();
+  assert.deepEqual([r.told.length, r.feed.length, await owes()], [told, 5, null]);
+});
+
+scenario('a ledger entry that is no end it could have written is never said (L1)', async r => {
+  const good = { id: '00000000000000a0', at: NOW, until: NOW + HOUR, why: 'owner', by: 'Old iPad', started: 2, toFeed: true, toLead: true };
+  const bad = [{ id: 'x' }, { id: 7 }, { at: '1' }, { at: 0 }, { until: null }, { until: -1 }, { why: 'because' }, { why: 'toString' }, { toFeed: 1, toLead: 'yes' }, { toFeed: false, toLead: false }];
+  for (const unsaid of [...bad.map(b => ({ ...good, ...b })), 'ended', [good], 1, true]) {
+    await r.ledger.write({ v: 1, given: null, ceiling: null, over: null, unsaid });
+    await r.make().load();
+    await flush();
+    assert.deepEqual([r.feed, r.told], [[], []], JSON.stringify(unsaid));
+  }
+  // A name or a count that is none is left out; the end is said.
+  for (const [i, odd] of [{ by: 'x'.repeat(101), started: -1 }, { by: 7, started: 1.5 }, { by: '', started: '2' }].entries()) {
+    await r.ledger.write({ v: 1, given: null, ceiling: null, over: null, unsaid: { ...good, ...odd } });
+    await r.make().load();
+    await flush();
+    assert.deepEqual([r.feed.length, r.told.length, r.told.at(-1).started], [i + 1, i + 1, null]);
+    assert.match(r.feed.at(-1), /: it was turned off\. The usage card is back\.$/);
+  }
+});
+
+// The server may stop at any moment. Each thing it does outside itself is two moments here,
+// just before and just after; a run stops at the k-th, for every k until one runs through.
+// Then the next start goes on from the ledger, the file, the Feed and the lead's events as
+// that run left them. Those two answer as the real ones do: the Feed can be read, and an end
+// told twice is one event (test/keep-building-routes.test.mjs has the real maker of events).
+test('wherever the server stops while it ends a yes, the Feed and the lead hear of the end once (L1)', async () => {
+  let ran = 0, stops = 0;
+  for (const stuck of [false, true]) for (let k = 1; ; k++) {
+    const r = rig();
+    const data = mkdtempSync(join(tmpdir(), 'keep-ledger-'));
+    const real = createSentStore(join(data, 'ledger.json'), { maxBytes: KEEP_LEDGER_MAX_BYTES });
+    const world = { feed: [], lead: [] };
+    let count = 0, on = false, dead = false, died;
+    const death = new Promise(ok => { died = ok; });
+    const forever = new Promise(() => {});
+    const moment = async () => { if (dead) await forever; if (on && ++count === k) { dead = true; died(); await forever; } };
+    const act = fn => async (...a) => { await moment(); const v = await fn(...a); await moment(); return v; };
+    const opts = acts => ({
+      ...r.opts(), ledger: { read: real.read, write: acts(real.write) },
+      feed: acts(async l => { world.feed.push(l); }), inFeed: async (l, since) => since === NOW + MIN && world.feed.includes(l),
+      tell: acts(async f => { if (f.kind !== 'ended' || !world.lead.some(x => x.kind === 'ended' && x.id === f.id)) world.lead.push(f); return { status: 'made' }; })
+    });
+    try {
+      const first = createKeepBuilding(opts(act));
+      const o = offerFrom(r.reading, r.t);
+      const yes = (await first.grant({ device: DEVICE, until: o.until, limits: o.limits.map(l => ({ label: l.label, from: l.from })) })).yes;
+      await first.idle();
+      await new Promise(ok => setImmediate(ok));
+      on = true;
+      r.t = NOW + MIN;
+      if (stuck) chmodSync(r.dir, 0o500);
+      first.stop({ id: yes.id, by: 'Old iPad' }).catch(() => {});
+      const through = async () => { for (let i = 0; i < 3; i++) { await first.idle(); await new Promise(ok => setImmediate(ok)); } };
+      await Promise.race([death, through()]);
+      if (stuck) {
+        if (!dead) assert.deepEqual([world.feed.length, world.lead.length], [1, 1], 'only that it went on');
+        // The server is down, or goes on, and somebody removes the file.
+        chmodSync(r.dir, 0o700); rmSync(r.path, { force: true });
+        if (!dead) { first.look(); await Promise.race([death, through()]); }
+      }
+      const stopped = dead;
+      dead = true;
+      ran += 1; if (stopped) stops += 1;
+      for (let i = 0; i < 2; i++) {
+        r.t += MIN;
+        const next = createKeepBuilding(opts(fn => fn));
+        made.push(next);
+        await next.load();
+        await flush();
+        // Stopped before the ledger had the end: the yes is still on (its owner had no answer), or its file is gone.
+        if (next.look() === 'on') { assert.equal(k, 1); break; }
+        await flush();
+      }
+      const heard = [world.feed.filter(l => l.startsWith('Keep building ended')).length, world.lead.filter(f => f.kind === 'ended').length];
+      assert.deepEqual(heard, k === 1 ? [0, 0] : [1, 1], `${stuck ? 'stuck, ' : ''}stopped at moment ${k}`);
+      assert.deepEqual(r.paged.filter(p => p.ntfyTitle === NTFY.keepForeign), []);
+      if (!stopped) break;
+    } finally { chmodSync(r.dir, 0o700); r.done(); rmSync(data, { recursive: true, force: true }); }
+    assert.ok(k < 60, 'a run gets through in the end');
+  }
+  assert.ok(stops >= 16 && ran === stops + 2, `${stops} stops in ${ran} runs`);
 });
 
 scenario('another file in its place is said as ended only once the end has written over it (N5)', async r => {
@@ -639,15 +970,18 @@ scenario('another file in its place is said as ended only once the end has writt
 scenario('the ledger hears of an end before the file does, and forgets the yes once the file has it (N3)', async r => {
   const writes = [];
   const real = r.ledger.write;
-  r.ledger.write = async next => { writes.push({ given: next.given?.id ?? null, over: next.over, fileOn: isOn(readKeepFile(r.path).yes, r.t) }); return real(next); };
+  r.ledger.write = async next => { writes.push({ given: next.given?.id ?? null, over: next.over, owes: next.unsaid === null ? null : [next.unsaid.toFeed, next.unsaid.toLead], fileOn: isOn(readKeepFile(r.path).yes, r.t) }); return real(next); };
   await r.grant();
   r.t += 5 * MIN;
   await r.keep.stop({ id: '00000000000000a0' });
   await flush();
+  // What the Feed and the lead have not heard yet stays until each has (L1).
   assert.deepEqual(writes, [
-    { given: '00000000000000a0', over: null, fileOn: false },
-    { given: '00000000000000a0', over: { at: r.t, why: 'owner' }, fileOn: true },
-    { given: null, over: null, fileOn: false }
+    { given: '00000000000000a0', over: null, owes: null, fileOn: false },
+    { given: '00000000000000a0', over: { at: r.t, why: 'owner' }, owes: [true, true], fileOn: true },
+    { given: null, over: null, owes: [true, true], fileOn: false },
+    { given: null, over: null, owes: [false, true], fileOn: false },
+    { given: null, over: null, owes: null, fileOn: false }
   ]);
 });
 

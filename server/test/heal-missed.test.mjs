@@ -10,7 +10,7 @@ import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  createMissedRunLoops, missedFromReport, localTime, inQuietHours, proposalPush, PAGE_PUSH, ACK_NOTE,
+  createMissedRunLoops, missedFromReport, localTime, inQuietHours, proposalPush, PAGE_PUSH, ACK_NOTE, MISSED_WHYS,
   SCAN_EVERY_MS, SCAN_RETRY_MS, RERUN, ACK
 } from '../lib/heal-missed.mjs';
 import { runCatalogProgram, runMissedRuns, MISSED_RUNS_ARGS } from '../lib/heal-programs.mjs';
@@ -233,6 +233,10 @@ test('replaying the 11-05 restart gives one card, for the Friday job, pushed onc
   assert.match(c.id, /^[a-f0-9]{32}$/);
   assert.deepEqual(env.pushes, [{ message: proposalPush(1), priority: 'default', ntfyTitle: 'Missed runs' }]);
   assert.ok(!/Friday|example/.test(env.pushes[0].message), 'a push counts, never names');
+  // A card comes for a restart and for a gap (asleep): the words are true of both.
+  assert.deepEqual([...MISSED_WHYS], ['restart', 'gap']);
+  assert.deepEqual([proposalPush(1), proposalPush(2)], ['1 scheduled run missed while the Mac mini was off or asleep waits for your tap: Needs you in JarvisOS.', '2 scheduled runs missed while the Mac mini was off or asleep wait for your tap: Needs you in JarvisOS.']);
+  assert.equal(ACK_NOTE, 'missed while the Mac mini was off or asleep: Ack until its next run, from the Loops card');
   assert.deepEqual(outcomes(env), ['proposed']);
   const open = env.runner.view().open;
   assert.deepEqual(open.map(o => [o.name, o.step, o.waiting, o.tier]), [['Friday alert', 'acting', true, 'T2']]);

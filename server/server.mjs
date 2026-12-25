@@ -1164,12 +1164,15 @@ const ingestOk = () => ingestSocket.check();
 // chat's routes) calls `grant`. Guarded by a source test (test/keep-building-routes.test.mjs).
 const keepLedger = createSentStore(join(HERE, 'data', 'keep-building.json'), { maxBytes: KEEP_LEDGER_MAX_BYTES });
 await keepLedger.sweep();
+// The feed file the alerts go to, read only when an earlier process may have said an end already.
+const keepFeed = createFeedReader({ dir: readFeedConfig(config).dir, agents: ['pepper'] });
 const keepBuilding = createKeepBuilding({
   path: join(stateDir, KEEP_FILE), ledger: keepLedger,
   enabled: () => switches.get(KEEP_ROW) === 'on',
   approver: id => (chatDevicesForFeed === null ? null : chatDevicesForFeed.list().some(d => d.id === id && !d.revokedAt && d.approver === true)),
   reading: () => history.recent(Date.now() - 2 * KEEP_FRESH_MS).reduce((a, r) => (a === null || r.t >= a.t ? r : a), null),
   sessions: () => cache.get('sessions', Date.now()),
+  inFeed: async (line, since) => (await keepFeed.read()).posts.some(p => p.at >= since && p.text.trim() === oneLine(line)),
   feed: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }),
   tell: async fields => (events ? events.keepBuilding(fields) : { status: 'off' }),
   push: async body => (limitPush ? limitPush(body) : null),
@@ -1539,8 +1542,9 @@ if (chatSettings.on && socketsReady) {
     refsOf: id => answeredElsewhere?.refsOf(id) ?? answeredHere?.refsOf(id) ?? null,
     pastOf: r => threadPast(threadsNow, r, endedNow.get(r.sessionId)) === true,
     rowOf: r => runIdsNow.get(r.sessionId)?.get(r.agent) ?? null,
-    // What the card is by its exact command, for the event's own check (NEXT §187).
-    kindOf: id => { const p = chatStore.openPermissions().find(q => q.requestId === id); return p ? cardLines.kindOf(p) : null; }
+    // What the card is by its exact command, for the event's own check (NEXT §187), without
+    // the names of §205: the event knows the three kinds.
+    kindOf: id => { const p = chatStore.openPermissions().find(q => q.requestId === id); return p ? cardLines.plainKindOf(p) : null; }
   };
   setInterval(async () => {
     const now = Date.now();

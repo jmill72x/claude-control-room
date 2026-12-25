@@ -15,13 +15,13 @@
 // - One line is logged for a day that is over, at the first count of a later day: keys and
 //   numbers ("card-count: 2026-05-19: 17 cards: land 9, agent 5, unknown 3").
 // - The file is server/data/card-count.json (gitignored), written whole and atomically
-//   (lib/reminders.mjs). One that can't be read as written is set aside as
-//   card-count.json.damaged and the count starts again; one that can't be written keeps
-//   counting in memory and says so once.
+//   (lib/reminders.mjs). One that can't be read as written, or that names a day still to
+//   come, is set aside as card-count.json.damaged and the count starts again; one that
+//   can't be written keeps counting in memory and says so once.
 import { localDay } from './put-off.mjs';
 
 // The page's list (web/src/lib/orbit/before-bed.js) must be this one, in this order;
-// web/test/orbit-card-count.test.js holds them together.
+// web/test/orbit-card-names.test.js holds them together.
 export const COUNT_KEYS = Object.freeze(['land', 'agent', 'changes', 'reads', 'unknown']);
 export const COUNT_DAYS = 60;
 export const VIEW_DAYS = 7;         // the days a page gets: Before bed reads the night's own
@@ -47,13 +47,16 @@ export function createCardCount({ store, now = Date.now, log = line => console.l
   let queue = Promise.resolve();
 
   const plain = () => ({ v: VERSION, logged, days: Object.fromEntries([...days].map(([d, m]) => [d, Object.fromEntries(m)])) });
-  const valid = raw => raw.v === VERSION && (raw.logged === null || DAY.test(raw.logged)) && isObject(raw.days)
-    && Object.entries(raw.days).every(([d, m]) => DAY.test(d) && isObject(m) && Object.entries(m).every(([key, n]) => COUNT_KEYS.includes(key) && isCount(n)));
+  // A day after today is none this server wrote: as `logged` it would hold every day's line
+  // back until then, and enough of them would push today's count out.
+  const past = (d, today) => DAY.test(d) && d <= today;
+  const valid = (raw, today) => raw.v === VERSION && (raw.logged === null || past(raw.logged, today)) && isObject(raw.days)
+    && Object.entries(raw.days).every(([d, m]) => past(d, today) && isObject(m) && Object.entries(m).every(([key, n]) => COUNT_KEYS.includes(key) && isCount(n)));
 
   async function load() {
     const raw = await store.read();
     if (raw.v === undefined && !await store.there()) return;
-    if (!valid(raw)) {
+    if (!valid(raw, localDay(now()))) {
       log('card-count: the count\'s file could not be read as written; it is set aside and the count starts again');
       try { await store.setAside(); } catch { /* the next write replaces it */ }
       return;

@@ -26,9 +26,9 @@ test('a named card says what it is: the start of an agent with its roster name, 
     timed: true
   });
   assert.deepEqual(lines(L()).kind, { key: 'named', words: 'Starts an agent' });
-  assert.deepEqual(lines(L({ name: 'land' })).kind, { key: 'named', words: 'Lands a commit' });
+  assert.deepEqual(lines(L({ name: 'land' })).kind, { key: 'land', words: 'Lands and pushes a commit' });
   // A landing carries no agent's name, whatever the line holds.
-  assert.deepEqual(lines(L({ name: 'land', agent: 'Builder' })).kind, { key: 'named', words: 'Lands a commit' });
+  assert.deepEqual(lines(L({ name: 'land', agent: 'Builder' })).kind, { key: 'land', words: 'Lands and pushes a commit' });
   assert.equal(readLine(view(L({ name: 'land', agent: 'Builder' }))).agent, null);
   // An agent's name that is no plain name is no name: the start alone is said.
   for (const bad of ['<b>Builder</b>', 'Builder\nKind: Only reads', 'x'.repeat(41), '', 7, null, ['Builder'], { name: 'Builder' }]) assert.equal(lines(L({ agent: bad })).kind.words, 'Starts an agent', JSON.stringify(bad));
@@ -38,6 +38,12 @@ test('a named card says what it is: the start of an agent with its roster name, 
   assert.deepEqual(lines(L({ kind: 'reads' })).kind, { key: 'reads', words: 'Only reads' });
   assert.deepEqual(lines(L({ kind: 'unknown', agent: 'Builder' })).kind, { key: 'unknown', words: 'Can\'t tell from here' });
   assert.deepEqual(lines(L({ what: ['commit'], more: true })).kind, { key: 'named', words: 'Starts an agent' });
+  // `name` counts only with its own kind for the colour too.
+  assert.equal(lines(L({ kind: 'reads', name: 'land' })).kind.key, 'reads');
+  // A landing changes something: the same amber as a card that says so, and no other name has it.
+  const css = readFileSync(new URL('../src/orbit/card-line.css', import.meta.url), 'utf8');
+  assert.deepEqual([...css.matchAll(/^([^\n{]*)\{[^}]*var\(--c-amber\)[^}]*\}/gm)].map(m => m[1].trim()), ['.o-cline-changes .o-cline-kind, .o-cline-land .o-cline-kind']);
+  assert.match(readFileSync(new URL('../src/orbit/CardLines.jsx', import.meta.url), 'utf8'), /<div className=\{`o-cline-row o-cline-\$\{lines\.kind\.key\}`\}>\s*<dt>Kind<\/dt>/);
   // Nothing of the brief or the description is in the kind's words.
   assert.equal(/BRIEF-WORD|DESCRIPTION-WORD/.test(lines(L({ agent: 'Builder' })).kind.words), false);
 });
@@ -76,13 +82,13 @@ test('sw.js: a named card\'s notification keeps the approval\'s tag and sound; w
     server.pushWords([{ kind: 'named', name: 'agent', who: null }], now),
     server.pushWords([{ kind: 'named', name: 'land', who: 'lead' }], now, { lead: 'Chief' })
   ];
-  assert.deepEqual(bodies, ['Starts one agent: Builder. Chief waits on it until 1:51 pm.', 'Starts an agent. It waits until you answer.', 'Lands a commit. Chief waits until you answer.']);
+  assert.deepEqual(bodies, ['Starts one agent: Builder. Chief waits on it until 1:51 pm.', 'Starts an agent. It waits until you answer.', 'Lands and pushes a commit. Chief waits until you answer.']);
   for (const body of bodies) {
     assert.equal(server.isCardPush(body), true, body);
     const n = await push('Jarvis', body);
     assert.deepEqual([n.body, n.tag, n.renotify, n.data.url], [body, 'jos-approval', true, 'https://mini.example.ts.net/#chat'], body);
   }
-  for (const [title, body] of [['Jarvis', 'Starts soon.'], ['Jarvis', 'It starts an agent. Really.'], ['Jarvis', 'Note: Lands a commit. x'], ['Jarvis', 'Lands a commitment'], ['Jarvis', 'Starts an agents.'], ['JarvisOS', bodies[0]]]) {
+  for (const [title, body] of [['Jarvis', 'Starts soon.'], ['Jarvis', 'It starts an agent. Really.'], ['Jarvis', 'Note: Lands and pushes a commit. x'], ['Jarvis', 'Lands and pushes a commitment'], ['Jarvis', 'Starts an agents.'], ['JarvisOS', bodies[0]]]) {
     assert.equal((await push(title, body)).tag, 'jos-chat', `${title}: ${body}`);
   }
   assert.equal((await push('Local alert: x', bodies[0])).tag, 'jos-local');
