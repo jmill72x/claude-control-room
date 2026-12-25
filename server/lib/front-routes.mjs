@@ -7,9 +7,12 @@
 // its page then stops asking for a while. Else `{ on: true, first, waits }`: whether this device
 // counts as in use, and the names of the ones that would wait. A paired page can list those
 // names already (/api/devices); a caller that is not paired gets the 401 and nothing else.
-// No line is logged for a mark, and it is kept nowhere but in lib/front.mjs's memory.
+// No line is logged for a mark, and it is kept nowhere but in the memory of lib/front.mjs and lib/here.mjs.
+// `here` (lib/here.mjs, for the lead's events) hears each one before the switch is asked, with the kind
+// of device its cookie says; it changes no answer.
 import { json, readBody, guardWrite, HttpError } from '../routes.mjs';
 import { deviceReadGuard } from './feed-routes.mjs';
+import { kindOf } from './proven.mjs';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 export const FRONT_PATH = '/api/front';
@@ -21,7 +24,7 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // a second one, for "A tap is coming" (lib/coming.mjs; NEXT §203), which sends nothing while a device
 // is in his hand: it hears every mark too, whatever the switch above says, so while it is on the page
 // is asked to go on with its marks (`{ on: true, first: false, waits: [] }`), and no card waits for it.
-export function createFrontRoutes({ front, hand = () => null, devices = null, login = null, log = line => console.log(line) }) {
+export function createFrontRoutes({ front, hand = () => null, here = null, devices = null, login = null, log = line => console.log(line) }) {
   const requireOwner = deviceReadGuard({ devices, login });
 
   async function handler(req, res) {
@@ -32,6 +35,7 @@ export function createFrontRoutes({ front, hand = () => null, devices = null, lo
       if (req.headers?.authorization !== undefined) throw new HttpError(403, 'a Shortcut key is no device in a hand');
       const body = await readBody(req, BODY_MAX);
       if (!isObject(body) || !Number.isFinite(body.sent) || (body.down !== true && !(Number.isFinite(body.ago) && body.ago >= 0))) throw new HttpError(400, 'sent and ago must be numbers');
+      if (body.down === true) here?.down(device.id); else here?.touch({ id: device.id, kind: kindOf(req), approver: device.approver }, { sent: body.sent, ago: body.ago });
       const f = front();
       const hear = [f, hand()].filter(h => h !== null && h.on());
       if (hear.length === 0 || device.approver !== true) return json(res, 200, OFF, NO_STORE);

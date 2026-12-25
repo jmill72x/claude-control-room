@@ -13,6 +13,10 @@
 // - The proactive check (lib/proactive.mjs, `proactive`): its hits' typed fields, said by
 //   lib/proactive-text.mjs; its idle wake-up (`idle`), and the heads-up that the wake-up
 //   has been held a long while by partial sessions reads (`idlePartial`).
+// - Somebody at JarvisOS again after two hours or more (lib/here.mjs; `back`): the kind of device, whole
+//   hours and two counts in that module's fixed words, which say that it is no message and no OK. Never
+//   a time of day or a device's name. Source `presence`, type `heads-up`, at any hour, six a day. The
+//   idle wake-up and a card left waiting end with that module's sentence on whether a device is in use.
 // - The event socket (lib/event-socket.mjs): a typed body from a source on config's
 //   allowlist, empty by default.
 // - The notifier, once every limit it told full has reset (`limitReset`): one fixed
@@ -95,6 +99,7 @@ import { prune as pruneKeys } from './push-alerts.mjs';
 import { clockTime } from './chat-socket.mjs';
 import { KIND as LIMIT_STEP, WARNING_BODY } from './limit-warnings.mjs';
 import { proactiveText, checkHit, checkIdle, idleText, partialText, IDLE } from './proactive-text.mjs';
+import { backText, hereWords } from './here.mjs';
 import { BUNDLE_SOURCE, BUNDLE_EVENT, checkBundle, bundleText } from './bundle-text.mjs';
 import { BOARD_STEPS } from './alerts.mjs';
 import { checkRestart, restartText } from './restart-text.mjs';
@@ -131,6 +136,11 @@ export const IDLE_LEDGER = 'proactive-idle';
 // can take it (reservedSource): the allowlist is this code, not config.
 export const PARTIAL_LEDGER = 'proactive-idle-partial';
 export const PARTIAL_GAP_MS = 2 * HOUR;
+// Somebody at JarvisOS again (lib/here.mjs, which finds at most one in two hours): six in any 24 hours,
+// under a `proactive-` name too, and a short life, since it says that he is there now.
+export const BACK_LEDGER = 'proactive-back';
+export const BACK_DAILY = 6;
+export const BACK_EVENT_TTL_MS = 15 * 60e3;
 export const EVENT_TTL_MS = 2 * HOUR;
 // An idle wake-up's life (Ultron's L4, 11-19): it says the board sat idle a moment ago,
 // and the check sends another later while that still holds, so an old one would only
@@ -600,6 +610,8 @@ export function createEvents({
   triagePerDay = TRIAGE_PER_DAY,
   clock = () => Date.now(),
   log = console.log,
+  // What is known of a device in use now (lib/here.mjs, said), or null.
+  here = () => null,
   setTimer = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; },
   // A dangling link counts as there (lib/kill-file.mjs; board e6477a55). No path, no switch
   // (an empty one reads as "no such file").
@@ -649,6 +661,7 @@ export function createEvents({
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
+  const hereNow = () => { try { return hereWords(here()); } catch { return ''; } };
   const titleOf = source => sources.get(source)?.title ?? null;
 
   // One stored event. `counted` events go toward the caps; a summary does not.
@@ -989,7 +1002,7 @@ export function createEvents({
         ledger.cards[c.key] = at;
         await save();
         try {
-          await append({ source: CARD_SOURCE, type: 'heads-up', text: cardText(c, at), items: [{ source: CARD_SOURCE, failure: false, since: c.since }], countAs: CARD_LEDGER, card: c.key });
+          await append({ source: CARD_SOURCE, type: 'heads-up', text: cardText(c, at) + hereNow(), items: [{ source: CARD_SOURCE, failure: false, since: c.since }], countAs: CARD_LEDGER, card: c.key });
         } catch (err) {
           delete ledger.cards[c.key];
           await save();
@@ -1323,8 +1336,32 @@ export function createEvents({
       trimMade(at);
       const made = ledger.made.filter(e => e.source === IDLE_LEDGER);
       if (made.length >= IDLE_DAILY || made.some(e => at - e.at < IDLE_GAP_MS)) return { status: 'held' };
-      await append({ source: PROACTIVE_SOURCE, type: 'idle', text: idleText(checked), items: [{ source: PROACTIVE_SOURCE, failure: false, since: at }], countAs: IDLE_LEDGER });
+      await append({ source: PROACTIVE_SOURCE, type: 'idle', text: idleText(checked) + hereNow(), items: [{ source: PROACTIVE_SOURCE, failure: false, since: at }], countAs: IDLE_LEDGER });
       await save();
+      return { status: 'made' };
+    });
+  }
+
+  // An iPhone or iPad in use again after two hours or more (lib/here.mjs, checkBack and backText): made
+  // now or not at all, since one told later would no longer be true. `off` with the kill switch on,
+  // `held` past the day's cap, `failed` when the store refused it. The source is `presence`, as for
+  // his own report that he came home, so the page doesn't count it as something new for him to read.
+  function back(fields) {
+    return serial(async () => {
+      const at = clock();
+      const text = backText(fields);
+      if (text === null) return { status: 'refused' };
+      if (killed()) return { status: 'off' };
+      trimMade(at);
+      if (ledger.made.filter(e => e.source === BACK_LEDGER).length >= BACK_DAILY) return { status: 'held' };
+      try {
+        await append({ source: PRESENCE_SOURCE, type: 'heads-up', text, items: [{ source: PRESENCE_SOURCE, failure: false, since: at }], countAs: BACK_LEDGER });
+      } catch (err) {
+        log(`events: an event that a device is in use again failed (${err?.code ?? err?.name ?? 'error'})`);
+        return { status: 'failed' };
+      }
+      await save();
+      log('events: one made for the lead: a device is in use again');
       return { status: 'made' };
     });
   }
@@ -1411,6 +1448,7 @@ export function createEvents({
     const ev = m.meta?.event;
     const ttl = ev?.source === PROACTIVE_SOURCE && ev.type === 'idle' ? IDLE_EVENT_TTL_MS
       : ev?.source === BUNDLE_SOURCE && ev.type === BUNDLE_EVENT ? BUNDLE_EVENT_TTL_MS
+      : ev?.source === PRESENCE_SOURCE && ev.type === 'heads-up' ? BACK_EVENT_TTL_MS
       : ev?.source === SERVER_SOURCE && (ev.restart === 'going' || ev.drill === 'going') ? RESTART_GOING_TTL_MS
       : EVENT_TTL_MS;
     if (!(at - m.at < ttl)) return false;
@@ -1451,6 +1489,7 @@ export function createEvents({
       const k = typeof key === 'string' && Object.hasOwn(ledger.keys, key) ? ledger.keys[key] : null;
       return Number.isFinite(k?.at) ? { at: k.at, since: Number.isFinite(k.since) ? k.since : null, exit: k.exit ?? null, failedRun: k.failedRun ?? null } : null;
     },
+    back,
     flushNow: source => flushSource(source),
     release: () => serial(async () => { const n = await release(); await save(); return n; }),
     get ledger() { return ledger; }

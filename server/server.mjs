@@ -71,6 +71,7 @@ import { createRoutineChat, isRoutineMessage } from './lib/routine-chat.mjs';
 import { createDeviceStore, isPairedApprover } from './lib/chat-devices.mjs';
 import { createSocketRouter } from './lib/chat-socket.mjs';
 import { createNightCard } from './lib/night-card.mjs';
+import { createHere, hereOn } from './lib/here.mjs';
 import { createChatRoutes, createAdminRouter, readChatConfig } from './lib/chat-routes.mjs';
 import { prepareSocketPath } from './lib/chat-listen.mjs';
 import { createEvents, readEventsConfig, isQuiet } from './lib/events.mjs';
@@ -1015,6 +1016,9 @@ const askLog = createAskLog({ readBoard: () => readFile(TODOS_PATH, 'utf8'), sto
 const lookAtAsks = () => { askLog.pass().catch(err => console.error(`asks seen: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
 lookAtAsks();
 setInterval(lookAtAsks, PROACTIVE_EVERY_MS).unref();
+// Whether an iPhone or iPad is in use, for the lead's events alone (lib/here.mjs), from the marks of the
+// pages' touches (frontRoutes, below). Guarded by a source test (test/here.test.mjs).
+const here = createHere({ on: hereOn(config), tell: f => events?.back(f), cards: from => chatStoreForFind?.refusedCount(from, Date.now()) ?? null, asks: askLog.since });
 // The words Listen reads on This morning (lib/morning-words.mjs), made when a page asks, from
 // everything Needs you shows as it is then and whether today's brief came: what this server's
 // other routes answer the page from, so the words never say all is well over a card on the
@@ -1327,7 +1331,7 @@ if (chatSettings.on && socketsReady) {
   console.log(pairStartLine({ paired: chatDevices.list().filter(d => !d.revokedAt).length, holders: machineAsks.holders().length, problems: pairGuard.problems() }));
   chatDevicesForFeed = chatDevices;
   chatStoreForFind = chatStore;
-  events = createEvents({ store: chatStore, ledgerPath: join(HERE, 'data', 'events.json'), killSwitchPath: eventsOffPath, killed: eventsOff, sources: eventsSettings.sources, triagePerDay: eventsSettings.triagePerDay });
+  events = createEvents({ store: chatStore, ledgerPath: join(HERE, 'data', 'events.json'), killSwitchPath: eventsOffPath, killed: eventsOff, sources: eventsSettings.sources, triagePerDay: eventsSettings.triagePerDay, here: here.said });
   await events.load();
   // The bundle maker, taken here before anything else is handed the events module, so
   // no other holder can reach it (lib/events.mjs, takeBundleDue; Ultron's 12-16 L3).
@@ -2002,7 +2006,7 @@ const provenRoutes = createProvenRoutes({ proven, devices: chatDevicesForFeed, l
 // What he said of the new things to try (lib/tried-routes.mjs): the same rule, and never in /api/dashboard.
 const triedRoutes = createTriedRoutes({ tried, used: proven.view, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // Which device is in use, told by its own page (lib/front-routes.mjs): the same rule, and never in /api/dashboard.
-const frontRoutes = createFrontRoutes({ front: () => front, hand: () => comingHand, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+const frontRoutes = createFrontRoutes({ front: () => front, hand: () => comingHand, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null, here });
 // The line that a tap is coming, and Not for an hour (lib/coming-routes.mjs): the same rule, and never in /api/dashboard.
 const comingRoutes = createComingRoutes({ coming, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The list of builds that are ready, and the taps under Up next (lib/ready-routes.mjs): the same rule.

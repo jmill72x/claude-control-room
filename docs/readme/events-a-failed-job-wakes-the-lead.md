@@ -35,7 +35,8 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   the page come only ids and numbers. No socket source may be named `device` or `device-` anything.
 - **Presence is a second kind** (2026-11-12): a paired Shortcut's `arrived-home` report
   (see "Shortcut keys") is an event of source `presence`, made at once at any hour, with
-  the same caps, staleness rule and kill switch.
+  the same caps, staleness rule and kill switch. Since 2026-12-25 the source has one more, type
+  `heads-up`, with caps and a life of its own: [somebody is at JarvisOS again](the-lead-knows-when-somebody-is-here.md).
 - **What makes one.** The notifier, every 5 minutes, from its alerts *after acks*: only kind
   `cron` with a `cron:launchd:*` key and kind `service`, never `service:session:*` (the
   lead's own session) and never a key in config's `events.excludeKeys`. **Since
