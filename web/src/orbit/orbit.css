@@ -1493,6 +1493,9 @@ ul.o-md-list { list-style-type: disc; }
   font-size: 1.1em; font-weight: 600; text-align: left; white-space: nowrap;
 }
 .o-chat-menuitem:hover, .o-chat-menuitem:focus-visible { background: var(--c-quote); }
+/* An item with a line under its name (Restart Jarvis). */
+.o-chat-menuitem-two { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding-top: 8px; padding-bottom: 8px; }
+.o-chat-menusays { font-size: 13px; font-weight: 400; color: var(--c-sub); white-space: normal; }
 .o-chat-menulink { display: flex; align-items: center; text-decoration: none; }
 .o-chat-jumpnote {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-top: 8px; padding: 0 0 0 12px;

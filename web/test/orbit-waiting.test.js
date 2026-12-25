@@ -140,7 +140,7 @@ test('the To push tile says what it could not count, and why', () => {
 });
 
 test('no panel, no reading or no repos set up: the count is unknown and the tile says why', () => {
-  assert.deepEqual(pushView(undefined, ROSTER), { known: false, cards: [], notes: ["The server running now doesn't check the repos. That arrives with its next restart."] });
+  assert.deepEqual(pushView(undefined, ROSTER), { known: false, cards: [], notes: ["The server running now doesn't check the repos. That arrives with the next JarvisOS update."] });
   assert.deepEqual(pushView({ data: null, status: 'unavailable', error: 'no reading yet' }, ROSTER).notes, ['To push: Unavailable: no reading yet.']);
   assert.deepEqual(pushView({ data: { configured: false, repos: [] }, status: 'ok' }, ROSTER).notes, ['To push is not set up: config.json names no repos to check.']);
 });

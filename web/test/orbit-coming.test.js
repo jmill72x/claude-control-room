@@ -21,8 +21,8 @@ const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(
 test('the line: about when, for what, and how many more by when', () => {
   assert.equal(said(comingView(kept(), NOW)), 'A tap is coming: about 3:40 PM, to land a build. 2 more before 5 PM.');
   assert.equal(said(comingView(kept({ count: 1 }), NOW)), 'A tap is coming: about 3:40 PM, to land a build.');
-  assert.equal(said(comingView(kept({ kind: 'restart', count: 2 }), NOW)), 'A tap is coming: about 3:40 PM, for a restart. 1 more before 5 PM.');
-  assert.deepEqual(Object.values(KIND_WORDS), ['to land a build', 'for a restart', 'to start an agent', 'to commit work', 'for another step']);
+  assert.equal(said(comingView(kept({ kind: 'restart', count: 2 }), NOW)), 'A tap is coming: about 3:40 PM, to restart something on the Mac mini. 1 more before 5 PM.');
+  assert.deepEqual(Object.values(KIND_WORDS), ['to land a build', 'to restart something on the Mac mini', 'to start an agent', 'to commit work', 'for another step']);
   for (const kind of Object.keys(KIND_WORDS)) for (const now of [NOW, at(15, 45)]) for (const hour of [null, { at: NOW, until: NOW + HOUR }]) assert.match(said(comingView(kept({ kind }, { hour, readAt: now }), now)), /about 3:40 PM/, 'never a time to the minute without it');
 });
 

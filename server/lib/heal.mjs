@@ -414,40 +414,41 @@ export const WHY_WORDS = Object.freeze({
   acked: 'Ack until its next run was tapped',
   // Loop 3.
   restarted: 'it came back on the expected commit and its first pass was clean',
-  'wrong-commit': 'it came back on another commit than the one the tap expected',
-  'first-pass': "its first collector pass after the restart wasn't clean",
-  'slow-start': "its first collector pass didn't end within 10 minutes of the tap",
-  'not-checked': 'no new process checked the restart within 10 minutes of the tap',
+  'wrong-commit': 'it came back on another commit than the one the tap expected, and runs that one',
+  'first-pass': "the update is in and runs, but its first collector pass wasn't clean",
+  'slow-start': "the update is in and runs, but its first collector pass didn't end within 10 minutes of the tap",
+  'not-checked': 'no new process checked the update within 10 minutes of the tap',
   'git-unreadable': "the checkout's commit couldn't be read",
-  'no-restart': 'launchctl answered, but the same process was still running a minute later',
-  'restart-failed': "launchctl wouldn't restart it",
-  'not-self': "this server isn't running as the target's launchd job",
-  'heals-off': 'heals were switched off before the restart ran',
+  // These three: the process that was to go is still here.
+  'no-restart': 'launchctl answered, but the same process was still running a minute later, so the version from before still runs',
+  'restart-failed': "launchctl wouldn't do it, so the version from before still runs",
+  'not-self': "this server isn't running as the target's launchd job, so the version from before still runs",
+  'heals-off': 'heals were switched off before the update went in',
   // Ultron's 12-07 L3: on() went off for no switch of the owner's.
-  'heals-unready': "heals could no longer run it in the seconds before the restart (the heal ledger, the catalog, the checkout's commit, the server's launchd job, or a heal-off file that can't be read)",
+  'heals-unready': "heals could no longer run it in the seconds before the update (the heal ledger, the catalog, the checkout's commit, the server's launchd job, or a heal-off file that can't be read)",
   'back-on-start': 'the checkout is back on the commit this server runs',
   'no-server-change': "the new commits change none of the server's files",
-  'cap-restarts': `it was already restarted ${RESTARTS_PER_DAY} times in 24 hours`,
-  'heals-off-unchecked': "heals were off or not set up when the server came back, so the restart wasn't checked",
+  'cap-restarts': `JarvisOS was already updated ${RESTARTS_PER_DAY} times in 24 hours`,
+  'heals-off-unchecked': "heals were off or not set up when the server came back, so the update wasn't checked",
   'not-main': "the checkout isn't on main (a feature branch, a rebase or a detached HEAD)",
   'dirty-tree': 'the checkout has changes not committed, or a merge with conflicts',
   'not-ancestor': "HEAD isn't a descendant of the commit this server runs (a reset or a rewrite)",
   'not-pushed': "the checkout has commits that aren't on GitHub's main yet",
-  release: "a release is running, or the Mac can't tell whether one is. It can restart once that is over",
-  'card-open': 'an approval card is open. Answer it first: a restart would take its Allow away',
+  release: "a release is running, or the Mac can't tell whether one is. The update can go in once that is over",
+  'card-open': 'an approval card is open. Answer it first: an update would take its Allow away',
   sending: 'a message or a file was still being sent',
-  trouble: 'the last restart needs a look first',
-  moved: 'HEAD moved before the restart ran',
+  trouble: 'the last update needs a look first',
+  moved: 'HEAD moved before the update went in',
   'not-own-pid': "launchd's record of the job doesn't name this process",
   // The timed yes (lib/updates-yes.mjs).
   timed: 'updates were let in until 7 AM',
   'yes-over': 'updates were no longer let in without a tap',
   drill: 'a fire drill is under way or announced',
   recover: 'Restart Jarvis is running',
-  'no-channel': 'Jarvis is not connected, so he would not hear of the restart',
+  'no-channel': 'Jarvis is not connected, so he would not hear of the update',
   'not-told': 'Jarvis could not be told of it first, so nobody would have watched it come back',
-  'face-id': 'a pairing or a Face ID check is open, and a restart would lose it',
-  'cap-timed': `it was already restarted ${TIMED_RESTARTS_PER_DAY} times in 24 hours, and the last ${RESTARTS_PER_DAY - TIMED_RESTARTS_PER_DAY} are kept for your taps`,
+  'face-id': 'a pairing or a Face ID check is open, and an update would lose it',
+  'cap-timed': `JarvisOS was already updated ${TIMED_RESTARTS_PER_DAY} times in 24 hours, and the last ${RESTARTS_PER_DAY - TIMED_RESTARTS_PER_DAY} are kept for your taps`,
   'not-level': "the checkout isn't exactly GitHub's main as this Mac last saw it",
   'not-known': "what is open or being sent isn't known yet"
 });
@@ -503,7 +504,7 @@ export function capStop(lines, target, now, endedAt = null, since = null) {
 
 export const RECENT_MS = 7 * DAY;
 export const RECENT_MAX = 20;
-export const CLASS_WORDS = Object.freeze({ 'stale-log': 'stale log', 'missed-run': 'missed run', 'restart-due': 'restart due' });
+export const CLASS_WORDS = Object.freeze({ 'stale-log': 'stale log', 'missed-run': 'missed run', 'restart-due': 'update ready' });
 export const OUTCOME_WORDS = Object.freeze({
   healed: 'quiet, ran clean',
   escalated: 'left as it was',
@@ -516,7 +517,7 @@ export const OUTCOME_WORDS = Object.freeze({
 // An outcome's words for one action, where they differ from OUTCOME_WORDS.
 export const ACTION_OUTCOME_WORDS = Object.freeze({
   'rerun-job': Object.freeze({ healed: 'ran it again, clean', escalated: 'ran it again: it needs a look' }),
-  'restart-control-room': Object.freeze({ healed: 'restarted on the new commit', escalated: 'restart: it needs a look', cleared: 'not restarted' })
+  'restart-control-room': Object.freeze({ healed: 'updated to the new version', escalated: 'the update needs a look', cleared: 'not updated' })
 });
 // A commit as the page may show it: the first 7 of a full hash, else nothing.
 const FULL_COMMIT = /^[0-9a-f]{40}$/;

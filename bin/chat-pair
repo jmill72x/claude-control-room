@@ -267,7 +267,7 @@ function afterWords(after) {
   if (after.outcome === 'withdrawn') return `Note: the last card was taken back ${ago} ago, because ${plain(after.by)} was revoked or lost its approver mark.`;
   if (after.outcome === 'cancelled') return `Note: the last card was cancelled at the Mac ${ago} ago. If that was not you, something else stopped the command that asked.`;
   if (after.outcome === 'expired') return `Note: the last card timed out unanswered ${ago} ago. If you did not ask for that one, something else did.`;
-  if (after.outcome === 'restarted') return `Note: the server restarted ${ago} ago, so it no longer knows how the last card ended.`;
+  if (after.outcome === 'restarted') return `Note: the JarvisOS server restarted ${ago} ago, so it no longer knows how the last card ended.`;
   return null;
 }
 // The last refusal or taking back, when another end came after it (`ask.named`): the
@@ -287,8 +287,8 @@ const isoOf = at => (Number.isFinite(at) ? new Date(at).toISOString() : 'unknown
 // A revoke that holds for this run only (`unwritten`: its file could not be written) is
 // said on its row, with how to try the write again (Ultron's 12-11 low on 91a71c3, board
 // 70cb9658); `--devices` lists such a row without --all.
-const HELD_DEVICE = 'for this run only: the device list could not be written, so a restart pairs it again; Revoke again on a paired device\'s page tries the write once more';
-const HELD_KEY = 'revoked for this run only: the keys file could not be written, so a restart brings the key back; chat-pair shortcut-revoke <its id> tries the write once more';
+const HELD_DEVICE = 'for this run only: the device list could not be written, so a JarvisOS restart pairs it again; Revoke again on a paired device\'s page tries the write once more';
+const HELD_KEY = 'revoked for this run only: the keys file could not be written, so a JarvisOS restart brings the key back; chat-pair shortcut-revoke <its id> tries the write once more';
 const isHeld = d => Boolean(d?.revokedAt) && d.unwritten === true;
 const deviceLine = d => `${plain(d.id)}  ${plain(d.name)}${d.revokedAt ? `  (revoked ${isoOf(d.revokedAt)}${isHeld(d) ? `, ${HELD_DEVICE}` : ''})` : ''}${d.approver ? '  (approver)' : ''}  paired ${isoOf(d.createdAt)}  seen ${d.lastSeenAt ? isoOf(d.lastSeenAt) : 'never'}`;
 const deviceWords = d => `"${plain(d?.name ?? '?')}"${typeof d?.id === 'string' && /^[0-9a-f]{6,16}$/.test(d.id) ? ` (id ${d.id.slice(0, 6)}…)` : ''}`;

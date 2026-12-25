@@ -483,7 +483,7 @@ test('the notification: fixed words, a roster name and a time, nothing of the co
   assert.equal(pushWords([{ kind: 'reads', who: null, refusesAt: until }], at, { lead: 'Jarvis' }), 'Only reads. It refuses itself at 1:51 pm.');
   assert.equal(pushWords([{ kind: 'reads', who: 'run', run: 'Ultron', refusesAt: until }], at, { lead: 'Jarvis' }), 'Only reads. Only Ultron waits on it until 1:51 pm.');
   assert.equal(pushWords([{ kind: 'reads', who: 'run', refusesAt: null }], at, { lead: 'Jarvis' }), 'Only reads. It waits until you answer.');
-  assert.equal(pushWords([{ kind: 'changes', what: ['restart-self'], who: 'lead' }], at, { lead: 'Jarvis' }), 'Changes something: restarts JarvisOS. Jarvis waits until you answer.');
+  assert.equal(pushWords([{ kind: 'changes', what: ['restart-self'], who: 'lead' }], at, { lead: 'Jarvis' }), 'Changes something: restarts the JarvisOS server. Jarvis waits until you answer.');
   assert.equal(pushWords([{ kind: 'changes', what: ['commit', 'delete'], who: null }], at), 'Changes something: commits or pushes, deletes something. It waits until you answer.');
   assert.equal(pushWords([{ kind: 'unknown', who: null, refusesAt: until }], at), 'Can\'t tell from here what it does. It refuses itself at 1:51 pm.');
   // A card still open past the time it was to refuse itself never "waits until you answer".

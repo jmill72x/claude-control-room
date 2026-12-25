@@ -121,13 +121,18 @@ export const PUSHES_PER_DAY = 3;
 const COLLECTOR_NAME = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 const names = list => list.filter(n => typeof n === 'string' && COLLECTOR_NAME.test(n)).slice(0, 10);
 
-export const restartPush = n => `An update is ready for JarvisOS (${n} change${n === 1 ? '' : 's'} to its server). Restart it from Needs you when it suits you; nothing waits on it.`;
-export const RESTART_PAGE = "A JarvisOS server restart needs a look: it didn't come back as expected. The Loops panel in JarvisOS says why.";
+export const restartPush = n => `An update is ready for JarvisOS (${n} change${n === 1 ? '' : 's'} to its server). Tap Update now in Needs you when it suits you; nothing waits on it.`;
+// What he reads calls this an update, never a restart: "Restart Jarvis" is another thing (NEXT
+// §206; server/test/update-words.test.mjs). The names in the code and on file stay as they were.
+export const RESTART_PAGE = "A JarvisOS update needs a look: JarvisOS didn't come back as expected. The Loops panel in JarvisOS says why.";
+// The same page when this process is still the one that runs: the update is not in.
+export const NOT_IN_PAGE = 'A JarvisOS update did not go in: the version from before is still running. The Loops panel in JarvisOS says why.';
+export const NOT_IN = Object.freeze(['not-self', 'restart-failed', 'no-restart']);
 // A tap answered "restarting" whose restart the checkout stopped in the seconds before it
 // ran (L1: moved, unfit or unreadable). Its card comes back on the next pass, but that
 // card's push is most often held by the card cap (1 an hour), so this one push says it,
 // outside the cap (board ee8b767a, Ultron's 11-15 N1). `why` is a WHY_WORDS key.
-export const notRestartedPush = why => `The JarvisOS server was not restarted after your tap: ${whyWords(why) ?? 'the checkout changed'}. Needs you shows the card again while a restart is due.`;
+export const notRestartedPush = why => `The JarvisOS update did not go in after your tap: ${whyWords(why) ?? 'the checkout changed'}. The version from before is still running. Needs you shows the card again while an update is ready.`;
 // A WHY_WORDS key's words, or null. Own keys only (Ultron's 12-07 L4): a key from a reader
 // such as `__proto__` or `toString` must never read an inherited member as words.
 const whyWords = why => (typeof why === 'string' && Object.hasOwn(WHY_WORDS, why) ? WHY_WORDS[why] : null);
@@ -139,7 +144,7 @@ export const TIMED_WAITS = Object.freeze({
   'dirty-tree': "the Mac mini's copy has changes that are not finished",
   'not-main': "the Mac mini's copy is not on its main version now",
   'not-ancestor': "the Mac mini's copy does not follow from the version that runs now",
-  'cap-day': `JarvisOS has done the day's ${PER_DAY} repairs and restarts`,
+  'cap-day': `JarvisOS has done the day's ${PER_DAY} repairs and updates`,
   moved: 'another change is just coming in'
 });
 export const timedWaitsWords = why => (typeof why === 'string' && Object.hasOwn(TIMED_WAITS, why) ? TIMED_WAITS[why] : whyWords(why));
@@ -427,7 +432,7 @@ export function createRestartLoop({
     }
   }
   async function page(why) {
-    try { await notify(RESTART_PAGE, { priority: 'high', ntfyTitle: NTFY.restartPage }); } catch (err) { log(`heal: the page could not be sent (${err?.code ?? err?.name ?? why})`); }
+    try { await notify(NOT_IN.includes(why) ? NOT_IN_PAGE : RESTART_PAGE, { priority: 'high', ntfyTitle: NTFY.restartPage }); } catch (err) { log(`heal: the page could not be sent (${err?.code ?? err?.name ?? why})`); }
   }
 
   async function closeCard(outcome, why, at, extra = {}) {
@@ -660,7 +665,7 @@ export function createRestartLoop({
   // commit the page showed. A page from before it was sent names none: its tap counts only while
   // the card has never shown another commit, for then whatever it drew was this one.
   const staleTap = shown => (shown === undefined ? card.moved : shown !== shortCommit(card.head))
-    ? `another change came in since this card was drawn, so nothing was restarted. The card now shows ${shortCommit(card.head)}${shown === undefined ? '; reload the page, look again, then tap.' : ': look again, then tap.'}` : null;
+    ? `another change came in since this card was drawn, so nothing was updated. The card now shows ${shortCommit(card.head)}${shown === undefined ? '; reload the page, look again, then tap.' : ': look again, then tap.'}` : null;
 
   // Card pushes, counted by the ledger's `proposed` marks so a restart doesn't reset them (L6).
   function pushWait(at) {
@@ -685,7 +690,7 @@ export function createRestartLoop({
       if (co.head !== startCommit) changed = await tools['git:read']('changed', startCommit, co.head);
     } catch {
       back();
-      return { status: 503, error: "the checkout couldn't be read, so nothing was restarted", name: NAME };
+      return { status: 503, error: "the checkout couldn't be read, so nothing was updated", name: NAME };
     }
     // launchd's own record of the job must name this process (L9). A T0 read.
     try { pid = parseLaunchdPid(await tools['launchctl:print'](target().label)); } catch { pid = null; }
@@ -693,18 +698,18 @@ export function createRestartLoop({
     const head = co.head;
     if (head === startCommit) {
       await closeCard('cleared', 'back-on-start', at);
-      return { status: 409, error: 'the checkout is back on the commit this server runs, so no restart is needed', name: NAME };
+      return { status: 409, error: 'the checkout is back on the commit this server runs, so no update is needed', name: NAME };
     }
     if (changed.files === 0) {
       await closeCard('cleared', 'no-server-change', at, { expected: head });
-      return { status: 409, error: "the new commits change none of the server's files, so no restart is needed", name: NAME };
+      return { status: 409, error: "the new commits change none of the server's files, so no update is needed", name: NAME };
     }
     // What the new commits say they are comes with the next pass, a minute on at most.
     const moved = head !== c.head;
     Object.assign(c, { head, merges: changed.merges, files: changed.files, blockedWhy: co.why ?? null, ...(moved ? { moved: true, updates: [], putInAt: at } : {}) });
-    if (co.why) { back(); return { status: 409, error: `not restarted: ${whyWords(co.why) ?? 'the checkout is not fit to run'}`, name: NAME }; }
+    if (co.why) { back(); return { status: 409, error: `not updated: ${whyWords(co.why) ?? 'the checkout is not fit to run'}`, name: NAME }; }
     if (moved) { back(); return { status: 409, error: 'it moved: another merge came in since the card was drawn; look again', name: NAME }; }
-    if (pid !== self.pid) { back(); return { status: 409, error: `not restarted: ${whyWords('not-own-pid')}`, name: NAME }; }
+    if (pid !== self.pid) { back(); return { status: 409, error: `not updated: ${whyWords('not-own-pid')}`, name: NAME }; }
     const r = { ref: randomBytes(8).toString('hex'), target: target().id, since: startedAt, detectedAt: c.detectedAt, from: startCommit, expected: head, at, yes: timed };
     // The line first: the new process checks the restart by it. The collectors failing
     // now go in it, so the new process pages only for new failures (L3).
@@ -715,7 +720,7 @@ export function createRestartLoop({
       back();
       // A disk that keeps no line can't keep a yes to one try a commit either.
       if (timed !== null) endYes('unsaved');
-      return { status: 503, error: "the heal ledger couldn't be written, so nothing was restarted" };
+      return { status: 503, error: "the heal ledger couldn't be written, so nothing was updated" };
     }
     spentHeads.add(head);
     c.state = 'restarting';
@@ -879,7 +884,7 @@ export function createRestartLoop({
       if (!card || card.id !== id) return { status: 404, error: 'that card is no longer open; the page shows the ones that are' };
       if (card.state !== 'waiting') return { status: 409, error: 'that card was already answered' };
       if (action !== RESTART) return { status: 400, error: 'that card does not offer that action' };
-      if (settings.off.has(RESTART)) return { status: 403, error: `${RESTART} is off in config.json` };
+      if (settings.off.has(RESTART)) return { status: 403, error: 'updates by the card are off in config.json' };
       const stale = staleTap(shown);
       if (stale !== null) return { status: 409, error: stale, name: NAME };
       const capped = tapStop(at);

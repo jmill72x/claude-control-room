@@ -53,7 +53,7 @@ function updatedAt(loops, now) {
 
 function serverPart(s, card, updated, now) {
   if (s?.state === 'current') return { text: updated === null ? 'up to date' : `up to date (updated at ${when(updated, now)})`, waits: false };
-  if (s?.state === 'behind' && finite(s.behind)) return { text: `${changes(s.behind)} behind, restart due${card ? ' (its card is in Needs you)' : ''}`, waits: true };
+  if (s?.state === 'behind' && finite(s.behind)) return { text: `${changes(s.behind)} behind, update due${card ? ' (its card is in Needs you)' : ''}`, waits: true };
   if (s?.state === 'elsewhere') return { text: "runs code that isn't on main", waits: true };
   return { text: UNKNOWN, waits: false };
 }

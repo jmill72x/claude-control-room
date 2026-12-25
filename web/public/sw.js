@@ -129,7 +129,7 @@ const SCREEN_ON = true;
 // new ones when a file changes). Only these exact bytes are ever kept or shown: the server
 // answers a missing file with the app's own page, which must never end up here.
 const SCREEN_FILES = {
-  '/offline.html': '13329a285e577a58003a91bb0b7f2f47618375356fc23462b12df36cdf745ee5',
+  '/offline.html': '0726016b3a510d2f26148fbd3b515a92323cd25b2401f03c9930c865a6515062',
   '/offline.js': '0586590dd24480b0d6aa8502282254aeeee4c63207f2260d8d42abf26439c13e',
   '/offline.css': '7983fabd174d1958c96ca70d30cb9f70c269a18c778f164230283398e190fc1c'
 };

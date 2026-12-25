@@ -1,4 +1,4 @@
-// "Let updates in until 7 AM" (NEXT §196): the words of the restart card's second button, of the
+// "Let updates in until 7 AM" (NEXT §196): the words of the update card's second button, of the
 // card while the yes counts, and of the one line above the sections: that updates go in by
 // themselves, with its way off, and in the morning what went in and when. Plain functions over
 // the server's `loops.night` (server/lib/heal-restart.mjs, nightView) and the card's own fields;
@@ -16,13 +16,13 @@ export const hourOf = t => clock(t).replace(/:00(?=\s)/, '');
 // Why it ended, by the server's keys (server/lib/updates-yes.mjs, END_WHY). The night's own end
 // needs no reason, and a key this page doesn't know is said as that.
 export const STOPPED = Object.freeze({
-  trouble: 'JarvisOS had trouble restarting or staying up',
+  trouble: 'an update had trouble, or JarvisOS did not stay up',
   owner: 'it was turned off',
-  'heals-off': 'restarts by the card were off',
+  'heals-off': 'updates by the card were off',
   device: 'the device that allowed it may no longer approve',
   clock: "the Mac's clock went back",
   file: "the Mac's note of it was gone or changed",
-  unsaved: 'the Mac could not write a restart down'
+  unsaved: 'the Mac could not write an update down'
 });
 const stoppedWhy = why => (typeof why === 'string' && Object.hasOwn(STOPPED, why) ? STOPPED[why] : 'the Mac gave no reason');
 
@@ -49,7 +49,7 @@ export function nightLine(night, now) {
     const waits = typeof night.waits === 'string' && night.waits ? `The last try was called off: ${night.waits}. It tries again about every ten minutes.` : null;
     return went.length > 0
       ? { title: `Updated ${times(went)}`, sub: sub(inIt, waits ?? `More may go in by themselves until ${until}.`), stop: night.id, bad: false }
-      : { title: `Updates go in by themselves until ${until}`, sub: waits ?? 'JarvisOS restarts at quiet moments, with no tap. It stops at the first trouble.', stop: night.id, bad: false };
+      : { title: `Updates go in by themselves until ${until}`, sub: waits ?? 'JarvisOS updates itself at quiet moments, with no tap. It stops at the first trouble.', stop: night.id, bad: false };
   }
   const why = night.ended?.why ?? 'time', at = finite(night.ended?.at) ? night.ended.at : night.until;
   const bad = why === 'trouble';
@@ -65,12 +65,12 @@ export function nightLine(night, now) {
 export function letInOffer(p, now) {
   if (!finite(p?.letIn) || !(p.letIn > now)) return null;
   const until = hourOf(p.letIn);
-  return { until: p.letIn, label: `Let updates in until ${until}`, note: `Until ${until}, with one Face ID: JarvisOS restarts itself for this and later updates at quiet moments, and stops at the first trouble.` };
+  return { until: p.letIn, label: `Let updates in until ${until}`, note: `Until ${until}, with one Face ID: this and later updates go in by themselves at quiet moments. It stops at the first trouble.` };
 }
 
-// What the card says while the yes counts, in place of "tap it when it suits you". Restart it is
+// What the card says while the yes counts, in place of "tap it when it suits you". Update now is
 // named only while it can be tapped.
-export const letInWhat = p => `This goes in by itself at a quiet moment, with no tap${typeof p?.timedWaits === 'string' && p.timedWaits ? `. It waits for now: ${p.timedWaits}` : ''}.${p?.canAct === true ? ' Restart it does it now.' : ''}`;
+export const letInWhat = p => `This goes in by itself at a quiet moment, with no tap${typeof p?.timedWaits === 'string' && p.timedWaits ? `. It waits for now: ${p.timedWaits}` : ''}.${p?.canAct === true ? ' Update now puts it in at once.' : ''}`;
 export const LET_IN_META = 'goes in by itself tonight';
 
 export const letInDone = until => `Allowed until ${hourOf(until)}. Jarvis is told, and the line at the top of this page turns it off.`;

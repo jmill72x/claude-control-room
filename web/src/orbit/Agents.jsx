@@ -31,7 +31,7 @@ function workOf(payload) {
 // predates these views, or config lists no agents for runs to belong to.
 function whyNot(env, work, roster) {
   if (env.status === 'unavailable') return unavailable(env);
-  if (!work) return 'The server running now does not send agent runs. They arrive with its next restart.';
+  if (!work) return 'The server running now does not send agent runs. They arrive with the next JarvisOS update.';
   if (!(roster?.agents?.length > 0) || !work.lead) return 'No agents are listed in config, so no run has anyone to belong to.';
   return 'Nothing to show yet.';
 }

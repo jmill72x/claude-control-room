@@ -15,7 +15,7 @@ export const OLD_MS = 5 * MIN;        // what was read longer ago than this is n
 
 // The server has the same five (server/lib/coming-note.mjs; a server test holds the two equal).
 export const KIND_WORDS = Object.freeze({
-  land: 'to land a build', restart: 'for a restart', agent: 'to start an agent', commit: 'to commit work', other: 'for another step'
+  land: 'to land a build', restart: 'to restart something on the Mac mini', agent: 'to start an agent', commit: 'to commit work', other: 'for another step'
 });
 export const HOUR_BUTTON = 'Not for an hour';
 export const HOUR_NOTE = 'This asks Jarvis to wait an hour with new cards. It answers no card.';

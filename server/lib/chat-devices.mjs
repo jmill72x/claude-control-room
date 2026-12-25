@@ -126,12 +126,12 @@ const same = (a, b) => {
 };
 
 // The answer to a revoke whose write failed (`revoke`, status 507).
-export const revokeUnwrittenWords = err => `revoked for this run only; the device list could not be written (${err?.code ?? err?.name ?? 'error'}), so the device is paired again after a restart: revoke it again to try the write once more`;
+export const revokeUnwrittenWords = err => `revoked for this run only; the device list could not be written (${err?.code ?? err?.name ?? 'error'}), so the device is paired again after a JarvisOS restart: revoke it again to try the write once more`;
 // The 409 of a Revoke again (`revoke` with `again`) whose revoke no longer holds: the
 // device is paired (a restart since the page's list was loaded read the file, where the
 // revoke never was), or the revoke is on file already.
 export const REVOKE_AGAIN_WORDS = Object.freeze({
-  paired: 'nothing was revoked: the revoke this list showed no longer holds (the server restarted since), so the device is paired again; revoke it from the list, with Confirm',
+  paired: 'nothing was revoked: the revoke this list showed no longer holds (the JarvisOS server restarted since), so the device is paired again; revoke it from the list, with Confirm',
   written: 'nothing to try again: that revoke is on file already'
 });
 

@@ -18,7 +18,7 @@ export const COUNT_MAX = 9;
 // What a card that is coming is for: the whole list, and its words (the page's copy is
 // web/src/lib/orbit/coming.js; a test holds the two equal).
 export const KIND_WORDS = Object.freeze({
-  land: 'to land a build', restart: 'for a restart', agent: 'to start an agent', commit: 'to commit work', other: 'for another step'
+  land: 'to land a build', restart: 'to restart something on the Mac mini', agent: 'to start an agent', commit: 'to commit work', other: 'for another step'
 });
 export const isKind = v => typeof v === 'string' && Object.hasOwn(KIND_WORDS, v);
 

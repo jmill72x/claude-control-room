@@ -6043,9 +6043,9 @@ How it works: README, "Self-healing loops" (loop 3, "The lead is told of a resta
 1. Jarvis merges to `main` in the main checkout and pushes. Then:
    - *Docs only:* nothing.
    - *Page only:* no card. Jarvis runs the web build at once, and the page reloads itself at a quiet moment.
-   - *Server, or both:* within a minute Needs you has "An update is ready, put in at 11:42 AM". Jarvis goes on with other work.
-2. Jeff taps Restart it when he likes. Later landings join the same card.
-3. Jarvis gets "Server restart: … being restarted now", then "… is back on commit X" within a minute or two. If it says the page waits for a build, he builds. No second tap.
+   - *Server, or both:* within a minute Needs you has **Update JarvisOS** (§206; it was "An update is ready"). Jarvis goes on with other work.
+2. Jeff taps Update now when he likes. Later landings join the same card.
+3. Jarvis gets "JarvisOS update: … goes down now and comes back on commit X", then "… the update is in …" within a minute or two. If it says the page waits for a build, he builds. No second tap.
 
 Between the restart and the build an open page is the old one on the new server, as after every restart so far. A page that must not be served by an old server still has to be landed in two steps.
 
@@ -7021,3 +7021,19 @@ README "Cards that say what they are" has the names, the whole-line rule, the no
 **Not checked:** a real card from the channel (so: whether a long brief leaves the preview whole JSON; if not, that card says "Starts an agent" with no name), a real push, Safari, a real iPhone or iPad, the real `server.mjs` on a scratch port.
 
 **To take out:** `chat.cardNames: false` and a restart for the names; or revert the commit, build the page, restart. `server/data/card-count.json` can then go.
+
+## 206. "Update JarvisOS" and "Restart Jarvis": two things, two names (Jeff, 2026-12-24; staged over main `aeeac2a`, not committed; server and page, so a restart and a web build)
+
+Jeff: the chat and the card can't both say restart when they do two different things. Words only: every action id, class, route, ledger and config key, file name and log prefix is as it was, and so are who may tap, Face ID and the overnight rules.
+
+- **The rule** is in the README ("The name on the page"): a new version going live is an *update*; **Restart Jarvis** is only Jarvis; a restart of the server that is no update names JarvisOS. `server/test/update-words.test.mjs` and `web/test/orbit-update-words.test.js` hold it, so a new sentence about the update that says "restart" fails there. A new reason in `WHY_WORDS` is checked by itself.
+- **The card:** Update JarvisOS, Update now; tapped, Updating JarvisOS; on the Loops panel "updated to the new version", "the update needs a look", "not updated". When the update moved into its title, "put in at" became "Ready since" in the text.
+- **One more page text.** When the old process is still the one running (launchd refused, or nothing happened in a minute), the high-priority page used to say it "didn't come back as expected", though it never went down. It now says the update did not go in and the version from before still runs (`NOT_IN_PAGE`). Same moment, priority and ntfy title.
+- **Restart Jarvis** has one line under it in the Chat menu and on its sheet: "Stops what he's doing and starts him fresh." On the sheet it stands after the warning about runs that would stop, which stays first.
+- **The lead's lines** (`lib/restart-text.mjs`) now start "JarvisOS update:" and "JarvisOS updates:", for "Server restart:" and "Server updates:". Still fixed words over the same checked fields.
+- **Still says restart, on purpose:** the release card (it means Jarvis's own restart, by the button next to it), the approval card's line for a command that restarts the server ("restarts the JarvisOS server"), what a restart undoes (a revoke that could not be written down), a run missed during a restart of the Mac mini, and the log.
+
+**Checked.** Server 4,349 tests in two time zones with the 81 known sandbox failures and no new one (one test of §198's fence against an update, "a release does not start while an update is going in", failed in one run of three; it fails now and then on `aeeac2a` too); web 1,423 of 1,423. A word put back, one at a time: 36 of 36 caught. Headless at 390 px, light and dark, 76 checks (the card ready, held, tapped and going, the Chat menu, the sheet with and without a run going): the words, no "restart" but Restart Jarvis on the page, contrast 4.5, nothing over the side, the tap sends the same action.
+**Not checked:** Safari, a real iPhone or iPad, a real push, and a real update by the card.
+
+**Between the two steps** an older page on the new server, or the reverse, shows both sets of words for a moment. Nothing breaks: they share ids, not words.

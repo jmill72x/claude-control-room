@@ -8,7 +8,7 @@ import { recoverStatus, restartJarvis } from './recoverApi.js';
 import { setUpFaceId } from './stopApi.js';
 import { faceIdError, setupWords, pendingWords, askedWords } from '../lib/orbit/stop.js';
 import { askedNote } from '../lib/orbit/machine-ask.js';
-import { RECOVER_COMMAND, RECOVER_WHERE, POLL_MS, RUNS_CHANGED, buttonState, recoverCard, sheetPhase, sheetNotes, runsWarning, verdictWords } from '../lib/orbit/recover.js';
+import { RECOVER_COMMAND, RECOVER_WHERE, POLL_MS, RESTART_JARVIS, RESTART_JARVIS_SAYS, RUNS_CHANGED, buttonState, recoverCard, sheetPhase, sheetNotes, runsWarning, verdictWords } from '../lib/orbit/recover.js';
 import { clock } from '../lib/orbit/page.js';
 import { RunbookLink } from './Runbook.jsx';
 
@@ -121,7 +121,11 @@ export function RecoverButton({ className }) {
 export function RecoverMenuItem({ onClose }) {
   const ctx = useRecover();
   if (!ctx || !buttonState(ctx.status).show) return null;
-  return <button type="button" role="menuitem" className="o-chat-menuitem" onClick={() => { onClose(); ctx.open(); }}>Restart Jarvis…</button>;
+  return (
+    <button type="button" role="menuitem" className="o-chat-menuitem o-chat-menuitem-two" onClick={() => { onClose(); ctx.open(); }}>
+      <span>{RESTART_JARVIS}…</span> <span className="o-chat-menusays">{RESTART_JARVIS_SAYS}</span>
+    </button>
+  );
 }
 
 // The sheet: a confirm, Face ID, then the run going and its end. Without a passkey it
@@ -207,13 +211,14 @@ function RecoverSheet({ onClose }) {
     <div className="o-chat o-chat-sheet-back" onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="o-chat-sheet o-stop-sheet o-recover-sheet" role="dialog" aria-modal="true" aria-labelledby="o-recover-sheet-title">
         <div className="o-chat-sheet-head">
-          <h2 id="o-recover-sheet-title" className="o-chat-h2">{phase === 'setup' || phase === 'pending' || phase === 'code' || phase === 'asked' ? 'Face ID for restarts' : 'Restart Jarvis'}</h2>
+          <h2 id="o-recover-sheet-title" className="o-chat-h2">{phase === 'setup' || phase === 'pending' || phase === 'code' || phase === 'asked' ? 'Face ID for restarts' : RESTART_JARVIS}</h2>
           <button type="button" className="o-chat-iconbtn" aria-label="Close" onClick={onClose} disabled={busy}>×</button>
         </div>
         {phase === 'loading' && <p className="o-stop-small">Checking…</p>}
         {(phase === 'confirm' || phase === 'working') && (
           <>
             {warn && <p className="o-recover-runs" role="alert">{warn.text}</p>}
+            <p className="o-stop-detail">{RESTART_JARVIS_SAYS}</p>
             <p className="o-stop-detail">The Mac mini runs jarvis-recover: it fixes what has stopped Jarvis before, then restarts him. A turn he is in ends. It takes a minute or two.</p>
             {sheetNotes(status).map(note => <p key={note} className="o-recover-note" role="status">{note}</p>)}
             {!btn.can && btn.why && <p className="o-stop-error" role="status">{btn.why}</p>}

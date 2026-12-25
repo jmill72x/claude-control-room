@@ -27,12 +27,12 @@ export const OFF_WHY = Object.freeze({
   channel: "the lead's channel was not connected",
   untold: 'the notice of it had not reached the lead',
   release: 'a release was running',
-  restart: 'a restart of the server was under way',
-  update: 'a server change had landed that waits for its restart, and the drill would have been its first start',
-  unread: 'whether a server change waits for its restart could not be told',
+  restart: 'a JarvisOS update was under way',
+  update: 'a JarvisOS update was waiting, and the drill would have been its first start',
+  unread: 'whether a JarvisOS update is waiting could not be told',
   unsaved: 'the Mac could not save it',
   owner: 'he called it off himself',
-  stopped: 'the server was restarted in the minute before'
+  stopped: 'the JarvisOS server was restarted in the minute before'
 });
 const THING = Object.freeze({ alert: 'the backup alert', jarvis: "Jarvis's answer in the Claude app", prompt: 'the prompt in the Claude app' });
 const NOT_READY = Object.freeze({ backup: 'the backup alerts were not tested', counted: 'no iPhone was counted', discord: 'the feeds were still on Discord' });
@@ -108,7 +108,7 @@ export function drillText(c) {
   const practice = c.notReady.length > 0 ? ` Not ready beforehand, so it is a practice run: ${list(c.notReady.map(k => NOT_READY[k]))}.` : '';
   if (c.kind === 'going') {
     const runs = c.runs === null ? 'How many agent runs are live is not known.' : c.runs === 0 ? 'No agent run is live now.' : `${c.runs} agent run${c.runs === 1 ? ' is' : 's are'} live now; they go on, and a prompt of theirs waits in the terminal and the Claude app until JarvisOS is back.`;
-    return `Fire drill: Jeff started one with Face ID at ${clockTime(c.at)}. The JarvisOS server goes dark at ${clockTime(c.darkAt)} for ${minutes(c.until - c.darkAt)} minutes and comes back by itself by ${clockTime(c.until)}: no chat, no cards, no board and no notifications from it meanwhile. It is the test he asked for, not a fault, and a "server is down" alert in that time is the drill's own. A restart of the server does not end it early: it stays dark until the same time. Still down after ${clockTime(c.until + LATE_MS)}, it is a real fault and no longer the drill. ${runs}${practice} ${NOT_A_REQUEST}`;
+    return `Fire drill: Jeff started one with Face ID at ${clockTime(c.at)}. The JarvisOS server goes dark at ${clockTime(c.darkAt)} for ${minutes(c.until - c.darkAt)} minutes and comes back by itself by ${clockTime(c.until)}: no chat, no cards, no board and no notifications from it meanwhile. It is the test he asked for, not a fault, and a "server is down" alert in that time is the drill's own. A restart of the JarvisOS server does not end it early: it stays dark until the same time. Still down after ${clockTime(c.until + LATE_MS)}, it is a real fault and no longer the drill. ${runs}${practice} ${NOT_A_REQUEST}`;
   }
   if (c.kind === 'off') return `Fire drill called off at ${clockTime(c.at)}, before the JarvisOS server went dark: ${OFF_WHY[c.why]}. The server did not stop. ${NOT_A_REQUEST}`;
   const late = c.backAt - c.until;

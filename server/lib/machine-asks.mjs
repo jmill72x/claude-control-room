@@ -105,7 +105,7 @@ const HELD_WORDS = Object.freeze({
   refused: last => `the last card was refused on ${last.by}`,
   withdrawn: last => `the last card was taken back (${last.by ?? 'its device'} is no longer a paired approver)`,
   cancelled: () => 'the last card was cancelled at the Mac',
-  restarted: () => 'the server restarted'
+  restarted: () => 'the JarvisOS server restarted'
 });
 // What an answer to a card that has ended hears, by how it ended (the 404's words).
 const ENDED_WORDS = Object.freeze({

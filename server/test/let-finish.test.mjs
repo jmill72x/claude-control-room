@@ -125,7 +125,7 @@ test('at most two are left behind, however long: past that it refuses, says what
   assert.ok(await f.started(2));
   for (const hours of [1, 2, 30 * 24]) {
     at = hours * 3600e3;
-    await assert.rejects(run('claude', [], opts(f)), err => new RegExp(`^2 claude runs have not ended \\(pid \\d+ for ${hours * 60} min, pid \\d+ for ${hours * 60 - 31} min\\), so no other starts until one does\\. Restart this server to try again; don't end them, since that can sign every claude out$`).test(err.message) && err.message.length < 300);
+    await assert.rejects(run('claude', [], opts(f)), err => new RegExp(`^2 claude runs have not ended \\(pid \\d+ for ${hours * 60} min, pid \\d+ for ${hours * 60 - 31} min\\), so no other starts until one does\\. Restart the JarvisOS server to try again; don't end them, since that can sign every claude out$`).test(err.message) && err.message.length < 300);
   }
   assert.equal(await f.starts(), 2);
   await writeFile(join(f.dir, 'go'), '');

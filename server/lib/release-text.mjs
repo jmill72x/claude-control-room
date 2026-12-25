@@ -14,7 +14,7 @@ export const HOLD_WORDS = Object.freeze({
   unseen: "JarvisOS can't see whether agent runs are going. It can start once it can.",
   card: 'An approval card or a prompt is waiting. Answer it first.',
   drill: 'A fire drill is on. It can start once that is over.',
-  restart: 'JarvisOS is about to restart. It can start once it is back.',
+  restart: 'JarvisOS is updating. It can start once that is done.',
   recover: 'Jarvis is being restarted. It can start once he is back.',
   watch: "JarvisOS can't look at everything that must be quiet first.",
   'release-pin': 'The release tool is busy on the Mac mini.',

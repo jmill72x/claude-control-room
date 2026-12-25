@@ -12,7 +12,7 @@ import { clock } from './page.js';
 export const LINE_VERSION = 1;
 // The same table as the server's (CHANGE_WORDS): what a sure sign of a change is called.
 export const CHANGE_WORDS = Object.freeze({
-  'restart-self': 'restarts JarvisOS',
+  'restart-self': 'restarts the JarvisOS server',
   'restart-lead': 'restarts Jarvis',
   restart: 'restarts or stops a service',
   stop: 'stops a program',

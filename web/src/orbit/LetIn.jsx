@@ -5,7 +5,7 @@ import { letUpdatesIn, stopUpdates } from './letInApi.js';
 import './let-in.css';
 
 // "Let updates in until 7 AM" (NEXT §196; src/lib/orbit/let-in.js has the words): the second
-// button on the card "An update is ready", and the line above the sections while it is on and in
+// button on the card "Update JarvisOS", and the line above the sections while it is on and in
 // the morning after it.
 
 const wordsOf = err => (err?.status ? String(err.message) : err?.name !== 'TypeError' ? faceIdError(err) : 'JarvisOS did not answer.');

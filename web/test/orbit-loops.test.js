@@ -172,9 +172,10 @@ test('Needs you: the Heals tile shows only while a card waits, its cards go firs
   assert.deepEqual([gone.tiles[0].id, gone.tiles[0].n, gone.empty], ['heals', 0, 'No heal card is waiting on you.']);
 });
 
-// ---- loop 3: the Restart card ----
+// ---- loop 3: the update card ----
 
 import { RESTART_ACTION, RESTART_RELOAD_MS } from '../src/lib/orbit/loops.js';
+import { CLASS_WORDS, WHY_WORDS, outcomeWords } from '../../server/lib/heal.mjs';
 
 const restartProposal = (extra = {}) => ({
   id: 'b'.repeat(32), name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', merges: 2, files: 3,
@@ -182,23 +183,22 @@ const restartProposal = (extra = {}) => ({
   expiresAt: null, canAct: true, blocked: null, ...extra
 });
 
-test('the update card: what is in it, when it was put in, one Restart button, and its state', () => {
+test('the update card: what is in it, since when it is ready, one Update now button, and its state', () => {
   const [c] = healCards({ proposals: [restartProposal()] }, NOW);
-  assert.deepEqual([c.key, c.group, c.chip, c.title], [`heal:${'b'.repeat(32)}`, 'heals', 'Update ready', 'An update is ready, put in at 9:42 PM']);
-  assert.equal(c.what, 'Tap Restart it when it suits you: Jarvis carries on working until then, and after it. The page drops for a few seconds, and anything being sent goes first. Not now leaves it until the next change.');
-  assert.equal(c.why, 'In it: “The feed opens on the day”, and 1 more change. The server runs new code only after a restart (from a1a1a1a to b2b2b2b).');
+  assert.deepEqual([c.key, c.group, c.chip, c.title], [`heal:${'b'.repeat(32)}`, 'heals', 'Update ready', 'Update JarvisOS']);
+  assert.equal(c.what, 'Tap Update now when it suits you. The page drops for a few seconds, and Jarvis carries on working. Anything being sent goes first. Not now leaves it until the next change.');
+  assert.equal(c.why, 'In it: “The feed opens on the day”, and 1 more change. Ready since 9:42 PM (from a1a1a1a to b2b2b2b).');
   // The page waits for a build as well: he has nothing to tap for that.
   const both = healCards({ proposals: [restartProposal({ page: true })] }, NOW)[0];
-  assert.match(both.what, / The page has an update too: Jarvis puts that in after the restart, with no tap\. Not now /);
+  assert.match(both.what, / The page has an update too: Jarvis puts that in afterwards, with no tap\. Not now /);
   assert.deepEqual(both.heal.actions, [RESTART_ACTION], 'one button');
   const why = extra => healCards({ proposals: [restartProposal(extra)] }, NOW)[0].why;
-  assert.match(why({ merges: 5, updates: ['A', 'B', 'C'] }), /^In it: “A”, “B”, “C”, and 2 more changes\. The server/);
-  assert.match(why({ merges: 1, updates: ['A'] }), /^In it: “A”\. The server/);
-  for (const updates of [[], undefined, 'A', [7, '  ']]) assert.match(why({ updates }), /^2 changes to the files the server runs\. The server/);
+  assert.match(why({ merges: 5, updates: ['A', 'B', 'C'] }), /^In it: “A”, “B”, “C”, and 2 more changes\. Ready since/);
+  assert.match(why({ merges: 1, updates: ['A'] }), /^In it: “A”\. Ready since/);
+  for (const updates of [[], undefined, 'A', [7, '  ']]) assert.match(why({ updates }), /^2 changes to the files the server runs\. Ready since/);
   assert.match(why({ merges: 1, updates: [] }), /^1 change to the files the server runs\./);
-  const title = extra => healCards({ proposals: [restartProposal(extra)] }, NOW)[0].title;
-  assert.equal(title({ putInAt: at(10, 21, 42) }), 'An update is ready, put in Tue 9:42 PM', 'the day, when it is not today');
-  for (const putInAt of [undefined, null, 'noon']) assert.equal(title({ putInAt }), 'An update is ready');
+  assert.match(why({ putInAt: at(10, 21, 42) }), / Ready since Tue 9:42 PM \(from a1a1a1a to b2b2b2b\)\.$/, 'the day, when it is not today');
+  for (const putInAt of [undefined, null, 'noon']) assert.match(why({ putInAt }), /1 more change\. From a1a1a1a to b2b2b2b\.$/);
   assert.deepEqual(c.heal.actions, [RESTART_ACTION]);
   // The tap names the commit this drawing is of, and an odd one names none.
   assert.equal(c.heal.to, 'b2b2b2b');
@@ -206,10 +206,10 @@ test('the update card: what is in it, when it was put in, one Restart button, an
   assert.match(page('Waiting.jsx'), /approveHeal\(heal\.id, a\.action, heal\.to\)/);
   assert.match(page('healApi.js'), /approveHeal = \(id, action, to\) =>[^;]*JSON\.stringify\(\{ action, to \}\)/);
   for (const to of [undefined, null, 'B2B2B2B', 'b2'.repeat(20)]) assert.equal(healCards({ proposals: [restartProposal({ to })] }, NOW)[0].heal.to, undefined, String(to));
-  assert.deepEqual(RESTART_ACTION, { action: 'restart-control-room', label: 'Restart it' });
+  assert.deepEqual(RESTART_ACTION, { action: 'restart-control-room', label: 'Update now' });
   assert.equal(c.meta, 'T2 · pushed 11:00 PM');
   assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'night' })] }, NOW)[0].meta, 'T2 · no push at night: it waits for the morning');
-  assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'cap' })] }, NOW)[0].meta, 'T2 · not pushed: restart pushes are capped at 1 an hour and 3 a day');
+  assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'cap' })] }, NOW)[0].meta, 'T2 · not pushed: update pushes are capped at 1 an hour and 3 a day');
   assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'blocked' })] }, NOW)[0].meta, 'T2 · not pushed: its button is off for now');
   assert.equal(healCards({ proposals: [restartProposal({ announcedAt: null, pushWait: 'toString' })] }, NOW)[0].meta, 'T2 · not pushed yet');
   // A blocked card (Ultron's M1): the button off, with the reason the server gives.
@@ -218,8 +218,11 @@ test('the update card: what is in it, when it was put in, one Restart button, an
   assert.equal(blocked.heal.canDecline, false, 'no canDecline from the server: Not now off');
   assert.equal(healCards({ proposals: [restartProposal({ canAct: false, canDecline: true, blocked: 'x' })] }, NOW)[0].heal.canDecline, true, 'option b: Not now on while blocked');
   const going = healCards({ proposals: [restartProposal({ state: 'restarting', canAct: false })] }, NOW)[0];
-  assert.deepEqual([going.meta, going.heal.canAct, going.heal.blocked], ['T2 · restarting…', false, 'it is restarting now']);
-  assert.equal(healCards({ proposals: [restartProposal({ state: 'restarting', canAct: false, sending: true })] }, NOW)[0].heal.blocked, 'it restarts once what is being sent is in');
+  assert.deepEqual([going.chip, going.title, going.meta, going.heal.canAct, going.heal.going, going.heal.blocked], ['Updating', 'Updating JarvisOS', 'T2 · updating…', false, 'Updating', 'the page drops for a few seconds']);
+  assert.equal(going.what, 'The page drops for a few seconds, and Jarvis carries on working. Anything being sent goes first.', 'nothing to tap any more');
+  assert.equal(c.heal.going, undefined);
+  assert.match(page('Waiting.jsx'), /\{heal\.going \?\? \(\(heal\.canDecline \?\? heal\.canAct\) \? 'Update off' : 'Buttons off'\)\}\{': '\}\{heal\.blocked\}\./);
+  assert.equal(healCards({ proposals: [restartProposal({ state: 'restarting', canAct: false, sending: true })] }, NOW)[0].heal.blocked, 'it goes in once what is being sent is in');
   assert.equal(healCards({ proposals: [restartProposal({ canAct: false, blocked: 'the kill switch is on (the heal-off file is there)' })] }, NOW)[0].heal.blocked, 'the kill switch is on (the heal-off file is there)');
   // A missed-run card never offers Restart, and a restart card offers nothing else.
   const [mixed] = healCards({ proposals: [restartProposal({ actions: ['rerun-job', 'restart-control-room'] })] }, NOW);
@@ -229,36 +232,38 @@ test('the update card: what is in it, when it was put in, one Restart button, an
   assert.deepEqual(job.heal.actions.map(a => a.action), ['rerun-job']);
   // Only 7 hex characters show as a commit.
   const odd = healCards({ proposals: [restartProposal({ from: 'not-a-hash', to: 'b2b2b2b2b2' })] }, NOW)[0];
-  assert.ok(odd.why.endsWith('The server runs new code only after a restart.'), odd.why);
+  assert.ok(odd.why.endsWith('1 more change. Ready since 9:42 PM.'), odd.why);
   assert.ok(!JSON.stringify(odd).includes('not-a-hash'));
 });
 
-test("loop 3 on the Loops panel: restarting, the new server's check, and the closed loop with both commits", () => {
+test("loop 3 on the Loops panel: updating, the new server's check, and the closed loop with both commits", () => {
+  // The words are the server's own (heal.mjs).
+  const label = CLASS_WORDS['restart-due'], said = outcome => outcomeWords('restart-control-room', outcome);
   const v = loopsView(view({
     open: [
-      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', step: 'acting', restarting: true, detectedAt: NOW - MIN },
-      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', step: 'verifying', restarted: true, detectedAt: NOW - MIN, checkBy: NOW + 10 * MIN }
+      { name: 'JarvisOS', class: 'restart-due', classLabel: label, tier: 'T2', step: 'acting', restarting: true, detectedAt: NOW - MIN },
+      { name: 'JarvisOS', class: 'restart-due', classLabel: label, tier: 'T2', step: 'verifying', restarted: true, detectedAt: NOW - MIN, checkBy: NOW + 10 * MIN }
     ],
     recent: [
-      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', outcome: 'healed', words: 'restarted on the new commit', why: 'x', from: 'a1a1a1a', to: 'b2b2b2b', at: NOW - MIN },
-      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T3', outcome: 'escalated', words: 'restart: it needs a look', why: 'it came back on another commit than the one the tap expected', from: 'a1a1a1a', to: 'c3c3c3c', at: NOW - 2 * MIN },
-      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', outcome: 'cleared', words: 'not restarted', why: null, from: 'a1a1a1a', to: 'zzz', at: NOW - 3 * MIN },
-      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T3', outcome: 'escalated', words: 'restart: it needs a look', why: 'w', from: 'a1a1a1a', to: 'b2b2b2b', failed: ['usage', 'bad name', 7, 'crons'], at: NOW - 4 * MIN },
-      { name: 'JarvisOS', class: 'restart-due', classLabel: 'restart due', tier: 'T2', outcome: 'healed', words: 'restarted on the new commit', from: 'a1a1a1a', to: 'b2b2b2b', failed: 'usage', at: NOW - 5 * MIN }
+      { name: 'JarvisOS', class: 'restart-due', classLabel: label, tier: 'T2', outcome: 'healed', words: said('healed'), why: 'x', from: 'a1a1a1a', to: 'b2b2b2b', at: NOW - MIN },
+      { name: 'JarvisOS', class: 'restart-due', classLabel: label, tier: 'T3', outcome: 'escalated', words: said('escalated'), why: WHY_WORDS['wrong-commit'], from: 'a1a1a1a', to: 'c3c3c3c', at: NOW - 2 * MIN },
+      { name: 'JarvisOS', class: 'restart-due', classLabel: label, tier: 'T2', outcome: 'cleared', words: said('cleared'), why: null, from: 'a1a1a1a', to: 'zzz', at: NOW - 3 * MIN },
+      { name: 'JarvisOS', class: 'restart-due', classLabel: label, tier: 'T3', outcome: 'escalated', words: said('escalated'), why: 'w', from: 'a1a1a1a', to: 'b2b2b2b', failed: ['usage', 'bad name', 7, 'crons'], at: NOW - 4 * MIN },
+      { name: 'JarvisOS', class: 'restart-due', classLabel: label, tier: 'T2', outcome: 'healed', words: said('healed'), from: 'a1a1a1a', to: 'b2b2b2b', failed: 'usage', at: NOW - 5 * MIN }
     ]
   }), NOW);
-  assert.deepEqual(v.open.map(o => o.when), ['restarting now', 'restarted, checked by 11:40 PM']);
+  assert.deepEqual(v.open.map(o => o.when), ['updating now', 'updated, checked by 11:40 PM']);
   assert.deepEqual(v.recent.map(r => [r.line, r.tone]), [
-    ['restart due: restarted on the new commit, a1a1a1a → b2b2b2b', 'ok'],
-    ['restart due: restart: it needs a look, a1a1a1a → c3c3c3c (it came back on another commit than the one the tap expected)', 'bad'],
-    ['restart due: not restarted', 'idle'],
-    ['restart due: restart: it needs a look, a1a1a1a → b2b2b2b (w); failed: usage, crons', 'bad'],
-    ['restart due: restarted on the new commit, a1a1a1a → b2b2b2b', 'ok']
+    ['update ready: updated to the new version, a1a1a1a → b2b2b2b', 'ok'],
+    ['update ready: the update needs a look, a1a1a1a → c3c3c3c (it came back on another commit than the one the tap expected, and runs that one)', 'bad'],
+    ['update ready: not updated', 'idle'],
+    ['update ready: the update needs a look, a1a1a1a → b2b2b2b (w); failed: usage, crons', 'bad'],
+    ['update ready: updated to the new version, a1a1a1a → b2b2b2b', 'ok']
   ]);
 });
 
-test("Restart's answer in words, and the page's longer wait before it reloads", () => {
-  assert.equal(tapDone('restart-control-room', { to: 'b2b2b2b' }, NOW), 'Restarting onto b2b2b2b. The page drops for a few seconds; the Loops panel then shows the check.');
-  assert.equal(tapDone('restart-control-room', { to: '<b>' }, NOW), 'Restarting. The page drops for a few seconds; the Loops panel then shows the check.');
+test("Update now's answer in words, and the page's longer wait before it reloads", () => {
+  assert.equal(tapDone('restart-control-room', { to: 'b2b2b2b' }, NOW), 'Updating to b2b2b2b. The page drops for a few seconds; the Loops panel then shows the check.');
+  assert.equal(tapDone('restart-control-room', { to: '<b>' }, NOW), 'Updating. The page drops for a few seconds; the Loops panel then shows the check.');
   assert.ok(RESTART_RELOAD_MS >= 8e3, 'past the 3 s before the restart and the seconds it takes');
 });

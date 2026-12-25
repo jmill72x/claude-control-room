@@ -13,7 +13,7 @@ const dayLabel = ts => {
 };
 
 export const USAGE_WORDS = Object.freeze({
-  oldServer: 'The server running now does not send usage by agent. It arrives with its next restart.',
+  oldServer: 'The server running now does not send usage by agent. It arrives with the next JarvisOS update.',
   unset: 'Usage by agent from OpenTelemetry is off on this server: config has no otel block.',
   off: 'Usage by agent from OpenTelemetry is off on this server (otel.enabled is false).',
   failed: "The OpenTelemetry receiver isn't running: it could not listen on its port. The service log says why.",

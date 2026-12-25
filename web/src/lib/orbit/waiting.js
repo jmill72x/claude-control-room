@@ -106,7 +106,7 @@ function pushCard(r, roster) {
 // count is known, and the lines it adds when picked. A server from before this
 // panel sends none at all.
 export function pushView(env, roster) {
-  if (!env) return { known: false, cards: [], notes: ["The server running now doesn't check the repos. That arrives with its next restart."] };
+  if (!env) return { known: false, cards: [], notes: ["The server running now doesn't check the repos. That arrives with the next JarvisOS update."] };
   const data = env.data;
   if (!data || !Array.isArray(data.repos)) return { known: false, cards: [], notes: [`To push: ${unavailable(env)}`] };
   if (data.configured === false) return { known: false, cards: [], notes: ['To push is not set up: config.json names no repos to check.'] };

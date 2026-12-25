@@ -105,7 +105,7 @@ export function findProblem(err) {
   switch (err?.status) {
     case 401: return { kind: 'unpaired', text: 'Find works on a paired device. Pair this one in the Chat tab, then come back.' };
     case 403: return { kind: 'forbidden', text: 'Find works only for the owner, through the tailnet.' };
-    case 404: return { kind: 'old', text: "This server doesn't have Find yet. It comes with its next restart." };
+    case 404: return { kind: 'old', text: "This server doesn't have Find yet. It comes with the next JarvisOS update." };
     case 400: return { kind: 'refused', text: 'Those words can\'t be searched: at most 8 of them, 100 characters in all.' };
     case 409: return { kind: 'dropped', text: 'Another window of this device searched at the same moment.' };
     case undefined: return err?.name === 'TimeoutError'

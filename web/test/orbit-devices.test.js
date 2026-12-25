@@ -35,12 +35,12 @@ test('a revoke held for this run only is listed whatever the toggle says, not co
   // Only the server's own true on a revoked row marks it.
   assert.deepEqual([held, { revokedAt: T, unwritten: 'yes' }, { revokedAt: null, unwritten: true }, { revokedAt: T }, null, undefined].map(isHeld), [true, false, false, false, false, false]);
   assert.deepEqual(deviceRows([{ id: 'x', revokedAt: null, unwritten: true }], false).revoked, 0);
-  assert.equal(heldDeviceLine(held, at => `t${at}`), `revoked t${T + 2} for this run only: the device list could not be written, so a restart pairs it again. Revoke again tries the write once more.`);
+  assert.equal(heldDeviceLine(held, at => `t${at}`), `revoked t${T + 2} for this run only: the device list could not be written, so a JarvisOS restart pairs it again. Revoke again tries the write once more.`);
 });
 
 test('a Shortcut key whose revoke is held: its line says so, and it is always listed, after the working keys and before the three gone (board 70cb9658)', () => {
   const when = at => `t${at}`;
-  assert.equal(keyLine({ createdAt: 1, revokedAt: 20, unwritten: true }, when), 'revoked t20 for this run only: the keys file could not be written, so a restart brings the key back. Revoke again tries the write once more.');
+  assert.equal(keyLine({ createdAt: 1, revokedAt: 20, unwritten: true }, when), 'revoked t20 for this run only: the keys file could not be written, so a JarvisOS restart brings the key back. Revoke again tries the write once more.');
   assert.equal(keyLine({ createdAt: 1, revokedAt: 20, unwritten: false }, when), 'revoked t20');
   // Four gone keys newer than the held one: the held one is listed all the same.
   const keys = [

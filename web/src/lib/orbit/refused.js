@@ -67,5 +67,5 @@ export const askedLine = connected => (connected === false
 export function tapProblem(err) {
   if (err?.body?.over === true) return 'This was answered already, on this device or another.';
   if (err?.body?.stale === true) return 'That tap took too long to arrive, so nothing was done with it. Tap again.';
-  return err?.status === 404 ? 'This server can\'t take that yet. Restart JarvisOS first.' : `That didn't go: ${err?.message ?? 'no answer'}. Tap again.`;
+  return err?.status === 404 ? 'This server can\'t take that yet. Update JarvisOS first.' : `That didn't go: ${err?.message ?? 'no answer'}. Tap again.`;
 }

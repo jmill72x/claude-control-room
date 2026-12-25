@@ -605,8 +605,8 @@ export function deviceRows(devices, showRevoked) {
   return { rows: showRevoked === true ? list : list.filter(d => !d.revokedAt || isHeld(d)), revoked };
 }
 // A held device row's line, and the words a held key's line ends with.
-export const heldDeviceLine = (d, when = at => String(at)) => `revoked ${when(d?.revokedAt)} for this run only: the device list could not be written, so a restart pairs it again. Revoke again tries the write once more.`;
-export const HELD_KEY_WORDS = 'for this run only: the keys file could not be written, so a restart brings the key back. Revoke again tries the write once more.';
+export const heldDeviceLine = (d, when = at => String(at)) => `revoked ${when(d?.revokedAt)} for this run only: the device list could not be written, so a JarvisOS restart pairs it again. Revoke again tries the write once more.`;
+export const HELD_KEY_WORDS = 'for this run only: the keys file could not be written, so a JarvisOS restart brings the key back. Revoke again tries the write once more.';
 export const revokedToggle = (count, shown) => `${shown ? 'Hide' : 'Show'} revoked (${count})`;
 export const REVOKED_FORGET_HINT = 'A revoked device can no longer read or answer anything. At the Mac, bin/chat-pair forget-revoked takes revoked rows out of the list.';
 // Where a revoke goes (server/lib/chat-routes.mjs and shortcut-routes.mjs). Revoke again

@@ -371,7 +371,7 @@ const HTML = FILES['/offline.html'];
 
 test('the screen\'s words, the run sheet\'s one address, and nothing about where this runs', () => {
   assert.match(HTML, /<html lang="en">/);
-  assert.match(HTML, /<h1>JarvisOS isn't answering\.<\/h1>\s*<p>It may be restarting\. Trying again\.<\/p>/);
+  assert.match(HTML, /<h1>JarvisOS isn't answering\.<\/h1>\s*<p>It may be updating\. Trying again\.<\/p>/);
   const [before, later] = HTML.split('<template id="help-words">');
   assert.doesNotMatch(before, /Tailscale|claude\.ai/, 'only after a minute');
   assert.match(before, /<div id="help" role="status"><\/div>/, 'there from the start, so VoiceOver says what is put in it');

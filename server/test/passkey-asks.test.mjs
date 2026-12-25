@@ -36,7 +36,7 @@ const GONE = 'that ask is no longer waiting (answered, refused or timed out)';
 const HELD_TAIL = ago => `${Math.round(ago / 1000)} s ago, and nothing new is asked for 30 s after that, so one card is never swapped for another. Try again in ${Math.ceil((ASK_REFUSED_WAIT_MS - ago) / 1000)} s`;
 const HELD = (how, ago) => `the last card ${how} ${HELD_TAIL(ago)}`;
 // And for the first 30 s of a server's run.
-const STARTED = ago => `the server restarted ${HELD_TAIL(ago)}`;
+const STARTED = ago => `the JarvisOS server restarted ${HELD_TAIL(ago)}`;
 const BUSY = t => `another ask is waiting for Face ID until ${iso(t)}. If you did not start it, refuse it (an approver device's Chat tab shows its card); if you did, answer it there, or wait`;
 
 // One chat server per test, wired as server.mjs wires it: the page routes with the Face
@@ -1565,7 +1565,7 @@ test('bin/chat-pair in a start\'s first 30 s is refused with the server\'s words
   const run = chatPair(['approver', pad.id, 'on']);
   await until('the ask', () => env.asks.view() !== null);
   await until('the words', () => /Ctrl-C here cancels it/.test(run.err));
-  assert.ok(run.err.startsWith('Note: the server restarted 2 minutes ago, so it no longer knows how the last card ended.\nWaiting for Face ID: '), run.err);
+  assert.ok(run.err.startsWith('Note: the JarvisOS server restarted 2 minutes ago, so it no longer knows how the last card ended.\nWaiting for Face ID: '), run.err);
   run.child.kill('SIGINT');
   assert.equal(await run.exit, 130);
 });
@@ -1907,7 +1907,7 @@ test('bin/chat-pair says the last refusal or taking back beside how the last car
     [{ after: { outcome: 'cancelled', by: null, ago: 30e3 }, named: { outcome: 'refused', by: 'iPhone', ago: 61e3 } }, `${CANCELLED}Note: an earlier card was refused on iPhone 61 s ago. If that was not you, something else answered it.\n`],
     [{ after: null, named: { outcome: 'refused', by: `i${ESC}[2JPhone`, ago: 4 * 60e3 } }, 'Note: an earlier card was refused on i⟦U+001B⟧[2JPhone 4 minutes ago. If that was not you, something else answered it.\n'],
     [{ after: null, named: { outcome: 'refused', by: null, ago: 5e3 } }, 'Note: an earlier card was refused on an approver device 5 s ago. If that was not you, something else answered it.\n'],
-    [{ after: { outcome: 'restarted', by: null, ago: 30e3 }, named: { outcome: 'withdrawn', by: 'iPad', ago: 95e3 } }, 'Note: the server restarted 30 s ago, so it no longer knows how the last card ended.\nNote: an earlier card was taken back 2 minutes ago, because iPad was revoked or lost its approver mark.\n'],
+    [{ after: { outcome: 'restarted', by: null, ago: 30e3 }, named: { outcome: 'withdrawn', by: 'iPad', ago: 95e3 } }, 'Note: the JarvisOS server restarted 30 s ago, so it no longer knows how the last card ended.\nNote: an earlier card was taken back 2 minutes ago, because iPad was revoked or lost its approver mark.\n'],
     [{ after: null, named: { outcome: 'withdrawn', ago: 1e3 } }, 'Note: an earlier card was taken back 1 s ago, because its device was revoked or lost its approver mark.\n'],
     // An older server sends no `named`; one it does not know, or without a time, is not said.
     [{ after: { outcome: 'cancelled', by: null, ago: 30e3 } }, CANCELLED],

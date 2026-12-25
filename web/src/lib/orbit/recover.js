@@ -9,6 +9,11 @@ import { isLeadDownAlert } from './runbook.js';
 import { quietWords, duration } from './live.js';
 import { plain } from './waiting.js';
 
+// Its name, and the line under it in the Chat menu and on the sheet. The name is only for
+// Jarvis himself: a new version of JarvisOS is an update (loops.js; NEXT §206).
+export const RESTART_JARVIS = 'Restart Jarvis';
+export const RESTART_JARVIS_SAYS = 'Stops what he\'s doing and starts him fresh.';
+
 // The one line, word for word as the server's (server/lib/recover-command.mjs; a server
 // test keeps the two equal), for pasting in a terminal when the button can't be used.
 export const RECOVER_COMMAND = 'cd ~/Projects && ~/Projects/.worktrees/jarvis-release/bin/jarvis-recover';

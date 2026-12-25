@@ -106,7 +106,7 @@ function AckAction({ alert, now, onChanged, quiet = false }) {
 // A heal card's buttons (server/lib/heal-routes.mjs): its offered actions and Not now.
 // One tap at a time; the server's answer, or its refusal, shows under them. After a
 // tap that worked, the page reloads its data a moment later (the card then goes, and a
-// run shows on the Loops panel), so the answer can be read first; after Restart it waits
+// run shows on the Loops panel), so the answer can be read first; after Update now it waits
 // longer, past the seconds the server is gone. Off, with the reason, while heals are off.
 const HEAL_RELOAD_MS = 2500;
 function HealActions({ heal, onChanged }) {
@@ -128,7 +128,7 @@ function HealActions({ heal, onChanged }) {
     }
   };
   const off = !heal.canAct || busy !== null || said?.ok === true;
-  // Not now has its own switch on a restart card (a blocked one can still be dismissed);
+  // Not now has its own switch on an update card (a blocked one can still be dismissed);
   // loop 2's cards keep one switch for every button.
   const declineOff = !(heal.canDecline ?? heal.canAct) || busy !== null || said?.ok === true;
   return (
@@ -144,7 +144,7 @@ function HealActions({ heal, onChanged }) {
           {busy === 'not-now' ? 'Sending…' : 'Not now'}
         </button>
       </div>
-      {!heal.canAct && <p className="o-heal-note">{(heal.canDecline ?? heal.canAct) ? 'Restart off' : 'Buttons off'}: {heal.blocked}.</p>}
+      {!heal.canAct && <p className="o-heal-note">{heal.going ?? ((heal.canDecline ?? heal.canAct) ? 'Update off' : 'Buttons off')}{': '}{heal.blocked}.</p>}
       {said && <p className={`o-heal-note${said.ok ? '' : ' o-heal-note-bad'}`} role="status">{said.text}</p>}
       {heal.canAct && !said && <p className="o-heal-note">Taps count only from a device marked approver.</p>}
       {heal.letIn && said?.ok !== true && <LetInButton offer={heal.letIn} onChanged={onChanged} />}

@@ -60,7 +60,7 @@ export function lengthOf(ms) {
   return m % 60 === 0 ? `${h} h` : `${h} h ${m % 60} min`;
 }
 export const ITEM_WORDS = 'An item you were watching moved to Done.';
-export const BACK_WORDS = 'JarvisOS is back on the new version.';
+export const BACK_WORDS = 'JarvisOS is updated: the new version is running.';
 export const UPDATE_TROUBLE_WORDS = 'The update of JarvisOS ended with trouble. Open JarvisOS for what to look at.';
 export const FALLBACK_WORDS = 'Something you were watching has ended.';
 const RUN_WORDS = new RegExp(`^[^\\p{C}]{1,60}'s run (?:ended(?: with trouble)? after ${LENGTH}|went quiet after ${LENGTH}, with no final answer)\\.$`, 'u');

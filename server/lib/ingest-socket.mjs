@@ -112,8 +112,8 @@ export async function listenIngestSocket({ path, handler, uid, lstat, chmod = fs
 // words)` hears the alert's words. `listen`, `sleep`, `lstatSync` are for the tests.
 export const INGEST_TRIES = 4;
 export const INGEST_RETRY_MS = 10e3;
-export const INGEST_OFF_ALERT = 'The ingest socket did not start after 4 tries over 30 seconds, so the needs-you and PermissionDenied hooks reach nothing: no "waiting on you" signal, no classifier-block window. Allow on the page is held at Deny-only while it is off. The service log has the reason (ingest: lines); a restart retries.';
-export const INGEST_LOST_ALERT = 'The ingest socket stopped while the server ran (it closed or failed, or its file was removed or replaced), so the needs-you and PermissionDenied hooks reach nothing: no "waiting on you" signal, no classifier-block window. Allow on the page is held at Deny-only while it is off. The service log has the reason (ingest: lines); a restart brings it back.';
+export const INGEST_OFF_ALERT = 'The ingest socket did not start after 4 tries over 30 seconds, so the needs-you and PermissionDenied hooks reach nothing: no "waiting on you" signal, no classifier-block window. Allow on the page is held at Deny-only while it is off. The service log has the reason (ingest: lines); a restart of the JarvisOS server tries again.';
+export const INGEST_LOST_ALERT = 'The ingest socket stopped while the server ran (it closed or failed, or its file was removed or replaced), so the needs-you and PermissionDenied hooks reach nothing: no "waiting on you" signal, no classifier-block window. Allow on the page is held at Deny-only while it is off. The service log has the reason (ingest: lines); a restart of the JarvisOS server brings it back.';
 export function startIngestSocket({
   path, handler,
   tries = INGEST_TRIES, retryMs = INGEST_RETRY_MS,

@@ -58,7 +58,7 @@ export const refNote = r => (r?.type === 'try' ? 'Say what is off, typed or dict
 
 // The server behind the page may be older than the page: one that says nothing of `refs`
 // in its status would drop the reference and pass the words on alone, so nothing is sent.
-export const REF_OLD = 'JarvisOS can\'t say what a message is about until it restarts';
+export const REF_OLD = 'JarvisOS can\'t say what a message is about until it is updated';
 export const refTaken = status => status?.refs === true;
 // Whether a failed send can go without what it is about, on his tap.
 export const canDropRef = m => m?.failed === true && Boolean(m.ref) && (m.refGone === true || m.refOld === true);

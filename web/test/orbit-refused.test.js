@@ -176,7 +176,7 @@ test('Ask me again is never called an OK, and a tap that failed says so', () => 
   assert.match(askedLine(false), /offline/);
   assert.match(tapProblem({ status: 409, body: { over: true } }), /already/);
   assert.match(tapProblem({ status: 409, body: { stale: true } }), /Tap again/);
-  assert.match(tapProblem({ status: 404 }), /Restart/);
+  assert.match(tapProblem({ status: 404 }), /Update JarvisOS first/);
   assert.match(tapProblem(new Error('Failed to fetch')), /Failed to fetch/);
   const jsx = src('orbit/RefusedCards.jsx');
   assert.doesNotMatch(jsx, /verdict|answerPermission/);

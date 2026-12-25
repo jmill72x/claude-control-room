@@ -128,12 +128,12 @@ export function proxyAddress(headers) {
 }
 
 // The answer to one key's revoke whose write failed (`revoke`, status 507).
-export const keyUnwrittenWords = err => `revoked for this run only; the keys file could not be written (${err?.code ?? err?.name ?? 'error'}), so the key works again after a restart: revoke it again to try the write once more`;
+export const keyUnwrittenWords = err => `revoked for this run only; the keys file could not be written (${err?.code ?? err?.name ?? 'error'}), so the key works again after a JarvisOS restart: revoke it again to try the write once more`;
 // The 409 of a Revoke again (`revoke` with `again`) whose revoke no longer holds: the key
 // is not revoked (a restart since the page's list was loaded read the file, where the
 // revoke never was), or the revoke is on file already.
 export const KEY_REVOKE_AGAIN_WORDS = Object.freeze({
-  works: 'nothing was revoked: the revoke this list showed no longer holds (the server restarted since), so the key is not revoked; revoke it from the list, with Confirm',
+  works: 'nothing was revoked: the revoke this list showed no longer holds (the JarvisOS server restarted since), so the key is not revoked; revoke it from the list, with Confirm',
   written: 'nothing to try again: that revoke is on file already'
 });
 

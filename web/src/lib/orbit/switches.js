@@ -52,7 +52,7 @@ export const FRONT_ROW = 'front';
 export const WAITED_ROW = 'waited';
 export const WAITED_ABOUT = 'On until you turn it off here. One notification a day at most, between 8 AM and 9 PM, when a post or a new question has waited a day.';
 
-export const INTRO = 'A tap and Face ID changes one of these at once. Nothing restarts.';
+export const INTRO = 'A tap and Face ID changes one of these at once. Nothing stops for it.';
 export const NOT_APPROVER = 'Only a device that may approve can change these.';
 export const NO_FACE_ID = 'Changing one takes Face ID on this device, which isn\'t set up yet. In the Chat menu, tap Restart Jarvis: it sets Face ID up without restarting anything.';
 export const STORE_UNREADABLE = 'The saved choices can\'t be read on the Mac mini, so each of these is as the Mac mini itself is set up. Changing one here saves them afresh.';

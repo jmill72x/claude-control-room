@@ -15,7 +15,7 @@ const ONE = [{ at: at(23, 23, 42), to: 'b2b2b2b' }], TWO = [...ONE, { at: at(24,
 const card = (x = {}) => healCards({ proposals: [{ id: 'b'.repeat(32), name: 'JarvisOS', class: 'restart-due', tier: 'T2', merges: 1, files: 1, from: 'a1a1a1a', to: 'b2b2b2b', updates: ['An invented fix'], putInAt: NOW, actions: ['restart-control-room'], state: 'waiting', announcedAt: null, pushWait: 'night', canAct: true, canDecline: true, ...x }] }, NOW)[0];
 
 test('while it is on: that it is, until when, and what went in so far; always with its way off', () => {
-  assert.deepEqual(nightLine(night(), NOW), { title: 'Updates go in by themselves until 7 AM', sub: 'JarvisOS restarts at quiet moments, with no tap. It stops at the first trouble.', stop: '0123456789abcdef', bad: false });
+  assert.deepEqual(nightLine(night(), NOW), { title: 'Updates go in by themselves until 7 AM', sub: 'JarvisOS updates itself at quiet moments, with no tap. It stops at the first trouble.', stop: '0123456789abcdef', bad: false });
   assert.deepEqual(nightLine(night({ went: ONE, updates: ['An invented fix'], merges: 1 }), at(23, 23, 50)), { title: 'Updated at 11:42 PM', sub: 'In it: “An invented fix”. More may go in by themselves until 7 AM.', stop: '0123456789abcdef', bad: false });
   // One it called off because Jarvis could not be told of it first: said here, for the card is gone till the next look.
   const waits = 'an invented reason';
@@ -33,8 +33,8 @@ test('the morning: what went in and when, in one line', () => {
 });
 
 test('ended early: since when and why; one he turned off with nothing in it says nothing', () => {
-  assert.deepEqual(nightLine(over('trouble', at(24, 1, 12), { went: ONE }), at(24, 1, 20)), { title: 'Updated at 11:42 PM', sub: 'Since 1:12 AM they wait for your tap again: JarvisOS had trouble restarting or staying up.', stop: null, bad: true });
-  assert.deepEqual(nightLine(over('trouble', at(24, 1, 12)), MORNING), { title: 'Updates wait for your tap again', sub: 'Since 1:12 AM: JarvisOS had trouble restarting or staying up.', stop: null, bad: true });
+  assert.deepEqual(nightLine(over('trouble', at(24, 1, 12), { went: ONE }), at(24, 1, 20)), { title: 'Updated at 11:42 PM', sub: 'Since 1:12 AM they wait for your tap again: an update had trouble, or JarvisOS did not stay up.', stop: null, bad: true });
+  assert.deepEqual(nightLine(over('trouble', at(24, 1, 12)), MORNING), { title: 'Updates wait for your tap again', sub: 'Since 1:12 AM: an update had trouble, or JarvisOS did not stay up.', stop: null, bad: true });
   assert.equal(nightLine(over('owner', at(24, 1, 12)), MORNING), null);
   assert.match(nightLine(over('owner', at(24, 1, 12), { went: ONE }), MORNING).sub, /it was turned off/);
   assert.match(nightLine(over('toString', at(24, 1, 12)), MORNING).sub, /the Mac gave no reason/);
@@ -51,11 +51,11 @@ test('a page that lost the server never goes on saying it is on; anything odd is
   assert.equal(hourOf(at(24, 7, 30)), '7:30 AM');
 });
 
-test('the card: a second button only when the server offers one, also while the restart is held', () => {
+test('the card: a second button only when the server offers one, also while the update is held', () => {
   assert.equal(card().heal.letIn, null);
   const c = card({ letIn: SEVEN, canAct: false, blocked: 'an approval card is open' });
   assert.deepEqual([c.heal.letIn.until, c.heal.letIn.label], [SEVEN, 'Let updates in until 7 AM']);
-  assert.match(c.heal.letIn.note, /with one Face ID: .* at quiet moments, and stops at the first trouble\.$/);
+  assert.equal(c.heal.letIn.note, 'Until 7 AM, with one Face ID: this and later updates go in by themselves at quiet moments. It stops at the first trouble.');
   assert.equal(c.restart, true);
   assert.equal(card({ letIn: SEVEN, state: 'restarting' }).heal.letIn, null);
   for (const v of [null, 'x', NOW, NOW - 1, true]) assert.equal(letInOffer({ letIn: v }, NOW), null, String(v));
@@ -65,12 +65,12 @@ test('the card: a second button only when the server offers one, also while the 
 test('while it is on the card waits for nobody, and says what it waits for', () => {
   const c = card({ timed: true, pushWait: 'timed' });
   assert.deepEqual([c.restart, c.meta], [false, `T2 · ${LET_IN_META}`]);
-  assert.equal(c.what, 'This goes in by itself at a quiet moment, with no tap. Restart it does it now.');
-  assert.equal(card({ timed: true, timedWaits: 'a fire drill is under way or announced' }).what, 'This goes in by itself at a quiet moment, with no tap. It waits for now: a fire drill is under way or announced. Restart it does it now.');
-  assert.equal(card({ timed: true, timedWaits: 'Jarvis is not connected, so he would not hear of the restart' }).what, 'This goes in by itself at a quiet moment, with no tap. It waits for now: Jarvis is not connected, so he would not hear of the restart. Restart it does it now.');
+  assert.equal(c.what, 'This goes in by itself at a quiet moment, with no tap. Update now puts it in at once.');
+  assert.equal(card({ timed: true, timedWaits: 'a fire drill is under way or announced' }).what, 'This goes in by itself at a quiet moment, with no tap. It waits for now: a fire drill is under way or announced. Update now puts it in at once.');
+  assert.equal(card({ timed: true, timedWaits: 'Jarvis is not connected, so he would not hear of the update' }).what, 'This goes in by itself at a quiet moment, with no tap. It waits for now: Jarvis is not connected, so he would not hear of the update. Update now puts it in at once.');
   // Its button is off: nothing sends him to it.
   assert.equal(card({ timed: true, canAct: false, blocked: 'an approval card is open', timedWaits: 'an approval card is open' }).what, 'This goes in by itself at a quiet moment, with no tap. It waits for now: an approval card is open.');
-  assert.match(card().what, /^Tap Restart it when it suits you/);
+  assert.match(card().what, /^Tap Update now when it suits you/);
 });
 
 test('Face ID to allow, none to turn off; the request names the end the card showed', () => {

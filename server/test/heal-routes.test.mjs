@@ -281,7 +281,7 @@ function fakeRestart(id) {
   };
 }
 
-test("Restart goes to loop 3, Not now to the loop whose card it is; the alert says it was a restart card", async () => {
+test("Update now goes to loop 3, Not now to the loop whose card it is; the alert says it was an update card", async () => {
   const env = await makeChatEnv();
   const RID = 'beef'.repeat(8);
   const missed = fakeLoops();
@@ -302,8 +302,8 @@ test("Restart goes to loop 3, Not now to the loop whose card it is; the alert sa
     assert.deepEqual(restart.asked, [['approve', RID, 'restart-control-room', 'iPhone', 'b2b2b2b'], ['decline', RID, 'iPhone']]);
     assert.deepEqual(missed.asked, [['decline', ID, 'iPhone'], ['approve', ID, 'rerun-job', 'iPhone']]);
     const taps = env.events.filter(e => e.kind === 'heal-tap');
-    assert.equal(chatEventLine(taps[0]), 'a restart card was answered from iPhone: Restart (Control Room)');
-    assert.equal(chatEventLine(taps[1]), 'a restart card was answered from iPhone: Not now (Control Room)');
+    assert.equal(chatEventLine(taps[0]), 'an update card was answered from iPhone: Update now (Control Room)');
+    assert.equal(chatEventLine(taps[1]), 'an update card was answered from iPhone: Not now (Control Room)');
     assert.equal(chatEventLine(taps[2]), 'a missed-run card was answered from iPhone: Not now (Friday alert)');
     // The commit the card showed is 7 characters or nothing: a page from before it sends none.
     env.clock.t += 60e3;

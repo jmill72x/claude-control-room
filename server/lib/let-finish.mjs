@@ -63,7 +63,7 @@ export function createLetFinish({ now = Date.now, checkMs = CHECK_MS } = {}) {
     const runs = [...going];
     if (runs.length >= RUNS_MAX) {
       const which = runs.map(run => `pid ${run.pid} for ${minutes(run)} min`).join(', ');
-      return `${runs.length} ${file} runs have not ended (${which}), so no other starts until one does. Restart this server to try again; don't end them, since that can sign every claude out`;
+      return `${runs.length} ${file} runs have not ended (${which}), so no other starts until one does. Restart the JarvisOS server to try again; don't end them, since that can sign every claude out`;
     }
     const [run] = runs;
     if (run && now() - run.since < BESIDE_MS) return `the last ${file} is still running after ${minutes(run)} min (pid ${run.pid}), so no other was started; one more is tried beside it after ${BESIDE_MS / 60e3} min`;

@@ -37,13 +37,13 @@ export const CLOCK_BACK_MS = 5 * 60e3;
 // Why one ended, for the log, the page and the lead (lib/restart-text.mjs has his words).
 export const END_WHY = Object.freeze({
   time: 'its night was over',
-  trouble: 'a restart needed a look, or the server stopped and started again with no restart of its own under way',
+  trouble: 'an update needed a look, or the server stopped and started again with no update under way',
   owner: 'it was turned off',
-  'heals-off': 'restarts by the card were off',
+  'heals-off': 'updates by the card were off',
   device: 'the device that gave it may no longer approve',
   clock: "the Mac's clock went back",
   file: 'its file was gone, changed or unreadable',
-  unsaved: 'a restart could not be written down'
+  unsaved: 'an update could not be written down'
 });
 
 const ID = /^[0-9a-f]{16}$/;

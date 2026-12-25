@@ -85,11 +85,11 @@ test('a page that has just come back says it is checking: not the old claim, and
   assert.equal(line(none, { since: NOW }).text, NONE_RECORDED, 'both read');
 });
 
-test('several: the approval cards first, then the restart card, then each kind, with the first time asked', () => {
+test('several: the approval cards first, then the update card, then each kind, with the first time asked', () => {
   const items = [word(1), word(2, { asked: at(22, 9, 5) }), word(3, { what: 'Restart the little box.', asked: at(22, 10, 50) }), word(4, { what: 'Delete the old scans.' }), word(5, { what: 'Take it live', asked: undefined }, { title: 'Release the fern list' })];
   const cards = cardsOf(items, { approvalWaits: [wait(9), wait(4)], loops: loops() });
   const l = line(cards);
-  assert.equal(l.text, 'Waiting on your word: 2 approval cards, 1 restart card, 2 C&Ps, 1 go-ahead, 1 restart and 1 release, the first asked 9:05 AM');
+  assert.equal(l.text, 'Waiting on your word: 2 approval cards, 1 update card, 2 C&Ps, 1 go-ahead, 1 restart and 1 release, the first asked 9:05 AM');
   assert.equal(l.to.key, cards.alerts[0].key);
   assert.deepEqual(line(cardsOf(items, { loops: loops() })).to, { key: 'heal:h1' });
   assert.deepEqual(line(cardsOf(items)).to, { key: `item:${ID(2)}` }, 'the longest asked');
@@ -112,6 +112,8 @@ test('an ask is named by the word it begins with, never by one in the middle', (
   assert.equal(named('c & p both'), 'C&P');
   assert.equal(named('Put it live', 'C&P the fern list'), 'C&P');
   assert.equal(named('Restart the box'), 'restart');
+  // Two things that never share a name (NEXT §206).
+  assert.deepEqual([named('Update JarvisOS'), named('Restart JarvisOS tonight'), named('Restart the Jarvis OS server'), named('Restart Jarvis'), named('Update the fern list')], ['JarvisOS update', 'JarvisOS restart', 'JarvisOS restart', 'Jarvis restart', 'go-ahead']);
   assert.equal(named('Release the fern list'), 'release');
   assert.equal(named('Nothing to C&P here, only delete the scans'), 'go-ahead');
   assert.equal(named('Restarting is not needed'), 'go-ahead');

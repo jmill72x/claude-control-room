@@ -90,7 +90,7 @@ const MACHINE_REFUSED = Object.freeze({
 });
 
 // What a heal tap did, in the words its buttons use.
-export const HEAL_TAP_WORDS = Object.freeze({ 'rerun-job': 'Run it now', 'ack-until-next-run': 'Ack until its next run', 'restart-control-room': 'Restart', 'not-now': 'Not now' });
+export const HEAL_TAP_WORDS = Object.freeze({ 'rerun-job': 'Run it now', 'ack-until-next-run': 'Ack until its next run', 'restart-control-room': 'Update now', 'not-now': 'Not now' });
 
 // The words for one event, made safe for one line.
 // The agent runs a Jarvis restart stops, as `recover-asked` says them (board d8f27c49):
@@ -144,7 +144,7 @@ export function chatEventLine(event) {
     // another write of the list (board 70cb9658). `repeat`: a try again that failed as
     // well, logged only (REPEAT_WORDS, board 55d78cd7). `counted`: it was the iPhone that
     // counts (setCounted), and nothing takes its place by itself.
-    revoked: `a chat device was revoked: ${event.device?.name ?? '?'}${event.counted === true ? ', the iPhone that counted: it no longer does' : ''}${event.unwritten === true ? '; the device list could not be written, so this holds for this run only, and the device is paired again after a restart unless the revoke is made again' : event.retried === true ? ' (written to the device list on a second try)' : event.landed === true ? ' (written to the device list with a later change: the revoke that had held for this run only is on file now)' : ''}${event.repeat === true ? `; ${REPEAT_WORDS} by ${event.by ?? '?'}` : ''}`,
+    revoked: `a chat device was revoked: ${event.device?.name ?? '?'}${event.counted === true ? ', the iPhone that counted: it no longer does' : ''}${event.unwritten === true ? '; the device list could not be written, so this holds for this run only, and the device is paired again after a JarvisOS restart unless the revoke is made again' : event.retried === true ? ' (written to the device list on a second try)' : event.landed === true ? ' (written to the device list with a later change: the revoke that had held for this run only is on file now)' : ''}${event.repeat === true ? `; ${REPEAT_WORDS} by ${event.by ?? '?'}` : ''}`,
     'pairing-failed': 'a chat pairing failed on three wrong codes',
     'permission-opened': `the lead asked for a permission (${event.tool ?? 'a tool'})`,
     verdict: `a permission was ${event.behavior} from ${event.device ?? 'a device'} (${event.tool ?? 'a tool'})`,
@@ -177,7 +177,7 @@ export function chatEventLine(event) {
     // device revoke that was not written either); `retried`: written on a later try;
     // `landed`: written by another write of the file (board 70cb9658).
     'shortcut-revoked': `a Shortcut key was revoked: ${event.key?.name ?? '?'} (by ${event.by ?? '?'})${event.unwritten === true
-      ? `; the keys file could not be written, so this holds for this run only, ${event.swept === false ? 'and the key works again after a restart unless the revoke is made again' : 'and the next start\'s sweep revokes it again'}`
+      ? `; the keys file could not be written, so this holds for this run only, ${event.swept === false ? 'and the key works again after a JarvisOS restart unless the revoke is made again' : 'and the next start\'s sweep revokes it again'}`
       : event.retried === true ? '; written to the keys file on a second try'
         : event.landed === true ? '; written to the keys file with a later change: the revoke that had held for this run only is on file now' : ''}${event.repeat === true ? `; ${REPEAT_WORDS}` : ''}`,
     'shortcut-pairing-failed': `a Shortcut pairing failed on three wrong codes (the code came from ${event.by ?? '?'})`,
@@ -217,7 +217,7 @@ export function chatEventLine(event) {
     'machine-ask-ended': `${event.from ? `the ask from ${event.from}'s page` : 'this Mac\'s ask'} to ${machineAskWords(event)} ${ASK_OUTCOMES[event.outcome] ?? 'ended'}${event.by ? ` (on ${event.by})` : ''}${(event.outcome === 'failed' || event.outcome === 'done') && event.error ? `: ${event.error}` : ''}`,
     // Capped (lib/chat-alert-limit.mjs): a loop of these is how a process trying the socket would show.
     'machine-refused': `this Mac (chat-pair on its admin socket) ${MACHINE_REFUSED[event.what] ?? MACHINE_REFUSED['shortcut-code']}`,
-    'heal-tap': `a ${event.card === 'restart-due' ? 'restart' : 'missed-run'} card was answered from ${event.device ?? 'a device'}: ${HEAL_TAP_WORDS[event.action] ?? 'an action'} (${event.name ?? 'a job'})`,
+    'heal-tap': `${event.card === 'restart-due' ? 'an update' : 'a missed-run'} card was answered from ${event.device ?? 'a device'}: ${HEAL_TAP_WORDS[event.action] ?? 'an action'} (${event.name ?? 'a job'})`,
     'shortcut-expired': `the Shortcut key ${event.key?.name ?? '?'} was tried and refused: it expired after ${event.days ?? 'too many'} days without use (to use it again, make a new code and run the Jarvis Setup Shortcut)`
   };
   const line = words[event.kind] ?? `chat event ${event.kind}`;

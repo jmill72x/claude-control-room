@@ -47,12 +47,12 @@ test('the lead: only an answer of this session names the model', () => {
   assert.equal(part('lead', {}, { roster: { agents: [] } }).label, 'The lead');
 });
 
-test('the Server: behind says a restart is due, and points to the card only when there is one', () => {
+test('the Server: behind says an update is due, and points to the card only when there is one', () => {
   const server = over => part('server', over);
-  assert.deepEqual(server({ whatsLive: live('behind') }), { key: 'server', label: 'Server', text: '2 changes behind, restart due', waits: true });
-  assert.equal(server({ whatsLive: live('behind'), loops: { proposals: [{ class: 'restart-due' }] } }).text, '2 changes behind, restart due (its card is in Needs you)');
-  assert.equal(server({ whatsLive: live('behind'), loops: { proposals: [{ class: 'missed-run' }] } }).text, '2 changes behind, restart due');
-  assert.equal(server({ whatsLive: live('behind', 'current', { server: { state: 'behind', behind: 1 } }) }).text, '1 change behind, restart due');
+  assert.deepEqual(server({ whatsLive: live('behind') }), { key: 'server', label: 'Server', text: '2 changes behind, update due', waits: true });
+  assert.equal(server({ whatsLive: live('behind'), loops: { proposals: [{ class: 'restart-due' }] } }).text, '2 changes behind, update due (its card is in Needs you)');
+  assert.equal(server({ whatsLive: live('behind'), loops: { proposals: [{ class: 'missed-run' }] } }).text, '2 changes behind, update due');
+  assert.equal(server({ whatsLive: live('behind', 'current', { server: { state: 'behind', behind: 1 } }) }).text, '1 change behind, update due');
   assert.deepEqual([server({ whatsLive: live('elsewhere') }).text, server({ whatsLive: live('elsewhere') }).waits], ["runs code that isn't on main", true]);
   assert.deepEqual([server({ whatsLive: live('unknown') }).text, server({ whatsLive: live('unknown') }).waits], ['not known', false]);
 });
@@ -66,7 +66,7 @@ test('the Server, up to date after a tapped restart: when, for a day, and never 
   for (const other of [{ ...done, outcome: 'cleared' }, { ...done, outcome: 'declined' }, { ...done, class: 'missed-run' }]) assert.equal(server([other, done]), 'up to date (updated at 2:42 PM)', 'the last restart that ended');
   assert.equal(server([{ ...done, outcome: 'escalated' }, done]), 'up to date');
   for (const recent of [undefined, null, 'x', [null], [{ ...done, at: null }]]) assert.equal(server(recent), 'up to date');
-  assert.equal(server([done], live('behind')), '2 changes behind, restart due', 'behind again: when it was updated is no news');
+  assert.equal(server([done], live('behind')), '2 changes behind, update due', 'behind again: when it was updated is no news');
 });
 
 test('the page: what waits for a build, and a page that is itself an old one', () => {

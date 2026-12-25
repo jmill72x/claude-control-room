@@ -81,7 +81,7 @@ export const namesOn = config => config?.chat?.cardNames !== false;
 // The sure signs, and the words each gets after "Changes something: " (the page has the
 // same table: web/src/lib/orbit/card-line.js).
 export const CHANGE_WORDS = Object.freeze({
-  'restart-self': 'restarts JarvisOS',
+  'restart-self': 'restarts the JarvisOS server',
   'restart-lead': 'restarts Jarvis',
   restart: 'restarts or stops a service',
   stop: 'stops a program',

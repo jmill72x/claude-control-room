@@ -73,7 +73,7 @@ test('while nobody knows whose card it is, the page says so and names no waiter'
 });
 
 test('the kind: three words, the signs of a change by the table, and anything unknown is "can\'t tell"', () => {
-  assert.deepEqual(lines(L({ kind: 'changes', what: ['restart-self'] })).kind, { key: 'changes', words: 'Changes something: restarts JarvisOS' });
+  assert.deepEqual(lines(L({ kind: 'changes', what: ['restart-self'] })).kind, { key: 'changes', words: 'Changes something: restarts the JarvisOS server' });
   assert.deepEqual(lines(L({ kind: 'changes', what: ['commit', 'delete'] })).kind, { key: 'changes', words: 'Changes something: commits or pushes, deletes something' });
   assert.deepEqual(lines(L({ kind: 'unknown' })).kind, { key: 'unknown', words: 'Can\'t tell from here' });
   for (const odd of [{ kind: 'safe' }, { kind: undefined }, { kind: 'READS' }, { kind: 'changes' }, { kind: 'changes', what: [] }, { kind: 'changes', what: ['rm -rf /'] }, { kind: 'changes', what: 'commit' }, { kind: ['reads'] }]) {

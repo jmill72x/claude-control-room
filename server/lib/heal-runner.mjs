@@ -57,7 +57,7 @@ export const QUIET_WORDS = 'Quiet · ran clean';
 // Why a new instance waits, unchecked, after a restart (board e6477a55): its target's last
 // quiet may have ended at the restart, which is only a guess, so it is held for the
 // comeback's hour rather than closed for good on it.
-export const RESTART_GUESS_WHY = 'its last quiet may have ended at the restart; checked once the hour is up';
+export const RESTART_GUESS_WHY = 'its last quiet may have ended when the JarvisOS server restarted; checked once the hour is up';
 
 // A crons-panel entry that loop 1 may look at: failed, for its log's age alone, with
 // a known instance.

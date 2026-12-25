@@ -32,7 +32,7 @@ test('each row is a plain sentence with its state and the other choices', () => 
     ['Start a release from here', 'off', ['on']]
   ]);
   assert.deepEqual(v.rows.map(r => r.source), ['As the Mac mini is set up. Not changed from here yet.', 'As the Mac mini is set up. Not changed from here yet.', 'As the Mac mini is set up. Not changed from here yet.', null, 'Off until you turn it on here.', 'As the Mac mini is set up. Not changed from here yet.']);
-  assert.match(INTRO, /Face ID.*at once.*Nothing restarts/);
+  assert.match(INTRO, /Face ID.*at once.*Nothing stops for it/);
   const labels = v.rows.flatMap(r => r.choices.map(c => choiceLabel(r, c)));
   assert.deepEqual(labels, ['Change to: only if I used JarvisOS in the last 30 minutes', 'Change to: always', 'Turn it on', 'Pause it', 'Move them off Discord…', 'Turn it on', 'Turn it on']);
   const other = switchesView(s({}, { repush: { value: 'on' }, story: { value: 'paused' }, discord: { value: 'jarvisos' }, front: { value: 'on', from: 'store' }, release: { value: 'on', from: 'store' } }));

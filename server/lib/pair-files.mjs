@@ -199,12 +199,12 @@ export function problemWords(p) {
   return `${p.file} is gone, though it was there at an earlier start`;
 }
 const WHAT_STOPS = 'this Mac approves no pairing code, sets no approver mark and confirms no Face ID passkey';
-const UNTIL = `Until that is put right and the server restarted, ${WHAT_STOPS} (README: "${README_SECTION}")`;
+const UNTIL = `Until that is put right and the JarvisOS server restarted, ${WHAT_STOPS} (README: "${README_SECTION}")`;
 const faults = problems => problems.map(problemWords).join('; ');
 // What every refusal of a closed run says.
 export const closedWords = problems => `pairing is closed on this server: ${faults(problems)}. ${UNTIL}`;
 // The page for one file. With devices.json at fault no paired device is known at all.
-export const pageWords = p => `JarvisOS pairing is closed: ${problemWords(p)}. Until that is put right at the Mac and the server restarted, ${WHAT_STOPS}${p.file === DEVICES_FILE ? ', and no paired device is known: every page asks to pair, and none can' : ''}. Nothing was changed on file. README: "${README_SECTION}".`;
+export const pageWords = p => `JarvisOS pairing is closed: ${problemWords(p)}. Until that is put right at the Mac and the JarvisOS server restarted, ${WHAT_STOPS}${p.file === DEVICES_FILE ? ', and no paired device is known: every page asks to pair, and none can' : ''}. Nothing was changed on file. README: "${README_SECTION}".`;
 
 // The page for a note the guard could not write after its tries (Ultron's 12-10 low,
 // board 66782e2b): what is owed (`files` to add, `mark` true to set or false to take off),

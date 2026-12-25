@@ -396,7 +396,7 @@ export function archiveNote(days, total) {
 // answers with its newest archived items: none of those may stand in for the one he opened.
 export function archivedCopies(items, id) {
   const copies = items.filter(t => String(t?.id) === id);
-  if (copies.length === 0 && items.length > 0) throw new Error('this server can\'t look up a single item yet, and will after its next restart');
+  if (copies.length === 0 && items.length > 0) throw new Error('this server can\'t look up a single item yet, and will after the next JarvisOS update');
   return copies;
 }
 

@@ -97,5 +97,5 @@ export const inRange = (day, choices) => realDay(day) !== null && day >= choices
 // ---- the words ----
 
 export const BACK_WORDS = '7 in the morning';
-export const NO_NOT_NOW = 'with the JarvisOS server\'s next restart.';
+export const NO_NOT_NOW = 'with the next JarvisOS update.';
 export const awayLine = n => `Put off · ${n}`;

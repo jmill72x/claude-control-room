@@ -112,14 +112,14 @@ test('one key\'s revoke from the page whose write fails: a 507 with the words, a
   await env.shut();
   const r = await del();
   assert.deepEqual([r.status, r.json], [507, { error: keyUnwrittenWords(DENIED) }]);
-  assert.equal(keyUnwrittenWords(DENIED), 'revoked for this run only; the keys file could not be written (EACCES), so the key works again after a restart: revoke it again to try the write once more');
+  assert.equal(keyUnwrittenWords(DENIED), 'revoked for this run only; the keys file could not be written (EACCES), so the key works again after a JarvisOS restart: revoke it again to try the write once more');
   assert.equal(env.works(key), false, 'revoked for this run');
   assert.equal((await env.onFile(env.keysPath, key.id)).revokedAt, null, 'not on file');
   const told = env.seen.filter(e => e.kind === 'shortcut-revoked');
   assert.deepEqual(told, [{ kind: 'shortcut-revoked', key: { id: key.id, name: 'Phone' }, by: 'the pad', unwritten: true, swept: false }]);
   assert.ok(ALERTED_KINDS.includes('shortcut-revoked'));
   // Its maker is active: no start's sweep would take it, so the alert says to revoke it again.
-  assert.equal(chatEventLine(told[0]), 'a Shortcut key was revoked: Phone (by the pad); the keys file could not be written, so this holds for this run only, and the key works again after a restart unless the revoke is made again');
+  assert.equal(chatEventLine(told[0]), 'a Shortcut key was revoked: Phone (by the pad); the keys file could not be written, so this holds for this run only, and the key works again after a JarvisOS restart unless the revoke is made again');
   // Again while the folder is still shut: the write is tried again, not a 404.
   env.seen.length = 0;
   const again = await del();
@@ -269,7 +269,7 @@ test('a device revoke whose write fails: a 507 with the words, alerted as unwrit
   env.seen.length = 0;
   const r = await del();
   assert.deepEqual([r.status, r.json], [507, { error: revokeUnwrittenWords(DENIED) }]);
-  assert.equal(revokeUnwrittenWords(DENIED), 'revoked for this run only; the device list could not be written (EACCES), so the device is paired again after a restart: revoke it again to try the write once more');
+  assert.equal(revokeUnwrittenWords(DENIED), 'revoked for this run only; the device list could not be written (EACCES), so the device is paired again after a JarvisOS restart: revoke it again to try the write once more');
   assert.equal(env.devices.isActive(pad.id), false, 'revoked for this run');
   assert.equal(env.devices.authenticate(pad.headers.cookie), null);
   assert.equal((await env.onFile(env.devicesPath, pad.id)).revokedAt, null, 'not on file');
@@ -278,7 +278,7 @@ test('a device revoke whose write fails: a 507 with the words, alerted as unwrit
   await env.revoking;
   assert.deepEqual(env.seen.map(e => [e.kind, e.device?.name ?? e.key?.name, e.unwritten, e.swept]), [['revoked', 'the pad', true, undefined], ['shortcut-revoked', 'Pad key', true, false]]);
   assert.ok(ALERTED_KINDS.includes('revoked'));
-  assert.equal(chatEventLine(env.seen[0]), 'a chat device was revoked: the pad; the device list could not be written, so this holds for this run only, and the device is paired again after a restart unless the revoke is made again');
+  assert.equal(chatEventLine(env.seen[0]), 'a chat device was revoked: the pad; the device list could not be written, so this holds for this run only, and the device is paired again after a JarvisOS restart unless the revoke is made again');
   assert.equal(env.works(padKey), false);
   // A restart now: the pad is paired again (what the words say).
   const restarted = env.makeDevices();
@@ -360,13 +360,13 @@ test('a held revoke is marked in the lists, and chat-pair says so (--devices wit
   const out = await env.chatPair(['shortcuts']);
   assert.equal(out.code, 0, out.stderr);
   const line = out.stdout.split('\n').find(l => l.startsWith(watch.id)) ?? '';
-  assert.ok(line.includes('  (revoked for this run only: the keys file could not be written, so a restart brings the key back; chat-pair shortcut-revoke <its id> tries the write once more)  made '), line);
+  assert.ok(line.includes('  (revoked for this run only: the keys file could not be written, so a JarvisOS restart brings the key back; chat-pair shortcut-revoke <its id> tries the write once more)  made '), line);
   // chat-pair --devices lists the held row without --all, and says it; a settled revoked
   // row stays out of it and is counted.
   const devs = await env.chatPair(['--devices']);
   assert.equal(devs.code, 0, devs.stderr);
   const held = devs.stdout.split('\n').find(l => l.startsWith(pad.id)) ?? '';
-  assert.ok(held.includes(', for this run only: the device list could not be written, so a restart pairs it again; Revoke again on a paired device\'s page tries the write once more)'), devs.stdout);
+  assert.ok(held.includes(', for this run only: the device list could not be written, so a JarvisOS restart pairs it again; Revoke again on a paired device\'s page tries the write once more)'), devs.stdout);
   assert.ok(!devs.stdout.includes('not shown'), devs.stdout);
   // The write lands: the marks go.
   await env.open();
@@ -446,8 +446,8 @@ test('a held revoke tried again and failing again is logged, not alerted again; 
     ['revoked', 'chat-pair on this machine', true], ['shortcut-revoked', 'chat-pair on this machine', true],
     ['shortcut-revoked', 'chat-pair on this machine', true]
   ]);
-  assert.equal(chatEventLine(told[2]), `a chat device was revoked: the spare; the device list could not be written, so this holds for this run only, and the device is paired again after a restart unless the revoke is made again; ${REPEAT_WORDS} by the pad`);
-  assert.equal(chatEventLine(told[3]), `a Shortcut key was revoked: Watch (by the pad); the keys file could not be written, so this holds for this run only, and the key works again after a restart unless the revoke is made again; ${REPEAT_WORDS}`);
+  assert.equal(chatEventLine(told[2]), `a chat device was revoked: the spare; the device list could not be written, so this holds for this run only, and the device is paired again after a JarvisOS restart unless the revoke is made again; ${REPEAT_WORDS} by the pad`);
+  assert.equal(chatEventLine(told[3]), `a Shortcut key was revoked: Watch (by the pad); the keys file could not be written, so this holds for this run only, and the key works again after a JarvisOS restart unless the revoke is made again; ${REPEAT_WORDS}`);
   assert.equal(REPEAT_WORDS, 'tried again and still not written (alerted at the first failure only)');
   // Through the handler server.mjs hands the stores: every one logged, the first of each pushed.
   const pushed = [];

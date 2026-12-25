@@ -35,8 +35,9 @@ function timeAt(at, now) {
 }
 
 // What the line calls an ask: by the word its `what`, or else its title, begins with. Any other
-// one is a go-ahead, so a name is never guessed from the middle of its words.
-const NAMES = [[/^c ?& ?ps?\b/i, 'C&P'], [/^release\b/i, 'release'], [/^restart\b/i, 'restart']];
+// one is a go-ahead, so a name is never guessed from the middle of its words. An update of
+// JarvisOS and a restart of Jarvis are two things, so each is named in full (NEXT §206).
+const NAMES = [[/^c ?& ?ps?\b/i, 'C&P'], [/^release\b/i, 'release'], [/^update (?:the )?jarvis ?os\b/i, 'JarvisOS update'], [/^restart (?:the )?jarvis ?os\b/i, 'JarvisOS restart'], [/^restart jarvis\b/i, 'Jarvis restart'], [/^restart\b/i, 'restart']];
 export function wordName(card) {
   for (const text of [card.what, card.title]) for (const [starts, name] of NAMES) if (starts.test(String(text ?? '').trim())) return name;
   return 'go-ahead';
@@ -70,7 +71,7 @@ export function wordLine(cards, { loaded, known, boardAt, knownAt, error = false
   const names = words.map(wordName);
   const parts = [
     ...(approvals > 0 ? [plural(approvals, 'approval card')] : []),
-    ...(restarts.length > 0 ? [plural(restarts.length, 'restart card')] : []),
+    ...(restarts.length > 0 ? [plural(restarts.length, 'update card')] : []),
     ...[...new Set(names)].map(name => plural(names.filter(n => n === name).length, name))
   ];
   const unread = loaded ? null : error ? NOT_READ : CHECKING;

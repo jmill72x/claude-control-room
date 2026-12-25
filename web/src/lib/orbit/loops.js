@@ -40,8 +40,8 @@ const SAID_BY_TAP = new Set(['healed', 'acked', 'declined']);
 // the line says where the loop's card is, never that he is waited on.
 function openWhen(o, now) {
   if (o.waiting === true) return 'its card is in Needs you';
-  if (o.restarting === true) return 'restarting now';
-  if (o.restarted === true && Number.isFinite(o.checkBy)) return `restarted, checked by ${when(o.checkBy, now)}`;
+  if (o.restarting === true) return 'updating now';
+  if (o.restarted === true && Number.isFinite(o.checkBy)) return `updated, checked by ${when(o.checkBy, now)}`;
   if (Number.isFinite(o.checkBy)) return `run started, checked by ${when(o.checkBy, now)}`;
   return Number.isFinite(o.nextCheckAt) ? `second reading ${when(o.nextCheckAt, now)}` : 'checking';
 }
@@ -114,9 +114,12 @@ export const HEAL_ACTIONS = [
   { action: 'rerun-job', label: 'Run it now' },
   { action: 'ack-until-next-run', label: 'Ack until its next run' }
 ];
-export const RESTART_ACTION = { action: 'restart-control-room', label: 'Restart it' };
+// Loop 3's: what he reads is an update, and "Restart Jarvis" is another thing (recover.js; NEXT
+// §206). The action's id and class are the server's, and stay.
+export const UPDATE_TITLE = 'Update JarvisOS';
+export const RESTART_ACTION = { action: 'restart-control-room', label: 'Update now' };
 const RESTART_CLASS = 'restart-due';
-// After a Restart tap the page waits this long before it reloads: the server is gone
+// After an Update now tap the page waits this long before it reloads: the server is gone
 // for a few seconds (it restarts 3 s after its answer).
 export const RESTART_RELOAD_MS = 12e3;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -162,11 +165,11 @@ export function healCards(loops, now) {
   });
 }
 
-// Why a restart card wasn't pushed (the server's `pushWait`).
+// Why an update card wasn't pushed (the server's `pushWait`).
 const RESTART_WAIT = {
   timed: LET_IN_META,
   night: 'no push at night: it waits for the morning',
-  cap: 'not pushed: restart pushes are capped at 1 an hour and 3 a day',
+  cap: 'not pushed: update pushes are capped at 1 an hour and 3 a day',
   blocked: 'not pushed: its button is off for now'
 };
 
@@ -185,19 +188,22 @@ function restartCard(p, now) {
   const n = Number.isInteger(p.merges) && p.merges > 0 ? p.merges : null;
   const short = v => (typeof v === 'string' && /^[0-9a-f]{7}$/.test(v) ? v : null);
   const from = short(p.from), to = short(p.to);
-  const putIn = !Number.isFinite(p.putInAt) ? '' : `, put in ${new Date(p.putInAt).toDateString() === new Date(now).toDateString() ? 'at ' : ''}${when(p.putInAt, now)}`;
+  const going = p.state === 'restarting';
+  const since = Number.isFinite(p.putInAt) ? `Ready since ${when(p.putInAt, now)}` : null;
+  const span = from && to ? `from ${from} to ${to}` : null;
+  const facts = since && span ? ` ${since} (${span}).` : since || span ? ` ${capital(since ?? span)}.` : '';
   const meta = p.state === 'acting' ? 'answering…'
-    : p.state === 'restarting' ? 'restarting…'
+    : going ? 'updating…'
     : Number.isFinite(p.announcedAt) ? `pushed ${clock(p.announcedAt)}`
     : Object.hasOwn(RESTART_WAIT, p.pushWait ?? '') ? RESTART_WAIT[p.pushWait] : 'not pushed yet';
   return {
     key: `heal:${p.id}`,
     group: 'heals',
     look: 'alert',
-    chip: 'Update ready',
-    title: `An update is ready${putIn}`,
-    what: p.timed === true && p.state === 'waiting' ? letInWhat(p) : `Tap Restart it when it suits you: Jarvis carries on working until then, and after it. The page drops for a few seconds, and anything being sent goes first.${p.page === true ? ' The page has an update too: Jarvis puts that in after the restart, with no tap.' : ''} Not now leaves it until the next change.`,
-    why: `${inIt(p.updates, n)} The server runs new code only after a restart${from && to ? ` (from ${from} to ${to})` : ''}.`,
+    chip: going ? 'Updating' : 'Update ready',
+    title: going ? 'Updating JarvisOS' : UPDATE_TITLE,
+    what: p.timed === true && p.state === 'waiting' ? letInWhat(p) : `${going ? '' : 'Tap Update now when it suits you. '}The page drops for a few seconds, and Jarvis carries on working. Anything being sent goes first.${p.page === true ? ' The page has an update too: Jarvis puts that in afterwards, with no tap.' : ''}${going ? '' : ' Not now leaves it until the next change.'}`,
+    why: `${inIt(p.updates, n)}${facts}`,
     owner: null,
     fallback: '⟳',
     meta: `${p.tier ?? 'T2'} · ${meta}`,
@@ -216,14 +222,16 @@ function restartCard(p, now) {
       canDecline: p.canDecline === true,
       // "Let updates in until 7 AM", also while the restart itself is held.
       letIn: p.state === 'waiting' ? letInOffer(p, now) : null,
-      blocked: p.canAct === true ? null : p.state === 'restarting' ? (p.sending === true ? 'it restarts once what is being sent is in' : 'it is restarting now') : (typeof p.blocked === 'string' && p.blocked ? p.blocked : 'heals are off')
+      // While it goes in, the line under the buttons says that in place of "Update off".
+      ...(going ? { going: 'Updating' } : {}),
+      blocked: p.canAct === true ? null : going ? (p.sending === true ? 'it goes in once what is being sent is in' : 'the page drops for a few seconds') : (typeof p.blocked === 'string' && p.blocked ? p.blocked : 'heals are off')
     }
   };
 }
 
 // A tap's answer in words, for the line under the buttons.
 export function tapDone(action, answer, now) {
-  if (action === RESTART_ACTION.action) return `Restarting${typeof answer?.to === 'string' && /^[0-9a-f]{7}$/.test(answer.to) ? ` onto ${answer.to}` : ''}. The page drops for a few seconds; the Loops panel then shows the check.`;
+  if (action === RESTART_ACTION.action) return `Updating${typeof answer?.to === 'string' && /^[0-9a-f]{7}$/.test(answer.to) ? ` to ${answer.to}` : ''}. The page drops for a few seconds; the Loops panel then shows the check.`;
   if (action === 'rerun-job') return Number.isFinite(answer?.checkBy) ? `Started. The Loops panel shows the check, done by ${when(answer.checkBy, now)}.` : 'Started.';
   if (action === 'ack-until-next-run') return Number.isFinite(answer?.until) ? `Acked until ${when(answer.until, now)}.` : 'Acked.';
   return 'Left as it is.';

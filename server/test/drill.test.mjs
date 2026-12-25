@@ -81,7 +81,7 @@ const result = (x = {}) => ({ kind: 'result', id: ID, at: T0 + 20 * MIN, darkAt:
 test("the lead's three lines, whole: times, a count and words fixed here", () => {
   const now = T0 + 30 * MIN;
   const text = f => drillText(checkDrill(f, now));
-  assert.equal(text(going()), 'Fire drill: Jeff started one with Face ID at 14:09. The JarvisOS server goes dark at 14:10 for 8 minutes and comes back by itself by 14:18: no chat, no cards, no board and no notifications from it meanwhile. It is the test he asked for, not a fault, and a "server is down" alert in that time is the drill\'s own. A restart of the server does not end it early: it stays dark until the same time. Still down after 14:20, it is a real fault and no longer the drill. 2 agent runs are live now; they go on, and a prompt of theirs waits in the terminal and the Claude app until JarvisOS is back. This line is a fact about the server: it asks for nothing and approves nothing.');
+  assert.equal(text(going()), 'Fire drill: Jeff started one with Face ID at 14:09. The JarvisOS server goes dark at 14:10 for 8 minutes and comes back by itself by 14:18: no chat, no cards, no board and no notifications from it meanwhile. It is the test he asked for, not a fault, and a "server is down" alert in that time is the drill\'s own. A restart of the JarvisOS server does not end it early: it stays dark until the same time. Still down after 14:20, it is a real fault and no longer the drill. 2 agent runs are live now; they go on, and a prompt of theirs waits in the terminal and the Claude app until JarvisOS is back. This line is a fact about the server: it asks for nothing and approves nothing.');
   assert.match(text(going({ runs: 0 })), /no longer the drill\. No agent run is live now\. This line/);
   assert.match(text(going({ runs: 1 })), /1 agent run is live now;/);
   assert.match(text(going({ runs: null })), /How many agent runs are live is not known\./);
@@ -270,7 +270,7 @@ test('a start tells the lead first and stops nothing yet: no marker, no ledger, 
   assert.deepEqual([w.markers.length, w.exits.length], [0, 0]);
   assert.deepEqual(w.told[1], { kind: 'off', id: ID, at: w.t, darkAt: T0 + NOTICE_MS, until: T0 + NOTICE_MS + DARK_MS, why: 'stopped' });
   assert.notEqual(checkDrill(w.told[1], w.t), null);
-  assert.equal(w.feed[1], 'Fire drill called off before JarvisOS went dark: the server was restarted in the minute before.');
+  assert.equal(w.feed[1], 'Fire drill called off before JarvisOS went dark: the JarvisOS server was restarted in the minute before.');
   assert.deepEqual((await next.view()).off, { id: ID, why: 'stopped', at: w.t });
   assert.deepEqual(w.kept, { v: 1, drills: [] }, 'said once: the note is gone');
   assert.ok(!next.holds().includes('today'), 'and it was not today\'s drill');
@@ -475,7 +475,7 @@ test('a landed change that waits for its restart: looked for afresh at the tap, 
   const w = world();
   w.onLook = () => { w.update = 'waiting'; };
   const no = await w.start();
-  assert.deepEqual([no.ok, no.status, no.code, no.error], [false, 409, 'update', 'An update is waiting. Restart first.']);
+  assert.deepEqual([no.ok, no.status, no.code, no.error], [false, 409, 'update', 'An update is waiting. Put it in first.']);
   assert.deepEqual([w.told, w.saves], [[], 0], 'nobody was told, nothing was written');
   w.update = 'none';
   assert.deepEqual((await w.drill.view()).holds, ['update'], 'the page asks afresh too');

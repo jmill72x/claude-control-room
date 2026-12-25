@@ -414,7 +414,7 @@ test('the words of Undo are pinned, and the lead reads one line that approves no
   const ref = { type: 'hour-undo', kind: 'restart', at: T0 + 40 * MIN, count: 3, until: T0 + HOUR_MS };
   const m = { id: 'm_1', from: 'jeff', kind: 'chat', text: UNDO_SAY, at: T0, meta: { tappedAt: T0, ref } };
   const text = leadText(m, { at: T0 });
-  assert.match(text, /^\[Undo of Not for an hour\. Jeff tapped it .*about 3:40 PM [^,]+, for a restart\), and typed nothing\. It says one thing: the wait until 4:00 PM .* is over now/);
+  assert.match(text, /^\[Undo of Not for an hour\. Jeff tapped it .*about 3:40 PM [^,]+, to restart something on the Mac mini\), and typed nothing\. It says one thing: the wait until 4:00 PM .* is over now/);
   assert.match(text, /It approves nothing, the call that was put off included: that still needs its own card/);
   assert.ok(text.endsWith(`${NOT_AN_OK}]`));
   // Neither is ever read as the other, and a damaged one is never plain words of his.
@@ -450,7 +450,7 @@ test('the words of Not for an hour are pinned, and the lead reads one line that 
   const m = { id: 'm_1', from: 'jeff', kind: 'chat', text: HOUR_SAY, at: T0, meta: { tappedAt: T0, ref: { type: 'hour', kind: 'restart', at: T0 + 40 * MIN, count: 3, until: T0 + HOUR_MS } } };
   const text = leadText(m, { at: T0 });
   assert.equal(text, hourNote(m, { when: at => (at === T0 + 40 * MIN ? text.match(/about ([^,]+),/)[1] : text.match(/before ([^,]+),/)[1]) }));
-  assert.match(text, /^\[Not for an hour\. Jeff tapped it .*about 3:40 PM [^,]+, for a restart, and 2 more after it\), and typed nothing\./);
+  assert.match(text, /^\[Not for an hour\. Jeff tapped it .*about 3:40 PM [^,]+, to restart something on the Mac mini, and 2 more after it\), and typed nothing\./);
   assert.match(text, /no new approval card before 4:00 PM /);
   assert.match(text, /It approves nothing and refuses nothing: a card that is open already stays as it is/);
   assert.ok(text.endsWith(`${NOT_AN_OK}]`));

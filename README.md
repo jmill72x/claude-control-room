@@ -498,8 +498,16 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   the tab title and header, the crash page, the manifest's `name` and `short_name`, the
   owner on alert and heal cards, and every title and fixed word the server sends (Web Push
   titles, the Discord `**JarvisOS**` header, ntfy's `Title: JarvisOS` and its "details are
-  in JarvisOS." words, the restart and heal cards). A server restart is "the JarvisOS
-  server", so it never reads like **Restart Jarvis**. "Control Room" stays where something
+  in JarvisOS." words, the update and heal cards). **Two things never share a name (Jeff,
+  2026-12-24; `NEXT.md`, §206):** a new version of JarvisOS going live is an *update*
+  everywhere he reads of it (the card **Update JarvisOS**, its button **Update now**, the
+  notifications, the Loops panel, Let updates in, the lead's own lines), and **Restart
+  Jarvis** is only for Jarvis himself: under it, in the Chat menu and on its sheet, "Stops
+  what he's doing and starts him fresh." A restart of the server that is no update says
+  "the JarvisOS server" or "a JarvisOS restart", never just "a restart". Two tests hold
+  this (`server/test/update-words.test.mjs`, `web/test/orbit-update-words.test.js`). In the
+  code, on file and in the log the names stay: the action `restart-control-room`, the class
+  `restart-due`, `heal-restart.mjs`. "Control Room" stays where something
   else depends on it: the repo, the launchd label, file paths, API routes, config keys
   (and the health strip's own row, whose name comes from `server/config.json`), log
   prefixes such as `control room on`, the `/control-room` command, the mod's plugin name
@@ -1790,7 +1798,8 @@ cd ~/Projects && ~/Projects/.worktrees/jarvis-release/bin/jarvis-recover
   Done. After a NOT OK, or down again 5 minutes after an OK, the button is back (right after
   an OK the alert can outlive him being back by a health poll or two). The Chat banner's
   offline and stuck states get a Restart Jarvis button beside Bring Jarvis Back, and the
-  Chat ⋮ menu a "Restart Jarvis…" item, always, for a Jarvis stuck in a way nothing on the
+  Chat ⋮ menu a "Restart Jarvis…" item with one line under it (`RESTART_JARVIS_SAYS`; the
+  sheet has it too, after the runs warning), always, for a Jarvis stuck in a way nothing on the
   page has noticed. All three open one sheet, held by the app so it outlives the alert:
   the confirm ("A turn he is in ends"), Face ID, then the run and its end. A device that
   isn't an approver sees the card and the line, with no button.
@@ -2982,10 +2991,10 @@ If you leave it   Refuses itself at 1:51 PM and nothing in it runs. Until then J
 - **Kind** is one of three (or, since §205, one of the two names under "Cards that say what they are" below, which are looked for first), from the **exact text of the command** as the report-only hook gave it (`server/lib/card-line.mjs`, `commandKind`), never from the description or the relayed preview:
   - **Only reads:** every part of the line is on a short list (`cat`, `head`, `ls`, `wc`, `stat`, `cmp`, a `grep` of what a pipe brings, a `sed` that only prints, a `find` that only tests and prints, `git status`, `diff`, `log`, `show` and the like, a few more), used in a way that neither writes a file nor starts a program, joined only by `;`, `&&`, `||`, `|` or line breaks, with no redirect but `2>/dev/null`, `>/dev/null`, `2>&1` and `>&2`, with no wildcard, and with no word that names a private place: a key, a token, an `.env`, the Keychain, `config.json`, `.git/config`, the shell's own profile (`.zshrc`, `.zprofile`, `.zshenv` and the like), a copy of any of these last three (`config.json.bak-20260102`, `.zshrc~`), anything under a `.config` folder, `~/.claude` as a whole, a home folder as a whole. A word is judged without its spare slashes and dots, in its pieces around `:`, `=` and `,`, and by what is glued to a short option (so `HEAD:.env`, `--file=.env`, `-f.env` and `~//.config/./x` are private). **A folder named by `cd` or by `git -C` is carried forward,** and each later word is judged under it as well (`cd ~/.config && cat gh/hosts.yml` is private), also through `timeout` and through more than one `-C`; a `cd` whose folder is on no line (none, `-`, an option, two words), a `..` anywhere and a `~` with a name after it make the line "can't tell". So does a line that names more than 8 folders this way or holds more than 400 pieces of words: each piece is judged under each folder, on the page's server, so the work has a bound (`JUDGED_MAX`; a real line has one or two folders).
     **No search through a folder's files only reads** (`grep`, `rg`, `diff`, `git grep --no-index`): a private file in the folder is named nowhere on the line, and a word doesn't say whether it is a folder. `grep` is among them with or without `-r`: in Claude Code's own shell it is a function that runs ugrep, which searches a folder it is given. So `grep word notes.txt` is "can't tell" too, and only a grep that reads a pipe, with its pattern, plain options and no place on the line, only reads (`ps aux | grep node`). **Until the line itself names a folder, every place on it has to be written in full** (`/…` or `~/…`): the shell keeps the folder of an earlier call's `cd`, and nothing that comes with a card says which. So `cat hosts.yml`, `ls` and `git status` alone are "can't tell", and `cd ~/app && git status` only reads.
-  - **Changes something:** the line shows a sure sign, said in fixed words: restarts JarvisOS (this service's own launchd label), restarts Jarvis, restarts or stops a service, stops a program, installs or updates software, commits or pushes, deletes something, runs a Jarvis release, writes the to-do board, writes a file, writes a scratch file. Signs are looked for in every command of the line, also inside `$(…)`, a subshell and a group, and never in a here-document's text or a quoted string. A look-only word (`--help`, `-h`, `--version`, `--check`, `--dry-run`, `--status`, `--list`) switches a sign off only as the first word after the program. "Writes a scratch file" is said only when every file written is under the asker's own `$TMPDIR` by its spelling (`/tmp` is a file like any other; a name with anything but a plain variable in it, such as `$(…)`, makes the line not whole) and all the rest of the line only reads or is a named sign. **When anything else on the line is not known to only read, the line is not whole, it shows more than four signs, or a command with a sign carries something besides (a `find -delete` with another action, a second command in a `tmux` line, a `git -c` setting, a `NAME=value` in front of it), the words end in "and more it can't tell from here"** (`more` in the line; `rm -f a && ./deploy.sh --prod` reads "Changes something: deletes something, and more it can't tell from here"), on the card, in the notification and in the event to the lead.
+  - **Changes something:** the line shows a sure sign, said in fixed words: restarts the JarvisOS server (this service's own launchd label), restarts Jarvis, restarts or stops a service, stops a program, installs or updates software, commits or pushes, deletes something, runs a Jarvis release, writes the to-do board, writes a file, writes a scratch file. Signs are looked for in every command of the line, also inside `$(…)`, a subshell and a group, and never in a here-document's text or a quoted string. A look-only word (`--help`, `-h`, `--version`, `--check`, `--dry-run`, `--status`, `--list`) switches a sign off only as the first word after the program. "Writes a scratch file" is said only when every file written is under the asker's own `$TMPDIR` by its spelling (`/tmp` is a file like any other; a name with anything but a plain variable in it, such as `$(…)`, makes the line not whole) and all the rest of the line only reads or is a named sign. **When anything else on the line is not known to only read, the line is not whole, it shows more than four signs, or a command with a sign carries something besides (a `find -delete` with another action, a second command in a `tmux` line, a `git -c` setting, a `NAME=value` in front of it), the words end in "and more it can't tell from here"** (`more` in the line; `rm -f a && ./deploy.sh --prod` reads "Changes something: deletes something, and more it can't tell from here"), on the card, in the notification and in the event to the lead.
   - **Can't tell from here:** everything else, and the default: a variable, a substitution, a here-document, a script, `xargs` (the names it hands on are on no line), `tmux` in any form (each of its commands can carry another), `launchctl print`, `git remote -v`, any wildcard, text that is not plain ASCII, a command over 3,500 characters, a Bash card with no exact text. Read and Glob cards read (Glob only lists names), unless their path is not given, private, climbs with a `..` or is not written in full, or part of the preview is hidden; Edit, Write and the like write a file; any other tool can't be told, Grep among them, since it searches every file of a folder.
 - **If you leave it** follows the real rule. While the channel refuses unanswered cards ("A card that refuses itself"): the time, and that nothing in it runs. A card still open past that time says "Its time ran out at 1:51 PM." and no more (the line under the request says it is too late to answer here). Otherwise: "It waits until you answer." Then who waits: the lead, or "only Ultron's review". For the lead's own card with no other card open it adds how many builds and reviews keep going, and only when the sessions panel could list every run (the idle wake-up's rule: a current reading, no run cut from the list, none without a row, nothing the pass could not read). Otherwise no number.
-- **The notification** has fixed words only, a roster name and a time of day, never a word of the command or its description: "Only reads. It refuses itself at 1:51 pm.", "Changes something: restarts JarvisOS. It waits until you answer.", "Can't tell from here what it does. Only Ultron waits until you answer.", "2 approvals wait. All only read. The first refuses itself at 1:51 pm." A body not in that shape goes as "Jarvis needs an approval" (`isCardPush`, checked where the push is made). **So that it can say the kind, the push for a new Bash card waits for the hook's exact text: until the card is drawn with it, and never longer than 2 seconds** (`CARD_TEXT_MAX_MS`). The card and its buttons are not held. No wait where no text can come (another tool, the hook off, a report already taken).
+- **The notification** has fixed words only, a roster name and a time of day, never a word of the command or its description: "Only reads. It refuses itself at 1:51 pm.", "Changes something: restarts the JarvisOS server. It waits until you answer.", "Can't tell from here what it does. Only Ultron waits until you answer.", "2 approvals wait. All only read. The first refuses itself at 1:51 pm." A body not in that shape goes as "Jarvis needs an approval" (`isCardPush`, checked where the push is made). **So that it can say the kind, the push for a new Bash card waits for the hook's exact text: until the card is drawn with it, and never longer than 2 seconds** (`CARD_TEXT_MAX_MS`). The card and its buttons are not held. No wait where no text can come (another tool, the hook off, a report already taken).
 - **The event to the lead** about a subagent's waiting card adds "By its exact command the card only reads." or "…changes something: commits or pushes." (with ", and more it can't tell from here" when the line holds more) when there is such a mark, and nothing otherwise.
 - **The log** says how each card ended: `card-line: request abcde allowed after 3 min: changes (commit), the lead's own`. Labels and numbers only. That line is what shows later whether marked cards are answered sooner.
 
@@ -4336,7 +4345,7 @@ buttons that fit it, and any question on the board can be put away until a morni
   title, the words or the reason: one in front of a link could turn it and its note around. Each link and each note
   is also drawn left to right on its own, whatever script stands around it.
 - **An older page or server.** A page whose server doesn't know these says "Done, Send me the steps and Not now come
-  with the JarvisOS server's next restart." and draws none of the buttons; the box still works. An older page shows
+  with the next JarvisOS update." and draws none of the buttons; the box still works. An older page shows
   every question, put off or not, and can still answer it.
 
 Code: `server/lib/put-off.mjs`, `put-off-routes.mjs`; on the page `web/src/lib/orbit/put-off.js` and `links.js` (no
@@ -4489,7 +4498,7 @@ that OK. It has a kind of its own now, `word`, and one line at the top of Needs 
 anything waits on him.
 
 - **The line.** "Waiting on your word: 1 C&P, asked 10:28 AM". It counts the approval cards, the
-  restart card (not once it is tapped) and the `word` asks. A tap opens the first one it names, in
+  update card (not once it is tapped) and the `word` asks. A tap opens the first one it names, in
   that order; among the asks the longest asked is first. It answers nothing.
 - **It never says that nothing waits.** With nothing on it: "Nothing is recorded as waiting on your
   word." The page knows only what was put on the board. While the board or the dashboard's answer is
@@ -5438,7 +5447,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   `rerun-job` (its catch-up rule: a late run of yesterday's brief is no use, so a target
   can list only the ack); **Ack until its next run** when it lists
   `ack-until-next-run`; **Not now** always. A card is pushed once, counted and never
-  named ("1 scheduled run missed during a restart waits for your tap: …"), except from
+  named ("1 scheduled run missed during a restart of the Mac mini waits for your tap: …"), except from
   22:00 to 07:00, when it waits for the morning; it closes 2 hours after its push
   (`expired`), as soon as the job runs (the counter moved: `cleared`), or on a tap.
 - **What a tap does.** `POST /api/loops/<id>/approve` with `{ "action": … }`, or
@@ -5485,14 +5494,16 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   act can't disagree, and `-k` exists only as its own verb, never as a flag on
   `launchctl:kickstart`. The uid filled in is the process's own, checked again when the
   program runs (`lib/heal-programs.mjs`), and the label is config's target's.
-- **Loop 3, a restart of this server due after a merge (T2: only a tap acts, or the owner's yes to one night, "Let updates in until 7 AM" below).** At start
+- **Loop 3, a restart of this server due after a merge (T2: only a tap acts, or the owner's yes to one night, "Let updates in until 7 AM" below).** He reads of it as an update; here it is
+  called what it does. At start
   the server reads its checkout's HEAD (the folder above `server/`) through git-read
   (config's `toPush.gitRead`, already vetted at start; `rev-list --max-count=1 HEAD`):
   the commit this process runs. Every minute it reads the checkout again (`status
   --porcelain=v2 --branch --untracked-files=no`: HEAD, the branch, tracked changes, what is
   pushed), and when `diff --name-only <start> <HEAD> -- <the server's files>` lists files, a restart is
-  due: one card in Needs you, **An update is ready, put in at 11:42 AM**, with **Restart it**
-  and **Not now**. The time is when this server first saw the newest change to its files (up to a
+  due: one card in Needs you, **Update JarvisOS**, with **Update now** and **Not now** ("The page
+  drops for a few seconds, and Jarvis carries on working."); tapped, it reads **Updating
+  JarvisOS**. Its "Ready since 11:42 AM" is when this server first saw the newest change to its files (up to a
   minute after it landed), since a commit's own time can be days before. The card quotes the first
   lines of the newest three commits that touch those files (`log --first-parent --format=%s`,
   hidden characters taken out, 140 characters each) and counts the rest: they are shown, and
@@ -5507,8 +5518,8 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   <HEAD>..<start>` is 0), and every commit is pushed: `main` follows `origin/main` and is ahead
   of it by none, by git's own count in that status, which reads what this machine last saw of the
   remote. Otherwise (a feature branch, a rebase, a conflicted merge, a reset, a commit not pushed
-  yet) no card opens, and the log says why once; a card already open stays, with Restart off and
-  the reason. **While an approval card he can allow is open** Restart is off too, with the reason: a
+  yet) no card opens, and the log says why once; a card already open stays, with Update now off ("Update off: …") and
+  the reason. **While an approval card he can allow is open** it is off too, with the reason: a
   command's card comes back from a restart as Deny only ("Approvals"), so its Allow would be
   lost. Not now works all the while. A tappable card is pushed once, counted, never from 22:00 to 07:00, and at most 1 an hour
   and 3 a day across cards (counted by `proposed` marks in the ledger, so a restart
@@ -5519,7 +5530,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   (pid 1) as the parent; otherwise the start line says why and no card is made. **What a
   tap does:** the same route and gate as loop 2's; **the tap names the commit the page showed** (`to`, its
   7 characters), and one that is not the card's now is refused before anything else happens (409, "another change
-  came in since this card was drawn, so nothing was restarted"), with the card drawn again: an open card
+  came in since this card was drawn, so nothing was updated"), with the card drawn again: an open card
   keeps its id when a later merge joins it, so an old drawing's tap still finds it. A page from before
   this names none; its tap counts only while the card has never shown another commit, and is told to
   reload otherwise. The card is taken before anything
@@ -5535,8 +5546,8 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   the send. Then the checkout is read once more
   (moved, unfit or unreadable, an approval card opened, or the send never ended: no restart, the tap closes as `cleared`, the card comes
   back, and one push at default priority, outside the card cap, says so: `The JarvisOS
-  server was not restarted after your tap: HEAD moved before the restart ran. Needs you
-  shows the card again while a restart is due.`, ntfy's title `Server not restarted`;
+  update did not go in after your tap: <the reason>. The version from before is still running. Needs
+  you shows the card again while an update is ready.`, ntfy's title `JarvisOS not updated`;
   board ee8b767a, since the returning card's own push is most often held by the hour's
   cap; heals off in those 3 s closes it the same way, `cleared`, and pushes too, unless
   the owner's own switch did it, the kill file or heals or the action off in config:
@@ -5548,8 +5559,8 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   the catalog's `/bin/launchctl kickstart -k gui/<uid>/<label>` runs in its own process
   group (launchd ends a dead job's whole group), in the short environment, the label
   checked against `XPC_SERVICE_NAME` again at use. **The check, in the new process:** at
-  start it finds the open `verifying` line and closes it as healed ("restarted on the new
-  commit", the old and new short hashes on the Loops panel) when its HEAD is the expected
+  start it finds the open `verifying` line and closes it as healed ("updated to the new
+  version", the old and new short hashes on the Loops panel) when its HEAD is the expected
   commit, the checkout is fit, and the registry's first pass (every collector's first
   run, `whenFirstPass`) brought no failure that wasn't already there at the tap, within 10
   minutes of the tap. When no line can be written (a full disk), each start of a server that keeps
@@ -5557,7 +5568,8 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   away by the page (`heals.json.page`, `lib/heal-ledger.mjs`). Another commit, an unfit checkout, a new failure, a first pass that
   isn't a list, no first pass in time, more than 10 minutes, an unreadable HEAD, or heals
   that are unset or refused in the new process is T3: the lines, then one high-priority
-  push for all of them ("A Control Room restart needs a look…"). The failed collectors'
+  push for all of them ("A JarvisOS update needs a look…"; "A JarvisOS update did not go in: the
+  version from before is still running…" when this very process never went down, `NOT_IN`). The failed collectors'
   names are on the Loops panel. The old process pages too if launchctl fails, or if it is
   still running a minute after launchctl said yes or timed out (a timeout leaves the tap
   open; nothing in the server catches SIGTERM, which a test pins). **Limits:** one attempt
@@ -5573,8 +5585,8 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   does not, and a kill in the 3 s before the restart cancels it. Restarts are left out of
   the weekly "keeps happening" counts.
 - **The lead is told of a restart** (`lib/restart-text.mjs`, `events.restart`), so he can land a
-  change, carry on, and know when it is live. *Now:* just before launchd is asked, "the JarvisOS
-  server is being restarted now onto commit X (from Y), tapped at HH:MM … A line says when it is
+  change, carry on, and know when it is live. *Now:* just before launchd is asked, "JarvisOS update: the JarvisOS
+  server goes down now and comes back on commit X (from Y), tapped at HH:MM … A line says when it is
   back and checked, by HH:MM at the latest; with none by then, it did not come back". It is the one line that
   can reach him when no server comes back; it gets a second to reach his channel, and the next server
   never sends it. *Called off:* rarely, a send or an approval card that began in that second stops the
@@ -5584,7 +5596,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   events' kill switch or a cap holds it. **It is data:** two or three short hashes, times, a count
   and words fixed in that file. A commit's message, a branch, a file, a collector's name or a
   device's never gets in; a field that is not what it should be drops the line.
-- **Let updates in until 7 AM** (`NEXT.md`, §196): the restart card's second button, from 17:00 to 07:00. One tap and
+- **Let updates in until 7 AM** (`NEXT.md`, §196): the update card's second button, from 17:00 to 07:00. One tap and
   Face ID on an approver device, and until the next 07:00 the server restarts itself onto what lands, with no tap on each.
   - **The yes** is `~/.local/state/jarvis-os/updates-until.json` (mode 600; `server/lib/updates-yes.mjs`): `{ v, id, device, at, until, ended }`. It is
     given only by `POST /api/updates/allow` after `/api/updates/challenge` (`server/lib/updates-routes.mjs`: device cookie, login, same origin,
@@ -5605,7 +5617,7 @@ T2 loops run, and loop 3's checkout reader), the first pass in
     **The line that tells the lead must be stored first** (his events answer `made` or `known` within 2 s). With his events off or past their cap, a failure or no
     answer in time, it is called off the same way: that line is what his own watch over the restart starts from. The card and the line on the Overview say so. A tapped
     restart does not wait for it.
-    While something holds it, the card says what, in plain words ("It waits for now: Jarvis is not connected, so he would not hear of the restart").
+    While something holds it, the card says what, in plain words ("It waits for now: Jarvis is not connected, so he would not hear of the update").
   - **Who hears.** The lead: when the yes is given, when it ends and why, and the same lines as after a tap, which say it was the timed yes and no
     tap. The owner: no push for a card that goes in by itself; a restart that needs a look pages as any does. The Overview has one line: on, with
     **Turn off**; "Updated at 11:42 PM" with what went in; in the morning, until noon, "Overnight: updated at 11:42 PM and 1:10 AM".
@@ -5950,9 +5962,9 @@ when all is well; a part that waits is amber. It is words only: nothing there re
   An id in a shape the page doesn't know is shown as it is, cleaned and cut at 40 characters. An answer from before
   this session started says nothing about it: "model not known before the first answer". One over an hour old says when it was,
   since a model can be switched with no answer yet to show it.
-- **Server:** the commit this process started from (read at start for the restart card, "Self-healing loops") against the
-  branch `main` in the checkout, by the files a restart is due for. "2 changes behind, restart due", and that its card
-  is in Needs you when there is one. For a day after a tapped restart: "up to date (updated at 11:42 AM)", the time it was checked.
+- **Server:** the commit this process started from (read at start for the update card, "Self-healing loops") against the
+  branch `main` in the checkout, by the files an update is due for. "2 changes behind, update due", and that its card
+  is in Needs you when there is one. For a day after a tapped update: "up to date (updated at 11:42 AM)", the time it was checked.
 - **Page:** the commit the served build was made from against `main`, by what the build reads (`PAGE_PATHS` in
   `server/lib/heal-programs.mjs`, the same list as `BUILD_PATHS` in `web/scripts/build-source.mjs`; the page's tests are not in it).
   `vite build` writes that commit, and whether those files were unchanged from it, into `web/dist/build.json`. It is a
@@ -6599,7 +6611,7 @@ He changes it if he likes and taps Send. Nothing is sent, muted or decided by it
 |---|---|
 | the lead is offline | the restart card |
 | each approval card, the lead's own first. That one says that he reads nothing sent to him until it is answered; one that refuses itself says when | the card, or the Alerts |
-| a session that waits on an answer in its terminal; a restart card that waits for a tap | Needs you |
+| a session that waits on an answer in its terminal; an update card that waits for a tap | Needs you |
 | each ask that waits on his own word, the longest asked first | its card |
 | everything marked next waits on him; something of his due today | its card, or Due soon |
 | the session's stop; no notifications on this device (Before bed's own checks, below) | Usage; the chat's settings |
@@ -6711,7 +6723,7 @@ told." and **Undo**; when that thing ends, every device that takes notifications
   while the command allowed on one still runs. A run that a usage limit stops "ended with trouble", and that uses up its bell: if the lead resumes the same run after the reset, tap a new one.
 - **A board item** ends in Done, seen at each save and once a minute. Opened again later, it is still told once. One that is deleted or archived first says nothing; its bell goes after the 7 days
   (put back from a copy of the board, the item has its bell again). A tap on the notification opens the item.
-- **The update** ends with the next restart of this server: "JarvisOS is back on the new version.", or "ended with trouble" when the restart's own check says so. Tapped, by the night's yes, or
+- **The update** ends with the next restart of this server: "JarvisOS is updated: the new version is running.", or "ended with trouble" when the restart's own check says so. Tapped, by the night's yes, or
   by hand when that brought a new commit live. A trouble one also gives its usual alert.
 - **Once:** the end is on disk when it is seen and the bell goes right after its push, so a restart neither loses one nor tells one twice, and what ended while the server was down is told at
   its start. Only a stop in the moment a push is on its way sends it again, under the same tag, in the first one's place.
@@ -7070,7 +7082,7 @@ over 24 hours and 7 days, with the check under its name ("matches the transcript
 "differs: transcripts say 3.6M" in the accent), then Other (sessions without an agent
 tag) and the total line. Before the first export it reads "No data yet"; with the
 receiver off, unset or unable to listen it says which; against a server from before this
-it says the figures arrive with the next restart.
+it says the figures arrive with the next JarvisOS update.
 
 **The settings Claude Code needs** (for the mini's user settings `env`, so every session
 there exports; nothing in this repo sets them):
@@ -8206,9 +8218,9 @@ tailscale serve --http=80 off
 
 Opening the page while the server restarts, or with Tailscale off, shows one plain screen
 in place of a blank page or the browser's error: "JarvisOS isn't answering. It may be
-restarting. Trying again." It opens by itself, at the address and tab that were being opened. After a
+updating. Trying again." It opens by itself, at the address and tab that were being opened. After a
 minute it adds "Check that Tailscale is on." and **Bring Jarvis Back**, a claude.ai page that
-needs the internet but not this server. The screen can't tell a restart from Tailscale being off, so it says "may".
+needs the internet but not this server. The screen can't tell an update from Tailscale being off, so it says "may".
 
 It is `web/public/offline.html`, `offline.js` and `offline.css`, kept on the device and shown
 by the service worker (`sw.js`). It holds no data and names no host. It needs `https`, as
@@ -8536,8 +8548,8 @@ that to hold, every ntfy push from this server is one of the titles in
 header and a priority, and no other header (no Click, Actions or Attach). The titles are
 plain names of what happened, never an order: `Claude usage limit`, `Jarvis at a usage
 limit`, `Claude credits`, `Board nearly full`, `Jarvis down`, `Job failure`, `Service down`,
-`Waiting on you`, `Needs attention`, `Missed runs`, `Missed-run heal needs a look`, `Server
-restart waiting`, `Server restart needs a look`, `Server not restarted`, `Ingest socket off`, `Ingest post
+`Waiting on you`, `Needs attention`, `Missed runs`, `Missed-run heal needs a look`, `JarvisOS
+update ready`, `JarvisOS update needs a look`, `JarvisOS not updated`, `Ingest socket off`, `Ingest post
 refused`, `Proxied request on the local port`, `Approval cards closing slowly`, `Chat
 security event`, `Alert switch unreadable`, `Board write token removed`, `Board write token changed`, `Discord switched off`, `Discord switched back on`, `Alert acknowledged`, `Acknowledgement
 renewed`, `Ack notices paused until tomorrow`, `Backup alert test`. A title not on the list goes as `JarvisOS alert`. No number or
@@ -8567,8 +8579,8 @@ quoted:
 | `usage-gate` | said by its key alone, never the alert's own text: `The usage panel has no weekly limit for all models, so the idle wake-up holds until one is read` (`usage:no-all-models-week`) or `The usage panel has no session limit, so the idle wake-up holds until one is read` (`usage:no-session`); and, to the paired devices too, `Claude usage readings have stopped, …` and what to do about a poll that hangs (`usage:not-read`; "The usage readings have stopped" below); an alert of this kind with any other key is only counted (boards 6deb4fa8, 01c73164; `lib/usage-gate.mjs`, `GATE_WORDS`; "The idle wake-up" below). ntfy's title is "Needs attention" |
 | `cron` | **counted, never quoted** — `1 job failed — open the dashboard for detail`. A launchd job's verdict is job-status's when it answers (`crons[]` above) |
 | `service` | **counted, never quoted** — `1 service is down — open the dashboard for detail`. Raised once the lead's session or a KeepAlive job has been down for five minutes, so a restart never pushes. A job told down before this server restarted is not told again after it while it stays down (`SERVICE_SEEN_MS`); once it is read as up, its next outage is new. A minute in which its state can't be read ends nothing. Two are told again: the lead's session, and an outage that was acknowledged, since a restart gives it a new start time and an ack covers one. Never for the NAS, whose watch pages on every change itself, and never for this server |
-| heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart waits for your tap: Needs you in JarvisOS.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
-| restart card (loop 3) | **counted, never quoted** — `An update is ready for JarvisOS (1 change to its server). Restart it from Needs you when it suits you; nothing waits on it.`, at most 1 an hour and 3 a day; its page after a restart that needs a look says only that it does (ntfy priority `high`). Sent by the loop, not the notifier |
+| heal card (loop 2) | **counted, never quoted** — `1 scheduled run missed during a restart of the Mac mini waits for your tap: Needs you in JarvisOS.`; its page after a failed run says only that one needs a look (ntfy priority `high`). Sent by the heal runner, not the notifier |
+| update card (loop 3) | **counted, never quoted** — `An update is ready for JarvisOS (1 change to its server). Tap Update now in Needs you when it suits you; nothing waits on it.`, at most 1 an hour and 3 a day; its page after an update that needs a look says only that it does (ntfy priority `high`). Sent by the loop, not the notifier |
 | anything else | **counted, never quoted** — e.g. `1 item needs attention — open the dashboard for detail` |
 
 Each counted kind goes out as its own message, so a new failure of one kind doesn't
@@ -8899,7 +8911,7 @@ Mac's clock that only runs forward (time since it started).
 | The server is killed, or crashes over and over, while dark | Each new process finds the same marker and the same end. After the end none waits |
 | A restart from the page, or a new build landing, while dark | No card can be tapped then; a start is refused while a restart is under way. A new build's process reads the same marker; a marker of a version it does not know is no drill |
 | The disk is full | The note, the ledger and the marker are each written before the exit: one that fails means nothing goes dark ("the Mac mini could not save the drill") |
-| A server change had landed and waited for its restart, so the return would be its first start, with none of the restart card's checks (Ultron's review, 2026-12-23) | No start while one waits, by a fresh look at the checkout against the commit this process runs, and the drill is called off if one lands in the minute before. "An update is waiting. Restart first." When it can't be told (git-read fails, a checkout with changes or off main), no start either |
+| A server change had landed and waited for its restart, so the return would be its first start, with none of the update card's checks (Ultron's review, 2026-12-23) | No start while one waits, by a fresh look at the checkout against the commit this process runs, and the drill is called off if one lands in the minute before. "An update is waiting. Put it in first." When it can't be told (git-read fails, a checkout with changes or off main), no start either |
 | launchd does not start it again | A start is refused unless launchd started this process as its own job (its parent is launchd and `XPC_SERVICE_NAME` is the label of config's heal `self` target). A server run by hand says "fire drills are off here" at its start |
 | Anything in the look itself fails | `holdDark` catches it, removes the marker and starts |
 

@@ -194,7 +194,7 @@ function hourlyOf(payload) {
   const env = envelopeOf(payload?.sessions);
   return { env, hourly: env.data?.hourly ?? null, partial: (env.data?.unreadablePaths?.length ?? 0) > 0 };
 }
-const NOT_SENT = 'The server running now does not send hourly figures. They arrive with its next restart.';
+const NOT_SENT = 'The server running now does not send hourly figures. They arrive with the next JarvisOS update.';
 
 function Burn({ payload }) {
   const { env, hourly, partial } = hourlyOf(payload);

@@ -51,7 +51,7 @@ export function LiveList({ payload, now, roster }) {
   };
   let note = null;
   if (env.status === 'unavailable' && !live) note = unavailable(env);
-  else if (env.data && !live) note = 'The server running now does not send live agents. They arrive with its next restart.';
+  else if (env.data && !live) note = 'The server running now does not send live agents. They arrive with the next JarvisOS update.';
   else if (!env.data) note = 'Nothing to show yet.';
   else if (rows.length === 0) note = cards ?? 'No agents running.';
   return (

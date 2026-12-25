@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import {
-  createRestartLoop, restartPush, notRestartedPush, RESTART_PAGE, RESTART, CLASS, KICK_DELAY_MS, NO_RESTART_MS, VERIFY_MS, CHECK_EVERY_MS,
+  createRestartLoop, restartPush, notRestartedPush, RESTART_PAGE, NOT_IN_PAGE, RESTART, CLASS, KICK_DELAY_MS, NO_RESTART_MS, VERIFY_MS, CHECK_EVERY_MS,
   SEND_LOOK_MS, SEND_WAIT_MS, TELL_FOR_MS, PAGE_WAIT_MS, TELL_WAIT_MS, TELL_GRACE_MS
 } from '../lib/heal-restart.mjs';
 import { runSelfRestart, createCheckoutReader, SERVER_PATHS, RESTART_TIMEOUT_MS, parseCheckoutStatus, MAIN_BRANCH, updateLine, updatesArgs, UPDATES_MAX, UPDATE_CHARS } from '../lib/heal-programs.mjs';
@@ -435,8 +435,8 @@ test('a merge that touches only web/ or docs/ opens no card; one that touches se
   const c = env.card();
   assert.deepEqual([c.name, c.class, c.tier, c.merges, c.from, c.to, c.actions, c.state, c.canAct, c.expiresAt], ['JarvisOS', CLASS, 'T2', 2, START.slice(0, 7), H3.slice(0, 7), [RESTART], 'waiting', true, null]);
   assert.deepEqual(env.pushes, [[restartPush(2), 'default']]);
-  assert.deepEqual(env.ntfyTitles, ['Server restart waiting'], 'ntfy gets only its title (lib/ntfy-note.mjs)');
-  assert.equal(restartPush(1), 'An update is ready for JarvisOS (1 change to its server). Restart it from Needs you when it suits you; nothing waits on it.');
+  assert.deepEqual(env.ntfyTitles, ['JarvisOS update ready'], 'ntfy gets only its title (lib/ntfy-note.mjs)');
+  assert.equal(restartPush(1), 'An update is ready for JarvisOS (1 change to its server). Tap Update now in Needs you when it suits you; nothing waits on it.');
   // Another merge: the same card, its count and commit brought up to date, no second push.
   env.head = H4;
   env.changes[H4] = { files: 4, merges: 3 };
@@ -724,7 +724,7 @@ test('off in the 3 s for no switch of the owner\'s: no restart, the card may com
     assert.deepEqual(env.programs, [], what);
     assert.deepEqual(env.outcomes(), [['verifying', 'tapped'], ['cleared', why]], what);
     assert.deepEqual(env.pushes.slice(1), pushed ? [[notRestartedPush(why), 'default']] : [], what);
-    if (pushed) assert.equal(env.ntfyTitles.at(-1), 'Server not restarted');
+    if (pushed) assert.equal(env.ntfyTitles.at(-1), 'JarvisOS not updated');
     env.heal.status = status;
     env.killed = false;
     settings.off.delete(RESTART);
@@ -791,7 +791,7 @@ test('a reason key that names an inherited member reads as no key: the fallback 
   assert.equal(c.blocked, 'the checkout is not fit to run');
   env.why = 'constructor';
   const r = await env.loop.approve(c.id, RESTART, 'iPhone');
-  assert.deepEqual([r.status, r.error], [409, 'not restarted: the checkout is not fit to run']);
+  assert.deepEqual([r.status, r.error], [409, 'not updated: the checkout is not fit to run']);
 });
 
 test('launchctl fails, or answers while this process stays: T3 with a page, and that HEAD is never offered again', async t => {
@@ -803,8 +803,9 @@ test('launchctl fails, or answers while this process stays: T3 with a page, and 
   await tapThrough(env);
   assert.deepEqual(env.outcomes(), [['verifying', 'tapped'], ['escalated', 'restart-failed']]);
   assert.equal(env.lines()[1].tier, 'T3');
-  assert.deepEqual(env.pushes.at(-1), [RESTART_PAGE, 'high']);
-  assert.equal(env.ntfyTitles.at(-1), 'Server restart needs a look');
+  // It never went down, so the page says what still runs, not that it failed to come back.
+  assert.deepEqual(env.pushes.at(-1), [NOT_IN_PAGE, 'high']);
+  assert.equal(env.ntfyTitles.at(-1), 'JarvisOS update needs a look');
   assert.equal(env.lines()[1].ref, env.lines()[0].ref);
   await env.loop.pass();
   assert.equal(env.card(), null, 'one attempt per instance');
@@ -827,7 +828,7 @@ test('launchctl fails, or answers while this process stays: T3 with a page, and 
   slow.clock.t += 1;
   await slow.runDue();
   assert.deepEqual(slow.outcomes().at(-1), ['escalated', 'no-restart']);
-  assert.deepEqual(slow.pushes.at(-1), [RESTART_PAGE, 'high']);
+  assert.deepEqual(slow.pushes.at(-1), [NOT_IN_PAGE, 'high']);
   // A program refused for not-self reads as such.
   const ns = await setup();
   t.after(ns.done);
@@ -918,7 +919,7 @@ test('the new process closes the loop as healed: back on the expected commit, fi
   assert.deepEqual([both.open.map(o => o.name), both.proposals.map(p => p.id)], [['a', 'b'], ['1', '2']]);
   assert.deepEqual(view.weeks, [], 'a restart is not counted as a failure that keeps happening');
   const rec = view.recent.find(r => r.class === CLASS);
-  assert.deepEqual([rec.name, rec.words, rec.from, rec.to, rec.classLabel], ['JarvisOS', 'restarted on the new commit', START.slice(0, 7), H2.slice(0, 7), 'restart due']);
+  assert.deepEqual([rec.name, rec.words, rec.from, rec.to, rec.classLabel], ['JarvisOS', 'updated to the new version', START.slice(0, 7), H2.slice(0, 7), 'update ready']);
   assert.ok(!JSON.stringify(view).includes(LABEL) && !JSON.stringify(view).includes(H2), 'no label or full hash on the page');
   // Restarting again finds the line closed: nothing to check, nothing paged.
   const three = await setup({ dir: one.dir, at: two.clock.t + MIN, head: H2 });
@@ -1067,8 +1068,8 @@ test("the view and the ledger's words: no label, no path, short hashes only", as
   await env.loop.pass();
   const text = JSON.stringify(env.loop.view());
   assert.ok(!text.includes(LABEL) && !text.includes(H2) && !text.includes(START), text);
-  assert.equal(outcomeWords(RESTART, 'cleared'), 'not restarted');
-  assert.equal(outcomeWords(RESTART, 'escalated'), 'restart: it needs a look');
+  assert.equal(outcomeWords(RESTART, 'cleared'), 'not updated');
+  assert.equal(outcomeWords(RESTART, 'escalated'), 'the update needs a look');
   for (const k of ['restarted', 'wrong-commit', 'first-pass', 'slow-start', 'not-checked', 'git-unreadable', 'no-restart', 'restart-failed', 'not-self', 'heals-off', 'back-on-start', 'no-server-change', 'cap-restarts']) {
     assert.equal(typeof WHY_WORDS[k], 'string', k);
   }
@@ -1158,7 +1159,7 @@ test('M1: a checkout unfit to run (a branch, changes, a reset, not pushed) opens
   // A tap anyway (an old page): refused with the reason, the card given back, nothing written.
   env.why = 'dirty-tree';
   const r = await env.loop.approve(c.id, RESTART, 'iPhone');
-  assert.deepEqual([r.status, r.error], [409, `not restarted: ${WHY_WORDS['dirty-tree']}`]);
+  assert.deepEqual([r.status, r.error], [409, `not updated: ${WHY_WORDS['dirty-tree']}`]);
   assert.deepEqual([env.card().state, env.card().blocked, env.lines(), env.timers], ['waiting', WHY_WORDS['dirty-tree'], [], []]);
   env.why = 'not-pushed';
   await env.loop.pass();
@@ -1188,7 +1189,7 @@ test('M1 and L1 at the restart: unfit or moved in the 3 s means no restart, and 
     // No page (nothing was restarted), but one push at default priority, outside the card
     // cap: the tap was answered "restarting" (board ee8b767a, Ultron's 11-15 N1).
     assert.deepEqual(env.pushes.slice(1), [[notRestartedPush(why), 'default']], why);
-    assert.equal(env.ntfyTitles.at(-1), 'Server not restarted');
+    assert.equal(env.ntfyTitles.at(-1), 'JarvisOS not updated');
     assert.ok(notRestartedPush(why).includes(WHY_WORDS[why]), why);
     env.headFails = false;
     env.why = null;
@@ -1251,10 +1252,10 @@ test('a tap says which commit the page showed: on an older drawing of the same c
   await env.loop.pass();
   assert.deepEqual([env.card().id, env.card().to], [id, H3.slice(0, 7)]);
   const old = await env.loop.approve(id, RESTART, 'iPhone', to);
-  assert.deepEqual([old.status, old.error], [409, 'another change came in since this card was drawn, so nothing was restarted. The card now shows c3c3c3c: look again, then tap.']);
+  assert.deepEqual([old.status, old.error], [409, 'another change came in since this card was drawn, so nothing was updated. The card now shows c3c3c3c: look again, then tap.']);
   // A page from before the commit was sent names none, and this card has shown two.
   const before = await env.loop.approve(id, RESTART, 'iPhone');
-  assert.deepEqual([before.status, before.error], [409, 'another change came in since this card was drawn, so nothing was restarted. The card now shows c3c3c3c; reload the page, look again, then tap.']);
+  assert.deepEqual([before.status, before.error], [409, 'another change came in since this card was drawn, so nothing was updated. The card now shows c3c3c3c; reload the page, look again, then tap.']);
   assert.deepEqual([env.card().state, env.lines(), env.timers.length], ['waiting', [], 0], 'the card is still open, and nothing was begun');
   // Back on the first commit: what it showed first is what it shows now.
   env.head = H2;
@@ -1309,7 +1310,7 @@ test("L9: launchd's record of the job must name this process, else no restart", 
     await env.loop.pass();
     set(env);
     const r = await env.loop.approve(env.card().id, RESTART, 'iPhone');
-    assert.deepEqual([r.status, r.error], [409, `not restarted: ${WHY_WORDS['not-own-pid']}`], what);
+    assert.deepEqual([r.status, r.error], [409, `not updated: ${WHY_WORDS['not-own-pid']}`], what);
     assert.deepEqual([env.card().state, env.lines(), env.timers], ['waiting', [], []]);
     assert.deepEqual(env.prints, [LABEL]);
   }
