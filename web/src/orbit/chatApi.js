@@ -55,6 +55,10 @@ export const answerPermission = (requestId, behavior, shown) => fetch(`/api/chat
 // A tap on the line about cards that refused themselves (server/lib/refused-cards.mjs): `act` is
 // ask or leave, `cards` the ones it named. Not an answer to a card, and never one.
 export const answerRefused = (act, cards) => post('/api/chat/refused', { act, cards, composedAt: Date.now() });
+// A tap on a choice under Jarvis's newest message, or its Undo (server/lib/chat-choices.mjs; the body
+// is lib/orbit/chat-choices.js's). It waits for an answer as a card's does.
+export const sendChoice = body => fetch('/api/chat/choice',
+  { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body), signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) }).then(answer);
 
 // A photo's bytes, raw, with its type and name; the answer is `{id, name, type, bytes}`.
 export const uploadAttachment = (blob, name) =>

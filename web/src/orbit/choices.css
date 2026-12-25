@@ -1,0 +1,16 @@
+/* "Answer here" (Choices.jsx): the choices of Jarvis's newest message, under its words. The chat's own
+   colours, so the dark page needs no rule of its own. Each button is a finger high and as wide as the
+   bubble, with room between them and to the row of small things above. */
+.o-choices { display: flex; flex-direction: column; min-width: min(264px, 100%); margin-top: 4px; padding: 10px 0 4px; border-top: 1px solid var(--c-rule); }
+.o-choices:focus { outline: none; }
+.o-choices-list { display: flex; flex-direction: column; gap: 10px; }
+.o-choices .o-choice {
+  display: flex; align-items: baseline; justify-content: flex-start; gap: 8px; width: 100%; min-height: 48px; padding: 12px 14px;
+  text-align: left; white-space: normal; line-height: 1.35; font-size: 0.95em; font-weight: 500;
+}
+.o-choice-letter { flex: none; font-weight: 700; }
+.o-choice-words { min-width: 0; overflow-wrap: anywhere; }
+.o-choices .o-cbtn[aria-disabled='true'] { opacity: 0.6; }
+.o-choices-wait { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.o-choices-going { font-size: 0.95em; font-weight: 600; color: var(--c-heading); }
+.o-choices .o-choice-undo { min-height: 48px; padding: 0 20px; }

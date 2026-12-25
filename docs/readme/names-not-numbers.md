@@ -22,7 +22,7 @@ the page. Closing the sheet leaves the page where it was.
 - **The title is outside text.** One line of plain text, without hidden or direction-changing characters, cut at 48 characters on a
   whole letter. It is in no notification and no address, and a chip changes nothing that is sent.
 - **Copying** gives the number as it was written and no title: the stylesheet draws the name, and a copy with a chip in it is plain
-  text alone. A screen reader says the title and the lane, never the eight characters.
+  text alone. A copy from a box he types in is the browser's own. A screen reader says the title and the lane, never the eight characters.
 - **The sheet** has the lane, the priority and the number, the whole title, the first sentence, **Open on the board**
   (an archived item opens from the archive) and **Ask Jarvis**, which puts the item over the message box and sends nothing. A second tap of a double tap does
   nothing in it.

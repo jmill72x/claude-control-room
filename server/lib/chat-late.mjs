@@ -37,6 +37,7 @@ import { storyOf, storyNote, storyImitationNote } from './story-note.mjs';
 import { askAgainNote } from './refused-note.mjs';
 import { hourNote } from './coming-note.mjs';
 import { readyImitationNote, readyNote } from './ready-note.mjs';
+import { choiceImitationNote, choiceNote } from './choice-note.mjs';
 
 export const STALE_SEND_MS = 5 * 60e3;
 
@@ -267,6 +268,9 @@ export function tappedAtOf(m) {
 // and one on Yes, build it, Not now or Plan the next five under Up next (lib/ready-note.mjs; NEXT
 // §207) is readyNote alone. Typed or pasted text that copies the opening of one of those three lines
 // carries readyImitationNote: nothing was tapped.
+//
+// A tap on a choice under the lead's newest message (lib/choice-note.mjs, "Answer here") is choiceNote
+// alone too: which message, which letter, and that it is no OK for a step that needs his own words.
 export function leadText(m, sentAt = m?.at, standing = null) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
   const { at, composedAt } = leadTimes(m, sentAt);
@@ -282,12 +286,12 @@ export function leadText(m, sentAt = m?.at, standing = null) {
   if (about) notes.push(about);
   const story = storyNote(m);
   if (story) notes.push(story);
-  const again = askAgainNote(m, { when: t => when(t, at) }) ?? hourNote(m, { when: t => when(t, at) }) ?? readyNote(m);
+  const again = askAgainNote(m, { when: t => when(t, at) }) ?? hourNote(m, { when: t => when(t, at) }) ?? readyNote(m) ?? choiceNote(m, { when: t => when(t, at) });
   if (again) return [...notes, again].join('\n\n');
   const voice = voiceNote(m);
   if (voice) notes.push(voice);
   // Every line that is real before any note on one that is not, so a note never stands first.
-  for (const fake of [imitationNote(m, answer !== null), findingImitationNote(m, finding !== null), refImitationNote(m, about !== null), storyImitationNote(m, story !== null), readyImitationNote(m)]) if (fake) notes.push(fake);
+  for (const fake of [imitationNote(m, answer !== null), findingImitationNote(m, finding !== null), refImitationNote(m, about !== null), storyImitationNote(m, story !== null), readyImitationNote(m), choiceImitationNote(m)]) if (fake) notes.push(fake);
   if (notes.length === 0) return m.text;
   return [...notes, ...(m.text && plainOf(m) === null && storyOf(m)?.swap !== true ? [m.text] : [])].join('\n\n');
 }

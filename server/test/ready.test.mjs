@@ -1163,7 +1163,7 @@ test('its row in Switches: on until he turns it off, with no line of config', as
   const dir = await mkdtemp(join(tmpdir(), 'ready-sw-'));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
   assert.deepEqual(rowOf('ready'), { id: 'ready', name: 'Tell me when few builds are ready', values: { on: 'on', off: 'off' } });
-  assert.deepEqual(STARTS_ON, { ready: 'on' });
+  assert.equal(STARTS_ON.ready, 'on');
   const defaults = { night: 'hold', repush: 'off', story: 'on', coming: 'on', front: 'off', release: 'off', waited: 'on' };
   const sw = createSwitches({ path: join(dir, 'switches.json'), discordPath: join(dir, 'discord'), defaults, log: () => {} });
   assert.equal(sw.get('ready'), 'on');

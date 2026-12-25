@@ -40,9 +40,9 @@ function make(opts = {}) {
   return { ...f, sw, logs, clock };
 }
 // Without `keep`: it starts off whatever config says, and its own tests hold it to that
-// (test/keep-building-routes.test.mjs). Nor `ready`: it is on with no default from a caller
-// (STARTS_ON), and test/ready.test.mjs holds it to that.
-const values = sw => Object.fromEntries(Object.entries(sw.read().rows).filter(([k]) => k !== 'keep' && k !== 'ready').map(([k, v]) => [k, v.value]));
+// (test/keep-building-routes.test.mjs). Nor `ready` and `choices`: they are on with no default from a
+// caller (STARTS_ON), and test/ready.test.mjs and test/chat-choices.test.mjs hold them to that.
+const values = sw => Object.fromEntries(Object.entries(sw.read().rows).filter(([k]) => k !== 'keep' && k !== 'ready' && k !== 'choices').map(([k, v]) => [k, v.value]));
 
 // ---- 1. a fixed list ----
 
@@ -57,7 +57,8 @@ test('the list is fixed, each with its own short list of values, and the page ha
     ['front', ['off', 'on']],
     ['release', ['off', 'on']],
     ['waited', ['on', 'off']],
-    ['ready', ['on', 'off']]
+    ['ready', ['on', 'off']],
+    ['choices', ['on', 'off']]
   ]);
   assert.ok(Object.isFrozen(SWITCH_ROWS) && SWITCH_ROWS.every(r => Object.isFrozen(r) && Object.isFrozen(r.values)));
   // No row is an approval rule, a host, a folder, a path, a user or a limit.
@@ -335,7 +336,8 @@ scenario('a tap and Face ID changes one row at once; the Feed and the lead each 
     { id: 'front', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'release', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'waited', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
-    { id: 'ready', value: 'on', from: 'config', at: null, by: null, odd: false, can: true }
+    { id: 'ready', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
+    { id: 'choices', value: 'on', from: 'config', at: null, by: null, odd: false, can: true }
   ], notReady: [] });
   const r = await env.flip(phone, { row: 'night', value: 'always', from: 'hold' });
   assert.equal(r.status, 200, JSON.stringify(r.json));

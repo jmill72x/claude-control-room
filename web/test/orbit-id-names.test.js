@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { NAMES_ON, NAME_MAX, LOOKS_MAX, createNames, laneWord, numberPieces, numbersIn, numbersOf, shortTitle, spoken, withNumbers } from '../src/lib/orbit/id-names.js';
 import { nameSheet, LOOKING, UNREAD, GONE } from '../src/lib/orbit/name-sheet.js';
+import { plainCopy } from '../src/lib/orbit/plain-copy.js';
 import { parseMarkdown, MD_MAX_INPUT } from '../src/lib/orbit/markdown.js';
 import { growth, GROWTH_MAX } from './growth.js';
 
@@ -221,10 +222,37 @@ test('on the page: names in Chat, the Feed and the cards; nothing to tap in a bu
   // The number is the chip's only text; the title and the lane are drawn by the stylesheet.
   assert.equal(src('IdName.jsx').match(/<span className="o-idname-n" aria-hidden="true">\{short\}<\/span>/g).length, 1);
   assert.ok(!/\{view\.(title|lane)\}/.test(src('IdName.jsx').replaceAll('data-name={view.title} data-lane={view.lane}', '')));
-  assert.ok(src('IdName.jsx').includes("e.clipboardData.setData('text/plain', picked.toString());"));
+  assert.ok(src('IdName.jsx').includes("const onCopy = e => plainCopy(e, window);") && src('IdName.jsx').includes("document.addEventListener('copy', onCopy)"));
   // On an open card the buttons keep their place, and wait a moment.
   assert.ok(src('idNames.js').includes("'.o-card-owner, .o-card-owner ~ *'"));
   assert.ok(/notes !== null, named\]\), picked\);/.test(src('PlainWords.jsx')));
   const css = src('id-name.css').replace(/\/\*[\s\S]*?\*\//g, '');
   for (const [, c] of css.matchAll(/\.(o-[a-z-]+)/g)) assert.ok(/^o-(idname|idsheet|cbtn|chat)/.test(c), c);
+});
+
+// ---- a copy with a chip in it ----
+
+function copy({ from = null, text = `Bench ${A}`, chip = true, collapsed = false, event = {} } = {}) {
+  const got = { set: [], kept: false };
+  const picked = { isCollapsed: collapsed, containsNode: () => chip, toString: () => text };
+  plainCopy({ defaultPrevented: false, target: from, clipboardData: { setData: (...a) => got.set.push(a) }, preventDefault: () => { got.kept = true; }, ...event },
+    { getSelection: () => picked, document: { querySelectorAll: () => [{}] } });
+  return got;
+}
+const NOT_OURS = { set: [], kept: false };
+// As the browser has it: an element, or one inside of it, answers closest() for its own tag.
+const inside = tag => ({ closest: sel => (sel.split(',').some(s => s.trim() === tag) ? {} : null) });
+
+test('a copy with a chip in it is plain text alone; one without, or of no selection, is the browser\'s', () => {
+  const plain = { set: [['text/plain', `Bench ${A}`]], kept: true };
+  for (const from of [null, inside('p'), { nodeType: 3 }]) assert.deepEqual(copy({ from }), plain);
+  for (const how of [{ chip: false }, { collapsed: true }, { event: { defaultPrevented: true } }, { event: { clipboardData: null } }]) assert.deepEqual(copy(how), NOT_OURS);
+});
+
+test('a copy from the message box, or any box he types in, is never replaced by the page\'s words', () => {
+  for (const tag of ['input', 'textarea']) assert.deepEqual(copy({ from: inside(tag) }), NOT_OURS, tag);
+});
+
+test('a selection with no text in it leaves the clipboard as it was', () => {
+  assert.deepEqual(copy({ text: '' }), NOT_OURS);
 });

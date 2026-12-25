@@ -57,7 +57,8 @@ export const SWITCH_ROWS = Object.freeze([
   { id: 'front', name: 'Tell the device in my hand first', values: { off: 'off', on: 'on' } },
   { id: 'release', name: 'Start a release from here', values: { off: 'off', on: 'on' } },
   { id: 'waited', name: 'Tell me when something has waited a day', values: { on: 'on', off: 'off' } },
-  { id: 'ready', name: 'Tell me when few builds are ready', values: { on: 'on', off: 'off' } }
+  { id: 'ready', name: 'Tell me when few builds are ready', values: { on: 'on', off: 'off' } },
+  { id: 'choices', name: 'Answer buttons in Chat', values: { on: 'on', off: 'off' } }
 ].map(r => Object.freeze({ ...r, values: Object.freeze(r.values) })));
 export const DISCORD_ROW = 'discord';
 // Rows that start off whatever config or a caller says: only a saved tap with Face ID turns one
@@ -66,7 +67,8 @@ export const DISCORD_ROW = 'discord';
 export const STARTS_OFF = Object.freeze({ keep: 'off' });
 // Rows with no setting in config that are on until he turns them off here, unless a caller hands
 // in another default. `ready` (lib/ready.mjs; NEXT §207) is one notification, and nothing else.
-export const STARTS_ON = Object.freeze({ ready: 'on' });
+// `choices` (lib/chat-choices.mjs) is the buttons under a message that lists choices.
+export const STARTS_ON = Object.freeze({ ready: 'on', choices: 'on' });
 export const rowOf = id => (typeof id === 'string' ? SWITCH_ROWS.find(r => r.id === id) ?? null : null);
 export const isValue = (row, value) => row !== null && typeof value === 'string' && Object.hasOwn(row.values, value);
 

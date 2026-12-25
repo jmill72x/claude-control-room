@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { numberPieces, numbersOf, spoken } from '../lib/orbit/id-names.js';
 import { nameSheet } from '../lib/orbit/name-sheet.js';
+import { plainCopy } from '../lib/orbit/plain-copy.js';
 import { askItem } from '../lib/orbit/ask-about.js';
 import { askAbout } from './chatDraft.js';
 import { holdReload } from './buildWatch.js';
@@ -36,20 +37,12 @@ export function Named({ text, flat = false }) {
   return pieces.map((p, i) => (p.short ? <IdName key={i} short={p.short} all={all} flat={flat} /> : p.text));
 }
 
-// A copy with a chip in it is plain text alone. The browser would add the page's own styles for apps
-// that paste them, and there the number would be as small as it is here.
-function plainCopy(e) {
-  const picked = window.getSelection();
-  if (e.defaultPrevented || !e.clipboardData || !picked || picked.isCollapsed) return;
-  if (![...document.querySelectorAll('.o-idname')].some(el => picked.containsNode(el, true))) return;
-  e.clipboardData.setData('text/plain', picked.toString());
-  e.preventDefault();
-}
+const onCopy = e => plainCopy(e, window);
 
 // Once, in the app (OrbitApp.jsx). `onOpen(id, archived)` goes to the item on the Board.
 export function NameSheet({ board, onOpen }) {
   const view = useOpenName();
-  useEffect(() => { document.addEventListener('copy', plainCopy); return () => document.removeEventListener('copy', plainCopy); }, []);
+  useEffect(() => { document.addEventListener('copy', onCopy); return () => document.removeEventListener('copy', onCopy); }, []);
   return view === null ? null : <Sheet key={view.id} view={view} board={board} onOpen={onOpen} />;
 }
 

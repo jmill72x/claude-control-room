@@ -14,6 +14,8 @@ import { outBox } from './outBox.js';
 import { looks } from './refLooks.js';
 import { names } from './idNames.js';
 import { desk as plainDesk } from './plainWords.js';
+import { choiceDesk, useChoiceDesk } from './chatChoices.js';
+import { choiceHolds } from '../lib/orbit/chat-choices.js';
 import { story } from './storyDesk.js';
 import { POLL_MS, POLL_MAX_MS } from '../lib/orbit/voice.js';
 import { prepareFile } from './photo.js';
@@ -66,6 +68,12 @@ export function useChat({ active }) {
     holdReload('chat-unsent', unsent);
     return () => holdReload('chat-unsent', false);
   }, [unsent]);
+  // So does a tap on a choice while it waits, and the line that says it did not go.
+  const choosing = choiceHolds({ state: useChoiceDesk(), messages });
+  useEffect(() => {
+    holdReload('chat-choice', choosing);
+    return () => holdReload('chat-choice', false);
+  }, [choosing]);
   // So does a message still being written, on any tab: it is only in this page (chatDraft.js).
   const drafted = hasDraft(useDraft());
   useEffect(() => {
@@ -110,6 +118,7 @@ export function useChat({ active }) {
     goneList.write(dismissedRef.current);
     setStatus(null);
     setHasOlder(false);
+    choiceDesk.clear();
     names.clear();
     plainDesk.clear();
     story.hide();
@@ -134,6 +143,7 @@ export function useChat({ active }) {
   const askSeenRef = useRef(null);
   const applyStatus = useCallback(s => {
     setStatus(s);
+    choiceDesk.heard(s?.choice);
     setPermissions(map => withStatus(map, s));
     const ended = askEnded(askSeenRef.current, s);
     askSeenRef.current = askId(s);

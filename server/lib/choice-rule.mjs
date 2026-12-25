@@ -1,0 +1,111 @@
+// "Answer here" (single-pane build 52): which choices of a chat message can be buttons under it.
+// This file is there twice, letter for letter: server/lib/choice-rule.mjs decides what a tap may
+// send, and web/src/lib/orbit/choice-rule.js what the page draws. A server test holds the two
+// equal. No imports, so each can stay a plain copy of the other.
+//
+// A choice is a line that starts with (a), (b), (c) and so on: two to six of them, in order from
+// (a). Any doubt means none for the whole message, and the owner types his answer:
+// - one choice, more than six, or one out of its turn;
+// - a choice in a code block or in a quoted line is no choice, and a code block among them ends it;
+// - a choice with no words, or with a character that shows as nothing or is not of our letters;
+// - a choice that is only a yes, a no or a go-ahead, which says nothing by itself;
+// - a choice, or a question about them with the sentence in front of it, that names a step which needs his own words
+//   (a commit, a landing, a restart, a release, a deletion, a post, an email, money, access).
+// The last one goes by a list of words, which misses some. It is there to help, and it is not what keeps such a step safe: that is the line in
+// front of every tap (choice-note.mjs), which says that the tap is no OK for any of them.
+
+export const LETTERS = 'abcdef';
+export const LABEL_MAX = 60;
+
+const MARK = /^ {0,3}(?:[-*+] {1,4})?(?:\*\*|__)?\(([A-Za-z])\)/;
+const FENCE = /^ {0,3}(?:(?:[-*+]|[0-9]{1,9}[.)]) {1,4})?(`{3,}|~{3,})(.*)$/;
+const FENCE_END = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+const QUOTED = /^ {0,3}>/;
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]/u;
+const OTHER_LETTER = /[^\P{L}\p{Script=Latin}]/u;
+// The beginnings of words, but where the end is written out.
+const STEPS = [
+  'commit', 'push', 'merg', 'land(?!scap|mark|lord)', 'deploy', 'releas', 'ship', 'publish', 'go(?:es|ing)? live', 'roll(?:s|ed|ing)?[ -]?(?:out|back)',
+  'restart', 'reboot', 'relaunch', 'reset', 'install', 'updat', 'upgrad',
+  'delet', 'remov', 'eras', 'wip(?:e|ing)', 'trash', 'destroy', 'overwrit',
+  'kill', 'stop', 'cancel', 'drop(?!-?down)', 'submi(?:t|ss)',
+  'text(?:s|ed|ing)? [a-z]', 'messag(?:es?|ed|ing) [a-z]', 'repl(?:y|ies|ied)',
+  'post(?!pon|card|er)', 'e-?mail', 'mail', 'send', 'sent(?![a-z])', 'invit', 'cbs(?![a-z])',
+  'spen[dt]', 'pay(?!load)', 'paid', 'buy', 'bought', 'purchas', 'subscri',
+  'approv', 'allow', 'grant', 'permi(?:t|ssion)', 'revok', 'access', 'account', 'setting', 'passw', 'passkey', 'credential', 'token', 'secret', 'log[ -]?in(?![a-z])', 'sign[ -]?in(?![a-z])', 'shar(?:e|ing)',
+  'enabl', 'disabl', '(?:turn|switch)(?:s|es|ed|ing)?(?: [a-z]+){0,3} o(?:n|ff)(?![a-z])',
+  'c ?(?:&|\\+|and|n) ?p(?![a-z])'
+];
+const STEP = new RegExp(`(?<![a-z])(?:(?:un|re|de|auto|pre)-?)?(?:${STEPS.join('|')})`);
+const BARE = /^(?:(?:yes|yep|yeah|ok|okay|sure|go ahead|go for it|do it|please do)(?![a-z])|(?:no|nope|go|don't|do not)$)/;
+
+// Small letters without accents and without Markdown's marks, one space between words.
+const folded = s => s.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[*_`~]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim();
+// A line as it reads, without Markdown's marks.
+const plain = s => s.replace(/\[([^[\]]*)\]\([^()\s]*\)/g, '$1').replace(/[*`~]|__/g, '').replace(/\s+/g, ' ');
+const trimEnd = s => { let end = s.length; while (end > 0 && ' ,;/'.includes(s[end - 1])) end -= 1; return s.slice(0, end); };
+
+// The choice's words for a button: its first line, without what joins it to the next choice, its
+// first LABEL_MAX characters.
+function labelOf(line) {
+  let s = trimEnd(plain(line).replace(/^[\s:.\u2013\u2014-]+/, ''));
+  for (const word of [' or', ' and']) if (s.toLowerCase().endsWith(word)) { s = trimEnd(s.slice(0, -word.length)); break; }
+  const all = Array.from(s);
+  return all.length > LABEL_MAX ? `${all.slice(0, LABEL_MAX - 1).join('').trimEnd()}\u2026` : s;
+}
+
+const sentences = lines => lines.flatMap(line => line.split(/(?<=[.!?:]) +/)).filter(s => s.trim() !== '');
+// What asks, and the sentence in front of it ("I can do it now or tonight. When?").
+const ASKS = /[?:]["')*_ ]*$/;
+const asked = list => list.filter((s, i) => ASKS.test(s) || (i + 1 < list.length && ASKS.test(list[i + 1])));
+
+// The message's choices, [{ letter, label }], or none.
+export function choicesOf(text) {
+  if (typeof text !== 'string') return [];
+  const lines = text.split(/\r\n|[\r\n]/);
+  const marks = [];
+  const before = [];
+  let fence = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (fence !== null) {
+      const end = FENCE_END.exec(line);
+      if (end !== null && end[1][0] === fence[0] && end[1].length >= fence.length) fence = null;
+      continue;
+    }
+    const open = FENCE.exec(line);
+    if (open !== null && !(open[1][0] === '`' && open[2].includes('`'))) {
+      if (marks.length > 0) return [];
+      fence = open[1];
+      continue;
+    }
+    if (QUOTED.test(line)) continue;
+    // Code in a line that runs on into the next one.
+    if (line.split('`').length % 2 === 0) return [];
+    const mark = MARK.exec(line);
+    if (mark !== null) marks.push({ letter: mark[1].toLowerCase(), at: i, from: mark[0].length });
+    else if (marks.length === 0) before.push(line);
+  }
+  if (fence !== null || marks.length < 2 || marks.length > LETTERS.length || marks.some((m, n) => m.letter !== LETTERS[n])) return [];
+
+  // Up to the next choice; the last one's words end with its paragraph.
+  const last = marks.at(-1).at;
+  let end = last + 1;
+  while (end < lines.length && lines[end].trim() !== '') end += 1;
+  const lead = sentences(before);
+  const asks = [...asked(lead), ...lead.slice(-1), ...asked(sentences(lines.slice(end).filter(line => !QUOTED.test(line))))];
+  if (asks.some(s => STEP.test(folded(s)))) return [];
+  // One more choice inside a line, which would have no button.
+  const next = new RegExp(`(?:^|\\s)\\(${'abcdefg'[marks.length]}\\)`, 'i');
+  const out = [];
+  for (let n = 0; n < marks.length; n++) {
+    const { letter, at, from } = marks[n];
+    const words = [lines[at].slice(from), ...lines.slice(at + 1, marks[n + 1]?.at ?? end)].join('\n');
+    const label = labelOf(lines[at].slice(from));
+    const low = folded(words);
+    if (label === '' || HIDDEN.test(words.replace(/[\n\t]/g, ' ')) || OTHER_LETTER.test(words) || next.test(words)) return [];
+    if (STEP.test(low) || BARE.test(folded(label).replace(/[.!]+$/, ''))) return [];
+    out.push({ letter, label });
+  }
+  return out;
+}

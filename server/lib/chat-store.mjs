@@ -225,10 +225,12 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // its seq, id and time; a state or an edit it got counts), or a reply to the first, keeps both.
   // Nor does its meta's `composedAt` count: a message stored over five minutes after it was
   // written gets one (chat-late.mjs, lateMeta), so a late second try has it and the first has not.
+  // An answer by a button (`choice:`, lib/chat-choices.mjs) may differ in all of it: tapped again,
+  // it has another time and maybe another letter, and one message has one such answer.
   function dropUnsaid(m, named) {
     const first = m.clientId ? byClientId.get(m.clientId) : undefined;
     const body = ({ seq: _seq, id: _id, at: _at, meta, ...rest }) => JSON.stringify([rest, meta && { ...meta, composedAt: undefined }]);
-    if (!first || named.has(first.id) || body(first) !== body(m)) return;
+    if (!first || named.has(first.id) || (!m.clientId.startsWith('choice:') && body(first) !== body(m))) return;
     messages.splice(messages.indexOf(first), 1);
     byId.delete(first.id);
   }
@@ -287,8 +289,10 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     return { messages: messages.length, seq, epoch, deliveredSeq, permissionsOnFile: pendingSnapshot ? pendingSnapshot.cards.length : 0 };
   }
 
-  // One message appended: validated here once, written with its seq, then announced.
-  function append({ from, kind = 'chat', text = '', replyTo = null, device = null, clientId = null, attachments = [], meta = null, state = null }) {
+  // One message appended: validated here once, written with its seq, then announced. `when` is asked
+  // in the queue, right before it is written: false, and nothing is stored (null). Nothing can come
+  // into the thread between the question and the line (lib/chat-choices.mjs).
+  function append({ from, kind = 'chat', text = '', replyTo = null, device = null, clientId = null, attachments = [], meta = null, state = null, when = null }) {
     return serial(async () => {
       if (!CHAT_FROM.has(from)) throw new Error('from must be jeff, jarvis or system');
       if (!CHAT_KINDS.has(kind)) throw new Error('kind is not one of the chat kinds');
@@ -298,6 +302,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       if (replyTo !== null && !isMessageId(replyTo)) throw new Error('replyTo must be a message id');
       if (clientId !== null && !(typeof clientId === 'string' && CLIENT_ID.test(clientId))) throw new Error('clientId must be an id of at most 80 characters');
       if (clientId !== null && byClientId.has(clientId)) return byClientId.get(clientId);
+      if (when !== null && when() !== true) return null;
       const at = now();
       const m = {
         seq: seq + 1, id: newMessageId(at), at, from, kind, text,
@@ -324,6 +329,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       if (isRoutineMessage(m)) return { ok: false, status: 403, error: 'a routine\'s message can\'t be edited' };
       if (now() - m.at > EDIT_WINDOW_MS) return { ok: false, status: 403, error: 'a message can be edited for 24 hours' };
       if (typeof text !== 'string' || text.length > MAX_TEXT) return { ok: false, status: 400, error: `text must be a string of at most ${MAX_TEXT} characters` };
+      // An answer by a button is the letter alone (lib/chat-choices.mjs): what it points to stays as he saw it.
+      if (byClientId.has(`choice:${id}`)) return { ok: false, status: 403, error: 'the owner answered this message with a button, so it can\'t be edited any more; send a new message' };
       const editedAt = now();
       await appendLine(join(dir, monthFile(m.at)), JSON.stringify({ op: 'edit', id, text, editedAt }));
       m.text = text;

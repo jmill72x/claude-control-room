@@ -16,6 +16,9 @@ import { takeBox } from './chatBox.js';
 import { draft, useDraft } from './chatDraft.js';
 import { AboutLine, AboutStrip, WasStrip } from './AskAbout.jsx';
 import { BriefBubble } from './BriefBubble.jsx';
+import { Choices } from './Choices.jsx';
+import { choiceDesk, useChoiceDesk } from './chatChoices.js';
+import { choiceMark, choiceNote, choicesUnder } from '../lib/orbit/chat-choices.js';
 import { SetAside } from './SetAside.jsx';
 import { BackupAlerts } from './BackupAlerts.jsx';
 import { Switches } from './Switches.jsx';
@@ -346,6 +349,11 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
   const [askLost, setAskLost] = useState(null);
   const askLostText = askLostWords(askLost, askShown ? machineAsk.id : null);
   const cardsUp = cards.length > 0 || askShown || Boolean(askLostText);
+  // The buttons under Jarvis's newest message when it lists choices, and what became of a tap that
+  // did not go (lib/orbit/chat-choices.js).
+  const choiceState = useChoiceDesk();
+  const choices = choicesUnder({ state: choiceState, messages, now, cardsUp });
+  const choiceLost = choiceNote({ state: choiceState, messages, now });
   // A card that came, ended or went has moved the others: no button of theirs takes a tap for a second.
   const moved = useHeld(`${cards.map(p => `${p.requestId}:${p.view}`).join(' ')} ${askShown} ${Boolean(askLostText)}`, SETTLE_MS);
   const bottom = useRef(null);
@@ -386,7 +394,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
           {messages.length === 0 && <li className="o-chat-empty">No messages yet. Say hello.</li>}
           {rows.map(row => (row.type === 'day'
             ? <li key={row.key} className="o-chat-day"><span>{row.label}</span></li>
-            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} onResult={onResult} onGrow={onGrow} />))}
+            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} choices={choices !== null && choices.message === row.message.id ? choices : null} onResult={onResult} onGrow={onGrow} />))}
         </ol>
         <div className="o-chat-bottom" ref={bottom} tabIndex={-1} role="group" aria-label="Write to Jarvis">
           {/* In view wherever the thread stands, and above the cards: the block grows upwards, so no button on a card moves. */}
@@ -394,6 +402,12 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
             <div className={`o-chat-jumpnote${jump.problem ? ' o-chat-jumpnote-problem' : ''}`} role="status">
               <span>{jump.busy ? 'Loading earlier messages to reach it…' : jump.problem}</span>
               {jump.problem && <button type="button" className="o-chat-iconbtn" aria-label="Dismiss" onClick={() => setJump(null)}>×</button>}
+            </div>
+          )}
+          {choiceLost && (
+            <div key={choiceLost.key} className="o-chat-jumpnote o-chat-jumpnote-problem" role="alert">
+              <span>{choiceLost.text}</span>
+              <button type="button" className="o-chat-iconbtn" aria-label="Dismiss" onClick={() => choiceDesk.close(choiceLost.key)}>×</button>
             </div>
           )}
           {cardsUp && <div ref={setSlot} className="o-chat-above" />}
@@ -500,7 +514,7 @@ function Unsent({ m, chat, onGrow }) {
   );
 }
 
-function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult, onGrow }) {
+function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult, onGrow, choices = null }) {
   // Copy and Paste the result on his code blocks (lib/orbit/copy.js); null on anyone else's.
   const copies = takesCopy(m);
   const tools = useMemo(() => (copies ? { onResult: command => onResult(m.id, command) } : null), [copies, m.id, onResult]);
@@ -563,11 +577,13 @@ function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoa
           {m.meta?.voice && <span className="o-chat-via o-chat-voicemark">voice note{m.meta.voice.edited === true ? ', edited' : ''}</span>}
           {onCard && <span className="o-chat-via o-chat-oncard">{onCard.asked ? 'asked from a card' : onCard.again ? 'answered a card again' : 'answered a card'}{m.text && onCard.tap ? `: ${onCard.tap}` : ''}</span>}
           {mine && storyMark(m) && <span className="o-chat-via">{storyMark(m)}</span>}
+          {mine && choiceMark(m) && <span className="o-chat-via">{choiceMark(m)}</span>}
           {mine && viaWords(m) && <span className="o-chat-via">via {viaWords(m)}</span>}
           {routineWord(m) && <span className="o-chat-via o-chat-routine">{routineWord(m)}</span>}
           {tick && <span className={`o-chat-tick o-chat-tick-${tick}`} role="img" aria-label={TICK_WORDS[tick]}>{TICK_MARKS[tick]}</span>}
         </div>
         {m.failed && <Unsent m={m} chat={chat} onGrow={onGrow} />}
+        {choices && <Choices view={choices} onGrow={onGrow} />}
       </div>
       {!pending && <button type="button" className="o-chat-replybtn" aria-label="Reply to this message" onClick={() => onReply(m.id)}>
         <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5 3 10l5 5v-3.2c4 0 7 1 9 4-.6-4.2-3.4-7.8-9-8.3Z" /></svg>

@@ -97,6 +97,7 @@ import { createPapersRoutes } from './lib/papers-routes.mjs';
 import { createRefs } from './lib/refs.mjs';
 import { createRefsRoutes } from './lib/refs-routes.mjs';
 import { createPlainWords } from './lib/plain-words.mjs';
+import { createChoices } from './lib/chat-choices.mjs';
 import { createFind } from './lib/find.mjs';
 import { createFindRoutes } from './lib/find-routes.mjs';
 import { createAnswers } from './lib/answers.mjs';
@@ -1783,6 +1784,9 @@ if (chatSettings.on && socketsReady) {
   askRefs = createRefs({ board: () => todos.readState(), archived: async () => (await todos.archived()).items, feed: () => feedReader, papers: () => papers, tried });
   // An item In plain words (lib/plain-words.mjs, NEXT §176): asked and answered in the chat.
   plainWords = createPlainWords({ store: chatStore, copy: (id, shown) => askRefs.copy(id, shown), online: () => socketRouter.status().channelConnected === true });
+  // The buttons under the lead's newest message when it lists choices (lib/chat-choices.mjs): a tap
+  // waits its ten seconds here, and goes only while the row in Switches is on and the device is paired.
+  const chatChoices = createChoices({ store: chatStore, on: () => switches.get('choices') !== 'off', paired: id => chatDevices.isActive(id), log: line => console.log(oneLine(line)) });
   if (storySettings.queue) {
     const storyFile = createReminderFile(join(HERE, 'data', 'story.json'), { maxBytes: STORY_FILE_MAX_BYTES });
     await storyFile.sweep();
@@ -1793,7 +1797,7 @@ if (chatSettings.on && socketsReady) {
   }
   // Who may turn "Keep building until the reset" on (lib/keep-building-routes.mjs): the one caller of its `grant`.
   const keepRoutes = createKeepRoutes({ keep: keepBuilding, stepUp, devices: chatDevices, log: line => console.log(oneLine(line)) });
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, release: releaseRoutes, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, keep: keepRoutes, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, choices: chatChoices, story: storyQuestion, release: releaseRoutes, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, keep: keepRoutes, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }

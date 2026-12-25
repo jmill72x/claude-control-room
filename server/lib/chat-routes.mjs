@@ -29,6 +29,7 @@ import { DEVICE_CHECK_ROUTES } from './device-checks.mjs';
 import { DRILL_ROUTES } from './drill-routes.mjs';
 import { RELEASE_ROUTES } from './release-routes.mjs';
 import { badRef } from './refs.mjs';
+import { CHOICE_PATH } from './chat-choices.mjs';
 import { PLAIN_SAY } from './ref-note.mjs';
 import { SWAP_SAY, STORY_PART_MAX } from './story-note.mjs';
 import { badStory } from './story-question.mjs';
@@ -120,7 +121,7 @@ const readRaw = (req, limit) => new Promise((resolve, reject) => {
 const LOGGED_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']);
 const CHAT_ROUTES = new Set([
   '/api/pair/start', '/api/pair/approve', '/api/pair/status', '/api/devices',
-  '/api/chat/messages', '/api/chat/attachments', '/api/chat/stream', '/api/chat/search', '/api/chat/status', '/api/chat/speech', '/api/chat/refused',
+  '/api/chat/messages', '/api/chat/attachments', '/api/chat/stream', '/api/chat/search', '/api/chat/status', '/api/chat/speech', '/api/chat/refused', CHOICE_PATH,
   '/api/push/key', '/api/push/subscription',
   '/api/stepup/status', '/api/stepup/register/options', '/api/stepup/register',
   '/api/recover', '/api/recover/status', '/api/recover/challenge',
@@ -218,9 +219,11 @@ export function notificationOrigin(raw, allowedHosts) {
 // the same for one from a failure's card (lib/findings.mjs, `finding`). `refs` looks up what a
 // message is about (lib/refs.mjs, `ref`), and `plain` takes a request for an item In plain words
 // (lib/plain-words.mjs, `plain`).
+// `choices` is the buttons under the lead's newest message (lib/chat-choices.mjs): their route, and
+// in every status whether there are any, the tap that waits and the last one that did not go.
 // `convertHeic` makes a HEIC photo's bytes a JPEG's (lib/heic-convert.mjs), the Shortcut
 // routes' own converter; without one, a HEIC upload is refused in words that say what to do.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, backup = null, deviceChecks = null, switches = null, drill = null, updates = null, keep = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null, cardLines = null, release = null }) {
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, backup = null, deviceChecks = null, switches = null, drill = null, updates = null, keep = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null, cardLines = null, release = null, choices = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -330,13 +333,15 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   // A request as the page gets it: the store's fields plus the gate's view (mode, the
   // reasons it is Deny-only now, whether Allow may be offered).
   const pubPermission = p => ({ ...(approvals ? { ...store.publicPermission(p), ...approvals.view(p, now()) } : { ...store.publicPermission(p), mode: 'off', canAllow: false }), ...cardLineOf(cardLines, p) });
-  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals, cardLines }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true, refs: refs !== null });
+  const state = () => ({ ...chatState({ socket: socket.status(), store, now: now(), approvals, cardLines }), speech: speech ? speech.info() : null, machineAsk: machineAsks ? machineAsks.view() : null, voice: voice?.available() === true, refs: refs !== null, choice: choices ? choices.view() : null });
   // A status to one open page. Each stream keeps the approvals part of the last status it
   // was sent: that is what its page judges a card by (web/src/lib/orbit/chat.js,
   // permissionView), so the Deny-only line below can say what each page shows.
   const sendStatus = (entry, s) => { writeEvent(entry.res, 'status', null, s); entry.approvals = s?.approvals ?? null; };
   // An ask that opens or ends reaches every open page at once, not at its next ping.
   machineAsks?.subscribe(() => { const s = state(); for (const entry of streams) sendStatus(entry, s); });
+  // So does a tap on a choice under the lead's message, as it starts to wait, is undone, goes or is dropped.
+  choices?.subscribe(() => { const s = state(); for (const entry of streams) sendStatus(entry, s); });
   // So does a line about a card that refused itself.
   store.subscribe?.(event => { if (event.type === 'refused-cards') { const s = state(); for (const entry of streams) sendStatus(entry, s); } });
   // Every time a card goes out Deny only on a page, the log says on which and why, in
@@ -426,6 +431,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
       if (machineAsks?.owns(path)) return await machineAsks.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
       // ---- a release of the lead's programs (lib/release-routes.mjs): the same rules, and Face ID for the start ----
       if (release?.owns(path)) return await release.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
+      // ---- a tap on a choice under the lead's newest message, and its Undo (lib/chat-choices.mjs) ----
+      if (choices?.owns(path)) return await choices.handle(req, res, path, { requireDevice, requireLogin });
       // ---- read aloud in the Mac's own voice (lib/chat-speech.mjs): a paired device ----
       if (speech?.owns(path)) return await speech.handle(req, res, path, { requireDevice });
       // ---- pairing (§2.2) ----
