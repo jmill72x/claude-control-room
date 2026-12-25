@@ -35,7 +35,7 @@ test('Markdown: in words, bold, lists and code that is the number alone; not in 
   assert.deepEqual(inTree(`**${A}** and *${B}*\n\n- (${K})`), [A, B, K]);
   assert.deepEqual(inTree(`\`${A}\``), [A]);
   assert.deepEqual(inTree(`1\`x\`${A}`), [A], 'code beside it is no part of it');
-  for (const s of [`\`git show ${A}\``, `[see ${A}](https://x.example/)`, `[**${A}**](https://x.example/)`, `https://x.example/${A}`, `\`\`\`\n${A}\n\`\`\``, `x/**${A}**`, `**${A}**-1111`]) assert.deepEqual(inTree(s), [], s);
+  for (const s of [`\`git show ${A}\``, `[see ${A}](https://x.example/)`, `[**${A}**](https://x.example/)`, `[\`${A}\`](https://x.example/)`, `https://x.example/${A}`, `\`\`\`\n${A}\n\`\`\``, `x/**${A}**`, `**${A}**-1111`]) assert.deepEqual(inTree(s), [], s);
   // The rest of the tree is what it was.
   const join = n => n.text ?? (n.children ?? n.items?.flat() ?? []).map(join).join('');
   const text = `# Head ${A}\n\nOne **two ${B}** three.\n\n1. a ${K}\n2. b`;

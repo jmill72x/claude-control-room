@@ -78,6 +78,7 @@ function markInline(nodes) {
     if (mine.length > 0 && !linked) cuts.set(n, mine);
   }
   const draw = list => list.flatMap(n => {
+    if (n.type === 'link') return [n]; // nothing to tap in it, code neither
     if (n.type === 'codespan') return NAMES_ON && /^[0-9a-f]{8}$/.test(n.text) ? [{ type: 'id', text: n.text }] : [n];
     if (n.type !== 'text') return [{ ...n, children: draw(n.children) }];
     if (!cuts.has(n)) return [n];
