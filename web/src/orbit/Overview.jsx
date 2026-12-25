@@ -299,7 +299,7 @@ export function Overview({ needs, payload, payloadAt = null, since = 0, now, ros
     tryonce: trying && <TryOnce key="tryonce" view={trying} desk={tries} onShow={onTry} />,
     headsup: <HeadsUp key="headsup" view={heads} onOpenItem={onOpenLinked} />,
     waiting: <Waiting key="waiting" needs={needs} board={board} payload={payload} payloadAt={payloadAt} since={since} roster={roster} now={now} state={waiting} setState={setWaiting} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} onChanged={onChanged} reminders={reminders} reminderGone={reminderGone} onReminderGone={onReminderGone} findings={findings} answers={answers} home={home} />,
-    morning: <Morning key="morning" view={morning} href={morningHref} words={morningWords} now={now} />,
+    morning: <Morning key="morning" view={morning} href={morningHref} words={morningWords} now={now} cardCount={payload?.cardCount} />,
     agents: <AgentsCard key="agents" payload={payload} now={now} roster={roster} tab={agentsTab} onTab={setAgentsTab} board={board} answer={headsUp} onOpenItem={onOpenLinked} />,
     // Until Discord is off, how far that is (Retire.jsx), under all that waits on him.
     usage: (
@@ -324,7 +324,7 @@ export function Overview({ needs, payload, payloadAt = null, since = 0, now, ros
       {/* What he can still put right comes before what is over. */}
       {bed && <BeforeBed bed={bed} state={bedState} since={since} now={now} payload={payload} payloadAt={payloadAt} down={down} home={home?.state} board={board} answers={answers?.state} answer={headsUp} roster={roster} onGo={onBed} />}
       {/* "Used it all?": how full the day's sessions ended, in the evening hours (lib/orbit/filled.js). */}
-      {bed && <FilledLine day={bed.night} now={now} card />}
+      {bed && <FilledLine day={bed.night} now={now} card cardCount={payload?.cardCount} />}
       {/* Updates let in for the night: on, with its way off, and in the morning what went in. */}
       <NightLine night={payload?.loops?.night ?? null} now={now} onChanged={onChanged} />
       {/* Keep building until the reset: on, with its way off; at 98% what still runs; and why it ended. */}

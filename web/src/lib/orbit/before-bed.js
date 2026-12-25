@@ -23,6 +23,7 @@ import { answerFor, answerView, questionText } from './answers.js';
 import { splitAway } from './put-off.js';
 import { hourWords } from './refused.js';
 import { ANSWER_OLD_MS, nearFive } from './up-next.js';
+import { asksLine } from './card-asks.js';
 
 // The hours it may show in, by this device's clock: from two hours before the reminders' quiet
 // hours start (22:00, server/lib/events.mjs) to four hours into them.
@@ -182,7 +183,8 @@ export function pushRow(push, device) {
 // How many approval cards ended on the night's own day, by what each was (NEXT §205): the
 // server's count (`cardCount` in /api/dashboard, server/lib/card-count.mjs), numbers under
 // fixed keys, worded here. It stops nothing, so it is no row and never brings the line up: it
-// stands under the rows when there are some. Null with no count for that day. The keys and
+// stands under the rows when there are some. By who asked and for what when the server has that
+// for the whole day (asksLine, card-asks.js); this is what is said otherwise. Null with no count for that day. The keys and
 // their order are the server's COUNT_KEYS.
 export const COUNT_WORDS = Object.freeze({
   land: ['landing', 'landings'],
@@ -214,7 +216,7 @@ const nightWords = home => (home?.nightCard ? { night: `From ${hourWords(home.ni
 // device knows of itself ({ pair, push, device }) and `mark` what he closed. `down` is the alert that says the lead is offline, or null. A device that isn't paired is shown nothing.
 //   rows   [{ key, text, sub, to }], the ones that stop most first; `to` is the place each opens
 //   cards  cardsUp's, for closeBed
-//   count  countLine's, or null: the day's approval cards by kind, shown under the rows
+//   count  asksLine's, else countLine's, or null: the day's approval cards, shown under the rows
 //   night  nightWords', shown after it; only while the channel has the shorter limit
 export function beforeBedView({ bed, now, back, payload, payloadAt, down = null, home = null, board, answers = null, answer = null, roster, mine, mark = null }) {
   if (bed === null || mine.pair === 'no') return null;
@@ -245,5 +247,5 @@ export function beforeBedView({ bed, now, back, payload, payloadAt, down = null,
   const more = rows.length - 1;
   const said = rows.length === 0 ? '' : `${rows[0].line}${more > 0 ? `, and ${more} more thing${more === 1 ? '' : 's'}` : ''}.`;
   const not = missed.length === 0 ? '' : `couldn't check ${list(missed)}.`;
-  return { line: `Before bed: ${said}${said && not ? ` C${not.slice(1)}` : not}`, rows, cards, count: dash ? countLine(payload.cardCount, bed) : null, ...nightWords(home) };
+  return { line: `Before bed: ${said}${said && not ? ` C${not.slice(1)}` : not}`, rows, cards, count: dash ? asksLine(payload.cardCount, bed, name) ?? countLine(payload.cardCount, bed) : null, ...nightWords(home) };
 }

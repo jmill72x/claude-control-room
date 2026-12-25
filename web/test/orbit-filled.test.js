@@ -154,8 +154,8 @@ test('On the desk has the ring by day and the words of before when only the end 
 });
 
 test('the line is for the evening hours and This morning, reads one route, and sends nothing', () => {
-  assert.match(src('orbit/Overview.jsx'), /\{bed && <FilledLine day=\{bed\.night\} now=\{now\} card \/>\}/);
-  assert.match(src('orbit/Morning.jsx'), /\{takesThree\(view\) && <FilledLine day=\{yesterdayOf\(now\)\} now=\{now\} \/>\}/);
+  assert.match(src('orbit/Overview.jsx'), /\{bed && <FilledLine day=\{bed\.night\} now=\{now\} card cardCount=\{payload\?\.cardCount\} \/>\}/);
+  assert.match(src('orbit/Morning.jsx'), /\{takesThree\(view\) && <FilledLine day=\{yesterdayOf\(now\)\} now=\{now\} cardCount=\{cardCount\} \/>\}/);
   assert.match(src('orbit/UpNext.jsx'), /<SessionRing ring=\{ring\}>\{v\.heading\}<\/SessionRing>/);
   const code = src('orbit/Filled.jsx');
   assert.deepEqual(code.match(/fetch\([^)]*/g), ["fetch('/api/filled', { cache: 'no-store', signal: AbortSignal.timeout(10_000"]);

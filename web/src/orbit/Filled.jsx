@@ -4,6 +4,7 @@
 // on the page. To take them out, let both return null.
 import { useEffect, useId, useState } from 'react';
 import { ringOf, filledView, cleanFilled, FILLED_POLL_MS, RING_R } from '../lib/orbit/filled.js';
+import { stoodLine } from '../lib/orbit/card-asks.js';
 import './filled.css';
 
 // The percent is written in it, and the second, dashed arc is where it is heading: no colour says
@@ -53,9 +54,9 @@ function useFilled() {
   return filled;
 }
 
-// `day` is the day it speaks of; `card` draws it as a card of its own.
-export function FilledLine({ day, now, card = false }) {
-  const view = filledView(useFilled(), day, now);
+// `day` is the day it speaks of; `card` draws it as a card of its own; `cardCount` is the dashboard's.
+export function FilledLine({ day, now, card = false, cardCount = null }) {
+  const view = filledView(useFilled(), day, now, d => stoodLine(cardCount, d));
   const [open, setOpen] = useState(false);
   const id = useId();
   if (!view) return null;
@@ -72,6 +73,7 @@ export function FilledLine({ day, now, card = false }) {
               <b>{r.name}</b>
               <span>{r.sessions}</span>
               {r.idle && <span>{r.idle}</span>}
+              {r.cards && <span>{r.cards}</span>}
             </li>
           ))}
         </ul>

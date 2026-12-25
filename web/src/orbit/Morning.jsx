@@ -29,7 +29,7 @@ function Listen({ view, words }) {
   );
 }
 
-export function Morning({ view, href, words: answer = null, now }) {
+export function Morning({ view, href, words: answer = null, now, cardCount = null }) {
   const [read, setRead] = useState(() => readMark(storage()));
   const mark = id => { setRead(id); writeMark(storage(), id); };
   // The button just pressed is gone from the page, so the focus goes to what took its place.
@@ -75,7 +75,7 @@ export function Morning({ view, href, words: answer = null, now }) {
         </ul>
       )}
       {view.foot && <p className="o-note">{view.foot}</p>}
-      {takesThree(view) && <FilledLine day={yesterdayOf(now)} now={now} />}
+      {takesThree(view) && <FilledLine day={yesterdayOf(now)} now={now} cardCount={cardCount} />}
       {takesThree(view) && <TodayThree />}
       <div className="o-morning-acts">
         <Listen view={listen} words={words} />

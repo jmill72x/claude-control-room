@@ -153,14 +153,15 @@ const dateWords = day => { const [y, m, d] = day.split('-').map(Number); return 
 
 export const yesterdayOf = now => { const d = new Date(now); return localToday(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 12)); };
 
-// The line for one day, and the seven days a tap shows: { line, rows: [{ key, name, sessions, idle }],
-// foot }, or null with no answer, or nothing kept of that day. `filled` is cleanFilled's.
-export function filledView(filled, day, now) {
+// The line for one day, and the seven days a tap shows: { line, rows: [{ key, name, sessions, idle, cards }],
+// foot }, or null with no answer, or nothing kept of that day. `filled` is cleanFilled's; `cards(day)`
+// says how long runs stood on approval cards that day (stoodLine, card-asks.js), or null.
+export function filledView(filled, day, now, cards = () => null) {
   const d = filled?.days.find(x => x.day === day);
   if (!d) return null;
   const line = [sessionsSentence(d, nameOf(day, now)), idleSentence(d.idle, REASONS_SAID, filled.builds)].filter(Boolean).join(' ');
   if (!line) return null;
-  const rows = filled.days.slice(0, 7).map(x => ({ key: x.day, name: nameOf(x.day, now) ?? dateWords(x.day), sessions: sessionsSentence(x, null), idle: idleSentence(x.idle, Infinity, filled.builds) }));
+  const rows = filled.days.slice(0, 7).map(x => ({ key: x.day, name: nameOf(x.day, now) ?? dateWords(x.day), sessions: sessionsSentence(x, null), idle: idleSentence(x.idle, Infinity, filled.builds), cards: cards(x.day) }));
   const foot = [
     'Reviews and helpers are not counted as builds.',
     filled.history ? null : 'The usage history could not be read or written whole, so a session may be missing.'

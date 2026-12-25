@@ -41,6 +41,7 @@ import { parsePreview, markerReasons, revealHidden, plainAscii } from './approva
 import { EXACT_MAX_CHARS, EXACT_WINDOW_AFTER_MS } from './exact-commands.mjs';
 import { shellCommands } from './shell-words.mjs';
 import { secretShapes } from './secret-shape.mjs';
+import { cardFamily } from './card-family.mjs';
 import { clockOf } from './approval-wait.mjs';
 
 export const LINE_VERSION = 1;
@@ -823,6 +824,25 @@ export function endLine(p, line, now) {
   return `card-line: request ${p?.requestId ?? '?'} ${END_WORDS[p?.state] ?? 'closed'} after ${mins} min: ${named ?? line?.kind ?? 'unknown'}${what}, ${asker}`;
 }
 
+// A card that ended, for the day's count by who and what (lib/card-count.mjs): { who, run, family,
+// end, minutes }, fixed words, a roster name and a number.
+// - Who asked: what is known as it ends, else what its line last said. A sessions pass finds
+//   the asker, once a minute, by the card's open call; a card answered before the next one has
+//   none, and once its call has run no later pass can tell it from another thread's. So it is
+//   `unknown`, and never guessed from what the card asks.
+// - How long it stood: whole minutes from its relay to its answer, or to the time the channel
+//   refuses it when nobody answered. None for one answered elsewhere: it closes here only once
+//   its call has run, so when it was answered is not known; nor for one that just closed.
+const END_OF = Object.freeze({ allowed: 'allowed', denied: 'denied', refused: 'ranOut', elsewhere: 'elsewhere' });
+export function askOf(p, line, who, lead, now) {
+  const found = whoOf(who, lead);
+  const asker = found.who !== null ? found : line;
+  const end = END_OF[p.state] ?? (p.state === 'expired' && p.timedOut === true ? 'ranOut' : 'closed');
+  const until = end === 'ranOut' && Number.isFinite(p.refuses) ? p.relayedAt + p.refuses : now;
+  const stood = ['allowed', 'denied', 'ranOut'].includes(end) && Number.isFinite(p.relayedAt) ? Math.max(0, Math.round((until - p.relayedAt) / 60e3)) : 0;
+  return { who: asker?.who ?? 'unknown', run: asker?.run ?? null, family: cardFamily(p), end, minutes: stood };
+}
+
 // The lines of this server's cards. `who(p)` and `going()` are server.mjs's (the sessions
 // pass's threads, the sessions panel's live runs); `store` is the chat store, `exactMode()`
 // whether Bash cards can get an exact text at all.
@@ -838,8 +858,8 @@ export function endLine(p, line, now) {
 //                 card (lib/events.mjs knows the three kinds): a landing "commits or pushes"
 // For the names of NEXT §205: `names()` whether they are on at all (off: every card reads
 // as before), `home` the folder `~/` stands for, `agentName(type)` the roster name of the
-// agent whose key is exactly `type`, or null; `counted(key)` is told each card's kind once,
-// as it ends (the day's count: lib/card-count.mjs).
+// agent whose key is exactly `type`, or null; `counted(key, card)` is told each card's kind once,
+// as it ends, and who asked for what (askOf; the day's count: lib/card-count.mjs).
 export function createCardLines({ store = null, lead = null, who = () => null, going = () => null, exactMode = () => false, ownLabel = null, names = () => false, home = null, agentName = () => null, counted = null, now = () => Date.now(), log = console.log } = {}) {
   const told = new Map();   // card -> the line a page last got, as JSON
   const said = new Set();   // the cards whose end is logged
@@ -898,8 +918,9 @@ export function createCardLines({ store = null, lead = null, who = () => null, g
       const last = told.get(idOf(p));
       told.delete(idOf(p));
       const line = last ? JSON.parse(last) : build(p);
-      safe(log, endLine(p, line, now()));
-      if (typeof counted === 'function') safe(counted, countKey(line));
+      const at = now();
+      safe(log, endLine(p, line, at));
+      if (typeof counted === 'function') safe(counted, countKey(line), askOf(p, line, safe(who, p), leadName, at));
     }
   };
 }

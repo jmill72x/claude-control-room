@@ -370,7 +370,7 @@ test('while it is being read the card stays, whatever becomes of its view: Stop 
   // One place for the card, so React keeps it, and the audio with it, as the view changes.
   const app = readFileSync(new URL('../src/orbit/OrbitApp.jsx', import.meta.url), 'utf8');
   assert.match(app, /const speaking = useSpeaking\(\);\n {2}const morning = route\.tab === 'overview' \? keepWhileReading\(brief \?\? noBriefView\(\{ feed: feed\.feed, phase: feed\.phase \}, morningWords, now\), speaking\) : null;/);
-  assert.deepEqual(readFileSync(new URL('../src/orbit/Overview.jsx', import.meta.url), 'utf8').match(/<Morning [^/]*/g), ['<Morning key="morning" view={morning} href={morningHref} words={morningWords} now={now} ']);
+  assert.deepEqual(readFileSync(new URL('../src/orbit/Overview.jsx', import.meta.url), 'utf8').match(/<Morning [^/]*/g), ['<Morning key="morning" view={morning} href={morningHref} words={morningWords} now={now} cardCount={payload?.cardCount} ']);
   // The card goes without its brief only where the button is not Stop.
   assert.match(readFileSync(new URL('../src/orbit/Morning.jsx', import.meta.url), 'utf8'), /if \(!view \|\| \(view\.id === null && !listen\.shown\)\) return null;/);
 });

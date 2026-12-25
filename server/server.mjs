@@ -1389,7 +1389,7 @@ if (chatSettings.on && socketsReady) {
     // once, as it ends (lib/card-count.mjs).
     names: () => namesOn(config), home: homedir(),
     agentName: type => roster.agents.find(a => a.key === type)?.name ?? null,
-    counted: key => { cardCount.note(key); },
+    counted: (key, card) => { cardCount.note(key, card, roster.agents.map(a => a.name)); },
     exactMode: () => approvals.bashMode === 'exact' && approvals.serverMode() !== 'off',
     ownLabel: process.ppid === 1 ? process.env.XPC_SERVICE_NAME ?? null : null
   });

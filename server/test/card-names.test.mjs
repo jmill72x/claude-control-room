@@ -369,13 +369,13 @@ test('server.mjs gives the lines the names\' switch, the home folder, the roster
   const call = src.slice(src.indexOf('cardLines = createCardLines({'), src.indexOf('chatStore.subscribe(e => { if (e?.type === \'permission-closed\') cardLines.ended(e.request); });'));
   assert.match(call, /names: \(\) => namesOn\(config\), home: homedir\(\),/);
   assert.match(call, /agentName: type => roster\.agents\.find\(a => a\.key === type\)\?\.name \?\? null,/);
-  assert.match(call, /counted: key => \{ cardCount\.note\(key\); \},/);
+  assert.match(call, /counted: \(key, card\) => \{ cardCount\.note\(key, card, roster\.agents\.map\(a => a\.name\)\); \},/);
   assert.match(src, /const cardCountFile = createReminderFile\(join\(HERE, 'data', 'card-count\.json'\), \{ maxBytes: CARD_COUNT_FILE_MAX_BYTES \}\);\s*await cardCountFile\.sweep\(\);\s*const cardCount = createCardCount\(\{ store: cardCountFile \}\);\s*await cardCount\.load\(\);/);
   assert.match(src, /^ {2}cardCount: \(\) => cardCount\.view\(\),$/m);
   // The names are a mark: nothing in the gate, the store or the count reads a card's text.
   for (const file of ['approvals.mjs', 'chat-store.mjs', 'chat-socket.mjs', 'exact-commands.mjs', 'card-watch.mjs', 'answered-elsewhere.mjs', 'answered-here.mjs', 'approval-wait.mjs']) {
     const lib = await readFile(new URL(`../lib/${file}`, import.meta.url), 'utf8');
-    assert.ok(!/programName|namedWords|NAMED_PROGRAMS|card-count|cardCount/.test(lib), file);
+    assert.ok(!/programName|namedWords|NAMED_PROGRAMS|card-count|cardCount|card-family|cardFamily/.test(lib), file);
   }
   const count = await readFile(new URL('../lib/card-count.mjs', import.meta.url), 'utf8');
   assert.ok(!/from '\.\/(?:card-line|approvals|chat-store)\.mjs'/.test(count));
