@@ -132,13 +132,13 @@ function Row({ r, onTap }) {
 
 // The box holds a message of his: nothing was changed, and he says what goes first.
 function Used({ until, onOpen, onAside, onBack }) {
-  const { aside, adding } = outBox.get();
+  const { aside, adding, noting } = outBox.get();
   return (
     <>
       <p className="o-leave-ask" role="status">A message you haven't sent is in the box, so nothing was put there.</p>
       <button type="button" className="o-cbtn o-cbtn-primary" onClick={onOpen}>Open that message</button>
       <button type="button" className="o-cbtn" disabled={!outBox.canSetAside()} onClick={onAside}>Set it aside, and write that I'm out</button>
-      <p className="o-leave-note">{adding > 0 ? 'A file is still being added to it, so it can\'t be set aside yet.' : aside !== null ? 'Another message is set aside already. Open this one and send or clear it, then come back here.' : `It is kept whole over the box, and one tap there puts it back. Out until ${dayTime(until)}.`}</p>
+      <p className="o-leave-note">{adding > 0 ? 'A file is still being added to it, so it can\'t be set aside yet.' : noting ? 'It has a voice note with it, so it can\'t be set aside.' : aside !== null ? 'Another message is set aside already. Open this one and send or clear it, then come back here.' : `It is kept whole over the box, and one tap there puts it back. Out until ${dayTime(until)}.`}</p>
       <button type="button" className="o-cbtn o-leave-back" onClick={onBack}>Back to the times</button>
     </>
   );

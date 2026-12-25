@@ -28,6 +28,8 @@ import { closeName, useMarksOf, useNamesOf } from './idNames.js';
 import { closePaper } from './paperNames.js';
 import { PaperSheet } from './PaperSheet.jsx';
 import { useChat } from './useChat.js';
+import { NoteSign } from './NoteSign.jsx';
+import { useWriting } from './voiceDesk.js';
 import { FeedTab } from './Feed.jsx';
 import { Net, SheetNet, TabNet } from './Net.jsx';
 import { SpareCards } from './SpareCards.jsx';
@@ -200,6 +202,7 @@ export function OrbitApp() {
   const isOverview = !isBoard && !isChat && !isFeed;
   // The badge's count is in the link's name too ("Chat, 3 unread messages").
   const showBadge = !isChat && unseen.count > 0;
+  const writing = useWriting() && !isChat; // a voice note he left there
   const alerts = Array.isArray(payload?.alerts) ? payload.alerts : [];
   // The lead down (the strip's alert for it), for Restart Jarvis (Recover.jsx).
   const services = payload?.health?.data?.services ?? null;
@@ -409,8 +412,8 @@ export function OrbitApp() {
                   Board<span className="o-tab-dot"> · </span>{board.loaded ? totals.open : '—'}
                 </a>
                 <a className="o-tab" href="#chat" aria-current={isChat ? 'page' : undefined}
-                  aria-label={showBadge ? chatTabLabel(unseen.count, unseen.more) : undefined}>
-                  Chat{showBadge && <span className="o-tab-badge" aria-hidden="true">{badgeText(unseen.count, unseen.more)}</span>}
+                  aria-label={showBadge || writing ? chatTabLabel(showBadge ? unseen.count : 0, unseen.more, writing) : undefined}>
+                  {writing && <NoteSign />}Chat{showBadge && <span className="o-tab-badge" aria-hidden="true">{badgeText(unseen.count, unseen.more)}</span>}
                 </a>
                 <a className="o-tab" href="#feed" aria-current={isFeed ? 'page' : undefined}>Feed</a>
                 <FindButton find={find} />

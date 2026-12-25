@@ -27,7 +27,8 @@ export async function askAbout({ saw, ...about }) {
   window.location.hash = '#chat';
 }
 export function openForWord() {
-  draft.set(forWord(draft.get(), outBox.get().adding > 0));
+  const { adding, noting } = outBox.get();
+  draft.set(forWord(draft.get(), adding > 0 || noting === 'message'));
   wantBox();
 }
 // A bubble's message back in the box without what it was about; false when the box is not empty.

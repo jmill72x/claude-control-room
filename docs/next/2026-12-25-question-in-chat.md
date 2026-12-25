@@ -29,7 +29,6 @@ The question leaves Needs you and is one row at the end of the Chat thread, with
 **Left**
 
 - An ordinary message's voice note goes with that message also when "Ask Jarvis" puts an item over it meanwhile, as typed words do.
-- Leaving the Chat tab before a voice note's words are written out still loses it without a word, as before this build: during the recording, the upload or the writing out. A later build holds the note at page level, as the draft is.
 - An OK in other words than the list's ("Fine by me") goes as the answer. It approves nothing there: the server's line in front of it says so.
 - With the row kept, `StoryQuestion.jsx`, `story.css`, `storyView` and the time and push part of the server can go, about a month after it is live.
 - The recording of a voice note is not kept with an answer, as on the card, which had no recording.

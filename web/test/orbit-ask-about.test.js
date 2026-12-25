@@ -140,7 +140,7 @@ test('Open Chat with nothing written lets go of the reply too; with something wr
   // A photo still being made ready is a message begun, so what it is about stays in sight too.
   d.setText('');
   assert.equal(forWord(d.get(), true), d.get());
-  assert.match(src('orbit/chatDraft.js'), /export function openForWord\(\) \{\n\s*draft\.set\(forWord\(draft\.get\(\), outBox\.get\(\)\.adding > 0\)\);\n\s*wantBox\(\);/);
+  assert.match(src('orbit/chatDraft.js'), /export function openForWord\(\) \{\n\s*const \{ adding, noting \} = outBox\.get\(\);\n\s*draft\.set\(forWord\(draft\.get\(\), adding > 0 \|\| noting === 'message'\)\);\n\s*wantBox\(\);/);
 });
 
 // Ultron's L2: a send that ended while he was on another tab left its bubble on Sending.

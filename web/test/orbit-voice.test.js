@@ -6,10 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  pickMime, canRecord, clockText, warnLine, stopWords, micProblem, mergeTranscript, noteLine, notePending, noteForSend, isAudioType,
+  pickMime, canRecord, clockText, warnLine, stopWords, micProblem, mergeTranscript, noteLine, notePending, noteForSend, noteStuck, noteWaits, NOTE_STUCK, isAudioType,
   VOICE_MAX_MS, VOICE_WARN_MS, POLL_MS, POLL_MAX_MS, AUDIO_TYPE, VOICE_NAME
 } from '../src/lib/orbit/voice.js';
 import { sendBody } from '../src/lib/orbit/chat.js';
+import { chatTabLabel } from '../src/lib/orbit/unseen.js';
 
 test('the recorder asks for AAC in MP4, then plain MP4 audio, and nothing else', () => {
   assert.equal(pickMime(t => t === 'audio/mp4;codecs=mp4a.40.2' || t === 'audio/mp4'), 'audio/mp4;codecs=mp4a.40.2');
@@ -38,6 +39,7 @@ test('a 5-minute cap with a warning in the last 30 s; polls each second for at m
   assert.equal(stopWords('stop', 1000), null);
   assert.equal(stopWords('cap', 300e3), 'Stopped at the 5-minute limit.');
   assert.equal(stopWords('hidden', 42e3), 'Recording stopped when JarvisOS left the screen; 0:42 kept.');
+  assert.equal(stopWords('left', 42e3), 'Recording stopped when you left Chat; 0:42 kept.');
 });
 
 test('a refused microphone says how to allow it', () => {
@@ -92,15 +94,47 @@ test('the composer shows the microphone only where the server and the browser ca
   assert.match(src, /\{voiceOn && \(note\.phase === 'idle' \|\| \(note\.phase === 'failed' && !note\.id\)\) && \(\s*<button type="button" className="o-chat-iconbtn o-chat-mic" aria-label="Record a voice note"/);
   assert.match(src, /chat\.send\(\{ text: text\.trim\(\), replyTo: replyTo\?\.id \?\? null, files, voice: noteSend, ref \}\);/);
   assert.match(src, /!notePending\(note\)/, 'no send while it records or transcribes');
-  assert.match(src, /if \(note\.text && !keepNote\(noteFor, note\.text\)\) return;\n\s*mergedRef\.current = note\.id;/, 'the transcript fills the words it was begun for, for review, and once it is taken');
+  assert.match(src, /preparing === 0 && !noteWaits\(note\) && text\.length <= room;/, 'nor while its words are in no box');
+  assert.match(src, /\{noteStuck\(note\) && <p className="o-chat-sub">\{NOTE_STUCK\} <bdi className="o-chat-voice-words">\{note\.text\}<\/bdi><\/p>\}/, 'and it says why, with the words, beside the button that removes it');
   assert.match(src, /<audio key=\{a\.id\} className="o-chat-audio" controls preload="none" src=\{attachmentUrl\(a\.id\)\}/, 'a sent note plays in the bubble');
   assert.match(src, /\{note\.id && <audio className="o-chat-audio" controls preload="none" src=\{attachmentUrl\(note\.id\)\}/, 'the chip plays the server\'s copy, never a blob: URL');
   assert.doesNotMatch(src, /createObjectURL/);
   const chat = await readFile(new URL('../src/orbit/useChat.js', import.meta.url), 'utf8');
   assert.match(chat, /attachmentIds: voice \? \[voice\.id\] : \[\],\s*voice: voice\?\.transcribed \? \{ id: voice\.id \} : null/, 'the uploaded note is not uploaded again');
-  const hook = await readFile(new URL('../src/orbit/useVoiceNote.js', import.meta.url), 'utf8');
-  assert.match(hook, /if \(ms >= VOICE_MAX_MS\) \{ stop\('cap'\); return; \}/);
-  assert.match(hook, /if \(document\.visibilityState !== 'visible'\) stop\('hidden'\);/);
-  assert.match(hook, /recorder\.start\(1000\);/, 'data each second, so an interruption loses at most that');
-  assert.doesNotMatch(hook, /createObjectURL/);
+  assert.match(src, /useLayoutEffect\(\(\) => \{ if \(note\.merged && cardsRef\.current\) \{ still\.current = true; setFolded\(true\); \} \}, \[note\.id, note\.merged\]\);\n\s*const fit = /, 'the words come by themselves: no card moves for them');
+  assert.match(chat, /voiceNote\.forget\(\);\n[^]*?setPhase\('unpaired'\);/, 'and nothing is kept of a device that is not paired any more');
+  // The page's note, on every tab (its own rules: orbit-voice-desk.test.js).
+  const hook = await readFile(new URL('../src/orbit/voiceDesk.js', import.meta.url), 'utf8');
+  assert.match(hook, /if \(document\.visibilityState !== 'visible'\) voice\.stop\('hidden'\);/);
+  assert.match(hook, /addEventListener\('pagehide', \(\) => voice\.stop\('hidden'\)\);/);
+  assert.match(hook, /useEffect\(\(\) => \(\) => voice\.leave\(\), \[\]\);/, 'the recording ends as Chat is left, and nothing is cancelled');
+  assert.match(hook, /const noting = \(\) => outBox\.noting\(voice\.noting\(\)\);/);
+  assert.match(hook, /voice\.subscribe\(\(\) => \{ noting\(\); holdReload\('chat-voice', voice\.get\(\)\.note\.phase !== 'idle'\); \}\);/);
+  assert.match(hook, /draft\.subscribe\(\(\) => \{ voice\.settle\(\); noting\(\); \}\);\nstory\.subscribe\(\(\) => voice\.settle\(\)\);/);
+  assert.match(hook, /keep: keepNote\b/, 'over the net of the box (storyBox.js)');
+  assert.doesNotMatch(hook, /createObjectURL|\bsend/);
+  assert.doesNotMatch(await readFile(new URL('../src/lib/orbit/voice-desk.js', import.meta.url), 'utf8'), /createObjectURL/);
+});
+
+test('the sign on the Chat tab takes no room, is there on the other tabs alone, and is in the link\'s name', async () => {
+  const read = f => readFile(new URL(`../src/orbit/${f}`, import.meta.url), 'utf8');
+  const app = await read('OrbitApp.jsx');
+  assert.match(app, /const writing = useWriting\(\) && !isChat;/);
+  assert.match(app, /aria-label=\{showBadge \|\| writing \? chatTabLabel\(showBadge \? unseen\.count : 0, unseen\.more, writing\) : undefined\}>\n\s*\{writing && <NoteSign \/>\}Chat/);
+  assert.match(await read('note-sign.css'), /\.o-tab-note \{\n\s*position: absolute;[^}]*pointer-events: none;/);
+  assert.match(await read('NoteSign.jsx'), /className="o-tab-note" aria-hidden="true"/);
+  assert.equal(chatTabLabel(0, false, true), 'Chat, a voice note is being written out');
+  assert.equal(chatTabLabel(2, false, true), 'Chat, 2 unread messages, a voice note is being written out');
+  assert.equal(chatTabLabel(2), 'Chat, 2 unread messages');
+});
+
+test('words that are in no box yet: Send waits, the chip says so, and the recording is not theirs to send', () => {
+  const stuck = { phase: 'ready', ms: 42e3, id: 'a'.repeat(32), text: 'hello', merged: false, blob: {} };
+  assert.deepEqual([noteStuck(stuck), noteWaits(stuck), notePending(stuck), noteForSend(stuck, 'typed')], [true, true, false, null]);
+  assert.equal(noteLine(stuck), 'Voice note · 0:42 · its words are not in the box');
+  assert.match(NOTE_STUCK, /Send waits.*remove the note/);
+  const taken = { ...stuck, merged: true };
+  assert.deepEqual([noteStuck(taken), noteWaits(taken), noteForSend(taken, 'hello').transcribed], [false, false, true]);
+  assert.equal(noteWaits({ phase: 'transcribing' }), true);
+  assert.equal(noteWaits({ phase: 'failed', id: 'x' }), false);
 });

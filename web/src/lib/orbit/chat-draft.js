@@ -1,8 +1,8 @@
 // The message being written: its words, its files, the message it replies to and what it is
 // about (ask-about.js). Kept in the page's memory and not in the Chat tab, so going to the
 // board and back, or tapping Ask Jarvis there, leaves it as it was. Never written to the
-// device, and let go when the device is no longer paired (useChat.js). A voice note being made
-// is not kept: its recording ends with the tab. Checked by web/test/orbit-ask-about.test.js.
+// device, and let go when the device is no longer paired (useChat.js). A voice note is kept
+// the same way, by itself (voice-desk.js). Checked by web/test/orbit-ask-about.test.js.
 // `was` is only for a message that came back from its bubble without its thing (backInBox): what
 // that was and when he wrote it, { title, at }, said over the box until it is sent or cleared, or
 // is about something again.
@@ -33,7 +33,7 @@ export const hasDraft = d => d.text !== '' || d.files.length > 0;
 // nothing written yet would make that word a question, and a reply left there would tie it to
 // another message, so both go. With something written both stay, in sight over the box: without
 // them his words about that thing would read as the word he is asked for here.
-// So they do while a file is still being made ready for it (`adding`).
+// So they do while a file is still being made ready for it, or a voice note (`adding`).
 export const forWord = (d, adding = false) => (hasDraft(d) || adding ? d : { ...d, ref: null, replyTo: null });
 // A message whose thing is gone, back in the box without it, to be read and sent again by his own
 // Send: never sent bare from the bubble, where "yes, go ahead" would answer whatever the lead

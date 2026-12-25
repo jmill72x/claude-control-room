@@ -198,6 +198,9 @@ test('a message back from its bubble comes in under the same hold, and into an e
     assert.deepEqual([r.box.takeBack(m), r.draft.get(), r.box.get().held], [false, EMPTY_DRAFT, false]);
     assert.equal(r.box.used(), true);
   }
+  // Nor is a message with a voice note set aside: the note's words would come into the draft put there.
+  const v = rig(); v.draft.setText('mine'); v.box.noting('message');
+  assert.deepEqual([v.box.canSetAside(), v.box.setAside(DRAFT), v.box.put(DRAFT), v.box.used(), v.draft.get().text], [false, false, false, true, 'mine']);
   const r = rig(); r.box.noting(true); r.box.noting(false);
   assert.equal(r.box.takeBack(m), true);
   // What it was about goes along when it is set aside, and back.
@@ -264,7 +267,8 @@ test('the page: files being made ready are counted, a message set aside holds a 
   assert.match(chat, /const pairing = outBox\.pairing\(\);\n\s*outBox\.adding\(take\.length\);/);
   assert.match(chat, /if \(outBox\.pairing\(\) === pairing\) setFiles\(/);
   assert.match(chat, /finally \{\n\s*outBox\.adding\(-1, pairing\);/);
-  assert.match(chat, /useEffect\(\(\) => \{ outBox\.noting\(noting\); return \(\) => outBox\.noting\(false\); \}, \[noting\]\);/);
+  assert.doesNotMatch(chat, /outBox\.noting/, 'nor a voice note: on another tab too the box is in use for it (voiceDesk.js)');
+  assert.match(src('orbit/SteppingOut.jsx'), /: noting \? 'It has a voice note with it, so it can\\'t be set aside\.' : aside !== null/);
   assert.match(chat, /<SetAside busy=\{preparing > 0 \|\| note\.phase !== 'idle'\} /);
   assert.match(src('orbit/outBox.js'), /outBox\.subscribe\(\(\) => \{ const \{ aside, adding \} = outBox\.get\(\); holdReload\('chat-aside', aside !== null \|\| adding > 0\); \}\);/);
   assert.match(src('orbit/useChat.js'), /outBox\.forget\(\);\n\s*draft\.clear\(\);\n\s*looks\.clear\(\);\n\s*setPhase\('unpaired'\);/);

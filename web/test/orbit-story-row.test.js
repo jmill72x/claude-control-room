@@ -305,7 +305,7 @@ test('nothing goes with an answer but its words, and the strip says why Send wai
   assert.deepEqual(strip({ unkept: true }), { top: 'Answers today\'s question', say: 'Not kept.', bad: true });
   assert.equal(strip({ blocked: 'No.', unkept: true }).say, 'No.');
   assert.equal(strip({ box: { ...box, sending: true, label: 'Sending' }, blocked: 'No.' }).say, 'Sending');
-  assert.match(src('orbit/Chat.jsx'), /\? answer\.canSend && blocked === null && !notePending\(note\)/);
+  assert.match(src('orbit/Chat.jsx'), /\? answer\.canSend && blocked === null && !noteWaits\(note\)/);
 });
 
 // ---- the page's own box: a voice note, an answer not begun, an OK ----
@@ -373,15 +373,14 @@ test('a note that comes while that answer is being sent is not taken then, and i
 
 test('the page keeps a note to its own: the recording goes with nothing else, and nothing drops one that failed', () => {
   const chat = src('orbit/Chat.jsx');
-  assert.match(chat, /const beginNote = \(\) => \{ setNoteFor\(boxNow\(\)\); setNoteKept\(false\); startNote\(\); \};/);
-  assert.equal(chat.match(/startNote\b/g).length, 2, 'no other way to begin one');
+  // The rest of the rule is the page's (voice-desk.js; orbit-voice-desk.test.js).
+  assert.match(chat, /const beginNote = \(\) => \{ desk\.start\(boxNow\(\)\); \};/);
+  assert.equal(chat.match(/desk\.start\b/g).length, 1, 'no other way to begin one');
   assert.match(chat, /onClick=\{beginNote\}/);
   assert.match(chat, /const strayed = note\.phase !== 'idle' && !sameBox\(noteFor, ref\);/);
   assert.match(chat, /const noteHeld = !strayed && /);
   assert.match(chat, /const noteSend = strayed \? null : noteForSend\(note, text\);/);
   assert.equal(chat.match(/if \(!strayed\) clearNote\(\);/g).length, 2, 'a send, of a message or an answer, leaves it');
-  assert.match(chat, /if \(!strayed \|\| !note\.text\) return;\n\s*clearNote\(\);/, 'one that has its words written goes');
-  assert.match(chat, /const noting = note\.phase !== 'idle' && \(!strayed \|\| notePending\(note\)\);/, 'and one that stays keeps no question away');
   for (const w of [NOTE_GOES, NOTE_STAYS, NOTE_KEPT]) assert.match(w, /your answer to the question of the day/);
 });
 

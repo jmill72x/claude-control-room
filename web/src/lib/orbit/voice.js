@@ -51,6 +51,7 @@ export function warnLine(ms) {
 export function stopWords(why, ms) {
   if (why === 'cap') return 'Stopped at the 5-minute limit.';
   if (why === 'hidden') return `Recording stopped when JarvisOS left the screen; ${clockText(ms)} kept.`;
+  if (why === 'left') return `Recording stopped when you left Chat; ${clockText(ms)} kept.`;
   return null;
 }
 
@@ -78,7 +79,7 @@ export function noteLine(note) {
     case 'asking': return 'Asking for the microphone…';
     case 'uploading': return `Voice note · ${clockText(note.ms)} · uploading…`;
     case 'transcribing': return `Voice note · ${clockText(note.ms)} · transcribing on the Mac…`;
-    case 'ready': return note.text ? `Voice note · ${clockText(note.ms)} · transcribed below` : `Voice note · ${clockText(note.ms)} · no words heard`;
+    case 'ready': return noteStuck(note) ? `Voice note · ${clockText(note.ms)} · its words are not in the box` : note.text ? `Voice note · ${clockText(note.ms)} · transcribed below` : `Voice note · ${clockText(note.ms)} · no words heard`;
     case 'failed': return note.id ? `Voice note · ${clockText(note.ms)} · not transcribed` : 'Voice note not recorded';
     default: return null;
   }
@@ -87,12 +88,20 @@ export function noteLine(note) {
 // A phase in which the composer can't send yet.
 export const notePending = note => ['asking', 'recording', 'uploading', 'transcribing'].includes(note?.phase);
 
+// The Mac's words are here and could not be put where they belong (voice-desk.js; `merged` is false).
+// A send would then drop them, or send the recording as if what he typed were its transcript.
+export const noteStuck = note => note?.phase === 'ready' && note.merged === false;
+export const noteWaits = note => notePending(note) || noteStuck(note);
+export const NOTE_STUCK = 'Its words are not in the box yet, so Send waits. Copy them from here, or remove the note to send without them:';
+// The Chat tab's name while a note is written out and he is on another tab.
+export const NOTE_WRITING = 'a voice note is being written out';
+
 // What the send carries for a note: the uploaded audio, flagged as a voice note only
 // when the Mac heard words and the box holds text (the server refuses `voice` with
 // no text, and the lead's note says the text is the transcript). A note that failed
 // still goes as the audio alone.
 export function noteForSend(note, text) {
-  if (!note?.id || !(note.phase === 'ready' || note.phase === 'failed')) return null;
+  if (!note?.id || noteStuck(note) || !(note.phase === 'ready' || note.phase === 'failed')) return null;
   return { id: note.id, name: VOICE_NAME, blob: note.blob, transcribed: note.phase === 'ready' && Boolean(note.text) && typeof text === 'string' && text.trim() !== '' };
 }
 

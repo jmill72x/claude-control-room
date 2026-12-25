@@ -8,8 +8,8 @@ import { Named } from './IdName.jsx';
 import { keepEnd } from './idNames.js';
 import { attachmentUrl } from './chatApi.js';
 import { prepareFile } from './photo.js';
-import { useVoiceNote } from './useVoiceNote.js';
-import { canRecord, clockText, warnLine, stopWords, noteLine, notePending, noteForSend, isAudioType } from '../lib/orbit/voice.js';
+import { useVoiceNote, voice as desk } from './voiceDesk.js';
+import { canRecord, clockText, warnLine, stopWords, noteLine, notePending, noteForSend, noteStuck, noteWaits, NOTE_STUCK, isAudioType } from '../lib/orbit/voice.js';
 import * as push from './pushApi.js';
 import { holdReload } from './buildWatch.js';
 import { takeBox } from './chatBox.js';
@@ -27,7 +27,7 @@ import { FireDrill } from './FireDrill.jsx';
 import { DeviceCheckRow } from './DeviceCheck.jsx';
 import { NewHere, NewHereRow } from './NewHere.jsx';
 import { AnswerStrip, OkAsk, StoryRow, StorySetting, useRowUp, useStoryRow } from './StoryRow.jsx';
-import { boxNow, dropAnswer, keepNote, putBackUnbegun, sendBox, useAnswer, useStory, writeBox } from './storyBox.js';
+import { boxNow, dropAnswer, putBackUnbegun, sendBox, useAnswer, writeBox } from './storyBox.js';
 import { PART_MAX, PARTS_MAX } from '../lib/orbit/story-question.js';
 import { NOTE_GOES, NOTE_KEPT, NOTE_STAYS, PASTE_ELSEWHERE, answerBlock, sameBox } from '../lib/orbit/story-row.js';
 import { isGoAhead } from '../lib/orbit/choice-rule.js';
@@ -826,31 +826,15 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   // A voice note (lib/orbit/voice.js): the microphone shows where the server can
   // transcribe (the status's `voice`) and this browser can record MP4 audio.
   const [recordable] = useState(() => canRecord(typeof window === 'undefined' ? null : window));
-  const { note, start: startNote, stop: stopNote, cancel: clearNote } = useVoiceNote();
+  const { note, kept: noteKept } = useVoiceNote(); // the page's (lib/orbit/voice-desk.js), as the draft is
+  const { stop: stopNote, cancel: clearNote } = desk;
   const voiceOn = chat.status?.voice === true && recordable;
   // What the note was begun for: the question of the day then over the box, or null for the message.
   // `strayed`: something else stands there by now, so the note is no part of what Send sends.
-  const [noteFor, setNoteFor] = useState(null);
-  const [noteKept, setNoteKept] = useState(false); // its words went to the question, out of his sight
-  const beginNote = () => { setNoteFor(boxNow()); setNoteKept(false); startNote(); };
+  const noteFor = note.for;
+  const beginNote = () => { desk.start(boxNow()); };
   const strayed = note.phase !== 'idle' && !sameBox(noteFor, ref);
   const noteHeld = !strayed && Boolean(note.id) && (note.phase === 'ready' || note.phase === 'failed' || note.phase === 'transcribing');
-  // The transcript goes once, when it arrives, into the words it was begun for, for the owner to
-  // read and fix. One that is not taken now is tried again with the next change there.
-  const mergedRef = useRef(null);
-  const stories = useStory();
-  useEffect(() => {
-    if (note.phase !== 'ready' || !note.id) return;
-    if (mergedRef.current !== note.id) {
-      if (note.text && !keepNote(noteFor, note.text)) return;
-      mergedRef.current = note.id;
-    }
-    if (!strayed || !note.text) return;
-    clearNote();
-    // With an empty box the question's own row shows them.
-    const now = draft.get();
-    setNoteKept(noteFor !== null && (now.ref !== null || now.text.trim() !== ''));
-  }, [note.phase, note.id, note.text, noteFor, strayed, stories, clearNote]);
   // He comes to Chat again, or the page back into view: a question he wrote nothing for goes back, and
   // who an OK is for is asked anew at his next Send.
   const [okFor, setOkFor] = useState(null);
@@ -879,6 +863,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     // Go on with an answer: after what he has.
     if (answer) areaRef.current?.setSelectionRange(text.length, text.length);
   }, [text, files, ref]);
+  // A voice note's words come by themselves: under a card the box keeps its height, as for a paste.
+  useLayoutEffect(() => { if (note.merged && cardsRef.current) { still.current = true; setFolded(true); } }, [note.id, note.merged]);
   const fit = useCallback(() => {
     const el = areaRef.current;
     if (!el || still.current) return;
@@ -926,8 +912,6 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   // A box that kept its height may hide some of what was put back in it.
   const [hides, setHides] = useState(false);
   useLayoutEffect(() => { const el = areaRef.current; setHides(folded && el !== null && el.scrollHeight > el.clientHeight + 1); }, [folded, text]);
-  const noting = note.phase !== 'idle' && (!strayed || notePending(note));
-  useEffect(() => { outBox.noting(noting); return () => outBox.noting(false); }, [noting]);
   // A new build's reload (buildWatch.js) waits while anything here is unsent.
   const unsent = text !== '' || files.length > 0 || preparing > 0 || note.phase !== 'idle';
   useEffect(() => {
@@ -939,8 +923,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   const room = answer ? PART_MAX * PARTS_MAX : ref ? REF_TEXT_MAX : MAX_TEXT;
   const blocked = answer ? answerBlock({ files: files.length, preparing, replyTo: replyTo !== null, audio: noteHeld && !notePending(note) && text.trim() === '' }) : null;
   const canSend = answer
-    ? answer.canSend && blocked === null && !notePending(note)
-    : (text.trim().length > 0 || files.length > 0 || noteSend !== null) && preparing === 0 && !notePending(note) && text.length <= room;
+    ? answer.canSend && blocked === null && !noteWaits(note)
+    : (text.trim().length > 0 || files.length > 0 || noteSend !== null) && preparing === 0 && !noteWaits(note) && text.length <= room;
   // A whole answer that is an OK and nothing else ("C&P", "Yes"): which of the two it is, he says first.
   const okAsked = answer !== null && okFor !== null && okFor.id === ref.id && okFor.text === text && canSend;
   const sendAnswer = asStory => {
@@ -952,7 +936,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     else { chat.send({ text: text.trim(), voice: noteSend, written: answer.edited }); dropAnswer(); }
     setOkFor(null);
     setPasted(null);
-    setNoteKept(false);
+    desk.told();
     if (!strayed) clearNote();
     areaRef.current?.focus();
   };
@@ -968,7 +952,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     setPasted(null);
     setFiles([]);
     outBox.leftOut(null);
-    setNoteKept(false);
+    desk.told();
     if (!strayed) clearNote();
     onClearReply();
     setRef(null);
@@ -1096,6 +1080,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
           </div>
           {stopWords(note.why, note.ms) && <p className="o-chat-sub">{stopWords(note.why, note.ms)}</p>}
           {note.phase === 'failed' && <p className="o-chat-sub">{note.problem}{!note.id ? '' : noteFor === null ? ' Send the audio alone, record again, or type.' : ' Remove it to record again, or type.'}</p>}
+          {noteStuck(note) && <p className="o-chat-sub">{NOTE_STUCK} <bdi className="o-chat-voice-words">{note.text}</bdi></p>}
           {note.id && <audio className="o-chat-audio" controls preload="none" src={attachmentUrl(note.id)} aria-label="Play the voice note" />}
         </div>
       )}

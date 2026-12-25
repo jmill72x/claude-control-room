@@ -6,7 +6,9 @@
 // with the store's epoch, so a store that was emptied and started again resets it
 // rather than hiding new messages behind an old, higher seq.
 
-export const SEEN_KEY = 'jos.chat.seen';
+import { NOTE_WRITING } from './voice.js';
+
+export const SEEN_KEY ='jos.chat.seen';
 
 // The lead's messages (chat and approval requests) and event lines are news; the
 // owner's own messages (from any device), verdicts and system notices are not.
@@ -57,7 +59,9 @@ export function badgeText(count, more = false) {
   return more ? `${count}+` : String(count);
 }
 
-export function chatTabLabel(count, more = false) {
+// `writing`: a voice note is being written out (voice.js, NOTE_WRITING).
+export function chatTabLabel(count, more = false, writing = false) {
+  if (writing) return `${chatTabLabel(count, more)}, ${NOTE_WRITING}`;
   if (!count) return 'Chat';
   if (count > CAP || more) return `Chat, more than ${Math.min(count, CAP)} unread messages`;
   return `Chat, ${count} unread message${count === 1 ? '' : 's'}`;

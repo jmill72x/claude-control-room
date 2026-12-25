@@ -1,0 +1,11 @@
+/* The sign on the Chat tab (NoteSign.jsx): on its edge, out of the flow. */
+.o-tab:has(> .o-tab-note) { position: relative; }
+.o-tab-note {
+  position: absolute; top: -7px; left: 4px; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+  border-radius: 50%; background: var(--paper); color: var(--navy); box-shadow: 0 0 0 2px var(--navy); pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .o-tab-note svg { animation: o-chat-speakpulse 1.2s ease-in-out infinite; }
+}
+/* The Mac's words beside the reason why Send waits: to be copied. */
+.o-chat-voice-words { display: block; max-height: 30vh; overflow-y: auto; color: var(--c-ink); white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }

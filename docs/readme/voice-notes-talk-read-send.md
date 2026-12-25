@@ -5,8 +5,9 @@ Mac turns the note into text with Apple's on-device speech engine, the text fill
 composer, and he reads it, fixes a misheard word if he wants, and taps Send. Nothing goes
 to a cloud speech service. NEXT §135 has the go-live steps and what is still unverified.
 
-- **The page** (`web/src/orbit/useVoiceNote.js`, `web/src/lib/orbit/voice.js`, the composer
-  in `Chat.jsx`). The microphone shows only where the chat status says `voice: true` and
+- **The page** (`web/src/lib/orbit/voice-desk.js`, `web/src/orbit/voiceDesk.js`,
+  `web/src/lib/orbit/voice.js`, the composer in `Chat.jsx`). The note stays when he leaves
+  the Chat tab ([its own section](voice-note-kept.md)). The microphone shows only where the chat status says `voice: true` and
   the browser records MP4 audio (`MediaRecorder`, AAC asked for, 32 kbit/s, as Safari
   does on iPhone and iPad). Tap to start (a red dot, the time, Cancel and Stop), tap Stop
   to stop. A note stops by itself at 5:00 (with a countdown from 4:30) and when the page

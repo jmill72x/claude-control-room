@@ -18,6 +18,7 @@ import { desk as plainDesk } from './plainWords.js';
 import { choiceDesk, useChoiceDesk } from './chatChoices.js';
 import { choiceHolds } from '../lib/orbit/chat-choices.js';
 import { story } from './storyDesk.js';
+import { voice as voiceNote } from './voiceDesk.js';
 import { proven } from './proven.js';
 import { saysOut } from '../lib/orbit/stepping-out.js';
 import { POLL_MS, POLL_MAX_MS } from '../lib/orbit/voice.js';
@@ -121,6 +122,7 @@ export function useChat({ active }) {
     goneList.write(dismissedRef.current);
     setStatus(null);
     setHasOlder(false);
+    voiceNote.forget();
     paperNames.clear();
     choiceDesk.clear();
     names.clear();

@@ -15,7 +15,8 @@ export const HOLD_MS = 1000;
 export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = t => clearTimeout(t) }) {
   // made: the draft's text, as it left the sheet. adding: files still being made ready, whatever tab
   // he is on. unread: the line on what could not be added, there when he comes back to the tab.
-  // noting: a voice note under way.
+  // noting: a voice note under way, or one that goes with what is in the box: 'message' or 'answer',
+  // whichever it was begun for (voice-desk.js), else false.
   let state = { made: null, aside: null, adding: 0, unread: null, noting: false, held: false };
   let timer = null;
   let pairing = 0; // each one's files are its own
@@ -24,7 +25,7 @@ export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms),
   // His own words, a file (also one still being made ready), a thing or a reply over the box.
   // Not this sheet's own draft as it left it: a tap makes that again.
   const isMade = d => d.text === state.made && d.files.length === 0 && d.ref === null && d.replyTo === null;
-  const isUsed = d => state.adding > 0 || state.noting || (!isMade(d) && (hasDraft(d) || d.ref !== null || d.replyTo !== null));
+  const isUsed = d => state.adding > 0 || state.noting !== false || (!isMade(d) && (hasDraft(d) || d.ref !== null || d.replyTo !== null));
   // The hold stands before the box changes, so nothing is drawn moved and not held.
   const fill = (next, patch) => {
     if (timer !== null) clearTimer(timer);
@@ -44,10 +45,11 @@ export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms),
     used: () => isUsed(draft.get()),
     put,
     // His own message out of the way first. One at a time, and not while a file is being added to it.
+    // Nor with a voice note: its words and its recording would come into the draft put there instead.
     // A box that is empty by now (its file could not be read) leaves nothing to set aside.
-    canSetAside: () => state.adding === 0 && (state.aside === null || !isUsed(draft.get())),
+    canSetAside: () => state.adding === 0 && !state.noting && (state.aside === null || !isUsed(draft.get())),
     setAside(text) {
-      if (state.adding > 0) return false;
+      if (state.adding > 0 || state.noting) return false;
       const was = draft.get();
       if (!isUsed(was)) return put(text);
       if (state.aside !== null) return false;
