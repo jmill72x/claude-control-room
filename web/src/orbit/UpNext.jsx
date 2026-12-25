@@ -4,17 +4,21 @@
 // coming (Coming.jsx), when one is.
 import { upNextView } from '../lib/orbit/up-next.js';
 import { Coming } from './Coming.jsx';
+import { SessionRing, ringOf } from './Filled.jsx';
 import './up-next.css';
 
 export function UpNext({ payload, answer, board, roster, now, onOpenItem }) {
   const v = upNextView({ payload, answer, board, roster, now });
   const coming = <Coming payload={payload} now={now} />;
-  if (!v.count && !v.why && !v.heading && !v.none && v.items.length === 0) return coming;
+  // The session's ring, with where it is heading beside it. A limit that can't be read is said above.
+  const read = ringOf({ payload, answer, now });
+  const ring = read?.state === 'unread' && v.why ? null : read;
+  if (!v.count && !v.why && !v.heading && !ring && !v.none && v.items.length === 0) return coming;
   return (
     <div className="o-upnext">
       {coming}
       {(v.count || v.why) && <p className="o-upnext-now">{v.count && <b>{v.count}</b>}{v.count && v.why && ' '}{v.why && <span className={v.tone === 'warn' ? 'o-upnext-stop' : undefined}>{v.why}</span>}</p>}
-      {v.heading && <p className="o-upnext-now">{v.heading}</p>}
+      {ring ? <SessionRing ring={ring}>{v.heading}</SessionRing> : v.heading && <p className="o-upnext-now">{v.heading}</p>}
       {v.limits && <p className="o-upnext-sub">{v.limits}</p>}
       {v.items.length > 0 && (
         <>

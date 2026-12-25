@@ -14,6 +14,7 @@ import { HomeCard } from './HomeCard.jsx';
 import { RefusedCards } from './RefusedCards.jsx';
 import { Coming } from './Coming.jsx';
 import { Avatar } from './Avatar.jsx';
+import { SessionRing } from './Filled.jsx';
 import './stand.css';
 
 const kept = () => { try { return window.sessionStorage.getItem(STAND_KEY); } catch { return null; } };
@@ -105,10 +106,11 @@ export function Stand({ needs, chip, roster, payload, answer, fresh, home, now, 
                 <span className="o-stand-words"><b>{v.next.at}</b> <span dir="auto">{v.next.name}</span></span>
               </button>
             )}
-            {v.session && (
+            {(v.ring || v.session) && (
               <button type="button" className="o-stand-part" data-to="session">
                 <span className="o-stand-tag">Session</span>
-                <span className="o-stand-small">{v.session}</span>
+                {/* The percent can't be read, but its end is known: that alone. */}
+                {v.ring && !(v.ring.state === 'unread' && v.session) ? <SessionRing ring={v.ring} /> : <span className="o-stand-small">{v.session}</span>}
               </button>
             )}
           </div>

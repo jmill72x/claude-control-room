@@ -6858,6 +6858,41 @@ each day, and nothing else**: no device, no time of day, no title, no id, no wor
 - Code: `server/lib/used.mjs`, `server/lib/used-routes.mjs`, `web/src/lib/orbit/used.js`, `web/src/orbit/used.js` (started from `main.jsx`). Tests: `server/test/used.test.mjs`, `web/test/orbit-used.test.js`.
 - **To take out:** it is a commit of its own. Revert it, build the page, restart; `server/data/used.json` can then go.
 
+### Used it all? How full each session was, and why the agents stood idle (built 2026-12-24, on from the start)
+
+Three places, one question: did the work use the session up, and if not, what was in the way? It reads and counts. It starts nothing, holds nothing and sends no notification.
+
+- **The ring.** On the Now tab, beside the sentence on where the session is heading, and in large type on On the desk with "Ends 4:50 PM, heading for 80%" beside it. The arc is what is used, the
+  figure stands in it, and a dashed arc runs on to where the last hour's pace takes it at the least (its rules are those of "Where the session is heading", above). All of it is one ink: the figure, the dashes and the words tell it, never a colour.
+  With no build running On the desk says "heading for 80% or lower": the pace was of builds that are over. With no current reading the ring is empty and says so.
+- **The line.** "Today's sessions ended at 12%, 34% and 56%. Fewer than two builds ran for 1 h 10 min: 40 min on a card and 30 min with room, and no build started." In the evening it is a folded card under Before bed (same hours); in the
+  morning it speaks of yesterday, inside This morning. A tap shows the last seven days. It names three reasons, a fourth when that is the last, and puts the rest together; the days name them all. It says what was counted and not "idle", since one build may have been running, and "At least two builds ran the whole time" only for a day that was counted whole.
+- **A session** belongs to the day it ended, by the Mac mini's calendar; one that ends at midnight is the evening's. Its figure is the last reading before its reset, from the usage history. One taken too far from the end does not stand for it:
+  the line says "one not read at its end". A session ended early by a reset before its time counts at that reset. Time with no reading is said ("The session wasn't read for 2 h."), never counted as zero.
+- **Idle** is fewer than two builds running (`IDLE.builds`), counted as the idle wake-up counts them: reviews and helpers are not builds. A higher count the session's pace asks for doesn't make two builds idle.
+- **The minutes** come from the proactive check: each pass puts the minutes since the pass before under one word, the reason the idle check gives at that moment. Over 12 minutes with no pass, or a pass that can't tell how many builds run,
+  adds nothing, and the day says how much of it wasn't counted. The reasons add up to the idle total, and idle, busy and not counted to the day, on the two clock-change days too. Only a day in which the Mac mini's
+  own clock was set back can come to more: the time it lived through twice is counted twice. A pass never waits for the file, and one write goes at a time.
+
+| Kept as | On the page | When |
+|---|---|---|
+| `card` | on a card | the lead waits on an approval |
+| `session` | on a full session | the session is at its stop (97%), by day or night |
+| `night` | on the session's lower stop at night | it is at the lower stop from 23:00 to 07:00 and under the day's 97%, for as long as there is a lower one |
+| `week` | on the weekly stop | a weekly limit is at its stop |
+| `nothing` | with nothing ready | no open item without a question for the owner |
+| `room` | with room, and no build started | nothing was in the way. A lead that is offline counts here: the idle check has no word for that |
+| `quiet`, `off` | in quiet hours; with the wake-up off | the wake-up was not free to ask |
+| `unread` | with the limits or the board not read | either could not be read at that pass |
+| `other` | for other reasons | a state of the idle check with no word here yet |
+
+- **A new reason** needs its word in `REASONS` and its state in `REASON_OF` (`server/lib/filled.mjs`), and its words in `REASON_WORDS` (`web/src/lib/orbit/filled.js`). A test holds the two lists together.
+- **The file** is `server/data/filled.json` (0600, gitignored, 16 KB at most): the time of the last pass, and for the last eight days whole minutes under those words. No agent, run, item or percent. It is written whole; one that can't be read as written is set aside
+  as `filled.json.damaged`, said once in the log, and the count starts again.
+- **Off:** config's `"filled": { "ledger": false }`, read at start, ends the count; the ring and the sessions stay. With the proactive check off nothing is counted either.
+- **Reading it:** `GET /api/filled`, for a paired device with the owner's login; not in `/api/dashboard`. The page asks only while a line is on screen.
+- Code: `server/lib/filled.mjs`, `server/lib/filled-routes.mjs`, `buildsLive` and `onPass` in `server/lib/proactive.mjs`, `web/src/lib/orbit/filled.js`, `web/src/orbit/Filled.jsx`, `filled.css`. Tests: `server/test/filled.test.mjs`, `web/test/orbit-filled.test.js`.
+
 ### Question of the day (board 4ecc6e0d; built 2026-12-23, off until config names a queue)
 
 One "tell me about a time" question each weekday, on a card in Needs you, answered by dictating or typing into it. The answers are material for the
@@ -9504,11 +9539,11 @@ BadWebPushTopic)`. Only one word of letters and digits from a small JSON body is
 ### The small state files are read without following a link or waiting (2026-12-15)
 
 `server/lib/sent-store.mjs` reads `notified.json`, `needs-you.json`, `proactive.json`,
-`put-off.json`, `next-order.json`, `reminders.json`, `tell-when.json`, `waited.json`, `used.json`, `card-count.json`, `tried.json`, `story.json` and `repush.json`, some of them before the server listens (it also writes
+`put-off.json`, `next-order.json`, `reminders.json`, `tell-when.json`, `waited.json`, `used.json`, `card-count.json`, `tried.json`, `story.json`, `filled.json` and `repush.json`, some of them before the server listens (it also writes
 `approval-waits.json`, which the server never reads back). A read opens the file
 without following a link at the file's own name (a link in a folder above it is followed
 as before) and without blocking, and takes only a regular
-file within its cap (1 MB; 256 KB for `waited.json`, 64 KB for `repush.json`, `reminders.json`, `tell-when.json`, `used.json` and `tried.json`, 32 KB for `card-count.json`, 16 KB for `story.json`). A link, a FIFO, a folder or an
+file within its cap (1 MB; 256 KB for `waited.json`, 64 KB for `repush.json`, `reminders.json`, `tell-when.json`, `used.json` and `tried.json`, 32 KB for `card-count.json`, 16 KB for `story.json` and `filled.json`). A link, a FIFO, a folder or an
 oversized file reads as empty, like a file that can't be parsed: a FIFO planted under one
 of those names used to stop the server from ever coming up. Its own writes replace the
 name by rename, so the file it wrote is always a regular one.

@@ -88,6 +88,8 @@ import { createWaited, WAITED_FILE_MAX_BYTES, PASS_MS as WAITED_PASS_MS } from '
 import { createWaitedRoutes } from './lib/waited-routes.mjs';
 import { createUsed, USED_FILE_MAX_BYTES } from './lib/used.mjs';
 import { createUsedRoutes } from './lib/used-routes.mjs';
+import { createFilled, readFilledConfig, FILLED_FILE_MAX_BYTES } from './lib/filled.mjs';
+import { createFilledRoutes } from './lib/filled-routes.mjs';
 import { createPapers, readPapersConfig } from './lib/papers.mjs';
 import { createPapersRoutes } from './lib/papers-routes.mjs';
 import { createRefs } from './lib/refs.mjs';
@@ -2012,6 +2014,17 @@ for (const problem of proactiveSettings.problems) console.error(`config: ${probl
 // The bundle check reads its ledger before the first pass; a file it can't read trips
 // its breaker, never the start.
 await bundles.load().catch(err => console.error(`bundle: the ledger's load failed (${err?.code ?? err?.name ?? 'error'})`));
+// "Used it all?" (lib/filled.mjs; NEXT §208): each pass's idle minutes, and the session ends from
+// the usage history. With no pass running, or config's `filled.ledger` false, nothing is counted
+// and the ends stand alone. Guarded by a source test (test/filled.test.mjs).
+const filledSettings = readFilledConfig(config);
+for (const problem of filledSettings.problems) console.error(`config: ${problem}`);
+const filledCounts = filledSettings.ledger && proactiveSettings.on;
+const filledFile = createReminderFile(join(HERE, 'data', 'filled.json'), { maxBytes: FILLED_FILE_MAX_BYTES });
+if (filledCounts) await filledFile.sweep();
+const filled = createFilled({ store: filledCounts ? filledFile : null, history: from => ({ ok: history.status().ok, readings: history.recent(from) }) });
+await filled.load();
+const filledRoutes = createFilledRoutes({ filled, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 const proactiveStore = createSentStore(join(HERE, 'data', 'proactive.json'));
 const proactive = createProactive({
   settings: proactiveSettings,
@@ -2030,6 +2043,7 @@ const proactive = createProactive({
   bundle: bundles,
   ownerChat: after => ownerChatForProactive?.(after) ?? null,
   repoHeads: () => toPush.heads(),
+  onPass: readings => filled.pass(readings),
   // The lead's approval cards: one on his own thread holds the wake-up, a subagent's is
   // said in it (board e7427be1).
   approvalWaits: () => approvalWaitsNow(Date.now()),
@@ -2097,6 +2111,7 @@ const routes = withHostGuard(async (req, res) => {
   if (reviewQueueRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return reviewQueueRoutes.handler(req, res);
   if (waitedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return waitedRoutes.handler(req, res);
   if (usedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return usedRoutes.handler(req, res);
+  if (filledRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return filledRoutes.handler(req, res);
   if (papersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return papersRoutes.handler(req, res);
   if (refsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return refsRoutes.handler(req, res);
   if (findRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findRoutes.handler(req, res);

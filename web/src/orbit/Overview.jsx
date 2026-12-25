@@ -17,6 +17,7 @@ import { HeadsUp } from './HeadsUp.jsx';
 import { Morning } from './Morning.jsx';
 import { Since } from './Since.jsx';
 import { BeforeBed } from './BeforeBed.jsx';
+import { FilledLine } from './Filled.jsx';
 import { SteppingOut } from './SteppingOut.jsx';
 import { NightLine } from './LetIn.jsx';
 import { KeepLine, KeepOffer } from './KeepBuilding.jsx';
@@ -317,6 +318,8 @@ export function Overview({ needs, payload, payloadAt = null, since = 0, now, ros
       <SteppingOut bed={bed} bedState={bedState} since={since} now={now} payload={payload} payloadAt={payloadAt} down={down} home={home?.state} board={board} answers={answers?.state} answer={headsUp} roster={roster} onGo={onBed} />
       {/* What he can still put right comes before what is over. */}
       {bed && <BeforeBed bed={bed} state={bedState} since={since} now={now} payload={payload} payloadAt={payloadAt} down={down} home={home?.state} board={board} answers={answers?.state} answer={headsUp} roster={roster} onGo={onBed} />}
+      {/* "Used it all?": how full the day's sessions ended, in the evening hours (lib/orbit/filled.js). */}
+      {bed && <FilledLine day={bed.night} now={now} card />}
       {/* Updates let in for the night: on, with its way off, and in the morning what went in. */}
       <NightLine night={payload?.loops?.night ?? null} now={now} onChanged={onChanged} />
       {/* Keep building until the reset: on, with its way off; at 98% what still runs; and why it ended. */}

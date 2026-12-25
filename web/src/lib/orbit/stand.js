@@ -11,6 +11,7 @@ import { clock, headerDate } from './page.js';
 import { kindLine } from './live.js';
 import { headingWords, atWords, ANSWER_OLD_MS } from './up-next.js';
 import { isNight } from './reminders.js';
+import { ringOf } from './filled.js';
 import { envelopeOf } from '../format.js';
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -101,6 +102,7 @@ export function standView({ needs, chip, roster, payload, answer, fresh, card, r
     now: nowView(chip, roster, now),
     next: chip?.next ? { at: chip.next.at, name: chip.next.name } : null,
     session: sessionWords({ payload, answer, chip, now }),
+    ring: ringOf({ payload, answer, builds: chip?.kinds?.build ?? null, now }),
     // Said when what is on the screen may not be so any more.
     old: fresh?.tone === 'down' || fresh?.tone === 'stale' ? fresh.label : null
   };

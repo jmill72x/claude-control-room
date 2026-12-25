@@ -455,6 +455,17 @@ const mayBuild = r => isObject(r) && (r.kind === 'build' || !RUN_KINDS.includes(
 const bareRuns = live => Math.max(0, live.unplaced - live.runs.filter(r => r?.direct !== true && r?.session === null).length);
 const liveBuilds = s => s.data.liveAgents.runs.filter(r => r?.kind === 'build' || !RUN_KINDS.includes(r?.kind)).length + bareRuns(s.data.liveAgents);
 
+// How many builds run, as idleCheck counts them, or null when nobody can tell (lib/filled.mjs).
+// At IDLE.builds or more it is "at least": a list that was cut has more.
+export function buildsLive(sessions) {
+  const live = sessions?.status === 'ok' ? sessions.data?.liveAgents : null;
+  if (!isObject(live) || !Array.isArray(live.runs)) return null;
+  const listed = live.runs.filter(r => r?.kind === 'build' || !RUN_KINDS.includes(r?.kind)).length;
+  if (Number.isInteger(live.more) && live.more > 0) return Math.max(listed, IDLE.builds);
+  if (listed >= IDLE.builds) return listed;
+  return !Number.isInteger(live.unplaced) || sessionsMayHideRun(sessions.data) ? null : liveBuilds(sessions);
+}
+
 // The lead's last request from a sessions panel read this pass, or null (for the view).
 const leadLastOf = s => (s?.status === 'ok' && finite(s.data?.agentWork?.leadLast) ? s.data.agentWork.leadLast : null);
 
@@ -602,6 +613,9 @@ export function createProactive({
   // The lead's roster name (roster.agents[0].name): only a run of his own session answers
   // an idle wake-up (answersWakeUp, board 6221fa3c). None: no run answers one.
   leadName = null,
+  // "Used it all?" (lib/filled.mjs): told each pass's readings, to count idle minutes. It gives
+  // nothing back, and nothing here reads it.
+  onPass = null,
   clock = () => Date.now(),
   log = console.log
 }) {
@@ -965,6 +979,22 @@ export function createProactive({
     return { state: 'not-sent', ...base, why: status };
   }
 
+  let passFailSaid = false;
+  // Not waited for: a count whose file hangs can't hold up this check's queue. Its readings are
+  // taken before the first wait, and it catches its own errors, so nothing is left unhandled.
+  async function tellPass(now) {
+    if (!onPass) return;
+    let approvals = [];
+    try { approvals = approvalWaits() ?? []; } catch { approvals = []; } // as idleRule takes it
+    try {
+      await onPass({ sessions: snapNow.sessions, usage: snapNow.usage, todos: boardNow, approvals, rule: idleNow.state, now });
+      passFailSaid = false;
+    } catch (err) {
+      if (!passFailSaid) log(`proactive: the idle minutes were not counted (${err?.code ?? err?.name ?? 'error'}); the check goes on`);
+      passFailSaid = true;
+    }
+  }
+
   // One pass: read, keep the books, tell what is new (or hold it for the night).
   function pass() {
     return serial(async () => {
@@ -1030,6 +1060,7 @@ export function createProactive({
       }
       idleNow = await idleStep(now);
       await save();
+      void tellPass(now);
       // A reset's wait ending before the next 5-minute pass: when (createSoonPass).
       const soon = idleNow.reset && (idleNow.state === 'settling' || idleNow.state === 'waiting') && finite(idleNow.nextAt) ? { idleNextAt: idleNow.nextAt } : {};
       return { status: 'on', hits: found.length, told, waiting: due.length - told, quiet: isQuiet(now), ...soon };

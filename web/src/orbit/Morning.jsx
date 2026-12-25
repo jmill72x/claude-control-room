@@ -6,7 +6,9 @@
 // Stop while it does; on a day with no brief the card is that button and a line.
 import { useLayoutEffect, useRef, useState } from 'react';
 import { readMark, writeMark, openWords, listenView, wordsToday, takesThree } from '../lib/orbit/morning.js';
+import { yesterdayOf } from '../lib/orbit/filled.js';
 import { TodayThree } from './TodayThree.jsx';
+import { FilledLine } from './Filled.jsx';
 import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechLoading, useStopSpeechWhenAway } from './useSpeaker.js';
 
 const storage = () => { try { return globalThis.localStorage; } catch { return null; } };
@@ -73,6 +75,7 @@ export function Morning({ view, href, words: answer = null, now }) {
         </ul>
       )}
       {view.foot && <p className="o-note">{view.foot}</p>}
+      {takesThree(view) && <FilledLine day={yesterdayOf(now)} now={now} />}
       {takesThree(view) && <TodayThree />}
       <div className="o-morning-acts">
         <Listen view={listen} words={words} />
