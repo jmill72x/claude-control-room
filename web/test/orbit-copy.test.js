@@ -178,7 +178,7 @@ test('only the lead\'s messages in Chat and his reply on a card are given the bu
   for (const f of ['Feed.jsx', 'Papers.jsx', 'Finding.jsx', 'Morning.jsx', 'ChatSearch.jsx', 'Find.jsx']) assert.ok(!/\btools=|CodeBlock/.test(src(f)), f);
   const chat = src('Chat.jsx');
   assert.equal(chat.split('<Markdown').length, 2, 'one place in Chat draws a message');
-  assert.match(chat, /<Markdown text=\{m\.text\} className="o-chat-text o-md" tools=\{tools\} names \/>/);
+  assert.match(chat, /<Markdown text=\{m\.text\} className="o-chat-text o-md" tools=\{tools\} names=\{[^\n{}]*\} \/>/);
   assert.match(chat, /const copies = takesCopy\(m\);\s+const tools = useMemo\(\(\) => \(copies \? \{ onResult: command => onResult\(m\.id, command\) \} : null\)/);
   const reply = src('Outcomes.jsx');
   assert.match(reply, /tools=\{reply\.cut \? CUT : WHOLE\}/);

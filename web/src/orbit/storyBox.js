@@ -69,9 +69,10 @@ export async function sendBox() {
 
 export const useStory = () => useSyncExternalStore(story.subscribe, story.get, story.get);
 // What the box has while he answers, or null. `tried`: some of it went as the answer, or was sent so.
+// `edited`: when he last wrote in it, 0 when that is not known.
 export function useAnswer(ref) {
   const state = useStory();
   if (!isAnswer(ref)) return null;
   const d = state.drafts[ref.id];
-  return { ...answerBox(state, ref), unkept: !state.saved, tried: d?.done > 0 || d?.tried === true };
+  return { ...answerBox(state, ref), unkept: !state.saved, tried: d?.done > 0 || d?.tried === true, edited: d?.edited ?? 0 };
 }

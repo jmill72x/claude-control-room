@@ -6,6 +6,7 @@ import { parseRoute, routeHash, freshness, headerDate, cardDomId } from '../lib/
 import { boardTotals } from '../lib/orbit/board.js';
 import { defaultDeviceName, permissionView } from '../lib/orbit/chat.js';
 import { cardsBehind } from '../lib/orbit/name-sheet.js';
+import { askCard, noteAsk } from '../lib/orbit/machine-ask.js';
 import { firstPlace } from '../lib/orbit/places.js';
 import { Overview } from './Overview.jsx';
 import { Desk } from './Desk.jsx';
@@ -24,6 +25,7 @@ import { useBoardFilters } from './useBoardFilters.js';
 import { ChatTab } from './Chat.jsx';
 import { NameSheet } from './IdName.jsx';
 import { useMarksOf, useNamesOf } from './idNames.js';
+import { PaperSheet } from './PaperSheet.jsx';
 import { useChat } from './useChat.js';
 import { FeedTab } from './Feed.jsx';
 import { agentFor } from '../lib/orbit/feed.js';
@@ -314,7 +316,12 @@ export function OrbitApp() {
   } });
   // The approval cards that wait behind a name's sheet (IdName.jsx), and Show it: the Chat tab when it has
   // the card, or else Needs you.
-  const inChat = isChat && chat.stream === 'open' ? [...chat.permissions.values()].filter(p => permissionView(p, now)?.view === 'open').length : null;
+  // What waits there for his Face ID (MachineAsk.jsx) is one of them, for as long as Chat draws it. Its
+  // time left counts from when this page got the status, as there.
+  const faceAsk = useRef(null);
+  faceAsk.current = noteAsk(faceAsk.current, chat.status?.machineAsk ?? null, now);
+  const faceIdCard = faceAsk.current !== null && askCard(faceAsk.current.ask, { elapsed: now - faceAsk.current.at }) !== null;
+  const inChat = isChat && chat.stream === 'open' ? [...chat.permissions.values()].filter(p => permissionView(p, now)?.view === 'open').length + (faceIdCard ? 1 : 0) : null;
   const behind = cardsBehind({ waits: okWaits(payload), inChat });
   const [cardAt, setCardAt] = useState(null);
   const toCard = () => {
@@ -429,6 +436,7 @@ export function OrbitApp() {
 
       {find.open !== null && <Find find={find} onOpen={openFound} />}
       <NameSheet board={board} answers={onItem} now={now} approvals={behind.text} onApprovals={toCard} onOpen={(id, archived) => openItem(id, archived ? 'archived' : 'named')} />
+      <PaperSheet now={now} approvals={behind.text} onApprovals={toCard} />
 
       {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} tries={tries} onTry={goTry} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} />}
       {isFeed && <FeedTab feed={feed} at={route.post ?? null} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}

@@ -249,13 +249,13 @@ test('the board: both kinds of card draw it, the words go through the chat\'s Ma
   const board = await read('Board.jsx'), part = await read('PlainWords.jsx');
   assert.equal(board.match(/<ItemWords item=\{item\} detail=\{detail\} now=\{now\}( added=\{added\})? \/>/g).length, 2);
   assert.ok(!/<p className="o-card-detail">/.test(board));
-  assert.ok(board.includes('<Named text={asks(item) ? detail : opening(detail)} flat /></span>'), 'a closed card that asks shows the start of its whole text');
+  assert.ok(board.includes('<Named text={asks(item) ? detail : opening(detail)} flat files={!asks(item)} /></span>'), 'a closed card that asks shows the start of its whole text');
   assert.ok(board.includes('{!open && moreMark(item, detail) && <span className="o-mono o-card-notes">{moreMark(item, detail)}</span>}'));
-  assert.match(part, /<Markdown text=\{view\.words\} className="o-md" names \/>/);
+  assert.match(part, /<Markdown text=\{view\.words\} className="o-md" names=\{files \? true : 'items'\} \/>/);
   assert.ok(!/dangerouslySetInnerHTML|innerHTML/.test(part));
-  assert.match(part, /<p className="o-card-detail"><WithNew text=\{first\} at=\{at\.first\} \/><\/p>/);
-  assert.match(part, /hidden=\{!open\}><WithNew text=\{notes\} at=\{at\.notes\} \/><\/p>/);
-  assert.match(part, /const WithNew = [^\n]*<Named text=\{text\} \/>[^\n]*<mark className="o-moved-new"><Named text=\{text\.slice\(at\)\} \/><\/mark>/);
+  assert.match(part, /<p className="o-card-detail"><WithNew text=\{first\} at=\{at\.first\} files=\{files\} \/><\/p>/);
+  assert.match(part, /hidden=\{!open\}><WithNew text=\{notes\} at=\{at\.notes\} files=\{files\} \/><\/p>/);
+  assert.match(part, /const WithNew = [^\n]*<Named text=\{text\} files=\{files\} \/>[^\n]*<mark className="o-moved-new"><Named text=\{text\.slice\(at\)\} files=\{files\} \/><\/mark>/);
   assert.match(part, /foldText\(detail, view\?\.fits === true, asks\(item\)\)/);
   assert.match(part, /\{whole \? FULL_LABEL : NOTES_LABEL\}/);
 });

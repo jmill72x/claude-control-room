@@ -8,7 +8,7 @@
 //   before anything else, and one try runs at a time (useChat.js, `sendingRef`);
 // - still late: `composedAt` stays the time of the first Send, so his copy says when it was written.
 // Plain functions over what useChat.js hands in, checked by web/test/orbit-send-files.test.js.
-import { sendBody, unsentWords, isOldSend, writtenAt, MAX_FILES } from './chat.js';
+import { sendBody, unsentWords, isOldSend, writtenAt, writtenOf, MAX_FILES } from './chat.js';
 
 export const GONE_AGAIN = 'the Mac let go of its files again before it was sent. Try once more.';
 // Refused by the upload itself: the file is too big, or of a kind the Mac doesn't take. The
@@ -91,7 +91,7 @@ const isLost = m => Array.isArray(m?.lost) && m.lost.length > 0;
 // What a bubble that didn't go says, and its button (`unsentWords`), or with a file missing
 // what is missing: then there is no Send now, only the picker (`pick`).
 export function unsentLine(m, now = Date.now()) {
-  const written = isOldSend(m, now) ? `Written ${writtenAt(m.at, now)}` : null;
+  const written = isOldSend(m, now) ? `Written ${writtenAt(writtenOf(m), now)}` : null;
   if (!isLost(m) && m.picked === true) return { line: `${written ? `${written}. ` : ''}Ready to send.`, action: 'Send now', pick: false };
   if (!isLost(m)) return { ...unsentWords(m, now), pick: false };
   const n = m.files?.length ?? 0;

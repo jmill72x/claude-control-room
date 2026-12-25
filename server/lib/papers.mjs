@@ -16,7 +16,7 @@
 // (lib/secret-shape.mjs) is listed under its file name and not opened; one over FILE_MAX too.
 import { lstat, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { isAbsolute, join, normalize } from 'node:path';
+import { basename, isAbsolute, join, normalize } from 'node:path';
 import { checkFolder } from './program-check.mjs';
 import { readOwnFile } from './own-file.mjs';
 import { fileSecretShapes } from './secret-shape.mjs';
@@ -106,7 +106,10 @@ export function createPapers({ folders = [], check = checkFolder, list: listDir 
     : { state: 'ok', title: headingOf(raw) ?? nameTitle(name) });
 
   async function readFolder({ name: folder, dir }, at) {
-    const out = { name: folder, status: 'ok', unreadable: 0, more: 0 };
+    // `last` is the folder's own name on this machine and no more of its path: the agents write
+    // it before a file's name (web/src/lib/orbit/paper-names.js).
+    const own = basename(dir);
+    const out = { name: folder, last: own === '' || fileSecretShapes(own).length ? null : clean(own), status: 'ok', unreadable: 0, more: 0 };
     const papers = [];
     const refused = (status, problem) => {
       if (logged.get(folder) !== problem) log(`papers: the ${folder} folder ${problem}; none of its files are listed`);
@@ -180,8 +183,9 @@ export function createPapers({ folders = [], check = checkFolder, list: listDir 
     return pending;
   }
 
-  // `{ status, folders, papers }`: 'ok' or 'off'; each folder's name, status, unreadable files
-  // and files not listed; and every paper, newest first, with no text and no path.
+  // `{ status, folders, papers }`: 'ok' or 'off'; each folder's name, the last part of its path,
+  // its status, unreadable files and files not listed; and every paper, newest first, with no text
+  // and no path.
   const list = async () => (await current()).value;
 
   // One paper with its `text`, checked again as it is read, and `hidden`, how many of its

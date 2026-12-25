@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from './chatApi.js';
 import { holdReload } from './buildWatch.js';
 import { hasUnsent } from '../lib/orbit/build.js';
-import { isStaleRefusal, sendFailure, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, forgetDismissed, goneMarks, readDismissed, packDismissed, DISMISSED_KEY, overStream, noteFailed, failedTap, pendingTap, tapAnswer, tapWait, endPending, stillWaits, intake, PAGE } from '../lib/orbit/chat.js';
+import { isOldSend, isStaleRefusal, sendFailure, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, forgetDismissed, goneMarks, readDismissed, packDismissed, DISMISSED_KEY, overStream, noteFailed, failedTap, pendingTap, tapAnswer, tapWait, endPending, stillWaits, intake, PAGE } from '../lib/orbit/chat.js';
 import { reachFrom, reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from '../lib/orbit/chat-search.js';
 import { askId, askEnded } from '../lib/orbit/machine-ask.js';
 import { latestReads } from '../lib/orbit/latest.js';
@@ -13,6 +13,7 @@ import { draft, takeBack, useDraft } from './chatDraft.js';
 import { outBox } from './outBox.js';
 import { looks } from './refLooks.js';
 import { names } from './idNames.js';
+import { paperNames } from './paperNames.js';
 import { desk as plainDesk } from './plainWords.js';
 import { choiceDesk, useChoiceDesk } from './chatChoices.js';
 import { choiceHolds } from '../lib/orbit/chat-choices.js';
@@ -118,6 +119,7 @@ export function useChat({ active }) {
     goneList.write(dismissedRef.current);
     setStatus(null);
     setHasOlder(false);
+    paperNames.clear();
     choiceDesk.clear();
     names.clear();
     plainDesk.clear();
@@ -393,17 +395,19 @@ export function useChat({ active }) {
 
   // `voice` (lib/orbit/voice.js noteForSend): a voice note already uploaded, first among
   // the files and so never uploaded again; flagged as a voice note when `transcribed`.
-  const send = useCallback(({ text, replyTo = null, files = [], voice = null, ref = null }) => {
+  // `written`: when its words were written, if that was before this tap. Long before, the tap is his
+  // word that they go all the same, and the server marks them late for the lead (chat-late.mjs).
+  const send = useCallback(({ text, replyTo = null, files = [], voice = null, ref = null, written = null }) => {
     const clientId = newClientId();
     const all = voice ? [{ name: voice.name, blob: voice.blob, kind: 'audio' }, ...files] : files;
     const pending = {
       clientId, id: null, seq: null, at: Date.now(), from: 'jeff', kind: 'chat', text, replyTo,
       device: device?.name ?? null, attachments: all.map((f, i) => ({ id: voice && i === 0 ? voice.id : null, name: f.name, type: f.blob.type, bytes: f.blob.size })),
       editedAt: null, state: null, failed: false, error: null, files: all, attachmentIds: voice ? [voice.id] : [],
-      voice: voice?.transcribed ? { id: voice.id } : null, ref
+      voice: voice?.transcribed ? { id: voice.id } : null, ref, written
     };
     setMessages(list => [...list, pending]);
-    deliver(pending);
+    deliver(pending, { confirmed: isOldSend(pending) });
     return clientId;
   }, [device, deliver]);
 

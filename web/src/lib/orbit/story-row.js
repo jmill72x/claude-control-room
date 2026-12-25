@@ -18,6 +18,7 @@
 // - He sends it himself, with the Chat's own Send, and it goes as the card's answers went.
 // - Words not sent bring the row back with "Go on", also after a reload, and also for an earlier question.
 import { clock } from './page.js';
+import { STALE_SEND_MS, writtenAt } from './chat.js';
 import { newestSaid } from './chat-choices.js';
 import { OFF_NOTE, SKIPS_MAX, dayWord, storyLine, wordCount } from './story-question.js';
 
@@ -130,6 +131,13 @@ export const NOTE_KEPT = 'What you recorded is kept with your answer to the ques
 // ---- an OK typed where a story goes ----
 
 export const OK_ASK = 'This reads as an OK for Jarvis. Sent as your answer, it is kept as a story and approves nothing.';
+// Written longer ago than the chat's own window for a late message: when, and that Jarvis hears it too.
+export const okWritten = (edited, now) => {
+  if (now - edited <= STALE_SEND_MS) return null;
+  const days = Math.floor((now - edited) / 86400e3);
+  return `Written ${days >= 6 ? `${days} days ago` : writtenAt(edited, now)}. Jarvis is told so: it is no new OK.`;
+};
+export const OK_VOICE = 'To Jarvis it goes with your recording, as a voice note.';
 export const OK_STORY = 'It is my answer';
 export const OK_JARVIS = 'Send to Jarvis instead';
 export const PUT_BACK = 'Put the question back. Your words are kept with it.';

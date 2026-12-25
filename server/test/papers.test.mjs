@@ -85,11 +85,18 @@ test('newest first across the folders, .md at the top only, with no text and no 
   await m.put('plans/inner/deep.md', '# Not listed', 1);
   const got = await m.papers.list();
   assert.deepEqual(got.papers.map(p => [p.title, p.folder, p.name, p.state, (T0 - p.at) / 60e3]), [['New', 'Reports', 'new.md', 'ok', 5], ['A middle plan', 'Plans', 'mid.md', 'ok', 50], ['An old plan', 'Plans', '2026-05-01-old.md', 'ok', 500]]);
-  assert.deepEqual(got.folders, [{ name: 'Plans', status: 'ok', unreadable: 0, more: 0 }, { name: 'Reports', status: 'ok', unreadable: 0, more: 0 }]);
+  assert.deepEqual(got.folders, [{ name: 'Plans', last: 'plans', status: 'ok', unreadable: 0, more: 0 }, { name: 'Reports', last: 'reports', status: 'ok', unreadable: 0, more: 0 }]);
   assert.deepEqual(Object.keys(got.papers[0]).sort(), ['at', 'folder', 'id', 'name', 'size', 'state', 'title']);
   const sent = JSON.stringify(got);
   assert.ok(!sent.includes('PRIVATE') && !sent.includes(m.top) && !sent.includes('Not listed'));
   assert.deepEqual(await createPapers().list(), { status: 'off', folders: [], papers: [] });
+});
+
+test('a folder says the last part of its path and nothing above it; one shaped like a key says none', async () => {
+  const lasts = async (...dirs) => (await createPapers({ folders: dirs.map((dir, i) => ({ name: `F${i}`, dir })), log: () => {} }).list());
+  const got = await lasts('/PRIVATE/state/designs', '/PRIVATE/notes/', '/PRIVATE/other/designs', `/PRIVATE/${KEYISH}`, '/PRIVATE/a\u202Eb');
+  assert.deepEqual(got.folders.map(f => f.last), ['designs', 'notes', 'designs', null, 'a⟦U+202E⟧b']);
+  assert.ok(!/PRIVATE|state|other|ghp_|\//.test(JSON.stringify(got)));
 });
 
 test('one is read by its id alone; no path, name or old id opens anything', async t => {
@@ -265,7 +272,7 @@ test('a folder that is missing or fails the rule lists nothing, says so once, an
   assert.equal(m.log.length, 2, 'the same problem come back is said again');
   bad = null;
   await rm(join(m.top, 'reports'), { recursive: true });
-  assert.deepEqual((await m.papers.list()).folders[1], { name: 'Reports', status: 'missing', unreadable: 0, more: 0 });
+  assert.deepEqual((await m.papers.list()).folders[1], { name: 'Reports', last: 'reports', status: 'missing', unreadable: 0, more: 0 });
   assert.equal(m.log.length, 3);
   assert.ok(!m.log.join().includes(m.top));
 });

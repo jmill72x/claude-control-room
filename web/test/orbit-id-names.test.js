@@ -35,7 +35,7 @@ test('Markdown: in words, bold, lists and code that is the number alone; not in 
   assert.deepEqual(inTree(`**${A}** and *${B}*\n\n- (${K})`), [A, B, K]);
   assert.deepEqual(inTree(`\`${A}\``), [A]);
   assert.deepEqual(inTree(`1\`x\`${A}`), [A], 'code beside it is no part of it');
-  for (const s of [`\`git show ${A}\``, `[see ${A}](https://x.example/)`, `[**${A}**](https://x.example/)`, `[\`${A}\`](https://x.example/)`, `https://x.example/${A}`, `\`\`\`\n${A}\n\`\`\``, `x/**${A}**`, `**${A}**-1111`]) assert.deepEqual(inTree(s), [], s);
+  for (const s of [`\`git show ${A}\``, `[see ${A}](https://x.example/)`, `[**${A}**](https://x.example/)`, `[\`${A}\`](https://x.example/)`, `**[\`${A}\`](https://x.example/)**`, `https://x.example/${A}`, `\`\`\`\n${A}\n\`\`\``, `x/**${A}**`, `**${A}**-1111`]) assert.deepEqual(inTree(s), [], s);
   // The rest of the tree is what it was.
   const join = n => n.text ?? (n.children ?? n.items?.flat() ?? []).map(join).join('');
   const text = `# Head ${A}\n\nOne **two ${B}** three.\n\n1. a ${K}\n2. b`;
@@ -208,11 +208,10 @@ test('the sheet: the item as the board has it, else the archive\'s copy, else pl
 });
 
 test('on the page: names in Chat, the Feed and the cards; nothing to tap in a button; nothing written, and no title in an address', () => {
-  assert.equal(src('Chat.jsx').match(/ names \/>/g).length, 1);
   assert.equal(src('BriefBubble.jsx').match(/ names \/>/g).length, 2);
-  for (const f of ['Outcomes.jsx', 'PlainWords.jsx', 'Feed.jsx']) assert.equal(src(f).match(/ names \/>/g).length, 1, f);
-  assert.ok(!/ names \/>|IdName/.test(src('Papers.jsx')), 'a file is shown as it is');
-  assert.ok(src('Board.jsx').includes('<Named text={asks(item) ? detail : opening(detail)} flat /></span>'));
+  for (const f of ['Chat.jsx', 'Outcomes.jsx', 'PlainWords.jsx', 'Feed.jsx']) assert.equal(src(f).match(/<Markdown [^\n]* names(?:=[^\n]+)? \/>/g).length, 1, f);
+  assert.ok(!/ names(?:=[^\n]+)? \/>|IdName/.test(src('Papers.jsx')), 'a file is shown as it is');
+  assert.ok(src('Board.jsx').includes('<Named text={asks(item) ? detail : opening(detail)} flat files={!asks(item)} /></span>'));
   assert.ok(src('OrbitApp.jsx').includes('<NameSheet board={board}'));
   for (const f of ['idNames.js', 'IdName.jsx']) assert.ok(!/dangerouslySetInnerHTML|innerHTML|method:|localStorage|sessionStorage|title=\{/.test(src(f)), f);
   assert.equal(src('idNames.js').match(/fetch\(/g).length, 1);

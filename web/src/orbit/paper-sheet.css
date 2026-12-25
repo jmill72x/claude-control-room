@@ -1,0 +1,32 @@
+/* The sheet a file's name opens (PaperSheet.jsx). Every class starts with o-papersheet; what stands
+   in it is the Files' own (orbit.css, .o-paper). One height, whatever the file holds: Close stays
+   where it is as the text comes in and as an approval card's line does. Only the text scrolls, so
+   Close is above it and the line below it however far he has read. */
+dialog.o-papersheet {
+  box-sizing: border-box; position: fixed; inset: auto 0 0; width: 100%; max-width: none; height: 92dvh; max-height: none; margin: 0; border: 0; border-radius: 20px 20px 0 0; padding: 0;
+  background: var(--c-bg); color: var(--c-ink); overflow: hidden;
+}
+.o-papersheet::backdrop { background: rgba(13, 32, 69, 0.45); }
+@media (min-width: 700px) {
+  dialog.o-papersheet { inset: auto 0 4dvh; width: min(800px, 94vw); height: 90dvh; margin: 0 auto; border: 1px solid var(--c-rule); border-radius: 20px; }
+}
+.o-papersheet-in { height: 100%; display: flex; flex-direction: column; }
+.o-papersheet-head, .o-papersheet-page, .o-papersheet-ok {
+  box-sizing: border-box; padding-left: max(var(--gutter), env(safe-area-inset-left, 0px)); padding-right: max(var(--gutter), env(safe-area-inset-right, 0px));
+}
+.o-papersheet-head { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--c-rule); }
+.o-papersheet-from { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85em; font-weight: 600; color: var(--c-sub); }
+.o-papersheet-head .o-cbtn { flex: none; min-height: 44px; padding: 0 12px; font-size: 0.9em; }
+.o-papersheet .o-papersheet-close { margin-right: -10px; border: 0; background: transparent; }
+.o-papersheet-text { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.o-papersheet-page { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; padding-bottom: max(28px, env(safe-area-inset-bottom, 0px)); }
+.o-papersheet-ok { flex: none; --heading: var(--c-heading); padding-top: 8px; padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--c-rule); }
+.o-papersheet-ok .o-run-ok { margin-bottom: 0; }
+/* The sheet lies outside .o-main, whose dark accent (orbit.css) the line's button counts on. */
+@media (prefers-color-scheme: dark) {
+  .o-papersheet-ok { --accent: var(--c-bad); --accent-deep: var(--c-bad); --accent-ink: var(--c-bad); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.o-papersheet[open] { animation: o-papersheet-in 140ms ease-out; }
+  @keyframes o-papersheet-in { from { opacity: 0; transform: translateY(12px); } }
+}

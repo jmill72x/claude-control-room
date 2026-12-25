@@ -5,8 +5,10 @@
 import { useMemo } from 'react';
 import { parseMarkdown } from '../lib/orbit/markdown.js';
 import { numbersOf, withNumbers } from '../lib/orbit/id-names.js';
+import { withPapers } from '../lib/orbit/paper-names.js';
 import { CodeBlock } from './CodeBlock.jsx';
 import { IdName } from './IdName.jsx';
+import { PaperName } from './PaperName.jsx';
 
 // `all`: every item number of the text, where they are shown by name (IdName.jsx).
 export function Inline({ nodes, all }) {
@@ -16,6 +18,7 @@ export function Inline({ nodes, all }) {
       case 'strong': return <strong key={i}><Inline nodes={n.children} all={all} /></strong>;
       case 'em': return <em key={i}><Inline nodes={n.children} all={all} /></em>;
       case 'id': return <IdName key={i} short={n.text} all={all} />;
+      case 'paper': return <PaperName key={i} path={n.text} />;
       case 'codespan': return <code key={i} className="o-md-code">{n.text}</code>;
       // The destination's host follows a written label, muted, so the label can't
       // pass for another place ("the board (evil.example)").
@@ -43,10 +46,14 @@ function Blocks({ blocks, tools, all }) {
   });
 }
 
-// `names`: a board item's number shows as the item's name (lib/orbit/id-names.js): in Chat, in a
-// Feed post and on a card, not in a file.
+// `names`: a board item's number shows as the item's name (lib/orbit/id-names.js), and the name of a
+// listed file as the file's title (paper-names.js): in Chat, in a Feed post and on a card, not in a file.
+// 'items': the items' names alone, in a text he decides from: a file's name stays as it is written there.
 export default function Markdown({ text, className, tools = null, names = false }) {
-  const tree = useMemo(() => (names ? withNumbers(parseMarkdown(text)) : parseMarkdown(text)), [text, names]);
+  const tree = useMemo(() => {
+    const read = parseMarkdown(text);
+    return names === 'items' ? withNumbers(read) : names ? withPapers(withNumbers(read)) : read;
+  }, [text, names]);
   const all = useMemo(() => (names ? numbersOf(tree) : null), [tree, names]);
   return <div className={className}><Blocks blocks={tree.children} tools={tools} all={all} /></div>;
 }

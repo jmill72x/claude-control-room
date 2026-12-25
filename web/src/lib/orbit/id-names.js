@@ -56,48 +56,52 @@ export function numberPieces(text) {
 
 // The chat's Markdown tree (markdown.js) with one more inline kind, { type: 'id', text }, where a
 // number stands. What it stands beside is read across bold and italic. Inline code is one when the
-// number is all of it; a link and a code block hold none.
-function markInline(nodes) {
+// number is all of it; a link and a code block hold none. A file's name goes by the same rule
+// (paper-names.js): `find` gives where a text has them, [{ at, text }] in order, and `type` is their kind.
+function markInline(nodes, find, type) {
   const leaves = [];
   let whole = '';
   const read = (list, linked) => {
     for (const n of list) {
       if (n.type === 'text') { leaves.push({ n, at: whole.length, linked }); whole += n.text; }
       else if (n.type === 'codespan') whole += ' ` ';
+      else if (n.children === undefined) whole += n.text; // marked already, as the other kind
       else read(n.children, linked || n.type === 'link');
     }
   };
   read(nodes, false);
-  const found = numbersIn(whole);
+  const found = find(whole);
   let k = 0;
-  const cuts = new Map(); // a text leaf -> where its numbers start
+  const cuts = new Map(); // a text leaf -> what it has, by where it starts in the leaf
   for (const { n, at, linked } of leaves) {
     while (k < found.length && found[k].at < at) k++;
     const mine = [];
-    for (; k < found.length && found[k].at + 8 <= at + n.text.length; k++) mine.push(found[k].at - at);
+    for (; k < found.length && found[k].at + found[k].text.length <= at + n.text.length; k++) mine.push({ at: found[k].at - at, text: found[k].text });
     if (mine.length > 0 && !linked) cuts.set(n, mine);
   }
   const draw = list => list.flatMap(n => {
     if (n.type === 'link') return [n]; // nothing to tap in it, code neither
-    if (n.type === 'codespan') return NAMES_ON && /^[0-9a-f]{8}$/.test(n.text) ? [{ type: 'id', text: n.text }] : [n];
-    if (n.type !== 'text') return [{ ...n, children: draw(n.children) }];
+    if (n.type === 'codespan') return find(n.text)[0]?.text === n.text ? [{ type, text: n.text }] : [n];
+    if (n.children !== undefined) return [{ ...n, children: draw(n.children) }];
     if (!cuts.has(n)) return [n];
     const out = [];
     let from = 0;
-    for (const at of cuts.get(n)) {
+    for (const { at, text } of cuts.get(n)) {
       if (at > from) out.push({ type: 'text', text: n.text.slice(from, at) });
-      out.push({ type: 'id', text: n.text.slice(at, at + 8) });
-      from = at + 8;
+      out.push({ type, text });
+      from = at + text.length;
     }
     if (from < n.text.length) out.push({ type: 'text', text: n.text.slice(from) });
     return out;
   });
   return draw(nodes);
 }
-const markBlock = b => (b.type === 'code' ? b : b.items ? { ...b, items: b.items.map(item => item.map(markBlock)) } : { ...b, children: markInline(b.children) });
-export function withNumbers(tree) {
-  return NAMES_ON ? { ...tree, children: tree.children.map(markBlock) } : tree;
+export function withMarks(tree, find, type) {
+  const block = b => (b.type === 'code' ? b : b.items ? { ...b, items: b.items.map(item => item.map(block)) } : { ...b, children: markInline(b.children, find, type) });
+  return { ...tree, children: tree.children.map(block) };
 }
+const numbersAt = text => numbersIn(text).map(({ at, short }) => ({ at, text: short }));
+export const withNumbers = tree => (NAMES_ON ? withMarks(tree, numbersAt, 'id') : tree);
 // Each number of a tree or of a text's pieces once, in the order they come.
 export function numbersOf(marked) {
   const out = new Set();

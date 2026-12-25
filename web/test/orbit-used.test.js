@@ -76,11 +76,13 @@ test('a part is counted beside the panel around it, by a mark its component draw
   const drawn = {
     boardanswer: ['Board.jsx', /className="o-card-body"[\s\S]*<AskHere /], sheetanswer: ['IdName.jsx', /<dialog [^\n]* o-idsheet"[\s\S]*<AskHere /], story: ['StoryRow.jsx', /<section ref=\{row\} className=\{`o-qrow\$/],
     find: ['Find.jsx', /<dialog [^\n]*aria-label="Find"/], picks: ['Picks.jsx', /<dialog [^\n]*className="o-run o-picks"/], onebyone: ['QuestionRun.jsx', /<dialog [^\n]*className="o-run"/],
-    listen: ['Morning.jsx', /<button [^\n]*className=\{`o-btn o-btn-solid o-listen\$/], bell: ['Bell.jsx', /<div className="o-bell">/]
+    listen: ['Morning.jsx', /<button [^\n]*className=\{`o-btn o-btn-solid o-listen\$/], bell: ['Bell.jsx', /<div className="o-bell">/],
+    paper: ['PaperSheet.jsx', /<dialog [^\n]*className="o-chat o-papersheet"/]
   };
   assert.deepEqual(Object.keys(drawn), PART_MARKS.map(([n]) => n));
   for (const [name, [file, mark]] of Object.entries(drawn)) assert.match(src(`orbit/${file}`), mark, name);
   assert.match(src('orbit/AnswerBox.jsx'), /<div className="o-answer">/);
+  assert.equal(PART_MARKS.find(([n]) => n === 'paper')[1], 'dialog.o-papersheet');
 });
 
 const rig = ({ fail = null } = {}) => {

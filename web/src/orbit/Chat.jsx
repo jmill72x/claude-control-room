@@ -19,6 +19,7 @@ import { BriefBubble } from './BriefBubble.jsx';
 import { Choices } from './Choices.jsx';
 import { choiceDesk, useChoiceDesk } from './chatChoices.js';
 import { choiceMark, choiceNote, choicesUnder } from '../lib/orbit/chat-choices.js';
+import { asksIn } from '../lib/orbit/paper-names.js';
 import { SetAside } from './SetAside.jsx';
 import { BackupAlerts } from './BackupAlerts.jsx';
 import { Switches } from './Switches.jsx';
@@ -585,7 +586,7 @@ function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoa
               : <span key={a.id ?? i} className="o-chat-file">{a.type === PDF_TYPE && <PdfIcon />}{a.name} · {fileSize(a.bytes)}{pending && !m.failed ? ' · uploading…' : ''}</span>))}
           </div>
         )}
-        {m.text && (routineWord(m) ? <BriefBubble m={m} list={list} found={found} onGrow={onGrow} /> : <Markdown text={m.text} className="o-chat-text o-md" tools={tools} names />)}
+        {m.text && (routineWord(m) ? <BriefBubble m={m} list={list} found={found} onGrow={onGrow} /> : <Markdown text={m.text} className="o-chat-text o-md" tools={tools} names={!mine && asksIn(m.text) ? 'items' : true} />)}
         {!m.text && onCard?.tap && <div className="o-chat-text">{onCard.tap}</div>}
         <div className="o-chat-meta">
           {!mine && !pending && m.kind === 'chat' && m.text && <SpeakButton m={m} speaking={speaking} loading={speechLoading} canSpeak={canSpeak} />}
@@ -823,9 +824,11 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     const now = draft.get();
     setNoteKept(noteFor !== null && (now.ref !== null || now.text.trim() !== ''));
   }, [note.phase, note.id, note.text, noteFor, strayed, stories, clearNote]);
-  // He comes to Chat again, or the page back into view: a question he wrote nothing for goes back.
+  // He comes to Chat again, or the page back into view: a question he wrote nothing for goes back, and
+  // who an OK is for is asked anew at his next Send.
+  const [okFor, setOkFor] = useState(null);
   const returned = useRef(null);
-  returned.current = () => { if (!notePending(note) && !noteHeld) putBackUnbegun(); };
+  returned.current = () => { setOkFor(null); if (!notePending(note) && !noteHeld) putBackUnbegun(); };
   useEffect(() => {
     const back = () => { if (document.visibilityState === 'visible') returned.current(); };
     const kept = e => { if (e.persisted) back(); }; // the first load's comes late, maybe after a tap
@@ -912,14 +915,14 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     ? answer.canSend && blocked === null && !notePending(note)
     : (text.trim().length > 0 || files.length > 0 || noteSend !== null) && preparing === 0 && !notePending(note) && text.length <= room;
   // A whole answer that is an OK and nothing else ("C&P", "Yes"): which of the two it is, he says first.
-  const [okFor, setOkFor] = useState(null);
   const okAsked = answer !== null && okFor !== null && okFor.id === ref.id && okFor.text === text && canSend;
   const sendAnswer = asStory => {
     if (!canSend || outBox.get().held) return;
     // The box empties when the server has the words, not at the tap: with a card up it keeps its height.
     if (cardsRef.current) { still.current = true; setFolded(true); }
     if (asStory) sendBox();
-    else { chat.send({ text: text.trim() }); dropAnswer(); }
+    // To Jarvis with the time they were written: an OK from last night must not reach him as a new one.
+    else { chat.send({ text: text.trim(), voice: noteSend, written: answer.edited }); dropAnswer(); }
     setOkFor(null);
     setPasted(null);
     setNoteKept(false);
@@ -1009,7 +1012,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     <>
       <SetAside busy={preparing > 0 || note.phase !== 'idle'} messages={chat.messages} onBack={() => { still.current = cardsRef.current; setFolded(still.current); }} />
       {answer && <AnswerStrip about={ref} box={answer} blocked={blocked} voice={noteHeld} mic={voiceOn} tight={cardsUp} busy={notePending(note)} onBack={() => { setPasted(null); areaRef.current?.focus({ preventScroll: true }); }} />}
-      {okAsked && <OkAsk onStory={() => sendAnswer(true)} onJarvis={() => sendAnswer(false)} />}
+      {okAsked && <OkAsk edited={answer.edited} voice={noteSend !== null} onStory={() => sendAnswer(true)} onJarvis={() => sendAnswer(false)} />}
       {ref && !answer && <AboutStrip about={ref} onDrop={() => { setRef(null); areaRef.current?.focus({ preventScroll: true }); }} />}
       {strayed && noteFor !== null && (notePending(note) || note.id) && <p className="o-chat-sub" role="status">{notePending(note) ? NOTE_GOES : NOTE_STAYS}</p>}
       {noteKept && !answer && <p className="o-chat-sub" role="status">{NOTE_KEPT}</p>}

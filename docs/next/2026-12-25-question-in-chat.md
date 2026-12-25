@@ -24,15 +24,17 @@ The question leaves Needs you and is one row at the end of the Chat thread, with
 - **The words that count as an OK** are the list `choice-rule.js` had for the answer buttons, in both copies of that file, with C&P's spellings. "Approve" is new in it, which draws no button that was drawn before: a choice with that word had none already.
 - A card stands still when the answer above it goes; a paste whose clipboard answers late does not land in an answer; the pause in Switches stops the send route at once; the strip says where a recording is; and the lead's lines say "question", not "card".
 
+**Third round** (three lows): an OK sent to Jarvis instead carries the time it was written (`written` in `useChat.js`), so an old one is marked late for him and says its age to the owner first; a spoken one keeps its voice-note mark, and its recording goes along.
+
 **Left**
 
 - An ordinary message's voice note goes with that message also when "Ask Jarvis" puts an item over it meanwhile, as typed words do.
-- Leaving Chat in the middle of a recording still ends it, as before this build.
+- Leaving the Chat tab before a voice note's words are written out still loses it without a word, as before this build: during the recording, the upload or the writing out. A later build holds the note at page level, as the draft is.
 - An OK in other words than the list's ("Fine by me") goes as the answer. It approves nothing there: the server's line in front of it says so.
 - With the row kept, `StoryQuestion.jsx`, `story.css`, `storyView` and the time and push part of the server can go, about a month after it is live.
 - The recording of a voice note is not kept with an answer, as on the card, which had no recording.
 
-**Checked:** the web suite in New York and Tokyo time; the server suite against the base by the names that fail in the sandbox; 94 deliberate breakages in the suites, all caught, and seven more of the second round in a drawn page; the page build; and a headless Chrome over the real service, chat, cards and choices at 390, 820 and 1440 px in light and dark: a card arriving while the row is up and
+**Checked:** the web suite in New York and Tokyo time; the server suite against the base by the names that fail in the sandbox; 108 deliberate breakages in the suites, all caught, and seven more of the second round in a drawn page; the page build; and a headless Chrome over the real service, chat, cards and choices at 390, 820 and 1440 px in light and dark: a card arriving while the row is up and
 while an answer is being written (also on a screen 560 px high), the answer buttons, a question of Jarvis's, the thread read further up without the browser's own anchoring, words in the box, a voice note, a long answer with a failed part, an answer from the other device, Another, five times Not today, a reload. At 390 px, for the second round: "Ask Jarvis" on an item over a note that runs, and over one that failed; an answer not begun, coming back to Chat and to the page; an OK as the whole answer, both ways, also with a card up; the pause while an answer is written.
 
 **Not checked:** a real iPhone or iPad (the keyboard over a long question, dictation into the box, VoiceOver), a real recording, and the real `server.mjs` on scratch.

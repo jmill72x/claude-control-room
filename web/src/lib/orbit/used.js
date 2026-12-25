@@ -41,11 +41,12 @@ export const PART_MARKS = Object.freeze([
   ['picks', 'dialog.o-picks'],
   ['onebyone', 'dialog.o-run:not(.o-picks)'],
   ['listen', 'button.o-listen'],
-  ['bell', 'div.o-bell']
+  ['bell', 'div.o-bell'],
+  ['paper', 'dialog.o-papersheet']
 ].map(Object.freeze));
-// Names the server takes already and no mark stands for: `paper` is planned and not on the page yet,
-// and `moved` is counted by its own button, Show them on the Board (orbit/BoardMoved.jsx).
-export const LATER_NAMES = Object.freeze(['paper', 'moved']);
+// A name the server takes already and no mark stands for: `moved` is counted by its own button, Show
+// them on the Board (orbit/BoardMoved.jsx).
+export const LATER_NAMES = Object.freeze(['moved']);
 const namesOf = marks => marks.map(([name]) => name);
 const selectorOf = marks => marks.map(([, mark]) => mark).join(', ');
 export const USED_NAMES = Object.freeze([...SCREENS, ...namesOf(PANEL_MARKS), ...namesOf(PART_MARKS), ...LATER_NAMES]);

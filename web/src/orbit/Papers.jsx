@@ -70,6 +70,30 @@ const Body = memo(function Body({ paper }) {
   return <Parts parts={parts} />;
 });
 
+// A file's title, its name and its text, or why there is none: here, and in the sheet a name opens
+// (PaperSheet.jsx). `paper`, `problem` and `retry` are usePaper's, `known` is the list's word on it
+// (or null) until the file is here, and `title` is a ref to its heading. `written` is its name as the
+// text he tapped it in has it, where that is another (or null).
+export function PaperText({ known, paper, problem, retry, title, titleId, written = null }) {
+  const p = paper ?? known;
+  return (
+    <>
+      <h2 className="o-paper-title" id={titleId} tabIndex={-1} ref={title}>{p?.title ?? 'File'}</h2>
+      {p?.name && <p className="o-paper-name">{p.name}</p>}
+      {written !== null && <p className="o-paper-name">Written as {written}</p>}
+      {hiddenWords(paper) && <p className="o-paper-hidden">{hiddenWords(paper)}</p>}
+      {problem !== null && (
+        <div className="o-paper-problem" role="alert">
+          <p>Couldn't open it. {problem}</p>
+          <button type="button" className="o-cbtn" onClick={retry}>Try again</button>
+        </div>
+      )}
+      {problem === null && !paper && <p className="o-feed-empty" role="status">Opening…</p>}
+      {paper && (paper.text === null ? <p className="o-feed-empty">{closedWords(paper.state)}</p> : <Body paper={paper} />)}
+    </>
+  );
+}
+
 function Paper({ id, known, now, onBack, onResults }) {
   const { paper, problem, retry } = usePaper(id);
   const top = useRef(null);
@@ -87,17 +111,7 @@ function Paper({ id, known, now, onBack, onResults }) {
         {p && <span className="o-chat-sub">{p.folder} · {ago(now - p.at)}</span>}
         {ask && <AskButton about={ask} className="o-cbtn o-cbtn-small" />}
       </div>
-      <h2 className="o-paper-title" tabIndex={-1} ref={title}>{p?.title ?? 'File'}</h2>
-      {p?.name && <p className="o-paper-name">{p.name}</p>}
-      {hiddenWords(paper) && <p className="o-paper-hidden">{hiddenWords(paper)}</p>}
-      {problem !== null && (
-        <div className="o-paper-problem" role="alert">
-          <p>Couldn't open it. {problem}</p>
-          <button type="button" className="o-cbtn" onClick={retry}>Try again</button>
-        </div>
-      )}
-      {problem === null && !paper && <p className="o-feed-empty" role="status">Opening…</p>}
-      {paper && (paper.text === null ? <p className="o-feed-empty">{closedWords(paper.state)}</p> : <Body paper={paper} />)}
+      <PaperText known={known} paper={paper} problem={problem} retry={retry} title={title} />
       {/* Again at the end: a long file is read down to here. */}
       {ask && <AskButton about={ask} className="o-cbtn o-cbtn-small o-ask-end" />}
     </article>

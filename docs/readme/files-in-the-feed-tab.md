@@ -27,7 +27,7 @@ can be read from a phone or an iPad. Read-only: nothing here edits, moves or del
   ones that turn the reading order) says so under its title: "has 3 hidden characters". The text
   is not changed.
 - **The routes** (`server/lib/papers-routes.mjs`): `GET /api/papers` is the list, with no text and
-  no path; `GET /api/papers/<id>` is one file. The id is a hash of the folder's name and the
+  no path but the last part of each folder's (`last`, for [names in a text](paper-names.md)); `GET /api/papers/<id>` is one file. The id is a hash of the folder's name and the
   file's, and is only looked up in the list, so no request can name a path. The Feed's rule
   exactly: a paired device's cookie and the owner's tailnet login, uncached. **Never in
   `/api/dashboard`,** which any tailnet device can read: a report can describe a weakness that is
@@ -49,6 +49,7 @@ can be read from a phone or an iPad. Read-only: nothing here edits, moves or del
 - **When it is read:** the list as the Feed tab opens, then every minute while it shows; a file
   once, when it is opened, so the text doesn't move while you read. A failed read keeps the last
   list and says so.
+- **A file named in Chat, on a board card or in a post** opens from there: [Papers, where they're named](paper-names.md).
 - Code on the page: `web/src/orbit/Papers.jsx`, `usePapers.js`, `papersApi.js`. Tests:
   `server/test/papers.test.mjs` and `web/test/orbit-papers.test.js`.
 

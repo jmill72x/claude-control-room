@@ -112,8 +112,8 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
           <span className={`o-mono o-pri o-pri-${pri ?? 'none'}`} title={pri ? `Priority ${pri}` : 'No priority'}>{pri ?? '–'}</span>
         </span>
         {!open && detail && (added === null
-          ? <span className="o-card-snippet"><Named text={asks(item) ? detail : opening(detail)} flat /></span>
-          : <span className="o-card-snippet">{added > 0 && CUT}<mark className="o-moved-new"><Named text={detail.slice(added)} flat /></mark></span>)}
+          ? <span className="o-card-snippet"><Named text={asks(item) ? detail : opening(detail)} flat files={!asks(item)} /></span>
+          : <span className="o-card-snippet">{added > 0 && CUT}<mark className="o-moved-new"><Named text={detail.slice(added)} flat files={!asks(item)} /></mark></span>)}
         <span className="o-card-meta">
           {moved !== null && tagged && <MovedTags moved={moved} />}
           <span className="o-mono o-card-tag">{item.tag || 'No area'}</span>

@@ -7,8 +7,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { asksHim, whoseTurn } from '../src/lib/orbit/chat-turn.js';
-import { ANSWER, LINE_ACTS, NOTE_GOES, NOTE_KEPT, NOTE_STAYS, OK_JARVIS, TALK_MS, answerBlock, discardWords, isAnswer, isBegun, rowWaits, sameBox, storyRow, storySetting, stripWords } from '../src/lib/orbit/story-row.js';
+import { ANSWER, LINE_ACTS, NOTE_GOES, NOTE_KEPT, NOTE_STAYS, OK_JARVIS, TALK_MS, answerBlock, discardWords, isAnswer, isBegun, okWritten, rowWaits, sameBox, storyRow, storySetting, stripWords } from '../src/lib/orbit/story-row.js';
 import { isGoAhead } from '../src/lib/orbit/choice-rule.js';
+import { isOldSend, sendBody, unsentWords } from '../src/lib/orbit/chat.js';
+import { unsentLine } from '../src/lib/orbit/send-files.js';
+import { composedAtOf, leadText, sendMeta, staleSend } from '../../server/lib/chat-late.mjs';
 import { OFF_NOTE, PARTS_MAX, PART_MAX, TOO_LONG, answerBox, createStoryDesk } from '../src/lib/orbit/story-question.js';
 import { STORY_IN_CHAT } from '../src/lib/orbit/story-place.js';
 import { CHOICE_AGE_MS } from '../src/lib/orbit/chat-choices.js';
@@ -270,7 +273,7 @@ test('an answer\'s words are never the message\'s, nor the other way round: one 
   assert.doesNotMatch(chat, /draft\.setText/);
   assert.match(chat, /const text = answer \? answer\.text : plain;/);
   assert.match(chat, /if \(answer\) \{ if \(answer\.tried \|\| !isGoAhead\(text\)\) sendAnswer\(true\); else setOkFor\(\{ id: ref\.id, text \}\); return; \}\n\s*chat\.send\(/, 'before chat.send, which has the message');
-  assert.match(chat, /if \(asStory\) sendBox\(\);\n\s*else \{ chat\.send\(\{ text: text\.trim\(\) \}\); dropAnswer\(\); \}/);
+  assert.match(chat, /if \(asStory\) sendBox\(\);\n(?:\s*\/\/[^\n]*\n)*\s*else \{ chat\.send\(\{ text: text\.trim\(\), [^\n]*\}\); dropAnswer\(\); \}/);
   assert.match(chat, /const pasteResult = async \(id, command\) => \{\n\s*if \(answer\) \{/);
   // The clipboard's answer takes its time: he may have tapped Answer by then.
   assert.match(chat, /await readClip\([^\n]*\n\s*if \(reads\.current[^\n]*\n\s*if \(boxNow\(\) !== null\) \{ setPasted\(\{ note: PASTE_ELSEWHERE, added: null \}\); return; \}/);
@@ -405,7 +408,7 @@ test('an answer not begun is put back when he comes to Chat again or the page co
   // A part of it has gone already: the rest is still to come.
   assert.deepEqual([isBegun(null), isBegun({ text: ' ', done: 0 }), isBegun({ text: '', done: 1 }), isBegun({ text: 'It', done: 0 })], [false, false, true, true]);
   const chat = src('orbit/Chat.jsx');
-  assert.match(chat, /returned\.current = \(\) => \{ if \(!notePending\(note\) && !noteHeld\) putBackUnbegun\(\); \};/, 'nor with a voice note');
+  assert.match(chat, /returned\.current = \(\) => \{ setOkFor\(null\); if \(!notePending\(note\) && !noteHeld\) putBackUnbegun\(\); \};/, 'nor with a voice note');
   assert.match(chat, /const back = \(\) => \{ if \(document\.visibilityState === 'visible'\) returned\.current\(\); \};/);
   assert.match(chat, /\n {4}back\(\);\n {4}document\.addEventListener\('visibilitychange', back\);/);
   assert.equal(chat.match(/putBackUnbegun\(/g).length, 1, 'never during a visit');
@@ -419,9 +422,34 @@ test('a whole answer that is an OK for Jarvis is asked about first, and nothing 
   assert.ok(Date.now() - t < 200);
   const chat = src('orbit/Chat.jsx');
   assert.match(chat, /const okAsked = answer !== null && okFor !== null && okFor\.id === ref\.id && okFor\.text === text && canSend;/, 'gone with the next letter');
-  assert.match(chat, /\{okAsked && <OkAsk onStory=\{\(\) => sendAnswer\(true\)\} onJarvis=\{\(\) => sendAnswer\(false\)\} \/>\}/);
+  assert.match(chat, /returned\.current = \(\) => \{ setOkFor\(null\); /, 'and when he comes back to the page');
+  assert.match(chat, /\{okAsked && <OkAsk edited=\{answer\.edited\} voice=\{noteSend !== null\} onStory=\{\(\) => sendAnswer\(true\)\} onJarvis=\{\(\) => sendAnswer\(false\)\} \/>\}/);
   assert.match(src('orbit/StoryRow.jsx'), /onClick=\{\(\) => \{ if \(!off && place\.free\(\)\) act\(\); \}\}>\{label\}/, 'and no second tap of a pair answers it');
   assert.equal(OK_JARVIS, 'Send to Jarvis instead');
+});
+
+test('an OK written long before it is sent to Jarvis says when, there and to him, and is marked late', () => {
+  const MIN = 60e3, DAY = 24 * 60 * MIN;
+  assert.deepEqual([okWritten(NOW, NOW), okWritten(NOW - 5 * MIN, NOW), okWritten(NOW + DAY, NOW)], [null, null, null]);
+  assert.equal(okWritten(NOW - 6 * MIN, NOW), 'Written 10:59 AM. Jarvis is told so: it is no new OK.');
+  assert.match(okWritten(NOW - DAY, NOW), /^Written Sun 11:05 AM\. /);
+  assert.match(okWritten(NOW - 8 * DAY, NOW), /^Written 8 days ago\. /, 'a weekday alone would be the wrong week\'s');
+  const old = { clientId: 'p_1_abcdef', text: 'C&P', at: NOW, written: NOW - 6 * MIN };
+  assert.deepEqual([sendBody(old).composedAt, isOldSend(old, NOW), isOldSend({ ...old, written: null }, NOW), sendBody({ ...old, written: null }).composedAt], [NOW - 6 * MIN, true, false, NOW]);
+  assert.match(unsentWords({ ...old, failed: true }, NOW).line, /^Written 10:59 AM, not sent/);
+  assert.match(unsentLine({ ...old, picked: true }, NOW).line, /^Written 10:59 AM\./);
+  // The server's half, over the page's own body: stored for the tap, and late for the lead.
+  const body = sendBody(old, { confirmed: isOldSend(old, NOW) }), written = composedAtOf(body, NOW);
+  assert.equal(staleSend({ composedAt: written, confirmed: body.confirmed }, NOW), false);
+  assert.match(leadText({ from: 'jeff', kind: 'chat', text: 'C&P', at: NOW, meta: sendMeta(written, NOW) }), /^\[Written [^\]]* 6 min late\. Read it as of when it was written\.\]\n\nC&P$/);
+  assert.match(src('orbit/Chat.jsx'), /chat\.send\(\{ text: text\.trim\(\), voice: noteSend, written: answer\.edited \}\); dropAnswer\(\);/, 'a spoken one stays a voice note');
+  const use = src('orbit/useChat.js');
+  assert.match(use, /voice\?\.transcribed \? \{ id: voice\.id \} : null, ref, written\n/);
+  assert.match(use, /deliver\(pending, \{ confirmed: isOldSend\(pending\) \}\);/);
+  const row = src('orbit/StoryRow.jsx');
+  assert.match(row, /const written = edited > 0 \? okWritten\(edited, now\) : null;/);
+  assert.match(row, /\{edited > 0 && button\(OK_JARVIS, onJarvis\)\}/, 'words with no time would read as new');
+  assert.match(src('orbit/storyBox.js'), /edited: d\?\.edited \?\? 0 \}/);
 });
 
 test('sent to Jarvis instead, the words are no answer any more and the question is back in its row', async () => {

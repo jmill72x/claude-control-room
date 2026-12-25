@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Markdown from './Markdown.jsx';
 import { Named } from './IdName.jsx';
 import { useNamesSaid } from './idNames.js';
+import { usePapersSaid } from './paperNames.js';
 import { desk, usePlain } from './plainWords.js';
 import { asks, EARLY_MS, foldText, FULL_LABEL, NOTES_LABEL, plainView, SETTLE_MS } from '../lib/orbit/plain-words.js';
 import { CUT, addedParts } from '../lib/orbit/board-moved.js';
@@ -11,7 +12,8 @@ import './plain-words.css';
 // as its button or as Jarvis's explanation, then the item's text, its notes folded. Jarvis's words
 // may quote anything, so they are drawn by the chat's own Markdown; the item's are text.
 
-function Explained({ view, onAsk }) {
+// `files`: whether a file's name shows as its title. Not on an item that asks him.
+function Explained({ view, onAsk, files }) {
   // The tapped button goes: the focus stays on what took its place.
   const top = useRef(null);
   const tapped = useRef(false);
@@ -27,7 +29,7 @@ function Explained({ view, onAsk }) {
       {view.words !== null && (
         <>
           <h4 className="o-mono o-field-label">In plain words</h4>
-          <div className="o-plain-words" dir="auto"><Markdown text={view.words} className="o-md" names /></div>
+          <div className="o-plain-words" dir="auto"><Markdown text={view.words} className="o-md" names={files ? true : 'items'} /></div>
           <p className="o-note"><span>{view.when}</span> · <a href={view.chat.href}>{view.chat.text}</a></p>
           {view.stale && <p className="o-note o-plain-stale">{view.stale}</p>}
         </>
@@ -57,7 +59,8 @@ function useMoved(shape, own) {
 export const ItemWords = props => <Words key={props.item.id} {...props} />;
 
 // A text of the item's, marked from `at` on: what was added since he last looked (board-moved.js).
-const WithNew = ({ text, at }) => (at === null ? <Named text={text} /> : <><Named text={text.slice(0, at)} /><mark className="o-moved-new"><Named text={text.slice(at)} /></mark></>);
+// `files` as above: none in the new words of an item that asks him either.
+const WithNew = ({ text, at, files }) => (at === null ? <Named text={text} files={files} /> : <><Named text={text.slice(0, at)} files={files} /><mark className="o-moved-new"><Named text={text.slice(at)} files={files} /></mark></>);
 
 // `added`: where in `detail` that begins, or null.
 function Words({ item, detail, now, added = null }) {
@@ -71,20 +74,22 @@ function Words({ item, detail, now, added = null }) {
   const at = addedParts(added, detail, { first, notes });
   // While the notes are folded, what is new in them stands under their button by itself.
   const fresh = at.notes !== null && !open ? notes.slice(at.notes) : null;
-  const named = useNamesSaid([view?.words, first, open ? notes : fresh].filter(Boolean).join('\n'));
+  const said = [view?.words, first, open ? notes : fresh].filter(Boolean).join('\n');
+  const files = !asks(item);
+  const named = [useNamesSaid(said), usePapersSaid(files ? said : '')];
   const moved = useMoved(JSON.stringify([view && [view.words, view.stale, view.line, view.button, view.note], fresh, notes !== null, named]), picked);
   return (
     <>
       {moved && <span className="o-plain-moved" hidden />}
-      {view && <Explained view={view} onAsk={() => desk.ask(item)} />}
-      {first && <p className="o-card-detail"><WithNew text={first} at={at.first} /></p>}
+      {view && <Explained view={view} onAsk={() => desk.ask(item)} files={files} />}
+      {first && <p className="o-card-detail"><WithNew text={first} at={at.first} files={files} /></p>}
       {notes !== null && (
         <div className="o-notes">
           <button type="button" className="o-btn o-btn-quiet o-notes-btn" aria-expanded={open} aria-controls={notesId} onClick={() => setPicked(!open)}>
             {whole ? FULL_LABEL : NOTES_LABEL}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </button>
-          <p className="o-card-detail" id={notesId} hidden={!open}><WithNew text={notes} at={at.notes} /></p>
-          {fresh !== null && <><h4 className="o-mono o-field-label o-moved-h">New since your last look</h4><p className="o-card-detail">{at.notes > 0 && CUT}<WithNew text={fresh} at={0} /></p></>}
+          <p className="o-card-detail" id={notesId} hidden={!open}><WithNew text={notes} at={at.notes} files={files} /></p>
+          {fresh !== null && <><h4 className="o-mono o-field-label o-moved-h">New since your last look</h4><p className="o-card-detail">{at.notes > 0 && CUT}<WithNew text={fresh} at={0} files={files} /></p></>}
         </div>
       )}
     </>

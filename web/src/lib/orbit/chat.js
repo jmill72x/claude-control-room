@@ -58,12 +58,15 @@ export function newClientId(now = Date.now(), rand = Math.random) {
 // with the time it was written. The same window as the server's.
 export const STALE_SEND_MS = 5 * 60e3;
 
-// The send's body: when it was written (the Send tap, the bubble's `at`), and
+// When a send was written: the Send tap, the bubble's `at`; or `written`, for words that were in
+// the box from before it (an answer kept on the device and sent to Jarvis as a message instead).
+export const writtenOf = m => (Number.isSafeInteger(m?.written) ? m.written : m?.at);
+// The send's body: when it was written, and
 // whether this attempt is a tap (Retry or Send now) rather than the first attempt.
 export function sendBody(pending, { confirmed = false } = {}) {
   return {
     clientId: pending.clientId, text: pending.text, replyTo: pending.replyTo ?? null,
-    attachmentIds: pending.attachmentIds ?? [], composedAt: Number.isSafeInteger(pending.at) ? pending.at : null, confirmed: confirmed === true,
+    attachmentIds: pending.attachmentIds ?? [], composedAt: Number.isSafeInteger(writtenOf(pending)) ? writtenOf(pending) : null, confirmed: confirmed === true,
     // A transcribed voice note (lib/orbit/voice.js noteForSend): its upload's id.
     ...(typeof pending.voice?.id === 'string' ? { voice: { id: pending.voice.id } } : {}),
     // What it is about (ask-about.js): the type, the id and a hash, never the title.
@@ -89,14 +92,14 @@ export const isStaleRefusal = err => err?.status === 409 && err?.body?.stale ===
 export const sendFailure = (err, online = true) => (err instanceof TypeError ? (online === false ? "you're offline" : "can't reach Jarvis") : String(err?.message ?? err));
 
 // One the server held as stale, or older than the window.
-export const isOldSend = (m, now = Date.now()) => m?.stale === true || (Number.isFinite(m?.at) && now - m.at > STALE_SEND_MS);
+export const isOldSend = (m, now = Date.now()) => m?.stale === true || (Number.isFinite(writtenOf(m)) && now - writtenOf(m) > STALE_SEND_MS);
 // What a bubble that didn't go says, and its button: a recent failure offers Retry; an
 // old one says when it was written and offers Send now, so an old message never goes out
 // looking new.
 export function unsentWords(m, now = Date.now()) {
   if (!isOldSend(m, now)) return { line: `Not sent${m?.error ? `: ${m.error}` : ''}`, action: 'Retry' };
   const why = m?.stale === true ? 'it reached the server only now' : (m?.error ? m.error : 'it did not go through');
-  return { line: `Written ${writtenAt(m.at, now)}, not sent: ${why}`, action: 'Send now' };
+  return { line: `Written ${writtenAt(writtenOf(m), now)}, not sent: ${why}`, action: 'Send now' };
 }
 
 // Under a message that reached the server late: when it was written.

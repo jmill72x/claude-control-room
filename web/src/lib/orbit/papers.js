@@ -41,7 +41,7 @@ export function applyPapers(state, body) {
   if (body?.status !== 'ok' || !Array.isArray(body.papers) || !Array.isArray(body.folders)) return applyPapersFailure(state, null);
   return {
     phase: 'ok', problem: null,
-    folders: body.folders.filter(f => isObject(f) && typeof f.name === 'string').map(f => ({ name: f.name, status: String(f.status), unreadable: count(f.unreadable), more: count(f.more) })),
+    folders: body.folders.filter(f => isObject(f) && typeof f.name === 'string').map(f => ({ name: f.name, last: typeof f.last === 'string' && f.last !== '' ? f.last : null, status: String(f.status), unreadable: count(f.unreadable), more: count(f.more) })),
     papers: body.papers.map(cleanPaper).filter(Boolean)
   };
 }

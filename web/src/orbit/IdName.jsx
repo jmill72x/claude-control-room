@@ -4,7 +4,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { numberPieces, numbersOf, spoken, tagOf } from '../lib/orbit/id-names.js';
 import { nameSheet } from '../lib/orbit/name-sheet.js';
+import { paperPieces } from '../lib/orbit/paper-names.js';
 import { plainCopy } from '../lib/orbit/plain-copy.js';
+import { asks } from '../lib/orbit/plain-words.js';
+import { holdTaps } from '../lib/orbit/after-close.js';
 import { askItem } from '../lib/orbit/ask-about.js';
 import { isMoved, SHEET_ASKS } from '../lib/orbit/ask-here.js';
 import { inSightBox } from '../lib/orbit/question-run.js';
@@ -14,6 +17,7 @@ import { askAbout } from './chatDraft.js';
 import { holdReload } from './buildWatch.js';
 import { fetchArchive } from './useBoard.js';
 import { closeName, openName, useName, useOpenName } from './idNames.js';
+import { PaperName } from './PaperName.jsx';
 import './id-name.css';
 
 // The number is the chip's only text, as it was written, and so all that a copy has. The title and
@@ -34,11 +38,12 @@ export function IdName({ short, all, flat = false }) {
   );
 }
 
-// A plain text (a board item's) with its numbers named.
-export function Named({ text, flat = false }) {
-  const pieces = useMemo(() => numberPieces(text), [text]);
+// A plain text (a board item's) with its numbers named, and the files it names (PaperName.jsx), but
+// for those with `files` false: the text of an item that asks him.
+export function Named({ text, flat = false, files = true }) {
+  const pieces = useMemo(() => (files ? paperPieces(numberPieces(text)) : numberPieces(text)), [text, files]);
   const all = useMemo(() => numbersOf(pieces), [pieces]);
-  return pieces.map((p, i) => (p.short ? <IdName key={i} short={p.short} all={all} flat={flat} /> : p.text));
+  return pieces.map((p, i) => (p.short ? <IdName key={i} short={p.short} all={all} flat={flat} /> : p.paper ? <PaperName key={i} path={p.paper} flat={flat} /> : p.text));
 }
 
 const onCopy = e => plainCopy(e, window);
@@ -106,7 +111,7 @@ function Sheet({ view, board, answers, now, approvals, onApprovals, onOpen }) {
     return () => { seen.removeEventListener('resize', fit); seen.removeEventListener('scroll', fit); };
   }, []);
   const [opened] = useState(() => performance.now());
-  const shut = () => { dialog.current?.close(); closeName(); };
+  const shut = () => { holdTaps(); dialog.current?.close(); closeName(); };
   const once = act => () => { if (performance.now() - opened >= DOUBLE_MS) act(); };
 
   return (
@@ -118,7 +123,7 @@ function Sheet({ view, board, answers, now, approvals, onApprovals, onOpen }) {
           <button type="button" className="o-cbtn o-idsheet-close" onClick={once(shut)}>Close</button>
         </div>
         <h2 id="o-idsheet-h" className="o-idsheet-title" dir="auto">{s.title}</h2>
-        <p className="o-idsheet-words" dir="auto" role="status">{s.words === null ? s.note : <Named text={s.words} flat />}</p>
+        <p className="o-idsheet-words" dir="auto" role="status">{s.words === null ? s.note : <Named text={s.words} flat files={!asks(s.item)} />}</p>
         {SHEET_ASKS && answers && <AskHere id={view.id} item={here} answers={answers} now={now} />}
         <div className="o-idsheet-foot">
           {s.can && <button type="button" className="o-cbtn o-cbtn-primary" onClick={once(() => { shut(); onOpen(view.id, s.archived); })}>Open on the board</button>}
