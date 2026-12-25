@@ -2,7 +2,7 @@
 
 One folded line on the Overview says what was done today under the standing words the owner gave, and lets him stop each one this server holds. How it works is in [the README's section](../readme/what-went-without-you.md).
 
-**Where it stands:** on main. A second round followed its review: the words after a Stop, a wait on a Stop that was just drawn, "at least" for a card that isn't sure, and a new read when the line is unfolded.
+**Where it stands:** on main, with its second round after the review: the words after a Stop, a wait on a Stop that was just drawn, "at least" for a card that isn't sure, and a new read when the line is unfolded.
 
 **Lines in shared files:** `server/server.mjs` 8 (two imports, a comment, the maker, the route), `web/src/orbit/Overview.jsx` 3 and one changed, `web/src/orbit/OrbitApp.jsx` none.
 
@@ -27,8 +27,7 @@ One folded line on the Overview says what was done today under the standing word
 - "Landed" is as this Mac last fetched main, by the commit's own time.
 - Asking for the line looks at each yes first, and a look ends one whose time or device is over, as the update loop's own look does every minute.
 - Opening the line is not counted as used on a device.
-- The Feed's own line for a stopped yes ("Updates wait for a tap again", `updates-routes.mjs`) says more than is so while the other yes stands. It was there before this and is left as it is.
-- Buttons elsewhere that take a tap in the moment they are drawn: the two lines above Needs you (Turn off, Leave off and Back on, `LetIn.jsx`), the three under a clash in Edit text (`EditText.jsx`), and Reload, Dismiss and Try again where a card or a tab can't be drawn (`Net.jsx`).
+- The Feed's line for a stopped yes, and the buttons elsewhere that took a tap as they were drawn, were left here and are done in [the round after](2026-12-25-a-cards-notification-goes-when-it-is-over.md).
 
 **Checked in the second round (2026-12-25)**
 

@@ -1,11 +1,30 @@
 import { useEffect, useRef } from 'react';
 import { TITLE_MAX, areaOptions, mergeEdit, savedDraft, settleClash, toSave } from '../lib/orbit/board.js';
+import { useSettled } from './useSettled.js';
 
 // Edit text on a board card (lib/orbit/board.js, editDraft and mergeEdit, has the rules). The words
 // others put on the item while the form is open are never written over: Save writes the fields he
 // changed, and one that both changed waits for his say, with his words still in the form.
 
 const NAMES = { title: 'title', detail: 'detail', tag: 'area' };
+
+// One field that both changed. It comes under his finger while he saves, and the next one moves up as
+// one is settled, so its buttons wait a moment (useSettled.js).
+function ClashOne({ c, setDraft }) {
+  const still = useSettled(c.now);
+  const say = how => () => { if (still.free()) setDraft(d => settleClash(d, c.field, how)); };
+  return (
+    <div className="o-edit-clash-one">
+      <span className="o-mono o-field-label">{c.added !== null ? 'Added to the detail meanwhile' : `The ${NAMES[c.field]} is now`}</span>
+      <p className="o-card-detail">{(c.added ?? c.now).trim() || (c.field === 'tag' ? 'No area' : 'Empty')}</p>
+      <div className="o-actions" ref={still.row}>
+        {c.added !== null && <button type="button" className="o-btn o-btn-solid" disabled={still.held} onClick={say('both')}>Put it after mine</button>}
+        <button type="button" className="o-btn o-btn-quiet" disabled={still.held} onClick={say('mine')}>Use only mine</button>
+        <button type="button" className="o-btn o-btn-quiet" disabled={still.held} onClick={say('theirs')}>Drop mine, use this</button>
+      </div>
+    </div>
+  );
+}
 
 // What both changed: what it says now, and his say. It stands under Save, which so stays where it is.
 function Clash({ draft, setDraft, save }) {
@@ -21,17 +40,7 @@ function Clash({ draft, setDraft, save }) {
   return (
     <div className="o-edit-clash" role="alert" ref={box} tabIndex={-1}>
       <p className="o-note">Not saved yet: this changed on the board while you were editing. Your words are still above.</p>
-      {draft.clash.map(c => (
-        <div key={c.field} className="o-edit-clash-one">
-          <span className="o-mono o-field-label">{c.added !== null ? 'Added to the detail meanwhile' : `The ${NAMES[c.field]} is now`}</span>
-          <p className="o-card-detail">{(c.added ?? c.now).trim() || (c.field === 'tag' ? 'No area' : 'Empty')}</p>
-          <div className="o-actions">
-            {c.added !== null && <button type="button" className="o-btn o-btn-solid" onClick={() => setDraft(d => settleClash(d, c.field, 'both'))}>Put it after mine</button>}
-            <button type="button" className="o-btn o-btn-quiet" onClick={() => setDraft(d => settleClash(d, c.field, 'mine'))}>Use only mine</button>
-            <button type="button" className="o-btn o-btn-quiet" onClick={() => setDraft(d => settleClash(d, c.field, 'theirs'))}>Drop mine, use this</button>
-          </div>
-        </div>
-      ))}
+      {draft.clash.map(c => <ClashOne key={c.field} c={c} setDraft={setDraft} />)}
     </div>
   );
 }

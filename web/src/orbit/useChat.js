@@ -20,6 +20,7 @@ import { choiceHolds } from '../lib/orbit/chat-choices.js';
 import { story } from './storyDesk.js';
 import { voice as voiceNote } from './voiceDesk.js';
 import { proven } from './proven.js';
+import { cardEnded } from './cardNotices.js';
 import { saysOut } from '../lib/orbit/stepping-out.js';
 import { POLL_MS, POLL_MAX_MS } from '../lib/orbit/voice.js';
 import { prepareFile } from './photo.js';
@@ -191,7 +192,7 @@ export function useChat({ active }) {
       }
       setPermissions(map => upsertPermission(map, p));
     });
-    es.addEventListener('permission-closed', e => { const p = parse(e); if (p && keepCard(p, dismissedRef.current)) setPermissions(map => upsertPermission(map, p)); });
+    es.addEventListener('permission-closed', e => { const p = parse(e); if (p) cardEnded(); if (p && keepCard(p, dismissedRef.current)) setPermissions(map => upsertPermission(map, p)); });
     es.addEventListener('revoked', () => { story.forget(); unpaired(); });
     es.addEventListener('error', () => {
       // The browser retries by itself while the connection merely dropped; once it

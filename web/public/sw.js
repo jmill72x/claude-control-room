@@ -24,10 +24,15 @@ function readPayload(data) {
 // another's place (server/lib/project-alerts.mjs); an approval is the server's own line under the title "Jarvis", and so is
 // an approval reminder (server/lib/approval-wait.mjs: its body ends with REMINDER_TAIL).
 const REMINDER_TAIL = ' on an approval card.';
+// Its re-send's line (server/lib/repush.mjs, REPUSH_BODIES).
+const RESENT = 'An approval card is still waiting';
 // An approval that says what its card is (server/lib/card-line.mjs, pushWords; NEXT §187):
 // one of its fixed openings, still under the title "Jarvis".
 // (With NEXT §205 also what a card is called: the start of an agent, a landing.)
 const CARD_PUSH = /^(?:Only reads\. |Changes something: |Can't tell from here what it does\. |Starts an agent\. |Starts one agent: |Lands and pushes a commit\. |\d{1,2} approvals wait\.)/;
+// Its tag, when it says which cards it tells of (server/lib/card-notices.mjs): a hash each, so one
+// card's notification never takes another's place, and the page can clear it once they are over.
+const CARD_TAG = /^jos-approval(?:-[0-9a-f]{16}){1,8}$/;
 const PROJECT_TAG = /^jos-project-[0-9a-f]{16}$/;
 // A reminder's (chat-push.mjs, remind): one each, and its last part is where a tap goes.
 const REMIND_TAG = /^jos-remind-([0-9a-f]{16})$/;
@@ -56,7 +61,7 @@ function tagFor(n) {
   const title = String(n.title || '');
   if (title === 'Local alert' || title.startsWith('Local alert: ')) return 'jos-local';
   const body = String(n.body || '');
-  return title === 'Jarvis' && (body === 'Jarvis needs an approval' || body.includes(REMINDER_TAIL) || CARD_PUSH.test(body)) ? 'jos-approval' : 'jos-chat';
+  return title === 'Jarvis' && (body === 'Jarvis needs an approval' || body === RESENT || body.includes(REMINDER_TAIL) || CARD_PUSH.test(body)) ? (typeof n.tag === 'string' && CARD_TAG.test(n.tag) ? n.tag : 'jos-approval') : 'jos-chat';
 }
 
 // Only this site's own #chat, or its #feed for a project's alert, whatever a payload says.
@@ -88,7 +93,7 @@ self.addEventListener('push', event => {
     // An approval or its reminder that takes an older one's place still sounds (board
     // e7427be1): a second card 18 s after the first must not land silently. So does a
     // project's alert that comes round again after its ten minutes.
-    ...(tag === 'jos-approval' || tag === QUESTION_TAG || PROJECT_TAG.test(tag) ? { renotify: true } : {}),
+    ...(tag === 'jos-approval' || CARD_TAG.test(tag) || tag === QUESTION_TAG || PROJECT_TAG.test(tag) ? { renotify: true } : {}),
     data: { url: urlFor(tag, n.navigate) }
   });
   // The check's test is no news, and a bell's end no message, so they leave the badge as it is.

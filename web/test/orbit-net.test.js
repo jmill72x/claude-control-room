@@ -72,7 +72,7 @@ test('a card that fell: over only when it is, a tap already sent is said, and ot
   assert.equal(cardReset({ ...p, failed: { tap: 'allow' }, expiresAt: 1 }), cardReset(p), 'the clock and a tap draw nothing anew');
   assert.doesNotThrow(() => cardReset(null));
   const n = src('orbit/Net.jsx');
-  assert.match(n, /\{p\?\.view !== 'open' && !p\?\.failed\?\.pending && <button/);
+  assert.match(n, /\{p\?\.view !== 'open' && !p\?\.failed\?\.pending && <Late/);
   const s = src('orbit/SpareCards.jsx');
   assert.match(s, /<CardNetOf key=\{card\.key\} p=\{card\.p\}/);
   assert.match(s, /<CardNetOf key=\{p\.requestId\} p=\{p\}>/);

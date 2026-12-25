@@ -525,7 +525,18 @@ test('Turn off names its yes: with the night\'s on too, each is turned off by it
   assert.deepEqual([b.status, b.json], [200, { ok: true }]);
   assert.deepEqual([env.day.look(), env.day.current().ended.why, env.yes.look(), env.yes.current().ended], ['off', 'owner', 'on', null], 'and the other way round');
   await flush();
-  assert.deepEqual(env.feed.slice(1), ['Updates wait for a tap again: turned off on Kitchen iPhone.', 'Updates wait for a tap again, by day too: turned off on Kitchen iPhone.']);
+  assert.deepEqual(env.feed.slice(1), [
+    'Letting updates in until 7:00 AM was turned off on Kitchen iPhone. By day, from 7 AM to 11 PM, they still go in by themselves.',
+    'Updates no longer go in by themselves by day: turned off on Kitchen iPhone. Until 7:00 AM they still do, as they were let in for the night.'
+  ], 'each says what the other still does');
+  // With the other over as well, they wait for a tap.
+  assert.equal((await env.post('/api/updates/stop', phone, { id: env.yes.current().id })).status, 200);
+  await flush();
+  assert.equal(env.feed.at(-1), 'Updates wait for a tap again: turned off on Kitchen iPhone.');
+  assert.equal((await env.flip(phone, ON)).status, 200);
+  assert.equal((await env.post('/api/updates/stop', phone, { id: env.day.current().id })).status, 200);
+  await flush();
+  assert.equal(env.feed.at(-1), 'Updates wait for a tap again, by day too: turned off on Kitchen iPhone.');
 });
 
 test('nobody else turns it on: no cookie, no approver mark, no passkey, no Face ID answer, a Shortcut key, another origin, another login, an answer for another change', async t => {

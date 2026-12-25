@@ -1,7 +1,9 @@
 import { Component, createContext, use, useLayoutEffect, useMemo } from 'react';
 import { AS_WRITTEN, AS_WRITTEN_SHORT, CARD_LOST, CARD_UNSHOWN, CARD_WRITTEN, cardWritten, lostLine, lostTap, mayWait, messageWritten, NOT_DRAWN, NOT_SENT, postWritten, SHEET_LOST, TABS, written } from '../lib/orbit/net.js';
 import { noted } from './faults.js';
+import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { ToldOf } from './Told.jsx';
+import { useHeld } from './useLeaving.js';
 import './net.css';
 
 // The nets under the parts of the page (docs/readme/when-a-part-cant-be-drawn.md; board 7b0e4167): a
@@ -64,6 +66,14 @@ function Inside({ kind, n, onFall, children }) {
 export const onCaughtError = (error, info) => { if (import.meta.env.DEV || !(info?.errorBoundary instanceof Net)) console.error(error); };
 
 // ---- what stands there instead ----
+
+// What stands there comes at once where something else was, so its buttons take no tap for a moment, as
+// an approval card's do. By the time alone: what watches a card's place on the screen (usePlace.js) may
+// be what failed.
+function Late({ onClick, ...rest }) {
+  const held = useHeld('', SETTLE_MS);
+  return <button type="button" {...rest} disabled={held} onClick={() => { if (!held) onClick(); }} />;
+}
 
 // It stands in the net of what fell, so it knows of what it says that Jarvis has been told (Told.jsx).
 function Line() {
@@ -159,8 +169,8 @@ export function CardLost({ p, chat }) {
       {tap !== null && <p className="o-chat-card-hidden" role="status">{tap}</p>}
       {mayWait(p) && <Net kind="approvaltext" fallback={null}><CardWritten p={p} /></Net>}
       <div className="o-net-acts">
-        <button type="button" className="o-cbtn" onClick={() => window.location.reload()}>Reload</button>
-        {p?.view !== 'open' && !p?.failed?.pending && <button type="button" className="o-cbtn" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</button>}
+        <Late className="o-cbtn" onClick={() => window.location.reload()}>Reload</Late>
+        {p?.view !== 'open' && !p?.failed?.pending && <Late className="o-cbtn" onClick={() => chat.dismissPermission(p.requestId)}>Dismiss</Late>}
       </div>
     </section>
   );
@@ -178,8 +188,8 @@ export function TabNet({ kind, reset, cards = null, broken = false, children }) 
         <h2 className="o-h2 o-h2-accent">{TABS[kind]} couldn't be drawn</h2>
         <p className="o-note">Something on it is not what this page expects. The rest of JarvisOS works on.<ToldOf kind={kind} /></p>
         <div className="o-net-acts">
-          {again !== null && <button type="button" className="o-btn o-btn-solid" onClick={again}>Try again</button>}
-          <button type="button" className="o-btn o-btn-quiet" onClick={() => window.location.reload()}>Reload the page</button>
+          {again !== null && <Late className="o-btn o-btn-solid" onClick={again}>Try again</Late>}
+          <Late className="o-btn o-btn-quiet" onClick={() => window.location.reload()}>Reload the page</Late>
           {(kind === 'stand' || kind === 'desk') && <a className="o-btn o-btn-quiet" href="#overview">Go to the Overview</a>}
         </div>
       </section>
@@ -194,7 +204,7 @@ export function SheetNet({ onClose, children }) {
     <Net kind="sheet" fallback={again => (
       <div className="o-chat o-net-sheet" role="alert">
         <span>{SHEET_LOST}<ToldOf kind="sheet" /></span>
-        <button type="button" className="o-cbtn" onClick={() => { onClose(); again(); }}>Close</button>
+        <Late className="o-cbtn" onClick={() => { onClose(); again(); }}>Close</Late>
       </div>
     )}>
       {children}

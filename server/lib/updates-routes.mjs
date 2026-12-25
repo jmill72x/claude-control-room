@@ -31,6 +31,13 @@ const ID = /^[0-9a-f]{16}$/;
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const clockOf = ms => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, ' ');
 
+// The Feed's line once one yes is turned off. `other`: whether the other one still lets updates in,
+// which it then says; `until`: when the night's ends.
+export const offWords = {
+  day: (name, { other, until }) => (other ? `Updates no longer go in by themselves by day: turned off on ${name}. Until ${clockOf(until)} they still do, as they were let in for the night.` : `Updates wait for a tap again, by day too: turned off on ${name}.`),
+  night: (name, { other, until }) => (other ? `Letting updates in until ${clockOf(until)} was turned off on ${name}. By day, from 7 AM to 11 PM, they still go in by themselves.` : `Updates wait for a tap again: turned off on ${name}.`)
+};
+
 export const UPDATES_ROUTE_WORDS = Object.freeze({
   approver: 'Only an approver device can let updates in.',
   body: 'That is not a request this server knows. The page may be newer than the server.',
@@ -84,13 +91,13 @@ export function createUpdatesRoutes({ yes, day = null, offer = () => null, stepU
         const d = await day.stop({ id: body.id });
         if (!d.ok) throw new HttpError(d.status, d.error);
         log(oneLine(`updates: ${device.name} ${d.was === 'on' ? 'turned the day\'s off' : 'left the day\'s off'}`));
-        if (d.was === 'on') later(() => feed(`Updates wait for a tap again, by day too: turned off on ${device.name}.`));
+        if (d.was === 'on') later(() => feed(offWords.day(device.name, { other: yes.look() !== 'off', until: yes.current()?.until })));
         return json(res, 200, { ok: true, ...(d.note ? { note: d.note } : {}), ...(d.was === 'stopped' ? { was: 'stopped', why: over?.why ?? null } : {}) }, NO_STORE);
       }
       const r = await yes.stop({ id: body.id });
       if (!r.ok) throw new HttpError(r.status, r.error);
       log(oneLine(`updates: ${device.name} turned it off`));
-      later(() => feed(`Updates wait for a tap again: turned off on ${device.name}.`));
+      later(() => feed(offWords.night(device.name, { other: day !== null && day.look() !== 'off', until: yes.current()?.until })));
       return json(res, 200, { ok: true, ...(r.note ? { note: r.note } : {}) }, NO_STORE);
     }
 

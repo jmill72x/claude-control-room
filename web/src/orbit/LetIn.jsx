@@ -4,6 +4,7 @@ import { DAY_ROW } from '../lib/orbit/switches.js';
 import { faceIdError } from '../lib/orbit/stop.js';
 import { letUpdatesIn, stopUpdates } from './letInApi.js';
 import { setSwitch } from './switchesApi.js';
+import { useSettled } from './useSettled.js';
 import './let-in.css';
 
 // "Let updates in until 7 AM" (NEXT §196; src/lib/orbit/let-in.js has the words): the second
@@ -40,6 +41,7 @@ export function NightLine({ night, now, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState(null);
   const line = nightLine(night, now);
+  const still = useSettled(line?.stop ?? '');
   if (line === null) return null;
   const off = async () => {
     setBusy(true);
@@ -61,7 +63,11 @@ export function NightLine({ night, now, onChanged }) {
         {line.sub && <p className="o-night-sub">{line.sub}</p>}
         {said && <p className="o-night-said" role="status">{said}</p>}
       </div>
-      {line.stop && <button type="button" className="o-btn" disabled={busy} onClick={off}>{busy ? 'Turning off…' : 'Turn off'}</button>}
+      {line.stop && (
+        <div className="o-night-btns" ref={still.row}>
+          <button type="button" className="o-btn" disabled={busy || still.held} onClick={() => { if (still.free()) off(); }}>{busy ? 'Turning off…' : 'Turn off'}</button>
+        </div>
+      )}
     </section>
   );
 }
@@ -73,6 +79,8 @@ export function DayLine({ day, now, onChanged }) {
   const [busy, setBusy] = useState(null); // 'off' or 'on'
   const [said, setSaid] = useState(null);
   const line = dayLine(day, now);
+  // (Leave off comes where Turn off stood.)
+  const still = useSettled(`${line?.stop ?? ''} ${line?.back === true}`);
   if (line === null) return said && <section className="o-night" aria-label="Updates by day"><div className="o-night-words"><p className="o-night-said" role="status">{said}</p></div></section>;
   const run = async (what, go, done, failed) => {
     setBusy(what);
@@ -95,9 +103,9 @@ export function DayLine({ day, now, onChanged }) {
         {line.sub && <p className="o-night-sub">{line.sub}</p>}
         {said && <p className="o-night-said" role="status">{said}</p>}
       </div>
-      <div className="o-night-btns">
-        {line.back && <button type="button" className="o-btn" disabled={busy !== null} onClick={on}>{busy === 'on' ? 'Waiting for Face ID…' : 'Back on'}</button>}
-        {line.stop && <button type="button" className="o-btn" disabled={busy !== null} onClick={off}>{busy === 'off' ? (line.back ? 'Leaving it off…' : 'Turning off…') : line.back ? 'Leave off' : 'Turn off'}</button>}
+      <div className="o-night-btns" ref={still.row}>
+        {line.back && <button type="button" className="o-btn" disabled={busy !== null || still.held} onClick={() => { if (still.free()) on(); }}>{busy === 'on' ? 'Waiting for Face ID…' : 'Back on'}</button>}
+        {line.stop && <button type="button" className="o-btn" disabled={busy !== null || still.held} onClick={() => { if (still.free()) off(); }}>{busy === 'off' ? (line.back ? 'Leaving it off…' : 'Turning off…') : line.back ? 'Leave off' : 'Turn off'}</button>}
       </div>
     </section>
   );

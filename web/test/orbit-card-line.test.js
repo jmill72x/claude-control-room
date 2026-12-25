@@ -8,6 +8,9 @@ import vm from 'node:vm';
 import { cardLines, readLine, answerUntilLine, plainSaid, CHANGE_WORDS, KIND_WORDS, FOR_MAX, LINE_VERSION, MORE_WORDS, SIGNS_MAX } from '../src/lib/orbit/card-line.js';
 import { permissionView, shownInput, refusesLine } from '../src/lib/orbit/chat.js';
 import * as server from '../../server/lib/card-line.mjs';
+import { cardTag } from '../../server/lib/card-notices.mjs';
+import { REPUSH_BODIES } from '../../server/lib/repush.mjs';
+import { REMINDER_TAIL } from '../../server/lib/approval-wait.mjs';
 
 const T0 = new Date(2030, 0, 5, 13, 36).getTime();
 const AT = new Date(2030, 0, 5, 13, 51).getTime();
@@ -193,7 +196,7 @@ test('sw.js: an approval that says what its card is keeps the approval\'s tag an
     clients: { claim: async () => {}, matchAll: async () => [], openWindow: async () => {} }
   };
   vm.runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), { self, URL, Promise, String, Number, JSON });
-  const push = async (title, body) => { for (const fn of listeners.push) fn({ data: { json: () => ({ web_push: 8030, notification: { title, body, navigate: 'https://mini.example.ts.net/#chat', app_badge: 1 } }) }, waitUntil: p => waited.push(p) }); await Promise.all(waited.splice(0)); return shown.at(-1); };
+  const push = async (title, body, tag) => { for (const fn of listeners.push) fn({ data: { json: () => ({ web_push: 8030, notification: { title, body, navigate: 'https://mini.example.ts.net/#chat', app_badge: 1, tag } }) }, waitUntil: p => waited.push(p) }); await Promise.all(waited.splice(0)); return shown.at(-1); };
   const now = new Date(2030, 0, 5, 13, 0).getTime();
   const bodies = [
     server.pushWords([{ kind: 'reads', who: 'lead', refusesAt: now + 51 * 60e3 }], now, { lead: 'Jarvis' }),
@@ -206,6 +209,13 @@ test('sw.js: an approval that says what its card is keeps the approval\'s tag an
     const n = await push('Jarvis', body);
     assert.deepEqual([n.body, n.tag, n.renotify, n.data.url], [body, 'jos-approval', true, 'https://mini.example.ts.net/#chat'], body);
   }
+  // With the cards it tells of, the server's own tag; one in any other shape is the plain one.
+  const [a, b] = ['card:abcde:1', 'card:fghij:2'];
+  for (const body of [...bodies, REPUSH_BODIES.approval, `Inventlead has waited 10 min on an approval card. ${REMINDER_TAIL}`]) {
+    for (const cards of [[a], [a, b]]) { const n = await push('Jarvis', body, cardTag(cards)); assert.deepEqual([n.tag, n.renotify, n.data.url], [cardTag(cards), true, 'https://mini.example.ts.net/#chat'], body); }
+    for (const odd of ['jos-approval-', `${cardTag([a])}0`, `${cardTag([a])}\n`, 'jos-approval-0123456789ABCDEF', [cardTag([a])], 7, null, 'jos-chat']) assert.equal((await push('Jarvis', body, odd)).tag, 'jos-approval', String(odd));
+  }
+  assert.equal((await push('Jarvis', 'New message', cardTag([a]))).tag, 'jos-chat', 'no other push gets it');
   for (const [title, body] of [['Jarvis', 'New message'], ['Jarvis', 'It only reads. Really.'], ['Jarvis', 'Note: Only reads. x'], ['Local alerts are fine', bodies[0]], ['JarvisOS', bodies[0]]]) {
     assert.equal((await push(title, body)).tag, 'jos-chat', `${title}: ${body}`);
   }

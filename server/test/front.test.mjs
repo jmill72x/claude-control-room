@@ -14,6 +14,7 @@ import { createFrontRoutes } from '../lib/front-routes.mjs';
 import { createPushService, APPROVAL_REPEAT_MS, CARD_TEXT_MAX_MS } from '../lib/chat-push.mjs';
 import { vapidKeys, newVapidKeys } from '../lib/webpush.mjs';
 import { cardId } from '../lib/approval-wait.mjs';
+import { cardTag } from '../lib/card-notices.mjs';
 import { guardLivePort } from './helpers/no-live-port.mjs';
 
 const BODY = 'Jarvis needs an approval';
@@ -314,6 +315,7 @@ test('a reminder goes the same way when its card has not waited before, and its 
   const moved = t.s.told.length;
   await using(t, t.pad, HOLD_MS);
   assert.deepEqual([t.got(t.phone), t.got(t.pad)], [[BODY, REMINDER], [BODY, REMINDER]]);
+  for (const d of [t.phone, t.pad]) assert.deepEqual(d.opened().map(x => x.notification.tag), [cardTag([c.id]), cardTag([c.id])], 'each names its card, the late one too');
   assert.deepEqual(t.lines(), ['push: an approval reminder went to iPad first; it was still open 60 s later, so iPhone was told too']);
   assert.ok(t.logs.includes('push: an approval reminder went to iPhone'));
   assert.deepEqual(t.s.told.slice(moved).map(e => e.kind), ['reminder'], 'its landing moves the re-sends as any reminder\'s');

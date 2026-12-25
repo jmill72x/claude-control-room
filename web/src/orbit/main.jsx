@@ -5,6 +5,7 @@ import { onCaughtError } from './Net.jsx';
 import { OrbitApp } from './OrbitApp.jsx';
 import './orbit.css';
 import { registerWorker, resync } from './pushApi.js';
+import { watchCardNotices } from './cardNotices.js';
 import { watchBuild } from './buildWatch.js';
 import { DeviceCheck } from './DeviceCheck.jsx';
 import { tell } from './broke.js';
@@ -32,6 +33,8 @@ createRoot(document.getElementById('root'), { onCaughtError }).render(
 // sent again on each launch once notifications were turned on here.
 registerWorker();
 resync();
+// And a card's notification goes once the card is over.
+watchCardNotices();
 
 // The device check: one that a test notification opened the page for goes on, and one the page
 // was closed in the middle of says so.

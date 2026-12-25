@@ -163,8 +163,8 @@ test('LetIn.jsx: Turn off and Leave off are the stop route with the line\'s own 
   assert.equal(part.split('setSwitch(').length, 2, 'once');
   assert.equal(part.split('stopUpdates(').length, 2, 'once');
   assert.ok(!/letUpdatesIn|fetch\(|localStorage|sessionStorage/.test(part), 'no other request, and nothing kept on the device');
-  assert.ok(part.includes("{line.back && <button type=\"button\" className=\"o-btn\" disabled={busy !== null} onClick={on}>"), 'Back on only when the line offers it');
-  assert.ok(part.includes("{line.stop && <button type=\"button\" className=\"o-btn\" disabled={busy !== null} onClick={off}>"), 'the other button never turns anything on');
+  assert.ok(part.includes("{line.back && <button type=\"button\" className=\"o-btn\" disabled={busy !== null || still.held} onClick={() => { if (still.free()) on(); }}>"), 'Back on only when the line offers it');
+  assert.ok(part.includes("{line.stop && <button type=\"button\" className=\"o-btn\" disabled={busy !== null || still.held} onClick={() => { if (still.free()) off(); }}>"), 'the other button never turns anything on');
   assert.match(part, /line\.back \? 'Leave off' : 'Turn off'/);
   assert.equal(part.split('aria-label="Updates by day"').length, 3, 'the line, and what is said once it is gone');
   // The row's change is the Switches' own request: a challenge, Face ID, the set.

@@ -19,6 +19,8 @@
 //   with it, and never past `cardWords.wait(card)` (2 s from the relay at most).
 //   With `front` (lib/front.mjs; NEXT §193; off unless its row in Switches is on) the push goes
 //   to the device in use, and to the others a minute later at most, if the card is still open.
+//   Its notification's tag names the cards it tells of by a hash each (lib/card-notices.mjs), and so
+//   does the reminder's and an approval's re-send's: a page clears it once they are all over.
 //   A card brought back by a restart never waits. The reminder below goes the same way when no
 //   card it tells of has waited before. No other push here ever waits.
 // - An approval reminder (lib/approval-wait.mjs; board e7427be1): "Jarvis has waited 10
@@ -137,6 +139,7 @@ import { isLimitPush, NOT_READ_TEXT } from './limit-warnings.mjs';
 import { RECOVER_LINE } from './recover-command.mjs';
 import { isReminderPush, cardId } from './approval-wait.mjs';
 import { isCardPush } from './card-line.mjs';
+import { cardTag, CARD_TAG, PLAIN_TAG } from './card-notices.mjs';
 import { REPUSH_BODIES } from './repush.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from './board-token-push.mjs';
 import { ntfyNote, NTFY_HEADER_TITLE } from './ntfy-note.mjs';
@@ -298,16 +301,18 @@ export function alertPayload(site, alert) {
 }
 
 // The declarative Web Push message (iOS 18.4+; sw.js shows the same for older
-// iOS): a title, one of three bodies, where a tap goes, and the badge.
-export function payloadFor(kind, origin, body = null) {
+// iOS): a title, one of three bodies, where a tap goes, and the badge. `tag`: which cards an
+// approval, its reminder or its re-send tells of (cardTag); any other kind has none of it.
+export function payloadFor(kind, origin, body = null, tag = null) {
   const site = typeof origin === 'string' && NAV_ORIGIN.test(origin) ? origin : '';
   if (kind === 'alert') return alertPayload(site, body);
+  const cards = tag === PLAIN_TAG || (typeof tag === 'string' && CARD_TAG.test(tag)) ? { tag } : {};
   // A re-send (lib/repush.mjs): `body` is `{ item }`, and the words are that item's fixed
   // line alone. An item with no line reads as the chat's (resend refuses one first).
   if (kind === 'repush') {
     const item = Object.hasOwn(REPUSH_BODIES, body?.item) ? body.item : 'chat';
     if (item === 'alert') return { web_push: 8030, notification: { title: ALERT_FALLBACK_TITLE, body: REPUSH_BODIES.alert, navigate: `${site}/#overview` } };
-    return { web_push: 8030, notification: { title: 'Jarvis', body: REPUSH_BODIES[item], navigate: `${site}/#chat`, app_badge: 1 } };
+    return { web_push: 8030, notification: { title: 'Jarvis', body: REPUSH_BODIES[item], navigate: `${site}/#chat`, app_badge: 1, ...(item === 'approval' ? cards : {}) } };
   }
   // A limit warning: its own title, the Overview on a tap, and no badge (the badge
   // counts unseen chat messages).
@@ -348,9 +353,9 @@ export function payloadFor(kind, origin, body = null) {
   if (kind === 'question') return { web_push: 8030, notification: { title: 'JarvisOS', body: STORY_WORDS, navigate: `${site}/#question`, tag: STORY_TAG } };
   const navigate = `${site}/#chat`;
   // An approval reminder: its body only in the fixed shape, else the approval's line.
-  if (kind === 'reminder') return { web_push: 8030, notification: { title: 'Jarvis', body: isReminderPush(body) ? body : BODIES.approval, navigate, app_badge: 1 } };
+  if (kind === 'reminder') return { web_push: 8030, notification: { title: 'Jarvis', body: isReminderPush(body) ? body : BODIES.approval, navigate, app_badge: 1, ...cards } };
   // An approval: what the card is, only in the fixed shape (lib/card-line.mjs), else its old line.
-  if (kind === 'approval') return { web_push: 8030, notification: { title: 'Jarvis', body: isCardPush(body) ? body : BODIES.approval, navigate, app_badge: 1 } };
+  if (kind === 'approval') return { web_push: 8030, notification: { title: 'Jarvis', body: isCardPush(body) ? body : BODIES.approval, navigate, app_badge: 1, ...cards } };
   return { web_push: 8030, notification: { title: 'Jarvis', body: BODIES[kind], navigate, app_badge: 1 } };
 }
 
@@ -412,13 +417,13 @@ export function createPushService({
   // The push service's own reason for a refusal, when it gave one (lib/webpush.mjs,
   // pushReason: one checked word), for the log.
   const said = r => (typeof r?.reason === 'string' ? ` ${r.reason}` : '');
-  async function send(target, kind, body = null) {
+  async function send(target, kind, body = null, tag = null) {
     if (!vapid) return { outcome: 'off' };
     const tokenKind = kind === 'token-off' || kind === 'token-changed';
     const urgent = kind === 'approval' || kind === 'reminder' || kind === 'limit' || kind === 'remind' || kind === 'question' || kind === 'check' || kind === 'coming' || tokenKind || ((kind === 'alert' || kind === 'project') && body?.severity !== 'info') || (kind === 'repush' && body?.urgent === true) || (kind === 'alert-copy' && body?.urgent === true);
     const topic = kind === 'repush' ? REPUSH_TOPICS[body?.item] : TOPICS[kind === 'limit' && body === NOT_READ_TEXT ? 'not-read' : kind];
     const r = await sendPush({
-      subscription: target.push, payload: payloadFor(kind, target.push.origin, body), vapid,
+      subscription: target.push, payload: payloadFor(kind, target.push.origin, body, tag), vapid,
       urgency: urgent ? 'high' : 'normal', topic: topic ?? null, ttl: ttlFor(kind, body), now: now(), fetchImpl, testHosts
     });
     if (r.outcome === 'gone') {
@@ -441,17 +446,17 @@ export function createPushService({
     while (inFlight < sendConcurrency && queued.length) {
       const job = queued.shift();
       inFlight++;
-      send(job.target, job.kind, job.body)
+      send(job.target, job.kind, job.body, job.tag)
         .catch(err => { log(`push: a ${job.kind} push to ${job.target.name} failed (${err?.message ?? err})`); return { outcome: 'failed' }; })
         .then(r => { inFlight--; job.done(r); pump(); });
     }
   }
-  function enqueue(target, kind, body = null) {
+  function enqueue(target, kind, body = null, tag = null) {
     if (queued.length >= sendQueueMax) {
       log(`push: ${queued.length} pushes are waiting; a ${kind} push to ${target.name} was dropped`);
       return null;
     }
-    return track(new Promise(done => { queued.push({ target, kind, body, done }); pump(); }));
+    return track(new Promise(done => { queued.push({ target, kind, body, tag, done }); pump(); }));
   }
 
   // A limit warning to every paired device (the notifier's call), or with `only` (a
@@ -573,7 +578,7 @@ export function createPushService({
     }
     const all = devices.pushTargets();
     const later = whoWaits({ kind: 'reminder', cards, targets: all, send: id => lateReminder(id, body, cards) });
-    const sendTo = list => Promise.all(list.map(target => enqueue(target, 'reminder', body) ?? { outcome: 'dropped' }));
+    const sendTo = list => Promise.all(list.map(target => enqueue(target, 'reminder', body, cardTag(cards)) ?? { outcome: 'dropped' }));
     const targets = all.filter(target => !later.has(target.id));
     const results = await sendTo(targets);
     // No device in use took it: the others wait for nothing.
@@ -591,7 +596,7 @@ export function createPushService({
   // cards (cardLanded). False for a device that takes no push any more, or with no room for it.
   function lateReminder(id, body, cards) {
     const target = devices.pushTargets().find(t => t.id === id);
-    const sent = target ? enqueue(target, 'reminder', body) : null;
+    const sent = target ? enqueue(target, 'reminder', body, cardTag(cards)) : null;
     if (!sent) return false;
     hold.queued(id, cards);
     sent.then(r => {
@@ -612,7 +617,8 @@ export function createPushService({
       return { tried: 0, reached: 0 };
     }
     const targets = devices.pushTargets();
-    const results = await Promise.all(targets.map(target => enqueue(target, 'repush', { item, urgent: item === 'approval' || (item === 'alert' && urgent === true) }) ?? { outcome: 'dropped' }));
+    const tag = item === 'approval' ? cardTag(openIds()) : null;
+    const results = await Promise.all(targets.map(target => enqueue(target, 'repush', { item, urgent: item === 'approval' || (item === 'alert' && urgent === true) }, tag) ?? { outcome: 'dropped' }));
     return { tried: targets.length, reached: results.filter(r => r?.outcome === 'sent').length };
   }
 
@@ -661,12 +667,12 @@ export function createPushService({
       holdApproval(target, last + APPROVAL_REPEAT_MS - at);
       return;
     }
-    const sent = enqueue(target, 'approval', cardBody());
+    // The cards this push tells of: every one open as it is queued (a burst held by the cap
+    // is one push).
+    const cards = openIds();
+    const sent = enqueue(target, 'approval', cardBody(), cardTag(cards));
     if (sent) {
       lastApprovalPush.set(target.id, at);
-      // The cards this push tells of: every one open as it is queued (a burst held by the cap
-      // is one push).
-      const cards = openIds();
       // One that tells of a short card starts that card's hour; one that never landed does not.
       const rang = cards.some(isShort) ? running() : null, before = lastShortRing.get(target.id);
       if (rang !== null) {

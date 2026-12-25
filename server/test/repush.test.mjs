@@ -15,6 +15,8 @@ import {
   REPUSH_URGENT_RESERVE_HOUR, REPUSH_URGENT_RESERVE_DAY, REPUSH_KEY_PER_DAY, RESTART_HOLD_MS, ENTRY_KEEP_MS, ENTRIES_MAX, FILE_VERSION
 } from '../lib/repush.mjs';
 import { createSentStore } from '../lib/sent-store.mjs';
+import { cardTag } from '../lib/card-notices.mjs';
+import { cardId } from '../lib/approval-wait.mjs';
 import { isQuiet } from '../lib/events.mjs';
 import { createPushService, payloadFor, BODIES, ALERT_FALLBACK_TITLE } from '../lib/chat-push.mjs';
 import { vapidKeys, newVapidKeys, decrypt, b64u } from '../lib/webpush.mjs';
@@ -803,7 +805,7 @@ test('end to end: a card nobody opens is pushed again 10 minutes on in the fixed
     t.env.clock.t = t0 + 10 * MIN;
     assert.deepEqual(await ledger.step(t.env.clock.t), { status: 'sent', kind: 'approval', tried: 1, reached: 1 });
     const got = t.opened(phone).at(-1);
-    assert.deepEqual(got.notification, { title: 'Jarvis', body: REPUSH_BODIES.approval, navigate: '/#chat', app_badge: 1 });
+    assert.deepEqual(got.notification, { title: 'Jarvis', body: REPUSH_BODIES.approval, navigate: '/#chat', app_badge: 1, tag: cardTag(t.env.store.openPermissions().map(cardId)) });
     assert.equal(got.headers.Urgency, 'high');
     // A reminder at 15 minutes moves the next re-send to 25.
     t.env.clock.t = t0 + 15 * MIN;

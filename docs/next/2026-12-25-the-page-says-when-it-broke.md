@@ -18,7 +18,7 @@ When a part of the page can't be drawn on Jeff's iPhone or iPad, the page sends 
 
 **Left**
 
-- **Closing a stale approval notification, and the badge, are not in this.** Every approval notification has the same tag, so a page can't tell the one of an answered card from the one of a card that came a moment ago: closing it could take away a card that still waits. It needs a tag for each card first. The badge is set and cleared by the page already.
+- **Closing a stale approval notification, and the badge, are not in this.** Every approval notification has the same tag, so a page can't tell the one of an answered card from the one of a card that came a moment ago: closing it could take away a card that still waits. It needs a tag for each card first (done since: [a card's notification goes when the card is over](2026-12-25-a-cards-notification-goes-when-it-is-over.md)). The badge is set and cleared by the page already.
 - A page whose script never starts sends nothing, and neither does one with no way to the server.
 - The kind of device is the page's own cookie; a pairing keeps none. A page that has not set it is "a device".
 - Several faults of one part that has no number (two posts, say) are one report from one opening of the page, and a later one in the hour brings no event of its own.

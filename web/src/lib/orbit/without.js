@@ -8,7 +8,7 @@
 // because the server sees that it landed, and not on whose word.
 import { clock } from './page.js';
 import { dayTime } from './day-times.js';
-import { STOPPED } from './let-in.js';
+import { DAY_STOPPED, STOPPED } from './let-in.js';
 import { ENDED } from './keep-building.js';
 
 // How often the page asks while it is in view.
@@ -34,12 +34,19 @@ export const STOPPED_SAYS = Object.freeze({
   night: 'Stopped: this no longer lets updates in for the night.',
   keep: 'Stopped: Keep building is off.'
 });
+// Why a yes ended by itself, by the server's keys: the day's has some of its own, first as on its line
+// (let-in.js, dayLine).
+const REASONS = { day: { ...STOPPED, ...DAY_STOPPED }, night: { ...STOPPED, time: 'its night is over' }, keep: ENDED };
+// It stands within a sentence, so its first letter is small, but for the one name one starts with.
+const reason = (reasons, why) => {
+  const r = typeof why === 'string' && Object.hasOwn(reasons ?? {}, why) ? reasons[why] : 'the Mac gave no reason';
+  return r.startsWith('JarvisOS') ? r : `${r[0].toLowerCase()}${r.slice(1)}`;
+};
 // After a Stop that went through. `r` is the route's answer: `was: 'stopped'` when the word had ended
 // by itself before the tap, with why, as this page had not read yet.
 export function stoppedWords(key, r) {
   if (r?.was !== 'stopped') return r?.note ?? STOPPED_SAYS[key];
-  const why = Object.hasOwn(STOPPED, r.why ?? '') ? STOPPED[r.why] : 'the Mac gave no reason';
-  return `It had already ended by itself: ${why}. To turn it on again, use Switches.`;
+  return `It had already ended by itself: ${reason(REASONS[key], r.why)}. To turn it on again, use Switches.`;
 }
 // After one that did not. `now`: the id that word's Stop takes after a new look, null for none.
 export function notStoppedWords({ err, id, now }) {
@@ -56,10 +63,7 @@ export const saidStands = (said, words) => { const now = stopOf(words, said.key)
 // How often a word was used today, or null when that could not be read.
 const used = (w, one, many) => (!whole(w.today) ? null : w.today === 0 ? (w.part ? null : 'None today.') : `${upper(n({ n: w.today, part: w.part }, one, many))} today.`);
 const minutes = ms => { const m = Math.round(ms / 60e3); return m >= 60 && m % 60 === 0 ? plural(m / 60, 'hour', 'hours') : plural(m, 'minute', 'minutes'); };
-const over = (w, reasons) => {
-  const why = Object.hasOwn(reasons, w.ended.why ?? '') ? reasons[w.ended.why] : 'the Mac gave no reason';
-  return `Over${finite(w.ended.at) ? ` since ${clock(w.ended.at)}` : ''}: ${why[0].toLowerCase()}${why.slice(1)}.`;
-};
+const over = (w, reasons) => `Over${finite(w.ended.at) ? ` since ${clock(w.ended.at)}` : ''}: ${reason(reasons, w.ended.why)}.`;
 const started = w => (whole(w.started) ? `${w.started === 0 ? 'No agent has' : w.started === 1 ? '1 agent has' : `${w.started} agents have`} started under it.` : null);
 
 // One standing word: { key, name, sub, stop }, or null for one this page does not know. `stop` is
@@ -69,9 +73,9 @@ function wordOf(w) {
   const ended = isObject(w.ended);
   const since = !ended && finite(w.at) ? `Since ${dayTime(w.at)}.` : null;
   const row = (name, ...sub) => ({ key: w.key, name, sub: sub.filter(Boolean).join(' '), stop: !ended && typeof w.stop === 'string' && ID.test(w.stop) ? w.stop : null });
-  if (w.key === 'day') return row('Updates go in by themselves, 7 AM to 11 PM', since, used(w, 'update', 'updates'), ended && over(w, STOPPED));
-  if (w.key === 'night') return row(finite(w.until) ? `Updates let in until ${clock(w.until, { short: true })}` : 'Updates let in for the night', since, used(w, 'update', 'updates'), ended && over(w, { ...STOPPED, time: 'its night is over' }));
-  if (w.key === 'keep') return row('Keep building until the reset', since, !ended && finite(w.until) ? `Until ${dayTime(w.until)}.` : null, started(w), ended && over(w, ENDED));
+  if (w.key === 'day') return row('Updates go in by themselves, 7 AM to 11 PM', since, used(w, 'update', 'updates'), ended && over(w, REASONS.day));
+  if (w.key === 'night') return row(finite(w.until) ? `Updates let in until ${clock(w.until, { short: true })}` : 'Updates let in for the night', since, used(w, 'update', 'updates'), ended && over(w, REASONS.night));
+  if (w.key === 'keep') return row('Keep building until the reset', since, !ended && finite(w.until) ? `Until ${dayTime(w.until)}.` : null, started(w), ended && over(w, REASONS.keep));
   if (w.key === 'cards' && finite(w.limitMs)) return row(`A card nobody answers refuses itself after ${minutes(w.limitMs)}`, used(w, 'card', 'cards'), AT_THE_MAC);
   if (w.key === 'nightcards' && finite(w.limitMs)) {
     const hours = Array.isArray(w.hours) && w.hours.length === 2 && w.hours.every(whole) ? `From ${hour(w.hours[0])} to ${hour(w.hours[1])}` : 'At night';

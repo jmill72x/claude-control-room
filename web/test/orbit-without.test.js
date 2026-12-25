@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { withoutView, timeNow, LANDED_SAYS, AT_THE_MAC, STOPPED_SAYS, WITHOUT_POLL_MS, stoppedWords, notStoppedWords, stopOf, saidStands } from '../src/lib/orbit/without.js';
-import { STOPPED } from '../src/lib/orbit/let-in.js';
+import { DAY_STOPPED, STOPPED } from '../src/lib/orbit/let-in.js';
+import { DAY_END_WHY } from '../../server/lib/updates-day.mjs';
+import { END_WHY } from '../../server/lib/updates-yes.mjs';
 import { ENDED } from '../src/lib/orbit/keep-building.js';
 import { UPDATES_ROUTES } from '../../server/lib/updates-routes.mjs';
 import { KEEP_ROUTES } from '../../server/lib/keep-building-routes.mjs';
@@ -80,7 +82,7 @@ test('a count under a word that could not be read is left out', () => {
 
 test('one that is over says since when and why, and has no Stop, whatever came with it', () => {
   const ended = { at: at(23, 13, 12), why: 'trouble' };
-  assert.deepEqual(wordOf({ key: 'day', stop: ID, at: at(22, 9), until: null, ended, today: 2 }), { key: 'day', name: 'Updates go in by themselves, 7 AM to 11 PM', sub: `2 updates today. Over since 1:12 PM: ${STOPPED.trouble}.`, stop: null });
+  assert.deepEqual(wordOf({ key: 'day', stop: ID, at: at(22, 9), until: null, ended, today: 2 }), { key: 'day', name: 'Updates go in by themselves, 7 AM to 11 PM', sub: `2 updates today. Over since 1:12 PM: ${DAY_STOPPED.trouble}.`, stop: null });
   assert.equal(wordOf({ key: 'night', stop: null, at: at(22, 21), until: at(23, 7), ended: { at: at(23, 7), why: 'time' }, today: 1 }).sub, '1 update today. Over since 7:00 AM: its night is over.');
   assert.equal(wordOf({ key: 'keep', stop: null, at: null, until: null, ended: { at: at(23, 9), why: 'refill' }, started: 1 }).sub, `1 agent has started under it. Over since 9:00 AM: ${ENDED.refill[0].toLowerCase()}${ENDED.refill.slice(1)}.`);
   for (const why of ['new-one', 'toString', null, undefined, 7]) assert.match(wordOf({ key: 'day', ended: { at: at(23, 9), why }, today: 0 }).sub, /Over since 9:00 AM: the Mac gave no reason\.$/, String(why));
@@ -145,8 +147,23 @@ test('after a Stop: only what was stopped, true also while the other word for up
   assert.equal(stoppedWords('day', { ok: true, note: 'Off now, but it was not saved.' }), 'Off now, but it was not saved.');
 });
 
+test('the day\'s yes says why it ended in the words of its own line, a drill and a start of the Mac too, and the night\'s in its own', () => {
+  const said = (key, why) => wordOf({ key, ended: { at: at(23, 9), why }, today: 0 }).sub;
+  // Every reason the server can give for the day (server/lib/updates-day.mjs, DAY_END_WHY).
+  assert.deepEqual(Object.keys(DAY_END_WHY).filter(why => /gave no reason/.test(said('day', why))), []);
+  assert.deepEqual(Object.keys(END_WHY).filter(why => /gave no reason/.test(said('night', why))), []);
+  for (const why of ['drill', 'reboot', 'start']) {
+    assert.equal(said('day', why), `None today. Over since 9:00 AM: ${DAY_STOPPED[why]}.`);
+    assert.equal(stoppedWords('day', { was: 'stopped', why }), `It had already ended by itself: ${DAY_STOPPED[why]}. To turn it on again, use Switches.`);
+    assert.match(said('night', why), /the Mac gave no reason\.$/, 'the night has no such end');
+  }
+  assert.match(said('day', 'start'), /: JarvisOS stopped/, 'the name keeps its capital');
+});
+
 test('a word that had ended by itself before the tap is said to have, with why', () => {
-  assert.equal(stoppedWords('day', { ok: true, was: 'stopped', why: 'trouble' }), `It had already ended by itself: ${STOPPED.trouble}. To turn it on again, use Switches.`);
+  assert.equal(stoppedWords('day', { ok: true, was: 'stopped', why: 'trouble' }), `It had already ended by itself: ${DAY_STOPPED.trouble}. To turn it on again, use Switches.`);
+  assert.match(stoppedWords('night', { was: 'stopped', why: 'trouble' }), new RegExp(`: ${STOPPED.trouble}\\.`));
+  assert.match(stoppedWords('keep', { was: 'stopped', why: 'refill' }), new RegExp(`: ${ENDED.refill[0].toLowerCase()}${ENDED.refill.slice(1)}\\.`));
   for (const why of [null, undefined, 'toString', 'new-one', 7]) assert.match(stoppedWords('day', { was: 'stopped', why }), /^It had already ended by itself: the Mac gave no reason\./, String(why));
   const OLD = 'f'.repeat(16);
   const err = Object.assign(new Error('Updates are not being let in now.'), { status: 409 });
