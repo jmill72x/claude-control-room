@@ -68,6 +68,7 @@ import { storyMark } from '../lib/orbit/story-question.js';
 import { findingMark } from '../lib/orbit/findings.js';
 import { unsentLine } from '../lib/orbit/send-files.js';
 import { handPaste, pasteInto, readClip, takeOut, takesCopy } from '../lib/orbit/copy.js';
+import { placesStand } from '../lib/orbit/go-there.js';
 
 // The Chat tab (jarvis-os-chat-spec.md, C5): the pairing screen when this device
 // holds no cookie, else the thread with the owner on the right and the lead on
@@ -99,7 +100,7 @@ export function ChatTab({ chat, now, lead, nameOf, tries, onTry, at = null, onAt
   }
   return (
     <>
-      <Thread chat={chat} now={now} lead={lead} nameOf={nameOf} at={at} onAt={onAt} onSettings={() => setSettings(true)} tries={tries} onTry={onTry} covered={settings !== false} />
+      <Thread chat={chat} now={now} lead={lead} nameOf={nameOf} at={at} onAt={onAt} onSettings={() => setSettings(true)} onGo={setSettings} tries={tries} onTry={onTry} covered={settings !== false} />
       {settings && <SettingsSheet chat={chat} now={now} part={settings} onClose={() => setSettings(false)} />}
     </>
   );
@@ -173,7 +174,7 @@ function Pairing({ chat, now }) {
 const scroller = () => document.scrollingElement ?? document.documentElement;
 const distanceFromBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - window.innerHeight; };
 
-function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, tries, onTry, covered }) {
+function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, onTry, covered }) {
   const reduced = useReducedMotion();
   const coarse = useMediaQuery('(pointer: coarse)');
   // What is being written is kept in the page, not here (chatDraft.js), the reply with it.
@@ -416,7 +417,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, tries, onTry, c
           {messages.length === 0 && <li className="o-chat-empty">No messages yet. Say hello.</li>}
           {rows.map(row => (row.type === 'day'
             ? <li key={row.key} className="o-chat-day"><span>{row.label}</span></li>
-            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} choices={choices !== null && choices.message === row.message.id ? choices : null} onResult={onResult} onGrow={onGrow} />))}
+            : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} choices={choices !== null && choices.message === row.message.id ? choices : null} onGo={onGo} onResult={onResult} onGrow={onGrow} />))}
         </ol>
         {storyUp && <StoryRow view={tale.view} stale={tale.stale} spoke={tale.spoke} onGrow={onGrow} rest={() => bottom.current} />}
         <div className="o-chat-bottom" ref={bottom} tabIndex={-1} role="group" aria-label="Write to Jarvis">
@@ -540,10 +541,12 @@ function Unsent({ m, chat, onGrow }) {
 // A message whose words can't be drawn shows them as they were written (Markdown.jsx); one that can't be
 // drawn at all does so in a bubble of its own (Net.jsx). Either is a change of its height.
 const Row = props => <Net kind="message" n={props.m.seq} reset={props.m.text} onFall={props.onGrow} fallback={<MessageWritten m={props.m} />}><Message {...props} /></Net>;
-function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onResult, onGrow, choices = null }) {
-  // Copy and Paste the result on his code blocks (lib/orbit/copy.js); null on anyone else's.
+function Message({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoading, canSpeak, found, onGo, onResult, onGrow, choices = null }) {
+  // Copy and Paste the result on his code blocks (lib/orbit/copy.js); null on anyone else's. A word for
+  // a place in the settings is a button there (lib/orbit/go-there.js).
   const copies = takesCopy(m);
-  const tools = useMemo(() => (copies ? { onResult: command => onResult(m.id, command) } : null), [copies, m.id, onResult]);
+  const goes = placesStand(m);
+  const tools = useMemo(() => (copies ? { onResult: command => onResult(m.id, command), onGo: goes ? onGo : null } : null), [copies, goes, m.id, onResult, onGo]);
   // A notice carries its own time in its words ("… restarted 08:06").
   const mid = m.id ?? undefined;
   const foundClass = found ? ' o-chat-found' : '';

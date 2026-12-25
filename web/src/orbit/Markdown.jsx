@@ -6,20 +6,23 @@ import { useMemo } from 'react';
 import { parseMarkdown } from '../lib/orbit/markdown.js';
 import { numbersOf, withNumbers } from '../lib/orbit/id-names.js';
 import { withPapers } from '../lib/orbit/paper-names.js';
+import { withPlaces } from '../lib/orbit/go-there.js';
 import { CodeBlock } from './CodeBlock.jsx';
+import { GoThere } from './GoThere.jsx';
 import { IdName } from './IdName.jsx';
 import { Net, Written } from './Net.jsx';
 import { PaperName } from './PaperName.jsx';
 
-// `all`: every item number of the text, where they are shown by name (IdName.jsx).
-export function Inline({ nodes, all }) {
+// `all`: every item number of the text, where they are shown by name (IdName.jsx). `onGo` opens a place (GoThere.jsx).
+export function Inline({ nodes, all, onGo }) {
   return nodes.map((n, i) => {
     switch (n.type) {
       case 'text': return n.text;
-      case 'strong': return <strong key={i}><Inline nodes={n.children} all={all} /></strong>;
-      case 'em': return <em key={i}><Inline nodes={n.children} all={all} /></em>;
+      case 'strong': return <strong key={i}><Inline nodes={n.children} all={all} onGo={onGo} /></strong>;
+      case 'em': return <em key={i}><Inline nodes={n.children} all={all} onGo={onGo} /></em>;
       case 'id': return <IdName key={i} short={n.text} all={all} />;
       case 'paper': return <PaperName key={i} path={n.text} />;
+      case 'go': return <GoThere key={i} text={n.text} onGo={onGo} />;
       case 'codespan': return <code key={i} className="o-md-code">{n.text}</code>;
       // The destination's host follows a written label, muted, so the label can't
       // pass for another place ("the board (evil.example)").
@@ -33,12 +36,13 @@ export function Inline({ nodes, all }) {
 
 // `tools` is given for the lead's own words alone: his code blocks then wrap and have Copy
 // (CodeBlock.jsx). Everything else that is drawn here (a file, a post, a routine's message, the
-// owner's own) is given none, and its code is only code.
+// owner's own) is given none, and its code is only code. `tools.onGo`, in Chat alone, makes a place's
+// word a button (lib/orbit/go-there.js).
 function Blocks({ blocks, tools, all }) {
   return blocks.map((b, i) => {
     switch (b.type) {
-      case 'p': return <p key={i} className="o-md-p"><Inline nodes={b.children} all={all} /></p>;
-      case 'h': return <p key={i} className="o-md-p o-md-h"><strong><Inline nodes={b.children} all={all} /></strong></p>;
+      case 'p': return <p key={i} className="o-md-p"><Inline nodes={b.children} all={all} onGo={tools?.onGo} /></p>;
+      case 'h': return <p key={i} className="o-md-p o-md-h"><strong><Inline nodes={b.children} all={all} onGo={tools?.onGo} /></strong></p>;
       case 'code': return tools ? <CodeBlock key={i} block={b} tools={tools} /> : <pre key={i} className="o-md-pre"><code>{b.text}</code></pre>;
       case 'ul': return <ul key={i} className="o-md-list">{b.items.map((item, k) => <li key={k}><Blocks blocks={item} tools={tools} all={all} /></li>)}</ul>;
       case 'ol': return <ol key={i} className="o-md-list" start={b.start}>{b.items.map((item, k) => <li key={k}><Blocks blocks={item} tools={tools} all={all} /></li>)}</ol>;
@@ -55,10 +59,11 @@ export default function Markdown(props) {
   return <Net reset={props.text} fallback={<Written text={props.text} className={props.className} />}><Drawn {...props} /></Net>;
 }
 function Drawn({ text, className, tools = null, names = false }) {
+  const goes = Boolean(tools?.onGo);
   const tree = useMemo(() => {
-    const read = parseMarkdown(text);
+    const read = goes ? withPlaces(parseMarkdown(text)) : parseMarkdown(text);
     return names === 'items' ? withNumbers(read) : names ? withPapers(withNumbers(read)) : read;
-  }, [text, names]);
+  }, [text, names, goes]);
   const all = useMemo(() => (names ? numbersOf(tree) : null), [tree, names]);
   return <div className={className}><Blocks blocks={tree.children} tools={tools} all={all} /></div>;
 }

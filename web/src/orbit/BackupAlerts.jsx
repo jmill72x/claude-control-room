@@ -147,7 +147,7 @@ export function BackupAlerts() {
       {error && <p className="o-chat-card-error" role="alert">{error}</p>}
       {count !== null && (
         <>
-          <h3 className="o-chat-label">{countTitle(status)}</h3>
+          <h3 id="o-count-title" className="o-chat-label">{countTitle(status)}</h3>
           <p className="o-backup-line" role="status">{count.line}</p>
           {count.also && <p className="o-backup-line">{count.also}</p>}
           {count.before && <p className="o-backup-line">{count.before}</p>}

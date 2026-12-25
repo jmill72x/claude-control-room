@@ -19,7 +19,7 @@ export function DeviceCheckRow() {
   const last = state.phase === 'idle' && !state.reporting ? lastCheck() : null;
   return (
     <div className="o-check-row">
-      <h3 className="o-chat-label">Check this {DEVICE}</h3>
+      <h3 id="o-check-title" className="o-chat-label">Check this {DEVICE}</h3>
       <p className="o-chat-sub">JarvisOS goes through its own screens and measures them, for about a minute. Then it asks you to type one letter and to tap one test notification. Jarvis gets the result.</p>
       <div><button type="button" className="o-cbtn" onClick={startCheck}>Check this {DEVICE}</button></div>
       {state.refused && <p className="o-chat-sub" role="alert">{state.refused}</p>}

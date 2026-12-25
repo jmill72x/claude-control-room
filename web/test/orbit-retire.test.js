@@ -151,7 +151,7 @@ test('the card reads and opens Chat\'s settings, and does nothing else', () => {
   assert.match(src('orbit/Chat.jsx'), /onSettings=\{\(\) => setSettings\(true\)\}/, 'by the menu it opens at its top');
   assert.match(src('orbit/Chat.jsx'), /function SettingsSheet\(\{ chat, now, part = null, onClose \}\) \{\s*useLandOn\(part\);/);
   const land = src('orbit/useLandOn.js');
-  assert.match(land, /grown\.observe\(sheet, \{ childList: true, subtree: true \}\);\s*land\(\);\s*return end;/);
+  assert.match(land, /grown\.observe\(sheet, \{ childList: true, subtree: true \}\);\s*land\(\);\s*return \(\) => \{ end\(\); dark\(\); \};/);
   assert.match(land, /const touches = \['pointerdown', 'wheel', 'keydown'\];/, 'his own scroll ends it');
   assert.equal(Object.keys(STATE_WORDS).length, 3);
 });

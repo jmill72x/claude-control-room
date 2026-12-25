@@ -58,7 +58,8 @@ export function numberPieces(text) {
 // number stands. What it stands beside is read across bold and italic. Inline code is one when the
 // number is all of it; a link and a code block hold none. A file's name goes by the same rule
 // (paper-names.js): `find` gives where a text has them, [{ at, text }] in order, and `type` is their kind.
-function markInline(nodes, find, type) {
+// `ofCode` makes the one that stands for a piece of inline code.
+function markInline(nodes, find, type, ofCode) {
   const leaves = [];
   let whole = '';
   const read = (list, linked) => {
@@ -81,7 +82,7 @@ function markInline(nodes, find, type) {
   }
   const draw = list => list.flatMap(n => {
     if (n.type === 'link') return [n]; // nothing to tap in it, code neither
-    if (n.type === 'codespan') return find(n.text)[0]?.text === n.text ? [{ type, text: n.text }] : [n];
+    if (n.type === 'codespan') return find(n.text)[0]?.text === n.text ? [ofCode(n)] : [n];
     if (n.children !== undefined) return [{ ...n, children: draw(n.children) }];
     if (!cuts.has(n)) return [n];
     const out = [];
@@ -96,8 +97,8 @@ function markInline(nodes, find, type) {
   });
   return draw(nodes);
 }
-export function withMarks(tree, find, type) {
-  const block = b => (b.type === 'code' ? b : b.items ? { ...b, items: b.items.map(item => item.map(block)) } : { ...b, children: markInline(b.children, find, type) });
+export function withMarks(tree, find, type, ofCode = n => ({ type, text: n.text })) {
+  const block = b => (b.type === 'code' ? b : b.items ? { ...b, items: b.items.map(item => item.map(block)) } : { ...b, children: markInline(b.children, find, type, ofCode) });
   return { ...tree, children: tree.children.map(block) };
 }
 const numbersAt = text => numbersIn(text).map(({ at, short }) => ({ at, text: short }));

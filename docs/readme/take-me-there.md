@@ -1,0 +1,42 @@
+### Take me there: a button in a message that opens the settings at the right row (built 2026-12-25)
+
+When Jarvis asks for something that is done in Chat's settings, his message has a button, **Open: Fire drill**. A tap opens the settings
+at that part, ringed for a few seconds. It only opens a place: it changes nothing and asks for no Face ID. The real button is there.
+
+The lead writes a short word where the button should stand, best on the last line by itself. The list is on the page, and so are the button's words:
+
+| Word | The button opens |
+|---|---|
+| `open:night` | Remind me at night about a waiting card |
+| `open:repush` | Send a notification again when I haven't opened it |
+| `open:story` | Question of the day |
+| `open:keep` | Keep building until the reset |
+| `open:discord` | Feeds and alerts |
+| `open:coming` | Tell me a card is coming |
+| `open:front` | Tell the device in my hand first |
+| `open:release` | Start a release from here |
+| `open:waited` | Tell me when something has waited a day |
+| `open:ready` | Tell me when few builds are ready |
+| `open:choices` | Answer buttons in Chat |
+| `open:day` | Updates go in by themselves, 7 AM to 11 PM |
+| `open:drill` | Fire drill |
+| `open:backup` | Backup alerts |
+| `open:count` | Count this iPhone |
+| `open:check` | Check this iPhone |
+
+The last one names the kind of device it is read on.
+
+- **What counts as a word.** Small letters, standing alone or at a sentence's end, in bold or a list too, or as a piece of inline code that is the word and nothing
+  else. Not in a code block, a link's label, an address or a longer command. One that is not on the list stays as it was written.
+- **Two in a message at the most.** A third stays as it was written.
+- **Only in what the lead himself wrote in Chat:** not in the owner's messages, a routine's (the brief, the digest), an event, a notice, a file, a post, or his reply on a board card.
+  Nor in a message with a line that starts as a choice does, `(a)`, whether that got [answer buttons](answer-here.md) or not: where the owner decides, nothing else stands.
+- **The landing.** The place comes to the top of the sheet and stays there while the parts above it load, until he touches the sheet or four seconds pass. A row that comes
+  with the server's answer is waited for, ten seconds at the most, with its section in sight. A row this server does not have leaves him at the section.
+- **A double tap:** for 0.6 s after the button no tap does anything, so the second one presses nothing in the settings.
+- **A device that may not change the row** opens it all the same, and the section says so, as ever.
+- **Where the word itself shows:** in a notification's preview, the search results, the quote above a reply, and what is read aloud. The server knows nothing of this.
+- **A new row of Switches has a word by itself,** its id. A test fails until the table here has it.
+- **The switch:** `GO_ON` in `web/src/lib/orbit/go-there.js`. False, and every word stays as written.
+
+Code: `web/src/lib/orbit/go-there.js` (no React), `web/src/orbit/GoThere.jsx`, `useLandOn.js`, `go-there.css`. Test: `web/test/orbit-go-there.test.js`.

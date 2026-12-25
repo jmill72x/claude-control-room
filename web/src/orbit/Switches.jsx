@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { setSwitch, switchesStatus } from './switchesApi.js';
 import { choiceLabel, discordAsk, doneNote, COMING_ABOUT, COMING_ROW, DISCORD_ROW, FRONT_ROW, INTRO, NO_ANSWER, switchesView } from '../lib/orbit/switches.js';
 import { FRONT_ABOUT, handLine } from '../lib/orbit/front.js';
+import { rowDomId } from '../lib/orbit/go-there.js';
 import { faceIdError } from '../lib/orbit/stop.js';
 import { deviceWord, hand, useHand } from './inHand.js';
 import './switches.css';
@@ -65,7 +66,7 @@ export function Switches() {
           {view.no && <p className="o-chat-sub">{view.no}</p>}
           <ul className="o-switches-list">
             {view.rows.map(row => (
-              <li key={row.id} className="o-switches-item">
+              <li key={row.id} id={rowDomId(row.id)} className="o-switches-item">
                 <p className="o-switches-line"><span className="o-switches-name">{row.name}:</span> <strong className="o-switches-state">{row.state}</strong></p>
                 {row.id === COMING_ROW && <p className="o-chat-sub">{COMING_ABOUT}</p>}
                 {row.id === FRONT_ROW && <p className="o-chat-sub">{FRONT_ABOUT}</p>}

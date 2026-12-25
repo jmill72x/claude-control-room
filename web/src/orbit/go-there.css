@@ -1,0 +1,4 @@
+/* "Take me there" (GoThere.jsx): the button stands where its word was written, and the row it leads to is
+   ringed for a few seconds (useLandOn.js), as a message is that a search leads to. */
+.o-go { max-width: 100%; margin: 4px 0; padding: 8px 16px; vertical-align: middle; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.o-lit { border-radius: 6px; outline: 2px solid var(--c-focus); outline-offset: 5px; scroll-margin-top: 14px; }
