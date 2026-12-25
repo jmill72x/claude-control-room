@@ -72,21 +72,23 @@ test('an approval card, answer buttons and a question of Jarvis\'s go before bot
     assert.equal(turn({ story, choices, messages: asks }), 'choices');
     assert.equal(turn({ story, lost: 'Not sent.' }), 'choices');
     assert.equal(turn({ story, messages: asks }), 'question');
+    assert.equal(turn({ story, refused: true }), 'refused', 'the line about cards that refused themselves');
+    assert.equal(turn({ story, refused: true, cardsUp: true }), 'card', 'an open card before that too');
   }
 });
 
 test('the line about a new thing is held on every turn but its own, so the two are never there together', () => {
   const about = t => ({ cardsUp: t !== 'new' && t !== 'reading', choices: null, lost: null, jump: null, away: false, banner: QUIET, messages: [J('Done.')], draft: EMPTY_DRAFT, box: { adding: 0, aside: null, noting: false } });
-  for (const t of ['card', 'choices', 'question', 'story']) assert.equal(holdsBack(about(t)), 'card', t);
+  for (const t of ['card', 'choices', 'question', 'refused', 'story']) assert.equal(holdsBack(about(t)), 'card', t);
   const chat = src('orbit/Chat.jsx');
   assert.equal(chat.match(/whoseTurn\(/g).length, 1, 'one place asks');
-  assert.match(chat, /const turn = tried\('story', \(\) => whoseTurn\(\{ cardsUp, banner, choices, lost: choiceLost, messages, now, story: tale\.view \}\), 'reading'\);/);
+  assert.match(chat, /const turn = tried\('story', \(\) => whoseTurn\(\{ cardsUp, banner, choices, lost: choiceLost, messages, now, refused: refused\.up, story: tale\.view \}\), 'reading'\);/);
   assert.match(chat, /const storyUp = useRowUp\(turn === 'story' && !tale\.waits, here && jump === null && at === null\);/);
   assert.match(chat, /ready=\{here && turn !== 'reading'\}/);
   assert.match(chat, /about=\{\{ cardsUp: turn !== 'new' && turn !== 'reading',/);
   // It goes in the very draw in which its turn does, and stands in the thread: before the bottom bar, with the cards in that.
   assert.match(src('orbit/StoryRow.jsx'), /return wanted && on;\n\}/);
-  assert.match(chat, /<\/ol>\n\s*\{storyUp && <StoryRow [^\n]*\/>\}\n\s*<div className="o-chat-bottom" ref=\{bottom\}/);
+  assert.match(chat, /<\/ol>\n\s*<RefusedHere [^\n]*\/>\n\s*\{storyUp && <StoryRow [^\n]*\/>\}\n\s*<div className="o-chat-bottom" ref=\{bottom\}/);
 });
 
 test('a question of his: one that ends a sentence in what Jarvis said last, not older than its buttons would be', () => {

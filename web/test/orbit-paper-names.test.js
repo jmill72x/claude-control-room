@@ -373,7 +373,7 @@ test('after a sheet closes no tap does anything on the page for a moment, and th
     removeEventListener: (t, fn, how) => { assert.equal(how.capture, true); heard.set(t, heard.get(t).filter(f => f !== fn)); },
     setTimeout: (job, ms) => { timers.set(++n, { job, ms }); return n; }, clearTimeout: id => timers.delete(id)
   };
-  const tap = (type, cancelable = true) => { const e = { stopped: 0, kept: 0, cancelable, stopPropagation: () => { e.stopped += 1; }, preventDefault: () => { e.kept += 1; } }; for (const fn of heard.get(type) ?? []) fn(e); return [e.stopped, e.kept]; };
+  const tap = (type, cancelable = true) => { const e = { type, stopped: 0, kept: 0, cancelable, stopPropagation: () => { e.stopped += 1; }, preventDefault: () => { e.kept += 1; } }; for (const fn of heard.get(type) ?? []) fn(e); return [e.stopped, e.kept]; };
   const TAPS = ['pointerdown', 'mousedown', 'touchend', 'click'];
   holdTaps(view);
   assert.deepEqual([...timers.values()].map(t => t.ms), [AFTER_CLOSE_MS]); assert.equal(AFTER_CLOSE_MS, 600);
@@ -384,6 +384,25 @@ test('after a sheet closes no tap does anything on the page for a moment, and th
   holdTaps(view); assert.equal(timers.size, 1); assert.deepEqual(tap('click'), [1, 1]);
   [...timers.values()][0].job();
   for (const t of TAPS) assert.deepEqual(tap(t), [0, 0], t);
+  assert.equal(timers.size, 0);
+  // A press that begins in that moment and lifts after it counts no more than one that lifts in it: once.
+  const over = () => [...timers.values()][0].job();
+  for (const lifts of ['click', 'touchend']) {
+    holdTaps(view); tap('pointerdown'); over();
+    assert.deepEqual([tap('keyup'), tap('wheel'), tap(lifts)], [[0, 0], [0, 0], [1, 1]], lifts);
+    assert.deepEqual(tap('click'), [0, 0], 'the next one is his');
+  }
+  // It waits for nothing once another press or a key begins, or the press became a scroll.
+  for (const next of ['pointerdown', 'keydown', 'pointercancel']) {
+    holdTaps(view); tap('pointerdown'); over();
+    assert.deepEqual([tap(next), tap('touchend'), tap('click')], [[0, 0], [0, 0], [0, 0]], next);
+  }
+  // One that was over by then, or was a scroll, leaves nothing to wait for.
+  for (const end of ['click', 'touchend', 'pointercancel']) {
+    holdTaps(view); tap('pointerdown'); tap(end); over();
+    assert.deepEqual(tap('click'), [0, 0], end);
+  }
+  assert.equal([...heard.values()].flat().length, 0, 'nothing is left listening');
   assert.equal(timers.size, 0);
   // Every way out of either sheet that is a tap of his in it.
   assert.ok(code('PaperSheet.jsx').includes('const leave = () => { holdTaps(); dialog.current?.close(); closePaper(); };') && code('PaperSheet.jsx').includes('const shut = () => { leave(); backToName(open); };'));

@@ -27,7 +27,9 @@ test('the list: every row of Switches and four parts of the settings, sixteen wo
   for (const p of PLACES) {
     assert.match(p.word, /^[a-z]+$/);
     assert.deepEqual(inTree(`It is ready.\n\nopen:${p.word}`), [`open:${p.word}`]);
-    assert.equal(goLabel(p, 'iPad'), `Open: ${p.word === 'check' ? 'Check this iPad' : p.name}`);
+    assert.equal(goLabel(p, 'iPhone'), `Open: ${p.word === 'check' ? 'Check this iPhone' : p.name}`);
+    // Two parts have another heading on another device, and the button says that one.
+    assert.equal(goLabel(p, 'iPad'), `Open: ${{ check: 'Check this iPad', count: 'The iPhone that counts' }[p.word] ?? p.name}`);
     assert.ok(readme.includes(`| \`open:${p.word}\` | ${p.word === 'check' ? 'Check this iPhone' : p.name} |`), `the table in the README has ${p.word}`);
   }
   assert.equal(new Set(PLACES.map(p => p.word)).size, 16);
@@ -87,8 +89,14 @@ test('not in a message he decides from by its choices, with answer buttons or wi
   assert.equal(choicesOf(buttons).length, 2);
   assert.equal(choicesOf(none).length, 0);
   for (const s of [buttons, none, buttons.replaceAll('\n', '\r'), '- **(A)** the shed\nopen:day', '  (a) only one\nopen:day']) assert.equal(placesStand(lead(s)), false, s);
+  assert.equal(placesStand(lead('A list, (a) in a sentence. open:day')), true);
   // A question by itself, or a letter in a sentence, is no list of choices.
   for (const s of ['Shall we turn it on? open:day', 'As (a) said, open:day']) assert.equal(placesStand(lead(s)), true, s);
+});
+
+test('not in a message with a quoted line: those are words from elsewhere, and the page draws them like his', () => {
+  for (const s of ['> open:release', 'It says:\n\n> Tap open:release now.\n\nShall we?', '   >open:release', 'open:day\n> a']) assert.equal(placesStand(lead(s)), false, s);
+  for (const s of ['2 > 1, so open:day', 'open:day -> then Start', '    > four spaces are code\n\nopen:day']) assert.equal(placesStand(lead(s)), true, s);
 });
 
 test('it is wired in Chat\'s message alone, says the page\'s words, and its tap opens the settings and no more', () => {

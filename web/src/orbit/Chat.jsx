@@ -61,6 +61,7 @@ import { RunbookLink } from './Runbook.jsx';
 import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
 import { noteQueued } from '../lib/orbit/runbook.js';
 import { useLandOn } from './useLandOn.js';
+import { RefusedHere, useRefusedHere } from './RefusedHere.jsx';
 import { MachineAskCard } from './MachineAsk.jsx';
 import { askCard, askLostWords, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
 import { answerMark } from '../lib/orbit/answers.js';
@@ -375,7 +376,8 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
   // The question of the day at the end of the thread (StoryRow.jsx) and the line about a new thing
   // (NewHere.jsx): one of them at the most, and neither before what waits for him (chat-turn.js).
   const tale = useStoryRow({ messages, now });
-  const turn = tried('story', () => whoseTurn({ cardsUp, banner, choices, lost: choiceLost, messages, now, story: tale.view }), 'reading');
+  const refused = useRefusedHere(chat.status);
+  const turn = tried('story', () => whoseTurn({ cardsUp, banner, choices, lost: choiceLost, messages, now, refused: refused.up, story: tale.view }), 'reading');
   const here = chat.stream === 'open' && Boolean(chat.status) && messages.length > 0;
   const storyUp = useRowUp(turn === 'story' && !tale.waits, here && jump === null && at === null);
 
@@ -419,6 +421,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
             ? <li key={row.key} className="o-chat-day"><span>{row.label}</span></li>
             : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} choices={choices !== null && choices.message === row.message.id ? choices : null} onGo={onGo} onResult={onResult} onGrow={onGrow} />))}
         </ol>
+        <RefusedHere line={refused} now={now} onGrow={onGrow} rest={() => bottom.current} />
         {storyUp && <StoryRow view={tale.view} stale={tale.stale} spoke={tale.spoke} onGrow={onGrow} rest={() => bottom.current} />}
         <div className="o-chat-bottom" ref={bottom} tabIndex={-1} role="group" aria-label="Write to Jarvis">
           {/* In view wherever the thread stands, and above the cards: the block grows upwards, so no button on a card moves. */}

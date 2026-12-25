@@ -11,7 +11,8 @@ A message of Jarvis's that asks for something in Chat's settings has a button th
 - **Told by the words, not by the buttons:** a message with a line that starts as a choice does has none, also when its choices got no answer buttons, or lost them. He decides from that one too.
 - **The rule for whose message it is** is the one Copy has (`takesCopy`): the lead's own chat messages that have arrived. A routine's message carries words from elsewhere, so it has none.
 - **The handler goes with `tools`,** which only the lead's messages in Chat are given. No other text on the page can have the button.
-- **No tap for 0.6 s after it** (`holdTaps`): the settings come up under the finger, and some buttons there, like Send a test, act without Face ID.
+- **No tap for 0.6 s after it** (`holdTaps`): the settings come up under the finger, and some buttons there, like Send a test, act without Face ID. The same when a row that was waited for arrives, since the sheet moves then.
+- **After the review:** a message with a quoted line has no button; a swipe ends the landing also while the taps are held; a press that begins in that time does nothing when it lifts later, which holds for the two sheets that use `holdTaps` too; and the button of `open:count` reads as the part's heading does on an iPad or a Mac.
 - **A late row is waited for** ten seconds, with the section's heading in sight. `useLandOn` looked for its part once, as the sheet opened, which was enough for headings and not for a row that comes with the server's answer. For the two buttons of "Discord: what is left" it does what it did.
 
 **Left**

@@ -11,6 +11,7 @@
 //   where it has one.
 // - Only in what the lead himself wrote in the chat, and not in a message that lists choices: where the owner
 //   decides, nothing else stands (placesStand).
+import { countTitle } from './backup-alerts.js';
 import { takesCopy } from './copy.js';
 import { withMarks } from './id-names.js';
 import { SWITCH_VIEW } from './switches.js';
@@ -35,8 +36,9 @@ export const PLACES = Object.freeze([
 const BY_WORD = new Map(PLACES.map(p => [`open:${p.word}`, p]));
 export const placeOf = text => BY_WORD.get(text) ?? null;
 
-// The button's words. `device` is this one's kind ("iPhone"), as the part's own heading says it.
-export const goLabel = (place, device) => `Open: ${place.word === 'check' ? `Check this ${device}` : place.name}`;
+// The button's words. `device` is this one's kind ("iPhone"): two parts have another heading on another device.
+const BY_DEVICE = { check: device => `Check this ${device}`, count: device => countTitle({ device: { iphone: device === 'iPhone' } }) };
+export const goLabel = (place, device) => `Open: ${BY_DEVICE[place.word]?.(device) ?? place.name}`;
 
 // ---- where a word stands ----
 
@@ -74,5 +76,7 @@ export function withPlaces(tree) {
 // A line that starts as a choice does (choice-rule.js). Any such line will do, also in a message whose
 // choices got no buttons: he decides from that one too.
 const CHOICE_LINE = /^ {0,3}(?:[-*+] {1,4})?(?:\*\*|__)?\([a-z]\)/imu;
+// A quoted line: words from elsewhere, which the page's Markdown draws like any other.
+const QUOTED_LINE = /^ {0,3}>/mu;
 // The lead's own words that have arrived: not the owner's, a routine's message, an event or a notice.
-export const placesStand = m => takesCopy(m) && !CHOICE_LINE.test(m.text ?? '');
+export const placesStand = m => takesCopy(m) && !CHOICE_LINE.test(m.text ?? '') && !QUOTED_LINE.test(m.text ?? '');

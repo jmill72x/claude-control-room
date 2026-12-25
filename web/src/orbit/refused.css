@@ -4,8 +4,14 @@
 .o-refused-title { min-width: 0; margin: 0; font-size: 16px; font-weight: 700; line-height: 1.35; color: var(--heading); overflow-wrap: anywhere; }
 .o-refused-rows { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-height: 40vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; font-size: 14px; line-height: 1.4; }
 .o-refused-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-.o-refused .o-btn:disabled { opacity: 0.55; }
+.o-refused .o-btn:disabled, .o-refused .o-btn[aria-disabled='true'] { opacity: 0.55; }
 .o-refused-note { min-width: 0; margin: 0; font-size: 13px; line-height: 1.4; color: var(--sub); }
 .o-refused-bad { font-size: 14px; font-weight: 700; color: var(--c-bad, var(--accent)); }
 .o-refused-said { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 10px 14px; font-size: 14px; }
 .o-refused-said p { flex: 1 1 260px; min-width: 0; margin: 0; }
+/* In Chat, at the end of the thread (RefusedHere.jsx): the chat's own colours, by the names the line
+   and its buttons know. The page's stay light there when the device is dark. */
+.o-refused-here { --ink: var(--c-ink); --heading: var(--c-heading); --sub: var(--c-sub); --rule-strong: var(--c-input-border); }
+.o-refused-here:focus { outline: none; }
+.o-refused-here .o-refused { margin: 10px 0 12px; }
+.o-refused-which summary { min-height: 44px; padding: 10px 0; box-sizing: border-box; font-size: 14px; line-height: 24px; cursor: pointer; }

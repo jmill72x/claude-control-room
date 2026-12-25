@@ -15,7 +15,7 @@ time Chat is opened. There is no card in Needs you, no time to pick and no notif
 - **What became of it** ("Told", "Not today", another one on its way) is said on the visit in which the row asked, until the next ordinary message. Only an answer the lead has still to save is said on every visit, since it holds the next question back.
 
 **Whose turn it is** in the thread is said in one place, `whoseTurn` in `web/src/lib/orbit/chat-turn.js`: an approval card, then the answer buttons, then a question of the lead's (his newest message has a sentence that ends in a question mark, and nothing was written since),
-then this row, and only then the [line about a new thing](new-where-you-are.md). So those two are never there together: on a weekday the new thing waits until the question is answered or put away. The row goes in the same draw as a card comes, and the card's buttons don't move for it.
+then the [line about cards that refused themselves](ask-me-again-in-chat.md), then this row, and only then the [line about a new thing](new-where-you-are.md). So those two are never there together: on a weekday the new thing waits until the question is answered or put away. The row goes in the same draw as a card comes, and the card's buttons don't move for it.
 
 **It keeps away** also with anything in the message box, while a voice note runs, for ten minutes after a message the lead has not answered, and until the question has been read from the server on this visit. It comes after all that has stood still for 600 ms; its buttons take
 no tap for 700 ms after it came, changed or moved, or after a scroll. Further up in the thread nothing moves when it comes or goes.

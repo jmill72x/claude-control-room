@@ -15,7 +15,7 @@ channel that has no such rule.**
   The channel says it again after each hello on no connection, 409 or 5xx, for up to 12 hours.
 - **The card's state is then `refused`,** at once and for good: a tap on it is a 409, "this card has refused itself, and this tap allowed nothing", also from a device that slept through it, after a restart of this server, and for a tap that was being written as the word came (the channel gets its 200). If an Allow
   had been taken but did not arrive in time, the thread and the line say that it came too late.
-- **The line in Needs you:** "A card refused itself at 2:13 AM. Nothing in it ran.", one line for all of them, on every paired device until one of them taps it. It is not in the count of what needs him.
+- **The line in Needs you:** "A card refused itself at 2:13 AM. Nothing in it ran.", one line for all of them, on every paired device until one of them taps it. It is not in the count of what needs him. [The same line stands in Chat](ask-me-again-in-chat.md), at the end of the thread.
 - **How sure the line is.** The channel can't see an answer given at the terminal and reports that card too. So a card this server had already closed as answered elsewhere gets no line,
   and any other says "unless you had already answered it at the Mac mini" until the transcripts bear the refusal out, which takes about a quarter of a minute: also one he had tapped too late. Bearing it out means that no pass from 15 seconds after the refusal on
   saw the call open; one seen open then keeps the "unless" for good, however it ends (`judgeRefused`, `server/lib/answered-elsewhere.mjs`). One the channel held over its own restart says that it may have been gone before.

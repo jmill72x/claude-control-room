@@ -3,9 +3,10 @@
 // asks once a draw and hands the answer to both that wait for it.
 //
 // First what waits for him: an approval card, the answer buttons under Jarvis's message, a question of
-// Jarvis's. With one of them neither of the other two is there. Then the question of the day at the end
-// of the thread (story-row.js), and only without that the line about a new thing (new-here.js). So the
-// two are never there together.
+// Jarvis's, the line about cards that refused themselves (RefusedHere.jsx: it stands whatever else does).
+// With one of them neither of the other two is there. Then the question of the day at the end
+// of the thread (story-row.js), and only without that the line about a new thing (new-here.js). So of
+// the last three there is never more than one.
 import { CHOICE_AGE_MS, newestSaid } from './chat-choices.js';
 
 // What is code, quoted or an address is no question of his own.
@@ -20,14 +21,16 @@ export function asksHim(messages, now) {
   return ASKS.test(spoken(m.text));
 }
 
-// 'card', 'choices', 'question', 'reading', 'story' or 'new'.
+// 'card', 'choices', 'question', 'refused', 'reading', 'story' or 'new'.
 //   cardsUp  an approval card, or anything else over the message box; `banner` is bannerFor's
 //   choices  choicesUnder's; `lost` its line on a tap that did not go
+//   refused  whether the line about refused cards is there, or what it says after a tap
 //   story    storyRow's: null for no row, undefined while the question has not been read on this visit
-export function whoseTurn({ cardsUp, banner, choices, lost, messages, now, story }) {
+export function whoseTurn({ cardsUp, banner, choices, lost, messages, now, refused = false, story }) {
   if (cardsUp || banner.tone === 'waiting') return 'card';
   if (choices !== null || lost !== null) return 'choices';
   if (asksHim(messages, now)) return 'question';
+  if (refused) return 'refused';
   if (story === undefined) return 'reading';
   return story !== null ? 'story' : 'new';
 }

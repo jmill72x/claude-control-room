@@ -70,6 +70,7 @@ export function refusedView(list, now, older = null) {
   const first = at(older === null ? list[0].refusedAt : Math.min(older.first, list[0].refusedAt), now);
   const nobody = list.every(r => r.away === true) && older?.away !== false;
   const when = nobody ? `${first === last ? `at ${last}` : `between ${first} and ${last}`}${NOBODY}` : `the last at ${last}`;
+  // Nothing but "refused itself, and nothing ran" for every one: the title says it all.
   const plain = list.every(r => (r.as === 'sure' || r.as === 'unless') && r.tapped === null) && older?.plain !== false;
   return {
     title: plain
@@ -80,10 +81,19 @@ export function refusedView(list, now, older = null) {
       ...(older === null ? [] : [{ key: 'older', text: `And ${older.count} before ${list.length === 1 ? 'that' : 'those'}, the first at ${at(older.first, now)}. They are counted here, not listed.` }])
     ],
     cards,
+    plain,
     older: older === null ? null : { key: older.key, last: older.last },
     note: `${ASK_AGAIN_NOTE}${count > ASK_NAMES && (older !== null || list.some(r => r.away === true)) ? REACH : ''}`
   };
 }
+
+// ---- the same line in Chat (docs/readme/ask-me-again-in-chat.md) ----
+
+// The switch: false, and Chat has no such line.
+export const REFUSED_IN_CHAT = true;
+export const NO_LINE = Object.freeze({ list: Object.freeze([]), older: null });
+// What it draws, from Chat's own status, which only a paired device has. One that can't be read has no line.
+export const refusedInChat = status => (REFUSED_IN_CHAT ? { list: readRefused(status?.refused), older: readOlder(status?.refusedOlder) } : NO_LINE);
 
 // What stands in the line's place after Ask me again.
 export const askedLine = connected => (connected === false

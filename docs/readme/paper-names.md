@@ -29,7 +29,7 @@ tap opens the file in a sheet over the page. Closing the sheet leaves the page w
   it loads; when an approval card is waiting, its line with Show it stands below the text, however far down the reader is. In Chat a card that waits for Face ID
   counts too, in this sheet and an item's; on the other tabs the page doesn't know of one. "Written as reports/x.md" stands under the file's name where the text had it otherwise.
 - **Double taps.** The second tap of the one that opened the sheet does nothing in it. For 0.6 s after this sheet or an item's closes no tap does anything on the page
-  (`holdTaps` in `web/src/lib/orbit/after-close.js`), so the second tap on Close lands on nothing below.
+  (`holdTaps` in `web/src/lib/orbit/after-close.js`), so the second tap on Close lands on nothing below. A press that begins in that time and lifts after it does nothing either.
 - **The place is kept.** The page goes on under the sheet, and the thread may run on to a new message meanwhile; at Close the name that was tapped stands where it
   stood. Going elsewhere, or a tapped notification, closes the sheet.
 - **Where names are not shown:** as for an item's name. A closed board card shows them with nothing to tap.

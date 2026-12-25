@@ -11,7 +11,7 @@ in the row under Needs you, …" with **Show me**, **Not for me**, a cross, and 
 - **It never comes up under his finger or his eyes.** It comes only in the first four seconds after Chat opened or came back into view, with the thread at its end, and not later in that visit. It hangs over the thread from a strip with no
   height, so nothing moves as it comes or goes. It shows only where the first message since the last one he wrote in Chat (an answer from a card, a Shortcut's message or one that arrived over five minutes late doesn't count; what the lead wrote while his was on its way is still to read) and the message box are clear of it by 16 px; scrolling up or a new message that needs the room sends it away. No button takes a tap for 700 ms after it came or
   moved, or after a scroll.
-- **Not at all** while an approval card or another ask is up, the answer buttons stand under a message or a tap on one waits, a voice note runs, anything is written and not sent, the cursor is in the box, a message is being looked
+- **Not at all** while an approval card or another ask is up, the [line about cards that refused themselves](ask-me-again-in-chat.md) stands, the answer buttons stand under a message or a tap on one waits, a voice note runs, anything is written and not sent, the cursor is in the box, a message is being looked
   for, the chat's menu, search, settings, a picture, an item's sheet or Find is open, or Jarvis is offline or not answering.
 - **Kept in the browser only** (`jos-new-here`): the day, the thing, how often each was shown, the stop. A browser that keeps nothing shows no line. If the answers can't be read, there is none either.
 - **Off for all:** `NEW_HERE_ON` in `web/src/lib/orbit/new-here.js`, then a build of the page. No restart.

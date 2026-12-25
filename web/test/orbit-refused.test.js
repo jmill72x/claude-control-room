@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { permissionView, refusesLine, expiredLine, sentLine, cardGone, effectiveStatus, REFUSED_CARD_MS } from '../src/lib/orbit/chat.js';
 import { NO_CARD, CLOSED_HOLD_MS, NO_WORD_MS, CARD_POLL_MS, applyAnswer, applyStatus, homeCard, cardPollDelay, createHomeCard } from '../src/lib/orbit/home-card.js';
-import { ASK_AGAIN_NOTE, askedLine, readRefused, refusedView, tapProblem } from '../src/lib/orbit/refused.js';
+import { ASK_AGAIN_NOTE, NO_LINE, REFUSED_IN_CHAT, askedLine, readRefused, refusedInChat, refusedView, tapProblem } from '../src/lib/orbit/refused.js';
 import { approvalNote, liveRows, okWaits, refusesWords } from '../src/lib/orbit/live.js';
 import { okCard } from '../src/lib/orbit/waiting.js';
 import { beforeBedView, bedNight } from '../src/lib/orbit/before-bed.js';
@@ -185,6 +185,52 @@ test('Ask me again is never called an OK, and a tap that failed says so', () => 
   assert.match(src('orbit/Waiting.jsx'), /const refused = \(whole \|\| desk\.rest\) && home\?\.state\?\.refused\?\.length > 0;[\s\S]*\{view\.empty && !refused && !releaseShown && \(/);
   // --c-bad is the chat's own in light: on the Overview the note needs a red to fall back to.
   assert.match(src('orbit/refused.css'), /\.o-refused-bad \{[^}]*color: var\(--c-bad, var\(--accent\)\);/);
+});
+
+// ---- the same line in Chat ----
+
+const code = f => src(f).replace(/^\s*(?:\/\/|\{\/\*).*$/gm, '');
+test('Chat: what it draws is the status\'s, as Needs you reads it; none, or one that can\'t be read, is no line', () => {
+  assert.equal(REFUSED_IN_CHAT, true);
+  const older = { count: 10, first: T0, last: T0 + MIN, key: 'k', plain: true, sure: true };
+  const twelve = refusedInChat({ refused: [line({ id: 'ozbmr', refusedAt: OVER + MIN }), line()], refusedOlder: older });
+  assert.deepEqual(twelve.list.map(r => r.id), ['ozbmq', 'ozbmr']);
+  assert.equal(refusedView(twelve.list, OVER + HOUR, twelve.older).title, '12 cards refused themselves, the last at 2:14 AM. Nothing in them ran.');
+  for (const s of [null, undefined, {}, { refused: [] }, { refused: null }, { refused: 'x' }, { refused: [null, { id: 'x' }] }]) assert.deepEqual(refusedInChat(s), NO_LINE, JSON.stringify(s));
+  assert.equal(refusedView(NO_LINE.list, T0, NO_LINE.older), null);
+});
+
+test('Chat: several cards that all just refused themselves are folded; one with something to say of it is not', () => {
+  assert.equal(said([line(), line({ id: 'ozbmr' })]).plain, true);
+  for (const more of [{ as: 'restart' }, { as: 'other' }, { tapped: 'allow' }, { tapped: 'deny' }]) assert.equal(said([line(), line({ id: 'ozbmr', ...more })]).plain, false, JSON.stringify(more));
+  const jsx = code('orbit/RefusedCards.jsx');
+  assert.match(jsx, /const off = settled !== key \|\| busy !== null;/, 'its first second, and again when one joins');
+  assert.match(jsx, /const fold = here !== null && view\.rows\.length > 1;/);
+  assert.match(jsx, /\{!fold && rows\}\s*<div ref=\{here\?\.row\} className="o-refused-buttons">/);
+  // Under the buttons, so that opening it moves none.
+  assert.match(jsx, /\{fold && <details className="o-refused-which" open=\{!view\.plain\}><summary>[^<]*<\/summary>\{rows\}<\/details>\}\s*<\/section>/);
+});
+
+test('Chat: the line of Needs you, in its place in the thread, on a net, and with nothing of its own to send', () => {
+  const here = code('orbit/RefusedHere.jsx');
+  assert.match(here, /export const RefusedHere = props => <Net kind="words" reset=[^\n]* fallback=\{null\}><Here \{\.\.\.props\} \/><\/Net>;/);
+  assert.match(here, /tried\('words', \(\) => refusedInChat\(status\), NO_LINE\);/);
+  assert.match(here, /<RefusedCards list=\{line\.list\} older=\{line\.older\} now=\{now\} here=/);
+  assert.doesNotMatch(here, /send=|answerRefused|chatApi|fetch|verdict|[pP]resence/);
+  // The thread moves under a finger: the scroll and the place are asked at the tap itself, before anything goes.
+  assert.match(here, /if \(scroll\.now\(\) \|\| !place\.free\(\)\) return false;/);
+  assert.match(here, /usePlace\(SETTLE_MS\);\s*const scroll = useScrolled\(SETTLE_MS\);/);
+  assert.match(code('orbit/RefusedCards.jsx'), /const tap = async act => \{\s*if \(here !== null && !here\.free\(\)\) return;/);
+  // There also while a word of the tap's is all it has, and never in the block with the cards and the message box.
+  assert.match(here, /up: list\.length > 0 \|\| said/);
+  const chat = src('orbit/Chat.jsx');
+  assert.equal(chat.match(/RefusedHere/g).length, 5, 'one place: three words of its import, the hook and the line');
+  assert.match(chat, /<\/ol>\n\s*<RefusedHere line=\{refused\} now=\{now\} onGrow=\{onGrow\} rest=\{\(\) => bottom\.current\} \/>\n/);
+  assert.match(chat, /const refused = useRefusedHere\(chat\.status\);/);
+  // Its colours are the chat's: the page's own stay light on a dark device's Chat, and could not be read.
+  assert.match(src('orbit/refused.css'), /\.o-refused-here \{ --ink: var\(--c-ink\); --heading: var\(--c-heading\); --sub: var\(--c-sub\); --rule-strong: var\(--c-input-border\); \}/);
+  // Needs you and the desk screen draw it as before.
+  for (const f of ['orbit/Waiting.jsx', 'orbit/Stand.jsx']) assert.doesNotMatch(src(f), /RefusedCards[^>]*here=/, f);
 });
 
 // ---- the other words ----
