@@ -41,7 +41,7 @@ export function Stand({ needs, chip, roster, payload, answer, fresh, home, now, 
   };
   const card = needs?.card ?? null;
   const refused = home?.state?.refused ?? [];
-  const v = standView({ needs, chip, roster, payload, answer, fresh, card, refused, now });
+  const v = standView({ needs, chip, roster, payload, answer, fresh, card, refused, older: home?.state?.refusedOlder ?? null, now });
   // The second tap of two, on the button that opened this or on a card that has just gone, does not
   // close the screen.
   const held = useHeld(`${card ? `${card.key} ${card.gone} ${card.p.view}` : ''} ${v.dim}`, SETTLE_MS);

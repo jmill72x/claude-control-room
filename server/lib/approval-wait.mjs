@@ -694,7 +694,9 @@ export function nightThrough(night, seenAt, now) {
 // ones, named or in "and N more") was taken by a counted device (`counted`), until the wait
 // ends. Never read from its count: a restart fills that in with reminders this process knows
 // nothing of (firstSchedule), and a pair's two waits share it whichever card they are.
-export function createApprovalReminders({ push, log = console.log, quiet = () => false, hasCard = () => false, discord = () => false, night = 'hold', seenAt = () => null } = {}) {
+// `short(id)` says whether that card has the night's shorter limit (lib/chat-push.mjs, shortCard): it refuses
+// itself soon and rang as often as it may, so it gets no reminder while it has.
+export function createApprovalReminders({ short = () => false, push, log = console.log, quiet = () => false, hasCard = () => false, discord = () => false, night = 'hold', seenAt = () => null } = {}) {
   const cards = new Map(); // waitId -> { count, nextAt } (a pair's two ids share one)
   const reminded = new Set(); // the ids of the waits a reminder that reached a counted device covered
   let lastPushAt = null;
@@ -720,7 +722,7 @@ export function createApprovalReminders({ push, log = console.log, quiet = () =>
     }
     // One just answered here, the answer on its way: asked of nobody until it is known to have
     // missed (two minutes at most).
-    const due = list.filter(w => { const c = cards.get(idOf(w)); return w.answer?.state !== 'sent' && c.count < REMIND_MAX && now >= c.nextAt; });
+    const due = list.filter(w => { const c = cards.get(idOf(w)); return w.answer?.state !== 'sent' && !idsOf(w).some(id => short(id)) && c.count < REMIND_MAX && now >= c.nextAt; });
     if (due.length === 0) { quietSaid = false; return { status: 'none' }; }
     let nightWhy = null;
     if (quiet(now)) {

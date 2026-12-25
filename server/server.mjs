@@ -1427,7 +1427,7 @@ if (chatSettings.on && socketsReady) {
   if (approvals.configured !== 'off') console.log(`chat: approvals write folders: ${approvalSettings.writeFolders.length ? approvalSettings.writeFolders.join(', ') : 'none'}`);
   // Whether a card that comes now, at night, comes to nobody (lib/night-card.mjs): then the channel may refuse it sooner.
   // (Before the chat routes are there, `chat` is null and the question throws: somebody may be here.)
-  const nightCard = createNightCard({ devices: () => chatDevices.list(), lastStream: id => chat.lastStream(id), log: line => console.log(line) });
+  const nightCard = createNightCard({ devices: () => chatDevices.list(), lastStream: id => chat.lastStream(id), counted: () => countedDevices(), offered: () => chatStore.awayLimit !== null, log: line => console.log(line) });
   setInterval(() => nightCard.look(), 60e3).unref();
   const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path), nobodyHere: nightCard.nobodyHere, standing: m => cardFindings?.standing(m) ?? null });
   channelLine = socketRouter.channelLine;
@@ -1522,7 +1522,7 @@ if (chatSettings.on && socketsReady) {
       acknowledged: acknowledgedBy({
         devices: () => chatDevices.list().filter(d => !d.revokedAt),
         lastStream: id => chat?.lastStream(id) ?? null,
-        openCards: () => chatStore.openPermissions().length,
+        openCards: () => chatStore.openPermissions().filter(p => p.away !== true).length, // (a short night card rings once an hour at most: lib/chat-push.mjs)
         alertState: key => localAlerts.pushState(key)
       })
     });
@@ -1570,7 +1570,7 @@ if (chatSettings.on && socketsReady) {
   const reminderSettings = readReminderConfig(config);
   for (const problem of reminderSettings.problems) console.error(`config: ${problem}`);
   console.log(`approval-wait: reminders in quiet hours: ${NIGHT_WORDS[switches.get('night')]} (its switch: ${switches.get('night')}; config's default: ${switchDefaults.night})`);
-  const approvalReminders = createApprovalReminders({ push: (body, about) => push.approvalReminder(body, about), quiet: at => isQuiet(at), hasCard, night: () => switches.get('night'), seenAt: ownerSeen({ devices: () => chatDevices.list(), lastStream: id => chat?.lastStream(id) ?? null }), discord: () => !discordFeedsOff() });
+  const approvalReminders = createApprovalReminders({ short: id => push.shortCard(id), push: (body, about) => push.approvalReminder(body, about), quiet: at => isQuiet(at), hasCard, night: () => switches.get('night'), seenAt: ownerSeen({ devices: () => chatDevices.list(), lastStream: id => chat?.lastStream(id) ?? null }), discord: () => !discordFeedsOff() });
   // Whether a push for a wait's own card reached a counted device, for the file's `pushed`.
   const pushed = pushedFor({ cardLanded: id => push.cardLanded(id), reminded: id => approvalReminders.told(id) });
   const approvalWaitsFile = createSentStore(join(HERE, 'data', 'approval-waits.json'));

@@ -47,13 +47,16 @@ export const CLOCK_STEP_MS = 5e3;
 // the chat routes' ('open', when its last stream closed, or null). As with the night's reminders
 // (lib/approval-wait.mjs, ownerSeen) only a device that takes notifications counts, so a page left
 // open on the Mac mini never reads as somebody. Unlike there, a part that fails, a time that can't
-// be read and no such device at all are doubts, and the answer is false.
+// be read and no such device at all are doubts, and the answer is false. So is a device that the
+// owner counts as his phone (`counted()`: Count this iPhone, or config's push.countedDevices) and that takes no
+// notifications now: they can end by themselves (chat-devices.mjs, dropPush), and he may be on it.
 //
 // What was seen before this server started is only partly on file (when a stream closed is not), and
 // the times on file mean nothing across a clock that was set. So `nobodyHere` is false until
 // UNSEEN_MS have passed, on a clock that nobody sets, since the start and since the wall clock last
-// jumped. `look` compares the two clocks; server.mjs calls it each minute, and every question does.
-export function createNightCard({ devices, lastStream, now = () => Date.now(), mono = () => performance.now(), log = () => {} }) {
+// jumped. `look` compares the two clocks; server.mjs calls it each minute, and every question does. It logs
+// a jump only while the channel offers the shorter limit (`offered()`): without it nothing depends on it.
+export function createNightCard({ devices, lastStream, counted = () => [], offered = () => true, now = () => Date.now(), mono = () => performance.now(), log = () => {} }) {
   let base = { wall: now(), mono: mono() };
   let steadySince = base.mono;
   function look() {
@@ -61,7 +64,7 @@ export function createNightCard({ devices, lastStream, now = () => Date.now(), m
     // (Written so that a reading that is no number counts as a jump.)
     if (!(Math.abs((next.wall - base.wall) - (next.mono - base.mono)) <= CLOCK_STEP_MS)) {
       steadySince = next.mono;
-      log(`chat: the clock was set, so for ${UNSEEN_MS / MIN} min no card is taken for one that nobody is here for`);
+      if (offered()) log(`chat: the clock was set, so for ${UNSEEN_MS / MIN} min no card is taken for one that nobody is here for`);
     }
     base = next;
     return next;
@@ -71,7 +74,10 @@ export function createNightCard({ devices, lastStream, now = () => Date.now(), m
       const { wall, mono: at } = look();
       if (!isCardNight(wall)) return false;
       if (!(at - steadySince >= UNSEEN_MS)) return false;
-      const takers = devices().filter(d => d.push === true && !d.revokedAt);
+      const paired = devices().filter(d => !d.revokedAt);
+      const his = [...counted()];
+      if (paired.some(d => d.push !== true && his.includes(d.id))) return false;
+      const takers = paired.filter(d => d.push === true);
       if (takers.length === 0) return false;
       return takers.every(d => {
         const stream = lastStream(d.id);

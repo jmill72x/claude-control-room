@@ -22,6 +22,9 @@ export function readRefused(list) {
     ...(r.away === true ? { away: true } : {})
   })).sort((a, b) => a.refusedAt - b.refusedAt);
 }
+// The ones before those, from the status's `refusedOlder`, when there are more than it lists: how
+// many, when the first and the last refused themselves, and what holds for every one of them.
+export const readOlder = o => (Number.isInteger(o?.count) && o.count > 0 && finite(o.first) && finite(o.last) && typeof o.key === 'string' ? { count: o.count, first: o.first, last: o.last, key: o.key, away: o.away === true, plain: o.plain === true, sure: o.sure === true } : null);
 // The shorter wait of a card that comes at night with nobody here, from the chat status's `nightCard`:
 // { minutes, from, until } (the hours it holds in), or null for none or one that can't be read.
 const isHour = h => Number.isInteger(h) && h >= 0 && h < 24;
@@ -48,26 +51,37 @@ function said(r, now) {
 // "Bash, for Quill. Asked at 1:58 AM, and nobody answered in 15 minutes."
 const about = (r, now) => `${[r.tool, r.run && `for ${r.run}`].filter(Boolean).join(', ') || 'An approval card'}. Asked at ${at(r.relayedAt, now)}${r.minutes !== null && r.as !== 'other' && r.tapped === null ? `, and nobody answered in ${r.minutes} minute${r.minutes === 1 ? '' : 's'}` : ''}.`;
 
+// How many cards the message names (server/lib/refused-note.mjs, ASK_AGAIN_MAX). Said when there are more: with a
+// night's short cards, or more than the line lists.
+export const ASK_NAMES = 10;
+const REACH = ` Jarvis gets the ids of the ${ASK_NAMES} newest only. Of the older ones he learns how many there were and since when, not which.`;
 export const ASK_AGAIN_NOTE = 'Ask me again tells Jarvis you\'re here now. It is not an OK: a new card comes if the step is still needed.';
 
-// { title, rows, cards }, or null for none: `rows` one text for each card, the newest first, and
-// `cards` what a tap answers for, which is only what is named here.
-export function refusedView(list, now) {
+// { title, rows, cards, older, note }, or null for none: `rows` one text for each card, the newest first, and
+// `cards` what a tap answers for, which is only what is named here, and `older` ({ key, last } or null) what
+// is only counted.
+export function refusedView(list, now, older = null) {
   if (!Array.isArray(list) || list.length === 0) return null;
   const cards = list.map(r => ({ id: r.id, relayedAt: r.relayedAt }));
   const newest = list.toReversed();
-  if (list.length === 1) return { title: said(list[0], now), rows: [{ key: refusedKey(list[0]), text: about(list[0], now) }], cards };
+  if (list.length === 1 && older === null) return { title: said(list[0], now), rows: [{ key: refusedKey(list[0]), text: about(list[0], now) }], cards, older: null, note: ASK_AGAIN_NOTE };
+  const count = list.length + (older?.count ?? 0);
   const last = at(newest[0].refusedAt, now);
-  const first = at(list[0].refusedAt, now);
-  const nobody = list.every(r => r.away === true);
+  const first = at(older === null ? list[0].refusedAt : Math.min(older.first, list[0].refusedAt), now);
+  const nobody = list.every(r => r.away === true) && older?.away !== false;
   const when = nobody ? `${first === last ? `at ${last}` : `between ${first} and ${last}`}${NOBODY}` : `the last at ${last}`;
-  const plain = list.every(r => (r.as === 'sure' || r.as === 'unless') && r.tapped === null);
+  const plain = list.every(r => (r.as === 'sure' || r.as === 'unless') && r.tapped === null) && older?.plain !== false;
   return {
     title: plain
-      ? `${list.length} cards refused themselves${nobody ? ' ' : ', '}${when}. Nothing in them ran${list.some(r => r.as === 'unless') ? ', unless you had already answered one at the Mac mini' : ''}.`
-      : `${list.length} cards ended without your answer, the last at ${last}.`,
-    rows: newest.map(r => ({ key: refusedKey(r), text: plain ? `${at(r.refusedAt, now)}: ${about(r, now)}` : `${said(r, now)} ${about(r, now)}` })),
-    cards
+      ? `${count} cards refused themselves${nobody ? ' ' : ', '}${when}. Nothing in them ran${list.some(r => r.as === 'unless') || older?.sure === false ? ', unless you had already answered one at the Mac mini' : ''}.`
+      : `${count} cards ended without your answer, the last at ${last}.`,
+    rows: [
+      ...newest.map(r => ({ key: refusedKey(r), text: plain ? `${at(r.refusedAt, now)}: ${about(r, now)}` : `${said(r, now)} ${about(r, now)}` })),
+      ...(older === null ? [] : [{ key: 'older', text: `And ${older.count} before ${list.length === 1 ? 'that' : 'those'}, the first at ${at(older.first, now)}. They are counted here, not listed.` }])
+    ],
+    cards,
+    older: older === null ? null : { key: older.key, last: older.last },
+    note: `${ASK_AGAIN_NOTE}${count > ASK_NAMES && (older !== null || list.some(r => r.away === true)) ? REACH : ''}`
   };
 }
 

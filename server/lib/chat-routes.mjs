@@ -180,9 +180,10 @@ export function chatState({ socket, store, now, approvals = null, cardLines = nu
   // Neither is there with a channel that refuses no card (NEXT §180): `cardLimit`, how long one
   // waits before it refuses itself, and `refused`, the lines about those that did. Nor is `nightCard`
   // with one that has no shorter limit for a card at night with nobody here (lib/night-card.mjs).
-  const lines = store.refusedLines?.() ?? [];
+  // (`refusedOlder` counts the ones before those listed, when there are more than a line lists.)
+  const lines = store.refusedLines?.() ?? [], older = store.refusedOlder?.() ?? null;
   return {
-    ...(Number.isFinite(store.cardLimit) ? { cardLimit: store.cardLimit } : {}), ...(Number.isFinite(store.awayLimit) ? { nightCard: { limitMs: store.awayLimit, from: NIGHT_FROM_HOUR, until: NIGHT_UNTIL_HOUR } } : {}), ...(lines.length > 0 ? { refused: lines } : {}),
+    ...(Number.isFinite(store.cardLimit) ? { cardLimit: store.cardLimit } : {}), ...(Number.isFinite(store.awayLimit) ? { nightCard: { limitMs: store.awayLimit, from: NIGHT_FROM_HOUR, until: NIGHT_UNTIL_HOUR } } : {}), ...(lines.length > 0 ? { refused: lines } : {}), ...(older !== null ? { refusedOlder: older } : {}),
     state, since: since ?? null, channelConnected: socket.channelConnected, lastHeartbeatAt: socket.lastHeartbeatAt, lastJarvisMessageAt: lastJarvis,
     openPermission: open.length > 0 ? pub(open[0]) : null, openPermissions: open.length,
     approvals: approvals ? approvals.status(now) : { mode: 'off', denyOnlyUntil: null }
@@ -727,12 +728,15 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
         const body = await readBody(req);
         if (!isObject(body) || (body.act !== 'ask' && body.act !== 'leave')) throw new HttpError(400, 'act must be ask or leave');
         if (!Array.isArray(body.cards) || body.cards.length === 0 || body.cards.length > REFUSED_LINES_MAX || !body.cards.every(c => isObject(c) && isRequestId(c.id) && Number.isSafeInteger(c.relayedAt))) throw new HttpError(400, 'cards must be the ones the line showed, each { id, relayedAt }');
+        // What the line only counted, by the key and the last time the status gave.
+        const older = body.older ?? null;
+        if (older !== null && !(isObject(older) && typeof older.key === 'string' && /^[0-9a-f]{16}$/.test(older.key) && Number.isSafeInteger(older.last))) throw new HttpError(400, 'older must be what the status said of them, { key, last }');
         const timeProblem = badTime(body);
         if (timeProblem) throw new HttpError(400, timeProblem);
         const at = now();
         const composedAt = composedAtOf(body, at);
         if (staleSend({ composedAt, confirmed: false }, at)) return json(res, 409, { error: 'that tap reached the server only now, so nothing was done with it; tap again', stale: true });
-        const r = await store.answerRefused(body.cards.map(c => ({ id: c.id, relayedAt: c.relayedAt })), body.act, device.name, { meta: sendMeta(composedAt, at) });
+        const r = await store.answerRefused(body.cards.map(c => ({ id: c.id, relayedAt: c.relayedAt })), body.act, device.name, { meta: sendMeta(composedAt, at), older: older === null ? null : { key: older.key, last: older.last } });
         if (!r.ok) return json(res, 409, { error: 'this was answered already, on this device or another', over: true });
         log(`chat: the line about a card that refused itself was answered by ${device.name} (${body.act === 'ask' ? 'ask me again' : 'left'})`);
         return json(res, 200, { ok: true, connected: socket.status().channelConnected === true });

@@ -91,11 +91,11 @@ export function sessionWords({ payload, answer, chip, now }) {
 // and wait for his word, `fresh` the header's freshness. Dim from 10 PM to 7 AM, but for as long as a
 // card is up: that is what lights it. One that refused itself stands until he taps it, so it lights
 // nothing, or the room would be bright until morning: it is one dim line (`ended`).
-export function standView({ needs, chip, roster, payload, answer, fresh, card, refused = [], now }) {
+export function standView({ needs, chip, roster, payload, answer, fresh, card, refused = [], older = null, now }) {
   const dim = isNight(now) && card === null;
   return {
     dim,
-    ended: !dim || refused.length === 0 ? null : refused.length === 1 ? 'A card refused itself.' : `${refused.length} cards refused themselves.`,
+    ended: !dim || refused.length === 0 ? null : refused.length === 1 && older === null ? 'A card refused itself.' : `${refused.length + (older?.count ?? 0)} cards refused themselves.`,
     clock: clock(now),
     date: headerDate(now).split(' · ')[0],
     count: countView(needs?.cards ?? null, needs?.age ?? null),

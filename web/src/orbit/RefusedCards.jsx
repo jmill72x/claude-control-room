@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { answerRefused } from './chatApi.js';
 import { SETTLE_MS } from '../lib/orbit/home-card.js';
-import { ASK_AGAIN_NOTE, askedLine, refusedKey, refusedView, tapProblem } from '../lib/orbit/refused.js';
+import { askedLine, refusedKey, refusedView, tapProblem } from '../lib/orbit/refused.js';
 import './refused.css';
 
 // The line about approval cards that refused themselves (src/lib/orbit/refused.js), in the open
 // card's own place in Needs you: `list` is the chat status's, so only a paired device has one. It
 // stands until he taps it. It comes where Allow and Deny were, so for its first second, and again
 // whenever another card joins it, it takes no tap (SETTLE_MS). Neither button answers a card.
-export function RefusedCards({ list, now, onDone, send = answerRefused }) {
+export function RefusedCards({ list, older = null, now, onDone, send = answerRefused }) {
   const [over, setOver] = useState([]); // answered here, till the next status leaves them out
   const [busy, setBusy] = useState(null);
   const [note, setNote] = useState(null);
   const [asked, setAsked] = useState(null);
   const shown = list.filter(r => !over.includes(refusedKey(r)));
-  const key = shown.map(refusedKey).join(' ');
+  // (With none of the listed ones left to show, the next status lists what is left of these.)
+  const before = shown.length > 0 && !over.includes(older?.key) ? older : null;
+  const key = [...shown.map(refusedKey), before?.key ?? ''].join(' ');
   const [settled, setSettled] = useState(null);
   useEffect(() => {
     const t = setTimeout(() => setSettled(key), SETTLE_MS);
@@ -23,13 +25,13 @@ export function RefusedCards({ list, now, onDone, send = answerRefused }) {
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const view = refusedView(shown, now);
+  const view = refusedView(shown, now, before);
   const tap = async act => {
-    const keys = shown.map(refusedKey);
+    const keys = [...shown.map(refusedKey), ...(before === null ? [] : [before.key])];
     setBusy(act);
     setNote(null);
     try {
-      const r = await send(act, view.cards);
+      const r = await send(act, view.cards, view.older);
       if (!alive.current) return;
       setOver(o => [...o, ...keys]);
       setAsked(act === 'ask' ? askedLine(r?.connected) : null);
@@ -52,7 +54,7 @@ export function RefusedCards({ list, now, onDone, send = answerRefused }) {
         <button type="button" className="o-btn o-btn-solid" disabled={off} onClick={() => tap('ask')}>{busy === 'ask' ? 'Sending…' : 'Ask me again'}</button>
         <button type="button" className="o-btn o-btn-quiet" disabled={off} onClick={() => tap('leave')}>Leave it</button>
       </div>
-      <p className="o-refused-note">{ASK_AGAIN_NOTE}</p>
+      <p className="o-refused-note">{view.note}</p>
       {note && <p className="o-refused-note o-refused-bad" role="alert">{note}</p>}
     </section>
   );

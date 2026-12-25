@@ -1052,14 +1052,15 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // A tap on the line about them (`cards`, [{ id, relayedAt }], the ones it showed). `ask` sends the
   // lead the server's own words, once, whichever device or second tap asks; `leave` sends nothing.
   // Answers { ok: true, message } or { ok: false } when none of them still had its line.
-  function answerRefused(cards, how, by, { meta = null } = {}) {
+  // `older` ({ key, last }) is what the line only counted, or null.
+  function answerRefused(cards, how, by, { meta = null, older = null } = {}) {
     const next = askQueue.then(async () => {
-      const list = refused.open(cards);
+      const list = refused.open(cards, older);
       if (list.length === 0) return { ok: false };
       let message = null;
       if (how === 'ask') {
         const id = createHash('sha256').update(JSON.stringify(list.map(r => [r.id, r.relayedAt]))).digest('hex').slice(0, 32);
-        message = await append({ from: 'jeff', kind: 'chat', text: ASK_AGAIN_SAY, device: by, clientId: `refused:${id}`, state: 'queued', meta: { ...meta, ref: askAgainRef(list) } });
+        message = await append({ from: 'jeff', kind: 'chat', text: ASK_AGAIN_SAY, device: by, clientId: `refused:${id}`, state: 'queued', meta: { ...meta, ref: askAgainRef(list, { counted: older !== null }) } });
       }
       await refused.finish(list, how, by);
       emit({ type: 'refused-cards' });
@@ -1304,7 +1305,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     openPermission, answerPermission, openPermissions, redrawPermission, publicPermission, newPermissionSession, closePermissionsElsewhere, closablePermissions, cardPermissions,
     setPermissionHold, awayUntold, noteChannelAlive, channelHello, restoringPermissions, settleRestored,
     // The cards that refused themselves (NEXT §180): `cardLimit` is the channel's limit in ms, or null.
-    refusePermission, refusedToJudge, judgeRefused, answerRefused, refusedLines: () => refused.lines(), flushRefused: () => refused.flush(),
+    refusePermission, refusedToJudge, judgeRefused, answerRefused, refusedLines: () => refused.lines(), refusedOlder: () => refused.older(), flushRefused: () => refused.flush(),
     setCardRun(fn) { runOf = fn; },
     get cardLimit() { return permRefuses; },
     get awayLimit() { return permAway; },

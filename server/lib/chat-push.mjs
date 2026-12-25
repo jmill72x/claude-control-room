@@ -152,6 +152,9 @@ import { lowWords } from './ready.mjs';
 export const CHAT_QUIET_MS = 10e3;
 export const CHAT_REPEAT_MS = 60e3;
 export const APPROVAL_REPEAT_MS = 15e3;
+// A card with the night's shorter limit (lib/night-card.mjs) rings a device at most this often, however
+// many come; any other card rings as if there were none.
+export const SHORT_REPEAT_MS = 3600e3;
 // The longest an approval push ever waits for a card's exact text, whatever `cardWords.wait` says.
 export const CARD_TEXT_MAX_MS = 2000;
 // How many cards `cardLanded` remembers; far more than can be open at once.
@@ -370,6 +373,14 @@ export function createPushService({
   const lastChatPush = new Map(); // device id -> when its last "New message" went
   const lastApprovalPush = new Map(); // device id -> when its last approval push went
   const heldApproval = new Map();     // device id -> the timer for an approval held by the 15 s cap
+  // The cards that have the shorter limit now, each with the devices it did not ring for the hour's
+  // sake (LANDED_MAX of them at most), and when one last rang a device, on a clock that nobody sets. That is
+  // not on file: until an hour after a start none of them rings.
+  const running = mono ?? (() => performance.now());
+  const startedRunning = running();
+  const shortCards = new Map();       // card id -> Set of device ids
+  const lastShortRing = new Map();    // device id -> when
+  const rings = (id, card) => !shortCards.has(card) || running() - (lastShortRing.get(id) ?? startedRunning) >= SHORT_REPEAT_MS;
   const queued = [];                  // { target, kind, done } waiting for a free send
   const approvalLanded = new Map();   // device id -> when the last approval push it took was queued
   const landedCards = new Set();      // the cards whose approval push a counted device took, newest last
@@ -629,7 +640,7 @@ export function createPushService({
       heldApproval.delete(target.id);
       const fresh = devices.pushTargets().find(t => t.id === target.id);
       // A card this device waits for (`hold`) is none to tell it of here.
-      if (fresh && openIds().some(card => hold?.waits(card, target.id) !== true)) considerApproval(fresh);
+      if (fresh && openIds().some(card => hold?.waits(card, target.id) !== true && rings(target.id, card))) considerApproval(fresh);
     }, ms);
     timer?.unref?.();
     heldApproval.set(target.id, timer);
@@ -650,6 +661,12 @@ export function createPushService({
       // The cards this push tells of: every one open as it is queued (a burst held by the cap
       // is one push).
       const cards = openIds();
+      // One that tells of a short card starts that card's hour; one that never landed does not.
+      const rang = cards.some(card => shortCards.has(card)) ? running() : null, before = lastShortRing.get(target.id);
+      if (rang !== null) {
+        lastShortRing.set(target.id, rang);
+        sent.then(r => { if (r?.outcome === 'sent' || lastShortRing.get(target.id) !== rang) return; if (before === undefined) lastShortRing.delete(target.id); else lastShortRing.set(target.id, before); });
+      }
       hold?.queued(target.id, cards);
       // Said when it lands (board e7427be1: on 11-26 nothing in the log could say whether
       // a card's push went); a failure has its own line in send().
@@ -709,7 +726,22 @@ export function createPushService({
     }
   }
 
+  // Which cards have the shorter limit: the store sends a card again when it goes back to the
+  // ordinary one. Answers the devices that card did not ring while it was short, or null.
+  function noteShort(event) {
+    const p = event.request, id = cardId(p);
+    if (p.away === true && (p.state === 'open' || p.state === 'expired')) {
+      if (!shortCards.has(id)) shortCards.set(id, new Set());
+      while (shortCards.size > LANDED_MAX) shortCards.delete(shortCards.keys().next().value);
+      return null;
+    }
+    const missed = shortCards.get(id) ?? null;
+    shortCards.delete(id);
+    return missed;
+  }
+
   function onStoreEvent(event) {
+    const missed = event.type === 'permission' || event.type === 'permission-closed' ? noteShort(event) : null;
     if (event.type === 'message') {
       const m = event.message;
       if (m.from !== 'jarvis' || m.kind !== 'chat') return; // notices, permissions, verdicts and the owner's own
@@ -721,7 +753,11 @@ export function createPushService({
       if (p?.state !== 'open') return;
       const id = cardId(p);
       const go = () => {
-        const targets = devices.pushTargets();
+        const all = devices.pushTargets(), targets = all.filter(t => rings(t.id, id));
+        if (targets.length < all.length) {
+          for (const t of all) if (!targets.includes(t)) shortCards.get(id)?.add(t.id);
+          log(`push: a card with the night's shorter limit rang ${targets.length} of ${all.length} devices; the others had one within the hour, or the server only just started`);
+        }
         const later = p.restored === true ? NOBODY : whoWaits({ cards: [id], since: p.relayedAt, targets, send: lateApproval });
         for (const target of targets) if (!later.has(target.id)) considerApproval(target);
       };
@@ -729,7 +765,12 @@ export function createPushService({
         // The redraw of a card whose push waits for its exact text: the text is here, or
         // will not come. The push goes now.
         const held = heldForText.get(id);
-        if (held === undefined) return;
+        if (held === undefined) {
+          // Short until now, and some devices did not ring for it: it waits as long as any other
+          // from here on, so they ring as for any other.
+          if (missed?.size > 0) for (const target of devices.pushTargets()) if (missed.has(target.id)) considerApproval(target);
+          return;
+        }
         clearTimer(held);
         heldForText.delete(id);
         go();
@@ -785,6 +826,7 @@ export function createPushService({
     approvalReminder,
     approvalReached,
     cardLanded,
+    shortCard: id => shortCards.has(id),
     resend,
     sendOwed,
     idle: async () => { while (sending.size) await Promise.allSettled([...sending]); },

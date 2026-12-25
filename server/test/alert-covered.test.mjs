@@ -41,6 +41,11 @@ const world = ({ waits = { 'needs-you:one': wait() }, cards = [card('aaaaa')], r
 const ONE = { keys: ['needs-you:one'] };
 const TWO = { keys: ['needs-you:one', 'needs-you:two'] };
 
+test('a card with the night\'s shorter limit needs no push to cover its wait: it ends by itself', () => {
+  assert.equal(world({ cards: [card('aaaaa', { away: true })], reachedSince: () => false })(ONE), true);
+  assert.equal(world({ cards: [card('aaaaa', { away: false })], reachedSince: () => false })(ONE), false);
+});
+
 test('a wait is covered by its own open card once the push for it reached the devices', () => {
   assert.equal(world()(ONE), true);
   const since = [];

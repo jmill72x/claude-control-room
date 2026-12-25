@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { createECDH, randomBytes } from 'node:crypto';
 import { makeChatEnv, openStream } from './helpers/chat-env.mjs';
 import { RECOVER_LINE } from '../lib/recover-command.mjs';
-import { createPushService, readPushConfig, payloadFor, BODIES, LIMIT_FALLBACK, CHAT_QUIET_MS, CHAT_REPEAT_MS, OFFLINE_AFTER_MS, APPROVAL_REPEAT_MS, SEND_CONCURRENCY, SEND_QUEUE_MAX, ALERT_TTL_S } from '../lib/chat-push.mjs';
+import { createPushService, readPushConfig, payloadFor, BODIES, LIMIT_FALLBACK, CHAT_QUIET_MS, CHAT_REPEAT_MS, OFFLINE_AFTER_MS, APPROVAL_REPEAT_MS, SHORT_REPEAT_MS, SEND_CONCURRENCY, SEND_QUEUE_MAX, ALERT_TTL_S } from '../lib/chat-push.mjs';
+import { cardId } from '../lib/approval-wait.mjs';
 import { NOT_READ_TEXT } from '../lib/limit-warnings.mjs';
 import { BOARD_OFF_WORDS, BOARD_CHANGED_WORDS } from '../lib/board-token-push.mjs';
 import { NTFY, ntfyNote } from '../lib/ntfy-note.mjs';
@@ -40,7 +41,7 @@ async function pushEnv({ status = () => 201, vapid = true, fetchImpl = null, tes
   const keys = vapid ? { ...vapidKeys(newVapidKeys().privateKey), subject: 'mailto:owner@example.com' } : null;
   holder.svc = createPushService({
     devices: env.devices, store: env.store, socket: env.socket, lastStream: id => env.routes.lastStream(id), vapid: keys,
-    now: env.now, log: l => logs.push(l), onEvent: e => events.push(e), testHosts, startedAt: env.clock.t,
+    now: env.now, mono: env.now, log: l => logs.push(l), onEvent: e => events.push(e), testHosts, startedAt: env.clock.t,
     fetchImpl: fetchImpl ?? (async (url, init) => { sent.push({ url, init }); return { status: status(url), arrayBuffer: async () => new ArrayBuffer(0) }; }),
     setTimer: (fn, ms) => { const t = { fn, at: env.clock.t + ms, done: false }; timers.push(t); return t; },
     clearTimer: t => { t.done = true; },
@@ -255,6 +256,122 @@ test('a permission request pushes "Jarvis needs an approval", urgent, to every d
       }
     }
     await s.close();
+  } finally { await t.close(); }
+});
+
+// Cards with the night's shorter limit (lib/night-card.mjs), and ordinary ones, on a server an hour up.
+async function nightEnv(opts) {
+  const t = await pushEnv(opts);
+  const away = 2 * MIN, limit = 15 * MIN;
+  t.hello = () => t.env.store.setPermissionHold(limit, { refuses: limit, away });
+  t.hello();
+  t.card = async (requestId, short) => { const p = await t.env.store.openPermission({ requestId, tool: 'Bash', description: 'd', inputPreview: '{}', relayedAt: t.env.clock.t }, { nobodyHere: () => short }); assert.equal(p.away === true, short, requestId); await t.svc.idle(); return p; };
+  t.end = p => t.env.store.refusePermission({ id: p.requestId, relayedAt: p.relayedAt, refusedAt: t.env.clock.t, limitMs: p.refuses, unanswered: true, restored: false });
+  return t;
+}
+
+test('cards with the night\'s shorter limit ring a device once an hour, however many come; an ordinary one rings as ever', async () => {
+  const t = await nightEnv();
+  try {
+    assert.equal(SHORT_REPEAT_MS, 60 * MIN);
+    const phone = await t.device('phone'), pad = await t.device('pad');
+    const count = () => [t.opened(phone).length, t.opened(pad).length];
+    let n = 0;
+    const shorts = async ms => { for (const until = t.env.clock.t + ms; t.env.clock.t < until;) { const p = await t.card(`s${n++}`, true); await t.advance(2 * MIN); await t.end(p); } };
+    await shorts(58 * MIN);
+    assert.deepEqual(count(), [0, 0], 'when it last rang is not on file, so none in the first hour of a server');
+    await t.advance(2 * MIN);
+    await shorts(60 * MIN);
+    assert.deepEqual(count(), [1, 1], 'thirty cards');
+    await shorts(2 * MIN);
+    assert.deepEqual(count(), [2, 2]);
+    // An ordinary card right after a short one, and with one open.
+    await t.card('short1', true);
+    assert.deepEqual(count(), [2, 2]);
+    await t.advance(SEC);
+    await t.card('plain1', false);
+    assert.deepEqual(count(), [3, 3]);
+    await t.advance(APPROVAL_REPEAT_MS);
+    await t.card('plain2', false);
+    assert.deepEqual(count(), [4, 4], 'and the next');
+    await t.advance(APPROVAL_REPEAT_MS + SEC);
+    assert.deepEqual(count(), [4, 4], 'nothing rings by itself');
+    assert.ok(t.logs.some(l => l.includes('shorter limit rang 0 of 2 devices')));
+  } finally { await t.close(); }
+});
+
+test('an ordinary card right after a short one that rang waits for the 15 s and no longer', async () => {
+  const t = await nightEnv();
+  try {
+    const phone = await t.device('phone');
+    await t.advance(SHORT_REPEAT_MS);
+    await t.card('short1', true);
+    assert.equal(t.opened(phone).length, 1);
+    await t.advance(SEC);
+    await t.card('short2', true);
+    await t.card('plain1', false);
+    assert.equal(t.opened(phone).length, 1);
+    await t.advance(APPROVAL_REPEAT_MS);
+    assert.equal(t.opened(phone).length, 2);
+    await t.advance(APPROVAL_REPEAT_MS);
+    assert.equal(t.opened(phone).length, 2);
+  } finally { await t.close(); }
+});
+
+test('a short card that did not ring and goes back to the ordinary limit rings then, and one that rang does not', async () => {
+  const t = await nightEnv();
+  try {
+    const phone = await t.device('phone');
+    await t.advance(SHORT_REPEAT_MS);
+    const one = await t.card('short1', true);
+    assert.equal(t.svc.shortCard(cardId(one)), true);
+    await t.advance(20 * SEC);
+    t.hello(); await t.svc.idle();
+    assert.equal(t.opened(phone).length, 1, 'it had rung');
+    assert.equal(t.svc.shortCard(cardId(one)), false);
+    const pad = await t.device('pad');
+    const p = await t.card('short2', true);
+    assert.deepEqual([t.opened(phone).length, t.opened(pad).length], [1, 1]);
+    await t.advance(20 * SEC);
+    t.hello(); await t.svc.idle();
+    assert.notEqual(p.away, true);
+    assert.deepEqual([t.opened(phone).length, t.opened(pad).length], [2, 1], 'the device it had not rung, alone');
+    t.env.store.redrawPermission(p); await t.svc.idle();
+    await t.advance(APPROVAL_REPEAT_MS);
+    assert.equal(t.opened(phone).length, 2, 'once');
+  } finally { await t.close(); }
+});
+
+test('a push held for an ordinary card does not go for a short one alone, once that card was answered', async () => {
+  const t = await nightEnv();
+  try {
+    const phone = await t.device('phone');
+    await t.advance(SHORT_REPEAT_MS);
+    await t.card('short1', true);
+    await t.advance(SEC);
+    const plain = await t.card('plain1', false);
+    t.env.store.closePermissionsElsewhere({ upTo: t.env.clock.t + 1, ids: new Set([plain.requestId]) });
+    assert.deepEqual(t.env.store.openPermissions().map(p => p.requestId), ['short1']);
+    await t.advance(APPROVAL_REPEAT_MS);
+    assert.equal(t.opened(phone).length, 1);
+  } finally { await t.close(); }
+});
+
+test('a short card\'s push that never landed does not use up the hour', async () => {
+  let status = 500;
+  const t = await nightEnv({ status: () => status });
+  try {
+    const phone = await t.device('phone');
+    await t.advance(SHORT_REPEAT_MS);
+    await t.card('short1', true);
+    status = 201;
+    await t.advance(20 * SEC);
+    const before = t.opened(phone).length;
+    await t.card('short2', true);
+    assert.equal(t.opened(phone).length, before + 1);
+    await t.advance(20 * SEC);
+    await t.card('short3', true);
+    assert.equal(t.opened(phone).length, before + 1);
   } finally { await t.close(); }
 });
 

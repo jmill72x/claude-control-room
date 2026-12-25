@@ -17,8 +17,9 @@ import { createDeviceStore, COOKIE_NAME, PAIR_COOKIE_NAME } from '../lib/chat-de
 import { createSocketRouter, SESSION_HEADER } from '../lib/chat-socket.mjs';
 import { createChatRoutes } from '../lib/chat-routes.mjs';
 import { createApprovals, shownHash } from '../lib/approvals.mjs';
-import { cardWaits, reminderBody, AWAKE_MS } from '../lib/approval-wait.mjs';
-import { REFUSED_FILE } from '../lib/refused-cards.mjs';
+import { cardId, cardWaits, createApprovalReminders, reminderBody, AWAKE_MS } from '../lib/approval-wait.mjs';
+import { createRefusedCards, LINES_MAX, OPEN_MAX, REFUSED_FILE } from '../lib/refused-cards.mjs';
+import { ASK_AGAIN_MAX, askAgainNote, askAgainRef } from '../lib/refused-note.mjs';
 import { awayLimit, createNightCard, isCardNight, CLOCK_STEP_MS, FRESH_MS, NIGHT_FROM_HOUR, NIGHT_UNTIL_HOUR, UNSEEN_MS } from '../lib/night-card.mjs';
 import { guardLivePort } from './helpers/no-live-port.mjs';
 
@@ -44,9 +45,9 @@ test('the second number: whole minutes from 2 to 15, only beside a limit, and on
 
 const phone = (seen, extra = {}) => ({ id: 'aaaaaaaaaaaaaaaa', lastSeenAt: seen, push: true, revokedAt: null, ...extra });
 // `up`: how long the server has been up, on the clock that nobody sets.
-function look({ wall = NIGHT, devices = [phone(NIGHT - 3 * HOUR)], streams = {}, up = 2 * HOUR } = {}) {
+function look({ wall = NIGHT, devices = [phone(NIGHT - 3 * HOUR)], streams = {}, up = 2 * HOUR, ...more } = {}) {
   const c = { wall: wall - up, mono: 1000 };
-  const n = createNightCard({ devices: () => devices, lastStream: id => streams[id] ?? null, now: () => c.wall, mono: () => c.mono });
+  const n = createNightCard({ devices: () => devices, lastStream: id => streams[id] ?? null, now: () => c.wall, mono: () => c.mono, ...more });
   c.wall += up; c.mono += up;
   return Object.assign(n, { c });
 }
@@ -109,6 +110,26 @@ test('the Mac mini\'s own page, a device with no notifications and a revoked one
   assert.equal(look({ devices: [mini] }).nobodyHere(), false);
   assert.equal(look({ devices: [phone(NIGHT - 5 * HOUR, { revokedAt: NIGHT - HOUR })] }).nobodyHere(), false);
   assert.equal(look({ devices: [] }).nobodyHere(), false);
+});
+
+test('the phone he counts, once its notifications have ended: he may be on it, so somebody may be here', () => {
+  const pad = phone(NIGHT - 5 * HOUR, { id: 'pad' }), his = extra => phone(NIGHT - 5 * HOUR, { push: false, ...extra });
+  const id = his().id;
+  assert.equal(look({ devices: [pad, his()], counted: () => [id] }).nobodyHere(), false);
+  assert.equal(look({ devices: [pad, his()], counted: () => [] }).nobodyHere(), true, 'one he does not count, as before');
+  assert.equal(look({ devices: [pad, his({ push: true })], counted: () => [id] }).nobodyHere(), true, 'one that takes them is asked for its use');
+  assert.equal(look({ devices: [pad, his({ revokedAt: NIGHT - HOUR })], counted: () => [id] }).nobodyHere(), true);
+  assert.equal(look({ devices: [pad], counted: () => [id] }).nobodyHere(), true, 'no longer paired');
+  for (const counted of [() => { throw new Error('x'); }, () => null]) assert.equal(look({ counted }).nobodyHere(), false);
+});
+
+test('a clock that was set is logged only while the shorter limit is on offer, and counts either way', () => {
+  for (const offered of [false, true]) {
+    const log = [], n = look({ offered: () => offered, log: l => log.push(l) });
+    n.c.wall += HOUR; n.look();
+    assert.equal(n.nobodyHere(), false);
+    assert.deepEqual(log.map(l => l.slice(0, 23)), offered ? ['chat: the clock was set'] : []);
+  }
 });
 
 test('every doubt means that somebody may be here', () => {
@@ -448,6 +469,103 @@ run('a card that can\'t be written is refused to the channel, which keeps the or
   } finally { await chmod(join(dir, file), 0o600); }
 });
 
+// `n` cards that came and refused themselves, two minutes apart.
+const refuseMany = async (w, n, name = 'c') => {
+  for (let i = 0; i < n; i++) {
+    const t = w.clock.wall, id = `${name}${i}`;
+    assert.equal((await w.ask(id)).json.away, true, id);
+    w.pass(SHORT);
+    assert.equal((await w.refuse(id, t)).status, 200);
+  }
+};
+run('a night of more cards than a line lists: none is dropped unsaid, over a restart too, and one tap ends them all', async (w, restart) => {
+  const first = w.clock.wall + SHORT;
+  await refuseMany(w, LINES_MAX);
+  let s = await w.status();
+  assert.equal(s.refused.length, LINES_MAX);
+  assert.ok(!('refusedOlder' in s), 'all of them listed');
+  await refuseMany(w, 12, 'd');
+  const last = w.clock.wall;
+  const check = x => {
+    assert.equal(x.refused.length, LINES_MAX);
+    assert.deepEqual({ ...x.refusedOlder, key: null }, { count: 12, first, last: first + 11 * SHORT, key: null, away: true, plain: true, sure: false });
+    assert.equal(x.refused[0].refusedAt, first + 12 * SHORT);
+    assert.equal(x.refused.at(-1).refusedAt, last);
+  };
+  s = await w.status(); check(s);
+  // The channel says the oldest again: still one card.
+  await w.refuse('c0', first - SHORT); check(await w.status());
+  w = await restart(); check(await w.status());
+  await w.hello();
+  const cards = s.refused.map(r => ({ id: r.id, relayedAt: r.relayedAt })), older = { key: s.refusedOlder.key, last: s.refusedOlder.last };
+  const post = body => w.page('POST', '/api/chat/refused', { act: 'ask', cards, composedAt: w.clock.wall, ...body });
+  for (const bad of [{ key: 'x', last: older.last }, { key: older.key }, 7, [], { key: older.key, last: '1' }]) assert.equal((await post({ older: bad })).status, 400);
+  assert.equal((await post({ older })).status, 200);
+  s = await w.status();
+  assert.ok(!('refused' in s) && !('refusedOlder' in s));
+  const sent = JSON.parse((await readFile(join(w.dir, 'chat', (await readdir(join(w.dir, 'chat'))).find(n => n.startsWith('messages-'))), 'utf8')).trim().split('\n').findLast(l => l.includes('"refused"') && l.includes('"count"')));
+  const msg = sent.message ?? sent;
+  assert.deepEqual([msg.meta.ref.count, msg.meta.ref.cards.length, msg.meta.ref.first], [62, ASK_AGAIN_MAX, first]);
+  const note = askAgainNote(msg);
+  assert.ok(note.includes(`, and 52 older, the first of them refused ${new Date(first).toISOString()}: this message has no ids for those, so it can't say which they were.`), note);
+});
+
+run('a tap ends only what its line counted: with other cards among the older ones they stay, and are listed next', async w => {
+  await refuseMany(w, LINES_MAX + 3);
+  const s = await w.status();
+  const cards = s.refused.map(r => ({ id: r.id, relayedAt: r.relayedAt })), older = { key: s.refusedOlder.key, last: s.refusedOlder.last };
+  // One the server hears of only now, with a time before those: he has not seen it.
+  await w.refuse('late1', older.last - 3 * MIN, SHORT);
+  // Two that came since push two listed ones out: those he did see.
+  await refuseMany(w, 2, 'n');
+  const tap = () => w.page('POST', '/api/chat/refused', { act: 'leave', cards, older, composedAt: w.clock.wall });
+  assert.equal((await tap()).status, 200);
+  assert.deepEqual((await w.status()).refused.map(r => r.id).sort(), ['c0', 'c1', 'c2', 'late1', 'n0', 'n1']);
+});
+
+run('cards that come after the line was drawn do not keep a tap from ending the ones it counted', async w => {
+  await refuseMany(w, LINES_MAX + 3);
+  const s = await w.status();
+  await refuseMany(w, 2, 'n');
+  await w.page('POST', '/api/chat/refused', { act: 'leave', cards: s.refused.map(r => ({ id: r.id, relayedAt: r.relayedAt })), older: { key: s.refusedOlder.key, last: s.refusedOlder.last }, composedAt: w.clock.wall });
+  assert.deepEqual((await w.status()).refused.map(r => r.id), ['n0', 'n1']);
+});
+
+test('the first time is in the message only for a night\'s short cards, or ones the line only counted', () => {
+  const many = (n, away) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, relayedAt: NIGHT + i, refusedAt: NIGHT + SHORT + i, away }));
+  assert.equal(askAgainRef(many(11, true)).first, NIGHT + SHORT);
+  assert.equal(askAgainRef(many(60, false), { counted: true }).first, NIGHT + SHORT);
+  for (const r of [askAgainRef(many(11, false)), askAgainRef(many(10, true), { counted: true })]) assert.ok(!('first' in r));
+});
+
+test('a short card gets no reminder; one with the ordinary limit, or back to it, gets its own', async () => {
+  const sent = [], short = new Set(), p = { requestId: 'ozbmq', relayedAt: NIGHT };
+  const r = createApprovalReminders({ short: id => short.has(id), push: async b => { sent.push(b); return { tried: 1, reached: 1, counted: 1 }; }, log: () => {} });
+  const wait = [{ key: `card:${p.requestId}`, requestId: p.requestId, since: NIGHT, who: 'Inventlead', run: null, own: true, tool: 'Bash' }];
+  short.add(cardId(p));
+  await r.step(wait, NIGHT + MIN); await r.step(wait, NIGHT + 11 * MIN);
+  assert.equal(sent.length, 0);
+  short.clear();
+  await r.step(wait, NIGHT + 12 * MIN);
+  assert.equal(sent.length, 1);
+});
+
+test('past what the file keeps, a word is not taken and the log says so', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'night-full-')), path = join(dir, REFUSED_FILE), log = [];
+  try {
+    const word = i => ({ id: `c${i}`, relayedAt: NIGHT + i * MIN, refusedAt: NIGHT + i * MIN + SHORT, limitMs: SHORT, unanswered: true, restored: false });
+    const r = createRefusedCards({ path, now: () => NIGHT + 90 * 24 * HOUR, log: l => log.push(l) });
+    for (let i = 0; i < OPEN_MAX; i++) r.add(word(i), { away: true, tool: 'mcp__invented__a_tool_with_a_long_name', run: 'A name of forty letters, or nearly that' });
+    const over = r.add(word(OPEN_MAX));
+    assert.deepEqual([over.is, await over.saved, log.length], ['full', false, 1]);
+    assert.equal(r.older().count, OPEN_MAX - LINES_MAX);
+    await r.flush();
+    const again = createRefusedCards({ path, now: () => NIGHT + 90 * 24 * HOUR });
+    await again.load();
+    assert.deepEqual(again.older(), r.older(), 'and the file is read back whole');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 run('a question that fails, or answers anything but true, costs no card and shortens none', async w => {
   for (const [id, nobodyHere] of [['ozbmq', () => { throw new Error('x'); }], ['ozbmr', () => 1], ['ozbms', () => Promise.resolve(true)], ['ozbmt', undefined]]) {
     const p = await w.store.openPermission(w.body(id), { nobodyHere });
@@ -457,8 +575,10 @@ run('a question that fails, or answers anything but true, costs no card and shor
 
 test('server.mjs puts them together as the tests above do', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(src, /const nightCard = createNightCard\(\{ devices: \(\) => chatDevices\.list\(\), lastStream: id => chat\.lastStream\(id\), log: line => console\.log\(line\) \}\);\n {2}setInterval\(\(\) => nightCard\.look\(\), 60e3\)\.unref\(\);/);
+  assert.match(src, /const nightCard = createNightCard\(\{ devices: \(\) => chatDevices\.list\(\), lastStream: id => chat\.lastStream\(id\), counted: \(\) => countedDevices\(\), offered: \(\) => chatStore\.awayLimit !== null, log: line => console\.log\(line\) \}\);\n {2}setInterval\(\(\) => nightCard\.look\(\), 60e3\)\.unref\(\);/);
   assert.match(src, /createSocketRouter\(\{ store: chatStore,[^\n]* nobodyHere: nightCard\.nobodyHere,/);
+  assert.match(src, /const countedDevices = \(\) => \[\.\.\.counted\.ids, \.\.\.chatDevices\.countedIds\(\)\];/);
+  assert.match(src, /createApprovalReminders\(\{ short: id => push\.shortCard\(id\), /);
 });
 
 guardLivePort(test, assert);

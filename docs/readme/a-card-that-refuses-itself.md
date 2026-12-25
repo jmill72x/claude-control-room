@@ -26,7 +26,7 @@ channel that has no such rule.**
 - **Reminders** say it: "It refuses itself at 2:13 am." They and the re-sends stop with the card, unless its wait comes back. There is no push at the refusal.
 - **At night with nobody here** a card may refuse itself sooner, once a channel says a second, shorter limit: [A night card doesn't wait](a-night-card-does-not-wait.md).
 - **Before bed** and **Stepping out** say what a missed card costs: while the rule is on, that nothing in it runs then and the work goes on without it; while it is off, what they said before.
-- **On file:** `server/data/chat/refused-cards.json` (0600): ids, times, the tool's name, who asked and how the line ended, never a command. A finished record stays 24 hours, so that a repeat makes no second line.
+- **On file:** `server/data/chat/refused-cards.json` (0600): ids, times, the tool's name, who asked and how the line ended, never a command. A finished record stays 24 hours, so that a repeat makes no second line. An open one stays until it is tapped; the line lists the newest 50 and counts the rest (`refusedOlder` in the status, `older` in the tap).
 
 **To switch it off:** the channel's own off switch; the page follows within seconds. A line that stands stays until it is tapped. **To take this half out:** revert the commit, restart and build. The channel then gets a 404 once per refusal and stops
 saying it, and the card on the page ends as expired. Tests: `server/test/refused-cards.test.mjs`, `web/test/orbit-refused.test.js`.

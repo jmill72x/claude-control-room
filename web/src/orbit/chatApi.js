@@ -53,8 +53,8 @@ export const ANSWER_TIMEOUT_MS = 20_000;
 export const answerPermission = (requestId, behavior, shown) => fetch(`/api/chat/permission/${encodeURIComponent(requestId)}`,
   { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ behavior, shown }), signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) }).then(answer);
 // A tap on the line about cards that refused themselves (server/lib/refused-cards.mjs): `act` is
-// ask or leave, `cards` the ones it named. Not an answer to a card, and never one.
-export const answerRefused = (act, cards) => post('/api/chat/refused', { act, cards, composedAt: Date.now() });
+// ask or leave, `cards` the ones it named, `older` what it only counted, or null. Not an answer to a card, and never one.
+export const answerRefused = (act, cards, older = null) => post('/api/chat/refused', { act, cards, ...(older === null ? {} : { older }), composedAt: Date.now() });
 // A tap on a choice under Jarvis's newest message, or its Undo (server/lib/chat-choices.mjs; the body
 // is lib/orbit/chat-choices.js's). It waits for an answer as a card's does.
 export const sendChoice = body => fetch('/api/chat/choice',

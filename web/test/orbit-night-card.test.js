@@ -7,9 +7,10 @@ import { readFileSync } from 'node:fs';
 import { permissionView, refusesLine, expiredLine } from '../src/lib/orbit/chat.js';
 import { cardLines } from '../src/lib/orbit/card-line.js';
 import { NO_CARD, applyStatus } from '../src/lib/orbit/home-card.js';
-import { readNightCard, readRefused, refusedView, hourWords } from '../src/lib/orbit/refused.js';
+import { ASK_AGAIN_NOTE, readNightCard, readOlder, readRefused, refusedView, hourWords } from '../src/lib/orbit/refused.js';
 import { beforeBedView, bedNight } from '../src/lib/orbit/before-bed.js';
 import { outView } from '../src/lib/orbit/stepping-out.js';
+import { standView } from '../src/lib/orbit/stand.js';
 
 const MIN = 60e3, HOUR = 60 * MIN;
 const T0 = new Date(2031, 5, 11, 2, 38).getTime(), SHORT = T0 + 2 * MIN, LONG = T0 + 15 * MIN;
@@ -52,6 +53,35 @@ test('the morning\'s line: between when and when, and why; only while it is true
   assert.equal(title(line({ tapped: 'allow' })), 'Your Allow came too late: the card had refused itself at 2:40 AM. Nothing in it ran.');
   assert.equal(title(line({ as: 'other' })), 'Jarvis\'s channel refused a card at 2:40 AM, and didn\'t say why. Nothing in it ran, unless you had already answered it at the Mac mini.');
   assert.deepEqual(refusedView(readRefused([line({ run: 'Quill' })]), T0 + HOUR).rows.map(r => r.text), ['Bash, for Quill. Asked at 2:38 AM, and nobody answered in 2 minutes.']);
+});
+
+const OLDER = { count: 12, first: SHORT - HOUR, last: SHORT - 2 * MIN, key: '0123456789abcdef', away: true, plain: true, sure: true };
+test('more cards than the line lists: the count, the first and the last time are those of all of them', () => {
+  const now = T0 + 6 * HOUR, list = readRefused([line(), nth(1), nth(2)]);
+  const v = (older = {}, l = list) => refusedView(l, now, readOlder({ ...OLDER, ...older }));
+  assert.equal(v().title, '15 cards refused themselves between 1:40 AM and 4:40 AM, because nobody was using JarvisOS. Nothing in them ran.');
+  assert.equal(v().rows.length, 4);
+  assert.equal(v().rows.at(-1).text, 'And 12 before those, the first at 1:40 AM. They are counted here, not listed.');
+  assert.deepEqual([v().cards.length, v().older], [3, { key: OLDER.key, last: OLDER.last }], 'what a tap answers for');
+  assert.equal(v({ sure: false }).title, '15 cards refused themselves between 1:40 AM and 4:40 AM, because nobody was using JarvisOS. Nothing in them ran, unless you had already answered one at the Mac mini.');
+  assert.equal(v({ away: false }).title, '15 cards refused themselves, the last at 4:40 AM. Nothing in them ran.');
+  assert.equal(v({ plain: false }).title, '15 cards ended without your answer, the last at 4:40 AM.');
+  assert.equal(v({}, list.slice(0, 1)).title, '13 cards refused themselves between 1:40 AM and 2:40 AM, because nobody was using JarvisOS. Nothing in them ran.');
+  assert.equal(refusedView([], now, readOlder(OLDER)), null);
+  assert.deepEqual(readOlder(OLDER), OLDER);
+  for (const bad of [undefined, null, {}, 7, { ...OLDER, count: 0 }, { ...OLDER, count: 1.5 }, { ...OLDER, first: null }, { ...OLDER, key: 4 }]) assert.equal(readOlder(bad), null);
+  assert.deepEqual(applyStatus(NO_CARD, { refused: [line()], refusedOlder: OLDER }, T0).refusedOlder, OLDER);
+  assert.equal(standView({ needs: null, chip: null, roster: null, payload: null, answer: null, fresh: null, card: null, refused: list, older: OLDER, now: T0 }).ended, '15 cards refused themselves.');
+});
+
+test('Ask me again says what it can\'t reach, and only where there is something', () => {
+  const many = (n, extra) => readRefused(Array.from({ length: n }, (_, i) => line({ id: `c${i}`, refusedAt: SHORT + i * MIN, ...extra })));
+  const note = (l, older = null) => refusedView(l, T0 + 6 * HOUR, older).note;
+  const more = `${ASK_AGAIN_NOTE} Jarvis gets the ids of the 10 newest only. Of the older ones he learns how many there were and since when, not which.`;
+  assert.equal(note(many(10)), ASK_AGAIN_NOTE);
+  assert.equal(note(many(11)), more);
+  assert.equal(note(many(11, { away: false })), ASK_AGAIN_NOTE, 'as before, without the shorter limit');
+  assert.equal(note(many(50, { away: false }), readOlder({ ...OLDER, away: false })), more);
 });
 
 const NIGHT = { limitMs: 2 * MIN, from: 23, until: 7 };

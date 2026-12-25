@@ -440,7 +440,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
         onClose={() => setState(s => ({ ...s, picks: null }))} onApprovals={() => onApprovals(s => ({ ...s, picks: pausePicks(s.picks) }))} />}
       {elsewhere && !covered && <ApprovalLine text={approvals} onShow={desk.onApprovals} />}
       {card && !covered && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
-      {!covered && (whole || desk.rest) && home?.state && <RefusedCards list={home.state.refused} now={now} onDone={home.readAgain} />}
+      {!covered && (whole || desk.rest) && home?.state && <RefusedCards list={home.state.refused} older={home.state.refusedOlder} now={now} onDone={home.readAgain} />}
       {!covered && (whole || desk.rest) && <ReleaseCard />}
       {!covered && whole && <StoryQuestion now={now} still={state.open !== null} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (

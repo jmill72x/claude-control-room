@@ -15,8 +15,12 @@
 // - The channel says a thing again until it is taken, for up to 12 hours: a repeat changes nothing,
 //   also after the line was answered. So a finished record stays KEEP_MS.
 // - The first tap on a line ends it on every device.
+// - None is dropped unsaid. The page lists the newest LINES_MAX; the older ones are counted, with
+//   the first and the last time (`older`), and stand on file like the others. Past OPEN_MAX a word is
+//   not taken at all: the log says so and the channel says it again later.
 // It holds no command and no words of the card: the tool, who asked, times and the ids. In
 // `refused-cards.json` (0600) in the chat folder, which nothing else reads.
+import { createHash } from 'node:crypto';
 import { createSentStore } from './sent-store.mjs';
 import { toolLabel } from './approval-wait.mjs';
 
@@ -25,6 +29,9 @@ export const REFUSED_FILE = 'refused-cards.json';
 export const REFUSED_VERSION = 1;
 export const KEEP_MS = 24 * HOUR;
 export const LINES_MAX = 50;
+export const OPEN_MAX = 5000;
+// Far more than that many records take, with a day's finished ones: a file past it would read as empty.
+const FILE_MAX_BYTES = 16 * 1024 * 1024;
 export const CLOSED_MAX = 500;
 // Two clock readings of one card: the same number, but for a relay time this server moved back
 // to its own clock.
@@ -83,7 +90,7 @@ const same = (a, b) => a.id === b.id && Math.abs(a.relayedAt - b.relayedAt) <= S
 // ---- the records ----
 
 export function createRefusedCards({ path, now = () => Date.now(), log = () => {} }) {
-  const file = createSentStore(path);
+  const file = createSentStore(path, { maxBytes: FILE_MAX_BYTES });
   let cards = [];   // oldest first
   let closed = [];  // { id, relayedAt, at }: cards answered elsewhere, while the rule is on
   let dirty = false, said = false;
@@ -92,8 +99,6 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
   function prune() {
     const at = now();
     cards = cards.filter(r => r.done === null || at - Math.max(r.refusedAt, r.done.at) < KEEP_MS);
-    const up = cards.filter(r => r.done === null);
-    if (up.length > LINES_MAX) { const drop = new Set(up.slice(0, up.length - LINES_MAX)); cards = cards.filter(r => !drop.has(r)); }
     closed = closed.filter(c => at - c.at < KEEP_MS).slice(-CLOSED_MAX);
   }
 
@@ -135,13 +140,17 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
   }
 
   // The channel's word, with what this server knew of the card (`tool`, `run`, `tapped`: an answer
-  // tapped here that came too late). Answers at once 'new', 'repeat' or 'closed', so that the caller
+  // tapped here that came too late). Answers at once 'new', 'repeat', 'closed' or 'full', so that the caller
   // can end the card before any tap; and `saved`, a promise of false when it is not on file, so
   // that the channel is asked for it again.
   function add(word, { tool = null, run = null, tapped = null, away = false } = {}) {
     if (closed.some(c => same(c, word))) return { is: 'closed', saved: Promise.resolve(true) };
     const had = find(word.id, word.relayedAt);
     if (had) return { is: 'repeat', saved: dirty ? save() : writing.then(() => !dirty) };
+    if (cards.filter(r => r.done === null).length >= OPEN_MAX) {
+      log(`chat: ${OPEN_MAX} cards that refused themselves wait for a tap on their line, so card ${word.id} was not added to it`);
+      return { is: 'full', saved: Promise.resolve(false) };
+    }
     cards.push(readRecord({ ...word, tool, run, tapped, away, sure: false, open: false, done: null }));
     return { is: 'new', saved: save() };
   }
@@ -156,24 +165,54 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
     void save();
   }
 
+  // The open ones: `listed`, the newest LINES_MAX, and those before them.
+  function split() {
+    const up = cards.filter(r => r.done === null);
+    if (up.length <= LINES_MAX) return { listed: up, older: [] };
+    const late = new Set(up.toSorted((a, b) => a.refusedAt - b.refusedAt).slice(-LINES_MAX));
+    return { listed: up.filter(r => late.has(r)), older: up.filter(r => !late.has(r)) };
+  }
+  const keyOf = list => createHash('sha256').update(JSON.stringify(list.map(r => [r.id, r.relayedAt]).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)))).digest('hex').slice(0, 16);
+
   // A tap on the line: the ones of `keys` ([{ id, relayedAt }]) it still stood for, ended. The
-  // first tap has them; a second gets none.
-  const open = keys => cards.filter(r => r.done === null && keys.some(k => same(r, k)));
+  // first tap has them; a second gets none. `before` ({ key, last }, from `older`) is what the line
+  // only counted: those end too, but only while they are exactly the ones it counted. Else they
+  // stay, and are listed next.
+  function open(keys, before = null) {
+    const up = cards.filter(r => r.done === null);
+    const named = up.filter(r => keys.some(k => same(r, k)));
+    if (before === null) return named;
+    const rest = up.filter(r => !named.includes(r) && r.refusedAt <= before.last);
+    return keyOf(rest) === before.key ? [...rest, ...named].sort((a, b) => a.refusedAt - b.refusedAt) : named;
+  }
   function finish(list, how, by) {
     for (const r of list) r.done = { how, at: now(), by };
     return save();
   }
 
   // The lines, oldest first, for a paired page. `as` is how sure the words may be.
-  const lines = () => cards.filter(r => r.done === null).map(r => ({
+  const asOf = r => (r.restored ? 'restart' : !r.unanswered ? 'other' : r.sure ? 'sure' : 'unless');
+  const lines = () => split().listed.map(r => ({
     id: r.id, relayedAt: r.relayedAt, refusedAt: r.refusedAt, minutes: Math.max(1, Math.round(r.limitMs / MIN)), tool: r.tool === null ? null : toolLabel(r.tool), run: r.run, tapped: r.tapped,
-    as: r.restored ? 'restart' : !r.unanswered ? 'other' : r.sure ? 'sure' : 'unless',
+    as: asOf(r),
     ...(r.away === true ? { away: true } : {})
   }));
+
+  // Those before the listed ones, or null for none: how many, the first and the last time, and what
+  // is true of every one of them (`away`; `plain`: refused for want of an answer and no more; `sure`).
+  function older() {
+    const list = split().older;
+    if (list.length === 0) return null;
+    const at = list.map(r => r.refusedAt);
+    return {
+      count: list.length, first: at.reduce((a, b) => Math.min(a, b)), last: at.reduce((a, b) => Math.max(a, b)), key: keyOf(list),
+      away: list.every(r => r.away === true), plain: list.every(r => ['sure', 'unless'].includes(asOf(r)) && r.tapped === null), sure: list.every(r => asOf(r) === 'sure')
+    };
+  }
 
   // For the store's requestStates (lib/chat-store.mjs), with what the transcripts said. One the
   // channel could not vouch for (`restored`) says nothing here.
   const states = since => cards.filter(r => !r.restored && r.refusedAt >= since).map(r => ({ requestId: r.id, tool: r.tool, relayedAt: r.relayedAt, refusedAt: r.refusedAt, sure: r.sure, open: r.open }));
 
-  return { load, noteClosed, add, settle, open, finish, lines, states, find, flush: () => writing };
+  return { load, noteClosed, add, settle, open, finish, lines, older, states, find, flush: () => writing };
 }

@@ -31,9 +31,9 @@ A setting that is missing, out of range, a link, another user's or not to be rea
 
 **So the moment the channel begins a hello, for any reason, every waiting card goes back to the ordinary limit, from its own first time.** This server does the same as it answers. That is what covers a restart of either side, a lost connection and a changed setting with one rule, and it is why the page's time stays the real one.
 
-**4. When the setting changes,** the channel says hello again, as it does for the ordinary limit, with or without the field. Until then the number of the last hello holds, since that is the time the page shows. The one exception is the channel's off switch for all refusing: that ends the short limit at once, as it does the ordinary one.
+**4. When the setting changes,** the channel says hello again, as it does for the ordinary limit, with or without the field. The channel keeps both numbers its last answered hello carried and compares each with its setting by itself, under the one 30-second limit it has now: a change of the second alone is a reason for a hello, also when it goes away. Until then the number of the last hello holds, since that is the time the page shows. The one exception is the channel's off switch for all refusing: that ends the short limit at once, as it does the ordinary one.
 
-**5. Restarts of the channel.** A card held over one has the ordinary limit. The file of held cards needs no new field.
+**5. Restarts of the channel.** A card that is only held over one, from the file, has the ordinary limit. One that is relayed again after it, because Claude Code asks again, is a request like any other, also with its first time: rule 3 decides, by the answer to that request. The file of held cards needs no new field.
 
 **6. The sweep, the verdict and the notice** use the card's own limit: a verdict for a short card past its two minutes becomes the Deny, as now for the ordinary one. The two clocks are used as now. The notice to the session should give the card's own minutes.
 
@@ -52,14 +52,21 @@ A setting that is missing, out of range, a link, another user's or not to be rea
 - **31 minutes up and a steady clock.** When a Chat tab closed isn't on file, so a server that has just started can't know. The times on file mean nothing across a clock that was set: `look` compares the wall clock with one that nobody sets, each minute.
 - **On file a waiting card has the ordinary window** (`permissions.json`), so a restart brings it back with that.
 - **"Nobody was using JarvisOS when this came",** not "nobody has it open": whoever reads it has it open.
+- **None is dropped unsaid.** At two minutes a card, a night can hold more than the 50 the line lists. The newest 50 are listed and the rest counted, with the first time of all; all of them stay on file (`refused-cards.json`, `older` in `server/lib/refused-cards.mjs`). A tap ends the counted ones only while they are exactly those the page counted, by a hash of their ids and times; else they are listed next. Past 5,000 the server takes no more: the log says so, and the channel's word is not acknowledged, so it says it again. The bound of 50 dropped the oldest silently before, with an ordinary limit too: that is the one thing that is different with a channel that has no second number.
+- **Ask me again names ten.** With more than that, and short cards among them or more than 50, the page and the message to the lead say that the older ones are only counted.
+- **A short card rings a device once an hour at most,** however many come (`SHORT_REPEAT_MS` in `server/lib/chat-push.mjs`). Any other card rings as if there were none. When one last rang is not on file, so in a server's first hour none of them rings. One that didn't ring and goes back to the ordinary limit rings then. A short card gets no reminder and no re-send, and its wait raises no "session waiting" alert on the devices.
+- **The phone he counts, with its notifications gone, is a doubt** (Count this iPhone, or `push.countedDevices`): a subscription can end by itself. No card is short until it has them again or is no longer counted.
+- **A clock that was set is logged only while the channel offers the second number.** It counts either way.
 - **No switch in Switches and no row in Try it once.** The channel's setting is the switch, and there is nothing to try by hand.
 
 ## Known limits
 
-- **A phone or an iPad with its notifications off isn't seen.** It can't be told from a page on the Mac mini. With another device that does take them, unused, a card may then be short while he is there. It is refused sooner, never answered, and Ask me again is there.
+- **A phone or an iPad with its notifications off isn't seen,** unless it is the one he counts. It can't be told from a page on the Mac mini. With another device that does take them, unused, a card may then be short while he is there. It is refused sooner, never answered, and Ask me again is there.
 - **An open Chat tab on a device that takes notifications counts as somebody for as long as its connection is up,** a Mac's too: the ordinary limit then.
 - **Words he typed in the terminal, in Discord or through a Shortcut** don't count as being here.
 - **A hello in the last minute of a short card:** the card has the ordinary limit again and the page says that time, but it stays "Too late to answer here", as any card past its window does. The terminal still takes the answer.
+- **A restart of this server in the last minute of a short card:** the card is past its window, so it isn't on file and the page has no card for it afterwards, though the channel then holds it for the ordinary time, up to 13 minutes more. The terminal still takes the answer, and its line comes if it refuses itself. The same is true of any card today, for its one last minute.
+- **The hour is made for two minutes.** With a second limit of more than three, the backup ping of another program, which looks at a card that is three minutes old, knows nothing of the hour.
 - **Between the channel's hello and this server's answer to it** the two can differ, for as long as that takes.
 
 ## Left
