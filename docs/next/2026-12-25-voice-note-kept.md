@@ -1,4 +1,4 @@
-# A voice note survives leaving Chat (built 2026-12-25 on the tree with updates by day, the last small round of the question in Chat and the safety net; on main since that day; the last three small points of its review are staged, not committed, and need a web build, no restart)
+# A voice note survives leaving Chat (built 2026-12-25 on the tree with updates by day, the last small round of the question in Chat and the safety net; on main since that day; Try again on a note that failed is staged, not committed, and needs a web build, no restart)
 
 Leaving the Chat tab lost a voice note without a word: while it was recorded, uploaded or written out. Now its words are in the right box when he comes back. How it works is in [the README's section](../readme/voice-note-kept.md).
 
@@ -13,15 +13,20 @@ Leaving the Chat tab lost a voice note without a word: while it was recorded, up
 - **A failure he has not seen yet still holds a new build's reload,** or the reload would take the line that tells him.
 - **The strip over the question speaks of removing a recording only when it has no words at all,** also after he took its words out of the box again.
 - **No row in Try it once:** there is nothing to look for.
+- **A note that failed keeps its recording, and Try again takes it to the Mac once more.** In the page's memory only: a recording of his voice is not put in the device's storage for a rare failure, so a reload loses it, and the note says so. There is no time limit beside that, since he sees it by the box and can remove it.
+- **The Mac's copy is asked for first.** A note that took too long may be written out by then, and a second copy would only wait behind the first.
+- **A typed message does not take a failed note away, and an answer waits for it.** Before, a send dropped it without a word.
 
 **Left**
 
 - A reload, or iOS putting the page out of memory, still loses a note that is not written out, and a recording that was not sent.
-- An upload that fails (no network, or iOS stopping it as another app is opened) is said and not tried again: the note has to be recorded again, as before.
+- Trying again a note that the Mac could not write out uses one more of the eight uploads that can wait at a time.
 - A recording left by the box for more than about an hour is gone from the Mac, as before.
 
 **Checked:** the web suite in New York and Tokyo time; the server suite against the base by the names that fail in the sandbox; the page build; 40 deliberate breakages, all caught; and a headless Chrome at 390 px and iPad width, light and dark, with an invented recorder and an approval card up: left while it is written out and while it records, for the message and for the question, back meanwhile and after, Ask Jarvis from the Board on the way, every button on the Board in the same place with the sign and without, the card's buttons in the same place when the words come, and words that can't be put in the box (a page made to fail there).
 
-**Not checked:** a real iPhone or iPad with a real microphone, the real Mac's words, VoiceOver, and the real `server.mjs` (nothing in it changed).
+**Try again, checked:** the same suites and build, deliberate breakages, and the same sizes in headless Chrome with an invented recorder and a card up: an upload that fails, a double tap, leaving Chat, hiding the page and coming online again (nothing goes by itself), a note the Mac could not write out, one removed while it goes, one for the question with another message in the box, and a reload.
+
+**Not checked:** iOS stopping an upload as another app is opened, a real iPhone or iPad with a real microphone, the real Mac's words, VoiceOver, and the real `server.mjs` (nothing in it changed).
 
 **If this has to come out:** revert the commit; nothing is stored on the device or the server.

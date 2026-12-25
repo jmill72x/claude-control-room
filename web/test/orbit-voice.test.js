@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  pickMime, canRecord, clockText, warnLine, stopWords, micProblem, mergeTranscript, noteLine, notePending, noteForSend, noteStuck, noteWaits, NOTE_STUCK, isAudioType,
+  againLine, failedLine, pickMime, canRecord, clockText, warnLine, stopWords, micProblem, mergeTranscript, noteLine, notePending, noteForSend, noteStuck, noteWaits, NOTE_STUCK, isAudioType,
   VOICE_MAX_MS, VOICE_WARN_MS, POLL_MS, POLL_MAX_MS, AUDIO_TYPE, VOICE_NAME, noteWordless
 } from '../src/lib/orbit/voice.js';
 import { sendBody } from '../src/lib/orbit/chat.js';
@@ -64,6 +64,15 @@ test('the chip says where the note is; the box waits while it records, uploads o
   assert.equal(noteLine({ phase: 'ready', ms: 42e3, text: '' }), 'Voice note · 0:42 · no words heard');
   assert.equal(noteLine({ phase: 'failed', ms: 42e3, id: 'x' }), 'Voice note · 0:42 · not transcribed');
   assert.equal(noteLine({ phase: 'failed' }), 'Voice note not recorded');
+  assert.equal(noteLine({ phase: 'failed', ms: 42e3, blob: {} }), 'Voice note · 0:42 · not on the Mac');
+  assert.equal(failedLine({ phase: 'failed', problem: 'No microphone was found.' }, false), 'No microphone was found.');
+  assert.match(failedLine({ phase: 'failed', problem: 'It heard nothing', blob: {} }, false), /^It heard nothing\. Try again, /);
+  // Try again: what he can do, and how long the recording lasts.
+  const only = 'The recording lasts only while this page is open: a reload, or closing JarvisOS, loses it.';
+  assert.equal(againLine({ phase: 'failed', blob: {} }, false), `Try again, or remove it to record a new one. ${only}`);
+  assert.equal(againLine({ phase: 'failed', blob: {}, id: 'x' }, false), `Try again, send the recording alone, or remove it to record a new one. ${only}`);
+  assert.equal(againLine({ phase: 'failed', blob: {}, id: 'x' }, true), `Try again, or remove it to record a new one. ${only}`, 'an answer takes no recording');
+  for (const none of [{ phase: 'failed' }, { phase: 'uploading', blob: {} }, { phase: 'ready', blob: {}, id: 'x', text: '' }]) assert.equal(againLine(none, false), null);
   for (const p of ['asking', 'recording', 'uploading', 'transcribing']) assert.equal(notePending({ phase: p }), true, p);
   for (const p of ['idle', 'ready', 'failed']) assert.equal(notePending({ phase: p }), false, p);
 });
@@ -91,7 +100,7 @@ test('a send carries the note as a voice note only with the Mac\'s words and tex
 test('the composer shows the microphone only where the server and the browser can, and sends the note', async () => {
   const src = await readFile(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8');
   assert.match(src, /const voiceOn = chat\.status\?\.voice === true && recordable;/);
-  assert.match(src, /\{voiceOn && \(note\.phase === 'idle' \|\| \(note\.phase === 'failed' && !note\.id\)\) && \(\s*<button type="button" className="o-chat-iconbtn o-chat-mic" aria-label="Record a voice note"/);
+  assert.match(src, /\{voiceOn && \(note\.phase === 'idle' \|\| noteEmpty\(note\)\) && \(\s*<button type="button" className="o-chat-iconbtn o-chat-mic" aria-label="Record a voice note"/);
   assert.match(src, /chat\.send\(\{ text: text\.trim\(\), replyTo: replyTo\?\.id \?\? null, files, voice: noteSend, ref \}\);/);
   assert.match(src, /!notePending\(note\)/, 'no send while it records or transcribes');
   assert.match(src, /preparing === 0 && !noteWaits\(note\) && text\.length <= room;/, 'nor while its words are in no box');

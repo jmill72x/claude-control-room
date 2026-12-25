@@ -20,6 +20,7 @@ export const CARD_LOST = "Jarvis asks for something, and this page couldn't draw
 export const CARD_LOST_OVER = "A card that is over couldn't be drawn.";
 export const LINES_LOST = "What kind of request this is couldn't be drawn. Read the request itself.";
 export const ASK_LOST = 'Something waits for Face ID, and this page couldn\'t draw its card. Reload the page, or use another device.';
+export const ALERT_LOST = "One alert couldn't be drawn.";
 export const SHEET_LOST = "That couldn't be opened here.";
 export const ROW_LOST = "The question of the day couldn't be drawn, so it can't be answered here. Reload the page.";
 export const ROW_KEPT = 'What you wrote for it is kept on this device.';

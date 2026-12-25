@@ -271,6 +271,16 @@ test('a line at the top that fell is tried again with other alerts, or another c
   assert.match(src('orbit/net.css'), /\.o-net-top \{ color: var\(--c-ink\); \}/, 'it reads in the dark too');
 });
 
+test('each alert has a net of its own, and the form under them: one that fails hides none of the others', () => {
+  const acks = src('orbit/Acks.jsx');
+  assert.match(acks, /alerts\.map\(\(a, i\) => \(\n\s*<Net key=\{a\?\.key \?\? i\} kind="strip" reset=\{alertsReset\(\[a\]\)\} fallback=\{<span className="o-net-line">\{ALERT_LOST\}<ToldOf kind="strip" \/><\/span>\}>\n\s*<Alert a=\{a\} /);
+  assert.match(acks, /<Net key=\{opened\.key\} kind="strip" [^\n]*\n\s*<AckForm /);
+  // Nothing of one alert is worked out where they all are drawn.
+  const strip = acks.slice(acks.indexOf('export function AlertStrip'), acks.indexOf('function Alert({'));
+  assert.doesNotMatch(strip, /stripText|canAck|isLeadDownAlert|\ba\.(?!lerts)/);
+  assert.equal(net.ALERT_LOST, "One alert couldn't be drawn.");
+});
+
 test('a part that is drawn anew and falls again: a report for another fault, none for the same one', () => {
   const sent = [];
   const { tell } = createReporter({ build: `${new Date(2027, 0, 6, 7).getTime().toString(36)}-0a1b2c3d`, now: () => 0, send: async r => { sent.push(r); return { told: true }; } });

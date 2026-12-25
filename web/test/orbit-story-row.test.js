@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { asksHim, whoseTurn } from '../src/lib/orbit/chat-turn.js';
-import { ANSWER, LINE_ACTS, NOTE_GOES, NOTE_KEPT, NOTE_STAYS, OK_JARVIS, TALK_MS, answerBlock, discardWords, editedAt, isAnswer, isBegun, okVoice, okWritten, rowWaits, sameBox, storyRow, storySetting, stripWords } from '../src/lib/orbit/story-row.js';
+import { ANSWER, LINE_ACTS, NOTE_GOES, NOTE_HERE, NOTE_KEPT, NOTE_STAYS, OK_JARVIS, TALK_MS, answerBlock, discardWords, editedAt, isAnswer, isBegun, okVoice, okWritten, rowWaits, sameBox, storyRow, storySetting, stripWords } from '../src/lib/orbit/story-row.js';
 import { isGoAhead } from '../src/lib/orbit/choice-rule.js';
 import { isOldSend, sendBody, unsentWords } from '../src/lib/orbit/chat.js';
 import { unsentLine } from '../src/lib/orbit/send-files.js';
@@ -373,6 +373,14 @@ test('a note that comes while that answer is being sent is not taken then, and i
   assert.equal(p.words(KITE), 'The string broke.');
 });
 
+test('words that the device could not store are never called kept in the row', () => {
+  const row = (d, saved) => storyRow({ state: { can: true, off: false, said: null, held: false, busy: null, note: null, saved, drafts: { kite: { id: 'kite', shown: 'a', question: 'A kite?', text: 'It flew off.', done: 0, edited: 5, note: null, ...d } } }, now: 9 }).say;
+  assert.equal(row({}, true), 'Your answer so far, 3 words, is kept on this device.');
+  assert.equal(row({}, false), 'Your answer so far, 3 words, is on this page only: send it before you close or reload the page.');
+  assert.equal(row({ done: 1 }, true), 'Part of your answer is with Jarvis. The rest is kept on this device.');
+  assert.equal(row({ done: 1 }, false), 'Part of your answer is with Jarvis. The rest is on this page only: send it before you close or reload the page.');
+});
+
 test('the page keeps a note to its own: the recording goes with nothing else, and nothing drops one that failed', () => {
   const chat = src('orbit/Chat.jsx');
   // The rest of the rule is the page's (voice-desk.js; orbit-voice-desk.test.js).
@@ -382,7 +390,15 @@ test('the page keeps a note to its own: the recording goes with nothing else, an
   assert.match(chat, /const strayed = note\.phase !== 'idle' && !sameBox\(noteFor, ref\);/);
   assert.match(chat, /const noteHeld = !strayed && /);
   assert.match(chat, /const noteSend = strayed \? null : noteForSend\(note, text\);/);
-  assert.equal(chat.match(/if \(!strayed\) clearNote\(\);/g).length, 2, 'a send, of a message or an answer, leaves it');
+  assert.equal(chat.match(/if \(!strayed\) clearNote\(\);/g).length, 1, 'a send of an answer leaves it');
+  // A message leaves also the one of its own that it could not take along; an answer waits for that one.
+  assert.match(chat, /ref \}\);\n[^]*?if \(!strayed && !\(failedNote && noteSend === null\)\) clearNote\(\);\n\s*onClearReply\(\);/);
+  assert.match(chat, /const failedNote = !strayed && noteAgain\(note\);/);
+  assert.match(chat, /failed: failedNote, audio:/);
+  assert.match(answerBlock({ files: 0, preparing: 0, replyTo: false, failed: true, audio: true }), /^Your recording is not in this answer\. Try it again or remove it/);
+  // Never called kept where the device has not stored it.
+  assert.match(chat, /\{storySaved \? NOTE_KEPT : NOTE_HERE\}/);
+  assert.doesNotMatch(NOTE_HERE, /kept/); assert.match(NOTE_HERE, /on this page only: send it before you close or reload the page\.$/);
   for (const w of [NOTE_GOES, NOTE_STAYS, NOTE_KEPT]) assert.match(w, /your answer to the question of the day/);
 });
 

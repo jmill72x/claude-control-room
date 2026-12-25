@@ -4,6 +4,9 @@ import { ack } from './ackApi.js';
 import { isLeadDownAlert } from '../lib/orbit/runbook.js';
 import { RunbookLink } from './Runbook.jsx';
 import { stripText } from '../lib/orbit/local-alerts.js';
+import { ALERT_LOST, NOT_DRAWN, alertsReset } from '../lib/orbit/net.js';
+import { Net } from './Net.jsx';
+import { ToldOf } from './Told.jsx';
 
 // Acknowledging a known miss (docs/design/2026-11-10-jarvis-os-home.md, §6). The
 // red strip under the header keeps its alerts; a failed job or a down service gets
@@ -65,25 +68,35 @@ export function AlertStrip({ alerts: given, now, onChanged, services = null, lea
   const [saved, setSaved] = useState(() => new Set());
   const alerts = hideSaved(given, saved);
   if (!alerts?.length) return null;
-  const opened = open ? alerts.find(a => a.key === open) : null;
+  const opened = open ? alerts.find(a => a?.key === open) : null;
   return (
     <div className="o-alerts" role="alert">
       <div className="o-wrap o-alerts-inner">
         <span className="o-mono o-alerts-tag">Attention</span>
         {alerts.map((a, i) => (
-          <span key={a.key ?? i} className="o-alert">
-            <span>{stripText(a)}</span>
-            {isLeadDownAlert(a, services, leadName) && <RunbookLink className="o-ack-btn o-runbook-btn" />}
-            {canAck(a) && open !== a.key && (
-              <button type="button" className="o-ack-btn" onClick={() => setOpen(a.key)}>Acknowledge</button>
-            )}
-          </span>
+          <Net key={a?.key ?? i} kind="strip" reset={alertsReset([a])} fallback={<span className="o-net-line">{ALERT_LOST}<ToldOf kind="strip" /></span>}>
+            <Alert a={a} services={services} leadName={leadName} open={open} setOpen={setOpen} />
+          </Net>
         ))}
         {opened && (
-          <AckForm key={opened.key} alert={opened} now={now} onCancel={() => setOpen(null)}
-            onDone={a => { setSaved(s => new Set([...s, savedId(a)])); setOpen(null); onChanged?.(); }} />
+          <Net key={opened.key} kind="strip" fallback={<span className="o-net-line">{NOT_DRAWN}<ToldOf kind="strip" /></span>}>
+            <AckForm alert={opened} now={now} onCancel={() => setOpen(null)}
+              onDone={a => { setSaved(s => new Set([...s, savedId(a)])); setOpen(null); onChanged?.(); }} />
+          </Net>
         )}
       </div>
     </div>
+  );
+}
+// Each has a net of its own, so one that can't be drawn hides none of the others.
+function Alert({ a, services, leadName, open, setOpen }) {
+  return (
+    <span className="o-alert">
+      <span>{stripText(a)}</span>
+      {isLeadDownAlert(a, services, leadName) && <RunbookLink className="o-ack-btn o-runbook-btn" />}
+      {canAck(a) && open !== a.key && (
+        <button type="button" className="o-ack-btn" onClick={() => setOpen(a.key)}>Acknowledge</button>
+      )}
+    </span>
   );
 }

@@ -61,8 +61,8 @@ export const sendChoice = body => fetch('/api/chat/choice',
   { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body), signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) }).then(answer);
 
 // A photo's bytes, raw, with its type and name; the answer is `{id, name, type, bytes}`.
-export const uploadAttachment = (blob, name) =>
-  fetch(`/api/chat/attachments?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob }).then(answer);
+export const uploadAttachment = (blob, name, signal) =>
+  fetch(`/api/chat/attachments?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob, signal }).then(answer);
 
 export const attachmentUrl = id => `/api/chat/attachments/${encodeURIComponent(id)}`;
 

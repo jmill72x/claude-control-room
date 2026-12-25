@@ -3,8 +3,9 @@
 // Checked by web/test/orbit-voice-desk.test.js; orbit/voiceDesk.js gives it the browser and the box.
 //
 // `note.phase`: idle, asking (the microphone prompt), recording ({ms}), uploading, transcribing ({id}),
-// ready ({id, text, seconds}) or failed ({problem}, and {id} when the audio reached the Mac, so it can
-// still go alone). `note.for`: the question of the day it was begun for, null for the message.
+// ready ({id, text, seconds}) or failed ({problem}, {blob} the recording, for Try again, and {id} when it
+// reached the Mac, so it can still go alone). `note.for`: the question of the day it was begun for, null
+// for the message.
 // `note.merged`: only with words, false until they are where they belong.
 //
 // What holds:
@@ -12,13 +13,16 @@
 //   note and are tried again with the next change; until then nothing is sent from the box (noteWaits).
 // - A recording goes with nothing else (`strayed`), and nothing here sends.
 // - Leaving Chat or the page ends a recording, as Stop does: no microphone runs, or starts, out of his sight.
+// - A recording that failed is in this state and nowhere else: not stored, not logged, not in a report. It
+//   goes to the Mac again only by his tap (`again`), and is gone once its words or the recording itself
+//   went, once he removes it, with the pairing, and with the page.
 // - Cancel, a new note and the end of the pairing end an older one's upload and its wait (`gen`).
 import { sameBox } from './story-row.js';
-import { AUDIO_BITS, AUDIO_TYPE, micProblem, noteEmpty, notePending, pickMime, POLL_MAX_MS, POLL_MS, VOICE_MAX_MS, VOICE_NAME } from './voice.js';
+import { AUDIO_BITS, AUDIO_TYPE, micProblem, noteAgain, noteEmpty, notePending, pickMime, POLL_MAX_MS, POLL_MS, VOICE_MAX_MS, VOICE_NAME } from './voice.js';
 
 const IDLE = Object.freeze({ phase: 'idle', for: null });
 
-// The browser: `media()` navigator.mediaDevices, `Recorder()` MediaRecorder, `upload(blob, name)`,
+// The browser: `media()` navigator.mediaDevices, `Recorder()` MediaRecorder, `upload(blob, name, signal)`,
 // `status(id)`, `hidden()` whether the page is out of sight, and the clock. The box: `ref()` what stands
 // over it, `used()` whether anything is in it, `keep(q, text)` the words into the answer to `q`, or into
 // the message for null; false when not taken.
@@ -27,6 +31,7 @@ export function createVoiceDesk({ media, Recorder, upload, status, hidden, ref, 
   let state = { note: IDLE, kept: false };
   let rec = null;
   let gen = 0;
+  let going = null; // the upload under way
   let placing = false;
   const listeners = new Set();
   const set = patch => { state = { ...state, ...patch }; for (const fn of [...listeners]) fn(); };
@@ -65,27 +70,59 @@ export function createVoiceDesk({ media, Recorder, upload, status, hidden, ref, 
     const ms = Math.min(r.ms ?? now() - r.startedAt, VOICE_MAX_MS);
     const blob = new Blob(r.chunks, { type: AUDIO_TYPE });
     if (blob.size === 0) { put({ phase: 'failed', problem: 'Nothing was recorded.', ms }); return; }
-    put({ phase: 'uploading', ms, why: r.why, blob });
-    let up;
-    try { up = await upload(blob, VOICE_NAME); } catch (err) {
-      if (mine()) put({ phase: 'failed', ms, why: r.why, problem: `The note could not be uploaded: ${err?.message ?? err}` });
-      return;
+    carry({ ms, why: r.why, blob });
+  }
+
+  // Try again: his tap, and nothing else, for a note that failed with its recording still here. The second
+  // of two taps finds it under way.
+  function again() {
+    if (!noteAgain(state.note)) return;
+    const { ms, why, blob, id = null, bytes } = state.note;
+    gen += 1;
+    carry({ ms, why, blob }, id === null ? null : { id, bytes });
+  }
+
+  // The recording to the Mac, and its words back. `had`: the copy the Mac was given before. It is asked for
+  // first, for its words may be there by now, and only one that has none is followed by another copy.
+  async function carry(have, had = null) {
+    const my = gen, mine = () => gen === my;
+    put({ phase: 'uploading', ...have });
+    let v = null;
+    if (had !== null) {
+      try { v = await status(had.id); } catch (err) {
+        if (!mine()) return;
+        if (err?.status !== 404) { put({ phase: 'failed', ...have, ...had, problem: 'The Mac could not be reached.' }); return; }
+        had = null; // it is not there any more
+      }
+      if (!mine()) return;
+      if (v?.state === 'done') { heard({ ...have, ...had }, v); return; }
     }
-    if (!mine()) return;
-    const base = { ms, why: r.why, blob, id: up.id, bytes: up.bytes };
+    let up = v !== null && v.state !== 'failed' ? had : null;
+    if (up === null) {
+      going = new AbortController();
+      try { up = await upload(have.blob, VOICE_NAME, going.signal); } catch (err) {
+        if (mine()) put({ phase: 'failed', ...have, ...had, problem: `The note could not be uploaded: ${err?.status ? err.message : 'the Mac did not answer.'}` });
+        return;
+      }
+      if (!mine()) return;
+    }
+    await wait({ ...have, id: up.id, bytes: up.bytes }, mine);
+  }
+  const heard = (base, v) => put({ phase: 'ready', ...base, text: v.text ?? '', seconds: v.seconds, merged: !v.text });
+  async function wait(base, mine) {
     put({ phase: 'transcribing', ...base });
     const started = now();
     while (now() - started < POLL_MAX_MS) {
       await sleep(POLL_MS);
       if (!mine()) return;
       let v;
-      try { v = await status(up.id); } catch (err) {
+      try { v = await status(base.id); } catch (err) {
         if (!mine()) return;
-        if (err?.status === 404) { put({ phase: 'failed', ...base, id: null, problem: 'The note expired on the Mac; record it again.' }); return; }
+        if (err?.status === 404) { put({ phase: 'failed', ...base, id: null, problem: 'The note expired on the Mac.' }); return; }
         continue; // a dropped request: ask again next second
       }
       if (!mine()) return;
-      if (v?.state === 'done') { put({ phase: 'ready', ...base, text: v.text ?? '', seconds: v.seconds, merged: !v.text }); return; }
+      if (v?.state === 'done') { heard(base, v); return; }
       if (v?.state === 'failed') { put({ phase: 'failed', ...base, problem: v.problem ?? 'The Mac could not transcribe it.' }); return; }
     }
     put({ phase: 'failed', ...base, problem: 'The Mac took too long to transcribe it.' });
@@ -141,6 +178,8 @@ export function createVoiceDesk({ media, Recorder, upload, status, hidden, ref, 
   // the server within the hour).
   function cancel() {
     gen += 1;
+    going?.abort(); // one he threw away does not go on to the Mac
+    going = null;
     const r = rec;
     if (r) {
       r.done = true;
@@ -153,7 +192,7 @@ export function createVoiceDesk({ media, Recorder, upload, status, hidden, ref, 
   return {
     get: () => state,
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
-    start, stop, cancel, settle,
+    start, stop, cancel, settle, again,
     // He left Chat, and has seen what it said: a recording ends there and what it has is written out.
     // Before the microphone was given there is nothing to keep, nor in one that failed with nothing in it.
     leave() { told(); if (state.note.phase === 'asking' || noteEmpty(state.note)) cancel(); else stop('left'); },

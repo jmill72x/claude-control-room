@@ -3,6 +3,7 @@
 // recorder, Mac and box.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createVoiceDesk } from '../src/lib/orbit/voice-desk.js';
 import { noteForSend } from '../src/lib/orbit/voice.js';
 
@@ -12,7 +13,7 @@ const turn = () => new Promise(ok => setImmediate(ok));
 const settled = async () => { for (let i = 0; i < 8; i++) await turn(); };
 
 function rig({ mic = async () => null } = {}) {
-  const t = { now: 1e6, hidden: false, ref: null, boxes: { message: '', kite: '' }, heard: { state: 'running' }, up: null, taken: true, uploads: 0, asked: 0, live: 0, tick: null, recorders: [], naps: [] };
+  const t = { now: 1e6, hidden: false, ref: null, boxes: { message: '', kite: '' }, heard: { state: 'running' }, up: null, taken: true, uploads: 0, sent: [], signal: null, askedOf: null, asked: 0, live: 0, tick: null, recorders: [], naps: [] };
   class Recorder {
     static isTypeSupported() { return true; }
     constructor(stream) { this.stream = stream; this.state = 'inactive'; t.recorders.push(this); }
@@ -23,8 +24,8 @@ function rig({ mic = async () => null } = {}) {
   const desk = createVoiceDesk({
     media: () => ({ async getUserMedia() { await mic(); t.live += 1; return { getTracks: () => [{ stop() { t.live -= 1; } }] }; } }),
     Recorder: () => Recorder, hidden: () => t.hidden,
-    upload: async () => { t.uploads += 1; if (t.up) await t.up; return { id: `note-${t.uploads}`, bytes: 30 }; },
-    status: async () => { t.asked += 1; if (t.heard instanceof Error) throw t.heard; return t.heard; },
+    upload: async (blob, name, signal) => { t.uploads += 1; t.sent.push(blob); t.signal = signal; if (t.up) await t.up; return { id: `note-${t.uploads}`, bytes: 30 }; },
+    status: async id => { t.asked += 1; t.askedOf = id; if (t.heard instanceof Error) throw t.heard; return t.heard; },
     ref: () => t.ref, used: () => t.ref !== null || t.boxes.message !== '',
     keep(q, text) {
       if (t.taken === false) return false;
@@ -105,12 +106,7 @@ test('one that failed with nothing in it is no message: not in Chat, and gone on
   assert.deepEqual([a.note().phase, a.desk.noting()], ['failed', false]);
   a.desk.stop('hidden'); assert.equal(a.note().phase, 'failed', 'a look at another app leaves it to be read');
   a.desk.leave(); assert.equal(a.note().phase, 'idle');
-  // The upload fails while he is away: it stays to be read, and is no message meanwhile.
-  const b = rig(); let bad; b.t.up = new Promise((ok, no_) => { bad = no_; });
-  await b.record(); b.desk.leave(); await settled(); bad(new Error('offline')); await settled();
-  assert.deepEqual([b.note().phase, b.desk.noting()], ['failed', false]); assert.match(b.note().problem, /could not be uploaded/);
-  b.desk.leave(); assert.equal(b.note().phase, 'idle');
-  // One that the Mac has can still go alone: it stays, and counts.
+  // One with a recording can still go: it stays, and counts.
   const c = rig(); await c.record(); c.desk.stop(); await settled(); c.t.heard = { state: 'failed', problem: 'No words.' }; await c.second();
   c.desk.leave(); assert.deepEqual([c.note().phase, c.desk.noting()], ['failed', 'message']);
 });
@@ -170,6 +166,79 @@ test('Remove, and the end of the pairing, end it wherever it is: no words come l
     c.t.heard = { state: 'done', text: 'Late.' }; await c.second();
     assert.deepEqual([c.note().phase, c.t.boxes.message, c.desk.noting()], ['idle', '', false], end);
   }
+});
+
+const offline = () => ({ then: (ok, no) => no(new Error('offline')) });
+// One whose upload failed, with nothing on the Mac.
+async function unsent(q = null) {
+  const g = rig(); g.t.up = offline(); await g.record(q); g.desk.stop(); await settled();
+  assert.equal(g.note().phase, 'failed'); g.t.up = null; return g;
+}
+
+test('an upload that failed: one tap takes the same recording, once, and its words to what it was begun for', async () => {
+  const { t, desk, second, note } = await unsent();
+  assert.deepEqual([note().id ?? null, note().ms, desk.noting()], [null, 3000, 'message']);
+  assert.match(note().problem, /could not be uploaded: the Mac did not answer\./);
+  desk.leave(); desk.stop('hidden'); desk.settle(); await second(); await second();
+  assert.deepEqual([t.uploads, note().phase], [1, 'failed'], 'never by itself, and it stays as he leaves Chat');
+  await desk.start(null); assert.equal(t.recorders.length, 1, 'no new note over it');
+  desk.again(); desk.again(); await settled(); desk.again(); await settled();
+  assert.deepEqual([t.uploads, t.sent[1] === t.sent[0], t.sent[1].size, note().phase], [2, true, 30, 'transcribing'], 'a double tap is one');
+  t.heard = { state: 'done', text: 'Buy the oak.' }; await second();
+  assert.deepEqual([t.boxes.message, note().phase], ['Buy the oak.', 'ready']);
+  desk.again(); await settled(); await second(); desk.settle();
+  assert.deepEqual([t.uploads, t.boxes.message], [2, 'Buy the oak.'], 'once it went there is nothing to try');
+  desk.cancel(); assert.equal(note().blob, undefined);
+});
+
+test('tried again for the question, with another thing over the box: its words go to the question', async () => {
+  const { t, desk, second, note } = await unsent(KITE);
+  t.ref = ITEM; desk.settle(); assert.equal(desk.noting(), false);
+  desk.again(); await settled(); assert.equal(desk.noting(), 'answer');
+  t.heard = { state: 'done', text: 'It flew off.' }; await second();
+  assert.deepEqual([t.boxes, note().phase], [{ message: '', kite: 'It flew off.' }, 'idle']);
+});
+
+test('one he removed, or of a device not paired any more, is gone: no tap and no upload under way brings it back', async () => {
+  for (const end of ['cancel', 'forget']) {
+    const a = await unsent(); a.desk[end](); a.desk.again(); await settled();
+    assert.deepEqual([a.t.uploads, a.note()], [1, { phase: 'idle', for: null }], end);
+    const b = await unsent(); let done; b.t.up = new Promise(ok => { done = ok; });
+    b.desk.again(); await settled(); assert.equal(b.t.signal.aborted, false);
+    b.desk[end](); assert.equal(b.t.signal.aborted, true, 'the upload ends with it'); done(); await settled(); await b.second();
+    assert.deepEqual([b.note().phase, b.t.boxes.message, b.t.asked], ['idle', '', 0], end);
+  }
+});
+
+test('one the Mac has: its copy is asked for first, and only one without words is followed by another', async () => {
+  const failed = async () => { const g = rig(); await g.record(); g.desk.stop(); await settled(); g.t.heard = { state: 'failed', problem: 'No words.' }; await g.second(); assert.deepEqual([g.note().phase, g.note().id], ['failed', 'note-1']); return g; };
+  // The words are there by now.
+  const a = await failed(); a.t.heard = { state: 'done', text: 'Buy the oak.' }; a.desk.again(); await settled();
+  assert.deepEqual([a.t.uploads, a.t.askedOf, a.t.boxes.message, a.note().phase], [1, 'note-1', 'Buy the oak.', 'ready']);
+  // It is still at it.
+  const b = await failed(); b.t.heard = { state: 'running' }; b.desk.again(); await settled();
+  assert.deepEqual([b.t.uploads, b.note().phase, b.note().id], [1, 'transcribing', 'note-1']);
+  // It has none: another copy, whose words count.
+  const c = await failed(); c.desk.again(); await settled(); assert.deepEqual([c.t.uploads, c.note().id], [2, 'note-2']);
+  c.t.heard = { state: 'done', text: 'Buy the ash.' }; await c.second(); assert.deepEqual([c.t.askedOf, c.t.boxes.message], ['note-2', 'Buy the ash.']);
+  // The Mac can't be reached, or the copy does not get there: the first is still there to go alone.
+  const d = await failed(); d.t.heard = new Error('offline'); d.desk.again(); await settled();
+  assert.deepEqual([d.t.uploads, d.note().phase, d.note().id, d.note().problem], [1, 'failed', 'note-1', 'The Mac could not be reached.']);
+  d.t.heard = { state: 'failed' }; d.t.up = offline(); d.desk.again(); await settled();
+  assert.deepEqual([d.t.uploads, d.note().phase, d.note().id, Boolean(d.note().blob)], [2, 'failed', 'note-1', true]);
+  assert.equal(noteForSend(d.note(), '').id, 'note-1');
+  d.t.up = { then: (ok, no) => no(Object.assign(new Error('at most 8 files can wait to be sent'), { status: 429 })) }; d.desk.again(); await settled();
+  assert.equal(d.note().problem, 'The note could not be uploaded: at most 8 files can wait to be sent');
+  // It expired there.
+  const e = await failed(); e.t.heard = Object.assign(new Error('gone'), { status: 404 }); e.t.up = offline(); e.desk.again(); await settled();
+  assert.deepEqual([e.t.uploads, e.note().phase, e.note().id ?? null], [2, 'failed', null]);
+  assert.equal(noteForSend(e.note(), 'typed'), null, 'what he types goes without it');
+});
+
+test('the recording is in the page\'s memory and nowhere else', () => {
+  const read = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  const code = ['lib/orbit/voice-desk.js', 'lib/orbit/voice.js', 'orbit/voiceDesk.js'].map(f => read(f).replace(/^\s*\/\/.*$/gm, '')).join('\n');
+  assert.doesNotMatch(code, /localStorage|sessionStorage|indexedDB|caches\b|console\.|createObjectURL|FileReader|tell\(|noted\(/);
 });
 
 test('a second note does not begin over one that is there; one that never reached the Mac makes room', async () => {

@@ -80,7 +80,7 @@ export function noteLine(note) {
     case 'uploading': return `Voice note · ${clockText(note.ms)} · uploading…`;
     case 'transcribing': return `Voice note · ${clockText(note.ms)} · transcribing on the Mac…`;
     case 'ready': return noteStuck(note) ? `Voice note · ${clockText(note.ms)} · its words are not in the box` : note.text ? `Voice note · ${clockText(note.ms)} · transcribed below` : `Voice note · ${clockText(note.ms)} · no words heard`;
-    case 'failed': return note.id ? `Voice note · ${clockText(note.ms)} · not transcribed` : 'Voice note not recorded';
+    case 'failed': return note.id ? `Voice note · ${clockText(note.ms)} · not transcribed` : note.blob ? `Voice note · ${clockText(note.ms)} · not on the Mac` : 'Voice note not recorded';
     default: return null;
   }
 }
@@ -93,8 +93,22 @@ export const notePending = note => ['asking', 'recording', 'uploading', 'transcr
 export const noteStuck = note => note?.phase === 'ready' && note.merged === false;
 export const noteWaits = note => notePending(note) || noteStuck(note);
 export const NOTE_STUCK = 'Its words are not in the box yet, so Send waits. Copy them from here, or remove the note to send without them:';
-// One that failed before the Mac had it: no words and no recording, only what went wrong.
-export const noteEmpty = note => note?.phase === 'failed' && !note.id;
+// One that failed with its recording still in the page: Try again takes it to the Mac once more.
+export const noteAgain = note => note?.phase === 'failed' && Boolean(note.blob);
+export const AGAIN = 'Try again';
+// What the note says then: what he can do, and how long there is something to do it with. `answer`: it was
+// begun for the question of the day, where a recording can't go alone.
+export function againLine(note, answer) {
+  if (!noteAgain(note)) return null;
+  return `${note.id && !answer ? 'Try again, send the recording alone, or remove it to record a new one.' : 'Try again, or remove it to record a new one.'} The recording lasts only while this page is open: a reload, or closing JarvisOS, loses it.`;
+}
+// The whole of it, after its first line: what went wrong, in a sentence, then that.
+export function failedLine(note, answer) {
+  const said = String(note.problem ?? '').trim();
+  return [/[.!?]$/.test(said) || said === '' ? said : `${said}.`, againLine(note, answer)].filter(Boolean).join(' ');
+}
+// One that failed with nothing recorded: only what went wrong.
+export const noteEmpty = note => note?.phase === 'failed' && !note.id && !note.blob;
 // A recording on the Mac with no words to it: nothing heard in it, or it could not be written out.
 export const noteWordless = note => Boolean(note?.id) && (note.phase === 'failed' || (note.phase === 'ready' && !note.text));
 // The Chat tab's name while a note is written out and he is on another tab.

@@ -15,7 +15,8 @@ to a cloud speech service. NEXT §135 has the go-live steps and what is still un
   hands over its data each second. The note uploads at once, then the page asks for its
   transcript each second for up to 90 s. The text joins the box (after what is typed
   there). The chip plays the server's pending copy, since the page's policy allows no
-  `blob:` URL. A note that wasn't transcribed can still go as the audio alone. One note
+  `blob:` URL. A note that failed can be tried again with one
+  tap while the page is open, and one that wasn't transcribed can still go as the audio alone. One note
   per message, counted among the four files.
 - **The upload** (`POST /api/chat/attachments`, `audio/mp4`): the photos' route, device
   check, 10 MB cap, one-hour expiry and 8-per-device limit. Audio is taken only while

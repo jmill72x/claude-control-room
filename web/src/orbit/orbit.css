@@ -1307,7 +1307,9 @@ ul.o-md-list { list-style-type: disc; }
 .o-chat-voice .o-chat-sub { margin: 0; }
 .o-chat-voice-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--c-heading); }
 .o-chat-voice-head .o-chat-iconbtn { width: 36px; height: 36px; margin: -6px -6px -6px 0; }
-.o-chat-voice-failed .o-chat-voice-head { color: var(--c-bad); }
+.o-chat-voice-head .o-cbtn { flex: none; margin-left: auto; white-space: nowrap; }
+/* toward the heading's ink: the plain colour is 4.1 to 1 on this ground */
+.o-chat-voice-failed .o-chat-voice-head { color: color-mix(in srgb, var(--c-bad) 78%, var(--c-heading)); }
 .o-chat-audio { display: block; width: 100%; max-width: 320px; min-height: 44px; }
 .o-chat-voicemark { font-style: italic; }
 @media (prefers-reduced-motion: no-preference) {

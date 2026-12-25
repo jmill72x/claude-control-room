@@ -1,4 +1,4 @@
-# The safety net for each message: one bad message never takes the page down (board 7b0e4167; built 2026-12-25, now on top of the question of the day in Chat, what moved on the Board and the day's cards; on main since that day; the last small points of its review are staged, not committed, and need a web build, no restart)
+# The safety net for each message: one bad message never takes the page down (board 7b0e4167; built 2026-12-25, now on top of the question of the day in Chat, what moved on the Board and the day's cards; on main since that day; a net for each alert is staged, not committed, and needs a web build, no restart)
 
 A message, post, brief, board card, name or tab that can't be drawn shows as it was written, or says that it could not be drawn, and the rest of the page works on. What to say to Jeff: if one message ever breaks, you see its plain text with a line under it, and everything else stays. How it works is in [the README's section](../readme/when-a-part-cant-be-drawn.md).
 
@@ -16,13 +16,12 @@ A message, post, brief, board card, name or tab that can't be drawn shows as it 
 - **What stands there instead uses as little as it can of what may have failed.** The plain card counts the command's lines by itself, and each mark of a message is worked out alone.
 - **Words the device could not store are never called kept.** The row that can't be drawn shows them, for they stand nowhere else in Chat then.
 - **The lines at the top are tried again by what they are about, not by their text,** which has minutes in it: one that keeps failing would be tried, and counted, each minute.
+- **Each alert at the top has a net of its own.** One that can't be drawn is one line among the others, and those keep their buttons. The line has none of the bad one's words, since they may be what failed.
 - **A part that fails again after it was drawn anew is told by the rules of [the page's own reports](2026-12-25-the-page-says-when-it-broke.md),** with nothing added for it: the same class in the same part goes once from an opening of the page. So a second alert that fails as the first one did sends no second report. To tell them apart, a report would have to carry something of the alert.
 
 **Left**
 
 - The rest of the header, the Restart Jarvis card, the fire drill's line and what `OrbitApp.jsx` works out for itself still fall to the page's last boundary.
-- While one bad alert stays, the good ones beside it stay behind the same line. A net for each alert would show them.
-- With words that the device could not store, the ordinary row still says "is kept on this device" of an answer that was put back.
 - One bad item in Needs you or on the Board, other than its words, takes its tab, not the page.
 - The line above the Board about what moved, and the form that edits a card's text, take the Board tab with them; the tab's own net says so and Try again brings it back.
 - With a card up as Chat opens, the thread stands about the card's height above its end. That was so before this build.

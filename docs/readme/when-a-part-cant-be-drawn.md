@@ -16,7 +16,8 @@ One thing that the page can't draw takes nothing else with it. Each part has a n
 | The ask whom an OK is for | "Nothing was sent.", and what to do. Send stays off until he changes the words |
 | The line about a new thing in Chat | Nothing: no card and no message waits on it |
 | A sheet over the page (Find, an item, a paper) | A line at the foot with Close; the next one opens |
-| A line at the top (alerts, the Now chip) | "This part couldn't be drawn.", until another alert comes or one goes, or the chip has other things to say |
+| One alert at the top | "One alert couldn't be drawn." in its place, until it goes. The others stand beside it, with their buttons |
+| A line at the top (all the alerts, the Now chip) | "This part couldn't be drawn.", until another alert comes or one goes, or the chip has other things to say |
 | A whole tab, a desk, the desk screen | Its name and "couldn't be drawn", with Try again and Reload. The tabs work, and so do its approval cards, which are drawn there by themselves (`SpareCards.jsx`) |
 
 What is left over (the rest of the header, and what `OrbitApp.jsx` itself works out) still falls to the page's last boundary, `ErrorBoundary.jsx`.
@@ -32,7 +33,7 @@ A card that fell is drawn anew, without a reload, when the request changes or an
 
 The words themselves tell the card that they are drawn, and take it back when they go. So a new way to fail has no Allow either, unless somebody gives it one.
 
-**The question of the day** has a second text in the message box, so what `Chat.jsx` works out for it is tried too (`tried` in `web/src/orbit/faults.js`), each with an answer that asks for nothing. When it can't be worked out how his answer stands, his words stay in the box and more can be typed, and Send is off: they can't go to Jarvis as a message by mistake. Where the device could not store his words (its storage is full, say), nothing says that they are kept: the box tells him to copy them before a reload, and the row that can't be drawn has the words in it, to be copied.
+**The question of the day** has a second text in the message box, so what `Chat.jsx` works out for it is tried too (`tried` in `web/src/orbit/faults.js`), each with an answer that asks for nothing. When it can't be worked out how his answer stands, his words stay in the box and more can be typed, and Send is off: they can't go to Jarvis as a message by mistake. Where the device could not store his words (its storage is full, say), nothing says that they are kept: the row says that they are on this page only and to send them before a reload, the box tells him so too, and the row that can't be drawn has the words in it, to be copied.
 
 **How a fault is told.** One line in the console for each kind of thing, in fixed words with the error's class ("JarvisOS couldn't draw a message in Chat (TypeError)."), never a text and never the error's own message, which may quote one. Each also counts as a script error in [Check this iPhone](check-this-iphone.md), and the page [reports it by itself](the-page-says-when-it-broke.md), which is how Jarvis hears of it. A part that is drawn anew and fails again is reported again only when the report would say something else: another class, or another message's number. A report holds no words, so two alerts that fail with the same class are one fault to it. In a development build React's own report shows as well.
 

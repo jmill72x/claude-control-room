@@ -42,6 +42,8 @@ export function rowWaits({ draft, box, messages, now }) {
 
 // ---- what it shows ----
 
+// The device could not store his words (its storage is full, say).
+const HERE_ONLY = 'is on this page only: send it before you close or reload the page.';
 const unsent = d => d.text.trim() !== '' || d.done > 0;
 // Whether there is anything of an answer, by its draft: words, or a part that has gone already.
 export const isBegun = d => Boolean(d) && unsent(d);
@@ -63,7 +65,7 @@ export function storyRow({ state, ref = null, spoke = false, now }) {
     const n = wordCount(mine.text);
     return {
       kind: 'kept', id: mine.id, shown: mine.shown, question: mine.question, held, title: mine.id === q?.id ? TITLE : 'Not sent yet, for an earlier question', words: n,
-      say: `${mine.done > 0 ? 'Part of your answer is with Jarvis. The rest' : `Your answer so far, ${wordsOf(n)},`} is kept on this device.`, note: state.off === true ? OFF_NOTE : mine.note
+      say: `${mine.done > 0 ? 'Part of your answer is with Jarvis. The rest' : `Your answer so far, ${wordsOf(n)},`} ${state.saved === false ? HERE_ONLY : 'is kept on this device.'}`, note: state.off === true ? OFF_NOTE : mine.note
     };
   }
   if (said === null) return null;
@@ -96,8 +98,10 @@ export const LINE_ACTS = Object.freeze({ on: ['Turn it on', { on: true }], back:
 // ---- over the message box while he answers ----
 
 // Why these can't go as an answer, or null: the server takes his words and nothing beside them.
-// `audio`: a voice note that has no words to go.
-export function answerBlock({ files, preparing, replyTo, audio }) {
+// `failed`: a recording that did not get through and can be tried again; it would be lost with the send, or
+// its words come after it. `audio`: a voice note that has no words to go.
+export function answerBlock({ files, preparing, replyTo, failed = false, audio }) {
+  if (failed) return 'Your recording is not in this answer. Try it again or remove it, then send.';
   if (files > 0 || preparing > 0) return 'An answer is words alone. Take the file off to send it, or put the question back first.';
   if (replyTo) return 'An answer can\'t be a reply too. Take the reply off to send it, or put the question back first.';
   if (audio) return 'This recording has no words to send. Remove it, then record again or type.';
@@ -127,6 +131,7 @@ export const sameBox = (mine, ref) => (mine?.id ?? null) === (isAnswer(ref) ? re
 export const NOTE_GOES = 'This is for your answer to the question of the day. Its words go there.';
 export const NOTE_STAYS = 'This is for your answer to the question of the day, and does not go with a message.';
 export const NOTE_KEPT = 'What you recorded is kept with your answer to the question of the day.';
+export const NOTE_HERE = `What you recorded is in your answer to the question of the day, which ${HERE_ONLY}`;
 
 // ---- an OK typed where a story goes ----
 

@@ -9,7 +9,7 @@ import { keepEnd } from './idNames.js';
 import { attachmentUrl } from './chatApi.js';
 import { prepareFile } from './photo.js';
 import { useVoiceNote, voice as desk } from './voiceDesk.js';
-import { canRecord, clockText, warnLine, stopWords, noteLine, notePending, noteForSend, noteStuck, noteWaits, noteWordless, NOTE_STUCK, isAudioType } from '../lib/orbit/voice.js';
+import { AGAIN, canRecord, clockText, warnLine, stopWords, failedLine, noteAgain, noteEmpty, noteLine, notePending, noteForSend, noteStuck, noteWaits, noteWordless, NOTE_STUCK, isAudioType } from '../lib/orbit/voice.js';
 import * as push from './pushApi.js';
 import { holdReload } from './buildWatch.js';
 import { takeBox } from './chatBox.js';
@@ -27,9 +27,9 @@ import { FireDrill } from './FireDrill.jsx';
 import { DeviceCheckRow } from './DeviceCheck.jsx';
 import { NewHere, NewHereRow } from './NewHere.jsx';
 import { AnswerStrip, OkAsk, StoryRow, StorySetting, useRowUp, useStoryRow } from './StoryRow.jsx';
-import { boxNow, dropAnswer, putBackUnbegun, sendBox, useAnswer, writeBox } from './storyBox.js';
+import { boxNow, dropAnswer, putBackUnbegun, sendBox, useAnswer, useStory, writeBox } from './storyBox.js';
 import { PART_MAX, PARTS_MAX } from '../lib/orbit/story-question.js';
-import { NOTE_GOES, NOTE_KEPT, NOTE_STAYS, PASTE_ELSEWHERE, answerBlock, sameBox } from '../lib/orbit/story-row.js';
+import { NOTE_GOES, NOTE_HERE, NOTE_KEPT, NOTE_STAYS, PASTE_ELSEWHERE, answerBlock, sameBox } from '../lib/orbit/story-row.js';
 import { isGoAhead } from '../lib/orbit/choice-rule.js';
 import { whoseTurn } from '../lib/orbit/chat-turn.js';
 import { useCheckBox } from './deviceCheck.js';
@@ -838,6 +838,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   // transcribe (the status's `voice`) and this browser can record MP4 audio.
   const [recordable] = useState(() => canRecord(typeof window === 'undefined' ? null : window));
   const { note, kept: noteKept } = useVoiceNote(); // the page's (lib/orbit/voice-desk.js), as the draft is
+  const { saved: storySaved } = useStory();
   const { stop: stopNote, cancel: clearNote } = desk;
   const voiceOn = chat.status?.voice === true && recordable;
   // What the note was begun for: the question of the day then over the box, or null for the message.
@@ -845,7 +846,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   const noteFor = note.for;
   const beginNote = () => { desk.start(boxNow()); };
   const strayed = note.phase !== 'idle' && !sameBox(noteFor, ref);
-  const noteHeld = !strayed && Boolean(note.id) && (note.phase === 'ready' || note.phase === 'failed' || note.phase === 'transcribing');
+  const failedNote = !strayed && noteAgain(note);
+  const noteHeld = !strayed && (failedNote || (Boolean(note.id) && (note.phase === 'ready' || note.phase === 'failed' || note.phase === 'transcribing')));
   // He comes to Chat again, or the page back into view: a question he wrote nothing for goes back, and
   // who an OK is for is asked anew at his next Send.
   const [okFor, setOkFor] = useState(null);
@@ -932,7 +934,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
 
   const noteSend = strayed ? null : noteForSend(note, text);
   const room = answer ? PART_MAX * PARTS_MAX : ref ? REF_TEXT_MAX : MAX_TEXT;
-  const blocked = answer ? answerBlock({ files: files.length, preparing, replyTo: replyTo !== null, audio: !strayed && noteWordless(note) && text.trim() === '' }) : null;
+  const blocked = answer ? answerBlock({ files: files.length, preparing, replyTo: replyTo !== null, failed: failedNote, audio: !strayed && noteWordless(note) && text.trim() === '' }) : null;
   const canSend = answer
     ? answer.canSend && blocked === null && !noteWaits(note)
     : (text.trim().length > 0 || files.length > 0 || noteSend !== null) && preparing === 0 && !noteWaits(note) && text.length <= room;
@@ -964,7 +966,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     setFiles([]);
     outBox.leftOut(null);
     desk.told();
-    if (!strayed) clearNote();
+    // One that is not on the Mac did not go with this: it stays, and is still his to try again.
+    if (!strayed && !(failedNote && noteSend === null)) clearNote();
     onClearReply();
     setRef(null);
     areaRef.current?.focus();
@@ -1036,8 +1039,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
       {answer && <AnswerStrip about={ref} box={answer} blocked={blocked} voice={noteHeld} mic={voiceOn} tight={cardsUp} busy={notePending(note)} onBack={() => { setPasted(null); areaRef.current?.focus({ preventScroll: true }); }} />}
       {okAsked && <OkAsk edited={answer.edited} voice={noteSend} onStory={() => sendAnswer(true)} onJarvis={() => sendAnswer(false)} />}
       {ref && !answer && <AboutStrip about={ref} onDrop={() => { setRef(null); areaRef.current?.focus({ preventScroll: true }); }} />}
-      {strayed && noteFor !== null && (notePending(note) || note.id) && <p className="o-chat-sub" role="status">{notePending(note) ? NOTE_GOES : NOTE_STAYS}</p>}
-      {noteKept && !answer && <p className="o-chat-sub" role="status">{NOTE_KEPT}</p>}
+      {strayed && noteFor !== null && (notePending(note) || note.id || noteAgain(note)) && <p className="o-chat-sub" role="status">{notePending(note) ? NOTE_GOES : NOTE_STAYS}</p>}
+      {noteKept && !answer && <p className="o-chat-sub" role="status">{storySaved ? NOTE_KEPT : NOTE_HERE}</p>}
       {was && <WasStrip was={was} now={Date.now()} />}
       {replyTo && (
         <div className="o-chat-replying">
@@ -1087,10 +1090,11 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
         <div className={`o-chat-voice${note.phase === 'failed' ? ' o-chat-voice-failed' : ''}`} role="status" aria-live="polite">
           <div className="o-chat-voice-head">
             <span>{noteLine(note)}</span>
+            {noteAgain(note) && <button type="button" className="o-cbtn o-cbtn-small" aria-label="Try the voice note again" onClick={desk.again}>{AGAIN}</button>}
             {note.phase !== 'asking' && <button type="button" className="o-chat-iconbtn" aria-label="Remove the voice note" onClick={clearNote}>×</button>}
           </div>
           {stopWords(note.why, note.ms) && <p className="o-chat-sub">{stopWords(note.why, note.ms)}</p>}
-          {note.phase === 'failed' && <p className="o-chat-sub">{note.problem}{!note.id ? '' : noteFor === null ? ' Send the audio alone, record again, or type.' : ' Remove it to record again, or type.'}</p>}
+          {note.phase === 'failed' && <p className="o-chat-sub">{failedLine(note, noteFor !== null)}</p>}
           {noteStuck(note) && <p className="o-chat-sub">{NOTE_STUCK} <bdi className="o-chat-voice-words">{note.text}</bdi></p>}
           {note.id && <audio className="o-chat-audio" controls preload="none" src={attachmentUrl(note.id)} aria-label="Play the voice note" />}
         </div>
@@ -1100,7 +1104,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
         <button type="button" className="o-chat-iconbtn o-chat-attach" aria-label="Attach a photo or PDF" disabled={held >= MAX_FILES || answer !== null} onClick={() => fileRef.current?.click()}>
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.2 12.3 19.4a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.8 1.8 0 0 1-2.5-2.5l7.8-7.8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
-        {voiceOn && (note.phase === 'idle' || (note.phase === 'failed' && !note.id)) && (
+        {voiceOn && (note.phase === 'idle' || noteEmpty(note)) && (
           <button type="button" className="o-chat-iconbtn o-chat-mic" aria-label="Record a voice note" disabled={held >= MAX_FILES || answer?.sending === true} onClick={beginNote}>
             <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
           </button>
