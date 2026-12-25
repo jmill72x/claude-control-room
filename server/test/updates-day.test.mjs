@@ -602,7 +602,9 @@ test('server.mjs: one day\'s yes, beside the sockets; only its row gives it; the
   assert.ok(code.includes('createUpdatesRoutes({ yes: updatesYes, offer: () => restartLoop.letInUntil(), stepUp, devices: chatDevices, day: updatesDay,'), 'the line\'s Turn off');
   // Every use of it in server.mjs is one of those: nothing else there calls it, and nothing reads
   // config or the environment for it.
-  assert.deepEqual(code.match(/updatesDay\b[.\w]*/g).sort(), ['updatesDay', 'updatesDay', 'updatesDay', 'updatesDay.load', 'updatesDay.row'].sort());
+  // (The fourth is what went without him today, which only reads it: test/without.test.mjs.)
+  assert.ok(code.includes('createWithout({ ledger: healLedger, day: updatesDay, '), 'what went without him reads it');
+  assert.deepEqual(code.match(/updatesDay\b[.\w]*/g).sort(), ['updatesDay', 'updatesDay', 'updatesDay', 'updatesDay', 'updatesDay.load', 'updatesDay.row'].sort());
   assert.ok(!/config[\w.?]*\.(day|updatesDay|updatesByDay|byDay)\b/.test(code));
   assert.ok(!/process\.env\.[A-Z_]*(DAY|UPDATES)/.test(code));
   // In lib: only this module names the file, only the row calls grant, and only switches.mjs calls the row's set.

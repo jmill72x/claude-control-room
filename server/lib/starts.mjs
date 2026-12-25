@@ -48,6 +48,21 @@ export function createStarts({ on, store, startedAt, log = console.error }) {
       });
       const back = older && now < order.length - 1;
       return n === 0 && !back && unsure > 0 ? { state: 'unread' } : { state: 'ok', n, part: unsure > 0, ...(back ? { back } : {}) };
+    },
+    // How many starts after `from` ran an older commit than the start before them: an update that
+    // was taken back, whether or not a newer one has gone in since (lib/without.mjs).
+    wentBack(from) {
+      if (!on) return { state: 'off' };
+      if (starts === null) return { state: 'unread' };
+      const order = [...new Set(starts.map(s => s.commit).filter(c => c !== null))];
+      let n = 0, unsure = 0;
+      starts.forEach((s, i) => {
+        if (s.at < from) return;
+        const at = s.commit === null ? -1 : order.indexOf(s.commit), was = starts[i - 1]?.commit ? order.indexOf(starts[i - 1].commit) : -1;
+        if (at < 0 || was < 0) unsure++;
+        else if (at < was) n++;
+      });
+      return n === 0 && unsure > 0 ? { state: 'unread' } : { state: 'ok', n, part: unsure > 0 };
     }
   };
 }

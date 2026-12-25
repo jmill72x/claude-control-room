@@ -1305,7 +1305,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     openPermission, answerPermission, openPermissions, redrawPermission, publicPermission, newPermissionSession, closePermissionsElsewhere, closablePermissions, cardPermissions,
     setPermissionHold, awayUntold, noteChannelAlive, channelHello, restoringPermissions, settleRestored,
     // The cards that refused themselves (NEXT §180): `cardLimit` is the channel's limit in ms, or null.
-    refusePermission, refusedToJudge, judgeRefused, answerRefused, refusedLines: () => refused.lines(), refusedOlder: () => refused.older(), flushRefused: () => refused.flush(),
+    refusePermission, refusedToJudge, judgeRefused, answerRefused, refusedLines: () => refused.lines(), refusedOlder: () => refused.older(), refusedCount: (from, to) => refused.count(from, to), flushRefused: () => refused.flush(),
     setCardRun(fn) { runOf = fn; },
     get cardLimit() { return permRefuses; },
     get awayLimit() { return permAway; },

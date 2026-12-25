@@ -22,6 +22,7 @@
 // It holds no command and no words of the card: the tool, who asked, times and the ids. In
 // `refused-cards.json` (0600) in the chat folder, which nothing else reads.
 import { createHash } from 'node:crypto';
+import { lstat } from 'node:fs/promises';
 import { createSentStore } from './sent-store.mjs';
 import { toolLabel } from './approval-wait.mjs';
 
@@ -94,6 +95,7 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
   const file = createSentStore(path, { maxBytes: FILE_MAX_BYTES });
   let cards = [];   // oldest first
   let closed = [];  // { id, relayedAt, at }: cards answered elsewhere, while the rule is on
+  let lost = null;  // when a file was there and could not be read: what it held is in no count
   let dirty = false, said = false;
   let writing = Promise.resolve();
 
@@ -101,6 +103,7 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
     const at = now();
     cards = cards.filter(r => r.done === null || at - Math.max(r.refusedAt, r.done.at) < KEEP_MS);
     closed = closed.filter(c => at - c.at < KEEP_MS).slice(-CLOSED_MAX);
+    if (lost !== null && at - lost >= 2 * KEEP_MS) lost = null;
   }
 
   // Writes what stands now; false when it could not. One write at a time, the newest state last.
@@ -110,7 +113,7 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
       if (!dirty) return true;
       dirty = false;
       prune();
-      try { await file.write({ version: REFUSED_VERSION, cards, closed }); said = false; return true; } catch (err) {
+      try { await file.write({ version: REFUSED_VERSION, cards, closed, ...(lost === null ? {} : { lost }) }); said = false; return true; } catch (err) {
         dirty = true;
         if (!said) log(`chat: the cards that refused themselves could not be written (${err?.code ?? err?.name ?? 'error'})`);
         said = true;
@@ -124,7 +127,11 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
   async function load() {
     await file.sweep();
     const raw = await file.read();
-    if (raw.version !== REFUSED_VERSION) return;
+    if (raw.version !== REFUSED_VERSION) {
+      if (await lstat(path).then(() => true, err => err?.code !== 'ENOENT')) lost = now();
+      return;
+    }
+    if (time(raw.lost)) lost = raw.lost;
     cards = (Array.isArray(raw.cards) ? raw.cards : []).map(readRecord).filter(Boolean);
     closed = (Array.isArray(raw.closed) ? raw.closed : []).filter(c => isObject(c) && typeof c.id === 'string' && ID.test(c.id) && time(c.relayedAt) && time(c.at)).map(c => ({ id: c.id, relayedAt: c.relayedAt, at: c.at }));
     prune();
@@ -215,5 +222,16 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
   // channel could not vouch for (`restored`) says nothing here.
   const states = since => cards.filter(r => !r.restored && r.refusedAt >= since).map(r => ({ requestId: r.id, tool: r.tool, relayedAt: r.relayedAt, refusedAt: r.refusedAt, sure: r.sure, open: r.open }));
 
-  return { load, noteClosed, add, settle, open, finish, lines, older, states, find, flush: () => writing };
+  // How many refused themselves in [from, to], whether or not he has seen to their line, and how
+  // many of them by the shorter limit (lib/without.mjs). Not one whose call turned out open; one the
+  // channel could not vouch for makes it "at least", and so does a day longer than a record is kept.
+  function count(from, to) {
+    if (lost !== null && from <= lost) return { state: 'unread' };
+    const day = cards.filter(r => r.refusedAt >= from && r.refusedAt <= to && !r.open);
+    const sure = day.filter(r => !r.restored);
+    const part = sure.length < day.length || to - from >= KEEP_MS;
+    return sure.length === 0 && part ? { state: 'unread' } : { state: 'ok', n: sure.length, away: sure.filter(r => r.away === true).length, part };
+  }
+
+  return { load, noteClosed, add, settle, open, finish, lines, older, states, find, count, flush: () => writing };
 }

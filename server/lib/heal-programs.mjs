@@ -140,6 +140,10 @@ export function updateLine(raw) {
   const text = [...stripHiddenChars(String(raw ?? '').replace(/\s+/g, ' '), { card: true }).text.replace(DOUBLE_QUOTES, "'").trim()];
   return text.length > UPDATE_CHARS ? `${text.slice(0, UPDATE_CHARS - 1).join('').trimEnd()}…` : text.join('');
 }
+// When each of the newest commits on origin/main's first-parent line was made, in seconds. (Not by
+// a time: git stops at the first commit older than one, and an older one can stand on a newer.)
+export const LANDED_MAX = 300;
+export const landedArgs = () => ['log', '--first-parent', '--format=%ct', `--max-count=${LANDED_MAX}`, `refs/remotes/${MAIN_UPSTREAM}`, '--'];
 // Commits in `from` that HEAD doesn't have: 0 when the running commit is HEAD's ancestor.
 export const behindArgs = (head, from) => ['rev-list', '--count', `${head}..${from}`];
 // The branch a restart may load from, and what it is pushed to.
@@ -186,6 +190,13 @@ export function createCheckoutReader({ gitRead, repo, run = runGitRead }) {
       const out = String(await read(upstreamArgs())).trim();
       if (!COMMIT.test(out)) throw notCommit('origin/main');
       return out;
+    },
+    // The times, in ms, of the newest LANDED_MAX commits on origin/main as this machine last saw it,
+    // and whether those are all there are (lib/without.mjs). No commit and no word of one.
+    async landed() {
+      const lines = String(await read(landedArgs())).split('\n').filter(l => l !== '');
+      if (lines.length === 0 || !lines.every(l => /^\d{1,11}$/.test(l))) throw Object.assign(new Error('not a list of times'), { code: 'not-times' });
+      return { times: lines.map(l => Number(l) * 1000), whole: lines.length < LANDED_MAX };
     },
     // Whether `to`'s history holds `from` (both full hashes).
     async within(from, to) {

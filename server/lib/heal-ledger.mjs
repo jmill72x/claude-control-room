@@ -17,6 +17,7 @@ import { keptLines } from './heal.mjs';
 export function createHealLedger({ path, now = () => Date.now() }) {
   const owed = `${path}.page`;
   let lines = [];
+  let read = false; // the file was read, or there was none yet
   let queue = Promise.resolve();
   const serial = fn => {
     const run = queue.then(fn);
@@ -41,19 +42,24 @@ export function createHealLedger({ path, now = () => Date.now() }) {
     // The lines on file; 0 when there is no file yet. Throws when the file is there
     // but isn't a list.
     async load() {
+      read = false;
       let raw;
       try {
         raw = await readFile(path, 'utf8');
       } catch (err) {
-        if (err?.code === 'ENOENT') { lines = []; return 0; }
+        if (err?.code === 'ENOENT') { lines = []; read = true; return 0; }
         throw err;
       }
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) throw new Error('the heal ledger is not a list');
       lines = keptLines(parsed, now());
+      read = true;
       return lines.length;
     },
     lines: () => lines,
+    // Whether `lines` is what the file held: false before a load, and after one that threw. No
+    // lines is then not the same as nothing done (lib/without.mjs).
+    readable: () => read,
     // Whether it could be left.
     async owePage() {
       try { await writeFile(owed, '', { mode: 0o600 }); return true; } catch { return false; }

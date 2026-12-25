@@ -18,6 +18,7 @@ import { Morning } from './Morning.jsx';
 import { Since } from './Since.jsx';
 import { BeforeBed } from './BeforeBed.jsx';
 import { FilledLine } from './Filled.jsx';
+import { Without } from './Without.jsx';
 import { SteppingOut } from './SteppingOut.jsx';
 import { NightLine, DayLine } from './LetIn.jsx';
 import { KeepLine, KeepOffer } from './KeepBuilding.jsx';
@@ -317,6 +318,8 @@ export function Overview({ needs, payload, payloadAt = null, since = 0, now, ros
   // The row of desks, right under Needs you (lib/orbit/desks.js; NEXT §194). Without this line the
   // page is as it was.
   const desks = <Desks key="desks" needs={needs} payload={payload} roster={roster} posts={posts} now={now} />;
+  // What went without him today: under what waits on him, so it never moves an approval card.
+  const without = <Without key="without" now={now} onChanged={onChanged} />;
   // The run sheet's link closes the page (board 52ee3f17): always there, never in the way.
   return (
     <main className="o-wrap o-main">
@@ -332,7 +335,7 @@ export function Overview({ needs, payload, payloadAt = null, since = 0, now, ros
       {/* Keep building until the reset: on, with its way off; at 98% what still runs; and why it ended. */}
       <KeepLine now={now} readingAt={payload?.usage?.fetchedAt ?? null} onShowRunning={() => { setAgentsTab?.('now'); document.getElementById('o-agents')?.scrollIntoView({ block: 'start' }); }} />
       {away && <Since state={away} now={now} roster={roster} onGo={onGo} />}
-      {homeSections(payload?.loops, heads !== null, morning !== null, trying !== null).flatMap(k => (k === 'waiting' ? [parts[k], desks] : [parts[k]]))}
+      {homeSections(payload?.loops, heads !== null, morning !== null, trying !== null).flatMap(k => (k === 'waiting' ? [parts[k], desks, without] : [parts[k]]))}
       <RunbookFoot />
     </main>
   );

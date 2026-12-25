@@ -118,6 +118,8 @@ import { createMorning } from './lib/morning-words.mjs';
 import { createMorningRoutes } from './lib/morning-routes.mjs';
 import { createSince } from './lib/since.mjs';
 import { createSinceRoutes } from './lib/since-routes.mjs';
+import { createWithout, createLanded } from './lib/without.mjs';
+import { createWithoutRoutes } from './lib/without-routes.mjs';
 import { createTellWhen, cardHolds, BELLS_FILE_MAX_BYTES, PASS_MS as BELLS_PASS_MS } from './lib/tell-when.mjs';
 import { createTellWhenRoutes } from './lib/tell-when-routes.mjs';
 import { createStarts } from './lib/starts.mjs';
@@ -2036,6 +2038,11 @@ const since = createSince({
   startedAt: STARTED_AT
 });
 const sinceRoutes = createSinceRoutes({ since, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// What went without him today, and the standing words this server holds (lib/without.mjs): the same
+// rule, read-only, and never in /api/dashboard. Guarded by a source test (test/without.test.mjs).
+const landed = createLanded({ git: toPushSettings.gitRead ? createCheckoutReader({ gitRead: toPushSettings.gitRead, repo: join(HERE, '..') }) : null });
+const without = createWithout({ ledger: healLedger, day: updatesDay, night: updatesYes, keep: keepBuilding, cards: () => chatStoreForFind, landed, back: starts.wentBack });
+const withoutRoutes = createWithoutRoutes({ without, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The page's board writes while the write token is on (boardAuth, above): the same rule.
 boardPageWriter = deviceReadGuard({ devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The chat's push is set up now, or is off (null): a token removal's devices half may go
@@ -2242,6 +2249,7 @@ const routes = withHostGuard(async (req, res) => {
   if (findingsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findingsRoutes.handler(req, res);
   if (morningRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return morningRoutes.handler(req, res);
   if (sinceRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return sinceRoutes.handler(req, res);
+  if (withoutRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return withoutRoutes.handler(req, res);
   if (proactiveRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return proactiveRoutes.handler(req, res);
   if (req.url.startsWith('/api/')) return api(req, res);
   if (req.url.startsWith('/avatars/')) return serveAvatar(req, res);
