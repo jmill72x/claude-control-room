@@ -11,6 +11,7 @@ import {
 import { createPlainDesk, plainKey } from '../src/lib/orbit/plain-words.js';
 import { refOn } from '../src/lib/orbit/ask-about.js';
 import { parseRoute } from '../src/lib/orbit/page.js';
+import { STORY_IN_CHAT } from '../src/lib/orbit/story-place.js';
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const NOW = new Date(2026, 5, 1, 9, 41).getTime(); // Mon, Jun 1, 2026
@@ -619,13 +620,13 @@ test('in the Chat his message says what it is, and no page reads its reference a
 
 test('it stands under the approval card and over the list, on every tile, and an open card holds it still', () => {
   const w = src('orbit/Waiting.jsx');
-  const at = w.search(/\{!(?:running|covered) && whole && <StoryQuestion now=\{now\} still=\{state\.open !== null\} \/>\}/);
+  const at = w.search(/\{!STORY_IN_CHAT && !covered && whole && <StoryQuestion now=\{now\} still=\{state\.open !== null\} \/>\}/);
   assert.ok(at > w.indexOf('<HomeCard key=') && at < w.indexOf('{loading ? <p className="o-note">'));
   const jsx = src('orbit/StoryQuestion.jsx');
   assert.match(jsx, /if \(!still \|\| drawn\.current\.mine !== state\.mine \|\| state\.can !== true\) drawn\.current = /);
   assert.match(jsx, /holdReload\('story', state\.busy !== null\)/);
   assert.doesNotMatch(jsx, /dangerouslySetInnerHTML|console\./);
-  assert.deepEqual(parseRoute('#question'), { tab: 'overview', item: null }, 'also on a page from before this');
+  assert.deepEqual(parseRoute('#question'), { tab: STORY_IN_CHAT ? 'chat' : 'overview', item: null }, 'where the question stands');
 });
 
 test('unpaired: the explanations and the story go with the pairing, and only a device taken off the list loses his words', () => {

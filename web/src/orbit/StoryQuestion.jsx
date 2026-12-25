@@ -6,7 +6,8 @@ import { FIRST_TIME, LONG_NOTE, NOT_KEPT, STORY_KEY, STORY_POLL_MS, TIME_FROM, T
 import './story.css';
 
 // Question of the day (src/lib/orbit/story-question.js has the rules; board 4ecc6e0d), in Needs
-// you between the tiles and the list. With words in the box only Send and Discard stand under it:
+// you between the tiles and the list. Not drawn while the question stands in the Chat (story-place.js,
+// StoryRow.jsx). With words in the box only Send and Discard stand under it:
 // Swap and Not today come back once it is empty, so no tap beside Send can cost him a story.
 // While a card of the list is open (`still`) nothing here grows or goes because of a read, or the
 // open card would move under his finger; what he taps here himself changes it at once.

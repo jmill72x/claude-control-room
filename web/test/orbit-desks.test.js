@@ -516,7 +516,7 @@ test('both screens read the same hooks: a desk is the Overview\'s own tab, and e
 
 test('on a desk: no tiles, no whole-list lines, no number told, and the approval card only on the last', () => {
   const panel = src('orbit/Waiting.jsx');
-  for (const s of ['{whole && <WordLine ', '{whole && <div role="group" aria-label="Show only"', '{whole && reminderGone', '{whole && view.places.length', '{!covered && whole && <StoryQuestion ', '{whole && <Outcomes ', 'if (whole) tellNeeds(']) assert.ok(panel.includes(s), s);
+  for (const s of ['{whole && <WordLine ', '{whole && <div role="group" aria-label="Show only"', '{whole && reminderGone', '{whole && view.places.length', ' && !covered && whole && <StoryQuestion ', '{whole && <Outcomes ', 'if (whole) tellNeeds(']) assert.ok(panel.includes(s), s);
   assert.match(panel, /const card = desk && !desk\.rest \? null : needs\.card;/);
   // Cards that refused themselves are the last desk's too, and another desk is not kept from saying it is empty by them.
   assert.ok(panel.includes('{!covered && (whole || desk.rest) && home?.state && <RefusedCards '));

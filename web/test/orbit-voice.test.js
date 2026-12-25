@@ -92,7 +92,7 @@ test('the composer shows the microphone only where the server and the browser ca
   assert.match(src, /\{voiceOn && \(note\.phase === 'idle' \|\| \(note\.phase === 'failed' && !note\.id\)\) && \(\s*<button type="button" className="o-chat-iconbtn o-chat-mic" aria-label="Record a voice note"/);
   assert.match(src, /chat\.send\(\{ text: text\.trim\(\), replyTo: replyTo\?\.id \?\? null, files, voice: noteSend, ref \}\);/);
   assert.match(src, /!notePending\(note\)/, 'no send while it records or transcribes');
-  assert.match(src, /if \(note\.text\) setText\(have => mergeTranscript\(have, note\.text\)\);/, 'the transcript fills the box for review');
+  assert.match(src, /if \(note\.text && !keepNote\(noteFor, note\.text\)\) return;\n\s*mergedRef\.current = note\.id;/, 'the transcript fills the words it was begun for, for review, and once it is taken');
   assert.match(src, /<audio key=\{a\.id\} className="o-chat-audio" controls preload="none" src=\{attachmentUrl\(a\.id\)\}/, 'a sent note plays in the bubble');
   assert.match(src, /\{note\.id && <audio className="o-chat-audio" controls preload="none" src=\{attachmentUrl\(note\.id\)\}/, 'the chip plays the server\'s copy, never a blob: URL');
   assert.doesNotMatch(src, /createObjectURL/);

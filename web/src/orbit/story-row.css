@@ -1,0 +1,33 @@
+/* The question of the day in the Chat (StoryRow.jsx): the row at the end of the thread, and the strip
+   over the message box while he answers. The chat's own colours, so the dark page needs no rule of its
+   own. Every class starts with o-qrow or o-qstrip; the card in Needs you has o-story (story.css). */
+.o-qrow {
+  display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; min-width: 0; margin: 10px 0 12px; padding: 14px 16px 16px;
+  border: 1px solid var(--c-input-border); border-radius: 14px; background: var(--c-card); color: var(--c-ink);
+}
+.o-qrow:focus { outline: none; }
+.o-qrow p { margin: 0; overflow-wrap: anywhere; }
+.o-qrow-top { display: block; margin-bottom: 4px; font-size: 0.8em; font-weight: 600; line-height: 1.35; color: var(--c-sub); }
+.o-qrow-q { line-height: 1.4; }
+.o-qrow-q bdi { font-size: 1.1em; font-weight: 650; color: var(--c-heading); }
+.o-qrow-say { font-size: 0.88em; line-height: 1.4; color: var(--c-sub); }
+.o-qrow-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.o-qrow-buttons .o-qrow-btn { min-height: 48px; padding: 0 16px; }
+.o-qrow [aria-disabled='true'] { opacity: 0.6; }
+/* A line alone: what became of the question. */
+.o-qrow.o-qrow-quiet { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 14px; background: transparent; border-color: var(--c-rule); }
+.o-qrow-quiet .o-qrow-say { flex: 1 1 200px; font-size: 0.92em; color: var(--c-ink); }
+.o-qrow .o-qrow-bad, .o-qstrip .o-qrow-bad, .o-qrow-setting .o-qrow-bad { color: var(--c-bad); }
+
+.o-qstrip { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0 2px 12px; border-left: 3px solid var(--c-mine); }
+.o-qstrip-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.o-qstrip .o-qrow-top { margin: 0; }
+/* A long question scrolls in its place: with the keyboard up there is little room over the box. */
+.o-qstrip-q { max-height: 24dvh; overflow: auto; font-weight: 600; line-height: 1.35; color: var(--c-heading); overflow-wrap: anywhere; }
+.o-qstrip-say { font-size: 0.8em; line-height: 1.35; color: var(--c-sub); }
+.o-qstrip-tight .o-qstrip-q { max-height: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.o-qstrip-tight .o-qstrip-say:not(.o-qrow-bad) { display: none; }
+.o-qstrip-ok { display: flex; flex-direction: column; gap: 8px; }
+.o-qstrip-ok p { margin: 0; font-size: 0.88em; line-height: 1.4; color: var(--c-ink); }
+.o-qstrip-ok [aria-disabled='true'] { opacity: 0.6; }
+.o-qrow-setting { display: flex; flex-direction: column; gap: 8px; }

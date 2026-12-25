@@ -1,6 +1,7 @@
 // Page-wide helpers for the Orbit page: times, token figures, the tab in the
 // address, the "Updated" line and the agents' colours. Checked by
 // web/test/orbit-page.test.js.
+import { STORY_IN_CHAT } from './story-place.js';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const pad = n => String(n).padStart(2, '0');
@@ -72,6 +73,8 @@ export function parseRoute(hash) {
   // A test notification of the device check's (chat-push.mjs, checkPush). The check itself takes
   // it from here (orbit/deviceCheck.js); under it is the Chat, whose settings it started in.
   if (checkRef(raw) !== null) return { tab: 'chat', item: null };
+  // The question of the day's notification, one from before it moved to the Chat (story-place.js).
+  if (raw === 'question' && STORY_IN_CHAT) return { tab: 'chat', item: null };
   return { tab: 'overview', item: null };
 }
 // The last desk, of what is nobody's: no agent's key can be this, since theirs begin with a letter

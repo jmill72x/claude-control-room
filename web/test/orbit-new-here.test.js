@@ -208,8 +208,9 @@ test('it takes no room, comes only as Chat opens, and every button waits for a s
   assert.match(jsx, /\{line\.failed \? <p className="o-newhere-words o-newhere-failed" role="alert">\{line\.failed\}<\/p> : /, 'a stop that was not kept is said, on the line');
   assert.doesNotMatch(jsx, /fetch\(|Notification|setAppBadge|scrollTo|scrollTop =|scrollBy/, 'it moves nothing and asks for nothing itself');
   const chat = src('orbit/Chat.jsx');
-  assert.match(chat, /<NewHere desk=\{tries\} ready=\{chat\.stream === 'open' && Boolean\(chat\.status\) && messages\.length > 0\} end=\{distanceFromBottom\} onShow=\{onTry\}/);
-  assert.match(chat, /about=\{\{ cardsUp, choices, lost: choiceLost, jump, away: at !== null \|\| menu \|\| searching \|\| viewing !== null \|\| covered, banner, messages \}\}/);
+  assert.match(chat, /<NewHere desk=\{tries\} ready=\{here && turn !== 'reading'\} end=\{distanceFromBottom\} onShow=\{onTry\}/);
+  assert.match(chat, /const here = chat\.stream === 'open' && Boolean\(chat\.status\) && messages\.length > 0;/);
+  assert.match(chat, /about=\{\{ cardsUp: turn !== 'new' && turn !== 'reading', choices, lost: choiceLost, jump, away: at !== null \|\| menu \|\| searching \|\| viewing !== null \|\| covered, banner, messages \}\}/);
   assert.match(chat, /if \(settingsFirst\) \{ setSettings\(settingsFirst\); onSettingsShown\?\.\(\); \}/, 'Show me on Check this iPhone, from Chat itself');
   assert.match(chat, /<FireDrill now=\{now\} \/>\n\s+<NewHereRow \/>/);
   // An answer is this visit's own read, or a save: the reads and taps of useTried.

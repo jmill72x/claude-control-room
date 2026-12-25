@@ -19,7 +19,7 @@ test('the page\'s names are the server\'s, and every send it can make is one the
 });
 
 test('a screen is named by the address\'s own tab, and never by what the address holds', () => {
-  const cases = [['', 'overview'], ['#overview', 'overview'], ['#anything-else', 'overview'], ['#question', 'overview'], ['#reminder/0123456789abcdef', 'overview'],
+  const cases = [['', 'overview'], ['#overview', 'overview'], ['#anything-else', 'overview'], ['#question', 'chat'], ['#reminder/0123456789abcdef', 'overview'],
     ['#chat', 'chat'], ['#chat/12/m_abcdef1', 'chat'], ['#check/0123456789abcdef', 'chat'],
     ['#feed', 'feed'], ['#feed/post/0123456789abcdef', 'feed'], ['#feed/files', 'files'], ['#feed/files/0123456789abcdef', 'files'],
     ['#board', 'board'], ['#board/0a1b2c3d-1111-4222-8333-000000000001', 'board'],
@@ -69,12 +69,12 @@ test('each panel\'s mark is the one its component draws', () => {
 test('a part is counted beside the panel around it, by a mark its component draws', () => {
   assert.deepEqual(USED_NAMES, [...SCREENS, ...PANEL_MARKS.map(([n]) => n), ...PART_MARKS.map(([n]) => n), ...LATER_NAMES]);
   assert.ok(Object.isFrozen(PART_MARKS) && PART_MARKS.every(Object.isFrozen));
-  for (const [name, mark] of PART_MARKS) assert.equal(partOf(el(['button'], el([mark]))), name);
+  for (const [name, marks] of PART_MARKS) for (const mark of marks.split(', ')) assert.equal(partOf(el(['button'], el([mark]))), name);
   const inNeeds = el(['button'], el(['dialog.o-picks'], el(['section[aria-labelledby="o-wait"]'])));
   assert.deepEqual([panelOf(inNeeds), partOf(inNeeds)], ['needs', 'picks'], 'the panel\'s own count goes on as it was');
   assert.deepEqual([partOf(el(['button'], el(['main']))), partOf(null)], [null, null]);
   const drawn = {
-    boardanswer: ['Board.jsx', /className="o-card-body"[\s\S]*<AskHere /], sheetanswer: ['IdName.jsx', /<dialog [^\n]* o-idsheet"[\s\S]*<AskHere /], story: ['StoryQuestion.jsx', /<section className=\{`o-story\$/],
+    boardanswer: ['Board.jsx', /className="o-card-body"[\s\S]*<AskHere /], sheetanswer: ['IdName.jsx', /<dialog [^\n]* o-idsheet"[\s\S]*<AskHere /], story: ['StoryRow.jsx', /<section ref=\{row\} className=\{`o-qrow\$/],
     find: ['Find.jsx', /<dialog [^\n]*aria-label="Find"/], picks: ['Picks.jsx', /<dialog [^\n]*className="o-run o-picks"/], onebyone: ['QuestionRun.jsx', /<dialog [^\n]*className="o-run"/],
     listen: ['Morning.jsx', /<button [^\n]*className=\{`o-btn o-btn-solid o-listen\$/], bell: ['Bell.jsx', /<div className="o-bell">/]
   };

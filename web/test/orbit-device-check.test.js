@@ -81,7 +81,7 @@ test('it taps nothing, writes nothing down of what it saw, and its own box is no
   const box = /\{checking && <textarea[^\n]*o-check-box[^\n]*\/>\}/.exec(chat)?.[0];
   assert.ok(box, 'the box while he types for the check');
   assert.doesNotMatch(box, /areaRef|onChange|setText|value=/);
-  assert.match(chat, /disabled=\{!canSend \|\| checking\} onClick=\{send\}/);
+  assert.match(chat, /disabled=\{!canSend \|\| checking \|\| okAsked\} onClick=\{send\}/);
 });
 
 // ---- a pass is a pass ----

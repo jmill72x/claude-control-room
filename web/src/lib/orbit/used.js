@@ -36,7 +36,7 @@ export const PANEL_MARKS = Object.freeze([
 export const PART_MARKS = Object.freeze([
   ['boardanswer', '.o-card-body .o-answer'],
   ['sheetanswer', '.o-idsheet .o-answer'],
-  ['story', 'section.o-story'],
+  ['story', 'section.o-qrow, section.o-story'],
   ['find', 'dialog[aria-label="Find"]'],
   ['picks', 'dialog.o-picks'],
   ['onebyone', 'dialog.o-run:not(.o-picks)'],

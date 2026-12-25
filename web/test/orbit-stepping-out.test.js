@@ -240,7 +240,8 @@ test('the hold: from the tap until a second after the box is drawn, however long
 
 test('Send, Enter and the approval cards keep to the hold, and the box put back does not grow under a card', () => {
   const chat = src('orbit/Chat.jsx');
-  assert.match(chat, /const send = \(\) => \{\n\s*if \(!canSend \|\| outBox\.get\(\)\.held\) return;[^\n]*\n\s*chat\.send\(/);
+  assert.match(chat, /const send = \(\) => \{\n\s*if \(!canSend \|\| outBox\.get\(\)\.held\) return;[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*if \(answer\) \{ if [^\n]*return; \}\n\s*chat\.send\(/);
+  assert.match(chat, /const sendAnswer = asStory => \{\n\s*if \(!canSend \|\| outBox\.get\(\)\.held\) return;/);
   assert.match(chat, /useEffect\(\(\) => \{ outBox\.drawn\(\); \}\);/, 'every drawing of the box, the first one included');
   assert.match(chat, /const \{ held \} = useOutBox\(\);/);
   assert.match(chat, /cards\.map\(p => <PermissionCard key=\{p\.requestId\} p=\{p\} chat=\{chat\} now=\{now\} hold=\{held \|\| moved\} rest=/);

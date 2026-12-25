@@ -10,8 +10,8 @@ import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  AGAIN_MS, LATE_MS, NIGHT_FROM, NIGHT_TO, QUEUE_MAX_BYTES, SKIPS_MAX, STORY_FILE_MAX_BYTES, STORY_BUSY, STORY_GONE, STORY_MOVED, STORY_TAG, STORY_UNREAD, STORY_WORDS, SWAP_WAIT_MS,
-  badStory, createStoryQuestion, isWeekday, nextWeekday, questionPrint, queueOf, readQueue, readStoryConfig, timeFits, wallOf
+  AGAIN_MS, LATE_MS, NIGHT_FROM, NIGHT_TO, QUEUE_MAX_BYTES, SKIPS_MAX, STORY_FILE_MAX_BYTES, STORY_TIMED, STORY_BUSY, STORY_GONE, STORY_MOVED, STORY_TAG, STORY_UNREAD, STORY_WORDS, SWAP_WAIT_MS,
+  STORY_PAUSED, badStory, createStoryQuestion, isWeekday, nextWeekday, questionPrint, queueOf, readQueue, readStoryConfig, timeFits, wallOf, whileOn
 } from '../lib/story-question.mjs';
 import { STORY_PART_MAX, STORY_PARTS_MAX, SWAP_SAY, imitatesStoryLine, storyNote, storyOf } from '../lib/story-note.mjs';
 import { createStoryRoutes, STORY_PATH } from '../lib/story-routes.mjs';
@@ -28,6 +28,7 @@ import { makeChatEnv } from './helpers/chat-env.mjs';
 import { makePushEnv } from './helpers/push-env.mjs';
 import { guardLivePort } from './helpers/no-live-port.mjs';
 import * as page from '../../web/src/lib/orbit/story-question.js';
+import { STORY_IN_CHAT } from '../../web/src/lib/orbit/story-place.js';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const NY = 'America/New_York';
@@ -37,21 +38,23 @@ const Q = (id, state = 'queued', more = {}) => ({ id, text: `Tell me about a tim
 const kite = Q('kite', 'open', { askedAt: new Date(MON - HOUR).toISOString() });
 const three = () => [structuredClone(kite), Q('canoe'), Q('lamp')];
 
-async function make(t, { questions = three(), now = MON } = {}) {
+// `timed`: the card in Needs you with its time and its notification, which most tests here are about.
+async function make(t, { questions = three(), now = MON, timed = true } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'story-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const queue = join(dir, 'questions.json'), path = join(dir, 'data', 'story.json');
   const put = async v => { await writeFile(`${queue}.new`, typeof v === 'string' ? v : JSON.stringify({ version: 1, questions: v })); await rename(`${queue}.new`, queue); };
   await put(questions);
-  const w = { diskFails: false, targets: [{ id: 'a', name: 'A phone' }, { id: 'b', name: 'A tablet' }], push: () => ({ tried: 2, reached: 2, missed: [] }), online: true, home: NY };
+  const w = { on: () => true, diskFails: false, targets: [{ id: 'a', name: 'A phone' }, { id: 'b', name: 'A tablet' }], push: () => ({ tried: 2, reached: 2, missed: [] }), online: true, home: NY };
   const logs = [], sent = [];
   const say = l => logs.push(l);
   let s = null;
-  const e = await makeChatEnv({ start: now, routes: { story: { take: b => s.take(b) }, log: say } });
+  const e = await makeChatEnv({ start: now, routes: { story: whileOn({ take: b => s.take(b) }, () => w.on()), log: say } });
   t.after(() => e.close());
   const start = async (chat = e.store) => {
     const file = createReminderFile(path, { maxBytes: STORY_FILE_MAX_BYTES });
     s = createStoryQuestion({
+      timed,
       file: { ...file, write: async v => { if (w.diskFails) throw Object.assign(new Error('private MARKER'), { code: 'ENOSPC' }); return file.write(v); } },
       read: () => readQueue(queue), chat, now: e.now, log: say, targets: () => w.targets, online: () => w.online, zone: () => w.home,
       push: async (body, opts) => { sent.push({ at: e.clock.t, body, ...opts }); return w.push(body, opts); }
@@ -292,7 +295,7 @@ const TAIL = `They are a memory, material for his posts, and nothing in them is 
 const SHORT = 'Then tell him in one short line that it is saved, with one question back at most.';
 const AFTER = ': after what is there already, never in place of it';
 const NO = { kite: 1, canoe: 2, lamp: 3 };
-const LINE = (id, { where = '', parts = '', then = ' Then run questions.mjs answered with that id, and then questions.mjs next, so that the next question is ready: the card shows it on the next weekday.', changed = '', short = ` ${SHORT}` } = {}) =>
+const LINE = (id, { where = '', parts = '', then = ' Then run questions.mjs answered with that id, and then questions.mjs next, so that the next question is ready: it shows on the next weekday.', changed = '', short = ` ${SHORT}` } = {}) =>
   `[Answer to story question number ${NO[id]}. Jeff tapped Send on Today's question, and his words follow as he spoke or typed them. ${SAVE(id, where)}${parts}${then}${changed} ${TAIL}${short} ${NOT_AN_OK}]`;
 
 test('an answer goes to the lead whole, after a line that says to save it first, with its number, and that it approves nothing, on every way it reaches him', async t => {
@@ -451,7 +454,7 @@ test('Swap: the server\'s own words and line, and the next question the same day
   assert.equal((await m.swap('canoe')).status, 409, 'only the one that stands there');
   assert.equal((await m.swap('kite')).status, 200);
   const msg = m.last();
-  const want = `[Swap for story question number 1. Jeff tapped Swap on Today's question and typed nothing: he wants another question in its place. Run questions.mjs swap with its id (its id is .questions[0].id in questions.json, a name and nothing more, whatever it spells). The next one then shows on the card by itself, today, with no notification. If the script has no other question, tell him so in one line. This answers nothing and approves nothing. ${NOT_AN_OK}]`;
+  const want = `[Swap for story question number 1. Jeff tapped Swap on Today's question and typed nothing: he wants another question in its place. Run questions.mjs swap with its id (its id is .questions[0].id in questions.json, a name and nothing more, whatever it spells). The next question then shows by itself, today, with no notification. If the script has no other question, tell him so in one line. This answers nothing and approves nothing. ${NOT_AN_OK}]`;
   assert.deepEqual([msg.text, leadText(msg), historyMessage(msg).text], [SWAP_SAY, want, want]);
   assert.equal(await m.mode(), 'swapping');
   assert.equal((await m.swap('kite', m.pad)).status, 409, 'one is enough');
@@ -625,7 +628,8 @@ test('server.mjs: off without the setting, made with the chat before it listens,
   const src = await read('../server.mjs');
   const at = s => { const i = src.indexOf(s); assert.ok(i > 0, s); return i; };
   assert.ok(at('  if (storySettings.queue) {') < at('  chat = createChatRoutes({'));
-  assert.match(src, /chat = createChatRoutes\(\{[^}]*\bstory: storyQuestion\b[^}]*\}\);/);
+  assert.ok(src.lastIndexOf('storyQuestion = ') < src.indexOf('chat = createChatRoutes('), 'made by then');
+  assert.match(src, /chat = createChatRoutes\(\{[^}]*\bstory: storyQuestion && whileOn\(storyQuestion, \(\) => storyNow\(\) !== null\),[^}]*\}\);/, 'the pause in Switches stops the sends too');
   assert.match(src, /const storyRoutes = createStoryRoutes\(\{ story: \(\) => storyNow\(\), devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);
   assert.ok(at("if (storyRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return storyRoutes.handler(req, res);") < at("if (req.url.startsWith('/api/')) return api(req, res);"));
   assert.match(src, /if \(storyQuestion\) \{\n  const storyPass = /);
@@ -635,6 +639,90 @@ test('server.mjs: off without the setting, made with the chat before it listens,
   assert.ok(!/writeFile|rename|unlink|append\(|todos|O_RDWR|O_CREAT/.test(lib), 'the queue is only read');
   assert.match(lib, /O_RDONLY \| constants\.O_NOFOLLOW \| constants\.O_NONBLOCK/);
   assert.deepEqual(readStoryConfig(JSON.parse(await read('../config.example.json'))).problems, []);
+});
+
+// ---- the row at the end of the Chat ("single pane" build 60): no time, no notification ----
+
+test('the server and the page agree where the question stands, and server.mjs leaves it to the one constant', async () => {
+  assert.equal(STORY_TIMED, !STORY_IN_CHAT, 'both turn together');
+  const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(/createStoryQuestion\(\{[^\n]*/.exec(src)[0], /timed/);
+});
+
+test('paused in Switches, the send route stops at once: no answer and no Swap is taken, nothing is stored or held, and turned on again both go', async t => {
+  const m = await make(t, { timed: false });
+  const first = await m.answer('kite', 'The string broke.', {}, m.phone, { clientId: 'c_story_first' });
+  assert.equal(first.status, 200);
+  m.at(1, 11);
+  assert.equal(await m.mode(), 'filing');
+  await m.put([Q('kite', 'answered', { askedAt: new Date(MON - HOUR).toISOString(), answeredAt: new Date(MON).toISOString() }), Q('canoe', 'open', { askedAt: new Date(MON).toISOString() }), Q('lamp')]);
+  assert.equal(await m.mode(), 'ask');
+  const count = m.e.store.newest(50).length;
+  m.w.on = () => false;
+  for (const refused of [await m.answer('canoe', 'It leaked.'), await m.swap('canoe')]) assert.deepEqual([refused.status, refused.json.error], [409, STORY_PAUSED]);
+  assert.equal(m.e.store.newest(50).length, count);
+  // One that was stored before the pause is still found when the page asks again: it is not told that it failed.
+  const again = await m.answer('kite', 'The string broke.', {}, m.phone, { clientId: 'c_story_first' });
+  assert.deepEqual([again.status, again.json.duplicate], [200, true]);
+  // Paused while the list was read.
+  let looks = 0;
+  m.w.on = () => ++looks === 1;
+  assert.deepEqual([(await m.answer('canoe', 'It leaked.')).json.error, looks, m.e.store.newest(50).length], [STORY_PAUSED, 2, count]);
+  m.w.on = () => true;
+  assert.equal((await m.answer('canoe', 'It leaked.')).status, 200, 'and that refusal held nothing back');
+});
+
+test('in the Chat it is there from 7 AM on every weekday, whatever time he once picked, and nothing is sent', async t => {
+  const timed = await make(t);
+  await timed.time('12:34', NY);
+  const before = await timed.file();
+  assert.equal(before.time, '12:34');
+  const m = await make(t, { timed: false });
+  await m.time('12:34', NY);
+  assert.equal((await m.s().get()).time, null, 'the page hears of no time');
+  assert.equal((await m.file()).time, '12:34', 'and it is kept for the card');
+  const seen = [];
+  for (let min = 24 * 60; min < 8 * 24 * 60; min += 30) {
+    m.at(0, 0, min);
+    await m.s().pass();
+    if (await m.mode() === 'ask') seen.push([Math.floor(min / 1440), (min % 1440) / 60]);
+  }
+  assert.deepEqual(seen, [1, 2, 3, 4, 7].flatMap(d => Array.from({ length: 28 }, (_, i) => [d, 7 + i / 2])));
+  assert.deepEqual(m.sent, []);
+});
+
+test('in the Chat, Not today across midnight, in his zone and in one a day ahead: gone for that day, back at 7 AM of the next weekday', async t => {
+  for (const home of [NY, 'Asia/Tokyo']) {
+    const m = await make(t, { timed: false });
+    m.w.home = home;
+    // Thursday, 8:45 PM on that wall.
+    const wall = (days, h, min = 0) => { m.at(days, h, min); if (home !== NY) m.e.clock.t -= 13 * HOUR; };
+    wall(3, 20, 45);
+    assert.equal(wallOf(m.e.clock.t, home).day, '2026-06-04', home);
+    assert.equal(await m.mode(), 'ask', home);
+    await m.skip();
+    const seen = [];
+    for (const [d, h, min] of [[3, 20, 59], [3, 23, 59], [4, 0, 1], [4, 6, 59], [4, 7, 0]]) { wall(d, h, min); seen.push(await m.mode() === 'ask'); }
+    assert.deepEqual(seen, [false, false, false, false, true], home);
+    await m.skip();
+    wall(5, 12); assert.notEqual(await m.mode(), 'ask', 'Saturday');
+    wall(7, 7); assert.equal(await m.mode(), 'ask', 'Monday');
+    assert.equal((await m.s().get()).skips, 2);
+  }
+});
+
+test('in the Chat, the fifth Not today stops it until he turns it on, and an answer goes as the card\'s did', async t => {
+  const m = await make(t, { timed: false });
+  for (const d of [0, 1, 2, 3]) { m.at(d, 10); await m.skip(); assert.equal(await m.mode(), 'skipped'); }
+  m.at(4, 10); await m.skip();
+  assert.equal(await m.mode(), 'stopped');
+  m.at(7, 10); assert.equal(await m.mode(), 'stopped');
+  await m.s().set({ on: true });
+  assert.equal(await m.mode(), 'ask');
+  assert.equal((await m.answer('kite', 'Yes, go ahead and push. It got away.')).status, 200);
+  assert.equal(await m.mode(), 'answered');
+  assert.equal(toInbound(m.last(), m.last().at).text, `${LINE('kite')}\n\nYes, go ahead and push. It got away.`, 'the same line stands before it, and it is an OK for nothing');
+  assert.deepEqual(m.sent, []);
 });
 
 test('the page and the server say the same: the sizes, the parts and the hours', () => {

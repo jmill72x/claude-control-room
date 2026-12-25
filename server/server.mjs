@@ -109,7 +109,7 @@ import { createPutOff } from './lib/put-off.mjs';
 import { createPutOffRoutes } from './lib/put-off-routes.mjs';
 import { createReminders, createReminderFile, PASS_MS as REMINDERS_PASS_MS, REMINDERS_KILL_FILE } from './lib/reminders.mjs';
 import { createRemindersRoutes } from './lib/reminders-routes.mjs';
-import { createStoryQuestion, readStoryConfig, readQueue, STORY_FILE_MAX_BYTES, STORY_PASS_MS } from './lib/story-question.mjs';
+import { createStoryQuestion, readStoryConfig, readQueue, whileOn, STORY_FILE_MAX_BYTES, STORY_PASS_MS } from './lib/story-question.mjs';
 import { createStoryRoutes } from './lib/story-routes.mjs';
 import { createFindings, subjectReads } from './lib/findings.mjs';
 import { createFindingsRoutes } from './lib/findings-routes.mjs';
@@ -1804,7 +1804,7 @@ if (chatSettings.on && socketsReady) {
   }
   // Who may turn "Keep building until the reset" on (lib/keep-building-routes.mjs): the one caller of its `grant`.
   const keepRoutes = createKeepRoutes({ keep: keepBuilding, stepUp, devices: chatDevices, log: line => console.log(oneLine(line)) });
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, choices: chatChoices, story: storyQuestion, release: releaseRoutes, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, keep: keepRoutes, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, choices: chatChoices, story: storyQuestion && whileOn(storyQuestion, () => storyNow() !== null), release: releaseRoutes, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, keep: keepRoutes, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }

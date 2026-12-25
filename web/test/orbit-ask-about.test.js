@@ -227,7 +227,7 @@ test('where the buttons are: an open card on the board, a post, an opened file; 
   // Over the box, and over the cards while a request waits there, so no Allow or Deny moves.
   const chat = src('orbit/Chat.jsx');
   const head = chat.slice(chat.indexOf('const head = ('), chat.indexOf('<div className="o-chat-composer">'));
-  assert.match(head, /\{ref && <AboutStrip about=\{ref\}/);
+  assert.match(head, /\{ref && !answer && <AboutStrip about=\{ref\}/);
   assert.match(chat, /\{above \? createPortal\(head, above\) : head\}/);
   assert.match(chat, /\{mine && <AboutLine m=\{m\} nameOf=\{nameOf\} \/>\}/);
 });

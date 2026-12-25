@@ -1,7 +1,9 @@
 ### Question of the day (board 4ecc6e0d; built 2026-12-23, off until config names a queue)
 
-One "tell me about a time" question each weekday, on a card in Needs you, answered by dictating or typing into it. The answers are material for the
-owner's posts. `storyQuestion.queue` in config is the list of questions, another program's file; the card has the open one.
+One "tell me about a time" question each weekday, answered by dictating or typing. The answers are material for the owner's posts. `storyQuestion.queue` in config is the list of questions, another program's file; the open one is asked.
+
+**Since 2026-12-25 it is asked at the end of the Chat, not on a card in Needs you:** see [The question of the day, in Chat](question-in-chat.md). The words' storage, the parts, what the lead gets, the queue, the swap, the pause after five and the privacy below are the
+same for both. The card itself, the time to pick, the notification and "Once a day" below hold only while the card is on; the row is there from 7 AM.
 
 - **The card** stands under the tiles and the approval card, over the list, and is not in Needs you's count. **Send** hands the words to the lead, **Swap** asks him for another
   question, **Not today** puts the card away until the next weekday, with Bring it back. With words in the box only Send and Discard… are there, so no tap beside Send can cost a story.
@@ -39,7 +41,7 @@ The file has the time, its zone, the last day told and the days put away. A dama
 **Private.** The question and the answers go to paired devices with the owner's login alone (`GET` and `POST /api/story`, `server/lib/story-routes.mjs`: Remind me's guards, no Shortcut key), and into the chat's own store. The notification has its fixed words, no id, a `Topic` and a tag of its own, and is dropped by 9 PM. No log line, board item, event or
 `/api/dashboard` answer has a word of either; the log says only that a time was set, or that the list could not be read. The re-sends of unopened pushes leave it out.
 
-**Turn it off:** Change, then Turn it off on the card; or pause it in Switches (Chat's settings), which takes the card and its notification away until it is turned on there again; or take `storyQuestion` out of config and restart, after which nothing of it is on the page but words not sent yet.
+**Turn it off:** "Question of the day" in Chat's settings (on the card: Change, then Turn it off); or pause it in Switches (Chat's settings too), which takes it away on every device until it is turned on there again; or take `storyQuestion` out of config and restart, after which nothing of it is on the page but words not sent yet.
 
 Code: `server/lib/story-question.mjs`, `web/src/lib/orbit/story-question.js`, `web/src/orbit/StoryQuestion.jsx`, `storyDesk.js`, `story.css`, `question` in `server/lib/chat-push.mjs`, the push part of `web/public/sw.js`. Tests: `server/test/story-question.test.mjs`,
 `web/test/orbit-story-question.test.js`.

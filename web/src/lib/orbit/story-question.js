@@ -1,5 +1,6 @@
-// Question of the day (board 4ecc6e0d, NEXT §178): the card in Needs you with one "tell me about a
-// time" question each weekday, answered by dictating into it. The server has the rules of when it
+// Question of the day (board 4ecc6e0d, NEXT §178): one "tell me about a time" question each weekday,
+// answered by dictating. It stands at the end of the Chat now (story-row.js), and on the card in Needs
+// you while story-place.js says so; both draw from this file. The server has the rules of when it
 // comes (server/lib/story-question.mjs); this file words the card, cuts a long answer in parts and
 // holds what he typed (createStoryDesk). Checked by web/test/orbit-story-question.test.js.
 //
@@ -152,6 +153,12 @@ function boxOf(d, q, { today, off, busy, held }) {
   };
 }
 
+// The same for the Chat's message box while he answers there (story-row.js). `ref` is the draft's, with
+// the question's words as he read them.
+export const answerBox = (state, ref) => boxOf(state.drafts[ref.id] ?? null, { id: ref.id, text: ref.title, shown: ref.shown }, {
+  today: state.can === true && state.said?.question?.id === ref.id, off: state.off === true, busy: state.busy, held: state.held
+});
+
 // What stands in Needs you, or null for nothing. `boxes` first the question of today, then words
 // for other questions that have not gone.
 export function storyView(state, now = Date.now()) {
@@ -267,17 +274,21 @@ export function createStoryDesk({ api, store, now = Date.now, zone = () => Intl.
 
   // Words that have not gone stay in sight.
   const switchedOff = () => set({ can: false, off: !hidden, said: null });
+  // Answers whether what stands here now is the server's word of this moment, or a newer tap's.
   async function read() {
     const from = taps, begun = gone;
     try {
       const body = await api.get();
-      if (from !== taps || begun !== gone) return;
+      if (from !== taps || begun !== gone) return true;
       if (body?.story === null) switchedOff();
       else if (!take(body?.story)) set({ can: false });
+      return true;
     } catch (err) {
-      if (begun !== gone) return;
+      if (begun !== gone) return true;
       if (err?.status === 401 || err?.status === 403) hide();
       else if (err?.status === 404) switchedOff(); // a server from before this
+      else return false;
+      return true;
     }
   }
   const load = () => (reading ??= read().finally(() => { reading = null; }));
@@ -299,15 +310,16 @@ export function createStoryDesk({ api, store, now = Date.now, zone = () => Intl.
     return false;
   }
 
-  // `q` is the box: { id, shown, question }.
+  // `q` is the box: { id, shown, question }. Answers whether it was taken.
   function write(q, text) {
-    if (state.busy === q.id || hidden) return;
+    if (state.busy === q.id || hidden) return false;
     const was = state.drafts[q.id] ?? null;
-    if (text === '' && !(was?.done > 0)) { put(q.id, null); return; }
+    if (text === '' && !(was?.done > 0)) { put(q.id, null); return true; }
     // Other words are another message: a new id, and no note about the last try.
     const fresh = was === null || was.text !== text ? { key: null, at: null, tried: false, note: null } : {};
     const base = was ?? { id: q.id, shown: q.shown, question: q.question, done: 0, parts: 0 };
     put(q.id, { ...base, text, edited: now(), ...fresh });
+    return true;
   }
 
   async function send(id) {
@@ -331,7 +343,8 @@ export function createStoryDesk({ api, store, now = Date.now, zone = () => Intl.
         if (rest === '') put(id, null);
         else change(id, { text: rest, done: d.done + 1 });
       }
-      set({ busy: null });
+      // Today's has its answer: the question is not asked again while the server is read for the rest.
+      set({ busy: null, ...(state.said?.question?.id === id ? { said: { ...state.said, mode: 'answered', question: null, kept: false, next: null, sent: { at: now(), queued: false } } } : {}) });
     } catch (err) {
       if (begun !== gone) return;
       if (err?.status === 401) { hide(); return; }

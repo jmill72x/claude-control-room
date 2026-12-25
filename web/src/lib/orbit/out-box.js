@@ -69,6 +69,13 @@ export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms),
       fill(next, { made: null });
       return true;
     },
+    // The question of the day over an empty box (orbit/storyBox.js): `ref` names it, and what he writes
+    // from then on is kept with it, not here. False, with nothing changed, when the box is in use.
+    answer(ref) {
+      if (isUsed(draft.get()) || hasDraft(draft.get())) return false;
+      fill({ ...EMPTY_DRAFT, ref }, { made: null });
+      return true;
+    },
     // The box was drawn: the first time since it was filled, its second starts.
     drawn() {
       if (!state.held || timer !== null) return;

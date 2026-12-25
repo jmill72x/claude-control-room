@@ -23,6 +23,9 @@ const FENCE_END = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 const QUOTED = /^ {0,3}>/;
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Default_Ignorable_Code_Point}]/u;
 const OTHER_LETTER = /[^\P{L}\p{Script=Latin}]/u;
+// The words by which the owner says go ahead: C&P as it is typed and dictated, and the rest.
+const CNP = 'c ?(?:&|\\+|and|n) ?p(?![a-z])';
+const OKS = 'yes|yep|yeah|ok|okay|sure|go ahead|go for it|do it|please do|approved?';
 // The beginnings of words, but where the end is written out.
 const STEPS = [
   'commit', 'push', 'merg', 'land(?!scap|mark|lord)', 'deploy', 'releas', 'ship', 'publish', 'go(?:es|ing)? live', 'roll(?:s|ed|ing)?[ -]?(?:out|back)',
@@ -34,13 +37,18 @@ const STEPS = [
   'spen[dt]', 'pay(?!load)', 'paid', 'buy', 'bought', 'purchas', 'subscri',
   'approv', 'allow', 'grant', 'permi(?:t|ssion)', 'revok', 'access', 'account', 'setting', 'passw', 'passkey', 'credential', 'token', 'secret', 'log[ -]?in(?![a-z])', 'sign[ -]?in(?![a-z])', 'shar(?:e|ing)',
   'enabl', 'disabl', '(?:turn|switch)(?:s|es|ed|ing)?(?: [a-z]+){0,3} o(?:n|ff)(?![a-z])',
-  'c ?(?:&|\\+|and|n) ?p(?![a-z])'
+  CNP
 ];
 const STEP = new RegExp(`(?<![a-z])(?:(?:un|re|de|auto|pre)-?)?(?:${STEPS.join('|')})`);
-const BARE = /^(?:(?:yes|yep|yeah|ok|okay|sure|go ahead|go for it|do it|please do)(?![a-z])|(?:no|nope|go|don't|do not)$)/;
+const BARE = new RegExp(`^(?:(?:${OKS})(?![a-z])|(?:no|nope|go|don't|do not)$)`);
 
 // Small letters without accents and without Markdown's marks, one space between words.
 const folded = s => s.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '').replace(/[*_`~]/g, '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim();
+
+// Whether a whole text is a go-ahead and nothing else: "C&P", "Yes, go ahead.", "c and p 1a2b3c4".
+// Any word more, and it is not. The page asks before it sends one as the owner's story.
+const ONLY_OKS = new RegExp(`^(?:(?:${OKS}|go|${CNP})(?![a-z])(?: (?:please|jarvis|now|thanks|thank you|both|all|it|this|that|[0-9a-f]{4,40}|[0-9]{1,3})(?![a-z0-9]))*(?: (?:and|then))?(?: |$))+$`);
+export const isGoAhead = text => typeof text === 'string' && text.length <= 120 && ONLY_OKS.test(folded(text).replace(/[^\p{L}\p{N}&+]+/gu, ' ').trim());
 // A line as it reads, without Markdown's marks.
 const plain = s => s.replace(/\[([^[\]]*)\]\([^()\s]*\)/g, '$1').replace(/[*`~]|__/g, '').replace(/\s+/g, ' ');
 const trimEnd = s => { let end = s.length; while (end > 0 && ' ,;/'.includes(s[end - 1])) end -= 1; return s.slice(0, end); };

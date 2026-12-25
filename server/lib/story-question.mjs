@@ -24,6 +24,9 @@
 // - The file (server/data/story.json, 0600, lib/sent-store.mjs) holds the time, its zone, the last
 //   day a notification went and the days put away. One that is damaged is set aside, and he is
 //   asked for the time again.
+// - Since "single pane" build 60 the question is a row at the end of the Chat, there from NIGHT_TO
+//   whenever he comes (STORY_TIMED false): a time in the file is read past and left as it is, and
+//   no notification goes. All said above of the time holds again with STORY_TIMED true.
 import { constants } from 'node:fs';
 import { open as openFile } from 'node:fs/promises';
 import { isAbsolute, normalize } from 'node:path';
@@ -31,6 +34,10 @@ import { createHash } from 'node:crypto';
 import { STORY_ID, STORY_PARTS_MAX, storyOf } from './story-note.mjs';
 
 const MIN = 60e3;
+// Whether it comes at a time he picks, with a notification: the opposite of the page's STORY_IN_CHAT
+// (web/src/lib/orbit/story-place.js), and a test holds them so. Both turn together, by a restart and
+// a build of the page, and the card in Needs you is back.
+export const STORY_TIMED = false;
 export const STORY_WORDS = 'Today\'s question';   // all the notification says
 export const STORY_TAG = 'jos-question';          // read again in web/public/sw.js
 export const NIGHT_FROM = 21 * 60, NIGHT_TO = 7 * 60; // minutes of the day
@@ -152,12 +159,27 @@ function settingsOf(raw) {
 export const STORY_GONE = 'This question is not in the list any more. Your words are still here: copy them, or send them in the Chat.';
 export const STORY_UNREAD = 'The list of questions could not be read just now. Your words are still here. Try again in a minute.';
 export const STORY_BUSY = 'Another send for this question is on its way. Try again in a moment.';
-export const STORY_MOVED = 'The card changed since. Look again.';
+export const STORY_MOVED = 'The question changed since. Look again.';
+export const STORY_PAUSED = 'The question of the day is paused in Switches, so this was not sent.';
+
+// What the chat's send route asks of `service`: take(), and only while `on()`. A page that was open
+// already draws the question until its next read, so the pause in Switches is asked here, at each
+// send, and once more after the list was read.
+export const whileOn = (service, on) => ({
+  async take(story) {
+    const paused = { ok: false, status: 409, why: 'paused', body: { error: STORY_PAUSED } };
+    if (!on()) return paused;
+    const taken = await service.take(story);
+    if (!taken.ok || on()) return taken;
+    taken.release();
+    return paused;
+  }
+});
 
 // `file` is a createReminderFile-like store ({ read, write, there, setAside }); `read()` readQueue's
 // answer; `chat` the chat's store; `push(body, { only })` the push service's `question` ({ tried,
 // reached, missed }), `targets()` the devices it would go to; `zone()` this machine's own zone.
-export function createStoryQuestion({ file, read, chat, push = async () => ({ tried: 0, reached: 0, missed: [] }), targets = () => [], online = () => true, now = () => Date.now(), zone: home = () => Intl.DateTimeFormat().resolvedOptions().timeZone, log = console.log }) {
+export function createStoryQuestion({ file, read, chat, push = async () => ({ tried: 0, reached: 0, missed: [] }), targets = () => [], online = () => true, now = () => Date.now(), zone: home = () => Intl.DateTimeFormat().resolvedOptions().timeZone, log = console.log, timed = STORY_TIMED }) {
   let s = FRESH;
   let failSaid = false, queueSaid = null, passing = false;
   let again = null;             // { day, n, at, only }: devices that missed today's notification, in memory
@@ -201,7 +223,7 @@ export function createStoryQuestion({ file, read, chat, push = async () => ({ tr
 
   const zoneNow = () => (s.zone !== null ? s.zone : clockIn(home()) ? home() : 'UTC');
   const skipsNow = () => s.skips.filter(k => last === null || k.at > last.at);
-  const startOf = day => (s.time === null || s.setOn === day ? NIGHT_TO : minutesOf(s.time));
+  const startOf = day => (!timed || s.time === null || s.setOn === day ? NIGHT_TO : minutesOf(s.time));
   const sentOf = m => ({ at: m.at, queued: m.state === 'queued' });
 
   // One word for the card, and what goes with it.
@@ -225,7 +247,7 @@ export function createStoryQuestion({ file, read, chat, push = async () => ({ tr
   function view(q, at = now()) {
     const st = stand(q, at);
     const ask = st.mode === 'ask' ? { id: q.open.id, text: q.open.text, shown: q.open.print } : null;
-    return { day: wallOf(at, zoneNow()).day, ...st, question: ask, time: s.time, zone: s.zone, skips: skipsNow().length, to: targets().map(t => t.name), online: online() === true };
+    return { day: wallOf(at, zoneNow()).day, ...st, question: ask, time: timed ? s.time : null, zone: s.zone, skips: skipsNow().length, to: targets().map(t => t.name), online: online() === true };
   }
   const get = async () => view(await questions());
 
@@ -309,7 +331,7 @@ export function createStoryQuestion({ file, read, chat, push = async () => ({ tr
   }
 
   async function pass() {
-    if (passing || s.time === null || s.stopped !== null) return;
+    if (!timed || passing || s.time === null || s.stopped !== null) return;
     passing = true;
     try {
       // The queue is read only when the time and the day fit.

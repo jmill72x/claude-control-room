@@ -9,7 +9,7 @@ import { keepEnd } from './idNames.js';
 import { attachmentUrl } from './chatApi.js';
 import { prepareFile } from './photo.js';
 import { useVoiceNote } from './useVoiceNote.js';
-import { canRecord, clockText, warnLine, stopWords, mergeTranscript, noteLine, notePending, noteForSend, isAudioType } from '../lib/orbit/voice.js';
+import { canRecord, clockText, warnLine, stopWords, noteLine, notePending, noteForSend, isAudioType } from '../lib/orbit/voice.js';
 import * as push from './pushApi.js';
 import { holdReload } from './buildWatch.js';
 import { takeBox } from './chatBox.js';
@@ -25,6 +25,12 @@ import { Switches } from './Switches.jsx';
 import { FireDrill } from './FireDrill.jsx';
 import { DeviceCheckRow } from './DeviceCheck.jsx';
 import { NewHere, NewHereRow } from './NewHere.jsx';
+import { AnswerStrip, OkAsk, StoryRow, StorySetting, useRowUp, useStoryRow } from './StoryRow.jsx';
+import { boxNow, dropAnswer, keepNote, putBackUnbegun, sendBox, useAnswer, useStory, writeBox } from './storyBox.js';
+import { PART_MAX, PARTS_MAX } from '../lib/orbit/story-question.js';
+import { NOTE_GOES, NOTE_KEPT, NOTE_STAYS, PASTE_ELSEWHERE, answerBlock, sameBox } from '../lib/orbit/story-row.js';
+import { isGoAhead } from '../lib/orbit/choice-rule.js';
+import { whoseTurn } from '../lib/orbit/chat-turn.js';
 import { useCheckBox } from './deviceCheck.js';
 import { outBox, useOutBox } from './outBox.js';
 import { canDropRef, REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
@@ -360,6 +366,12 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, tries, onTry, c
   // A card that came, ended or went has moved the others: no button of theirs takes a tap for a second.
   const moved = useHeld(`${cards.map(p => `${p.requestId}:${p.view}`).join(' ')} ${askShown} ${Boolean(askLostText)}`, SETTLE_MS);
   const bottom = useRef(null);
+  // The question of the day at the end of the thread (StoryRow.jsx) and the line about a new thing
+  // (NewHere.jsx): one of them at the most, and neither before what waits for him (chat-turn.js).
+  const tale = useStoryRow({ messages, now });
+  const turn = whoseTurn({ cardsUp, banner, choices, lost: choiceLost, messages, now, story: tale.view });
+  const here = chat.stream === 'open' && Boolean(chat.status) && messages.length > 0;
+  const storyUp = useRowUp(turn === 'story' && !tale.waits, here && jump === null && at === null);
 
   return (
     <div className={`o-chat o-chat-thread-page${dragging > 0 ? ' o-chat-dropping' : ''}`} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
@@ -390,8 +402,8 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, tries, onTry, c
               onSettings={() => { setMenu(false); onSettings(); }} />}
           </span>
         </div>
-        <NewHere desk={tries} ready={chat.stream === 'open' && Boolean(chat.status) && messages.length > 0} end={distanceFromBottom} onShow={onTry} rest={() => bottom.current}
-          about={{ cardsUp, choices, lost: choiceLost, jump, away: at !== null || menu || searching || viewing !== null || covered, banner, messages }} />
+        <NewHere desk={tries} ready={here && turn !== 'reading'} end={distanceFromBottom} onShow={onTry} rest={() => bottom.current}
+          about={{ cardsUp: turn !== 'new' && turn !== 'reading', choices, lost: choiceLost, jump, away: at !== null || menu || searching || viewing !== null || covered, banner, messages }} />
         <ol className="o-chat-list" aria-label="Messages">
           <li ref={topRef} className="o-chat-top" aria-hidden="true">
             {loadingOlder ? 'Loading earlier messages…' : hasOlder ? '' : messages.length ? 'The start of the conversation' : ''}
@@ -401,6 +413,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, tries, onTry, c
             ? <li key={row.key} className="o-chat-day"><span>{row.label}</span></li>
             : <Row key={row.key} m={row.message} list={messages} lead={lead} chat={chat} nameOf={nameOf} onReply={draft.setReplyTo} onView={setViewing} speaking={speaking} speechLoading={speechLoading} canSpeak={canSpeak} found={found === row.message.id} choices={choices !== null && choices.message === row.message.id ? choices : null} onResult={onResult} onGrow={onGrow} />))}
         </ol>
+        {storyUp && <StoryRow view={tale.view} stale={tale.stale} spoke={tale.spoke} onGrow={onGrow} rest={() => bottom.current} />}
         <div className="o-chat-bottom" ref={bottom} tabIndex={-1} role="group" aria-label="Write to Jarvis">
           {/* In view wherever the thread stands, and above the cards: the block grows upwards, so no button on a card moves. */}
           {jump && (
@@ -767,13 +780,16 @@ const PdfIcon = () => (
 
 // ---- the composer ----
 
-const { setText, setFiles, setRef } = draft;
+const { setFiles, setRef } = draft;
+const setText = writeBox; // the draft's words, or his answer's while a question stands over the box (storyBox.js)
 
 // `cardsUp`: a request waits over the box. What the composer has to say (the message it replies
 // to, a paste, the room left) then goes into `above`, over the cards, and a pasted result
 // leaves the box as tall as it was: a tap in the thread must not move an Allow or a Deny.
 function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteRef, cardsUp, above }) {
-  const { text, files, ref, was } = useDraft();
+  const { text: plain, files, ref, was } = useDraft();
+  const answer = useAnswer(ref); // while he answers the question of the day: its words, and how it stands
+  const text = answer ? answer.text : plain;
   const { adding: preparing, unread: fileNote } = useOutBox(); // the page's, so they are counted on after he left this tab
   const areaRef = useRef(null);
   const fileRef = useRef(null);
@@ -784,14 +800,40 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   const [recordable] = useState(() => canRecord(typeof window === 'undefined' ? null : window));
   const { note, start: startNote, stop: stopNote, cancel: clearNote } = useVoiceNote();
   const voiceOn = chat.status?.voice === true && recordable;
-  const noteHeld = Boolean(note.id) && (note.phase === 'ready' || note.phase === 'failed' || note.phase === 'transcribing');
-  // The transcript goes into the box once, when it arrives, for the owner to read and fix.
+  // What the note was begun for: the question of the day then over the box, or null for the message.
+  // `strayed`: something else stands there by now, so the note is no part of what Send sends.
+  const [noteFor, setNoteFor] = useState(null);
+  const [noteKept, setNoteKept] = useState(false); // its words went to the question, out of his sight
+  const beginNote = () => { setNoteFor(boxNow()); setNoteKept(false); startNote(); };
+  const strayed = note.phase !== 'idle' && !sameBox(noteFor, ref);
+  const noteHeld = !strayed && Boolean(note.id) && (note.phase === 'ready' || note.phase === 'failed' || note.phase === 'transcribing');
+  // The transcript goes once, when it arrives, into the words it was begun for, for the owner to
+  // read and fix. One that is not taken now is tried again with the next change there.
   const mergedRef = useRef(null);
+  const stories = useStory();
   useEffect(() => {
-    if (note.phase !== 'ready' || !note.id || mergedRef.current === note.id) return;
-    mergedRef.current = note.id;
-    if (note.text) setText(have => mergeTranscript(have, note.text));
-  }, [note.phase, note.id, note.text]);
+    if (note.phase !== 'ready' || !note.id) return;
+    if (mergedRef.current !== note.id) {
+      if (note.text && !keepNote(noteFor, note.text)) return;
+      mergedRef.current = note.id;
+    }
+    if (!strayed || !note.text) return;
+    clearNote();
+    // With an empty box the question's own row shows them.
+    const now = draft.get();
+    setNoteKept(noteFor !== null && (now.ref !== null || now.text.trim() !== ''));
+  }, [note.phase, note.id, note.text, noteFor, strayed, stories, clearNote]);
+  // He comes to Chat again, or the page back into view: a question he wrote nothing for goes back.
+  const returned = useRef(null);
+  returned.current = () => { if (!notePending(note) && !noteHeld) putBackUnbegun(); };
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible') returned.current(); };
+    const kept = e => { if (e.persisted) back(); }; // the first load's comes late, maybe after a tap
+    back();
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('pageshow', kept);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('pageshow', kept); };
+  }, []);
 
   // The box grows with its lines, up to a third of the screen (a CSSOM size).
   const still = useRef(false);
@@ -804,6 +846,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     if (!takeBox()) return;
     if (outBox.get().held && outBox.get().made === null && cardsRef.current) { still.current = true; setFolded(true); }
     areaRef.current?.focus({ preventScroll: true });
+    // Go on with an answer: after what he has.
+    if (answer) areaRef.current?.setSelectionRange(text.length, text.length);
   }, [text, files, ref]);
   const fit = useCallback(() => {
     const el = areaRef.current;
@@ -826,10 +870,12 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   const reads = useRef(0);
   const movedAt = useRef(-Infinity);
   const pasteResult = async (id, command) => {
+    if (answer) { setPasted({ note: PASTE_ELSEWHERE, added: null }); return; }
     reads.current += 1;
     const mine = reads.current;
     const clip = await readClip(window.navigator);
     if (reads.current !== mine || !areaRef.current) return;
+    if (boxNow() !== null) { setPasted({ note: PASTE_ELSEWHERE, added: null }); return; } // he tapped Answer meanwhile
     const r = pasteInto({ draft: textRef.current, clip, command });
     onReply(id);
     if (r.text !== null) { still.current = cardsRef.current; setFolded(still.current); setText(r.text); }
@@ -850,7 +896,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   // A box that kept its height may hide some of what was put back in it.
   const [hides, setHides] = useState(false);
   useLayoutEffect(() => { const el = areaRef.current; setHides(folded && el !== null && el.scrollHeight > el.clientHeight + 1); }, [folded, text]);
-  const noting = note.phase !== 'idle';
+  const noting = note.phase !== 'idle' && (!strayed || notePending(note));
   useEffect(() => { outBox.noting(noting); return () => outBox.noting(false); }, [noting]);
   // A new build's reload (buildWatch.js) waits while anything here is unsent.
   const unsent = text !== '' || files.length > 0 || preparing > 0 || note.phase !== 'idle';
@@ -859,11 +905,32 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     return () => holdReload('composer', false);
   }, [unsent]);
 
-  const noteSend = noteForSend(note, text);
-  const room = ref ? REF_TEXT_MAX : MAX_TEXT;
-  const canSend = (text.trim().length > 0 || files.length > 0 || noteSend !== null) && preparing === 0 && !notePending(note) && text.length <= room;
+  const noteSend = strayed ? null : noteForSend(note, text);
+  const room = answer ? PART_MAX * PARTS_MAX : ref ? REF_TEXT_MAX : MAX_TEXT;
+  const blocked = answer ? answerBlock({ files: files.length, preparing, replyTo: replyTo !== null, audio: noteHeld && !notePending(note) && text.trim() === '' }) : null;
+  const canSend = answer
+    ? answer.canSend && blocked === null && !notePending(note)
+    : (text.trim().length > 0 || files.length > 0 || noteSend !== null) && preparing === 0 && !notePending(note) && text.length <= room;
+  // A whole answer that is an OK and nothing else ("C&P", "Yes"): which of the two it is, he says first.
+  const [okFor, setOkFor] = useState(null);
+  const okAsked = answer !== null && okFor !== null && okFor.id === ref.id && okFor.text === text && canSend;
+  const sendAnswer = asStory => {
+    if (!canSend || outBox.get().held) return;
+    // The box empties when the server has the words, not at the tap: with a card up it keeps its height.
+    if (cardsRef.current) { still.current = true; setFolded(true); }
+    if (asStory) sendBox();
+    else { chat.send({ text: text.trim() }); dropAnswer(); }
+    setOkFor(null);
+    setPasted(null);
+    setNoteKept(false);
+    if (!strayed) clearNote();
+    areaRef.current?.focus();
+  };
   const send = () => {
     if (!canSend || outBox.get().held) return; // the tap that filled the box, or its double, sends nothing
+    // An answer goes as the card's did (story-question.js): the words alone, and they leave the box
+    // once the server has them. A voice note's words are in the box; its recording does not go.
+    if (answer) { if (answer.tried || !isGoAhead(text)) sendAnswer(true); else setOkFor({ id: ref.id, text }); return; }
     chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend, ref });
     still.current = false;
     setFolded(false);
@@ -871,7 +938,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     setPasted(null);
     setFiles([]);
     outBox.leftOut(null);
-    clearNote();
+    setNoteKept(false);
+    if (!strayed) clearNote();
     onClearReply();
     setRef(null);
     areaRef.current?.focus();
@@ -928,6 +996,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   const onPaste = e => {
     const files = transferFiles(e.clipboardData);
     if (files.length > 0) { e.preventDefault(); addFiles(files); return; }
+    if (answer) return; // no paste is cut: the box takes it all, and says when it is too long to go
     const { selectionStart: start, selectionEnd: end } = e.target;
     const over = handPaste({ text, start, end, clip: e.clipboardData?.getData('text') ?? '' });
     if (over === null) return;
@@ -939,7 +1008,11 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   const head = (
     <>
       <SetAside busy={preparing > 0 || note.phase !== 'idle'} messages={chat.messages} onBack={() => { still.current = cardsRef.current; setFolded(still.current); }} />
-      {ref && <AboutStrip about={ref} onDrop={() => { setRef(null); areaRef.current?.focus({ preventScroll: true }); }} />}
+      {answer && <AnswerStrip about={ref} box={answer} blocked={blocked} voice={noteHeld} mic={voiceOn} tight={cardsUp} busy={notePending(note)} onBack={() => { setPasted(null); areaRef.current?.focus({ preventScroll: true }); }} />}
+      {okAsked && <OkAsk onStory={() => sendAnswer(true)} onJarvis={() => sendAnswer(false)} />}
+      {ref && !answer && <AboutStrip about={ref} onDrop={() => { setRef(null); areaRef.current?.focus({ preventScroll: true }); }} />}
+      {strayed && noteFor !== null && (notePending(note) || note.id) && <p className="o-chat-sub" role="status">{notePending(note) ? NOTE_GOES : NOTE_STAYS}</p>}
+      {noteKept && !answer && <p className="o-chat-sub" role="status">{NOTE_KEPT}</p>}
       {was && <WasStrip was={was} now={Date.now()} />}
       {replyTo && (
         <div className="o-chat-replying">
@@ -992,27 +1065,27 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
             {note.phase !== 'asking' && <button type="button" className="o-chat-iconbtn" aria-label="Remove the voice note" onClick={clearNote}>×</button>}
           </div>
           {stopWords(note.why, note.ms) && <p className="o-chat-sub">{stopWords(note.why, note.ms)}</p>}
-          {note.phase === 'failed' && <p className="o-chat-sub">{note.problem}{note.id ? ' Send the audio alone, record again, or type.' : ''}</p>}
+          {note.phase === 'failed' && <p className="o-chat-sub">{note.problem}{!note.id ? '' : noteFor === null ? ' Send the audio alone, record again, or type.' : ' Remove it to record again, or type.'}</p>}
           {note.id && <audio className="o-chat-audio" controls preload="none" src={attachmentUrl(note.id)} aria-label="Play the voice note" />}
         </div>
       )}
       <div className="o-chat-composer-row">
         <input ref={fileRef} type="file" accept={ACCEPT} multiple className="o-chat-filepick" onChange={pick} aria-label="Choose photos or PDFs" tabIndex={-1} />
-        <button type="button" className="o-chat-iconbtn o-chat-attach" aria-label="Attach a photo or PDF" disabled={held >= MAX_FILES} onClick={() => fileRef.current?.click()}>
+        <button type="button" className="o-chat-iconbtn o-chat-attach" aria-label="Attach a photo or PDF" disabled={held >= MAX_FILES || answer !== null} onClick={() => fileRef.current?.click()}>
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.2 12.3 19.4a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.8 1.8 0 0 1-2.5-2.5l7.8-7.8" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
         {voiceOn && (note.phase === 'idle' || (note.phase === 'failed' && !note.id)) && (
-          <button type="button" className="o-chat-iconbtn o-chat-mic" aria-label="Record a voice note" disabled={held >= MAX_FILES} onClick={startNote}>
+          <button type="button" className="o-chat-iconbtn o-chat-mic" aria-label="Record a voice note" disabled={held >= MAX_FILES || answer?.sending === true} onClick={beginNote}>
             <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>
           </button>
         )}
         {/* The device check's own box, in this one's place while he types a letter for it: nothing
             typed there is the draft, and Send has nothing to send. */}
         {checking && <textarea className="o-input o-chat-area o-check-box" rows={1} maxLength={20} autoComplete="off" placeholder="Any letter" aria-label="One letter for the check" />}
-        {!checking && <textarea ref={areaRef} className="o-input o-chat-area" rows={1} value={text} maxLength={MAX_TEXT} placeholder={offline ? 'Message (waits for Jarvis)' : 'Message'}
-          aria-label="Message" enterKeyHint={coarse ? 'enter' : 'send'} onPointerDown={loosen}
+        {!checking && <textarea ref={areaRef} className="o-input o-chat-area" rows={1} value={text} maxLength={answer ? undefined : MAX_TEXT} readOnly={answer?.sending === true} placeholder={answer ? 'Your answer' : offline ? 'Message (waits for Jarvis)' : 'Message'}
+          aria-label={answer ? 'Your answer' : 'Message'} enterKeyHint={coarse ? 'enter' : 'send'} onPointerDown={loosen}
           onChange={e => { loosen(); setText(e.target.value); if (pasted?.added === null) setPasted(null); }} onKeyDown={onKey} onPaste={onPaste} />}
-        <button type="button" className="o-cbtn o-cbtn-primary o-chat-send" disabled={!canSend || checking} onClick={send} aria-label="Send">
+        <button type="button" className="o-cbtn o-cbtn-primary o-chat-send" disabled={!canSend || checking || okAsked} onClick={send} aria-label="Send">
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10 17 3l-3.2 14-4.3-5.2Zm7 1.8L13 15l2-9.4-9.6 4.6Z" /></svg>
           <span>Send</span>
         </button>
@@ -1112,6 +1185,7 @@ function SettingsSheet({ chat, now, part = null, onClose }) {
         <DeviceCheckRow />
         <FireDrill now={now} />
         <NewHereRow />
+        <StorySetting />
         <VoicePicker />
         {chat.shortcutsOn && <ShortcutKeys chat={chat} when={when} />}
         <h3 className="o-chat-label">Approve another device</h3>

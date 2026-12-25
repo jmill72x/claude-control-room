@@ -17,6 +17,7 @@ import { useHeld } from './useLeaving.js';
 import { RefusedCards } from './RefusedCards.jsx';
 import { ReleaseCard, useReleaseShown } from './Release.jsx';
 import { StoryQuestion } from './StoryQuestion.jsx';
+import { STORY_IN_CHAT } from '../lib/orbit/story-place.js';
 import { tellNeeds } from './needsCount.js';
 import { AnswerBox, KeptAnswers } from './AnswerBox.jsx';
 import { answerView, keptDrafts, unsentItems } from '../lib/orbit/answers.js';
@@ -442,7 +443,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
       {card && !covered && <HomeCard key={card.key} card={card} own={beside.own} home={home} now={now} />}
       {!covered && (whole || desk.rest) && home?.state && <RefusedCards list={home.state.refused} older={home.state.refusedOlder} now={now} onDone={home.readAgain} />}
       {!covered && (whole || desk.rest) && <ReleaseCard />}
-      {!covered && whole && <StoryQuestion now={now} still={state.open !== null} />}
+      {!STORY_IN_CHAT && !covered && whole && <StoryQuestion now={now} still={state.open !== null} />}
       {loading ? <p className="o-note">{board.error ?? 'Loading the board…'}</p> : (
         <>
           {view.asOf && <p className="o-wait-asof">{view.asOf}</p>}
