@@ -16,6 +16,12 @@ import { foldText } from '../src/lib/orbit/plain-words.js';
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
 const code = f => src(f).replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+test('the screen begins below the pinned tabs, by their height as drawn', () => {
+  const hook = code('orbit/useBoardMoved.js');
+  assert.match(hook, /contains\('o-tabs-stuck'\) \? Math\.ceil\(tabs\.offsetHeight\) : 0;/);
+  assert.match(hook, /rootMargin: `\$\{-bar\}px 0px 0px 0px`/);
+  assert.match(hook, /new ResizeObserver\(start\)[\s\S]*?size\.observe\(tabs, \{ box: 'border-box' \}\)/);
+});
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const T = new Date(2031, 4, 13, 14, 10).getTime(); // a Tuesday, 2:10 PM
 const ID = n => `c0ffee${String(n).padStart(2, '0')}-1111-4222-8333-000000000001`;

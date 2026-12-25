@@ -34,8 +34,9 @@ Many hands write the board between two looks at it. The first thing on the Board
 
 **Edit text never writes over what others put on the item** while the form was open. Save writes only the fields the owner changed, over the item as it is by then. When both changed the same one, nothing is
 saved: the form stays with his words, and under Save stands what was added (or what the field says now) with **Put it after mine**, **Use only mine** and **Drop mine, use this**. What comes after that choice
-asks again. The form goes along when the card changes its lane or is filtered away. Words of his for an item that has left the board stand above the lanes until he taps **Discard**. Leaving the Board, Cancel
-and Escape drop the form. (`mergeEdit` in `board.js`, `web/src/orbit/EditText.jsx`, `useDrafts.js`; `web/test/orbit-board.test.js`. `MOVED_ON` does not turn this off.)
+asks again, and "Not saved yet: tap Save" stands there until it is. What he types while a save is on its way stays in the form; only the fields that save wrote count as his known words from then on, so notes he has
+not seen are never taken for his change. Two cards of one item share the form and its save. The form goes along when the card changes its lane or is filtered away. Words of his for an item that has left the board stand above the lanes until he taps **Discard**. Leaving the Board, Cancel
+and Escape drop the form. (`mergeEdit` and `savedDraft` in `board.js`, `web/src/orbit/EditText.jsx`, `useDrafts.js`; `web/test/orbit-board.test.js`. `MOVED_ON` does not turn this off.)
 
 Code: `web/src/lib/orbit/board-moved.js` (the rules; no React), `web/src/orbit/useBoardMoved.js` (when a look begins and ends, the storage), `web/src/orbit/BoardMoved.jsx`, `board-moved.css`;
 `only` in `boardView` (`web/src/lib/orbit/board.js`). Tests: `web/test/orbit-board-moved.test.js`.

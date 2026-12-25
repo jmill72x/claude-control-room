@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  firstSentence, cardTitle, cardDetail, joinTitleDetail, editFields, applyEdit, editDraft, mergeEdit, settleClash, leftOver, newItem, withPriority, withDue,
+  firstSentence, cardTitle, cardDetail, joinTitleDetail, editFields, applyEdit, editDraft, mergeEdit, savedDraft, settleClash, toSave, leftOver, newItem, withPriority, withDue,
   areaOptions, ownerOf, agentOf, boardTotals, ownerChips, boardView, priorityFilters, moves, dueLook, showingLine,
   IDEAS_SHOWN, DONE_SHOWN, isMarked, withoutMarker, MARKED_NOTE
 } from '../src/lib/orbit/board.js';
@@ -143,6 +143,51 @@ test('Edit text while others write: a field that both changed is his to decide, 
   assert.deepEqual(mergeEdit({ ...noted, tag: 'Shed' }, settleClash({ ...typed, tag: 'Path', clash: two.clash }, 'detail', 'both')).clash.map(x => x.field), ['tag']);
 });
 
+test('Edit text: what he types while a save is on its way never takes back what others wrote', () => {
+  const item = { id: 6, title: 'Mend the gate', text: 'Mend the gate. The hinge is loose.', tag: 'Garden', lane: 'idea' };
+  const noted = { ...item, text: `${item.text} Oil is in the shed.` };
+  const form = editDraft(item); // 1. opened; 2. notes are added
+  const next = (sent, more, board = noted) => {
+    const saved = mergeEdit(board, sent).item; // 3. saved, over the notes
+    const on = savedDraft({ ...sent, ...more, saving: {} }, sent, saved); // 4. he typed on before the answer
+    return [saved, on, on && mergeEdit(saved, on)]; // 5. Save again
+  };
+  // In the title: only the title is his, and the notes stay.
+  const [one, on, again] = next({ ...form, title: 'Mend both gate' }, { title: 'Mend both gates' });
+  assert.equal(one.text, 'Mend both gate. The hinge is loose. Oil is in the shed.');
+  assert.deepEqual([on.start, on.saving, on.unsaved, toSave(on)], [{ title: 'Mend both gate', detail: 'The hinge is loose.', tag: 'Garden' }, null, true, true]);
+  assert.deepEqual(again, { item: { ...noted, title: 'Mend both gates', text: 'Mend both gates. The hinge is loose. Oil is in the shed.' }, clash: [] });
+  // In the area.
+  const area = next({ ...form, tag: 'Shed' }, { tag: 'Path' });
+  assert.deepEqual(area[2], { item: { ...noted, tag: 'Path' }, clash: [] });
+  // In the detail, that he had not touched before: the notes he has not seen are shown first.
+  const detail = next({ ...form, title: 'Mend both' }, { detail: 'The hinge is loose. I have one.' });
+  assert.deepEqual(detail[2], { item: null, clash: [{ field: 'detail', now: 'The hinge is loose. Oil is in the shed.', added: ' Oil is in the shed.' }] });
+  // In the detail he had just saved: his own words are no news to him.
+  const own = next({ ...form, detail: 'New hinge.' }, { detail: 'New hinge. Done.' }, item);
+  assert.deepEqual(own[2], { item: { ...item, text: 'Mend the gate. New hinge. Done.' }, clash: [] });
+  // Nothing typed meanwhile: the form closes.
+  assert.equal(next({ ...form, tag: 'Shed' }, {})[1], null);
+});
+
+test('Edit text: a title the item got meanwhile is not written twice', () => {
+  const bare = { id: 8, text: 'Prune the vine. It is long.', tag: '', lane: 'idea' };
+  const named = { ...bare, title: 'Prune the vine' };
+  const typed = { ...editDraft(bare), detail: 'Prune the vine. It is long. Start low.' };
+  assert.deepEqual(mergeEdit(named, typed), { item: { ...named, text: 'Prune the vine. It is long. Start low.' }, clash: [] }, 'the same words are no clash');
+  assert.equal(mergeEdit({ ...named, title: 'Prune it', text: 'Prune it. It is long.' }, typed).clash[0].now, 'Prune it. It is long.');
+  const noted = { ...named, text: `${named.text} Bring gloves.` };
+  const c = mergeEdit(noted, typed).clash;
+  assert.deepEqual(c.map(x => x.added), [' Bring gloves.']);
+  const save = how => mergeEdit(noted, settleClash({ ...typed, clash: c }, 'detail', how)).item;
+  assert.equal(save('mine').text, 'Prune the vine. It is long. Start low.');
+  assert.equal(save('both').text, 'Prune the vine. It is long. Start low. Bring gloves.');
+  assert.equal(save('theirs'), null);
+  // An untouched detail stays as it is, and so does one that never had the title.
+  assert.deepEqual(mergeEdit(named, { ...editDraft(bare), tag: 'Garden' }).item, { ...named, tag: 'Garden' });
+  assert.equal(mergeEdit(named, { ...typed, detail: 'Start low.' }).item.text, 'Prune the vine. Start low.');
+});
+
 test('Edit text: his words for an item that has left the board are not dropped, an untouched form is', () => {
   const item = { id: 6, title: 'Mend the gate', text: 'Mend the gate. Soon.', tag: 'Garden', lane: 'idea' };
   const drafts = new Map([['6', { ...editDraft(item), detail: 'Now.' }], ['7', editDraft({ ...item, id: 7 })]]);
@@ -150,6 +195,10 @@ test('Edit text: his words for an item that has left the board are not dropped, 
   assert.deepEqual(leftOver(drafts, [item]), []);
   const form = readFileSync(new URL('../src/orbit/EditText.jsx', import.meta.url), 'utf8');
   assert.match(form, /update\(item\.id, t => \{ got = mergeEdit\(t, draft\); return got\.item; \}\)/);
+  assert.match(form, /d\?\.saving !== saving \? d : ok \? savedDraft\(d, draft, got\.item\)/);
+  assert.match(form, /disabled=\{draft\.saving !== null\}/);
+  assert.ok(!form.includes('useState'), 'whether a save is on its way is the draft\'s: two cards can show one item');
+  assert.match(form, /d\.tag !== d\.start\.tag && .*Area: /);
   assert.ok(!readFileSync(new URL('../src/orbit/Board.jsx', import.meta.url), 'utf8').includes('applyEdit'));
 });
 

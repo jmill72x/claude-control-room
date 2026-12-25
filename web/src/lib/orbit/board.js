@@ -98,26 +98,47 @@ export function applyEdit(item, draft) {
 // what becomes of it (settleClash).
 const EDITED = ['title', 'detail', 'tag'];
 const sameWords = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();
+const isHis = (draft, f) => !sameWords(draft[f], draft.start[f]);
+// `repeat`: whether its Detail leaves the title off; `saving`: the save on its way, or null; `unsaved`: a Save
+// left words of his unsaved. All of it is the draft's and not a form's: two cards can show one item.
 export function editDraft(item) {
-  const { title, detail, tag } = editFields(item);
-  return { start: { title, detail, tag }, title, detail, tag, clash: [] };
+  const { title, detail, tag, repeat } = editFields(item);
+  return { start: { title, detail, tag }, title, detail, tag, repeat, clash: [], saving: null, unsaved: false };
+}
+export const toSave = draft => EDITED.some(f => isHis(draft, f));
+// The item's words as the form has them. A text that opens with its title only since the form was opened
+// (someone gave it one) still has it in his Detail.
+function wordsNow(item, draft) {
+  const now = editFields(item);
+  return now.repeat && !draft.repeat ? { ...now, detail: String(item.text).trim() } : now;
+}
+// The form after a good save of `sent`, which made the item `item`: closed (null), or open with what he
+// typed meanwhile. Only the fields that were his in `sent` start from what was saved. Any other may have
+// others' words by now that he has not seen, and starts where it did.
+export function savedDraft(draft, sent, item) {
+  if (EDITED.every(f => draft[f] === sent[f])) return null;
+  const now = wordsNow(item, sent);
+  const start = Object.fromEntries(EDITED.map(f => [f, isHis(sent, f) ? now[f] : draft.start[f]]));
+  return { ...draft, start, saving: null, unsaved: true };
 }
 // The forms (a Map by id) with words of his whose item has left the board: they have no card to stand in.
 export function leftOver(drafts, items) {
   const here = new Set(items.map(t => String(t.id)));
-  return [...drafts].filter(([id, d]) => !here.has(id) && EDITED.some(f => !sameWords(d[f], d.start[f])));
+  return [...drafts].filter(([id, d]) => !here.has(id) && toSave(d));
 }
 // What was put behind the words he had, with the space before it, or null when it is no such addition.
 const addedTo = (had, now) => (now.startsWith(had) && (had === '' || /^\s/.test(now.slice(had.length))) ? now.slice(had.length) : null);
 // `item`: the item to save, or null for nothing to save; `clash`: the fields both changed, each with what it says `now`
 // and, for a detail that only grew, the part that was `added`.
 export function mergeEdit(item, draft) {
-  const now = editFields(item);
-  const his = f => !sameWords(draft[f], draft.start[f]);
-  const clash = EDITED.filter(f => his(f) && !sameWords(now[f], draft.start[f]) && !sameWords(now[f], draft[f]))
+  const own = editFields(item), now = wordsNow(item, draft);
+  const clash = EDITED.filter(f => isHis(draft, f) && !sameWords(now[f], draft.start[f]) && !sameWords(now[f], draft[f]))
     .map(field => ({ field, now: now[field], added: field === 'detail' ? addedTo(draft.start.detail, now.detail) : null }));
   if (clash.length > 0) return { item: null, clash };
-  return { item: applyEdit(item, Object.fromEntries(EDITED.map(f => [f, his(f) ? draft[f] : now[f]]))), clash };
+  const fields = Object.fromEntries(EDITED.map(f => [f, isHis(draft, f) ? draft[f] : own[f]]));
+  // (The title goes back in front of the detail: not twice, where his still has it.)
+  if (isHis(draft, 'detail') && own.repeat && !draft.repeat) fields.detail = cardDetail({ title: own.title, text: draft.detail });
+  return { item: applyEdit(item, fields), clash };
 }
 // His say on one of them: 'both' puts what was added behind his words, 'mine' keeps his alone, 'theirs'
 // takes what it says now. Either way he has seen that, so only what comes later clashes again.

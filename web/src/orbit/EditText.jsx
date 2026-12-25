@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { TITLE_MAX, areaOptions, editDraft, mergeEdit, settleClash } from '../lib/orbit/board.js';
+import { useEffect, useRef } from 'react';
+import { TITLE_MAX, areaOptions, mergeEdit, savedDraft, settleClash, toSave } from '../lib/orbit/board.js';
 
 // Edit text on a board card (lib/orbit/board.js, editDraft and mergeEdit, has the rules). The words
 // others put on the item while the form is open are never written over: Save writes the fields he
@@ -17,7 +17,7 @@ function Clash({ draft, setDraft, save }) {
     if (n === 0 && had.current > 0) save.current?.focus({ preventScroll: true });
     had.current = n;
   }, [n, save]);
-  if (n === 0) return null;
+  if (n === 0) return draft.unsaved && toSave(draft) ? <p className="o-note" role="status">Not saved yet: tap Save.</p> : null;
   return (
     <div className="o-edit-clash" role="alert" ref={box} tabIndex={-1}>
       <p className="o-note">Not saved yet: this changed on the board while you were editing. Your words are still above.</p>
@@ -38,19 +38,17 @@ function Clash({ draft, setDraft, save }) {
 
 // `dom` gives an id for one of its fields; `placeholder` stands in an empty title.
 export function EditText({ item, items, draft, setDraft, update, dom, placeholder }) {
-  const [busy, setBusy] = useState(false);
   const save = useRef(null);
   const type = field => e => { const v = e.target.value; setDraft(d => ({ ...d, [field]: v })); };
   const commit = async () => {
     const now = mergeEdit(item, draft);
     if (now.item === null && now.clash.length === 0) { setDraft(null); return; }
-    setBusy(true);
+    const saving = {}; // (this save and no other: he may close the form meanwhile, and open it anew)
+    setDraft(d => d && { ...d, saving });
     let got = now;
     const ok = await update(item.id, t => { got = mergeEdit(t, draft); return got.item; });
-    setBusy(false);
     // Not saved, for whatever reason: the form stays open, so nothing typed is lost. Nor is what he typed meanwhile.
-    if (ok) setDraft(d => (d === draft || d === null ? null : { ...d, start: editDraft(got.item).start }));
-    else if (got.clash.length > 0) setDraft(d => d && { ...d, clash: got.clash });
+    setDraft(d => (d?.saving !== saving ? d : ok ? savedDraft(d, draft, got.item) : { ...d, saving: null, unsaved: true, clash: got.clash }));
   };
   return (
     <div className="o-edit" onKeyDown={e => { if (e.key === 'Escape') setDraft(null); }}>
@@ -64,7 +62,7 @@ export function EditText({ item, items, draft, setDraft, update, dom, placeholde
         {areaOptions(items, draft.tag).map(a => <option key={a} value={a}>{a}</option>)}
       </select>
       <div className="o-actions">
-        <button type="button" className="o-btn o-btn-solid" disabled={busy} onClick={commit} ref={save}>Save</button>
+        <button type="button" className="o-btn o-btn-solid" disabled={draft.saving !== null} onClick={commit} ref={save}>Save</button>
         <button type="button" className="o-btn o-btn-quiet" onClick={() => setDraft(null)}>Cancel</button>
       </div>
       <Clash draft={draft} setDraft={setDraft} save={save} />
@@ -79,6 +77,7 @@ export function LeftOver({ list, onDiscard }) {
       <p className="o-note" role="alert">The item you were editing has left the board, so your words were not saved. Here they are.</p>
       {d.title.trim() !== '' && <p className="o-card-title">{d.title}</p>}
       {d.detail.trim() !== '' && <p className="o-card-detail">{d.detail}</p>}
+      {d.tag !== d.start.tag && <p className="o-note">Area: {d.tag || 'No area'}</p>}
       <div className="o-actions"><button type="button" className="o-btn o-btn-quiet" onClick={() => onDiscard(id)}>Discard</button></div>
     </section>
   ));

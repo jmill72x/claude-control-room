@@ -185,9 +185,18 @@ export function useBoardMoved({ board, desk }) {
   const there = drawn.view !== null;
   useEffect(() => {
     if (!on || !there || line.current === null) return undefined;
-    const watch = new IntersectionObserver(look, { threshold: [0.5, 0.75, 0.9, 1] });
-    watch.observe(line.current);
-    return () => watch.disconnect();
+    // The screen begins below the pinned tabs: their height as drawn, which changes as they are pinned or the phone is turned.
+    const tabs = document.querySelector('.o-tabs');
+    let watch = null;
+    const start = () => {
+      watch?.disconnect();
+      const bar = tabs.classList.contains('o-tabs-stuck') ? Math.ceil(tabs.offsetHeight) : 0;
+      watch = new IntersectionObserver(look, { threshold: [0.5, 0.75, 0.9, 1], rootMargin: `${-bar}px 0px 0px 0px` });
+      watch.observe(line.current);
+    };
+    const size = new ResizeObserver(start); // (it calls once at the start, too)
+    size.observe(tabs, { box: 'border-box' });
+    return () => { size.disconnect(); watch?.disconnect(); };
   }, [on, there, look]);
 
   // The cards shown alone: the ones that moved, and any that did while he looks at them. One he has dealt

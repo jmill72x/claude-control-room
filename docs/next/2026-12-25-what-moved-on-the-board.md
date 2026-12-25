@@ -18,6 +18,13 @@ The top of the Board says what is different since the owner last looked, and Sho
 - **The question's time is not in its hash.** The server takes `asked` with the kind `word` alone, and filled in later on an old question it would tell that one as new. The README names the quiet cases instead.
 - **A new title over notes he has not seen** leaves those notes news, since he wrote only the title.
 
+**After the second review** (GO, one medium and three lows, all closed here)
+
+- **Words typed before a save has its answer:** the save after it could write over notes he had not seen. After a good save only the fields it wrote start anew (`savedDraft` in `board.js`); any other still clashes with what came.
+- **Whether a save is on its way** is kept in the shared draft, not in a form: an item can be open in two cards.
+- **"Not saved yet: tap Save"** stands until it is saved. A title the item got meanwhile is not written twice. Words left over from an item that is gone include an area he changed.
+- **The line is on screen only below the pinned tabs,** by their height as drawn, measured again whenever it changes.
+
 **Left**
 
 - **Leaving the Board drops an open Edit text form,** and the New item form, as before.
