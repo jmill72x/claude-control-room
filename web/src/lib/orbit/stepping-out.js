@@ -13,6 +13,7 @@ import { healCards } from './loops.js';
 import { waits, plain } from './waiting.js';
 import { isWord, askedAt } from './your-word.js';
 import { shortDay } from './put-off.js';
+import { hourWords } from './refused.js';
 import { ANSWER_OLD_MS } from './up-next.js';
 import { cardsUp, sessionRow, boardRows, pushRow, closeBed, isClosed, UNREAD, CHECKING } from './before-bed.js';
 import { HOUR, MAX_DAYS, MIN, clockWords, dayLabel, laterTimes, whyNot } from './day-times.js';
@@ -140,7 +141,7 @@ export function outView({ now, since, opened, payload, payloadAt, down = null, h
   const beside = told === null ? null : found.length > 0 ? `Before bed lists ${told.n} more.` : `Before bed lists ${plural(told.n, 'thing')}.`;
   const tail = unread.length > 0 ? 'not everything could be checked.' : checking.length > 0 ? 'still checking.' : null;
   const first = [found.length > 0 && `${list(found)}.`, beside].filter(Boolean).join(' ');
-  const limit = Number.isFinite(home?.cardLimit) ? `: one you don't answer in ${Math.round(home.cardLimit / MIN)} minutes refuses itself, and the work goes on without it` : '';
+  const limit = Number.isFinite(home?.cardLimit) ? `: one you don't answer in ${Math.round(home.cardLimit / MIN)} minutes refuses itself, and the work goes on without it${home.nightCard ? `. From ${hourWords(home.nightCard.from)} to ${hourWords(home.nightCard.until)}, while nobody uses JarvisOS, it does so after ${home.nightCard.minutes} minutes` : ''}` : '';
   const line = `Before you go: ${first === '' ? tail ?? `nothing found that would stop the work. An approval card can still come up${limit}.` : tail === null ? first : `${first} ${tail[0].toUpperCase()}${tail.slice(1)}`}`;
   const status = [unread.length > 0 && `Couldn't check ${list(unread.map(k => SOURCES[k]))}.`, checking.length > 0 && `Still checking ${list(checking.map(k => SOURCES[k]))}.`].filter(Boolean).join(' ') || null;
   return { line, rows, status, silent: [...unread, ...checking, ...(needs === null ? ['needs'] : [])],

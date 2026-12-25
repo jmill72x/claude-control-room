@@ -24,6 +24,7 @@ channel that has no such rule.**
 - **Ask me again** (`POST /api/chat/refused`, `{ act: "ask" | "leave", cards: [{ id, relayedAt }], composedAt }`, a paired device) sends one chat message in the server's own words: "I'm here now. If that step is still needed, ask me
   again with a new card. This is not an OK for it." The lead reads it under a line that approves nothing and says that only the answer on a new card is the OK, and that a call of his that came back with a result ran and is not to be made again (`server/lib/refused-note.mjs`). **Leave it** sends nothing. The first tap on any device ends the line everywhere; the second gets a 409.
 - **Reminders** say it: "It refuses itself at 2:13 am." They and the re-sends stop with the card, unless its wait comes back. There is no push at the refusal.
+- **At night with nobody here** a card may refuse itself sooner, once a channel says a second, shorter limit: [A night card doesn't wait](a-night-card-does-not-wait.md).
 - **Before bed** and **Stepping out** say what a missed card costs: while the rule is on, that nothing in it runs then and the work goes on without it; while it is off, what they said before.
 - **On file:** `server/data/chat/refused-cards.json` (0600): ids, times, the tool's name, who asked and how the line ended, never a command. A finished record stays 24 hours, so that a repeat makes no second line.
 

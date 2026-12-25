@@ -74,7 +74,8 @@ function readRecord(r) {
   return {
     id: r.id, relayedAt: r.relayedAt, refusedAt: r.refusedAt, limitMs: r.limitMs, unanswered: r.unanswered === true, restored: r.restored === true, sure: r.sure === true, open: r.open === true,
     tool: typeof r.tool === 'string' && TOOL.test(r.tool) ? r.tool : null, run: typeof r.run === 'string' && NAME.test(r.run) ? r.run : null,
-    tapped: r.tapped === 'allow' || r.tapped === 'deny' ? r.tapped : null, done
+    tapped: r.tapped === 'allow' || r.tapped === 'deny' ? r.tapped : null, done,
+    ...(r.away === true ? { away: true } : {}) // it had the shorter limit (lib/night-card.mjs)
   };
 }
 const same = (a, b) => a.id === b.id && Math.abs(a.relayedAt - b.relayedAt) <= SAME_CARD_MS;
@@ -137,11 +138,11 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
   // tapped here that came too late). Answers at once 'new', 'repeat' or 'closed', so that the caller
   // can end the card before any tap; and `saved`, a promise of false when it is not on file, so
   // that the channel is asked for it again.
-  function add(word, { tool = null, run = null, tapped = null } = {}) {
+  function add(word, { tool = null, run = null, tapped = null, away = false } = {}) {
     if (closed.some(c => same(c, word))) return { is: 'closed', saved: Promise.resolve(true) };
     const had = find(word.id, word.relayedAt);
     if (had) return { is: 'repeat', saved: dirty ? save() : writing.then(() => !dirty) };
-    cards.push(readRecord({ ...word, tool, run, tapped, sure: false, open: false, done: null }));
+    cards.push(readRecord({ ...word, tool, run, tapped, away, sure: false, open: false, done: null }));
     return { is: 'new', saved: save() };
   }
 
@@ -166,7 +167,8 @@ export function createRefusedCards({ path, now = () => Date.now(), log = () => {
   // The lines, oldest first, for a paired page. `as` is how sure the words may be.
   const lines = () => cards.filter(r => r.done === null).map(r => ({
     id: r.id, relayedAt: r.relayedAt, refusedAt: r.refusedAt, minutes: Math.max(1, Math.round(r.limitMs / MIN)), tool: r.tool === null ? null : toolLabel(r.tool), run: r.run, tapped: r.tapped,
-    as: r.restored ? 'restart' : !r.unanswered ? 'other' : r.sure ? 'sure' : 'unless'
+    as: r.restored ? 'restart' : !r.unanswered ? 'other' : r.sure ? 'sure' : 'unless',
+    ...(r.away === true ? { away: true } : {})
   }));
 
   // For the store's requestStates (lib/chat-store.mjs), with what the transcripts said. One the

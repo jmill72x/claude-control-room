@@ -69,6 +69,7 @@ import { createChatStore, isOwnerChat, ATTACHMENT_MAX_BYTES } from './lib/chat-s
 import { createRoutineChat, isRoutineMessage } from './lib/routine-chat.mjs';
 import { createDeviceStore, isPairedApprover } from './lib/chat-devices.mjs';
 import { createSocketRouter } from './lib/chat-socket.mjs';
+import { createNightCard } from './lib/night-card.mjs';
 import { createChatRoutes, createAdminRouter, readChatConfig } from './lib/chat-routes.mjs';
 import { prepareSocketPath } from './lib/chat-listen.mjs';
 import { createEvents, readEventsConfig, isQuiet } from './lib/events.mjs';
@@ -1424,7 +1425,11 @@ if (chatSettings.on && socketsReady) {
   if (approvals.rules === 'parity') console.log(parityStartLine(approvals));
   // The accepted write folders, by name, so a start shows what the page may allow writes in.
   if (approvals.configured !== 'off') console.log(`chat: approvals write folders: ${approvalSettings.writeFolders.length ? approvalSettings.writeFolders.join(', ') : 'none'}`);
-  const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path), standing: m => cardFindings?.standing(m) ?? null });
+  // Whether a card that comes now, at night, comes to nobody (lib/night-card.mjs): then the channel may refuse it sooner.
+  // (Before the chat routes are there, `chat` is null and the question throws: somebody may be here.)
+  const nightCard = createNightCard({ devices: () => chatDevices.list(), lastStream: id => chat.lastStream(id), log: line => console.log(line) });
+  setInterval(() => nightCard.look(), 60e3).unref();
+  const socketRouter = createSocketRouter({ store: chatStore, events: eventsFor.channel, approvals, bundles, onEvent: chatEvents, verifyRestart: createChannelVerifier({ channelServer: channelServer.path, launchPath }), verifyEveryHello: Boolean(channelServer.path), nobodyHere: nightCard.nobodyHere, standing: m => cardFindings?.standing(m) ?? null });
   channelLine = socketRouter.channelLine;
   // Web Push (lib/chat-push.mjs): on with config's `push.subject` and the VAPID key
   // in the Keychain; otherwise a `push:` line says why and the chat runs without it.

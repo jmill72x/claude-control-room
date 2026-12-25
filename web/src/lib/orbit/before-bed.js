@@ -21,6 +21,7 @@ import { waits, askTime } from './waiting.js';
 import { isWord } from './your-word.js';
 import { answerFor, answerView, questionText } from './answers.js';
 import { splitAway } from './put-off.js';
+import { hourWords } from './refused.js';
 import { ANSWER_OLD_MS, nearFive } from './up-next.js';
 
 // The hours it may show in, by this device's clock: from two hours before the reminders' quiet
@@ -201,6 +202,10 @@ export function countLine(cardCount, bed) {
   return `${total} card${total === 1 ? '' : 's'} ${bed.late ? 'yesterday' : 'today'}: ${parts.map(([key, c]) => `${c} ${COUNT_WORDS[key][c === 1 ? 0 : 1]}`).join(', ')}.`;
 }
 
+// What a card costs that comes in the night with nobody here, where the channel has the shorter limit
+// for it (`nightCard`, refused.js); nothing without one. No row either: it is no fault.
+const nightWords = home => (home?.nightCard ? { night: `From ${hourWords(home.nightCard.from)} to ${hourWords(home.nightCard.until)}, while nobody uses JarvisOS, an approval card refuses itself after ${home.nightCard.minutes} minutes, and the work goes on without it.` } : {});
+
 // ---- the line ----
 
 // { line, rows, cards }, or null for nothing to show. `bed` is bedNight's, `back` when this page last
@@ -210,6 +215,7 @@ export function countLine(cardCount, bed) {
 //   rows   [{ key, text, sub, to }], the ones that stop most first; `to` is the place each opens
 //   cards  cardsUp's, for closeBed
 //   count  countLine's, or null: the day's approval cards by kind, shown under the rows
+//   night  nightWords', shown after it; only while the channel has the shorter limit
 export function beforeBedView({ bed, now, back, payload, payloadAt, down = null, home = null, board, answers = null, answer = null, roster, mine, mark = null }) {
   if (bed === null || mine.pair === 'no') return null;
   const missing = now - back < BACK_MS ? CHECKING : UNREAD;
@@ -239,5 +245,5 @@ export function beforeBedView({ bed, now, back, payload, payloadAt, down = null,
   const more = rows.length - 1;
   const said = rows.length === 0 ? '' : `${rows[0].line}${more > 0 ? `, and ${more} more thing${more === 1 ? '' : 's'}` : ''}.`;
   const not = missed.length === 0 ? '' : `couldn't check ${list(missed)}.`;
-  return { line: `Before bed: ${said}${said && not ? ` C${not.slice(1)}` : not}`, rows, cards, count: dash ? countLine(payload.cardCount, bed) : null };
+  return { line: `Before bed: ${said}${said && not ? ` C${not.slice(1)}` : not}`, rows, cards, count: dash ? countLine(payload.cardCount, bed) : null, ...nightWords(home) };
 }

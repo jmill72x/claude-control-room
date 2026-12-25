@@ -16,7 +16,7 @@
 // being the first open one is first shown as closed, with no Allow or Deny, for at least
 // CLOSED_HOLD_MS; and a card that has just come up takes no tap for SETTLE_MS. A card that is
 // over goes by itself (HomeCard.jsx), but not one his own tap failed on (NEXT §195).
-import { readRefused, isRefused } from './refused.js';
+import { readRefused, readNightCard, isRefused } from './refused.js';
 import { permissionView, cardGone, changedCard, sha256Hex, ELSEWHERE_CARD_MS, SENT_SHOWN_MS, afterFailedTap, failedTap, pendingTap, failedLine, tapAnswer, tapWait } from './chat.js';
 import { POLL_MS } from './unseen.js';
 
@@ -44,6 +44,7 @@ export const NO_CARD = Object.freeze({
   approvals: null, device: null,
   refused: [],      // the cards that refused themselves, until he taps their line (refused.js)
   cardLimit: null,  // how long a card waits before it refuses itself, or null when none does
+  nightCard: null,  // the shorter wait at night with nobody here, { minutes, from, until } (refused.js), or null
   failed: false     // the last read failed: the card may be old
 });
 
@@ -73,7 +74,7 @@ export function applyStatus(state, s, now) {
   const base = {
     ...state, paired: true, failed: false, open: Number.isInteger(s?.openPermissions) ? s.openPermissions : 0,
     approvals: s?.approvals ?? null, device: s?.device ?? null,
-    refused: readRefused(s?.refused), cardLimit: Number.isFinite(s?.cardLimit) ? s.cardLimit : null
+    refused: readRefused(s?.refused), cardLimit: Number.isFinite(s?.cardLimit) ? s.cardLimit : null, nightCard: readNightCard(s?.nightCard)
   };
   // One that refused itself since: its line stands in its place, and nothing else was closed. Where
   // it could still be answered here (this clock is behind), the next one waits out the closed hold,

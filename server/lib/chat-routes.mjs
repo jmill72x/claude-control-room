@@ -34,6 +34,7 @@ import { PLAIN_SAY } from './ref-note.mjs';
 import { SWAP_SAY, STORY_PART_MAX } from './story-note.mjs';
 import { badStory } from './story-question.mjs';
 import { LINES_MAX as REFUSED_LINES_MAX } from './refused-cards.mjs';
+import { NIGHT_FROM_HOUR, NIGHT_UNTIL_HOUR } from './night-card.mjs';
 import { denyOnlyGroups, denyOnlyLine } from './deny-only-log.mjs';
 import { REASONS, CONVERSIONS_PER_WINDOW, CONVERSIONS_PER_DAY } from './heic-convert.mjs';
 import { withoutMetadata } from './jpeg-clean.mjs';
@@ -177,10 +178,11 @@ export function chatState({ socket, store, now, approvals = null, cardLines = nu
   else { state = 'online'; since = socket.helloAt; }
   const pub = p => ({ ...(approvals ? { ...store.publicPermission(p), ...approvals.view(p, now) } : store.publicPermission(p)), ...cardLineOf(cardLines, p) });
   // Neither is there with a channel that refuses no card (NEXT §180): `cardLimit`, how long one
-  // waits before it refuses itself, and `refused`, the lines about those that did.
+  // waits before it refuses itself, and `refused`, the lines about those that did. Nor is `nightCard`
+  // with one that has no shorter limit for a card at night with nobody here (lib/night-card.mjs).
   const lines = store.refusedLines?.() ?? [];
   return {
-    ...(Number.isFinite(store.cardLimit) ? { cardLimit: store.cardLimit } : {}), ...(lines.length > 0 ? { refused: lines } : {}),
+    ...(Number.isFinite(store.cardLimit) ? { cardLimit: store.cardLimit } : {}), ...(Number.isFinite(store.awayLimit) ? { nightCard: { limitMs: store.awayLimit, from: NIGHT_FROM_HOUR, until: NIGHT_UNTIL_HOUR } } : {}), ...(lines.length > 0 ? { refused: lines } : {}),
     state, since: since ?? null, channelConnected: socket.channelConnected, lastHeartbeatAt: socket.lastHeartbeatAt, lastJarvisMessageAt: lastJarvis,
     openPermission: open.length > 0 ? pub(open[0]) : null, openPermissions: open.length,
     approvals: approvals ? approvals.status(now) : { mode: 'off', denyOnlyUntil: null }

@@ -55,6 +55,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { publicMessage, isMessageId, isClientId, isAttachmentId, MAX_TEXT, ATTACHMENT_MAX_BYTES } from './chat-store.mjs';
 import { isRoutineMessage } from './routine-chat.mjs';
 import { cardLimit, readRefusal } from './refused-cards.mjs';
+import { awayLimit } from './night-card.mjs';
 import { leadTimes, leadText } from './chat-late.mjs';
 import { fitCatchUp } from './chat-catchup.mjs';
 import { secretShapes } from './secret-shape.mjs';
@@ -237,6 +238,8 @@ export function createSocketRouter({
   // How the failure a stored Go ahead was for stands now (lib/findings.mjs, standing).
   standing = null,
   bundles = null,
+  // Whether it is night and no paired device is in use (lib/night-card.mjs); without one, never.
+  nobodyHere = () => false,
   verifyRestart = async () => ({ ok: false, reason: 'no verifier' }),
   // Check every hello without the current token, not only after a bye (set once
   // config's chat.channelServer is).
@@ -413,8 +416,12 @@ export function createSocketRouter({
         // From 0.4.16 it can be the limit after which the channel refuses the card itself (NEXT §180).
         const refuses = cardLimit(body.version, body.permHoldMs);
         const before = store.cardLimit ?? null;
-        const windowMs = store.setPermissionHold?.(body.permHoldMs, { refuses });
+        // The shorter limit for a card that comes at night with nobody here (lib/night-card.mjs).
+        const away = awayLimit(body.awayHoldMs, refuses);
+        const awayBefore = store.awayLimit ?? null;
+        const windowMs = store.setPermissionHold?.(body.permHoldMs, { refuses, away });
         if (refuses !== before) log(refuses === null ? 'chat: the channel no longer refuses a card that nobody answers' : `chat: the channel refuses a card that nobody answers within ${Math.round(refuses / 60e3)} min`);
+        if (away !== awayBefore) log(away === null ? 'chat: the channel has no shorter limit for a night card any more' : `chat: at night, with no device in use, the channel refuses one within ${away / 60e3} min`);
         if (approvals && Number.isFinite(windowMs)) log(`chat: the page can answer a permission request for ${Math.round(windowMs / 60e3)} min (${Number.isSafeInteger(body.permHoldMs) && body.permHoldMs > 0 ? 'the channel holds one that long, less a minute' : 'the channel does not say how long it holds one'})`);
         // What the channel says its permission relay does (off, deny or allow); one
         // that doesn't say counts as unknown, and the page then offers Deny only.
@@ -737,7 +744,7 @@ export function createSocketRouter({
         try {
           p = await store.openPermission(
             { requestId: body.requestId, tool: body.tool, description: body.description, inputPreview: body.inputPreview, relayedAt: body.relayedAt ?? null, cut: body.cut === true },
-            { assess: q => approvals.assess(q) }
+            { assess: q => approvals.assess(q), nobodyHere: () => holds(req) && nobodyHere() }
           );
         } catch (err) { throw new HttpError(400, err.message); }
         // A request from before a restart, posted again (lib/chat-store.mjs): the held card,
@@ -749,7 +756,16 @@ export function createSocketRouter({
           approvals.noteOpenCount?.(store.openPermissions().length);
           onEvent({ kind: 'permission-opened', requestId: p.requestId, tool: p.tool, state: p.state });
         }
-        return json(res, 200, { requestId: p.requestId, state: p.state, openedAt: p.openedAt });
+        // `away` only for a channel whose last hello had the second number; any other gets the
+        // answer it always got. True means: this card has that shorter limit, from `relayedAt`. An
+        // answer that can't have reached the channel leaves the card the ordinary one, here too.
+        const { away } = p;
+        if (away === true) {
+          log(`chat: card ${p.requestId} came with no device in use at night: the channel refuses it after ${p.refuses / 60e3} min`);
+          if (res.destroyed) store.awayUntold(p);
+          else res.once('close', () => { if (!res.writableFinished) store.awayUntold(p); });
+        }
+        return json(res, 200, { requestId: p.requestId, state: p.state, openedAt: p.openedAt, ...(store.awayLimit ? { away: away === true } : {}) });
       }
       // The channel refused a card because nobody answered it in its limit (channel 0.4.16; the
       // contract is in the README, "A card that refuses itself"). Also taken while approvals are

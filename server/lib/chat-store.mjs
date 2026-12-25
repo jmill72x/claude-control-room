@@ -25,6 +25,7 @@ import { secretShapes } from './secret-shape.mjs';
 import { isRoutineMessage, ROUTINE_ID_PREFIX } from './routine-chat.mjs';
 import { createRefusedCards, REFUSED_FILE, SAME_CARD_MS } from './refused-cards.mjs';
 import { ASK_AGAIN_SAY, askAgainRef } from './refused-note.mjs';
+import { FRESH_MS } from './night-card.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
 // `event` (lib/events.mjs): a templated line from `system` for the lead's session.
@@ -528,6 +529,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   let permUid = 0;
   let permWindow = PERMISSION_TTL_MS; // for requests opened from now on
   let permRefuses = null;             // the channel's limit in ms while it refuses a card nobody answers, else null
+  let permAway = null;                // the shorter limit of a card that comes at night with nobody here, else null
   let runOf = () => null;             // which subagent a card is, for a refused one's line (setCardRun, server.mjs)
   let channelSeenAt = null;           // the channel's last hello or heartbeat
   const latest = new Map();   // requestId -> uid of its newest entry
@@ -570,7 +572,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   let fileMayHoldCards = false;
   const permsPath = join(dir, PERMISSIONS_FILE);
   const looksSecret = p => secretShapes(p.description).length > 0 || secretShapes(p.inputPreview ?? '').length > 0;
-  const fileCard = p => ({ requestId: p.requestId, tool: p.tool, description: p.description, inputPreview: p.inputPreview, cut: Boolean(p.cut), relayedAt: p.relayedAt, openedAt: p.openedAt, windowMs: p.windowMs, messageId: p.messageId, why: typeof p.why === 'string' ? p.why : null });
+  const fileCard = p => ({ requestId: p.requestId, tool: p.tool, description: p.description, inputPreview: p.inputPreview, cut: Boolean(p.cut), relayedAt: p.relayedAt, openedAt: p.openedAt, windowMs: p.away === true ? permWindow : p.windowMs, messageId: p.messageId, why: typeof p.why === 'string' ? p.why : null });
   function permissionSnapshot() {
     const cards = [];
     // (An open card is always this session's: a new one ends every open card. One whose
@@ -820,9 +822,19 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // running channel, whose sweep then judges the open cards by it too, so they follow: each
   // open one gets the window that goes with the new limit, and is sent to every page again.
   // One past its window stays so: only what it says of its end changes.
-  function setPermissionHold(holdMs, { refuses = null } = {}) {
+  // `away` is the shorter limit of a card that comes at night with nobody here (lib/night-card.mjs,
+  // awayLimit), or null. Every hello ends the short time of the cards that wait: the channel puts
+  // them back to its ordinary limit as it says hello, whatever the hello was for.
+  function setPermissionHold(holdMs, { refuses = null, away = null } = {}) {
+    const short = [...permissions.values()].filter(p => p.away === true && closable(p));
+    if (short.length > 0) prunePermissions(); // (by the window each has had until now)
     permWindow = permissionWindow(holdMs);
-    if (refuses === permRefuses) return permWindow;
+    permAway = away;
+    if (refuses === permRefuses) {
+      for (const p of short) backToOrdinary(p);
+      return permWindow;
+    }
+    for (const p of short) p.away = false; // (the loop below gives it the rest)
     if (permRefuses === null) noteElsewhere([...permissions.values()].filter(p => p.state === 'elsewhere'));
     permRefuses = refuses;
     prunePermissions();
@@ -834,6 +846,19 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     permChanged();
     return permWindow;
   }
+  const isAway = nobodyHere => { try { return nobodyHere() === true; } catch { return false; } };
+  // A card with the short time gets the ordinary one, from the same start, and every page is sent it
+  // again. One past its window stays so: only what it says of its end changes.
+  function backToOrdinary(p) {
+    if (p?.away !== true || !closable(p)) return;
+    p.away = false;
+    p.refuses = permRefuses;
+    if (p.state === 'open') { p.windowMs = permWindow; redrawPermission(p); } else emit({ type: 'permission-closed', request: p });
+    permChanged();
+  }
+  // The answer that said a card is short never reached the channel (lib/chat-socket.mjs), which then
+  // keeps the ordinary limit for it.
+  function awayUntold(p) { prunePermissions(); backToOrdinary(p); }
   // The cards closed as answered elsewhere, kept while the rule is on: the channel is not told
   // of such an answer, so it reports them at their time all the same, also after a restart here.
   const noteElsewhere = list => refused.noteClosed(list.map(p => ({ id: p.requestId, relayedAt: p.relayedAt })));
@@ -844,7 +869,9 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // Fields are kept whole up to FIELD_MAX code points; a longer one is cut, marked and
   // flagged. `relayedAt` is when the channel got the prompt: expiry counts from it,
   // and a request older than LATE_AFTER_MS on arrival is `late` (answer at the terminal).
-  async function openPermission({ requestId, tool, description, inputPreview, relayedAt = null, cut = false }, { assess = () => ({ denyOnly: [], why: null }) } = {}) {
+  // `nobodyHere()` (lib/night-card.mjs) is asked once, for a new open card the channel had just now:
+  // true gives it the shorter limit, when the channel has one, and `away: true`. The smaller wins.
+  async function openPermission({ requestId, tool, description, inputPreview, relayedAt = null, cut = false }, { assess = () => ({ denyOnly: [], why: null }), nobodyHere = () => false } = {}) {
     if (!isRequestId(requestId)) throw new Error('requestId must be an id of at most 64 characters');
     prunePermissions();
     const at = now();
@@ -872,6 +899,9 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     }
     const repeat = seenIds.has(key);
     seenIds.add(key);
+    // The channel asks again when it got no answer, or got two under way: the second says "not away",
+    // and one such answer is enough for it to keep the ordinary limit.
+    if (repeat && shown) backToOrdinary(shown);
     // When the channel had it: never later than now, and a clock far ahead is ignored.
     const ra = Number.isSafeInteger(relayedAt) && relayedAt <= at + 5e3 ? Math.min(relayedAt, at) : at;
     const late = at - ra > LATE_AFTER_MS;
@@ -891,6 +921,11 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       p.why = typeof a.why === 'string' ? a.why : null;
       p.exact = typeof a.exact === 'string' ? a.exact : null;
     } catch { p.denyOnly = ['it could not be checked']; p.exact = null; }
+    if (p.state === 'open' && permAway !== null && permRefuses !== null && ra === relayedAt && at - ra <= FRESH_MS && isAway(nobodyHere)) {
+      p.away = true;
+      p.refuses = Math.min(permAway, permRefuses);
+      p.windowMs = Math.min(permissionWindow(p.refuses), permWindow);
+    }
     const uid = ++permUid;
     permissions.set(uid, p);
     latest.set(requestId, uid);
@@ -909,7 +944,10 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     // without the exact command), the chat log's seal for a card that comes back after a
     // restart (permissions.json is checked against it; board ee0bd552, Ultron's M1). The
     // same kind of hash a verdict already carries as `shown`.
-    const m = await append({ from: 'jarvis', kind: 'permission', text: onDisk, meta: { requestId, tool: p.tool, relayed: shownHash(p.tool, p.description, p.inputPreview) } });
+    let m;
+    try {
+      m = await append({ from: 'jarvis', kind: 'permission', text: onDisk, meta: { requestId, tool: p.tool, relayed: shownHash(p.tool, p.description, p.inputPreview) } });
+    } catch (err) { backToOrdinary(p); throw err; }
     p.messageId = m.id;
     emit({ type: 'permission', request: p });
     permChanged();
@@ -976,7 +1014,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     if (p?.state === 'elsewhere') noteElsewhere([p]);
     let run = null;
     try { run = p === null ? null : runOf(p); } catch { run = null; }
-    const out = refused.add(word, { tool: p?.tool ?? m?.meta?.tool ?? null, run, tapped });
+    const out = refused.add(word, { tool: p?.tool ?? m?.meta?.tool ?? null, run, tapped, away: p?.away === true && word.limitMs === p.refuses });
     if (out.is === 'new') {
       if (p !== null && !word.restored) {
         p.state = 'refused';
@@ -1150,6 +1188,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       ...(p.state === 'expired' ? { ended: p.ended ?? null } : {}),
       // Only while the channel refuses a card nobody answers, and once it has.
       ...(refusesAt(p) !== null ? { refusesAt: refusesAt(p) } : {}),
+      // Its limit is the shorter one: it came at night with nobody here (lib/night-card.mjs).
+      ...(p.away === true ? { away: true } : {}),
       ...(p.state === 'refused' ? { refusedAt: p.refusedAt, refusedAs: p.refusedAs, tapped: p.tapped } : {}),
       // A card put back after a restart of this server (settleRestored): the page marks it
       // (board 88c1d4ec, Ultron's L6). A mark only: it changes neither what Allow needs nor
@@ -1262,11 +1302,12 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
     requestStates,
     setRelayMode(fn) { relayMode = fn; },
     openPermission, answerPermission, openPermissions, redrawPermission, publicPermission, newPermissionSession, closePermissionsElsewhere, closablePermissions, cardPermissions,
-    setPermissionHold, noteChannelAlive, channelHello, restoringPermissions, settleRestored,
+    setPermissionHold, awayUntold, noteChannelAlive, channelHello, restoringPermissions, settleRestored,
     // The cards that refused themselves (NEXT §180): `cardLimit` is the channel's limit in ms, or null.
     refusePermission, refusedToJudge, judgeRefused, answerRefused, refusedLines: () => refused.lines(), flushRefused: () => refused.flush(),
     setCardRun(fn) { runOf = fn; },
     get cardLimit() { return permRefuses; },
+    get awayLimit() { return permAway; },
     // The last write of permissions.json done (tests, and a clean stop).
     flushPermissions: () => permSaveChain,
     permission: id => { prunePermissions(); return findPermission(id); },

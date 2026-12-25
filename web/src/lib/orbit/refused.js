@@ -18,14 +18,22 @@ const word = v => (typeof v === 'string' && v !== '' ? v : null);
 export function readRefused(list) {
   return (Array.isArray(list) ? list : []).filter(r => r && typeof r.id === 'string' && finite(r.relayedAt) && finite(r.refusedAt)).map(r => ({
     id: r.id, relayedAt: r.relayedAt, refusedAt: r.refusedAt, minutes: finite(r.minutes) ? r.minutes : null, tool: word(r.tool), run: word(r.run),
-    tapped: r.tapped === 'allow' || r.tapped === 'deny' ? r.tapped : null, as: AS.includes(r.as) ? r.as : 'unless'
+    tapped: r.tapped === 'allow' || r.tapped === 'deny' ? r.tapped : null, as: AS.includes(r.as) ? r.as : 'unless',
+    ...(r.away === true ? { away: true } : {})
   })).sort((a, b) => a.refusedAt - b.refusedAt);
 }
+// The shorter wait of a card that comes at night with nobody here, from the chat status's `nightCard`:
+// { minutes, from, until } (the hours it holds in), or null for none or one that can't be read.
+const isHour = h => Number.isInteger(h) && h >= 0 && h < 24;
+export const readNightCard = n => (finite(n?.limitMs) && n.limitMs >= 60e3 && isHour(n.from) && isHour(n.until) ? { minutes: Math.round(n.limitMs / 60e3), from: n.from, until: n.until } : null);
+export const hourWords = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+
 export const refusedKey = r => `${r.id}:${r.relayedAt}`;
 // Whether a drawn card is one of them: a request id can come round again, and its time can't.
 export const isRefused = (list, card) => (Array.isArray(list) ? list : []).some(r => r.id === card?.requestId && Math.abs(r.relayedAt - card.relayedAt) <= 5e3);
 
 const at = (t, now) => (localToday(new Date(t)) === localToday(new Date(now)) ? clock(t) : `${clock(t)} on ${shortDay(localToday(new Date(t)))}`);
+const NOBODY = ', because nobody was using JarvisOS';
 const UNLESS = ', unless you had already answered it at the Mac mini';
 
 function said(r, now) {
@@ -35,7 +43,7 @@ function said(r, now) {
   const sure = r.as === 'sure' ? '' : UNLESS;
   if (r.tapped === 'allow') return `Your Allow came too late: the card had refused itself at ${t}. Nothing in it ran${sure}.`;
   if (r.tapped === 'deny') return `A card refused itself at ${t}, before your Deny reached it. Nothing in it ran${sure}.`;
-  return `A card refused itself at ${t}. Nothing in it ran${sure}.`;
+  return `A card refused itself at ${t}${r.away ? NOBODY : ''}. Nothing in it ran${sure}.`;
 }
 // "Bash, for Quill. Asked at 1:58 AM, and nobody answered in 15 minutes."
 const about = (r, now) => `${[r.tool, r.run && `for ${r.run}`].filter(Boolean).join(', ') || 'An approval card'}. Asked at ${at(r.relayedAt, now)}${r.minutes !== null && r.as !== 'other' && r.tapped === null ? `, and nobody answered in ${r.minutes} minute${r.minutes === 1 ? '' : 's'}` : ''}.`;
@@ -50,10 +58,13 @@ export function refusedView(list, now) {
   const newest = list.toReversed();
   if (list.length === 1) return { title: said(list[0], now), rows: [{ key: refusedKey(list[0]), text: about(list[0], now) }], cards };
   const last = at(newest[0].refusedAt, now);
+  const first = at(list[0].refusedAt, now);
+  const nobody = list.every(r => r.away === true);
+  const when = nobody ? `${first === last ? `at ${last}` : `between ${first} and ${last}`}${NOBODY}` : `the last at ${last}`;
   const plain = list.every(r => (r.as === 'sure' || r.as === 'unless') && r.tapped === null);
   return {
     title: plain
-      ? `${list.length} cards refused themselves, the last at ${last}. Nothing in them ran${list.some(r => r.as === 'unless') ? ', unless you had already answered one at the Mac mini' : ''}.`
+      ? `${list.length} cards refused themselves${nobody ? ' ' : ', '}${when}. Nothing in them ran${list.some(r => r.as === 'unless') ? ', unless you had already answered one at the Mac mini' : ''}.`
       : `${list.length} cards ended without your answer, the last at ${last}.`,
     rows: newest.map(r => ({ key: refusedKey(r), text: plain ? `${at(r.refusedAt, now)}: ${about(r, now)}` : `${said(r, now)} ${about(r, now)}` })),
     cards

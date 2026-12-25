@@ -376,10 +376,12 @@ export const cardWords = p => JSON.stringify([shownInput(p), p?.line ?? null, p?
 
 // A card the channel refuses by itself when nobody answers it (`refusesAt`; NEXT §180) says so while
 // it waits. The page stops taking taps a minute earlier, so an answer still gets there in time.
-// Null for a card that never refuses itself.
+// Null for a card that never refuses itself. One that came at night with nobody here (`away`) has a
+// shorter time, and says why.
+export const AWAY_CAME = 'Nobody was using JarvisOS when this came. ';
 export function refusesLine(p, now = Date.now()) {
   if (!Number.isFinite(p?.refusesAt) || p.refusesAt <= now) return null;
-  return `Refuses itself at ${clock(p.refusesAt)}.${Number.isFinite(p.expiresAt) && p.expiresAt < p.refusesAt ? ` You can answer it here until ${clock(p.expiresAt)}.` : ''}`;
+  return `${p.away === true ? AWAY_CAME : ''}Refuses itself at ${clock(p.refusesAt)}.${Number.isFinite(p.expiresAt) && p.expiresAt < p.refusesAt ? ` You can answer it here until ${clock(p.expiresAt)}.` : ''}`;
 }
 
 // "Deny sent from iPhone at 14:02. ..." The page can't know more: Claude Code

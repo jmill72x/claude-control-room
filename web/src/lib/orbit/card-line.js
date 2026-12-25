@@ -8,6 +8,7 @@
 // hashes (lib/orbit/chat.js, shownInput). A card with no `line` (an older server), or one
 // this page can't read (a newer shape), draws as it always did.
 import { clock } from './page.js';
+import { AWAY_CAME } from './chat.js';
 
 export const LINE_VERSION = 1;
 // The same table as the server's (CHANGE_WORDS): what a sure sign of a change is called.
@@ -120,7 +121,7 @@ export function cardLines(p, now = Date.now()) {
   const up = s => s.charAt(0).toUpperCase() + s.slice(1);
   const leave = past ? `Its time ran out at ${clock(p.refusesAt)}.`
     : timed
-      ? `Refuses itself at ${clock(p.refusesAt)} and nothing in it runs.${w === null ? '' : ` Until then ${w} waits${going(l)}.`}`
+      ? `${p.away === true ? AWAY_CAME : ''}Refuses itself at ${clock(p.refusesAt)} and nothing in it runs.${w === null ? '' : ` Until then ${w} waits${going(l)}.`}`
       : `It waits until you answer.${w === null ? '' : ` ${up(w)} waits with it${going(l)}.`}`;
   return { for: { who: asker(l), text: l.for }, kind: { key: l.name === 'land' ? 'land' : l.kind, words }, leave, timed };
 }

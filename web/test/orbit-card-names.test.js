@@ -139,7 +139,7 @@ test('Before bed carries the count under its rows, and the count alone never bri
   assert.equal(page(counted, { pair: 'yes', push: 'on', device: 'iPhone' }), null);
   // The strip draws it where its closing line stands (Strip.jsx, `at`), and nowhere else.
   const src = readFileSync(new URL('../src/orbit/BeforeBed.jsx', import.meta.url), 'utf8');
-  assert.match(src, /<Strip label="Before bed" view=\{\{ \.\.\.view, at: view\.count \}\} onGo=\{onGo\} onClose=\{\(\) => state\.close\(view\.cards\)\} \/>/);
+  assert.match(src, /<Strip label="Before bed" view=\{\{ \.\.\.view, at: \[view\.count, view\.night\]\.filter\(Boolean\)\.join\(' '\) \|\| null \}\} onGo=\{onGo\} onClose=\{\(\) => state\.close\(view\.cards\)\} \/>/);
   const strip = readFileSync(new URL('../src/orbit/Strip.jsx', import.meta.url), 'utf8');
   assert.match(strip, /\{view\.at && <p className="o-since-at">\{view\.at\}<\/p>\}/);
 });
