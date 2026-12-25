@@ -45,7 +45,7 @@ export const paceOf = view => (view?.on || view?.stuck ? 30e3 : view?.row === 'o
 // While the Mac can neither end nor remove the file and it still reads as on (the server's
 // view().stuck): what that means, and the one thing that ends it.
 export const KEEP_STUCK_TITLE = 'Keep building could not be ended on the Mac mini';
-export const KEEP_STUCK_SUB = 'Its file can\'t be changed or removed there, so agent starts still raise no usage card. JarvisOS tries again every half minute. To end it now, remove ~/.local/state/jarvis-os/keep-building.json at the Mac mini.';
+export const KEEP_STUCK_SUB = 'Its file can\'t be changed or removed there, so agent starts may still raise no usage card. JarvisOS tries again every half minute. To end it now, remove ~/.local/state/jarvis-os/keep-building.json at the Mac mini; if it won\'t go, unlock it first (README, "An end that can\'t be saved").';
 
 // The offer in the Usage panel, or null: only from 90%, only while its switch is on, and only on
 // a device that may approve and holds a passkey. `ask` is what goes back with the tap, so the

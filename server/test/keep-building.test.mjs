@@ -12,7 +12,7 @@ import { isLimitPush } from '../lib/limit-warnings.mjs';
 import { NTFY } from '../lib/ntfy-note.mjs';
 import {
   createKeepBuilding, readKeepFile, yesOf, isOn, textOf, offerFrom, sameOffer, startedBetween, runningNow, ceilingPush, isKeepPush, feedLine, checkKeep, keepText, isKeepLabel,
-  END_WHY, KEEP_WORDS, KEEP_CEILING, KEEP_FROM, KEEP_MAX_MS, KEEP_LABEL_PREFIX, KEEP_FRESH_MS, KEEP_AHEAD_MS, KEEP_MAX_BYTES, KEEP_MAX_LIMITS, KEEP_FILE, KEEP_FOREIGN_GAP_MS, KEEP_STUCK, KEEP_STUCK_GAP_MS, KEEP_LEDGER_MAX_BYTES, KEEP_TELL_TRIES, CLOCK_BACK_MS, KEEP_RESET_SLACK_MS
+  END_WHY, KEEP_WORDS, KEEP_CEILING, KEEP_FROM, KEEP_MAX_MS, KEEP_LABEL_PREFIX, KEEP_FRESH_MS, KEEP_AHEAD_MS, KEEP_MAX_BYTES, KEEP_MAX_LIMITS, KEEP_FILE, KEEP_FOREIGN_GAP_MS, KEEP_STUCK, KEEP_STUCK_GAP_MS, KEEP_STUCK_AGAIN_MS, KEEP_LEDGER_MAX_BYTES, KEEP_TELL_TRIES, CLOCK_BACK_MS, KEEP_RESET_SLACK_MS
 } from '../lib/keep-building.mjs';
 
 // The one place the shared case file's hash is held. Its other copy is in the lead's repo,
@@ -40,12 +40,13 @@ function rig({ row = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'keep-building-'));
   chmodSync(dir, 0o700);
   let n = 0;
-  const r = { dir, path: join(dir, KEEP_FILE), t: NOW, row, approver: true, reading: reading(NOW - MIN, { [ALL]: 93 }), panel: null, logs: [], feed: [], told: [], pushed: [], paged: [], tellStatus: 'made', reached: 1 };
+  // `pageAnswer`: what the alert answers (sendAlert's `{ sent }`; a function is called, and may throw or wait).
+  const r = { dir, path: join(dir, KEEP_FILE), t: NOW, row, approver: true, reading: reading(NOW - MIN, { [ALL]: 93 }), panel: null, logs: [], feed: [], told: [], pushed: [], paged: [], tellStatus: 'made', reached: 1, pageAnswer: undefined };
   r.ledger = createSentStore(join(dir, 'ledger.json'), { maxBytes: KEEP_LEDGER_MAX_BYTES });
   r.make = () => made[made.push(createKeepBuilding(r.opts())) - 1];
   r.opts = () => ({
     path: r.path, ledger: r.ledger, enabled: () => r.row, approver: () => r.approver, reading: () => r.reading, sessions: () => r.panel,
-    feed: l => r.feed.push(l), tell: async f => { r.told.push(f); return { status: r.tellStatus }; }, push: async b => { r.pushed.push(b); return { reached: r.reached }; }, page: async p => { r.paged.push(p); },
+    feed: l => r.feed.push(l), tell: async f => { r.told.push(f); return { status: r.tellStatus }; }, push: async b => { r.pushed.push(b); return { reached: r.reached }; }, page: async p => { r.paged.push(p); return typeof r.pageAnswer === 'function' ? r.pageAnswer() : r.pageAnswer; },
     now: () => r.t, log: l => r.logs.push(l), newId: () => `00000000000000a${(n++).toString(16)}`.slice(-16)
   });
   r.keep = r.make();
@@ -427,11 +428,13 @@ scenario('an end that can\'t be written is still an end, and is written at a lat
     assert.equal(r.keep.look(), 'off');
     assert.equal(isOn(r.file().yes, r.t), true, 'the file still says on: the gate goes by it until it can be changed');
     assert.equal((await r.keep.seen({ id: '00000000000000a0' })).status, 507);
-    // The gate still honours that file, so he is paged that the card is still silenced (M1):
+    // That file may still count, so he is paged that the card may still be silenced (M1):
     // at once, on the page, and again each hour while it lasts, however many looks pass.
     await flush();
     const stuck = { message: KEEP_STUCK, ntfyTitle: NTFY.keepStuck };
     assert.deepEqual(r.paged, [stuck]);
+    // Nobody is told "the usage card is back" while that is not so (N5).
+    assert.deepEqual([r.feed.length, r.told.map(t => t.kind)], [1, ['on']]);
     assert.deepEqual(r.keep.view().stuck, { since: NOW });
     for (let i = 0; i < 5; i++) { r.t += 30e3; r.keep.look(); await flush(); }
     assert.deepEqual(r.paged, [stuck], 'once in the hour');
@@ -440,17 +443,29 @@ scenario('an end that can\'t be written is still an end, and is written at a lat
     r.t = NOW + KEEP_STUCK_GAP_MS; r.keep.look(); await flush();
     assert.deepEqual(r.paged, [stuck, stuck], 'again after an hour');
     assert.deepEqual(r.keep.view().stuck, { since: NOW });
-    assert.equal(r.logs.filter(l => /still reads as on, so the usage card stays silenced/.test(l)).length, 2);
+    assert.equal(r.logs.filter(l => /still reads as on, so the usage card may stay silenced/.test(l)).length, 2);
+    assert.deepEqual([r.feed.length, r.told.length], [1, 1], 'still not said, an hour on');
   } finally { chmodSync(r.dir, 0o700); }
   assert.equal(r.keep.look(), 'off');
   await flush();
   assert.deepEqual(ended(r), { at: NOW, why: 'owner' });
+  // Said now that it is so, once, with the time it ended for this server.
+  assert.match(r.feed[1], /^Keep building ended at \d{1,2}:\d\d [AP]M: it was turned off\. The usage card is back\.$/);
+  assert.deepEqual(r.told[1], { kind: 'ended', id: '00000000000000a0', at: NOW, until: NOW + KEEP_MAX_MS, why: 'owner', started: null });
+  // The ledger shared the folder, so it could not be written either: it was, at this look.
+  assert.deepEqual([(await r.ledger.read()).given, (await r.ledger.read()).over], [null, null]);
   // Written now: nothing is stuck, the page says so no longer, and no later hour pages again.
   assert.equal(r.keep.view().stuck, null);
   assert.ok(r.logs.some(l => /is gone, reads ended or no longer counts; the usage card is back/.test(l)));
   r.t += 2 * KEEP_STUCK_GAP_MS; r.keep.look(); await flush();
   assert.equal(r.paged.length, 2, 'its own file is never paged as another\'s, and nothing after it was written');
-  assert.match(KEEP_STUCK, /agent starts still raise no usage card/);
+  assert.deepEqual([r.feed.length, r.told.length], [2, 2]);
+  // The words (N1): it may still count, and what this server could not remove a plain rm may
+  // not either, so the alert points at the steps and stays short.
+  assert.match(KEEP_STUCK, /so agent starts may still raise no usage card\./);
+  assert.match(KEEP_STUCK, /remove ~\/\.local\/state\/jarvis-os\/keep-building\.json at the Mac mini; if it won't go, unlock it first \(README, "An end that can't be saved"\)\.$/);
+  assert.ok(KEEP_STUCK.length < 340);
+  assert.match(readFileSync(new URL('../../README.md', import.meta.url), 'utf8'), /\*\*An end that can't be saved\.\*\*[^]{0,2400}chmod 700 ~\/\.local\/state\/jarvis-os[^]{0,400}chflags nouchg[^]{0,200}chmod -N/);
 });
 
 scenario('a yes that can\'t be ended stops being told once the file is gone, or no longer counts by its own time', async r => {
@@ -492,14 +507,268 @@ scenario('a new yes given once the folder can be written again leaves nothing st
     await flush();
     assert.deepEqual(r.keep.current().ended, { at: NOW, why: 'owner' });
   } finally { chmodSync(r.dir, 0o700); }
-  // No look in between: the tap is the first thing that happens.
+  // No look in between: the tap is the first thing that happens. It gives nothing while the
+  // old one's end is not on disk, and its look puts that end there; the next tap gives.
+  const early = await r.grant();
+  assert.deepEqual([early.ok, early.status, early.error], [false, 507, KEEP_WORDS.unsaved]);
+  await flush();
+  assert.deepEqual(ended(r), { at: NOW, why: 'owner' });
   const g = await r.grant();
   assert.equal(g.ok, true, JSON.stringify(g));
   await flush();
   const v = r.keep.view();
   assert.deepEqual([v.on?.id, v.stuck], ['00000000000000a1', null]);
   assert.equal(isOn(r.file().yes, r.t), true);
+  // The old one's end was said once on disk, and its own file is not paged as one this
+  // server did not write.
+  assert.deepEqual(r.told.map(t => [t.kind, t.id]), [['on', '00000000000000a0'], ['ended', '00000000000000a0'], ['on', '00000000000000a1']]);
+  assert.deepEqual(r.paged.map(p => p.ntfyTitle), [NTFY.keepStuck]);
+  assert.deepEqual([(await r.ledger.read()).given.id, (await r.ledger.read()).over], ['00000000000000a1', null]);
 });
+
+// A rig whose ledger is in a folder of its own, as on the server (server/data beside the
+// state folder), so that the file's folder can be closed and the ledger still written.
+const apart = fn => async r => {
+  const data = mkdtempSync(join(tmpdir(), 'keep-ledger-'));
+  r.ledger = createSentStore(join(data, 'ledger.json'), { maxBytes: KEEP_LEDGER_MAX_BYTES });
+  r.keep = r.make();
+  try { await fn(r); } finally { chmodSync(r.dir, 0o700); rmSync(data, { recursive: true, force: true }); }
+};
+const stuckPages = r => r.paged.filter(p => p.ntfyTitle === NTFY.keepStuck).length;
+
+scenario('a file that comes and goes has him paged once in ten minutes, not at each return (N2)', async r => {
+  assert.equal(KEEP_STUCK_AGAIN_MS, 10 * MIN);
+  await r.keep.load();
+  // One spell: a file nobody gave that can't be ended, then removed by hand.
+  const comes = async (until = r.t + HOUR) => { r.plant(plain({ at: r.t - 1, until })); chmodSync(r.dir, 0o500); r.keep.look(); await flush(); assert.deepEqual(r.keep.view().stuck, { since: r.t }); };
+  const goes = async () => { chmodSync(r.dir, 0o700); rmSync(r.path); r.keep.look(); await flush(); assert.equal(r.keep.view().stuck, null); };
+  try {
+    await comes(); await goes();
+    assert.equal(stuckPages(r), 1);
+    for (const min of [1, 2, 5, 9]) { r.t = NOW + min * MIN; await comes(); await goes(); }
+    r.t = NOW + KEEP_STUCK_AGAIN_MS - 1; await comes(); await goes();
+    assert.equal(stuckPages(r), 1, 'six spells in ten minutes, one alert');
+    r.t = NOW + KEEP_STUCK_AGAIN_MS; await comes(); await goes();
+    assert.equal(stuckPages(r), 2, 'ten minutes after the last one');
+    // A spell that began unsaid and stays is said as soon as the ten minutes are over, not an hour on...
+    const last = r.t;
+    r.t = last + MIN; await comes(r.t + 3 * HOUR);
+    const began = r.t;
+    for (r.t += 30e3; r.t < last + KEEP_STUCK_AGAIN_MS; r.t += 30e3) { r.keep.look(); await flush(); }
+    assert.equal(stuckPages(r), 2);
+    r.t = last + KEEP_STUCK_AGAIN_MS; r.keep.look(); await flush();
+    assert.equal(stuckPages(r), 3);
+    assert.deepEqual(r.keep.view().stuck, { since: began });
+    // ...and from then hourly, as any spell that was told.
+    r.t += KEEP_STUCK_AGAIN_MS; r.keep.look(); await flush();
+    r.t = last + KEEP_STUCK_AGAIN_MS + KEEP_STUCK_GAP_MS - 1; r.keep.look(); await flush();
+    assert.equal(stuckPages(r), 3);
+    r.t += 1; r.keep.look(); await flush();
+    assert.equal(stuckPages(r), 4);
+  } finally { chmodSync(r.dir, 0o700); }
+});
+
+scenario('an alert that reached nothing is tried again at the next pass, then less often, and never two at a time (N4)', async r => {
+  await r.grant();
+  chmodSync(r.dir, 0o500);
+  try {
+    r.pageAnswer = { sent: false };
+    await r.keep.stop({ id: '00000000000000a0' });
+    await flush();
+    assert.equal(r.paged.length, 1);
+    // Looks of an open page in between are no tries.
+    for (const s of [1, 10, 29]) { r.t = NOW + s * 1e3; r.keep.look(); await flush(); }
+    assert.equal(r.paged.length, 1);
+    // The tries: after 30 s, then 60, 120, 240, 480, then every 600 at most; one that throws is the same.
+    const tries = [30, 90, 210, 450, 930, 1530, 2130];
+    r.pageAnswer = () => { throw new Error('down'); };
+    for (const s of tries) {
+      const before = r.paged.length;
+      r.t = NOW + s * 1e3 - 1; r.keep.look(); await flush();
+      assert.equal(r.paged.length, before, `not before ${s} s`);
+      r.t = NOW + s * 1e3; r.keep.look(); await flush();
+      assert.equal(r.paged.length, before + 1, `at ${s} s`);
+    }
+    assert.equal(r.logs.filter(l => /that alert reached nothing/.test(l)).length, 1, 'said once in the log');
+    assert.deepEqual(r.keep.view().stuck, { since: NOW }, 'the page shows it all the while');
+    // One that goes out counts: nothing for an hour from it, then the hourly one. A plain answer counts as out.
+    const out = NOW + (2130 + 600) * 1e3;
+    r.pageAnswer = { sent: true };
+    r.t = out; r.keep.look(); await flush();
+    const sent = r.paged.length;
+    assert.equal(sent, tries.length + 2);
+    for (const ms of [30e3, 10 * MIN, KEEP_STUCK_GAP_MS - 1]) { r.t = out + ms; r.keep.look(); await flush(); }
+    assert.equal(r.paged.length, sent);
+    // While one is on its way no second is started, however the clock moves.
+    let arrive;
+    r.pageAnswer = () => new Promise(ok => { arrive = ok; });
+    r.t = out + KEEP_STUCK_GAP_MS; r.keep.look(); await flush();
+    assert.equal(r.paged.length, sent + 1);
+    r.t += 3 * KEEP_STUCK_GAP_MS; r.keep.look(); await flush();
+    assert.equal(r.paged.length, sent + 1);
+    arrive({ sent: false });
+    await flush();
+    // That one failed, and the first after a failure waits one pass again.
+    r.t += 30e3 - 1; r.keep.look(); await flush();
+    assert.equal(r.paged.length, sent + 1);
+    r.pageAnswer = undefined;
+    r.t += 1; r.keep.look(); await flush();
+    assert.equal(r.paged.length, sent + 2);
+    // A post that may have gone counts as out: a second try would double it.
+    r.pageAnswer = { sent: false, maybe: true };
+    r.t += KEEP_STUCK_GAP_MS; r.keep.look(); await flush();
+    for (const ms of [30e3, 60e3, 10 * MIN]) { r.t += ms; r.keep.look(); await flush(); }
+    assert.equal(r.paged.length, sent + 3);
+  } finally { chmodSync(r.dir, 0o700); }
+});
+
+scenario('another file in its place is said as ended only once the end has written over it (N5)', async r => {
+  await r.grant();
+  r.plant(plain({ at: NOW - 1, until: NOW + 20 * HOUR }));
+  chmodSync(r.dir, 0o500);
+  try {
+    assert.equal(r.keep.look(), 'off');
+    await flush();
+    assert.deepEqual([r.paged.map(p => p.ntfyTitle), r.told.map(t => t.kind), r.feed.length], [[NTFY.keepStuck], ['on'], 1]);
+  } finally { chmodSync(r.dir, 0o700); }
+  r.t += 30e3; r.keep.look(); await flush();
+  assert.deepEqual([ended(r).why, r.file().yes.id], ['file', '00000000000000a0']);
+  assert.deepEqual([r.paged.map(p => p.ntfyTitle), r.told.map(t => t.kind), r.feed.length], [[NTFY.keepStuck, NTFY.keepForeign], ['on', 'foreign', 'ended'], 2]);
+});
+
+scenario('the ledger hears of an end before the file does, and forgets the yes once the file has it (N3)', async r => {
+  const writes = [];
+  const real = r.ledger.write;
+  r.ledger.write = async next => { writes.push({ given: next.given?.id ?? null, over: next.over, fileOn: isOn(readKeepFile(r.path).yes, r.t) }); return real(next); };
+  await r.grant();
+  r.t += 5 * MIN;
+  await r.keep.stop({ id: '00000000000000a0' });
+  await flush();
+  assert.deepEqual(writes, [
+    { given: '00000000000000a0', over: null, fileOn: false },
+    { given: '00000000000000a0', over: { at: r.t, why: 'owner' }, fileOn: true },
+    { given: null, over: null, fileOn: false }
+  ]);
+});
+
+scenario('an end that reached the ledger and not the file before a stop is finished at the next start, as its own and unpaged (N3)', async r => {
+  await r.grant();
+  const text = readFileSync(r.path, 'utf8');
+  const given = (await r.ledger.read()).given;
+  const over = { at: NOW + 5 * MIN, why: 'switch' };
+  await r.ledger.write({ v: 1, given, ceiling: null, over });
+  r.t = NOW + 10 * MIN;
+  const next = r.make();
+  assert.deepEqual((await next.load()).ended, over);
+  assert.equal(next.look(), 'off');
+  await flush();
+  assert.deepEqual(ended(r), over);
+  assert.deepEqual(r.paged, [], 'nobody is paged of a file this server did not write');
+  assert.match(r.feed.at(-1), /^Keep building ended at \d{1,2}:\d\d [AP]M: its switch was turned off\. The usage card is back\.$/);
+  assert.deepEqual(r.told.at(-1), { kind: 'ended', id: '00000000000000a0', at: over.at, until: NOW + KEEP_MAX_MS, why: 'switch', started: null });
+  assert.deepEqual([(await r.ledger.read()).given, (await r.ledger.read()).over], [null, null]);
+  // An end the ledger can't have written (before the tap, a reason nobody has) makes its yes nothing.
+  for (const odd of [{ at: NOW - 1, why: 'switch' }, { at: NOW + MIN, why: 'because' }, { at: NOW + MIN }, 'over', 1]) {
+    writeFileSync(r.path, text, { mode: 0o600 });
+    await r.ledger.write({ v: 1, given, ceiling: null, over: odd });
+    const k = r.make();
+    assert.equal((await k.load())?.ended ?? null, null, JSON.stringify(odd));
+    assert.equal(k.look(), 'off');
+    await flush();
+    assert.equal(ended(r).why, 'foreign', JSON.stringify(odd));
+  }
+});
+
+scenario('turned off while its file can\'t be ended, it is not given again by a restart (N3)', apart(async r => {
+  await r.grant();
+  chmodSync(r.dir, 0o500);
+  // The ledger fails once too: it is written again at the next look, the file still stuck.
+  const real = r.ledger.write;
+  r.ledger.write = async () => { r.ledger.write = real; throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
+  await r.keep.stop({ id: '00000000000000a0' });
+  await flush();
+  assert.deepEqual([(await r.ledger.read()).over ?? null, isOn(r.file().yes, r.t)], [null, true]);
+  r.t += 30e3; r.keep.look(); await flush();
+  assert.deepEqual((await r.ledger.read()).over, { at: NOW, why: 'owner' });
+  assert.equal(r.logs.filter(l => /the ledger could not be written \(ENOSPC\); every look tries again/.test(l)).length, 1);
+  // The restart: the file still says on and the ledger names it, as over.
+  const next = r.make();
+  assert.deepEqual((await next.load()).ended, { at: NOW, why: 'owner' });
+  assert.equal(next.look(), 'off');
+  await flush();
+  const v = next.view();
+  assert.deepEqual([v.on, v.stuck], [null, { since: r.t }]);
+  assert.equal(stuckPages(r), 2, 'each process says it once');
+  assert.deepEqual((await r.ledger.read()).over, { at: NOW, why: 'owner' }, 'and the ledger goes on saying so while the file is stuck');
+  chmodSync(r.dir, 0o700);
+  r.t += 30e3; next.look(); await flush();
+  assert.deepEqual(ended(r), { at: NOW, why: 'owner' });
+  assert.deepEqual(r.paged.map(p => p.ntfyTitle), [NTFY.keepStuck, NTFY.keepStuck], 'and never as a file not its own');
+  assert.equal((await r.ledger.read()).given, null);
+}));
+
+scenario('a start forgets a ledger entry whose file is not that yes and on (N3)', async r => {
+  await r.grant();
+  const text = readFileSync(r.path, 'utf8');
+  const given = (await r.ledger.read()).given;
+  const states = [
+    () => r.plant(plain({ ...JSON.parse(text), ended: { at: NOW + 1, why: 'owner' } })),   // its file is ended
+    () => rmSync(r.path, { force: true }),                                                   // gone
+    () => r.plant('not a yes\n'),                                                            // something else
+    () => r.plant(plain({ ...JSON.parse(text), limits: [{ label: ALL, from: 90 }] }))        // another yes
+  ];
+  for (const [i, state] of states.entries()) {
+    state();
+    await r.ledger.write({ v: 1, given, ceiling: null, over: null });
+    const k = r.make();
+    await k.load();
+    await flush();
+    assert.equal((await r.ledger.read()).given, null, `state ${i}`);
+    // The copy put back while the server is down is nothing at the start after.
+    writeFileSync(r.path, text, { mode: 0o600 });
+    const after = r.make();
+    await after.load();
+    assert.equal(after.look(), 'off', `state ${i}`);
+    await flush();
+    assert.equal(ended(r).why, 'foreign', `state ${i}`);
+    await after.seen({ id: '00000000000000a0' });
+    r.t += KEEP_FOREIGN_GAP_MS;
+  }
+  // One that is that yes and on keeps its entry.
+  writeFileSync(r.path, text, { mode: 0o600 });
+  await r.ledger.write({ v: 1, given, ceiling: null, over: null });
+  const k = r.make();
+  await k.load();
+  await flush();
+  assert.deepEqual([k.look(), (await r.ledger.read()).given.id], ['on', '00000000000000a0']);
+});
+
+scenario('a yes that did not reach its file is not left in the ledger; an end still under way is (N3)', apart(async r => {
+  chmodSync(r.dir, 0o500);
+  const g = await r.grant();
+  assert.deepEqual([g.ok, g.status, g.error], [false, 507, KEEP_WORDS.unsaved]);
+  assert.equal((await r.ledger.read()).given, null);
+  chmodSync(r.dir, 0o700);
+  assert.equal((await r.grant()).ok, true);
+  // Turned off with the file stuck, then a tap: it gives nothing and writes nothing, so the
+  // ledger says of the first that it is over at every moment, and no restart takes it as given.
+  chmodSync(r.dir, 0o500);
+  await r.keep.stop({ id: '00000000000000a1' });
+  await flush();
+  const named = [];
+  const real = r.ledger.write;
+  r.ledger.write = async next => { named.push([next.given?.id ?? null, next.over]); return real(next); };
+  r.t += MIN; r.reading = reading(r.t, { [ALL]: 93 });
+  const g2 = await r.grant();
+  assert.deepEqual([g2.status, g2.error], [507, KEEP_WORDS.unsaved]);
+  await flush();
+  assert.deepEqual(named, []);
+  const kept = await r.ledger.read();
+  assert.deepEqual([kept.given.id, kept.over], ['00000000000000a1', { at: NOW, why: 'owner' }]);
+  const next = r.make();
+  await next.load();
+  assert.equal(next.look(), 'off');
+}));
 
 scenario('a file nobody gave that can\'t be ended or removed is told the same way, while it reads as on', async r => {
   await r.keep.load();

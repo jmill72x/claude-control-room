@@ -111,7 +111,7 @@ test('the page asks often while it is on, and seldom while its switch is off', (
 });
 
 test('a file the Mac can neither end nor remove is said before anything else, with no button that would promise more', () => {
-  const stuck = { title: 'Keep building could not be ended on the Mac mini', sub: 'Its file can\'t be changed or removed there, so agent starts still raise no usage card. JarvisOS tries again every half minute. To end it now, remove ~/.local/state/jarvis-os/keep-building.json at the Mac mini.', stop: null, seen: null, show: false, bad: true };
+  const stuck = { title: 'Keep building could not be ended on the Mac mini', sub: 'Its file can\'t be changed or removed there, so agent starts may still raise no usage card. JarvisOS tries again every half minute. To end it now, remove ~/.local/state/jarvis-os/keep-building.json at the Mac mini; if it won\'t go, unlock it first (README, "An end that can\'t be saved").', stop: null, seen: null, show: false, bad: true };
   // Over the line of one that "ended", which would say that the card is back.
   assert.deepEqual(keepLine(view({ stuck: { since: NOW }, ended: { id: ID, at: NOW, why: 'switch', started: 0 } }), NOW), stuck);
   assert.deepEqual(keepLine(view({ stuck: { since: NOW } }), NOW), stuck);

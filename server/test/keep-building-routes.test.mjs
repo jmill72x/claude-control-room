@@ -378,7 +378,8 @@ test('server.mjs: one yes, its file beside the sockets, read with the chat off t
     [/reading: \(\) => history\.recent\(Date\.now\(\) - 2 \* KEEP_FRESH_MS\)\.reduce\(\(a, r\) => \(a === null \|\| r\.t >= a\.t \? r : a\), null\),/, 'the newest reading of this server\'s own'],
     [/tell: async fields => \(events \? events\.keepBuilding\(fields\) : \{ status: 'off' \}\),/, 'the lead is told by the maker of events'],
     [/push: async body => \(limitPush \? limitPush\(body\) : null\),/, 'the ceiling goes to the devices'],
-    [/page: async \(\{ message, ntfyTitle \}\) => sendAlert\(\{ topic: await getTopic\(\), title: 'JarvisOS', message, ntfyTitle, priority: 'high' \}\),/, 'a file not this server\'s pages him'],
+    // sendAlertOrThrow: an alert that reached nothing throws, so the "still on" one is tried again (N4).
+    [/page: async \(\{ message, ntfyTitle \}\) => sendAlertOrThrow\(\{ topic: await getTopic\(\), title: 'JarvisOS', message, ntfyTitle, priority: 'high' \}\),/, 'a file not this server\'s pages him'],
     [/\}\);\nawait keepBuilding\.load\(\);\nsetInterval\(\(\) => \{ keepBuilding\.pass\(\)\.catch\([^\n]*\}, KEEP_PASS_MS\)\.unref\(\);\nlet socketsReady = false;/, 'read at the start and at every pass, before and apart from the chat'],
     [/const keepRoutes = createKeepRoutes\(\{ keep: keepBuilding, stepUp, devices: chatDevices, log: line => console\.log\(oneLine\(line\)\) \}\);\n  chat = createChatRoutes\(\{[^}\n]*\bmachineAsks, keep: keepRoutes, shortcutKeys: [^}\n]*\}\);/, 'the chat\'s Face ID and devices, behind the chat\'s own guards']
   ];

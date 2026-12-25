@@ -1164,7 +1164,7 @@ const keepBuilding = createKeepBuilding({
   feed: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }),
   tell: async fields => (events ? events.keepBuilding(fields) : { status: 'off' }),
   push: async body => (limitPush ? limitPush(body) : null),
-  page: async ({ message, ntfyTitle }) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority: 'high' }),
+  page: async ({ message, ntfyTitle }) => sendAlertOrThrow({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority: 'high' }),
   log: line => console.log(oneLine(line))
 });
 await keepBuilding.load();

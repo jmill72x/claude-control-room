@@ -299,8 +299,8 @@ bars, which still parse strictly and throw on drift.
 ## Why it shells out to the `claude` CLI
 
 **There is no usage or cost API for a consumer Claude subscription.** The Console
-usage/cost endpoints and the Admin API exist for Console organizations only; this
-account is a Max subscription with no Console org behind it. The only place this
+usage/cost endpoints and the Admin API exist for Console organizations only, and this
+dashboard is for an account with no Console org behind it. The only place this
 machine's actual usage percentages and reset timestamps exist is the text that
 `claude -p "/usage"` prints to a terminal.
 
@@ -9049,12 +9049,23 @@ longer an approver; the Mac's clock set back more than 5 minutes; its file gone 
 at at once. The device, the clock and the file are looked at every 30 seconds and at every look of a page, so those ends
 can take up to 30 seconds.
 
-**An end that can't be saved.** If the file can be neither rewritten as ended nor removed (the folder can't be written,
-say) and it still reads as a yes that is on, the gate goes on honouring it whatever this server holds. Then the owner is
-paged by `sendAlert` at once and again each hour while it lasts (ntfy title "Keep-building file still on"), and every
-paired device shows a line saying that agent starts still raise no usage card, with the file to remove at the Mac mini.
-The same goes for a file nobody gave that can't be ended or removed. It stops once the file is gone, reads ended, or no
-longer counts by its own time; this server tries again every 30 seconds.
+**An end that can't be saved.** If the file can be neither rewritten as ended nor removed and it still reads as a yes
+that is on, the owner is paged by `sendAlert` at once and again each hour while it lasts (ntfy title "Keep-building file
+still on"), and every paired device shows a line saying that agent starts may still raise no usage card, with the file to
+remove at the Mac mini. The same goes for a file nobody gave that can't be ended or removed. It stops once the file is
+gone, reads ended, or no longer counts by its own time; this server tries again every 30 seconds. However often such a
+file comes and goes, that alert goes out once in 10 minutes at most; one that reached nothing is tried again after 30
+seconds, then at doubling waits up to 10 minutes. The Feed and the lead hear that it ended once the end is on disk.
+
+To end it by hand at the Mac mini, remove the file. What this server could not remove, a plain `rm` may not either: then
+unlock it first (each of the first three lines undoes one thing that stops `rm`; tried on scratch files 2026-12-24).
+
+```sh
+chmod 700 ~/.local/state/jarvis-os
+chflags nouchg ~/.local/state/jarvis-os/keep-building.json
+chmod -N ~/.local/state/jarvis-os/keep-building.json
+rm ~/.local/state/jarvis-os/keep-building.json
+```
 
 **A file nobody gave.** The file is read every 30 seconds and at every look, with the row off and with no yes held too.
 This server leaves two things at that place: the yes it gave, and an ended one. Any other regular file there is rewritten as
@@ -9062,8 +9073,10 @@ ended (`foreign`) or taken away, the owner is paged at high priority by `sendAle
 "Keep-building file ended", the feed, and the devices while Discord is off; once in 10 minutes, the log has each), and the
 page says so until it is read. A link, a folder or a file over 2048 bytes there is logged once and left: the gate reads
 none of them. A yes found at a start counts only if the ledger in `server/data/keep-building.json` names it, with
-its id, times, device and limits, so one rewritten in place with wider limits is nobody's. The ledger forgets a yes when
-it ends, so a saved copy put back is ended too.
+its id, times, device and limits, so one rewritten in place with wider limits is nobody's. The ledger learns of an end
+before the file does and forgets the yes once the file has it, and a start forgets an entry whose file is not that yes
+and on. So a saved copy put back is ended too, and an end that had reached only the ledger when the server stopped is
+finished at the next start as the server's own.
 
 **What the lead is told.** One event when it goes on, one when it ends and one for a file nobody gave, in fixed words from
 typed fields (`keepText`), counted on their own (6 an hour, 20 a day). Each says that it is a record and approves nothing.
@@ -9074,8 +9087,7 @@ id alone gives nothing. The reader here is wider than the gate's on purpose: it 
 
 **The way back.** Turn it off first: **Turn off** on its line, or its row in Switches. Before reverting the commit, check that nothing is on: `cat ~/.local/state/jarvis-os/keep-building.json` shows no
 file or an `"ended"` that is not `null`; otherwise `rm ~/.local/state/jarvis-os/keep-building.json`. A server without this
-code never ends that file, and the gate would go on honouring it until its own `until` or the reset. Removing the file is
-always safe: with no file the card comes.
+code never ends that file. Removing the file is always safe: with no file the card comes.
 
 `GET /api/keep-building`, `POST /api/keep-building/challenge`, `/allow`, `/stop` and `/seen`, never in `/api/dashboard`: a
 paired device reads, turns off and marks read; an approver with Face ID turns on; no Shortcut key and no event can. Code:
@@ -9659,7 +9671,7 @@ CLI update.
 
 ## Adapting it
 
-This was built for one person, one Mac, one Max subscription, and one file layout.
+This was built for one person, one Mac, one consumer subscription, and one file layout.
 Making it work elsewhere is not a supported path, but if you want to try:
 
 - **Different machine, same account type:** the collectors assume macOS paths
