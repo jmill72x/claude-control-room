@@ -16,6 +16,7 @@ import { RemindMe } from './RemindMe.jsx';
 import { Bell } from './Bell.jsx';
 import { asks, moreMark, opening } from '../lib/orbit/plain-words.js';
 import { ItemWords } from './PlainWords.jsx';
+import { Named } from './IdName.jsx';
 import { newId, fetchArchive } from './useBoard.js';
 
 const BAR = { P0: '#FF6B5C', P1: '#FF7A45', P2: '#F8F7F3', P3: '#A9B4CB', none: 'rgba(248, 247, 243, 0.3)' };
@@ -109,7 +110,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
           <span className="o-card-title">{title.text || '(no text)'}</span>
           <span className={`o-mono o-pri o-pri-${pri ?? 'none'}`} title={pri ? `Priority ${pri}` : 'No priority'}>{pri ?? '–'}</span>
         </span>
-        {!open && detail && <span className="o-card-snippet">{asks(item) ? detail : opening(detail)}</span>}
+        {!open && detail && <span className="o-card-snippet"><Named text={asks(item) ? detail : opening(detail)} flat /></span>}
         <span className="o-card-meta">
           <span className="o-mono o-card-tag">{item.tag || 'No area'}</span>
           {!open && moreMark(item, detail) && <span className="o-mono o-card-notes">{moreMark(item, detail)}</span>}
@@ -412,7 +413,7 @@ function NewItemForm({ areas, items, onAdd, onCancel }) {
 // What the focus box says about the item the board was opened on.
 // `back`: brought back from the archive (board 17924110). It returns to Done with its
 // old doneAt, so it would sit below the eight the lane shows; the box shows it instead.
-const FOCUS_TITLES = { added: 'Just added', waiting: 'From Waiting on you', link: 'Linked item', back: 'Back from the archive', find: 'From Find', archived: 'From the archive' };
+const FOCUS_TITLES = { added: 'Just added', waiting: 'From Waiting on you', link: 'Linked item', back: 'Back from the archive', find: 'From Find', archived: 'From the archive', named: 'Linked item' };
 
 function Lane({ id, title, count, children, empty, footer }) {
   return (
@@ -438,11 +439,11 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
   const areas = areaOptions(items);
   const lead = roster.agents[0] ?? null;
   const focusItem = focus ? items.find(t => String(t.id) === focus) : null;
-  // An item Find opened, or an archived one opened from Your answers at the end of a long
-  // page, comes into view under the pinned tabs, and its heading is read out.
+  // An item Find or its name in a text opened, or an archived one opened from Your answers at the
+  // end of a long page, comes into view under the pinned tabs, and its heading is read out.
   const focusBox = useRef(null);
   const focusHead = useRef(null);
-  const found = focusWhy === 'find' || focusWhy === 'archived' ? focusFrom : null;
+  const found = focusWhy === 'find' || focusWhy === 'archived' || focusWhy === 'named' ? focusFrom : null;
   useEffect(() => {
     if (found === null || !focusBox.current) return;
     focusBox.current.scrollIntoView({ block: 'start' });

@@ -174,11 +174,11 @@ test('a result that does not fit is never cut: all of it, or none and words', ()
 test('only the lead\'s messages in Chat and his reply on a card are given the buttons', () => {
   const md = src('Markdown.jsx');
   assert.match(md, /case 'code': return tools \? <CodeBlock key=\{i\} block=\{b\} tools=\{tools\} \/> : <pre key=\{i\} className="o-md-pre">/);
-  assert.match(md, /function Markdown\(\{ text, className, tools = null \}\)/);
+  assert.match(md, /function Markdown\(\{ text, className, tools = null, names = false \}\)/);
   for (const f of ['Feed.jsx', 'Papers.jsx', 'Finding.jsx', 'Morning.jsx', 'ChatSearch.jsx', 'Find.jsx']) assert.ok(!/\btools=|CodeBlock/.test(src(f)), f);
   const chat = src('Chat.jsx');
   assert.equal(chat.split('<Markdown').length, 2, 'one place in Chat draws a message');
-  assert.match(chat, /<Markdown text=\{m\.text\} className="o-chat-text o-md" tools=\{tools\} \/>/);
+  assert.match(chat, /<Markdown text=\{m\.text\} className="o-chat-text o-md" tools=\{tools\} names \/>/);
   assert.match(chat, /const copies = takesCopy\(m\);\s+const tools = useMemo\(\(\) => \(copies \? \{ onResult: command => onResult\(m\.id, command\) \} : null\)/);
   const reply = src('Outcomes.jsx');
   assert.match(reply, /tools=\{reply\.cut \? CUT : WHOLE\}/);

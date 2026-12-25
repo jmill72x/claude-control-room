@@ -4,6 +4,8 @@ import { useMediaQuery } from '../hooks/useMediaQuery.js';
 import { useReducedMotion } from './useReducedMotion.js';
 import { Avatar } from './Avatar.jsx';
 import Markdown from './Markdown.jsx';
+import { Named } from './IdName.jsx';
+import { keepEnd } from './idNames.js';
 import { attachmentUrl } from './chatApi.js';
 import { prepareFile } from './photo.js';
 import { useVoiceNote } from './useVoiceNote.js';
@@ -229,6 +231,8 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
     window.scrollTo({ top: scroller().scrollHeight, behavior });
   }, []);
   const onGrow = useCallback(() => { if (!firstRef.current && following.current) toEnd(reduced ? 'auto' : 'smooth'); }, [toEnd, reduced]);
+  // The names of the items come in after the messages do, and make them longer (idNames.js).
+  useEffect(() => keepEnd(() => { if (firstRef.current || !following.current) return false; toEnd('auto'); return true; }), [toEnd]);
 
   // Follow the thread: on first load jump to the end; afterwards only when the
   // viewer was near the end, or sent the newest message themselves.
@@ -503,11 +507,11 @@ function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoa
   // A notice carries its own time in its words ("… restarted 08:06").
   const mid = m.id ?? undefined;
   const foundClass = found ? ' o-chat-found' : '';
-  if (m.kind === 'notice') return <li data-mid={mid} className={`o-chat-notice${foundClass}`}><span>{m.text}</span></li>;
+  if (m.kind === 'notice') return <li data-mid={mid} className={`o-chat-notice${foundClass}`}><span><Named text={m.text} /></span></li>;
   // An event (server lib/events.mjs): a notice line, its words as plain text.
   if (m.kind === 'event') {
     const ev = eventLine(m);
-    return <li data-mid={mid} className={`o-chat-notice o-chat-event${foundClass}`}><span>{ev.text}</span>{ev.note && <span>{ev.note}</span>}<time className="o-mono">{hhmm(m.at)}</time></li>;
+    return <li data-mid={mid} className={`o-chat-notice o-chat-event${foundClass}`}><span><Named text={ev.text} /></span>{ev.note && <span>{ev.note}</span>}<time className="o-mono">{hhmm(m.at)}</time></li>;
   }
   if (m.kind === 'permission') {
     return <li data-mid={mid} className={`o-chat-notice${foundClass}`}><span>Jarvis asked for a permission{m.meta?.tool ? ` (${m.meta.tool})` : ''}: {m.text}</span><time className="o-mono">{hhmm(m.at)}</time></li>;
@@ -534,7 +538,7 @@ function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoa
       {!mine && <span className="o-chat-avatar"><Avatar agent={lead} fallback="J" size={28} tone="day" /></span>}
       <div className="o-chat-bubble">
         {mine && <AboutLine m={m} nameOf={nameOf} />}
-        {(m.replyTo || quote) && <blockquote className="o-chat-quote"><span className="o-chat-quote-who">{quoteWho(quote)}</span>{quoteLine(quote)}</blockquote>}
+        {(m.replyTo || quote) && <blockquote className="o-chat-quote"><span className="o-chat-quote-who">{quoteWho(quote)}</span><span><Named text={quoteLine(quote)} /></span></blockquote>}
         {m.attachments?.length > 0 && (
           <div className="o-chat-photos">
             {m.attachments.map((a, i) => (a.id && !pending
@@ -549,7 +553,7 @@ function Row({ m, list, lead, nameOf, chat, onReply, onView, speaking, speechLoa
               : <span key={a.id ?? i} className="o-chat-file">{a.type === PDF_TYPE && <PdfIcon />}{a.name} · {fileSize(a.bytes)}{pending && !m.failed ? ' · uploading…' : ''}</span>))}
           </div>
         )}
-        {m.text && (routineWord(m) ? <BriefBubble m={m} list={list} found={found} onGrow={onGrow} /> : <Markdown text={m.text} className="o-chat-text o-md" tools={tools} />)}
+        {m.text && (routineWord(m) ? <BriefBubble m={m} list={list} found={found} onGrow={onGrow} /> : <Markdown text={m.text} className="o-chat-text o-md" tools={tools} names />)}
         {!m.text && onCard?.tap && <div className="o-chat-text">{onCard.tap}</div>}
         <div className="o-chat-meta">
           {!mine && !pending && m.kind === 'chat' && m.text && <SpeakButton m={m} speaking={speaking} loading={speechLoading} canSpeak={canSpeak} />}
@@ -779,7 +783,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     if (!takeBox()) return;
     if (outBox.get().held && outBox.get().made === null && cardsRef.current) { still.current = true; setFolded(true); }
     areaRef.current?.focus({ preventScroll: true });
-  }, [text, files]);
+  }, [text, files, ref]);
   const fit = useCallback(() => {
     const el = areaRef.current;
     if (!el || still.current) return;

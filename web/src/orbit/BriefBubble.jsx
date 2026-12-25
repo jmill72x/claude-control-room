@@ -66,13 +66,13 @@ export function BriefBubble({ m, list, found, onGrow }) {
   useEffect(() => { if (size !== null) onGrow(); }, [size, onGrow]);
   const card = useRef(null);
   useLanding(card, { last: fold !== null && list[list.length - 1] === m, found, size });
-  const whole = <Markdown text={m.text} className="o-chat-text o-md" />;
+  const whole = <Markdown text={m.text} className="o-chat-text o-md" names />;
   if (fold === null) return <>{whole}{view.now && <TodayThree chat />}</>;
   return (
     <div className="o-brief" ref={card}>
       <h3 className="o-brief-h">{view.title}</h3>
       <p className="o-three-sub">{view.said}</p>
-      <Markdown text={fold.short} className="o-chat-text o-md" />
+      <Markdown text={fold.short} className="o-chat-text o-md" names />
       {view.now && <TodayThree chat />}
       <button type="button" className="o-cbtn o-brief-more" aria-expanded={open} onClick={() => { stayPut(); setOpen(o => !o); }}>{open ? 'Hide' : 'Read'} the whole {view.called}</button>
       {open && whole}

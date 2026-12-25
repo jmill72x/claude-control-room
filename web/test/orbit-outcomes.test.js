@@ -221,7 +221,7 @@ test('a row that is not whole is left out and still counted; no row comes from a
 
 test('his words are drawn by the chat\'s Markdown alone, and a reply has one way on: to the message in Chat', () => {
   const jsx = src('orbit/Outcomes.jsx').replace(/\/\/.*$/gm, '');
-  assert.match(jsx, /<Markdown text=\{reply\.text\} className="o-md" tools=\{reply\.cut \? CUT : WHOLE\} \/>/);
+  assert.match(jsx, /<Markdown text=\{reply\.text\} className="o-md" tools=\{reply\.cut \? CUT : WHOLE\} names \/>/);
   assert.equal(/dangerouslySetInnerHTML|innerHTML|<img|fetch\(|sendAnswer|answers\.send|Go ahead/.test(jsx), false);
   const part = jsx.slice(jsx.indexOf('export function JarvisReply'), jsx.indexOf('const Turn'));
   assert.deepEqual([part.match(/<button/g), part.match(/<a /g).length, part.includes('href={reply.href}')], [null, 1, true]);

@@ -392,6 +392,34 @@ test('the route: what a message was about, to a paired device only, uncached, wi
   assert.deepEqual([boom.status, boom.json], [500, { error: 'internal error' }]);
 });
 
+test('an item by the start of its id: one item or none, to a paired device only, and nothing of it in the log', async t => {
+  const OLD = '0a1b2c3e-1111-4222-8333-000000000003', DONE = '5eed0001-1111-4222-8333-000000000004';
+  const gutter = { id: DONE, lane: 'done', title: ' Clear the gutter ', text: 'Both sides.', archivedAt: '2026-05-01T00:00:00.000Z' };
+  const { s, look, log } = await make(t, { board: [shed(), shed({ id: B, title: 'Paint the fence' }), shed({ id: OLD, title: 'Old' }), shed({ id: '1790000000000' }), shed({ id: 'ffffff00-1111-4222-8333-00005eed0001' })], archive: [gutter] });
+  const get = async short => { const r = await look(`short/${short}`); assert.equal(r.status, 200, short); return r.json; };
+  assert.equal((await look('short/5eed0001')).headers['cache-control'], 'no-store');
+  const got = await get('5eed0001');
+  assert.deepEqual([got.short, got.state, got.id, got.title, got.archived], ['5eed0001', 'ok', DONE, 'Clear the gutter', true]);
+  assert.ok(!JSON.stringify(got).includes('archivedAt'));
+  assert.deepEqual(await get('0a1b2c3d'), { short: '0a1b2c3d', state: 'many' });
+  assert.deepEqual(await get('ffffffff'), { short: 'ffffffff', state: 'none' });
+  const here = await get('0a1b2c3e'); assert.deepEqual([here.id, here.archived], [OLD, false]);
+  // An id of the old shape, a time: its start names nothing, and beside another id is one of two.
+  assert.deepEqual(await get('17900000'), { short: '17900000', state: 'none' });
+  s.archive = [gutter, { ...gutter, id: '1790000099999' }]; assert.deepEqual(await get('17900000'), { short: '17900000', state: 'many' });
+  s.archive = [gutter, { ...gutter, id: '17900000-1111-4222-8333-000000000005' }]; assert.deepEqual(await get('17900000'), { short: '17900000', state: 'many' });
+  // One id in both places is one item; two ids, one in each place, are two.
+  s.archive = [gutter, { ...shed({ id: OLD }), lane: 'done' }]; assert.equal((await get('0a1b2c3e')).state, 'ok');
+  s.archive = [gutter, { ...gutter, id: '0a1b2c3e-1111-4222-8333-000000000009' }]; assert.deepEqual(await get('0a1b2c3e'), { short: '0a1b2c3e', state: 'many' });
+  // Either not read: nobody can say it is the only one.
+  s.archive = new Error('/private/x no'); assert.deepEqual(await get('0a1b2c3e'), { short: '0a1b2c3e', state: 'unread' });
+  s.archive = [gutter]; s.board = new Error('no'); assert.deepEqual(await get('5eed0001'), { short: '5eed0001', state: 'unread' });
+  s.board = [shed()];
+  for (const bad of ['5eed000', '5eed00011', '5EED0001', '5eed000g', '5eed0001/plain', '5eed0001/x', '']) assert.equal((await look(`short/${bad}`)).status, 404, bad);
+  for (const headers of [{}, { cookie: 'x=1' }]) assert.ok([401, 403].includes((await look('short/5eed0001', headers)).status));
+  assert.ok(!log.some(l => /gutter|fence|5eed0001|0a1b2c3/i.test(l)), log.join('\n'));
+});
+
 test('server.mjs: made with the chat over the board, the Feed and Files, read by paired devices only, and never in the dashboard', async () => {
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   assert.match(src, /askRefs = createRefs\(\{ board: \(\) => todos\.readState\(\), archived: async \(\) => \(await todos\.archived\(\)\)\.items, feed: \(\) => feedReader, papers: \(\) => papers, tried \}\);/);

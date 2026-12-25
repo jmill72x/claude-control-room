@@ -21,6 +21,8 @@ import { unack } from './ackApi.js';
 import { BoardBand, BoardTab } from './Board.jsx';
 import { useBoardFilters } from './useBoardFilters.js';
 import { ChatTab } from './Chat.jsx';
+import { NameSheet } from './IdName.jsx';
+import { useNamesOf } from './idNames.js';
 import { useChat } from './useChat.js';
 import { FeedTab } from './Feed.jsx';
 import { agentFor } from '../lib/orbit/feed.js';
@@ -119,6 +121,7 @@ function showPlace(el, block) {
 export function OrbitApp() {
   const { payload, error, receivedAt, readAt, refresh } = useDashboard();
   const board = useBoard();
+  useNamesOf(board);
   const filters = useBoardFilters();
   const [route, go, atMessage, atReminder] = useRoute();
   // Every second for the countdown on the Overview; on the Board, every 10 s is
@@ -278,7 +281,7 @@ export function OrbitApp() {
   }, [isBoard, isChat, isFeed]);
 
   const openItem = (id, why) => {
-    setFocusFrom(why === 'added' || why === 'waiting' || why === 'back' || why === 'archived' ? { id, why } : null);
+    setFocusFrom(why === 'added' || why === 'waiting' || why === 'back' || why === 'archived' || why === 'named' ? { id, why } : null);
     go({ tab: 'board', item: id, archived: why === 'archived' });
   };
   // What waits on him, worked out once: Needs you, the row of desks and a desk's page all draw from it.
@@ -393,6 +396,7 @@ export function OrbitApp() {
       {(isOverview || isFeed) && <DiscordBanner sw={payload?.discordSwitch ?? null} now={now} onFeed={isFeed} />}
 
       {find.open !== null && <Find find={find} onOpen={openFound} />}
+      <NameSheet board={board} onOpen={(id, archived) => openItem(id, archived ? 'archived' : 'named')} />
 
       {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} />}
       {isFeed && <FeedTab feed={feed} at={route.post ?? null} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}

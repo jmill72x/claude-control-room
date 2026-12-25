@@ -7,9 +7,13 @@
 // GET /api/refs/item/<id>/plain?shown=<hash>: the item In plain words (lib/plain-words.mjs, board
 // 76738d41), under the same rule: the lead's explanation of the copy the page shows, and a request
 // that still waits. A server from before it answers 404, and the page then has no button.
+// GET /api/refs/short/<number>: the item that an eight-character number in a text is the start of
+// (lib/refs.mjs, short), under the same rule. The page asks it for the archived ones alone: those
+// on the board it knows (web/src/lib/orbit/id-names.js).
 import { json, HttpError } from '../routes.mjs';
 import { deviceReadGuard } from './feed-routes.mjs';
 import { REF_ID, REF_PRINT } from './ref-note.mjs';
+import { SHORT } from './refs.mjs';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 export const REFS_PATH = '/api/refs';
@@ -30,6 +34,7 @@ export function createRefsRoutes({ refs = () => null, plain = () => null, device
         const shown = url.searchParams.get('shown');
         return json(res, 200, await plain().view(id, shown !== null && REF_PRINT.test(shown) ? shown : null), NO_STORE);
       }
+      if (type === 'short' && rest.length === 0 && SHORT.test(id)) return json(res, 200, await service.short(id), NO_STORE);
       // A thing to try is said from the page's own list (web/src/lib/orbit/try-once.js).
       if (rest.length > 0 || type === 'try' || !Object.hasOwn(REF_ID, type) || !REF_ID[type].test(id)) throw new HttpError(404, 'no such thing');
       return json(res, 200, await service.look(type, id), NO_STORE);

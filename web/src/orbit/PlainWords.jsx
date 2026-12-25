@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Markdown from './Markdown.jsx';
+import { Named } from './IdName.jsx';
+import { useNamesSaid } from './idNames.js';
 import { desk, usePlain } from './plainWords.js';
 import { asks, EARLY_MS, foldText, FULL_LABEL, NOTES_LABEL, plainView, SETTLE_MS } from '../lib/orbit/plain-words.js';
 import './plain-words.css';
@@ -24,7 +26,7 @@ function Explained({ view, onAsk }) {
       {view.words !== null && (
         <>
           <h4 className="o-mono o-field-label">In plain words</h4>
-          <div className="o-plain-words" dir="auto"><Markdown text={view.words} className="o-md" /></div>
+          <div className="o-plain-words" dir="auto"><Markdown text={view.words} className="o-md" names /></div>
           <p className="o-note"><span>{view.when}</span> · <a href={view.chat.href}>{view.chat.text}</a></p>
           {view.stale && <p className="o-note o-plain-stale">{view.stale}</p>}
         </>
@@ -38,9 +40,10 @@ function Explained({ view, onAsk }) {
 
 // What is drawn here moves the card's other buttons, so they take no tap for a moment after it
 // changed (plain-words.css, .o-plain-moved): a second tap, or one on its way to them, lands on none.
-function useMoved(shape) {
-  const [moved, setMoved] = useState({ shape, on: false });
-  if (moved.shape !== shape) setMoved({ shape, on: true });
+// `own` is what he did himself: what changes with that is no surprise.
+function useMoved(shape, own) {
+  const [moved, setMoved] = useState({ shape, own, on: false });
+  if (moved.shape !== shape || moved.own !== own) setMoved({ shape, own, on: moved.on || (moved.shape !== shape && moved.own === own) });
   useEffect(() => {
     if (!moved.on) return undefined;
     const id = setTimeout(() => setMoved(was => ({ ...was, on: false })), SETTLE_MS);
@@ -60,18 +63,19 @@ function Words({ item, detail, now }) {
   const view = plainView(entry, item, now);
   const { first, notes, whole } = foldText(detail, view?.fits === true, asks(item));
   const open = picked ?? (whole && entry.since > openedAt + EARLY_MS);
-  const moved = useMoved(JSON.stringify([view && [view.words, view.stale, view.line, view.button, view.note], notes !== null]));
+  const named = useNamesSaid([view?.words, first, open ? notes : null].filter(Boolean).join('\n'));
+  const moved = useMoved(JSON.stringify([view && [view.words, view.stale, view.line, view.button, view.note], notes !== null, named]), picked);
   return (
     <>
       {moved && <span className="o-plain-moved" hidden />}
       {view && <Explained view={view} onAsk={() => desk.ask(item)} />}
-      {first && <p className="o-card-detail">{first}</p>}
+      {first && <p className="o-card-detail"><Named text={first} /></p>}
       {notes !== null && (
         <div className="o-notes">
           <button type="button" className="o-btn o-btn-quiet o-notes-btn" aria-expanded={open} aria-controls={notesId} onClick={() => setPicked(!open)}>
             {whole ? FULL_LABEL : NOTES_LABEL}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </button>
-          <p className="o-card-detail" id={notesId} hidden={!open}>{notes}</p>
+          <p className="o-card-detail" id={notesId} hidden={!open}><Named text={notes} /></p>
         </div>
       )}
     </>

@@ -1,0 +1,230 @@
+// Names, not numbers (docs/next/2026-12-25-names-not-numbers.md): where a message, a board item's
+// text or a Feed post names a board item by the first eight characters of its id, the page shows
+// the item's title and lane, and a tap opens it. Here: which eight characters are such a number,
+// the words shown for it, and what the page knows of each. Plain functions, no React and no DOM;
+// checked by web/test/orbit-id-names.test.js. Drawn by orbit/IdName.jsx.
+//
+// What holds:
+// - Exactly one item, or the text as it was written. A commit or a tree starts no item's id, and
+//   a number that starts two of the ids known here says nothing. Nor does the start of an id of the
+//   old shape, which is a time: ids made hours apart share it, and the archive may hold the other.
+// - The items on the board come from the list the page has. For the archived ones the server is
+//   asked (GET /api/refs/short/<number>, a paired device only): one at a time, kept a minute, and
+//   at most LOOKS_MAX for one message.
+// - Whatever can't be read, or is refused, leaves the number as it was written.
+// - A title is outside text (agents write it): for the page to draw as text, on one line, without
+//   what shows as nothing. It goes nowhere from here.
+import { HIDDEN_CHAR } from './markdown.js';
+import { cardTitle } from './board.js';
+import { createLooks, LOOK_KEPT_MS } from './ref-looks.js';
+
+// The switch: false, and every number stays as it is written.
+export const NAMES_ON = true;
+export const LOOKS_MAX = 20;
+export const NAME_MAX = 48;
+
+// ---- which eight characters ----
+
+// What may stand right before and right after one. Anything else (a letter, a slash, a dot before
+// a word, a hyphen) makes it a part of something longer: a whole id, a path, an address.
+const NUMBER = /(?<![^([{<>"'`“‘«*,;|–—…→])[0-9a-f]{8}(?=$|[)\]}<>"'`’”»*,;|–—…→!?]|[.:]+(?:$|[^\p{L}\p{N}_/.:]))/gu;
+const ADDRESS = /:\/\/|^\P{L}*www\./iu;
+
+// Where they stand in a text: [{ at, short }], in order.
+export function numbersIn(text) {
+  const out = [];
+  if (!NAMES_ON || !/[0-9a-f]{8}/.test(text)) return out;
+  for (const run of text.matchAll(/\S+/gu)) {
+    if (run[0].length < 8 || ADDRESS.test(run[0])) continue;
+    for (const m of run[0].matchAll(NUMBER)) out.push({ at: run.index + m.index, short: m[0] });
+  }
+  return out;
+}
+// A text with nothing in it to read but its own characters (an item's), in pieces: { text } and { short }.
+export function numberPieces(text) {
+  const s = typeof text === 'string' ? text : '';
+  const out = [];
+  let from = 0;
+  for (const { at, short } of numbersIn(s)) {
+    if (at > from) out.push({ text: s.slice(from, at) });
+    out.push({ short });
+    from = at + short.length;
+  }
+  if (from < s.length || out.length === 0) out.push({ text: s.slice(from) });
+  return out;
+}
+
+// The chat's Markdown tree (markdown.js) with one more inline kind, { type: 'id', text }, where a
+// number stands. What it stands beside is read across bold and italic. Inline code is one when the
+// number is all of it; a link and a code block hold none.
+function markInline(nodes) {
+  const leaves = [];
+  let whole = '';
+  const read = (list, linked) => {
+    for (const n of list) {
+      if (n.type === 'text') { leaves.push({ n, at: whole.length, linked }); whole += n.text; }
+      else if (n.type === 'codespan') whole += ' ` ';
+      else read(n.children, linked || n.type === 'link');
+    }
+  };
+  read(nodes, false);
+  const found = numbersIn(whole);
+  let k = 0;
+  const cuts = new Map(); // a text leaf -> where its numbers start
+  for (const { n, at, linked } of leaves) {
+    while (k < found.length && found[k].at < at) k++;
+    const mine = [];
+    for (; k < found.length && found[k].at + 8 <= at + n.text.length; k++) mine.push(found[k].at - at);
+    if (mine.length > 0 && !linked) cuts.set(n, mine);
+  }
+  const draw = list => list.flatMap(n => {
+    if (n.type === 'codespan') return NAMES_ON && /^[0-9a-f]{8}$/.test(n.text) ? [{ type: 'id', text: n.text }] : [n];
+    if (n.type !== 'text') return [{ ...n, children: draw(n.children) }];
+    if (!cuts.has(n)) return [n];
+    const out = [];
+    let from = 0;
+    for (const at of cuts.get(n)) {
+      if (at > from) out.push({ type: 'text', text: n.text.slice(from, at) });
+      out.push({ type: 'id', text: n.text.slice(at, at + 8) });
+      from = at + 8;
+    }
+    if (from < n.text.length) out.push({ type: 'text', text: n.text.slice(from) });
+    return out;
+  });
+  return draw(nodes);
+}
+const markBlock = b => (b.type === 'code' ? b : b.items ? { ...b, items: b.items.map(item => item.map(markBlock)) } : { ...b, children: markInline(b.children) });
+export function withNumbers(tree) {
+  return NAMES_ON ? { ...tree, children: tree.children.map(markBlock) } : tree;
+}
+// Each number of a tree or of a text's pieces once, in the order they come.
+export function numbersOf(marked) {
+  const out = new Set();
+  const read = n => {
+    if (n.type === 'id') out.add(n.text);
+    for (const c of n.children ?? []) read(c);
+    for (const item of n.items ?? []) item.forEach(read);
+  };
+  if (Array.isArray(marked)) for (const p of marked) { if (p.short) out.add(p.short); } else read(marked);
+  return [...out];
+}
+
+// ---- the words ----
+
+// An id whose first eight characters are a number of its own: eight, then a hyphen.
+const NAMED = /^[0-9a-f]{8}-/;
+const LANES = { doing: 'Doing', idea: 'Idea', done: 'Done' };
+export const ARCHIVED = 'Done, archived';
+export const laneWord = (lane, archived = false) => (archived ? ARCHIVED : LANES[lane] ?? 'On the board');
+
+const LETTERS = new Intl.Segmenter('en', { granularity: 'grapheme' });
+// One line without what shows as nothing or turns the text around, cut at a whole letter as a
+// reader sees one. (A letter under a pile of accents counts for as many as it is long.)
+export function shortTitle(title, max = NAME_MAX) {
+  const s = Array.from(String(title ?? '').slice(0, 2000).replace(/\s+/g, ' ')).filter(ch => !HIDDEN_CHAR.test(ch)).join('').trim();
+  if (s.length <= max) return s;
+  let end = 0;
+  for (const { index, segment } of LETTERS.segment(s)) {
+    if (index + segment.length > max - 1) break;
+    end = index + segment.length;
+  }
+  return `${s.slice(0, end).trimEnd()}…`;
+}
+const nameOf = t => shortTitle(cardTitle(t).text) || '(no text)';
+// What a screen reader says of one: the title and the lane, never eight letters.
+export const spoken = v => `${v.title}, ${v.lane}`;
+
+// ---- what the page knows ----
+
+// `ask(short)` fetches the server's answer; it throws { status } for a refusal. `around(change)`
+// draws a change (idNames.js keeps his place in the thread meanwhile).
+export function createNames({ ask, now = Date.now, around = change => change() }) {
+  let starts = null;           // eight characters -> the board's items that start so; null before the board is read
+  const views = new Map();     // short -> the last view given out, so that the same words are the same object
+  const left = new Map();      // short -> what was shown of an item that has gone from the board, until it is asked about
+  const watched = new Map();   // short -> how many of it are on the page
+  const failed = new Set();
+  const listeners = new Set();
+  let shutAt = -Infinity;      // the server's last "not you" or "no such thing": no more asking for a minute
+
+  // Drawn only when one that is on the page says something else than it did (`shown`).
+  const shown = new Map();
+  const tell = () => {
+    let changed = false;
+    for (const short of watched.keys()) {
+      const view = get(short);
+      if (shown.get(short) !== view) { shown.set(short, view); changed = true; }
+    }
+    if (changed) around(() => { for (const fn of [...listeners]) fn(); });
+  };
+  const looks = createLooks(async short => {
+    try {
+      if (now() - shutAt < LOOK_KEPT_MS) return null;
+      const body = await ask(short);
+      if (body?.short !== short || !['ok', 'none', 'many', 'unread'].includes(body.state)) throw new Error('not an answer');
+      if (body.state === 'unread') throw new Error('unread');
+      left.delete(short);
+      failed.delete(short);
+      return body;
+    } catch (err) {
+      if ([401, 403, 404].includes(err?.status)) shutAt = now();
+      failed.add(short);
+      if (left.delete(short)) tell();
+      return null;
+    }
+  }, now);
+  looks.subscribe(tell);
+
+  const same = (short, next) => {
+    const was = views.get(short);
+    if (was && JSON.stringify(was) === JSON.stringify(next)) return was;
+    views.set(short, next);
+    return next;
+  };
+  // The item a number stands for: { id, title, lane, archived }, or null for the number as written.
+  function get(short) {
+    if (starts === null) return null;
+    const here = starts.get(short);
+    if (here) return here.length === 1 && NAMED.test(here[0].id) ? same(short, { id: here[0].id, title: nameOf(here[0]), lane: laneWord(here[0].lane), archived: false }) : null;
+    const said = looks.get(short);
+    if (said === null) return left.get(short) ?? null;
+    // (One the server has on the board and this page's list has not yet: the list's next read has it.)
+    if (said.state !== 'ok' || said.archived !== true || typeof said.id !== 'string' || !said.id.startsWith(`${short}-`)) return null;
+    return same(short, { id: said.id, title: nameOf({ title: said.title, text: said.opening }), lane: laneWord('done', true), archived: true });
+  }
+  const mayAsk = (short, all) => starts !== null && !starts.has(short) && all.filter(s => !starts.has(s)).indexOf(short) < LOOKS_MAX;
+
+  return {
+    get,
+    subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
+    // The board as the page has it now, or null while it has none.
+    setBoard(todos) {
+      const was = new Map([...watched.keys()].map(short => [short, get(short)]));
+      const gone = starts;
+      starts = null;
+      if (todos !== null) {
+        starts = new Map();
+        for (const t of todos) {
+          const id = String(t?.id ?? '');
+          const key = id.slice(0, 8);
+          if (key.length === 8) starts.set(key, [...(starts.get(key) ?? []), { id, title: t.title, text: t.text, lane: t.lane }]);
+        }
+      }
+      for (const [short, view] of was) if (view !== null && gone?.has(short) && starts !== null && !starts.has(short)) left.set(short, view);
+      tell();
+      for (const [short, uses] of watched) if (looks.get(short) === null && !failed.has(short) && [...uses].some(all => mayAsk(short, all))) looks.ask(short);
+    },
+    // One on the page; `all` are the numbers of its message. Returns the way to stop.
+    watch(short, all) {
+      const uses = watched.get(short) ?? new Set();
+      const mine = [...all];
+      uses.add(mine);
+      watched.set(short, uses);
+      if (!shown.has(short)) shown.set(short, get(short));
+      if (mayAsk(short, mine)) looks.ask(short);
+      return () => { uses.delete(mine); if (uses.size === 0 && watched.get(short) === uses) { watched.delete(short); shown.delete(short); } };
+    },
+    // The device is no longer paired: nothing the server said of the archive is kept.
+    clear() { left.clear(); failed.clear(); shutAt = -Infinity; looks.clear(); }
+  };
+}

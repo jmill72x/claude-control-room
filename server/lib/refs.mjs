@@ -18,6 +18,9 @@
 //   counted there, and `sent` notes one that was stored.
 // - `look` is for the page to draw what a message was about and to open it again
 //   (lib/refs-routes.mjs, a paired device only). It reads the title then, so no copy is kept.
+// - `short` is for the page to draw an item's name where a text has the first eight characters of
+//   its id (docs/next/2026-12-25-names-not-numbers.md): `look` at the one item, on the board or in
+//   its archive, that starts so. Two that do, or none, name nothing.
 // The log says the type and why, never a title, a name or an id.
 import { REF_ID, REF_PRINT, itemPrint, filePrint, plainName } from './ref-note.mjs';
 import { isDevice } from './tried-text.mjs';
@@ -39,6 +42,8 @@ export const REF_UNREAD = Object.freeze({
   file: 'The files could not be read just now, so this was not sent. Try again in a moment.'
 });
 export const TRY_OFTEN = 'That is a lot of messages about new things for one hour, so this was not sent. Try again later.';
+// An item's number as texts write it: the first eight characters of its id.
+export const SHORT = /^[0-9a-f]{8}$/;
 const KEYS = new Set(['type', 'id', 'shown', 'on']);
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -124,10 +129,26 @@ export function createRefs({ board, archived, feed, papers, tried = null, log = 
     if (type === 'post') return { type, id, state: 'ok', title: cut(got.title), agent: got.agent, at: got.at };
     return { type, id, state: 'ok', title: cut(got.title) };
   }
+  // The one item whose id starts with these eight characters. `state` is 'ok', with what `look`
+  // says of it, 'none' (nothing starts so), 'many' (two do) or 'unread': with the board or the
+  // archive not read, nobody can say that it is the only one. An id of the old shape is a time, and
+  // its start is no number of its own: alone it is 'none', as the page has it (id-names.js), and
+  // beside another id it makes 'many'.
+  async function short(start) {
+    const lists = [await read('board', async () => (await board()).todos), await read('archive', archived)];
+    if (lists.includes(UNREAD)) return { short: start, state: 'unread' };
+    const ids = new Set(lists.flat().map(t => String(t?.id)).filter(id => id.startsWith(start)));
+    if (ids.size > 1) return { short: start, state: 'many' };
+    const [id] = ids;
+    if (!id?.startsWith(`${start}-`)) return { short: start, state: 'none' };
+    const got = await look('item', id);
+    // (Gone between the two reads.)
+    return { short: start, ...(got.state === 'gone' ? { state: 'none' } : got) };
+  }
   const cut = v => (typeof v === 'string' ? v.trim().slice(0, 300).toWellFormed() : '');
 
   // A message is stored with this reference.
   const sent = async ref => { if (ref.type === 'try') await tried?.off(ref.id, ref.on); };
 
-  return { take, sent, look, copy };
+  return { take, sent, look, short, copy };
 }

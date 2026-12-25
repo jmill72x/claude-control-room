@@ -20,7 +20,10 @@ test('the Chat tab renders events as text children, never as HTML', () => {
   const src = readFileSync(new URL('../src/orbit/Chat.jsx', import.meta.url), 'utf8');
   assert.ok(!/dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML/.test(src), 'no HTML sinks anywhere in the tab');
   // The row also carries its id (data-mid, the target of a search jump) and the jump's mark.
-  assert.match(src, /if \(m\.kind === 'event'\) \{\s*const ev = eventLine\(m\);\s*return <li data-mid=\{mid\} className=\{`o-chat-notice o-chat-event\$\{foundClass\}`\}><span>\{ev\.text\}<\/span>/);
+  assert.match(src, /if \(m\.kind === 'event'\) \{\s*const ev = eventLine\(m\);\s*return <li data-mid=\{mid\} className=\{`o-chat-notice o-chat-event\$\{foundClass\}`\}><span><Named text=\{ev\.text\} \/><\/span>/);
+  // (An item's number in it is drawn by name, IdName.jsx: text in and text out.)
+  const named = readFileSync(new URL('../src/orbit/IdName.jsx', import.meta.url), 'utf8');
+  assert.ok(!/dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML/.test(named));
   // The search sheet shows snippets (raw text cut anywhere) the same way: text children only.
   const search = readFileSync(new URL('../src/orbit/ChatSearch.jsx', import.meta.url), 'utf8');
   assert.ok(!/dangerouslySetInnerHTML|innerHTML|insertAdjacentHTML|<Markdown|Markdown\.jsx/.test(search), 'no HTML sink and no Markdown in the search sheet');

@@ -12,6 +12,7 @@ import { REF_OLD, canDropRef, refTaken } from '../lib/orbit/ask-about.js';
 import { draft, takeBack, useDraft } from './chatDraft.js';
 import { outBox } from './outBox.js';
 import { looks } from './refLooks.js';
+import { names } from './idNames.js';
 import { desk as plainDesk } from './plainWords.js';
 import { story } from './storyDesk.js';
 import { POLL_MS, POLL_MAX_MS } from '../lib/orbit/voice.js';
@@ -109,6 +110,7 @@ export function useChat({ active }) {
     goneList.write(dismissedRef.current);
     setStatus(null);
     setHasOlder(false);
+    names.clear();
     plainDesk.clear();
     story.hide();
     outBox.forget();

@@ -14,7 +14,7 @@ export function JarvisReply({ reply }) {
   return (
     <section className="o-reply" aria-label="Jarvis's reply">
       <h3 className="o-mono o-wcard-h">{reply.title}</h3>
-      {reply.text !== null && <div className="o-answer-words o-reply-words" dir="auto"><Markdown text={reply.text} className="o-md" tools={reply.cut ? CUT : WHOLE} /></div>}
+      {reply.text !== null && <div className="o-answer-words o-reply-words" dir="auto"><Markdown text={reply.text} className="o-md" tools={reply.cut ? CUT : WHOLE} names /></div>}
       {reply.more && <p className="o-answer-note">{reply.more}</p>}
       <a className="o-btn o-answer-plain o-reply-chat" href={reply.href}>Open it in Chat</a>
     </section>

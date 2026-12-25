@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Avatar } from './Avatar.jsx';
 import Markdown from './Markdown.jsx';
+import { Named } from './IdName.jsx';
 import { ago } from '../lib/orbit/page.js';
 import { FeedSwitch, Papers } from './Papers.jsx';
 import { AskButton } from './AskAbout.jsx';
@@ -30,10 +31,10 @@ function Post({ post, roster, now, open, onToggle, pinned = false }) {
         <time className="o-feed-when" dateTime={new Date(post.at).toISOString()}>{whenLabel(post.at, now)}</time>
         {ask && <AskButton about={ask} className="o-ask-post" short name="Ask Jarvis about this post" />}
       </header>
-      {post.title && <h3 className="o-feed-title">{post.title}</h3>}
+      {post.title && <h3 className="o-feed-title"><Named text={post.title} /></h3>}
       {body && (
         <div id={bodyId} className={`o-feed-body${folded ? ' o-feed-folded' : ''}`}>
-          <Markdown text={body} className="o-md o-feed-text" />
+          <Markdown text={body} className="o-md o-feed-text" names />
         </div>
       )}
       {(long || post.truncated) && (

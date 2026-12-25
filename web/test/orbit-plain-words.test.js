@@ -249,12 +249,12 @@ test('the board: both kinds of card draw it, the words go through the chat\'s Ma
   const board = await read('Board.jsx'), part = await read('PlainWords.jsx');
   assert.equal(board.match(/<ItemWords item=\{item\} detail=\{detail\} now=\{now\} \/>/g).length, 2);
   assert.ok(!/<p className="o-card-detail">/.test(board));
-  assert.ok(board.includes('{asks(item) ? detail : opening(detail)}</span>'), 'a closed card that asks shows the start of its whole text');
+  assert.ok(board.includes('<Named text={asks(item) ? detail : opening(detail)} flat /></span>'), 'a closed card that asks shows the start of its whole text');
   assert.ok(board.includes('{!open && moreMark(item, detail) && <span className="o-mono o-card-notes">{moreMark(item, detail)}</span>}'));
-  assert.match(part, /<Markdown text=\{view\.words\} className="o-md" \/>/);
+  assert.match(part, /<Markdown text=\{view\.words\} className="o-md" names \/>/);
   assert.ok(!/dangerouslySetInnerHTML|innerHTML/.test(part));
-  assert.match(part, /<p className="o-card-detail">\{first\}<\/p>/);
-  assert.match(part, /hidden=\{!open\}>\{notes\}<\/p>/);
+  assert.match(part, /<p className="o-card-detail"><Named text=\{first\} \/><\/p>/);
+  assert.match(part, /hidden=\{!open\}><Named text=\{notes\} \/><\/p>/);
   assert.match(part, /foldText\(detail, view\?\.fits === true, asks\(item\)\)/);
   assert.match(part, /\{whole \? FULL_LABEL : NOTES_LABEL\}/);
 });

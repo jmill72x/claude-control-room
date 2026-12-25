@@ -1,0 +1,230 @@
+// Names, not numbers (lib/orbit/id-names.js, name-sheet.js, orbit/idNames.js, orbit/IdName.jsx).
+// Every id, title and text is invented.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { NAMES_ON, NAME_MAX, LOOKS_MAX, createNames, laneWord, numberPieces, numbersIn, numbersOf, shortTitle, spoken, withNumbers } from '../src/lib/orbit/id-names.js';
+import { nameSheet, LOOKING, UNREAD, GONE } from '../src/lib/orbit/name-sheet.js';
+import { parseMarkdown, MD_MAX_INPUT } from '../src/lib/orbit/markdown.js';
+import { growth, GROWTH_MAX } from './growth.js';
+
+const src = f => readFileSync(new URL(`../src/orbit/${f}`, import.meta.url), 'utf8');
+const A = 'c0ffee01', B = 'c0ffee02', K = 'dead0001';
+const ID = (start, n = 1) => `${start}-1111-4222-8333-${String(n).padStart(12, '0')}`;
+const item = (id, lane = 'doing', title = 'Move the long bench', more = {}) => ({ id, lane, title, text: 'x', ...more });
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(ok => setImmediate(ok)); };
+const cp = c => String.fromCodePoint(c);
+const found = text => numbersIn(text).map(x => x.short);
+const inTree = text => numbersOf(withNumbers(parseMarkdown(text)));
+
+test('a number is eight small letters a to f and digits standing alone, and nothing longer', () => {
+  assert.equal(NAMES_ON, true);
+  for (const s of [A, `(${A})`, `${A}.`, `${A}: next`, `"${A}"`, `see ${A}...`, `${A}?`, `a ${A} b`, `[${A}]`, `x\n${A}\ny`, `${A}'s`]) assert.deepEqual(found(s), [A], s);
+  for (const s of [`${A}1`, `1${A}`, `${A}${B}`, ID(A), `x-${A}`, `${A}-x`, A.toUpperCase(), `/${A}`, `${A}/x`, `${A}.html`, `#${A}`, `_${A}`, `${A}_`, 'c0ffee0', 'c0ffee0g', `https://x.example/a?b=(${A})`, `www.x.example/(${A})`, `é${A}`, '1790000000000-c0ffee01', '1790000000000']) assert.deepEqual(found(s), [], s);
+  assert.deepEqual(numbersIn(`ab ${A} and (${B})`), [{ at: 3, short: A }, { at: 17, short: B }]);
+});
+
+test('a plain text in pieces is the same text, letter for letter', () => {
+  for (const s of ['', 'no number', A, `${A} ${B}`, `x ${A}, y (${B}) z`]) assert.equal(numberPieces(s).map(p => p.short ?? p.text).join(''), s);
+  assert.deepEqual(numberPieces(`x ${A}!`), [{ text: 'x ' }, { short: A }, { text: '!' }]);
+  assert.deepEqual(numberPieces(null), [{ text: '' }]);
+});
+
+test('Markdown: in words, bold, lists and code that is the number alone; not in a link, an address, a code block or a longer run', () => {
+  assert.deepEqual(inTree(`**${A}** and *${B}*\n\n- (${K})`), [A, B, K]);
+  assert.deepEqual(inTree(`\`${A}\``), [A]);
+  assert.deepEqual(inTree(`1\`x\`${A}`), [A], 'code beside it is no part of it');
+  for (const s of [`\`git show ${A}\``, `[see ${A}](https://x.example/)`, `[**${A}**](https://x.example/)`, `https://x.example/${A}`, `\`\`\`\n${A}\n\`\`\``, `x/**${A}**`, `**${A}**-1111`]) assert.deepEqual(inTree(s), [], s);
+  // The rest of the tree is what it was.
+  const join = n => n.text ?? (n.children ?? n.items?.flat() ?? []).map(join).join('');
+  const text = `# Head ${A}\n\nOne **two ${B}** three.\n\n1. a ${K}\n2. b`;
+  assert.equal(withNumbers(parseMarkdown(text)).children.map(join).join('|'), parseMarkdown(text).children.map(join).join('|'));
+  assert.deepEqual(numbersOf(withNumbers(parseMarkdown(`${A} ${A} ${B}`))), [A, B], 'each once');
+});
+
+test('looking for numbers takes a time that grows with the text, not with its square', () => {
+  for (const [name, unit] of [['numbers', `${A} `], ['joined', `${A},`], ['hex', 'abcdef01'], ['dots', `${A}....`], ['bold', `**${A}** `], ['colons', '::::::::'], ['dots after one', '........']]) {
+    const of = n => `${name === 'dots after one' ? A : ''}${unit.repeat(Math.ceil(n / unit.length))}`.slice(0, n);
+    const big = of(Math.min(MD_MAX_INPUT, 60000)), small = of(big.length / 10);
+    const g = growth(numbersIn, big, small);
+    assert.ok(g.ratio < GROWTH_MAX, `${name}: ${JSON.stringify(g)}`);
+  }
+  const of = n => `**${A}** and (${B}) `.repeat(Math.ceil(n / 26)).slice(0, n);
+  const [big, small] = [of(40000), of(4000)].map(parseMarkdown);
+  const g = growth(t => withNumbers(t.tree), { tree: big, length: 40000 }, { tree: small, length: 4000 });
+  assert.ok(g.ratio < GROWTH_MAX, JSON.stringify(g));
+});
+
+test('the title: one plain line, cut at a whole letter, without what shows as nothing; the lane in plain words', () => {
+  assert.equal(shortTitle('  Two \n lines\there '), 'Two lines here');
+  assert.equal(shortTitle(`a${cp(0x202e)}b${cp(0x200b)}c${cp(0xad)}d`), 'abcd');
+  assert.equal(shortTitle('**bold** <b>x</b>'), '**bold** <b>x</b>', 'markup is characters');
+  assert.equal(shortTitle('x'.repeat(NAME_MAX)).length, NAME_MAX);
+  const cut = shortTitle('x'.repeat(NAME_MAX + 1));
+  assert.equal(cut.length, NAME_MAX); assert.ok(cut.endsWith('…'));
+  const flag = cp(0x1f1eb) + cp(0x1f1f7);
+  assert.equal(shortTitle(`${'x'.repeat(NAME_MAX - 3)}${flag}yy`), `${'x'.repeat(NAME_MAX - 3)}…`, 'never half a flag');
+  assert.deepEqual([laneWord('doing'), laneWord('idea'), laneWord('done'), laneWord('done', true), laneWord('odd')], ['Doing', 'Idea', 'Done', 'Done, archived', 'On the board']);
+  assert.equal(spoken({ title: 'Move the long bench', lane: 'Doing' }), 'Move the long bench, Doing');
+});
+
+function make(answers = {}) {
+  const s = { t: 1e6, asked: [], told: 0, answers };
+  s.names = createNames({ now: () => s.t, around: change => { s.told++; change(); }, ask: async short => { s.asked.push(short); const a = s.answers[short]; if (a instanceof Error) throw a; return a ?? { short, state: 'none' }; } });
+  return s;
+}
+const kept = (short = K, more = {}) => ({ short, state: 'ok', type: 'item', id: ID(short), title: 'Clear the gutter', opening: 'x', lane: 'done', archived: true, ...more });
+const refusal = status => Object.assign(new Error('refused'), { status });
+
+test('an item on the board has its name from the page\'s own list, and nobody is asked', async () => {
+  const s = make();
+  s.names.watch(A, [A]);
+  assert.equal(s.names.get(A), null, 'nothing before the board is read');
+  await settle(); assert.deepEqual(s.asked, []);
+  s.names.setBoard([item(ID(A)), item(ID(B, 1)), item(ID(B, 2)), item('1790000000000', 'idea', 'An old one')]);
+  await settle();
+  assert.deepEqual(s.names.get(A), { id: ID(A), title: 'Move the long bench', lane: 'Doing', archived: false });
+  assert.equal(s.names.get(A), s.names.get(A), 'the same object while it says the same');
+  assert.equal(s.names.get(B), null, 'two items with one start');
+  assert.deepEqual(s.asked, []);
+  assert.equal(s.told, 1);
+  s.names.setBoard([item(ID(A)), item(ID(K))]);
+  assert.equal(s.told, 1, 'a change to what no text names draws nothing');
+  s.names.setBoard(null);
+  assert.equal(s.names.get(A), null, 'a board not read');
+});
+
+test('an id of the old shape names nothing: its start is a time, which other ids share, in the archive too', async () => {
+  const s = make({ 17900001: kept('17900001', { id: '1790000199999' }) });
+  s.names.setBoard([item('1790000000000', 'idea', 'An old one'), item(ID('17900002')), item('1790000200000')]);
+  const all = ['17900000', '17900001', '17900002'];
+  for (const x of all) s.names.watch(x, all);
+  await settle();
+  assert.deepEqual(all.map(s.names.get), [null, null, null], 'on the board, as the server says it, and beside a whole id');
+  assert.deepEqual(s.asked, ['17900001'], 'what the board holds is not asked about');
+});
+
+test('nothing is drawn again unless a name on the page says something else', async () => {
+  const s = make({ [K]: kept(), dead0003: { short: 'dead0003', state: 'unread' } });
+  s.names.setBoard([item(ID(A))]);
+  s.names.watch(A, [A]);
+  assert.equal(s.told, 0, 'it was drawn with its name');
+  for (const x of ['dead0002', 'dead0003', 'dead0004']) s.names.watch(x, [x]);
+  await settle();
+  assert.deepEqual([s.asked.length, s.told], [3, 0], 'answers that name nothing');
+  const stop = s.names.watch(K, [K]); await settle();
+  assert.equal(s.told, 1, 'one that does');
+  s.t += 61e3; s.names.watch(K, [K]); await settle();
+  assert.deepEqual([s.asked.length, s.told], [5, 1], 'the same answer again');
+  stop();
+  s.names.setBoard([item(ID(A))]); assert.equal(s.told, 1);
+  s.names.setBoard([item(ID(A), 'done')]); assert.equal(s.told, 2);
+  s.names.clear(); assert.deepEqual([s.told, s.names.get(K)], [3, null]);
+});
+
+test('an archived one is asked for, once a minute at most; anything but one item leaves the number', async () => {
+  const s = make({ [K]: kept(), dead0002: { short: 'dead0002', state: 'many' }, dead0003: { short: 'dead0003', state: 'unread' }, dead0004: kept(K), dead0005: kept('dead0005', { archived: false }), dead0006: kept('dead0006', { id: ID(K) }), dead0008: { ...kept('dead0008'), short: K } });
+  s.names.setBoard([item(ID(A))]);
+  const all = [K, 'dead0002', 'dead0003', 'dead0004', 'dead0005', 'dead0006', 'dead0007', 'dead0008'];
+  for (const x of all) s.names.watch(x, all);
+  await settle();
+  assert.deepEqual(s.asked, all);
+  assert.deepEqual(s.names.get(K), { id: ID(K), title: 'Clear the gutter', lane: 'Done, archived', archived: true });
+  for (const x of all.slice(1)) assert.equal(s.names.get(x), null, x);
+  s.t += 59e3; s.names.watch(K, [K]); await settle();
+  assert.equal(s.asked.length, all.length);
+  s.t += 2e3; s.names.watch(K, [K]); await settle();
+  assert.equal(s.asked.length, all.length + 1);
+  s.names.setBoard(null);
+  assert.equal(s.names.get(K), null, 'a board not read: nobody can say it is the only one');
+});
+
+test('at most twenty lookups for one message, and those on the board are not counted', async () => {
+  const s = make();
+  s.names.setBoard([item(ID(A))]);
+  const all = [A, ...Array.from({ length: 21 }, (_, i) => `feed${String(i).padStart(4, '0')}`)];
+  for (const x of all) s.names.watch(x, all);
+  await settle();
+  assert.equal(LOOKS_MAX, 20);
+  assert.deepEqual(s.asked, all.slice(1, 21));
+});
+
+test('refused as not a paired device, the page asks for nothing more for a minute', async () => {
+  for (const status of [401, 403, 404]) {
+    const s = make({ [K]: refusal(status), dead0002: kept('dead0002') });
+    s.names.setBoard([]);
+    s.names.watch(K, [K]); s.names.watch('dead0002', ['dead0002']); await settle();
+    assert.deepEqual(s.asked, [K], String(status));
+    s.t += 61e3; s.names.watch('dead0002', ['dead0002']); await settle();
+    assert.equal(s.names.get('dead0002')?.title, 'Clear the gutter');
+  }
+  const s = make({ [K]: refusal(503), dead0002: kept('dead0002') });
+  s.names.setBoard([]); s.names.watch(K, [K]); s.names.watch('dead0002', ['dead0002']); await settle();
+  assert.deepEqual(s.asked, [K, 'dead0002'], 'a server that failed once is asked about the next');
+});
+
+test('an item that moves says so, and one that goes to the archive is never a bare number on the way', async () => {
+  const s = make({ [A]: kept(A, { title: 'Move the long bench' }) });
+  s.names.setBoard([item(ID(A))]);
+  const seen = [];
+  s.names.subscribe(() => seen.push(s.names.get(A) && spoken(s.names.get(A))));
+  s.names.watch(A, [A]);
+  s.names.setBoard([item(ID(A), 'done')]);
+  s.names.setBoard([]);
+  await settle();
+  assert.deepEqual([...new Set(seen)], ['Move the long bench, Done', 'Move the long bench, Done, archived']);
+  assert.deepEqual(s.asked, [A]);
+  // Deleted, not archived: the archive says none, and the number is back.
+  const d = make(); d.names.setBoard([item(ID(A))]); d.names.watch(A, [A]); d.names.setBoard([]); await settle();
+  assert.equal(d.names.get(A), null);
+  // The archive refuses: the number, not an old name for good.
+  const f = make({ [A]: refusal(503) }); f.names.setBoard([item(ID(A))]); f.names.watch(A, [A]); f.names.setBoard([]); await settle();
+  assert.deepEqual([f.names.get(A), f.told], [null, 1], 'and the page is told');
+});
+
+test('no longer paired: what the server said of the archive goes', async () => {
+  const s = make({ [K]: kept() });
+  s.names.setBoard([item(ID(A))]); s.names.watch(K, [K]); await settle();
+  assert.ok(s.names.get(K));
+  s.names.clear();
+  assert.equal(s.names.get(K), null); assert.ok(s.names.get(A));
+  assert.match(src('useChat.js'), /names\.clear\(\);\n {4}plainDesk\.clear\(\);/);
+});
+
+test('the sheet: the item as the board has it, else the archive\'s copy, else plain words', () => {
+  const view = { id: ID(A), title: 'Move the lon…', lane: 'Doing', archived: false };
+  const here = item(ID(A), 'doing', 'Move the long bench', { priority: 'P1', text: 'Move the long bench\nBy the south wall. Then more.' });
+  const s = nameSheet({ view, here, kept: null });
+  assert.deepEqual([s.item, s.archived, s.title, s.line, s.can], [here, false, 'Move the long bench', 'Doing · P1', true]);
+  assert.equal(s.number, A, 'what the text has');
+  assert.match(s.words, /By the south wall/); assert.ok(!s.words.includes('Then more'));
+  const old = nameSheet({ view, here: null, kept: { item: { ...here, lane: 'done', priority: undefined } } });
+  assert.deepEqual([old.archived, old.line, old.can], [true, 'Done, archived', true]);
+  const of = k => { const x = nameSheet({ view, here: null, kept: k }); return [x.item, x.line, x.words, x.note, x.can]; };
+  assert.deepEqual(of(null), [null, 'Doing', null, LOOKING, true]);
+  assert.deepEqual(of({ error: true }), [null, 'Doing', null, UNREAD, true]);
+  assert.deepEqual(of({ item: null }), [null, 'Gone', null, GONE, false]);
+});
+
+test('on the page: names in Chat, the Feed and the cards; nothing to tap in a button; nothing written, and no title in an address', () => {
+  assert.equal(src('Chat.jsx').match(/ names \/>/g).length, 1);
+  assert.equal(src('BriefBubble.jsx').match(/ names \/>/g).length, 2);
+  for (const f of ['Outcomes.jsx', 'PlainWords.jsx', 'Feed.jsx']) assert.equal(src(f).match(/ names \/>/g).length, 1, f);
+  assert.ok(!/ names \/>|IdName/.test(src('Papers.jsx')), 'a file is shown as it is');
+  assert.ok(src('Board.jsx').includes('<Named text={asks(item) ? detail : opening(detail)} flat /></span>'));
+  assert.ok(src('OrbitApp.jsx').includes('<NameSheet board={board}'));
+  for (const f of ['idNames.js', 'IdName.jsx']) assert.ok(!/dangerouslySetInnerHTML|innerHTML|method:|localStorage|sessionStorage|title=\{/.test(src(f)), f);
+  assert.equal(src('idNames.js').match(/fetch\(/g).length, 1);
+  assert.ok(src('idNames.js').includes("fetch(`/api/refs/short/${short}`, { cache: 'no-store' })"));
+  assert.ok(src('IdName.jsx').includes('if (view === null) return short;'));
+  assert.ok(src('Chat.jsx').includes("keepEnd(() => { if (firstRef.current || !following.current) return false; toEnd('auto'); return true; })"));
+  // The number is the chip's only text; the title and the lane are drawn by the stylesheet.
+  assert.equal(src('IdName.jsx').match(/<span className="o-idname-n" aria-hidden="true">\{short\}<\/span>/g).length, 1);
+  assert.ok(!/\{view\.(title|lane)\}/.test(src('IdName.jsx').replaceAll('data-name={view.title} data-lane={view.lane}', '')));
+  assert.ok(src('IdName.jsx').includes("e.clipboardData.setData('text/plain', picked.toString());"));
+  // On an open card the buttons keep their place, and wait a moment.
+  assert.ok(src('idNames.js').includes("'.o-card-owner, .o-card-owner ~ *'"));
+  assert.ok(/notes !== null, named\]\), picked\);/.test(src('PlainWords.jsx')));
+  const css = src('id-name.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const [, c] of css.matchAll(/\.(o-[a-z-]+)/g)) assert.ok(/^o-(idname|idsheet|cbtn|chat)/.test(c), c);
+});
