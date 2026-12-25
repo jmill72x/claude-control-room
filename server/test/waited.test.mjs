@@ -706,9 +706,9 @@ test('the route: a read that throws is a 500 in fixed words', async t => {
 
 // ---- the wiring ----
 
-test('its row in Switches: on and off, and the list is seven rows long', () => {
+test('its row in Switches: on and off, once in the list', () => {
   assert.deepEqual(SWITCH_ROWS.find(r => r.id === 'waited'), { id: 'waited', name: 'Tell me when something has waited a day', values: { on: 'on', off: 'off' } });
-  assert.equal(SWITCH_ROWS.length, 7);
+  assert.equal(SWITCH_ROWS.filter(r => r.id === 'waited').length, 1);
 });
 
 test('server.mjs: made from what the server already reads, on by default, asked at each look, and never in the dashboard', async () => {

@@ -40,6 +40,7 @@
 .o-stand-asks { --s-count: clamp(28px, 9vw, 44px); }
 .o-stand-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 10px 20px max(14px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--c-rule); font-size: 14px; color: var(--c-sub); }
 .o-stand .o-stand-back { min-height: 48px; padding: 0 20px; border: 1px solid var(--c-input-border); border-radius: 12px; font-size: 16px; font-weight: 600; color: var(--c-heading); }
+.o-stand-foot > span:empty { display: none; }
 
 /* The page's own colours in the dark, as .o-main has them (orbit.css), for the card and the line
    about one that refused itself. */

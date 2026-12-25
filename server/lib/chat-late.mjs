@@ -35,6 +35,7 @@ import { findingNote, findingImitationNote } from './finding-note.mjs';
 import { plainOf, refNote, refImitationNote } from './ref-note.mjs';
 import { storyOf, storyNote, storyImitationNote } from './story-note.mjs';
 import { askAgainNote } from './refused-note.mjs';
+import { hourNote } from './coming-note.mjs';
 
 export const STALE_SEND_MS = 5 * 60e3;
 
@@ -260,7 +261,8 @@ export function tappedAtOf(m) {
 // it first, and it approves nothing. A tap on Swap is that line alone.
 //
 // A tap on Ask me again, beside a card that refused itself (lib/refused-note.mjs; NEXT §180), is
-// askAgainNote alone: he is here, and nothing is approved.
+// askAgainNote alone: he is here, and nothing is approved. One on Not for an hour, or its Undo, beside
+// the line that a tap is coming (lib/coming-note.mjs; NEXT §203), is hourNote alone in the same way.
 export function leadText(m, sentAt = m?.at, standing = null) {
   if (m?.from !== 'jeff' || m?.kind !== 'chat') return m?.text;
   const { at, composedAt } = leadTimes(m, sentAt);
@@ -276,7 +278,7 @@ export function leadText(m, sentAt = m?.at, standing = null) {
   if (about) notes.push(about);
   const story = storyNote(m);
   if (story) notes.push(story);
-  const again = askAgainNote(m, { when: t => when(t, at) });
+  const again = askAgainNote(m, { when: t => when(t, at) }) ?? hourNote(m, { when: t => when(t, at) });
   if (again) return [...notes, again].join('\n\n');
   const voice = voiceNote(m);
   if (voice) notes.push(voice);

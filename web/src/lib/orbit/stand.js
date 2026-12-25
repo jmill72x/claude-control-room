@@ -106,5 +106,9 @@ export function standView({ needs, chip, roster, payload, answer, fresh, card, r
   };
 }
 
+// In place of that line while the screen can't be kept on but the browser could: a button that asks
+// again inside its own tap, and what it says when the answer is still no.
+export const AWAKE_BUTTON = 'Keep this screen on';
+export const AWAKE_REFUSED = 'This device said no, so it will sleep as usual. Low Power Mode can do that.';
 // The line about the screen itself; null until it is known.
 export const awakeLine = (state, startedAt) => (state === 'on' ? `This screen stays on until ${clock(startedAt + STAND_MS)}.` : state === 'none' ? 'This screen will sleep as usual.' : null);

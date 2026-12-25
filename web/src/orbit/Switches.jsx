@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { setSwitch, switchesStatus } from './switchesApi.js';
-import { choiceLabel, discordAsk, doneNote, DISCORD_ROW, FRONT_ROW, INTRO, NO_ANSWER, switchesView } from '../lib/orbit/switches.js';
+import { choiceLabel, discordAsk, doneNote, COMING_ABOUT, COMING_ROW, DISCORD_ROW, FRONT_ROW, INTRO, NO_ANSWER, switchesView } from '../lib/orbit/switches.js';
 import { FRONT_ABOUT, handLine } from '../lib/orbit/front.js';
 import { faceIdError } from '../lib/orbit/stop.js';
 import { deviceWord, hand, useHand } from './inHand.js';
@@ -35,7 +35,7 @@ export function Switches() {
     try {
       setStatus(await setSwitch({ row: row.id, value, from: row.value, knowing }));
       setNote(doneNote(row.id, value));
-      if (row.id === FRONT_ROW) hand.again();
+      if (row.id === FRONT_ROW || row.id === COMING_ROW) hand.again();
     } catch (err) {
       // A TypeError is a request that got no answer, not Face ID's own.
       setError(err?.status ? String(err.message) : err?.name !== 'TypeError' ? faceIdError(err) : NO_ANSWER);
@@ -67,6 +67,7 @@ export function Switches() {
             {view.rows.map(row => (
               <li key={row.id} className="o-switches-item">
                 <p className="o-switches-line"><span className="o-switches-name">{row.name}:</span> <strong className="o-switches-state">{row.state}</strong></p>
+                {row.id === COMING_ROW && <p className="o-chat-sub">{COMING_ABOUT}</p>}
                 {row.id === FRONT_ROW && <p className="o-chat-sub">{FRONT_ABOUT}</p>}
                 {row.source && <p className="o-chat-sub">{row.source}</p>}
                 {row.id === FRONT_ROW && handLine(row.value, said, deviceWord) && <p className="o-switches-line">{handLine(row.value, said, deviceWord)}</p>}

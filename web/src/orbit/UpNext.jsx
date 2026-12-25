@@ -1,14 +1,18 @@
 // Under the live runs on the Now tab: the builds running, why no other starts, where the
 // session is heading, and what comes next (board 93133dbf; the logic is in src/lib/orbit/up-next.js). A title opens its
-// board item. Nothing here starts, stops or reorders anything.
+// board item. Nothing here starts, stops or reorders anything. Over it all, the line that a tap is
+// coming (Coming.jsx), when one is.
 import { upNextView } from '../lib/orbit/up-next.js';
+import { Coming } from './Coming.jsx';
 import './up-next.css';
 
 export function UpNext({ payload, answer, board, roster, now, onOpenItem }) {
   const v = upNextView({ payload, answer, board, roster, now });
-  if (!v.count && !v.why && !v.heading && !v.none && v.items.length === 0) return null;
+  const coming = <Coming payload={payload} now={now} />;
+  if (!v.count && !v.why && !v.heading && !v.none && v.items.length === 0) return coming;
   return (
     <div className="o-upnext">
+      {coming}
       {(v.count || v.why) && <p className="o-upnext-now">{v.count && <b>{v.count}</b>}{v.count && v.why && ' '}{v.why && <span className={v.tone === 'warn' ? 'o-upnext-stop' : undefined}>{v.why}</span>}</p>}
       {v.heading && <p className="o-upnext-now">{v.heading}</p>}
       {v.limits && <p className="o-upnext-sub">{v.limits}</p>}

@@ -1,0 +1,13 @@
+/* A tap is coming (Coming.jsx; NEXT §203). Only the page's tokens, which On the desk and the dark
+   page point at their own colours. */
+.o-coming { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--rule-strong); border-radius: 12px; color: var(--ink); }
+.o-coming p, .o-coming-bad { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.o-coming-line { font-size: 15px; line-height: 1.45; }
+.o-coming-line b { font-weight: 700; color: var(--heading); }
+.o-coming .o-coming-hour { min-height: 44px; padding: 0 16px; }
+.o-coming-note { font-size: 13px; line-height: 1.4; color: var(--sub); }
+.o-coming-bad { font-size: 14px; font-weight: 600; line-height: 1.4; color: var(--accent-ink); }
+.o-upnext > .o-coming { margin: 0 0 8px; }
+.o-stand-rest > .o-coming { margin: 0 0 12px; }
+.o-stand-rest > .o-coming .o-coming-line { font-size: calc(var(--s-words) * 0.8); line-height: 1.3; }
+.o-stand-rest > .o-coming .o-coming-hour { min-height: 48px; font-size: 16px; }

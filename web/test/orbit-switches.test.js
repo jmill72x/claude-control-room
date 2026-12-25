@@ -17,9 +17,9 @@ const rows = over => [
 ].map(r => ({ ...r, ...(over?.[r.id] ?? {}) }));
 const s = (over = {}, rowsOver) => ({ store: 'none', approver: true, passkey: true, rows: rows(rowsOver), notReady: [], ...over });
 
-test('seven rows, each a plain sentence with its state and the other choices', () => {
-  // The seventh, `waited`, has its own test (orbit-waited.test.js).
-  assert.deepEqual(SWITCH_VIEW.map(r => r.id), ['night', 'repush', 'story', 'discord', 'front', 'release', 'waited']);
+test('each row is a plain sentence with its state and the other choices', () => {
+  // `coming` and `waited` have their own tests (orbit-coming.test.js, orbit-waited.test.js).
+  assert.deepEqual(SWITCH_VIEW.map(r => r.id), ['night', 'repush', 'story', 'discord', 'coming', 'front', 'release', 'waited']);
   const v = switchesView(s());
   assert.equal(v.note, null);
   assert.equal(v.no, null);

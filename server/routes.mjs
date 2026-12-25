@@ -13,6 +13,7 @@ import { checkExactReport, exactLogLine, exactOutcome, exactHeldLine, EXACT_LOG_
 import { createLineCap } from './lib/line-cap.mjs';
 import { healthAnswer } from './lib/channel-health.mjs';
 import { checkProjectAlert, PROJECT_ALERT_ROUTE, PROJECT_ALERT_BODY_MAX } from './lib/project-alerts.mjs';
+import { checkComing, COMING_ROUTE, COMING_BODY_MAX } from './lib/coming.mjs';
 import { checkLocalAlert, checkLocalAlertClear, proxyHeaderOf, LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, LOCAL_ALERT_BODY_MAX } from './lib/local-alerts.mjs';
 import { createRefusalCounts } from './lib/refusal-counts.mjs';
 import {
@@ -273,7 +274,7 @@ const NO_LOCAL_ALERTS = { view: () => [] };
 // `ingest.tcp`) ran until the hooks had moved, was closed in config on 2026-11-26 and
 // removed after a week with no post (board 4f457fe5); a leftover `ingest` key is
 // ignored (lib/ingest-socket.mjs, ingestConfigLeftover).
-export const INGEST_ROUTES = new Set(['/api/ingest/needs-you', '/api/ingest/exact-command', '/api/ingest/routine-chat', LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, PROJECT_ALERT_ROUTE, '/api/ingest/crons', '/api/ingest/projects', '/api/ingest/credits']);
+export const INGEST_ROUTES = new Set(['/api/ingest/needs-you', '/api/ingest/exact-command', '/api/ingest/routine-chat', LOCAL_ALERT_ROUTE, LOCAL_ALERT_CLEAR_ROUTE, PROJECT_ALERT_ROUTE, COMING_ROUTE, '/api/ingest/crons', '/api/ingest/projects', '/api/ingest/credits']);
 
 // Any error a handler meets, as an answer. It must never propagate out of the
 // handler, where an unhandled rejection would take the process (and the whole
@@ -493,8 +494,10 @@ export function createTokenOnTcpGuard({ boardAuth = null, onBoardRefusal = null,
 // `onProjectAlert` takes a checked project alert (lib/project-alerts.mjs, post) and resolves
 // to the 200's body; `projectAgents` is the roster's agents, the lead first. Without both
 // the route answers 503.
+// `onComing` takes a checked "a tap is coming" or its clear (lib/coming.mjs, post) and resolves to
+// the 200's body; without one the route answers 503. `clock` is also what its time is held against.
 // `clock` and `setTimer` are the exact-command lines' hourly cap's (lib/line-cap.mjs).
-function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log, onBlock = null, onExact = null, onMoved = null, onRoutine = null, onLocalAlert = null, onLocalAlertClear = null, onProjectAlert = null, projectAgents = null, clock, setTimer }) {
+function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log, onBlock = null, onExact = null, onMoved = null, onRoutine = null, onLocalAlert = null, onLocalAlertClear = null, onProjectAlert = null, projectAgents = null, onComing = null, clock, setTimer }) {
   const exactLine = createLineCap({ log, max: EXACT_LOG_MAX, summary: exactHeldLine, ...(clock ? { clock } : {}), ...(setTimer ? { setTimer } : {}) });
   // A local alert, its clear or a project alert never comes from behind a proxy, even on the
   // socket: refused unread, and the line names the header, never its value.
@@ -606,6 +609,22 @@ function createIngestRoutes({ cache, needsYou = NO_NEEDS_YOU, log = console.log,
       const checked = checkProjectAlert(body, projectAgents);
       if (!checked.ok) throw new HttpError(400, checked.error);
       json(res, 200, await onProjectAlert(checked.value));
+      return true;
+    }
+
+    // An approval card is about to come, or no longer is (lib/coming.mjs; NEXT §203). The same
+    // guards; a refusal is in fixed words and repeats nothing of the request.
+    if (path === COMING_ROUTE) {
+      const proxied = proxyHeaderOf(req);
+      if (proxied) {
+        log(`coming: refused a post that came through a proxy (${proxied})`);
+        throw Object.assign(new HttpError(403, 'this never comes through a proxy'), { close: true });
+      }
+      guardWrite(req);
+      if (!onComing) throw new HttpError(503, 'a tap that is coming can\'t be shown on this server');
+      const checked = checkComing(await readBody(req, COMING_BODY_MAX), (clock ?? Date.now)());
+      if (!checked.ok) throw new HttpError(400, checked.error);
+      json(res, 200, await onComing(checked.value));
       return true;
     }
 

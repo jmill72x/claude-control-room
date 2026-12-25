@@ -647,7 +647,7 @@ test('server.mjs: off by default, asked at each use, made only with push on; wha
   assert.match(src, /const push = createPushService\(\{[^\n]*countedDevices, front, owedFile: createOwedFile\(join\(HERE, 'data', OWED_FILE\)\), quiet: at => isQuiet\(at\), /);
   assert.equal(src.match(/push\.sendOwed\(\);/g).length, 1);
   assert.ok(src.indexOf('const push = createPushService(') < src.indexOf('push.sendOwed();'));
-  assert.match(src, /const frontRoutes = createFrontRoutes\(\{ front: \(\) => front, devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);
+  assert.match(src, /const frontRoutes = createFrontRoutes\(\{ front: \(\) => front, hand: \(\) => comingHand, devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);
   assert.match(src, /if \(frontRoutes\.owns\([^\n]*\) return frontRoutes\.handler\(req, res\);/);
   // server/data is ignored by git, the file in it too.
   assert.match(await readFile(new URL('../../.gitignore', import.meta.url), 'utf8'), /^server\/data\/?$/m);

@@ -49,6 +49,10 @@ export function createWakeLock({ request, shown, onState = () => {}, setTimer = 
     start() { running = true; ask(); },
     // The page came back into view.
     seen() { ask(); },
+    // His own tap (Safari refuses a request that no tap asked for, after a reload): asked for before
+    // this returns, over one still on its way, whose late answer is let go. Resolves to whether the
+    // screen is kept on.
+    async tapped() { asking = false; await ask(); return lock !== null; },
     stop() {
       running = false;
       asking = false;

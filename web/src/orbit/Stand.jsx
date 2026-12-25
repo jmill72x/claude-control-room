@@ -2,14 +2,17 @@
 // awake: all day on an iPad on a stand, a quick look on a phone. What it says is lib/orbit/stand.js's,
 // from what the page has read already; it asks the server for nothing of its own. No item's title is
 // on it: a tap opens the page at what was tapped. An open approval card is the one Needs you shows
-// (HomeCard.jsx), with the same holds and checks, and a tap on it never leaves the screen.
+// (HomeCard.jsx), with the same holds and checks, and a tap on it never leaves the screen, nor does
+// one on the line that a tap is coming (Coming.jsx, which reads its own; not at night) or on
+// "Keep this screen on".
 import { useEffect, useRef, useState } from 'react';
-import { standView, standStart, standOver, standPlace, awakeLine, STAND_KEY } from '../lib/orbit/stand.js';
+import { standView, standStart, standOver, standPlace, awakeLine, AWAKE_BUTTON, AWAKE_REFUSED, STAND_KEY } from '../lib/orbit/stand.js';
 import { SETTLE_MS } from '../lib/orbit/home-card.js';
 import { useWakeLock } from './useWakeLock.js';
 import { useHeld } from './useLeaving.js';
 import { HomeCard } from './HomeCard.jsx';
 import { RefusedCards } from './RefusedCards.jsx';
+import { Coming } from './Coming.jsx';
 import { Avatar } from './Avatar.jsx';
 import './stand.css';
 
@@ -28,7 +31,13 @@ export const StandButton = () => (
 export function Stand({ needs, chip, roster, payload, answer, fresh, home, now, onLeave }) {
   const [startedAt] = useState(() => standStart(kept(), Date.now()));
   useEffect(() => { keep(startedAt); return () => keep(null); }, [startedAt]);
-  const awake = useWakeLock();
+  const { state: awake, can: canAsk, ask: askAwake } = useWakeLock();
+  const [refusedOn, setRefusedOn] = useState(false);
+  // The tap itself asks: Safari takes no request without one after a reload.
+  const stayOn = e => {
+    e.stopPropagation();
+    askAwake().then(on => setRefusedOn(!on), () => setRefusedOn(true));
+  };
   const card = needs?.card ?? null;
   const refused = home?.state?.refused ?? [];
   const v = standView({ needs, chip, roster, payload, answer, fresh, card, refused, now });
@@ -73,6 +82,7 @@ export function Stand({ needs, chip, roster, payload, answer, fresh, home, now, 
         )}
         {!v.dim && (
           <div className="o-stand-rest">
+            <Coming payload={payload} now={now} className="o-stand-ask" />
             {v.now && (
               <button type="button" className={`o-stand-part o-stand-${v.now.tone}`} data-to="now">
                 <span className="o-stand-tag">Now</span>
@@ -106,7 +116,8 @@ export function Stand({ needs, chip, roster, payload, answer, fresh, home, now, 
       </div>
       <div className="o-stand-foot">
         <button type="button" className="o-stand-back" data-to="page">Back to the page</button>
-        <span role="status">{awakeWords}</span>
+        {awake === 'none' && canAsk && <button type="button" className="o-stand-back o-stand-awake" onClick={stayOn}>{AWAKE_BUTTON}</button>}
+        <span role="status">{awake === 'none' && canAsk ? (refusedOn ? AWAKE_REFUSED : null) : awakeWords}</span>
       </div>
     </main>
   );

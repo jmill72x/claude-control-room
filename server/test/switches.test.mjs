@@ -21,7 +21,7 @@ import { isQuiet } from '../lib/events.mjs';
 import { SWITCH_VIEW } from '../../web/src/lib/orbit/switches.js';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
-const DEFAULTS = Object.freeze({ night: 'hold', repush: 'off', story: 'on', front: 'off', release: 'off', waited: 'on' });
+const DEFAULTS = Object.freeze({ night: 'hold', repush: 'off', story: 'on', coming: 'on', front: 'off', release: 'off', waited: 'on' });
 const MIN = 60e3;
 
 const folders = [];
@@ -42,12 +42,13 @@ const values = sw => Object.fromEntries(Object.entries(sw.read().rows).map(([k, 
 
 // ---- 1. a fixed list ----
 
-test('the list is seven rows, each with its own short list of values, and the page has the same', () => {
+test('the list is fixed, each with its own short list of values, and the page has the same', () => {
   assert.deepEqual(SWITCH_ROWS.map(r => [r.id, Object.keys(r.values)]), [
     ['night', ['hold', 'awake', 'always']],
     ['repush', ['off', 'on']],
     ['story', ['on', 'paused']],
     ['discord', ['both', 'jarvisos']],
+    ['coming', ['on', 'off']],
     ['front', ['off', 'on']],
     ['release', ['off', 'on']],
     ['waited', ['on', 'off']]
@@ -98,7 +99,7 @@ test('no file means config, quietly; a saved row is read at every use and across
   assert.equal(m.sw.get('night'), 'always');
   // A second row keeps the first.
   assert.equal((await m.sw.set('repush', 'on', { from: 'off', by: 'iPad' })).ok, true);
-  assert.deepEqual(values(m.sw), { night: 'always', repush: 'on', story: 'on', discord: 'both', front: 'off', release: 'off', waited: 'on' });
+  assert.deepEqual(values(m.sw), { night: 'always', repush: 'on', story: 'on', discord: 'both', coming: 'on', front: 'off', release: 'off', waited: 'on' });
   rmSync(m.dir, { recursive: true });
 });
 
@@ -160,7 +161,7 @@ test('a file that is there and can\'t be read as written means config, and says 
   writeFileSync(n.path, 'not json', { mode: 0o600 });
   assert.equal((await n.sw.set('story', 'paused', { from: 'on', by: 'iPhone' })).ok, true);
   assert.equal(n.sw.read().store, 'read');
-  assert.deepEqual(values(n.sw), { night: 'hold', repush: 'off', story: 'paused', discord: 'both', front: 'off', release: 'off', waited: 'on' });
+  assert.deepEqual(values(n.sw), { night: 'hold', repush: 'off', story: 'paused', discord: 'both', coming: 'on', front: 'off', release: 'off', waited: 'on' });
   rmSync(m.dir, { recursive: true });
   rmSync(n.dir, { recursive: true });
 });
@@ -262,7 +263,7 @@ test('the file is the one the lead\'s poster reads, in the folder agents can\'t 
   const lib = await readFile(new URL('../lib/switches.mjs', import.meta.url), 'utf8');
   assert.match(lib, /export function createSwitches\(\{ path = SWITCHES_PATH, discordPath = DISCORD_SWITCH_PATH,/);
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  assert.match(src, /const switches = createSwitches\(\{ path: join\(stateDir, SWITCHES_FILE\), discordPath: DISCORD_SWITCH_PATH, defaults: switchDefaults, /);
+  assert.match(src, /const switches = createSwitches\(\{ path: join\(stateDir, SWITCHES_FILE\), discordPath: DISCORD_SWITCH_PATH, defaults: \{ \.\.\.switchDefaults, coming: 'on' \}, /);
   assert.match(src, /const stateDir = join\(homedir\(\), '\.local', 'state', 'jarvis-os'\);/);
   assert.match(src, /const discordFeedsOff = discordSwitch\(DISCORD_SWITCH_PATH\);/, 'the alerts read the same path');
   // The pinned release, when it is on this machine: the same file by name.
@@ -323,6 +324,7 @@ scenario('a tap and Face ID changes one row at once; the Feed and the lead each 
     { id: 'repush', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'story', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'discord', value: 'both', from: 'file', at: null, by: null, odd: false, can: true },
+    { id: 'coming', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'front', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'release', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'waited', value: 'on', from: 'config', at: null, by: null, odd: false, can: true }
@@ -614,7 +616,7 @@ test('server.mjs: config is only the default; every use of a switched setting as
   assert.deepEqual(rest.match(/\b(?:reminderSettings|readReminderConfig\(config\))\.(?!problems\b)\w+/g), null, 'the night setting, read past the switch');
   assert.deepEqual(rest.match(/\brepushSettings\.(?!problems\b|kinds\b)\w+/g), null, 'repush.enabled, read past the switch');
   assert.deepEqual(rest.match(/\bswitchDefaults\b[^\n]{0,40}/g).map(s => s.slice(0, 30)), [
-    'switchDefaults, available: { r',
+    "switchDefaults, coming: 'on' }",
     "switchDefaults.repush === 'on'",
     'switchDefaults.night})`);'
   ], 'the defaults go to the store, pick the kinds and are said in the start line, nothing else');

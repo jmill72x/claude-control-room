@@ -3,7 +3,7 @@
 // routes and who may use them).
 //
 // What holds:
-// - The list is SWITCH_ROWS, fixed here: seven rows, each with its own short list of values. No
+// - The list is SWITCH_ROWS, fixed here: a few rows, each with its own short list of values. No
 //   row is an approval rule, a host, a folder, a path, a user or a limit, and nothing here takes
 //   a row or a value that is not on the list. There is no general editor.
 // - All but the Discord row are kept in one small file, `switches.json` in the JarvisOS state folder
@@ -52,6 +52,7 @@ export const SWITCH_ROWS = Object.freeze([
   { id: 'repush', name: 'Send a notification again when I haven\'t opened it', values: { off: 'off', on: 'on' } },
   { id: 'story', name: 'Question of the day', values: { on: 'on', paused: 'paused' } },
   { id: 'discord', name: 'Feeds and alerts', values: { both: 'Discord and JarvisOS', jarvisos: 'JarvisOS only' } },
+  { id: 'coming', name: 'Tell me a card is coming', values: { on: 'on', off: 'off' } },
   { id: 'front', name: 'Tell the device in my hand first', values: { off: 'off', on: 'on' } },
   { id: 'release', name: 'Start a release from here', values: { off: 'off', on: 'on' } },
   { id: 'waited', name: 'Tell me when something has waited a day', values: { on: 'on', off: 'off' } }

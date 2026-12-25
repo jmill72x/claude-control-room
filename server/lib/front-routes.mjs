@@ -17,8 +17,11 @@ const BODY_MAX = 128;
 const OFF = Object.freeze({ on: false });
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// `front()` answers lib/front.mjs's createFront, or null while there is none (push is off).
-export function createFrontRoutes({ front, devices = null, login = null, log = line => console.log(line) }) {
+// `front()` answers lib/front.mjs's createFront, or null while there is none (push is off). `hand()` is
+// a second one, for "A tap is coming" (lib/coming.mjs; NEXT §203), which sends nothing while a device
+// is in his hand: it hears every mark too, whatever the switch above says, so while it is on the page
+// is asked to go on with its marks (`{ on: true, first: false, waits: [] }`), and no card waits for it.
+export function createFrontRoutes({ front, hand = () => null, devices = null, login = null, log = line => console.log(line) }) {
   const requireOwner = deviceReadGuard({ devices, login });
 
   async function handler(req, res) {
@@ -30,10 +33,10 @@ export function createFrontRoutes({ front, devices = null, login = null, log = l
       const body = await readBody(req, BODY_MAX);
       if (!isObject(body) || !Number.isFinite(body.sent) || (body.down !== true && !(Number.isFinite(body.ago) && body.ago >= 0))) throw new HttpError(400, 'sent and ago must be numbers');
       const f = front();
-      if (f === null || device.approver !== true || !f.on()) return json(res, 200, OFF, NO_STORE);
-      if (body.down === true) { f.down(device.id, { sent: body.sent }); return json(res, 200, { on: true, first: false, waits: [] }, NO_STORE); }
-      f.note(device.id, { sent: body.sent, ago: body.ago });
-      return json(res, 200, { on: true, ...f.said(device.id) }, NO_STORE);
+      const hear = [f, hand()].filter(h => h !== null && h.on());
+      if (hear.length === 0 || device.approver !== true) return json(res, 200, OFF, NO_STORE);
+      for (const h of hear) if (body.down === true) h.down(device.id, { sent: body.sent }); else h.note(device.id, { sent: body.sent, ago: body.ago });
+      return json(res, 200, { on: true, ...(body.down !== true && hear.includes(f) ? f.said(device.id) : { first: false, waits: [] }) }, NO_STORE);
     } catch (err) {
       const code = err instanceof HttpError ? err.status : 500;
       if (code === 500) log(`front: a page's word could not be taken (${err?.code ?? err?.name ?? 'error'})`);

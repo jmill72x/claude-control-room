@@ -150,6 +150,8 @@ import { createDrill, FILE_MAX_BYTES as DRILL_FILE_MAX_BYTES, PASS_MS as DRILL_P
 import { createDrillRoutes } from './lib/drill-routes.mjs';
 import { createFront, createOwedFile, OWED_FILE } from './lib/front.mjs';
 import { createFrontRoutes } from './lib/front-routes.mjs';
+import { createComing, COMING_FILE_MAX_BYTES, FIRST_LOOK_MS as COMING_FIRST_LOOK_MS, PASS_MS as COMING_PASS_MS } from './lib/coming.mjs';
+import { createComingRoutes } from './lib/coming-routes.mjs';
 import { createRelease, readReleaseConfig, releasePlaces, runsGoing, KILL_FILE as RELEASE_KILL_FILE, LEDGER_MAX_BYTES as RELEASE_LEDGER_MAX_BYTES, PASS_MS as RELEASE_PASS_MS } from './lib/release-run.mjs';
 import { createReleaseRoutes } from './lib/release-routes.mjs';
 import { createRecover, readRecoverConfig, leadHealth, KILL_FILE as RECOVER_KILL_FILE } from './lib/jarvis-recover.mjs';
@@ -1067,7 +1069,16 @@ let releaseRun = null;
 // Guarded by a source test (test/switches.test.mjs).
 const switchDefaults = { night: readReminderConfig(config).night, repush: repushSettings.on ? 'on' : 'off', story: 'on', front: 'off', release: readReleaseConfig(config).on ? 'on' : 'off', waited: 'on' };
 let front = null; // which devices are in use (lib/front.mjs; NEXT §193), made only while push is on
-const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: switchDefaults, available: { repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, front: () => front !== null } });
+const switches = createSwitches({ path: join(stateDir, SWITCHES_FILE), discordPath: DISCORD_SWITCH_PATH, defaults: { ...switchDefaults, coming: 'on' }, available: { coming: () => comingHand !== null, repush: () => repush !== null, story: () => storyQuestion !== null, release: () => releaseRun?.there() === true, front: () => front !== null } });
+// "A tap is coming" (lib/coming.mjs; NEXT §203): what the ingest socket's route is told, one line at
+// a time. Read here, before that socket listens; the chat sets up the rest (coming.begin, below). Its
+// row in Switches turns off the notification alone. `comingHand` is a second createFront, so "is a
+// device in his hand" can be asked with the front row off. Guarded by a source test (test/coming.test.mjs).
+let comingHand = null;
+const comingFile = createReminderFile(join(HERE, 'data', 'coming.json'), { maxBytes: COMING_FILE_MAX_BYTES });
+await comingFile.sweep();
+const coming = createComing({ store: comingFile, on: () => switches.get('coming') !== 'off', quiet: at => isQuiet(at) });
+await coming.load();
 // The question of the day as the page and its timer see it: null while its row says paused.
 const storyNow = () => (storyQuestion !== null && switches.get('story') !== 'paused' ? storyQuestion : null);
 // Set once the Discord switch's watch is made (below): a flip from the page is seen at once.
@@ -1122,7 +1133,7 @@ await chmod(stateDir, 0o700);
 // with its own alert words (INGEST_LOST_ALERT), once per run.
 const ingestSocket = startIngestSocket({
   path: ingestSocketPath,
-  handler: createIngestHandler({ ...boardOnSocket, cache, needsYou, onBlock, onExact, onMoved, onRoutine, onLocalAlert, onLocalAlertClear, onProjectAlert, projectAgents: roster.agents }),
+  handler: createIngestHandler({ ...boardOnSocket, cache, needsYou, onBlock, onExact, onMoved, onRoutine, onComing: value => coming.post(value), onLocalAlert, onLocalAlertClear, onProjectAlert, projectAgents: roster.agents }),
   onOff: async (_, words) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message: words, ntfyTitle: NTFY.ingestOff })
 });
 ingestSocket.done.then(s => {
@@ -1381,6 +1392,18 @@ if (chatSettings.on && socketsReady) {
   projectAlertPush = alert => push.projectAlert(alert);
   alertCopyPush = (ntfyTitle, opts) => push.alertCopy(ntfyTitle, opts);
   boardOffDevices = kind => (kind === 'changed' ? push.boardTokenChanged() : push.boardTokenOff());
+  // "A tap is coming": a card that opens ends the line; the notification, and Not for an hour.
+  chatStore.subscribe(e => { if (e?.type === 'permission' && e.redraw !== true && e.request?.state === 'open') coming.cardOpened(e.request.relayedAt).catch(() => {}); });
+  if (vapid) comingHand = createFront({ devices: chatDevices, lastStream: id => chat?.lastStream(id) ?? null, enabled: () => switches.get('coming') !== 'off' });
+  coming.begin({
+    push: body => push.coming(body),
+    targets: () => remindTargets(),
+    inHand: () => comingHand !== null && comingHand.inUse().length > 0,
+    say: ({ clientId, text, device, meta }) => chatStore.append({ from: 'jeff', kind: 'chat', text, device, clientId, state: 'queued', meta }),
+    online: () => socketRouter.status().channelConnected === true
+  });
+  const comingPass = () => { coming.pass().catch(err => console.error(`coming: a look failed (${err?.code ?? err?.name ?? 'error'})`)); };
+  setTimeout(() => { comingPass(); setInterval(comingPass, COMING_PASS_MS).unref(); }, COMING_FIRST_LOOK_MS).unref();
   // Alerted at every start with approvals on, and at any start whose mode differs from
   // the last start's (kept in data/chat/approvals-mode.json), off included. After the push
   // service is made: with Discord switched off, the devices are how a change is told. One that
@@ -1841,7 +1864,9 @@ const tellWhenRoutes = createTellWhenRoutes({ tellWhen, devices: chatDevicesForF
 // What he said of the new things to try (lib/tried-routes.mjs): the same rule, and never in /api/dashboard.
 const triedRoutes = createTriedRoutes({ tried, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // Which device is in use, told by its own page (lib/front-routes.mjs): the same rule, and never in /api/dashboard.
-const frontRoutes = createFrontRoutes({ front: () => front, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+const frontRoutes = createFrontRoutes({ front: () => front, hand: () => comingHand, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// The line that a tap is coming, and Not for an hour (lib/coming-routes.mjs): the same rule, and never in /api/dashboard.
+const comingRoutes = createComingRoutes({ coming, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The question of the day (lib/story-routes.mjs): the same rule, and never in /api/dashboard.
 const storyRoutes = createStoryRoutes({ story: () => storyNow(), devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // What the lead found about each failure (lib/findings-routes.mjs; board 72f95f18): the same
@@ -2032,6 +2057,7 @@ const routes = withHostGuard(async (req, res) => {
   if (tellWhenRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return tellWhenRoutes.handler(req, res);
   if (triedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return triedRoutes.handler(req, res);
   if (frontRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return frontRoutes.handler(req, res);
+  if (comingRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return comingRoutes.handler(req, res);
   if (storyRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return storyRoutes.handler(req, res);
   if (findingsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findingsRoutes.handler(req, res);
   if (morningRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return morningRoutes.handler(req, res);

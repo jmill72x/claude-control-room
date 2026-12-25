@@ -6663,6 +6663,52 @@ told." and **Undo**; when that thing ends, every device that takes notifications
 - Code: `server/lib/tell-when.mjs`, `bell` in `server/lib/chat-push.mjs`, `web/src/lib/orbit/tell-when.js`, `web/src/orbit/Bell.jsx`, `useTellWhen.js`, the push part of `web/public/sw.js`. Tests:
   `server/test/tell-when.test.mjs`, `web/test/orbit-tell-when.test.js`, `orbit-push.test.js`.
 
+### A tap is coming: an approval card said beforehand (built 2026-12-24, on whenever the chat is)
+
+A program on this machine that knows an approval card is about to come says so on the ingest socket. The page then has one line, over what comes next on the Overview's Now tab
+and On the desk (not on its night screen): "A tap is coming: about 3:40 PM, to land a build. 2 more before 5 PM." It is a word about a card and nothing more: it opens, holds, answers and shortens none.
+
+**The call,** for the program that makes it: `POST /api/ingest/coming` on the ingest socket ("What the ingest endpoints require"), never the TCP port. `Content-Type: application/json`, no proxy
+header, 256 bytes at most, and exactly one of these two bodies:
+
+| Body | Means |
+|---|---|
+| `{ "kind", "at", "count" }` | A tap is coming. `kind` is `land`, `restart`, `agent`, `commit` or `other`. `at` is when the first card is expected, in whole ms since 1970, from now (a minute's grace) to 12 hours ahead. `count` is how many cards come in all, 1 to 9: the first about `at`, the rest within the hour after it |
+| `{ "clear": true }` | It is not coming after all |
+
+```sh
+curl -s --unix-socket ~/.local/state/jarvis-os/ingest.sock -H 'Content-Type: application/json' \
+  -d '{"kind":"land","at":1798144800000,"count":3}' http://localhost/api/ingest/coming
+```
+
+| Answer | Body |
+|---|---|
+| 200 to the first | `{ "ok": true, "replaced", "kind", "at", "count", "until", "askedUntil" }`. `replaced`: another line gave way to it. `until`: when the line goes by itself |
+| 200 to a clear | `{ "ok": true, "cleared", "askedUntil" }`. `cleared` is false when there was none |
+| 400 | `{ "error" }` in fixed words that name the field and repeat nothing of the request. Nothing changed |
+| 403, 413, 415 | It came through a proxy; it was too long; it was not JSON |
+| 500 | The file could not be written. Nothing changed; the same call may be sent again |
+| 503 | This server has no such line |
+
+`askedUntil` is null, or the ms until which the owner asked for no cards (**Not for an hour**, below): the program should then wait, and say a new time. There is one line: a call takes the place of the one
+before, and the same call again changes nothing, so it is safe to repeat. A program that brings several cards says so again after each: the line goes with the first.
+
+- **The line goes** when any approval card opens after the call, when it is cleared, or 30 minutes after its time ("it was due about 3:40 PM" until then). A card is never matched to it: what it is for is
+  the caller's word. It is in `server/data/coming.json` (0600, gitignored), so a restart keeps it. One that can't be read whole is set aside as `coming.json.damaged` and stops nothing.
+  The calls write 30 lines an hour in the service log at most, then one that counts the rest; a call that is not logged counts as any other.
+- **"2 more before 5 PM"** is the end of that hour after the first, rounded up to a whole hour.
+- **One notification,** "A card is coming in about 2 minutes", to every device, in the minute between two and one before its time. None while a device is in his hand (`POST /api/front`, next sections; it counts a
+  paired approver touched in the last two minutes), from 22:00 to 07:00, within ten minutes of the last one (whatever the call changed, a clear in between included), past six in a day, inside an hour he asked for, or when that minute was missed (a restart, a card said too late): it is never sent late, nor tried again.
+  After a start the first look waits 25 seconds, since the pages' marks (one each 20 s) are kept in memory only. It is urgent, kept two minutes at most, sets no badge and opens the Overview. **Tell me a card is coming** in Switches turns it off; the line stays.
+- **Not for an hour** is under the line while the tap is less than an hour away. It sends the lead one chat message as the owner, in fixed words (`HOUR_SAY`), and the lead's line before it (`server/lib/coming-note.mjs`) asks for one thing, no new
+  card before that time, and says that it approves nothing and refuses nothing. A card that is open stays as it is. The line then says he asked, on every device, until the hour is over. A second tap sends nothing. A tap is refused, with the
+  reason, when the line has gone or changed, or when it took over five minutes to arrive. If the lead's session is down, the message waits like any other.
+- **Undo** stands beside "You asked for an hour", on any paired device. The hour ends at once, everywhere: the line is as before, `askedUntil` is null again and the notification may go. The lead gets one fixed message (`UNDO_SAY`): the wait
+  is over, and nothing is approved, the card that was put off included. A second Undo sends nothing. It is on the line only, so when the line has gone, or was said again for a time after the hour, the hour runs out by itself.
+- `GET` and `POST /api/coming` (`server/lib/coming-routes.mjs`; `{ id, composedAt }`, and `undo: true` beside them for Undo) have the bells' guards: a paired device with the owner's login, the page's own origin, no Shortcut key. Never in `/api/dashboard`.
+- **To turn it off whole:** have the program stop calling, or take the route out of `INGEST_ROUTES`. Code: `server/lib/coming.mjs`, `coming` in `server/lib/chat-push.mjs`, `web/src/lib/orbit/coming.js`, `web/src/orbit/Coming.jsx`, `useComing.js`.
+  Tests: `server/test/coming.test.mjs`, `web/test/orbit-coming.test.js`.
+
 ### On the desk: the counts in large type, on a screen that stays awake (built 2026-12-24; page only)
 
 **On the desk**, in the header of the Overview on every device, fills the page with three things in large type: "2 things need you." (or "Nothing needs
@@ -6675,10 +6721,11 @@ for the whole day; on a phone, a quick look, laid out for one hand.
   it never leaves the screen, and nothing on the screen takes a tap in the second after it opened or a card came or went. A card that refused itself has its line and buttons too.
 - **From 10 PM to 7 AM,** by the device's clock, it is black, with a dim clock and the one count. A card lights it for as long as the card is up. One that refused itself is a dim line only.
 - **It stays awake** by the browser's Wake Lock, asked for only while this is open, again each time the page comes back into view, and each minute after a refusal. The line at the bottom says how it is:
-  "This screen stays on until 9:00 PM.", or "This screen will sleep as usual." where there is no lock (an old browser, plain http, a low battery).
+  "This screen stays on until 9:00 PM.", or "This screen will sleep as usual." in a browser with no such lock (an old one, or plain http). Where the browser has one and refused it (Safari after a reload, a low battery), the button **Keep this screen on**
+  stands there instead and asks again inside the tap; a second no is said beside it. A tap on it stays on the screen.
 - **It ends itself after 12 hours,** never under an open card. A new build reloads the page under it, and that is the same 12 hours (`jos-stand-at` in the tab's own storage).
 - **Never "nothing" from an old list.** The count is Needs you's own number and has its rules: a list that is loading, old or half read says so. When the server can't be reached, that is said too.
-- It reads what the Overview reads and sends nothing of its own. Left open it does not count as the device in his hand (that takes a touch), nor as him being here for Since you were last here.
+- It reads what the Overview reads, and the line that a tap is coming, and sends nothing of its own but that line's **Not for an hour** and its Undo. Left open it does not count as the device in his hand (that takes a touch), nor as him being here for Since you were last here.
 - Code: `web/src/lib/orbit/stand.js`, `wake-lock.js`, `web/src/orbit/Stand.jsx`, `useWakeLock.js`, `stand.css`. Tests: `web/test/orbit-stand.test.js`.
 
 ### Nothing waits a day unseen: one notification for a post or a question left a day (single-pane build 42; built 2026-12-24, on whenever the chat is, until its row in Switches says off)
@@ -8652,6 +8699,7 @@ choices as buttons. A tap and Face ID changes one at once: no command at the Mac
 | Send a notification again when I haven't opened it | off, on | config's `repush.enabled` | each push noted and each minute's pass |
 | Question of the day | on, paused | on, when config has `storyQuestion` | the card's route and its timer |
 | Feeds and alerts | Discord and JarvisOS, JarvisOS only | the Discord switch's own file | the lead's poster and this server's alerts, as before |
+| Tell me a card is coming | on, off | on (it has no setting in config) | the one notification before a card ("A tap is coming"), and each mark a page sends |
 | Tell the device in my hand first | off, on | off (it has no setting in config) | each approval card's push, and each mark a page sends (next section) |
 | Start a release from here | off, on | config's `release.enabled` | the release card, its routes and its pass ("Release from the phone") |
 | Tell me when something has waited a day | on, off | on (it has no setting in config) | each look of "Nothing waits a day unseen", every 5 minutes |
@@ -8720,7 +8768,8 @@ as with it off.**
   that is picked up is told then. An answered card tells nobody more.
 - **Nothing waits in quiet hours** (22:00 to 07:00), and nothing waits that can't be noted in `server/data/owed-pushes.json` first
   (0600, gitignored; ids of devices and one time). A server that stops in that minute sends what it owed as it starts.
-- **Under the row** the page says who is in hand now and who would wait. With the switch off the page asks once in ten minutes.
+- **Under the row** the page says who is in hand now and who would wait. With this switch off the
+  marks still go while **Tell me a card is coming** is on, and count for that alone; with both off the page asks once in ten minutes.
 - **One log line a wait:** `push: a card went to <device> first; <device> was not needed (it was over within 20 s)`, or why the
   others were told: `it was still open 60 s later`, `no longer in use after 12 s`, `the push there failed`, `the switch went off`.
 - **The backup ping and the longer alerts** read a waiting push rightly: `pushed` (above, "Approval cards left waiting") stays false

@@ -211,6 +211,6 @@ test('inHand.js: only his own touch, nothing of what was touched, silent in a ch
   assert.ok(!/localStorage|sessionStorage|e\.target|e\.key\b/.test(code));
   assert.match(await src('orbit/main.jsx'), /^watchHand\(\);$/m);
   const box = await src('orbit/Switches.jsx');
-  assert.match(box, /if \(row\.id === FRONT_ROW\) hand\.again\(\);/);
+  assert.match(box, /if \(row\.id === FRONT_ROW \|\| row\.id === COMING_ROW\) hand\.again\(\);/);
   assert.match(box, /handLine\(row\.value, said, deviceWord\)/);
 });
