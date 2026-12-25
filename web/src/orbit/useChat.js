@@ -3,6 +3,7 @@ import * as api from './chatApi.js';
 import { holdReload } from './buildWatch.js';
 import { hasUnsent } from '../lib/orbit/build.js';
 import { isOldSend, isStaleRefusal, sendFailure, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, forgetDismissed, goneMarks, readDismissed, packDismissed, DISMISSED_KEY, overStream, noteFailed, failedTap, pendingTap, tapAnswer, tapWait, endPending, stillWaits, intake, PAGE } from '../lib/orbit/chat.js';
+import { canClear, lineAnswered, withoutAnswered } from '../lib/orbit/refused.js';
 import { reachFrom, reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from '../lib/orbit/chat-search.js';
 import { askId, askEnded } from '../lib/orbit/machine-ask.js';
 import { latestReads } from '../lib/orbit/latest.js';
@@ -51,6 +52,8 @@ const goneList = {
   write(list) { try { window.localStorage.setItem(DISMISSED_KEY, packDismissed(list)); } catch { /* memory only */ } }
 };
 
+const cardKey = p => `${p.requestId}:${p.relayedAt ?? p.openedAt}`;
+
 export function useChat({ active }) {
   const [phase, setPhase] = useState('checking'); // checking | unpaired | paired | off | forbidden | error
   const [device, setDevice] = useState(null);
@@ -91,6 +94,11 @@ export function useChat({ active }) {
   // gone must not come back. Kept two hours, at most DISMISSED_MAX of them (rememberDismissed).
   const dismissedRef = useRef(null);
   dismissedRef.current ??= goneList.read();
+  // The cards that refused themselves and whose line was answered (lib/orbit/refused.js), here or on another
+  // device: the last status on this stream says which. Each status follows the word of a new refusal, so
+  // only a status takes one away, and a later word on one that went brings back none but a call still open.
+  const lastStatusRef = useRef(null);
+  const answeredRef = useRef(new Set());
   const reopenRef = useRef(null);
   const aliveRef = useRef(true);
   const reachGateRef = useRef(null); // one jump to a search result at a time
@@ -119,6 +127,7 @@ export function useChat({ active }) {
     setDevice(null);
     setMessages([]);
     setPermissions(new Map());
+    answeredRef.current = new Set();
     dismissedRef.current = new Map();
     goneList.write(dismissedRef.current);
     setStatus(null);
@@ -151,7 +160,9 @@ export function useChat({ active }) {
   const applyStatus = useCallback(s => {
     setStatus(s);
     choiceDesk.heard(s?.choice);
-    setPermissions(map => withStatus(map, s));
+    lastStatusRef.current = s;
+    for (const p of permissionsRef.current.values()) if (lineAnswered(p, s)) answeredRef.current.add(cardKey(p));
+    setPermissions(map => withoutAnswered(withStatus(map, s), s));
     const ended = askEnded(askSeenRef.current, s);
     askSeenRef.current = askId(s);
     if (ended) refreshDevice();
@@ -186,13 +197,15 @@ export function useChat({ active }) {
     es.addEventListener('permission', e => {
       const p = parse(e);
       if (!p || !keepCard(p, dismissedRef.current)) return;
+      // (A refused one comes this way only as the stream opens, after its status.)
+      if (lineAnswered(p, lastStatusRef.current)) { answeredRef.current.add(cardKey(p)); return; }
       if (stillWaits(p)) {
         const left = forgetDismissed(dismissedRef.current, p.requestId);
         if (left !== dismissedRef.current) { dismissedRef.current = left; goneList.write(left); }
       }
       setPermissions(map => upsertPermission(map, p));
     });
-    es.addEventListener('permission-closed', e => { const p = parse(e); if (p) cardEnded(); if (p && keepCard(p, dismissedRef.current)) setPermissions(map => upsertPermission(map, p)); });
+    es.addEventListener('permission-closed', e => { const p = parse(e); if (p) cardEnded(); if (p && keepCard(p, dismissedRef.current) && !(canClear(p) && answeredRef.current.has(cardKey(p)))) setPermissions(map => upsertPermission(map, p)); });
     es.addEventListener('revoked', () => { story.forget(); unpaired(); });
     es.addEventListener('error', () => {
       // The browser retries by itself while the connection merely dropped; once it

@@ -35,6 +35,30 @@ export const refusedKey = r => `${r.id}:${r.relayedAt}`;
 // Whether a drawn card is one of them: a request id can come round again, and its time can't.
 export const isRefused = (list, card) => (Array.isArray(list) ? list : []).some(r => r.id === card?.requestId && Math.abs(r.relayedAt - card.relayedAt) <= 5e3);
 
+// ---- the closed cards themselves, over Chat's message box ----
+
+// Whether a card is one that refused itself and is over for good, so that it may go before its time: not one
+// whose call still looks open at the Mac mini, nor one he had allowed or whose tap failed, which say what became of that.
+export const canClear = p => p?.state === 'refused' && p.refusedAs !== 'open' && p.tapped !== 'allow' && !p.failed;
+// Whether its line was answered, on any device: `status` no longer has it, neither listed nor among the ones before those.
+// Only a status sent after the card's own refusal says so (useChat.js).
+export function lineAnswered(p, status) {
+  if (!canClear(p) || status === null || typeof status !== 'object') return false;
+  const older = readOlder(status.refusedOlder);
+  return !isRefused(readRefused(status.refused), { requestId: p.requestId, relayedAt: p.relayedAt ?? p.openedAt }) && !(older !== null && p.refusedAt <= older.last);
+}
+// The map of requests after a status, without those; the same map when there are none.
+export function withoutAnswered(map, status) {
+  const gone = [...map].filter(([, p]) => lineAnswered(p, status));
+  if (gone.length === 0) return map;
+  const next = new Map(map);
+  for (const [id] of gone) next.delete(id);
+  return next;
+}
+// One tap for several (ClearCards.jsx): from this many on.
+export const CLEAR_FROM = 2;
+export const clearWords = n => ({ say: `${n} cards that refused themselves`, button: `Dismiss all ${n}` });
+
 const at = (t, now) => (localToday(new Date(t)) === localToday(new Date(now)) ? clock(t) : `${clock(t)} on ${shortDay(localToday(new Date(t)))}`);
 const NOBODY = ', because nobody was using JarvisOS';
 const UNLESS = ', unless you had already answered it at the Mac mini';

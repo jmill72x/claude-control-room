@@ -14,4 +14,14 @@
 .o-refused-here { --ink: var(--c-ink); --heading: var(--c-heading); --sub: var(--c-sub); --rule-strong: var(--c-input-border); }
 .o-refused-here:focus { outline: none; }
 .o-refused-here .o-refused { margin: 10px 0 12px; }
+/* The closed cards over the message box: above the others, so that Allow and Deny stay where they are as
+   these go, and the row that takes them away over them all (ClearCards.jsx). */
+.o-chat-card-over { order: -1; }
+.o-chat-cards { overflow-anchor: none; }
+/* The row's height comes off the list's (60dvh, orbit.css): the thread above, with the line's buttons, is as tall as before. */
+.o-clearcards ~ .o-chat-cards { max-height: calc(60dvh - 52px); }
+.o-clearcards { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 8px; font-size: 0.9em; line-height: 1.35; color: var(--c-ink); }
+.o-clearcards span { min-width: 0; overflow-wrap: anywhere; }
+.o-clearcards .o-cbtn { flex: none; }
+.o-clearcards [aria-disabled='true'] { opacity: 0.6; }
 .o-refused-which summary { min-height: 44px; padding: 10px 0; box-sizing: border-box; font-size: 14px; line-height: 24px; cursor: pointer; }

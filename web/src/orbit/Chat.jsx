@@ -62,6 +62,9 @@ import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
 import { noteQueued } from '../lib/orbit/runbook.js';
 import { useLandOn } from './useLandOn.js';
 import { RefusedHere, useRefusedHere } from './RefusedHere.jsx';
+import { ClearCards } from './ClearCards.jsx';
+import { useCardsKept } from './useCardsKept.js';
+import { canClear } from '../lib/orbit/refused.js';
 import { MachineAskCard } from './MachineAsk.jsx';
 import { askCard, askLostWords, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
 import { answerMark } from '../lib/orbit/answers.js';
@@ -372,6 +375,7 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
   const choiceLost = tried('choices', () => choiceNote({ state: choiceState, messages, now }), null);
   // A card that came, ended or went has moved the others: no button of theirs takes a tap for a second.
   const moved = useHeld(`${cards.map(p => `${p.requestId}:${p.view}`).join(' ')} ${askShown} ${Boolean(askLostText)}`, SETTLE_MS);
+  const cardsList = useCardsKept(`${cards.map(p => `${p.requestId}:${p.view}`).join(' ')} ${askShown}`);
   const bottom = useRef(null);
   // The question of the day at the end of the thread (StoryRow.jsx) and the line about a new thing
   // (NewHere.jsx): one of them at the most, and neither before what waits for him (chat-turn.js).
@@ -437,9 +441,10 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, onGo, tries, on
               <button type="button" className="o-chat-iconbtn" aria-label="Dismiss" onClick={() => choiceDesk.close(choiceLost.key)}>×</button>
             </div>
           )}
+          <ClearCards cards={cards.filter(canClear)} hold={held || moved} onClear={chat.dismissPermission} rest={() => bottom.current} />
           {cardsUp && <div ref={setSlot} className="o-chat-above" />}
           {cardsUp && (
-            <div className="o-chat-cards" role="region" aria-label="Requests waiting for you">
+            <div className="o-chat-cards" role="region" aria-label="Requests waiting for you" ref={cardsList}>
               {askLostText && (
                 <section className="o-chat-card o-chat-card-expired" aria-label="An answer that came too late">
                   <div className="o-chat-card-expired-note">
@@ -683,7 +688,7 @@ function AskedCard({ p, chat, now, hold, rest }) {
   const problem = tapErrorLine(p, refused?.error, refused?.wait, now);
   const label = p.state === 'elsewhere' ? 'Answered elsewhere' : p.state === 'refused' ? 'Refused itself' : p.state === 'unsure' ? 'No longer listed' : ({ open: 'Jarvis asks', expired: 'Too late to answer here', terminal: 'Answer at the terminal', closed: 'Answered here' }[p.view] ?? 'Jarvis asks');
   return (
-    <section ref={card} tabIndex={-1} {...mark} className={`o-chat-card${p.view !== 'open' ? ' o-chat-card-expired' : ''}`} aria-label={`Permission request: ${p.tool}`} onKeyDown={noEnter}>
+    <section ref={card} tabIndex={-1} {...mark} data-waits={p.view === 'open' ? p.requestId : undefined} className={`o-chat-card${p.view !== 'open' ? ' o-chat-card-expired' : ''}${canClear(p) ? ' o-chat-card-over' : ''}`} aria-label={`Permission request: ${p.tool}`} onKeyDown={noEnter}>
       <div className="o-chat-card-head">
         <span className="o-chat-label">{label}</span>
         <span className="o-chat-sub">{ageLine(age)}</span>

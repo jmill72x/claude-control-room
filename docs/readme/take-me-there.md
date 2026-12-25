@@ -31,7 +31,7 @@ The last two read as the part's own heading does on the device: on an iPad or a 
 - **Two in a message at the most.** A third stays as it was written.
 - **Only in what the lead himself wrote in Chat:** not in the owner's messages, a routine's (the brief, the digest), an event, a notice, a file, a post, or his reply on a board card.
   Nor in a message with a line that starts as a choice does, `(a)`, whether that got [answer buttons](answer-here.md) or not: where the owner decides, nothing else stands.
-- **Not in a message with a quoted line,** one that starts with `>`: those are words from elsewhere, and the page draws them like any other line. Words from elsewhere quoted inside a sentence can't be told
+- **Not in a message with a quoted line,** one that starts with `>`, in a list or indented too: those are words from elsewhere, and the page draws them like any other line. Words from elsewhere quoted inside a sentence can't be told
   from the lead's own, so they go in a code block, where no word counts.
 - **The landing.** The place comes to the top of the sheet and stays there while the parts above it load, until he touches or swipes the sheet or four seconds pass. A row that comes
   with the server's answer is waited for, ten seconds at the most, with its section in sight; as it comes, no tap does anything for 0.6 s. A row this server does not have leaves him at the section.

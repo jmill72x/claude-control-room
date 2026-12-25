@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { permissionView, refusesLine, expiredLine, sentLine, cardGone, effectiveStatus, REFUSED_CARD_MS } from '../src/lib/orbit/chat.js';
 import { NO_CARD, CLOSED_HOLD_MS, NO_WORD_MS, CARD_POLL_MS, applyAnswer, applyStatus, homeCard, cardPollDelay, createHomeCard } from '../src/lib/orbit/home-card.js';
-import { ASK_AGAIN_NOTE, NO_LINE, REFUSED_IN_CHAT, askedLine, readRefused, refusedInChat, refusedView, tapProblem } from '../src/lib/orbit/refused.js';
+import { ASK_AGAIN_NOTE, CLEAR_FROM, NO_LINE, REFUSED_IN_CHAT, askedLine, canClear, clearWords, lineAnswered, withoutAnswered, readRefused, refusedInChat, refusedView, tapProblem } from '../src/lib/orbit/refused.js';
+import { keptScroll } from '../src/lib/orbit/cards-kept.js';
 import { approvalNote, liveRows, okWaits, refusesWords } from '../src/lib/orbit/live.js';
 import { okCard } from '../src/lib/orbit/waiting.js';
 import { beforeBedView, bedNight } from '../src/lib/orbit/before-bed.js';
@@ -222,7 +223,10 @@ test('Chat: the line of Needs you, in its place in the thread, on a net, and wit
   assert.match(here, /usePlace\(SETTLE_MS\);\s*const scroll = useScrolled\(SETTLE_MS\);/);
   assert.match(code('orbit/RefusedCards.jsx'), /const tap = async act => \{\s*if \(here !== null && !here\.free\(\)\) return;/);
   // There also while a word of the tap's is all it has, and never in the block with the cards and the message box.
-  assert.match(here, /up: list\.length > 0 \|\| said/);
+  assert.match(here, /up: fell !== key && \(list\.length > 0 \|\| said\)/);
+  // One that can't be drawn holds nothing else back, until another card changes the line.
+  assert.match(here, /reset=\{props\.line\.key\} onFall=\{props\.line\.onFall\}/);
+  assert.match(here, /onFall: \(\) => setFell\(key\)/);
   const chat = src('orbit/Chat.jsx');
   assert.equal(chat.match(/RefusedHere/g).length, 5, 'one place: three words of its import, the hook and the line');
   assert.match(chat, /<\/ol>\n\s*<RefusedHere line=\{refused\} now=\{now\} onGrow=\{onGrow\} rest=\{\(\) => bottom\.current\} \/>\n/);
@@ -231,6 +235,74 @@ test('Chat: the line of Needs you, in its place in the thread, on a net, and wit
   assert.match(src('orbit/refused.css'), /\.o-refused-here \{ --ink: var\(--c-ink\); --heading: var\(--c-heading\); --sub: var\(--c-sub\); --rule-strong: var\(--c-input-border\); \}/);
   // Needs you and the desk screen draw it as before.
   for (const f of ['orbit/Waiting.jsx', 'orbit/Stand.jsx']) assert.doesNotMatch(src(f), /RefusedCards[^>]*here=/, f);
+});
+
+// ---- the closed cards themselves ----
+
+const over = (extra = {}) => ({ ...card(), state: 'refused', refusedAt: OVER, refusedAs: 'sure', tapped: null, ...extra });
+const st = (list = [], extra = {}) => ({ state: 'online', ...(list.length ? { refused: list } : {}), ...extra });
+
+test('a closed card goes once its line was answered, by the server\'s word alone; never one that may wait or that he had allowed', () => {
+  assert.equal(lineAnswered(over(), st([line()])), false, 'its line stands');
+  assert.equal(lineAnswered(over(), st([line({ relayedAt: T0 + 3 })])), false, 'the same card by two clocks');
+  assert.equal(lineAnswered(over(), st()), true, 'answered: no longer listed');
+  assert.equal(lineAnswered(over(), st([line({ id: 'ozbmr' })])), true, 'another one\'s line');
+  assert.equal(lineAnswered(over(), st([line({ relayedAt: T0 + HOUR })])), true, 'the same id, another card');
+  const older = last => ({ refusedOlder: { count: 3, first: T0, last, key: 'k' } });
+  assert.equal(lineAnswered(over(), st([line({ id: 'ozbmr' })], older(OVER))), false, 'it may be among those only counted');
+  assert.equal(lineAnswered(over(), st([line({ id: 'ozbmr' })], older(OVER - 1))), true);
+  for (const s of [null, undefined, 'x']) assert.equal(lineAnswered(over(), s), false, 'no status says nothing');
+  for (const as of ['sure', 'unless', 'other']) assert.equal(lineAnswered(over({ refusedAs: as }), st()), true, as);
+  assert.equal(lineAnswered(over({ tapped: 'deny' }), st()), true);
+  const stay = { 'its call looks open': { refusedAs: 'open' }, 'his Allow came too late': { tapped: 'allow' }, 'his tap failed': { failed: { tap: 'deny', unsure: true } } };
+  for (const [why, x] of Object.entries(stay)) assert.deepEqual([canClear(over(x)), lineAnswered(over(x), st())], [false, false], why);
+  for (const state of ['open', 'expired', 'late', 'repeat', 'allowed', 'denied', 'elsewhere', 'unsure']) assert.deepEqual([canClear(over({ state })), lineAnswered(over({ state }), st())], [false, false], state);
+  assert.equal(canClear(null), false);
+});
+
+test('the list of cards after a status: only those go, and with none of them it is the same list', () => {
+  const map = new Map([['a', card({ requestId: 'a' })], ['ozbmq', over()], ['b', over({ requestId: 'b', tapped: 'allow' })], ['c', over({ requestId: 'c' })]]);
+  assert.deepEqual([...withoutAnswered(map, st([line({ id: 'c' })])).keys()], ['a', 'b', 'c']);
+  assert.equal(withoutAnswered(map, st([line(), line({ id: 'c' })])), map);
+  assert.equal(map.size, 4);
+});
+
+test('one tap for several: its words, the cards it takes, and its guards', () => {
+  assert.deepEqual([CLEAR_FROM, clearWords(4)], [2, { say: '4 cards that refused themselves', button: 'Dismiss all 4' }]);
+  const jsx = code('orbit/ClearCards.jsx');
+  assert.match(jsx, /props\.cards\.length < CLEAR_FROM \? null : <Net kind="words" reset=\{props\.cards\.length\} fallback=\{null\}>/);
+  assert.match(jsx, /const off = hold \|\| place\.held;/);
+  assert.match(jsx, /if \(off \|\| !place\.free\(\)\) return;\s*for \(const p of cards\) onClear\(p\.requestId\);/);
+  assert.doesNotMatch(jsx, /verdict|answerRefused|chatApi|fetch/);
+  const chat = src('orbit/Chat.jsx');
+  // Over the cards and out of their list: Allow and Deny stay where they are as it comes and goes.
+  assert.match(chat, /<ClearCards cards=\{cards\.filter\(canClear\)\} hold=\{held \|\| moved\} onClear=\{chat\.dismissPermission\} [^\n]*\/>\n\s*\{cardsUp && <div ref=\{setSlot\}/);
+  assert.match(chat, /\$\{canClear\(p\) \? ' o-chat-card-over' : ''\}/);
+  assert.match(src('orbit/refused.css'), /\.o-chat-card-over \{ order: -1; \}/);
+  assert.match(src('orbit/refused.css'), /\.o-clearcards ~ \.o-chat-cards \{ max-height: calc\(60dvh - 52px\); \}/);
+});
+
+test('the list of cards keeps the waiting card he sees where it is, and shows one when he sees none', () => {
+  const at = (id, top, bottom) => ({ id, top, bottom, height: 500 });
+  assert.equal(keptScroll([at('a', -300, 0)], [at('a', 200, 500)]), 500, 'pushed down by closed ones above it: back up');
+  assert.equal(keptScroll([at('a', -300, 0)], [at('a', -300, 0)]), 0);
+  assert.equal(keptScroll([at('a', -300, 0)], [at('a', -300, 0), at('b', 12, 312)]), 0, 'a second one below it moves nothing');
+  assert.equal(keptScroll([at('a', -900, -600), at('b', -300, 0)], [at('a', -1150, -800), at('b', -500, -200)]), -200, 'the one he sees, not the first');
+  assert.equal(keptScroll([], [at('a', 600, 900)]), 1100, 'none seen: the first one comes to the top of the list');
+  assert.equal(keptScroll([], [at('a', -40, 260)]), 460, 'nor one cut off at the foot, with its buttons out of sight');
+  assert.equal(keptScroll([], [at('a', -400, -100)]), 0);
+  assert.equal(keptScroll([at('a', -300, 0)], []), 0);
+  assert.match(src('orbit/refused.css'), /\.o-chat-cards \{ overflow-anchor: none; \}/);
+  for (const f of ['orbit/Chat.jsx', 'orbit/SpareCards.jsx']) assert.match(src(f), /useCardsKept\(`\$\{cards\.map\(p => `\$\{p\.requestId\}:\$\{p\.view\}`\)\.join\(' '\)\} \$\{ask/, f);
+  assert.match(src('orbit/Chat.jsx'), /data-waits=\{p\.view === 'open' \? p\.requestId : undefined\}/);
+  assert.match(src('orbit/MachineAsk.jsx'), /data-waits="ask"/);
+});
+
+test('the page takes a status\'s word on them, and a later word on one that went brings back only a call still open', () => {
+  const use = code('orbit/useChat.js');
+  assert.match(use, /lastStatusRef\.current = s;\s*for \(const p of permissionsRef\.current\.values\(\)\) if \(lineAnswered\(p, s\)\) answeredRef\.current\.add\(cardKey\(p\)\);\s*setPermissions\(map => withoutAnswered\(withStatus\(map, s\), s\)\);/);
+  assert.match(use, /if \(lineAnswered\(p, lastStatusRef\.current\)\) \{ answeredRef\.current\.add\(cardKey\(p\)\); return; \}/);
+  assert.match(use, /&& !\(canClear\(p\) && answeredRef\.current\.has\(cardKey\(p\)\)\)\) setPermissions/);
 });
 
 // ---- the other words ----

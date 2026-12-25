@@ -7,7 +7,8 @@ On the Chat tab and on the Overview, with no Dismiss to tap (`leavesIn` in
 |---|---|---|
 | answered, on this device or another paired one | "Allow sent from … at …" | gone after 2 seconds |
 | answered in Claude Code, at the terminal, or no longer asked | "Jarvis moved on at …" (the Overview: "The server no longer lists this one …") | gone after 4 seconds |
-| it refused itself, its time ran out, or only the terminal can answer it | as before: what it was, and that nothing ran or where to answer | stays until Dismiss; on the Overview a refused one is the line that stands until tapped |
+| it refused itself | as before: what it was, and that nothing ran | in Chat gone once [the line about it](ask-me-again-in-chat.md) is answered on any device, or with Dismiss; on the Overview it is that line, which stands until tapped |
+| its time ran out, or only the terminal can answer it | as before: what it was, and where to answer | stays until Dismiss |
 | his own tap on it failed, and what became of the card is not what he tapped | also "Your Allow was not taken." or "No answer came to your Allow, so this page can't say whether it was taken." | stays until Dismiss, or until the server sends it as open again |
 
 - **An answer that fails keeps the card open,** with its buttons, and with "Couldn't answer: …" when

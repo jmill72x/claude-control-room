@@ -17,7 +17,7 @@ The line about approval cards that refused themselves, with Ask me again and Lea
 
 **Left**
 
-- A closed card that refused itself stays over the message box with Dismiss for up to 50 minutes, as before, also after the line was answered. Many of them make a long list; one tap could take them all away.
+- (The closed cards, which stayed after the line was answered, go with it now: [their own note](2026-12-25-refused-cards-go-away.md).)
 - A notification about refused cards, and asking again without a tap, are left out on purpose: that he is here is not his word.
 
 **If this has to come out:** `REFUSED_IN_CHAT = false` in `web/src/lib/orbit/refused.js` and a web build.

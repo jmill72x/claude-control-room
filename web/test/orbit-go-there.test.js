@@ -95,8 +95,15 @@ test('not in a message he decides from by its choices, with answer buttons or wi
 });
 
 test('not in a message with a quoted line: those are words from elsewhere, and the page draws them like his', () => {
-  for (const s of ['> open:release', 'It says:\n\n> Tap open:release now.\n\nShall we?', '   >open:release', 'open:day\n> a']) assert.equal(placesStand(lead(s)), false, s);
-  for (const s of ['2 > 1, so open:day', 'open:day -> then Start', '    > four spaces are code\n\nopen:day']) assert.equal(placesStand(lead(s)), true, s);
+  for (const s of ['> open:release', 'It says:\n\n> Tap open:release now.\n\nShall we?', '   >open:release', 'open:day\n> a', '- > open:release', '1. > open:day', '- a\n    > open:day', '* 2) >open:day', '\t> a\n\nopen:day']) assert.equal(placesStand(lead(s)), false, s);
+  for (const s of ['2 > 1, so open:day', 'open:day -> then Start', '- a > b\n- open:day', '-> open:day', '1.> open:day']) assert.equal(placesStand(lead(s)), true, s);
+});
+
+test('a long message is looked through for quoted lines in one go', () => {
+  for (const s of ['\n', ' ', '- ', '1. ', '\t\n']) {
+    const g = growth(t => placesStand(lead(t)), s.repeat(20000), s.repeat(2000));
+    assert.ok(g.ratio < GROWTH_MAX, JSON.stringify([s, g]));
+  }
 });
 
 test('it is wired in Chat\'s message alone, says the page\'s words, and its tap opens the settings and no more', () => {

@@ -58,7 +58,7 @@ export function MachineAskCard({ ask, approver, deviceId, elapsed, onLost, hold 
   // Enter never answers a card: only a tap (or Space) does.
   const noEnter = e => { if (e.key === 'Enter') e.preventDefault(); };
   return (
-    <section className="o-chat-card" aria-label={`${card.heading}: ${card.title}`} onKeyDown={noEnter}>
+    <section className="o-chat-card" aria-label={`${card.heading}: ${card.title}`} onKeyDown={noEnter} data-waits="ask">
       <div className="o-chat-card-head">
         <span className="o-chat-label">{card.heading}</span>
         <span className="o-chat-sub">{card.left}</span>

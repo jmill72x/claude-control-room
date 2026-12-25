@@ -76,7 +76,7 @@ export function withPlaces(tree) {
 // A line that starts as a choice does (choice-rule.js). Any such line will do, also in a message whose
 // choices got no buttons: he decides from that one too.
 const CHOICE_LINE = /^ {0,3}(?:[-*+] {1,4})?(?:\*\*|__)?\([a-z]\)/imu;
-// A quoted line: words from elsewhere, which the page's Markdown draws like any other.
-const QUOTED_LINE = /^ {0,3}>/mu;
+// A quoted line, in a list too and however far in: words from elsewhere, which the page's Markdown draws like any other.
+const QUOTED_LINE = /^[^\S\r\n]*(?:(?:[-*+]|\d{1,9}[.)])[^\S\r\n]+)*>/mu;
 // The lead's own words that have arrived: not the owner's, a routine's message, an event or a notice.
 export const placesStand = m => takesCopy(m) && !CHOICE_LINE.test(m.text ?? '') && !QUOTED_LINE.test(m.text ?? '');

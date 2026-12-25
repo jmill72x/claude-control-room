@@ -553,19 +553,21 @@ export function cardGone(p, now = Date.now()) {
 // itself) stays gone when a new stream replays it (a request that timed out here is replayed
 // for an hour), unless it is open, which has no Dismiss. One that refused itself is news even
 // then, since his Allow may have come too late: it is asked for by a mark of its own (goneMarks).
+// And one whose call still looks open at the Mac mini after all may be waiting there: news once more.
+const openMark = requestId => `${requestId}:open`;
 const refusedMark = requestId => `${requestId}:refused`;
 // A second request under an id already used, or a late one, still waits at the terminal: it is
 // never hidden either (`stillWaits`; the server sends such a one once, so a Dismiss holds).
 export const stillWaits = p => ['open', 'repeat', 'late'].includes(p?.state);
-export const keepCard = (p, dismissed) => Boolean(p?.requestId) && (stillWaits(p) ||!dismissed?.has?.(p.state === 'refused' ? refusedMark(p.requestId) : p.requestId));
-export const goneMarks = p => (p?.state === 'refused' ? [p.requestId, refusedMark(p.requestId)] : [p?.requestId]);
+export const keepCard = (p, dismissed) => Boolean(p?.requestId) && (stillWaits(p) ||!dismissed?.has?.(p.state !== 'refused' ? p.requestId : p.refusedAs === 'open' ? openMark(p.requestId) : refusedMark(p.requestId)));
+export const goneMarks = p => (p?.state === 'refused' ? [p.requestId, refusedMark(p.requestId), ...(p.refusedAs === 'open' ? [openMark(p.requestId)] : [])] : [p?.requestId]);
 // A request the server lists as open again (a restart brought it back) is a new showing: its
 // next close must reach the page.
 export function forgetDismissed(dismissed, requestId) {
-  if (!dismissed?.has?.(requestId) && !dismissed?.has?.(refusedMark(requestId))) return dismissed;
+  const marks = [requestId, refusedMark(requestId), openMark(requestId)];
+  if (!marks.some(m => dismissed?.has?.(m))) return dismissed;
   const next = new Map(dismissed);
-  next.delete(requestId);
-  next.delete(refusedMark(requestId));
+  for (const m of marks) next.delete(m);
   return next;
 }
 

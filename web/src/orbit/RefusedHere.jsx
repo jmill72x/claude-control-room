@@ -12,15 +12,18 @@ import { tried } from './faults.js';
 import { Net } from './Net.jsx';
 
 // `up`: it is there, or what it says after a tap is. Then nothing else asks for his eye (chat-turn.js).
+// One that can't be drawn (`onFall`) is not there, till another card changes it.
 export function useRefusedHere(status) {
   const [said, setSaid] = useState(false);
+  const [fell, setFell] = useState(null);
   const { list, older } = tried('words', () => refusedInChat(status), NO_LINE);
-  return { list, older, up: list.length > 0 || said, onSaid: setSaid };
+  const key = `${list.map(refusedKey).join(' ')} ${older?.key}`;
+  return { list, older, key, up: fell !== key && (list.length > 0 || said), onSaid: setSaid, onFall: () => setFell(key) };
 }
 
 // `onGrow` and `rest` as StoryRow's. Always there, so that a tap's answer is said also when the status
 // without the line came first. One that can't be drawn is not there; the one in Needs you is.
-export const RefusedHere = props => <Net kind="words" reset={`${props.line.list.map(refusedKey).join(' ')} ${props.line.older?.key}`} fallback={null}><Here {...props} /></Net>;
+export const RefusedHere = props => <Net kind="words" reset={props.line.key} onFall={props.line.onFall} fallback={null}><Here {...props} /></Net>;
 function Here({ line, now, onGrow, rest }) {
   const root = useRef(null);
   const tapped = useRef(false);

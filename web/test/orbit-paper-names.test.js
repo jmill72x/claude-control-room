@@ -373,7 +373,7 @@ test('after a sheet closes no tap does anything on the page for a moment, and th
     removeEventListener: (t, fn, how) => { assert.equal(how.capture, true); heard.set(t, heard.get(t).filter(f => f !== fn)); },
     setTimeout: (job, ms) => { timers.set(++n, { job, ms }); return n; }, clearTimeout: id => timers.delete(id)
   };
-  const tap = (type, cancelable = true) => { const e = { type, stopped: 0, kept: 0, cancelable, stopPropagation: () => { e.stopped += 1; }, preventDefault: () => { e.kept += 1; } }; for (const fn of heard.get(type) ?? []) fn(e); return [e.stopped, e.kept]; };
+  const tap = (type, cancelable = true, more = {}) => { const e = { type, button: 0, pointerType: 'touch', ...more, stopped: 0, kept: 0, cancelable, stopPropagation: () => { e.stopped += 1; }, preventDefault: () => { e.kept += 1; } }; for (const fn of heard.get(type) ?? []) fn(e); return [e.stopped, e.kept]; };
   const TAPS = ['pointerdown', 'mousedown', 'touchend', 'click'];
   holdTaps(view);
   assert.deepEqual([...timers.values()].map(t => t.ms), [AFTER_CLOSE_MS]); assert.equal(AFTER_CLOSE_MS, 600);
@@ -402,6 +402,28 @@ test('after a sheet closes no tap does anything on the page for a moment, and th
     holdTaps(view); tap('pointerdown'); tap(end); over();
     assert.deepEqual(tap('click'), [0, 0], end);
   }
+  // Another moment that starts while a finger is down knows of it: a late row in the settings starts one.
+  holdTaps(view); tap('pointerdown'); holdTaps(view); over();
+  assert.deepEqual([tap('click'), tap('click')], [[1, 1], [0, 0]]);
+  holdTaps(view); tap('pointerdown'); over(); holdTaps(view); over();
+  assert.deepEqual([tap('click'), tap('click')], [[1, 1], [0, 0]], 'after the first moment was over, too');
+  holdTaps(view); tap('pointerdown'); tap('click'); holdTaps(view); over();
+  assert.deepEqual(tap('click'), [0, 0], 'one that was over is not carried on');
+  // A mouse: a press that ends off its button, and a right click, have no click. The next one, which may come with no press before it (VoiceOver), is his.
+  const mouse = { pointerType: 'mouse' }, soon = () => { for (const [id, t] of [...timers]) if (t.ms === 0) { timers.delete(id); t.job(); } };
+  holdTaps(view); tap('pointerdown', true, mouse); tap('pointerup', true, mouse); soon(); over();
+  assert.deepEqual(tap('click'), [0, 0], 'lifted in that moment');
+  holdTaps(view); tap('pointerdown', true, mouse); over(); tap('pointerup', true, mouse); soon();
+  assert.deepEqual(tap('click'), [0, 0], 'lifted after it');
+  holdTaps(view); tap('pointerdown', true, mouse); over(); tap('pointerup', true, mouse);
+  assert.deepEqual(tap('click'), [1, 1], 'but its own click, which comes with the lift, does nothing'); soon();
+  holdTaps(view); tap('pointerdown', true, { ...mouse, button: 2 }); over();
+  assert.deepEqual(tap('click'), [0, 0], 'a right click');
+  // A finger's lift comes before its touchend: it ends nothing by itself.
+  holdTaps(view); tap('pointerdown'); over(); tap('pointerup'); soon();
+  assert.deepEqual(tap('touchend'), [1, 1]);
+  holdTaps(view); over();
+  assert.deepEqual(tap('click'), [0, 0], 'nor is one that ended after its moment');
   assert.equal([...heard.values()].flat().length, 0, 'nothing is left listening');
   assert.equal(timers.size, 0);
   // Every way out of either sheet that is a tap of his in it.

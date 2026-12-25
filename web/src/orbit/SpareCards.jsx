@@ -6,6 +6,7 @@ import { PermissionCard } from './Chat.jsx';
 import { tried } from './faults.js';
 import { HomeCard } from './HomeCard.jsx';
 import { Net } from './Net.jsx';
+import { useCardsKept } from './useCardsKept.js';
 import { useHeld } from './useLeaving.js';
 
 const Fell = ({ children }) => <p className="o-net-line" role="alert">{children}</p>;
@@ -33,9 +34,10 @@ function ChatCards({ chat, now, askSeen }) {
   const ask = chat.status?.machineAsk ?? null;
   const asked = tried('ask', () => askCard(ask, { elapsed: askSeen ? now - askSeen.at : 0, approver: context.approver }) !== null, true);
   const moved = useHeld(`${cards.map(p => `${p.requestId}:${p.view}`).join(' ')} ${asked}`, SETTLE_MS);
+  const list = useCardsKept(`${cards.map(p => `${p.requestId}:${p.view}`).join(' ')} ${asked}`);
   if (cards.length === 0 && !asked) return null;
   return (
-    <div className="o-chat o-chat-cards" role="region" aria-label="Requests waiting for you">
+    <div ref={list} className="o-chat o-chat-cards" role="region" aria-label="Requests waiting for you">
       {asked && <p className="o-chat-card o-chat-card-hidden" role="alert">{ASK_LOST}</p>}
       {cards.map(p => <CardNetOf key={p.requestId} p={p}><PermissionCard p={p} chat={chat} now={now} hold={moved} /></CardNetOf>)}
     </div>

@@ -95,6 +95,12 @@ test('a card that has gone does not come back with a replay, after a reload eith
   for (const id of goneMarks(card('aaaaa', { state: 'refused' }))) read = rememberDismissed(read, id, NOW);
   for (const state of ['refused', 'expired']) assert.equal(keepCard(card('aaaaa', { state }), read), false, `dismissed as refused: ${state}`);
   assert.deepEqual([goneMarks(card('aaaaa', { state: 'refused' })).length, goneMarks(card()).length], [2, 1], 'both marks, though it was never shown as answered');
+  // Its call looks open at the Mac mini after all: news once more, until that is dismissed too.
+  const open = card('aaaaa', { state: 'refused', refusedAs: 'open' });
+  assert.equal(keepCard(open, read), true);
+  let seen = read;
+  for (const id of goneMarks(open)) seen = rememberDismissed(seen, id, NOW);
+  assert.deepEqual([keepCard(open, seen), keepCard(card('aaaaa', { state: 'refused', refusedAs: 'sure' }), seen), keepCard(open, forgetDismissed(seen, 'aaaaa'))], [false, false, true]);
   // Open again (a restart brought it back): shown, and its next close reaches the page.
   assert.equal(keepCard(card(), read), true);
   const again = forgetDismissed(read, 'aaaaa');

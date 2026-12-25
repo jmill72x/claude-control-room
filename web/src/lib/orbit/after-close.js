@@ -6,25 +6,28 @@ export const AFTER_CLOSE_MS = 600;
 // (The first three put the caret in a box, or open a list, before there is a click.)
 const TAPS = ['pointerdown', 'mousedown', 'touchend', 'click'];
 let stop = null;
+let down = false; // a press that began in such a moment has had no click yet; the next moment, if one follows, knows it too
 
 export function holdTaps(view = window, ms = AFTER_CLOSE_MS) {
   stop?.();
   const still = { capture: true, passive: false };
   const none = e => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); };
-  let down = false; // a press that began here has had no click yet
-  const seen = e => { down = e.type === 'pointerdown'; };
-  const done = () => stop?.();
+  const seen = e => { down = e.type === 'pointerdown' && e.button === 0; };
+  // A mouse's press has its click at once as it lifts, or none at all (dragged off its button).
+  const lifted = then => e => { if (e.pointerType === 'mouse') view.setTimeout(then, 0); };
   // (A finger's press is over with its touchend: stopped there, it has no click.)
-  const heard = [...TAPS.map(t => [t, none]), ...['pointerdown', 'pointercancel', 'touchend', 'click'].map(t => [t, seen])];
+  const heard = [...TAPS.map(t => [t, none]), ...['pointerdown', 'pointercancel', 'touchend', 'click'].map(t => [t, seen]), ['pointerup', lifted(() => { down = false; })]];
   // The end of such a press alone. Anything else that begins, or a scroll it turned into, ends the wait for it.
-  const late = [['touchend', none], ['click', none], ...['touchend', 'click', 'pointerdown', 'pointercancel', 'keydown'].map(t => [t, done])];
+  const done = () => { down = false; if (stop === quiet) stop(); };
+  const late = [['touchend', none], ['click', none], ...['touchend', 'click', 'pointerdown', 'pointercancel', 'keydown'].map(t => [t, done]), ['pointerup', lifted(done)]];
   const all = (list, how) => { for (const [t, fn] of list) view[how](t, fn, still); };
+  const quiet = () => { stop = null; all(late, 'removeEventListener'); };
   all(heard, 'addEventListener');
   const id = view.setTimeout(() => {
     stop();
     if (!down) return;
     all(late, 'addEventListener');
-    stop = () => { stop = null; all(late, 'removeEventListener'); };
+    stop = quiet;
   }, ms);
   stop = () => { stop = null; view.clearTimeout(id); all(heard, 'removeEventListener'); };
 }
