@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { buildRoom } from '../lib/build-room.mjs';
 import { idleCheck } from '../lib/proactive.mjs';
-import { IDLE } from '../lib/proactive-text.mjs';
+import { IDLE, NIGHT_SESSION } from '../lib/proactive-text.mjs';
 import { createNextOrder, orderOf } from '../lib/next-order.mjs';
 import { createSentStore } from '../lib/sent-store.mjs';
 import { realPanel } from './helpers/real-panel.mjs';
@@ -36,11 +36,54 @@ test('nothing in the way: no hold, and the two limits with their bars', () => {
 
 test('a limit holds with two builds live too, where the wake-up\'s check stops at "running"', () => {
   const two = sessions(['build', 'build']);
-  const high = usage([{ label: S, pct: 78, resetsAt: new Date(now + 2 * HOUR).toISOString() }]);
+  const high = usage([{ label: S, pct: 98, resetsAt: new Date(now + 2 * HOUR).toISOString() }]);
   assert.equal(idleCheck({ sessions: two, usage: high, todos: [], now }).state, 'running');
   const r = room({ sessions: two, usage: high });
   assert.equal(r.enough, true);
-  assert.deepEqual(r.hold, { why: 'session', pct: 78, bar: IDLE.sessionPct, resetsAt: now + 2 * HOUR });
+  assert.deepEqual(r.hold, { why: 'session', pct: 98, bar: IDLE.sessionPct, resetsAt: now + 2 * HOUR });
+  // Under the stop the session holds nothing, at 96% either (NEXT §204).
+  assert.equal(room({ usage: usage([{ label: S, pct: 96.9 }]) }).hold, null);
+});
+
+// A session limit with the panel's own heading (lib/pace.mjs, sessionHeading), as the page gets it.
+const headed = (pct, high, more = {}, at = now) => ({ label: S, pct, resetsAt: new Date(at + 2 * HOUR).toISOString(), heading: { endsAt: at + 2 * HOUR, pct, low: Math.min(high, pct + 1), high, fullFrom: null, fullBy: null, stopFrom: null, stopBy: null, ...more } });
+
+test('at night the session\'s stop is the night\'s own, in the limits and in the hold; by day it is the wake-up\'s', () => {
+  assert.deepEqual([NIGHT_SESSION.pct, NIGHT_SESSION.fromHour, NIGHT_SESSION.untilHour], [75, 23, 7]);
+  const at = (h, m = 0) => new Date(2026, 11, 22, h, m).getTime();
+  const of = (t, pct) => room({ now: t, usage: usage([{ label: S, pct, resetsAt: new Date(t + 2 * HOUR).toISOString() }, { label: W, pct: 20 }]) });
+  for (const [t, bar] of [[at(22, 59), 97], [at(23, 0), 75], [at(3), 75], [at(6, 59), 75], [at(7, 0), 97], [at(13), 97]]) {
+    assert.equal(of(t, 40).limits.sessionBar, bar, new Date(t).toTimeString());
+    const { hold } = of(t, 80);
+    assert.deepEqual(hold && [hold.why, hold.pct, hold.bar], bar === 75 ? ['session', 80, 75] : null, new Date(t).toTimeString());
+    assert.equal(of(t, 74).hold, null);
+    assert.equal(of(t, 97).hold.bar, bar);
+  }
+});
+
+test('the floor follows the session\'s pace: 3 heading under 85%, 4 under 60%, 2 with no heading or a limit in the way', () => {
+  const floorOf = (limits, more = {}) => room({ usage: usage(limits), ...more }).floor;
+  assert.deepEqual([59, 60, 84, 85, 100].map(high => floorOf([headed(30, high)])), [4, 3, 3, 2, 2]);
+  assert.equal(floorOf([{ label: S, pct: 30 }]), 2, 'no heading');
+  assert.equal(floorOf([headed(30, 40), { label: W, pct: 90 }]), 2, 'the week holds: no more builds are asked for');
+  const night = new Date(2026, 11, 22, 23, 30).getTime();
+  assert.equal(floorOf([headed(76, 78, {}, night)], { now: night }), 2, 'over the night\'s stop');
+  assert.equal(floorOf([headed(30, 40, {}, night)], { now: night }), 4, 'the pace counts at night as by day');
+  // Enough is by that floor: two builds are not, with the session heading for 40%.
+  const slow = usage([headed(30, 40)]);
+  assert.deepEqual(['build', 'build', 'build', 'build'].map((_, i, all) => room({ sessions: sessions(all.slice(0, i + 1)), usage: slow }).enough), [false, false, false, true]);
+  assert.equal(room({ sessions: sessions(['build', 'build']), usage: usage([headed(30, 90)]) }).enough, true);
+});
+
+test('a stop time that falls where the night changes the stop is left out; one before it stays', () => {
+  const evening = new Date(2026, 11, 22, 22, 0).getTime();
+  const h = (stopFrom, stopBy) => room({ now: evening, usage: usage([headed(80, 100, { stopFrom, stopBy }, evening)]) }).heading;
+  assert.deepEqual([h(evening + 30 * MIN, evening + 50 * MIN).stopFrom, h(evening + 30 * MIN, evening + 50 * MIN).stopBy], [evening + 30 * MIN, evening + 50 * MIN]);
+  for (const [from, by] of [[evening + 30 * MIN, evening + 70 * MIN], [evening + 61 * MIN, evening + 61 * MIN], [evening + 61 * MIN, null]]) {
+    const out = h(from, by);
+    assert.deepEqual([out.stopFrom, out.stopBy, out.high, out.endsAt], [null, null, 100, evening + 2 * HOUR]);
+  }
+  assert.equal(h(evening + 30 * MIN, null).stopFrom, evening + 30 * MIN);
 });
 
 test('the all-models week holds with the reset of the one that is high; a model\'s own never', () => {
@@ -77,7 +120,7 @@ test('what only stops the wake-up is marked so, and a limit goes before it', () 
   assert.equal(room({ now: night }).hold, null, 'nights on in config: no quiet hours for builds');
   assert.deepEqual(room({ sessions: sessions([], { unreadableRecent: 1 }) }).hold, { why: 'runs', asks: false });
   assert.deepEqual(room({ idle: { ...idle, state: 'no-work' } }).hold, { why: 'no-work', asks: false });
-  assert.equal(room({ stopped: true, usage: usage([{ label: S, pct: 80 }]) }).hold.why, 'session');
+  assert.equal(room({ stopped: true, usage: usage([{ label: S, pct: 98 }]) }).hold.why, 'session');
 });
 
 test('when it last asked, and when it may again, only while nothing holds it', () => {

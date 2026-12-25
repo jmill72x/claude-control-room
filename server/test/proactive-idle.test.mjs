@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { idleCheck, createProactive, readProactiveConfig, proactiveStart, cleanState, STATE_VERSION, heldWords, spanWords, HELD_STATES, answersWakeUp, PARTIAL_TELL_MS } from '../lib/proactive.mjs';
-import { checkIdle, idleText, IDLE, RULES } from '../lib/proactive-text.mjs';
+import { checkIdle, idleText, IDLE, RULES, NIGHT_SESSION, sessionBarAt, paceFloor } from '../lib/proactive-text.mjs';
 import { WEEKLY_STEPS } from '../lib/limit-warnings.mjs';
 
 const MIN = 60e3, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -50,8 +50,11 @@ const LEAD_WORDS = 'Builds below 2: 0 build runs live.';
 // ---- the rule ----
 
 test('the numbers: five minutes idle, the weekly step now, a quarter of an hour after an answered one, back-off to four hours', () => {
-  assert.deepEqual(IDLE, { builds: 2, sessionPct: 75, weekPct: 90, settleMs: 5 * MIN, gapMs: 15 * MIN, everyMs: HOUR, backoffMax: 4 });
-  assert.equal(IDLE.sessionPct, RULES.sessionPct);
+  assert.deepEqual(IDLE, { builds: 2, buildsMax: 4, paceFloors: [{ under: 60, builds: 4 }, { under: 85, builds: 3 }], sessionPct: 97, weekPct: 90, settleMs: 5 * MIN, gapMs: 15 * MIN, everyMs: HOUR, backoffMax: 4 });
+  // The proactive check's "session" line keeps its own number (NEXT §204): a heads-up, no stop.
+  assert.equal(RULES.sessionPct, 75);
+  assert.ok(Object.isFrozen(IDLE.paceFloors) && IDLE.paceFloors.every(Object.isFrozen));
+  assert.ok(IDLE.paceFloors.every(s => s.builds > IDLE.builds && s.builds <= IDLE.buildsMax), 'never above 4 build runs at once');
   assert.equal(IDLE.weekPct, WEEKLY_STEPS[0], 'the limit warnings\' weekly step');
   assert.ok(Object.isFrozen(IDLE));
 });
@@ -119,12 +122,199 @@ test('builds below two: a review alone, or one build and a review, wakes the lea
   assert.deepEqual(idleCheck({ sessions: placed, usage: usage(), todos: BOARD, now: T0 }).fields, { ...FIELDS, builds: 1 }, 'an unplaced row with a meta file is that row');
   // A list cut at MAX_LIVE holds: its unlisted rows can't be counted.
   assert.equal(idleCheck({ sessions: missed(sessions({ runs: [review('r1')] }), {}, { more: 3 }), usage: usage(), todos: BOARD, now: T0 }).state, 'running');
-  // The gates still hold it, with a review live or none: session 75%, all models 90%.
+  // The gates still hold it, with a review live or none: session 97%, all models 90%.
   for (const runs of [[], [review('r1')], [build('b1'), review('r1')]]) {
-    assert.equal(idleCheck({ sessions: sessions({ runs }), usage: usage(limits({ session: 75 })), todos: BOARD, now: T0 }).state, 'session-high');
+    assert.equal(idleCheck({ sessions: sessions({ runs }), usage: usage(limits({ session: 97 })), todos: BOARD, now: T0 }).state, 'session-high');
     assert.equal(idleCheck({ sessions: sessions({ runs }), usage: usage(limits({ week: 90 })), todos: BOARD, now: T0 }).state, 'week-high');
-    assert.equal(idleCheck({ sessions: sessions({ runs }), usage: usage(limits({ session: 74, week: 89 })), todos: BOARD, now: T0 }).state, 'idle');
+    assert.equal(idleCheck({ sessions: sessions({ runs }), usage: usage(limits({ session: 96, week: 89 })), todos: BOARD, now: T0 }).state, 'idle');
   }
+});
+
+// NEXT §204: a session with builds going should end near full. The count the
+// builds must be under follows where the session is heading at its last hour's pace, by the
+// usage panel's own `heading` (lib/pace.mjs): its top, so a range counts by its fast end.
+const headed = (pct, high, more = {}) => [{ label: SESSION, pct, resetsAt: new Date(T0 + 2 * HOUR).toISOString(), heading: { endsAt: T0 + 2 * HOUR, pct, low: Math.min(high, pct), high, fullFrom: null, fullBy: null, ...more } }, limits()[1]];
+const builds = n => Array.from({ length: n }, (_, i) => ({ id: `b${i}`, agent: 'forge', type: 'forge', kind: 'build', direct: false, session: LEAD, start: T0 - HOUR }));
+
+test('the count follows the pace: under 3 builds with the session heading under 85%, under 4 under 60%, never 4 or more live', () => {
+  assert.deepEqual([0, 59, 60, 84, 85, 99, 100, null, 12.5, -1, 101, '40'].map(paceFloor), [4, 4, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2]);
+  const check = (n, list, now = T0) => idleCheck({ sessions: sessions({ runs: builds(n) }), usage: usage(list), todos: BOARD, now });
+  const states = list => [0, 1, 2, 3, 4, 5].map(n => check(n, list).state);
+  assert.deepEqual(states(headed(30, 40)), ['idle', 'idle', 'idle', 'idle', 'running', 'running']);
+  assert.deepEqual(states(headed(30, 59.4)), ['idle', 'idle', 'idle', 'idle', 'running', 'running']);
+  assert.deepEqual(states(headed(30, 59.5)), ['idle', 'idle', 'idle', 'running', 'running', 'running'], 'rounded first, so the words and the count agree');
+  assert.deepEqual(states(headed(30, 84)), ['idle', 'idle', 'idle', 'running', 'running', 'running']);
+  assert.deepEqual(states(headed(30, 85)), ['idle', 'idle', 'running', 'running', 'running', 'running']);
+  assert.deepEqual(states(headed(96, 96)), ['idle', 'idle', 'running', 'running', 'running', 'running'], 'flat near the top: the count stays 2');
+  assert.deepEqual(states(limits({ session: 30 })), ['idle', 'idle', 'running', 'running', 'running', 'running'], 'no heading');
+  // The fields carry the heading, whole; the count is never a field.
+  assert.deepEqual(check(3, headed(30, 40.4)).fields, { ...FIELDS, session: 30, builds: 3, heading: 40 });
+  assert.deepEqual(check(1, headed(30, 91)).fields, { ...FIELDS, session: 30, builds: 1, heading: 91 });
+  assert.deepEqual(check(0, headed(30, 140)).fields.heading, 100);
+  // A heading that is no heading is none: the count is 2 and nothing is said.
+  for (const h of [{ high: NaN }, { high: -1 }, { high: '40' }, { endsAt: T0 }, { endsAt: T0 - MIN }, { endsAt: null }]) {
+    const list = headed(30, 40, h);
+    assert.equal(check(2, list).state, 'running', JSON.stringify(h));
+    assert.equal(Object.hasOwn(check(0, list).fields, 'heading'), false, JSON.stringify(h));
+  }
+  for (const heading of [null, 'x', 40, []]) assert.equal(check(2, [{ ...headed(30, 40)[0], heading }, limits()[1]]).state, 'running', String(heading));
+  // A limit in the way: the count stays 2, so two builds read as running, not as held.
+  assert.equal(check(2, [headed(30, 40)[0], { label: WEEK, pct: 90 }]).state, 'running');
+  assert.equal(check(1, [headed(30, 40)[0], { label: WEEK, pct: 90 }]).state, 'week-high');
+  assert.equal(check(2, [headed(97, 97)[0], limits()[1]]).state, 'running');
+  assert.equal(check(2, [headed(30, 40)[0]]).state, 'running', 'no all-models week read');
+  assert.equal(idleCheck({ sessions: sessions({ runs: builds(2) }), usage: usage(headed(30, 40), 'stale'), todos: BOARD, now: T0 }).state, 'running');
+  // A row of no known kind may be a build, and a bare run too: they count toward the 4.
+  const mixed = [...builds(2), { id: 'x1' }];
+  assert.equal(idleCheck({ sessions: missed(sessions({ runs: mixed }), {}, { unplaced: 1 }), usage: usage(headed(30, 40)), todos: BOARD, now: T0 }).state, 'running');
+  assert.deepEqual(idleCheck({ sessions: sessions({ runs: mixed }), usage: usage(headed(30, 40)), todos: BOARD, now: T0 }).fields, { ...FIELDS, session: 30, builds: 2, others: 1, heading: 40 });
+});
+
+test('the wake-up says where the session is heading, and the count only when the pace raised it', () => {
+  const said = (more = {}) => idleText({ ...FIELDS, unanswered: 0, ...more });
+  assert.equal(said({ session: 30, builds: 3, heading: 40 }),
+    'Builds below 4: 3 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). Session at 30%; weekly (all models) at 40%. At the last hour\'s pace the session is heading for 40% by its reset, so the build count is 4, not 2.');
+  assert.match(said({ builds: 2, heading: 84 }), /^Builds below 3: 2 build runs live\. .* is heading for 84% by its reset, so the build count is 3, not 2\.$/);
+  assert.match(said({ builds: 1, heading: 85 }), /^Builds below 2: 1 build run live\. .* weekly \(all models\) at 40%\. At the last hour's pace the session is heading for 85% by its reset\.$/);
+  assert.equal(said(), `${LEAD_WORDS} 5 open board items have no ask (1 P0, 2 P1; 2 in doing). Session at 12%; weekly (all models) at 40%.`, 'no heading, no words');
+  // More builds than the heading's count is no wake-up: nothing can claim a count of its own.
+  for (const f of [{ builds: 2 }, { builds: 2, heading: 85 }, { builds: 3, heading: 60 }, { builds: 4, heading: 0 }, { builds: 2, floor: 4 }, { builds: 2, heading: '40' }, { builds: 2, heading: 40.5 }, { builds: 2, heading: -1 }, { builds: 2, heading: 101 }])
+    assert.equal(said(f), null, JSON.stringify(f));
+  // A heading that fails its check is left out, and the wake-up still goes at the count of 2.
+  for (const heading of ['40', 40.5, -1, 101, null, {}]) assert.deepEqual(checkIdle({ ...FIELDS, unanswered: 0, builds: 1, heading }), { ...FIELDS, unanswered: 0, builds: 1 }, String(heading));
+  // The session's own range: up to one under the stop.
+  assert.equal(said({ session: 97 }), null);
+  assert.match(said({ session: 96 }), /Session at 96%;/);
+});
+
+test('through the check: two builds live and the session heading for 40% brings a wake-up that says so; at 82% by day one goes, at night none', async () => {
+  const h = harness({ start: at(18, 19), idle: { on: true, quietHours: false } });
+  h.world.sessions = sessions({ runs: builds(2) });
+  const reset = more => ({ resetsAt: new Date(at(18, 23, 30)).toISOString(), ...more });
+  h.world.usage = usage([{ ...headed(30, 40)[0], ...reset(), heading: { endsAt: at(18, 23, 30), pct: 30, low: 34, high: 40.2, fullFrom: null, fullBy: null } }, limits()[1]]);
+  await h.p.pass();
+  await h.run(at(18, 19, 5));
+  assert.deepEqual(h.calls.map(c => c.fields), [{ ...FIELDS, session: 30, builds: 2, heading: 40, unanswered: 0 }]);
+  assert.match(h.logs.find(l => l.includes('an idle wake-up to')), /\(made\): 2 build runs live \(0 reviews, 0 other\), the count 4 with the session heading for 40%; 5 open items/);
+  // Four live: enough, whatever the pace.
+  h.world.sessions = sessions({ runs: builds(4) });
+  await h.run(at(18, 21));
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.state(), 'running');
+  // 82% and flat, one build live: by day the wake-ups go on.
+  h.world.sessions = sessions({ runs: builds(1) });
+  h.world.usage = usage([{ label: SESSION, pct: 82, ...reset(), heading: { endsAt: at(18, 23, 30), pct: 82, low: 82, high: 82, fullFrom: null, fullBy: null } }, limits()[1]]);
+  await h.run(at(18, 22, 55));
+  assert.ok(h.calls.length > 1 && h.calls.slice(1).every(c => c.fields.session === 82 && c.fields.heading === 82 && c.fields.builds === 1));
+  // From 23:00 the night's stop holds it, and says its own bar; from 07:00 it goes again.
+  const before = h.calls.length;
+  h.world.usage = usage([{ label: SESSION, pct: 82, resetsAt: new Date(at(19, 9)).toISOString() }, limits()[1]]);
+  await h.run(at(19, 6, 59));
+  assert.equal(h.calls.length, before, 'none from 23:00 to 07:00');
+  assert.equal(h.state(), 'session-high');
+  assert.ok(h.logs.some(l => l.endsWith('is held (session-high): the session limit at 82%, its bar 75%')));
+  await h.run(at(19, 7, 10));
+  assert.equal(h.calls.length, before + 1);
+  assert.equal(h.calls.at(-1).fields.session, 82);
+});
+
+// A wake-up that went with two or more builds live asked for more than the room always has. Its
+// back-off is for that ask: once the live builds fall under two, the room is idle in the plain
+// sense and the back-off starts again, once.
+const slowTo = end => usage([{ label: SESSION, pct: 30, resetsAt: new Date(end).toISOString(), heading: { endsAt: end, pct: 30, low: 34, high: 40, fullFrom: null, fullBy: null } }, limits()[1]]);
+const times = h => h.calls.map(c => new Date(c.at).toTimeString().slice(0, 5));
+const AGAIN = 'proactive: the idle wake-up\'s back-off starts again (the live builds fell under 2 after a wake-up that asked for more;';
+
+test('two builds live and two unanswered wake-ups for more: when both finish, the next comes after the settle and the gap, not the back-off', async () => {
+  const start = async (n, more = {}) => {
+    const h = harness({ start: at(18, 9), idle: { on: true, quietHours: false }, ...more });
+    h.world.sessions = sessions({ runs: builds(n) });
+    h.world.usage = slowTo(at(18, 20));
+    await h.p.pass();
+    await h.run(at(18, 10, 5));
+    assert.deepEqual(times(h), ['09:05', '10:05'], 'the first two, an hour apart');
+    assert.deepEqual(h.calls.map(c => [c.fields.builds, c.fields.unanswered]), [[n, 0], [n, 1]]);
+    assert.equal(h.p.state.idle.busy, true);
+    return h;
+  };
+  // Both finish by the 10:10 pass: the settle runs from it, and the quarter hour from 10:05.
+  const h = await start(2);
+  h.world.sessions = sessions();
+  await h.run(at(18, 10, 15));
+  assert.equal(h.state(), 'waiting');
+  assert.equal(h.p.view().idle.nextAt, at(18, 10, 20));
+  await h.run(at(18, 10, 20));
+  assert.deepEqual(times(h), ['09:05', '10:05', '10:20'], 'not 12:05');
+  assert.deepEqual(h.calls[2].fields, { ...FIELDS, session: 30, heading: 40, unanswered: 0 }, 'no words of a message or a merge');
+  assert.deepEqual(h.logs.filter(l => l.startsWith(AGAIN)), [`${AGAIN} 2 unanswered before); the next once idle 5 min from it`], 'said once');
+  // Once: that wake-up went to an idle room, and nothing follows it, so its back-off runs.
+  assert.equal(Object.hasOwn(h.p.state.idle, 'busy'), false);
+  await h.run(at(18, 13, 20));
+  assert.deepEqual(times(h).slice(3), ['11:20', '13:20']);
+  assert.equal(h.logs.filter(l => l.startsWith(AGAIN)).length, 1);
+
+  // They finish long after the quarter hour: the settle alone is left, from the pass that saw it.
+  const late = await start(2);
+  await late.run(at(18, 10, 55));
+  late.world.sessions = sessions();
+  await late.run(at(18, 11, 5));
+  assert.deepEqual(times(late), ['09:05', '10:05', '11:05'], 'not at 11:00, the pass that saw them gone');
+
+  // One of the two finishes: under two as well.
+  const one = await start(2);
+  one.world.sessions = sessions({ runs: builds(1) });
+  await one.run(at(18, 10, 20));
+  assert.deepEqual([times(one).at(-1), one.calls.at(-1).fields.builds, one.calls.at(-1).fields.unanswered], ['10:20', 1, 0]);
+
+  // Three live, and one finishes: two are left, the room is not idle, and the back-off runs on.
+  // A row of no known kind, or a run with no meta file, may be a build and counts as one.
+  for (const left of [sessions({ runs: builds(2) }), sessions({ runs: [...builds(1), { id: 'x1' }] }), missed(sessions({ runs: builds(1) }), {}, { unplaced: 1 })]) {
+    const three = await start(3);
+    three.world.sessions = left;
+    await three.run(at(18, 12, 5));
+    assert.deepEqual(times(three), ['09:05', '10:05', '12:05'], 'two hours after the second');
+    assert.equal(three.logs.filter(l => l.startsWith(AGAIN)).length, 0);
+    assert.equal(three.p.state.idle.busy, true);
+    three.world.sessions = sessions({ runs: builds(1) });
+    await three.run(at(18, 12, 20));
+    assert.equal(times(three).at(-1), '12:20');
+  }
+
+  // Across a restart: the mark is in the state file.
+  const before = await start(2);
+  const after = harness({ start: at(18, 10, 5), idle: { on: true, quietHours: false }, store: before.store });
+  after.world.usage = slowTo(at(18, 20));
+  await after.run(at(18, 10, 20));
+  assert.deepEqual(times(after), ['10:20']);
+  assert.deepEqual(cleanState({ v: STATE_VERSION, idle: { since: 5, sentAt: 6, unanswered: 3, busy: true } }).idle, { since: 5, sentAt: 6, unanswered: 3, busy: true });
+  for (const busy of [false, 1, 'true', null, HOSTILE]) assert.deepEqual(cleanState({ v: STATE_VERSION, idle: { since: 5, sentAt: 6, unanswered: 3, busy } }).idle, { since: 5, sentAt: 6, unanswered: 3 }, String(busy));
+});
+
+test('a wake-up to an idle room keeps its back-off, whatever ran before', async () => {
+  const h = harness({ start: at(18, 9), idle: { on: true, quietHours: false } });
+  h.world.sessions = sessions({ runs: builds(1) });
+  h.world.usage = slowTo(at(18, 20));
+  await h.p.pass();
+  await h.run(at(18, 10, 5));
+  assert.equal(Object.hasOwn(h.p.state.idle, 'busy'), false, 'one build live is under two');
+  h.world.sessions = sessions();
+  await h.run(at(18, 12, 5));
+  assert.deepEqual(times(h), ['09:05', '10:05', '12:05']);
+  assert.equal(h.logs.filter(l => l.startsWith(AGAIN)).length, 0);
+});
+
+test('at night the session\'s stop stays 75 while the lead\'s old gate stands; by day it is 97', () => {
+  assert.deepEqual(NIGHT_SESSION, { pct: 75, fromHour: 23, untilHour: 7 });
+  assert.ok(Object.isFrozen(NIGHT_SESSION));
+  const state = (h, min, session) => idleCheck({ sessions: sessions(), usage: usage(limits({ session })), todos: BOARD, now: at(18, h, min) });
+  for (const [h, min, bar] of [[22, 59, 97], [23, 0, 75], [0, 0, 75], [3, 30, 75], [6, 59, 75], [7, 0, 97], [12, 0, 97], [19, 42, 97]]) {
+    assert.equal(sessionBarAt(at(18, h, min)), bar, `${h}:${min}`);
+    assert.equal(state(h, min, bar - 0.1).state, 'idle', `${h}:${min} under`);
+    assert.deepEqual(state(h, min, bar), { state: 'session-high', pct: bar, bar }, `${h}:${min} at`);
+    assert.equal(state(h, min, 82).state, bar === 75 ? 'session-high' : 'idle', `${h}:${min} at 82%`);
+  }
+  assert.equal(heldWords({ state: 'session-high', pct: 80.04, bar: 75 }), 'the session limit at 80%, its bar 75%');
+  assert.equal(heldWords({ state: 'session-high', pct: 98.26, bar: 97 }), 'the session limit at 98.3%, its bar 97%');
 });
 
 test('through the check: a review running for hours with no build still brings the wake-ups; two builds stop them', async () => {
@@ -160,10 +350,12 @@ test('through the check: a review running for hours with no build still brings t
   assert.equal(h.state(), 'running');
 });
 
-test('the limits: the session under 75%, the all-models weekly limit under 90% now', () => {
+test('the limits: the session under 97%, the all-models weekly limit under 90% now', () => {
   const check = (list, status) => idleCheck({ sessions: sessions(), usage: usage(list, status), todos: BOARD, now: T0 });
   assert.equal(check(limits({ session: 74 })).state, 'idle');
-  assert.equal(check(limits({ session: 75 })).state, 'session-high');
+  for (const session of [75, 82, 96, 96.9]) assert.equal(check(limits({ session })).state, 'idle', `${session}%: the session holds nothing under its stop`);
+  assert.deepEqual(check(limits({ session: 97 })), { state: 'session-high', pct: 97, bar: 97 });
+  assert.equal(check(limits({ session: 100 })).state, 'session-high');
   assert.equal(check(limits({ week: 89 })).state, 'idle');
   assert.equal(check(limits({ week: 89.9 })).state, 'idle', 'the raw figure, as the warnings compare it');
   assert.deepEqual(check(limits({ week: 89.9 })).fields, { ...FIELDS, week: 90 }, 'said rounded');
@@ -202,8 +394,8 @@ test('the limits: the session under 75%, the all-models weekly limit under 90% n
   assert.equal(check([{ label: SESSION, pct: null }]).state, 'usage-not-current');
   assert.equal(idleCheck({ sessions: sessions(), usage: { status: 'ok', data: {} }, todos: BOARD, now: T0 }).state, 'usage-not-current');
   assert.equal(idleCheck({ sessions: sessions(), usage: undefined, todos: BOARD, now: T0 }).state, 'usage-not-current');
-  // The session limit is not a weekly one: its own 75% rule applies, not this.
-  assert.equal(check(limits({ session: 74, week: 10 })).state, 'idle');
+  // The session limit is not a weekly one: its own stop applies, not this.
+  assert.equal(check(limits({ session: 96, week: 10 })).state, 'idle');
 });
 
 // Jeff, 12-03: runs on one model should not stop because another model's own weekly
@@ -299,8 +491,8 @@ test('checkIdle keeps whole numbers in their ranges and nothing else', () => {
   const ok = { ...FIELDS, unanswered: 0 };
   assert.deepEqual(checkIdle(ok), ok);
   assert.deepEqual(checkIdle({ ...ok, title: HOSTILE, id: 'aa11', ahead: 64 }), ok, 'any other field is dropped, an older day-ahead figure too');
-  assert.deepEqual(checkIdle({ ...ok, workable: 100000, p0: 100000, p1: 0, doing: 100000, session: 74, week: 90, unanswered: 100000, builds: 1, reviews: 100000, others: 100000 }),
-    { workable: 100000, p0: 100000, p1: 0, doing: 100000, session: 74, week: 90, unanswered: 100000, builds: 1, reviews: 100000, others: 100000 });
+  assert.deepEqual(checkIdle({ ...ok, workable: 100000, p0: 100000, p1: 0, doing: 100000, session: 96, week: 90, unanswered: 100000, builds: 1, reviews: 100000, others: 100000 }),
+    { workable: 100000, p0: 100000, p1: 0, doing: 100000, session: 96, week: 90, unanswered: 100000, builds: 1, reviews: 100000, others: 100000 });
   assert.deepEqual(checkIdle({ ...ok, workable: 1, p0: 0, p1: 0, doing: 0, session: 0, week: 0 }), { workable: 1, p0: 0, p1: 0, doing: 0, session: 0, week: 0, unanswered: 0, ...KINDS });
   const bad = [
     // The run counts (board 1defcada): builds under IDLE.builds, each a whole number, none left out.
@@ -309,7 +501,7 @@ test('checkIdle keeps whole numbers in their ranges and nothing else', () => {
     { ...ok, others: -1 }, { ...ok, others: 100001 }, { ...ok, others: null }, { ...ok, others: undefined },
     null, 'text', [], { ...ok, workable: 0 }, { ...ok, workable: 0, p0: 0, p1: 0, doing: 0 }, { ...ok, workable: 100001 }, { ...ok, workable: 2.5 }, { ...ok, workable: '5' }, { ...ok, workable: HOSTILE },
     { ...ok, p0: -1 }, { ...ok, p0: 6 }, { ...ok, p1: 6 }, { ...ok, p1: '2' }, { ...ok, doing: 6 }, { ...ok, doing: undefined },
-    { ...ok, session: 75 }, { ...ok, session: -1 }, { ...ok, session: 12.5 }, { ...ok, session: undefined },
+    { ...ok, session: 97 }, { ...ok, session: -1 }, { ...ok, session: 12.5 }, { ...ok, session: undefined },
     { ...ok, week: 91 }, { ...ok, week: -1 }, { ...ok, week: 'x' }, { ...ok, week: 40.5 }, { ...ok, week: null }, { ...ok, week: undefined },
     { ...ok, unanswered: -1 }, { ...ok, unanswered: 100001 }, { ...ok, unanswered: undefined }, { ...ok, unanswered: '1' }
   ];
@@ -338,7 +530,7 @@ test('the words: fixed, numbers only, no id and no title', () => {
   assert.equal(counted({ builds: 1, reviews: 2, others: 1 }), 'Builds below 2: 1 build run live (2 reviews, 1 other run)');
   assert.equal(counted({ others: 3 }), 'Builds below 2: 0 build runs live (3 other runs)');
   assert.equal(idleText({ ...FIELDS, unanswered: 0, builds: 2 }), null, 'two builds are no wake-up');
-  assert.equal(idleText({ ...FIELDS, unanswered: 0, session: 80 }), null);
+  assert.equal(idleText({ ...FIELDS, unanswered: 0, session: 97 }), null);
   assert.equal(idleText(null), null);
   const shape = /^Builds below 2: [01] build runs? live(?: \((?:\d+ reviews?)?(?:, )?(?:\d+ other runs?)?\))?\. \d+ open board items? ha(?:s|ve) no ask(?: \([0-9P ,;a-z]+\))?\. Session at \d+%; weekly \(all models\) at \d+%\.(?: \d+ idle events? since the last run\.)?$/;
   for (const f of [{ ...FIELDS, unanswered: 0 }, { ...FIELDS, unanswered: 7, week: 0 }, { ...FIELDS, unanswered: 1, builds: 1, reviews: 4, others: 2 }]) assert.match(idleText(f), shape);
@@ -367,14 +559,14 @@ test('config: the idle block is off unless enabled, quiet at night unless told o
 
 test('the start line says the idle wake-up\'s switch and its nights', () => {
   const line = idle => proactiveStart({ settings: { on: true, state: 'on', idle }, events: true, devices: true }).line;
-  assert.equal(line({ on: true, quietHours: true }), 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up on (not 22:00-07:00; below 2 builds)');
-  assert.equal(line({ on: true, quietHours: false }), 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up on (nights too; below 2 builds)');
+  assert.equal(line({ on: true, quietHours: true }), 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up on (not 22:00-07:00; below 2 builds, up to 4 by the session\'s pace)');
+  assert.equal(line({ on: true, quietHours: false }), 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up on (nights too; below 2 builds, up to 4 by the session\'s pace)');
   assert.equal(line({ on: false, quietHours: false }), 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up off');
   assert.equal(line(undefined), 'proactive: on, every 5 min, quiet 22:00-07:00 held to 07:00; events on; idle wake-up off');
   // The roster's reviewers (board 1defcada), or that none is set, so a missing config line shows.
   const withReviewers = reviewers => proactiveStart({ settings: { on: true, state: 'on', idle: { on: true, quietHours: false } }, events: true, devices: true, reviewers }).line;
-  assert.match(withReviewers(['judge', 'critic']), /idle wake-up on \(nights too; below 2 builds, reviews by judge, critic are no builds\)$/);
-  assert.match(withReviewers([]), /idle wake-up on \(nights too; below 2 builds, no roster\.reviewers in config: every roster agent's run but the lead's is a build\)$/);
+  assert.match(withReviewers(['judge', 'critic']), /idle wake-up on \(nights too; below 2 builds, up to 4 by the session's pace, reviews by judge, critic are no builds\)$/);
+  assert.match(withReviewers([]), /idle wake-up on \(nights too; below 2 builds, up to 4 by the session's pace, no roster\.reviewers in config: every roster agent's run but the lead's is a build\)$/);
   assert.match(proactiveStart({ settings: { on: true, state: 'on', idle: { on: false } }, events: true, reviewers: [] }).line, /idle wake-up off$/);
 });
 
@@ -644,7 +836,7 @@ test('every state that is not idle sends nothing and is what the view says', asy
     ['sessions-not-current', w => { w.sessions = sessions({ status: 'stale' }); }],
     ['usage-not-current', w => { w.usage = usage(limits(), 'stale'); }],
     ['usage-not-current', w => { w.usage = usage([{ label: SESSION, pct: 3 }]); }],
-    ['session-high', w => { w.usage = usage(limits({ session: 75 })); }],
+    ['session-high', w => { w.usage = usage(limits({ session: 97 })); }],
     ['week-high', w => { w.usage = usage(limits({ week: 90 })); }],
     ['usage-not-current', w => { w.usage = usage([limits()[0], { label: MODEL, pct: 92, resetsAt: null }]); }],
     ['week-high', w => { w.usage = usage(limits({ week: 97, projected: 97, model: { pct: 10 } })); }],
@@ -707,11 +899,11 @@ test('an event the store refused is tried again each pass and said once a spell,
 
 test('fields that fail their check are never sent as they are: the events module gets null and refuses', async () => {
   const h = harness();
-  h.world.usage = usage(limits({ session: 74.6 }));
+  h.world.usage = usage(limits({ session: 96.6 }));
   h.world.status = 'refused';
   await h.p.pass();
   await h.run(T0 + 5 * MIN);
-  assert.deepEqual(h.calls.map(c => c.fields), [null], 'a session that rounds to 75 fails the words\' check');
+  assert.deepEqual(h.calls.map(c => c.fields), [null], 'a session that rounds to 97 fails the words\' check');
   assert.equal(h.state(), 'not-sent');
 });
 
@@ -902,7 +1094,7 @@ test('each reason\'s words, once an hour of passes: numbers and fixed words only
     ['sessions-not-current', w => { w.sessions = sessions({ status: 'stale' }); }, 'the live agents list was not read this pass'],
     ['sessions-partial', w => { w.sessions = missed(sessions(), { unreadablePaths: ['0123456789abcdef'], unreadableRecent: 1 }); }, 'the sessions read missed a folder or a recent transcript this pass, so a run may be live'],
     ['usage-not-current', w => { w.usage = usage(limits(), 'stale'); }, 'the usage panel was not read this pass, or has no session or all-models weekly percent'],
-    ['session-high', w => { w.usage = usage(limits({ session: 80.04 })); }, 'the session limit at 80%, its bar 75%'],
+    ['session-high', w => { w.usage = usage(limits({ session: 98.04 })); }, 'the session limit at 98%, its bar 97%'],
     ['board-unreadable', w => { w.board = null; }, 'the board file could not be read'],
     ['no-work', w => { w.board = '[]'; }, 'no open item without an ask'],
     ['no-events', w => { w.eventsOn = false; }, 'the events module is off']

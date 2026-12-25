@@ -160,6 +160,11 @@ export const eligibleItems = (todos, today, skipped = null) => pickItems(todos, 
 // The bundles due on `tomorrow`, for the day-before heads-up.
 export const dueSoonItems = (todos, tomorrow) => pickItems(todos, t => t.due === tomorrow);
 
+// The session percent from which no bundle is offered: the wake-up's stop as it was
+// before it went to 97 (IDLE.sessionPct, NEXT §204). A bundle's run starts with nobody
+// asking for it and the path is still in soak, so it keeps the old room for now.
+export const BUNDLE_SESSION_PCT = 75;
+
 // The first gate that fails, or 'ok'. `stops` is the list of kill files that read as on,
 // `token` the board token's state, `usage` the usage panel ({ status, data }).
 export function gateState({ stops = [], tripped = false, token = 'off', now, usage }) {
@@ -169,7 +174,7 @@ export function gateState({ stops = [], tripped = false, token = 'off', now, usa
   if (isQuiet(now)) return 'quiet';
   const gate = readGate(usage);
   if (gate.state !== 'ok') return 'usage-not-current';
-  if (!(gate.session.pct < IDLE.sessionPct)) return 'session-high';
+  if (!(gate.session.pct < BUNDLE_SESSION_PCT)) return 'session-high';
   if (!(gate.all.pct < IDLE.weekPct)) return 'week-high';
   return 'ok';
 }

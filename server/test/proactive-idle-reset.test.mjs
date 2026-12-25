@@ -361,7 +361,7 @@ test('a reset no wake-up or run used goes after 12 hours: the back-off stays at 
   const s = await setup(t);
   await s.backedOff();
   // The session limit holds every wake-up for a long while; the owner writes meanwhile.
-  s.world.limits = [{ ...LIMITS[0], pct: 80 }, LIMITS[1]];
+  s.world.limits = [{ ...LIMITS[0], pct: 98 }, LIMITS[1]];
   await s.until(SECOND + 10 * MIN);
   await say(s);
   await s.until(SECOND + 15 * MIN);
@@ -532,7 +532,7 @@ test('the signals\' inputs are checked: a source that throws or answers junk is 
 test('off the 5-minute grid: a reset met by a board that just went idle asks for the pass at the end of that settle', async t => {
   const s = await setup(t);
   await s.backedOff();
-  s.world.limits = [{ ...LIMITS[0], pct: 80 }, LIMITS[1]];
+  s.world.limits = [{ ...LIMITS[0], pct: 98 }, LIMITS[1]];
   const wrote = SECOND + 16 * MIN;
   await s.until(wrote);
   await say(s); // its extra pass at 14:26:01
@@ -562,7 +562,7 @@ test('a wait said after a reset says the back-off started again, not that a run 
     ownerChat: after => (owner !== null && owner > after ? { first: owner, last: owner } : null)
   });
   const passAt = async m => { clock.t = START + m * MIN; await p.pass(); };
-  session = 80;
+  session = 98;
   await passAt(1);
   await passAt(2);
   owner = START + 2.5 * MIN;

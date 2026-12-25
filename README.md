@@ -244,7 +244,8 @@ Tests: `server/test/pace-recent.test.mjs`, `web/test/orbit-overview.test.js`.
 
 The Now tab says, under Up next, "This session ends at 4:50 PM. At the last hour's pace it gets to about
 45%." (`sessionHeading` in `server/lib/pace.mjs`, `heading` on the session's entry of the usage panel.) It is
-words for a person and nothing else: no alert, push, event or wake-up reads it, and the session's own `pace` is as it was.
+words for a person: no alert or push reads it; the idle wake-up reads it only for its build count ("The session is there to
+be used up", under "The idle wake-up"). The session's own `pace` is as it was.
 
 - **The rate** is the last hour's: from the newest reading at least an hour old to the one now. A fall is a rate of 0.
 - **How sure it is comes from the hour itself.** Its three thirds each have a rate. Carried to the reset, the slowest and the
@@ -252,13 +253,13 @@ words for a person and nothing else: no alert, push, event or wake-up reads it, 
   "between 35% and 60%" (`HEADING_RANGE_PTS`). Further apart: nothing. A replay over the history's finished sessions set
   these: a single figure was close when the hour ran evenly, and far off when it didn't.
 - **At 100% or more** it says about when: "it would be full at about 3:10 PM", from when to when if the thirds are over 20 minutes apart, and
-  "could be full as early as" when only the fastest gets there. It takes the pace as going on past the 75% stop, where JarvisOS asks for
+  "could be full as early as" when only the fastest gets there. It takes the pace as going on past the session's stop (97%, and 75% from 23:00 to 07:00), where JarvisOS asks for
   no more builds, so the session may well end short of full. The line below it gives that stop.
 - **Nothing is said** in the first hour of a window (nor its first tenth, should windows get longer): the pace of an hour the
   window doesn't have would be a guess. Nor with no known window length or reset, with two polls in a row missed in the hour, after a reset
   before its printed time, at 100% already, or while the usage panel is not current.
 - **With no build running** it adds "No build is running now, so it may end lower": the hour's pace was of builds that are over. When the line
-  above has just given the session's reset (the 75% stop), the end is not said again.
+  above has just given the session's reset (the session at its stop), the end is not said again.
 - **When it reaches that stop** is in the same answer (`stopFrom`, `stopBy`, by the same rules as full; both null when it is there already or doesn't get there).
   The Now tab doesn't say it; Before bed does. No time in either is later than the session's end.
 
@@ -5705,7 +5706,8 @@ the board holds work and the limits have room. The check's pass makes **one even
 lead** (`source: proactive`, `type: idle`) when all of this holds, each read in that pass:
 
 1. **Fewer than 2 builds are running** (`IDLE.builds`; board 1defcada, Jeff 12-17: two
-   builds at all times while the gates pass). Each row of the live agents list
+   builds at all times while the gates pass), or fewer than 3 or 4 while the session is
+   heading for well under full ("The session is there to be used up", below). Each row of the live agents list
    (`lib/live-agents.mjs`; a run waiting on its own background command counts as live,
    board 6282899a) has a `kind`: `build`, a subagent run of a roster agent that is neither
    the lead nor one of `roster.reviewers`; `review`, a run of a reviewer; `other`, a helper
@@ -5741,7 +5743,8 @@ lead** (`source: proactive`, `type: idle`) when all of this holds, each read in 
    starts are what burn the board down. But an approval card on his own thread holds the
    wake-up (`approval-wait`; board e7427be1, "Approval cards left waiting"), and a card of
    one of his subagents is said in it.
-2. **There is room**: the usage panel is current, the session limit is under 75%, and
+2. **There is room**: the usage panel is current, the session limit is under 97%
+   (`IDLE.sessionPct`; 75% from 23:00 to 07:00, below), and
    the weekly limit that covers every model (`Weekly · all models`) has a percent that
    is under 90% **now** (`IDLE.weekPct`, the limit warnings' weekly step). Nothing
    else: no projection, no reserve for the days left, no pace. **A model's own weekly
@@ -5774,13 +5777,42 @@ points a day left (11-20) and then the lower of the day's and the last six hours
 days running. The limit warnings still say a fast pace at their steps; this gate only
 stops the burn-down near the top. NEXT.md §29 has the history.
 
+**The session is there to be used up** (Jeff, 2026-12-24: with builds going, a session
+should end as near full as it can; NEXT.md §204). Three things follow, all in
+`lib/proactive-text.mjs`:
+
+- **The session's stop is 97%** (`IDLE.sessionPct`), no longer 75. Past it, one more
+  reading can fill the session, and a new run has nothing left to work with. The
+  proactive check's own "session" heads-up keeps its 75 (`RULES.sessionPct`): the two
+  numbers are no longer one.
+- **From 23:00 to 07:00 the stop stays 75%** (`NIGHT_SESSION`, by this machine's clock,
+  whatever `quietHours` says), for as long as the lead's own usage gate asks the owner
+  before each agent start from 75% of the session: a card at night may wait unanswered,
+  and the run with it. **When that gate is gone, delete the
+  constant**; `sessionBarAt(now)` then gives 97 at every hour. The page and the log say
+  the stop of the moment (`sessionBar`, `its bar 75%`).
+- **The build count follows the pace** (`IDLE.paceFloors`, `paceFloor`; `paceNow` in
+  `lib/proactive.mjs`). The usage panel's `heading` says where the session ends at its
+  last hour's pace ("Room in this session"); the wake-up takes its top figure, so a range
+  counts by its fast end. Heading for under 85% by the reset, it goes below **3** builds;
+  under 60%, below **4**; never more (`IDLE.buildsMax`). The steps come from a replay of
+  past sessions; from 85% up a session often fills by itself, so there the count stays 2.
+  With no heading (the window's
+  first hour, an uneven hour, thin readings) it is 2, and so it is whenever a limit would
+  hold the wake-up anyway, so two builds at a held limit still read as enough. The
+  heading only ever raises the count: nothing is held, warned or pushed by it.
+
 A source that can't be read this pass means no wake-up. It **starts nothing**: the lead
 decides what to run.
 
 - **The words** are fixed and built from whole numbers only (`checkIdle`, `idleText` in
   `lib/proactive-text.mjs`, checked again in `events.idle`): `Builds below 2: 0 build runs
   live (1 review). 14 open board items have no ask (1 P0, 5 P1; 3 in doing). Session at
-  12%; weekly (all models) at 61%. 2 idle events since the last run.` The parenthesis
+  12%; weekly (all models) at 61%. 2 idle events since the last run.` With a heading,
+  one sentence follows the limits: `At the last hour's pace the session is heading for
+  58% by its reset, so the build count is 4, not 2.` (the count only when the pace raised
+  it, and then the first words are `Builds below 4`). The heading is one whole percent;
+  the count is never a field of its own, so no caller can claim one. The parenthesis
   names the reviews and the other runs live, when there are any (`(3 reviews, 2 other
   runs)`); a row of unknown kind or a run with no meta file is an other run there.
   No id, no title. When a model's own weekly limit is at 90% or over, one sentence
@@ -5799,7 +5831,12 @@ decides what to run.
   answers on any pass, with 2 builds live or not (board 1defcada): one build started on a
   wake-up brings the next 15 minutes after it, saying 1 build is live, and a review he
   starts answers nothing. Two builds live, whoever's, hold the wake-up; a run that answers
-  nothing leaves the count. Either reset below also sets it to none. The events
+  nothing leaves the count. Either reset below also sets it to none. So does one more
+  thing (NEXT.md §204): a wake-up that went with 2 or more builds live asked for builds
+  beyond those, and its back-off is that ask's. It is marked (`busy`, in the same state),
+  and when the live builds next fall under 2 the count goes back to none, once, with the
+  settle from that pass, so an empty room never waits out hours meant for a full one. The
+  wake-up that follows says nothing of a message or a merge. The events
   ledger is the floor whoever asks: at most one in 15 minutes and 48 in any 24 hours
   (`held`).
 - **The back-off starts again** (board e10a01ed, 2026-11-24) on what frees work, since a
@@ -5843,7 +5880,7 @@ decides what to run.
   `~/.local/state/jarvis-os/idle-off` stops the wake-ups at the next pass with no restart
   (the rest of the check runs on); `proactive-off` stops everything, and so does the
   all-stop `autonomy-off` ("Bundles", below), which reads as both. The start line ends
-  `; idle wake-up on (not 22:00-07:00; below 2 builds, reviews by <keys> are no builds)`,
+  `; idle wake-up on (not 22:00-07:00; below 2 builds, up to 4 by the session's pace, reviews by <keys> are no builds)`,
   `on (nights too; ...)` or `off`; with no `roster.reviewers` it says so in place of the
   keys (`no roster.reviewers in config: every roster agent's run but the lead's is a
   build`), since a review then counts as a build.
@@ -5925,7 +5962,9 @@ there starts a build or changes the order.
   "enough builds are live" before it looks at the limits. In order: the lead offline (from the health panel), his own
   approval card, limits not read, the session or the all-models week at its stop, with the reset. Those are said however many builds run.
   The wake-up off, stopped by a kill file, in quiet hours (only when config keeps nights quiet), a run list not read in full,
-  and no open item without an ask are said only below 2 builds, since only then would it have asked.
+  and no open item without an ask are said only below the count it keeps going (`floor`: 2, or 3 or 4 by the session's pace), since only then would it have asked.
+  The session's stop it says is the one of the moment (`sessionBar`: 97%, and 75% from 23:00 to 07:00), and a time the session would reach its
+  stop is left out when the stop is another by then (`stopOfNow`), so Before bed never gives a time beside the wrong percent.
 - **No reason is guessed.** A device that isn't paired, a server from before this, or an answer older than 5 minutes gives the count
   and the titles alone. A run with no known kind, or a list cut short, gives no count.
 - **Where the session is heading** stands above the two percents: "Where the session is heading, from its last hour", above.
@@ -5979,8 +6018,9 @@ starts a run in any mode: it makes an event, keeps a ledger and answers yes or n
   2. the breaker is not tripped (below);
   3. the board's write token is `on` (off and broken both hold);
   4. the hour is 07:00 to 22:00 local;
-  5. the usage panel was read, the session limit is under 75% and the all-models weekly
-     limit under 90%;
+  5. the usage panel was read, the session limit is under 75% (`BUNDLE_SESSION_PCT`: the
+     bundle path's own number since the wake-up's stop went to 97%) and the all-models
+     weekly limit under 90%;
   6. the caps: 6 offers a local day, re-offers included, counted from the ledger; 3
      items first offered a day, oldest `due` first, then `createdAt`, then id; and 4
      offers of one item and due date.

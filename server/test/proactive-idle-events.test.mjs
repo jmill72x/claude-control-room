@@ -83,11 +83,22 @@ test('it lives 15 minutes, not the two hours of every other event (Ultron\'s L4,
 
 test('fields that fail their check make nothing: refused, no event, nothing counted', async t => {
   const s = await setup(t);
-  for (const bad of [null, {}, { ...FIELDS, workable: 0 }, { ...FIELDS, session: 80 }, { ...FIELDS, week: 91 }, { ...FIELDS, week: null }, { ...FIELDS, workable: HOSTILE }]) {
+  // With them (NEXT §204): a session at its stop, and more builds than the heading's count gives.
+  for (const bad of [null, {}, { ...FIELDS, workable: 0 }, { ...FIELDS, session: 97 }, { ...FIELDS, week: 91 }, { ...FIELDS, week: null }, { ...FIELDS, workable: HOSTILE },
+    { ...FIELDS, builds: 2 }, { ...FIELDS, builds: 3, heading: 60 }, { ...FIELDS, builds: 4, heading: 10 }, { ...FIELDS, builds: 2, heading: HOSTILE }]) {
     assert.deepEqual(await s.events.idle(bad), { status: 'refused' });
   }
   assert.equal(s.eventsOf().length, 0);
   assert.deepEqual(s.events.ledger.made, []);
+});
+
+test('the event says where the session is heading and the count it gives: numbers and fixed words, nothing else of the heading', async t => {
+  const s = await setup(t);
+  assert.deepEqual(await s.events.idle({ ...FIELDS, session: 82, builds: 3, heading: 58, floor: 9, headingWords: HOSTILE }), { status: 'made' });
+  const [m] = s.eventsOf();
+  assert.equal(m.text, 'Builds below 4: 3 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). Session at 82%; weekly (all models) at 40%. '
+    + 'At the last hour\'s pace the session is heading for 58% by its reset, so the build count is 4, not 2.');
+  assert.deepEqual(m.meta.event, { v: 1, source: 'proactive', type: 'idle', count: 1, keys: [], live: false });
 });
 
 test('at most one a quarter of an hour, whoever asks: a second within it is held and counts nothing', async t => {

@@ -25,7 +25,7 @@ import { isQuiet, keyHash, jobName, QUIET_START_HOUR, QUIET_END_HOUR } from './e
 import { ruleFor, windowOf, SESSION_STEPS, NO_RESET_KEEP_MS } from './limit-warnings.mjs';
 import { distinctHeals } from './heal.mjs';
 import { isDueDate } from '../todos.mjs';
-import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE, IDLE_MODELS_MAX } from './proactive-text.mjs';
+import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE, IDLE_MODELS_MAX, sessionBarAt, paceFloor } from './proactive-text.mjs';
 import { REPO_NAME } from './to-push.mjs';
 import { waitWords } from './approval-wait.mjs';
 import { readGate } from './usage-gate.mjs';
@@ -153,7 +153,7 @@ export function proactiveStart({ settings, events = false, devices = false, kill
   const where = events ? 'events on' : "events off: hits show only on a paired device's Heads up";
   const kill = killFile ? ' (the kill file is there: no passes)' : '';
   const reviews = !Array.isArray(reviewers) ? '' : reviewers.length > 0 ? `, reviews by ${reviewers.join(', ')} are no builds` : ', no roster.reviewers in config: every roster agent\'s run but the lead\'s is a build';
-  const idle = !settings.idle?.on ? 'idle wake-up off' : `idle wake-up on (${settings.idle.quietHours ? `not ${hh(QUIET_START_HOUR)}-${hh(QUIET_END_HOUR)}` : 'nights too'}; below ${IDLE.builds} builds${reviews})`;
+  const idle = !settings.idle?.on ? 'idle wake-up off' : `idle wake-up on (${settings.idle.quietHours ? `not ${hh(QUIET_START_HOUR)}-${hh(QUIET_END_HOUR)}` : 'nights too'}; below ${IDLE.builds} builds, up to ${IDLE.buildsMax} by the session's pace${reviews})`;
   return { run: true, line: `proactive: on, every ${CHECK_EVERY_MS / MIN} min, quiet ${hh(QUIET_START_HOUR)}-${hh(QUIET_END_HOUR)} held to ${hh(QUIET_END_HOUR)}; ${where}; ${idle}${kill}` };
 }
 
@@ -339,7 +339,9 @@ export function expiryHits({ keys, now }) {
 //   usage-not-current     the usage panel was not read this pass, or has no session
 //                         limit, or no all-models weekly limit with a percent (Ultron's
 //                         L1, 11-19)
-//   session-high          the session limit is at IDLE.sessionPct or over (with its `pct`)
+//   session-high          the session limit is at its stop or over (sessionBarAt:
+//                         IDLE.sessionPct, the night's own while NIGHT_SESSION stands;
+//                         with its `pct` and that `bar`)
 //   week-high             the weekly limit that covers every model is at IDLE.weekPct or
 //                         over now (Jeff, 11-21: no projection, no reserve, no pace);
 //                         `limit` is its name (lib/limit-warnings.mjs, ruleFor) and pct,
@@ -362,6 +364,7 @@ export function expiryHits({ keys, now }) {
 export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   const live = sessions?.status === 'ok' ? sessions.data?.liveAgents : null;
   if (!isObject(live) || !Array.isArray(live.runs)) return { state: 'sessions-not-current' };
+  const { bar, heading, floor } = paceNow(usage, now);
   // Builds below IDLE.builds (board 1defcada, Jeff 12-17): a review or a research helper
   // live no longer holds the wake-up; only IDLE.builds runs that are, or may be, builds do.
   // A row with no kind the list knows may be one, and so may a live subagent with no meta
@@ -372,13 +375,13 @@ export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   const count = kind => runs.filter(r => r?.kind === kind).length;
   const builds = count('build');
   const unknown = runs.filter(r => !RUN_KINDS.includes(r?.kind)).length;
-  if (builds + unknown >= IDLE.builds) return { state: 'running', runs };
+  if (builds + unknown >= floor) return { state: 'running', runs };
   // Fewer listed is "builds below" only when the read missed nothing that could hold a
   // live run (board ee36c2b0; Ultron's 12-07 L1: a path that never reads, a week-old
   // transcript, a broken meta file, held the wake-up for days).
   if (!Number.isInteger(live.unplaced) || sessionsMayHideRun(sessions.data)) return { state: 'sessions-partial' };
-  const bare = Math.max(0, live.unplaced - runs.filter(r => r?.direct !== true && r?.session === null).length);
-  if (builds + unknown + bare >= IDLE.builds) return { state: 'running', runs };
+  const bare = bareRuns(live);
+  if (builds + unknown + bare >= floor) return { state: 'running', runs };
   const kinds = { builds, reviews: count('review'), others: count('other') + unknown + bare };
   const waits = (Array.isArray(approvals) ? approvals : []).filter(w => isObject(w) && finite(w.since) && typeof w.who === 'string');
   const own = waits.find(w => w.own === true);
@@ -391,14 +394,14 @@ export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
   const gate = readGate(usage);
   if (gate.state === 'not-read' || gate.state === 'no-session') return { state: 'usage-not-current' };
   const { session } = gate;
-  if (session.pct >= IDLE.sessionPct) return { state: 'session-high', pct: session.pct };
+  if (session.pct >= bar) return { state: 'session-high', pct: session.pct, bar };
   if (gate.state !== 'ok') return { state: 'usage-not-current' };
   const { all } = gate;
   const models = gate.models.filter(m => m.pct >= IDLE.weekPct).map(m => ({ name: m.name, pct: Math.round(m.pct) }));
   if (all.pct >= IDLE.weekPct) return { state: 'week-high', limit: all };
 
   if (!Array.isArray(todos)) return { state: 'board-unreadable' };
-  const fields = { workable: 0, p0: 0, p1: 0, doing: 0, session: Math.round(session.pct), week: Math.round(all.pct), ...kinds };
+  const fields = { workable: 0, p0: 0, p1: 0, doing: 0, session: Math.round(session.pct), week: Math.round(all.pct), ...kinds, ...(heading === null ? {} : { heading }) };
   if (models.length > 0) fields.models = models.sort((a, b) => b.pct - a.pct).slice(0, IDLE_MODELS_MAX);
   if (sub) Object.assign(fields, { waitWho: sub.who, waitMin: Math.max(0, Math.floor((now - sub.since) / MIN)), ...(sub.run ? { waitRun: sub.run } : {}), ...(sub.tool ? { waitTool: sub.tool } : {}) });
   for (const t of todos) {
@@ -409,6 +412,21 @@ export function idleCheck({ sessions, usage, todos, now, approvals = [] }) {
     if (t.lane === 'doing') fields.doing++;
   }
   return fields.workable === 0 ? { state: 'no-work' } : { state: 'idle', fields };
+}
+
+// The session's stop at `now`, and the build count the pace gives (NEXT §204):
+// { bar, heading, floor }. `heading` is where the session ends at its last hour's pace, a
+// whole percent: the top of the usage panel's own `heading` (lib/pace.mjs, sessionHeading:
+// the fastest third of the hour, so the count rises only when even that falls short), or
+// null when the panel has none (an uneven hour, the window's first hour), its window is
+// over, or a limit would hold the wake-up anyway. `floor` is then IDLE.builds: the count
+// rises only where a wake-up can go, so two builds at a held limit still read as enough.
+export function paceNow(usage, now) {
+  const bar = sessionBarAt(now);
+  const gate = readGate(usage);
+  const h = gate.state === 'ok' && gate.session.pct < bar && gate.all.pct < IDLE.weekPct ? gate.session.heading : null;
+  const heading = isObject(h) && finite(h.high) && h.high >= 0 && finite(h.endsAt) && h.endsAt > now ? Math.round(Math.min(100, h.high)) : null;
+  return { bar, heading, floor: paceFloor(heading) };
 }
 
 // Whether the live runs answer the last wake-up (board 6221fa3c, Ultron's 11-20 L1): a run
@@ -431,6 +449,11 @@ export function answersWakeUp(runs, leadName, sentAt) {
 // may be one).
 const listedRuns = s => (s?.status === 'ok' && Array.isArray(s.data?.liveAgents?.runs) ? s.data.liveAgents.runs : []);
 const mayBuild = r => isObject(r) && (r.kind === 'build' || !RUN_KINDS.includes(r.kind));
+// The live subagents with no meta file, past the listed rows in no named session: each may
+// be a build. And the count idleCheck holds against the builds to keep going, for a
+// sessions panel it found whole: the listed builds, the rows of no known kind, and those.
+const bareRuns = live => Math.max(0, live.unplaced - live.runs.filter(r => r?.direct !== true && r?.session === null).length);
+const liveBuilds = s => s.data.liveAgents.runs.filter(r => r?.kind === 'build' || !RUN_KINDS.includes(r?.kind)).length + bareRuns(s.data.liveAgents);
 
 // The lead's last request from a sessions panel read this pass, or null (for the view).
 const leadLastOf = s => (s?.status === 'ok' && finite(s.data?.agentWork?.leadLast) ? s.data.agentWork.leadLast : null);
@@ -453,7 +476,7 @@ export function heldWords(found) {
     case 'sessions-partial': return 'the sessions read missed a folder or a recent transcript this pass, so a run may be live';
     case 'approval-wait': return `${found.wait ? waitWords(found.wait, found.now) : 'an approval card of the lead\'s'} waits on the owner, and a wake-up can't reach the lead until it is answered`;
     case 'usage-not-current': return 'the usage panel was not read this pass, or has no session or all-models weekly percent';
-    case 'session-high': return `the session limit at ${tenth(found.pct)}%, its bar ${IDLE.sessionPct}%`;
+    case 'session-high': return `the session limit at ${tenth(found.pct)}%, its bar ${found.bar ?? IDLE.sessionPct}%`;
     case 'week-high': return `${found.limit?.name ?? 'a weekly limit'} at ${tenth(found.limit?.pct)}%, its bar ${IDLE.weekPct}%`;
     case 'board-unreadable': return 'the board file could not be read';
     case 'no-work': return 'no open item without an ask';
@@ -519,7 +542,7 @@ export function cleanState(raw) {
   }
   // The idle wake-up's: since when the board has sat idle, when the last one went, and
   // how many went since a run was last seen.
-  if (isObject(raw.idle)) s.idle = { since: timeOrNull(raw.idle.since), sentAt: timeOrNull(raw.idle.sentAt), unanswered: Number.isInteger(raw.idle.unanswered) && raw.idle.unanswered > 0 ? Math.min(raw.idle.unanswered, 1000) : 0 };
+  if (isObject(raw.idle)) s.idle = { since: timeOrNull(raw.idle.since), sentAt: timeOrNull(raw.idle.sentAt), unanswered: Number.isInteger(raw.idle.unanswered) && raw.idle.unanswered > 0 ? Math.min(raw.idle.unanswered, 1000) : 0, ...(raw.idle.busy === true ? { busy: true } : {}) };
   // The back-off's reset (board e10a01ed). A file from before it has no `wake`: the
   // owner's messages then count from the last wake-up, and each repo is first seen now.
   if (isObject(raw.wake)) {
@@ -885,6 +908,19 @@ export function createProactive({
     // The view gets the state only; the log line its numbers too.
     if (found.state !== 'idle') { idle.since = null; return { state: found.state, found }; }
     if (!finite(idle.since) || idle.since > now) idle.since = now;
+    // A wake-up that went with IDLE.builds or more live (`busy`) asked for builds beyond the
+    // ones the room always has, and its back-off is that ask's. When the live builds next
+    // fall under IDLE.builds the room is idle in the plain sense, and hours of back-off are
+    // not for that: it starts again, once, as after any signal (the settle from this pass,
+    // and IDLE.gapMs since the last wake-up as ever).
+    const liveNow = liveBuilds(snapNow.sessions);
+    if (idle.busy === true && liveNow < IDLE.builds) {
+      delete idle.busy;
+      const before = idle.unanswered;
+      idle.unanswered = 0;
+      if (!state.wake.reset) state.wake.reset = { at: now, ownerAt: null, repos: [] };
+      log(`proactive: the idle wake-up's back-off starts again (the live builds fell under ${IDLE.builds} after a wake-up that asked for more; ${before} unanswered before); the next once idle ${spanWords(IDLE.settleMs)} from it`);
+    }
     const reset = state.wake.reset;
     const base = { since: idle.since, ...found.fields, unanswered: idle.unanswered, ...(reset ? { reset: { at: reset.at, ownerAt: reset.ownerAt, moved: reset.repos.length } } : {}) };
     // With a reset, a wait says when it ends, so server.mjs can run a pass then rather
@@ -912,6 +948,7 @@ export function createProactive({
     if (SENT_STATUSES.includes(status)) {
       idle.sentAt = now;
       idle.unanswered++;
+      if (liveNow >= IDLE.builds) idle.busy = true; else delete idle.busy;
       // Said: the next reset needs a new signal.
       state.wake.reset = null;
       idleUnsentSaid = null;
@@ -919,7 +956,7 @@ export function createProactive({
       // A model's own weekly limit that was high and held nothing, by ruleFor's name.
       const models = (found.fields.models ?? []).map(m => `${m.name} at ${m.pct}%`).join(', ');
       const f = found.fields;
-      log(`proactive: an idle wake-up to the lead's event (${status}): ${f.builds} build run${f.builds === 1 ? '' : 's'} live (${f.reviews} review${f.reviews === 1 ? '' : 's'}, ${f.others} other); ${found.fields.workable} open item${found.fields.workable === 1 ? '' : 's'} with no ask${models ? `; ${models} said, not a hold` : ''}; the next no sooner than ${spanWords(IDLE.gapMs)} on if a run follows, else ${spanWords(backoff)}`);
+      log(`proactive: an idle wake-up to the lead's event (${status}): ${f.builds} build run${f.builds === 1 ? '' : 's'} live (${f.reviews} review${f.reviews === 1 ? '' : 's'}, ${f.others} other)${f.heading === undefined ? '' : `, the count ${paceFloor(f.heading)} with the session heading for ${f.heading}%`}; ${found.fields.workable} open item${found.fields.workable === 1 ? '' : 's'} with no ask${models ? `; ${models} said, not a hold` : ''}; the next no sooner than ${spanWords(IDLE.gapMs)} on if a run follows, else ${spanWords(backoff)}`);
       held = { reason: 'waiting', since: now, said: false };
       return { state: 'sent', ...base, sentAt: now };
     }

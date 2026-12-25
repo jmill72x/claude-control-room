@@ -229,15 +229,40 @@ const MIN_MS = 60e3;
 // The spacing: `gapMs` after a wake-up a run followed (the cue worked, so the next may
 // come once the board is idle again), `everyMs` after one no run followed, the wait
 // doubling after each further one up to `backoffMax` times `everyMs`.
+//
+// The session is there to be used up, so `sessionPct` is not the proactive check's own 75
+// (RULES.sessionPct, a heads-up and nothing more). It is 97: past it, one more reading can
+// fill the session, and a new run has nothing left to work with. The count follows the pace
+// (`paceFloors`, paceFloor below): the further short of full the session is heading by its
+// reset, at its last hour's pace, the more builds the wake-up asks for, never more than
+// `buildsMax`. The steps were set from a replay of past sessions, so that a raised count
+// seldom fills one early.
 export const IDLE = Object.freeze({
   builds: 2,
-  sessionPct: RULES.sessionPct,
+  buildsMax: 4,
+  paceFloors: Object.freeze([Object.freeze({ under: 60, builds: 4 }), Object.freeze({ under: 85, builds: 3 })]),
+  sessionPct: 97,
   weekPct: WEEKLY_STEPS[0],
   settleMs: 5 * MIN_MS,
   gapMs: 15 * MIN_MS,
   everyMs: 60 * MIN_MS,
   backoffMax: 4
 });
+// REMOVE WITH THE LEAD'S OLD USAGE GATE. Until the lead's own gate stops asking the owner
+// before each agent start from 75% of the session (its next release), a wake-up over 75%
+// at night would have the lead start a run whose card may wait unanswered: a card at night
+// may wait unanswered until morning.
+// So from `fromHour` to `untilHour`, by this machine's clock, the session's stop stays 75.
+// Once that release is live: delete this constant, and sessionBarAt gives IDLE.sessionPct.
+export const NIGHT_SESSION = Object.freeze({ pct: 75, fromHour: 23, untilHour: 7 });
+// The session percent from which no wake-up goes, at a time.
+export function sessionBarAt(at) {
+  const h = new Date(at).getHours();
+  return h >= NIGHT_SESSION.fromHour || h < NIGHT_SESSION.untilHour ? NIGHT_SESSION.pct : IDLE.sessionPct;
+}
+// The builds the wake-up keeps going for a session heading for `heading` percent by its
+// reset (a whole percent; anything else is "not known", and the count is IDLE.builds).
+export const paceFloor = heading => (whole(heading, 0, 100) ? IDLE.paceFloors.find(s => heading < s.under)?.builds ?? IDLE.builds : IDLE.builds);
 // How many models' own weekly limits a wake-up names, and how one is named: ruleFor's
 // name for a weekly limit (lib/limit-warnings.mjs), never the all-models one.
 export const IDLE_MODELS_MAX = 3;
@@ -250,7 +275,8 @@ const MODEL_PCT_MAX = 1000;
 // has one: with no all-models weekly limit read there is none; Ultron's L1, 11-19; said
 // rounded, so up to the step itself),
 // `unanswered`, the wake-ups made since a run was last seen, and the live runs by kind
-// (board 1defcada): `builds` (under IDLE.builds, or there is no wake-up), `reviews` and
+// (board 1defcada): `builds` (under the count its `heading` gives, IDLE.builds with none,
+// or there is no wake-up), `reviews` and
 // `others` (lib/live-agents.mjs, kindOf; a run whose kind can't be told, one with no meta
 // file, is an other). No id, no word from
 // the board. Two more when the back-off started again since the last wake-up (board
@@ -271,8 +297,13 @@ export function checkIdle(f) {
   for (const k of ['p0', 'p1', 'doing']) if (!whole(f[k], 0, f.workable)) return null;
   if (!whole(f.session, 0, IDLE.sessionPct - 1) || !whole(f.unanswered, 0, 100000)) return null;
   if (!whole(f.week, 0, IDLE.weekPct)) return null;
-  if (!whole(f.builds, 0, IDLE.builds - 1) || !whole(f.reviews, 0, 100000) || !whole(f.others, 0, 100000)) return null;
+  // `heading` (NEXT §204): where the session ends at its last hour's pace, a whole
+  // percent, left out when it is not known. The count the builds must be under is its own
+  // (paceFloor), never a field: a wake-up can't claim a count its heading doesn't give.
+  const heading = whole(f.heading, 0, 100) ? f.heading : null;
+  if (!whole(f.builds, 0, paceFloor(heading) - 1) || !whole(f.reviews, 0, 100000) || !whole(f.others, 0, 100000)) return null;
   const out = { workable: f.workable, p0: f.p0, p1: f.p1, doing: f.doing, session: f.session, week: f.week, unanswered: f.unanswered, builds: f.builds, reviews: f.reviews, others: f.others };
+  if (heading !== null) out.heading = heading;
   if (time(f.ownerAt) !== null) out.ownerAt = f.ownerAt;
   if (whole(f.moved, 1, 1000)) out.moved = f.moved;
   const isName = v => typeof v === 'string' && SAFE_NAME.test(v);
@@ -309,6 +340,7 @@ export function idleText(fields) {
   const detail = [urgent, f.doing > 0 ? `${f.doing} in doing` : ''].filter(Boolean).join('; ');
   return `${waitLead(f)} ${plural(f.workable, 'open board item')} ${f.workable === 1 ? 'has' : 'have'} no ask${detail ? ` (${detail})` : ''}. `
     + `Session at ${f.session}%; weekly (all models) at ${f.week}%.`
+    + paceWords(f)
     + modelWords(f)
     + (f.unanswered > 0 ? ` ${plural(f.unanswered, 'idle event')} since the last run.` : '')
     + changedWords(f);
@@ -341,11 +373,20 @@ function modelWords(f) {
 // card.
 function waitLead(f) {
   const beside = [f.reviews > 0 ? plural(f.reviews, 'review') : null, f.others > 0 ? plural(f.others, 'other run') : null].filter(Boolean).join(', ');
-  const builds = `Builds below ${IDLE.builds}: ${plural(f.builds, 'build run')} live${beside ? ` (${beside})` : ''}.`;
+  const builds = `Builds below ${paceFloor(f.heading)}: ${plural(f.builds, 'build run')} live${beside ? ` (${beside})` : ''}.`;
   if (f.waitWho === undefined) return builds;
   const subject = f.waitRun ?? f.waitWho;
   const where = f.waitRun !== undefined ? ` in ${f.waitWho}'s session` : '';
   return `${builds} Waiting on an approval card: ${subject}'s card${f.waitTool !== undefined ? ` (${f.waitTool})` : ''}${where} has waited ${plural(f.waitMin, 'minute')} unanswered.`;
+}
+
+// Where the session is heading, as the wake-up says it: " At the last hour's pace the
+// session is heading for 58% by its reset, so the build count is 4, not 2." The count is
+// said only when the pace raised it. Empty with no heading.
+function paceWords(f) {
+  if (f.heading === undefined) return '';
+  const floor = paceFloor(f.heading);
+  return ` At the last hour's pace the session is heading for ${f.heading}% by its reset${floor > IDLE.builds ? `, so the build count is ${floor}, not ${IDLE.builds}` : ''}.`;
 }
 
 // What started the back-off again, as the wake-up says it: " Since the last wake-up: the

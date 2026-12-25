@@ -6,8 +6,8 @@
 // idleCheck stops at its first reason, and "enough builds are live" comes before the limits
 // and the cards. So it is asked twice: once as it stands, for `enough`, and once as if no
 // run were live, for the reason a further build would meet.
-import { idleCheck } from './proactive.mjs';
-import { IDLE } from './proactive-text.mjs';
+import { idleCheck, paceNow } from './proactive.mjs';
+import { IDLE, sessionBarAt } from './proactive-text.mjs';
 import { readGate } from './usage-gate.mjs';
 import { ruleFor, windowOf } from './limit-warnings.mjs';
 import { isQuiet, QUIET_START_HOUR, QUIET_END_HOUR } from './events.mjs';
@@ -20,7 +20,7 @@ const SOME_WORK = Object.freeze([{ lane: 'idea' }]);
 // (lib/approval-wait.mjs, approvalWaits), `idle` the check's own view (createProactive's
 // view().idle: its switch and what its last pass found), `stopped` whether a kill file
 // stops the wake-up now, `orderAt` when the marked order last changed, or null.
-//   floor      the builds the wake-up keeps going (IDLE.builds)
+//   floor      the builds the wake-up keeps going now (IDLE.builds, or more by the session's pace)
 //   enough     true with that many live, false below it, null when the list can't tell
 //   hold       the first thing in the way of another build, or null:
 //                { why: 'card', since, tool }        the lead's own approval card
@@ -43,13 +43,16 @@ export function buildRoom({ sessions, usage, approvals = [], idle = null, stoppe
   const waits = (Array.isArray(approvals) ? approvals : []).filter(w => w?.answer?.state !== 'sent');
   const next = idleCheck({ sessions: NO_RUNS, usage, todos: SOME_WORK, now, approvals: waits });
   const gate = readGate(usage);
-  const out = { floor: IDLE.builds, enough, hold: null, limits: null, heading: null, askedAt: null, askAgainAt: null, orderAt: Number.isFinite(orderAt) ? orderAt : null, night: { reminders, ...quietSpan(now) } };
-  if (gate.state === 'ok') out.heading = gate.session.heading ?? null;
-  if (gate.state === 'ok') out.limits = { session: Math.floor(gate.session.pct), week: Math.floor(gate.all.pct), sessionBar: IDLE.sessionPct, weekBar: IDLE.weekPct };
+  // The count and the session's stop are this moment's (paceNow): the count rises with a
+  // session heading for well under full, and the stop is the night's own while that stands.
+  const { bar, floor } = paceNow(usage, now);
+  const out = { floor, enough, hold: null, limits: null, heading: null, askedAt: null, askAgainAt: null, orderAt: Number.isFinite(orderAt) ? orderAt : null, night: { reminders, ...quietSpan(now) } };
+  if (gate.state === 'ok') out.heading = stopOfNow(gate.session.heading ?? null, bar);
+  if (gate.state === 'ok') out.limits = { session: Math.floor(gate.session.pct), week: Math.floor(gate.all.pct), sessionBar: bar, weekBar: IDLE.weekPct };
   const stops = {
     'approval-wait': () => ({ why: 'card', since: next.wait.since, ...(typeof next.wait.tool === 'string' ? { tool: next.wait.tool } : {}) }),
     'usage-not-current': () => ({ why: 'usage' }),
-    'session-high': () => ({ why: 'session', pct: Math.floor(next.pct), bar: IDLE.sessionPct, resetsAt: windowOf(gate.session.resetsAt) }),
+    'session-high': () => ({ why: 'session', pct: Math.floor(next.pct), bar: next.bar, resetsAt: windowOf(gate.session.resetsAt) }),
     'week-high': () => ({ why: 'week', pct: Math.floor(next.limit.pct), bar: IDLE.weekPct, resetsAt: weekReset(usage) })
   };
   if (Object.hasOwn(stops, next.state)) out.hold = stops[next.state]();
@@ -63,6 +66,14 @@ export function buildRoom({ sessions, usage, approvals = [], idle = null, stoppe
     if (idle?.state === 'waiting' && Number.isFinite(idle.nextAt) && idle.nextAt > now) out.askAgainAt = idle.nextAt;
   }
   return out;
+}
+
+// A heading's stop times are for the stop of its reading. One that falls where the stop is
+// another (the night's begins or ends before it) would be said beside the wrong percent, so
+// it is left out: the page then says nothing of when.
+function stopOfNow(heading, bar) {
+  if (heading === null || [heading.stopFrom, heading.stopBy].every(t => !Number.isFinite(t) || sessionBarAt(t) === bar)) return heading;
+  return { ...heading, stopFrom: null, stopBy: null };
 }
 
 // The quiet hours going on at `now`, or the next ones, by this machine's calendar.
