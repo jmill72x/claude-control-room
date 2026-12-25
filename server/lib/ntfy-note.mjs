@@ -54,6 +54,12 @@ export const NTFY = Object.freeze({
   discordOn: 'Discord switched back on',
   // A release started from the page (lib/release-run.mjs): how it ended, or that it is stuck.
   release: 'News of a release',
+  // A file at the keep-building switch's place that this server did not write was ended
+  // (lib/keep-building.mjs): nobody turned the switch on with Face ID.
+  keepForeign: 'Keep-building file ended',
+  // The same file could be neither ended nor removed and still reads as on: the usage card
+  // stays silenced until it goes (lib/keep-building.mjs, stillThere).
+  keepStuck: 'Keep-building file still on',
   // The test the owner asks for on the page (lib/backup-topic.mjs), to the lead's own topic.
   backupTest: 'Backup alert test',
   ack: 'Alert acknowledged',

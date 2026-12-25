@@ -1,0 +1,15 @@
+/* "Keep building until the reset" (KeepBuilding.jsx). The offer is in the Usage panel, which is
+   navy on the light page and on the dark one, so it takes that panel's own colours; the line
+   above the sections is the night line's card (let-in.css) with a row of buttons. */
+.o-keep-offer { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding-top: 14px; border-top: 1px solid rgba(248, 247, 243, 0.22); }
+.o-keep-offer p { margin: 0; max-width: 62ch; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.o-keep-covers { color: var(--paper); font-weight: 700; font-variant-numeric: tabular-nums; }
+.o-keep-does { color: var(--navy-ink); }
+.o-keep-cost { color: var(--amber); font-weight: 600; }
+/* Two classes, so that it wins over .o-btn whichever sheet loads last. */
+.o-keep-offer .o-keep-go { min-height: 44px; max-width: 100%; margin-top: 6px; padding: 8px 18px; border-color: var(--paper); background: var(--paper); color: var(--navy); white-space: normal; text-align: left; }
+.o-keep-offer .o-keep-go:disabled { opacity: 0.7; }
+.o-keep-said { color: var(--paper); font-weight: 600; }
+.o-keep-said-bad { color: var(--amber); }
+.o-keep-acts { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.o-keep-acts .o-btn { min-height: 44px; }

@@ -38,7 +38,9 @@ function make(opts = {}) {
   const sw = createSwitches({ path: f.path, discordPath: f.discordPath, defaults: DEFAULTS, now: () => clock.t, log: l => logs.push(l), ...opts.with });
   return { ...f, sw, logs, clock };
 }
-const values = sw => Object.fromEntries(Object.entries(sw.read().rows).map(([k, v]) => [k, v.value]));
+// Without `keep`: it starts off whatever config says, and its own tests hold it to that
+// (test/keep-building-routes.test.mjs).
+const values = sw => Object.fromEntries(Object.entries(sw.read().rows).filter(([k]) => k !== 'keep').map(([k, v]) => [k, v.value]));
 
 // ---- 1. a fixed list ----
 
@@ -47,6 +49,7 @@ test('the list is fixed, each with its own short list of values, and the page ha
     ['night', ['hold', 'awake', 'always']],
     ['repush', ['off', 'on']],
     ['story', ['on', 'paused']],
+    ['keep', ['off', 'on']],
     ['discord', ['both', 'jarvisos']],
     ['coming', ['on', 'off']],
     ['front', ['off', 'on']],
@@ -323,6 +326,7 @@ scenario('a tap and Face ID changes one row at once; the Feed and the lead each 
     { id: 'night', value: 'hold', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'repush', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'story', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
+    { id: 'keep', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'discord', value: 'both', from: 'file', at: null, by: null, odd: false, can: true },
     { id: 'coming', value: 'on', from: 'config', at: null, by: null, odd: false, can: true },
     { id: 'front', value: 'off', from: 'config', at: null, by: null, odd: false, can: true },
@@ -503,7 +507,7 @@ scenario('the Discord row: what is not ready is shown and must be the page\'s ow
   const on = await env.flip(phone, { ...go, knowing: ['backup', 'counted'] });
   assert.equal(on.status, 200, JSON.stringify(on.json));
   assert.deepEqual(readDiscordSwitch(env.f.discordPath), { on: true, why: 'file' });
-  assert.deepEqual(on.json.rows[3], { id: 'discord', value: 'jarvisos', from: 'file', at: env.clock.t, by: 'iPhone', odd: false, can: true });
+  assert.deepEqual(on.json.rows[4], { id: 'discord', value: 'jarvisos', from: 'file', at: env.clock.t, by: 'iPhone', odd: false, can: true });
   await flush();
   assert.equal(env.feed.length, 1);
   assert.ok(env.feed[0].endsWith(`Feeds and alerts: JarvisOS only (it was: Discord and JarvisOS). ${DISCORD_CHANGES.jarvisos}`));

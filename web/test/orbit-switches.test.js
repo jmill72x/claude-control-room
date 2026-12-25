@@ -18,8 +18,8 @@ const rows = over => [
 const s = (over = {}, rowsOver) => ({ store: 'none', approver: true, passkey: true, rows: rows(rowsOver), notReady: [], ...over });
 
 test('each row is a plain sentence with its state and the other choices', () => {
-  // `coming` and `waited` have their own tests (orbit-coming.test.js, orbit-waited.test.js).
-  assert.deepEqual(SWITCH_VIEW.map(r => r.id), ['night', 'repush', 'story', 'discord', 'coming', 'front', 'release', 'waited']);
+  // `coming`, `keep` and `waited` have their own tests (orbit-coming.test.js, orbit-keep-building.test.js, orbit-waited.test.js).
+  assert.deepEqual(SWITCH_VIEW.map(r => r.id), ['night', 'repush', 'story', 'keep', 'discord', 'coming', 'front', 'release', 'waited']);
   const v = switchesView(s());
   assert.equal(v.note, null);
   assert.equal(v.no, null);

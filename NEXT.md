@@ -6849,6 +6849,51 @@ Build 37 landed without the count build 40 needs (§194), so build 40's two week
 - Checked: its 14 server tests and 11 page tests; deliberate breakages 52 of 52 and 32 of 32; headless, a real page's taps and screens arrive as one send when it is put away, and the file holds names and numbers only; on the real `server.mjs` on scratch, a paired page's send is taken, an unpaired one and an unknown name are refused.
 - Not checked: Safari's `pagehide` and keepalive on a real iPhone (if the last send is lost there, the hourly one still goes), a day's log line on the live server.
 
+## 202. Keep building until the reset: the Control Room half (board 226ff963; built 2026-12-24, staged over build 44 on main `4c11af1`, with a second round after Ultron's GO, not committed; server and page, so a restart and a web build, in either order; off until its row in Switches is on)
+
+From 90% of a weekly limit the lead's usage gate raises a card before every agent start. One tap with Face ID by the usage line now says "keep building", and those cards stop until the week resets, 98%, or 24 hours. This is the server's and the page's half: the yes, as a file the gate reads. README "Keep building until the reset" has the rules, the file and the way back. The design is of 2026-12-24, with Ultron's read of it the same day; the owner's three picks (weekly limits only, 98%, 24 hours) are one constant each.
+
+**It does nothing yet.** Three things are needed: the gate's half in the lead's repo released (it reads the file; built against its tree `57ffe66c`), this commit with a restart and a web build, and the row **Keep building until the reset** turned on in Switches with Face ID. Until the row is on there is no button and no yes is written. Without the gate's half a yes is a file nobody reads.
+
+**What was built**
+
+- **The yes** (`server/lib/keep-building.mjs`): written only by `grant`, called only by the route. Every field is the server's own at the allow; `until` is fixed at the challenge, named in the Face ID purpose and checked again. Offered for weekly limits from 90% and under 98%, from a reading at most 6 minutes old.
+- **The routes** (`keep-building-routes.mjs`, behind the chat's router): look, challenge, allow, stop, seen. Turning on takes the owner's login, a paired approver device with a passkey, the page's own origin and Face ID for that one purpose. Turning off and OK take any paired device.
+- **The watch:** the file is read every 30 seconds and at every look, with the row off and with no yes held. A file this process did not give is ended or taken away, and the owner paged. A yes found at a start counts only if the ledger (`server/data/keep-building.json`) names it.
+- **The ends:** the reset, 24 hours, a refill, Turn off, the row switched off, the device revoked or no longer an approver, the clock set back, the file gone or changed. Each is a Feed line and one record for the lead that approves nothing.
+- **At 98%:** one notification with how many agents still run; it opens the Overview, where the line has **Show what is running**.
+- **The page** (`web/src/orbit/KeepBuilding.jsx`): the offer in the Usage panel with what it does, when it ends and the cost before the button; one line above the sections while on and after an end.
+- **The row** in Switches starts off whatever config says (`STARTS_OFF`).
+
+**Ultron's seven conditions for this half:** (1) lands behind a row that is off: met. (2) every field from the server's state at the allow, `until` fixed at the challenge, in the purpose, checked again: met. (3) the purpose starts `keep-building:`, made by one function from a JSON list of a fixed shape: met. (4) the file read at every pass and look, also with no yes held, a file not its own ended with a page: met. (5) the cost and the reset named at the tap and in the purpose: met, with the cost in the purpose as its key (`stops`) and the sentence on the page. (6) the button only on a device that holds a passkey and may approve: met. (7) the tests he named: met (a planted file with the row off, another id while one is on, a body whose end, percent, label or reset differs, an answer for "Let updates in" tried here and one for this tried there). L8 (the device's id is readable by agents) is accepted and said in README; L5 (the way back) is in README; L9 (invented ids, the hash pinned once) is kept.
+
+**Where the design was open, and what was chosen**
+
+- **Stricter than the design at a start:** a yes on disk counts only if the ledger names it, and the ledger forgets a yes when it ends. So a file planted while the server is down, or a saved copy put back, is ended at the start.
+- **Wider than the gate when reading:** any regular file there that is not an ended record and not this process's own yes is "not ours", so no file the gate would honour is missed.
+- **The count is starts, not cards saved.** "3 agents started since you turned it on." From 95% the gate still asks for some starts, and the server can't see which.
+- **The cost is one sentence** (`KEEP_COST` in `web/src/lib/orbit/keep-building.js`): the "stops until the reset" wording only. That is the whole cost on a plan that stops at its limits; for any other plan the sentence would need another key and other words. For a limit of one model it is the worst case.
+- **The device, the clock and the file are looked at every 30 seconds,** so those ends take up to 30 seconds, and the file follows the page's answer by a few milliseconds. Turn off is saved before it answers, and the row switched off is looked at at once (second round, L4).
+- **No row in "Try it once":** its list is full (8 of 8). The row's button in Switches reads "Change to: on".
+- **The 98% notification uses the limit warnings' push** (`isLimitPush` lets its fixed words through), and falls back to ntfy when no device was reached.
+
+**Checked.** Server 4,259 tests with the 81 known sandbox failures and no other (46 new); web 1,379 of 1,379; the new tests in three time zones. Deliberate breakages: server 94 of 95 caught (the one left adds a field nobody reads), page 30 of 30. Headless over the real module and routes with a stand-in Face ID, at 390, 820 and 1440 px, light and dark, 189 checks: the offer's lines before its button, Face ID cancelled, on, the percent and the count, 98% with Show what is running, Turn off with no Face ID, a refill's line and OK, a planted file's line; nothing over the side, 44 px, contrast 4.5; no button on a device that may not approve, with no passkey, or with the row off. The real `server.mjs` of this tree on scratch everything, with a software passkey: a file planted before the start ended at the start with the row off; one planted with no page open ended by the timer; the row turned on in Switches with Face ID; the yes written 0600 with every field the server's; another yes written over it ended; Turn off from a second device; the row switched off ending one that was on; six records for the lead. The gate's own reader (tree `57ffe66c`, `parse_yes` and `read_yes`) took the file the real server wrote.
+**Not checked:** Safari and a real Face ID (the tap goes fetch, then `credentials.get`, as Let updates in and Switches do); a real push at 98%; the page for the foreign file (ntfy and the feed are stand-ins or absent in scratch); the gate and this server together on the mini; a real restart with a yes on.
+
+**Second round (12-24), after Ultron's GO with one medium and six lows.** The numbers under Checked are the first round's, over `5791f45`; this round's are here.
+
+- **M1: a file that can't be ended is said, not only logged.** When the end of a yes can't be written and its file can't be removed, or a file nobody gave can be neither rewritten nor removed, and that file still reads as a yes that is on, the gate goes on honouring it. Now the owner is paged through the same `sendAlert` at the first failure and again each hour while it lasts (`KEEP_STUCK`, ntfy title "Keep-building file still on"), and the page shows one line above the sections that says the usage card is still silenced and which file to remove at the Mac mini. It stops when the file is gone, reads ended, or no longer counts by its own time. Text that is no yes silences nothing and pages nobody.
+- **L1: the ledger keeps the limits.** A yes found at a start counts only if its id, times, device and limits are the ledger's, so a file rewritten in place with wider limits while the server was down is ended as nobody's.
+- **L4: the row switched off ends a yes at once.** The Switches routes call the server after each saved change; for this row that is one look (`event` in server.mjs).
+- **L6: these notes.** The header names the base it is staged over; the paragraph on merging with §201 is gone, since Jarvis stacked the three builds. Nothing here says how any plan is set up.
+- **Left for the board:** L2, L3 and L5.
+
+Checked this round, over the stacked tree `64ce94ab`: server 4,345 tests with the same 81 known sandbox failures and no other; web 1,420 of 1,420. Deliberate breakages for M1, L1 and L4: server 24 of 24 caught, page 4 of 4. The real `server.mjs` of this tree on scratch, as before, all passing; the row switched off ended a yes within 20 ms with no page looking. The tests of this module now wait on the module's own `idle()` and no longer on 15 ms, which a busy Mac outran (up to 14 failures at a load of 8, none since). Not checked: the alert on a real device, the stuck line in a browser (it is the ended line's component with other words), and a folder that the real server can't write.
+
+**Open (lows):** a temp file of a write cut off by a crash stays in the state folder (nothing reads it); the row's button says "Change to: on"; no "Try it once" row.
+
+**To take out:** turn it off first (its line, or its row), check that `~/.local/state/jarvis-os/keep-building.json` is gone or reads ended, or remove it; then revert the commit, restart and build the page. A server without this code never ends that file.
+
 ## 203. A tap is coming, and two things for On the desk ("single pane" build 44; built 2026-12-24, stacked on main `096a10c`, not committed; server and page, so a restart and a web build)
 
 ### First part: a tap is coming

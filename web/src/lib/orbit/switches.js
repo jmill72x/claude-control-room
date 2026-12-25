@@ -19,6 +19,10 @@ export const SWITCH_VIEW = Object.freeze([
     { value: 'on', words: 'on' },
     { value: 'paused', words: 'paused' }
   ] },
+  { id: 'keep', name: 'Keep building until the reset', values: [
+    { value: 'off', words: 'off' },
+    { value: 'on', words: 'on' }
+  ] },
   { id: 'discord', name: 'Feeds and alerts', values: [
     { value: 'both', words: 'Discord and JarvisOS' },
     { value: 'jarvisos', words: 'JarvisOS only' }
@@ -71,12 +75,15 @@ export const READY_ALL = 'Backup alerts are tested, and an iPhone is counted.';
 export const ANYWAY = 'You can still move them. It is your call.';
 
 const wordsOf = (row, value) => row.values.find(v => v.value === value)?.words ?? null;
+export const KEEP_ROW_ABOUT = 'Off until you turn it on here. While it is on, the Overview offers "Keep building until the reset" once a weekly limit is at 90%: a tap and Face ID there, and Jarvis\'s agent starts raise no usage card until the week resets, 98% or 24 hours.';
 
 // Where a row's value comes from, in a short line, or null when nothing needs saying.
 function source(row, s) {
   if (row.id === DISCORD_ROW && s.odd) return ODD_DISCORD;
   if (s.odd) return ODD_VALUE;
   if (row.id === COMING_ROW && s.from === 'config') return 'On until you turn it off here.';
+  // "Keep building until the reset" (server/lib/keep-building.mjs): only a tap here turns it on.
+  if (row.id === 'keep' && s.from === 'config') return KEEP_ROW_ABOUT;
   // This one has no setting on the Mac mini.
   if (row.id === FRONT_ROW && s.from === 'config') return 'Off until you turn it on here.';
   // Nor this one: it is on from the start.

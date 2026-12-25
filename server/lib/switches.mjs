@@ -51,6 +51,7 @@ export const SWITCH_ROWS = Object.freeze([
   { id: 'night', name: 'Remind me at night about a waiting card', values: { hold: 'no', awake: 'only if I used JarvisOS in the last 30 minutes', always: 'always' } },
   { id: 'repush', name: 'Send a notification again when I haven\'t opened it', values: { off: 'off', on: 'on' } },
   { id: 'story', name: 'Question of the day', values: { on: 'on', paused: 'paused' } },
+  { id: 'keep', name: 'Keep building until the reset', values: { off: 'off', on: 'on' } },
   { id: 'discord', name: 'Feeds and alerts', values: { both: 'Discord and JarvisOS', jarvisos: 'JarvisOS only' } },
   { id: 'coming', name: 'Tell me a card is coming', values: { on: 'on', off: 'off' } },
   { id: 'front', name: 'Tell the device in my hand first', values: { off: 'off', on: 'on' } },
@@ -58,6 +59,10 @@ export const SWITCH_ROWS = Object.freeze([
   { id: 'waited', name: 'Tell me when something has waited a day', values: { on: 'on', off: 'off' } }
 ].map(r => Object.freeze({ ...r, values: Object.freeze(r.values) })));
 export const DISCORD_ROW = 'discord';
+// Rows that start off whatever config or a caller says: only a saved tap with Face ID turns one
+// on. `keep` (lib/keep-building.mjs; NEXT §202) lets a usage card be left out, so no line of
+// config may ship it on.
+export const STARTS_OFF = Object.freeze({ keep: 'off' });
 export const rowOf = id => (typeof id === 'string' ? SWITCH_ROWS.find(r => r.id === id) ?? null : null);
 export const isValue = (row, value) => row !== null && typeof value === 'string' && Object.hasOwn(row.values, value);
 
@@ -145,7 +150,8 @@ export const SET_WORDS = Object.freeze({
 // this run at all (the question of the day has no list of questions without config; re-sends
 // need notifications on). `discordPath` is the Discord switch's file, the one constant of
 // lib/discord-switch.mjs unless a test says otherwise.
-export function createSwitches({ path = SWITCHES_PATH, discordPath = DISCORD_SWITCH_PATH, defaults = {}, available = {}, now = () => Date.now(), log = console.error, uid = process.getuid() } = {}) {
+export function createSwitches({ path = SWITCHES_PATH, discordPath = DISCORD_SWITCH_PATH, defaults: given = {}, available = {}, now = () => Date.now(), log = console.error, uid = process.getuid() } = {}) {
+  const defaults = { ...given, ...STARTS_OFF };
   for (const row of SWITCH_ROWS) {
     if (row.id === DISCORD_ROW) continue;
     if (!isValue(row, defaults[row.id])) throw new Error(`switches: no default from config for ${row.id}`);

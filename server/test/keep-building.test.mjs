@@ -1,0 +1,830 @@
+// "Keep building until the reset" (lib/keep-building.mjs; NEXT §202): the yes file, its reader
+// and writer, what is offered, and everything that ends one. Every id, device, time and percent
+// here is invented; files are in a scratch folder of the test's own.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createSentStore } from '../lib/sent-store.mjs';
+import { isLimitPush } from '../lib/limit-warnings.mjs';
+import { NTFY } from '../lib/ntfy-note.mjs';
+import {
+  createKeepBuilding, readKeepFile, yesOf, isOn, textOf, offerFrom, sameOffer, startedBetween, runningNow, ceilingPush, isKeepPush, feedLine, checkKeep, keepText, isKeepLabel,
+  END_WHY, KEEP_WORDS, KEEP_CEILING, KEEP_FROM, KEEP_MAX_MS, KEEP_LABEL_PREFIX, KEEP_FRESH_MS, KEEP_AHEAD_MS, KEEP_MAX_BYTES, KEEP_MAX_LIMITS, KEEP_FILE, KEEP_FOREIGN_GAP_MS, KEEP_STUCK, KEEP_STUCK_GAP_MS, KEEP_LEDGER_MAX_BYTES, KEEP_TELL_TRIES, CLOCK_BACK_MS, KEEP_RESET_SLACK_MS
+} from '../lib/keep-building.mjs';
+
+// The one place the shared case file's hash is held. Its other copy is in the lead's repo,
+// where the usage gate's test holds it to the same one: a change to either is a change to both.
+const CASES_SHA256 = 'a76789c626594aa32de2e961f857bd9b76f26c517c3eadf7ea65a84f4b34cebb';
+const CASES_PATH = new URL('./fixtures/keep-building-cases.json', import.meta.url);
+const CASES_BYTES = readFileSync(CASES_PATH);
+const CASES = JSON.parse(CASES_BYTES.toString('utf8'));
+
+const MIN = 60e3, HOUR = 3600e3;
+const NOW = CASES.now;
+const ALL = 'Weekly \u00b7 all models';
+const MODEL = 'Weekly \u00b7 Fable';
+const DEVICE = 'dev-invented-0001';
+const OTHER_ID = 'feedfacefeedface';
+// Until nothing any instance made here started is still being written: by the module's own
+// word (idle), never by a clock, which a busy Mac outruns.
+const made = [];
+const flush = async () => { for (let i = 0; i < 2; i++) { for (const k of made) await k.idle(); await new Promise(r => setImmediate(r)); } };
+const iso = ms => new Date(ms).toISOString();
+const reading = (t, pcts, reset = NOW + 30 * HOUR) => ({ t, limits: [{ label: 'Current session', pct: 12, resetsAt: iso(t + HOUR) }, ...Object.entries(pcts).map(([label, pct]) => ({ label, pct, resetsAt: reset === null ? null : iso(reset) }))] });
+const plain = (over = {}) => ({ v: 1, id: OTHER_ID, device: DEVICE, at: NOW - HOUR, until: NOW + 5 * HOUR, ceiling: 98, limits: [{ label: ALL, from: 93 }], ended: null, ...over });
+
+function rig({ row = true } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'keep-building-'));
+  chmodSync(dir, 0o700);
+  let n = 0;
+  const r = { dir, path: join(dir, KEEP_FILE), t: NOW, row, approver: true, reading: reading(NOW - MIN, { [ALL]: 93 }), panel: null, logs: [], feed: [], told: [], pushed: [], paged: [], tellStatus: 'made', reached: 1 };
+  r.ledger = createSentStore(join(dir, 'ledger.json'), { maxBytes: KEEP_LEDGER_MAX_BYTES });
+  r.make = () => made[made.push(createKeepBuilding(r.opts())) - 1];
+  r.opts = () => ({
+    path: r.path, ledger: r.ledger, enabled: () => r.row, approver: () => r.approver, reading: () => r.reading, sessions: () => r.panel,
+    feed: l => r.feed.push(l), tell: async f => { r.told.push(f); return { status: r.tellStatus }; }, push: async b => { r.pushed.push(b); return { reached: r.reached }; }, page: async p => { r.paged.push(p); },
+    now: () => r.t, log: l => r.logs.push(l), newId: () => `00000000000000a${(n++).toString(16)}`.slice(-16)
+  });
+  r.keep = r.make();
+  r.grant = async (over = {}) => { const o = offerFrom(r.reading, r.t); return r.keep.grant({ device: DEVICE, by: 'Kitchen iPhone', until: o.until, limits: (o.limits ?? []).map(l => ({ label: l.label, from: l.from })), ...over }); };
+  r.file = () => readKeepFile(r.path);
+  r.plant = (value, mode = 0o600) => { writeFileSync(r.path, typeof value === 'string' ? value : `${JSON.stringify(value)}\n`, { mode }); chmodSync(r.path, mode); };
+  r.done = () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  return r;
+}
+const scenario = (name, fn, opts) => test(name, async () => { const r = rig(opts); try { await fn(r); } finally { r.done(); } });
+
+// ---- the shared case file ----
+
+test('the case file is the shared one, byte for byte', () => {
+  assert.equal(createHash('sha256').update(CASES_BYTES).digest('hex'), CASES_SHA256);
+  assert.deepEqual([CASES.ceiling, CASES.max_ms], [KEEP_CEILING, KEEP_MAX_MS]);
+  assert.equal(CASES.cases.length, 61);
+  assert.equal(CASES.cases.filter(c => c.on).length, 14);
+  assert.equal(new Set(CASES.cases.map(c => c.name)).size, CASES.cases.length);
+});
+
+test('every yes the gate takes reads as on here, and every other case as not on (but those only a text can tell apart)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'keep-cases-'));
+  try {
+    const path = join(dir, KEEP_FILE);
+    let good = 0, bad = 0, textOnly = 0;
+    for (const c of CASES.cases) {
+      writeFileSync(path, c.text, { mode: 0o600 });
+      const f = readKeepFile(path);
+      assert.deepEqual([f.state, f.why], ['read', null], c.name);
+      const on = isOn(f.yes, CASES.now);
+      if (c.on) { good += 1; assert.equal(on, true, `the gate takes it, so this server must see it: ${c.name}`); continue; }
+      if (c.text_only) { textOnly += 1; assert.equal(on, true, `JSON.parse can't tell it from a good one, so it reads as on, the safe side: ${c.name}`); continue; }
+      bad += 1;
+      assert.equal(on, false, c.name);
+    }
+    assert.deepEqual([good, bad, textOnly], [14, 39, 8]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// What the reader must take because the gate does (Ultron's rule, 12-24): its own tests of the
+// shapes, apart from the case file's.
+test('the reader takes every shape of a good yes: three limits, short and long devices, any spacing, escaped keys, a model\'s own limit', () => {
+  const on = text => { let v; try { v = yesOf(JSON.parse(text)); } catch { v = null; } return isOn(v, NOW); };
+  const base = plain();
+  assert.equal(on(JSON.stringify(base)), true);
+  assert.equal(on(JSON.stringify({ ...base, limits: [{ label: ALL, from: 90 }, { label: MODEL, from: 97 }, { label: 'Weekly \u00b7 Opus', from: 95 }] })), true);
+  assert.equal(on(JSON.stringify({ ...base, limits: [{ label: 'Weekly \u00b7 Opus', from: 91 }] })), true);
+  assert.equal(on(JSON.stringify({ ...base, limits: [{ label: 'Weekly', from: 91 }] })), true, 'the prefix alone');
+  assert.equal(on(JSON.stringify({ ...base, limits: [{ label: `Weekly ${'a'.repeat(33)}`, from: 91 }] })), true, '40 characters');
+  assert.equal(on(JSON.stringify({ ...base, limits: [{ label: `Weekly ${'a'.repeat(34)}`, from: 91 }] })), false, '41');
+  for (const device of ['d', '_', '-', 'A'.repeat(64), '0123456789abcdef']) assert.equal(on(JSON.stringify({ ...base, device })), true, device);
+  assert.equal(on(JSON.stringify({ ...base, device: 'A'.repeat(65) })), false);
+  assert.equal(on(`\r\n${JSON.stringify(base, null, '\t').replace(/\n/g, '\r\n')}\r\n`), true, 'tabs and CRLF');
+  assert.equal(on(`  ${JSON.stringify(base, null, 4)}   `), true);
+  assert.equal(on(JSON.stringify(base).replace('"v"', '"\\u0076"').replace('"until"', '"\\u0075ntil"').replace('"label"', '"l\\u0061bel"')), true, 'keys written with escapes');
+  assert.equal(on(JSON.stringify(base).replace('\u00b7', '\\u00b7')), true, 'the dot escaped');
+  assert.equal(on(JSON.stringify(Object.fromEntries(Object.entries(base).reverse()))), true, 'any key order');
+  assert.equal(on(JSON.stringify({ ...base, at: NOW, until: NOW + 1 })), true);
+  assert.equal(on(JSON.stringify({ ...base, at: NOW - KEEP_MAX_MS + 1, until: NOW + 1 })), true, 'exactly 24 hours');
+  // And nothing of another kind.
+  for (const bad of [{ at: NOW + 1 }, { until: NOW }, { ceiling: 99 }, { v: 2 }, { id: 'xyz' }, { ended: false }, { ended: { at: NOW, why: 'owner' } }, { limits: [] }, { limits: [{ label: 'Current session', from: 93 }] }, { limits: [{ label: ALL, from: 98 }] }, { limits: [{ label: ALL, from: 89 }] }, { limits: [{ label: ALL, from: 93 }, { label: ALL, from: 94 }] }, { extra: 1 }]) assert.equal(on(JSON.stringify({ ...base, ...bad })), false, JSON.stringify(bad));
+});
+
+test('an ended yes is a record with a reason of the fixed list, and never on', () => {
+  for (const why of Object.keys(END_WHY)) {
+    const v = yesOf(plain({ ended: { at: NOW, why } }));
+    assert.deepEqual(v.ended, { at: NOW, why });
+    assert.equal(isOn(v, NOW), false);
+  }
+  for (const ended of [{ at: NOW, why: 'because' }, { at: NOW }, { at: NOW - 2 * HOUR, why: 'owner' }, { at: '1', why: 'owner' }, { at: NOW, why: 'owner', by: 'x' }, {}, [], 'owner', 0, true]) assert.equal(yesOf(plain({ ended })), null, JSON.stringify(ended));
+  assert.deepEqual(Object.keys(END_WHY), ['reset', 'day', 'refill', 'owner', 'switch', 'device', 'clock', 'file', 'foreign']);
+  assert.ok(Object.isFrozen(END_WHY) && Object.isFrozen(KEEP_WORDS));
+});
+
+test("the owner's three picks are one constant each, and the gate's numbers beside them", () => {
+  assert.deepEqual([KEEP_LABEL_PREFIX, KEEP_CEILING, KEEP_MAX_MS], ['Weekly', 98, 24 * HOUR]);
+  assert.deepEqual([KEEP_FROM, KEEP_FRESH_MS, KEEP_AHEAD_MS, KEEP_MAX_LIMITS, KEEP_MAX_BYTES, KEEP_FILE], [90, 6 * MIN, 2 * MIN, 3, 2048, 'keep-building.json']);
+  assert.equal(isKeepLabel(ALL), true);
+  for (const label of ['Current session', 'weekly \u00b7 all models', ' Weekly', 'Weekly\n', 'Weekly "x"', 'Weekly \u2022 all', '', null, 7]) assert.equal(isKeepLabel(label), false, String(label));
+});
+
+// ---- the file ----
+
+scenario('a file that is no plain file of the owner\'s alone is seen for what it is', r => {
+  assert.deepEqual(r.file(), { state: 'none', why: null, yes: null });
+  r.plant(plain());
+  assert.deepEqual([r.file().state, r.file().why, r.file().yes.id], ['read', null, OTHER_ID]);
+  for (const mode of [0o640, 0o604, 0o660, 0o666, 0o644]) { chmodSync(r.path, mode); assert.equal(r.file().why, 'others may read or write it', mode.toString(8)); }
+  chmodSync(r.path, 0o600);
+  linkSync(r.path, join(r.dir, 'second-name'));
+  assert.equal(r.file().why, 'it has a second name');
+  rmSync(join(r.dir, 'second-name'));
+  assert.equal(readKeepFile(r.path, { uid: process.getuid() + 1 }).why, "another user's");
+  r.plant('x'.repeat(KEEP_MAX_BYTES + 1));
+  assert.deepEqual(r.file(), { state: 'odd', why: 'too long', yes: null });
+  r.plant(`${JSON.stringify(plain())}${' '.repeat(KEEP_MAX_BYTES - Buffer.byteLength(JSON.stringify(plain())))}`);
+  assert.equal(statSync(r.path).size, KEEP_MAX_BYTES);
+  assert.equal(isOn(r.file().yes, NOW), true, 'at the limit');
+  rmSync(r.path);
+  writeFileSync(join(r.dir, 'real'), `${JSON.stringify(plain())}\n`, { mode: 0o600 });
+  symlinkSync(join(r.dir, 'real'), r.path);
+  assert.deepEqual([r.file().state, r.file().yes], ['odd', null], 'a link is never followed');
+  rmSync(r.path);
+  mkdirSync(r.path);
+  assert.deepEqual([r.file().state, r.file().yes], ['odd', null]);
+});
+
+// ---- what is offered ----
+
+test('an offer is the weekly limits from 90% and under 98%, from a reading at most 6 minutes old, and ends at the reset or after 24 hours', () => {
+  const reset = NOW + 30 * HOUR;
+  assert.deepEqual(offerFrom(reading(NOW - MIN, { [ALL]: 93 }), NOW), { ok: true, until: NOW + KEEP_MAX_MS, cap: 'day', limits: [{ label: ALL, from: 93, reset }] });
+  assert.deepEqual(offerFrom(reading(NOW - MIN, { [ALL]: 93 }, NOW + 5 * HOUR), NOW), { ok: true, until: NOW + 5 * HOUR, cap: 'reset', limits: [{ label: ALL, from: 93, reset: NOW + 5 * HOUR }] });
+  assert.deepEqual(offerFrom(reading(NOW - MIN, { [ALL]: 93 }, NOW + KEEP_MAX_MS), NOW).cap, 'reset', 'a reset exactly a day off is the reset');
+  // Each edge by itself.
+  for (const [pct, code] of [[89, 'under'], [90, null], [97, null], [98, 'ceiling'], [100, 'ceiling'], [93.5, 'under'], ['93', 'under'], [null, 'under']]) {
+    const o = offerFrom(reading(NOW - MIN, { [ALL]: pct }), NOW);
+    assert.deepEqual([o.ok, o.code ?? null], [code === null, code], String(pct));
+  }
+  assert.equal(offerFrom(reading(NOW - KEEP_FRESH_MS, { [ALL]: 93 }), NOW).ok, true);
+  assert.deepEqual(offerFrom(reading(NOW - KEEP_FRESH_MS - 1, { [ALL]: 93 }), NOW), { ok: false, code: 'old' });
+  assert.equal(offerFrom(reading(NOW + KEEP_AHEAD_MS, { [ALL]: 93 }), NOW).ok, true);
+  assert.deepEqual(offerFrom(reading(NOW + KEEP_AHEAD_MS + 1, { [ALL]: 93 }), NOW), { ok: false, code: 'old' });
+  for (const none of [null, undefined, {}, { t: NOW }, { t: 'x', limits: [] }, []]) assert.deepEqual(offerFrom(none, NOW), { ok: false, code: 'unread' });
+  // The session and anything not weekly are never in it, whatever they read.
+  const mixed = { t: NOW, limits: [{ label: 'Current session', pct: 95, resetsAt: iso(reset) }, { label: 'Monthly \u00b7 all models', pct: 95, resetsAt: iso(reset) }, { label: MODEL, pct: 91, resetsAt: iso(reset) }, { label: ALL, pct: 99, resetsAt: iso(reset) }] };
+  assert.deepEqual(offerFrom(mixed, NOW).limits, [{ label: MODEL, from: 91, reset }]);
+  // No reset known, or one that has passed: no yes may outlast it, so none.
+  assert.deepEqual(offerFrom(reading(NOW, { [ALL]: 93 }, null), NOW), { ok: false, code: 'no-reset' });
+  assert.deepEqual(offerFrom(reading(NOW, { [ALL]: 93 }, NOW), NOW), { ok: false, code: 'no-reset' });
+  // A label twice says nothing about it.
+  const twice = reading(NOW, { [ALL]: 93 }); twice.limits.push({ ...twice.limits[1], pct: 50 });
+  assert.deepEqual(offerFrom(twice, NOW), { ok: false, code: 'under' });
+  // The nearest reset of several, and three at most.
+  const many = { t: NOW, limits: [['a', 9], ['b', 4], ['c', 7], ['d', 2]].map(([x, h]) => ({ label: `Weekly \u00b7 ${x}`, pct: 91, resetsAt: iso(NOW + h * HOUR) })) };
+  const o = offerFrom(many, NOW);
+  assert.deepEqual([o.limits.length, o.until, o.cap], [3, NOW + 4 * HOUR, 'reset']);
+  assert.equal(sameOffer(o.limits, o.limits.map(l => ({ ...l, reset: l.reset + KEEP_RESET_SLACK_MS }))), true);
+  assert.equal(sameOffer(o.limits, o.limits.map(l => ({ ...l, reset: l.reset + KEEP_RESET_SLACK_MS + 1 }))), false);
+  assert.equal(sameOffer(o.limits, o.limits.map(l => ({ ...l, from: l.from + 1 }))), false);
+  assert.equal(sameOffer(o.limits, o.limits.slice(0, 2)), false);
+  assert.equal(sameOffer(o.limits, [...o.limits].reverse()), false);
+  assert.equal(sameOffer(o.limits, null), false);
+});
+
+// ---- the yes ----
+
+scenario('a yes is written only by grant, with every field from the server, in the one text the gate reads', async r => {
+  assert.equal(r.keep.look(), 'off');
+  assert.equal(existsSync(r.path), false);
+  r.reading = reading(NOW - MIN, { [ALL]: 93, [MODEL]: 97 });
+  const g = await r.grant();
+  assert.equal(g.ok, true, JSON.stringify(g));
+  const text = readFileSync(r.path, 'utf8');
+  assert.equal(text, `{"v":1,"id":"00000000000000a0","device":"${DEVICE}","at":${NOW},"until":${NOW + KEEP_MAX_MS},"ceiling":98,"limits":[{"label":"${ALL}","from":93},{"label":"${MODEL}","from":97}],"ended":null}\n`);
+  assert.match(text, /^\{"v":1,"id":"[0-9a-f]{16}","device":"[A-Za-z0-9_-]{1,64}","at":[1-9]\d{12},"until":[1-9]\d{12},"ceiling":98,"limits":\[\{"label":"Weekly[A-Za-z0-9 \u00b7()-]{0,34}","from":9[0-7]\}(?:,\{"label":"Weekly[A-Za-z0-9 \u00b7()-]{0,34}","from":9[0-7]\}){0,2}\],"ended":null\}\n$/);
+  assert.equal(statSync(r.path).mode & 0o777, 0o600);
+  assert.equal(statSync(r.path).nlink, 1);
+  assert.ok(Buffer.byteLength(text) <= KEEP_MAX_BYTES);
+  assert.deepEqual(readdirSync(r.dir).sort(), [KEEP_FILE, 'ledger.json'], 'no temp file left');
+  assert.equal(r.keep.look(), 'on');
+  assert.equal(isOn(r.file().yes, r.t), true);
+  // The case file's own plain yes is this text, so what the writer makes is what the gate was tested on.
+  const first = CASES.cases[0];
+  assert.equal(textOf(yesOf(JSON.parse(first.text))), first.text);
+  await flush();
+  assert.equal(r.feed.length, 1);
+  assert.match(r.feed[0], /^Keep building is on until \w{3} \d{1,2}:\d\d [AP]M, or 98% of the week: turned on with Face ID on Kitchen iPhone\. Agent starts need no usage card until then\.$/);
+  assert.deepEqual(r.told, [{ kind: 'on', id: '00000000000000a0', at: NOW, until: NOW + KEEP_MAX_MS, device: DEVICE, pcts: [93, 97] }]);
+  // A second one while it is on is refused.
+  const twice = await r.grant();
+  assert.deepEqual([twice.ok, twice.status, twice.error], [false, 409, KEEP_WORDS.on]);
+});
+
+scenario('grant takes nothing from its caller but to compare: another percent, label, count or end is refused, and nothing is written', async r => {
+  const o = offerFrom(r.reading, r.t);
+  const mine = [{ label: ALL, from: 93 }];
+  const tries = [
+    { limits: [{ label: ALL, from: 92 }] }, { limits: [{ label: ALL, from: 97 }] }, { limits: [{ label: MODEL, from: 93 }] }, { limits: [...mine, { label: MODEL, from: 93 }] }, { limits: [] }, { limits: null }, { limits: [null] },
+    { until: o.until + 1 }, { until: r.t }, { until: r.t - 1 }, { until: r.t + KEEP_MAX_MS + 1 }, { until: 1.5 }, { until: String(o.until) }, { until: null },
+    { device: 'has a space' }, { device: '' }, { device: 7 }
+  ];
+  for (const over of tries) {
+    const g = await r.grant(over);
+    assert.deepEqual([g.ok, g.status, g.error], [false, 409, KEEP_WORDS.stale], JSON.stringify(over));
+  }
+  // Past the reset as it reads now, though under 24 hours.
+  r.reading = reading(NOW - MIN, { [ALL]: 93 }, NOW + 5 * HOUR);
+  assert.equal((await r.grant({ until: NOW + 5 * HOUR + 1 })).error, KEEP_WORDS.stale);
+  // An earlier end than the server's own is still an end the server would not outlast.
+  assert.deepEqual([existsSync(r.path), r.keep.look(), r.told.length, r.feed.length], [false, 'off', 0, 0]);
+  const g = await r.grant({ until: NOW + 5 * HOUR });
+  assert.equal(g.ok, true);
+});
+
+scenario('the end written is the one the challenge fixed, though Face ID took a while, and the limits written are the server\'s own', async r => {
+  const fixed = offerFrom(r.reading, r.t).until;
+  r.t += 20e3;
+  // What the caller hands over is compared and no more: its extra fields reach no file.
+  const g = await r.grant({ until: fixed, limits: [{ from: 93, label: ALL, reset: 1, note: 'x' }] });
+  assert.equal(g.ok, true, JSON.stringify(g));
+  assert.equal(readFileSync(r.path, 'utf8'), `{"v":1,"id":"00000000000000a0","device":"${DEVICE}","at":${NOW + 20e3},"until":${NOW + KEEP_MAX_MS},"ceiling":98,"limits":[{"label":"${ALL}","from":93}],"ended":null}\n`);
+  assert.ok(g.yes.until - g.yes.at < KEEP_MAX_MS, 'no yes lasts longer than the day the tap was asked for');
+});
+
+scenario('grant reads the reading at the allow: old, unread, under 90, at 98 or with no reset, and nothing is written', async r => {
+  for (const [value, code] of [[reading(NOW - 7 * MIN, { [ALL]: 93 }), 'old'], [null, 'unread'], [reading(NOW, { [ALL]: 89 }), 'under'], [reading(NOW, { [ALL]: 98 }), 'ceiling'], [reading(NOW, { [ALL]: 93 }, null), 'no-reset']]) {
+    r.reading = value;
+    const g = await r.keep.grant({ device: DEVICE, until: NOW + HOUR, limits: [{ label: ALL, from: 93 }] });
+    assert.deepEqual([g.ok, g.status, g.error], [false, 409, KEEP_WORDS[code]], code);
+  }
+  assert.equal(existsSync(r.path), false);
+});
+
+scenario('while its row is off nothing is offered and nothing is written', async r => {
+  assert.deepEqual(r.keep.offer(NOW), { ok: false, code: 'off' });
+  const g = await r.grant({ until: NOW + HOUR, limits: [{ label: ALL, from: 93 }] });
+  assert.deepEqual([g.ok, g.status, g.error], [false, 409, KEEP_WORDS.off]);
+  const v = r.keep.view();
+  assert.deepEqual([v.row, v.offer, v.on, v.ended], ['off', null, null, null]);
+  assert.deepEqual([existsSync(r.path), existsSync(join(r.dir, 'ledger.json'))], [false, false]);
+}, { row: false });
+
+scenario('a yes that can\'t be saved, or does not read back, is no yes', async r => {
+  chmodSync(r.dir, 0o500);
+  try {
+    const g = await r.grant();
+    assert.deepEqual([g.ok, g.status, g.error], [false, 507, KEEP_WORDS.unsaved]);
+    assert.equal(r.keep.look(), 'off');
+  } finally { chmodSync(r.dir, 0o700); }
+  assert.equal(existsSync(r.path), false);
+  // The ledger can't be written: nothing on disk either.
+  const real = r.ledger.write;
+  r.ledger.write = async () => { throw Object.assign(new Error('full'), { code: 'ENOSPC' }); };
+  const g = await r.grant();
+  assert.deepEqual([g.ok, g.status], [false, 507]);
+  assert.equal(existsSync(r.path), false);
+  r.ledger.write = real;
+  assert.equal((await r.grant()).ok, true);
+});
+
+// ---- what ends it ----
+
+const ended = r => { const f = r.file(); return f.yes?.ended ?? f.state; };
+
+scenario('it ends at its own time: the reset as read at the tap, or 24 hours', async r => {
+  r.reading = reading(NOW - MIN, { [ALL]: 93 }, NOW + 5 * HOUR);
+  await r.grant();
+  r.t = NOW + 5 * HOUR - 1;
+  r.reading = reading(r.t, { [ALL]: 95 }, NOW + 5 * HOUR);
+  assert.equal(r.keep.look(), 'on');
+  r.t = NOW + 5 * HOUR;
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.deepEqual(ended(r), { at: NOW + 5 * HOUR, why: 'reset' });
+  assert.match(r.feed[1], /^Keep building ended at \d{1,2}:\d\d [AP]M: the week reset\. The usage card is back\.$/);
+  assert.deepEqual(r.told[1], { kind: 'ended', id: '00000000000000a0', at: NOW + 5 * HOUR, until: NOW + 5 * HOUR, why: 'reset', started: null });
+  // The next one: a day, found late, ends at its own time.
+  r.reading = reading(r.t, { [ALL]: 94 }, r.t + 40 * HOUR);
+  const at = r.t;
+  assert.equal((await r.grant()).ok, true);
+  r.t = at + KEEP_MAX_MS + 3 * MIN;
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.deepEqual(ended(r), { at: at + KEEP_MAX_MS, why: 'day' });
+});
+
+scenario('a refill ends it: a covered limit read under its percent at the tap, in a reading since the tap', async r => {
+  r.reading = reading(NOW - MIN, { [ALL]: 93, [MODEL]: 91 });
+  await r.grant();
+  // An older reading says nothing, nor the same percent, nor a limit it does not cover.
+  r.t = NOW + 10 * MIN;
+  r.reading = reading(NOW - 2 * MIN, { [ALL]: 50, [MODEL]: 50 });
+  assert.equal(r.keep.look(), 'on');
+  r.reading = reading(r.t, { [ALL]: 93, [MODEL]: 91, 'Weekly \u00b7 Opus': 3 });
+  assert.equal(r.keep.look(), 'on');
+  r.reading = reading(r.t, { [ALL]: 96 });
+  assert.equal(r.keep.look(), 'on', 'a covered limit that is missing from a reading ends nothing');
+  r.reading = reading(r.t, { [ALL]: 93, [MODEL]: 90 });
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.deepEqual(ended(r), { at: r.t, why: 'refill' });
+  assert.equal(r.keep.view().ended.why, 'refill');
+});
+
+scenario('its row switched off, its device no longer approving, and a clock gone back each end it', async r => {
+  await r.grant();
+  r.row = false;
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.equal(ended(r).why, 'switch');
+  r.row = true;
+  r.t += MIN; r.reading = reading(r.t, { [ALL]: 93 });
+  await r.grant();
+  r.approver = null;
+  assert.equal(r.keep.look(), 'on', 'not known is not no');
+  r.approver = false;
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.equal(ended(r).why, 'device');
+  r.approver = true;
+  r.t += MIN; r.reading = reading(r.t, { [ALL]: 93 });
+  await r.grant();
+  const at = r.t;
+  r.t = at + HOUR;
+  assert.equal(r.keep.look(), 'on');
+  r.t = at + HOUR - CLOCK_BACK_MS;
+  assert.equal(r.keep.look(), 'on', 'a clock put right by five minutes is every Mac\'s');
+  r.t = at + HOUR - CLOCK_BACK_MS - 1;
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.equal(ended(r).why, 'clock');
+  // And one set before the tap itself.
+  r.t = at + 2 * HOUR; r.reading = reading(r.t, { [ALL]: 93 });
+  await r.grant();
+  r.t -= 1;
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.equal(ended(r).why, 'clock');
+});
+
+scenario('Turn off ends it at once, by the id the page showed, and says so once', async r => {
+  await r.grant();
+  r.panel = { data: { agentWork: { runs: [{ direct: false, start: NOW + 1 }, { direct: false, start: NOW - 1 }, { direct: true, start: NOW + 2 }, { direct: false, start: NOW + 3 }] } } };
+  assert.deepEqual(await r.keep.stop({ id: OTHER_ID }), { ok: false, status: 409, code: 'none', error: KEEP_WORDS.none });
+  assert.equal(r.keep.look(), 'on');
+  r.t += 10 * MIN;
+  assert.deepEqual(await r.keep.stop({ id: '00000000000000a0', by: 'Old iPad' }), { ok: true });
+  assert.deepEqual(ended(r), { at: r.t, why: 'owner' });
+  assert.equal(r.keep.look(), 'off');
+  assert.equal((await r.keep.stop({ id: '00000000000000a0' })).ok, false, 'once');
+  await flush();
+  assert.match(r.feed[1], /^Keep building ended at \d{1,2}:\d\d [AP]M: it was turned off on Old iPad\. The usage card is back\. 2 agents started while it was on\.$/);
+  assert.equal(r.told[1].started, 2);
+  assert.equal(r.keep.view().ended, null, 'his own tap needs no line');
+  assert.equal(r.feed.length, 2);
+});
+
+scenario('its file gone, changed, opened to others or given a second name ends it', async r => {
+  const again = async () => { r.t += MIN; r.reading = reading(r.t, { [ALL]: 93 }); const g = await r.grant(); assert.equal(g.ok, true, JSON.stringify(g)); return g.yes; };
+  await again();
+  rmSync(r.path);
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.equal(ended(r).why, 'file');
+  for (const change of [y => ({ ...y, until: y.until + 1 }), y => ({ ...y, limits: [{ label: ALL, from: 90 }] }), y => ({ ...y, device: 'dev-invented-0002' }), y => ({ ...y, id: OTHER_ID }), y => ({ ...y, limits: [...y.limits, { label: MODEL, from: 93 }] })]) {
+    const yes = await again();
+    r.plant(change(yes));
+    assert.equal(r.keep.look(), 'off');
+    await flush();
+    assert.equal(ended(r).why, 'file');
+    assert.equal(r.keep.look(), 'off');
+  }
+  const yes = await again();
+  chmodSync(r.path, 0o644);
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.equal(ended(r).why, 'file');
+  assert.equal(statSync(r.path).mode & 0o777, 0o600, 'the end is a new file');
+  await again();
+  linkSync(r.path, join(r.dir, 'second-name'));
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.equal(ended(r).why, 'file');
+  // The same yes in another spelling is still the yes this server gave.
+  const kept = await again();
+  r.plant(`\r\n${JSON.stringify(kept, null, '\t')}\r\n`);
+  assert.equal(r.keep.look(), 'on');
+  assert.ok(yes.id !== kept.id);
+});
+
+scenario('an end that can\'t be written is still an end, and is written at a later look', async r => {
+  await r.grant();
+  chmodSync(r.dir, 0o500);
+  try {
+    const off = await r.keep.stop({ id: '00000000000000a0' });
+    assert.deepEqual(off, { ok: true, note: KEEP_WORDS.offUnsaved });
+    assert.equal(r.keep.look(), 'off');
+    assert.equal(isOn(r.file().yes, r.t), true, 'the file still says on: the gate goes by it until it can be changed');
+    assert.equal((await r.keep.seen({ id: '00000000000000a0' })).status, 507);
+    // The gate still honours that file, so he is paged that the card is still silenced (M1):
+    // at once, on the page, and again each hour while it lasts, however many looks pass.
+    await flush();
+    const stuck = { message: KEEP_STUCK, ntfyTitle: NTFY.keepStuck };
+    assert.deepEqual(r.paged, [stuck]);
+    assert.deepEqual(r.keep.view().stuck, { since: NOW });
+    for (let i = 0; i < 5; i++) { r.t += 30e3; r.keep.look(); await flush(); }
+    assert.deepEqual(r.paged, [stuck], 'once in the hour');
+    r.t = NOW + KEEP_STUCK_GAP_MS - 1; r.keep.look(); await flush();
+    assert.equal(r.paged.length, 1);
+    r.t = NOW + KEEP_STUCK_GAP_MS; r.keep.look(); await flush();
+    assert.deepEqual(r.paged, [stuck, stuck], 'again after an hour');
+    assert.deepEqual(r.keep.view().stuck, { since: NOW });
+    assert.equal(r.logs.filter(l => /still reads as on, so the usage card stays silenced/.test(l)).length, 2);
+  } finally { chmodSync(r.dir, 0o700); }
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.deepEqual(ended(r), { at: NOW, why: 'owner' });
+  // Written now: nothing is stuck, the page says so no longer, and no later hour pages again.
+  assert.equal(r.keep.view().stuck, null);
+  assert.ok(r.logs.some(l => /is gone, reads ended or no longer counts; the usage card is back/.test(l)));
+  r.t += 2 * KEEP_STUCK_GAP_MS; r.keep.look(); await flush();
+  assert.equal(r.paged.length, 2, 'its own file is never paged as another\'s, and nothing after it was written');
+  assert.match(KEEP_STUCK, /agent starts still raise no usage card/);
+});
+
+scenario('a yes that can\'t be ended stops being told once the file is gone, or no longer counts by its own time', async r => {
+  await r.grant();
+  chmodSync(r.dir, 0o500);
+  try {
+    await r.keep.stop({ id: '00000000000000a0' });
+    await flush();
+    assert.equal(r.paged.length, 1);
+    // Its own time runs out: the gate takes it no longer, so nothing is silenced.
+    r.t = NOW + KEEP_MAX_MS; r.keep.look(); await flush();
+    assert.equal(r.keep.view().stuck, null);
+    r.t += KEEP_STUCK_GAP_MS; r.keep.look(); await flush();
+    assert.equal(r.paged.length, 1);
+  } finally { chmodSync(r.dir, 0o700); }
+  // Removed by hand at the Mac mini, as the alert says.
+  const again = rig();
+  try {
+    await again.grant();
+    chmodSync(again.dir, 0o500);
+    await again.keep.stop({ id: '00000000000000a0' });
+    await flush();
+    assert.deepEqual(again.keep.view().stuck, { since: NOW });
+    chmodSync(again.dir, 0o700);
+    rmSync(again.path);
+    chmodSync(again.dir, 0o500);
+    again.t += 30e3; again.keep.look(); await flush();
+    assert.equal(again.keep.view().stuck, null);
+    again.t += KEEP_STUCK_GAP_MS; again.keep.look(); await flush();
+    assert.equal(again.paged.length, 1);
+  } finally { chmodSync(again.dir, 0o700); again.done(); }
+});
+
+scenario('a new yes given once the folder can be written again leaves nothing stuck', async r => {
+  await r.grant();
+  chmodSync(r.dir, 0o500);
+  try {
+    await r.keep.stop({ id: '00000000000000a0' });
+    await flush();
+    assert.deepEqual(r.keep.current().ended, { at: NOW, why: 'owner' });
+  } finally { chmodSync(r.dir, 0o700); }
+  // No look in between: the tap is the first thing that happens.
+  const g = await r.grant();
+  assert.equal(g.ok, true, JSON.stringify(g));
+  await flush();
+  const v = r.keep.view();
+  assert.deepEqual([v.on?.id, v.stuck], ['00000000000000a1', null]);
+  assert.equal(isOn(r.file().yes, r.t), true);
+});
+
+scenario('a file nobody gave that can\'t be ended or removed is told the same way, while it reads as on', async r => {
+  await r.keep.load();
+  r.plant(plain());
+  chmodSync(r.dir, 0o500);
+  const stuck = { message: KEEP_STUCK, ntfyTitle: NTFY.keepStuck };
+  try {
+    assert.equal(r.keep.look(), 'off');
+    await flush();
+    assert.equal(isOn(r.file().yes, r.t), true, 'still there, still on');
+    assert.deepEqual(r.paged, [stuck]);
+    assert.deepEqual(r.keep.view().stuck, { since: NOW });
+    for (let i = 0; i < 3; i++) { r.t += 30e3; r.keep.look(); await flush(); }
+    assert.deepEqual(r.paged, [stuck]);
+    r.t = NOW + KEEP_STUCK_GAP_MS; r.keep.look(); await flush();
+    assert.deepEqual(r.paged, [stuck, stuck]);
+  } finally { chmodSync(r.dir, 0o700); }
+  r.t += 30e3;
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.equal(ended(r).why, 'foreign');
+  assert.equal(r.keep.view().stuck, null);
+  assert.deepEqual(r.paged.map(p => p.ntfyTitle), [NTFY.keepStuck, NTFY.keepStuck, NTFY.keepForeign], 'then the usual page that one was ended');
+  // Text that is no yes silences nothing: logged, tried again, and no "still silenced" page.
+  const other = rig();
+  try {
+    await other.keep.load();
+    other.plant('not a yes\n');
+    chmodSync(other.dir, 0o500);
+    other.keep.look(); await flush();
+    assert.deepEqual([other.paged, other.keep.view().stuck], [[], null]);
+    assert.ok(other.logs.some(l => /could not be ended or taken away/.test(l)));
+  } finally { chmodSync(other.dir, 0o700); other.done(); }
+});
+
+// ---- a file this server did not write ----
+
+scenario('a planted yes while the row is off is ended at the next look, and the owner paged', async r => {
+  await r.keep.load();
+  r.plant(plain());
+  assert.equal(isOn(r.file().yes, r.t), true, 'the gate would take it');
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.deepEqual(ended(r), { at: NOW, why: 'foreign' });
+  assert.equal(r.paged.length, 1);
+  assert.equal(r.paged[0].ntfyTitle, NTFY.keepForeign);
+  assert.match(r.paged[0].message, /^A keep-building file that JarvisOS did not write was on the Mac mini, and was ended at \d{1,2}:\d\d [AP]M\. Nobody turned it on with Face ID\. What wrote it needs a look\.$/);
+  assert.deepEqual(r.told, [{ kind: 'foreign', at: NOW, shaped: true }]);
+  assert.deepEqual(r.feed, [], 'the page is its line');
+  assert.deepEqual(r.keep.view().ended, { id: OTHER_ID, at: NOW, why: 'foreign', started: null });
+  assert.deepEqual(await r.keep.seen({ id: OTHER_ID }), { ok: true });
+  assert.equal(existsSync(r.path), false);
+  assert.equal(r.keep.view().ended, null);
+  assert.deepEqual(await r.keep.seen({ id: OTHER_ID }), { ok: false, status: 409, code: 'gone', error: KEEP_WORDS.gone });
+}, { row: false });
+
+scenario('a planted yes with another id while one is on ends both, and the owner is paged', async r => {
+  await r.grant();
+  r.plant(plain({ at: NOW - 1, until: NOW + 20 * HOUR, limits: [{ label: ALL, from: 90 }] }));
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.deepEqual([ended(r).why, r.file().yes.id], ['file', '00000000000000a0'], 'its place holds the end of the yes this server gave');
+  assert.equal(r.paged.length, 1);
+  assert.equal(r.paged[0].ntfyTitle, NTFY.keepForeign);
+  assert.deepEqual(r.told.map(t => t.kind), ['on', 'foreign', 'ended']);
+});
+
+scenario('anything else at its place goes too: a yes of another day, one the gate would refuse, text that is no yes', async r => {
+  await r.keep.load();
+  const shaped = [plain({ at: NOW + HOUR, until: NOW + 2 * HOUR }), plain({ at: NOW - 3 * HOUR, until: NOW - HOUR })];
+  for (const value of shaped) {
+    r.plant(value);
+    r.keep.look();
+    await flush();
+    assert.equal(ended(r).why, 'foreign', JSON.stringify(value));
+    await r.keep.seen({ id: OTHER_ID });
+  }
+  for (const value of ['', 'true\n', '{', JSON.stringify(plain({ ceiling: 100 })), JSON.stringify(plain({ limits: [{ label: 'Current session', from: 93 }] })), JSON.stringify([plain()]), '\ufeff' + JSON.stringify(plain()), Buffer.from(JSON.stringify(plain()), 'utf16le').toString('latin1')]) {
+    r.plant(value);
+    r.keep.look();
+    await flush();
+    assert.equal(existsSync(r.path), false, value.slice(0, 40));
+  }
+  // One open to others, which the gate refuses, goes all the same.
+  r.plant(plain(), 0o644);
+  r.keep.look();
+  await flush();
+  assert.equal(ended(r).why, 'foreign');
+  assert.equal(statSync(r.path).mode & 0o777, 0o600);
+  // The owner was paged of the first only: the rest are in the log.
+  assert.equal(r.paged.length, 1);
+  assert.ok(r.logs.filter(l => /went the same way/.test(l)).length >= 8);
+  // An ended record is left alone, whoever wrote it.
+  r.plant(plain({ ended: { at: NOW, why: 'owner' } }));
+  r.keep.look();
+  await flush();
+  assert.equal(ended(r).why, 'owner');
+  // And after the gap, the next one pages again.
+  r.t += KEEP_FOREIGN_GAP_MS;
+  r.plant(plain({ at: r.t - 1, until: r.t + HOUR }));
+  r.keep.look();
+  await flush();
+  assert.equal(r.paged.length, 2);
+});
+
+scenario('a link, a folder or a file too long at its place is logged once and left: the gate reads none of them', async r => {
+  mkdirSync(r.path);
+  r.keep.look(); r.keep.look();
+  await flush();
+  assert.equal(r.logs.filter(l => /is there but is no file/.test(l)).length, 1);
+  assert.deepEqual([r.paged.length, existsSync(r.path)], [0, true]);
+});
+
+scenario('a yes found at a start counts only when the ledger names it', async r => {
+  await r.grant();
+  const text = readFileSync(r.path, 'utf8');
+  // The same process again: the ledger names it.
+  const second = r.make();
+  const kept = await second.load();
+  assert.deepEqual([kept.id, kept.ended, second.look()], ['00000000000000a0', null, 'on']);
+  assert.ok(r.logs.some(l => /as this server gave it before this start/.test(l)));
+  // A planted one, with no ledger entry: ended at the start.
+  await r.ledger.write({ v: 1, given: null, ceiling: null });
+  const third = r.make();
+  assert.equal((await third.load())?.ended ?? null, null);
+  assert.equal(third.look(), 'off');
+  await flush();
+  assert.equal(ended(r).why, 'foreign');
+  assert.equal(r.paged.length, 1);
+  // The ledger names another: the same.
+  const own = { id: '00000000000000a0', at: NOW, until: NOW + KEEP_MAX_MS, device: DEVICE, limits: [{ label: ALL, from: 93 }] };
+  // (A ledger written here by hand is read: with every field the file's, the yes counts.)
+  writeFileSync(r.path, text, { mode: 0o600 });
+  await r.ledger.write({ v: 1, given: own, ceiling: null });
+  const same = r.make();
+  await same.load();
+  assert.equal(same.look(), 'on');
+  const others = [
+    { ...own, id: OTHER_ID }, { ...own, until: NOW + KEEP_MAX_MS - 1 }, { ...own, device: 'dev-invented-0002' }, { ...own, at: NOW - 1, until: NOW + KEEP_MAX_MS - 1 },
+    // Its limits are part of what was given (L1): another percent, another label, one more, none kept.
+    { ...own, limits: [{ label: ALL, from: 92 }] }, { ...own, limits: [{ label: MODEL, from: 93 }] }, { ...own, limits: [{ label: ALL, from: 93 }, { label: MODEL, from: 93 }] }, { id: own.id, at: own.at, until: own.until, device: own.device }
+  ];
+  for (const given of others) {
+    writeFileSync(r.path, text, { mode: 0o600 });
+    await r.ledger.write({ v: 1, given, ceiling: null });
+    const k = r.make();
+    await k.load();
+    assert.equal(k.look(), 'off', JSON.stringify(given));
+    await flush();
+    assert.equal(ended(r).why, 'foreign');
+  }
+});
+
+scenario('a yes rewritten in place with wider limits while the server was down is not the one it gave', async r => {
+  await r.grant();
+  const given = JSON.parse(readFileSync(join(r.dir, 'ledger.json'), 'utf8')).given;
+  assert.deepEqual(given, { id: '00000000000000a0', at: NOW, until: NOW + KEEP_MAX_MS, device: DEVICE, limits: [{ label: ALL, from: 93 }] }, 'the ledger keeps the limits');
+  // The same id, times and device: only the limits are wider. The gate would take each of these.
+  for (const limits of [[{ label: ALL, from: 90 }], [{ label: ALL, from: 93 }, { label: MODEL, from: 90 }], [{ label: MODEL, from: 93 }]]) {
+    const wide = plain({ id: given.id, device: given.device, at: given.at, until: given.until, limits });
+    assert.equal(isOn(yesOf(wide), r.t), true);
+    r.plant(wide);
+    const before = r.paged.length;
+    const k = r.make();
+    assert.equal((await k.load())?.ended ?? null, null, JSON.stringify(limits));
+    assert.equal(k.look(), 'off');
+    await flush();
+    assert.equal(ended(r).why, 'foreign', JSON.stringify(limits));
+    assert.equal(isOn(r.file().yes, r.t), false);
+    assert.ok(r.paged.length >= before, 'paged once in ten minutes');
+    r.t += 11 * MIN;
+    r.reading = reading(r.t - MIN, { [ALL]: 93 });
+  }
+  assert.ok(r.paged.length >= 2);
+});
+
+scenario('once it has ended the ledger forgets it, so a saved copy put back is nothing at the next start either', async r => {
+  await r.grant();
+  const text = readFileSync(r.path, 'utf8');
+  await r.keep.stop({ id: '00000000000000a0' });
+  await flush();
+  assert.equal((await r.ledger.read()).given, null);
+  writeFileSync(r.path, text, { mode: 0o600 });
+  assert.equal(r.keep.look(), 'off');
+  await flush();
+  assert.equal(ended(r).why, 'foreign');
+  writeFileSync(r.path, text, { mode: 0o600 });
+  const next = r.make();
+  await next.load();
+  assert.equal(next.look(), 'off');
+  await flush();
+  assert.equal(ended(r).why, 'foreign');
+});
+
+scenario('one that ended before a start keeps its line until it is seen; one that ran out while the server was down ends at its own time', async r => {
+  r.reading = reading(NOW - MIN, { [ALL]: 93 }, NOW + 5 * HOUR);
+  await r.grant();
+  r.t = NOW + 6 * HOUR;
+  const next = r.make();
+  await next.load();
+  await flush();
+  assert.deepEqual(ended(r), { at: NOW + 5 * HOUR, why: 'reset' });
+  assert.equal(r.paged.length, 0);
+  const later = r.make();
+  await later.load();
+  assert.deepEqual(later.view().ended, { id: '00000000000000a0', at: NOW + 5 * HOUR, why: 'reset', started: null });
+  assert.equal((await later.seen({ id: '00000000000000a0' })).ok, true);
+  assert.equal(existsSync(r.path), false);
+});
+
+// ---- the ceiling ----
+
+scenario('at 98% the yes stays, the owner is told once with what still runs, and a restart does not tell it again', async r => {
+  await r.grant();
+  r.panel = { data: { liveAgents: { runs: [{}, {}], more: 1 } } };
+  r.t += 10 * MIN;
+  r.reading = reading(r.t, { [ALL]: 97 });
+  assert.equal(r.keep.look(), 'on');
+  await flush();
+  assert.deepEqual(r.pushed, []);
+  r.reading = reading(r.t, { [ALL]: 98 });
+  assert.equal(r.keep.look(), 'on', 'the gate asks again by itself; the yes is not ended');
+  assert.equal(r.keep.look(), 'on');
+  await flush();
+  assert.deepEqual(r.pushed, ['Keep building: the week is at 98%, so the usage card is back. 3 agents are still running. Stopping them is the only way to keep what is left.']);
+  assert.deepEqual(r.paged, [], 'a device was reached');
+  const v = r.keep.view();
+  assert.deepEqual([v.on.atCeiling, v.on.running, v.on.limits[0].pct, v.offer], [true, 3, 98, null]);
+  r.reading = reading(r.t + MIN, { [ALL]: 99 });
+  r.keep.look();
+  const again = r.make();
+  await again.load();
+  assert.equal(again.look(), 'on');
+  await flush();
+  assert.equal(r.pushed.length, 1);
+});
+
+scenario('with no device reached the ceiling goes out as an alert; a reading from before the tap tells nothing', async r => {
+  r.reached = 0;
+  await r.grant();
+  r.reading = reading(NOW - MIN, { [ALL]: 99 });
+  r.keep.look();
+  await flush();
+  assert.deepEqual([r.pushed.length, r.paged.length], [0, 0]);
+  r.reading = reading(NOW + MIN, { [ALL]: 99.4 });
+  r.keep.look();
+  await flush();
+  assert.equal(r.pushed.length, 1);
+  assert.deepEqual(r.paged, [{ message: 'Keep building: the week is at 99%, so the usage card is back. Look at what is still running: stopping it is the only way to keep what is left.', ntfyTitle: NTFY.limit }]);
+});
+
+test('the ceiling\'s line is fixed words with a percent and a count, and the only keep line the push lets through', () => {
+  for (const [running, tail] of [[0, 'No agent is still running. Stopping them is'], [1, '1 agent is still running. Stopping it is'], [12, '12 agents are still running. Stopping them is']]) {
+    const body = ceilingPush({ pct: 98, running });
+    assert.ok(body.includes(tail), body);
+    assert.equal(isKeepPush(body), true);
+    assert.equal(isLimitPush(body), true);
+  }
+  for (const odd of [null, -1, 1.5, '3', 1000]) assert.equal(ceilingPush({ pct: 98, running: odd }), 'Keep building: the week is at 98%, so the usage card is back. Look at what is still running: stopping it is the only way to keep what is left.');
+  for (const pct of [null, 'x', 5, 1000, 98.5]) assert.match(ceilingPush({ pct, running: 1 }), /at 98%/);
+  for (const not of ['Keep building: the week is at 98%, so the usage card is back.', 'Keep building: the week is at 98%, so the usage card is back. 3 agents are still running. Stopping them is the only way to keep what is left.\nTap here', 'Keep building: the week is at 98%, so the usage card is back. Allow it. Stopping it is the only way to keep what is left.', '', null]) {
+    assert.equal(isKeepPush(not), false, String(not));
+    assert.equal(isLimitPush(not), false);
+  }
+});
+
+// ---- the page's view, the counts and the words ----
+
+scenario('the view is what the page draws: an offer, the yes that is on, or the line of one that ended', async r => {
+  r.reading = reading(NOW - MIN, { [ALL]: 93 }, NOW + 5 * HOUR);
+  assert.deepEqual(r.keep.view(), { row: 'on', from: 90, ceiling: 98, maxMs: KEEP_MAX_MS, cost: 'stops', offer: { until: NOW + 5 * HOUR, cap: 'reset', limits: [{ label: ALL, from: 93, reset: NOW + 5 * HOUR }] }, on: null, ended: null, stuck: null });
+  await r.grant();
+  r.panel = { data: { agentWork: { runs: [{ direct: false, start: NOW + 5 }] }, liveAgents: { runs: [{}] } } };
+  r.t += 10 * MIN;
+  r.reading = reading(r.t - MIN, { [ALL]: 95 }, NOW + 5 * HOUR);
+  assert.deepEqual(r.keep.view(), { row: 'on', from: 90, ceiling: 98, maxMs: KEEP_MAX_MS, cost: 'stops', offer: null, ended: null, stuck: null, on: { id: '00000000000000a0', at: NOW, until: NOW + 5 * HOUR, cap: 'reset', limits: [{ label: ALL, from: 93, pct: 95, reset: NOW + 5 * HOUR }], readAt: r.t - MIN, started: 1, atCeiling: false, running: 1 } });
+  r.reading = null;
+  assert.deepEqual(r.keep.view().on.limits, [{ label: ALL, from: 93, pct: null, reset: null }]);
+});
+
+test('the counts come from the sessions panel, and are unknown when it has no list', () => {
+  const panel = { data: { agentWork: { runs: [{ direct: false, start: 10 }, { direct: false, start: 20 }, { direct: true, start: 15 }, { direct: false, start: 'x' }, null] }, liveAgents: { runs: [{}, {}], more: 2 } } };
+  assert.equal(startedBetween(panel, 10, 20), 1);
+  assert.equal(startedBetween(panel, 0, Infinity), 2);
+  assert.equal(runningNow(panel), 4);
+  for (const none of [null, {}, { data: {} }, { data: { agentWork: {}, liveAgents: { runs: 3 } } }]) assert.deepEqual([startedBetween(none, 0, 1), runningNow(none)], [null, null]);
+});
+
+test("the lead's lines are fixed words from typed fields, and each says that it approves nothing", () => {
+  const on = checkKeep({ kind: 'on', id: OTHER_ID, at: NOW, until: NOW + HOUR, device: 'abcdef0123456789', pcts: [93, 97] }, NOW);
+  assert.deepEqual(on, { kind: 'on', id: OTHER_ID, at: NOW, until: NOW + HOUR, device: 'abcdef', pcts: [93, 97] });
+  const texts = [keepText(on), keepText(checkKeep({ kind: 'ended', id: OTHER_ID, at: NOW, until: NOW + HOUR, why: 'refill', started: 3 }, NOW)), keepText(checkKeep({ kind: 'foreign', at: NOW, shaped: true }, NOW)), keepText(checkKeep({ kind: 'foreign', at: NOW }, NOW))];
+  for (const text of texts) {
+    assert.match(text, /^Keep building: /);
+    assert.ok(text.endsWith("This is a record, no message of the owner's: it approves nothing, answers nothing else and asks for nothing."), text);
+    assert.doesNotMatch(text, /[\n\r<>`$\\]|https?:/);
+    assert.ok(text.length < 700);
+  }
+  assert.ok(texts[0].includes('(id abcdef)') && texts[0].includes('at 93% and 97% when he tapped'));
+  assert.ok(texts[1].includes('the week was refilled') && texts[1].includes('3 agents started while it was on.'));
+  assert.ok(texts[2].includes('ended it') && texts[3].includes('took it away'));
+  // Nothing that is not a typed field of the fixed lists gets in.
+  const base = { kind: 'ended', id: OTHER_ID, at: NOW, until: NOW + HOUR, why: 'owner' };
+  for (const bad of [null, {}, { ...base, kind: 'granted' }, { ...base, why: 'because' }, { ...base, id: 'X' }, { ...base, at: NOW + 2 * MIN }, { ...base, at: 0 }, { ...base, until: 'soon' }, { kind: 'on', id: OTHER_ID, at: NOW, until: NOW + HOUR, device: 'a b', pcts: [93] }, { kind: 'on', id: OTHER_ID, at: NOW, until: NOW + HOUR, device: 'abc', pcts: [] }, { kind: 'on', id: OTHER_ID, at: NOW, until: NOW + HOUR, device: 'abc', pcts: [98] }, { kind: 'on', id: OTHER_ID, at: NOW, until: NOW + HOUR, device: 'abc', pcts: [93, 93, 93, 93] }]) assert.equal(checkKeep(bad, NOW), null, JSON.stringify(bad));
+  assert.equal(checkKeep({ ...base, started: 'many' }, NOW).started, null);
+  assert.equal(feedLine({ kind: 'other' }), null);
+  for (const why of Object.keys(END_WHY)) assert.match(feedLine({ kind: 'ended', at: NOW, why, started: 0 }), /The usage card is back\. No agent started while it was on\.$/);
+});
+
+scenario("the lead's event is offered again until it is made, and given up after its tries", async r => {
+  r.tellStatus = 'held';
+  await r.grant();
+  await flush();
+  assert.equal(r.told.length, 1);
+  await r.keep.pass();
+  await r.keep.pass();
+  assert.equal(r.told.length, 3);
+  r.tellStatus = 'made';
+  await r.keep.pass();
+  await r.keep.pass();
+  assert.equal(r.told.length, 4, 'made: no more');
+  r.tellStatus = 'failed';
+  await r.keep.stop({ id: '00000000000000a0' });
+  await flush();
+  for (let i = 0; i < KEEP_TELL_TRIES + 3; i++) await r.keep.pass();
+  assert.equal(r.told.length, 4 + KEEP_TELL_TRIES);
+  assert.ok(r.logs.some(l => /the lead was not told of one change \(ended\)/.test(l)));
+});

@@ -218,7 +218,7 @@ export function notificationOrigin(raw, allowedHosts) {
 // (lib/plain-words.mjs, `plain`).
 // `convertHeic` makes a HEIC photo's bytes a JPEG's (lib/heic-convert.mjs), the Shortcut
 // routes' own converter; without one, a HEIC upload is refused in words that say what to do.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, backup = null, deviceChecks = null, switches = null, drill = null, updates = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null, cardLines = null, release = null }) {
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, backup = null, deviceChecks = null, switches = null, drill = null, updates = null, keep = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null, cardLines = null, release = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -416,6 +416,8 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
       if (drill?.owns(path)) return await drill.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
       // ---- Updates let in for a night (lib/updates-routes.mjs): Face ID to start, a tap to stop ----
       if (updates?.owns(path)) return await updates.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
+      // "Keep building until the reset" (lib/keep-building-routes.mjs): the same checks there.
+      if (keep?.owns(path)) return await keep.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
       // ---- taps on a heal card (lib/heal-routes.mjs): the same device and Origin rules ----
       if (healTaps?.owns(path)) return await healTaps.handle(req, res, path, { requireDevice, requireLogin, notifyHosts });
       // ---- what this Mac asks an approver's Face ID for (lib/machine-asks.mjs): the same rules ----
@@ -932,7 +934,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
   }
 
   // Which paths this router owns.
-  const owns = path => agentStop?.owns(path) === true || healTaps?.owns(path) === true || recover?.owns(path) === true || backup?.owns(path) === true || deviceChecks?.owns(path) === true || switches?.owns(path) === true || drill?.owns(path) === true || updates?.owns(path) === true || machineAsks?.owns(path) === true || release?.owns(path) === true || path.startsWith('/api/chat/') || path.startsWith('/api/pair/') || path.startsWith('/api/push/') || path === '/api/devices' || path.startsWith('/api/devices/');
+  const owns = path => agentStop?.owns(path) === true || healTaps?.owns(path) === true || recover?.owns(path) === true || backup?.owns(path) === true || deviceChecks?.owns(path) === true || switches?.owns(path) === true || drill?.owns(path) === true || updates?.owns(path) === true || keep?.owns(path) === true || machineAsks?.owns(path) === true || release?.owns(path) === true || path.startsWith('/api/chat/') || path.startsWith('/api/pair/') || path.startsWith('/api/push/') || path === '/api/devices' || path.startsWith('/api/devices/');
   // How many devices hold a stream open now (the push rule later: none in 10 s means push).
   const streaming = () => new Set([...streams].map(s => s.deviceId));
 

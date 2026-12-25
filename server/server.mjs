@@ -30,6 +30,8 @@ import { createRestartLoop, timedHoldOf, TELL_GRACE_MS, CHECK_EVERY_MS as RESTAR
 import { createHealTaps } from './lib/heal-routes.mjs';
 import { createUpdatesYes, YES_FILE } from './lib/updates-yes.mjs';
 import { createUpdatesRoutes } from './lib/updates-routes.mjs';
+import { createKeepBuilding, KEEP_FILE, KEEP_ROW, KEEP_PASS_MS, KEEP_FRESH_MS, KEEP_LEDGER_MAX_BYTES } from './lib/keep-building.mjs';
+import { createKeepRoutes } from './lib/keep-building-routes.mjs';
 import { createOpenWrites } from './lib/open-writes.mjs';
 import { createWhatsLive, readBuildStamp, LOOK_EVERY_MS, FIRST_LOOK_MS } from './lib/whats-live.mjs';
 import { matchingAck, applyAcks, ackLogLine, ackNotice } from './lib/acks.mjs';
@@ -1144,6 +1146,29 @@ ingestSocket.done.then(s => {
 // (its device and inode against the ones bound), so a lost socket is noticed, alerted
 // and makes the page's approvals Deny-only. The socket is the only way in.
 const ingestOk = () => ingestSocket.check();
+// "Keep building until the reset" (lib/keep-building.mjs; NEXT §202): the owner's yes, with Face
+// ID, that the lead's agent starts need no usage card over the weekly line until the week
+// resets, 98% or 24 hours. Its row in Switches starts off, and while it is off no yes is
+// offered or written. The file is read here whatever the row says and with the chat off too,
+// every KEEP_PASS_MS and at every look of a page: one that is on and is not the yes this
+// process gave is ended, and the owner paged. Only the route below (createKeepRoutes, in the
+// chat's routes) calls `grant`. Guarded by a source test (test/keep-building-routes.test.mjs).
+const keepLedger = createSentStore(join(HERE, 'data', 'keep-building.json'), { maxBytes: KEEP_LEDGER_MAX_BYTES });
+await keepLedger.sweep();
+const keepBuilding = createKeepBuilding({
+  path: join(stateDir, KEEP_FILE), ledger: keepLedger,
+  enabled: () => switches.get(KEEP_ROW) === 'on',
+  approver: id => (chatDevicesForFeed === null ? null : chatDevicesForFeed.list().some(d => d.id === id && !d.revokedAt && d.approver === true)),
+  reading: () => history.recent(Date.now() - 2 * KEEP_FRESH_MS).reduce((a, r) => (a === null || r.t >= a.t ? r : a), null),
+  sessions: () => cache.get('sessions', Date.now()),
+  feed: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }),
+  tell: async fields => (events ? events.keepBuilding(fields) : { status: 'off' }),
+  push: async body => (limitPush ? limitPush(body) : null),
+  page: async ({ message, ntfyTitle }) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority: 'high' }),
+  log: line => console.log(oneLine(line))
+});
+await keepBuilding.load();
+setInterval(() => { keepBuilding.pass().catch(err => console.error(`keep-building: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, KEEP_PASS_MS).unref();
 let socketsReady = false;
 if (chatSettings.on) {
   // The channel refuses a socket looser than 0600 in a folder looser than 0700; the
@@ -1582,14 +1607,17 @@ if (chatSettings.on && socketsReady) {
   const deviceChecks = createDeviceChecks({ push: () => push, events: () => events, log: line => console.log(oneLine(line)) });
   // Switches (lib/switches-routes.mjs): a change takes Face ID on an approver device, and is one
   // Feed line. The Discord row's change is also the switch watch's event for the lead, asked for at
-  // once; the other rows' event waits for a maker in lib/events.mjs (NEXT §189), so `event` is not
-  // given here. Before the feeds leave Discord the page shows what is not ready: a proven test of
+  // once; the other rows' event waits for a maker in lib/events.mjs (NEXT §189), so `event` makes
+  // none here. Before the feeds leave Discord the page shows what is not ready: a proven test of
   // the backup alerts, and an iPhone that counts.
   const switchRoutes = createSwitchRoutes({
     switches, stepUp, devices: chatDevices,
     ready: async () => ({ backup: (await backupTopic.status()).provenAt !== null, counted: chatDevices.list().some(d => !d.revokedAt && countedDevices().includes(d.id)) }),
     tell: line => sendFeedAlert({ title: 'JarvisOS', message: oneLine(line) }),
     onDiscord: () => lookAtDiscordSwitch(),
+    // No event for the lead yet. The keep-building row is looked at at once, so that switching
+    // it off ends a yes then and not at the next pass (Ultron's 12-24 L4).
+    event: async fields => { if (fields?.id === KEEP_ROW) keepBuilding.look(); return { status: 'off' }; },
     log: line => console.log(oneLine(line))
   });
   // Fire drill (lib/drill.mjs; NEXT §191): on the owner's tap with Face ID this server goes
@@ -1703,7 +1731,9 @@ if (chatSettings.on && socketsReady) {
     storyQuestion = made;
     console.log('story question: on');
   }
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, release: releaseRoutes, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  // Who may turn "Keep building until the reset" on (lib/keep-building-routes.mjs): the one caller of its `grant`.
+  const keepRoutes = createKeepRoutes({ keep: keepBuilding, stepUp, devices: chatDevices, log: line => console.log(oneLine(line)) });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, story: storyQuestion, release: releaseRoutes, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, keep: keepRoutes, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   const listenUnix = async (path, handler, name) => {
     const s = createServer(async (req, res) => {
       try { await handler(req, res); } catch (err) { console.error(`chat ${name} failed`, err); if (!res.headersSent) res.writeHead(500); res.end(); }

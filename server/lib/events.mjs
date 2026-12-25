@@ -54,6 +54,10 @@
 // - A release started from the page (lib/release-run.mjs; `releaseNews`): that it began, how it
 //   ended, or that it is stuck, in lib/release-text.mjs's fixed words with ids and a code of a
 //   fixed list. Never a line of the script's own. The same source and type, under caps of its own.
+// - "Keep building until the reset" (lib/keep-building.mjs; `keepBuilding`): that the owner turned
+//   it on with Face ID, that it ended and why, or that a file not this server's was ended, in that
+//   module's fixed words with times, percents and counts. Never a limit's label or a device's
+//   name. The same source and type, under caps of its own; each says that it approves nothing.
 // The words come from fixed templates with typed fields only. A job is named only by
 // config's own `jobs` entry for its label (Ultron's M1, 11-11: a launchd label is a plist
 // file name any same-user program can choose); otherwise "a launchd job". A cron's `last`
@@ -92,6 +96,7 @@ import { BOARD_STEPS } from './alerts.mjs';
 import { checkRestart, restartText } from './restart-text.mjs';
 import { checkDrill, drillText } from './drill-text.mjs';
 import { checkRelease, releaseText } from './release-text.mjs';
+import { checkKeep, keepText } from './keep-building.mjs';
 import { checkReport, reportText } from './device-check-text.mjs';
 import { triedText } from './tried-text.mjs';
 import { ROW_ID, TOOL_LABELS, cardId, minutesOf, waitedWords } from './approval-wait.mjs';
@@ -235,6 +240,12 @@ export const DRILL_DAILY = 12;
 export const RELEASE_LEDGER = 'server-release';
 export const RELEASE_HOURLY = 12;
 export const RELEASE_DAILY = 30;
+// "Keep building until the reset" (lib/keep-building.mjs): the same source, under a name of its
+// own. One tap a day and its end are two lines; the caps are a floor against a file put back
+// again and again.
+export const KEEP_LEDGER = 'server-keep';
+export const KEEP_HOURLY = 6;
+export const KEEP_DAILY = 20;
 // A device's own check of the page (lib/device-checks.mjs): an in-process source, with a type
 // the lead's channel already knows. Each is a tap and a minute's wait, so the caps are a floor
 // against a page gone wrong; none counts toward anyone else's.
@@ -624,7 +635,7 @@ export function createEvents({
     // The idle wake-ups, the partial-read heads-ups (every `proactive-` name), the
     // board's, the switch's, the cards', the restarts' and the device checks' are counted under
     // names of their own.
-    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && e.source !== TRIED_LEDGER && e.source !== DRILL_LEDGER && e.source !== RELEASE_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
+    const day = ledger.made.filter(e => !e.source.startsWith(`${PROACTIVE_SOURCE}-`) && !BOARD_LEDGERS.has(e.source) && !DISCORD_LEDGERS.has(e.source) && e.source !== CARD_LEDGER && e.source !== RESTART_LEDGER && e.source !== DEVICE_LEDGER && e.source !== TRIED_LEDGER && e.source !== DRILL_LEDGER && e.source !== RELEASE_LEDGER && e.source !== KEEP_LEDGER && (e.source === PROACTIVE_SOURCE) === own).length;
     return day >= (own ? PROACTIVE_DAILY : DAILY_TOTAL);
   };
 
@@ -1120,6 +1131,29 @@ export function createEvents({
     });
   }
 
+  // One line of "Keep building until the reset" (lib/keep-building.mjs, checkKeep), with
+  // releaseNews's answers; that module offers one again until it is `made` or `refused`.
+  function keepBuilding(fields) {
+    return serial(async () => {
+      const at = clock();
+      const c = checkKeep(fields, at);
+      if (c === null) return { status: 'refused' };
+      if (killed()) return { status: 'off' };
+      trimMade(at);
+      const made = ledger.made.filter(e => e.source === KEEP_LEDGER);
+      if (made.length >= KEEP_DAILY || made.filter(e => at - e.at < HOUR).length >= KEEP_HOURLY) return { status: 'held' };
+      try {
+        await append({ source: SERVER_SOURCE, type: 'heads-up', text: keepText(c), items: [{ source: SERVER_SOURCE, failure: false, since: c.at }], countAs: KEEP_LEDGER });
+      } catch (err) {
+        log(`events: a keep-building event failed (${err?.code ?? err?.name ?? 'error'})`);
+        return { status: 'failed' };
+      }
+      await save();
+      log(`events: one made for the lead: keep building (${c.kind})`);
+      return { status: 'made' };
+    });
+  }
+
   const isPending = key =>[...pending.values()].some(p => p.items.some(c => c.key === key));
 
   // The notifier's pass: `alerts` after acks, `observable` the sources it could see.
@@ -1369,7 +1403,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, tried, drill, releaseNews, deliverable, takeTriage, killed, takeBundleDue,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, tried, drill, releaseNews, keepBuilding, deliverable, takeTriage, killed, takeBundleDue,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

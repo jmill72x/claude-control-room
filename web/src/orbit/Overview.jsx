@@ -19,6 +19,7 @@ import { Since } from './Since.jsx';
 import { BeforeBed } from './BeforeBed.jsx';
 import { SteppingOut } from './SteppingOut.jsx';
 import { NightLine } from './LetIn.jsx';
+import { KeepLine, KeepOffer } from './KeepBuilding.jsx';
 import { TryOnce } from './TryOnce.jsx';
 import { tryView } from '../lib/orbit/try-once.js';
 import { wordsToday } from '../lib/orbit/morning.js';
@@ -108,6 +109,7 @@ function Usage({ payload, now }) {
           </div>
         </div>
       )}
+      <KeepOffer now={now} />
       <button type="button" className="o-fold-toggle o-fold-night" aria-expanded={more} aria-controls="o-usage-more" onClick={() => setMore(!more)}>
         <svg className={`o-wcard-turn${more ? ' o-turned' : ''}`} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
         <span>{usageFoldLabel(more, hourly)}</span>
@@ -317,6 +319,8 @@ export function Overview({ needs, payload, payloadAt = null, since = 0, now, ros
       {bed && <BeforeBed bed={bed} state={bedState} since={since} now={now} payload={payload} payloadAt={payloadAt} down={down} home={home?.state} board={board} answers={answers?.state} answer={headsUp} roster={roster} onGo={onBed} />}
       {/* Updates let in for the night: on, with its way off, and in the morning what went in. */}
       <NightLine night={payload?.loops?.night ?? null} now={now} onChanged={onChanged} />
+      {/* Keep building until the reset: on, with its way off; at 98% what still runs; and why it ended. */}
+      <KeepLine now={now} readingAt={payload?.usage?.fetchedAt ?? null} onShowRunning={() => { setAgentsTab?.('now'); document.getElementById('o-agents')?.scrollIntoView({ block: 'start' }); }} />
       {away && <Since state={away} now={now} roster={roster} onGo={onGo} />}
       {homeSections(payload?.loops, heads !== null, morning !== null, trying !== null).flatMap(k => (k === 'waiting' ? [parts[k], desks] : [parts[k]]))}
       <RunbookFoot />
