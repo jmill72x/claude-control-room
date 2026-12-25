@@ -10,7 +10,8 @@ export const DEVICES = Object.freeze({ iphone: 'iPhone', ipad: 'iPad', mac: 'Mac
 export const isDevice = v => typeof v === 'string' && Object.hasOwn(DEVICES, v);
 
 // `asks` are the board items that asked him to try the thing, as the first eight letters of their
-// ids: an id only, for the lead to find them by.
+// ids: an id only, for the lead to find them by. `needs` is a part of this server that can be off
+// (`live` in lib/tried.mjs): while it is, the page is not told of the row, so it shows nowhere.
 export const TRY_ROWS = Object.freeze([
   { id: 'check', name: 'Check this {device}', on: ['iphone', 'ipad'], asks: ['d7c6fd63'] },
   { id: 'find', name: 'Find', on: ['iphone', 'ipad'], asks: ['3f889b67'] },
@@ -19,7 +20,13 @@ export const TRY_ROWS = Object.freeze([
   { id: 'listen', name: 'Listen', on: ['iphone', 'ipad'], asks: ['aed0925e'] },
   { id: 'away', name: "When JarvisOS can't be reached", on: ['iphone'], asks: ['5c9ef4c7'] },
   { id: 'share', name: 'Send to Jarvis', on: ['iphone'], asks: ['0b4ca0a2'] },
-  { id: 'out', name: 'Stepping out', on: ['iphone', 'ipad'], asks: [] }
+  { id: 'out', name: 'Stepping out', on: ['iphone', 'ipad'], asks: [] },
+  { id: 'bell', name: "Tell me when it's done", on: ['iphone', 'ipad'], asks: [] },
+  { id: 'stand', name: 'On the desk', on: ['iphone', 'ipad'], asks: [] },
+  { id: 'desks', name: 'Desks', on: ['iphone', 'ipad'], asks: [], needs: 'desks' },
+  { id: 'names', name: 'Names, not numbers', on: ['iphone', 'ipad'], asks: [] },
+  { id: 'ring', name: "The session's ring", on: ['iphone', 'ipad'], asks: [] },
+  { id: 'ready', name: 'Ready to start', on: ['iphone', 'ipad'], asks: [], needs: 'ready' }
 ].map(r => Object.freeze({ ...r, on: Object.freeze(r.on), asks: Object.freeze(r.asks) })));
 
 export const TRY_ID = /^[a-z][a-z0-9-]{1,23}$/;

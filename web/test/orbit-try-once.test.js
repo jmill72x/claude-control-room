@@ -67,9 +67,9 @@ test('it stands under all that waits on him, folded, with no timer and no storag
   assert.match(hook, /const \[open, setOpen\] = useState\(false\)/);
   assert.doesNotMatch(hook, /setInterval|setTimeout|localStorage|sessionStorage|Notification|setAppBadge/);
   // One read for each time the Overview comes into view, and the answered rows go as it leaves.
-  assert.match(hook, /\n {4}return \(\) => \{ setHeld\(\[\]\); setNote\(null\); \};\n {2}\}, \[shown, on\]\);/);
+  assert.match(hook, /\n {4}return \(\) => \{ setHeld\(\[\]\); setNote\(null\); setRead\(false\); \};\n {2}\}, \[shown, on, at\]\);/);
   const app = src('orbit/OrbitApp.jsx');
-  assert.match(app, /const tries = useTried\(\{ active: isOverview \}\);/);
+  assert.match(app, /const tries = useTried\(\{ active: isOverview \|\| isChat, at: route\.tab \}\);/);
   assert.match(src('orbit/Overview.jsx'), /homeSections\(payload\?\.loops, heads !== null, morning !== null, trying !== null\)/);
   assert.doesNotMatch(src('orbit/needsCount.js'), /tr(?:y|ied)/i, 'and it is in no count of what needs him');
 });
@@ -142,7 +142,7 @@ test('a tap waits its turn: none is taken just after the rows moved, or while an
   const shape = more => view(more).shape;
   assert.notEqual(shape({}), shape({ said: { a1: { hidden: true } }, held: ['a1'] }));
   assert.notEqual(shape({}), shape({ said: { a1: { hidden: true } } }));
-  assert.match(src('orbit/useTried.js'), /if \(flying\.current\) return;/);
+  assert.match(src('orbit/useTried.js'), /if \(flying\.current\) return false;/);
 });
 
 test('a tap that failed says so, and never claims more than it knows', () => {
@@ -155,15 +155,17 @@ test('a tap that failed says so, and never claims more than it knows', () => {
 
 // ---- the real list ----
 
-test('the list: at most eight rows, each a sentence of its own with a place that exists', () => {
-  assert.ok(TRY_ROWS.length <= 8);
+test('the list: at most sixteen rows, each a sentence of its own with a place that exists', () => {
+  assert.ok(TRY_ROWS.length <= 16);
   assert.equal(new Set(TRY_ROWS.map(r => r.id)).size, TRY_ROWS.length);
   const show = /const goTry = to => \{\n([\s\S]*?)\n {2}\};/.exec(src('orbit/OrbitApp.jsx'))[1];
   const places = [...show.matchAll(/if \(to === '(\w+)'\)/g)].map(m => m[1]);
-  assert.deepEqual(places, ['find', 'settings', 'board']);
-  const others = ['needs', 'morning', 'out'];
-  assert.match(show, /querySelector\(\{ needs: '#o-wait', morning: '\.o-morning, \.o-morning-read', out: '#o-out' \}\[to\]\)/);
-  for (const [f, at] of [['Waiting.jsx', 'id="o-wait"'], ['Morning.jsx', 'o-panel o-morning"'], ['Morning.jsx', '"o-morning-read"'], ['SteppingOut.jsx', 'id="o-out"']]) assert.ok(src(`orbit/${f}`).includes(at), at);
+  assert.deepEqual(places, ['find', 'settings', 'board', 'stand', 'now']);
+  assert.match(show, /\n {4}setTryAt\(to\);\n {4}go\(\{ tab: 'overview' \}\);$/);
+  const at = /\{ (needs: \['#o-wait', 'center'\], morning: \['\.o-morning, \.o-morning-read', 'center'\], out: \['#o-out', 'center'\], now: \['#o-agents', 'start'\], desks: \['\.o-desks', 'center'\]) \}\[tryAt\]/.exec(src('orbit/OrbitApp.jsx'));
+  assert.ok(at, 'the places on the Overview');
+  const others = ['needs', 'morning', 'out', 'now', 'desks'];
+  for (const [f, at] of [['Waiting.jsx', 'id="o-wait"'], ['Morning.jsx', 'o-panel o-morning"'], ['Morning.jsx', '"o-morning-read"'], ['SteppingOut.jsx', 'id="o-out"'], ['Agents.jsx', 'id="o-agents"'], ['Desks.jsx', 'className="o-desks"']]) assert.ok(src(`orbit/${f}`).includes(at), at);
   for (const r of TRY_ROWS) {
     assert.ok(canRef('try', r.id), r.id);
     assert.ok(r.on.length > 0 && r.on.every(k => ['iphone', 'ipad', 'mac'].includes(k)), r.id);

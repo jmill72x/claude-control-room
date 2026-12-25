@@ -44,8 +44,9 @@ function answerOf(key, a) {
 }
 
 // `store` is createReminderFile's (lib/reminders.mjs), which tells a damaged file from a missing
-// one; `tell({ taps, open })` makes the event and answers { status } (lib/events.mjs, tried).
-export function createTried({ store, tell = async () => ({ status: 'off' }), now = Date.now, log = console.log }) {
+// one; `tell({ taps, open })` makes the event and answers { status } (lib/events.mjs, tried). `live`
+// has a function for each part a row `needs`: anything but true from it, or none, and the row is left out.
+export function createTried({ store, live = {}, tell = async () => ({ status: 'off' }), now = Date.now, log = console.log }) {
   let kept = {}; // row id -> { iphone?, ipad?, mac?, hidden? }
   let dirty = false, failSaid = false;
   let taps = [], sends = [];
@@ -94,9 +95,10 @@ export function createTried({ store, tell = async () => ({ status: 'off' }), now
     await note(kept);
   });
 
-  // For the page: every row this server knows, with what was said where. A page newer than the
-  // server so shows only what both know.
-  const view = () => Object.fromEntries(TRY_ROWS.map(({ id }) => {
+  // For the page: every row this server knows and has on, with what was said where. A page newer
+  // than the server so shows only what both know, and nothing that is switched off here.
+  const isLive = row => row.needs === undefined || (Object.hasOwn(live, row.needs) && live[row.needs]() === true);
+  const view = () => Object.fromEntries(TRY_ROWS.filter(isLive).map(({ id }) => {
     const { hidden, ...on } = kept[id] ?? {};
     return [id, { ...Object.fromEntries(Object.entries(on).map(([k, a]) => [k, a.did])), ...(hidden ? { hidden: true } : {}) }];
   }));

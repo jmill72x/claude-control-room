@@ -10,7 +10,9 @@ its place), **Worked**, **Something's off** and **Hide**.
 - **By the kind of device** (iPhone, iPad, Mac), not by the pairing, so a phone that is paired again is asked nothing a second time. An
   answered row says "Worked on the iPhone. Not tried on the iPad yet." and has **Undo** until he leaves the Overview or the lead has heard.
 - **Only where the thing is:** on its devices, in the app on the Home Screen when it needs that, Listen only while This morning can be read
-  aloud, and only when page and server both know the row.
+  aloud, and only when page and server both know the row. A row for a part of the server that can be off (`needs` on the server's row, `live` in
+  `server.mjs`: the ready list, the desks) is not told to the page while it is.
+- **The newest of them also has one line a day at the top of Chat:** [New, where you are](new-where-you-are.md).
 - **Something's off** sends nothing. It opens Chat with the thing over the message box, like Ask Jarvis, and his words go as his own
   message with `ref: {type: 'try', id, on}`. The lead reads a line of the server's with the thing and the device, then his words. The row is answered once the
   message is stored, over an earlier Worked. 12 an hour.
@@ -24,8 +26,8 @@ its place), **Worked**, **Something's off** and **Hide**.
    are kept under it), the name on the screen, and the devices. A test holds the two equal.
 2. On the page's row: `to`, the place Show me opens (`goTry` in `OrbitApp.jsx`), or null; `app: true` when it needs the Home Screen app;
    `since`, the day it lands; and `say`, one sentence of its own. The repo is public: never a board item's words, a figure or a name.
-3. On the server's row: `asks`, the first eight characters of the ids of the board items that ask for the same.
-4. Not a thing Check this iPhone measures, and at most eight rows in all (a test): an old one goes first.
+3. On the server's row: `asks`, the first eight characters of the ids of the board items that ask for the same; and `needs`, when its part of the server can be off.
+4. Not a thing Check this iPhone measures, nothing he can't try by himself, and at most sixteen rows in all (a test): an old one goes first.
 5. After a month, take it out of both lists. A message about it then says "row <id>" to the lead.
 
 `GET` and `POST /api/tried` (`server/lib/tried-routes.mjs`) have Remind me's guards: a paired device with the owner's login, the page's own origin, no

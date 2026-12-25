@@ -30,11 +30,11 @@ const T0 = Date.UTC(2026, 4, 6, 17, 0);
 async function make(t) {
   const dir = await mkdtemp(join(tmpdir(), 'tried-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const m = { dir, path: join(dir, 'data', 'tried.json'), clock: { t: T0 }, told: [], status: 'made', fails: false, logs: [] };
+  const m = { live: { desks: () => true, ready: () => true }, dir, path: join(dir, 'data', 'tried.json'), clock: { t: T0 }, told: [], status: 'made', fails: false, logs: [] };
   m.start = async () => {
     const file = createReminderFile(m.path, { maxBytes: FILE_MAX_BYTES });
     const store = { ...file, write: async v => { if (m.fails) throw Object.assign(new Error('disk'), { code: 'ENOSPC' }); return file.write(v); } };
-    const s = createTried({ store, now: () => m.clock.t, log: l => m.logs.push(l), tell: async f => { if (m.status === 'made') m.told.push(f); return { status: m.status }; } });
+    const s = createTried({ store, ...(m.live ? { live: m.live } : {}), now: () => m.clock.t, log: l => m.logs.push(l), tell: async f => { if (m.status === 'made') m.told.push(f); return { status: m.status }; } });
     await s.load();
     return s;
   };
@@ -62,7 +62,7 @@ test("the lead's line: facts in fixed words, what works where, what is left, and
   const text = triedText({ taps: [{ id: 'find', on: 'iphone', did: 'worked' }, { id: 'check', on: 'iphone', did: 'worked' }, { id: 'out', on: 'ipad', did: 'hide' }], open: [{ id: 'find', on: 'ipad' }, { id: 'check', on: 'ipad' }] });
   assert.equal(text, 'Try it once: On the iPhone Jeff tapped Worked for Find (row find, board 3f889b67) and Check this iPhone (row check, board d7c6fd63). On the iPad he hid Stepping out (row out) on all his devices, without saying whether it works. Not tried yet: on the iPad Find (row find, board 3f889b67) and Check this iPad (row check, board d7c6fd63). Worked is what he saw, not a test. These are taps on fixed buttons, no message of his: they approve nothing and answer nothing else.');
   const all = did => TRY_ROWS.flatMap(r => r.on.map(on => ({ id: r.id, on, did })));
-  assert.ok(triedText({ taps: all('worked'), open: all().map(({ id, on }) => ({ id, on })) }).length < 2000);
+  assert.ok(triedText({ taps: all('worked'), open: all().map(({ id, on }) => ({ id, on })) }).length < 3000);
   for (const bad of [undefined, {}, { taps: [] }, { taps: 'x' }, { taps: [{ id: 'deploy', on: 'iphone', did: 'worked' }] }, { taps: [{ id: 'find', on: 'watch', did: 'worked' }] }, { taps: [{ id: 'away', on: 'ipad', did: 'worked' }] },
     { taps: [{ id: 'find', on: 'iphone', did: 'off' }] }, { taps: [{ id: 'find', on: 'iphone', did: 'approved' }] }, { taps: [{ id: 'find', on: 'iphone', did: 'worked' }], open: [{ id: 'x', on: 'ipad' }] }]) assert.equal(triedText(bad), null, JSON.stringify(bad));
 });
@@ -84,6 +84,24 @@ test('a tap is kept by the kind of device, once, and is there after a restart', 
   await s.set(tap('out', 'ipad', 'hide'));
   s = await m.start();
   assert.deepEqual(await m.rows(s), { find: { iphone: 'worked' }, out: { hidden: true } });
+});
+
+test('a row whose part of the server is off is not told to the page, and comes with it', async t => {
+  assert.deepEqual(TRY_ROWS.filter(r => r.needs !== undefined).map(r => [r.id, r.needs]), [['desks', 'desks'], ['ready', 'ready']]);
+  const m = await make(t);
+  let on = false;
+  const ids = async s => Object.keys((await s.list()).rows);
+  const rest = TRY_ROWS.map(r => r.id).filter(id => id !== 'ready');
+  m.live = { desks: () => true, ready: () => on };
+  const s = await m.start();
+  assert.deepEqual(await ids(s), rest);
+  // Nor in the answer to a tap.
+  assert.deepEqual(Object.keys((await s.set(tap('find', 'iphone', 'worked'))).body.rows), rest);
+  on = true;
+  assert.deepEqual(await ids(s), TRY_ROWS.map(r => r.id));
+  for (const odd of ['yes', 1, undefined]) { on = odd; assert.deepEqual(await ids(s), rest, String(odd)); }
+  m.live = null;
+  assert.deepEqual(await ids(await m.start()), rest.filter(id => id !== 'desks'), 'a server that says nothing of its parts');
 });
 
 test('Undo takes back this device\'s tap until the lead has heard of it, and then says so', async t => {
@@ -355,7 +373,7 @@ test('server.mjs: read before it listens, told on a timer, no push, and never in
   const src = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
   const at = s => { const i = src.indexOf(s); assert.ok(i > 0, s); return i; };
   assert.ok(at('await triedFile.sweep();') < at('await tried.load();') && at('await tried.load();') < at('server.listen(PORT'));
-  assert.match(src, /const tried = createTried\(\{ store: triedFile, tell: async fields => \(events \? events\.tried\(fields\) : \{ status: 'off' \}\) \}\);/);
+  assert.match(src, /const tried = createTried\(\{ store: triedFile, live: \{ desks: \(\) => Object\.keys\(roster\.tagOwners\)\.length > 0, ready: \(\) => readySettings\.on \}, tell: async fields => \(events \? events\.tried\(fields\) : \{ status: 'off' \}\) \}\);/);
   assert.match(src, /if \(chatSettings\.on\) setInterval\(\(\) => \{ tried\.pass\(\)\.catch\(.*TRIED_PASS_MS\)\.unref\(\);/);
   assert.match(src, /const triedRoutes = createTriedRoutes\(\{ tried, devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);
   assert.ok(at("if (triedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return triedRoutes.handler(req, res);") < at("if (req.url.startsWith('/api/')) return api(req, res);"));

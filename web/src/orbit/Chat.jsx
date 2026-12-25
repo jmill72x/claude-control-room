@@ -24,6 +24,7 @@ import { BackupAlerts } from './BackupAlerts.jsx';
 import { Switches } from './Switches.jsx';
 import { FireDrill } from './FireDrill.jsx';
 import { DeviceCheckRow } from './DeviceCheck.jsx';
+import { NewHere, NewHereRow } from './NewHere.jsx';
 import { useCheckBox } from './deviceCheck.js';
 import { outBox, useOutBox } from './outBox.js';
 import { canDropRef, REF_TEXT_MAX } from '../lib/orbit/ask-about.js';
@@ -68,10 +69,12 @@ import { handPaste, pasteInto, readClip, takeOut, takesCopy } from '../lib/orbit
 // `at` is the message the address names ({ seq, id }: a result of Find's), or null; `onAt` is
 // told once the thread is there, or can't be. `settingsFirst` opens it on its settings, once (at the
 // part it names, when it is a heading's id):
-// `onSettingsShown` is told, so the next visit opens on the thread.
-export function ChatTab({ chat, now, lead, nameOf, at = null, onAt = null, settingsFirst = false, onSettingsShown = null }) {
+// `onSettingsShown` is told, so the next visit opens on the thread. `tries` and `onTry` are for the
+// line about one new thing (NewHere.jsx).
+export function ChatTab({ chat, now, lead, nameOf, tries, onTry, at = null, onAt = null, settingsFirst = false, onSettingsShown = null }) {
   const [settings, setSettings] = useState(settingsFirst);
-  useEffect(() => { if (settingsFirst) onSettingsShown?.(); }, [settingsFirst, onSettingsShown]);
+  // Asked for with Chat open already (Show me, NewHere.jsx), they open too.
+  useEffect(() => { if (settingsFirst) { setSettings(settingsFirst); onSettingsShown?.(); } }, [settingsFirst, onSettingsShown]);
   if (chat.phase === 'checking') return <div className="o-wrap o-chat o-chat-note" role="status">Opening the chat…</div>;
   if (chat.phase === 'unpaired') return <Pairing chat={chat} now={now} />;
   if (chat.phase === 'off') return <div className="o-wrap o-chat o-chat-note">The chat isn't switched on on this server yet.</div>;
@@ -86,7 +89,7 @@ export function ChatTab({ chat, now, lead, nameOf, at = null, onAt = null, setti
   }
   return (
     <>
-      <Thread chat={chat} now={now} lead={lead} nameOf={nameOf} at={at} onAt={onAt} onSettings={() => setSettings(true)} />
+      <Thread chat={chat} now={now} lead={lead} nameOf={nameOf} at={at} onAt={onAt} onSettings={() => setSettings(true)} tries={tries} onTry={onTry} covered={settings !== false} />
       {settings && <SettingsSheet chat={chat} now={now} part={settings} onClose={() => setSettings(false)} />}
     </>
   );
@@ -160,7 +163,7 @@ function Pairing({ chat, now }) {
 const scroller = () => document.scrollingElement ?? document.documentElement;
 const distanceFromBottom = () => { const s = scroller(); return s.scrollHeight - s.scrollTop - window.innerHeight; };
 
-function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
+function Thread({ chat, now, lead, nameOf, at, onAt, onSettings, tries, onTry, covered }) {
   const reduced = useReducedMotion();
   const coarse = useMediaQuery('(pointer: coarse)');
   // What is being written is kept in the page, not here (chatDraft.js), the reply with it.
@@ -387,6 +390,8 @@ function Thread({ chat, now, lead, nameOf, at, onAt, onSettings }) {
               onSettings={() => { setMenu(false); onSettings(); }} />}
           </span>
         </div>
+        <NewHere desk={tries} ready={chat.stream === 'open' && Boolean(chat.status) && messages.length > 0} end={distanceFromBottom} onShow={onTry} rest={() => bottom.current}
+          about={{ cardsUp, choices, lost: choiceLost, jump, away: at !== null || menu || searching || viewing !== null || covered, banner, messages }} />
         <ol className="o-chat-list" aria-label="Messages">
           <li ref={topRef} className="o-chat-top" aria-hidden="true">
             {loadingOlder ? 'Loading earlier messages…' : hasOlder ? '' : messages.length ? 'The start of the conversation' : ''}
@@ -1106,6 +1111,7 @@ function SettingsSheet({ chat, now, part = null, onClose }) {
         <Switches />
         <DeviceCheckRow />
         <FireDrill now={now} />
+        <NewHereRow />
         <VoicePicker />
         {chat.shortcutsOn && <ShortcutKeys chat={chat} when={when} />}
         <h3 className="o-chat-label">Approve another device</h3>

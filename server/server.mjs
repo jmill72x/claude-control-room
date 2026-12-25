@@ -1072,7 +1072,7 @@ await tellWhen.load();
 // Guarded by a source test (test/tried.test.mjs).
 const triedFile = createReminderFile(join(HERE, 'data', 'tried.json'), { maxBytes: TRIED_FILE_MAX_BYTES });
 await triedFile.sweep();
-const tried = createTried({ store: triedFile, tell: async fields => (events ? events.tried(fields) : { status: 'off' }) });
+const tried = createTried({ store: triedFile, live: { desks: () => Object.keys(roster.tagOwners).length > 0, ready: () => readySettings.on }, tell: async fields => (events ? events.tried(fields) : { status: 'off' }) });
 await tried.load();
 // The question of the day (lib/story-question.mjs; board 4ecc6e0d): made with the chat, whose store
 // keeps the answers, and only with config's `storyQuestion`; null is off. Guarded by a source test

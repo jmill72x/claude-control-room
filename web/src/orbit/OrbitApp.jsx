@@ -265,8 +265,9 @@ export function OrbitApp() {
   useEffect(() => { if (landing !== null) showPlace(document.getElementById(landing.to) ?? document.getElementById('o-wait'), 'center'); }, [landing]);
   // What Jarvis found about each failure, and what is typed on its card (useFindings.js).
   const findings = useFindings({ active: isOverview, onChanged: refresh });
-  // The new things to try once (useTried.js), and Show me on one: its place opens, nothing is done there.
-  const tries = useTried({ active: isOverview });
+  // The new things to try once (useTried.js), on the Overview and, one a day, in Chat (NewHere.jsx), and
+  // Show me on one: its place opens, nothing is done there.
+  const tries = useTried({ active: isOverview || isChat, at: route.tab });
   // The fire drill (useFireDrill.js): asked at the start, and often while one is planned or dark.
   useFireDrillWatch();
   // A release started from the page (useRelease.js): asked seldom while that is off.
@@ -277,8 +278,20 @@ export function OrbitApp() {
     if (to === 'find') { find.start('new'); return; }
     if (to === 'settings') { setChatSettings(true); go({ tab: 'chat' }); return; }
     if (to === 'board') { go({ tab: 'board' }); return; }
-    showPlace(document.querySelector({ needs: '#o-wait', morning: '.o-morning, .o-morning-read', out: '#o-out' }[to]), 'center');
+    if (to === 'stand') { window.location.hash = '#stand'; return; }
+    if (to === 'now') setAgentsTab('now');
+    setTryAt(to);
+    go({ tab: 'overview' });
   };
+  // After the draw that has the place: from Chat, the Overview is not on the page before.
+  const [tryAt, setTryAt] = useState(null);
+  const onHome = isOverview && (route.desk ?? null) === null && route.stand !== true;
+  useEffect(() => {
+    if (tryAt === null || !onHome) return;
+    setTryAt(null);
+    const [sel, block] = { needs: ['#o-wait', 'center'], morning: ['.o-morning, .o-morning-read', 'center'], out: ['#o-out', 'center'], now: ['#o-agents', 'start'], desks: ['.o-desks', 'center'] }[tryAt];
+    showPlace(document.querySelector(sel), block);
+  }, [tryAt, onHome]);
 
   useEffect(() => {
     document.title = isBoard ? 'Board · JarvisOS' : isChat ? 'Chat · JarvisOS' : isFeed ? 'Feed · JarvisOS' : 'JarvisOS';
@@ -417,7 +430,7 @@ export function OrbitApp() {
       {find.open !== null && <Find find={find} onOpen={openFound} />}
       <NameSheet board={board} answers={onItem} now={now} approvals={behind.text} onApprovals={toCard} onOpen={(id, archived) => openItem(id, archived ? 'archived' : 'named')} />
 
-      {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} />}
+      {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} tries={tries} onTry={goTry} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} />}
       {isFeed && <FeedTab feed={feed} at={route.post ?? null} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}

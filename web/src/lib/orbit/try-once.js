@@ -11,7 +11,9 @@
 // - A row shows only where the thing is (`on`, `app`, and `here`), only when the server knows it
 //   too, and for SHOWN_DAYS at most.
 //
-// Adding a row (README, "Try it once"): here and in server/lib/tried-text.mjs, which a test holds
+// The same rows feed the one line at the top of Chat (new-here.js), the newest first.
+//
+// Adding a row (docs/readme/try-it-once.md): here and in server/lib/tried-text.mjs, which a test holds
 // equal to this in id, name and devices. The repo is public: write a sentence of its own, never
 // a board item's words. Take the row out of both after a month.
 import { deviceKind } from './device-check.js';
@@ -31,7 +33,13 @@ export const TRY_ROWS = Object.freeze([
   { id: 'listen', name: 'Listen', on: ['iphone', 'ipad'], to: 'morning', since: '2026-12-23', say: 'Start it on This morning and lock the {device}: the voice should go on, and Stop should end it.' },
   { id: 'away', name: "When JarvisOS can't be reached", on: ['iphone'], to: null, since: '2026-12-23', say: 'With Tailscale off, JarvisOS should open on one plain screen, and come back by itself once Tailscale is on.' },
   { id: 'share', name: 'Send to Jarvis', on: ['iphone'], to: null, since: '2026-12-23', say: 'From other apps, share a photo, then a PDF, then a web page to Jarvis with the Shortcut.' },
-  { id: 'out', name: 'Stepping out', on: ['iphone', 'ipad'], to: 'out', since: '2026-12-23', say: 'The next time you leave, tap it, pick when you are back, and send Jarvis the message it writes.' }
+  { id: 'out', name: 'Stepping out', on: ['iphone', 'ipad'], to: 'out', since: '2026-12-23', say: 'The next time you leave, tap it, pick when you are back, and send Jarvis the message it writes.' },
+  { id: 'bell', name: "Tell me when it's done", on: ['iphone', 'ipad'], app: true, to: 'now', since: '2026-12-25', say: 'Tap the bell on a running agent, and one notification comes when it ends, or at 7 AM if it ends at night.' },
+  { id: 'stand', name: 'On the desk', on: ['iphone', 'ipad'], to: 'stand', since: '2026-12-25', say: 'What needs you, what runs and what comes next fill the screen in large type; tap it to come back.' },
+  { id: 'desks', name: 'Desks', on: ['iphone', 'ipad'], to: 'desks', since: '2026-12-25', say: 'Tap a chip in the row under Needs you, and you see one project alone: for you, coming up, done this week.' },
+  { id: 'names', name: 'Names, not numbers', on: ['iphone', 'ipad'], to: 'board', since: '2026-12-25', say: 'Where a card or a message points to another item, you read its title now; tap the title to look at it.' },
+  { id: 'ring', name: "The session's ring", on: ['iphone', 'ipad'], to: 'now', since: '2026-12-25', say: 'The full part is what the session has used so far, and the dashes run on to where it is heading.' },
+  { id: 'ready', name: 'Ready to start', on: ['iphone', 'ipad'], to: 'now', since: '2026-12-25', say: 'Once a build could start, it stands under what comes next, with whether it waits on your word.' }
 ].map(r => Object.freeze({ ...r, on: Object.freeze(r.on) })));
 
 const DEVICES = { iphone: 'iPhone', ipad: 'iPad', mac: 'Mac' };
@@ -61,6 +69,12 @@ export function cleanTried(body) {
 const DAY = 24 * 3600e3;
 const fresh = (row, now) => { const [y, m, d] = row.since.split('-').map(Number); const from = new Date(y, m - 1, d).getTime(); return now - from < SHOWN_DAYS * DAY; };
 const answered = (tried, id, on) => tried[id].hidden || tried[id][on] !== undefined;
+// The rows for this device that the server knows and that are not a month old, answered or not.
+export const rowsFor = ({ tried, on, app = false, now, rows = TRY_ROWS }) => rows.filter(r => r.on.includes(on) && (r.app !== true || app) && Object.hasOwn(tried, r.id) && fresh(r, now));
+// Whether he has said anything of a row, on any device.
+export const saidOf = (tried, id) => tried[id].hidden || Object.keys(DEVICES).some(k => tried[id][k] !== undefined);
+export const deviceWord = on => DEVICES[on];
+export const rowText = (row, on) => ({ name: fill(row.name, on), say: fill(row.say, on) });
 
 // What is said of a row: what he said elsewhere, or, once he answered here, that, and where the
 // thing was not tried. Null when nothing was said of it anywhere.
@@ -86,7 +100,7 @@ const things = n => `${n} thing${n === 1 ? '' : 's'}`;
 //   held   the ids answered on this visit, which stay in sight, with Undo, until he leaves
 export function tryView({ tried, on, app = false, here = {}, held = [], now, rows = TRY_ROWS }) {
   if (tried === null || on === null) return null;
-  const mine = rows.filter(r => r.on.includes(on) && (r.app !== true || app) && Object.hasOwn(tried, r.id) && fresh(r, now));
+  const mine = rowsFor({ tried, on, app, now, rows });
   const groups = [];
   for (let i = 0; i < mine.length; i += GROUP) groups.push(mine.slice(i, i + GROUP));
   // One he answered on this visit keeps its group in place.
