@@ -2,7 +2,7 @@
 
 One folded line on the Overview says what was done today under the standing words the owner gave, and lets him stop each one this server holds. How it works is in [the README's section](../readme/what-went-without-you.md).
 
-**Where it stands:** on main, and a second round after its review is staged on `pepper/without-1225`: the words after a Stop, a wait on a Stop that was just drawn, "at least" for a card that isn't sure, and a new read when the line is unfolded.
+**Where it stands:** on main. A second round followed its review: the words after a Stop, a wait on a Stop that was just drawn, "at least" for a card that isn't sure, and a new read when the line is unfolded.
 
 **Lines in shared files:** `server/server.mjs` 8 (two imports, a comment, the maker, the route), `web/src/orbit/Overview.jsx` 3 and one changed, `web/src/orbit/OrbitApp.jsx` none.
 

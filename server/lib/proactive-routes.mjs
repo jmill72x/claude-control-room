@@ -11,16 +11,17 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 export const PROACTIVE_PATH = '/api/proactive';
 
 // `broke()` is what the owner's pages could not draw (lib/page-broke.mjs, view), for one line under
-// Heads up; null while there is none, and then left out.
-export function createProactiveRoutes({ view, broke = () => null, devices = null, login = null, log = console.error }) {
+// Heads up; null while there is none, and then left out. `taps()` is the same for the runs of taps that were
+// refused (lib/taps-refused.mjs, view).
+export function createProactiveRoutes({ view, broke = () => null, taps = () => null, devices = null, login = null, log = console.error }) {
   const requireReader = deviceReadGuard({ devices, login });
 
   async function handler(req, res) {
     try {
       if (req.method !== 'GET') throw new HttpError(405, 'the proactive check is read-only');
       requireReader(req);
-      const parts = broke();
-      return json(res, 200, parts === null ? view() : { ...view(), broke: parts }, NO_STORE);
+      const parts = broke(), runs = taps();
+      return json(res, 200, { ...view(), ...(parts === null ? {} : { broke: parts }), ...(runs === null ? {} : { taps: runs }) }, NO_STORE);
     } catch (err) {
       const code = err instanceof HttpError ? err.status : 500;
       if (code === 500) log('proactive: a read failed', err?.code ?? err?.name ?? 'error');

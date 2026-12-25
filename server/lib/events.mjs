@@ -55,6 +55,9 @@
 //   kinds of device, counts, times, the page build's time, an error's class and messages' numbers, in
 //   lib/page-broke-text.mjs's fixed words. Never an error's message, a stack or anything a page showed.
 //   The same source and type, under caps of its own.
+// - Several taps of one device refused for one reason (lib/taps-refused.mjs; `tapsRefused`): the kind of
+//   device, a count, the times and the reason, in lib/taps-refused-text.mjs's fixed words. Never what a
+//   card asked. The same source and type, once an hour for a reason.
 // - A fire drill of this server (lib/drill.mjs; `drill`): that one starts in a minute, that it
 //   was called off, and its result, in lib/drill-text.mjs's fixed words with times, a count and
 //   keys of fixed lists. Never a device's name. Source `server`, type `heads-up`, at any hour,
@@ -109,6 +112,7 @@ import { checkKeep, keepText } from './keep-building.mjs';
 import { checkReport, reportText } from './device-check-text.mjs';
 import { triedText } from './tried-text.mjs';
 import { brokeText } from './page-broke-text.mjs';
+import { tapsText } from './taps-refused-text.mjs';
 import { ROW_ID, TOOL_LABELS, cardId, minutesOf, waitedWords } from './approval-wait.mjs';
 import { CHANGE_WORDS, MORE_WORDS, SIGNS_MAX } from './card-line.mjs';
 import { PRESSURE_HIGH_SHARE } from '../todos.mjs';
@@ -141,6 +145,10 @@ export const PARTIAL_GAP_MS = 2 * HOUR;
 export const BACK_LEDGER = 'proactive-back';
 export const BACK_DAILY = 6;
 export const BACK_EVENT_TTL_MS = 15 * 60e3;
+// A run of refused taps (lib/taps-refused.mjs): one an hour for a reason, each under a `proactive-` name of
+// its own, and twelve in any 24 hours for all of them.
+export const TAPS_LEDGER = 'proactive-taps-';
+export const TAPS_DAILY = 12;
 export const EVENT_TTL_MS = 2 * HOUR;
 // An idle wake-up's life (Ultron's L4, 11-19): it says the board sat idle a moment ago,
 // and the check sends another later while that still holds, so an old one would only
@@ -1366,6 +1374,31 @@ export function createEvents({
     });
   }
 
+  // Several taps of one device refused for one reason (lib/taps-refused-text.mjs, tapsText), with
+  // deviceCheck's answers. `held` by the hour says `at`: when the reason was last told.
+  function tapsRefused(run) {
+    return serial(async () => {
+      const at = clock();
+      const text = tapsText(run);
+      if (text === null) return { status: 'refused' };
+      if (killed()) return { status: 'off' };
+      trimMade(at);
+      const name = `${TAPS_LEDGER}${run.why}`;
+      const last = ledger.made.findLast(e => e.source === name && at - e.at < HOUR);
+      if (last) return { status: 'held', at: last.at };
+      if (ledger.made.filter(e => e.source.startsWith(TAPS_LEDGER)).length >= TAPS_DAILY) return { status: 'held' };
+      try {
+        await append({ source: DEVICE_SOURCE, type: 'heads-up', text, items: [{ source: DEVICE_SOURCE, failure: false, since: at }], countAs: name });
+      } catch (err) {
+        log(`events: an event about refused taps failed (${err?.code ?? err?.name ?? 'error'})`);
+        return { status: 'failed' };
+      }
+      await save();
+      log(`events: one made for the lead: taps refused (${run.why})`);
+      return { status: 'made' };
+    });
+  }
+
   // The idle wake-up held by partial sessions reads for a long while (lib/proactive.mjs;
   // Ultron's 12-07 re-read of L1, his (a)): one event of fixed words and the time the
   // spell began (lib/proactive-text.mjs, partialText). Source `proactive`, type
@@ -1477,7 +1510,7 @@ export function createEvents({
   }
 
   return {
-    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, tried, pageBroke, drill, releaseNews, keepBuilding, deliverable, takeTriage, killed, takeBundleDue,
+    load, fromAlerts, post, presence, proactive, idle, idlePartial, limitReset, board, discord, cards, restart, deviceCheck, tried, pageBroke, tapsRefused, drill, releaseNews, keepBuilding, deliverable, takeTriage, killed, takeBundleDue,
     // Whether an alert's key is in the ledger, or waits out a coalesce window: the lead
     // has been, or is about to be, told of it (the notifier's heal hold, Ultron's L4).
     knows: key => typeof key === 'string' && (Object.hasOwn(ledger.keys, key) || isPending(key)),

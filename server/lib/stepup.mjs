@@ -134,11 +134,14 @@ export function attestedProblem(authData, credentialId, spkiDer) {
 // A passkey's row as this server writes it: what the file's every entry must be.
 export const isPasskeyRow = c => isObject(c) && typeof c.deviceId === 'string' && typeof c.credId === 'string' && typeof c.spki === 'string' && typeof c.rpId === 'string';
 
+// Three of the refusals of a Face ID step, which `refused` below tells apart.
+const NONE = 'set up Face ID on this device first', PLACE = 'this page is not where Face ID was set up', LATE = 'the Face ID check expired; try again';
+
 // `closed()` is the pairing files' guard: words while this run may grant nothing, else
 // null. `onSaved(count)` hears each write of the file, and how many passkeys count in
 // what was written (the guard's note follows that: lib/pair-files.mjs, HELD_MARK).
 // `readPause` is the wait between tries of a file that can't be read (readRows').
-export function createStepUp({ path, now = () => Date.now(), onEvent = () => {}, closed = () => null, onSaved = () => {}, readPause, rpName = 'JarvisOS' }) {
+export function createStepUp({ path, now = () => Date.now(), onEvent = () => {}, closed = () => null, onSaved = () => {}, onRefused = () => {}, readPause, rpName = 'JarvisOS' }) {
   let creds = [];            // { deviceId, credId, spki, rpId, signCount, createdAt, confirmedBy }
   let file = { state: 'absent' }; // what the last load found at the path: 'read', 'absent' or 'broken' (readRows)
   let aside = [];            // rows on file that count for nothing, kept there: the device list could not be read (load)
@@ -348,14 +351,25 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
     });
   }
 
+  // A Face ID step that was refused, told after it was (`onRefused(deviceId, why)`; lib/taps-refused.mjs),
+  // with why as a key of its FACE_REASONS. The answer goes on as it is, whatever becomes of that.
+  function refused(deviceId, r) {
+    if (r.ok) return r;
+    const why = r.closed === true ? 'face-shut' : r.error === NONE ? 'face-none' : r.error === PLACE ? 'face-place' : r.error === LATE ? 'face-late' : 'face-wrong';
+    try { onRefused(deviceId, why); } catch { /* not told */ }
+    return r;
+  }
+  const challenge = (deviceId, purpose, origin) => refused(deviceId, challengeFor(deviceId, purpose, origin));
+  const verifyAssertion = async (deviceId, purpose, body, origin) => refused(deviceId, await checkAssertion(deviceId, purpose, body, origin));
+
   // A challenge for one device and one purpose; null when the device has no passkey.
-  function challenge(deviceId, purpose, origin) {
+  function challengeFor(deviceId, purpose, origin) {
     const at = now();
     sweep(at);
     const c = credOf(deviceId);
     // Closed, no passkey was read: "set it up first" would send the owner into a set-up nothing confirms.
-    if (!c) return shut() ?? { ok: false, status: 403, error: 'set up Face ID on this device first' };
-    if (new URL(origin).hostname !== c.rpId) return { ok: false, status: 403, error: 'this page is not where Face ID was set up' };
+    if (!c) return shut() ?? { ok: false, status: 403, error: NONE };
+    if (new URL(origin).hostname !== c.rpId) return { ok: false, status: 403, error: PLACE };
     const mine = [...challenges].filter(([, v]) => v.deviceId === deviceId);
     // Oldest first out, so a page that keeps asking holds at most a few.
     while (mine.length >= CHALLENGES_PER_DEVICE) challenges.delete(mine.shift()[0]);
@@ -366,7 +380,7 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
 
   // An assertion for one device and one purpose. The challenge it answers is spent
   // whatever the outcome.
-  function verifyAssertion(deviceId, purpose, body, origin) {
+  function checkAssertion(deviceId, purpose, body, origin) {
     return serial(async () => {
       const at = now();
       sweep(at);
@@ -376,10 +390,10 @@ export function createStepUp({ path, now = () => Date.now(), onEvent = () => {},
       try { sent = JSON.parse(clientData.toString('utf8'))?.challenge; } catch { sent = null; }
       const ch = typeof sent === 'string' ? challenges.get(sent) : undefined;
       if (typeof sent === 'string') challenges.delete(sent);
-      if (!ch || at - ch.at > CHALLENGE_TTL_MS) return { ok: false, status: 403, error: 'the Face ID check expired; try again' };
+      if (!ch || at - ch.at > CHALLENGE_TTL_MS) return { ok: false, status: 403, error: LATE };
       if (ch.deviceId !== deviceId || ch.purpose !== purpose) return { ok: false, status: 403, error: 'the Face ID check was for something else' };
       const c = credOf(deviceId);
-      if (!c) return { ok: false, status: 403, error: 'set up Face ID on this device first' };
+      if (!c) return { ok: false, status: 403, error: NONE };
       if (!credId.equals(Buffer.from(c.credId, 'base64url'))) return { ok: false, status: 403, error: 'that passkey is not this device\'s' };
       const why = clientDataProblem(clientData, { type: 'webauthn.get', challenge: sent, origin }) ?? (origin === ch.origin ? null : 'the origin does not match');
       if (why) return { ok: false, status: 403, error: why };

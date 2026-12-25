@@ -39,12 +39,13 @@ export const STOPPED_SAYS = Object.freeze({
 export function stoppedWords(key, r) {
   if (r?.was !== 'stopped') return r?.note ?? STOPPED_SAYS[key];
   const why = Object.hasOwn(STOPPED, r.why ?? '') ? STOPPED[r.why] : 'the Mac gave no reason';
-  return `It had already ended by itself: ${why}. It is turned on again in Switches.`;
+  return `It had already ended by itself: ${why}. To turn it on again, use Switches.`;
 }
 // After one that did not. `now`: the id that word's Stop takes after a new look, null for none.
 export function notStoppedWords({ err, id, now }) {
   if (now !== null && now !== id) return 'Not stopped: it was turned on again since. Stop is now for the new one.';
   if (err?.status === 409) return 'It was already over.';
+  if (!err?.status && now === null) return 'No answer came, but it is off now.';
   return `Not stopped: ${err?.status ? err.message : 'JarvisOS did not answer.'}`;
 }
 // The id a word's Stop takes now, and whether what was said of one ({ key, id, text }; `id`: that same,
@@ -53,7 +54,7 @@ export const stopOf = (words, key) => words.find(w => w.key === key)?.stop ?? nu
 export const saidStands = (said, words) => { const now = stopOf(words, said.key); return now === null || now === said.id; };
 
 // How often a word was used today, or null when that could not be read.
-const used = (w, one, many) => (!whole(w.today) ? null : w.today === 0 ? 'None today.' : `${upper(n({ n: w.today, part: w.part }, one, many))} today.`);
+const used = (w, one, many) => (!whole(w.today) ? null : w.today === 0 ? (w.part ? null : 'None today.') : `${upper(n({ n: w.today, part: w.part }, one, many))} today.`);
 const minutes = ms => { const m = Math.round(ms / 60e3); return m >= 60 && m % 60 === 0 ? plural(m / 60, 'hour', 'hours') : plural(m, 'minute', 'minutes'); };
 const over = (w, reasons) => {
   const why = Object.hasOwn(reasons, w.ended.why ?? '') ? reasons[w.ended.why] : 'the Mac gave no reason';

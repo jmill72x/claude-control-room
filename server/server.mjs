@@ -123,6 +123,7 @@ import { createWithout, createLanded } from './lib/without.mjs';
 import { createWithoutRoutes } from './lib/without-routes.mjs';
 import { createPageBroke, PAGE_BROKE_FILE_MAX_BYTES, PAGE_BROKE_PASS_MS } from './lib/page-broke.mjs';
 import { createPageBrokeRoutes } from './lib/page-broke-routes.mjs';
+import { createTapsRefused } from './lib/taps-refused.mjs';
 import { createTellWhen, cardHolds, BELLS_FILE_MAX_BYTES, PASS_MS as BELLS_PASS_MS } from './lib/tell-when.mjs';
 import { createTellWhenRoutes } from './lib/tell-when-routes.mjs';
 import { createStarts } from './lib/starts.mjs';
@@ -1021,6 +1022,9 @@ setInterval(lookAtAsks, PROACTIVE_EVERY_MS).unref();
 // Whether an iPhone or iPad is in use, for the lead's events alone (lib/here.mjs), from the marks of the
 // pages' touches (frontRoutes, below). Guarded by a source test (test/here.test.mjs).
 const here = createHere({ on: hereOn(config), tell: f => events?.back(f), cards: from => chatStoreForFind?.refusedCount(from, Date.now()) ?? null, asks: askLog.since });
+// The taps of an approver device that were refused, by reason (lib/taps-refused.mjs): told to the lead and
+// read with Heads up, never in /api/dashboard. Guarded by a source test (test/taps-refused.test.mjs).
+const tapsRefused = createTapsRefused({ tell: async run => (events ? events.tapsRefused(run) : { status: 'off' }) });
 // The words Listen reads on This morning (lib/morning-words.mjs), made when a page asks, from
 // everything Needs you shows as it is then and whether today's brief came: what this server's
 // other routes answer the page from, so the words never say all is well over a card on the
@@ -1294,7 +1298,7 @@ if (chatSettings.on && socketsReady) {
     page: async (message, ntfyTitle) => sendAlert({ topic: await getTopic(), title: 'JarvisOS', message, ntfyTitle, priority: 'high' })
   });
   // Face ID for stops (lib/stepup.mjs): a device's passkey goes with its revoke or its approver mark.
-  const stepUp = createStepUp({ path: join(chatDir, PASSKEYS_FILE), onEvent: event => chatEvents(event), closed: pairGuard.closed, onSaved: count => pairGuard.seen(PASSKEYS_FILE, count) });
+  const stepUp = createStepUp({ path: join(chatDir, PASSKEYS_FILE), onEvent: event => chatEvents(event), closed: pairGuard.closed, onSaved: count => pairGuard.seen(PASSKEYS_FILE, count), onRefused: (id, why) => { tapsRefused.refused({ id, approver: isPairedApprover(chatDevices.list(), id) }, why); } });
   const chatDevices = createDeviceStore({
     path: join(chatDir, DEVICES_FILE),
     closed: pairGuard.closed,
@@ -1825,7 +1829,7 @@ if (chatSettings.on && socketsReady) {
   }
   // Who may turn "Keep building until the reset" on (lib/keep-building-routes.mjs): the one caller of its `grant`.
   const keepRoutes = createKeepRoutes({ keep: keepBuilding, stepUp, devices: chatDevices, log: line => console.log(oneLine(line)) });
-  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, choices: chatChoices, story: storyQuestion && whileOn(storyQuestion, () => storyNow() !== null), release: releaseRoutes, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, keep: keepRoutes, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
+  chat = createChatRoutes({ store: chatStore, devices: chatDevices, socket: socketRouter, config, onEvent: chatEvents, push, approvals, cardLines, taps: tapsRefused, answers: cardAnswers, findings: cardFindings, refs: askRefs, plain: plainWords, choices: chatChoices, story: storyQuestion && whileOn(storyQuestion, () => storyNow() !== null), release: releaseRoutes, backup, agentStop, deviceChecks, switches: switchRoutes, drill: drillRoutes, updates: updatesRoutes, machineAsks, keep: keepRoutes, shortcutKeys: shortcutSettings.on, speech, voice, healTaps, recover, convertHeic });
   // Updates by day wait for two things more (lib/heal-restart.mjs, dayHoldOf): a photo, a file or a
   // voice note that is still attached to a message he has not sent, and an answer inside its Undo.
   restartHooks.dayHold = () => dayHoldOf({ files: () => chat.uploadsWaiting() !== 0, undo: () => chatChoices.view().tap !== null || readyList?.undoRuns() === true });
@@ -2202,6 +2206,7 @@ const buildRoomNow = check => {
 const proactiveRoutes = createProactiveRoutes({
   view: () => { const check = proactive.view(); return { ...check, builds: buildRoomNow(check) }; },
   broke: pageBroke.view,
+  taps: tapsRefused.view,
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });

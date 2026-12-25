@@ -2,7 +2,7 @@
 
 When a part of the page can't be drawn on Jeff's iPhone or iPad, the page sends one small report, so Jarvis hears of it before Jeff has to mention it. How it works is in [the README's section](../readme/the-page-says-when-it-broke.md).
 
-**Where it stands:** reviewed and landed on main, on top of the voice note that is kept. A second round, for the review's three points, is staged on top of it (below). Off by one constant, `PAGE_BROKE_ON` in `server/lib/page-broke.mjs`.
+**Where it stands:** reviewed and landed on main, on top of the voice note that is kept. A second round, for the review's three points, followed (below). Off by one constant, `PAGE_BROKE_ON` in `server/lib/page-broke.mjs`.
 
 **Lines in shared files:** `server/server.mjs` 12 (two imports, eight for the file, the counts and the minute's look, one for Heads up, one for the route), `web/src/orbit/Chat.jsx` one changed (a message's net gets its number), `web/src/orbit/OrbitApp.jsx` one import and three changed (the words after a line at the top).
 

@@ -266,6 +266,21 @@ test('a target healed 3 times in 14 days (distinct instances) is a hit, named fr
   assert.equal(targetNamer(new Map([['l', { id: 'bad id!', label: 'l' }]]), {})('bad id!'), null);
 });
 
+test('an update that went in, by a tap or by a yes, is no repair; a restart of the same target that answered a fault is', () => {
+  const nameOf = id => (id === 'control-room' ? 'control-room' : null);
+  // As loop 3 writes them (lib/heal-restart.mjs): `verifying` with how it began, then `healed` once it is up.
+  const update = (i, why, more = {}) => {
+    const base = { class: 'restart-due', action: 'restart-control-room', tier: 'T2', target: 'control-room', since: T0 - (i + 1) * DAY, ref: `r${i}` };
+    return [{ ...base, at: T0 - i * DAY - HOUR, outcome: 'verifying', why, ...more }, { ...base, at: T0 - i * DAY - HOUR + MIN, outcome: 'healed', why: 'healed' }];
+  };
+  const updates = Array.from({ length: 13 }, (_, i) => update(i, ['tapped', 'by-day', 'timed'][i % 3], i % 3 ? { yes: 'y1' } : {})).flat();
+  assert.deepEqual(healHits({ lines: updates, now: T0, nameOf }), []);
+  const fault = i => ({ at: T0 - i * DAY - HOUR, class: 'missed-run', action: 'rerun', target: 'control-room', since: T0 - (i + 1) * DAY, outcome: 'healed' });
+  assert.deepEqual(healHits({ lines: [...updates, fault(0), fault(1)], now: T0, nameOf }), []);
+  // Each of these began in the same moment as an update, whose line comes first: it is counted all the same.
+  assert.deepEqual(healHits({ lines: [...updates, fault(0), fault(1), fault(2)], now: T0, nameOf }), [{ key: 'heals:control-room', fp: '3', rule: 'heals', target: 'control-room', count: 3 }]);
+});
+
 // ---- the usage ----
 
 const SESSION = 'Current session';

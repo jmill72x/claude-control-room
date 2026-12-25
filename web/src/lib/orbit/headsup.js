@@ -7,6 +7,7 @@
 import { ago } from './page.js';
 import { cardTitle } from './board.js';
 import { brokeRow } from './broke.js';
+import { tapsRow } from './taps-refused.js';
 
 export const HEADS_POLL_MS = 60_000;
 // `bundle` and `bundle-soon` are Run B's (board 2f194102; server/lib/bundle-due.mjs).
@@ -144,13 +145,14 @@ export function rowOf(h, { byId = new Map(), rules = DEFAULT_RULES, now }) {
 
 // The section, or null when there is nothing to show: the check off, killed or unset,
 // no hits (and no bundle stop to say, bundleNote), or an answer that isn't one. Rows in the rules' order, as the server sent.
-// What a page of his could not draw (`broke` in the answer; broke.js, brokeRow) is one row more, over the
-// others: it needs no check to be on, so it can stand here alone.
+// Taps of his that were refused (`taps`; taps-refused.js, tapsRow) and what a page of his could not draw
+// (`broke`; broke.js, brokeRow) are a row more each, over the others: they need no check to be on, so they
+// can stand here alone.
 export function headsUpView(answer, { todos = [], now }) {
-  const broke = brokeRow(isObject(answer) ? answer.broke : null, now);
-  const view = checkView(answer, { todos, now, more: broke === null ? 0 : 1 });
-  if (broke === null) return view;
-  return view === null ? { rows: [broke], sub: plural(1, 'heads-up'), note: null } : { ...view, rows: [broke, ...view.rows] };
+  const own = isObject(answer) ? [tapsRow(answer.taps, now), brokeRow(answer.broke, now)].filter(r => r !== null) : [];
+  const view = checkView(answer, { todos, now, more: own.length });
+  if (own.length === 0) return view;
+  return view === null ? { rows: own, sub: plural(own.length, 'heads-up'), note: null } : { ...view, rows: [...own, ...view.rows] };
 }
 // `more`: rows that are not the check's own and count in its line.
 function checkView(answer, { todos, now, more }) {

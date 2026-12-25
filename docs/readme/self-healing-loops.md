@@ -359,6 +359,6 @@ T2 loops run, and loop 3's checkout reader), the first pass in
   `heal-proposed` events for the lead (an event wakes the lead's session, and the released
   channel names only the event types it knows), and a loop count on the health strip. The
   "3 in 14 days" count is the proactive check's `heals` rule (see "The proactive check"):
-  it tells the lead, who opens the board item for the lasting fix. The morning brief reads job-status itself, so it still
+  it tells the lead, who opens the board item for the lasting fix. Updates (loop 3) are not in it. The morning brief reads job-status itself, so it still
   calls a quiet job overdue.
 

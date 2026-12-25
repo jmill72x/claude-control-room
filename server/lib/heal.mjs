@@ -546,7 +546,7 @@ export function targetName(id, settings, jobNames = {}) {
 // Healed loops per class, per week, oldest week first, the last of them ending now. A
 // restart after a merge (loop 3) is routine, not a failure that keeps happening, so it
 // isn't counted.
-const UNCOUNTED = new Set(['restart-due']);
+export const UNCOUNTED = new Set(['restart-due']);
 export function weeklyCounts(lines, now, weeks = 4) {
   const out = new Map();
   for (const l of distinctHeals(lines)) {

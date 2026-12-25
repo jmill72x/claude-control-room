@@ -33,6 +33,8 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
   event a check that somebody started by a tap (see "Check this iPhone"). At most 6 an hour and 20
   a day, counted toward nobody else's caps, told at any hour. The server writes the sentence; from
   the page come only ids and numbers. No socket source may be named `device` or `device-` anything.
+  Since 2026-12-25 the source has one more, once an hour for a reason: [several taps were
+  refused](taps-that-arent-taken.md).
 - **Presence is a second kind** (2026-11-12): a paired Shortcut's `arrived-home` report
   (see "Shortcut keys") is an event of source `presence`, made at once at any hour, with
   the same caps, staleness rule and kill switch. Since 2026-12-25 the source has one more, type

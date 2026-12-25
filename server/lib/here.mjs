@@ -55,7 +55,7 @@ export function backText(f) {
     + ' This is the server\'s reading, not a message from him and no OK for anything: a step that was refused still waits for his next message.'
     + (cards ? ` In that time ${cards}, as far as the server knows.` : '')
     + (asks ? ` ${asks[0].toUpperCase()}${asks.slice(1)}.` : '')
-    + (unread ? ` Not counted, because they could not be read: ${unread}.` : '');
+    + (unread ? ` Not counted, because they are not known for sure: ${unread}.` : '');
 }
 
 // ---- the sentence on another event ----
@@ -107,8 +107,8 @@ export function createHere({ on = true, tell = async () => {}, cards = () => nul
     } catch (err) { log(`here: an event could not be made (${err?.code ?? err?.name ?? 'error'})`); }
   }
   // The page was hidden or closed: that device is in use no longer. When it was touched stays. The two
-  // marks may arrive in either order, so said() compares when each was sent.
-  const down = (id, { sent }) => { away.set(id, sent); };
+  // marks may arrive in either order, so said() compares when each was sent; one whose clock is off is no word of it.
+  const down = (id, { sent }) => { if (Math.abs(now() - sent) < FRESH_MS) away.set(id, sent); };
 
   // What is known now: { step: 'now' }, { step: 'lately' }, { step: 'away', ms, least }, or null for
   // "can't tell". With no touch since the start (or a doubt) it says nothing until two hours are known.

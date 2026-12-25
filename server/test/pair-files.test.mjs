@@ -1707,7 +1707,7 @@ test('server.mjs: one guard for both stores, its note beside the sockets, judged
   assert.match(src, /import \{ createPairGuard, pairStartLine, DEVICES_FILE, PASSKEYS_FILE, SEEN_FILE \} from '\.\/lib\/pair-files\.mjs';/);
   assert.match(src, /const pairGuard = createPairGuard\(\{\n\s*notePath: join\(stateDir, SEEN_FILE\),\n\s*page: async \(message, ntfyTitle\) => sendAlert\(\{ topic: await getTopic\(\), title: 'JarvisOS', message, ntfyTitle, priority: 'high' \}\)\n\s*\}\);/);
   // Each write of the passkeys tells the guard how many count: its note's mark follows.
-  assert.ok(src.includes('const stepUp = createStepUp({ path: join(chatDir, PASSKEYS_FILE), onEvent: event => chatEvents(event), closed: pairGuard.closed, onSaved: count => pairGuard.seen(PASSKEYS_FILE, count) });'), 'the passkey store has the guard, and says its counts');
+  assert.ok(src.includes('const stepUp = createStepUp({ path: join(chatDir, PASSKEYS_FILE), onEvent: event => chatEvents(event), closed: pairGuard.closed, onSaved: count => pairGuard.seen(PASSKEYS_FILE, count), onRefused: (id, why) => { tapsRefused.refused({ id, approver: isPairedApprover(chatDevices.list(), id) }, why); } });'), 'the passkey store has the guard, and says its counts');
   assert.match(src, /const chatDevices = createDeviceStore\(\{\n\s*path: join\(chatDir, DEVICES_FILE\),\n\s*closed: pairGuard\.closed,\n\s*onSaved: \(\) => pairGuard\.seen\(DEVICES_FILE\),/);
   // The passkeys are read against the devices, with the guard's note to ask before the
   // last row is taken out; and the judgement is told how many count.

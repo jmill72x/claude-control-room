@@ -23,6 +23,8 @@ import { oneLine } from './chat-events.mjs';
 import { searchAnswer } from './chat-search.mjs';
 import { composedAtOf, badTime, staleSend, sendMeta, lateBy, when } from './chat-late.mjs';
 import { createRefusalCounts } from './refusal-counts.mjs';
+import { storeWhy } from './taps-refused-text.mjs';
+import { kindOf } from './proven.mjs';
 import { askFields } from './machine-asks.mjs';
 import { BACKUP_ROUTES } from './backup-routes.mjs';
 import { DEVICE_CHECK_ROUTES } from './device-checks.mjs';
@@ -224,9 +226,10 @@ export function notificationOrigin(raw, allowedHosts) {
 // (lib/plain-words.mjs, `plain`).
 // `choices` is the buttons under the lead's newest message (lib/chat-choices.mjs): their route, and
 // in every status whether there are any, the tap that waits and the last one that did not go.
+// `taps` hears of each verdict of a paired device that was refused, after it was (lib/taps-refused.mjs).
 // `convertHeic` makes a HEIC photo's bytes a JPEG's (lib/heic-convert.mjs), the Shortcut
 // routes' own converter; without one, a HEIC upload is refused in words that say what to do.
-export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, backup = null, deviceChecks = null, switches = null, drill = null, updates = null, keep = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null, cardLines = null, release = null, choices = null }) {
+export function createChatRoutes({ store, devices, socket, config = {}, now = () => Date.now(), onEvent = () => {}, log: logLine = console.log, pingMs = SSE_PING_MS, push = null, approvals = null, shortcutKeys = false, agentStop = null, healTaps = null, speech = null, recover = null, backup = null, deviceChecks = null, switches = null, drill = null, updates = null, keep = null, machineAsks = null, setTimer = null, voice = null, answers = null, findings = null, refs = null, plain = null, story = null, convertHeic = null, cardLines = null, release = null, choices = null, taps = null }) {
   // Every log line here names a device, and a name read back from devices.json was
   // never cleaned, so each line is made one line (lib/chat-events.mjs).
   const log = line => logLine(oneLine(line));
@@ -312,6 +315,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     requireLogin(req);
     const device = devices.authenticate(req.headers?.cookie);
     if (!device) throw new HttpError(401, 'this device is not paired');
+    taps?.from(device.id, kindOf(req));
     return device;
   }
   // The write rules, after the login (Ultron's 11-23 N1 on b534aa2): a caller that is
@@ -919,27 +923,29 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     if (!approvals || approvals.mode() === 'off') throw new HttpError(403, 'approvals are off on this server');
     const deviceNow = () => { try { return requireDevice(req); } catch (err) { approvals.noteAnonymousRefusal(); throw err; } };
     let device = deviceNow();
-    const refuse = (status, error) => { approvals.noteRefusal(device.id, device.name); log(`chat: a verdict from ${device.name} was refused (${status}: ${error})`); return new HttpError(status, error); };
+    // `why` is a key of CARD_REASONS (lib/taps-refused-text.mjs); it changes nothing here.
+    const told = why => { taps?.refused(device, why); };
+    const refuse = (status, error, why) => { approvals.noteRefusal(device.id, device.name); told(why); log(`chat: a verdict from ${device.name} was refused (${status}: ${error})`); return new HttpError(status, error); };
     // The page says when to try again from `limit` and `retryAfter` (lib/orbit/chat.js, tapWait).
     const sayLimit = (l, error = l.error) => json(res, l.status, { error, limit: l.limit, retryAfter: l.retryAfter }, { 'Retry-After': String(l.retryAfter) });
     const limited = approvals.check(device.id);
-    if (limited?.limit === 'lockout') { refuse(limited.status, limited.error); return sayLimit(limited); }
+    if (limited?.limit === 'lockout') { refuse(limited.status, limited.error, limited.limit); return sayLimit(limited); }
     const originProblem = verdictOriginProblem(req.headers, notifyHosts);
-    if (originProblem) throw refuse(403, originProblem);
+    if (originProblem) throw refuse(403, originProblem, 'place');
     if (!limited) approvals.noteTap(device.id);
     let body;
-    try { body = await readBody(req, VERDICT_BODY_MAX); } catch (err) { if (limited && err instanceof HttpError) refuse(err.status, err.message); throw err; }
+    try { body = await readBody(req, VERDICT_BODY_MAX); } catch (err) { if (err instanceof HttpError) { if (limited) refuse(err.status, err.message, 'form'); else told('form'); } throw err; }
     // Revoked, or no approver any more, while the body was on its way.
     try { device = deviceNow(); } catch (err) { log(`chat: a verdict from ${device.name} was refused (${err.status}: ${err.message}); it was on its way when the device was revoked`); throw err; }
     // Locked out while the body was on its way (other taps of this device, refused meanwhile).
     const since = approvals.check(device.id);
-    if (since?.limit === 'lockout') { refuse(since.status, since.error); return sayLimit(since); }
+    if (since?.limit === 'lockout') { refuse(since.status, since.error, since.limit); return sayLimit(since); }
     const behavior = isObject(body) ? body.behavior : null;
     const shown = isObject(body) && typeof body.shown === 'string' ? body.shown : null;
-    if (behavior !== 'allow' && behavior !== 'deny') throw refuse(400, 'behavior must be allow or deny');
-    if (!/^[a-f0-9]{64}$/.test(shown ?? '')) throw refuse(400, 'shown must be the hash of what the card showed');
+    if (behavior !== 'allow' && behavior !== 'deny') throw refuse(400, 'behavior must be allow or deny', 'form');
+    if (!/^[a-f0-9]{64}$/.test(shown ?? '')) throw refuse(400, 'shown must be the hash of what the card showed', 'form');
     if (behavior === 'allow') {
-      if (approvals.mode() !== 'on') throw refuse(403, 'approvals are Deny only for now; allow this one in the terminal at the Mac mini');
+      if (approvals.mode() !== 'on') throw refuse(403, 'approvals are Deny only for now; allow this one in the terminal at the Mac mini', 'denyonly');
       if (device.approver !== true) throw refuse(403, 'this device may not allow; answer in the terminal at the Mac mini');
     }
     // Before an Allow is checked against what the card showed: let the gate look again,
@@ -955,6 +961,7 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     if (limited && (r.ok || r.changed === true)) {
       if (device.approver !== true) approvals.noteRefusal(device.id, device.name);
       else approvals.noteTooFast(device.id, device.name);
+      told(limited.limit);
       const why = r.ok ? 'only too fast, so not counted' : 'too fast, on a card that changed under it, so not counted';
       log(`chat: a verdict from ${device.name} was refused (429: ${limited.error}); ${device.approver === true ? why : 'counted'}`);
       return sayLimit(limited, `${limited.error}: this tap was not taken${device.approver === true ? ', and it is not counted as a wrong one' : ''}. Try again in ${limited.retryAfter < 120 ? `${limited.retryAfter} s` : `${Math.ceil(limited.retryAfter / 60)} min`}${limited.limit === 'hour' ? ', or answer on another device or at the Mac mini' : ''}`);
@@ -963,10 +970,11 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     // no wrong tap: it is not counted toward the lockout, and the answer carries the card
     // as it is now, so the page redraws it before anyone taps again (Ultron's L1).
     if (!r.ok && r.changed === true && r.request) {
+      told('changed');
       log(`chat: a verdict from ${device.name} was refused (409: ${r.error}); the page gets the card again`);
       return json(res, 409, { error: r.error, changed: true, request: pubPermission(r.request) });
     }
-    if (!r.ok) throw refuse(r.status, r.error);
+    if (!r.ok) throw refuse(r.status, r.error, storeWhy(r));
     log(`chat: permission ${requestId} ${r.request.state} by ${device.name}`);
     if (behavior === 'allow') approvals.noteAllow();
     onEvent({ kind: 'verdict', requestId, behavior: r.request.state, device: device.name, tool: r.request.tool });

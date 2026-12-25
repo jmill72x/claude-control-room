@@ -74,6 +74,8 @@ test('a count under a word that could not be read is left out', () => {
   assert.equal(wordOf({ key: 'day', stop: ID, at: at(22, 9, 5), today: null }).sub, 'Since Tue, Dec 22, 9:05 AM.');
   assert.equal(wordOf({ key: 'keep', stop: ID, at: at(23, 8), until: null, started: null }).sub, 'Since Wed, Dec 23, 8:00 AM.');
   assert.equal(wordOf({ key: 'cards', limitMs: 15 * MIN, today: null }).sub, AT_THE_MAC);
+  assert.equal(wordOf({ key: 'cards', limitMs: 15 * MIN, today: 0, part: true }).sub, AT_THE_MAC, 'none that is sure, of some');
+  assert.equal(wordOf({ key: 'cards', limitMs: 15 * MIN, today: 0, part: false }).sub, `None today. ${AT_THE_MAC}`);
 });
 
 test('one that is over says since when and why, and has no Stop, whatever came with it', () => {
@@ -144,7 +146,7 @@ test('after a Stop: only what was stopped, true also while the other word for up
 });
 
 test('a word that had ended by itself before the tap is said to have, with why', () => {
-  assert.equal(stoppedWords('day', { ok: true, was: 'stopped', why: 'trouble' }), `It had already ended by itself: ${STOPPED.trouble}. It is turned on again in Switches.`);
+  assert.equal(stoppedWords('day', { ok: true, was: 'stopped', why: 'trouble' }), `It had already ended by itself: ${STOPPED.trouble}. To turn it on again, use Switches.`);
   for (const why of [null, undefined, 'toString', 'new-one', 7]) assert.match(stoppedWords('day', { was: 'stopped', why }), /^It had already ended by itself: the Mac gave no reason\./, String(why));
   const OLD = 'f'.repeat(16);
   const err = Object.assign(new Error('Updates are not being let in now.'), { status: 409 });
@@ -153,6 +155,8 @@ test('a word that had ended by itself before the tap is said to have, with why',
   assert.equal(notStoppedWords({ err, id: OLD, now: ID }), 'Not stopped: it was turned on again since. Stop is now for the new one.');
   assert.equal(notStoppedWords({ err: Object.assign(new Error('not paired'), { status: 401 }), id: ID, now: ID }), 'Not stopped: not paired');
   assert.equal(notStoppedWords({ err: new TypeError('x'), id: ID, now: ID }), 'Not stopped: JarvisOS did not answer.');
+  assert.equal(notStoppedWords({ err: new TypeError('x'), id: ID, now: null }), 'No answer came, but it is off now.');
+  assert.equal(notStoppedWords({ err: Object.assign(new Error('not paired'), { status: 401 }), id: ID, now: null }), 'Not stopped: not paired', 'an answer that was a no is told as one');
 });
 
 test('what was said of a Stop goes once that word is given anew, and when the line is folded', () => {

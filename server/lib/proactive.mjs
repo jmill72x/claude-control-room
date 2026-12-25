@@ -23,7 +23,7 @@
 import { createHash } from 'node:crypto';
 import { isQuiet, keyHash, jobName, QUIET_START_HOUR, QUIET_END_HOUR } from './events.mjs';
 import { ruleFor, windowOf, SESSION_STEPS, NO_RESET_KEEP_MS } from './limit-warnings.mjs';
-import { distinctHeals } from './heal.mjs';
+import { distinctHeals, UNCOUNTED } from './heal.mjs';
 import { isDueDate } from '../todos.mjs';
 import { RULES, RULE_ORDER, opaqueId, SAFE_NAME, checkHit, checkIdle, IDLE, IDLE_MODELS_MAX, sessionBarAt, paceFloor } from './proactive-text.mjs';
 import { REPO_NAME } from './to-push.mjs';
@@ -259,10 +259,11 @@ export function jobHits({ crons, jobs = new Map(), now, jobNames = {}, excludeKe
 
 // The heal ledger's healed instances (lib/heal.mjs, distinctHeals) per target in the
 // last 14 days: the self-healing design's "3 in 14 days" (§5.6). `nameOf(target)` is
-// the target's name from config, or null.
+// the target's name from config, or null. An update that went in (loop 3's, by a tap or by a yes) answered
+// no fault, so it is no repair and is left out before the instances are told apart.
 export function healHits({ lines, now, nameOf = () => null }) {
   const counts = new Map();
-  for (const l of distinctHeals(Array.isArray(lines) ? lines : [])) {
+  for (const l of distinctHeals((Array.isArray(lines) ? lines : []).filter(l => !UNCOUNTED.has(l.class)))) {
     if (!finite(l.at) || now - l.at >= RULES.repeatDays * DAY || typeof l.target !== 'string') continue;
     counts.set(l.target, (counts.get(l.target) ?? 0) + 1);
   }

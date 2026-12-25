@@ -13,7 +13,8 @@ on the page `web/src/lib/orbit/headsup.js` and `web/src/orbit/HeadsUp.jsx`. Test
 - **The rules** (constants, `RULES` in proactive-text.mjs): an open item past its `due`
   date; an open item's `ask` unchanged for 3 days; an open P0 item unchanged for 2 days, a
   P1 for 7; one launchd job failing on 3 distinct runs in 14 days; one heal target healed
-  3 times in 14 days (the heal ledger's distinct heals); a weekly limit projected over 100%
+  3 times in 14 days (the heal ledger's distinct heals, without the updates of this server that
+  went in by a tap or a yes: those answer no fault); a weekly limit projected over 100%
   by its reset (from its last day's rate, and the words say so), once a quarter of the week
   has passed; the session limit at 75% or more; a
   working Shortcut key 7 days or fewer from its idle expiry. The Claude login's expiry is
@@ -74,7 +75,8 @@ on the page `web/src/lib/orbit/headsup.js` and `web/src/orbit/HeadsUp.jsx`. Test
   yet"; a row from a source the last pass could not read (`current: false`) is marked "as
   of <when it was read>, not read since", and a usage hit leaves once its window ends.
   The same answer carries `broke` while [a part of the page can't be
-  drawn](the-page-says-when-it-broke.md): one more row, shown with the check off too.
+  drawn](the-page-says-when-it-broke.md): one more row, shown with the check off too. So does `taps`, while [several taps
+  were refused](taps-that-arent-taken.md).
 - **State.** `server/data/proactive.json` (gitignored), written whole through
   `lib/sent-store.mjs` (0600, a temp file and a rename, interrupted temp files swept at
   start), only when it changed. A file that can't be read is an empty state (every clock

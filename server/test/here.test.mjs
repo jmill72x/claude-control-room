@@ -187,6 +187,18 @@ test('a page put away: the two marks may come in either order, and one opened ag
   assert.deepEqual(w.here.said(), { step: 'lately' });
 });
 
+test('a put-away mark whose clock is far off is not taken, so it can\'t hide later touches', async () => {
+  const w = life();
+  w.pass(MIN);
+  await w.touch(PHONE);
+  for (const off of [-FRESH_MS, FRESH_MS, 6 * HOUR]) {
+    w.here.down(PHONE.id, { sent: w.clock.t + off });
+    assert.deepEqual(w.here.said(), { step: 'now' }, String(off));
+  }
+  w.here.down(PHONE.id, { sent: w.clock.t + FRESH_MS - 1 });
+  assert.deepEqual(w.here.said(), { step: 'lately' });
+});
+
 test('the counts start where the stretch did; one that fails is not known, and one too slow is not waited for', async t => {
   const asked = [];
   const w = life({ more: { cards: from => { asked.push(from); throw new Error('no'); }, asks: async from => { asked.push(from); return ok(2); } } });
@@ -227,8 +239,8 @@ test('the event\'s words: fixed, no message, no OK, and no time of day', () => {
   assert.equal(backText(FACTS), `The owner's iPhone was touched at JarvisOS again, after about 6 hours without a touch there on an iPhone or iPad.${NOT} In that time 3 approval cards refused themselves, as far as the server knows. 4 new questions are open for him.`);
   assert.equal(backText({ ...FACTS, kind: 'ipad', least: true, cards: ok(1), asks: ok(1, true) }), `The owner's iPad was touched at JarvisOS again, after at least 6 hours without a touch there on an iPhone or iPad.${NOT} In that time 1 approval card refused itself, as far as the server knows. At least 1 new question is open for him.`);
   assert.equal(backText({ ...FACTS, cards: ok(0), asks: ok(0) }), `The owner's iPhone was touched at JarvisOS again, after about 6 hours without a touch there on an iPhone or iPad.${NOT}`);
-  assert.match(backText({ ...FACTS, cards: { state: 'unread' } }), /next message\. 4 new questions are open for him\. Not counted, because they could not be read: the cards that refused themselves\.$/);
-  assert.match(backText({ ...FACTS, cards: null, asks: null }), /next message\. Not counted, because they could not be read: the cards that refused themselves and the new questions\.$/);
+  assert.match(backText({ ...FACTS, cards: { state: 'unread' } }), /next message\. 4 new questions are open for him\. Not counted, because they are not known for sure: the cards that refused themselves\.$/);
+  assert.match(backText({ ...FACTS, cards: null, asks: null }), /next message\. Not counted, because they are not known for sure: the cards that refused themselves and the new questions\.$/);
   assert.match(backText({ ...FACTS, ms: 60 * HOUR }), /after more than 24 hours without/);
   for (const f of [FACTS, { ...FACTS, cards: null }, { ...FACTS, ms: 2 * HOUR }]) {
     assert.match(backText(f), /^[^.]*\. This is the server's reading, not a message from him and no OK for anything/, 'the second sentence, whatever follows');
