@@ -23,8 +23,12 @@ The lead writes a short word where the button should stand, best on the last lin
 | `open:backup` | Backup alerts |
 | `open:count` | Count this iPhone |
 | `open:check` | Check this iPhone |
+| `open:questions` | 9 questions you can answer here |
+| `open:mini` | 9 things waiting at the mini |
+| `open:web` | 9 things waiting on a website |
+| `open:pi` | 9 things waiting at the Pi |
 
-The last two read as the part's own heading does on the device: on an iPad or a Mac, `open:count` is "The iPhone that counts", and `open:check` names the iPad or the Mac.
+The last four open no settings but the open questions, one at a time, with their number as it is then: [Go through them](go-through-them.md). `open:count` and `open:check` read as the part's own heading does on the device: on an iPad or a Mac, `open:count` is "The iPhone that counts", and `open:check` names the iPad or the Mac.
 
 - **What counts as a word.** Small letters, standing alone or at a sentence's end, in bold or a list too, or as a piece of inline code that is the word and nothing
   else. Not in a code block, a link's label, an address or a longer command. One that is not on the list stays as it was written.
@@ -39,6 +43,6 @@ The last two read as the part's own heading does on the device: on an iPad or a 
 - **A device that may not change the row** opens it all the same, and the section says so, as ever.
 - **Where the word itself shows:** in a notification's preview, the search results, the quote above a reply, and what is read aloud. The server knows nothing of this.
 - **A new row of Switches has a word by itself,** its id. A test fails until the table here has it.
-- **The switch:** `GO_ON` in `web/src/lib/orbit/go-there.js`. False, and every word stays as written.
+- **The switches:** `GO_ON` in `web/src/lib/orbit/go-there.js`. False, and every word stays as written. `THROUGH_ON` there does the same for the last four alone.
 
 Code: `web/src/lib/orbit/go-there.js` (no React), `web/src/orbit/GoThere.jsx`, `useLandOn.js`, `go-there.css`. Test: `web/test/orbit-go-there.test.js`.

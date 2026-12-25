@@ -58,6 +58,8 @@ import { okWaits, isSent, SENT_POLL_MS } from '../lib/orbit/live.js';
 import { useHomeCard } from './useHomeCard.js';
 import { useReviewQueue } from './useReviewQueue.js';
 import { useAnswers } from './useAnswers.js';
+import { GoThrough } from './GoThrough.jsx';
+import { ThroughProvider, useGoThrough } from './useGoThrough.js';
 import { useReminders } from './useReminders.js';
 import { BellProvider, useTellWhen } from './useTellWhen.js';
 import { answersEnding, dueReminders, itemOfRef } from '../lib/orbit/reminders.js';
@@ -324,6 +326,11 @@ export function OrbitApp() {
     setWaiting(s => ({ ...s, start: null, filter: null, open: null, all: false, run: startRun(s.run, open, ids), picks: pausePicks(s.picks) }));
     go({ tab: 'overview' });
   } });
+  // "Go through them": the open questions one at a time over the Chat, from a button in a message.
+  const through = useGoThrough({ on: isChat, board, answers: answers.state, reminders: reminders.state, roster, since, now, onNeeds: filter => {
+    if (filter !== null) setWaiting(s => ({ ...s, start: null, filter, open: null, all: false, run: closeRun(s.run), picks: pausePicks(s.picks) }));
+    goTry('needs');
+  } });
   // The approval cards that wait behind a name's sheet (IdName.jsx), and Show it: the Chat tab when it has
   // the card, or else Needs you.
   // What waits there for his Face ID (MachineAsk.jsx) is one of them, for as long as Chat draws it. Its
@@ -397,6 +404,7 @@ export function OrbitApp() {
   return (
     <RecoverProvider down={down}>
     <TodayProvider value={three}>
+    <ThroughProvider value={through}>
     <BellProvider value={bells}>
     <div className={`o-page${isChat ? ' o-page-chat' : ''}${isFeed ? ' o-page-feed' : ''}${navIsStuck ? ' o-page-stuck' : ''}${onStand ? ' o-page-stand' : ''}`}>
       <header className={`o-band${isBoard ? ' o-band-board' : ''}`}>
@@ -453,7 +461,8 @@ export function OrbitApp() {
       <FireDrillBar now={now} />
       {(isOverview || isFeed) && <DiscordBanner sw={payload?.discordSwitch ?? null} now={now} onFeed={isFeed} />}
 
-      <SheetNet onClose={() => { find.close(); closeName(); closePaper(); }}>
+      <SheetNet onClose={() => { find.close(); closeName(); closePaper(); through.close(); }}>
+      <GoThrough through={through} answers={onItem} reminders={reminders} now={now} approvals={behind.text} onApprovals={toCard} />
       {find.open !== null && <Find find={find} onOpen={openFound} />}
       <NameSheet board={board} answers={onItem} now={now} approvals={behind.text} onApprovals={toCard} onOpen={(id, archived) => openItem(id, archived ? 'archived' : 'named')} />
       <PaperSheet now={now} approvals={behind.text} onApprovals={toCard} />
@@ -475,6 +484,7 @@ export function OrbitApp() {
       </TabNet>
     </div>
     </BellProvider>
+    </ThroughProvider>
     </TodayProvider>
     </RecoverProvider>
   );

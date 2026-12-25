@@ -1,0 +1,17 @@
+/* "Go through them" (GoThrough.jsx, and Jarvis's pick first in QuestionRun.jsx). The wrapper is there for the
+   dark page's colours alone (orbit.css, .o-main). Only the page's tokens and the card's. */
+.o-main.o-through { display: contents; }
+.o-run-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.o-run-left { margin: 0; font-size: 13px; color: var(--sub); text-align: right; }
+/* One under the other on an iPad too: Go with it is reached only past the question's words. */
+.o-run .o-first-cols { grid-template-columns: minmax(0, 1fr); }
+/* The way out keeps its words on one line. */
+.o-run-go .o-btn:first-child { flex: 1 0 auto; white-space: nowrap; }
+.o-first { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 2px solid var(--w-btn); border-radius: 12px; }
+.o-first p { margin: 0; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.o-first .o-first-text { font-size: 17px; line-height: 1.45; color: var(--w-ink); }
+.o-first .o-btn { min-height: 52px; font-size: 17px; font-weight: 700; }
+/* Two lines' room for one, so that nothing under it moves when its words change. */
+.o-first .o-first-line { min-height: 2.8em; font-size: 14px; line-height: 1.4; color: var(--w-sub); }
+.o-first-rest { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
+.o-first-rest li { font-size: 15px; line-height: 1.5; color: var(--w-ink); overflow-wrap: anywhere; unicode-bidi: isolate; }

@@ -178,7 +178,7 @@ export function goneWords(id, back, answers, now, word) {
 // `phase`: 'ask' (the card's box), 'answered' (its answered card: another device was first, or
 // he looks back), 'gone' (its words in `gone`), 'off' (this device can't answer now) or 'end'.
 // `where` says where he is, the picked place first: "At the mini · 3 of 10", counting what he has
-// passed, this one, and what is left now.
+// passed, this one, and what is left now; `after` says how many come after this one.
 // `changed`: its words are others than when it came up, or than the ones he answered: said
 // under its title, where the page takes him then. `go` is the bottom button's word, and
 // `question` and `asked` what moveOn takes from it. At the end `did` and `still` are its words,
@@ -191,7 +191,7 @@ export function runView(run, cards, { open, boxless = 0, words = 0, place = null
   const end = run.current === null && !run.back;
   const spot = end ? 'The end' : run.back ? 'Your last answer' : `${run.passed + 1} of ${run.passed + 1 + rest}`;
   const only = onlyOf(run), list = only !== null ? TODAY : place?.label;
-  const base = { name: runName(place, only), place, where: list ? `${list} · ${spot}` : spot, back: run.back, sent, card: null, gone: null, changed: false, question: null, asked: false };
+  const base = { name: runName(place, only), place, where: list ? `${list} · ${spot}` : spot, back: run.back, after: end || run.back ? null : rest === 0 ? 'The last one' : `${rest} more after this`, sent, card: null, gone: null, changed: false, question: null, asked: false };
   if (end) {
     return { ...base, phase: 'end', id: null, title: 'That was the last one', go: null, wait: answers.held[END] === true,
       left: open.length, did: didWords(run), still: only !== null ? onlyWords(open.length, others, unsure) : stillWords(open.length, boxless, place, words, unsure), next };

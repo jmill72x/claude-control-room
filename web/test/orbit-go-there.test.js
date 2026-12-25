@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { GO_ON, PLACES, PLACES_MAX, goLabel, placeOf, placesIn, placesStand, rowDomId, withPlaces } from '../src/lib/orbit/go-there.js';
+import { GO_ON, THROUGH_ON, PLACES, PLACES_MAX, goLabel, placeOf, placesIn, placesStand, rowDomId, withPlaces } from '../src/lib/orbit/go-there.js';
 import { SWITCH_VIEW } from '../src/lib/orbit/switches.js';
 import { choicesOf } from '../src/lib/orbit/choice-rule.js';
 import { withNumbers } from '../src/lib/orbit/id-names.js';
@@ -19,21 +19,26 @@ const tree = text => withPapers(withNumbers(withPlaces(parseMarkdown(text))));
 const inTree = text => gos(tree(text));
 const lead = (text, more = {}) => ({ id: 'm_abc123', seq: 4, from: 'jarvis', kind: 'chat', text, ...more });
 
-test('the list: every row of Switches and four parts of the settings, sixteen words, each with the page\'s own name', () => {
+// The parts of the settings; the other places are runs over his open questions (orbit-go-through.test.js).
+const PARTS = PLACES.filter(p => p.run === undefined);
+
+test('the list: every row of Switches, four parts of the settings and four runs, twenty words, each with the page\'s own name', () => {
   assert.equal(GO_ON, true);
-  assert.deepEqual(PLACES.map(p => p.word), ['night', 'repush', 'story', 'keep', 'discord', 'coming', 'front', 'release', 'waited', 'ready', 'choices', 'day', 'drill', 'backup', 'count', 'check'],
+  assert.equal(THROUGH_ON, true);
+  assert.deepEqual(PLACES.map(p => p.word), ['night', 'repush', 'story', 'keep', 'discord', 'coming', 'front', 'release', 'waited', 'ready', 'choices', 'day', 'drill', 'backup', 'count', 'check', 'questions', 'mini', 'web', 'pi'],
     'a new row of Switches has a word by itself: add it here and to the table in docs/readme/take-me-there.md, which the lead writes from');
   for (const r of SWITCH_VIEW) assert.deepEqual(placeOf(`open:${r.id}`), { word: r.id, name: r.name, part: `o-switch-${r.id}`, near: 'o-switches-title' });
   for (const p of PLACES) {
     assert.match(p.word, /^[a-z]+$/);
     assert.deepEqual(inTree(`It is ready.\n\nopen:${p.word}`), [`open:${p.word}`]);
+    if (!PARTS.includes(p)) continue;
     assert.equal(goLabel(p, 'iPhone'), `Open: ${p.word === 'check' ? 'Check this iPhone' : p.name}`);
     // Two parts have another heading on another device, and the button says that one.
     assert.equal(goLabel(p, 'iPad'), `Open: ${{ check: 'Check this iPad', count: 'The iPhone that counts' }[p.word] ?? p.name}`);
     assert.ok(readme.includes(`| \`open:${p.word}\` | ${p.word === 'check' ? 'Check this iPhone' : p.name} |`), `the table in the README has ${p.word}`);
   }
-  assert.equal(new Set(PLACES.map(p => p.word)).size, 16);
-  assert.equal(readme.match(/^\| `open:/gm).length, 16, 'and no word the page does not know');
+  assert.equal(new Set(PLACES.map(p => p.word)).size, 20);
+  assert.equal(readme.match(/^\| `open:/gm).length, 20, 'and no word the page does not know');
   assert.ok(Object.isFrozen(PLACES) && PLACES.every(Object.isFrozen));
 });
 
@@ -126,7 +131,7 @@ test('each place is on the sheet under its id', () => {
   assert.match(src('Switches.jsx'), /<li key=\{row\.id\} id=\{rowDomId\(row\.id\)\} className="o-switches-item">/);
   assert.equal(rowDomId('day'), 'o-switch-day');
   const sheet = ['Switches.jsx', 'BackupAlerts.jsx', 'FireDrill.jsx', 'DeviceCheck.jsx'].map(src).join('\n');
-  const ids = new Set(PLACES.flatMap(p => (p.part.startsWith('o-switch-') ? [p.near] : [p.part, p.near])).filter(id => id !== null));
+  const ids = new Set(PARTS.flatMap(p => (p.part.startsWith('o-switch-') ? [p.near] : [p.part, p.near])).filter(id => id !== null));
   assert.deepEqual([...ids].sort(), ['o-backup-title', 'o-check-title', 'o-count-title', 'o-drill-title', 'o-switches-title']);
   for (const id of ids) assert.equal(sheet.split(` id="${id}"`).length, 2, id);
 });

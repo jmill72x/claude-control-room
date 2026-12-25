@@ -41,7 +41,7 @@ const INNER = /\([a-z0-9]\)/i;
 const count = (s, re) => (s.match(re) ?? []).length;
 
 // The words of each choice, whole: from its marker to the next one's, as askChoices finds them.
-function pieces(what) {
+export function pieces(what) {
   const starts = [];
   let from = 0;
   for (const { letter } of askChoices(what)) {

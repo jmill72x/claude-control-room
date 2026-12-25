@@ -2,8 +2,11 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AnswerBox } from './AnswerBox.jsx';
 import { holdReload } from './buildWatch.js';
 import { Linked } from './Linked.jsx';
+import { useSettled } from './useSettled.js';
+import { pickFirst, withoutPick } from '../lib/orbit/go-through.js';
 import { END, moveOn, sentFrom, putAway, lookBack, lineRoom, inSightBox } from '../lib/orbit/question-run.js';
 import './question-run.css';
+import './go-through.css';
 
 // Answer one at a time (src/lib/orbit/question-run.js has the rules; NEXT §155): the open
 // questions of Needs you, one filling the screen. The box and its buttons are the card's own
@@ -19,7 +22,24 @@ import './question-run.css';
 // bottom, over the scrolling part, so that it moves no answer button when it comes, and its
 // room stays when it goes (lineRoom). The end's buttons are held the same moment, so no double tap
 // starts another round or goes on to another place (`onPlace`).
-export function QuestionRun({ view, open, setRun, answers, now, approvals, onClose, onApprovals, onPlace }) {
+//
+// A decision with a pick of Jarvis's that can be agreed with here (go-through.js) shows that first, under
+// the question's own words, with Go with it, and the other choices under it. Its button waits its own
+// moment too, from the draw in which the question or its words are new (useSettled). `leave` is
+// what the way out is called at the end.
+function First({ pick, links, onGo }) {
+  const { row, held, free } = useSettled(`${pick.letter} ${pick.lead} ${pick.text}`);
+  return (
+    <div className="o-first" ref={row}>
+      <h3 className="o-mono o-wcard-h">Jarvis&apos;s pick, of {pick.of} choices</h3>
+      <p className="o-first-text" dir="auto"><b>({pick.letter})</b> <Linked text={pick.text} links={links} /></p>
+      <button type="button" className="o-btn o-btn-solid" disabled={held || pick.off} onClick={() => { if (free() && pick.tap) onGo(pick.tap); }}>{pick.label}</button>
+      <p className="o-first-line" role="status">{pick.line}</p>
+    </div>
+  );
+}
+
+export function QuestionRun({ view, open, setRun, answers, reminders = null, now, approvals, leave = 'Close', onClose, onApprovals, onPlace }) {
   const dialog = useRef(null);
   const title = useRef(null);
   const body = useRef(null);
@@ -71,10 +91,14 @@ export function QuestionRun({ view, open, setRun, answers, now, approvals, onClo
     }
   };
   const { card } = view;
+  const pick = phase === 'ask' ? pickFirst(card, { answers: answers.state, reminders, now }) : null;
   return (
     <dialog ref={dialog} className="o-run" aria-modal="true" aria-label={view.name} onCancel={e => { e.preventDefault(); onClose(); }} onClose={onClose}>
       <div className="o-run-top">
-        <p className="o-mono o-run-at" id="o-run-at">{view.where}</p>
+        <div className="o-run-line">
+          <p className="o-mono o-run-at" id="o-run-at">{view.where}</p>
+          {view.after && <p className="o-run-left">{view.after}</p>}
+        </div>
         <div className="o-run-last">
           <p role="status">{view.sent && <><b>{view.sent.line}</b>: {view.sent.title}</>}</p>
           {view.sent && <button type="button" className="o-btn" disabled={view.wait === true} onClick={() => setRun(lookBack)}>See it</button>}
@@ -86,11 +110,18 @@ export function QuestionRun({ view, open, setRun, answers, now, approvals, onClo
           <h2 className="o-run-title" ref={title} tabIndex={-1} aria-describedby="o-run-at">{view.title}</h2>
           {view.changed && <p className="o-answer-note o-answer-note-bad" role="status">The words of this question have changed. Read it again.</p>}
           {card && (
-            <div className="o-wcard-cols">
+            <div className={`o-wcard-cols${pick ? ' o-first-cols' : ''}`}>
               <div className="o-wcard-col">
                 <h3 className="o-mono o-wcard-h">{card.answer.task ? 'What you do' : 'The question'}</h3>
-                <p><Linked text={card.what} links={card.links} /></p>
+                <p><Linked text={pick ? pick.lead : card.what} links={card.links} /></p>
               </div>
+              {pick && <First key={card.answer.question} pick={pick} links={card.links} onGo={tap => box.send(tap.card, tap.how)} />}
+              {pick && (
+                <div className="o-wcard-col">
+                  <h3 className="o-mono o-wcard-h">{pick.rest.length === 1 ? 'The other choice' : 'The other choices'}</h3>
+                  <ul className="o-first-rest">{pick.rest.map(c => <li key={c.letter} dir="auto"><b>({c.letter})</b> <Linked text={c.text} links={card.links} /></li>)}</ul>
+                </div>
+              )}
               {card.why && (
                 <div className="o-wcard-col">
                   <h3 className="o-mono o-wcard-h">Why it matters</h3>
@@ -99,7 +130,7 @@ export function QuestionRun({ view, open, setRun, answers, now, approvals, onClo
               )}
             </div>
           )}
-          {card && <AnswerBox card={card} answers={box} now={now} />}
+          {card && <AnswerBox card={pick?.alone ? withoutPick(card, pick.letter) : card} answers={box} now={now} />}
           {phase === 'off' && <p className="o-answer-note o-answer-note-bad" role="alert">This device can&apos;t send answers right now.</p>}
           {phase === 'gone' && <p className="o-run-words" role="alert">{view.gone}</p>}
           {phase === 'end' && (
@@ -120,7 +151,7 @@ export function QuestionRun({ view, open, setRun, answers, now, approvals, onClo
           </div>
         )}
         <div className="o-run-go">
-          <button type="button" className="o-btn" onClick={onClose}>Close</button>
+          <button type="button" className="o-btn" onClick={onClose}>{phase === 'end' ? leave : 'Enough for now'}</button>
           {view.go && <button type="button" className="o-btn o-btn-solid" disabled={view.wait} onClick={() => setRun(run => moveOn(run, openRef.current, view.question, view.asked))}>{view.go}</button>}
         </div>
       </div>

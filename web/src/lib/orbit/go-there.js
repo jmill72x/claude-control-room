@@ -5,8 +5,9 @@
 // and orbit/useLandOn.js goes to the place.
 //
 // What holds:
-// - The places are a list on this page: every row of Switches and four parts of the settings. A word that
-//   is not on it stays as it was written, and a message can name no other place, nor say what a button reads.
+// - The places are a list on this page: every row of Switches, four parts of the settings, and the owner's
+//   open questions one at a time, by where they are answered (go-through.js). A word that is not on it
+//   stays as it was written, and a message can name no other place, nor say what a button reads.
 // - The tap opens a place. It changes nothing and asks for nothing: the real button is there, with Face ID
 //   where it has one.
 // - Only in what the lead himself wrote in the chat, and not in a message that lists choices: where the owner
@@ -16,8 +17,9 @@ import { takesCopy } from './copy.js';
 import { withMarks } from './id-names.js';
 import { SWITCH_VIEW } from './switches.js';
 
-// The switch: false, and every word stays as it is written.
+// The switches: false, and every word stays as it is written; THROUGH_ON for the four of the questions alone.
 export const GO_ON = true;
+export const THROUGH_ON = true;
 export const PLACES_MAX = 2;
 
 // ---- the places ----
@@ -31,7 +33,9 @@ export const PLACES = Object.freeze([
   { word: 'drill', name: 'Fire drill', part: 'o-drill-title', near: null },
   { word: 'backup', name: 'Backup alerts', part: 'o-backup-title', near: null },
   { word: 'count', name: 'Count this iPhone', part: 'o-count-title', near: 'o-backup-title' },
-  { word: 'check', name: 'Check this device', part: 'o-check-title', near: null }
+  { word: 'check', name: 'Check this device', part: 'o-check-title', near: null },
+  // `run`: the place (places.js) whose questions it goes through. The button's words are go-through.js's.
+  ...(THROUGH_ON ? [{ word: 'questions', run: 'here' }, { word: 'mini', run: 'mini' }, { word: 'web', run: 'web' }, { word: 'pi', run: 'pi' }] : [])
 ].map(p => Object.freeze(p)));
 const BY_WORD = new Map(PLACES.map(p => [`open:${p.word}`, p]));
 export const placeOf = text => BY_WORD.get(text) ?? null;

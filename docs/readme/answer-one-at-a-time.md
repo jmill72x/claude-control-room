@@ -2,7 +2,9 @@
 
 A way through the open questions in Needs you without scrolling or opening card after card. A button
 under the tiles, "Answer one at a time · 41", shows them one by one over the whole screen: title,
-question, why it matters, the card's own answer box, and Skip and Close at the bottom.
+question, why it matters, the card's own answer box, and **Enough for now** and Skip at the bottom. A decision
+with a pick of Jarvis's shows that first, with **Go with it**. A button in one of Jarvis's messages opens the same
+screen over the Chat ([Go through them](go-through-them.md), which has the rules for both).
 
 - **Which questions.** The asks on the list the panel shows (a picked tile or place counts, so
   with "Answer here" picked it is that place's only), in the panel's order, past its first nine too, that
@@ -29,7 +31,7 @@ question, why it matters, the card's own answer box, and Skip and Close at the b
   picked from the board as it is then. Reworded under him: it goes back to the top, where the new words
   are said to be new, with the focus on the title and a second's hold; words he typed stay in the box.
   Cleared or answered elsewhere: said, with Next. One he has passed comes up again if its words
-  change. "3 of 41" counts what he has passed, this one, and what is left now.
+  change. "3 of 41" counts what he has passed, this one, and what is left now; beside it, "38 more after this".
 - **Closed while an answer is on its way,** and it fails: the card in the panel says "Not sent".
 - **With an iPhone's keyboard up** the screen shrinks to the part still in sight
   (`window.visualViewport`), so the bottom line and Skip stay above it.

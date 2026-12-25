@@ -434,7 +434,7 @@ export function Waiting({ needs, desk = null, board, payload, payloadAt = null, 
       </div>
       {whole && reminderGone && <div className="o-remind-said" role="status"><p>{GONE_LINE}</p><button type="button" className="o-btn o-btn-quiet" onClick={onReminderGone}>OK</button></div>}
       {whole && reminders && reminders.state.lost !== null && <div className="o-remind-said" role="alert"><p>{lostLine(reminders.state.lost)}</p><button type="button" className="o-btn o-btn-quiet" disabled={reminders.state.lostBusy} onClick={reminders.readLost}>OK</button></div>}
-      {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={asked} now={now} approvals={approvals}
+      {running && <QuestionRun view={run} open={list.open} setRun={setRun} answers={asked} reminders={reminders?.state ?? null} now={now} approvals={approvals}
         onPlace={to => setState(s => ({ ...s, start: null, filter: placeFilter(to.id), open: null, all: false, run: startRun(s.run, to.open) }))}
         onClose={() => setRun(closeRun)} onApprovals={() => onApprovals(s => ({ ...s, run: closeRun(s.run) }))} />}
       {picks && <PicksScreen view={picks} picks={state.picks} setPicks={next => setState(s => ({ ...s, picks: next(s.picks ?? null) }))} cards={every} list={picked} items={board.todos} answers={answers} approvals={approvals} onCard={toPickCard}
