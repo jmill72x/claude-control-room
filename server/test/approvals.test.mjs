@@ -449,19 +449,25 @@ test('the gate: the kill file turns it off on the next request and both changes 
   assert.deepEqual(events, [{ kind: 'approvals-kill', on: true }, { kind: 'approvals-kill', on: false }]);
   assert.equal(createApprovals({ mode: 'sideways' }).mode(), 'off');
   assert.equal(createApprovals({ mode: 'on', killPath: '/k', exists: () => { throw new Error('EACCES'); } }).mode(), 'off', 'a kill file that cannot be checked counts as there');
-  // Per-device limits: the 7th tap in a minute and the 31st in an hour are refused.
+  // Per-device limits: the 21st tap in a minute and the 31st in an hour are refused, each with when it ends.
   for (let i = 0; i < VERDICTS_PER_MINUTE; i++) { assert.equal(g.check('d1'), null); g.noteTap('d1'); }
-  assert.equal(g.check('d1').status, 429);
-  clock.t += MIN;
+  assert.deepEqual(g.check('d1'), { status: 429, error: 'at most 20 answers in a minute from one device', limit: 'minute', retryAfter: 60 });
+  clock.t += MIN - 1;
+  assert.equal(g.check('d1').retryAfter, 1);
+  clock.t += 1;
   assert.equal(g.check('d1'), null);
   for (let i = VERDICTS_PER_MINUTE; i < VERDICTS_PER_HOUR; i++) { g.noteTap('d1'); clock.t += 11e3; }
   assert.match(g.check('d1')?.error ?? '', /hour/);
+  assert.deepEqual([g.check('d1').limit, g.check('d1').retryAfter], ['hour', 3600 - 60 - 110], 'until the first of the thirty is an hour old');
   assert.equal(g.check('d2'), null, 'per device');
+  for (let i = 0; i < 25; i++) { g.noteTap('d4'); clock.t += 1000; }
+  assert.equal(g.check('d4').retryAfter, 40, 'the end of the sixth of 25, after which twenty are not in the minute');
   // Ten refusals in ten minutes lock the device out for ten minutes, reported once.
   for (let i = 0; i < REFUSALS_FOR_LOCKOUT - 1; i++) g.noteRefusal('d2', 'ipad');
   assert.equal(g.check('d2'), null);
   g.noteRefusal('d2', 'ipad');
   assert.match(g.check('d2').error, /locked out/);
+  assert.deepEqual([g.check('d2').limit, g.check('d2').retryAfter], ['lockout', 600]);
   assert.deepEqual(events.at(-1), { kind: 'approvals-lockout', device: 'ipad' });
   clock.t += LOCKOUT_MS;
   assert.equal(g.check('d2'), null, 'over after ten minutes');
@@ -812,20 +818,20 @@ test('Allow needs mode on, an approver device, the right Origin, the shown hash 
 });
 const clock = (env, ms) => { env.clock.t += ms; };
 
-test('limits: the 7th tap in a minute is 429; ten refusals lock the device out for ten minutes, alerted; refusals with no device lock nobody out', async () => {
+test('limits: ten refusals lock the device out for ten minutes, alerted; refusals with no device lock nobody out', async () => {
   const env = await setup();
   try {
     await env.open('abcde');
-    for (let i = 0; i < 6; i++) assert.equal((await env.tap('abcde', env.phone, 'deny', { shown: '0'.repeat(64) })).status, 409);
-    assert.equal((await env.tap('abcde', env.phone, 'deny')).status, 429, 'the 7th in a minute');
+    for (let i = 0; i < 7; i++) assert.equal((await env.tap('abcde', env.phone, 'deny', { shown: '0'.repeat(64) })).status, 409);
     // 7 refusals so far; three more in the window lock it out.
     clock(env, MIN);
+    assert.deepEqual(env.events.filter(e => e.kind === 'approvals-lockout'), []);
     for (let i = 0; i < 3; i++) await env.tap('abcde', env.phone, 'deny', { shown: '0'.repeat(64) });
     assert.deepEqual(env.events.filter(e => e.kind === 'approvals-lockout'), [{ kind: 'approvals-lockout', device: 'phone' }]);
     clock(env, MIN);
     const locked = await env.tap('abcde', env.phone, 'deny');
     assert.equal(locked.status, 429);
-    assert.match(locked.json.error, /locked out/);
+    assert.deepEqual(locked.json, { error: 'this device is locked out of approvals for a while after too many refused taps', limit: 'lockout', retryAfter: 540 });
     // Anonymous refusals: twenty 401s, and the iPad still answers.
     for (let i = 0; i < 20; i++) assert.equal((await env.tap('abcde', null, 'deny')).status, 401);
     assert.equal(env.events.filter(e => e.kind === 'approvals-anonymous').length, 1);

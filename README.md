@@ -3149,21 +3149,34 @@ with the login refusals and never counted toward an alert, so a caller that isn'
 owner can't raise one); the write guard; the mode (off answers 403 to any caller from
 the owner's login); the device cookie (a refusal with no device behind it is counted
 apart and can lock nobody out, alerted past 10 in 10 minutes); the device's lockout (10 refused taps in 10 minutes lock it out of
-verdicts for 10 minutes, alerted); its limits (6 a minute, 30 an hour); the `Origin`
+verdicts for 10 minutes, alerted); the `Origin`
 (required, `https`, one of `allowedHosts`) and `Sec-Fetch-Site` (when sent,
 `same-origin`); `shown`, the sha256 of `JSON.stringify([tool, description, inputPreview])`
 as delivered (with the exact command as a fourth item when the card showed one), which
 must match; for Allow, mode `on` (with a channel that reports
-`allow`), the device's approver mark, and no Deny-only reason at that moment. Every refusal changes nothing. The verdict line carries
+`allow`), the device's approver mark, and no Deny-only reason at that moment; and last the device's pace (20 answers a minute, 30 an hour;
+"How fast a device may answer" below). Every refusal changes nothing. The verdict line carries
 `answeredAt`, the tool, the hash and whether the request was Deny-only; the channel's
 inbound stream sends a verdict only when it is the owner's and names its request, and the
 channel drops one older than 120 s. More than 8 allows in 5 minutes (`ALLOW_BURST`; it was
 3 until 2026-12-08, which the owner's own approvals under parity passed on 8 days in four
 weeks, while no real 5 minutes held more than 6), or more than 5 open requests at once
-(which also makes cards Deny-only for 10 minutes), are alerted. The tap limits (6 a minute,
-30 an hour per device) stay: the busiest device hour in the same four weeks held 10 taps.
+(which also makes cards Deny-only for 10 minutes), are alerted.
 A verdict's log line records the card the tap was made on: for a Deny on the copy from
 before a change, that copy's hash and `onPreMark: true`.
+
+**How fast a device may answer (since 2026-12-24; NEXT §209).** One device's verdicts are taken at
+most 20 times a minute and 30 an hour (`VERDICTS_PER_MINUTE`, `VERDICTS_PER_HOUR` in
+`server/lib/approvals.mjs`). A tap past either is refused and logged and leaves its card open, but it is
+not a wrong try: from a device that may approve it never counts toward the lockout. What it would
+have been refused for anyway counts as ever, however fast it came: the pace is looked at first and
+said last, after every other check, so a too-fast tap with a wrong hash, a request that is closed or
+unknown, a bad `Origin` or a body that can't be read is refused for that and counted. From a device that may
+not approve, a too-fast tap counts too. The answer is a 429 with `limit` (`minute`, `hour` or
+`lockout`), `retryAfter` in seconds and the `Retry-After` header. The card then says "Too many answers
+in a minute, so this tap was not taken. Try again in 12 seconds.", or the time of day when it is more
+than 90 seconds off, and "You can answer now." once that has passed; the buttons work all along. A
+locked-out device reads what it did, with the time it ends.
 
 **Parity with the relay (`chat.approvalsRules`).** One request shows in three places:
 Claude Code's own prompt, Discord's DM buttons and the page. With the page's own rules

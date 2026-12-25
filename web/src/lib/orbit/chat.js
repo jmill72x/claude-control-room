@@ -440,10 +440,29 @@ export const failedLine = f => (f?.pending
   : `No answer came to your ${f?.tap === 'allow' ? 'Allow' : 'Deny'}, so this page can't say whether it was taken.`);
 // What a card that is not over says of it (one that is has its own line). With no answer it says so, not the browser's words for it: "timed
 // out" alone reads as if nothing had been done. Else the server's reason (`error`).
-export function tapErrorLine(p, error) {
+export function tapErrorLine(p, error, wait = null, now = Date.now()) {
   if (!p || p.view === 'closed' || p.failed?.pending) return null;
   if (p.failed?.unsure) return failedLine(p.failed);
+  if (error && wait) return waitLine(error, wait, now);
   return error ? `Couldn't answer: ${error}` : null;
+}
+// A tap the server turned away for a time (429 with `limit` and `retryAfter`; NEXT §209): past the
+// answers it takes in a minute or in an hour, or locked out: `{ wait }` for the tap's answer, `until` by this
+// device's clock, counted from when the server's came. Any other refusal adds nothing.
+const PACE = { minute: 'Too many answers in a minute', hour: 'Too many answers in an hour' };
+export function tapWait(err, now = Date.now()) {
+  const { limit, retryAfter } = err?.body ?? {};
+  if (err?.status !== 429 || !(limit === 'lockout' || Object.hasOwn(PACE, limit)) || !Number.isInteger(retryAfter) || retryAfter < 1) return {};
+  return { wait: { limit, until: now + retryAfter * 1000, seconds: retryAfter } };
+}
+// Its words. They change once, when the time is up, and don't count down: a screen reader says the
+// line each time it changes. Nothing here holds the buttons; the server says no until then.
+// A time of day is the first whole minute that is not too soon.
+function waitLine(error, { limit, until, seconds }, now) {
+  const at = clock(Math.ceil(until / 60e3) * 60e3);
+  if (limit === 'lockout') return now < until ? `Couldn't answer: ${error}. It ends at ${at}.` : 'The time this device was locked out is over. You can answer now.';
+  const when = seconds <= 90 ? `in ${seconds} second${seconds === 1 ? '' : 's'}` : `at ${at}`;
+  return `${PACE[limit]}, so this tap was not taken. ${now < until ? `Try again ${when}.` : 'You can answer now.'}`;
 }
 // On the card in the map; `held` is the copy the tap was made on, put back when the card has
 // gone from the page while its answer was on the way.

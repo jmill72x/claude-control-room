@@ -196,7 +196,7 @@ test('a card still open says what the page knows of a failed tap: the server\'s 
   assert.equal(said({ failed: NO }, 'too many tries'), 'Couldn\'t answer: too many tries');
   assert.equal(said({}, 'this request changed'), 'Couldn\'t answer: this request changed');
   assert.deepEqual([said({}, null), said({ failed: NO }, null), said({ failed: pendingTap('allow') }, 'an old one'), said({ state: 'denied', failed: LOST }, 'x'), tapErrorLine(null, 'x')], [null, null, null, null, null]);
-  assert.match(src('Chat.jsx'), /const problem = tapErrorLine\(p, error\);[\s\S]*?\{problem && <p className="o-chat-card-error" role="alert">\{problem\}<\/p>\}/);
+  assert.match(src('Chat.jsx'), /const problem = tapErrorLine\(p, refused\?\.error, refused\?\.wait, now\);[\s\S]*?\{problem && <p className="o-chat-card-error" role="alert">\{problem\}<\/p>\}/);
 });
 
 // ---- his own tap still waits for its answer (Ultron's M2, 12-23) ----

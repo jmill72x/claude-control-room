@@ -882,11 +882,16 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
 
   // A verdict (design §5.1 step 7, with Ultron's order): the login, the write guard,
   // the mode (off answers 403 to any caller from the owner's login), the device (a refusal with no device locks nobody
-  // out), its lockout and limits, the Origin rule, then the body: Allow needs mode
+  // out), its lockout, the Origin rule, then the body: Allow needs mode
   // "on" and an approver device, and the store checks the request is open, the
   // `shown` hash matches and nothing makes it Deny-only now. Every refusal after the
   // device is known counts toward its lockout, and changes nothing, except a card that
   // changed under the tap (below), which still counts toward the tap limits.
+  // The limits (20 a minute, 30 an hour) are looked at first and said last (NEXT §209): a
+  // tap past one answers nothing, but it goes through every check above, and what any of
+  // them refuses is refused for that and counted. Only one that had nothing against it but
+  // its pace is refused for the pace, and that counts toward nothing for a device that may
+  // approve; for one that may not, it counts as any refusal does.
   // The owner's login comes first of all (board a12184bc, as fe4d2bfe for a heal tap;
   // before the write guard and the mode since N1): a caller that is not the owner gets
   // the login's 403, counted in the log, never toward `approvals-anonymous`.
@@ -896,12 +901,18 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     let device;
     try { device = requireDevice(req); } catch (err) { approvals.noteAnonymousRefusal(); throw err; }
     const refuse = (status, error) => { approvals.noteRefusal(device.id, device.name); log(`chat: a verdict from ${device.name} was refused (${status}: ${error})`); return new HttpError(status, error); };
+    // The page says when to try again from `limit` and `retryAfter` (lib/orbit/chat.js, tapWait).
+    const sayLimit = (l, error = l.error) => json(res, l.status, { error, limit: l.limit, retryAfter: l.retryAfter }, { 'Retry-After': String(l.retryAfter) });
     const limited = approvals.check(device.id);
-    if (limited) throw refuse(limited.status, limited.error);
+    if (limited?.limit === 'lockout') { refuse(limited.status, limited.error); return sayLimit(limited); }
     const originProblem = verdictOriginProblem(req.headers, notifyHosts);
     if (originProblem) throw refuse(403, originProblem);
-    approvals.noteTap(device.id);
-    const body = await readBody(req);
+    if (!limited) approvals.noteTap(device.id);
+    let body;
+    try { body = await readBody(req); } catch (err) { if (limited && err instanceof HttpError) refuse(err.status, err.message); throw err; }
+    // Locked out while the body was on its way (other taps of this device, refused meanwhile).
+    const since = approvals.check(device.id);
+    if (since?.limit === 'lockout') { refuse(since.status, since.error); return sayLimit(since); }
     const behavior = isObject(body) ? body.behavior : null;
     const shown = isObject(body) && typeof body.shown === 'string' ? body.shown : null;
     if (behavior !== 'allow' && behavior !== 'deny') throw refuse(400, 'behavior must be allow or deny');
@@ -916,9 +927,15 @@ export function createChatRoutes({ store, devices, socket, config = {}, now = ()
     // Not before a Deny: Deny always works.
     if (behavior === 'allow') { const cur = store.permission(requestId); if (cur?.state === 'open') approvals.reasonsNow(cur); }
     const r = await store.answerPermission(requestId, behavior, device.name, {
-      shown, requireShown: true,
+      shown, requireShown: true, judge: limited !== null,
       allowProblem: p => { const why = approvals.reasonsNow(p); return why.length ? `allow this one in the terminal at the Mac mini: ${why[0]}` : null; }
     });
+    // Past a limit: the store only judged it. What it would refuse is refused below, as ever.
+    if (limited && (r.ok || r.changed === true)) {
+      if (device.approver !== true) approvals.noteRefusal(device.id, device.name);
+      log(`chat: a verdict from ${device.name} was refused (429: ${limited.error}); ${device.approver === true ? 'only too fast, so not counted' : 'counted'}`);
+      return sayLimit(limited, `${limited.error}: this tap was not taken${device.approver === true ? ', and it is not counted as a wrong one' : ''}. Try again in ${limited.retryAfter < 120 ? `${limited.retryAfter} s` : `${Math.ceil(limited.retryAfter / 60)} min`}`);
+    }
     // A card that changed under the tap (the gate marked it after the page drew it) is
     // no wrong tap: it is not counted toward the lockout, and the answer carries the card
     // as it is now, so the page redraws it before anyone taps again (Ultron's L1).

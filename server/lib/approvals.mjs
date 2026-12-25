@@ -67,8 +67,9 @@ export const LATE_AFTER_MS = 2 * 60e3;
 export const BLOCK_WINDOW_MS = 15 * 60e3;
 // A block this close before a request is shown as the card's reason for asking.
 export const WHY_WINDOW_MS = 2 * 60e3;
-// Verdict limits per device (G2).
-export const VERDICTS_PER_MINUTE = 6;
+// Verdict limits per device (G2). A tap past one of the first two is refused and logged;
+// whether it counts toward the lockout is the route's to say (chat-routes.mjs, verdict).
+export const VERDICTS_PER_MINUTE = 20;
 export const VERDICTS_PER_HOUR = 30;
 export const REFUSALS_FOR_LOCKOUT = 10;
 export const REFUSAL_WINDOW_MS = 10 * 60e3;
@@ -78,7 +79,7 @@ export const LOCKOUT_MS = 10 * 60e3;
 // from 2026-11-12 to 12-08 (the chat log, read 12-08: 221 verdicts, 14 burst alerts; the
 // most allows in any 5 minutes 6, the most taps from one device in an hour 10; Ultron's
 // L5, board a0c129c9). 8 sits above every real 5 minutes seen, and one device at its
-// tap limit (6 a minute) still passes it within 2 minutes.
+// tap limit (20 a minute) passes it within the minute.
 export const ALLOW_BURST = 8;
 export const ALLOW_BURST_WINDOW_MS = 5 * 60e3;
 // The fold-drift alert (matchExact), at most once in this long: a changed relay stays
@@ -1102,15 +1103,21 @@ export function createApprovals({
     },
     // `rules` is in the answer only in parity, so the default answer keeps its shape.
     status: (at = now()) => ({ mode: current(), relay: channelRelay ?? 'unknown', ...(parity ? { rules: 'parity' } : {}), denyOnlyUntil: !parity && Math.max(blockUntil, floodUntil) > at ? Math.max(blockUntil, floodUntil) : null }),
-    // Before a device's verdict: locked out, or over its limits? Answers null or { status, error }.
+    // Before a device's verdict: locked out, or over its limits? Answers null or
+    // { status, error, limit, retryAfter }: `limit` is lockout, minute or hour, and
+    // `retryAfter` the whole seconds until it ends (of the two paces, the later one's).
     check(id) {
       const at = now();
       const d = device(id);
-      if (at < d.lockedUntil) return { status: 429, error: 'this device is locked out of approvals for a while after too many refused taps' };
+      const until = (limit, end, error) => ({ status: 429, error, limit, retryAfter: Math.max(1, Math.ceil((end - at) / 1000)) });
+      if (at < d.lockedUntil) return until('lockout', d.lockedUntil, 'this device is locked out of approvals for a while after too many refused taps');
       d.taps = recent(d.taps, 3600e3, at);
-      if (recent(d.taps, 60e3, at).length >= VERDICTS_PER_MINUTE) return { status: 429, error: 'too many taps this minute' };
-      if (d.taps.length >= VERDICTS_PER_HOUR) return { status: 429, error: 'too many taps this hour' };
-      return null;
+      const over = [];
+      for (const [limit, most, ms] of [['minute', VERDICTS_PER_MINUTE, 60e3], ['hour', VERDICTS_PER_HOUR, 3600e3]]) {
+        const taps = recent(d.taps, ms, at);
+        if (taps.length >= most) over.push(until(limit, taps[taps.length - most] + ms, `at most ${most} answers in ${limit === 'hour' ? 'an hour' : 'a minute'} from one device`));
+      }
+      return over.sort((a, b) => b.retryAfter - a.retryAfter)[0] ?? null;
     },
     noteTap(id) { device(id).taps.push(now()); },
     // A refused verdict from a known device: 10 in 10 minutes lock it out, alerted.

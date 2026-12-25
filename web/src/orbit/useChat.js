@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from './chatApi.js';
 import { holdReload } from './buildWatch.js';
 import { hasUnsent } from '../lib/orbit/build.js';
-import { isStaleRefusal, sendFailure, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, forgetDismissed, goneMarks, readDismissed, packDismissed, DISMISSED_KEY, overStream, noteFailed, failedTap, pendingTap, tapAnswer, endPending, stillWaits, intake, PAGE } from '../lib/orbit/chat.js';
+import { isStaleRefusal, sendFailure, mergeMessages, mergeFresh, applyEdit, applyState, lastSeq, oldestId, newClientId, upsertPermission, changedCard, redrawChanged, withStatus, phaseFor, afterStreamRefusal, sha256Hex, keepCard, rememberDismissed, forgetDismissed, goneMarks, readDismissed, packDismissed, DISMISSED_KEY, overStream, noteFailed, failedTap, pendingTap, tapAnswer, tapWait, endPending, stillWaits, intake, PAGE } from '../lib/orbit/chat.js';
 import { reachFrom, reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from '../lib/orbit/chat-search.js';
 import { askId, askEnded } from '../lib/orbit/machine-ask.js';
 import { latestReads } from '../lib/orbit/latest.js';
@@ -465,7 +465,7 @@ export function useChat({ active }) {
       // card, so that it does not go by itself before he has read that (leavesIn).
       const failed = sent ? failedTap(behavior, err) : { tap: behavior, unsure: false };
       if (err?.status !== 401) setPermissions(map => noteFailed(map, requestId, failed, dismissedRef.current.has(requestId) ? null : held));
-      return { ok: false, error: String(err?.message ?? err) };
+      return { ok: false, error: String(err?.message ?? err), ...tapWait(err) };
     }
   }, [unpaired, device]);
   const dismissPermission = useCallback(requestId => {

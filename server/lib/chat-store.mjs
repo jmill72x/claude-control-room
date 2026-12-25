@@ -1059,7 +1059,8 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
   // First answer wins; an unknown, closed, late or repeated id answers nothing.
   // `shown` must be the hash of what the card showed; `allowOk(p)` answers null or
   // the reason Allow is out (the gate's), checked here, inside the store's order.
-  async function answerPermission(requestId, behavior, by, { shown = null, requireShown = false, allowProblem = () => null } = {}) {
+  // `judge`: say only what would refuse it. One that would be taken answers `judged: true`, and nothing is answered.
+  async function answerPermission(requestId, behavior, by, { shown = null, requireShown = false, allowProblem = () => null, judge = false } = {}) {
     prunePermissions();
     const p = findPermission(requestId);
     // One this server no longer holds, after a restart: the records still know that it refused itself.
@@ -1096,6 +1097,7 @@ export function createChatStore({ dir, now = () => Date.now(), log = () => {} })
       const why = allowProblem(p);
       if (why) return { ok: false, status: 403, error: why };
     }
+    if (judge) return { ok: true, judged: true, request: p };
     p.state = behavior === 'allow' ? 'allowed' : 'denied';
     p.answeredBy = typeof by === 'string' ? by.slice(0, 40) : null;
     p.answeredAt = now();

@@ -590,7 +590,7 @@ export function PermissionCard({ p, chat, now, hold = false, rest = null }) {
   const goes = leavesIn(p);
   const { card, said, mark, tapped } = useLeaving({ ms: goes, leave: () => chat.dismissPermission(p.requestId), line: p.view === 'closed', rest });
   const [busy, setBusy] = useState(null);
-  const [error, setError] = useState(null);
+  const [refused, setRefused] = useState(null); // { error, wait }: what became of the last tap, if it was not taken
   // The card as this render shows it: what a verdict hashes, so an answer is only ever to the
   // copy the tap was made on (Ultron's L2, 11-13).
   const shown = shownInput(p);
@@ -608,17 +608,17 @@ export function PermissionCard({ p, chat, now, hold = false, rest = null }) {
     if (!place.free()) return;
     tapped();
     setBusy(behavior);
-    setError(null);
+    setRefused(null);
     const r = await chat.verdict(p.requestId, behavior, copy);
     setBusy(null);
-    if (!r.ok) setError(r.error);
+    if (!r.ok) setRefused(r);
   };
   // Enter never answers a card: only a tap (or Space) does.
   const noEnter = e => { if (e.key === 'Enter') e.preventDefault(); };
   const fields = cardFields(p);
   const exact = exactRows(p.exact);
   const lines = cardLines(p, now);
-  const problem = tapErrorLine(p, error);
+  const problem = tapErrorLine(p, refused?.error, refused?.wait, now);
   const label = p.state === 'elsewhere' ? 'Answered elsewhere' : p.state === 'refused' ? 'Refused itself' : p.state === 'unsure' ? 'No longer listed' : ({ open: 'Jarvis asks', expired: 'Too late to answer here', terminal: 'Answer at the terminal', closed: 'Answered here' }[p.view] ?? 'Jarvis asks');
   return (
     <section ref={card} tabIndex={-1} {...mark} className={`o-chat-card${p.view !== 'open' ? ' o-chat-card-expired' : ''}`} aria-label={`Permission request: ${p.tool}`} onKeyDown={noEnter}>
