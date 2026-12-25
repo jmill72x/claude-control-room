@@ -31,7 +31,8 @@ async function make(t, { now = at(5) } = {}) {
 }
 
 test('the list of names is fixed, and a send is names from it with whole numbers, or nothing', () => {
-  assert.deepEqual(USED_NAMES, ['overview', 'chat', 'feed', 'files', 'board', 'desk', 'needs', 'desks', 'morning', 'agents', 'usage', 'schedule', 'loops', 'headsup', 'tryonce', 'switches']);
+  assert.deepEqual(USED_NAMES, ['overview', 'chat', 'feed', 'files', 'board', 'desk', 'needs', 'desks', 'morning', 'agents', 'usage', 'schedule', 'loops', 'headsup', 'tryonce', 'switches',
+    'boardanswer', 'sheetanswer', 'story', 'find', 'picks', 'onebyone', 'listen', 'bell', 'paper', 'moved']);
   assert.ok(Object.isFrozen(USED_NAMES));
   assert.deepEqual([USED_DAYS, SEND_MAX, DAY_MAX], [60, 500, 99_999]);
   assert.deepEqual(cleanCounts({ chat: 2, overview: 1 }), { chat: 2, overview: 1 });
@@ -144,7 +145,7 @@ test('a restart keeps the count; a file that can\'t be written is said once and 
 
 test('a file that is not as written is set aside, and the count starts again', async t => {
   const bad = [
-    '{"v":1,"logged":null,"days":{"2031-03-05":{"chat":2,"Tulips by the shed":1}}}', '{"v":2,"logged":null,"days":{}}', '{"v":1,"logged":"soon","days":{}}', '{"v":1,"logged":null,"days":[]}',
+    '{"v":1,"logged":null,"days":{"2031-03-05":{"chat":2,"Tulips by the shed":"1"}}}', '{"v":2,"logged":null,"days":{}}', '{"v":1,"logged":"soon","days":{}}', '{"v":1,"logged":null,"days":[]}',
     '{"v":1,"logged":null,"days":{"today":{"chat":1}}}', '{"v":1,"logged":null,"days":{"2031-03-05":{"chat":0}}}', '{"v":1,"logged":null,"days":{"2031-03-05":{"chat":"2"}}}',
     '{"v":1,"logged":null,"days":{"2031-03-05":[]}}', `{"v":1,"logged":null,"days":{"2031-03-05":{"chat":${DAY_MAX + 1}}}}`, '{"v":1,"days":{}}', 'not json', '[]'
   ];
@@ -168,6 +169,18 @@ test('a file that is not as written is set aside, and the count starts again', a
   assert.deepEqual(u.view().days.map(d => d.day), [dayOf(3), dayOf(4)]);
   await u.add({ chat: 1 });
   assert.deepEqual(m.lines, [`used: ${dayOf(4)}: chat 1`], 'the day already logged is not logged again');
+});
+
+test('a name this server does not know, from a newer one, is skipped: the rest of the count stays', async t => {
+  const m = await make(t);
+  await writeFile(m.path, JSON.stringify({ v: 1, logged: null, days: { [dayOf(3)]: { sundial: 4 }, [dayOf(4)]: { chat: 2, sundial: 3, 'Tulips by the shed': 1 } } }));
+  const u = await m.start();
+  assert.deepEqual(u.view().days, [{ day: dayOf(4), counts: { chat: 2 } }]);
+  assert.deepEqual(m.lines, []);
+  assert.deepEqual(await readdir(join(m.dir, 'data')), ['used.json'], 'and nothing is set aside');
+  await u.add({ chat: 1 });
+  assert.deepEqual((await m.file()).days, { [dayOf(4)]: { chat: 2 }, [dayOf(5)]: { chat: 1 } });
+  assert.deepEqual(m.lines, [`used: ${dayOf(4)}: chat 2`], 'nor does its line name it');
 });
 
 test('sends at once are each counted', async t => {

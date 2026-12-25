@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { createNames, numbersIn, spoken } from '../lib/orbit/id-names.js';
+import { askMarks } from '../lib/orbit/ask-here.js';
 
 // The page's one list of what item numbers stand for (lib/orbit/id-names.js), the sheet a tap on
 // one opens (IdName.jsx), and his place on the page while a name comes in: a title is longer than
@@ -12,8 +13,8 @@ let atEnd = () => false;
 export const keepEnd = fn => { atEnd = fn; return () => { atEnd = () => false; }; };
 
 // What stays where it is: the line he reads in Chat and the Feed; on the Board what stands under an
-// open card's words, its buttons, else the first card in sight. The first of a list that is there.
-const MARKS = ['.o-chat-list > li, .o-chat-list .o-md > *, .o-feed-card, .o-feed-card .o-md > *', '.o-card-owner, .o-card-owner ~ *', '.o-card'];
+// open card's words, its question with the answer's buttons (AskHere.jsx) or its own buttons, else the first card in sight. The first of a list that is there.
+const MARKS = ['.o-chat-list > li, .o-chat-list .o-md > *, .o-feed-card, .o-feed-card .o-md > *', '.o-card-body > .o-here, .o-card-body > .o-here *', '.o-card-owner, .o-card-owner ~ *', '.o-card'];
 const inSight = el => { const { top, height } = el.getBoundingClientRect(); return height > 0 && top >= 0 && top < window.innerHeight; };
 function keepPlace(change) {
   const page = document.scrollingElement ?? document.documentElement;
@@ -48,6 +49,18 @@ export function useNamesOf(board) {
     queueMicrotask(() => { if (on) names.setBoard(loaded ? todos : null); });
     return () => { on = false; };
   }, [todos, loaded]);
+}
+
+// And which of its items ask him, by the answer desk (useAnswers.js): the names say so.
+export function useMarksOf(board, desk) {
+  const { todos } = board;
+  const { can, answers, prints, away } = desk.state;
+  const marks = useMemo(() => askMarks(todos, { can, answers, prints, away }, Date.now()), [todos, can, answers, prints, away]);
+  useEffect(() => {
+    let on = true;
+    queueMicrotask(() => { if (on) names.setMarks(marks); });
+    return () => { on = false; };
+  }, [marks]);
 }
 
 // What one number stands for, or null. `all`: every number of its message.

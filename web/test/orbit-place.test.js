@@ -176,6 +176,27 @@ test('a layer over one button only counts, and one that lay there from the start
   assert.equal(again.free(), false, 'the card came while the sheet was open');
 });
 
+test('buttons that are not the row\'s own children are looked at when they are named, though the row\'s middle is off the screen', () => {
+  const h = page();
+  const child = { ...h.el, children: [] };
+  h.el.children = [child]; // the buttons one level deeper, as in an answer box
+  const letter = { getBoundingClientRect: () => ({ left: 10, top: 700, width: 300, height: 48 }), contains(e) { return e === this; } };
+  h.y = 900; // (the row and its child: below the screen's edge)
+  const sheet = layer();
+  h.over = () => sheet;
+  const plain = watchPlace(h.el, { ms: 1000, onHeld: () => {}, view: h.view });
+  const named = watchPlace(h.el, { ms: 1000, onHeld: () => {}, view: h.view, parts: () => [letter] });
+  sheet.here = false; h.over = () => null; h.el.contains = e => e === h.el || e === child;
+  assert.deepEqual([plain.free(), named.free()], [true, false]);
+});
+
+test('a sheet that slid in is known where it came to rest, before the first tap', () => {
+  const h = page();
+  h.y = 88; h.fire('view', 'animationend');
+  h.go(1000);
+  assert.equal(h.watch.free(), true);
+});
+
 test('his scroll brings the buttons out from under the edge of their list: not held; a photo closed while his finger still moves is', () => {
   const h = page();
   const box = layer();

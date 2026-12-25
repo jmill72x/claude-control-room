@@ -131,14 +131,17 @@ export function shortTitle(title, max = NAME_MAX) {
   return `${s.slice(0, end).trimEnd()}…`;
 }
 const nameOf = t => shortTitle(cardTitle(t).text) || '(no text)';
-// What a screen reader says of one: the title and the lane, never eight letters.
-export const spoken = v => `${v.title}, ${v.lane}`;
+// What stands beside the title: that the item asks him, or that he answered (ask-here.js), else its lane.
+export const tagOf = v => v.mark ?? v.lane;
+// What a screen reader says of one: the title and that, never eight letters.
+export const spoken = v => `${v.title}, ${tagOf(v)}`;
 
 // ---- what the page knows ----
 
 // `ask(short)` fetches the server's answer; it throws { status } for a refusal. `around(change)`
 // draws a change (idNames.js keeps his place in the thread meanwhile).
 export function createNames({ ask, now = Date.now, around = change => change() }) {
+  let marks = new Map();       // the item's id -> "asks you" or "answered" (setMarks)
   let starts = null;           // eight characters -> the board's items that start so; null before the board is read
   const views = new Map();     // short -> the last view given out, so that the same words are the same object
   const left = new Map();      // short -> what was shown of an item that has gone from the board, until it is asked about
@@ -181,11 +184,12 @@ export function createNames({ ask, now = Date.now, around = change => change() }
     views.set(short, next);
     return next;
   };
-  // The item a number stands for: { id, title, lane, archived }, or null for the number as written.
+  // The item a number stands for: { id, title, lane, archived }, with `mark` when it asks him or he has
+  // answered, or null for the number as written.
   function get(short) {
     if (starts === null) return null;
     const here = starts.get(short);
-    if (here) return here.length === 1 && NAMED.test(here[0].id) ? same(short, { id: here[0].id, title: nameOf(here[0]), lane: laneWord(here[0].lane), archived: false }) : null;
+    if (here) return here.length === 1 && NAMED.test(here[0].id) ? same(short, { id: here[0].id, title: nameOf(here[0]), lane: laneWord(here[0].lane), archived: false, ...(marks.has(here[0].id) ? { mark: marks.get(here[0].id) } : {}) }) : null;
     const said = looks.get(short);
     if (said === null) return left.get(short) ?? null;
     // (One the server has on the board and this page's list has not yet: the list's next read has it.)
@@ -210,10 +214,12 @@ export function createNames({ ask, now = Date.now, around = change => change() }
           if (key.length === 8) starts.set(key, [...(starts.get(key) ?? []), { id, title: t.title, text: t.text, lane: t.lane }]);
         }
       }
-      for (const [short, view] of was) if (view !== null && gone?.has(short) && starts !== null && !starts.has(short)) left.set(short, view);
+      for (const [short, view] of was) if (view !== null && gone?.has(short) && starts !== null && !starts.has(short)) left.set(short, view.mark === undefined ? view : { ...view, mark: undefined });
       tell();
       for (const [short, uses] of watched) if (looks.get(short) === null && !failed.has(short) && [...uses].some(all => mayAsk(short, all))) looks.ask(short);
     },
+    // Which items ask him, and which he answered (ask-here.js, askMarks): of the ones on the board alone.
+    setMarks(next) { marks = next; tell(); },
     // One on the page; `all` are the numbers of its message. Returns the way to stop.
     watch(short, all) {
       const uses = watched.get(short) ?? new Set();

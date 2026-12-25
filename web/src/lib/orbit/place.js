@@ -32,8 +32,9 @@ export function placeStep(known, now, his) {
 }
 
 // What lies over the row's middle and over each of its buttons' (null for one that is bare or off
-// the screen), as the browser would give a tap there.
-const coverOf = (el, doc) => [el, ...el.children].map(e => {
+// the screen), as the browser would give a tap there. `parts(el)`: its buttons, when they are not
+// its own children.
+const coverOf = (el, doc, parts) => [el, ...parts(el)].map(e => {
   const r = e.getBoundingClientRect();
   const hit = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   return el.contains(hit) ? null : hit;
@@ -56,7 +57,7 @@ const placeOf = (el, view) => {
 // buttons goes, or when the page comes back into view, and `onHeld(false)` when `ms` have gone by
 // with no other. free() measures once more, at the tap itself, and says whether the buttons take it:
 // it needs no drawing in between.
-export function watchPlace(el, { ms, onHeld, view = window }) {
+export function watchPlace(el, { ms, onHeld, view = window, parts = e => e.children }) {
   const doc = view.document;
   const clock = () => view.performance.now();
   let known = null;
@@ -73,7 +74,7 @@ export function watchPlace(el, { ms, onHeld, view = window }) {
     const his = clock() - hisAt < HIS_SCROLL_MS;
     const now = placeOf(el, view);
     const step = placeStep(known, now, his);
-    const over = coverOf(el, doc);
+    const over = coverOf(el, doc, parts);
     const bare = laidBare(cover, over, known !== null && far(known.y, now.y));
     known = step.known;
     cover = over;
@@ -99,6 +100,8 @@ export function watchPlace(el, { ms, onHeld, view = window }) {
     [view, 'touchmove', his], [view, 'wheel', his], [view, 'keydown', his], [view, 'pointermove', his],
     // Before a tap or a key does its work: what it closes is seen while it is still there.
     [view, 'pointerdown', look], [view, 'keydown', look],
+    // (Where a sheet that slid in has come to: known then, and not only at the first tap.)
+    [view, 'animationend', look],
     [view, 'scroll', scrolled], [view, 'resize', look], [view, 'pageshow', back], [doc, 'visibilitychange', back],
     ...(view.visualViewport ? [[view.visualViewport, 'resize', look], [view.visualViewport, 'scroll', scrolled]] : [])
   ];

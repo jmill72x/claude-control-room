@@ -221,7 +221,7 @@ test('on the page: names in Chat, the Feed and the cards; nothing to tap in a bu
   assert.ok(src('Chat.jsx').includes("keepEnd(() => { if (firstRef.current || !following.current) return false; toEnd('auto'); return true; })"));
   // The number is the chip's only text; the title and the lane are drawn by the stylesheet.
   assert.equal(src('IdName.jsx').match(/<span className="o-idname-n" aria-hidden="true">\{short\}<\/span>/g).length, 1);
-  assert.ok(!/\{view\.(title|lane)\}/.test(src('IdName.jsx').replaceAll('data-name={view.title} data-lane={view.lane}', '')));
+  assert.ok(!/\{view\.(title|lane)\}/.test(src('IdName.jsx').replaceAll('data-name={view.title} data-lane={tagOf(view)}', '')));
   assert.ok(src('IdName.jsx').includes("const onCopy = e => plainCopy(e, window);") && src('IdName.jsx').includes("document.addEventListener('copy', onCopy)"));
   // On an open card the buttons keep their place, and wait a moment.
   assert.ok(src('idNames.js').includes("'.o-card-owner, .o-card-owner ~ *'"));

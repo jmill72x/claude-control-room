@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTick } from '../hooks/useTick.js';
 import { localToday } from '../lib/due.js';
 import {
@@ -17,6 +17,8 @@ import { Bell } from './Bell.jsx';
 import { asks, moreMark, opening } from '../lib/orbit/plain-words.js';
 import { ItemWords } from './PlainWords.jsx';
 import { Named } from './IdName.jsx';
+import { AskHere } from './AskHere.jsx';
+import { BOARD_ASKS } from '../lib/orbit/ask-here.js';
 import { newId, fetchArchive } from './useBoard.js';
 
 const BAR = { P0: '#FF6B5C', P1: '#FF7A45', P2: '#F8F7F3', P3: '#A9B4CB', none: 'rgba(248, 247, 243, 0.3)' };
@@ -78,7 +80,7 @@ function Chip({ on, onClick, children, label }) {
   return <button type="button" aria-pressed={on} aria-label={label} className={`o-mono o-chip${on ? ' o-chip-on' : ''}`} onClick={onClick}>{children}</button>;
 }
 
-function Card({ item, roster, today, open, onToggle, items, update, standalone = false, where, reminders = null, now, went = false }) {
+function Card({ item, roster, today, open, onToggle, items, update, standalone = false, where, reminders = null, answers = null, now, went = false }) {
   const [draft, setDraft] = useState(null); // null: not editing
   const [busy, setBusy] = useState(false);
   const title = cardTitle(item);
@@ -129,6 +131,8 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
       {open && (
         <div className="o-card-body" id={bodyId}>
           <ItemWords item={item} detail={detail} now={now} />
+          {/* Its question and the answer box, when it asks him (AskHere.jsx): Needs you's own desk. */}
+          {BOARD_ASKS && answers && <AskHere id={item.id} item={item} answers={answers} now={now} />}
           <span className="o-card-owner">{agent ? agent.name : 'No owner'} · {item.tag || 'No area'} · {done ? 'Done' : item.lane === 'doing' ? 'Doing' : 'Ideas'}{addedLine(item) ? ` · ${addedLine(item)}` : ''}</span>
           {/* A marked item (Run B): the server takes only an unmark, a move to Done or an
               ask from the page, and says "unmark it first" for anything else. */}
@@ -429,7 +433,7 @@ function Lane({ id, title, count, children, empty, footer }) {
   );
 }
 
-export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, archived, onResults, onOpen, onCloseFocus, reminders = null, now = null }) {
+export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, archived, onResults, onOpen, onCloseFocus, reminders = null, answers = null, now = null }) {
   const today = localToday(new Date(useTick(60 * 1000)));
   const [openId, setOpenId] = useState(null);
   const [form, setForm] = useState(false);
@@ -439,6 +443,10 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
   const areas = areaOptions(items);
   const lead = roster.agents[0] ?? null;
   const focusItem = focus ? items.find(t => String(t.id) === focus) : null;
+  // Opened by its address, as by a tap on its head (onToggle, below): he has its question before him, with
+  // any new words (AskHere.jsx). Not when the card is only drawn anew.
+  const holdAnswer = answers?.hold ?? null;
+  useLayoutEffect(() => { if (focus && !archived) holdAnswer?.(focus); }, [focus, archived, holdAnswer]);
   // An item Find or its name in a text opened, or an archived one opened from Your answers at the
   // end of a long page, comes into view under the pinned tabs, and its heading is read out.
   const focusBox = useRef(null);
@@ -489,11 +497,11 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
   };
 
   const card = (t, where) => (
-    <Card key={`${where}-${t.id}`} item={t} roster={roster} today={today} items={items} update={update} where={where} reminders={reminders} now={now} went={went[t.id] === true}
-      open={openId === String(t.id)} onToggle={() => setOpenId(id => (id === String(t.id) ? null : String(t.id)))} />
+    <Card key={`${where}-${t.id}`} item={t} roster={roster} today={today} items={items} update={update} where={where} reminders={reminders} answers={answers} now={now} went={went[t.id] === true}
+      open={openId === String(t.id)} onToggle={() => { if (openId !== String(t.id)) answers?.hold(t.id); setOpenId(id => (id === String(t.id) ? null : String(t.id))); }} />
   );
 
-  const focusCard = focusItem ? <Card item={focusItem} roster={roster} today={today} items={items} update={update} where="focus" open standalone reminders={reminders} now={now} went={went[focusItem.id] === true} /> : null;
+  const focusCard = focusItem ? <Card item={focusItem} roster={roster} today={today} items={items} update={update} where="focus" open standalone reminders={reminders} answers={answers} now={now} went={went[focusItem.id] === true} /> : null;
 
   return (
     <main className="o-wrap o-main o-board">

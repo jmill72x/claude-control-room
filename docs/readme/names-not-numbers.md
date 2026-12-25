@@ -18,7 +18,8 @@ the page. Closing the sheet leaves the page where it was.
   and no title. After a 401, 403 or 404 the page asks for nothing more for a minute.
 - **Whatever goes wrong, the number shows as written.** An item that moves changes its chip with the page's next read of the board;
   one that leaves the board keeps its last name until the archive answers.
-- **The title can't pass for the lane.** The title is bold and underlined; the lane is a small tag on a shade of its own.
+- **The title can't pass for the lane.** The title is bold and underlined; the lane is a small tag on a shade of its own. For an item that asks the owner
+  something the tag says "asks you", "answered", "Jarvis replied" or "your word", and its sheet has [the answer box](answer-there.md).
 - **The title is outside text.** One line of plain text, without hidden or direction-changing characters, cut at 48 characters on a
   whole letter. It is in no notification and no address, and a chip changes nothing that is sent.
 - **Copying** gives the number as it was written and no title: the stylesheet draws the name, and a copy with a chip in it is plain

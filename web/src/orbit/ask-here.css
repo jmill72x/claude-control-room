@@ -1,0 +1,30 @@
+/* A question on the Board's open card and in a name's sheet (AskHere.jsx). The answer box draws
+   in a Needs you card's colours (--w-*); outside one they are named here, from tokens the dark
+   page remaps: the page's own on the Board, the chat's in the sheet. */
+.o-here {
+  --w-ink: var(--heading); --w-sub: var(--sub); --w-btn: var(--rule-strong); --w-rule: var(--rule);
+  box-sizing: border-box; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 14px; padding: 12px 14px 14px;
+  border: 1px solid var(--w-btn); border-radius: 12px;
+}
+.o-idsheet .o-here { --w-ink: var(--c-ink); --w-sub: var(--c-sub); --w-btn: var(--c-input-border); --w-rule: var(--c-rule); }
+/* The sheet lies outside .o-main, whose dark accent (orbit.css) the box's buttons and words count on. */
+@media (prefers-color-scheme: dark) {
+  .o-idsheet :is(.o-here, .o-idsheet-ok) { --accent: var(--c-bad); --accent-deep: var(--c-bad); --accent-ink: var(--c-bad); }
+}
+/* The line about an approval card, at the bottom of the sheet however far he scrolled. */
+.o-idsheet-ok { position: sticky; bottom: 0; z-index: 1; --heading: var(--c-heading); padding-top: 8px; background: var(--c-bg); box-shadow: 0 40px 0 var(--c-bg); } /* (nothing shows through below it) */
+.o-idsheet-ok .o-run-ok { margin-bottom: 8px; }
+.o-idsheet-in:has(.o-idsheet-ok) { scroll-padding-bottom: 84px; }
+/* Show the new words brings it up under the pinned tabs, not behind them. */
+.o-here-q { display: flex; flex-direction: column; gap: 4px; min-width: 0; scroll-margin-top: 84px; }
+.o-idsheet .o-here-q { scroll-margin-top: 72px; }
+/* A sheet with a question in it can be longer than the screen: Close stays in reach. */
+.o-idsheet-in:has(.o-here) .o-idsheet-head { position: sticky; top: 0; z-index: 1; background: var(--c-bg); }
+.o-here-q:focus { outline: none; }
+.o-here-q p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--w-ink); overflow-wrap: anywhere; }
+.o-here-q p.o-answer-note { font-size: 13px; color: var(--w-sub); }
+.o-here-q h4:not(:first-child) { margin-top: 8px; }
+.o-here .o-answer-plain { border-color: var(--w-btn); color: var(--w-ink); font-size: 14px; text-decoration: none; }
+/* What stands here moved a moment ago: a tap on its way lands on nothing. Close alone still takes one: it
+   loses no word he typed, and he reaches for it just as the keyboard has gone. */
+:is(.o-card-body, .o-idsheet-in):has(.o-here-moved) :is(button, a, input, textarea, select, label, [role="button"]):not(.o-idsheet-close) { pointer-events: none; }

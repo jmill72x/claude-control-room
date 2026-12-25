@@ -31,8 +31,25 @@ export const PANEL_MARKS = Object.freeze([
   ['tryonce', 'section.o-try'],
   ['switches', 'section[aria-labelledby="o-switches-title"]']
 ].map(Object.freeze));
-export const USED_NAMES = Object.freeze([...SCREENS, ...PANEL_MARKS.map(([name]) => name)]);
-export const PANEL_SELECTOR = PANEL_MARKS.map(([, mark]) => mark).join(', ');
+// The things inside a screen or a panel that the count above can't tell (2026-12-25). A tap in one is
+// counted for it and, as before, for the panel around it.
+export const PART_MARKS = Object.freeze([
+  ['boardanswer', '.o-card-body .o-answer'],
+  ['sheetanswer', '.o-idsheet .o-answer'],
+  ['story', 'section.o-story'],
+  ['find', 'dialog[aria-label="Find"]'],
+  ['picks', 'dialog.o-picks'],
+  ['onebyone', 'dialog.o-run:not(.o-picks)'],
+  ['listen', 'button.o-listen'],
+  ['bell', 'div.o-bell']
+].map(Object.freeze));
+// Names the server takes already, for two things that are planned and not on the page yet: with
+// them here, neither needs a restart of its own for its count.
+export const LATER_NAMES = Object.freeze(['paper', 'moved']);
+const namesOf = marks => marks.map(([name]) => name);
+const selectorOf = marks => marks.map(([, mark]) => mark).join(', ');
+export const USED_NAMES = Object.freeze([...SCREENS, ...namesOf(PANEL_MARKS), ...namesOf(PART_MARKS), ...LATER_NAMES]);
+export const PANEL_SELECTOR = selectorOf(PANEL_MARKS);
 // The most one name is sent with (the server's SEND_MAX): past it a look is not counted.
 export const SEND_MAX = 500;
 export const SEND_EVERY_MS = 60 * 60e3;
@@ -48,10 +65,12 @@ export function screenOf(hash, parse = parseRoute) {
 }
 
 // The panel a tapped element is in, or null. Only the element's place is asked, never its text.
-export function panelOf(el) {
-  const part = typeof el?.closest === 'function' ? el.closest(PANEL_SELECTOR) : null;
-  return part ? PANEL_MARKS.find(([, mark]) => part.matches(mark))?.[0] ?? null : null;
-}
+const nameIn = (el, marks) => {
+  const part = typeof el?.closest === 'function' ? el.closest(selectorOf(marks)) : null;
+  return part ? marks.find(([, mark]) => part.matches(mark))?.[0] ?? null : null;
+};
+export const panelOf = el => nameIn(el, PANEL_MARKS);
+export const partOf = el => nameIn(el, PART_MARKS);
 
 // `send({ counts }, { last })` posts one tally and throws with `status` on a refusal; `last` is
 // the one that goes as the page is put away. `quiet()`: nothing counts now.

@@ -1,7 +1,7 @@
 // This page's count of what gets opened (lib/orbit/used.js has the rules; NEXT §201): the
 // address as it changes, a tap's panel, and POST /api/used (server/lib/used-routes.mjs). A count
 // is a fixed name and a number: not what was tapped, nor a word on the page.
-import { createTally, panelOf, SEND_EVERY_MS } from '../lib/orbit/used.js';
+import { createTally, panelOf, partOf, SEND_EVERY_MS } from '../lib/orbit/used.js';
 import { run } from './deviceCheck.js';
 
 const TIMEOUT_MS = 10_000;
@@ -21,7 +21,7 @@ export function watchUsed() {
   here(true);
   window.addEventListener('hashchange', () => here(false));
   // `isTrusted`: his own tap, never a script's.
-  document.addEventListener('click', e => { if (e.isTrusted) tally.tapped(panelOf(e.target)); }, { capture: true, passive: true });
+  document.addEventListener('click', e => { if (e.isTrusted) for (const name of [panelOf(e.target), partOf(e.target)]) tally.tapped(name); }, { capture: true, passive: true });
   document.addEventListener('visibilitychange', () => { if (shown()) here(true); else tally.flush({ last: true }); });
   window.addEventListener('pagehide', () => { tally.flush({ last: true }); });
   setInterval(() => { if (shown()) tally.flush(); }, SEND_EVERY_MS);

@@ -120,7 +120,8 @@ lead gets says so, and so does the card.
   Feed's rule (401 not paired, 403 another tailnet login), `no-store`, GET only. Nothing
   about answers is in `/api/dashboard`. The answered state is read from the chat store each
   time, never written to the board: there is no new board field.
-- **The page** reads it as the Overview opens, every 30 s while it shows, and when the page or
+- **The page** reads it as it opens, on any screen (the same box stands
+  [on the Board and in a name's sheet](answer-there.md)), every 30 s while it shows, and when the page or
   the network comes back; it never opens the chat's stream for this, so pushes go on. Words
   typed on a card stay through a tab change; if their card leaves the list, they show above the
   cards with Discard until dropped. In the Chat tab an answer is a bubble of his marked

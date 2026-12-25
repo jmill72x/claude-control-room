@@ -4,7 +4,8 @@ import { useClock } from '../hooks/useTick.js';
 import { useBoard } from './useBoard.js';
 import { parseRoute, routeHash, freshness, headerDate, cardDomId } from '../lib/orbit/page.js';
 import { boardTotals } from '../lib/orbit/board.js';
-import { defaultDeviceName } from '../lib/orbit/chat.js';
+import { defaultDeviceName, permissionView } from '../lib/orbit/chat.js';
+import { cardsBehind } from '../lib/orbit/name-sheet.js';
 import { firstPlace } from '../lib/orbit/places.js';
 import { Overview } from './Overview.jsx';
 import { Desk } from './Desk.jsx';
@@ -22,7 +23,7 @@ import { BoardBand, BoardTab } from './Board.jsx';
 import { useBoardFilters } from './useBoardFilters.js';
 import { ChatTab } from './Chat.jsx';
 import { NameSheet } from './IdName.jsx';
-import { useNamesOf } from './idNames.js';
+import { useMarksOf, useNamesOf } from './idNames.js';
 import { useChat } from './useChat.js';
 import { FeedTab } from './Feed.jsx';
 import { agentFor } from '../lib/orbit/feed.js';
@@ -50,7 +51,7 @@ import { useReviewQueue } from './useReviewQueue.js';
 import { useAnswers } from './useAnswers.js';
 import { useReminders } from './useReminders.js';
 import { BellProvider, useTellWhen } from './useTellWhen.js';
-import { itemOfRef } from '../lib/orbit/reminders.js';
+import { answersEnding, dueReminders, itemOfRef } from '../lib/orbit/reminders.js';
 import { useFindings } from './useFindings.js';
 import { useTried } from './useTried.js';
 import { useSwipeTabs } from './useSwipeTabs.js';
@@ -224,16 +225,19 @@ export function OrbitApp() {
   }, [onItsWay, receivedAt, refresh]);
   // The post drafts that wait on the review page, for Needs you: read while the Overview shows.
   const posts = useReviewQueue({ active: isOverview });
-  // Answers typed on the Needs you cards (useAnswers.js): read while the Overview shows, and
-  // in Chat for the brief's things for today, and again on the way from one to the other (`at`), so
-  // that what another device answered shows at once; the words typed and not sent are kept here
-  // across tab changes.
-  const answers = useAnswers({ active: isOverview || isChat, at: route.tab, items: board.todos, onChanged: board.reload });
+  // The page's one answer desk (useAnswers.js): Needs you, the Board's open card, a name's sheet and the
+  // brief's things for today draw from it, so it reads on every tab, and again on the way from one to
+  // the other (`at`), so that what another device answered shows at once; the words typed and not
+  // sent are kept here across tab changes.
+  const answers = useAnswers({ active: true, at: route.tab, items: board.todos, onChanged: board.reload });
   // The reminders he set on the board's items (useReminders.js), for the Board and Needs you. A
   // tapped notification (route.remind) is looked up in a fresh read, once the board is here too:
   // Needs you then opens at its item, or says that the reminder is done with. A read that failed
   // leaves him at Needs you, which says nothing it does not know.
   const reminders = useReminders({ active: isOverview || isBoard || isChat, at: route.tab });
+  // The desk as the Board and the sheet have it: as on a card in Needs you, Not now ends a reminder that has come.
+  const onItem = answersEnding(answers, dueReminders(reminders.state, now), reminders);
+  useMarksOf(board, answers);
   // The bells of "Tell me when it's done" (useTellWhen.js), for the running rows, the Board and the update card.
   const bells = useTellWhen({ active: isOverview || isBoard, at: route.tab });
   const [reminderRead, setReminderRead] = useState(null);
@@ -295,6 +299,21 @@ export function OrbitApp() {
     setWaiting(s => ({ ...s, start: null, filter: null, open: null, all: false, run: startRun(s.run, open, ids), picks: pausePicks(s.picks) }));
     go({ tab: 'overview' });
   } });
+  // The approval cards that wait behind a name's sheet (IdName.jsx), and Show it: the Chat tab when it has
+  // the card, or else Needs you.
+  const inChat = isChat && chat.stream === 'open' ? [...chat.permissions.values()].filter(p => permissionView(p, now)?.view === 'open').length : null;
+  const behind = cardsBehind({ waits: okWaits(payload), inChat });
+  const [cardAt, setCardAt] = useState(null);
+  const toCard = () => {
+    if (behind.to === 'overview') setWaiting(s => ({ ...s, start: null, filter: null, open: null, all: false, run: closeRun(s.run), picks: pausePicks(s.picks) }));
+    setCardAt({ tab: behind.to });
+    go({ tab: behind.to });
+  };
+  useEffect(() => {
+    if (cardAt === null || route.tab !== cardAt.tab) return;
+    setCardAt(null);
+    showPlace(cardAt.tab === 'chat' ? document.querySelector('.o-chat-card') : document.getElementById('o-wait'), cardAt.tab === 'chat' ? 'nearest' : 'start');
+  }, [cardAt, route.tab]);
   // A part of the strip opens the place that shows it:set as it needs to be, then in sight.
   const goSince = to => {
     if (to === 'runs') setAgentsTab('recent');
@@ -396,13 +415,13 @@ export function OrbitApp() {
       {(isOverview || isFeed) && <DiscordBanner sw={payload?.discordSwitch ?? null} now={now} onFeed={isFeed} />}
 
       {find.open !== null && <Find find={find} onOpen={openFound} />}
-      <NameSheet board={board} onOpen={(id, archived) => openItem(id, archived ? 'archived' : 'named')} />
+      <NameSheet board={board} answers={onItem} now={now} approvals={behind.text} onApprovals={toCard} onOpen={(id, archived) => openItem(id, archived ? 'archived' : 'named')} />
 
       {isChat && <ChatTab chat={chat} now={now} lead={lead} nameOf={nameOf} at={route.at ?? null} onAt={atMessage} settingsFirst={chatSettings} onSettingsShown={() => setChatSettings(false)} />}
       {isFeed && <FeedTab feed={feed} at={route.post ?? null} now={now} roster={roster} filter={feedFilter} setFilter={setFeedFilter}
             files={route.files === true} paper={route.item} papers={papers} folder={papersFolder} setFolder={setPapersFolder} onResults={toResults} />}
       {isBoard && <BoardTab board={board} roster={roster} filters={filters} focus={route.item} focusWhy={focusWhy} archived={route.archived === true} focusFrom={focusFrom} onResults={toResults}
-            onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} reminders={reminders} now={now} />}
+            onOpen={openItem} onCloseFocus={() => go({ tab: 'board' })} reminders={reminders} answers={onItem} now={now} />}
       {onStand && <Stand needs={needs} chip={nowChip} roster={roster} payload={payload} answer={headsUp} fresh={fresh} home={home} now={now} onLeave={leaveStand} />}
       {desk.at !== null && <Desk key={desk.at} desk={desk} needs={needs} payload={payload} payloadAt={readAt} since={since} now={now} roster={roster} board={board} filters={filters}
             onOpenItem={id => openItem(id, 'waiting')} onOpenLinked={id => openItem(id, 'link')} onChanged={refresh} reminders={reminders} findings={findings} answers={answers} home={home} posts={posts} />}

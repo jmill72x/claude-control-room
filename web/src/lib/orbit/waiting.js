@@ -286,7 +286,8 @@ export function alertCards({ alerts, acked, needsYou, approvalWaits = null, now,
 
 // ---- the cards ----
 
-function itemCard(t, order, roster, soon) {
+// (Also the card of a question answered on the Board or in a name's sheet: ask-here.js.)
+export function itemCard(t, order, roster, soon) {
   const pri = PRIORITIES.includes(t.priority) ? t.priority : null;
   const tag = text(t.tag);
   return {

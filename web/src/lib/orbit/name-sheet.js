@@ -5,11 +5,23 @@ import { PRIORITIES, cardDetail, cardTitle, firstSentence } from './board.js';
 import { oneTitle } from './ask-about.js';
 import { opening } from './plain-words.js';
 import { laneWord } from './id-names.js';
+import { isSent } from './live.js';
+import { approvalLine } from './question-run.js';
 
 export const LOOKING = 'Looking in the archive…';
 export const UNREAD = 'The archive could not be read just now.';
 export const GONE = 'It isn\'t on the board or in its archive any more.';
 const WORDS_MAX = 220;
+
+// The approval cards that wait behind the sheet. `waits` is the dashboard's own list (live.js, okWaits),
+// read every 30 s; `inChat` how many cards the Chat tab under it has open now, or null where that is
+// not known (another tab, or the stream is down), and then the list counts for those too. `text` is the line (null: none),
+// `to` the tab that has the card.
+export function cardsBehind({ waits, inChat }) {
+  const left = waits.filter(w => !isSent(w));
+  const chat = inChat ?? left.filter(w => w.chat === true).length;
+  return { text: approvalLine({ openCard: chat + left.filter(w => w.chat !== true).length }), to: chat > 0 ? 'chat' : 'overview' };
+}
 
 // `view`: the chip's own (createNames, get). `here`: the item as the board has it, or null;
 // `kept`: the archive's answer for one that is not there, null while it is on its way. `item` is

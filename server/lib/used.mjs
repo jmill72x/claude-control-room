@@ -21,7 +21,9 @@ import { localDay } from './put-off.mjs';
 // (web/src/lib/orbit/used.js) must be this one; web/test/orbit-used.test.js holds them together.
 export const USED_NAMES = Object.freeze([
   'overview', 'chat', 'feed', 'files', 'board', 'desk',
-  'needs', 'desks', 'morning', 'agents', 'usage', 'schedule', 'loops', 'headsup', 'tryonce', 'switches'
+  'needs', 'desks', 'morning', 'agents', 'usage', 'schedule', 'loops', 'headsup', 'tryonce', 'switches',
+  // Parts of a screen or a panel (2026-12-25); the last two are not on the page yet.
+  'boardanswer', 'sheetanswer', 'story', 'find', 'picks', 'onebyone', 'listen', 'bell', 'paper', 'moved'
 ]);
 export const USED_DAYS = 60;
 export const SEND_MAX = 500;        // the most one name may add in one send
@@ -53,7 +55,10 @@ export function createUsed({ store, now = Date.now, log = line => console.log(li
 
   const plain = () => ({ v: VERSION, logged, days: Object.fromEntries([...days].map(([d, m]) => [d, Object.fromEntries(m)])) });
   const valid = raw => raw.v === VERSION && (raw.logged === null || DAY.test(raw.logged)) && isObject(raw.days)
-    && Object.entries(raw.days).every(([d, m]) => DAY.test(d) && isObject(m) && Object.entries(m).every(([name, n]) => USED_NAMES.includes(name) && isCount(n, DAY_MAX)));
+    && Object.entries(raw.days).every(([d, m]) => DAY.test(d) && isObject(m) && Object.values(m).every(n => isCount(n, DAY_MAX)));
+  // A name that is not on this server's list is skipped, not a fault: a newer one may have written it
+  // before a way back to this one, and the rest of the count is as good as ever.
+  const known = m => new Map(Object.entries(m).filter(([name]) => USED_NAMES.includes(name)));
 
   async function load() {
     const raw = await store.read();
@@ -63,7 +68,7 @@ export function createUsed({ store, now = Date.now, log = line => console.log(li
       try { await store.setAside(); } catch { /* the next write replaces it */ }
       return;
     }
-    days = new Map(Object.keys(raw.days).sort().map(d => [d, new Map(Object.entries(raw.days[d]))]));
+    days = new Map(Object.keys(raw.days).sort().map(d => [d, known(raw.days[d])]).filter(([, m]) => m.size > 0));
     logged = raw.logged;
   }
 

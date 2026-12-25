@@ -16,7 +16,7 @@
 .o-idname-n { font-size: 0; white-space: nowrap; }
 
 dialog.o-idsheet {
-  box-sizing: border-box; position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: 85dvh; margin: 0; border: 0; border-radius: 20px 20px 0 0; padding: 0;
+  box-sizing: border-box; position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: var(--o-idsheet-room, 85dvh); margin: 0; border: 0; border-radius: 20px 20px 0 0; padding: 0;
   background: var(--c-bg); color: var(--c-ink); overflow: hidden;
 }
 .o-idsheet::backdrop { background: rgba(13, 32, 69, 0.45); }
@@ -24,7 +24,7 @@ dialog.o-idsheet {
   dialog.o-idsheet { inset: auto 0 12dvh; width: min(560px, 92vw); margin: 0 auto; border: 1px solid var(--c-rule); border-radius: 20px; }
 }
 .o-idsheet-in {
-  box-sizing: border-box; max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px;
+  box-sizing: border-box; max-height: var(--o-idsheet-room, 85dvh); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px;
   padding: 8px max(var(--gutter), env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(var(--gutter), env(safe-area-inset-left, 0px));
 }
 .o-idsheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

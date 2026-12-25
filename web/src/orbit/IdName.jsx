@@ -2,10 +2,14 @@
 // and the sheet a tap on it opens over the page. The rules are lib/orbit/id-names.js. A title and
 // an item's words are outside text, drawn as text.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { numberPieces, numbersOf, spoken } from '../lib/orbit/id-names.js';
+import { numberPieces, numbersOf, spoken, tagOf } from '../lib/orbit/id-names.js';
 import { nameSheet } from '../lib/orbit/name-sheet.js';
 import { plainCopy } from '../lib/orbit/plain-copy.js';
 import { askItem } from '../lib/orbit/ask-about.js';
+import { isMoved, SHEET_ASKS } from '../lib/orbit/ask-here.js';
+import { inSightBox } from '../lib/orbit/question-run.js';
+import { ApprovalLine } from './ApprovalLine.jsx';
+import { AskHere } from './AskHere.jsx';
 import { askAbout } from './chatDraft.js';
 import { holdReload } from './buildWatch.js';
 import { fetchArchive } from './useBoard.js';
@@ -20,10 +24,10 @@ export function IdName({ short, all, flat = false }) {
   const view = useName(short, all);
   if (view === null) return short;
   const number = <span className="o-idname-n" aria-hidden="true">{short}</span>;
-  if (flat) return <span className="o-idname" data-name={view.title} data-lane={view.lane}>{number}</span>;
+  if (flat) return <span className="o-idname" data-name={view.title} data-lane={tagOf(view)}>{number}</span>;
   const tap = () => { if (window.getSelection()?.isCollapsed !== false) openName(view); };
   return (
-    <span className="o-idname o-idname-tap" data-name={view.title} data-lane={view.lane} role="button" tabIndex={0} aria-haspopup="dialog" aria-label={spoken(view)} onClick={tap}
+    <span className="o-idname o-idname-tap" data-name={view.title} data-lane={tagOf(view)} role="button" tabIndex={0} aria-haspopup="dialog" aria-label={spoken(view)} onClick={tap}
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openName(view); } }}>
       {number}
     </span>
@@ -39,17 +43,19 @@ export function Named({ text, flat = false }) {
 
 const onCopy = e => plainCopy(e, window);
 
-// Once, in the app (OrbitApp.jsx). `onOpen(id, archived)` goes to the item on the Board.
-export function NameSheet({ board, onOpen }) {
+// Once, in the app (OrbitApp.jsx). `onOpen(id, archived)` goes to the item on the Board. `answers` is
+// the page's one answer desk (useAnswers.js): an item that asks him takes its answer here (AskHere.jsx).
+// `approvals` says that an approval card waits behind it (null: none), and `onApprovals` goes there.
+export function NameSheet({ board, answers = null, now = 0, approvals = null, onApprovals, onOpen }) {
   const view = useOpenName();
   useEffect(() => { document.addEventListener('copy', onCopy); return () => document.removeEventListener('copy', onCopy); }, []);
-  return view === null ? null : <Sheet key={view.id} view={view} board={board} onOpen={onOpen} />;
+  return view === null ? null : <Sheet key={view.id} view={view} board={board} answers={answers} now={now} approvals={approvals} onApprovals={onApprovals} onOpen={onOpen} />;
 }
 
 // A tap this soon after the one that opened it is the second of a double tap.
 const DOUBLE_MS = 600;
 
-function Sheet({ view, board, onOpen }) {
+function Sheet({ view, board, answers, now, approvals, onApprovals, onOpen }) {
   const dialog = useRef(null);
   const here = board.todos.find(t => String(t.id) === view.id) ?? null;
   // Not on the board, or no more: the archive's copy, by its id, once.
@@ -68,13 +74,44 @@ function Sheet({ view, board, onOpen }) {
   useLayoutEffect(() => { if (!dialog.current.open) dialog.current.showModal(); }, []);
   // The page went somewhere else under it (Back, a tapped notification).
   useEffect(() => { window.addEventListener('hashchange', closeName); return () => window.removeEventListener('hashchange', closeName); }, []);
+  // Or he tapped a notification, whose place may be the one under it already: no address changes then
+  // (pushApi.js, registerWorker).
+  useEffect(() => {
+    const worker = navigator.serviceWorker;
+    if (!worker) return undefined;
+    const onMessage = e => { if (/^open-/.test(String(e.data?.type))) closeName(); };
+    worker.addEventListener('message', onMessage);
+    return () => worker.removeEventListener('message', onMessage);
+  }, []);
+  // His tap opened it, so the question's words are before him, new ones too (AskHere.jsx).
+  const holdAnswer = answers?.hold ?? null;
+  useLayoutEffect(() => { holdAnswer?.(view.id); }, [holdAnswer, view.id]);
+  // An iPhone's keyboard lies over the page and does not shrink it: the sheet stands on top of it, no
+  // taller than what is left, with the box he types in brought back into the part that scrolls.
+  useEffect(() => {
+    const seen = window.visualViewport;
+    if (!seen) return undefined;
+    const fit = () => {
+      const full = document.documentElement.clientHeight;
+      const at = inSightBox(seen, full);
+      const { style } = dialog.current;
+      const was = style.bottom;
+      style.bottom = at ? `${Math.max(0, full - at.top - at.height)}px` : '';
+      if (at) style.setProperty('--o-idsheet-room', `${at.height}px`); else style.removeProperty('--o-idsheet-room');
+      if (at && was !== style.bottom && dialog.current.contains(document.activeElement)) document.activeElement.scrollIntoView({ block: 'nearest' });
+    };
+    fit();
+    seen.addEventListener('resize', fit);
+    seen.addEventListener('scroll', fit);
+    return () => { seen.removeEventListener('resize', fit); seen.removeEventListener('scroll', fit); };
+  }, []);
   const [opened] = useState(() => performance.now());
   const shut = () => { dialog.current?.close(); closeName(); };
   const once = act => () => { if (performance.now() - opened >= DOUBLE_MS) act(); };
 
   return (
     <dialog ref={dialog} className="o-chat o-idsheet" aria-modal="true" aria-labelledby="o-idsheet-h" onCancel={e => { e.preventDefault(); shut(); }} onClose={closeName}
-      onClick={e => { if (e.target === e.currentTarget) once(shut)(); }}>
+      onClick={e => { if (e.target === e.currentTarget && !isMoved(e.currentTarget)) once(shut)(); }}>
       <div className="o-idsheet-in">
         <div className="o-idsheet-head">
           <span className="o-idsheet-lane">{s.line} · <span className="o-mono o-idsheet-n">{s.number}</span></span>
@@ -82,10 +119,12 @@ function Sheet({ view, board, onOpen }) {
         </div>
         <h2 id="o-idsheet-h" className="o-idsheet-title" dir="auto">{s.title}</h2>
         <p className="o-idsheet-words" dir="auto" role="status">{s.words === null ? s.note : <Named text={s.words} flat />}</p>
+        {SHEET_ASKS && answers && <AskHere id={view.id} item={here} answers={answers} now={now} />}
         <div className="o-idsheet-foot">
           {s.can && <button type="button" className="o-cbtn o-cbtn-primary" onClick={once(() => { shut(); onOpen(view.id, s.archived); })}>Open on the board</button>}
           {ask && <button type="button" className="o-cbtn" onClick={once(() => { shut(); askAbout(ask); })}>Ask Jarvis</button>}
         </div>
+        {approvals !== null && <div className="o-idsheet-ok"><ApprovalLine text={approvals} onShow={once(() => { shut(); onApprovals(); })} /></div>}
       </div>
     </dialog>
   );

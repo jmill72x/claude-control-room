@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { USED_NAMES, SCREENS, PANEL_MARKS, PANEL_SELECTOR, SEND_MAX, SEND_EVERY_MS, screenOf, panelOf, createTally } from '../src/lib/orbit/used.js';
+import { USED_NAMES, SCREENS, PANEL_MARKS, PART_MARKS, LATER_NAMES, PANEL_SELECTOR, SEND_MAX, SEND_EVERY_MS, screenOf, panelOf, partOf, createTally } from '../src/lib/orbit/used.js';
 import { USED_NAMES as SERVER_NAMES, SEND_MAX as SERVER_MAX, cleanCounts } from '../../server/lib/used.mjs';
 
 const src = f => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
@@ -64,6 +64,23 @@ test('each panel\'s mark is the one its component draws', () => {
     const drawn = m[2] ? new RegExp(`<${m[1]}\\b[^>]*aria-labelledby="${m[2]}"`) : new RegExp(`<${m[1]} className="${m[3]}["\`$ ]`);
     assert.match(jsx, drawn, `${name}: ${mark}`);
   }
+});
+
+test('a part is counted beside the panel around it, by a mark its component draws', () => {
+  assert.deepEqual(USED_NAMES, [...SCREENS, ...PANEL_MARKS.map(([n]) => n), ...PART_MARKS.map(([n]) => n), ...LATER_NAMES]);
+  assert.ok(Object.isFrozen(PART_MARKS) && PART_MARKS.every(Object.isFrozen));
+  for (const [name, mark] of PART_MARKS) assert.equal(partOf(el(['button'], el([mark]))), name);
+  const inNeeds = el(['button'], el(['dialog.o-picks'], el(['section[aria-labelledby="o-wait"]'])));
+  assert.deepEqual([panelOf(inNeeds), partOf(inNeeds)], ['needs', 'picks'], 'the panel\'s own count goes on as it was');
+  assert.deepEqual([partOf(el(['button'], el(['main']))), partOf(null)], [null, null]);
+  const drawn = {
+    boardanswer: ['Board.jsx', /className="o-card-body"[\s\S]*<AskHere /], sheetanswer: ['IdName.jsx', /<dialog [^\n]* o-idsheet"[\s\S]*<AskHere /], story: ['StoryQuestion.jsx', /<section className=\{`o-story\$/],
+    find: ['Find.jsx', /<dialog [^\n]*aria-label="Find"/], picks: ['Picks.jsx', /<dialog [^\n]*className="o-run o-picks"/], onebyone: ['QuestionRun.jsx', /<dialog [^\n]*className="o-run"/],
+    listen: ['Morning.jsx', /<button [^\n]*className=\{`o-btn o-btn-solid o-listen\$/], bell: ['Bell.jsx', /<div className="o-bell">/]
+  };
+  assert.deepEqual(Object.keys(drawn), PART_MARKS.map(([n]) => n));
+  for (const [name, [file, mark]] of Object.entries(drawn)) assert.match(src(`orbit/${file}`), mark, name);
+  assert.match(src('orbit/AnswerBox.jsx'), /<div className="o-answer">/);
 });
 
 const rig = ({ fail = null } = {}) => {
@@ -196,7 +213,7 @@ test('the page ties it to the address, a tap and the page going away, and sends 
   assert.match(glue, /if \(!res\.ok\) throw Object\.assign\(new Error\(`HTTP \$\{res\.status\}`\), \{ status: res\.status \}\);/);
   assert.match(glue, /createTally\(\{ send, quiet: \(\) => !\['idle', 'done'\]\.includes\(run\.get\(\)\.phase\) \}\)/);
   assert.match(glue, /const here = again => \{ if \(shown\(\)\) tally\.open\(window\.location\.hash, \{ again \}\); \};\s*here\(true\);\s*window\.addEventListener\('hashchange', \(\) => here\(false\)\);/);
-  assert.match(glue, /document\.addEventListener\('click', e => \{ if \(e\.isTrusted\) tally\.tapped\(panelOf\(e\.target\)\); \}, \{ capture: true, passive: true \}\);/);
+  assert.match(glue, /document\.addEventListener\('click', e => \{ if \(e\.isTrusted\) for \(const name of \[panelOf\(e\.target\), partOf\(e\.target\)\]\) tally\.tapped\(name\); \}, \{ capture: true, passive: true \}\);/);
   assert.match(glue, /document\.addEventListener\('visibilitychange', \(\) => \{ if \(shown\(\)\) here\(true\); else tally\.flush\(\{ last: true \}\); \}\);/);
   assert.match(glue, /window\.addEventListener\('pagehide', \(\) => \{ tally\.flush\(\{ last: true \}\); \}\);/);
   assert.match(glue, /setInterval\(\(\) => \{ if \(shown\(\)\) tally\.flush\(\); \}, SEND_EVERY_MS\);/);
