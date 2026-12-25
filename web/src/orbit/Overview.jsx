@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { envelopeOf } from '../lib/format.js';
 import { compactTokens, unavailable, PARTIAL, duoStyle } from '../lib/orbit/page.js';
 import { agentOf } from '../lib/orbit/board.js';
@@ -22,6 +22,7 @@ import { SteppingOut } from './SteppingOut.jsx';
 import { NightLine } from './LetIn.jsx';
 import { KeepLine, KeepOffer } from './KeepBuilding.jsx';
 import { TryOnce } from './TryOnce.jsx';
+import { Retire } from './Retire.jsx';
 import { tryView } from '../lib/orbit/try-once.js';
 import { wordsToday } from '../lib/orbit/morning.js';
 import { headsUpView } from '../lib/orbit/headsup.js';
@@ -289,7 +290,7 @@ function HeatMap({ payload }) {
 // Usage and Today's schedule share a row, as Usage limits and Today's routines did.
 // Nothing folds by width any more: the tabs and the two folds keep a phone's first
 // screens short, and each fold remembers its state per viewer.
-export function Overview({ needs, payload, payloadAt = null, since = 0, now, roster, board, waiting, setWaiting, onOpenItem, onOpenArchived, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningWords = null, morningHref = '#feed', answers = null, findings = null, away = null, onGo, down = null, bed = null, bedState = null, onBed, reminders = null, reminderGone = false, onReminderGone, tries = null, onTry }) {
+export function Overview({ needs, payload, payloadAt = null, since = 0, now, roster, board, waiting, setWaiting, onOpenItem, onOpenArchived, onChanged, agentsTab, setAgentsTab, headsUp = null, onOpenLinked = onOpenItem, home = null, posts = null, morning = null, morningWords = null, morningHref = '#feed', answers = null, findings = null, away = null, onGo, down = null, bed = null, bedState = null, onBed, reminders = null, reminderGone = false, onReminderGone, tries = null, onTry, onSettings }) {
   // Heads up (the proactive check): its answer comes from its own read (useHeadsUp).
   const heads = headsUpView(headsUp, { todos: board.todos, now });
   // "Try it once": Listen's row only while its button is on the page.
@@ -300,11 +301,15 @@ export function Overview({ needs, payload, payloadAt = null, since = 0, now, ros
     waiting: <Waiting key="waiting" needs={needs} board={board} payload={payload} payloadAt={payloadAt} since={since} roster={roster} now={now} state={waiting} setState={setWaiting} onOpenItem={onOpenItem} onOpenArchived={onOpenArchived} onChanged={onChanged} reminders={reminders} reminderGone={reminderGone} onReminderGone={onReminderGone} findings={findings} answers={answers} home={home} />,
     morning: <Morning key="morning" view={morning} href={morningHref} words={morningWords} now={now} />,
     agents: <AgentsCard key="agents" payload={payload} now={now} roster={roster} tab={agentsTab} onTab={setAgentsTab} board={board} answer={headsUp} onOpenItem={onOpenLinked} />,
+    // Until Discord is off, how far that is (Retire.jsx), under all that waits on him.
     usage: (
-      <div key="usage" className="o-row">
-        <Usage payload={payload} now={now} />
-        <Schedule payload={payload} now={now} roster={roster} items={board.todos} />
-      </div>
+      <Fragment key="usage">
+        <Retire now={now} onSettings={onSettings} />
+        <div className="o-row">
+          <Usage payload={payload} now={now} />
+          <Schedule payload={payload} now={now} roster={roster} items={board.todos} />
+        </div>
+      </Fragment>
     ),
     schedule: null, // drawn in Usage's row
     loops: <Loops key="loops" payload={payload} now={now} />

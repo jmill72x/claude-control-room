@@ -1,4 +1,4 @@
-// "Discord is off since …; feeds go to the Feed tab" (board bd50bcd2, Retire Discord
+// "Discord is off for the feeds since …; they go to the Feed tab" (board bd50bcd2, Retire Discord
 // Phase 1): src/lib/orbit/feed.js's discordBanner over /api/dashboard's `discordSwitch`,
 // where the band shows (OrbitApp.jsx), and its colours (orbit.css: tokens only, and the
 // paper tokens' dark values, as .o-recover has). Every time here is invented.
@@ -11,9 +11,9 @@ const NOW = new Date(2026, 11, 18, 16, 30).getTime(); // Fri 18 Dec 2026, 4:30 P
 const at = (d, h, min = 0) => new Date(2026, 11, d, h, min).getTime();
 
 test('the banner: only while the switch reads plainly on, with the time the server first saw it', () => {
-  assert.deepEqual(discordBanner({ on: true, since: at(18, 14, 5) }, NOW), { lead: 'Discord is off since 2:05 PM', rest: 'feeds go to the Feed tab' });
-  assert.equal(discordBanner({ on: true, since: at(17, 9, 0) }, NOW).lead, 'Discord is off since yesterday 9:00 AM');
-  assert.equal(discordBanner({ on: true, since: at(15, 21, 40) }, NOW).lead, 'Discord is off since Tue 12-15, 9:40 PM');
+  assert.deepEqual(discordBanner({ on: true, since: at(18, 14, 5) }, NOW), { lead: 'Discord is off for the feeds since 2:05 PM', rest: 'they go to the Feed tab' });
+  assert.equal(discordBanner({ on: true, since: at(17, 9, 0) }, NOW).lead, 'Discord is off for the feeds since yesterday 9:00 AM');
+  assert.equal(discordBanner({ on: true, since: at(15, 21, 40) }, NOW).lead, 'Discord is off for the feeds since Tue 12-15, 9:40 PM');
   // Off, an older server (no key), or anything odd: no banner, never a wrong one.
   for (const sw of [{ on: false, since: at(18, 14) }, null, undefined, 'on', [], {}, { on: 'true', since: at(18, 14) }, { on: 1, since: at(18, 14) },
     { on: true }, { on: true, since: '2026-12-18' }, { on: true, since: NaN }, { on: true, since: Infinity }]) {
@@ -29,7 +29,7 @@ test('the band shows on the Overview and the Feed tab, from the dashboard\'s dis
   assert.match(app, /\{\(isOverview \|\| isFeed\) && <DiscordBanner sw=\{payload\?\.discordSwitch \?\? null\} now=\{now\} onFeed=\{isFeed\} \/>\}/);
   assert.ok(app.indexOf('<RecoverCard now={now} />') < app.indexOf('<DiscordBanner'), 'under the strip and Restart Jarvis');
   const band = readFileSync(new URL('../src/orbit/DiscordBanner.jsx', import.meta.url), 'utf8');
-  assert.match(band, /onFeed \? `\$\{b\.rest\}\.` : <>feeds go to <a href="#feed">the Feed tab<\/a>\.<\/>/);
+  assert.match(band, /onFeed \? `\$\{b\.rest\}\.` : <>they go to <a href="#feed">the Feed tab<\/a>\.<\/>/);
   assert.match(band, /<strong>\{b\.lead\}<\/strong>; /);
   assert.equal(/dangerouslySetInnerHTML/.test(band), false);
 });

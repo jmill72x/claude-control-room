@@ -473,6 +473,10 @@ export function createDrill({
     planned: () => plan !== null,
     // Announced, or back with its questions still open (an hour at most): a restart of this server
     // that nobody taps for waits for that (lib/heal-restart.mjs).
-    busy: () => plan !== null || (last() !== null && last().closedAt === null)
+    busy: () => plan !== null || (last() !== null && last().closedAt === null),
+    // The kept drills that are over, oldest first, as "Discord: what is left" reads them
+    // (lib/retire.mjs): the result as its own sentence has it, what he said of the backup alert,
+    // and whether his answers are final.
+    results: () => drills.filter(d => d.state === 'back').map(d => ({ darkAt: d.darkAt, state: drillResult(viewOfResult(d)).state, alert: d.answers.alert, closed: d.closedAt !== null }))
   };
 }

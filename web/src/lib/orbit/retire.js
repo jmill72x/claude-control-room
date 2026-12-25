@@ -1,0 +1,145 @@
+// "Discord: what is left" (Retire.jsx; NEXT §210): the card's words, from GET /api/retire
+// (server/lib/retire.mjs, which has the rules of each row). The card reports and switches nothing.
+// Only a row the server calls done is counted; one that can't be read says "Can't tell", and so does
+// anything here that this page does not know. The drill's row says what the drill's record says, and
+// nothing says that it is enough: that is the owner's to say.
+import { dayLabel } from './feed.js';
+import { clock } from './page.js';
+
+export const RETIRE_POLL_MS = 60e3;
+export const RETIRE_OLD_MS = 5 * 60e3;
+export const STATE_WORDS = Object.freeze({ done: 'Done', open: 'Not yet', unknown: 'Can\'t tell' });
+// The parts of Chat's settings a button opens, by the ids of their headings.
+export const PLACES = Object.freeze({ backup: 'o-backup-title', drill: 'o-drill-title' });
+
+const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const text = v => (typeof v === 'string' && v.trim() !== '' ? v : null);
+const count = v => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+const list = parts => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
+
+// The answer as this page takes it, or null for one it can't read. A state it does not know is "can't tell".
+export function cleanRetire(v) {
+  if (!isObject(v) || !['left', 'off', 'gone'].includes(v.state) || !Number.isFinite(v.at)) return null;
+  if (v.state !== 'left') return { state: v.state, at: v.at, rows: [] };
+  if (!Array.isArray(v.rows) || v.rows.length === 0) return null;
+  const rows = v.rows.filter(r => isObject(r) && text(r.id) !== null).map(r => ({ ...r, state: Object.hasOwn(STATE_WORDS, r.state ?? '') ? r.state : 'unknown' }));
+  return rows.length === v.rows.length ? { state: 'left', at: v.at, switch: text(v.switch) ?? 'unknown', steps: v.steps === true, rows } : null;
+}
+
+// "today", "yesterday", "Tue 12-15".
+export const dayWords = (at, now) => dayLabel(at, now).replace(/^(Today|Yesterday)$/, w => w.toLowerCase());
+const on = (at, now) => { const d = Number.isFinite(at) ? dayWords(at, now) : ''; return d === '' ? '' : /^(today|yesterday)$/.test(d) ? ` ${d}` : ` on ${d}`; };
+
+const DRILL_ALERT = { yes: ' The backup alert arrived.', no: ' The backup alert did not arrive.' };
+// The agents: whose posts never arrived, and who has gone longest without one, which is no fault.
+const neverOf = r => (Array.isArray(r.never) ? r.never : []).map(text).filter(Boolean);
+const neverLine = r => { const names = neverOf(r); return names.length === 0 ? 'Not every agent has posted in JarvisOS yet.' : `${list(names)} ${names.length === 1 ? 'has' : 'have'} not posted in JarvisOS yet.`; };
+const quietest = (q, now) => {
+  const name = text(q?.name);
+  if (name === null) return '';
+  if (Number.isFinite(q.at)) return ` The quietest, ${name}, last posted${on(q.at, now)}.`;
+  return Number.isFinite(q.since) ? ` The quietest, ${name}, was first seen${on(q.since, now)} and has no post left to show.` : '';
+};
+
+// Each of the server's own rows: its name, where it is read, what it says when it can't be told, its
+// line when done, its line for each reason it is not, what to do next, and its button.
+const ROWS = {
+  backup: {
+    name: 'Backup alerts', from: 'the Mac mini\'s Keychain and your answer to the test', lost: 'The Mac mini could not look.',
+    done: (r, now) => `Set up, and your test arrived${on(r.at, now)}.`,
+    open: { none: () => 'Not set up yet.', untested: () => 'Set up, but no test has arrived yet.' },
+    next: () => 'the backup alerts, two minutes on your phone', button: () => ({ label: 'Set up backup alerts', to: PLACES.backup })
+  },
+  iphone: {
+    name: 'Your iPhone counts for notifications', from: 'the list of paired devices', lost: 'The list could not be read.',
+    done: r => `${text(r.name) ?? 'An iPhone'} is counted.`,
+    open: { none: () => 'No iPhone is counted yet. It is under "If JarvisOS is down" in Chat\'s settings, on the iPhone.', push: r => `${text(r.name) ?? 'The iPhone'} is counted, but its notifications are off.` },
+    next: r => (r.why === 'push' ? 'notifications on, on your iPhone' : 'count your iPhone, in Chat\'s settings')
+  },
+  feeds: {
+    name: 'Feeds and alerts in JarvisOS only', from: 'the feeds\' switch', lost: 'The switch could not be read.',
+    done: (r, now) => `They left Discord${on(r.at, now)}.`,
+    open: { both: () => 'They still go to Discord as well. The switch is under Switches in Chat\'s settings.', odd: () => 'Something is in the switch\'s place that does not count, so they still go to Discord.' },
+    next: () => 'the feeds and alerts, in Switches'
+  },
+  drill: {
+    name: 'Fire drill', from: 'the fire drill\'s record and your answers', lost: 'The record could not be read.',
+    done: (r, now) => `Passed${on(r.at, now)}.${DRILL_ALERT[r.alert] ?? ''}`,
+    open: {
+      none: () => 'None has run yet.',
+      old: (r, now) => `The last one passed${on(r.at, now)}, more than 14 days ago.${DRILL_ALERT[r.alert] ?? ''}`,
+      failed: (r, now) => `Not passed${on(r.at, now)}.${DRILL_ALERT[r.alert] ?? ''}`,
+      practice: (r, now) => `A practice run${on(r.at, now)}, which does not count as passed.${DRILL_ALERT[r.alert] ?? ''}`,
+      unfinished: (r, now) => `One ran${on(r.at, now)}, and not all of its questions were answered.${DRILL_ALERT[r.alert] ?? ''}`,
+      answers: (r, now) => `One ran${on(r.at, now)}. Its result is not final yet.`
+    },
+    next: r => (r.why === 'answers' ? 'your answers to the fire drill' : 'the fire drill, 15 minutes on your phone'), button: r => ({ label: r.why === 'answers' ? 'Answer the drill' : 'Start the drill', to: PLACES.drill })
+  },
+  channel: {
+    name: 'Jarvis connected through JarvisOS', from: 'his connection, as it is now', lost: 'The server can\'t say.',
+    done: r => (text(r.version) === null ? 'Connected. He did not say which version of the channel.' : `Connected, channel ${r.version}.`),
+    open: { away: () => 'Not connected now.' }, next: () => 'Jarvis connected to JarvisOS again'
+  },
+  agents: {
+    name: 'Every agent\'s posts arrive in JarvisOS', from: 'the Feed, which the agents write themselves, and the record of who was seen in it', lost: 'The Feed, or who posted in it before, could not be read whole.',
+    done: (r, now) => `${count(r.of) === null ? 'Each of them has' : `All ${r.of} have`} posted here.${quietest(r.quietest, now)}`,
+    open: { never: neverLine, silent: () => 'Nothing from any agent has arrived in the last 7 days.' },
+    next: r => { const names = neverOf(r); return r.why === 'silent' ? 'a post in the Feed from any agent' : names.length === 0 ? 'a first post from each agent' : `a first post from ${list(names)}`; }
+  }
+};
+
+function stepLine(r) {
+  const of = count(r.of), ready = count(r.ready), missing = count(r.missing);
+  if (of === null || ready === null || missing === null) return r.state === 'done' ? 'Done on the board.' : r.state === 'open' ? 'Not done on the board yet.' : 'The board could not be read, or this step\'s setting on the Mac mini.';
+  const gone = missing === 0 ? '' : ` ${missing} ${missing === 1 ? 'is' : 'are'} not on it.`;
+  return of === 1 ? (r.state === 'done' ? 'Its item on the board is done.' : r.state === 'open' ? 'Its item on the board is not done yet.' : 'Its item is not on the board.') : `${ready} of its ${of} items on the board ${ready === 1 ? 'is' : 'are'} done.${gone}`;
+}
+
+function rowOf(r, now) {
+  const known = Object.hasOwn(ROWS, r.id) ? ROWS[r.id] : null;
+  const base = { key: r.id, state: r.state, mark: STATE_WORDS[r.state], button: null, next: null };
+  if (known === null) {
+    const step = /^step-\d+$/.test(r.id), name = text(r.name) ?? (step ? 'A step on Jarvis\'s list' : 'Something this page doesn\'t know');
+    return { ...base, name, line: stepLine(r), from: 'the board', next: `Jarvis's step, "${name}"` };
+  }
+  const { name, from } = known;
+  if (r.state === 'done') return { ...base, name, from, line: known.done(r, now) };
+  if (r.state === 'unknown') return { ...base, name, from, line: known.lost };
+  const why = Object.hasOwn(known.open, r.why ?? '') ? known.open[r.why](r, now) : 'Not done yet.';
+  return { ...base, name, from, line: why, next: known.next(r), button: known.button?.(r) ?? null };
+}
+
+// What is made of Discord's own switch, which is the last thing and no row: only when there is
+// something to say.
+const SWITCH_LINES = {
+  waits: 'Discord\'s own switch is made. It counts from Jarvis\'s next start.',
+  unsaid: 'Discord\'s switch is made and Jarvis has started since. Check that the bot shows offline.',
+  kept: 'Discord\'s switch is made, but Jarvis\'s last start kept Discord on.',
+  feeds: 'Jarvis started without Discord. The feeds and alerts still go there.',
+  odd: 'Something is in the place of Discord\'s own switch, and it does not count as one.',
+  unknown: 'Whether Discord\'s own switch is made can\'t be read right now.'
+};
+export const FOOT = 'This card only reads: it starts nothing and switches nothing. A button opens that part of Chat\'s settings.';
+export const NO_STEPS = 'Jarvis\'s own steps are not in this list yet.';
+export const OFF_LINE = 'Discord is off. Jarvis started without it, and the feeds and alerts stay in JarvisOS.';
+
+// `{ line, off, rows, notes }`, or null for no card.
+export function retireView(data, now) {
+  if (data === null || data.state === 'gone') return null;
+  if (data.state === 'off') return { off: true, line: OFF_LINE, rows: [], notes: [] };
+  const rows = data.rows.map(r => rowOf(r, now));
+  const done = rows.filter(r => r.state === 'done').length;
+  const next = rows.find(r => r.state === 'open') ?? null, lost = rows.filter(r => r.state === 'unknown');
+  // A word for the switch that this page does not know is one it can't read.
+  const said = data.switch === 'none' ? null : SWITCH_LINES[Object.hasOwn(SWITCH_LINES, data.switch) ? data.switch : 'unknown'];
+  const then = next !== null ? ` Next: ${next.next}.`
+    : lost.length > 0 ? lost.length > 2 ? ` Can't tell about ${lost.length} of them now.` : ` Can't tell now: ${list(lost.map(r => r.name))}.`
+      // All of them done. The last word is his only with no switch made, a list that is whole, and
+      // nothing about the switch left to say.
+      : data.switch === 'waits' ? ' Next: Jarvis\'s next start.'
+        : said !== null ? ` ${said}` : data.steps ? ' When to switch is yours to say.' : ` ${NO_STEPS}`;
+  // He made the switch and has started since: that is said on the closed card too, whatever is open.
+  const also = ['unsaid', 'kept'].includes(data.switch) && !then.endsWith(said) ? ` ${said}` : '';
+  const line = `Switching Discord off: ${done} of ${rows.length} done.${then}${also}${now - data.at > RETIRE_OLD_MS ? ` As of ${clock(data.at)}.` : ''}`;
+  return { off: false, line, rows, notes: [said, data.steps ? null : NO_STEPS, FOOT].filter(n => n !== null && !line.includes(n)) };
+}

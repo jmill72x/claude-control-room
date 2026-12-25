@@ -446,7 +446,7 @@ test('the drill gets what the first import found, the chat\'s own Face ID and de
   assert.match(server, /cards: \(\) => Math\.max\(chatStore\.openPermissions\(\)\.length, approvalWaitsNow\(Date\.now\(\)\)\.length\),/);
   assert.match(server, /sending: \(\) => openWrites\.count\(\),/);
   assert.match(server, /delivered: seq => chatStore\.deliveredSeq >= seq,/);
-  assert.equal([...server.matchAll(/\bdrill\.(\w+)\(/g)].map(m => m[1]).sort().join(), 'busy,busy,load,pass', 'server.mjs itself only loads it, lets it look and asks whether one is under way (for a timed update, and for a release)');
+  assert.equal([...server.matchAll(/\bdrill\.(\w+)\(/g)].map(m => m[1]).sort().join(), 'busy,busy,load,pass,results', 'server.mjs itself only loads it, lets it look, asks whether one is under way (for a timed update, and for a release) and reads the results (for "Discord: what is left")');
   // Ultron's M1: its return must never be the first start of a landed change.
   assert.match(server, /update: \(\) => restartLoop\.landed\(\),\n    lookUpdate: \(\) => restartLoop\.lookLanded\(\),/);
   // The chat's router hands the drill's paths the same checks as a switch's.

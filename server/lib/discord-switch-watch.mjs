@@ -21,7 +21,7 @@
 //   store kept back and tells it at a later pass.
 // - `view()` is `{ on, since }` for the page (since: the first-seen time in ms), or null
 //   before the start's read: `discordSwitch` in /api/dashboard, which puts up the
-//   "Discord is off since …" banner on the Overview and the Feed tab.
+//   "Discord is off for the feeds since …" banner on the Overview and the Feed tab.
 // - The feed check (Ultron's M7, "event when feed lines disagree with its read"): on each
 //   pass with no change, the feed (lib/feed.mjs's reader, the Feed tab's own) is read, and
 //   feedDisagrees (below) counts the posts stamped more than FEED_GRACE_MS after the
@@ -74,9 +74,9 @@ export const feedLine = (kind, n, since) => {
 
 // The fixed words of each alert (no path, no time, no count).
 export const SWITCH_WORDS = Object.freeze({
-  on: 'Discord is switched off: the discord-feeds-off file is in the JarvisOS state folder. Posts stay in the Feed tab, and the JarvisOS server\'s alerts go to the paired devices in place of Discord.',
+  on: 'Discord is switched off for the feeds and alerts: the discord-feeds-off file is in the JarvisOS state folder. Posts stay in the Feed tab, and the JarvisOS server\'s alerts go to the paired devices in place of Discord.',
   off: 'Discord is switched back on: the discord-feeds-off file is gone. Posts and alerts go to Discord again.',
-  'start-on': 'The JarvisOS server started with Discord switched off (the discord-feeds-off file is in the JarvisOS state folder) and no record of when that began. Posts stay in the Feed tab, and its alerts go to the paired devices in place of Discord.'
+  'start-on': 'The JarvisOS server started with Discord switched off for the feeds and alerts (the discord-feeds-off file is in the JarvisOS state folder) and no record of when that began. Posts stay in the Feed tab, and its alerts go to the paired devices in place of Discord.'
 });
 
 export function createSwitchWatch({ read, store, alert, event = null, feed = null, now = () => Date.now(), mono = () => performance.now(), log = console.log, retryMs = SWITCH_ALERT_RETRY_MS, graceMs = FEED_GRACE_MS, tellGapMs = FEED_TELL_GAP_MS }) {

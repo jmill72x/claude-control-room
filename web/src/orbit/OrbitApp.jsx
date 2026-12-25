@@ -264,6 +264,8 @@ export function OrbitApp() {
   useFireDrillWatch();
   // A release started from the page (useRelease.js): asked seldom while that is off.
   useReleaseWatch();
+  // Chat's settings, at one of their parts (`part`, a heading's id; useLandOn.js).
+  const goSettings = part => { setChatSettings(part); go({ tab: 'chat' }); };
   const goTry = to => {
     if (to === 'find') { find.start('new'); return; }
     if (to === 'settings') { setChatSettings(true); go({ tab: 'chat' }); return; }
@@ -402,7 +404,7 @@ export function OrbitApp() {
             onOpenItem={id => openItem(id, 'waiting')} onOpenLinked={id => openItem(id, 'link')} onChanged={refresh} reminders={reminders} findings={findings} answers={answers} home={home} posts={posts} />}
       {isOverview && desk.at === null && !onStand && <Overview payload={payload} payloadAt={readAt} since={since} now={now} needs={needs} roster={roster} board={board} waiting={waiting} setWaiting={setWaiting}
             onOpenItem={id => openItem(id, 'waiting')} onOpenArchived={id => openItem(id, 'archived')} onChanged={refresh} agentsTab={agentsTab} setAgentsTab={setAgentsTab}
-            away={away} onGo={goSince} down={down} bed={bed} bedState={bedState} onBed={goBed} tries={tries} onTry={goTry}
+            away={away} onGo={goSince} down={down} bed={bed} bedState={bedState} onBed={goBed} tries={tries} onTry={goTry} onSettings={goSettings}
             headsUp={headsUp} onOpenLinked={id => openItem(id, 'link')} morning={morning} morningWords={morningWords} morningHref={fullLink(morning?.name ?? null, papers.papers)} reminders={reminders} reminderGone={reminderGone} onReminderGone={() => setReminderGone(false)} findings={findings} answers={answers} home={home} posts={posts} />}
     </div>
     </BellProvider>

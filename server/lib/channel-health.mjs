@@ -23,7 +23,7 @@
 import { PROXY_HEADERS } from './proxy-headers.mjs';
 
 const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/i;
-const PLAIN_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$/;
+export const PLAIN_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$/;
 
 export const fromThisMachine = req => {
   const headers = req?.headers;

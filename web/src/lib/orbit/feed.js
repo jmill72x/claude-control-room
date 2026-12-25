@@ -115,7 +115,7 @@ export function discordBanner(sw, now) {
   if (sw === null || typeof sw !== 'object' || sw.on !== true || !Number.isFinite(sw.since)) return null;
   const when = discordOffSince(sw.since, now);
   if (when === null) return null;
-  return { lead: `Discord is off since ${when}`, rest: 'feeds go to the Feed tab' };
+  return { lead: `Discord is off for the feeds since ${when}`, rest: 'they go to the Feed tab' };
 }
 
 // Under the list when the server left older posts out to keep the answer small.

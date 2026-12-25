@@ -268,7 +268,7 @@ html { scroll-padding-top: calc(var(--o-navbar-h) + 8px); }
 .o-recover-result-label { font-size: 17px; font-weight: 700; }
 .o-recover-result-ok .o-recover-result-label { color: var(--c-ok); }
 .o-recover-result-bad .o-recover-result-label { color: var(--c-bad); }
-/* "Discord is off since …" (DiscordBanner.jsx, board bd50bcd2): a quiet band under the
+/* "Discord is off for the feeds since …" (DiscordBanner.jsx, board bd50bcd2): a quiet band under the
    strip on the Overview and the Feed tab, in paper tokens only (dark below, with .o-recover). */
 .o-discord-off { background: var(--chip-soft); color: var(--ink); border-bottom: 1px solid var(--rule-strong); }
 .o-discord-off-inner { padding-top: 10px; padding-bottom: 10px; }

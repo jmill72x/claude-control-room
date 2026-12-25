@@ -44,6 +44,7 @@ import {
 import { RunbookLink } from './Runbook.jsx';
 import { RecoverButton, RecoverMenuItem } from './Recover.jsx';
 import { noteQueued } from '../lib/orbit/runbook.js';
+import { useLandOn } from './useLandOn.js';
 import { MachineAskCard } from './MachineAsk.jsx';
 import { askCard, askLostWords, noteAsk, pairHow, revokeAsked } from '../lib/orbit/machine-ask.js';
 import { answerMark } from '../lib/orbit/answers.js';
@@ -60,7 +61,8 @@ import { handPaste, pasteInto, readClip, takeOut, takesCopy } from '../lib/orbit
 // no 'unsafe-inline', and the few sizes set at runtime go through the CSSOM.
 
 // `at` is the message the address names ({ seq, id }: a result of Find's), or null; `onAt` is
-// told once the thread is there, or can't be. `settingsFirst` opens it on its settings, once:
+// told once the thread is there, or can't be. `settingsFirst` opens it on its settings, once (at the
+// part it names, when it is a heading's id):
 // `onSettingsShown` is told, so the next visit opens on the thread.
 export function ChatTab({ chat, now, lead, nameOf, at = null, onAt = null, settingsFirst = false, onSettingsShown = null }) {
   const [settings, setSettings] = useState(settingsFirst);
@@ -80,7 +82,7 @@ export function ChatTab({ chat, now, lead, nameOf, at = null, onAt = null, setti
   return (
     <>
       <Thread chat={chat} now={now} lead={lead} nameOf={nameOf} at={at} onAt={onAt} onSettings={() => setSettings(true)} />
-      {settings && <SettingsSheet chat={chat} now={now} onClose={() => setSettings(false)} />}
+      {settings && <SettingsSheet chat={chat} now={now} part={settings} onClose={() => setSettings(false)} />}
     </>
   );
 }
@@ -996,7 +998,8 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
 
 // ---- the settings sheet ----
 
-function SettingsSheet({ chat, now, onClose }) {
+function SettingsSheet({ chat, now, part = null, onClose }) {
+  useLandOn(part);
   const [devices, setDevices] = useState(null);
   const [error, setError] = useState(null);
   const [confirm, setConfirm] = useState(null);

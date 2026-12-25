@@ -77,5 +77,6 @@
       { "path": "/absolute/path/to/projects/notes-site", "owner": "writer" }
     ]
   },
-  "ready": { "worktrees": "/absolute/path/to/worktrees", "designs": "/absolute/path/to/designs" }
+  "ready": { "worktrees": "/absolute/path/to/worktrees", "designs": "/absolute/path/to/designs" },
+  "retire": { "steps": [{ "name": "The greenhouse runs without the old hose", "items": ["11111111-2222-4333-8444-555555555555"] }] }
 }

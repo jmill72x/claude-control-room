@@ -44,7 +44,7 @@ import { collectAccountCredits } from './collectors/account-credits.mjs';
 import { runNotifier, entrySender } from './collectors/notifier.mjs';
 import { createSentStore } from './lib/sent-store.mjs';
 import { getTopic, lookupTopic, publish, sendAlert, sendAlertOrThrow, sendFeedAlert, sendFeedAlertOnce, entryAlert, sendAckPepper, sendAckNtfy, setAlertDeviceLeg } from './notify.mjs';
-import { discordSwitch, DISCORD_SWITCH_PATH, DISCORD_SWITCH_NAME } from './lib/discord-switch.mjs';
+import { discordSwitch, readDiscordSwitch, DISCORD_SWITCH_PATH, DISCORD_SWITCH_NAME } from './lib/discord-switch.mjs';
 import { createAlertDeviceLeg } from './lib/alert-devices.mjs';
 import { createSwitchWatch, SWITCH_STATE_FILE, SWITCH_WORDS, SWITCH_WATCH_MS } from './lib/discord-switch-watch.mjs';
 import { createChatEventHandler, CHAT_NTFY_TITLE, oneLine } from './lib/chat-events.mjs';
@@ -90,6 +90,8 @@ import { createUsed, USED_FILE_MAX_BYTES } from './lib/used.mjs';
 import { createUsedRoutes } from './lib/used-routes.mjs';
 import { createFilled, readFilledConfig, FILLED_FILE_MAX_BYTES } from './lib/filled.mjs';
 import { createFilledRoutes } from './lib/filled-routes.mjs';
+import { createRetire, readRetireConfig, fileGone, ledgerPlain, readPluginSwitch, readLaunch, PLUGIN_SWITCH_NAME, LAUNCH_NAME, RETIRE_FILE_MAX_BYTES } from './lib/retire.mjs';
+import { createRetireRoutes } from './lib/retire-routes.mjs';
 import { createPapers, readPapersConfig } from './lib/papers.mjs';
 import { createPapersRoutes } from './lib/papers-routes.mjs';
 import { createRefs } from './lib/refs.mjs';
@@ -781,9 +783,9 @@ let localAlertPush = null;
 let alertCopyPush = null;
 const discordFeedsOff = discordSwitch(DISCORD_SWITCH_PATH);
 setAlertDeviceLeg({ devices: createAlertDeviceLeg({ push: () => alertCopyPush }), switchedOff: discordFeedsOff });
-console.log(`discord: the switch (${DISCORD_SWITCH_NAME}) reads ${discordFeedsOff() ? 'on: Discord is switched off, and alerts go to the paired devices in its place' : 'off: alerts post to Discord'}`);
+console.log(`discord: the switch (${DISCORD_SWITCH_NAME}) reads ${discordFeedsOff() ? 'on: Discord is switched off for the feeds and alerts, and alerts go to the paired devices in its place' : 'off: alerts post to Discord'}`);
 // The switch as the watch (below) last saw it, `{ on, since }`, for /api/dashboard's
-// `discordSwitch` (the page's "Discord is off since …" banner; board bd50bcd2): null
+// `discordSwitch` (the page's "Discord is off for the feeds since …" banner; board bd50bcd2): null
 // until the watch has made its start's read.
 let discordSwitchView = () => null;
 // The board write token's removal to the paired devices (lib/chat-push.mjs, boardTokenOff):
@@ -961,6 +963,7 @@ let chat = null;
 // config's `chat.shortcuts` is true. Null otherwise, and /api/shortcut/* is a 404.
 let shortcuts = null;
 let chatDevicesForFeed = null; // the Feed's reads take the chat's device cookie
+const retireReads = {};        // what "Discord: what is left" reads of the chat's parts, set with them
 let chatStoreForFind = null;   // and Find reads the chat's messages
 // Answers on a Needs you card (lib/answers.mjs): made with the chat, whose store keeps them.
 let cardAnswers = null;
@@ -1716,6 +1719,14 @@ if (chatSettings.on && socketsReady) {
   console.log(`drill: fire drills are ${drillChecks.launchd() ? 'on' : 'off here (launchd did not start this process as its own job, so nothing would bring it back)'}; ${drillsKept.drills} in the ledger${drillsKept.back > 0 ? ', one just ended' : ''}`);
   setInterval(() => { drill.pass().catch(err => console.error(`drill: a look failed (${err?.code ?? err?.name ?? 'error'})`)); }, DRILL_PASS_MS).unref();
   const drillRoutes = createDrillRoutes({ drill, stepUp, devices: chatDevices, log: line => console.log(oneLine(line)) });
+  // "Discord: what is left" (lib/retire.mjs, made below): the same answers as the parts' own pages
+  // give. A drill ledger that is there and holds no list is one that can't be read.
+  Object.assign(retireReads, {
+    backup: () => backupTopic.status(),
+    iphones: () => chatDevices.list().filter(d => !d.revokedAt && countedDevices().includes(d.id)).map(d => ({ name: d.name, push: d.push && push.on() })),
+    drills: async () => { const list = drill.results(); return list.length > 0 || await ledgerPlain(drillFile, join(HERE, 'data', 'drill.json')) ? list : null; },
+    channel: () => socketRouter.channelLine()
+  });
   // Releases from the page (lib/release-run.mjs; NEXT §198): one tap with Face ID starts the
   // pinned release script for exactly the card shown. What must be quiet first is this server's
   // own list here and the script's in the card; while one runs, `running` holds Restart Jarvis
@@ -2055,6 +2066,30 @@ if (filledCounts) await filledFile.sweep();
 const filled = createFilled({ store: filledCounts ? filledFile : null, history: from => ({ ok: history.status().ok, readings: history.recent(from) }) });
 await filled.load();
 const filledRoutes = createFilledRoutes({ filled, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// "Discord: what is left" (lib/retire.mjs; NEXT §210): each row read when the page asks, and nothing
+// written but when Discord was first seen off and each agent first seen in the Feed. The board is read from its file, never through the
+// store, whose read can write. Config's `retire.off` true takes it out. Guarded by a source test
+// (test/retire.test.mjs).
+const retireSettings = readRetireConfig(config);
+for (const problem of retireSettings.problems) console.error(`config: ${problem}`);
+let retire = null;
+if (retireSettings.on) {
+  const retirePath = join(HERE, 'data', 'retire.json');
+  const retireFile = createSentStore(retirePath, { maxBytes: RETIRE_FILE_MAX_BYTES });
+  await retireFile.sweep();
+  Object.assign(retireReads, {
+    feeds: () => readDiscordSwitch(DISCORD_SWITCH_PATH),
+    feedsSince: () => { const v = discordSwitchView(); return v?.on === true ? v.since : null; },
+    feed: () => feedReader.read(),
+    board: async () => JSON.parse(await readFile(TODOS_PATH, 'utf8')),
+    archived: async () => (await todos.archived()).items,
+    plugin: () => readPluginSwitch(join(stateDir, PLUGIN_SWITCH_NAME)),
+    launch: () => readLaunch(join(stateDir, LAUNCH_NAME))
+  });
+  retire = createRetire({ steps: retireSettings.steps, agents: roster.agents.map(a => ({ key: a.key, name: a.name })), reads: retireReads, store: retireFile, gone: () => fileGone(retirePath), log: line => console.log(oneLine(line)) });
+  await retire.load();
+}
+const retireRoutes = createRetireRoutes({ retire, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 const proactiveStore = createSentStore(join(HERE, 'data', 'proactive.json'));
 const proactive = createProactive({
   settings: proactiveSettings,
@@ -2144,6 +2179,7 @@ const routes = withHostGuard(async (req, res) => {
   if (waitedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return waitedRoutes.handler(req, res);
   if (usedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return usedRoutes.handler(req, res);
   if (filledRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return filledRoutes.handler(req, res);
+  if (retireRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return retireRoutes.handler(req, res);
   if (papersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return papersRoutes.handler(req, res);
   if (refsRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return refsRoutes.handler(req, res);
   if (findRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return findRoutes.handler(req, res);
