@@ -3,6 +3,7 @@ import { SETTLE_MS } from '../lib/orbit/plain-words.js';
 import { useHeld } from './useLeaving.js';
 import { usePlace } from './usePlace.js';
 import { tally } from './used.js';
+import { proven } from './proven.js';
 import './board-moved.css';
 
 // What moved on the Board since he last looked, as one line above it (useBoardMoved.js): Show them, for
@@ -31,7 +32,7 @@ export function BoardMoved({ view, showing, line, onShow, onAll, onSeen }) {
           <div className="o-moved-btns" ref={place.row}>
             {showing
               ? <button type="button" className="o-btn o-btn-solid" onClick={tap(onAll)}>Show every card</button>
-              : some && <button type="button" className="o-btn o-btn-solid" onClick={tap(e => { if (e.nativeEvent.isTrusted) tally.tapped('moved'); onShow(); })}>Show them</button>}
+              : some && <button type="button" className="o-btn o-btn-solid" onClick={tap(e => { if (e.nativeEvent.isTrusted) tally.tapped('moved'); proven('moved'); onShow(); })}>Show them</button>}
             <button type="button" className="o-btn o-btn-quiet" onClick={tap(onSeen)}>Seen</button>
           </div>
         </section>

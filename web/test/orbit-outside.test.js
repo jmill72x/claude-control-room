@@ -95,7 +95,7 @@ test('their words are text and nothing else: no markup, no link, no Markdown, an
   assert.doesNotMatch(jsx, /dangerouslySetInnerHTML|innerHTML|Markdown|Linked|Named|fetch\(|\.send\(/);
   assert.match(jsx, /<p className=\{g\.silent \? 'o-says-old' : undefined\} dir="auto">\{line\.text\}<\/p>/);
   assert.match(jsx, /<p className=\{says\.silent \? 'o-says-old' : undefined\} dir="auto">\{says\.text\}<\/p>/);
-  assert.match(jsx, /if \(outBox\.put\(put\)\) toChat\(\); else setFull\(true\);/);
+  assert.match(jsx, /if \(outBox\.put\(put\)\) \{ proven\('outside'\); toChat\(\); \} else setFull\(true\);/);
   assert.equal((jsx.match(/\btext\b/g) ?? []).length, 2, 'drawn in those two places alone');
   // Safari makes no call link of a number in them.
   assert.match(readFileSync(new URL('../index.html', import.meta.url), 'utf8'), /<meta name="format-detection" content="telephone=no" \/>/);

@@ -298,7 +298,8 @@ export const SAMPLE_WORDS = 'This is the voice that reads replies aloud on this 
 // The speaker over a speechSynthesis (`synth`) and its utterance class, and over an
 // audio element for the Mac's voice (`makeAudio`, which makes one). `current()` is the
 // id of the message speaking, or null; `loading()` the id whose audio has been asked
-// for and has not started; `canSpeak()` says whether there is a voice to speak in;
+// for and has not started; `ended()` the id last read to
+// its very end; `canSpeak()` says whether there is a voice to speak in;
 // `voices()` is what the picker shows (the same object until something in it
 // changes); `subscribe(fn)` calls fn on every change of any of them. `setVoice(value)`
 // saves the device's choice in `store` (MINI for the Mac's voice; null or '' for the
@@ -322,6 +323,7 @@ export function createSpeaker({
   const listeners = new Set();
   let current = null; // { id, token, engine: 'device' | 'mini' }
   let loading = null; // the id whose audio from the Mac has not started yet
+  let ended = null;   // the id of the last one read to its end: not stopped, paused or broken off
   let token = 0;
   let voice = null;
   let remote = null;  // the Mac's voice, as miniVoice answers
@@ -405,7 +407,7 @@ export function createSpeaker({
         if (typeof voice.lang === 'string' && voice.lang) u.lang = voice.lang;
         // An engine error ends the whole message, its later pieces too.
         u.onerror = () => { if (!isMine()) return; current = null; cancel(); emit(); };
-        if (i === chunks.length - 1) u.onend = () => { if (!isMine()) return; current = null; emit(); };
+        if (i === chunks.length - 1) u.onend = () => { if (!isMine()) return; current = null; ended = id; emit(); };
         synth.speak(u);
       });
     } catch {
@@ -455,7 +457,7 @@ export function createSpeaker({
       if (el === null) { el = makeAudio(); el.preload = 'auto'; }
       el.onplaying = () => { if (!isMine() || started) return; started = true; if (timer !== null) { clearTimer(timer); timer = null; } loading = null; emit(); };
       // The end, or a pause that is not this speaker's (the system's, a headset's).
-      el.onended = finish;
+      el.onended = () => { if (isMine()) ended = id; finish(); };
       el.onpause = finish;
       el.onerror = failed;
       timer = setTimer(() => { timer = null; failed(); }, startMs);
@@ -530,6 +532,7 @@ export function createSpeaker({
     // Which side is reading now, 'mini' or 'device', or null.
     engine: () => (current ? current.engine : null),
     loading: () => loading,
+    ended: () => ended,
     canSpeak: () => engineNow() === 'mini' || (supported && voice !== null),
     voices: () => view,
     subscribe(fn) { listeners.add(fn); refreshVoice(); return () => { listeners.delete(fn); }; }

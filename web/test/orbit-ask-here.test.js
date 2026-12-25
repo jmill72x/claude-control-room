@@ -274,7 +274,7 @@ test('one desk for the page: this draws Needs you\'s own box and sends nothing i
   assert.match(jsx, /const place = usePlace\(QUESTION_HOLD_MS, BUTTONS\);/);
   assert.match(jsx, /const moved = fresh \|\| place\.held;/);
   assert.match(jsx, /state: place\.held \? \{ \.\.\.answers\.state, held: \{ \.\.\.answers\.state\.held, \[id\]: true \} \} : answers\.state,/);
-  assert.match(jsx, /send: async \(card, how\) => \(place\.free\(\) \? answers\.send\(card, how\) : undefined\),\n\s*notNow: async \(card, until\) => \(place\.free\(\) \? answers\.notNow\(card, until\) : false\)/);
+  assert.match(jsx, /send: async \(card, how\) => \{\n\s*if \(!place\.free\(\)\) return undefined;\n\s*const went = await answers\.send\(card, how\);[^\n]*\n\s*if \(went\) proven\('there'\);\n\s*return went;\n\s*\},\n\s*notNow: async \(card, until\) => \(place\.free\(\) \? answers\.notNow\(card, until\) : false\)/);
   assert.match(jsx, /\{here\.mode === 'away' && here\.kept && \([\s\S]*?\{here\.kept\.note\}[\s\S]*?\{here\.kept\.text\}[\s\S]*?answers\.discard\(id\)/);
   // New words are read when his tap opens the card or the sheet, and by no draw of its own.
   assert.match(src('orbit/IdName.jsx'), /useLayoutEffect\(\(\) => \{ holdAnswer\?\.\(view\.id\); \}, \[holdAnswer, view\.id\]\);/);

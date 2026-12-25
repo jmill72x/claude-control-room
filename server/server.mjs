@@ -154,6 +154,8 @@ import { createBackupRoutes } from './lib/backup-routes.mjs';
 import { createDeviceChecks } from './lib/device-checks.mjs';
 import { createTried, FILE_MAX_BYTES as TRIED_FILE_MAX_BYTES, PASS_MS as TRIED_PASS_MS } from './lib/tried.mjs';
 import { createTriedRoutes } from './lib/tried-routes.mjs';
+import { createProven, PROVEN_FILE_MAX_BYTES } from './lib/proven.mjs';
+import { createProvenRoutes } from './lib/proven-routes.mjs';
 import { createSwitches, SWITCHES_FILE } from './lib/switches.mjs';
 import { createSwitchRoutes } from './lib/switches-routes.mjs';
 import { markerPath as drillMarkerPath } from './lib/drill-gate.mjs';
@@ -1975,8 +1977,15 @@ const putOffRoutes = createPutOffRoutes({ putOff, devices: chatDevicesForFeed, l
 const remindersRoutes = createRemindersRoutes({ reminders, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The bells of "Tell me when it's done" (lib/tell-when-routes.mjs): the same rule, and never in /api/dashboard.
 const tellWhenRoutes = createTellWhenRoutes({ tellWhen, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+// Which of the page's things he has used to their end, on which kind of device (lib/proven.mjs): it sees
+// the answers go out (`watch`, in `routes`), and a page says the rest. Guarded by a source test (test/proven.test.mjs).
+const provenFile = createReminderFile(join(HERE, 'data', 'proven.json'), { maxBytes: PROVEN_FILE_MAX_BYTES });
+await provenFile.sweep();
+const proven = createProven({ store: provenFile, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+await proven.load();
+const provenRoutes = createProvenRoutes({ proven, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // What he said of the new things to try (lib/tried-routes.mjs): the same rule, and never in /api/dashboard.
-const triedRoutes = createTriedRoutes({ tried, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
+const triedRoutes = createTriedRoutes({ tried, used: proven.view, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // Which device is in use, told by its own page (lib/front-routes.mjs): the same rule, and never in /api/dashboard.
 const frontRoutes = createFrontRoutes({ front: () => front, hand: () => comingHand, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // The line that a tap is coming, and Not for an hour (lib/coming-routes.mjs): the same rule, and never in /api/dashboard.
@@ -2196,6 +2205,7 @@ process.on('unhandledRejection', err => {
 // token's: a request that carries one is refused here, whatever it asked for (tokenOnTcp).
 const routes = withHostGuard(async (req, res) => {
   if (await tokenOnTcp(req, res)) return;
+  proven.watch(req, res);
   if (shortcuts && shortcuts.owns(new URL(req.url, 'http://localhost').pathname)) return shortcuts.handler(req, res);
   if (chat && chat.owns(new URL(req.url, 'http://localhost').pathname)) return chat.handler(req, res);
   if (feedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return feedRoutes.handler(req, res);
@@ -2212,6 +2222,7 @@ const routes = withHostGuard(async (req, res) => {
   if (putOffRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return putOffRoutes.handler(req, res);
   if (remindersRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return remindersRoutes.handler(req, res);
   if (tellWhenRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return tellWhenRoutes.handler(req, res);
+  if (provenRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return provenRoutes.handler(req, res);
   if (triedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return triedRoutes.handler(req, res);
   if (frontRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return frontRoutes.handler(req, res);
   if (comingRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return comingRoutes.handler(req, res);

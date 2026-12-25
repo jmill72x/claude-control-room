@@ -4,12 +4,13 @@
 // (Opening only notes it: the link must still be on the page as the tap follows it, and coming
 // back finds the card folded.) Listen reads the short version aloud, folded or not, and is
 // Stop while it does; on a day with no brief the card is that button and a line.
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { readMark, writeMark, openWords, listenView, wordsToday, takesThree } from '../lib/orbit/morning.js';
 import { yesterdayOf } from '../lib/orbit/filled.js';
 import { TodayThree } from './TodayThree.jsx';
 import { FilledLine } from './Filled.jsx';
-import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechLoading, useStopSpeechWhenAway } from './useSpeaker.js';
+import { getSpeaker, useCanSpeak, useMiniVoice, useSpeaking, useSpeechEnded, useSpeechLoading, useStopSpeechWhenAway } from './useSpeaker.js';
+import { proven } from './proven.js';
 
 const storage = () => { try { return globalThis.localStorage; } catch { return null; } };
 
@@ -17,8 +18,12 @@ const storage = () => { try { return globalThis.localStorage; } catch { return n
 // other way round. The tap itself starts the audio, as in Chat. The words leave this page
 // only as the id the server gave them.
 function Listen({ view, words }) {
+  const ended = useSpeechEnded();
+  const id = words?.id ?? null;
+  useEffect(() => { if (id !== null && ended === id) proven('listen'); }, [ended, id]);
   if (!view.shown) return null;
-  const tap = () => { const sp = getSpeaker(); if (view.on) sp.stop(); else sp.toggle(words.id, words.text); };
+  // Stopped by him while it read counts as heard: Stop is half of what there is to try.
+  const tap = () => { const sp = getSpeaker(); if (!view.on) sp.toggle(words.id, words.text); else { if (!view.busy) proven('listen'); sp.stop(); } };
   return (
     <button type="button" className={`o-btn o-btn-solid o-listen${view.busy ? ' o-listen-busy' : ''}`} aria-label={view.on ? `Stop reading this morning${view.busy ? ', loading' : ''}` : 'Listen to this morning'} aria-busy={view.busy || undefined} onClick={tap}>
       {view.on

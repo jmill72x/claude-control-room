@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVisible } from './useUnseen.js';
 import { isStandalone } from './pushApi.js';
 import { cleanTried, tryDevice, triedWords } from '../lib/orbit/try-once.js';
+import { cleanUsed, withSaid } from '../lib/orbit/proven.js';
+import { saidHere } from './proven.js';
 
 // What he said of the new things to try (lib/orbit/try-once.js has the rules), over
 // server/lib/tried-routes.mjs. Made in OrbitApp, so the fold and the rows are as he left them when
@@ -20,6 +22,9 @@ export function useTried({ active, at = null }) {
   const visible = useVisible();
   const shown = active && visible;
   const [tried, setTried] = useState(null);
+  // Where he has used the things (lib/orbit/proven.js): taken with a read alone, so no row grows by a
+  // line under his finger when he taps another.
+  const [used, setUsed] = useState(null);
   const [read, setRead] = useState(false);
   const [held, setHeld] = useState([]);   // the rows answered on this visit
   const [open, setOpen] = useState(false);
@@ -35,7 +40,7 @@ export function useTried({ active, at = null }) {
     if (!shown || on === null) return undefined;
     turn.current += 1;
     const mine = turn.current;
-    ask().then(body => { if (mine === turn.current) { setTried(cleanTried(body)); setRead(true); } }, err => {
+    ask().then(body => { if (mine === turn.current) { setTried(cleanTried(body)); setUsed(withSaid(cleanUsed(body), on, saidHere())); setRead(true); } }, err => {
       // Not paired, not him, or a server from before this: nothing to show. Else as it was.
       if (mine === turn.current && [401, 403, 404].includes(err?.status)) setTried(null);
     });
@@ -67,5 +72,5 @@ export function useTried({ active, at = null }) {
     }
   }, [on]);
 
-  return useMemo(() => ({ tried, read, held, open, setOpen, busy, note, on, app, tap }), [tried, read, held, open, busy, note, on, app, tap]);
+  return useMemo(() => ({ tried, used, read, held, open, setOpen, busy, note, on, app, tap }), [tried, used, read, held, open, busy, note, on, app, tap]);
 }

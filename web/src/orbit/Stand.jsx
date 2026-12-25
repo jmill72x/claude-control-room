@@ -15,6 +15,7 @@ import { RefusedCards } from './RefusedCards.jsx';
 import { Coming } from './Coming.jsx';
 import { Avatar } from './Avatar.jsx';
 import { SessionRing } from './Filled.jsx';
+import { proven } from './proven.js';
 import './stand.css';
 
 const kept = () => { try { return window.sessionStorage.getItem(STAND_KEY); } catch { return null; } };
@@ -59,6 +60,7 @@ export function Stand({ needs, chip, roster, payload, answer, fresh, home, now, 
 
   const tap = e => {
     if (held || e.target.closest('.o-stand-ask')) return;
+    proven('stand');
     onLeave(standPlace(e.target.closest('[data-to]')?.dataset.to));
   };
   const asks = !v.dim && (card !== null || refused.length > 0);

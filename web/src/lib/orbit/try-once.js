@@ -17,6 +17,7 @@
 // equal to this in id, name and devices. The repo is public: write a sentence of its own, never
 // a board item's words. Take the row out of both after a month.
 import { deviceKind } from './device-check.js';
+import { dayWord, lastOn } from './proven.js';
 
 export const GROUP = 3;
 export const SHOWN_DAYS = 31;
@@ -76,19 +77,24 @@ export const saidOf = (tried, id) => tried[id].hidden || Object.keys(DEVICES).so
 export const deviceWord = on => DEVICES[on];
 export const rowText = (row, on) => ({ name: fill(row.name, on), say: fill(row.say, on) });
 
-// What is said of a row: what he said elsewhere, or, once he answered here, that, and where the
-// thing was not tried. Null when nothing was said of it anywhere.
-export function saidLine(row, tried) {
+// Whether he has used a thing on a kind of device (cleanUsed's `used`, proven.js; null: not known).
+export const usedOn = (used, id, on) => lastOn(used, id, on) !== null;
+
+// What is said of a row: what he said elsewhere, or, once he answered here, that; where he has used it
+// without saying anything of it there; and where neither. Null when there is none of it anywhere.
+export function saidLine(row, tried, used = null) {
   const said = tried[row.id];
   if (said.hidden) return 'Hidden on all your devices.';
   const by = did => row.on.filter(k => said[k] === did).map(k => `the ${DEVICES[k]}`);
-  const worked = by('worked'), off = by('off'), left = row.on.filter(k => said[k] === undefined);
+  const worked = by('worked'), off = by('off'), quiet = row.on.filter(k => said[k] === undefined);
+  const there = quiet.filter(k => usedOn(used, row.id, k)), left = quiet.filter(k => !there.includes(k));
   if (left.length === row.on.length) return null;
   const and = names => names.join(' and ');
   return [
     worked.length > 0 && `Worked on ${and(worked)}.`,
     off.length > 0 && `Something was off on ${and(off)}; Jarvis has your words.`,
-    left.length > 0 && `Not tried on ${and(left.map(k => `the ${DEVICES[k]}`))} yet.`
+    there.length > 0 && `Used on ${and(there.map(k => `the ${DEVICES[k]} ${dayWord(lastOn(used, row.id, k), used.today)}`))}.`,
+    left.length > 0 && (there.length > 0 ? `Not yet on ${and(left.map(k => `the ${DEVICES[k]}`))}.` : `Not tried on ${and(left.map(k => `the ${DEVICES[k]}`))} yet.`)
   ].filter(Boolean).join(' ');
 }
 
@@ -97,8 +103,9 @@ const things = n => `${n} thing${n === 1 ? '' : 's'}`;
 //   tried  cleanTried's rows, null while the server has not said
 //   on     tryDevice's kind of this device; `app` whether it is the app on the Home Screen
 //   here   { morning }: whether This morning is on the page now
+//   used   cleanUsed's (proven.js), null when the server says nothing of it
 //   held   the ids answered on this visit, which stay in sight, with Undo, until he leaves
-export function tryView({ tried, on, app = false, here = {}, held = [], now, rows = TRY_ROWS }) {
+export function tryView({ tried, used = null, on, app = false, here = {}, held = [], now, rows = TRY_ROWS }) {
   if (tried === null || on === null) return null;
   const mine = rowsFor({ tried, on, app, now, rows });
   const groups = [];
@@ -109,7 +116,7 @@ export function tryView({ tried, on, app = false, here = {}, held = [], now, row
   if (!group) return null;
   const list = group.filter(shows).map(r => {
     const done = answered(tried, r.id, on);
-    return { id: r.id, name: fill(r.name, on), say: fill(r.say, on), to: r.to, done, undo: done && (tried[r.id].hidden || tried[r.id][on] === 'worked'), said: saidLine(r, tried) };
+    return { id: r.id, name: fill(r.name, on), say: fill(r.say, on), to: r.to, done, undo: done && (tried[r.id].hidden || tried[r.id][on] === 'worked'), said: saidLine(r, tried, used) };
   });
   const n = list.filter(r => !r.done).length;
   return { title: n > 0 ? `New: ${things(n)} to try` : 'That was all to try for now', n, rows: list, shape: list.map(r => `${r.id}${r.done ? '+' : ''}`).join(' ') };

@@ -7,6 +7,7 @@ import { AnswerBox } from './AnswerBox.jsx';
 import { Linked } from './Linked.jsx';
 import { useHeld } from './useLeaving.js';
 import { usePlace } from './usePlace.js';
+import { proven } from './proven.js';
 import './ask-here.css';
 
 // The question of a board item where he meets the item: on the Board's open card and in the sheet
@@ -46,7 +47,12 @@ export function AskHere({ id, item, answers, now }) {
   const box = {
     ...answers,
     state: place.held ? { ...answers.state, held: { ...answers.state.held, [id]: true } } : answers.state,
-    send: async (card, how) => (place.free() ? answers.send(card, how) : undefined),
+    send: async (card, how) => {
+      if (!place.free()) return undefined;
+      const went = await answers.send(card, how); // an answer the server took; undefined for any other end
+      if (went) proven('there');
+      return went;
+    },
     notNow: async (card, until) => (place.free() ? answers.notNow(card, until) : false)
   };
 

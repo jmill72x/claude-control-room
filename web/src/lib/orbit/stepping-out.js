@@ -43,6 +43,8 @@ export const pickProblem = (t, now) => whyNot(t, now, lastDayAt(now));
 export const KEEP = 'Keep building.';
 export const SAVE = 'Save any step that needs my OK until I\'m back.';
 export const outText = at => `I'm out until ${clockWords(at)} on ${shortDay(localToday(new Date(at)))}. ${KEEP} ${SAVE}`;
+// Whether a message that went is one this sheet wrote, his changes to it and all.
+export const saysOut = text => typeof text === 'string' && text.includes(SAVE);
 
 // ---- what waits ----
 

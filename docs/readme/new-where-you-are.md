@@ -4,7 +4,7 @@ A new thing that is only listed on another tab is easy to miss. So Chat has one 
 in the row under Needs you, …" with **Show me**, **Not for me**, a cross, and under the cross **Stop showing new things here**.
 
 - **The things are [Try it once](try-it-once.md)'s own rows,** the newest first: only those for this device, that this server names, that have a place to open, are not a month old, and of which he has said nothing on any
-  device. Listen is not among them: whether it can be played is known on the Overview alone.
+  device. One he has [used on this device](used-on-this-device.md) already is passed over. Listen is not among them: whether it can be played is known on the Overview alone.
 - **One thing a day on each device,** by the device's own calendar. The same line stands there each time Chat opens that day, until he taps something on it. A thing comes on two days at most, the ones not shown yet first.
 - **The taps.** Show me opens the place, and the thing is not said there again on that device; it comes up on the Overview too, three at a time, for Worked. Not for me is Try it once's Hide: gone on every device, with Undo for ten seconds, and the
   lead hears of it as of any Hide. The cross ends it for today and sends nothing. The stop is for this device, with Undo, and if the browser can't keep either, the line stays as it was and says so; the way back is then in Chat's settings, "New things in Chat".

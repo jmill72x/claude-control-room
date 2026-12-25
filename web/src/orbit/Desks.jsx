@@ -2,6 +2,7 @@ import { deskRow } from '../lib/orbit/desks.js';
 import { outsideOn, OUTSIDE_AT } from '../lib/orbit/outside.js';
 import { useOutside } from './useOutside.js';
 import { ChipSays } from './Outside.jsx';
+import { proven } from './proven.js';
 import './desks.css';
 
 // The row of desks under Needs you: one line of chips, the ones with something for him first, that
@@ -18,7 +19,7 @@ export function Desks({ needs, payload, roster, posts, now }) {
       <ul className="o-desks-row">
         {row.map(d => ({ ...d, says: says(d.key) })).map(d => (
           <li key={d.key} className={d.says.length > 0 ? 'o-desk-says' : undefined}>
-            <a id={d.id} className={`o-desk-chip${d.n > 0 ? ' o-desk-chip-on' : ''}`} href={d.href}>
+            <a id={d.id} className={`o-desk-chip${d.n > 0 ? ' o-desk-chip-on' : ''}`} href={d.href} onClick={() => proven('desks')}>
               <b dir="auto">{d.name}</b>{d.words && <span> · {d.words}</span>}
             </a>
             <ChipSays groups={d.says} />

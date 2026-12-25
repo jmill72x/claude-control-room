@@ -202,7 +202,7 @@ test('it takes no room, comes only as Chat opens, and every button waits for a s
   assert.match(jsx, /const off = !up \|\| fresh \|\| place\.held \|\| scroll\.on \|\| busy;/);
   assert.match(jsx, /if \(off \|\| scroll\.now\(\) \|\| !place\.free\(\)\) return; act\(\);/);
   for (const w of ['{button(SHOW, show)}', '{button(NOT_FOR_ME, notForMe)}', "{button(STOP, stop, 'o-newhere-stop')}", '{button(UNDO, back)}', "aria-label={CLOSE} aria-disabled={off || undefined} onClick={tap(() => { keep(noteClosed); leave(); })}"]) assert.ok(jsx.includes(w), w);
-  assert.match(jsx, /const show = \(\) => \{ keep\(noteFollowed\); leave\(\); onShow\(row\.to\); \};/);
+  assert.match(jsx, /const show = \(\) => \{ proven\('newhere'\); keep\(noteFollowed\); leave\(\); onShow\(row\.to\); \};/);
   assert.match(jsx, /if \(!await desk\.tap\(row\.id, 'hide'\)\) return;\n\s+keep\(noteClosed\);/);
   assert.match(jsx, /const stop = \(\) => \{ if \(keep\(k => noteStopped\(k, true\)\)\) tell\(stoppedWords\(desk\.on\), 'stop'\); else setLine\(\{ \.\.\.line, failed: notStopped\(desk\.on\) \}\); \};/);
   assert.match(jsx, /\{line\.failed \? <p className="o-newhere-words o-newhere-failed" role="alert">\{line\.failed\}<\/p> : /, 'a stop that was not kept is said, on the line');
@@ -215,6 +215,6 @@ test('it takes no room, comes only as Chat opens, and every button waits for a s
   assert.match(chat, /<FireDrill now=\{now\} \/>\n\s+<NewHereRow \/>/);
   // An answer is this visit's own read, or a save: the reads and taps of useTried.
   const hook = src('orbit/useTried.js');
-  assert.match(hook, /setTried\(cleanTried\(body\)\); setRead\(true\);/);
+  assert.match(hook, /setTried\(cleanTried\(body\)\); setUsed\([^;]*\); setRead\(true\);/);
   assert.match(hook, /return true;\n {4}\} catch/);
 });

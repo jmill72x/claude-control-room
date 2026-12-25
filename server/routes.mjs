@@ -118,6 +118,9 @@ export const dropBody = (req, limit, { waitMs = REFUSED_DRAIN_MS, setTimer = set
   req.resume();
 });
 
+// A request may carry a function under this symbol: it is handed the body once it is read, and
+// nothing it does changes what the route gets (lib/proven.mjs, which looks at the body's shape).
+export const BODY_READ = Symbol('body read');
 export const readBody = (req, limit = MAX_BODY) => new Promise((resolve, reject) => {
   const chunks = [];
   let size = 0;
@@ -144,13 +147,16 @@ export const readBody = (req, limit = MAX_BODY) => new Promise((resolve, reject)
   });
   req.on('end', () => {
     if (settled) return;
+    let body;
     try {
-      stop(resolve, JSON.parse(Buffer.concat(chunks).toString() || 'null'));
+      body = JSON.parse(Buffer.concat(chunks).toString() || 'null');
     } catch {
       // Fixed words: the parser's message quotes the body around the fault, which
       // could be a credential or a board item's text (the 2026-11-11 review, 5).
-      stop(reject, new HttpError(400, 'invalid JSON'));
+      return stop(reject, new HttpError(400, 'invalid JSON'));
     }
+    try { req[BODY_READ]?.(body); } catch { /* the route goes on as if nobody looked */ }
+    stop(resolve, body);
   });
   req.on('error', err => stop(reject, new HttpError(400, String(err?.message ?? err))));
 });

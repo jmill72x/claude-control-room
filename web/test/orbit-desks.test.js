@@ -558,8 +558,9 @@ test('the Overview has one new thing on it, and one line takes it away', () => {
   assert.match(over, /flatMap\(k => \(k === 'waiting' \? \[parts\[k\], desks\] : \[parts\[k\]\]\)\)/, 'right under Needs you');
   const jsx = src('orbit/Desks.jsx');
   assert.match(jsx, /if \(row\.length === 0\) return null;/);
-  assert.match(jsx, /<a id=\{d\.id\} [^\n]* href=\{d\.href\}>/);
-  assert.doesNotMatch(jsx, /useState|useEffect|onClick/);
+  assert.match(jsx, /<a id=\{d\.id\} [^\n]* href=\{d\.href\} onClick=\{\(\) => proven\('desks'\)\}>/, 'a link, and a word that it was used');
+  assert.doesNotMatch(jsx, /useState|useEffect/);
+  assert.equal(jsx.match(/onClick/g).length, 1);
   const css = src('orbit/desks.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.match(css, /\.o-desks-row \{[^}]*overflow-x: auto/, 'one line, that scrolls');
   assert.match(css, /\.o-desk-chip \{[^}]*min-height: 44px/);

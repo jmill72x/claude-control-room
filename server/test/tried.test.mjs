@@ -375,7 +375,7 @@ test('server.mjs: read before it listens, told on a timer, no push, and never in
   assert.ok(at('await triedFile.sweep();') < at('await tried.load();') && at('await tried.load();') < at('server.listen(PORT'));
   assert.match(src, /const tried = createTried\(\{ store: triedFile, live: \{ desks: \(\) => Object\.keys\(roster\.tagOwners\)\.length > 0, ready: \(\) => readySettings\.on \}, tell: async fields => \(events \? events\.tried\(fields\) : \{ status: 'off' \}\) \}\);/);
   assert.match(src, /if \(chatSettings\.on\) setInterval\(\(\) => \{ tried\.pass\(\)\.catch\(.*TRIED_PASS_MS\)\.unref\(\);/);
-  assert.match(src, /const triedRoutes = createTriedRoutes\(\{ tried, devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);
+  assert.match(src, /const triedRoutes = createTriedRoutes\(\{ tried, used: proven\.view, devices: chatDevicesForFeed, login: chatSettings\.on \? chatSettings\.login : null \}\);/);
   assert.ok(at("if (triedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return triedRoutes.handler(req, res);") < at("if (req.url.startsWith('/api/')) return api(req, res);"));
   assert.ok(!/tried/.test(await readFile(new URL('../routes.mjs', import.meta.url), 'utf8')));
   assert.ok(!/tried/.test(JSON.stringify(pageConfig({ tried: 1 }, null))));

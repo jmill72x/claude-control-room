@@ -13,6 +13,7 @@ import {
   AGAIN, CLOSE, GONE, HOLD_MS, NEW_HERE_KEY, NEW_HERE_ON, NOTHING, NOT_FOR_ME, OPEN_MS, SAID_MS, SETTLE_MS, SHOW, STOP, UNDO,
   firstToRead, holdsBack, isClear, newWords, noteBack, noteClosed, noteFollowed, noteShown, noteStopped, notStopped, parseKept, pickNew, stillStopped, stoppedWords
 } from '../lib/orbit/new-here.js';
+import { proven } from './proven.js';
 import './new-here.css';
 
 const read = () => { try { return parseKept(window.localStorage.getItem(NEW_HERE_KEY)); } catch { return NOTHING; } };
@@ -75,7 +76,7 @@ export function NewHere({ desk, ready, about, end, onShow, rest }) {
     v.since ??= at;
     if (at - v.since < SETTLE_MS) return;
     if (heldBack()) { leave(); return; }
-    const row = pickNew({ kept: read(), tried: desk.tried, on: desk.on, app: desk.app, now: Date.now() });
+    const row = pickNew({ kept: read(), tried: desk.tried, used: desk.used, on: desk.on, app: desk.app, now: Date.now() });
     if (row === null) { leave(); return; }
     if (line?.row.id !== row.id) { setLine({ row, up: false, said: null, undo: null }); return; }
     if (!clear()) return;
@@ -114,7 +115,7 @@ export function NewHere({ desk, ready, about, end, onShow, rest }) {
   const off = !up || fresh || place.held || scroll.on || busy;
   const tap = act => () => { if (off || scroll.now() || !place.free()) return; act(); };
   const tell = (words, undo) => { card.current?.focus({ preventScroll: true }); setLine({ ...line, said: words, undo, failed: null }); };
-  const show = () => { keep(noteFollowed); leave(); onShow(row.to); };
+  const show = () => { proven('newhere'); keep(noteFollowed); leave(); onShow(row.to); };
   // Its answer may come after a card has sent the line away: then nothing more is said here.
   const stays = () => visit.current?.over === false;
   const notForMe = async () => {

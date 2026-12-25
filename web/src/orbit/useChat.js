@@ -18,6 +18,8 @@ import { desk as plainDesk } from './plainWords.js';
 import { choiceDesk, useChoiceDesk } from './chatChoices.js';
 import { choiceHolds } from '../lib/orbit/chat-choices.js';
 import { story } from './storyDesk.js';
+import { proven } from './proven.js';
+import { saysOut } from '../lib/orbit/stepping-out.js';
 import { POLL_MS, POLL_MAX_MS } from '../lib/orbit/voice.js';
 import { prepareFile } from './photo.js';
 
@@ -375,6 +377,7 @@ export function useChat({ active }) {
         confirmed, upload: api.uploadAttachment, send: api.sendMessage, heard,
         patch: p => setPending(clientId, { ...p, attachments: shownFiles(pending.files, p.attachmentIds) })
       });
+      if (saysOut(pending.text)) proven('out');
       // Also when he has left the Chat tab meanwhile: the bubble must not say Sending for good.
       setMessages(list => {
         // The live event may have come first: then the bubble just goes.

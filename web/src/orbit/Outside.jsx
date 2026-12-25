@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { chipWords, lineButton } from '../lib/orbit/outside.js';
 import { wantBox } from './chatBox.js';
 import { outBox } from './chatDraft.js';
+import { proven } from './proven.js';
 import './outside.css';
 
 export function ChipSays({ groups }) {
@@ -26,7 +27,7 @@ function Tell({ words, put }) {
   const toChat = () => { wantBox(); window.location.hash = '#chat'; };
   return (
     <>
-      <button type="button" className="o-btn" onClick={() => { if (outBox.put(put)) toChat(); else setFull(true); }}>{words}</button>
+      <button type="button" className="o-btn" onClick={() => { if (outBox.put(put)) { proven('outside'); toChat(); } else setFull(true); }}>{words}</button>
       {full && (
         <div className="o-desk-full" role="alert">
           <p>The message box has words of yours in it, so nothing was put there.</p>
@@ -50,7 +51,7 @@ export function OutsidePart({ groups, owner, posts, roster }) {
             return (
               <div key={i} className="o-says-line">
                 <p className={g.silent ? 'o-says-old' : undefined} dir="auto">{line.text}</p>
-                {button?.kind === 'link' && <a className="o-btn" href={button.href} target="_blank" rel="noopener noreferrer">{button.words}<span aria-hidden="true"> ↗</span></a>}
+                {button?.kind === 'link' && <a className="o-btn" href={button.href} target="_blank" rel="noopener noreferrer" onClick={() => proven('outside')}>{button.words}<span aria-hidden="true"> ↗</span></a>}
                 {button?.kind === 'chat' && <Tell words={button.words} put={button.put} />}
               </div>
             );

@@ -6,7 +6,7 @@
 // What holds:
 // - One thing a day on a device, by the device's own calendar. The same line may stand there again
 //   that day, each time Chat opens, until he taps something on it. A thing gets TURNS days at most.
-// - Never one he has said anything about, on any device; one that has no place to show; or one the
+// - Never one he has used on this device already (proven.js), said anything about, on any device; one that has no place to show; or one the
 //   server does not name (it leaves out what it has not, or has switched off).
 // - It comes only as Chat opens, at the thread's end, and never later in the visit. It lies over the
 //   thread, so nothing moves when it comes or goes (new-here.css), and only where nothing that
@@ -16,7 +16,7 @@
 // - It goes, for that visit, once anything else wants his eye: `holdsBack`.
 // - Kept in this browser alone: the day, the thing, how often each was shown, and the stop. A
 //   browser that keeps nothing shows no line, since it would forget the cross.
-import { deviceWord, rowText, rowsFor, saidOf } from './try-once.js';
+import { deviceWord, rowText, rowsFor, saidOf, usedOn } from './try-once.js';
 
 // THE ONE SWITCH FOR ALL: false, and a build of the page, and no device shows the line.
 export const NEW_HERE_ON = true;
@@ -68,10 +68,10 @@ export const noteBack = kept => ({ ...kept, stopped: false, done: false });
 
 // ---- which thing ----
 
-// The day's thing for this device, or null. `tried`, `on`, `app`: useTried's.
-export function pickNew({ kept, tried, on, app = false, now, rows, enabled = NEW_HERE_ON }) {
+// The day's thing for this device, or null. `tried`, `used`, `on`, `app`: useTried's.
+export function pickNew({ kept, tried, used = null, on, app = false, now, rows, enabled = NEW_HERE_ON }) {
   if (enabled !== true || kept.stopped || tried === null || on === null) return null;
-  const fits = rowsFor({ tried, on, app, now, rows }).filter(r => r.to !== null && r.to !== 'morning' && !saidOf(tried, r.id));
+  const fits = rowsFor({ tried, on, app, now, rows }).filter(r => r.to !== null && r.to !== 'morning' && !saidOf(tried, r.id) && !usedOn(used, r.id, on));
   const day = dayOf(now);
   // A clock that went back over midnight has had this day's line. Further back, it was wrong before.
   if (kept.day !== null && (kept.day === day || kept.day === dayOf(now + 24 * 3600e3))) return kept.done ? null : fits.find(r => r.id === kept.id) ?? null;

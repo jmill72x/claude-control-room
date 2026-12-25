@@ -9,6 +9,7 @@ its place), **Worked**, **Something's off** and **Hide**.
   is asked twice. With nothing to try, nothing shows. A row stops by itself 31 days after its `since`.
 - **By the kind of device** (iPhone, iPad, Mac), not by the pairing, so a phone that is paired again is asked nothing a second time. An
   answered row says "Worked on the iPhone. Not tried on the iPad yet." and has **Undo** until he leaves the Overview or the lead has heard.
+- **What he has used already is said on the row,** by the kind of device: "Used on the iPhone today. Not yet on the iPad." It is no answer, and the row keeps its buttons: [Used on this device](used-on-this-device.md).
 - **Only where the thing is:** on its devices, in the app on the Home Screen when it needs that, Listen only while This morning can be read
   aloud, and only when page and server both know the row. A row for a part of the server that can be off (`needs` on the server's row, `live` in
   `server.mjs`: the ready list, the desks) is not told to the page while it is.
@@ -28,7 +29,8 @@ its place), **Worked**, **Something's off** and **Hide**.
    `since`, the day it lands; and `say`, one sentence of its own. The repo is public: never a board item's words, a figure or a name.
 3. On the server's row: `asks`, the first eight characters of the ids of the board items that ask for the same; and `needs`, when its part of the server can be off.
 4. Not a thing Check this iPhone measures, nothing he can't try by himself, and at most sixteen rows in all (a test): an old one goes first.
-5. After a month, take it out of both lists. A message about it then says "row <id>" to the lead.
+5. In `server/lib/proven.mjs`: the row's id with the request that shows its end, or in `PAGE_THINGS`, or in `NO_END` with the reason (a test; [Used on this device](used-on-this-device.md)).
+6. After a month, take it out of both lists. A message about it then says "row <id>" to the lead.
 
 `GET` and `POST /api/tried` (`server/lib/tried-routes.mjs`) have Remind me's guards: a paired device with the owner's login, the page's own origin, no
 Shortcut key. The answers are in `server/data/tried.json` (0600, gitignored): row, device kind, what and when, for 120 days. One that can't

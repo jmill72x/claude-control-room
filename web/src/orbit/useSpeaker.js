@@ -42,6 +42,12 @@ export function useSpeaking() {
   return useSyncExternalStore(sp.subscribe, sp.current, () => null);
 }
 
+// The id of the last message that was read to its very end, or null.
+export function useSpeechEnded() {
+  const sp = getSpeaker();
+  return useSyncExternalStore(sp.subscribe, sp.ended, () => null);
+}
+
 // The id of the message whose audio from the Mac was asked for and has not started.
 export function useSpeechLoading() {
   const sp = getSpeaker();

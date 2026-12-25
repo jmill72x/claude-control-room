@@ -399,7 +399,7 @@ test('on the page: the line above everything on the Board, the place kept, the t
   assert.match(src('orbit/idNames.js'), /export function keepPlace\(change\)/);
   assert.match(css, /body:has\(\.o-moved-fresh\) :is\(\.o-board, \.o-boardband\) :is\(button, a, input, textarea, select, label, \[role="button"\]\) \{ pointer-events: none; \}/);
   assert.equal(line1.match(/tally\.tapped\('moved'\)/g).length, 1);
-  assert.match(line1, /isTrusted\) tally\.tapped\('moved'\); onShow\(\); \}\)\}>Show them</);
+  assert.match(line1, /isTrusted\) tally\.tapped\('moved'\); proven\('moved'\); onShow\(\); \}\)\}>Show them</);
   // Any change of an item from this page is told, and taken back when it was not saved.
   assert.equal(board.match(/board\.save\(/g).length, 2);
   assert.equal(board.match(/moved\.own\(/g).length, 2);

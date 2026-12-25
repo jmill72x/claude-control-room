@@ -18,6 +18,7 @@ import { holdReload } from './buildWatch.js';
 import { fetchArchive } from './useBoard.js';
 import { closeName, openName, useName, useOpenName } from './idNames.js';
 import { PaperName } from './PaperName.jsx';
+import { proven } from './proven.js';
 import './id-name.css';
 
 // The number is the chip's only text, as it was written, and so all that a copy has. The title and
@@ -29,10 +30,11 @@ export function IdName({ short, all, flat = false }) {
   if (view === null) return short;
   const number = <span className="o-idname-n" aria-hidden="true">{short}</span>;
   if (flat) return <span className="o-idname" data-name={view.title} data-lane={tagOf(view)}>{number}</span>;
-  const tap = () => { if (window.getSelection()?.isCollapsed !== false) openName(view); };
+  const open = () => { proven('names'); openName(view); };
+  const tap = () => { if (window.getSelection()?.isCollapsed !== false) open(); };
   return (
     <span className="o-idname o-idname-tap" data-name={view.title} data-lane={tagOf(view)} role="button" tabIndex={0} aria-haspopup="dialog" aria-label={spoken(view)} onClick={tap}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openName(view); } }}>
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}>
       {number}
     </span>
   );

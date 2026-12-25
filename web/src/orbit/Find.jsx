@@ -4,6 +4,7 @@ import { findGroups, findLine, canRetry, WORDS_MAX } from '../lib/orbit/find.js'
 import { inSightBox } from '../lib/orbit/question-run.js';
 import { shortDate } from '../lib/orbit/board.js';
 import { clock } from '../lib/orbit/page.js';
+import { proven } from './proven.js';
 import './find.css';
 
 // Find (board 565d5fb5): the magnifier beside the tabs, and its sheet with one box over the
@@ -48,6 +49,7 @@ function Row({ r, group, id, onOpen }) {
   const tap = e => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; // a new tab, as asked
     e.preventDefault();
+    proven('find');
     onOpen(r.hash, id);
   };
   return <a className="o-seek-row" id={id} href={r.hash} onClick={tap}>{words}</a>;

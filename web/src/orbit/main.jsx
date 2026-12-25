@@ -10,6 +10,7 @@ import { watchErrors } from './checkPage.js';
 import { watchCheck } from './deviceCheck.js';
 import { watchHand } from './inHand.js';
 import { watchUsed } from './used.js';
+import { watchProven } from './proven.js';
 
 // Before anything is drawn: a script error from here on is one the device check counts.
 watchErrors();
@@ -39,6 +40,7 @@ watchHand();
 
 // What gets opened: a fixed name and a number a day, for the Overview's fold (lib/orbit/used.js).
 watchUsed();
+watchProven();
 
 // A new build reloads the page once it's safe (the home-screen app otherwise
 // keeps the old one until it's swiped away).
