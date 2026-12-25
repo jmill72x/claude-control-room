@@ -316,7 +316,7 @@ export function Overview({ needs, payload, payloadAt = null, since = 0, now, ros
   };
   // The row of desks, right under Needs you (lib/orbit/desks.js; NEXT §194). Without this line the
   // page is as it was.
-  const desks = <Desks key="desks" needs={needs} payload={payload} roster={roster} posts={posts} />;
+  const desks = <Desks key="desks" needs={needs} payload={payload} roster={roster} posts={posts} now={now} />;
   // The run sheet's link closes the page (board 52ee3f17): always there, never in the way.
   return (
     <main className="o-wrap o-main">

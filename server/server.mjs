@@ -84,6 +84,8 @@ import { createFeedReader, readFeedConfig } from './lib/feed.mjs';
 import { createFeedRoutes, deviceReadGuard } from './lib/feed-routes.mjs';
 import { createReviewQueue, readReviewQueueConfig } from './lib/review-queue.mjs';
 import { createReviewQueueRoutes } from './lib/review-queue-routes.mjs';
+import { createOutside, prepareOutside, OUTSIDE_DIR } from './lib/outside.mjs';
+import { createOutsideRoutes } from './lib/outside-routes.mjs';
 import { createWaited, WAITED_FILE_MAX_BYTES, PASS_MS as WAITED_PASS_MS } from './lib/waited.mjs';
 import { createWaitedRoutes } from './lib/waited-routes.mjs';
 import { createUsed, USED_FILE_MAX_BYTES } from './lib/used.mjs';
@@ -1888,6 +1890,19 @@ const reviewQueueRoutes = createReviewQueueRoutes({
   devices: chatDevicesForFeed,
   login: chatSettings.on ? chatSettings.login : null
 });
+// "Outside the setup" (lib/outside.mjs; docs/readme/outside-the-setup.md): what the projects outside
+// JarvisOS say of themselves, one small file each in a folder of this server's, 0700 and beside the
+// sockets. Made here at each start, and refused when it is a link, another user's or open to
+// others. To a paired device only, never in /api/dashboard, and nothing else here reads it.
+// Guarded by a source test (test/outside-routes.test.mjs).
+const outsideDir = join(stateDir, OUTSIDE_DIR);
+const outsideProblem = await prepareOutside(outsideDir);
+console.log(`outside: ${outsideProblem === null ? 'on: projects may say how they are doing, on paired devices only' : `off: the folder ${outsideProblem}`}`);
+const outside = createOutside({
+  dir: outsideDir, tagOwners: roster.tagOwners, jobs: roster.jobs,
+  labels: () => { const seen = cache.get('crons').data; return Array.isArray(seen) ? seen.map(c => c.label) : null; }
+});
+const outsideRoutes = createOutsideRoutes({ outside, devices: chatDevicesForFeed, login: chatSettings.on ? chatSettings.login : null });
 // Nothing waits a day unseen (lib/waited.mjs; NEXT §201): one notification a day, at most, when a
 // post draft or a question has waited a full day; its row in Switches turns it off. It reads the
 // review queue, the ask log, the answers and what he put off, and writes only its own file. Ids
@@ -2180,6 +2195,7 @@ const routes = withHostGuard(async (req, res) => {
   if (chat && chat.owns(new URL(req.url, 'http://localhost').pathname)) return chat.handler(req, res);
   if (feedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return feedRoutes.handler(req, res);
   if (reviewQueueRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return reviewQueueRoutes.handler(req, res);
+  if (outsideRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return outsideRoutes.handler(req, res);
   if (waitedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return waitedRoutes.handler(req, res);
   if (usedRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return usedRoutes.handler(req, res);
   if (filledRoutes.owns(new URL(req.url, 'http://localhost').pathname)) return filledRoutes.handler(req, res);

@@ -1,7 +1,7 @@
 ### Desks: one screen for each project (single-pane build 37; built 2026-12-23, on once config's `tagOwners` names an area; page only)
 
 A row of chips under Needs you, one for each project: "Garden · 3 for you", "Shed · nothing for you", the ones
-with something first. A tap opens that desk, at an address of its own (`#desk/<agent key>`), so Back works:
+with something first. Under a chip stands what that project says of itself ([outside-the-setup.md](outside-the-setup.md)). A tap opens that desk, at an address of its own (`#desk/<agent key>`), so Back works:
 
 - **For you:** the cards Needs you has for that project, with the same buttons and Answer one at a time.
 - **Coming up:** what is dated from overdue to 14 days on: its board items, its post drafts, its jobs' next runs.

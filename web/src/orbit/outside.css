@@ -1,0 +1,13 @@
+/* A project's own words (Outside.jsx): under its chip in the row of desks, and on its desk. Only the
+   page's own tokens, which the dark page points at its own colours. */
+.o-desks-row > .o-desk-says { width: min(300px, 78vw); }
+.o-says { padding: 6px 16px 2px; font-size: 13.5px; line-height: 1.4; }
+.o-says p { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.o-says .o-says-old, .o-says-group .o-says-old { font-size: 13px; color: var(--sub); }
+.o-says p + p { margin-top: 2px; }
+.o-says-group + .o-says-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.o-says-group h4 { margin: 0 0 4px; font-size: 14.5px; font-weight: 600; color: var(--heading); overflow-wrap: anywhere; }
+.o-says-group p { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+.o-says-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 0; }
+.o-says-line > p { flex: 1 1 220px; min-width: 0; }
+.o-says-line .o-btn { min-height: 44px; text-decoration: none; }

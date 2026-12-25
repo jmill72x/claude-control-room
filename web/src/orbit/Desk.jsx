@@ -10,6 +10,9 @@ import { approvalLine } from '../lib/orbit/question-run.js';
 import { ApprovalLine } from './ApprovalLine.jsx';
 import { Avatar } from './Avatar.jsx';
 import { Waiting } from './Waiting.jsx';
+import { OutsidePart } from './Outside.jsx';
+import { useOutside } from './useOutside.js';
+import { outsideOn } from '../lib/orbit/outside.js';
 import { wantBox } from './chatBox.js';
 import { outBox } from './chatDraft.js';
 import './desks.css';
@@ -71,6 +74,7 @@ function useDeskFeed() {
 }
 
 export function Desk({ desk, needs, payload, payloadAt, since, now, roster, board, filters, onOpenItem, onOpenLinked, onChanged, reminders, findings, answers, home, posts }) {
+  const outside = useOutside();
   const feed = useDeskFeed();
   const view = deskView({ key: desk.at, needs, payload, board, roster, posts, now, feed });
   if (view.state !== 'ok') {
@@ -113,6 +117,8 @@ export function Desk({ desk, needs, payload, payloadAt, since, now, roster, boar
       <Waiting needs={needs} desk={{ ...view, onApprovals: desk.toApprovals }} board={board} payload={payload} payloadAt={payloadAt} since={since} roster={roster} now={now} state={desk.state} setState={desk.setState}
         onOpenItem={onOpenItem} onChanged={onChanged} reminders={reminders} findings={findings} answers={answers} home={home} />
       <div className="o-desk-parts">
+        {/* What the project says of itself, under the cards so that new words move none of their buttons. Its drafts are cards above. */}
+        <OutsidePart groups={outsideOn(view.key, { outside, posts: null, now })} owner={view.key} posts={posts} roster={roster} />
         <List title="Coming up" rows={view.coming} first={view.comingFirst} none={NO_COMING} draw={r => (r.id === null ? plain(r) : item(r))} />
         <List title="Done this week" rows={view.done} first={view.doneFirst} none={NO_DONE} draw={item} />
         {(view.jobs.length > 0 || view.jobsNote) && (
