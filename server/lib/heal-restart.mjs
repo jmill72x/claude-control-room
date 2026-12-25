@@ -90,7 +90,7 @@ import { NTFY } from './ntfy-note.mjs';
 import { inQuietHours } from './heal-missed.mjs';
 import { endOf, offeredAt, CLOCK_BACK_MS } from './updates-yes.mjs';
 import { dayTurn, DAY_START_WHY } from './updates-day.mjs';
-import { parseLaunchdPid } from './health.mjs';
+import { parseLaunchdPid, parseLaunchctlPrint } from './health.mjs';
 import {
   CATALOG, loadCatalog, toolsFor, CLASS_WORDS, WHY_WORDS, PER_DAY, RESTARTS_PER_DAY, TIMED_RESTARTS_PER_DAY, SETTLE_MAX_MS, shortCommit, t2ActsToday
 } from './heal.mjs';
@@ -167,14 +167,24 @@ export const TIMED_WAITS = Object.freeze({
   'not-main': "the Mac mini's copy is not on its main version now",
   'not-ancestor': "the Mac mini's copy does not follow from the version that runs now",
   'cap-day': `JarvisOS has done the day's ${PER_DAY} repairs and updates`,
-  moved: 'another change is just coming in'
+  moved: 'another change is just coming in',
+  'git-unreadable': "the Mac mini's copy could not be read"
 });
 export const timedWaitsWords = why => (typeof why === 'string' && Object.hasOwn(TIMED_WAITS, why) ? TIMED_WAITS[why] : whyWords(why));
 // By the day's yes, once: an update that has waited HELD_OWNER_MS. `why` in the words above.
+// `at` is when it is said: a wait that began on an earlier day says which (it lasted the night).
 const clockOf = ms => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, ' ');
-export const heldPush = (since, why) => `A JarvisOS update has waited since ${clockOf(since)} to go in by itself: ${why}. The line at the top of the Overview says so until it is in, and Jarvis is told as well.`;
+const WEEKDAYS = Object.freeze(['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
+const dayWord = (since, at) => {
+  const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(since).setHours(0, 0, 0, 0)) / 86400e3);
+  return !(days > 0) ? '' : days === 1 ? ' yesterday' : days < 7 ? ` on ${WEEKDAYS[new Date(since).getDay()]}` : ` on ${new Date(since).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}`;
+};
+export const heldPush = (since, why, at = since) => `A JarvisOS update has waited since ${clockOf(since)}${dayWord(since, at)} to go in by itself: ${why}. The line at the top of the Overview says so until it is in, and Jarvis is told as well.`;
 // The day's yes ended, and not by his tap or an update's trouble (that one has its own page): once.
+// `unsteady` is said once the update it is about was checked, and not when that update itself
+// needed a look, which pages him (tellStopped).
 const DAY_STOPPED = Object.freeze({
+  unsteady: 'an update went in, and JarvisOS then stopped and started once more before the update was checked',
   start: 'JarvisOS stopped and started again with no update under way',
   drill: 'the fire drill took JarvisOS down and brought it back, and every start like that turns this off',
   reboot: 'the Mac mini started up again, and every start like that turns this off',
@@ -426,12 +436,12 @@ export function createRestartLoop({
   }
   // An update that is due while a yes counts and is not in, noted at each look: since when it
   // could have gone in by a yes, and what keeps it out now (`why`, a key with words or not; `off`
-  // when that is what called the last try off). Out of every yes's hours the wait is not counted;
-  // what was said of it stays said until it is in, gone, or no yes stands.
+  // when that is what called the last try off). A wait begins only while a yes counts, and one
+  // that lasts past the yes's hours keeps when it began: nothing is said of it while no yes counts,
+  // and what was said stays said until it is in, gone, or no yes stands.
   function noteHeld(at, head, why, off = false) {
     if (acting() === null) {
-      if (held !== null && stands()) held.since = null;
-      else held = null;
+      if (!stands()) held = null;
       return;
     }
     held ??= { ref: randomBytes(8).toString('hex'), since: null, why: null, off: false, head, lead: false, owner: false };
@@ -452,15 +462,21 @@ export function createRestartLoop({
     }
     if (a.byDay && !h.owner && at - h.since >= HELD_OWNER_MS && !inQuietHours(at)) {
       h.owner = true;
-      try { await notify(heldPush(h.since, words), { priority: 'default', ntfyTitle: NTFY.updateWaits }); } catch (err) { log(`heal: the push that an update waits failed (${err?.code ?? err?.name ?? 'error'})`); }
+      try { await notify(heldPush(h.since, words, at), { priority: 'default', ntfyTitle: NTFY.updateWaits }); } catch (err) { log(`heal: the push that an update waits failed (${err?.code ?? err?.name ?? 'error'})`); }
     }
   }
   // The day's yes ended, by something other than his tap or an update's trouble: one push, from
-  // the process that ended it, outside the quiet hours.
+  // the process that ended it, outside the quiet hours. `unsteady` waits until the update it is
+  // about was checked: one that came up clean in the end sends no page, so this push is the word
+  // he gets, and one that needed a look pages him by itself, so this push is left out.
   async function tellStopped(at) {
     let y = null;
     try { y = day?.current?.() ?? null; } catch { y = null; }
     if (y === null || y.ended === null || y.ended.at < startedAt || stopSaid.has(y.id) || inQuietHours(at)) return;
+    if (y.ended.why === 'unsteady') {
+      if (!checked) return;
+      if (ends().some(l => l.outcome === 'escalated' && l.at >= startedAt)) { stopSaid.add(y.id); return; }
+    }
     stopSaid.add(y.id);
     const words = dayStoppedPush(y.ended.why);
     if (words === null) return;
@@ -665,8 +681,23 @@ export function createRestartLoop({
   // Such a start is trouble for the night's yes; for the day's it is said as what it was: a
   // planned fire drill's return, the Mac starting, or neither (lib/updates-day.mjs, DAY_END_WHY).
   const startWhy = () => { try { const was = startWas(); return DAY_START_WHY.includes(was) ? was : 'start'; } catch { return 'start'; } };
-  const endAtStart = () => { endOne(yes, 'trouble'); endOne(day, startWhy()); };
-  const taking = []; // the witnesses this start is marking as taken
+  // The Mac starting is the whole story only for launchd's first run of this job since it was
+  // loaded. A later run came after starts that failed, and one launchd can't vouch for is not
+  // known to be the first (no answer, no count, or a job that is not this process): neither is
+  // said in a reboot's calm words.
+  const firstRun = async () => {
+    try {
+      const raw = await tools['launchctl:print'](self.label);
+      return parseLaunchdPid(raw) === self.pid && parseLaunchctlPrint(raw).runs === 1;
+    } catch { return false; }
+  };
+  const taking = []; // what this start still writes of a yes: a witness marked as taken, the day's end after a look at launchd
+  const endAtStart = () => {
+    endOne(yes, 'trouble');
+    const was = startWhy();
+    if (was !== 'reboot' || day?.current?.()?.ended !== null) return endOne(day, was);
+    taking.push(firstRun().then(first => endOne(day, first ? 'reboot' : 'start')));
+  };
   const SECOND_START = 'heal: this server started before since the restart that is being checked (or that can\'t be told), so updates wait for a tap again';
   function yesAtStart() {
     if (!stands()) return;
@@ -692,9 +723,10 @@ export function createRestartLoop({
       log(y === day ? "heal: the day's yes on file is not the one this server had when its update began, so updates wait for a tap by day too" : 'heal: the yes on file is not the one this server had when its update began, so updates wait for a tap again');
       endOne(y, 'file');
     } else if (g.taken) {
-      // An update is behind this one: it came back and did not stay up. Trouble, for both.
+      // An update is behind this one: it came back and did not stay up. Trouble for the night's
+      // yes; the day's says it as what it was, since the update may yet be checked clean.
       once(SECOND_START);
-      endOne(y, 'trouble');
+      endOne(y, y === day ? 'unsteady' : 'trouble');
     } else {
       taking.push(Promise.resolve().then(() => y.mark({ ...g, taken: true })).then(ok => { if (ok !== true) endOne(y, 'unsaved'); }, () => endOne(y, 'unsaved')));
     }
@@ -702,13 +734,16 @@ export function createRestartLoop({
   // The same once this start's commit is known: the open line explains one start only (Ultron's
   // A-L1). The start before this one must be the process that began that restart, so on the commit
   // it was made from. On any other this is a second start since (it came back, and stopped before
-  // its check was over), and with none known it can't be told: over, both times.
+  // its check was over), and with none known it can't be told: over, both times. The day's yes
+  // says a second start as that (`unsteady`); one that can't be told stays trouble.
   function yesAtSecondStart(before) {
     const open = openRestarts().at(-1);
     if (!stands() || open === undefined) return;
-    if (Array.isArray(before) && typeof open.from === 'string' && before.at(-1)?.commit === open.from) return;
+    const last = Array.isArray(before) ? before.at(-1)?.commit : undefined;
+    if (typeof open.from === 'string' && last === open.from) return;
     once(SECOND_START);
-    endYes('trouble');
+    endOne(yes, 'trouble');
+    endOne(day, typeof open.from === 'string' && typeof last === 'string' ? 'unsteady' : 'trouble');
   }
 
   // The new process: the restart a tap started, if its line has no closing line yet.
@@ -778,6 +813,16 @@ export function createRestartLoop({
       once(`heal: the checkout could not be read (${err?.code ?? err?.name ?? 'error'}); no restart until it can`);
       return null;
     }
+  }
+  // A look that could not read the checkout, while an update is known to be due (one waits
+  // already, or its card is open): that is what it waits for now, said like any other wait.
+  // `head` is the checkout's commit where that much could be read.
+  async function unread(at, head = null) {
+    const due = held?.head ?? (card?.state === 'waiting' ? card.head : null);
+    const to = head ?? due;
+    if (due === null || to === declinedHead || spent(to)) return;
+    noteHeld(at, to, 'git-unreadable');
+    await tellHeld(at);
   }
 
   // After a tap, a few seconds on: what is being sent first, the precondition once more (L1),
@@ -1033,7 +1078,7 @@ export function createRestartLoop({
       try {
         const at = now();
         const co = await readCheckout();
-        if (!co) return;
+        if (!co) return await unread(at);
         // A tap may have taken the card while git was read (M1 of loop 2).
         if (!on() || (card && card.state !== 'waiting')) return;
         const head = co.head;
@@ -1055,7 +1100,7 @@ export function createRestartLoop({
           changed = known.changed;
         } catch (err) {
           once(`heal: what changed in the checkout could not be read (${err?.code ?? err?.name ?? 'error'})`);
-          return;
+          return await unread(at, head);
         }
         if (!on() || (card && card.state !== 'waiting')) return;
         if (changed.files === 0) {

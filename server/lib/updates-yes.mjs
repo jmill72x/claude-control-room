@@ -69,7 +69,7 @@ export function goingOf(raw) {
   return { ref: raw.ref, at: raw.at, taken: raw.taken };
 }
 // The fields of a file and its witness, by its version: one from before there was a witness
-// (v 1, without the field) has none. Null for any other shape.
+// (v 1, without the field) has none, which is null. Any other shape is undefined.
 export function witnessOf(raw, fields, version) {
   if (!isObject(raw)) return undefined;
   const keys = Object.keys(raw).sort().join();

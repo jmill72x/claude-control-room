@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { createTapsRefused, KEPT_MAX, SHOW_MS, TAPS_REFUSED_ON, TELL_EVERY_MS, WINDOW_MS } from '../lib/taps-refused.mjs';
-import { CARD_REASONS, FACE_REASONS, isReason, REASONS, RUN_OF, tapsText } from '../lib/taps-refused-text.mjs';
+import { CARD_REASONS, FACE_REASONS, isReason, REASONS, RUN_OF, storeWhy, tapsText } from '../lib/taps-refused-text.mjs';
 import { createEvents, DAILY_TOTAL, isReservedSource, TAPS_DAILY, TAPS_LEDGER } from '../lib/events.mjs';
 import { createApprovals, shownHash, REFUSALS_FOR_LOCKOUT, VERDICTS_PER_HOUR, VERDICTS_PER_MINUTE } from '../lib/approvals.mjs';
 import { createChatStore } from '../lib/chat-store.mjs';
@@ -358,6 +358,18 @@ test('a card that config keeps Deny only, one that changed under the tap, and bo
   for (let i = 0; i < VERDICTS_PER_MINUTE - 12; i++) assert.equal((await b.tap(await b.card())).status, 200);
   assert.equal((await b.tap(await b.card(), { body: { pad: 'x'.repeat(VERDICT_BODY_MAX) } })).status, 413);
   assert.deepEqual(reasons(b), ['13 iphone form']);
+});
+
+test('a refusal of the store that says nothing is still a refusal: its own status, a reason, and counted toward the lock-out', async t => {
+  assert.deepEqual([{ status: 409 }, { status: 409, error: null }, { status: 409, error: 7 }, {}, null, undefined].map(storeWhy), ['over', 'over', 'over', 'over', 'over', 'over']);
+  assert.deepEqual([storeWhy({ status: 404 }), storeWhy({ status: 403 }), storeWhy({ status: 409, error: 'the request changed; reload' })], ['gone', 'terminal', 'changed']);
+  const w = await routes(t);
+  const card = await w.card();
+  const routed = createChatRoutes({ store: new Proxy(w.store, { get: (o, k) => (k === 'answerPermission' ? async () => ({ ok: false, status: 409 }) : typeof o[k] === 'function' ? o[k].bind(o) : o[k]) }), devices: w.devices, socket: { status: () => ({}), handler: () => {} }, config: { allowedHosts: [HOST] }, now: () => w.t, log: () => {}, approvals: w.gate, taps: w.taps });
+  const tap = () => direct(routed.handler, { path: `/api/chat/permission/${card.id}`, headers: { ...PAGE, cookie: w.phone.cookie }, body: { behavior: 'allow', shown: card.shown } });
+  for (let i = 0; i < REFUSALS_FOR_LOCKOUT; i++) assert.equal((await tap()).status, 409, 'the store\'s own status, and no fault of the server');
+  assert.deepEqual(reasons(w), [`${REFUSALS_FOR_LOCKOUT} iphone over`]);
+  assert.equal((await tap()).json.limit, 'lockout', 'each one counted');
 });
 
 test('taps that are only too fast, for the minute and for the hour, and a lock-out: each under its own reason', async t => {

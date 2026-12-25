@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { readFile, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { world, settle, tappedLine, at, NOON, MIN, HOUR, A, B, C, D, PHONE } from './helpers/day-world.mjs';
-import { RESTART, CLASS, RESTART_PAGE, TIMED_AGAIN_MS, KICK_DELAY_MS, CHECKOUT_OFF, HELD_LEAD_MS, HELD_OWNER_MS, dayHoldOf, timedHoldOf, timedWaitsWords, heldPush, dayStoppedPush } from '../lib/heal-restart.mjs';
+import { RESTART, CLASS, RESTART_PAGE, TIMED_AGAIN_MS, KICK_DELAY_MS, CHECKOUT_OFF, HELD_LEAD_MS, HELD_OWNER_MS, TIMED_WAITS, dayHoldOf, timedHoldOf, timedWaitsWords, heldPush, dayStoppedPush } from '../lib/heal-restart.mjs';
 import { RESTARTS_PER_DAY, TIMED_RESTARTS_PER_DAY, WHY_WORDS, withLoopParts } from '../lib/heal.mjs';
 import { checkRestart, restartText } from '../lib/restart-text.mjs';
 import { DAY_WORDS, DAY_END_WHY, DAY_START_WHY } from '../lib/updates-day.mjs';
@@ -358,9 +358,109 @@ test('a start that no update explains stops it: a crash, the Mac, a start by han
   const e = await m.start();
   await settle();
   assert.deepEqual(e.outcomes().at(-1), ['healed', 'restarted'], 'the update itself is checked as before');
-  assert.equal(e.dayLine().ended.why, 'trouble', 'it came back and stopped again before its check was over: an update is behind that one');
+  assert.equal(e.dayLine().ended.why, 'unsteady', 'it came back and stopped again before its check was over: said as that, since the update is behind that one');
   assert.equal(m.logs.filter(l => /started before since the restart that is being checked/.test(l)).length, 1, 'said once');
   assert.equal(JSON.parse(await readFile(m.dayPath, 'utf8')).going.taken, true, 'known by the witness, which the first start took');
+});
+
+test('an update that came back, stopped during its check and started again: its own end, and one push once the update is checked', async t => {
+  // To there: the update goes in by the day's yes, and the process that came back dies in its check.
+  const twice = async (w, opts) => {
+    const { p } = await w.ready();
+    await p.looks();
+    assert.deepEqual(w.runs, [B]);
+    w.start({ firstPass: new Promise(() => {}) });
+    await settle();
+    w.clock.t += MIN;
+    return opts === undefined ? w.start() : (w.start(opts), settle().then(() => w.last));
+  };
+  // Checked clean in the end: no page goes out for the update, so this push is the word he gets.
+  const w = await world(t);
+  const e = await twice(w);
+  await settle();
+  assert.deepEqual([e.dayLine().ended.why, e.outcomes().at(-1), w.pushes], ['unsteady', ['healed', 'restarted'], []]);
+  await e.looks(4);
+  assert.deepEqual(w.pushes, [[dayStoppedPush('unsteady'), 'default']], 'once');
+  assert.match(w.pushes[0][0], /^Updates no longer go in by themselves by day: an update went in, and JarvisOS then stopped and started once more before the update was checked\. They wait for your tap/);
+  assert.doesNotMatch(w.pushes[0][0], /restart/i);
+  assert.deepEqual(w.kinds().slice(-2).sort(), ['back-day', 'shut-day'], 'and the lead has both: it is back, and the day\'s yes is over');
+  assert.equal(w.told.find(l => l.kind === 'shut').why, 'unsteady');
+  // While the second start's check still runs, nothing is said yet: how it ends decides.
+  const u = await world(t);
+  let pass = null;
+  const f = await twice(u, { firstPass: new Promise(ok => { pass = ok; }) });
+  await f.looks(3);
+  assert.deepEqual([f.dayLine().ended.why, u.pushes], ['unsteady', []]);
+  pass({ failed: [] });
+  await settle();
+  await f.looks(2);
+  assert.deepEqual(u.pushes, [[dayStoppedPush('unsteady'), 'default']]);
+  // The update needs a look after all (the second start is on another commit): its page is the word he gets, and no second one.
+  const x = await world(t);
+  const { p: g } = await x.ready();
+  await g.looks();
+  x.start({ firstPass: new Promise(() => {}) });
+  await settle();
+  x.clock.t += MIN;
+  x.land(C);
+  const h = await x.start();
+  await settle();
+  assert.deepEqual([h.dayLine().ended.why, h.outcomes().at(-1)], ['unsteady', ['escalated', 'wrong-commit']]);
+  const paged = x.pushes.length;
+  assert.ok(paged >= 1, 'the update\'s own page');
+  await h.looks(4);
+  assert.deepEqual([x.pushes.length, x.pushes.some(([m]) => m === dayStoppedPush('unsteady'))], [paged, false]);
+  // At night it waits for the morning, like every push of the day's yes.
+  const n = await world(t, { at: at(23, 21, 50) });
+  const k = await twice(n);
+  await settle();
+  n.clock.t = at(23, 22, 30);
+  await k.looks(5);
+  assert.deepEqual([k.dayLine().ended.why, n.pushes], ['unsteady', []]);
+  n.clock.t = at(24, 7, 1);
+  await k.looks(1);
+  assert.deepEqual(n.pushes, [[dayStoppedPush('unsteady'), 'default']]);
+  // The night's yes keeps its one word for it.
+  const v = await world(t, { at: at(23, 18, 0) });
+  const c = await v.start();
+  await c.allow();
+  v.land(B);
+  await c.loop.pass();
+  await settle();
+  await c.looks();
+  assert.deepEqual(v.runs, [B]);
+  v.start({ firstPass: new Promise(() => {}) });
+  await settle();
+  v.clock.t += MIN;
+  const d = await v.start();
+  await settle();
+  assert.deepEqual([d.yes.current().ended.why, d.outcomes().at(-1), v.pushes.some(([m]) => /by day/.test(m))], ['trouble', ['healed', 'restarted'], false]);
+  // Known by the starts on file where the witness is not yet taken: the start before this one ran
+  // another commit than the one the update came from. The same end, and the same one push.
+  const s = await world(t);
+  await (await s.ready()).p.looks();
+  s.onStarts = async () => [{ at: 1, commit: A }, { at: 2, commit: C }];
+  const i = await s.start();
+  await settle();
+  assert.deepEqual([i.dayLine().ended.why, i.outcomes().at(-1), s.logs.filter(l => /started before since the restart that is being checked/.test(l)).length], ['unsteady', ['healed', 'restarted'], 1]);
+  await i.looks(2);
+  assert.deepEqual(s.pushes, [[dayStoppedPush('unsteady'), 'default']]);
+  // Which starts came before can't be told: over as well, but not said as a second start, which nobody knows it was.
+  for (const onStarts of [async () => null, async () => [], async () => { throw new Error('x'); }, async () => [{ at: 1, commit: null }]]) {
+    const c2 = await world(t);
+    await (await c2.ready()).p.looks();
+    c2.onStarts = onStarts;
+    const j = await c2.start();
+    await settle();
+    assert.deepEqual([j.dayLine().ended.why, j.outcomes().at(-1)], ['trouble', ['healed', 'restarted']]);
+  }
+  // The start before was the one that began the update: its own first start, and the yes stands.
+  const o = await world(t);
+  await (await o.ready()).p.looks();
+  o.onStarts = async () => [{ at: 1, commit: A }];
+  const l = await o.start();
+  await settle();
+  assert.deepEqual([l.dayLine().on, l.outcomes().at(-1), o.pushes], [true, ['healed', 'restarted'], []]);
 });
 
 test('a clock set back, heals switched off, the device no longer an approver: each stops it, none brings it back', async t => {
@@ -617,7 +717,7 @@ test('a line written into the ledger explains no start: without the witness in i
     ['no witness', () => null, 'file'],
     ['a witness for another update', l => ({ ref: 'e'.repeat(16), at: l.at, taken: false }), 'file'],
     ['a witness of another time', l => ({ ref: l.ref, at: l.at - 1, taken: false }), 'file'],
-    ['a witness a start has taken already', l => ({ ref: l.ref, at: l.at, taken: true }), 'trouble']
+    ['a witness a start has taken already', l => ({ ref: l.ref, at: l.at, taken: true }), 'unsteady']
   ]) {
     const w = await world(t);
     const p = await w.start();
@@ -960,6 +1060,83 @@ test('an update that waits is said: on the day\'s line since when and for what, 
   assert.deepEqual([w.kinds().filter(k => k === 'held-day').length, w.pushes.length], [2, 2]);
 });
 
+test('a checkout that git can\'t read while an update is known to be due is a wait like any other, and is told', async t => {
+  const unreadable = () => { throw new Error('x'); };
+  const w = await world(t);
+  const { p } = await w.ready();
+  const since = w.clock.t;
+  w.why = unreadable;
+  await p.looks(1);
+  assert.deepEqual([w.runs, p.dayLine().held], [[], { since, why: "the Mac mini's copy could not be read", off: false }], 'on the day\'s line from the first look');
+  assert.equal(TIMED_WAITS['git-unreadable'], "the Mac mini's copy could not be read");
+  await p.looks(14);
+  assert.deepEqual([w.kinds(), w.pushes], [['open-day'], []]);
+  await p.looks(1);
+  const line = w.told.at(-1);
+  assert.deepEqual([w.kinds(), line.why, line.tappedAt, line.from, line.to], [['open-day', 'held-day'], 'git-unreadable', since, A, B]);
+  assert.match(restartText(line, w.clock.t), /has waited since 12:10 to go in by the owner's standing yes for the day: the checkout could not be read at the last try\. Nothing went down/);
+  await p.looks(45);
+  assert.deepEqual(w.pushes, [[heldPush(since, "the Mac mini's copy could not be read"), 'default']], 'and to him after the hour');
+  await p.looks(30);
+  assert.deepEqual([w.kinds().length, w.pushes.length, w.runs], [2, 1, []], 'each once');
+  // Readable again: it goes in after its two looks, as ever.
+  w.why = null;
+  await p.looks(3);
+  assert.deepEqual(w.runs, [B]);
+  // What changed can't be read for a commit that came on top: the same wait, for that commit.
+  const c = await world(t);
+  const { p: q } = await c.ready();
+  c.land(C);
+  c.changes = new Proxy({}, { get: unreadable });
+  await q.looks(16);
+  assert.deepEqual([c.runs, q.dayLine().held?.why, c.told.at(-1).kind, c.told.at(-1).why, c.told.at(-1).to], [[], "the Mac mini's copy could not be read", 'held', 'git-unreadable', C]);
+  // Nothing known to be due: an unreadable checkout says nothing, as before, whatever landed meanwhile.
+  const n = await world(t);
+  const a = await n.start();
+  await a.turnOn();
+  n.why = unreadable;
+  n.land(B);
+  await a.looks(70);
+  assert.deepEqual([n.kinds(), n.pushes, a.dayLine().held, a.card()], [['open-day'], [], null, null]);
+  const m = await world(t);
+  const b = await m.start();
+  await b.turnOn();
+  m.land(B);
+  m.changes = new Proxy({}, { get: unreadable });
+  await b.looks(70);
+  assert.deepEqual([m.kinds(), m.pushes, b.dayLine().held, b.card()], [['open-day'], [], null, null]);
+  // With no yes that counts it is no wait of a yes's: the card waits for his tap, and nobody is told.
+  const o = await world(t, { withDay: false });
+  const d = await o.start();
+  o.land(B);
+  await d.looks(2);
+  assert.notEqual(d.card(), null);
+  o.why = unreadable;
+  await d.looks(70);
+  assert.deepEqual([o.told, o.pushes.filter(([x]) => /waited/.test(x))], [[], []]);
+  // The card was open before the yes counted, and the checkout is unreadable when it begins to:
+  // the card is what is known to be due, and the wait begins with the yes.
+  const g = await world(t);
+  const f = await g.start();
+  g.land(B);
+  await f.looks(2);
+  assert.notEqual(f.card(), null);
+  g.why = unreadable;
+  await f.looks(30);
+  assert.deepEqual([g.told, g.pushes.filter(([x]) => /waited/.test(x))], [[], []]);
+  await f.turnOn();
+  const began = g.clock.t;
+  await f.looks(16);
+  assert.deepEqual([g.runs, f.dayLine().held, g.told.at(-1).kind, g.told.at(-1).why, g.told.at(-1).tappedAt], [[], { since: began, why: "the Mac mini's copy could not be read", off: false }, 'held', 'git-unreadable', began]);
+  // His Not now parks the commit: nothing waits for it, readable or not.
+  const k = await world(t);
+  const { p: e } = await k.ready();
+  assert.equal((await e.loop.decline(e.card().id, 'iPhone')).status, 200);
+  k.why = unreadable;
+  await e.looks(70);
+  assert.deepEqual([k.kinds(), k.pushes, e.dayLine().held], [['open-day'], [], null]);
+});
+
 test('the line that an update waits is offered until the lead\'s events take it, under one ref for one wait', async t => {
   const w = await world(t);
   const { p } = await w.ready();
@@ -1046,15 +1223,27 @@ test('no push at night: a wait that turns an hour old after 10 PM is pushed once
   assert.deepEqual(w.pushes, [], 'an hour old at 10:10 PM: the quiet hours');
   assert.equal(p.dayLine().held, null, 'out of its hours nothing waits for it');
   w.clock.t = at(24, 6, 58);
-  await p.looks(2);
+  await p.looks(1);
   assert.equal(p.dayLine().held, null);
+  await p.looks(1);
+  assert.deepEqual(w.pushes, [], 'nothing before 7 AM');
   await p.looks(1); // 7:00 AM
-  assert.deepEqual(p.dayLine().held, { since: at(24, 7, 0), why: WHY_WORDS['card-open'], off: false }, 'the wait counts from where its hours begin');
-  await p.looks(59);
-  assert.deepEqual(w.pushes, []);
-  await p.looks(1); // 8:00 AM
-  assert.deepEqual(w.pushes, [[heldPush(at(24, 7, 0), WHY_WORDS['card-open']), 'default']]);
+  // It lasted the night: the line and the push say when it really began, and which day that was.
+  const since = at(23, 21, 10);
+  assert.deepEqual(p.dayLine().held, { since, why: WHY_WORDS['card-open'], off: false }, 'since it began, not since the hours came back');
+  assert.deepEqual(w.pushes, [[heldPush(since, WHY_WORDS['card-open'], at(24, 7, 0)), 'default']], 'in the morning, at the first look of its hours');
+  assert.match(w.pushes[0][0], /^A JarvisOS update has waited since 9:10 PM yesterday to go in by itself: /);
+  await p.looks(90);
+  assert.equal(w.pushes.length, 1, 'once');
   assert.equal(w.kinds().filter(k => k === 'held-day').length, 1, 'the same wait: the lead has it');
+  // The day is said only when it is not today's, and by its name when it is older than yesterday.
+  assert.match(heldPush(at(23, 9, 5), 'x', at(23, 10, 5)), /since 9:05 AM to go in/);
+  assert.match(heldPush(at(23, 9, 5), 'x'), /since 9:05 AM to go in/);
+  assert.match(heldPush(at(23, 23, 59), 'x', at(24, 0, 1)), /since 11:59 PM yesterday to go in/);
+  assert.match(heldPush(at(21, 9, 5), 'x', at(23, 10, 5)), /since 9:05 AM on Monday to go in/);
+  assert.match(heldPush(at(17, 9, 5), 'x', at(23, 10, 5)), /since 9:05 AM on Thursday to go in/);
+  assert.match(heldPush(at(16, 9, 5), 'x', at(23, 10, 5)), /since 9:05 AM on December 16 to go in/, 'a week back the weekday would be the wrong one');
+  assert.match(heldPush(at(24, 9, 5), 'x', at(23, 10, 5)), /since 9:05 AM to go in/, 'a clock put back names no day');
   // By the night's yes nobody is pushed at any hour; the lead is told the same.
   const n = await world(t, { at: at(23, 18, 0), withDay: false });
   const a = await n.start();
@@ -1130,6 +1319,41 @@ test('a stop that no update is behind says what it was, and he gets one push of 
     await settle();
     await r.looks(3);
     assert.equal(w.pushes.length, 1, 'once: not at each look, and not by a later process');
+  }
+  // The Mac starting is calm only for launchd's first run of the job: a later run came after
+  // starts that failed, and one launchd can't vouch for is not known to be the first.
+  for (const [what, set, why] of [
+    ['its first run', w => { w.launchdRuns = 1; }, 'reboot'],
+    ['its second run', w => { w.launchdRuns = 2; }, 'start'],
+    ['its fifth', w => { w.launchdRuns = 5; }, 'start'],
+    ['no count of runs', w => { w.print = () => `\tstate = running\n\tpid = ${w.pid}\n`; }, 'start'],
+    ['a count that is none', w => { w.print = () => `\truns = many\n\tpid = ${w.pid}\n`; }, 'start'],
+    ['launchd not answering', w => { w.print = () => { throw new Error('none'); }; }, 'start'],
+    ['another process under that name', w => { w.print = () => `\truns = 1\n\tpid = ${w.pid + 1}\n`; }, 'start']
+  ]) {
+    const w = await world(t);
+    const p = await w.start();
+    const y = await p.turnOn();
+    w.startWas = 'reboot';
+    set(w);
+    w.clock.t += 5 * MIN;
+    const q = await w.start();
+    await settle();
+    assert.deepEqual([q.day.look(), q.dayLine().ended], ['off', { at: w.clock.t, why }], what);
+    assert.deepEqual(w.told.at(-1), { kind: 'shut', at: w.clock.t, why, ref: y.id, day: true }, what);
+    await q.looks(1);
+    assert.deepEqual(w.pushes, [[dayStoppedPush(why), 'default']], what);
+  }
+  // A fire drill's return and a plain start are said as they were, whatever launchd counts.
+  for (const was of ['drill', 'start']) {
+    const w = await world(t);
+    const p = await w.start();
+    await p.turnOn();
+    w.startWas = was;
+    w.launchdRuns = 4;
+    const q = await w.start();
+    await settle();
+    assert.equal(q.dayLine().ended.why, was);
   }
   assert.equal(dayStoppedPush('drill'), 'Updates no longer go in by themselves by day: the fire drill took JarvisOS down and brought it back, and every start like that turns this off. They wait for your tap, as before. Back on is on the line at the top of the Overview, with Face ID.');
   assert.match(dayStoppedPush('reboot'), /: the Mac mini started up again, and every start like that turns this off\. /);
@@ -1298,11 +1522,12 @@ test('the lead\'s lines by day: fixed words that say the hours and what to do, a
     // A drill's or the Mac's own start is said as what is meant to be; and whatever is not his
     // tap or an update's trouble (which has its own page) says that he gets one push of it.
     const calm = why === 'drill' || why === 'reboot' ? ' That is as it is meant to be: every start of the server that no update explains turns it off.' : '';
-    const pushed = why === 'owner' || why === 'trouble' ? '' : ' The owner is sent one push that says so, outside the quiet hours.';
+    // For an update that did not stay up at first the push waits for that update's check, and is left to the update's own page when it needs a look.
+    const pushed = why === 'owner' || why === 'trouble' ? '' : why === 'unsteady' ? ' Once that update is checked, the owner is sent one push that says so, outside the quiet hours; if the update then needs a look, the page for that is the word he gets.' : ' The owner is sent one push that says so, outside the quiet hours.';
     assert.equal(shut, `JarvisOS updates: since ${/at (\d\d:\d\d) /.exec(open)[1]} updates no longer go in by themselves by day, and wait for the owner's tap again: ${DAY_END_WHY[why]}.${calm}${pushed} Only the owner turns it back on, with Face ID.`, why);
     assert.equal(dayStoppedPush(why) === null, why === 'owner' || why === 'trouble', `${why}: and that push has words`);
   }
-  assert.deepEqual(Object.keys(DAY_END_WHY).sort(), ['clock', 'device', 'drill', 'file', 'heals-off', 'owner', 'reboot', 'start', 'trouble', 'unsaved']);
+  assert.deepEqual(Object.keys(DAY_END_WHY).sort(), ['clock', 'device', 'drill', 'file', 'heals-off', 'owner', 'reboot', 'start', 'trouble', 'unsaved', 'unsteady']);
   assert.deepEqual(DAY_START_WHY, ['start', 'drill', 'reboot']);
   // Not the day's: a reason of the night's alone, one off the list, a time that is not yet, a ref that is none.
   for (const bad of [{ why: 'time' }, { why: 'toString' }, { why: undefined }, { at: t + 1 }, { at: 'x' }, { ref: 'x' }]) assert.equal(checkRestart({ kind: 'shut', ref, at: NOON, day: true, why: 'owner', ...bad }, t), null, JSON.stringify(bad));

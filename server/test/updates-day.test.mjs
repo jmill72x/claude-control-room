@@ -204,9 +204,12 @@ test('a file that is unreadable, odd or not this server\'s is off, and never on 
   assert.equal(y.look(), 'off');
   assert.equal(y.current().ended.why, 'clock');
   assert.equal('time' in DAY_END_WHY, false);
-  // The night's reasons but its own end, and three for a start that no update explains.
-  assert.deepEqual(Object.keys(DAY_END_WHY).sort(), [...Object.keys(END_WHY).filter(k => k !== 'time'), ...DAY_START_WHY].sort());
-  for (const [k, w] of Object.entries(DAY_END_WHY)) { assert.doesNotMatch(w, /restart/i, k); if (k !== 'trouble' && !DAY_START_WHY.includes(k)) assert.equal(w, END_WHY[k], k); }
+  // The night's reasons but its own end, three for a start that no update explains, and one for
+  // an update that came back and did not stay up at first (Ultron's low 1 of the second review).
+  assert.deepEqual(Object.keys(DAY_END_WHY).sort(), [...Object.keys(END_WHY).filter(k => k !== 'time'), ...DAY_START_WHY, 'unsteady'].sort());
+  for (const [k, w] of Object.entries(DAY_END_WHY)) { assert.doesNotMatch(w, /restart/i, k); if (k !== 'trouble' && k !== 'unsteady' && !DAY_START_WHY.includes(k)) assert.equal(w, END_WHY[k], k); }
+  assert.equal(DAY_END_WHY.unsteady, 'an update came back, and the server then stopped and started once more before that update was checked');
+  assert.equal('unsteady' in END_WHY, false, 'the night\'s yes has no such word');
   assert.equal(END_WHY.trouble, 'an update needed a look, or the server stopped and started again with no update under way', 'the night\'s word for both is as it was');
 });
 

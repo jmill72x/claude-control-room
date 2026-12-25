@@ -1,8 +1,8 @@
-# Updates by day, after the review (built 2026-12-25, staged, not committed; needs a restart and a web build; the row stays off)
+# Updates by day, after the review (built 2026-12-25; needed a restart and a web build; the row stays off)
 
 The review of "Updates go in by themselves, by day" found two mediums and nine lows. This closes what belongs to this repo, before the owner turns the row on. How it works now is in [the README's section](../readme/updates-go-in-by-themselves-by-day.md); the build itself is in [its own notes](2026-12-25-updates-go-in-by-themselves-by-day.md).
 
-**Where it stands:** staged on `pepper/day-updates-1225`, on top of main. The row is off and nothing here turns it on. With no yes given, by day or by night, the card, the ledger, the lines to the lead, the pushes, the log and the page are what they were on main: the same story told on both trees leaves the same output, byte for byte.
+**Where it stands:** on main since 2026-12-25; what a second review found after it is in [the last lows](2026-12-25-updates-by-day-last-lows.md). The row is off and nothing here turns it on. With no yes given, by day or by night, the card, the ledger, the lines to the lead, the pushes, the log and the page are what they were on main: the same story told on both trees leaves the same output, byte for byte.
 
 **What changed, by finding**
 
@@ -35,8 +35,8 @@ The review of "Updates go in by themselves, by day" found two mediums and nine l
 - **The update that brings this code in ends a night's yes that is on.** The server before it wrote no witness, so the new one finds a yes with none and ends it ("the Mac's note of it was gone or changed"). Once, and only if this lands while "Let updates in until 7 AM" is on; he gives it again.
 - A program that can write the protected folder can still write a whole yes file with its witness. That is outside what a witness in that folder can close, and the agents' sandbox can't write there.
 - The push that the day's yes stopped is sent by the process that ended it. If that process ends in the quiet hours and the server starts again before morning, the push is not sent; the line on the Overview and the lead's line still say it.
-- The calm word for a drill rests on the drill's marker, and for a reboot on the Mac's boot time against the time of the yes. A drill that leaves no marker reads as "stopped and started again".
-- The lead takes 20 update lines an hour (`RESTART_HOURLY`, as before). The lines new here (a wait, a call-off said once) count toward it. Past it a line waits its turn, the trouble line too, and an update by a yes is called off because the lead could not be told first. It takes about ten updates in one hour to get there; the rehearsal did, on one server, and was split in two for that.
+- The calm word for a drill rests on the drill's marker, and for a reboot on the Mac's boot time against the time of the yes (since the last lows also on this being launchd's first run of the job). A drill that leaves no marker reads as "stopped and started again".
+- The lead takes 20 update lines an hour (`RESTART_HOURLY`, as before). The lines new here (a wait, a call-off said once) count toward it. Past it a line waits its turn, and an update by a yes is called off because the lead could not be told first. (When this was written the trouble line waited too; since [the last lows](2026-12-25-updates-by-day-last-lows.md) it has a cap of its own.) It takes about ten updates in one hour to get there; the rehearsal did, on one server, and was split in two for that.
 - A line written into the ledger is still checked and closed like an update's own, and the lead hears "the update is in" from that commit onto itself, as on main. Only the yes no longer rides on it.
 - Whether Jarvis may undo a bad update by day: still asked, not built.
 

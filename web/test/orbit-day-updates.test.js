@@ -42,6 +42,16 @@ test('on, in its hours: until when, what went in today, and its way off', () => 
   assert.equal(dayLine(day({ held, waits: 'another one' }), NOW).sub, 'An update has waited since 1:40 PM: an invented reason.', 'what it waits for now, said once');
   assert.equal(dayLine(day({ held: { ...held, since: 'x' } }), NOW).sub, 'An update waits: an invented reason.', 'no time made up');
   for (const off of [1, 'true', {}, null, undefined]) assert.match(dayLine(day({ held: { ...held, off } }), NOW).sub, /^An update has waited since/, String(off));
+  // One that lasted the night keeps when it began, and says which day that was.
+  const since = (d, h, m) => dayLine(day({ held: { ...held, since: at(d, h, m) } }), NOW).sub;
+  assert.equal(since(22, 21, 10), 'An update has waited since 9:10 PM yesterday: an invented reason.');
+  assert.equal(since(22, 23, 59), 'An update has waited since 11:59 PM yesterday: an invented reason.');
+  assert.equal(since(23, 0, 1), 'An update has waited since 12:01 AM: an invented reason.', 'today has no day');
+  assert.equal(since(21, 9, 5), 'An update has waited since 9:05 AM on Monday: an invented reason.');
+  assert.equal(since(17, 9, 5), 'An update has waited since 9:05 AM on Thursday: an invented reason.');
+  assert.equal(since(16, 9, 5), 'An update has waited since 9:05 AM on December 16: an invented reason.', 'a week back the weekday would be the wrong one');
+  assert.equal(since(24, 9, 5), 'An update has waited since 9:05 AM: an invented reason.', 'a time ahead of this page\'s clock names no day');
+  assert.equal(dayLine(day({ held: { ...held, since: at(22, 21, 10), off: true } }), NOW).sub, 'The last try was called off: an invented reason. It tries again about every ten minutes.');
   for (const odd of [null, undefined, 'x', 7, [], {}, { since: NOW }, { since: NOW, why: '' }, { since: NOW, why: 7 }]) assert.equal(dayLine(day({ held: odd }), NOW).sub, DAY_HOW, JSON.stringify(odd));
   // What is no time is not counted, and a list that is none is none.
   assert.equal(dayLine(day({ went: [{ at: 'x' }, null, {}] }), NOW).sub, DAY_HOW);
@@ -78,15 +88,19 @@ test('stopped by something other than his tap: since when and why, with Back on 
   assert.match(dayLine(stopped('trouble', at(17, 13, 12)), NOW).sub, /^Since 1:12 PM on Thursday: /);
   assert.match(dayLine(stopped('trouble', at(16, 13, 12)), NOW).sub, /^Since 1:12 PM on December 16: /);
   assert.match(dayLine(stopped('trouble', at(23, 13, 12)), at(24, 0, 5)).sub, /^Since 1:12 PM on Wednesday: /, 'just past midnight is another day');
-  // Every reason the server may give has words. Drawn as trouble: an update's, and a start that
-  // nothing explains. A planned fire drill's return and the Mac starting say so, calmly (12-25).
+  // Every reason the server may give has words. Drawn as trouble: an update's, one that did not
+  // stay up at first, and a start that nothing explains. A planned fire drill's return and the
+  // Mac starting say so, calmly (12-25).
   for (const why of Object.keys(DAY_END_WHY).filter(w => w !== 'owner')) {
     const l = dayLine(stopped(why), NOW);
     assert.equal(l.sub, `Since 1:12 PM: ${DAY_STOPPED[why] ?? STOPPED[why]}. ${DAY_BACK}`, why);
-    assert.deepEqual([l.back, l.stop, l.bad], [true, ID, why === 'trouble' || why === 'start'], why);
+    assert.deepEqual([l.back, l.stop, l.bad], [true, ID, why === 'trouble' || why === 'unsteady' || why === 'start'], why);
   }
   for (const why of Object.keys(DAY_END_WHY)) assert.ok(Object.hasOwn(DAY_STOPPED, why) || Object.hasOwn(STOPPED, why), why);
-  assert.deepEqual(Object.keys(DAY_STOPPED), ['trouble', ...DAY_START_WHY], "the server's own keys for a start");
+  assert.deepEqual(Object.keys(DAY_STOPPED), ['trouble', 'unsteady', ...DAY_START_WHY], "the server's own keys for a start, and for an update that did not stay up at first");
+  assert.deepEqual(dayLine(stopped('unsteady'), NOW), { title: 'Updates wait for your tap again', sub: `Since 1:12 PM: an update went in, and JarvisOS then stopped and started once more before the update was checked. ${DAY_BACK}`, stop: ID, back: true, bad: true });
+  assert.equal(Object.hasOwn(STOPPED, 'unsteady'), false, 'the night\'s yes has no such end');
+  for (const words of Object.values(DAY_STOPPED)) assert.doesNotMatch(words, /restart/i);
   assert.equal(dayLine(stopped('drill'), NOW).sub, `Since 1:12 PM: a fire drill took JarvisOS down and brought it back, and every start like that turns this off. ${DAY_BACK}`);
   assert.equal(dayLine(stopped('reboot'), NOW).sub, `Since 1:12 PM: the Mac mini started up again, and every start like that turns this off. ${DAY_BACK}`);
   assert.equal(dayLine(stopped('start'), NOW).sub, `Since 1:12 PM: JarvisOS stopped and started again with no update under way. ${DAY_BACK}`);

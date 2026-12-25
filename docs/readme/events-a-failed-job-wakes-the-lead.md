@@ -27,7 +27,10 @@ and `web/test/orbit-events.test.js`. Events run only while the chat is on.
 - **A tapped restart of this server is a seventh kind** (2026-12-23): source `server`, type
   `heads-up`, two events a restart (three if it is called off late): that it is happening now, and how it ended. At most 20 an
   hour and 60 a day, counted toward nobody else's caps, told at any hour (see "The lead is told
-  of a restart" under "Self-healing loops"). No socket source may be named `server` or
+  of a restart" under "Self-healing loops"). A line about trouble (an update that needs a look,
+  or a yes that anything but the owner's tap or its hours ended) still goes when those are
+  full, up to 25 an hour and 70 a day in the same count, so that a loop of trouble can't flood
+  him either. No socket source may be named `server` or
   `server-` anything.
 - **A device's own check is an eighth kind** (2026-12-23): source `device`, type `heads-up`, one
   event a check that somebody started by a tap (see "Check this iPhone"). At most 6 an hour and 20

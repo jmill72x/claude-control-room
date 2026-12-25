@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createChatStore } from '../lib/chat-store.mjs';
 import { toInbound } from '../lib/chat-socket.mjs';
-import { createEvents, readEventsConfig, isReservedSource, SERVER_SOURCE, RESTART_LEDGER, RESTART_HOURLY, RESTART_DAILY, RESTART_KEEP_MS, RESTART_GOING_TTL_MS, EVENT_TTL_MS } from '../lib/events.mjs';
+import { createEvents, readEventsConfig, isReservedSource, SERVER_SOURCE, RESTART_LEDGER, RESTART_HOURLY, RESTART_DAILY, RESTART_TROUBLE_HOURLY, RESTART_TROUBLE_DAILY, RESTART_KEEP_MS, RESTART_GOING_TTL_MS, EVENT_TTL_MS } from '../lib/events.mjs';
 import { checkRestart, restartText, RESTART_KINDS } from '../lib/restart-text.mjs';
 import { TELL_FOR_MS } from '../lib/heal-restart.mjs';
 import { END_WHY } from '../lib/updates-yes.mjs';
@@ -188,6 +188,43 @@ test('off, past the caps or not stored: not told, and offered again', async t =>
   assert.ok(RESTART_KEEP_MS > TELL_FOR_MS, 'remembered for longer than the loop goes on offering it');
   const kept = JSON.parse(await readFile(s.ledgerPath, 'utf8'));
   assert.ok(kept.made.every(e => e.source === RESTART_LEDGER), 'counted under a name of its own');
+});
+
+test('past the hour\'s 20 a line about trouble still goes, under a cap of its own; every other line waits', async t => {
+  assert.deepEqual([RESTART_HOURLY, RESTART_TROUBLE_HOURLY, RESTART_DAILY, RESTART_TROUBLE_DAILY], [20, 25, 60, 70]);
+  const w = await world(t);
+  const s = await w.server();
+  w.clock.t = T0 + 2 * MIN;
+  const full = async n => { for (let i = 0; i < n; i++) assert.equal((await s.events.restart(back({ ref: refOf(100 + i) }))).status, 'made'); };
+  const day = { kind: 'shut', ref: refOf(50), at: T0 + MIN, day: true }, night = { kind: 'shut', ref: refOf(51), at: T0 + MIN, until: T0 + HOUR };
+  await full(RESTART_HOURLY);
+  // What waits: how an update ended well, one going down or called off, a wait, a yes given, and a yes he or its hours ended.
+  const calm = [back({ ref: refOf(1) }), going({ ref: refOf(2) }), off({ ref: refOf(3) }), { kind: 'held', ref: refOf(4), tappedAt: T0, at: T0 + MIN, from: A, to: B, why: 'card-open', timed: true },
+    { kind: 'open', ref: refOf(5), at: T0 + MIN, day: true }, { ...day, ref: refOf(6), why: 'owner' }, { ...night, ref: refOf(7), why: 'owner' }, { ...night, ref: refOf(8), why: 'time' }];
+  for (const f of calm) assert.deepEqual(await s.events.restart(f), { status: 'held' }, `${f.kind} ${f.why ?? ''}`);
+  // What goes: an update that needs a look, and a yes that anything else ended.
+  const loud = [trouble({ ref: refOf(10) }), trouble({ ref: refOf(11), why: 'not-checked', timed: true, day: true }), { ...day, why: 'trouble' }, { ...day, ref: refOf(52), why: 'unsteady' }, { ...night, why: 'trouble' }];
+  assert.equal(loud.length, RESTART_TROUBLE_HOURLY - RESTART_HOURLY);
+  for (const f of loud) assert.deepEqual(await s.events.restart(f), { status: 'made' }, `${f.kind} ${f.why}`);
+  assert.equal(s.eventsOf().length, RESTART_TROUBLE_HOURLY);
+  // A loop of trouble does not get through: the 26th of an hour waits like any line.
+  for (const f of [trouble({ ref: refOf(12) }), { ...day, ref: refOf(53), why: 'start' }]) assert.deepEqual(await s.events.restart(f), { status: 'held' }, f.kind);
+  for (const f of calm) assert.deepEqual(await s.events.restart(f), { status: 'held' });
+  assert.equal(s.eventsOf().length, RESTART_TROUBLE_HOURLY);
+  // Offered again when the hour is up, it is made: held is no refusal.
+  w.clock.t += HOUR;
+  assert.deepEqual(await s.events.restart(trouble({ ref: refOf(12) })), { status: 'made' });
+  // The day's count: 60 for every line, 70 with those about trouble.
+  const d = await world(t);
+  const s2 = await d.server();
+  const fill = async (n, make) => { for (let i = 0; i < n; i++) assert.equal((await s2.events.restart(make(i))).status, 'made', String(i)); };
+  let n = 0;
+  for (let h = 0; h < 3; h++) { d.clock.t = T0 + 2 * MIN + h * (HOUR + MIN); await fill(RESTART_HOURLY, () => back({ ref: refOf(200 + n++) })); }
+  d.clock.t += HOUR + MIN;
+  assert.deepEqual(await s2.events.restart(back({ ref: refOf(1) })), { status: 'held' }, 'the day is full for an ordinary line, though this hour is empty');
+  await fill(RESTART_TROUBLE_DAILY - RESTART_DAILY, i => trouble({ ref: refOf(300 + i) }));
+  assert.deepEqual(await s2.events.restart(trouble({ ref: refOf(2) })), { status: 'held' }, 'and for one about trouble at 70');
+  assert.equal(s2.eventsOf().length, RESTART_TROUBLE_DAILY);
 });
 
 test('the line that it is happening is not delivered once the next is due; how it ended waits like any event', async t => {

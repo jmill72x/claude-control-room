@@ -85,17 +85,23 @@ export const DAY_REST = 'Until then an update waits for your tap, unless you let
 // Why the day's ended, where it says more than the night's words: an update's trouble is only
 // that, and a start that no update explains says what it was (server/lib/updates-day.mjs,
 // DAY_END_WHY). A planned fire drill and the Mac starting are no trouble, and not said as one.
+// `unsteady`: an update that came back and did not stay up at first; it may be checked clean since.
 export const DAY_STOPPED = Object.freeze({
   trouble: 'an update had trouble',
+  unsteady: 'an update went in, and JarvisOS then stopped and started once more before the update was checked',
   start: 'JarvisOS stopped and started again with no update under way',
   drill: 'a fire drill took JarvisOS down and brought it back, and every start like that turns this off',
   reboot: 'the Mac mini started up again, and every start like that turns this off'
 });
-// An update that is due and not in (the server's `held`): since when, and what it waits for.
-function heldWords(held) {
+// An update that is due and not in (the server's `held`): since when, and what it waits for. One
+// that has waited since an earlier day (it lasted the night) says which.
+function heldWords(held, now) {
   if (held === null || typeof held !== 'object' || typeof held.why !== 'string' || !held.why) return null;
   if (held.off === true) return `The last try was called off: ${held.why}. It tries again about every ten minutes.`;
-  return finite(held.since) ? `An update has waited since ${clock(held.since)}: ${held.why}.` : `An update waits: ${held.why}.`;
+  if (!finite(held.since)) return `An update waits: ${held.why}.`;
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(held.since).setHours(0, 0, 0, 0)) / 86400e3);
+  const on = !(days > 0) ? '' : days === 1 ? ' yesterday' : days < 7 ? ` on ${WEEKDAYS[new Date(held.since).getDay()]}` : ` on ${MONTHS[new Date(held.since).getMonth()]} ${new Date(held.since).getDate()}`;
+  return `An update has waited since ${clock(held.since)}${on}: ${held.why}.`;
 }
 export const DAY_BACK = 'Back on lets them go in by themselves again, with Face ID. Leave off keeps the card.';
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -111,7 +117,7 @@ export function dayLine(day, now) {
   const sub = (...parts) => parts.filter(Boolean).join(' ');
   if (day.on === true) {
     const today = todayOf(list(day.went).filter(w => finite(w?.at)));
-    const waits = heldWords(day.held) ?? (typeof day.waits === 'string' && day.waits ? `The last try was called off: ${day.waits}. It tries again about every ten minutes.` : null);
+    const waits = heldWords(day.held, now) ?? (typeof day.waits === 'string' && day.waits ? `The last try was called off: ${day.waits}. It tries again about every ten minutes.` : null);
     // By this page's own clock too: a page that lost the server never goes on saying its hours are on.
     const ahead = finite(day.next) && now < day.next;
     if (day.hours === true && ahead) return { title: `Updates go in by themselves until ${hourOf(day.next)}`, sub: sub(today, waits ?? (today ? null : DAY_HOW)), stop: day.id, back: false, bad: false };
@@ -126,8 +132,9 @@ export function dayLine(day, now) {
   const days = finite(at) ? Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400e3) : null;
   const on = days === null || days <= 0 ? '' : days < 7 ? ` on ${WEEKDAYS[new Date(at).getDay()]}` : ` on ${MONTHS[new Date(at).getMonth()]} ${new Date(at).getDate()}`;
   const head = finite(at) ? `Since ${clock(at)}${on}: ${said}` : `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
-  // Alarm colour for what he should look at: an update's trouble, and a start nobody can explain.
-  return { title: 'Updates wait for your tap again', sub: `${head}. ${DAY_BACK}`, stop: day.id, back: true, bad: why === 'trouble' || why === 'start' };
+  // Alarm colour for what he should look at: an update's trouble, one that did not stay up at
+  // first, and a start nobody can explain.
+  return { title: 'Updates wait for your tap again', sub: `${head}. ${DAY_BACK}`, stop: day.id, back: true, bad: why === 'trouble' || why === 'unsteady' || why === 'start' };
 }
 // What Back on says once it is done, and Leave off.
 export const DAY_BACK_DONE = 'Back on. Jarvis is told, and this line turns it off.';

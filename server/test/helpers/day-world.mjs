@@ -37,7 +37,7 @@ export async function world(t, { at: start = NOON, withDay = true } = {}) {
   t.after(async () => { await chmod(join(dir, 'data'), 0o700).catch(() => {}); await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
   const settings = readHealConfig({ heal: { enabled: true, targets: { 'control-room': { label: LABEL, actions: [RESTART] } } } });
   // What every process sees: the machine.
-  const w = { dir, clock: { t: start }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, dayHold: null, dayHoldAsked: 0, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false, starts: 0, ids: 0, asks: 0, startWas: 'start' };
+  const w = { dir, clock: { t: start }, head: A, upstream: null, why: null, files: 1, changes: {}, updates: {}, cardOpen: false, sending: 0, hold: null, dayHold: null, dayHoldAsked: 0, releasing: false, may: true, killed: false, failing: [], pid: PID, programFails: null, told: [], pushes: [], logs: [], runs: [], tellAnswer: 'made', made: new Set(), upstreamFails: false, starts: 0, ids: 0, asks: 0, startWas: 'start', launchdRuns: 1 };
   w.path = join(dir, YES_FILE);
   w.dayPath = join(dir, DAY_FILE);
   w.start = async ({ firstPass = Promise.resolve({ failed: [] }) } = {}) => {
@@ -61,10 +61,12 @@ export async function world(t, { at: start = NOON, withDay = true } = {}) {
         changed: async (from, to) => w.changes[to] ?? { files: w.files, merges: 1 },
         updates: async (from, to) => w.updates[to] ?? []
       },
-      launchctlPrint: async () => `\tpid = ${w.pid}\n`,
+      // As launchd prints its job: `w.print` is a test's own (a function may throw), else the pid and how often it ran.
+      launchctlPrint: async () => (typeof w.print === 'function' ? w.print() : `\tstate = running\n\truns = ${w.launchdRuns}\n\tpid = ${w.pid}\n`),
       runProgram: async () => { w.runs.push(w.head); if (w.programFails) throw w.programFails; },
       self: { label: LABEL, launchd: true, pid: PID },
-      onCommit: c => (p.noted = createStarts({ on: true, store: createSentStore(join(dir, 'data', 'starts.json')), startedAt: w.clock.t + ++w.starts, log: l => w.logs.push(l) }).note(c)),
+      // `w.onStarts` is a test's own answer to "which starts came before this one".
+      onCommit: c => (typeof w.onStarts === 'function' ? w.onStarts(c) : p.noted = createStarts({ on: true, store: createSentStore(join(dir, 'data', 'starts.json')), startedAt: w.clock.t + ++w.starts, log: l => w.logs.push(l) }).note(c)),
       firstPass: () => firstPass, failingNow: () => w.failing, startedAt: w.clock.t, now: () => w.clock.t, log: l => w.logs.push(l),
       openCard: () => w.cardOpen, sending: () => w.sending, pageBuild: () => ({ state: 'current', behind: null }),
       yes: p.yes, releasing: () => w.releasing, timedHold: () => { if (w.hold === 'throws') throw new Error('x'); return w.hold; },

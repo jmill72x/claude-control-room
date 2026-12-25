@@ -248,6 +248,12 @@ export const SERVER_SOURCE = 'server';
 export const RESTART_LEDGER = 'server-restart';
 export const RESTART_HOURLY = 20;
 export const RESTART_DAILY = 60;
+// A line about trouble (an update that needs a look, or a yes that something other than the owner
+// or its hours ended) still goes when those are full: it is the one he must not miss. Its own
+// caps, counted in the same ledger, so that a loop of trouble can't flood him either.
+export const RESTART_TROUBLE_HOURLY = RESTART_HOURLY + 5;
+export const RESTART_TROUBLE_DAILY = RESTART_DAILY + 10;
+const aboutTrouble = c => c.kind === 'trouble' || (c.kind === 'shut' && c.why !== 'owner' && c.why !== 'time');
 // How long a told restart is remembered: past the hour the loop goes on offering one.
 export const RESTART_KEEP_MS = 2 * DAY;
 // The line that it is happening now is worth nothing once the next one is due (its `by`).
@@ -1050,7 +1056,8 @@ export function createEvents({
       if (killed()) return { status: 'off' };
       trimMade(at);
       const made = ledger.made.filter(e => e.source === RESTART_LEDGER);
-      if (made.length >= RESTART_DAILY || made.filter(e => at - e.at < HOUR).length >= RESTART_HOURLY) return { status: 'held' };
+      const [hourly, daily] = aboutTrouble(c) ? [RESTART_TROUBLE_HOURLY, RESTART_TROUBLE_DAILY] : [RESTART_HOURLY, RESTART_DAILY];
+      if (made.length >= daily || made.filter(e => at - e.at < HOUR).length >= hourly) return { status: 'held' };
       ledger.restarts[key] = at;
       await save();
       try {

@@ -30,11 +30,12 @@ export const isReason = why => typeof why === 'string' && Object.hasOwn(REASONS,
 // Five of one reason from one device in ten minutes are a run.
 export const RUN_OF = 5;
 
-// Why the store (lib/chat-store.mjs, answerPermission) refused an answer, from what it said.
+// Why the store (lib/chat-store.mjs, answerPermission) refused an answer, from what it said. A
+// refusal that says nothing still has a reason, so that it is thrown as a refusal and counted.
 export function storeWhy(r) {
-  if (r.status === 404) return 'gone';
-  if (r.status === 403) return 'terminal';
-  return r.error.startsWith('the request changed') ? 'changed' : 'over';
+  if (r?.status === 404) return 'gone';
+  if (r?.status === 403) return 'terminal';
+  return String(r?.error ?? '').startsWith('the request changed') ? 'changed' : 'over';
 }
 
 // ---- the lead's line ----

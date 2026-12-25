@@ -41,10 +41,13 @@ export const DAY_ROW = 'day';
 // Why one ended: the night's reasons and words, but its night being over; and three of its own
 // for a start of this server that no update explains, which the night's yes calls trouble: a
 // planned fire drill's return, the Mac itself starting, and any other (lib/heal-restart.mjs
-// ends it then; `startKind` below tells them apart).
+// ends it then; `startKind` below tells them apart). `unsteady` is its own too: an update came
+// back, and the server stopped and started once more before that update was checked. The update
+// may then be checked clean, with no page, so the owner is told of this end by itself.
 export const DAY_END_WHY = Object.freeze({
   ...Object.fromEntries(Object.entries(END_WHY).filter(([k]) => k !== 'time')),
   trouble: 'an update needed a look',
+  unsteady: 'an update came back, and the server then stopped and started once more before that update was checked',
   start: 'the server stopped and started again with no update under way',
   drill: 'a planned fire drill took the server down and brought it back',
   reboot: 'the Mac mini itself started up again'
@@ -56,7 +59,9 @@ export const DAY_START_WHY = Object.freeze(['start', 'drill', 'reboot']);
 // the first line of this server found of a fire drill's marker (lib/drill-first.mjs): one it
 // waited out was a drill the owner started with Face ID. `bootAt` is when this Mac started: later
 // than the yes was given, this is the first such start since, for any earlier one ended the yes.
-// Anything else, and anything that can't be told, is 'start'.
+// Anything else, and anything that can't be told, is 'start'. The Mac starting is not all that
+// happened when the server then failed to start a few times: lib/heal-restart.mjs keeps 'reboot'
+// only for launchd's first run of this job since it was loaded, and says 'start' for a later one.
 const bootTime = () => { try { return Date.now() - uptime() * 1000; } catch { return null; } };
 export function startKind({ gate = null, bootAt = bootTime(), yes = null } = {}) {
   if (isObject(gate) && gate.held === true) return 'drill';
