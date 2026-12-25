@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSentStore } from '../lib/sent-store.mjs';
 import { isLimitPush } from '../lib/limit-warnings.mjs';
+import { readmeText } from './helpers/notes.mjs';
 import { NTFY } from '../lib/ntfy-note.mjs';
 import {
   createKeepBuilding, readKeepFile, yesOf, isOn, textOf, offerFrom, sameOffer, startedBetween, runningNow, ceilingPush, isKeepPush, feedLine, checkKeep, keepText, isKeepLabel,
@@ -465,7 +466,7 @@ scenario('an end that can\'t be written is still an end, and is written at a lat
   assert.match(KEEP_STUCK, /so agent starts may still raise no usage card\./);
   assert.match(KEEP_STUCK, /remove ~\/\.local\/state\/jarvis-os\/keep-building\.json at the Mac mini; if it won't go, unlock it first \(README, "An end that can't be saved"\)\.$/);
   assert.ok(KEEP_STUCK.length < 340);
-  assert.match(readFileSync(new URL('../../README.md', import.meta.url), 'utf8'), /\*\*An end that can't be saved\.\*\*[^]{0,2400}chmod 700 ~\/\.local\/state\/jarvis-os[^]{0,400}chflags nouchg[^]{0,200}chmod -N/);
+  assert.match(readmeText(), /\*\*An end that can't be saved\.\*\*[^]{0,2400}chmod 700 ~\/\.local\/state\/jarvis-os[^]{0,400}chflags nouchg[^]{0,200}chmod -N/);
 });
 
 scenario('a yes that can\'t be ended stops being told once the file is gone, or no longer counts by its own time', async r => {

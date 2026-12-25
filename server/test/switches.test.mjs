@@ -8,6 +8,7 @@ import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { makeChatEnv } from './helpers/chat-env.mjs';
+import { readmeText } from './helpers/notes.mjs';
 import { authenticator, enrol, HOST, PAGE } from './helpers/passkey.mjs';
 import { guardLivePort } from './helpers/no-live-port.mjs';
 import { createStepUp } from '../lib/stepup.mjs';
@@ -661,7 +662,7 @@ test('no other module reads config\'s switched settings for itself', async () =>
 // ---- 7. the rule for builders ----
 
 test('the README has the builders\' rule, and what a row may never be', async () => {
-  const readme = (await readFile(new URL('../../README.md', import.meta.url), 'utf8')).replace(/\s+/g, ' ');
+  const readme = readmeText().replace(/\s+/g, ' ');
   assert.ok(readme.includes('A feature that is off at first comes with a row in Switches, never with a command for the owner to paste.'));
   assert.ok(readme.includes('A row is never an approval rule, a host, a folder, a path, a user or a limit'));
 });

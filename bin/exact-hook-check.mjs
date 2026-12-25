@@ -37,11 +37,12 @@
 // there in full. Checked by server/test/exact-hook-check.test.mjs.
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdtempSync, unlinkSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkExactReport, createExactCommands, foldWhitespace, EXACT_WINDOW_BEFORE_MS, EXACT_WINDOW_AFTER_MS } from '../server/lib/exact-commands.mjs';
 import { NO_AUTOUPDATE } from '../server/lib/claude-env.mjs';
+import { notesWhole } from '../tools/notes-whole.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..');
@@ -49,11 +50,15 @@ export const CHANNEL_NAME = 'exactcheck';
 // The real channels, off in the scratch session whatever else loads (L4).
 export const SCRATCH_PLUGINS_OFF = Object.freeze({ 'discord@claude-plugins-official': false, 'jarvis-channel@jarvis-local': false });
 
-// README's PermissionRequest entry, parsed from the README itself.
+// README's PermissionRequest entry, parsed from the README itself. It stands there more than
+// once, and the README is many files, so every one is read: were two to differ, nobody could say
+// which is the installed one, and this stops.
 export function readmeHookEntry(readme) {
-  const line = readme.split('\n').find(l => l.trimStart().startsWith('"PermissionRequest": [{ "matcher": "Bash"'));
-  if (!line) throw new Error('README has no exact-command hook entry');
-  return JSON.parse(`{${line.trim().replace(/,$/, '')}}`).PermissionRequest;
+  const lines = readme.split('\n').filter(l => l.trimStart().startsWith('"PermissionRequest": [{ "matcher": "Bash"'));
+  if (!lines.length) throw new Error('README has no exact-command hook entry');
+  const entries = lines.map(line => JSON.parse(`{${line.trim().replace(/,$/, '')}}`).PermissionRequest);
+  if (new Set(entries.map(e => JSON.stringify(e[0]))).size > 1) throw new Error(`README gives the exact-command hook entry ${entries.length} times, and not the same each time`);
+  return entries[0];
 }
 
 // The same entry with the live ingest socket swapped for `socketPath`, and nothing else.
@@ -66,7 +71,7 @@ export function scratchHookEntry(readme, socketPath) {
   return [{ ...entry[0], hooks: [{ ...hook, command: hook.command.replace(live, `'${socketPath}'`) }] }];
 }
 
-export function setup({ base = '/tmp', readme = readFileSync(join(REPO, 'README.md'), 'utf8'), node = process.execPath } = {}) {
+export function setup({ base = '/tmp', readme = notesWhole(REPO, 'README.md'), node = process.execPath } = {}) {
   const dir = mkdtempSync(join(base, 'exact-'));
   chmodSync(dir, 0o700);
   const socketPath = join(dir, 'ingest.sock');

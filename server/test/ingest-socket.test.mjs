@@ -12,6 +12,7 @@ import { mkdtemp, mkdir, chmod, rm, stat, lstat, readFile, writeFile, unlink } f
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createIngestHandler, createHandler, INGEST_ROUTES } from '../routes.mjs';
+import { readmeText } from './helpers/notes.mjs';
 import { listenIngestSocket, checkSocketFile, ingestConfigLeftover, INGEST_KEY_IGNORED, startIngestSocket, INGEST_TRIES, INGEST_RETRY_MS, INGEST_OFF_ALERT, INGEST_LOST_ALERT } from '../lib/ingest-socket.mjs';
 import { createCache } from '../cache.mjs';
 import { createNeedsYouStore } from '../lib/needs-you.mjs';
@@ -486,7 +487,7 @@ test('server.mjs: the socket is started with retries and the off alert, approval
 // ---- the README's hook entries, run for real over a scratch socket ----
 
 const readmeEntries = async () => {
-  const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
+  const readme = readmeText();
   const entry = heading => JSON.parse(readme.slice(readme.indexOf(heading)).match(/```json\n([\s\S]*?)\n```/)[1]);
   const waits = entry('### A session waiting on you');
   const denied = entry('**The classifier-block hook.**');

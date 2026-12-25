@@ -13,12 +13,13 @@ import { mkdtemp, chmod, rm, readFile, writeFile, readdir, stat, symlink } from 
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SOCKET_HOOKS } from './helpers/needs-you-hooks-1112.mjs';
+import { readmeText } from './helpers/notes.mjs';
 import { PYTHON as PY } from './helpers/clt.mjs';
 
 const SCRIPT = new URL('../../deploy/add-needs-you-matching.py', import.meta.url).pathname;
 const MARKER = 'invented-token-marker-9f3a';
 
-const readme = async () => readFile(new URL('../../README.md', import.meta.url), 'utf8');
+const readme = async () => readmeText();
 const block = (text, heading) => JSON.parse(text.slice(text.indexOf(heading)).match(/```json\n([\s\S]*?)\n```/)[1]).hooks;
 // The exact-command hook's entry as README gives it (its own section).
 const exactEntry = async () => block(await readme(), '**The exact-command hook.**').PermissionRequest[0];

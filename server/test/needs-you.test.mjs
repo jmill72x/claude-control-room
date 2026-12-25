@@ -9,6 +9,7 @@ import {
   noteAsks, agentKey, ASKS_MAX, ASK_MOVED_ON_MS, dropEndedAsks
 } from '../lib/needs-you.mjs';
 import { endedThreads } from '../lib/live-agents.mjs';
+import { readmeText } from './helpers/notes.mjs';
 import { parseTranscript } from '../lib/parse-transcript.mjs';
 import { buildAlerts } from '../lib/alerts.mjs';
 import { pushableFrom, observableSources } from '../lib/push-alerts.mjs';
@@ -545,8 +546,7 @@ test('the ingest keeps the board\'s guards and says what is wrong; without a sto
 // ---- the README's hook entry ----
 
 test('the README\'s hook entry: every command sends `at`, ends in `|| true`, and its body passes the check', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
+  const readme = readmeText();
   const section = readme.slice(readme.indexOf('### A session waiting on you'));
   const entry = JSON.parse(section.match(/```json\n([\s\S]*?)\n```/)[1]);
   // PermissionRequest is shown merged (Ultron's M2): the exact-command hook's synchronous
@@ -623,8 +623,7 @@ test('a PermissionDenied post is read down to the session, the tool name and the
 });
 
 test('the README\'s PermissionDenied hook entry: async, filtered by jq to five fields, ends in `|| true`, and its body passes the check', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
+  const readme = readmeText();
   const section = readme.slice(readme.indexOf('### Approvals as buttons'));
   const entry = JSON.parse(section.match(/```json\n([\s\S]*?)\n```/)[1]);
   assert.deepEqual(Object.keys(entry.hooks), ['PermissionDenied']);

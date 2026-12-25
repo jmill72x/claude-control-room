@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
-import { readFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
@@ -17,6 +17,7 @@ import {
   EXACT_TTL_MS, EXACT_WINDOW_BEFORE_MS, EXACT_WINDOW_AFTER_MS, EXACT_MAX_CHARS, EXACT_KEEP,
   EXACT_LOG_MAX, exactLogLine, exactHeldLine, oldFoldWhitespace
 } from '../lib/exact-commands.mjs';
+import { readmeText } from './helpers/notes.mjs';
 import { createApprovals, denyOnlyReasons, readApprovalsConfig, shownHash, NO_EXACT, FOLD_DRIFT_ALERT_MS } from '../lib/approvals.mjs';
 import { createHandler, createIngestHandler } from '../routes.mjs';
 import { chatEventLine, ALERTED_KINDS } from '../lib/chat-events.mjs';
@@ -804,7 +805,7 @@ test('POST /api/ingest/exact-command: on the ingest socket only, the report goes
 // ---- the README's hook entry ----
 
 const readmeHook = async () => {
-  const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
+  const readme = readmeText();
   const at = readme.indexOf('**The exact-command hook.**');
   assert.ok(at > 0, 'the README has the exact-command hook');
   return JSON.parse(readme.slice(at).match(/```json\n([\s\S]*?)\n```/)[1]);

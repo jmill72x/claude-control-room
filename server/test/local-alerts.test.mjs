@@ -17,6 +17,7 @@ import {
 } from '../lib/local-alerts.mjs';
 import { createIngestHandler, createHandler, INGEST_ROUTES } from '../routes.mjs';
 import { listenIngestSocket } from '../lib/ingest-socket.mjs';
+import { readmeSection, sectionOf } from './helpers/notes.mjs';
 import { RECOVER_LINE } from '../lib/recover-command.mjs';
 import { PROXY_HEADERS } from '../lib/proxy-headers.mjs';
 import { createCache } from '../cache.mjs';
@@ -1618,16 +1619,8 @@ test('a cleared alert leaves the dashboard\'s `alerts` and `acked`, and its next
 
 // ---- the docs ----
 
-const readme = async () => readFile(new URL('../../README.md', import.meta.url), 'utf8');
-const section = (text, start, end) => {
-  const a = text.indexOf(start);
-  assert.ok(a >= 0, `no section starting ${start}`);
-  const b = text.indexOf(end, a + start.length);
-  return text.slice(a, b < 0 ? undefined : b);
-};
-
 test('README: a caller\'s body carries fixed words and a log path only, and reached under 1 means not delivered', async () => {
-  const s = section(await readme(), "### A local script's alert", '### A session waiting on you');
+  const s = readmeSection("### A local script's alert");
   const flat = s.replace(/\s+/g, ' ');
   assert.ok(flat.includes('never carries a log tail, command output or a URL with parameters'), 'the L7 rule');
   assert.ok(flat.includes('only fixed words and the path of the log'), 'what it carries instead');
@@ -1638,7 +1631,7 @@ test('README: a caller\'s body carries fixed words and a log path only, and reac
 test('README and NEXT §20: the ntfy reasoning is general, never a claim about the live machine\'s Keychain', async () => {
   // §1-§100 moved to docs/NEXT-archive-1.md on 2026-12-18, numbers unchanged.
   const next = await readFile(new URL('../../docs/NEXT-archive-1.md', import.meta.url), 'utf8');
-  const parts = [section(await readme(), "### A local script's alert", '### A session waiting on you'), section(next, '## 20. ', '\n## 21. ')];
+  const parts = [readmeSection("### A local script's alert"), readmeSection('### Project alerts'), sectionOf(next, '## 20. ')];
   for (const s of parts) {
     const flat = s.replace(/\s+/g, ' ');
     assert.ok(!/missing from the Keychain|Keychain items missing|ntfy fallback is dead|dead ntfy|found missing/i.test(flat), flat.slice(0, 80));

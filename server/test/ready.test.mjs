@@ -15,6 +15,7 @@ import {
   READY_BODY_MAX, READY_FILE_MAX_BYTES, READY_MAX, READY_ROUTE, readReadyConfig, SETTLE_MS, STATES, TAP_KEEP_MS, UNDO_MS, WENT,
   DESIGN_CHANGED, DESIGN_MAX_BYTES, DESIGN_MISSING, DESIGN_UNSURE, NO_KEEP_MAX, UNDONE
 } from '../lib/ready.mjs';
+import { readmeText } from './helpers/notes.mjs';
 import { DESIGN_NAME, imitatesReadyLine, noOf, noSay, PLAN_SAY, planOf, readyImitationNote, readyNote, WORKTREE_NAME, yesOf, yesSay } from '../lib/ready-note.mjs';
 import { createReadyRoutes, NOT_APPROVER, READY_PATH } from '../lib/ready-routes.mjs';
 import { NOT_AN_OK } from '../lib/answers.mjs';
@@ -1316,7 +1317,7 @@ test('server.mjs: off without config; the socket\'s route, the page\'s routes, t
 });
 
 test('what a yes is stands in the README, on the page and in the message, in the same five things it never approves', async () => {
-  const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
+  const readme = readmeText();
   assert.ok(readme.includes('**What a yes is.** Yes, build it says one thing: this build may start. It never approves a commit, a landing, a restart, a card or a release.'));
   assert.ok(readme.includes('**This server lists, checks and tells. It starts nothing:**'));
   assert.ok(readme.includes('Nothing on the socket can set it: no field of a call is read as one, and a body with any other key is refused.'));

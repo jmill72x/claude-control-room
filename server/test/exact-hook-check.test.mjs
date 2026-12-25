@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setup, scratchHookEntry, readmeHookEntry, createChannel, shown, CHANNEL_NAME } from '../../bin/exact-hook-check.mjs';
 import { EXACT_WINDOW_AFTER_MS, EXACT_WINDOW_BEFORE_MS } from '../lib/exact-commands.mjs';
+import { readmeText } from './helpers/notes.mjs';
 import { CONSOLE_1113 } from './fixtures/console-1113.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -22,7 +23,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (fn, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await sleep(25); } return false; };
 
 test('setup: README\'s hook word for word but the socket, a stand-in channel in a scratch MCP config, and a notes file', async () => {
-  const readme = await readFile(join(REPO, 'README.md'), 'utf8');
+  const readme = readmeText();
   const b = await base();
   try {
     const { dir, socketPath } = setup({ base: b, readme, node: '/opt/node' });
@@ -44,6 +45,13 @@ test('setup: README\'s hook word for word but the socket, a stand-in channel in 
     assert.throws(() => scratchHookEntry(readme, '/tmp/a b/ingest.sock'), /must be plain/);
     assert.throws(() => scratchHookEntry(readme, "/tmp/a'b"), /must be plain/);
     assert.throws(() => readmeHookEntry('# nothing here'), /no exact-command hook entry/);
+    // The README gives the entry twice, and is read whole from many files: two that agree in
+    // their first entry are fine whatever comes after it, two that differ stop it, in any order.
+    const line = timeout => `    "PermissionRequest": [{ "matcher": "Bash", "hooks": [{ "type": "command", "timeout": ${timeout}, "command": "x" }] }`;
+    const alone = `${line(3)}],`, merged = `${line(3)}, { "hooks": [] }],`, old = `${line(9)}]`;
+    assert.ok(readme.split('\n').filter(l => l.trimStart().startsWith('"PermissionRequest": [{ "matcher": "Bash"')).length > 1);
+    assert.equal(readmeHookEntry(`${merged}\n${alone}`)[0].hooks[0].timeout, 3);
+    for (const text of [[alone, old], [old, alone], [alone, merged, old]]) assert.throws(() => readmeHookEntry(text.join('\nwords\n')), /[23] times, and not the same each time/);
   } finally { await rm(b, { recursive: true, force: true }); }
 });
 

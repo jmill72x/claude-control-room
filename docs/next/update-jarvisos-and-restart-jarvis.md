@@ -1,0 +1,16 @@
+## 206. "Update JarvisOS" and "Restart Jarvis": two things, two names (Jeff, 2026-12-24; on main as `3053818`, over `fa24cb3`; two texts after Ultron's read staged over it; server and page, so a restart and a web build)
+
+Jeff: the chat and the card can't both say restart when they do two different things. Words only: every action id, class, route, ledger and config key, file name and log prefix is as it was, and so are who may tap, Face ID and the overnight rules.
+
+- **The rule** is in the README ("The name on the page"): a new version going live is an *update*; **Restart Jarvis** is only Jarvis; a restart of the server that is no update names JarvisOS. `server/test/update-words.test.mjs` and `web/test/orbit-update-words.test.js` hold it, so a new sentence about the update that says "restart" fails there. A new reason in `WHY_WORDS` is checked by itself.
+- **The card:** Update JarvisOS, Update now; tapped, Updating JarvisOS; on the Loops panel "updated to the new version", "the update needs a look", "not updated". When the update moved into its title, "put in at" became "Ready since" in the text.
+- **One more page text.** When the old process is still the one running (launchd refused, or nothing happened in a minute), the high-priority page used to say it "didn't come back as expected", though it never went down. It now says the update did not go in and the version from before still runs (`NOT_IN_PAGE`). Same moment, priority and ntfy title.
+- **Restart Jarvis** has one line under it in the Chat menu and on its sheet: "Stops what he's doing and starts him fresh." On the sheet it stands after the warning about runs that would stop, which stays first.
+- **The lead's lines** (`lib/restart-text.mjs`) now start "JarvisOS update:" and "JarvisOS updates:", for "Server restart:" and "Server updates:". Still fixed words over the same checked fields.
+- **Still says restart, on purpose:** the release card (it means Jarvis's own restart, by the button next to it), the approval card's line for a command that restarts the server ("restarts the JarvisOS server"), what a restart undoes (a revoke that could not be written down), and the log.
+- **After Ultron's read (12-24, GO):** the notification of a missed run says "missed while the Mac mini was off or asleep", which is true of both ways a run is missed; and where Face ID is not set up, the way there says that Restart Jarvis "opens a sheet that sets Face ID up first. Nothing restarts.", since the line under that button now says it stops him. Both are held by tests.
+
+**Checked,** on the tree over `fa24cb3`. Server 4,387 tests with the 81 known sandbox failures and no new one; web 1,428 of 1,428. A word put back, one at a time: 36 of 36 caught. Headless at 390 px, light and dark, 76 checks (the card ready, held, tapped and going, the Chat menu, the sheet with and without a run going): the words, no "restart" but Restart Jarvis on the page, contrast 4.5, nothing over the side, the tap sends the same action.
+**Not checked:** Safari, a real iPhone or iPad, a real push, and a real update by the card.
+
+**Between the two steps** an older page on the new server, or the reverse, shows both sets of words for a moment. Nothing breaks: they share ids, not words.

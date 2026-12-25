@@ -25,6 +25,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { guardLivePort } from './helpers/no-live-port.mjs';
+import { noteFiles } from './helpers/notes.mjs';
 import { viaSocket } from './helpers/unix-fetch.mjs';
 import { createTodoStore } from '../todos.mjs';
 import { createAckStore } from '../acks.mjs';
@@ -711,8 +712,9 @@ test('in server.mjs: the token\'s guard is the first thing on the port after the
 // ---- rule 7: the token in the docs ----
 
 test('the notes carry no command that sends the token: none reads the token\'s file into a request', () => {
-  for (const name of ['../README.md', '../NEXT.md']) {
-    const text = read(name);
+  const files = noteFiles();
+  assert.ok(files.length > 100, 'the parts are read too');
+  for (const { path: name, text } of files) {
     for (const [n, line] of text.split('\n').entries()) {
       const sends = /X-Board-Token/i.test(line) && /(cat|<|\$\()\s*\S*board-token/.test(line);
       assert.ok(!sends, `${name}:${n + 1} reads the token's file into a header`);

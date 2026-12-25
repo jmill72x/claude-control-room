@@ -21,6 +21,7 @@ import { createCache } from '../cache.mjs';
 import { createHandler, createIngestHandler, dropBody, REFUSED_DRAIN_MS, REFUSED_DRAINS_MAX, stampWriteBy, BOARD_WRITE_BY_HEADER, BOARD_WRITE_BY } from '../routes.mjs';
 import { createDeviceStore, COOKIE_NAME } from '../lib/chat-devices.mjs';
 import { deviceReadGuard } from '../lib/feed-routes.mjs';
+import { readmeSection } from './helpers/notes.mjs';
 import {
   BOARD_TOKEN_HEADER, BOARD_TOKEN_MIN, BOARD_TOKEN_MAX, BOARD_REFUSALS, BOARD_REFUSAL_WORDS, ACK_NO_TOKEN_ERROR, BOARD_TOKEN_CHANGES,
   BOARD_SOCKET_NO_TOKEN, BOARD_TOKEN_ON_TCP, BOARD_SOCKET_CALLER, boardRequestRefusalFirstLine, BOARD_REQUEST_REFUSAL_WORDS,
@@ -2560,10 +2561,7 @@ test('what the token told before the events exist is held, each word once and in
 });
 
 test('README: the token\'s section names the header, the file, its mode and the 403, and holds no token', async () => {
-  const readme = await readFile(new URL('../../README.md', import.meta.url), 'utf8');
-  const at = readme.indexOf("\n### The board's write token");
-  assert.ok(at > 0, 'the section');
-  const section = readme.slice(at, readme.indexOf('\n### ', at + 5));
+  const section = readmeSection("### The board's write token");
   for (const word of ['X-Board-Token', '~/.local/state/jarvis-os/board-token', '0600', '403', '503', 'paired device', 'JARVIS_OS_BOARD_TOKEN']) {
     assert.ok(section.includes(word), word);
   }
