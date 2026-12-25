@@ -690,7 +690,7 @@ export function createIngestHandler(deps) {
 // route, and whether a proxy header came with it; nothing of the request else): server.mjs
 // turns it into one alert a day (lib/ingest-refusal-alert.mjs). Same contract as
 // `onBoardRefusal`: not awaited, a failure logged once until it works again.
-export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, approvalsAnswered = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, discordSwitch = null, whatsLive = null, channelLine = null, clock = () => Date.now(), setTimer = undefined }) {
+export function createHandler({ cache, todos, config, archiveDays = null, acks = NO_ACKS, needsYou = NO_NEEDS_YOU, approvalWaits = null, approvalsAnswered = null, localAlerts = NO_LOCAL_ALERTS, boardAuth = null, onBoardRefusal = null, onIngestRefusal = null, log = console.log, onAckNotice = null, loops = null, discordSwitch = null, whatsLive = null, cardCount = null, channelLine = null, clock = () => Date.now(), setTimer = undefined }) {
   let switchFailed = false;
   const discordSwitchView = () => {
     if (typeof discordSwitch !== 'function') return null;
@@ -716,6 +716,21 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
     } catch (err) {
       if (!liveFailed) log(`what is live: the view failed (${err?.code ?? err?.name ?? 'error'}); the dashboard goes on without it`);
       liveFailed = true;
+      return null;
+    }
+  };
+  // The day's approval cards by kind (lib/card-count.mjs; NEXT §205): what it counted, never a
+  // read made here. One that fails is left out, and Before bed then says nothing of it.
+  let countFailed = false;
+  const cardCountView = () => {
+    if (typeof cardCount !== 'function') return null;
+    try {
+      const v = cardCount();
+      countFailed = false;
+      return v !== null && typeof v === 'object' && Array.isArray(v.days) ? { days: v.days } : null;
+    } catch (err) {
+      if (!countFailed) log(`card-count: the view failed (${err?.code ?? err?.name ?? 'error'}); the dashboard goes on without it`);
+      countFailed = true;
       return null;
     }
   };
@@ -929,6 +944,8 @@ export function createHandler({ cache, todos, config, archiveDays = null, acks =
         if (sw !== null) payload.discordSwitch = sw;
         const live = whatsLiveView();
         if (live !== null) payload.whatsLive = live;
+        const counted = cardCountView();
+        if (counted !== null) payload.cardCount = counted;
         payload.serverTime = now;
         return json(res, 200, payload);
       }

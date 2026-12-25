@@ -26,7 +26,8 @@ function readPayload(data) {
 const REMINDER_TAIL = ' on an approval card.';
 // An approval that says what its card is (server/lib/card-line.mjs, pushWords; NEXT §187):
 // one of its fixed openings, still under the title "Jarvis".
-const CARD_PUSH = /^(?:Only reads\. |Changes something: |Can't tell from here what it does\. |\d{1,2} approvals wait\.)/;
+// (With NEXT §205 also what a card is called: the start of an agent, a landing.)
+const CARD_PUSH = /^(?:Only reads\. |Changes something: |Can't tell from here what it does\. |Starts an agent\. |Starts one agent: |Lands a commit\. |\d{1,2} approvals wait\.)/;
 const PROJECT_TAG = /^jos-project-[0-9a-f]{16}$/;
 // A reminder's (chat-push.mjs, remind): one each, and its last part is where a tap goes.
 const REMIND_TAG = /^jos-remind-([0-9a-f]{16})$/;

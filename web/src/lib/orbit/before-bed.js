@@ -176,6 +176,31 @@ export function pushRow(push, device) {
   return { key: 'push', line: `this ${device} ${what}`, text: `This ${device} ${what}.`, sub, to };
 }
 
+// ---- the day's cards ----
+
+// How many approval cards ended on the night's own day, by what each was (NEXT §205): the
+// server's count (`cardCount` in /api/dashboard, server/lib/card-count.mjs), numbers under
+// fixed keys, worded here. It stops nothing, so it is no row and never brings the line up: it
+// stands under the rows when there are some. Null with no count for that day. The keys and
+// their order are the server's COUNT_KEYS.
+export const COUNT_WORDS = Object.freeze({
+  land: ['landing', 'landings'],
+  agent: ['agent start', 'agent starts'],
+  changes: ['that changed something', 'that changed something'],
+  reads: ['that only read', 'that only read'],
+  unknown: ['that couldn\'t be told', 'that couldn\'t be told']
+});
+export const COUNT_MAX = 9999;
+export function countLine(cardCount, bed) {
+  const day = isObject(cardCount) && Array.isArray(cardCount.days) ? cardCount.days.find(d => isObject(d) && d.day === bed.night) : null;
+  if (!isObject(day?.counts)) return null;
+  const n = key => (Number.isSafeInteger(day.counts[key]) && day.counts[key] <= COUNT_MAX ? day.counts[key] : 0);
+  const parts = Object.keys(COUNT_WORDS).map(key => [key, n(key)]).filter(([, c]) => c > 0);
+  const total = parts.reduce((sum, [, c]) => sum + c, 0);
+  if (total === 0) return null;
+  return `${total} card${total === 1 ? '' : 's'} ${bed.late ? 'yesterday' : 'today'}: ${parts.map(([key, c]) => `${c} ${COUNT_WORDS[key][c === 1 ? 0 : 1]}`).join(', ')}.`;
+}
+
 // ---- the line ----
 
 // { line, rows, cards }, or null for nothing to show. `bed` is bedNight's, `back` when this page last
@@ -184,6 +209,7 @@ export function pushRow(push, device) {
 // device knows of itself ({ pair, push, device }) and `mark` what he closed. `down` is the alert that says the lead is offline, or null. A device that isn't paired is shown nothing.
 //   rows   [{ key, text, sub, to }], the ones that stop most first; `to` is the place each opens
 //   cards  cardsUp's, for closeBed
+//   count  countLine's, or null: the day's approval cards by kind, shown under the rows
 export function beforeBedView({ bed, now, back, payload, payloadAt, down = null, home = null, board, answers = null, answer = null, roster, mine, mark = null }) {
   if (bed === null || mine.pair === 'no') return null;
   const missing = now - back < BACK_MS ? CHECKING : UNREAD;
@@ -213,5 +239,5 @@ export function beforeBedView({ bed, now, back, payload, payloadAt, down = null,
   const more = rows.length - 1;
   const said = rows.length === 0 ? '' : `${rows[0].line}${more > 0 ? `, and ${more} more thing${more === 1 ? '' : 's'}` : ''}.`;
   const not = missed.length === 0 ? '' : `couldn't check ${list(missed)}.`;
-  return { line: `Before bed: ${said}${said && not ? ` C${not.slice(1)}` : not}`, rows, cards };
+  return { line: `Before bed: ${said}${said && not ? ` C${not.slice(1)}` : not}`, rows, cards, count: dash ? countLine(payload.cardCount, bed) : null };
 }

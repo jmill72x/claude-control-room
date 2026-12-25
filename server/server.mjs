@@ -52,7 +52,8 @@ import { NTFY } from './lib/ntfy-note.mjs';
 import { createAnsweredElsewhere } from './lib/answered-elsewhere.mjs';
 import { createAnsweredHere } from './lib/answered-here.mjs';
 import { createCardWatch, createHoldAlert, seedOf, leadFiles, askWindow } from './lib/card-watch.mjs';
-import { createCardLines, goingNow, whoNow } from './lib/card-line.mjs';
+import { createCardLines, goingNow, whoNow, namesOn } from './lib/card-line.mjs';
+import { createCardCount, CARD_COUNT_FILE_MAX_BYTES } from './lib/card-count.mjs';
 import { createAckNotices } from './lib/ack-notice-limit.mjs';
 import { createTodoStore } from './todos.mjs';
 import { createAckStore } from './acks.mjs';
@@ -903,6 +904,12 @@ await boardAuth.status();
 // is off or lost leaves this port exactly as strict. Guarded by a source test
 // (test/board-socket.test.mjs).
 const tokenOnTcp = createTokenOnTcpGuard({ boardAuth, onBoardRefusal: kind => events?.board('write-refused', { reason: kind }) });
+// The day's approval cards by kind (lib/card-count.mjs; NEXT §205): a fixed key and a number
+// for each day, in a file of its own. Counted as a card ends (createCardLines, below).
+const cardCountFile = createReminderFile(join(HERE, 'data', 'card-count.json'), { maxBytes: CARD_COUNT_FILE_MAX_BYTES });
+await cardCountFile.sweep();
+const cardCount = createCardCount({ store: cardCountFile });
+await cardCount.load();
 const api = createHandler({
   cache, todos, config, acks: ackStore, needsYou, localAlerts, boardAuth,
   // Each write the token's check refused, by kind: counted into one event an hour.
@@ -930,6 +937,8 @@ const api = createHandler({
   channelLine: () => channelLine?.() ?? null,
   // `discordSwitch` in /api/dashboard: the Discord switch's watch's view (below).
   discordSwitch: () => discordSwitchView(),
+  // `cardCount` in /api/dashboard: the last days' approval cards by kind, numbers only.
+  cardCount: () => cardCount.view(),
   // `whatsLive` in /api/dashboard: the last look's answer, in memory.
   whatsLive: () => whatsLive.view()
 });
@@ -1347,6 +1356,12 @@ if (chatSettings.on && socketsReady) {
     store: chatStore, lead: LEAD_NAME,
     who: p => whoNow(cardWaits([p], { threadsOf: id => answeredElsewhere?.refsOf(id) ?? null, leadName: LEAD_NAME, typeOf: (sid, key) => threadsNow.get(sid)?.types.get(key) ?? null, rosterName })[0], { kindOf: () => cardRunKind(p) }),
     going: () => goingNow(cache.get('sessions', Date.now()), { mayHide: sessionsMayHideRun }),
+    // What a card is called (NEXT §205): on unless config says `chat.cardNames: false`. An
+    // agent is named only by its own roster key, to the letter. Each card's kind is counted
+    // once, as it ends (lib/card-count.mjs).
+    names: () => namesOn(config), home: homedir(),
+    agentName: type => roster.agents.find(a => a.key === type)?.name ?? null,
+    counted: key => { cardCount.note(key); },
     exactMode: () => approvals.bashMode === 'exact' && approvals.serverMode() !== 'off',
     ownLabel: process.ppid === 1 ? process.env.XPC_SERVICE_NAME ?? null : null
   });

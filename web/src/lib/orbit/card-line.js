@@ -25,6 +25,12 @@ export const CHANGE_WORDS = Object.freeze({
   scratch: 'writes a scratch file'
 });
 export const KIND_WORDS = Object.freeze({ reads: 'Only reads', changes: 'Changes something', unknown: 'Can\'t tell from here' });
+// What a card is called when it is one of a few things with a name of their own (NEXT §205;
+// the server's NAMED_WORDS and AGENT_ONE): the start of an agent, with its roster name when
+// the server gave one, and a line that is one named program as a whole. Fixed words: nothing
+// of a command, a brief or a description is in them.
+export const NAMED_WORDS = Object.freeze({ agent: 'Starts an agent', land: 'Lands a commit' });
+export const AGENT_ONE = 'Starts one agent: ';
 export const FOR_MAX = 100;
 // The same as the server's: how many signs are named, and what follows them when the line
 // holds more than they say.
@@ -52,12 +58,16 @@ export function readLine(p) {
   if (!isObject(l) || l.v !== LINE_VERSION || (p.view ?? p.state) !== 'open') return null;
   const given = l.kind === 'changes' && Array.isArray(l.what) ? l.what : [];
   const what = given.filter(k => typeof k === 'string' && Object.hasOwn(CHANGE_WORDS, k)).slice(0, SIGNS_MAX);
-  const kind = l.kind === 'reads' ? 'reads' : l.kind === 'changes' && what.length > 0 ? 'changes' : 'unknown';
+  // A name off the table is no name: the card reads "can't tell", as with an older page.
+  const named = l.kind === 'named' && typeof l.name === 'string' && Object.hasOwn(NAMED_WORDS, l.name) ? l.name : null;
+  const kind = named !== null ? 'named' : l.kind === 'reads' ? 'reads' : l.kind === 'changes' && what.length > 0 ? 'changes' : 'unknown';
   const lead = nameOf(l.lead);
   const who = lead !== null && (l.who === 'lead' || l.who === 'run') ? l.who : null;
   const text = typeof l.for === 'string' ? Array.from(plainSaid(l.for)) : [];
   return {
     kind, what, lead, who,
+    // The name, and the roster name of the agent a start is for (a plain name or none).
+    name: named, agent: named === 'agent' ? nameOf(l.agent) : null,
     // The line holds more than the named signs say: the server's word, or a sign this page dropped.
     more: kind === 'changes' && (l.more === true || what.length < given.length),
     run: who === 'run' ? nameOf(l.run) : null,
@@ -98,7 +108,8 @@ function going(l) {
 export function cardLines(p, now = Date.now()) {
   const l = readLine(p);
   if (l === null) return null;
-  const words = l.kind === 'changes' ? `${KIND_WORDS.changes}: ${l.what.map(k => CHANGE_WORDS[k]).join(', ')}${l.more ? `, ${MORE_WORDS}` : ''}` : KIND_WORDS[l.kind];
+  const words = l.kind === 'named' ? (l.agent !== null ? `${AGENT_ONE}${l.agent}` : NAMED_WORDS[l.name])
+    : l.kind === 'changes' ? `${KIND_WORDS.changes}: ${l.what.map(k => CHANGE_WORDS[k]).join(', ')}${l.more ? `, ${MORE_WORDS}` : ''}` : KIND_WORDS[l.kind];
   const timed = Number.isFinite(p.refusesAt) && p.refusesAt > now;
   // Still open past the time it was to refuse itself: it does not "wait until you answer".
   // The line under the request says the rest (refusesLine), so `timed` stays false.

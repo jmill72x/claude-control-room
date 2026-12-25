@@ -44,7 +44,40 @@ import { secretShapes } from './secret-shape.mjs';
 import { clockOf } from './approval-wait.mjs';
 
 export const LINE_VERSION = 1;
-export const KINDS = Object.freeze(['reads', 'changes', 'unknown']);
+export const KINDS = Object.freeze(['named', 'reads', 'changes', 'unknown']);
+// ---- what a card is called (NEXT §205) ----
+//
+//   named    the card is one of a few things that have a name of their own, each with fixed
+//            words: a start of an agent (the Agent tool, by Claude Code's own name for it),
+//            or a line that is, as a whole, one program of NAMED_PROGRAMS run in the one
+//            way its row says. `name` is the key of NAMED_WORDS. Looked for first; whatever
+//            does not fit a row to the letter is read as before, by the three kinds above.
+//
+// A name that is wrong is worse than "can't tell", so a program is named only when the whole
+// line is that program and nothing else: written by its full path (from the disk's root, or
+// from `~/`), every word after it plain letters or one plain quoted text, each option one
+// of the row's own, written out. A second command, a pipe, a redirect, a `$`, a backquote, a
+// backslash, a `!`, a line break, a wildcard, a `NAME=value` in front, a path with anything
+// spare in it, an option the row does not list (a shortened one too): none is named. The
+// words say what the line itself proves and no more: "a commit", never "a reviewed build".
+//
+// The same thing has the same words as in "a tap is coming" (lib/coming-note.mjs: "to start
+// an agent", "to land a build"). There the caller says what is coming; here the line is
+// read, so it lands "a commit": that it is a build is on no line.
+export const NAMED_WORDS = Object.freeze({ agent: 'Starts an agent', land: 'Lands a commit' });
+// With the agent's roster name: "Starts one agent: <name>".
+export const AGENT_ONE = 'Starts one agent: ';
+// The two switches in the code: `false` here, or an empty table, gives the words of before.
+// (`chat.cardNames: false` in config turns both off without a change here: namesOn.)
+export const AGENT_KIND = true;
+// A row: the program, from the home folder; the name it gets; how many words that are no
+// option it takes (`places`); its options, each with one value after it (`values`); and
+// the ones that have to be there (`needs`). Counted before it was written (NEXT §205): a
+// program gets a row only when it was a card's whole line three times in three days.
+export const NAMED_PROGRAMS = Object.freeze([
+  Object.freeze({ path: 'Projects/jarvis/bin/commit-check-card', name: 'land', places: 1, values: Object.freeze(['--commit', '--trailer', '--tree', '--land']), needs: Object.freeze(['--commit', '--land']) })
+]);
+export const namesOn = config => config?.chat?.cardNames !== false;
 // The sure signs, and the words each gets after "Changes something: " (the page has the
 // same table: web/src/lib/orbit/card-line.js).
 export const CHANGE_WORDS = Object.freeze({
@@ -545,6 +578,72 @@ export function commandKind(exact, { ownLabel = null } = {}) {
   return whole && commands.length > 0 && plain ? { kind: 'reads', what: [] } : UNKNOWN;
 }
 
+// ---- a line that is one named program, and nothing else ----
+
+// Anything here ends the reading: what the shell would make something of inside a quoted
+// text too (`$`, a backquote, a backslash, `!`), and every character that is not a plain
+// printable one (a line break and a tab among them).
+const ODD = /[^\x20-\x7e]|[$`\\!]/;
+// One word: a quoted text with no quote of its own kind in it, or plain letters. A plain
+// word may begin with `~/` and never with `=` (the shell reads `=name` as a program's place).
+const WORD = /"([^"]*)"|'([^']*)'|((?:~\/)?[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*)/y;
+// The words of a line that is one simple command: [{ text, quoted }], or null for any line
+// that is more, or that this can't read to the letter. Words stand apart by spaces alone;
+// a quoted text glued to another word is not read.
+export function plainWords(exact) {
+  if (typeof exact !== 'string' || exact === '' || exact.length > EXACT_MAX_CHARS || ODD.test(exact)) return null;
+  const words = [];
+  let at = 0;
+  while (at < exact.length) {
+    WORD.lastIndex = at;
+    const m = WORD.exec(exact);
+    if (m === null) return null;
+    words.push({ text: m[1] ?? m[2] ?? m[3], quoted: m[3] === undefined });
+    at = WORD.lastIndex;
+    if (at === exact.length) break;
+    if (exact[at] !== ' ') return null;
+    while (exact[at] === ' ') at++;
+    if (at === exact.length) return null;
+  }
+  return words;
+}
+const HOME = /^(?:\/[A-Za-z0-9._-]+)+$/;
+// The name a line gets as one of `programs` (a key of NAMED_WORDS), or null. `home`: the
+// folder `~/` stands for, so that the same program written from the disk's root is known too.
+export function programName(exact, { home = null, programs = NAMED_PROGRAMS } = {}) {
+  const words = plainWords(exact);
+  if (words === null || words[0].quoted) return null;
+  const first = words[0].text;
+  const from = typeof home === 'string' && HOME.test(home) && first.startsWith(`${home}/`) ? first.slice(home.length + 1) : first.startsWith('~/') ? first.slice(2) : null;
+  const row = programs.find(r => r.path === from);
+  if (row === undefined) return null;
+  const given = new Set();
+  let places = 0;
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i];
+    // An option counts only written plain. Its value, and a word that is no option, is never
+    // empty and never begins with a dash: the program would take such a one for an option.
+    const option = !w.quoted && row.values.includes(w.text);
+    const value = option ? words[++i] : w;
+    if (value === undefined || value.text === '' || value.text.startsWith('-')) return null;
+    if (option) given.add(w.text); else places++;
+  }
+  return places === row.places && row.needs.every(o => given.has(o)) ? row.name : null;
+}
+
+// The roster name of the agent an Agent card starts, or null: only from a preview that is
+// whole JSON with no field but the tool's known ones, whose `subagent_type` is a roster
+// agent's own key to the letter (`agentName(type)`, the server's). A part of the brief may
+// be elided or masked: that field is never read.
+const AGENT_FIELDS = new Set(['description', 'prompt', 'subagent_type', 'model', 'run_in_background', 'effort']);
+function agentOf(p, agentName) {
+  const v = parsePreview(p.inputPreview)?.raw;
+  if (!isObject(v) || typeof v.subagent_type !== 'string' || Object.keys(v).some(k => !AGENT_FIELDS.has(k))) return null;
+  let name = null;
+  try { name = agentName(v.subagent_type); } catch { name = null; }
+  return safeName(name);
+}
+
 const READ_TOOLS = new Set(['Read', 'Glob']);
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 // The kind of a card. Bash: from the hook's exact text alone (`p.exact`). The tools whose
@@ -553,9 +652,18 @@ const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 // `..`, or its place is not written in full; Edit, Write, MultiEdit and NotebookEdit write a
 // file. The tool's name is Claude Code's, never the asker's words. Every other tool can't be
 // told, Grep too: it searches every file of a folder, and its path doesn't say it is one.
-export function cardKind(p, { ownLabel = null } = {}) {
+// First of all, with `names` on (NEXT §205): the Agent tool starts an agent, whatever its
+// preview holds, and is named with the agent's roster name when the preview gives one
+// (agentOf; `agentName` is the server's); a Bash card whose exact text is one named program
+// as a whole gets that name (programName), and every other one is read as before.
+export function cardKind(p, { ownLabel = null, names = false, home = null, agentName = () => null } = {}) {
   if (!isObject(p)) return UNKNOWN;
-  if (p.tool === 'Bash') return typeof p.exact === 'string' ? commandKind(p.exact, { ownLabel }) : UNKNOWN;
+  if (names && AGENT_KIND && p.tool === 'Agent') { const agent = agentOf(p, agentName); return { kind: 'named', name: 'agent', what: [], ...(agent !== null ? { agent } : {}) }; }
+  if (p.tool === 'Bash') {
+    if (typeof p.exact !== 'string') return UNKNOWN;
+    const name = names ? programName(p.exact, { home }) : null;
+    return name !== null ? { kind: 'named', name, what: [] } : commandKind(p.exact, { ownLabel });
+  }
   if (WRITE_TOOLS.has(p.tool)) return { kind: 'changes', what: ['write'] };
   if (READ_TOOLS.has(p.tool)) {
     if (p.cut || markerReasons(p.inputPreview).length > 0) return UNKNOWN;
@@ -657,7 +765,18 @@ const NAME = '[A-Za-z][A-Za-z0-9 ._\'-]{0,39}';
 const CHANGE = `(?:${Object.values(CHANGE_WORDS).join('|')})`;
 // What follows the named signs when the line holds more than they say.
 export const MORE_WORDS = 'and more it can\'t tell from here';
-const PUSH_SHAPE = new RegExp(`^(?:(?:Only reads\\.|Can't tell from here what it does\\.|Changes something: ${CHANGE}(?:, ${CHANGE}){0,3}(?:, ${MORE_WORDS})?\\.) (?:${NAME} waits on it until ${CLOCK}\\.|Only ${NAME} waits on it until ${CLOCK}\\.|It refuses itself at ${CLOCK}\\.|${NAME} waits until you answer\\.|Only ${NAME} waits until you answer\\.|It waits until you answer\\.|Its time ran out at ${CLOCK}\\.)|\\d{1,2} approvals wait\\.(?: All only read\\.)?(?: The first refuses itself at ${CLOCK}\\.)?)$`);
+// A named card's words, from its typed fields (NEXT §205): fixed words, with the roster
+// name of the agent it starts when there is one. Null for a name that is off the table.
+export function namedWords(l) {
+  if (!isObject(l) || l.kind !== 'named' || typeof l.name !== 'string' || !Object.hasOwn(NAMED_WORDS, l.name)) return null;
+  const agent = l.name === 'agent' ? safeName(l.agent) : null;
+  return agent !== null ? `${AGENT_ONE}${agent}` : NAMED_WORDS[l.name];
+}
+// The key a card is counted under in the day's count (lib/card-count.mjs): a named card
+// by its name, any other by its kind.
+export const countKey = l => (namedWords(l) !== null ? l.name : l?.kind === 'reads' || l?.kind === 'changes' ? l.kind : 'unknown');
+const NAMED = `(?:${Object.values(NAMED_WORDS).join('|')}|${AGENT_ONE}${NAME})`;
+const PUSH_SHAPE = new RegExp(`^(?:(?:${NAMED}\\.|Only reads\\.|Can't tell from here what it does\\.|Changes something: ${CHANGE}(?:, ${CHANGE}){0,3}(?:, ${MORE_WORDS})?\\.) (?:${NAME} waits on it until ${CLOCK}\\.|Only ${NAME} waits on it until ${CLOCK}\\.|It refuses itself at ${CLOCK}\\.|${NAME} waits until you answer\\.|Only ${NAME} waits until you answer\\.|It waits until you answer\\.|Its time ran out at ${CLOCK}\\.)|\\d{1,2} approvals wait\\.(?: All only read\\.)?(?: The first refuses itself at ${CLOCK}\\.)?)$`);
 export const isCardPush = body => typeof body === 'string' && body.length <= 240 && PUSH_SHAPE.test(body);
 // `cards`: the open cards' lines with their times ([{ kind, what, who, run, refusesAt }]),
 // oldest first. Null when there is none. (What goes out is checked once more where the
@@ -675,7 +794,8 @@ export function pushWords(cards, now, { lead = null } = {}) {
     const given = c.kind === 'changes' && Array.isArray(c.what) ? c.what : [];
     const what = given.filter(k => Object.hasOwn(CHANGE_WORDS, k)).slice(0, SIGNS_MAX);
     const more = c.more === true || what.length < given.length;
-    const kind = c.kind === 'reads' ? KIND_PUSH.reads : c.kind === 'changes' && what.length > 0 ? `Changes something: ${what.map(k => CHANGE_WORDS[k]).join(', ')}${more ? `, ${MORE_WORDS}` : ''}.` : KIND_PUSH.unknown;
+    const named = namedWords(c);
+    const kind = named !== null ? `${named}.` : c.kind === 'reads' ? KIND_PUSH.reads : c.kind === 'changes' && what.length > 0 ? `Changes something: ${what.map(k => CHANGE_WORDS[k]).join(', ')}${more ? `, ${MORE_WORDS}` : ''}.` : KIND_PUSH.unknown;
     const name = c.who === 'lead' ? safeName(lead) : c.who === 'run' ? safeName(c.run) : null;
     const waiter = name === null ? null : c.who === 'run' ? `Only ${name}` : name;
     const t = until(c);
@@ -697,7 +817,9 @@ export function endLine(p, line, now) {
   const mins = Math.max(0, Math.round((now - (p?.relayedAt ?? now)) / 60e3));
   const what = line?.kind === 'changes' && Array.isArray(line.what) && line.what.length > 0 ? ` (${line.what.join(', ')}${line.more === true ? ', and more' : ''})` : '';
   const asker = line?.who === 'lead' ? 'the lead\'s own' : line?.who === 'run' ? `a subagent's${line.run ? ` (${line.run})` : ''}` : 'asker not known';
-  return `card-line: request ${p?.requestId ?? '?'} ${END_WORDS[p?.state] ?? 'closed'} after ${mins} min: ${line?.kind ?? 'unknown'}${what}, ${asker}`;
+  // A named card: its name, and the roster name of the agent it starts when it had one.
+  const named = namedWords(line) === null ? null : `${line.name}${line.name === 'agent' && safeName(line.agent) ? ` (${line.agent})` : ''}`;
+  return `card-line: request ${p?.requestId ?? '?'} ${END_WORDS[p?.state] ?? 'closed'} after ${mins} min: ${named ?? line?.kind ?? 'unknown'}${what}, ${asker}`;
 }
 
 // The lines of this server's cards. `who(p)` and `going()` are server.mjs's (the sessions
@@ -711,19 +833,25 @@ export function endLine(p, line, now) {
 //   refresh()     after a sessions pass: every open card whose line changed since a page
 //                 last got it is sent again (a redraw: no second push)
 //   ended(p)      the log line, once
-export function createCardLines({ store = null, lead = null, who = () => null, going = () => null, exactMode = () => false, ownLabel = null, now = () => Date.now(), log = console.log } = {}) {
+// For the names of NEXT §205: `names()` whether they are on at all (off: every card reads
+// as before), `home` the folder `~/` stands for, `agentName(type)` the roster name of the
+// agent whose key is exactly `type`, or null; `counted(key)` is told each card's kind once,
+// as it ends (the day's count: lib/card-count.mjs).
+export function createCardLines({ store = null, lead = null, who = () => null, going = () => null, exactMode = () => false, ownLabel = null, names = () => false, home = null, agentName = () => null, counted = null, now = () => Date.now(), log = console.log } = {}) {
   const told = new Map();   // card -> the line a page last got, as JSON
   const said = new Set();   // the cards whose end is logged
   const idOf = p => `${p.requestId}:${p.relayedAt}`;
   const leadName = safeName(lead);
   const safe = (fn, ...args) => { try { return fn(...args); } catch { return null; } };
+  const kindOf = p => cardKind(p, { ownLabel, names: safe(names) === true, home, agentName });
   function build(p) {
-    const k = cardKind(p, { ownLabel });
+    const k = kindOf(p);
     const w = whoOf(safe(who, p), leadName);
     const text = forText(p);
     const open = safe(() => store?.openPermissions?.().length) ?? 0;
     return {
-      v: LINE_VERSION, kind: k.kind, ...(k.what.length > 0 ? { what: k.what } : {}), ...(k.more === true ? { more: true } : {}),
+      v: LINE_VERSION, kind: k.kind, ...(k.kind === 'named' ? { name: k.name, ...(k.agent ? { agent: k.agent } : {}) } : {}),
+      ...(k.what.length > 0 ? { what: k.what } : {}), ...(k.more === true ? { more: true } : {}),
       ...(leadName ? { lead: leadName } : {}), ...w, ...(text !== null ? { for: text } : {}),
       // Only for the lead's own card, with no other card open: a run that waits on a card of
       // its own is not going on.
@@ -739,7 +867,7 @@ export function createCardLines({ store = null, lead = null, who = () => null, g
   }
   return {
     lineOf,
-    kindOf: p => cardKind(p, { ownLabel }),
+    kindOf,
     pushBody() {
       const open = safe(() => store?.openPermissions?.()) ?? [];
       const at = now();
@@ -765,7 +893,9 @@ export function createCardLines({ store = null, lead = null, who = () => null, g
       // By the line a page last got: the exact text is dropped once a card has closed.
       const last = told.get(idOf(p));
       told.delete(idOf(p));
-      safe(log, endLine(p, last ? JSON.parse(last) : build(p), now()));
+      const line = last ? JSON.parse(last) : build(p);
+      safe(log, endLine(p, line, now()));
+      if (typeof counted === 'function') safe(counted, countKey(line));
     }
   };
 }
