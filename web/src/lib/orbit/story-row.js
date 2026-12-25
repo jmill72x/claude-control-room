@@ -65,7 +65,7 @@ export function storyRow({ state, ref = null, spoke = false, now }) {
     const n = wordCount(mine.text);
     return {
       kind: 'kept', id: mine.id, shown: mine.shown, question: mine.question, held, title: mine.id === q?.id ? TITLE : 'Not sent yet, for an earlier question', words: n,
-      say: `${mine.done > 0 ? 'Part of your answer is with Jarvis. The rest' : `Your answer so far, ${wordsOf(n)},`} ${state.saved === false ? HERE_ONLY : 'is kept on this device.'}`, note: state.off === true ? OFF_NOTE : mine.note
+      say: `${mine.done > 0 ? 'Part of your answer is with Jarvis. The rest' : `Your answer so far, ${wordsOf(n)},`} ${state.saved !== false ? 'is kept on this device.' : state.off === true ? HERE_ONLY.replace('send', 'copy') : HERE_ONLY}`, note: state.off === true ? OFF_NOTE : mine.note
     };
   }
   if (said === null) return null;

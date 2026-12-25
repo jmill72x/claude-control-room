@@ -48,10 +48,13 @@ function writeTo(q, v) {
 }
 export const writeBox = v => writeTo(boxNow(), v);
 // A voice note's words, to `q`, which it was begun for. One that fails was not taken.
-export const keepNote = (q, text) => tried('storybox', () => noteTo(q, text), false);
-function noteTo(q, text) {
+// `was`: the message they replied to, which is gone (chat-draft.js), said over the box with them.
+export const keepNote = (q, text, was = null) => tried('storybox', () => noteTo(q, text, was), false);
+function noteTo(q, text, was) {
   if (q !== null) story.sync();
-  return writeTo(q, have => mergeTranscript(have, text));
+  if (!writeTo(q, have => mergeTranscript(have, text))) return false;
+  if (was !== null && q === null) draft.set({ was });
+  return true;
 }
 
 // His words went to Jarvis as a message instead: they are no answer any more.

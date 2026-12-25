@@ -71,6 +71,14 @@ export function createOutBox({ draft, setTimer = (fn, ms) => setTimeout(fn, ms),
       fill(next, { made: null });
       return true;
     },
+    // What a voice note was begun with (note-about.js), over an empty box again. The note itself is no
+    // reason against it, nor is a reply to a message that is `gone`: that one is not drawn.
+    over({ ref, replyTo, gone = null }) {
+      const d = draft.get();
+      if (state.adding > 0 || hasDraft(d) || d.ref !== null || (d.replyTo !== null && d.replyTo !== gone)) return false;
+      fill({ ...EMPTY_DRAFT, ref, replyTo }, { made: null });
+      return true;
+    },
     // The question of the day over an empty box (orbit/storyBox.js): `ref` names it, and what he writes
     // from then on is kept with it, not here. False, with nothing changed, when the box is in use.
     answer(ref) {

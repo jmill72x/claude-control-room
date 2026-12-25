@@ -15,8 +15,8 @@ const hidden = () => document.visibilityState !== 'visible';
 export const voice = createVoiceDesk({
   media: () => navigator.mediaDevices, Recorder: () => window.MediaRecorder, hidden,
   upload: uploadAttachment, status: voiceStatus,
-  ref: () => draft.get().ref, used: () => draft.get().ref !== null || hasDraft(draft.get()),
-  keep: keepNote
+  over: draft.get, used: () => draft.get().ref !== null || hasDraft(draft.get()),
+  bring: outBox.over, keep: keepNote
 });
 
 // On every tab: the box is in use while a note is made for it, a new build's reload waits for it, and

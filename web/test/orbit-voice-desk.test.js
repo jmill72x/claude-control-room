@@ -26,7 +26,7 @@ function rig({ mic = async () => null } = {}) {
     Recorder: () => Recorder, hidden: () => t.hidden,
     upload: async (blob, name, signal) => { t.uploads += 1; t.sent.push(blob); t.signal = signal; if (t.up) await t.up; return { id: `note-${t.uploads}`, bytes: 30 }; },
     status: async id => { t.asked += 1; t.askedOf = id; if (t.heard instanceof Error) throw t.heard; return t.heard; },
-    ref: () => t.ref, used: () => t.ref !== null || t.boxes.message !== '',
+    over: () => ({ ref: t.ref, replyTo: null }), used: () => t.ref !== null || t.boxes.message !== '', bring: () => false, // (orbit-note-about.test.js has the page's own box)
     keep(q, text) {
       if (t.taken === false) return false;
       const k = q === null ? 'message' : q.id;

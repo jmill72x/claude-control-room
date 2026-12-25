@@ -9,6 +9,7 @@ import { keepEnd } from './idNames.js';
 import { attachmentUrl } from './chatApi.js';
 import { prepareFile } from './photo.js';
 import { useVoiceNote, voice as desk } from './voiceDesk.js';
+import { noteAbout, noteApart } from '../lib/orbit/note-about.js';
 import { AGAIN, canRecord, clockText, warnLine, stopWords, failedLine, noteAgain, noteEmpty, noteLine, notePending, noteForSend, noteStuck, noteWaits, noteWordless, NOTE_STUCK, isAudioType } from '../lib/orbit/voice.js';
 import * as push from './pushApi.js';
 import { holdReload } from './buildWatch.js';
@@ -844,8 +845,10 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
   // What the note was begun for: the question of the day then over the box, or null for the message.
   // `strayed`: something else stands there by now, so the note is no part of what Send sends.
   const noteFor = note.for;
-  const beginNote = () => { desk.start(boxNow()); };
-  const strayed = note.phase !== 'idle' && !sameBox(noteFor, ref);
+  const beginNote = () => { desk.start(boxNow(), replyTo && quoteLine(replyTo)); };
+  const box = { text: plain, files, ref, replyTo: replyTo?.id ?? null };
+  const strayed = note.phase !== 'idle' && (!sameBox(noteFor, ref) || noteApart(note, box));
+  const begunWith = noteAbout(note, box, { files: files.length + preparing, messages: chat.messages });
   const failedNote = !strayed && noteAgain(note);
   const noteHeld = !strayed && (failedNote || (Boolean(note.id) && (note.phase === 'ready' || note.phase === 'failed' || note.phase === 'transcribing')));
   // He comes to Chat again, or the page back into view: a question he wrote nothing for goes back, and
@@ -958,7 +961,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     // An answer goes as the card's did (story-question.js): the words alone, and they leave the box
     // once the server has them. A voice note's words are in the box; its recording does not go.
     if (answer) { if (answer.tried || !isGoAhead(text)) sendAnswer(true); else setOkFor({ id: ref.id, text }); return; }
-    chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend, ref });
+    chat.send({ text: text.trim(), replyTo: replyTo?.id ?? null, files, voice: noteSend, ref, written: noteSend?.written ?? null });
     still.current = false;
     setFolded(false);
     setText('');
@@ -972,7 +975,7 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
     setRef(null);
     areaRef.current?.focus();
   };
-  const held = files.length + preparing + (noteHeld ? 1 : 0);
+  const held = files.length + preparing + (noteHeld && note.id ? 1 : 0);
   const onKey = e => {
     // The second Enter of a quick pair on the button that filled the box: no Send, and no new line either.
     if (e.key === 'Enter' && outBox.get().held) { e.preventDefault(); return; }
@@ -1090,11 +1093,12 @@ function Composer({ chat, coarse, replyTo, onReply, onClearReply, addRef, pasteR
         <div className={`o-chat-voice${note.phase === 'failed' ? ' o-chat-voice-failed' : ''}`} role="status" aria-live="polite">
           <div className="o-chat-voice-head">
             <span>{noteLine(note)}</span>
-            {noteAgain(note) && <button type="button" className="o-cbtn o-cbtn-small" aria-label="Try the voice note again" onClick={desk.again}>{AGAIN}</button>}
+            {noteAgain(note) && <button type="button" className="o-cbtn o-cbtn-small" aria-label="Try the voice note again" disabled={begunWith?.waits === true} onClick={() => desk.again(begunWith?.lost === true)}>{AGAIN}</button>}
             {note.phase !== 'asking' && <button type="button" className="o-chat-iconbtn" aria-label="Remove the voice note" onClick={clearNote}>×</button>}
           </div>
           {stopWords(note.why, note.ms) && <p className="o-chat-sub">{stopWords(note.why, note.ms)}</p>}
-          {note.phase === 'failed' && <p className="o-chat-sub">{failedLine(note, noteFor !== null)}</p>}
+          {note.phase === 'failed' && <p className="o-chat-sub">{failedLine(note, noteFor !== null || strayed)}</p>}
+          {begunWith && <p className="o-chat-sub">{begunWith.line}</p>}
           {noteStuck(note) && <p className="o-chat-sub">{NOTE_STUCK} <bdi className="o-chat-voice-words">{note.text}</bdi></p>}
           {note.id && <audio className="o-chat-audio" controls preload="none" src={attachmentUrl(note.id)} aria-label="Play the voice note" />}
         </div>

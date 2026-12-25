@@ -8,7 +8,7 @@ import { reachFrom, reachStep, singleFlight, REACH_PAGE, REACH_PAGES_MAX } from 
 import { askId, askEnded } from '../lib/orbit/machine-ask.js';
 import { latestReads } from '../lib/orbit/latest.js';
 import { sendWithFiles, shownFiles, withPicked } from '../lib/orbit/send-files.js';
-import { BOX_FULL, hasDraft } from '../lib/orbit/chat-draft.js';
+import { boxFull, hasDraft } from '../lib/orbit/chat-draft.js';
 import { REF_OLD, canDropRef, refTaken } from '../lib/orbit/ask-about.js';
 import { draft, takeBack, useDraft } from './chatDraft.js';
 import { outBox } from './outBox.js';
@@ -441,7 +441,7 @@ export function useChat({ active }) {
   const withoutRef = useCallback(clientId => {
     const pending = messagesRef.current.find(m => m.clientId === clientId && !Number.isInteger(m.seq));
     if (!canDropRef(pending)) return null;
-    if (!takeBack(pending)) return BOX_FULL;
+    if (!takeBack(pending)) return boxFull(draft.get(), outBox.get().noting);
     setMessages(list => list.filter(m => !(m.clientId === clientId && !Number.isInteger(m.seq))));
     return null;
   }, []);

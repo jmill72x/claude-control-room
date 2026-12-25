@@ -42,3 +42,6 @@ export const forWord = (d, adding = false) => (hasDraft(d) || adding ? d : { ...
 export const backInBox = (d, m) => (hasDraft(d) || d.ref !== null || d.replyTo !== null ? null : { text: m.text ?? '', files: m.files ?? [], replyTo: m.replyTo ?? null, ref: null, was: m.ref ? { title: m.ref.title ?? null, at: m.at ?? null } : null });
 export const BACK_LABEL = 'Back to the box without it';
 export const BOX_FULL = 'The message box is not empty. Send or clear what is there first, then this one can go back to it.';
+// The same with an empty box and a voice note by it (`noting`, out-box.js).
+export const BOX_NOTE = 'A voice note is by the message box. Finish or remove it first, then this one can go back to the box.';
+export const boxFull = (d, noting) => (noting && !hasDraft(d) && d.ref === null && d.replyTo === null ? BOX_NOTE : BOX_FULL);

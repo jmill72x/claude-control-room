@@ -374,25 +374,28 @@ test('a note that comes while that answer is being sent is not taken then, and i
 });
 
 test('words that the device could not store are never called kept in the row', () => {
-  const row = (d, saved) => storyRow({ state: { can: true, off: false, said: null, held: false, busy: null, note: null, saved, drafts: { kite: { id: 'kite', shown: 'a', question: 'A kite?', text: 'It flew off.', done: 0, edited: 5, note: null, ...d } } }, now: 9 }).say;
+  const row = (d, saved, off = false) => storyRow({ state: { can: !off, off, said: null, held: false, busy: null, note: null, saved, drafts: { kite: { id: 'kite', shown: 'a', question: 'A kite?', text: 'It flew off.', done: 0, edited: 5, note: null, ...d } } }, now: 9 }).say;
   assert.equal(row({}, true), 'Your answer so far, 3 words, is kept on this device.');
   assert.equal(row({}, false), 'Your answer so far, 3 words, is on this page only: send it before you close or reload the page.');
-  assert.equal(row({ done: 1 }, true), 'Part of your answer is with Jarvis. The rest is kept on this device.');
+  // Off on the server it can't be sent: it never asks for that.
+  assert.equal(row({}, false, true), 'Your answer so far, 3 words, is on this page only: copy it before you close or reload the page.');
+  assert.equal(row({}, true, true), 'Your answer so far, 3 words, is kept on this device.');
+  assert.equal(row({ done: 1 }, true),'Part of your answer is with Jarvis. The rest is kept on this device.');
   assert.equal(row({ done: 1 }, false), 'Part of your answer is with Jarvis. The rest is on this page only: send it before you close or reload the page.');
 });
 
 test('the page keeps a note to its own: the recording goes with nothing else, and nothing drops one that failed', () => {
   const chat = src('orbit/Chat.jsx');
   // The rest of the rule is the page's (voice-desk.js; orbit-voice-desk.test.js).
-  assert.match(chat, /const beginNote = \(\) => \{ desk\.start\(boxNow\(\)\); \};/);
+  assert.match(chat, /const beginNote = \(\) => \{ desk\.start\(boxNow\(\), replyTo && quoteLine\(replyTo\)\); \};/);
   assert.equal(chat.match(/desk\.start\b/g).length, 1, 'no other way to begin one');
   assert.match(chat, /onClick=\{beginNote\}/);
-  assert.match(chat, /const strayed = note\.phase !== 'idle' && !sameBox\(noteFor, ref\);/);
+  assert.match(chat, /const strayed = note\.phase !== 'idle' && \(!sameBox\(noteFor, ref\) \|\| noteApart\(note, box\)\);/);
   assert.match(chat, /const noteHeld = !strayed && /);
   assert.match(chat, /const noteSend = strayed \? null : noteForSend\(note, text\);/);
   assert.equal(chat.match(/if \(!strayed\) clearNote\(\);/g).length, 1, 'a send of an answer leaves it');
   // A message leaves also the one of its own that it could not take along; an answer waits for that one.
-  assert.match(chat, /ref \}\);\n[^]*?if \(!strayed && !\(failedNote && noteSend === null\)\) clearNote\(\);\n\s*onClearReply\(\);/);
+  assert.match(chat, /written \?\? null \}\);\n[^]*?if \(!strayed && !\(failedNote && noteSend === null\)\) clearNote\(\);\n\s*onClearReply\(\);/);
   assert.match(chat, /const failedNote = !strayed && noteAgain\(note\);/);
   assert.match(chat, /failed: failedNote, audio:/);
   assert.match(answerBlock({ files: 0, preparing: 0, replyTo: false, failed: true, audio: true }), /^Your recording is not in this answer\. Try it again or remove it/);

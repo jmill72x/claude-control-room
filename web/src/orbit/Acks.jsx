@@ -79,7 +79,7 @@ export function AlertStrip({ alerts: given, now, onChanged, services = null, lea
           </Net>
         ))}
         {opened && (
-          <Net key={opened.key} kind="strip" fallback={<span className="o-net-line">{NOT_DRAWN}<ToldOf kind="strip" /></span>}>
+          <Net key={opened.key} kind="strip" fallback={<span className="o-net-line">{NOT_DRAWN}<ToldOf kind="strip" /> <button type="button" className="o-ack-btn" onClick={() => setOpen(null)}>Cancel</button></span>}>
             <AckForm alert={opened} now={now} onCancel={() => setOpen(null)}
               onDone={a => { setSaved(s => new Set([...s, savedId(a)])); setOpen(null); onChanged?.(); }} />
           </Net>

@@ -7,6 +7,8 @@
 // reached the Mac, so it can still go alone). `note.for`: the question of the day it was begun for, null
 // for the message.
 // `note.merged`: only with words, false until they are where they belong.
+// `note.about`: what stood over the message box then (note-about.js), `note.begun` when, `note.again` once
+// it was tried again.
 //
 // What holds:
 // - The words go once, and only into what the note was begun for. Not taken there, they stay with the
@@ -17,16 +19,17 @@
 //   goes to the Mac again only by his tap (`again`), and is gone once its words or the recording itself
 //   went, once he removes it, with the pairing, and with the page.
 // - Cancel, a new note and the end of the pairing end an older one's upload and its wait (`gen`).
+import { noteApart, overSame, withoutReply } from './note-about.js';
 import { sameBox } from './story-row.js';
 import { AUDIO_BITS, AUDIO_TYPE, micProblem, noteAgain, noteEmpty, notePending, pickMime, POLL_MAX_MS, POLL_MS, VOICE_MAX_MS, VOICE_NAME } from './voice.js';
 
 const IDLE = Object.freeze({ phase: 'idle', for: null });
 
 // The browser: `media()` navigator.mediaDevices, `Recorder()` MediaRecorder, `upload(blob, name, signal)`,
-// `status(id)`, `hidden()` whether the page is out of sight, and the clock. The box: `ref()` what stands
-// over it, `used()` whether anything is in it, `keep(q, text)` the words into the answer to `q`, or into
-// the message for null; false when not taken.
-export function createVoiceDesk({ media, Recorder, upload, status, hidden, ref, used, keep, now = () => Date.now(), sleep = ms => new Promise(ok => setTimeout(ok, ms)), every = (fn, ms) => setInterval(fn, ms), stopEvery = t => clearInterval(t) }) {
+// `status(id)`, `hidden()` whether the page is out of sight, and the clock. The box: `over()` what stands
+// over it, { ref, replyTo }, `used()` whether anything is in it, `bring(about)` that over an empty one, and
+// `keep(q, text, was)` the words into the answer to `q`, or into the message for null; false when not taken.
+export function createVoiceDesk({ media, Recorder, upload, status, hidden, over, used, bring, keep, now = () => Date.now(), sleep = ms => new Promise(ok => setTimeout(ok, ms)), every = (fn, ms) => setInterval(fn, ms), stopEvery = t => clearInterval(t) }) {
   // kept: a note's words went to the question, out of his sight.
   let state = { note: IDLE, kept: false };
   let rec = null;
@@ -35,8 +38,8 @@ export function createVoiceDesk({ media, Recorder, upload, status, hidden, ref, 
   let placing = false;
   const listeners = new Set();
   const set = patch => { state = { ...state, ...patch }; for (const fn of [...listeners]) fn(); };
-  const put = note => { set({ note: { for: state.note.for, ...note } }); settle(); };
-  const strayed = () => state.note.phase !== 'idle' && !sameBox(state.note.for, ref());
+  const put = note => { const { for: q, about, begun, again: tried } = state.note; set({ note: { for: q, about, begun, again: tried, ...note } }); settle(); };
+  const strayed = () => state.note.phase !== 'idle' && (!sameBox(state.note.for, over().ref) || noteApart(state.note, over()));
 
   const told = () => { if (state.kept) set({ kept: false }); };
 
@@ -46,8 +49,9 @@ export function createVoiceDesk({ media, Recorder, upload, status, hidden, ref, 
     placing = true;
     try {
       const { note } = state;
+      if (noteApart(note, over()) && !bring(note.about)) return;
       if (note.merged === false) {
-        if (!keep(note.for, note.text)) return;
+        if (!keep(note.for, note.text, note.about?.was ?? null)) return;
         set({ note: { ...note, merged: true } });
       }
       if (!note.text || !strayed()) return;
@@ -74,10 +78,16 @@ export function createVoiceDesk({ media, Recorder, upload, status, hidden, ref, 
   }
 
   // Try again: his tap, and nothing else, for a note that failed with its recording still here. The second
-  // of two taps finds it under way.
-  function again() {
-    if (!noteAgain(state.note)) return;
-    const { ms, why, blob, id = null, bytes } = state.note;
+  // of two taps finds it under way. `gone`: the message it replied to is not in the thread any more.
+  function again(gone = false) {
+    const { note } = state;
+    if (!noteAgain(note)) return;
+    const { ms, why, blob, id = null, bytes } = note;
+    // What it was begun with stands over the box again first; with something else there it waits.
+    const lost = gone && Boolean(note.about?.replyTo);
+    const about = lost ? withoutReply(note.about, note.begun) : note.about;
+    if (about && (lost || !overSame(about, over())) && !bring(about)) return;
+    set({ note: { ...note, about, again: true } });
     gen += 1;
     carry({ ms, why, blob }, id === null ? null : { id, bytes });
   }
@@ -136,12 +146,14 @@ export function createVoiceDesk({ media, Recorder, upload, status, hidden, ref, 
     try { r.recorder.stop(); } catch { finish(r); }
   }
 
-  // `q`: the question over the box, or null for the message. Not over a note that is there: it would be lost.
-  async function start(q) {
+  // `q`: the question over the box, or null for the message; `quote`: the line of the message he replies to,
+  // if one is drawn. Not over a note that is there: it would be lost.
+  async function start(q, quote = null) {
     if (rec || !(state.note.phase === 'idle' || noteEmpty(state.note))) return;
     gen += 1;
     const my = gen;
-    set({ note: { phase: 'asking', for: q }, kept: false });
+    const { ref, replyTo } = over();
+    set({ note: { phase: 'asking', for: q, about: q === null ? { ref, replyTo: quote === null ? null : replyTo, quote } : null, begun: now(), again: false }, kept: false });
     let stream;
     try { stream = await media().getUserMedia({ audio: true }); } catch (err) {
       if (gen === my) put({ phase: 'failed', problem: micProblem(err) });

@@ -170,7 +170,7 @@ test('the question of the day and the line about a new thing: one that fails lea
   assert.match(row, /const look = \(\) => tried\('story', /);
   assert.match(chat, /tried\('story', \(\) => whoseTurn\([^\n]*\), 'reading'\);/);
   assert.match(box, /\.\.\.tried\('storybox', \(\) => answerBox\(state, ref\), null\) \?\? answerLost\(state, ref\),/);
-  assert.match(box, /keepNote = \(q, text\) => tried\('storybox', \(\) => noteTo\(q, text\), false\);/);
+  assert.match(box, /keepNote = \(q, text, was = null\) => tried\('storybox', \(\) => noteTo\(q, text, was\), false\);/);
   assert.match(box, /putBackUnbegun = \(\) => tried\('storybox', unbegunBack, undefined\);/);
   assert.equal(LOST_ROW.kind, 'line');
   assert.equal(LOST_ROW.act, null);
@@ -275,6 +275,8 @@ test('each alert has a net of its own, and the form under them: one that fails h
   const acks = src('orbit/Acks.jsx');
   assert.match(acks, /alerts\.map\(\(a, i\) => \(\n\s*<Net key=\{a\?\.key \?\? i\} kind="strip" reset=\{alertsReset\(\[a\]\)\} fallback=\{<span className="o-net-line">\{ALERT_LOST\}<ToldOf kind="strip" \/><\/span>\}>\n\s*<Alert a=\{a\} /);
   assert.match(acks, /<Net key=\{opened\.key\} kind="strip" [^\n]*\n\s*<AckForm /);
+  // A form that can't be drawn has a way out, or its alert's own Acknowledge stays hidden.
+  assert.match(acks, /<Net key=\{opened\.key\} [^\n]*\{NOT_DRAWN\}<ToldOf kind="strip" \/> <button type="button" className="o-ack-btn" onClick=\{\(\) => setOpen\(null\)\}>Cancel<\/button><\/span>\}>/);
   // Nothing of one alert is worked out where they all are drawn.
   const strip = acks.slice(acks.indexOf('export function AlertStrip'), acks.indexOf('function Alert({'));
   assert.doesNotMatch(strip, /stripText|canAck|isLeadDownAlert|\ba\.(?!lerts)/);

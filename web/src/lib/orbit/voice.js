@@ -117,10 +117,10 @@ export const NOTE_WRITING = 'a voice note is being written out';
 // What the send carries for a note: the uploaded audio, flagged as a voice note only
 // when the Mac heard words and the box holds text (the server refuses `voice` with
 // no text, and the lead's note says the text is the transcript). A note that failed
-// still goes as the audio alone.
+// still goes as the audio alone. `written`: when one that failed was begun, for by now it may be long ago.
 export function noteForSend(note, text) {
   if (!note?.id || noteStuck(note) || !(note.phase === 'ready' || note.phase === 'failed')) return null;
-  return { id: note.id, name: VOICE_NAME, blob: note.blob, transcribed: note.phase === 'ready' && Boolean(note.text) && typeof text === 'string' && text.trim() !== '' };
+  return { id: note.id, name: VOICE_NAME, blob: note.blob, transcribed: note.phase === 'ready' && Boolean(note.text) && typeof text === 'string' && text.trim() !== '', ...((note.phase === 'failed' || note.again === true) && Number.isSafeInteger(note.begun) ? { written: note.begun } : {}) };
 }
 
 export const isAudioType = type => typeof type === 'string' && type.toLowerCase().split(';')[0].trim() === AUDIO_TYPE;

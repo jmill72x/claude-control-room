@@ -1,4 +1,4 @@
-# The safety net for each message: one bad message never takes the page down (board 7b0e4167; built 2026-12-25, now on top of the question of the day in Chat, what moved on the Board and the day's cards; on main since that day; a net for each alert is staged, not committed, and needs a web build, no restart)
+# The safety net for each message: one bad message never takes the page down (board 7b0e4167; built 2026-12-25, now on top of the question of the day in Chat, what moved on the Board and the day's cards; on main since that day; with a net for each alert; the Cancel on an acknowledge form that can't be drawn is staged, not committed, and needs a web build, no restart)
 
 A message, post, brief, board card, name or tab that can't be drawn shows as it was written, or says that it could not be drawn, and the rest of the page works on. What to say to Jeff: if one message ever breaks, you see its plain text with a line under it, and everything else stays. How it works is in [the README's section](../readme/when-a-part-cant-be-drawn.md).
 
