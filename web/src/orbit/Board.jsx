@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTick } from '../hooks/useTick.js';
 import { localToday } from '../lib/due.js';
 import {
-  PRIORITIES, TITLE_MAX, TAG_MAX, tagProblem, existingTag, cardTitle, cardDetail, editFields, applyEdit, newItem, withPriority, withDue, areaOptions,
+  PRIORITIES, TITLE_MAX, TAG_MAX, tagProblem, existingTag, cardTitle, cardDetail, editDraft, leftOver, newItem, withPriority, withDue, areaOptions,
   isMarked, withoutMarker, MARKED_NOTE,
   ownerOf, agentOf, ownerChips, boardView, priorityFilters, moves, dueLook, showingLine,
   archiveView, archiveKeys, archivedLine, archiveNote, notInArchive, addedLine, joinArchivePage, ARCHIVE_SHOWN
@@ -14,11 +14,18 @@ import { AskButton } from './AskAbout.jsx';
 import { reminderOf, WENT_LINE } from '../lib/orbit/reminders.js';
 import { RemindMe } from './RemindMe.jsx';
 import { Bell } from './Bell.jsx';
-import { asks, moreMark, opening } from '../lib/orbit/plain-words.js';
+import { SETTLE_MS, asks, moreMark, opening } from '../lib/orbit/plain-words.js';
 import { ItemWords } from './PlainWords.jsx';
 import { Named } from './IdName.jsx';
 import { AskHere } from './AskHere.jsx';
 import { BOARD_ASKS } from '../lib/orbit/ask-here.js';
+import { BoardMoved, MovedTags } from './BoardMoved.jsx';
+import { useBoardMoved } from './useBoardMoved.js';
+import { CUT, addedIn } from '../lib/orbit/board-moved.js';
+import { EditText, LeftOver } from './EditText.jsx';
+import { useDrafts } from './useDrafts.js';
+import { useHeld } from './useLeaving.js';
+import { NO_ANSWERS } from '../lib/orbit/answers.js';
 import { newId, fetchArchive } from './useBoard.js';
 
 const BAR = { P0: '#FF6B5C', P1: '#FF7A45', P2: '#F8F7F3', P3: '#A9B4CB', none: 'rgba(248, 247, 243, 0.3)' };
@@ -80,9 +87,9 @@ function Chip({ on, onClick, children, label }) {
   return <button type="button" aria-pressed={on} aria-label={label} className={`o-mono o-chip${on ? ' o-chip-on' : ''}`} onClick={onClick}>{children}</button>;
 }
 
-function Card({ item, roster, today, open, onToggle, items, update, standalone = false, where, reminders = null, answers = null, now, went = false }) {
-  const [draft, setDraft] = useState(null); // null: not editing
-  const [busy, setBusy] = useState(false);
+// `moved`: what changed of it since he last looked (useBoardMoved.js), or null; `tagged`: it is one of
+// the cards shown for that, and says so. `draft`: its Edit text form, null when not editing (EditText.jsx).
+function Card({ item, roster, today, open, onToggle, items, update, standalone = false, where, reminders = null, answers = null, now, went = false, moved = null, tagged = false, draft, setDraft }) {
   const title = cardTitle(item);
   const detail = cardDetail(item);
   const agent = agentOf(ownerOf(item, roster), roster);
@@ -94,15 +101,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
   const dueId = domId(`${where}-due`, item.id);
   // Ask Jarvis (AskAbout.jsx): on every open card, one with an answer box in Needs you too.
   const ask = open ? askItem(item) : null;
-
-  const commit = async () => {
-    if (!applyEdit(item, draft)) { setDraft(null); return; }
-    setBusy(true);
-    const ok = await update(item.id, t => applyEdit(t, draft));
-    setBusy(false);
-    // A failed save keeps the form open, so nothing typed is lost.
-    if (ok) setDraft(null);
-  };
+  const added = moved !== null && (open || tagged) ? addedIn(item, detail, moved.from) : null;
 
   const head = (
     <>
@@ -112,8 +111,11 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
           <span className="o-card-title">{title.text || '(no text)'}</span>
           <span className={`o-mono o-pri o-pri-${pri ?? 'none'}`} title={pri ? `Priority ${pri}` : 'No priority'}>{pri ?? '–'}</span>
         </span>
-        {!open && detail && <span className="o-card-snippet"><Named text={asks(item) ? detail : opening(detail)} flat /></span>}
+        {!open && detail && (added === null
+          ? <span className="o-card-snippet"><Named text={asks(item) ? detail : opening(detail)} flat /></span>
+          : <span className="o-card-snippet">{added > 0 && CUT}<mark className="o-moved-new"><Named text={detail.slice(added)} flat /></mark></span>)}
         <span className="o-card-meta">
+          {moved !== null && tagged && <MovedTags moved={moved} />}
           <span className="o-mono o-card-tag">{item.tag || 'No area'}</span>
           {!open && moreMark(item, detail) && <span className="o-mono o-card-notes">{moreMark(item, detail)}</span>}
           {marked && <span className="o-mono o-card-marked">For agents</span>}
@@ -130,7 +132,7 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
         : <button type="button" className="o-card-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>{head}</button>}
       {open && (
         <div className="o-card-body" id={bodyId}>
-          <ItemWords item={item} detail={detail} now={now} />
+          <ItemWords item={item} detail={detail} now={now} added={added} />
           {/* Its question and the answer box, when it asks him (AskHere.jsx): Needs you's own desk. */}
           {BOARD_ASKS && answers && <AskHere id={item.id} item={item} answers={answers} now={now} />}
           <span className="o-card-owner">{agent ? agent.name : 'No owner'} · {item.tag || 'No area'} · {done ? 'Done' : item.lane === 'doing' ? 'Doing' : 'Ideas'}{addedLine(item) ? ` · ${addedLine(item)}` : ''}</span>
@@ -165,30 +167,15 @@ function Card({ item, roster, today, open, onToggle, items, update, standalone =
           <RemindMe item={item} reminders={reminders} now={now} label />
           <Bell kind="item" refId={item.id} about="this item" offer={!done} label />
           {draft && (
-            <div className="o-edit" onKeyDown={e => { if (e.key === 'Escape') setDraft(null); }}>
-              <label htmlFor={domId(`${where}-title`, item.id)} className="o-mono o-field-label">Title</label>
-              <input id={domId(`${where}-title`, item.id)} className="o-input" value={draft.title} maxLength={TITLE_MAX}
-                placeholder={title.fallback ? title.text : 'A short title'} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} />
-              <label htmlFor={domId(`${where}-detail`, item.id)} className="o-mono o-field-label">Detail</label>
-              <textarea id={domId(`${where}-detail`, item.id)} className="o-input o-textarea" rows={4} value={draft.detail}
-                onChange={e => setDraft(d => ({ ...d, detail: e.target.value }))} />
-              <label htmlFor={domId(`${where}-tag`, item.id)} className="o-mono o-field-label">Area</label>
-              <select id={domId(`${where}-tag`, item.id)} className="o-input" value={draft.tag} onChange={e => setDraft(d => ({ ...d, tag: e.target.value }))}>
-                {!draft.tag && <option value="">No area</option>}
-                {areaOptions(items, draft.tag).map(a => <option key={a} value={a}>{a}</option>)}
-              </select>
-              <div className="o-actions">
-                <button type="button" className="o-btn o-btn-solid" disabled={busy} onClick={commit}>Save</button>
-                <button type="button" className="o-btn o-btn-quiet" onClick={() => setDraft(null)}>Cancel</button>
-              </div>
-            </div>
+            <EditText item={item} items={items} draft={draft} setDraft={setDraft} update={update} dom={part => domId(`${where}-${part}`, item.id)}
+              placeholder={title.fallback ? title.text : 'A short title'} />
           )}
           <div className="o-actions">
             {moves(item.lane).map(m => (
               <button key={m.label} type="button" className={`o-btn ${m.main ? 'o-btn-solid' : 'o-btn-quiet'}`}
                 onClick={() => update(item.id, t => (t.lane === m.to ? null : { ...t, lane: m.to }))}>{m.label}</button>
             ))}
-            {!draft && <button type="button" className="o-btn o-btn-quiet" onClick={() => setDraft(editFields(item))}>Edit text</button>}
+            {!draft && <button type="button" className="o-btn o-btn-quiet" onClick={() => setDraft(editDraft(item))}>Edit text</button>}
             {!draft && ask && <AskButton about={ask} className="o-btn o-btn-quiet" />}
           </div>
         </div>
@@ -439,7 +426,8 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
   const [form, setForm] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const items = board.todos;
-  const view = boardView(items, { owner: filters.owner, priority: filters.priority, sort: filters.sort, ideasAll: filters.ideasAll, roster });
+  const moved = useBoardMoved({ board, desk: answers?.state ?? NO_ANSWERS });
+  const view = boardView(items, { owner: filters.owner, priority: filters.priority, sort: filters.sort, ideasAll: filters.ideasAll, roster, only: moved.only });
   const areas = areaOptions(items);
   const lead = roster.agents[0] ?? null;
   const focusItem = focus ? items.find(t => String(t.id) === focus) : null;
@@ -465,6 +453,7 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
   const [went, setWent] = useState({});
   const update = async (id, change) => {
     let finished = false, reopened = false;
+    let saved = () => {}; // what he changes himself is no news to him (useBoardMoved.js), if it is saved
     const ok = await board.save(list => {
       let changed = false;
       const next = list.map(t => {
@@ -474,10 +463,12 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
         changed = true;
         finished = u.lane === 'done' && t.lane !== 'done';
         reopened = u.lane !== 'done' && t.lane === 'done';
+        saved = moved.own(t, u);
         return u;
       });
       return changed ? next : null;
     });
+    saved(ok);
     if (ok && finished && reminderOf(reminders?.state, id, now) !== null) {
       setWent(w => ({ ...w, [id]: true }));
       reminders.look();
@@ -491,20 +482,41 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
   const add = async f => {
     const item = newItem(f, newId());
     if (!item) return false;
+    const saved = moved.own(null, item);
     const ok = await board.save(list => [...list, item]);
+    saved(ok);
     if (ok) { setForm(false); onOpen(String(item.id), 'added'); }
     return ok;
   };
+  // The board as the archive's parts have it: one he brings back is no news to him either.
+  const archiveBoard = { ...board, bringBack: async ids => {
+    const notOwn = ids.map(moved.bring);
+    const ok = await board.bringBack(ids);
+    if (!ok) for (const back of notOwn) back();
+    return ok;
+  } };
 
+  // What stands on a card beside the item itself: what moved of it, and his Edit text form.
+  const drafts = useDrafts();
+  const lost = board.loaded ? leftOver(drafts.drafts, items) : [];
+  // What both changed comes up under Save, and goes: for a moment nothing takes a tap (board-moved.css).
+  const shifted = useHeld(JSON.stringify([lost.map(([id]) => id), ...[...drafts.drafts].map(([id, d]) => [id, d.clash.map(c => c.field)]).filter(([, c]) => c.length > 0)]), SETTLE_MS, { first: false });
+  const movedOf = t => ({ moved: moved.view?.items.get(String(t.id)) ?? null, tagged: moved.only !== null, ...drafts.of(t.id) });
   const card = (t, where) => (
-    <Card key={`${where}-${t.id}`} item={t} roster={roster} today={today} items={items} update={update} where={where} reminders={reminders} answers={answers} now={now} went={went[t.id] === true}
+    <Card key={`${where}-${t.id}`} item={t} roster={roster} today={today} items={items} update={update} where={where} reminders={reminders} answers={answers} now={now} went={went[t.id] === true} {...movedOf(t)}
       open={openId === String(t.id)} onToggle={() => { if (openId !== String(t.id)) answers?.hold(t.id); setOpenId(id => (id === String(t.id) ? null : String(t.id))); }} />
   );
 
-  const focusCard = focusItem ? <Card item={focusItem} roster={roster} today={today} items={items} update={update} where="focus" open standalone reminders={reminders} answers={answers} now={now} went={went[focusItem.id] === true} /> : null;
+  const focusCard = focusItem ? <Card item={focusItem} roster={roster} today={today} items={items} update={update} where="focus" open standalone reminders={reminders} answers={answers} now={now} went={went[focusItem.id] === true} {...movedOf(focusItem)} /> : null;
+  // After Seen its button is gone: the focus goes to the line that says what the Board shows.
+  const showing = useRef(null);
+  const onSeen = () => { moved.seen(); moved.showAll(); showing.current.focus({ preventScroll: true }); };
 
   return (
     <main className="o-wrap o-main o-board">
+      {board.loaded && <BoardMoved view={moved.view} showing={moved.only !== null} line={moved.line} onAll={moved.showAll} onSeen={onSeen}
+        onShow={() => { filters.setOwner(null); filters.setPriority(null); moved.show([...(openId === null ? [] : [openId]), ...drafts.drafts.keys()]); }} />}
+      {shifted && <span className="o-moved-fresh" hidden />}
       <div className="o-controls">
         <button type="button" className="o-btn o-btn-accent o-new" onClick={() => setForm(true)} disabled={!board.loaded}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14" /><path d="M5 12h14" /></svg>
@@ -530,10 +542,11 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
         </div>
       )}
 
+      <LeftOver list={lost} onDiscard={id => drafts.set(id, null)} />
       {form && <NewItemForm areas={areas} items={items} onAdd={add} onCancel={() => setForm(false)} />}
 
       <div className="o-showing">
-        <span>{board.loaded ? showingLine(view.showing) : 'Loading the board…'}</span>
+        <span ref={showing} tabIndex={-1}>{board.loaded ? showingLine(view.showing) : 'Loading the board…'}</span>
         <span>Tap a card to open it.{lead ? ` Only you and ${lead.name} write the board.` : ''}</span>
       </div>
 
@@ -549,7 +562,7 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
           {!board.loaded && <p className="o-note">Loading the board…</p>}
           {board.loaded && (focusItem && !archived
             ? focusCard
-            : <FocusArchived key={focus} id={focus} board={board} roster={roster} onBoard={focusCard} now={now} onBack={id => onOpen(String(id), 'back')} />)}
+            : <FocusArchived key={focus} id={focus} board={archiveBoard} roster={roster} onBoard={focusCard} now={now} onBack={id => onOpen(String(id), 'back')} />)}
         </section>
       )}
 
@@ -584,7 +597,7 @@ export function BoardTab({ board, roster, filters, focus, focusWhy, focusFrom, a
       )}
       {board.loaded && archiveOpen && (
         <div id="o-archive-panel">
-          <ArchivePanel board={board} roster={roster} now={now} onClose={() => setArchiveOpen(false)} onBack={id => onOpen(String(id), 'back')} />
+          <ArchivePanel board={archiveBoard} roster={roster} now={now} onClose={() => setArchiveOpen(false)} onBack={id => onOpen(String(id), 'back')} />
         </div>
       )}
     </main>

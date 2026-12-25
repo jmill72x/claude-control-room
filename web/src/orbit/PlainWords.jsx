@@ -4,6 +4,7 @@ import { Named } from './IdName.jsx';
 import { useNamesSaid } from './idNames.js';
 import { desk, usePlain } from './plainWords.js';
 import { asks, EARLY_MS, foldText, FULL_LABEL, NOTES_LABEL, plainView, SETTLE_MS } from '../lib/orbit/plain-words.js';
+import { CUT, addedParts } from '../lib/orbit/board-moved.js';
 import './plain-words.css';
 
 // An open item's words (board 76738d41; src/lib/orbit/plain-words.js has the rules): In plain words,
@@ -55,7 +56,11 @@ function useMoved(shape, own) {
 // The linked card stays in place while its item changes, so each item has its own (what was opened).
 export const ItemWords = props => <Words key={props.item.id} {...props} />;
 
-function Words({ item, detail, now }) {
+// A text of the item's, marked from `at` on: what was added since he last looked (board-moved.js).
+const WithNew = ({ text, at }) => (at === null ? <Named text={text} /> : <><Named text={text.slice(0, at)} /><mark className="o-moved-new"><Named text={text.slice(at)} /></mark></>);
+
+// `added`: where in `detail` that begins, or null.
+function Words({ item, detail, now, added = null }) {
   const entry = usePlain(item);
   const [openedAt] = useState(() => Date.now());
   const [picked, setPicked] = useState(null); // whether he opened or folded the notes himself
@@ -63,19 +68,23 @@ function Words({ item, detail, now }) {
   const view = plainView(entry, item, now);
   const { first, notes, whole } = foldText(detail, view?.fits === true, asks(item));
   const open = picked ?? (whole && entry.since > openedAt + EARLY_MS);
-  const named = useNamesSaid([view?.words, first, open ? notes : null].filter(Boolean).join('\n'));
-  const moved = useMoved(JSON.stringify([view && [view.words, view.stale, view.line, view.button, view.note], notes !== null, named]), picked);
+  const at = addedParts(added, detail, { first, notes });
+  // While the notes are folded, what is new in them stands under their button by itself.
+  const fresh = at.notes !== null && !open ? notes.slice(at.notes) : null;
+  const named = useNamesSaid([view?.words, first, open ? notes : fresh].filter(Boolean).join('\n'));
+  const moved = useMoved(JSON.stringify([view && [view.words, view.stale, view.line, view.button, view.note], fresh, notes !== null, named]), picked);
   return (
     <>
       {moved && <span className="o-plain-moved" hidden />}
       {view && <Explained view={view} onAsk={() => desk.ask(item)} />}
-      {first && <p className="o-card-detail"><Named text={first} /></p>}
+      {first && <p className="o-card-detail"><WithNew text={first} at={at.first} /></p>}
       {notes !== null && (
         <div className="o-notes">
           <button type="button" className="o-btn o-btn-quiet o-notes-btn" aria-expanded={open} aria-controls={notesId} onClick={() => setPicked(!open)}>
             {whole ? FULL_LABEL : NOTES_LABEL}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </button>
-          <p className="o-card-detail" id={notesId} hidden={!open}><Named text={notes} /></p>
+          <p className="o-card-detail" id={notesId} hidden={!open}><WithNew text={notes} at={at.notes} /></p>
+          {fresh !== null && <><h4 className="o-mono o-field-label o-moved-h">New since your last look</h4><p className="o-card-detail">{at.notes > 0 && CUT}<WithNew text={fresh} at={0} /></p></>}
         </div>
       )}
     </>

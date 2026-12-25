@@ -316,7 +316,7 @@ Phases 1 to 4 of the Orbit plan and Phase 1b of the Jarvis OS plan give it:
   recently, then "N older done items are not shown"). A card shows its owner's avatar,
   its title, its priority and its due chip, which keeps the rules above. Opened, it has
   priority chips (P0 to P3, and None), the due date with Clear, Edit text (Title, Detail
-  and Area) and the move buttons. There is no delete: a dead item moves to Done.
+  and Area; it saves only what he changed, [what moved on the Board](what-moved-on-the-board.md)) and the move buttons. There is no delete: a dead item moves to Done.
 
 Every token figure is new tokens, each request counted once, as everywhere else here. A
 panel whose source is missing says so. Against a server from before Phase 1, Burn and the

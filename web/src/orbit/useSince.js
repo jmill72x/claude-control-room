@@ -15,7 +15,7 @@ function writeMark(mark) {
   memory = mark;
   try { window.localStorage.setItem(HERE_KEY, JSON.stringify(mark)); } catch { /* memory only */ }
 }
-const HERE_EVENTS = ['pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown'];
+export const HERE_EVENTS =['pointerdown', 'pointermove', 'touchstart', 'wheel', 'keydown'];
 const NOTHING = { from: null, answer: null, failed: false };
 
 export function useSince({ serverTime, receivedAt }) {

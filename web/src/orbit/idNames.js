@@ -16,7 +16,7 @@ export const keepEnd = fn => { atEnd = fn; return () => { atEnd = () => false; }
 // open card's words, its question with the answer's buttons (AskHere.jsx) or its own buttons, else the first card in sight. The first of a list that is there.
 const MARKS = ['.o-chat-list > li, .o-chat-list .o-md > *, .o-feed-card, .o-feed-card .o-md > *', '.o-card-body > .o-here, .o-card-body > .o-here *', '.o-card-owner, .o-card-owner ~ *', '.o-card'];
 const inSight = el => { const { top, height } = el.getBoundingClientRect(); return height > 0 && top >= 0 && top < window.innerHeight; };
-function keepPlace(change) {
+export function keepPlace(change) {
   const page = document.scrollingElement ?? document.documentElement;
   let mark;
   for (const list of MARKS) mark ??= [...document.querySelectorAll(list)].find(inSight);

@@ -8,7 +8,7 @@ each day, and nothing else**: no device, no time of day, no title, no id, no wor
   `needs`, `desks`, `morning`, `agents`, `usage`, `schedule`, `loops`, `headsup`, `tryonce`, `switches`. A panel counts by a tap inside it; the page asks only where the tapped
   element is, never what it says.
 - **Eight parts** (2026-12-25) are counted beside the panel around them, by a tap inside: `boardanswer` and `sheetanswer` (the answer box on the Board's card and in a name's
-  sheet), `story`, `find`, `picks`, `onebyone`, `listen` and `bell`. `paper` and `moved` are on the list already for two things the page does not have yet. A tap in the box is not
+  sheet), `story`, `find`, `picks`, `onebyone`, `listen` and `bell`. `moved` is a tap on **Show them** on the Board ([what moved on the Board](what-moved-on-the-board.md)). `paper` is on the list already for a thing the page does not have yet. A tap in the box is not
   yet an answer. **A new name needs the server first:** it refuses a send with a name it does not know, whole, so restart before the page build.
 - **A look** is one screen until the owner goes to another or comes back to the page. A screen counts once a look, and so does each panel tapped in it, however often.
 - **The page sends** its counts once an hour while it is on screen and once more as it is put away (`POST /api/used`, `{ "counts": { "chat": 2 } }`). A send that fails is kept

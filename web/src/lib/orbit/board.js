@@ -92,6 +92,44 @@ export function applyEdit(item, draft) {
   return { ...rest, text, tag, ...(title ? { title } : {}) };
 }
 
+// Edit text while others write the same item: the board is read again every minute, and the form keeps
+// the words it opened with (`start`) beside his own. Save writes only the fields he changed, over the
+// item as it is by then. One that both changed is not written: he is shown what it says now, and says
+// what becomes of it (settleClash).
+const EDITED = ['title', 'detail', 'tag'];
+const sameWords = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();
+export function editDraft(item) {
+  const { title, detail, tag } = editFields(item);
+  return { start: { title, detail, tag }, title, detail, tag, clash: [] };
+}
+// The forms (a Map by id) with words of his whose item has left the board: they have no card to stand in.
+export function leftOver(drafts, items) {
+  const here = new Set(items.map(t => String(t.id)));
+  return [...drafts].filter(([id, d]) => !here.has(id) && EDITED.some(f => !sameWords(d[f], d.start[f])));
+}
+// What was put behind the words he had, with the space before it, or null when it is no such addition.
+const addedTo = (had, now) => (now.startsWith(had) && (had === '' || /^\s/.test(now.slice(had.length))) ? now.slice(had.length) : null);
+// `item`: the item to save, or null for nothing to save; `clash`: the fields both changed, each with what it says `now`
+// and, for a detail that only grew, the part that was `added`.
+export function mergeEdit(item, draft) {
+  const now = editFields(item);
+  const his = f => !sameWords(draft[f], draft.start[f]);
+  const clash = EDITED.filter(f => his(f) && !sameWords(now[f], draft.start[f]) && !sameWords(now[f], draft[f]))
+    .map(field => ({ field, now: now[field], added: field === 'detail' ? addedTo(draft.start.detail, now.detail) : null }));
+  if (clash.length > 0) return { item: null, clash };
+  return { item: applyEdit(item, Object.fromEntries(EDITED.map(f => [f, his(f) ? draft[f] : now[f]]))), clash };
+}
+// His say on one of them: 'both' puts what was added behind his words, 'mine' keeps his alone, 'theirs'
+// takes what it says now. Either way he has seen that, so only what comes later clashes again.
+export function settleClash(draft, field, how) {
+  const c = draft.clash.find(x => x.field === field);
+  if (c === undefined) return draft;
+  let words = draft[field];
+  if (how === 'theirs') words = c.now;
+  else if (how === 'both') words = `${words.trimEnd()}${/^\s/.test(c.added) ? '' : ' '}${c.added}`;
+  return { ...draft, start: { ...draft.start, [field]: c.now }, [field]: words, clash: draft.clash.filter(x => x !== c) };
+}
+
 // A new item from the form: `title` from Title, and `text` from the title
 // followed by the detail. No priority or date key unless one was picked.
 export function newItem(form, id) {
@@ -238,32 +276,38 @@ const doneTime = t => {
   return Number.isFinite(ms) ? ms : null;
 };
 
-// What each lane shows under the owner and priority filters: Doing in full,
-// Ideas' top 8 unless all are asked for, and Done's 8 finished most recently.
 // Done items with a doneAt come first, newest first; those finished before it
 // existed follow, the newest added first.
-export function boardView(items, { owner = null, priority = null, sort = 'priority', ideasAll = false, roster = null } = {}) {
+function byDone(a, b) {
+  const ta = doneTime(a), tb = doneTime(b);
+  if (ta !== null && tb !== null) return tb - ta || b.order - a.order;
+  if (ta !== null) return -1;
+  if (tb !== null) return 1;
+  return b.order - a.order;
+}
+// The `n` items at the top of Done, unfiltered (board-moved.js).
+export const newestDone = (items, n) => items.map((t, order) => ({ t, order, doneAt: t?.doneAt })).filter(x => x.t?.lane === 'done').sort(byDone).slice(0, n).map(x => x.t);
+
+// What each lane shows under the owner and priority filters: Doing in full,
+// Ideas' top 8 unless all are asked for, and Done's 8 finished most recently.
+// `only`, the ids of the cards that moved (board-moved.js): those alone, and all of them.
+export function boardView(items, { owner = null, priority = null, sort = 'priority', ideasAll = false, roster = null, only = null } = {}) {
   const list = (items ?? []).map((t, order) => ({ ...t, order }));
-  const passes = t => (!owner || ownerOf(t, roster) === owner)
+  const passes = t => (!only || only.has(String(t.id))) && (!owner || ownerOf(t, roster) === owner)
     && (!priority || (priority === 'none' ? !PRIORITIES.includes(t.priority) : t.priority === priority));
   const strip = ({ order: _o, ...t }) => t;
   const sorter = sort === 'due' ? byDueDate : byPriority;
   const doing = list.filter(t => t.lane === 'doing' && passes(t)).sort(sorter);
   const ideas = list.filter(t => t.lane === 'idea' && passes(t)).sort(sorter);
-  const done = list.filter(t => t.lane === 'done' && passes(t)).sort((a, b) => {
-    const ta = doneTime(a), tb = doneTime(b);
-    if (ta !== null && tb !== null) return tb - ta || b.order - a.order;
-    if (ta !== null) return -1;
-    if (tb !== null) return 1;
-    return b.order - a.order;
-  });
-  const shownIdeas = ideasAll ? ideas : ideas.slice(0, IDEAS_SHOWN);
+  const done = list.filter(t => t.lane === 'done' && passes(t)).sort(byDone);
+  const shownIdeas = ideasAll || only ? ideas : ideas.slice(0, IDEAS_SHOWN);
+  const shownDone = only ? done : done.slice(0, DONE_SHOWN);
   const open = list.filter(t => t.lane !== 'done');
   return {
     doing: doing.map(strip),
-    ideas: { shown: shownIdeas.map(strip), total: ideas.length, more: ideas.length > IDEAS_SHOWN },
-    done: { shown: done.slice(0, DONE_SHOWN).map(strip), total: done.length, older: Math.max(0, done.length - DONE_SHOWN) },
-    showing: { open: open.filter(passes).length, total: open.length, filtered: Boolean(owner || priority) }
+    ideas: { shown: shownIdeas.map(strip), total: ideas.length, more: !only && ideas.length > IDEAS_SHOWN },
+    done: { shown: shownDone.map(strip), total: done.length, older: done.length - shownDone.length },
+    showing: { open: open.filter(passes).length, total: open.length, filtered: Boolean(owner || priority || only) }
   };
 }
 

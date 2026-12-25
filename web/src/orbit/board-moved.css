@@ -1,0 +1,14 @@
+/* What moved on the Board (BoardMoved.jsx): the line above it, what changed on a card, and the words
+   added to an item's text. The page's own tokens, so all of it follows the dark page. */
+.o-moved {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-width: 0; padding: 8px 8px 8px 16px;
+  border: 1px solid var(--rule-strong); border-radius: 14px; background: var(--card);
+}
+.o-moved-line { flex: 1 1 260px; min-width: 0; margin: 0; padding: 4px 0; font-size: 14.5px; line-height: 1.5; font-weight: 500; color: var(--heading); overflow-wrap: anywhere; }
+.o-moved-btns { display: flex; flex: none; gap: 8px; }
+.o-moved-tag { padding: 2px 8px; border-radius: 6px; background: var(--chip-soft); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--heading); }
+/* No padding: it takes no room, so nothing moves as it comes or goes. */
+.o-moved-new { background: var(--chip-soft); color: var(--heading); box-decoration-break: clone; -webkit-box-decoration-break: clone; border-radius: 2px; }
+.o-moved-h { margin: 0; }
+/* The line came, went or changed a moment ago: a tap on its way to a card, a filter or an owner lands on nothing. */
+body:has(.o-moved-fresh) :is(.o-board, .o-boardband) :is(button, a, input, textarea, select, label, [role="button"]) { pointer-events: none; }

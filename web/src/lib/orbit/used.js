@@ -43,8 +43,8 @@ export const PART_MARKS = Object.freeze([
   ['listen', 'button.o-listen'],
   ['bell', 'div.o-bell']
 ].map(Object.freeze));
-// Names the server takes already, for two things that are planned and not on the page yet: with
-// them here, neither needs a restart of its own for its count.
+// Names the server takes already and no mark stands for: `paper` is planned and not on the page yet,
+// and `moved` is counted by its own button, Show them on the Board (orbit/BoardMoved.jsx).
 export const LATER_NAMES = Object.freeze(['paper', 'moved']);
 const namesOf = marks => marks.map(([name]) => name);
 const selectorOf = marks => marks.map(([, mark]) => mark).join(', ');
