@@ -618,6 +618,7 @@ function harness(opts = {}) {
     killed: () => world.killed,
     idleKilled: () => world.idleKilled,
     leadName: 'leadName' in opts ? opts.leadName : LEAD,
+    ...('ready' in opts ? { ready: opts.ready } : {}),
     clock: () => clock.t,
     log: l => logs.push(l)
   });
@@ -644,6 +645,30 @@ test('a wake-up goes once the board has sat idle five minutes, with the counted 
   const v = h.p.view().idle;
   assert.deepEqual(v, { on: true, quietHours: true, state: 'sent', since: T0, ...FIELDS, unanswered: 0, sentAt: T0 + 5 * MIN, lastSentAt: T0 + 5 * MIN, leadLast: null, rules: IDLE });
   assert.deepEqual(h.store.value.idle, { since: T0, sentAt: T0 + 5 * MIN, unanswered: 1 }, 'written in the pass that sent it, so a restart right after repeats nothing');
+});
+
+// The ready list's names (lib/ready.mjs, forEvent; NEXT §207). Invented ids and names.
+test('the wake-up carries the ready list\'s names as they are at that moment; a list that fails, or gives none, changes nothing of the wake-up', async () => {
+  const one = { id: 'aa46aa46-0000-4000-8000-000000000001', repo: 'garden-app', worktree: 'shed-1', design: 'plan-1.md', tree: true, waited: false };
+  let asked = 0;
+  const h = harness({ ready: async () => { asked += 1; return [one, { ...one, repo: HOSTILE }]; } });
+  await h.p.pass();
+  assert.equal(asked, 0, 'not asked while no wake-up goes');
+  h.clock.t = T0 + 5 * MIN;
+  await h.p.pass();
+  assert.equal(asked, 1, 'once, as the wake-up goes');
+  assert.deepEqual(h.calls, [{ at: T0 + 5 * MIN, fields: { ...FIELDS, unanswered: 0, ready: [one] } }], 'checked on the way: the one that passes its shape');
+  // Neither the view, the state file nor the log holds a name of it.
+  assert.ok(!JSON.stringify([h.p.view(), h.store.value, h.logs]).includes('garden-app'));
+  assert.equal(h.state(), 'sent');
+  for (const ready of [() => { throw new Error('private words'); }, async () => { throw new Error('private words'); }, () => [], () => null, () => 'x', () => [{ ...one, design: '../x' }]]) {
+    const g = harness({ ready });
+    await g.p.pass();
+    g.clock.t = T0 + 5 * MIN;
+    await g.p.pass();
+    assert.deepEqual(g.calls, [{ at: T0 + 5 * MIN, fields: { ...FIELDS, unanswered: 0 } }], String(ready));
+    assert.ok(!g.logs.join('\n').includes('private'));
+  }
 });
 
 test('the log says one item as one', async () => {

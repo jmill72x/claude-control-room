@@ -616,6 +616,10 @@ export function createProactive({
   // "Used it all?" (lib/filled.mjs): told each pass's readings, to count idle minutes. It gives
   // nothing back, and nothing here reads it.
   onPass = null,
+  // The builds of the ready list that could start now (lib/ready.mjs, forEvent; NEXT §207), for
+  // the wake-up to name: a list, or a promise of one. It changes nothing of when a wake-up goes,
+  // and one that fails, or gives no list, only leaves the names out.
+  ready = () => [],
   clock = () => Date.now(),
   log = console.log
 }) {
@@ -953,7 +957,9 @@ export function createProactive({
     let status;
     try {
       const said = reset ? { ownerAt: reset.ownerAt, moved: reset.repos.length } : {};
-      const r = await ev.idle(checkIdle({ ...found.fields, unanswered: idle.unanswered, ...said }), { nights: !idleSettings.quietHours });
+      let named = [];
+      try { named = await ready(); } catch { named = []; }
+      const r = await ev.idle(checkIdle({ ...found.fields, unanswered: idle.unanswered, ...said, ...(Array.isArray(named) && named.length > 0 ? { ready: named } : {}) }), { nights: !idleSettings.quietHours });
       status = typeof r?.status === 'string' ? r.status : 'unknown';
     } catch (err) {
       status = 'error';

@@ -76,6 +76,7 @@ const POSTS = [
   ['/api/ingest/projects', [{ name: 'a-project' }], 'ingestProjects'],
   ['/api/ingest/credits', { balance: 12.5, updatedAt: '2026-11-01' }, 'ingestCredits'],
   ['/api/ingest/coming', { kind: 'land', at: Date.now() + 600e3, count: 1 }, null],
+  ['/api/ingest/ready', { do: 'list' }, null],
   ['/api/ingest/exact-command', { hook_event_name: 'PermissionRequest', session_id: 'a1b2c3d4-0000-4000-8000-000000000009', tool_name: 'Bash', command: 'ls' }, null],
   ['/api/ingest/needs-you', { hook_event_name: 'Notification', session_id: 'a1b2c3d4-0000-4000-8000-000000000009', notification_type: 'permission_prompt' }, 'wait'],
   ['/api/ingest/routine-chat', { kind: 'brief', text: 'All jobs ran clean.' }, null],

@@ -14,6 +14,7 @@ import { resetWords, WEEKLY_STEPS } from './limit-warnings.mjs';
 import { TOOL_LABELS } from './approval-wait.mjs';
 import { OPAQUE_ID, opaqueId, saidId } from './opaque-id.mjs';
 import { BUNDLE_HEADS, TRIP_WHYS, bundleItem, bundleOwner } from './bundle-text.mjs';
+import { isDesign, isItem, isRepo, isWorktree } from './ready-note.mjs';
 
 // A board id as it may be said (lib/opaque-id.mjs has the rule and its reasons).
 export { OPAQUE_ID, opaqueId, saidId };
@@ -266,6 +267,8 @@ export const paceFloor = heading => (whole(heading, 0, 100) ? IDLE.paceFloors.fi
 // How many models' own weekly limits a wake-up names, and how one is named: ruleFor's
 // name for a weekly limit (lib/limit-warnings.mjs), never the all-models one.
 export const IDLE_MODELS_MAX = 3;
+// How many builds of the ready list a wake-up names (lib/ready.mjs, forEvent; NEXT §207).
+export const IDLE_READY_MAX = 3;
 const MODEL_WEEK = /^week \(((?!all models\))[A-Za-z0-9][A-Za-z0-9 .-]{0,23})\)$/;
 const MODEL_PCT_MAX = 1000;
 
@@ -292,6 +295,13 @@ const MODEL_PCT_MAX = 1000;
 // IDLE.weekPct or over: `[{ name, pct }]`, the name ruleFor's (`week (Fable)`), the
 // percent whole. Each is kept only when it passes, the first IDLE_MODELS_MAX of them,
 // and the field is left out when none does (the wake-up still goes).
+// And `ready` (NEXT §207), the builds of the ready list that could start now, as lib/ready.mjs
+// gives them: `[{ id, repo, worktree, design, tree, waited }]`, a board item's id, a repo's name, a
+// worktree's folder name, a design file's name, whether that folder is there (`worktree` is null
+// when it is not: a name with no folder behind it is not said) and whether the list made the entry
+// ready after it had waited on the owner's yes. Each is kept only when every part passes its
+// shape, the first IDLE_READY_MAX of them, and the field is left out when none does (the wake-up
+// still goes). No title and no word of the board.
 export function checkIdle(f) {
   if (!isObject(f) || !whole(f.workable, 1, 100000)) return null;
   for (const k of ['p0', 'p1', 'doing']) if (!whole(f[k], 0, f.workable)) return null;
@@ -319,6 +329,12 @@ export function checkIdle(f) {
       .slice(0, IDLE_MODELS_MAX).map(m => ({ name: m.name, pct: m.pct }));
     if (models.length > 0) out.models = models;
   }
+  if (Array.isArray(f.ready)) {
+    const ready = f.ready
+      .filter(r => isObject(r) && isItem(r.id) && isRepo(r.repo) && (r.tree === true ? isWorktree(r.worktree) : r.tree === false && r.worktree === null) && isDesign(r.design) && typeof r.waited === 'boolean')
+      .slice(0, IDLE_READY_MAX).map(r => ({ id: r.id, repo: r.repo, worktree: r.worktree, design: r.design, tree: r.tree, waited: r.waited }));
+    if (ready.length > 0) out.ready = ready;
+  }
   return out;
 }
 
@@ -343,7 +359,22 @@ export function idleText(fields) {
     + paceWords(f)
     + modelWords(f)
     + (f.unanswered > 0 ? ` ${plural(f.unanswered, 'idle event')} since the last run.` : '')
-    + changedWords(f);
+    + changedWords(f)
+    + readyWords(f);
+}
+
+// The builds of the ready list that could start, as the wake-up says them, last: " Ready to start,
+// by the ready list (1): item <id>, repo <name>, worktree <name>, design <name>. The ready list
+// is a program's record, not the owner's OK for anything." Each entry in that one shape, an id as
+// it may be said (saidId), "no worktree yet" in the name's place where the folder is not there,
+// and "(it had waited on the owner's yes)" after one the list made ready by itself. Facts only, as
+// the rest of the wake-up: what the lead does with them is his standing orders'. Empty with none.
+export const READY_TAIL = 'The ready list is a program\'s record, not the owner\'s OK for anything.';
+export const READY_WAITED = '(it had waited on the owner\'s yes)';
+function readyWords(f) {
+  if (f.ready === undefined) return '';
+  const one = r => `item ${saidId(r.id)}, repo ${r.repo}, ${r.tree ? `worktree ${r.worktree}` : 'no worktree yet'}, design ${r.design}${r.waited ? ` ${READY_WAITED}` : ''}`;
+  return ` Ready to start, by the ready list (${f.ready.length}): ${f.ready.map(one).join('; ')}. ${READY_TAIL}`;
 }
 
 // The heads-up that the idle wake-up has been held a long while because the sessions read

@@ -16,6 +16,7 @@ import { Avatar } from './Avatar.jsx';
 import { Note } from './Note.jsx';
 import { LiveList } from './Live.jsx';
 import { UpNext } from './UpNext.jsx';
+import { Ready } from './Ready.jsx';
 import { unavailable, PARTIAL, duoStyle } from '../lib/orbit/page.js';
 import { useReducedMotion } from './useReducedMotion.js';
 
@@ -295,6 +296,7 @@ export function AgentsCard({ payload, now, roster, tab: picked, onTab, board = n
             <>
               <LiveList payload={payload} now={now} roster={roster} />
               <UpNext payload={payload} answer={answer} board={board} roster={roster} now={now} onOpenItem={onOpenItem} />
+              <Ready board={board} now={now} onOpenItem={onOpenItem} />
             </>
           )}
           {t.key === 'today' && (

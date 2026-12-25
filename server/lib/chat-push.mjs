@@ -104,6 +104,10 @@
 //   (its own rules). Urgent, no Topic, and a tag of the bell's form, so web/public/sw.js opens the
 //   Overview for it and adds no badge; kept only until the card is due (`left`, in seconds). It goes
 //   once, tells `onPushed` nothing and counts as no alert that landed.
+// - Few builds are ready to start (lib/ready.mjs; NEXT §207; it calls ready): one of two fixed lines
+//   by the count (lowWords), titled "JarvisOS", to every device, its own rules for when. Not urgent,
+//   no Topic, a tag of the bell's form, so a tap opens the Overview with no badge. It tells
+//   `onPushed` nothing and counts as no alert that landed.
 // - The board write token's removal (lib/board-token-push.mjs; board a56680f6; it calls
 //   boardTokenOff): its fixed words alone (BOARD_OFF_WORDS), to every device at once,
 //   urgent, looking or not, at any hour, titled "JarvisOS". No Topic, and kept there
@@ -143,6 +147,7 @@ import { OPAQUE_ID } from './opaque-id.mjs';
 import { STORY_WORDS, STORY_TAG } from './story-question.mjs';
 import { createCardHold } from './front.mjs';
 import { COMING_WORDS } from './coming.mjs';
+import { lowWords } from './ready.mjs';
 
 export const CHAT_QUIET_MS = 10e3;
 export const CHAT_REPEAT_MS = 60e3;
@@ -330,6 +335,8 @@ export function payloadFor(kind, origin, body = null) {
   }
   // A card that is about to come: fixed words, whatever `body` holds.
   if (kind === 'coming') return { web_push: 8030, notification: { title: 'JarvisOS', body: COMING_WORDS, navigate: `${site}/#overview`, ...(BELL_TAG.test(body?.tag) ? { tag: body.tag } : {}) } };
+  // Few builds are ready to start: one of two fixed lines, whatever else `body` holds.
+  if (kind === 'ready') return { web_push: 8030, notification: { title: 'JarvisOS', body: lowWords(body?.n === 0 ? 0 : 1), navigate: `${site}/#overview`, ...(BELL_TAG.test(body?.tag) ? { tag: body.tag } : {}) } };
   // The question of the day: fixed words, whatever `body` holds.
   if (kind === 'question') return { web_push: 8030, notification: { title: 'JarvisOS', body: STORY_WORDS, navigate: `${site}/#question`, tag: STORY_TAG } };
   const navigate = `${site}/#chat`;
@@ -465,6 +472,7 @@ export function createPushService({
     return { tried: targets.length, reached, missed };
   }
   const coming = body => toAll('coming', 'the word that a card is coming', body);
+  const ready = body => toAll('ready', 'the word that few builds are ready', body);
   const remind = (body, opts) => toAll('remind', 'a reminder', body, opts);
   const bell = (body, opts) => toAll('bell', 'the end of something he waited for', body, opts);
   const question = (body, opts) => toAll('question', 'the question of the day', body, opts);
@@ -763,6 +771,7 @@ export function createPushService({
     checkOffline,
     limitWarning,
     coming,
+    ready,
     remind,
     bell,
     question,

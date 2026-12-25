@@ -42,8 +42,15 @@ export const SWITCH_VIEW = Object.freeze([
   { id: 'waited', name: 'Tell me when something has waited a day', values: [
     { value: 'on', words: 'on' },
     { value: 'off', words: 'off' }
+  ] },
+  { id: 'ready', name: 'Tell me when few builds are ready', values: [
+    { value: 'on', words: 'on' },
+    { value: 'off', words: 'off' }
   ] }
 ]);
+// "Always something ready" (server/lib/ready.mjs): on unless he turns it off here.
+export const READY_ROW = 'ready';
+export const READY_ABOUT = 'On until you turn it off here. One notification when fewer than two builds are ready to start, three a day at most and none at night. The list under Up next says it either way.';
 export const COMING_ROW = 'coming';
 export const COMING_ABOUT = 'On: when Jarvis knows an approval card is about to come, one notification goes about two minutes before, unless one of your devices is in your hand or it is night. Off: the page still says it.';
 export const DISCORD_ROW = 'discord';
@@ -88,6 +95,7 @@ function source(row, s) {
   if (row.id === FRONT_ROW && s.from === 'config') return 'Off until you turn it on here.';
   // Nor this one: it is on from the start.
   if (row.id === WAITED_ROW && s.from === 'config') return WAITED_ABOUT;
+  if (row.id === READY_ROW && s.from === 'config') return READY_ABOUT;
   if (s.from === 'config') return 'As the Mac mini is set up. Not changed from here yet.';
   const when = Number.isFinite(s.at) ? dayTime(s.at) : null;
   if (typeof s.by === 'string' && s.by !== '' && when) return `Changed with Face ID on ${s.by}, ${when}.`;
@@ -131,7 +139,7 @@ export function discordAsk(status) {
 }
 
 // The button for one choice, and what the page says once it is done.
-export const choiceLabel = (row, choice) => (row.id === DISCORD_ROW ? (choice.value === 'jarvisos' ? 'Move them off Discord…' : 'Send them to Discord again') : row.id === 'story' ? (choice.value === 'paused' ? 'Pause it' : 'Turn it on') : row.id === 'repush' || row.id === FRONT_ROW || row.id === 'release' || row.id === COMING_ROW || row.id === WAITED_ROW ? (choice.value === 'on' ? 'Turn it on' : 'Turn it off') : `Change to: ${choice.words}`);
+export const choiceLabel = (row, choice) => (row.id === DISCORD_ROW ? (choice.value === 'jarvisos' ? 'Move them off Discord…' : 'Send them to Discord again') : row.id === 'story' ? (choice.value === 'paused' ? 'Pause it' : 'Turn it on') : row.id === 'repush' || row.id === FRONT_ROW || row.id === 'release' || row.id === COMING_ROW || row.id === WAITED_ROW || row.id === READY_ROW ? (choice.value === 'on' ? 'Turn it on' : 'Turn it off') : `Change to: ${choice.words}`);
 export const doneNote = (rowId, value) => {
   const row = SWITCH_VIEW.find(r => r.id === rowId);
   const words = row ? wordsOf(row, value) : null;

@@ -76,5 +76,6 @@
       { "path": "/absolute/path/to/projects/garden-app", "owner": "builder" },
       { "path": "/absolute/path/to/projects/notes-site", "owner": "writer" }
     ]
-  }
+  },
+  "ready": { "worktrees": "/absolute/path/to/worktrees", "designs": "/absolute/path/to/designs" }
 }

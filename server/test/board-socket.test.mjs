@@ -690,7 +690,7 @@ test('in server.mjs: the token\'s guard is the first thing on the port after the
   assert.ok(src.indexOf('const tokenOnTcp = ') < src.indexOf('const ingestSocket = startIngestSocket({'));
   // The socket's handler: the store, the check and the refusal's event, then the ingest's.
   assert.ok(src.includes(`const boardOnSocket = { todos, boardAuth, ${refusal} };`));
-  assert.ok(src.includes('handler: createIngestHandler({ ...boardOnSocket, cache, needsYou, onBlock, onExact, onMoved, onRoutine, onComing: value => coming.post(value), onLocalAlert, onLocalAlertClear, onProjectAlert, projectAgents: roster.agents }),'));
+  assert.ok(src.includes('handler: createIngestHandler({ ...boardOnSocket, cache, needsYou, onBlock, onExact, onMoved, onRoutine, onComing: value => coming.post(value), onReady: readyList === null ? null : value => readyList.post(value), onLocalAlert, onLocalAlertClear, onProjectAlert, projectAgents: roster.agents }),'));
   assert.equal(count(src, 'createIngestHandler('), 1, 'one handler for the socket: the port never serves it');
   // The port's handler gets the one check, and never anything of the socket.
   const api = src.slice(src.indexOf('const api = createHandler({'), src.indexOf('});', src.indexOf('const api = createHandler({')));

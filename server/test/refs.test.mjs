@@ -405,9 +405,12 @@ test('server.mjs: made with the chat over the board, the Feed and Files, read by
   // The line's file imports nothing of the chat, the Feed or the files (an import cycle), and the
   // service opens no file of its own.
   const note = await readFile(new URL('../lib/ref-note.mjs', import.meta.url), 'utf8');
-  assert.deepEqual([...note.matchAll(/^import .* from '([^']+)'/gm)].map(m => m[1]), ['node:crypto', './answers.mjs', './finding-note.mjs', './opaque-id.mjs', './roster.mjs', './story-note.mjs', './refused-note.mjs', './coming-note.mjs', './tried-text.mjs']);
+  assert.deepEqual([...note.matchAll(/^import .* from '([^']+)'/gm)].map(m => m[1]), ['node:crypto', './answers.mjs', './finding-note.mjs', './opaque-id.mjs', './roster.mjs', './story-note.mjs', './refused-note.mjs', './coming-note.mjs', './ready-note.mjs', './tried-text.mjs']);
   // (Those two read only the words every such line ends with.)
   for (const f of ['refused-note', 'coming-note']) assert.deepEqual([...(await readFile(new URL(`../lib/${f}.mjs`, import.meta.url), 'utf8')).matchAll(/^import .* from '([^']+)'/gm)].map(m => m[1]), ['./answers.mjs'], f);
+  // (And the ready list's note reads those words, an id's shape and a repo name's: to-push.mjs imports node:path alone.)
+  assert.deepEqual([...(await readFile(new URL('../lib/ready-note.mjs', import.meta.url), 'utf8')).matchAll(/^import .* from '([^']+)'/gm)].map(m => m[1]), ['./answers.mjs', './opaque-id.mjs', './to-push.mjs']);
+  assert.deepEqual([...(await readFile(new URL('../lib/to-push.mjs', import.meta.url), 'utf8')).matchAll(/^import .* from '([^']+)'/gm)].map(m => m[1]), ['node:path']);
   const lib = (await readFile(new URL('../lib/refs.mjs', import.meta.url), 'utf8')) + await readFile(new URL('../lib/refs-routes.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(lib, /node:fs|readFile|openOwnFile/);
   assert.ok((await readdir(new URL('../lib/', import.meta.url))).includes('refs.mjs'));

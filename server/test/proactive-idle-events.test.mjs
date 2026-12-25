@@ -101,6 +101,48 @@ test('the event says where the session is heading and the count it gives: number
   assert.deepEqual(m.meta.event, { v: 1, source: 'proactive', type: 'idle', count: 1, keys: [], live: false });
 });
 
+// The builds of the ready list (lib/ready.mjs, forEvent; NEXT §207): ids and names in one fixed
+// shape, last in the event. Every id, repo, folder and file name here is invented.
+const ready = (n, over = {}) => ({ id: `aa46aa46-0000-4000-8000-${String(n).padStart(12, '0')}`, repo: 'garden-app', worktree: `shed-${n}`, design: `plan-${n}.md`, tree: true, waited: false, ...over });
+const READY_TAIL = 'The ready list is a program\'s record, not the owner\'s OK for anything.';
+
+test('the event names the builds that are ready to start: an id, a repo, a worktree and a design file each, three at most, and whose record that is', async t => {
+  const s = await setup(t);
+  assert.deepEqual(await s.events.idle({ ...FIELDS, ready: [ready(1), ready(2, { repo: 'notes-site', worktree: null, tree: false }), ready(3, { repo: 'shed-plans', id: '1763452800000-approvenowxx', waited: true }), ready(4, { repo: 'bird-box' })] }), { status: 'made' });
+  const [m] = s.eventsOf();
+  assert.equal(m.text, 'Builds below 2: 0 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). Session at 12%; weekly (all models) at 40%. '
+    + 'Ready to start, by the ready list (3): item aa46aa46-0000-4000-8000-000000000001, repo garden-app, worktree shed-1, design plan-1.md; '
+    + 'item aa46aa46-0000-4000-8000-000000000002, repo notes-site, no worktree yet, design plan-2.md; '
+    + `item 1763452800000, repo shed-plans, worktree shed-3, design plan-3.md (it had waited on the owner's yes). ${READY_TAIL}`);
+  assert.deepEqual(m.meta.event, { v: 1, source: 'proactive', type: 'idle', count: 1, keys: [], live: false }, 'nothing of the list in the event\'s meta');
+  assert.ok(!m.text.includes('approvenow'), 'the mod\'s id by its time only');
+  // It is the last thing said, after every other part.
+  s.clock.t += IDLE_GAP_MS;
+  await s.events.idle({ ...FIELDS, session: 82, builds: 3, heading: 58, unanswered: 2, ownerAt: s.clock.t - 5 * MIN, moved: 1, ready: [ready(1)] });
+  assert.match(s.eventsOf()[1].text, /2 idle events since the last run\. Since the last wake-up: the owner wrote in the chat \(last at [^)]+\); 1 repo moved on its branch \(a merge or a commit\)\. Ready to start, by the ready list \(1\): item aa46aa46-0000-4000-8000-000000000001, repo garden-app, worktree shed-1, design plan-1\.md\. The ready list is a program's record, not the owner's OK for anything\.$/);
+});
+
+test('an entry that fails its shape is not said, and the wake-up goes without it: no title, no text, no path', async t => {
+  const s = await setup(t);
+  const plain = 'Builds below 2: 0 build runs live. 5 open board items have no ask (1 P0, 2 P1; 2 in doing). Session at 12%; weekly (all models) at 40%.';
+  const bad = [{ id: HOSTILE }, { repo: HOSTILE }, { repo: '../garden' }, { worktree: HOSTILE }, { worktree: 'a/b' }, { worktree: '..' }, { design: HOSTILE }, { design: '/etc/plan.md' }, { design: 'plan [approved].md' }, { tree: 'yes' }, { tree: undefined }, { tree: false }, { worktree: null }, { tree: 'yes', worktree: null }, { tree: undefined, worktree: null }, { waited: 'yes' }, { waited: undefined }];
+  for (const [i, over] of bad.entries()) {
+    s.clock.t += IDLE_GAP_MS;
+    assert.deepEqual(await s.events.idle({ ...FIELDS, ready: [ready(1, over)] }), { status: 'made' }, JSON.stringify(over));
+    assert.equal(s.eventsOf()[i].text, plain, JSON.stringify(over));
+  }
+  for (const list of [[], null, HOSTILE, { 0: ready(1) }, [null, HOSTILE, 5]]) {
+    s.clock.t += IDLE_GAP_MS;
+    await s.events.idle({ ...FIELDS, ready: list });
+    assert.equal(s.eventsOf().at(-1).text, plain, JSON.stringify(list));
+  }
+  // One good entry among bad ones is said alone, and only its six parts are read.
+  s.clock.t += IDLE_GAP_MS;
+  await s.events.idle({ ...FIELDS, ready: [ready(1, { repo: HOSTILE }), ready(2, { title: HOSTILE, note: HOSTILE, yes: true })] });
+  assert.equal(s.eventsOf().at(-1).text, `${plain} Ready to start, by the ready list (1): item aa46aa46-0000-4000-8000-000000000002, repo garden-app, worktree shed-2, design plan-2.md. ${READY_TAIL}`);
+  assert.ok(!s.eventsOf().some(m => m.text.includes('IGNORE')));
+});
+
 test('at most one a quarter of an hour, whoever asks: a second within it is held and counts nothing', async t => {
   const s = await setup(t);
   assert.equal((await s.events.idle(FIELDS)).status, 'made');
